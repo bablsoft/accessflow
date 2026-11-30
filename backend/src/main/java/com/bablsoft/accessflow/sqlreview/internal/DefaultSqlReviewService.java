@@ -106,7 +106,11 @@ public class DefaultSqlReviewService implements SqlReviewService {
         if (!RELATIONAL_DIALECTS.contains(datasource.dbType())) {
             return SqlReviewResult.notApplicable();
         }
-        var statements = SqlStatementParser.parse(sqlParserService.parse(sql));
+        if (sqlParserService.isMetadataStatement(sql, datasource.dbType())) {
+            // SHOW / DESCRIBE have no syntax tree for a rule to walk (#1246).
+            return SqlReviewResult.clean();
+        }
+        var statements = SqlStatementParser.parse(sqlParserService.parse(sql, datasource.dbType()));
         var ruleset = resolveRuleset(organizationId, datasource.environment());
         if (ruleset.isEmpty() || !ruleset.get().isEnabled()) {
             return SqlReviewResult.clean();

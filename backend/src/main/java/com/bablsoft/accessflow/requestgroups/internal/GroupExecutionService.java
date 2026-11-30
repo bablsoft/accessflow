@@ -26,6 +26,7 @@ import com.bablsoft.accessflow.core.api.RowSecurityDirective;
 import com.bablsoft.accessflow.core.api.RowLimitPolicyResolutionService;
 import com.bablsoft.accessflow.core.api.RowSecurityResolutionService;
 import com.bablsoft.accessflow.core.api.SelectExecutionResult;
+import com.bablsoft.accessflow.core.api.TableAccessScopeService;
 import com.bablsoft.accessflow.core.api.UpdateExecutionResult;
 import com.bablsoft.accessflow.proxy.api.QueryCostEstimateService;
 import com.bablsoft.accessflow.proxy.api.QueryExecutor;
@@ -90,6 +91,7 @@ public class GroupExecutionService {
     private final GroupReviewDecisionRepository decisionRepository;
     private final DataBudgetStatusService dataBudgetStatusService;
     private final DataBudgetUsageService dataBudgetUsageService;
+    private final TableAccessScopeService tableAccessScopeService;
 
     /** Execute an APPROVED group. Idempotent: silently returns if it is not APPROVED (or not yet due). */
     public void execute(UUID groupId, UUID actorUserId, String trigger) {
@@ -200,6 +202,14 @@ public class GroupExecutionService {
                 item.getDatasourceId(), item.getSqlText(), item.getQueryType(), rowLimitOverride,
                 null, restrictedColumns, columnMasks, rowSecurity, parsed.transactional(),
                 parsed.statements(), List.of(), parsed.referencedTables());
+        if (item.getQueryType() == QueryType.SELECT && parsed.referencedTables().isEmpty()) {
+            // #1246: what a SHOW TABLES member may list — the same rule, and the same "a read that
+            // names no table" trigger, as a standalone query.
+            request = request.withTableAccessScope(tableAccessScopeService
+                    .resolve(group.getSubmittedBy(), permission.orElse(null),
+                            group.getSubmissionReason() == SubmissionReason.EMERGENCY_ACCESS)
+                    .orElse(null));
+        }
         enforceBytesScannedCap(group, item, request);
         var budget = enforceDataBudget(group, item);
         if (budget != null) {

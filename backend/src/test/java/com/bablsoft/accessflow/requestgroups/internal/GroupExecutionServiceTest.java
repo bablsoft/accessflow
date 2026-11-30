@@ -73,6 +73,8 @@ class GroupExecutionServiceTest {
     private com.bablsoft.accessflow.core.api.DataBudgetStatusService dataBudgetStatusService;
     @Mock
     private com.bablsoft.accessflow.core.api.DataBudgetUsageService dataBudgetUsageService;
+    @Mock
+    private com.bablsoft.accessflow.core.api.TableAccessScopeService tableAccessScopeService;
     @InjectMocks
     private GroupExecutionService service;
 
@@ -382,6 +384,75 @@ class GroupExecutionServiceTest {
         service.execute(group.getId(), null, "manual");
 
         verify(queryCostEstimateService, org.mockito.Mockito.never()).estimateBytesScanned(any());
+    }
+
+    @Test
+    void aReadMemberRunsUnderTheSubmittersTableAccessScope() {
+        var item = queryItem();
+        var scope = new com.bablsoft.accessflow.core.api.TableAccessScope(List.of("shop"), List.of(),
+                List.of(), List.of());
+        when(tableAccessScopeService.resolve(group.getSubmittedBy(), null, false))
+                .thenReturn(java.util.Optional.of(scope));
+        when(queryExecutor.execute(any())).thenReturn(
+                new com.bablsoft.accessflow.core.api.SelectExecutionResult(
+                        List.of(), List.of(), 1L, false, java.time.Duration.ofMillis(3)));
+
+        service.execute(group.getId(), null, "manual");
+
+        assertThat(item.getStatus()).isEqualTo(RequestGroupItemStatus.EXECUTED);
+        var request = org.mockito.ArgumentCaptor.forClass(
+                com.bablsoft.accessflow.core.api.QueryExecutionRequest.class);
+        verify(queryExecutor).execute(request.capture());
+        assertThat(request.getValue().tableAccessScope()).isEqualTo(scope);
+    }
+
+    @Test
+    void aReadMemberThatNamesATableNeedsNoScope() {
+        queryItem();
+        when(queryParser.parse(any(), any()))
+                .thenReturn(new com.bablsoft.accessflow.core.api.SqlParseResult(
+                        com.bablsoft.accessflow.core.api.QueryType.SELECT, false,
+                        List.of("SELECT * FROM orders"), java.util.Set.of("orders")));
+        when(queryExecutor.execute(any())).thenReturn(
+                new com.bablsoft.accessflow.core.api.SelectExecutionResult(
+                        List.of(), List.of(), 1L, false, java.time.Duration.ofMillis(3)));
+
+        service.execute(group.getId(), null, "manual");
+
+        org.mockito.Mockito.verifyNoInteractions(tableAccessScopeService);
+    }
+
+    @Test
+    void aBreakGlassGroupResolvesTheScopeAsBreakGlass() {
+        queryItem();
+        group.setSubmissionReason(com.bablsoft.accessflow.core.api.SubmissionReason.EMERGENCY_ACCESS);
+        when(queryExecutor.execute(any())).thenReturn(
+                new com.bablsoft.accessflow.core.api.SelectExecutionResult(
+                        List.of(), List.of(), 1L, false, java.time.Duration.ofMillis(3)));
+
+        service.execute(group.getId(), null, "break_glass");
+
+        verify(tableAccessScopeService).resolve(group.getSubmittedBy(), null, true);
+    }
+
+    @Test
+    void aBudgetCappedReadMemberKeepsItsScope() {
+        var item = queryItem();
+        givenBudget(item, com.bablsoft.accessflow.core.api.DataBudgetBreachAction.REJECT, 95);
+        var scope = com.bablsoft.accessflow.core.api.TableAccessScope.unrestricted();
+        when(tableAccessScopeService.resolve(any(), any(), org.mockito.ArgumentMatchers.anyBoolean()))
+                .thenReturn(java.util.Optional.of(scope));
+        when(queryExecutor.execute(any())).thenReturn(
+                new com.bablsoft.accessflow.core.api.SelectExecutionResult(
+                        List.of(), List.of(), 5L, true, java.time.Duration.ofMillis(3)));
+
+        service.execute(group.getId(), null, "manual");
+
+        var request = org.mockito.ArgumentCaptor.forClass(
+                com.bablsoft.accessflow.core.api.QueryExecutionRequest.class);
+        verify(queryExecutor).execute(request.capture());
+        assertThat(request.getValue().maxRowsOverride()).isEqualTo(5);
+        assertThat(request.getValue().tableAccessScope()).isSameAs(scope);
     }
 
     @Test

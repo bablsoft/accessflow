@@ -193,6 +193,29 @@ class DefaultRowSecurityClassificationServiceTest {
         assertThat(result.reason()).isEqualTo("engine unavailable");
     }
 
+    // ---- metadata statements (#1246) ------------------------------------------------------------
+
+    @Test
+    void aMetadataStatementIsNotApplicableAndNeverTouchesTheRewriter() {
+        var result = service.classify(datasourceId, DbType.MYSQL, "SHOW COLUMNS FROM shop.orders",
+                List.of(directive(RowSecurityOperator.EQUALS, List.of("a"))));
+
+        assertThat(result.outcome()).isEqualTo(RowSecurityOutcome.NOT_APPLICABLE);
+        assertThat(result.engineId()).isEqualTo("jdbc");
+        verify(rowSecurityRewriter, never()).rewrite(any(), any());
+    }
+
+    @Test
+    void theSameTextOnAnotherDialectIsStillClassifiedByTheRewriter() {
+        when(rowSecurityRewriter.rewrite(any(), any()))
+                .thenReturn(new RowSecurityRewriter.RewriteResult("DESCRIBE orders", List.of(), Set.of()));
+
+        service.classify(datasourceId, DbType.POSTGRESQL, "DESCRIBE orders",
+                List.of(directive(RowSecurityOperator.EQUALS, List.of("a"))));
+
+        verify(rowSecurityRewriter).rewrite(any(), any());
+    }
+
     @Test
     void theShortCircuitStampsTheEngineIdOfAnEngineManagedDialect() {
         when(engineCatalog.isEngineManaged(DbType.MONGODB)).thenReturn(true);

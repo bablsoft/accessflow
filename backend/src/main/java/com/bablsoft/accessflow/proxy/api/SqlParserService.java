@@ -1,5 +1,6 @@
 package com.bablsoft.accessflow.proxy.api;
 
+import com.bablsoft.accessflow.core.api.DbType;
 import com.bablsoft.accessflow.core.api.InvalidSqlException;
 import com.bablsoft.accessflow.core.api.SqlParseResult;
 
@@ -18,4 +19,23 @@ public interface SqlParserService {
      *         is otherwise unparseable.
      */
     SqlParseResult parse(String sql);
+
+    /**
+     * {@link #parse(String)} for a known dialect (#1246). The two differ only over the MySQL /
+     * MariaDB metadata statements ({@code SHOW TABLES}, {@code SHOW COLUMNS}, {@code SHOW INDEX},
+     * {@code SHOW CREATE TABLE}, {@code DESCRIBE}): this overload reads them as
+     * {@link com.bablsoft.accessflow.core.api.QueryType#SELECT} only for a dialect that has them,
+     * so the same text keeps its previous classification everywhere else. The dialect-less
+     * overload always recognises them — it is for re-reading a statement that was already admitted
+     * for its datasource, and must then report the same tables this one did.
+     *
+     * @throws InvalidSqlException as {@link #parse(String)}
+     */
+    SqlParseResult parse(String sql, DbType dbType);
+
+    /**
+     * Whether {@code sql} is one of the metadata statements {@code dbType} has. Such a statement
+     * has no JSqlParser syntax tree, so a caller that walks one must skip it.
+     */
+    boolean isMetadataStatement(String sql, DbType dbType);
 }

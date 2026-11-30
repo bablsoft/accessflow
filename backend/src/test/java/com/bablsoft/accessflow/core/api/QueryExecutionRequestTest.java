@@ -175,4 +175,38 @@ class QueryExecutionRequestTest {
         assertThat(base.withAllowance(Long.MAX_VALUE, null).maxRowsOverride())
                 .isEqualTo(Integer.MAX_VALUE);
     }
+
+    @Test
+    void tableAccessScopeIsAbsentUnlessSet() {
+        var basic = new QueryExecutionRequest(datasourceId, "SELECT 1", QueryType.SELECT, null, null);
+        var preScopeCanonical = new QueryExecutionRequest(datasourceId, "SELECT 1", QueryType.SELECT,
+                null, null, java.util.List.of(), java.util.List.of(), java.util.List.of(), false, null,
+                java.util.List.of(), java.util.Set.of("t"), 1_024L);
+
+        assertThat(basic.tableAccessScope()).isNull();
+        assertThat(preScopeCanonical.tableAccessScope()).isNull();
+        assertThat(preScopeCanonical.maxResultBytesOverride()).isEqualTo(1_024L);
+    }
+
+    @Test
+    void withTableAccessScopeChangesNothingElse() {
+        var scope = new TableAccessScope(java.util.List.of("shop"), java.util.List.of(),
+                java.util.List.of(), java.util.List.of());
+        var base = new QueryExecutionRequest(datasourceId, "SHOW TABLES", QueryType.SELECT, 50,
+                Duration.ofSeconds(5));
+
+        var scoped = base.withTableAccessScope(scope);
+
+        assertThat(scoped.tableAccessScope()).isEqualTo(scope);
+        assertThat(scoped.withTableAccessScope(null)).isEqualTo(base);
+    }
+
+    @Test
+    void theScopeSurvivesADataBudgetAllowance() {
+        var scope = TableAccessScope.unrestricted();
+        var scoped = new QueryExecutionRequest(datasourceId, "SHOW TABLES", QueryType.SELECT, null,
+                null).withTableAccessScope(scope);
+
+        assertThat(scoped.withAllowance(10L, 2_048L).tableAccessScope()).isSameAs(scope);
+    }
 }

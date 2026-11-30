@@ -99,6 +99,7 @@ class DefaultQueryLifecycleServiceTest {
     @Mock com.bablsoft.accessflow.proxy.api.QueryCostEstimateService queryCostEstimateService;
     @Mock com.bablsoft.accessflow.core.api.DataBudgetStatusService dataBudgetStatusService;
     @Mock com.bablsoft.accessflow.core.api.DataBudgetUsageService dataBudgetUsageService;
+    @Mock com.bablsoft.accessflow.core.api.TableAccessScopeService tableAccessScopeService;
 
     DefaultQueryLifecycleService service;
 
@@ -140,7 +141,8 @@ class DefaultQueryLifecycleServiceTest {
                 bytesScannedCapResolutionService,
                 queryCostEstimateService,
                 dataBudgetStatusService,
-                dataBudgetUsageService);
+                dataBudgetUsageService,
+                tableAccessScopeService);
         when(dataBudgetStatusService.statusFor(any(), any()))
                 .thenAnswer(inv -> com.bablsoft.accessflow.core.api.DataBudgetStatus.none(inv.getArgument(0)));
 
@@ -369,6 +371,104 @@ class DefaultQueryLifecycleServiceTest {
                 .findFirst().orElseThrow();
         assertThat(executed.metadata()).containsEntry("applied_masking_policy_ids",
                 List.of(policyId.toString()));
+    }
+
+    @Test
+    void executeRunsAReadUnderTheSubmittersTableAccessScope() {
+        when(queryRequestLookupService.findById(queryId))
+                .thenReturn(Optional.of(snapshot(QueryStatus.APPROVED, QueryType.SELECT)));
+        var permissionView = new DatasourceUserPermissionView(
+                UUID.randomUUID(), submitterId, datasourceId, true, false, false, false,
+                List.of("shop"), List.of(), List.of(), null, List.of(), List.of(), List.of(), null, null);
+        when(permissionLookupService.findFor(submitterId, datasourceId))
+                .thenReturn(Optional.of(permissionView));
+        var scope = com.bablsoft.accessflow.core.api.TableAccessScope.of(permissionView);
+        when(tableAccessScopeService.resolve(submitterId, permissionView, false))
+                .thenReturn(Optional.of(scope));
+        when(queryExecutor.execute(any())).thenReturn(tenRows(false, null));
+
+        service.execute(new ExecuteQueryCommand(queryId, submitterId, organizationId, false));
+
+        var request = ArgumentCaptor.forClass(QueryExecutionRequest.class);
+        verify(queryExecutor).execute(request.capture());
+        assertThat(request.getValue().tableAccessScope()).isEqualTo(scope);
+    }
+
+    @Test
+    void executeLeavesTheScopeAbsentWhenNoneCanBeEstablished() {
+        when(queryRequestLookupService.findById(queryId))
+                .thenReturn(Optional.of(snapshot(QueryStatus.APPROVED, QueryType.SELECT)));
+        when(permissionLookupService.findFor(submitterId, datasourceId))
+                .thenReturn(Optional.empty());
+        when(tableAccessScopeService.resolve(submitterId, null, false)).thenReturn(Optional.empty());
+        when(queryExecutor.execute(any())).thenReturn(tenRows(false, null));
+
+        service.execute(new ExecuteQueryCommand(queryId, submitterId, organizationId, false));
+
+        var request = ArgumentCaptor.forClass(QueryExecutionRequest.class);
+        verify(queryExecutor).execute(request.capture());
+        assertThat(request.getValue().tableAccessScope()).isNull();
+    }
+
+    @Test
+    void executeBreakGlassResolvesTheScopeAsBreakGlass() {
+        when(queryRequestLookupService.findById(queryId))
+                .thenReturn(Optional.of(snapshot(QueryStatus.APPROVED, QueryType.SELECT)));
+        when(permissionLookupService.findFor(submitterId, datasourceId))
+                .thenReturn(Optional.empty());
+        when(queryExecutor.execute(any())).thenReturn(tenRows(false, null));
+
+        service.executeBreakGlass(queryId, submitterId);
+
+        verify(tableAccessScopeService).resolve(submitterId, null, true);
+    }
+
+    @Test
+    void executeKeepsTheScopeWhenADataBudgetCapsTheRequest() {
+        when(queryRequestLookupService.findById(queryId))
+                .thenReturn(Optional.of(snapshot(QueryStatus.APPROVED, QueryType.SELECT)));
+        givenBudget(com.bablsoft.accessflow.core.api.DataBudgetBreachAction.REJECT, 90);
+        var scope = com.bablsoft.accessflow.core.api.TableAccessScope.unrestricted();
+        when(tableAccessScopeService.resolve(any(), any(), org.mockito.ArgumentMatchers.anyBoolean()))
+                .thenReturn(Optional.of(scope));
+        when(queryExecutor.execute(any())).thenReturn(tenRows(true,
+                SelectExecutionResult.TRUNCATED_ROW_LIMIT));
+
+        service.execute(new ExecuteQueryCommand(queryId, submitterId, organizationId, false));
+
+        var request = ArgumentCaptor.forClass(QueryExecutionRequest.class);
+        verify(queryExecutor).execute(request.capture());
+        assertThat(request.getValue().maxRowsOverride()).isEqualTo(10);
+        assertThat(request.getValue().tableAccessScope()).isSameAs(scope);
+    }
+
+    /** Only a read that names no table can be a listing; anything else was gated on its tables. */
+    @Test
+    void executeNeverResolvesAScopeForAReadThatNamesATable() {
+        when(queryRequestLookupService.findById(queryId))
+                .thenReturn(Optional.of(snapshot(QueryStatus.APPROVED, QueryType.SELECT)));
+        when(queryParser.parse(anyString(), any())).thenReturn(new SqlParseResult(QueryType.SELECT,
+                false, List.of("SELECT * FROM orders"), java.util.Set.of("orders")));
+        when(queryExecutor.execute(any())).thenReturn(tenRows(false, null));
+
+        service.execute(new ExecuteQueryCommand(queryId, submitterId, organizationId, false));
+
+        org.mockito.Mockito.verifyNoInteractions(tableAccessScopeService);
+        var request = ArgumentCaptor.forClass(QueryExecutionRequest.class);
+        verify(queryExecutor).execute(request.capture());
+        assertThat(request.getValue().tableAccessScope()).isNull();
+    }
+
+    @Test
+    void executeNeverResolvesAScopeForAWrite() {
+        when(queryRequestLookupService.findById(queryId))
+                .thenReturn(Optional.of(snapshot(QueryStatus.APPROVED, QueryType.UPDATE)));
+        when(queryExecutor.execute(any())).thenReturn(
+                new com.bablsoft.accessflow.core.api.UpdateExecutionResult(1L, Duration.ofMillis(5)));
+
+        service.execute(new ExecuteQueryCommand(queryId, submitterId, organizationId, false));
+
+        org.mockito.Mockito.verifyNoInteractions(tableAccessScopeService);
     }
 
     @Test

@@ -801,6 +801,74 @@ class JdbcResultRowMapperTest {
                 .isEqualTo(com.bablsoft.accessflow.core.api.SelectExecutionResult.TRUNCATED_BYTE_LIMIT);
     }
 
+    @Test
+    void aRowFilterIsAppliedBeforeTheRowCap() throws SQLException {
+        var metadata = singleColumnMeta("name", Types.VARCHAR, "varchar");
+        var rs = mock(ResultSet.class);
+        when(rs.getMetaData()).thenReturn(metadata);
+        when(rs.next()).thenReturn(true, true, true, true, false);
+        when(rs.getObject(1)).thenReturn("hidden_a", "hidden_b", "orders", "customers");
+        when(rs.getString(1)).thenReturn("hidden_a", "hidden_b", "orders", "customers");
+
+        var result = mapper.materialize(rs, 1, Long.MAX_VALUE, DbType.MYSQL, Duration.ZERO, List.of(),
+                List.of(), row -> !String.valueOf(row.get(0)).startsWith("hidden"));
+
+        // Two dropped rows did not use up the cap of one; the second kept row is what hit it.
+        assertThat(result.rows()).containsExactly(List.of("orders"));
+        assertThat(result.rowCount()).isEqualTo(1);
+        assertThat(result.truncated()).isTrue();
+        assertThat(result.truncatedReason())
+                .isEqualTo(com.bablsoft.accessflow.core.api.SelectExecutionResult.TRUNCATED_ROW_LIMIT);
+    }
+
+    @Test
+    void aRowFilterThatKeepsEverythingUnderTheCapDoesNotTruncate() throws SQLException {
+        var metadata = singleColumnMeta("name", Types.VARCHAR, "varchar");
+        var rs = mock(ResultSet.class);
+        when(rs.getMetaData()).thenReturn(metadata);
+        when(rs.next()).thenReturn(true, true, false);
+        when(rs.getObject(1)).thenReturn("hidden", "orders");
+        when(rs.getString(1)).thenReturn("hidden", "orders");
+
+        var result = mapper.materialize(rs, 1, Long.MAX_VALUE, DbType.MYSQL, Duration.ZERO, List.of(),
+                List.of(), row -> "orders".equals(row.get(0)));
+
+        assertThat(result.rows()).containsExactly(List.of("orders"));
+        assertThat(result.truncated()).isFalse();
+    }
+
+    @Test
+    void droppedRowsDoNotCountTowardsTheByteCap() throws SQLException {
+        var metadata = singleColumnMeta("name", Types.VARCHAR, "varchar");
+        var rs = mock(ResultSet.class);
+        when(rs.getMetaData()).thenReturn(metadata);
+        when(rs.next()).thenReturn(true, true, true, false);
+        var huge = "x".repeat(4_096);
+        when(rs.getObject(1)).thenReturn(huge, "a", "b");
+        when(rs.getString(1)).thenReturn(huge, "a", "b");
+
+        var result = mapper.materialize(rs, 10, 256, DbType.MYSQL, Duration.ZERO, List.of(), List.of(),
+                row -> !huge.equals(row.get(0)));
+
+        assertThat(result.rows()).containsExactly(List.of("a"), List.of("b"));
+        assertThat(result.truncated()).isFalse();
+    }
+
+    @Test
+    void aNullRowFilterKeepsEveryRow() throws SQLException {
+        var metadata = singleColumnMeta("name", Types.VARCHAR, "varchar");
+        var rs = mock(ResultSet.class);
+        when(rs.getMetaData()).thenReturn(metadata);
+        when(rs.next()).thenReturn(true, true, false);
+        when(rs.getObject(1)).thenReturn("a", "b");
+        when(rs.getString(1)).thenReturn("a", "b");
+
+        var result = mapper.materialize(rs, 10, Long.MAX_VALUE, DbType.MYSQL, Duration.ZERO, List.of(),
+                List.of(), null);
+
+        assertThat(result.rows()).containsExactly(List.of("a"), List.of("b"));
+    }
+
     private static ResultSetMetaData singleColumnMeta(String name, int type, String typeName)
             throws SQLException {
         var metadata = mock(ResultSetMetaData.class);

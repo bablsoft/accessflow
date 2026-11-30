@@ -34,6 +34,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -92,7 +93,7 @@ class DefaultSqlReviewServiceTest {
     }
 
     private void givenSingleStatement(String sql) {
-        when(sqlParserService.parse(sql)).thenReturn(new SqlParseResult(QueryType.DELETE, sql));
+        when(sqlParserService.parse(eq(sql), any())).thenReturn(new SqlParseResult(QueryType.DELETE, sql));
     }
 
     @Test
@@ -173,7 +174,7 @@ class DefaultSqlReviewServiceTest {
 
         assertThat(result.applicable()).isTrue();
         assertThat(result.findings()).isEmpty();
-        verify(sqlParserService).parse("DELETE FROM t");
+        verify(sqlParserService).parse("DELETE FROM t", DbType.ORACLE);
         verifyNoInteractions(ruleConfigRepository);
     }
 
@@ -197,7 +198,7 @@ class DefaultSqlReviewServiceTest {
     void configRowsOverrideSeverityAndSupplyParamsWhileUnknownRowsAreIgnored() {
         when(datasourceAdminService.getForAdmin(DATASOURCE, ORG)).thenReturn(datasource(DbType.MARIADB, null));
         var sql = "SELECT sleep(1) FROM payroll.salaries LIMIT 1";
-        when(sqlParserService.parse(sql)).thenReturn(new SqlParseResult(QueryType.SELECT, sql));
+        when(sqlParserService.parse(eq(sql), any())).thenReturn(new SqlParseResult(QueryType.SELECT, sql));
         var fallback = ruleset(null, true);
         when(rulesetRepository.findByOrganizationIdAndEnvironmentIsNull(ORG)).thenReturn(Optional.of(fallback));
         when(ruleConfigRepository.findAllByRuleset_IdOrderByRuleIdAsc(fallback.getId())).thenReturn(List.of(
@@ -225,7 +226,7 @@ class DefaultSqlReviewServiceTest {
                 new SqlRuleParamsCodec(new ObjectMapper(), messages));
         when(datasourceAdminService.getForAdmin(DATASOURCE, ORG)).thenReturn(datasource(DbType.POSTGRESQL, null));
         var sql = "SELECT a FROM billing.invoices WHERE dblink('x', 'y') IS NULL LIMIT 1";
-        when(sqlParserService.parse(sql)).thenReturn(new SqlParseResult(QueryType.SELECT, sql));
+        when(sqlParserService.parse(eq(sql), any())).thenReturn(new SqlParseResult(QueryType.SELECT, sql));
         var fallback = ruleset(null, true);
         when(rulesetRepository.findByOrganizationIdAndEnvironmentIsNull(ORG)).thenReturn(Optional.of(fallback));
         when(ruleConfigRepository.findAllByRuleset_IdOrderByRuleIdAsc(fallback.getId())).thenReturn(List.of(
@@ -245,7 +246,7 @@ class DefaultSqlReviewServiceTest {
     void undecodableParamsRowKeepsItsSeverityAndRunsWithoutParams() {
         when(datasourceAdminService.getForAdmin(DATASOURCE, ORG)).thenReturn(datasource(DbType.POSTGRESQL, null));
         var sql = "SELECT a FROM payroll.salaries WHERE sleep(1) IS NULL LIMIT 1";
-        when(sqlParserService.parse(sql)).thenReturn(new SqlParseResult(QueryType.SELECT, sql));
+        when(sqlParserService.parse(eq(sql), any())).thenReturn(new SqlParseResult(QueryType.SELECT, sql));
         var fallback = ruleset(null, true);
         when(rulesetRepository.findByOrganizationIdAndEnvironmentIsNull(ORG)).thenReturn(Optional.of(fallback));
         when(ruleConfigRepository.findAllByRuleset_IdOrderByRuleIdAsc(fallback.getId())).thenReturn(List.of(
@@ -264,7 +265,7 @@ class DefaultSqlReviewServiceTest {
     void envelopeStatementsAreEvaluatedIndividually() {
         when(datasourceAdminService.getForAdmin(DATASOURCE, ORG)).thenReturn(datasource(DbType.POSTGRESQL, null));
         var sql = "BEGIN; DELETE FROM a; DELETE FROM b WHERE id = 1; COMMIT;";
-        when(sqlParserService.parse(sql)).thenReturn(new SqlParseResult(QueryType.DELETE, true,
+        when(sqlParserService.parse(eq(sql), any())).thenReturn(new SqlParseResult(QueryType.DELETE, true,
                 List.of("DELETE FROM a", "DELETE FROM b WHERE id = 1"), Set.of("a", "b")));
         var fallback = ruleset(null, true);
         when(rulesetRepository.findByOrganizationIdAndEnvironmentIsNull(ORG)).thenReturn(Optional.of(fallback));
@@ -288,10 +289,26 @@ class DefaultSqlReviewServiceTest {
         verifyNoInteractions(sqlParserService, rulesetRepository);
     }
 
+    /** SHOW / DESCRIBE have no syntax tree for a rule to walk (#1246). */
+    @Test
+    void aMetadataStatementIsCleanWithoutParsingOrLoadingARuleset() {
+        when(datasourceAdminService.getForAdmin(DATASOURCE, ORG))
+                .thenReturn(datasource(DbType.MYSQL, DatasourceEnvironment.PRODUCTION));
+        when(sqlParserService.isMetadataStatement("DESCRIBE orders", DbType.MYSQL)).thenReturn(true);
+
+        var result = service.evaluate(ORG, DATASOURCE, "DESCRIBE orders");
+
+        assertThat(result.applicable()).isTrue();
+        assertThat(result.findings()).isEmpty();
+        assertThat(result.hasBlocking()).isFalse();
+        verify(sqlParserService, never()).parse(anyString(), any());
+        verifyNoInteractions(rulesetRepository, ruleConfigRepository);
+    }
+
     @Test
     void unparseableSqlPropagates() {
         when(datasourceAdminService.getForAdmin(DATASOURCE, ORG)).thenReturn(datasource(DbType.POSTGRESQL, null));
-        when(sqlParserService.parse(anyString())).thenThrow(new InvalidSqlException("bad"));
+        when(sqlParserService.parse(anyString(), any())).thenThrow(new InvalidSqlException("bad"));
 
         assertThatThrownBy(() -> service.evaluate(ORG, DATASOURCE, "not sql"))
                 .isInstanceOf(InvalidSqlException.class);
