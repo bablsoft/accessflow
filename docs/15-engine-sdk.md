@@ -72,6 +72,11 @@ Everything is defined over the api-pure `core.api` DTOs (`SqlParseResult`,
 `QueryExecutionTimeoutException`, `DatasourceConnectionTestException`) so host error handling stays
 engine-agnostic.
 
+`QueryExecutionRequest.tableAccessScope` (#1246) is host-only: the in-process MySQL / MariaDB path
+reads it to narrow a `SHOW TABLES` listing, and a plugin ignores it. Like the earlier additions to
+the record it arrived behind a constructor with the previous shape, so no plugin was rebuilt or
+re-pinned for it.
+
 **Purity rules.** A plugin may use only the backend's `core.api` surface plus its own shaded
 dependencies. No Spring, no Lombok, no host-internal types — the plugin runs in an isolated
 classloader and is wired manually inside `initialize(...)`.

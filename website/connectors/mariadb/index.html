@@ -61,7 +61,7 @@
         "articleSection": "Connectors",
         "inLanguage": "en",
         "datePublished": "2026-09-01",
-        "dateModified": "2026-09-15",
+        "dateModified": "2026-11-30",
         "url": "https://accessflow.io/connectors/mariadb/",
         "mainEntityOfPage": "https://accessflow.io/connectors/mariadb/",
         "image": "https://accessflow.io/og-image.png",
@@ -245,7 +245,7 @@
           </nav>
           <span class="eyebrow">Connector</span>
           <h1>MariaDB access governance — every statement reviewed before it runs</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-09-15">15 September 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-11-30">30 November 2026</time></p>
           <p>AccessFlow governs MariaDB as a full query proxy: your team connects to AccessFlow, not to the database, and every statement is parsed, checked against a schema allow-list, risk-scored, routed to an approver, and only then executed — under column masking, row-level security and a row cap. The pipeline itself — parse, risk-score, route, approve, execute, audit — is the same for every relational engine and is described in full on the <a href="/features/database-access-governance/">database access governance</a> page. What follows is what is specific to MariaDB.</p>
           <dl class="engine-facts">
             <div><dt>Family</dt><dd>Relational</dd></div>
@@ -286,11 +286,13 @@ org.mariadb.jdbc.Driver</pre>
         <section class="docs-section scroll-pad" id="language">
           <h2>What AccessFlow parses</h2>
           <p>Statements are parsed before anything else happens, and the allow-list is checked against the tables the statement really touches rather than against its text. Backtick identifiers are understood as identifiers, and the classification onto read, write and DDL capabilities is what drives which approval chain the request enters.</p>
+          <p>Engineers can inspect structure without asking for a console. <code>DESCRIBE</code>, <code>SHOW CREATE TABLE</code>, <code>SHOW COLUMNS</code>, <code>SHOW INDEX</code> and <code>SHOW TABLES</code> count as reads against the table in question: covered by the same grant, reviewed or auto-approved under the same plan, and recorded in the audit trail. Listing tables returns the ones your access includes and leaves the rest out.</p>
         </section>
 
         <section class="docs-section scroll-pad" id="refuses">
           <h2>What it refuses</h2>
           <p>Multi-statement input is refused, except for a <code>BEGIN; … COMMIT;</code> envelope around a homogeneous batch of writes, which executes in one transaction and rolls back as a unit if any statement in it fails. Inside that envelope a read, a DDL statement, a savepoint or a nested transaction each get their own rejection message rather than a generic one.</p>
+          <p>A <code>SHOW</code> statement carrying a <code>WHERE</code> clause is refused as well, since the clause may hold a subquery over a table you cannot read. Use <code>LIKE</code> to narrow one. Any <code>SHOW</code> command about the server rather than about a table stays outside what AccessFlow will run.</p>
         </section>
 
         <section class="docs-section scroll-pad" id="row-security">
