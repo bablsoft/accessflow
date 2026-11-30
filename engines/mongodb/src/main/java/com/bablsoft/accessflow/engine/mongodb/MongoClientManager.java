@@ -41,12 +41,28 @@ class MongoClientManager {
 
     /** The target database for a datasource, optionally routed to a secondary for reads. */
     MongoDatabase database(DatasourceConnectionDescriptor descriptor, boolean forRead) {
-        var client = clients.computeIfAbsent(descriptor.id(), id -> create(descriptor));
-        var database = client.getDatabase(resolveDatabaseName(descriptor));
+        var database = client(descriptor).getDatabase(resolveDatabaseName(descriptor));
         if (forRead && descriptor.hasReadReplica()) {
             return database.withReadPreference(ReadPreference.secondaryPreferred());
         }
         return database;
+    }
+
+    /**
+     * A datasource's client together with its database on that same client. A transaction needs
+     * both, and fetching them separately could pair a session with a collection from another
+     * client if the datasource were evicted in between.
+     */
+    record Connection(MongoClient client, MongoDatabase database) {
+    }
+
+    Connection connect(DatasourceConnectionDescriptor descriptor) {
+        var client = client(descriptor);
+        return new Connection(client, client.getDatabase(resolveDatabaseName(descriptor)));
+    }
+
+    private MongoClient client(DatasourceConnectionDescriptor descriptor) {
+        return clients.computeIfAbsent(descriptor.id(), id -> create(descriptor));
     }
 
     void evict(UUID datasourceId) {

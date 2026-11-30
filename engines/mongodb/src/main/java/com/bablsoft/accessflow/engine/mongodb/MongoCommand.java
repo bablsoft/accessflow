@@ -42,13 +42,23 @@ record MongoCommand(
                 projection, sort, limit, skip, distinctKey, indexKeys, options);
     }
 
+    /** {@code upsert: true} on an update or replace: it inserts when nothing matches. */
+    boolean isUpsert() {
+        return options != null && Boolean.TRUE.equals(options.get("upsert"));
+    }
+
+    /** {@code false} only for an {@code insertMany} submitted with {@code ordered: false}. */
+    boolean isOrdered() {
+        return options == null || !Boolean.FALSE.equals(options.get("ordered"));
+    }
+
     static Builder builder(String collection, MongoOperation operation) {
         return new Builder(collection, operation);
     }
 
     static final class Builder {
         private final String collection;
-        private MongoOperation operation;
+        private final MongoOperation operation;
         private Document filter;
         private List<Document> pipeline;
         private List<Document> documents;
@@ -64,12 +74,6 @@ record MongoCommand(
         private Builder(String collection, MongoOperation operation) {
             this.collection = collection;
             this.operation = operation;
-        }
-
-        /** Narrow a *_MANY operation to its *_ONE variant (JSON command form: multi/limit). */
-        Builder narrowOperation(MongoOperation v) {
-            this.operation = v;
-            return this;
         }
 
         Builder filter(Document v) {

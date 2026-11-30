@@ -15,6 +15,52 @@ shell extended-JSON constructors — `ObjectId(…)`, `ISODate(…)`, `new Date(
 `insertMany` drafts, AF-476). The fallback yields driver-native BSON types; the forbidden-operator
 check still runs on the parsed tree.
 
+## Batches, transactions and write options
+
+A submission is usually one operation, but the parser also accepts a batch of writes
+(issue [#1264](https://github.com/bablsoft/accessflow/issues/1264)):
+
+Several statements, run in order with no rollback:
+
+```javascript
+db.orders.updateOne({ _id: 1 }, { $set: { status: "PAID" } });
+db.ledger.insertOne({ order: 1, amount: 40 });
+```
+
+Several operations on one collection as a single call (`{ ordered: false }` as a second argument
+attempts every operation even after one fails):
+
+```javascript
+db.orders.bulkWrite([
+  { updateOne: { filter: { _id: 1 }, update: { $set: { status: "PAID" } }, upsert: true } },
+  { deleteMany: { filter: { status: "VOID" } } }
+]);
+```
+
+All-or-nothing, as one multi-document transaction (replica set or sharded cluster only):
+
+```javascript
+BEGIN;
+db.orders.updateOne({ _id: 1 }, { $set: { status: "PAID" } });
+db.ledger.insertOne({ order: 1, amount: 40 });
+COMMIT;
+```
+
+- Only insert, update, replace and delete operations can share a batch. The host sees one query
+  whose type is the strongest write in it (`DELETE` over `UPDATE` over `INSERT`).
+- Without an envelope a batch is **not atomic**. It stops at the first failure with the earlier
+  operations applied, and the failure message says which operation failed and how many completed
+  before it. `session.startTransaction(); … session.commitTransaction();` is accepted as an
+  alternative spelling of the `BEGIN; … COMMIT;` envelope.
+- `upsert` and `ordered` are honoured. Any other option on a write (`collation`, `arrayFilters`,
+  `hint`, `writeConcern`, …) is rejected with HTTP 422 rather than ignored, so a write never runs
+  differently from the text a reviewer approved.
+- Row security is applied to every operation before the first one runs. An insert or an upsert
+  into a collection with a policy rejects the whole batch.
+- A multi-operation batch has no dry-run plan and no affected-row count.
+
+The full rules are in [`docs/05-backend.md` → MongoDB engine](../../docs/05-backend.md#mongodb-engine).
+
 ## Building
 
 The plugin compiles against the backend's plain JAR (`core.api` SPI + DTOs, `provided` scope), so

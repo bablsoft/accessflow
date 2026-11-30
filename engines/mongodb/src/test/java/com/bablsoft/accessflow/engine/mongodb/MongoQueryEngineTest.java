@@ -165,6 +165,52 @@ class MongoQueryEngineTest {
         assertThat(result.reason()).isNotBlank();
     }
 
+    // ---- batches (#1264) -------------------------------------------------------------------------
+
+    @Test
+    void parseReportsABatchAsOneWriteAcrossItsCollections() {
+        var result = initialized().parse(
+                "db.orders.updateOne({ id: 1 }, { $set: { paid: true } });"
+                        + " db.ledger.insertOne({ order: 1 })");
+        assertThat(result.type()).isEqualTo(QueryType.UPDATE);
+        assertThat(result.transactional()).isFalse();
+        assertThat(result.referencedTables()).containsExactlyInAnyOrder("orders", "ledger");
+    }
+
+    @Test
+    void parseFlagsAnEnvelopeAsTransactional() {
+        var result = initialized().parse(
+                "BEGIN; db.orders.deleteOne({ id: 1 }); db.ledger.insertOne({ order: 1 }); COMMIT;");
+        assertThat(result.transactional()).isTrue();
+        assertThat(result.type()).isEqualTo(QueryType.DELETE);
+        assertThat(result.statements()).hasSize(2);
+    }
+
+    @Test
+    void dryRunAndCountAreUnsupportedForABatchWithoutTouchingTheDatabase() {
+        var query = "db.users.deleteOne({ id: 1 }); db.users.deleteMany({ old: true })";
+        var dryRun = initialized().dryRun(dryRunRequest(query, QueryType.DELETE));
+        assertThat(dryRun.supported()).isFalse();
+        assertThat(dryRun.unsupportedReason()).contains("error.mongo.batch_estimate_unsupported");
+        var count = initialized().countAffectedRows(dryRunRequest(query, QueryType.DELETE));
+        assertThat(count.supported()).isFalse();
+        assertThat(count.unsupportedReason()).contains("error.mongo.batch_estimate_unsupported");
+    }
+
+    @Test
+    void classifyRowSecurityCoversEveryOperationOfABatch() {
+        var directive = tenantEquals("users");
+        var applied = initialized().classifyRowSecurity(classifyRequest(
+                "db.logs.deleteOne({ id: 1 }); db.users.deleteOne({ id: 1 })", directive));
+        assertThat(applied.outcome()).isEqualTo(RowSecurityOutcome.APPLIED);
+        assertThat(applied.appliedPolicyIds()).containsExactly(directive.policyId());
+
+        var failClosed = initialized().classifyRowSecurity(classifyRequest(
+                "BEGIN; db.users.deleteOne({ id: 1 }); db.users.insertOne({ a: 1 }); COMMIT",
+                directive));
+        assertThat(failClosed.outcome()).isEqualTo(RowSecurityOutcome.FAIL_CLOSED);
+    }
+
     @Test
     void classifyRowSecurityFailsBeforeInitialize() {
         assertThatThrownBy(() -> new MongoQueryEngine()
