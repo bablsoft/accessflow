@@ -54,12 +54,12 @@ class SqlParserServiceImpl implements SqlParserService {
 
     @Override
     public SqlParseResult parse(String sql) {
-        return parse(sql, true);
+        return parse(sql, null, true);
     }
 
     @Override
     public SqlParseResult parse(String sql, DbType dbType) {
-        return parse(sql, MetadataStatementParser.supports(dbType));
+        return parse(sql, dbType, MetadataStatementParser.supports(dbType));
     }
 
     @Override
@@ -68,7 +68,11 @@ class SqlParserServiceImpl implements SqlParserService {
                 && MetadataStatementParser.parse(sql).isPresent();
     }
 
-    private SqlParseResult parse(String sql, boolean metadataStatements) {
+    /**
+     * @param dbType the dialect the statement is admitted for, or {@code null} to re-read a
+     *               statement already admitted (no lexical check)
+     */
+    private SqlParseResult parse(String sql, DbType dbType, boolean metadataStatements) {
         if (sql == null || sql.isBlank()) {
             throw new InvalidSqlException(msg("error.sql_empty"));
         }
@@ -78,6 +82,12 @@ class SqlParserServiceImpl implements SqlParserService {
             if (metadata.isPresent()) {
                 return metadataResult(sql, metadata.get());
             }
+        }
+        // Everything past this point runs as submitted, so the server must read it the way
+        // JSqlParser does (see DialectSqlLexGuard). A metadata statement is exempt: it is
+        // re-rendered from its parsed form before it runs, never executed as written.
+        if (DialectSqlLexGuard.reject(sql, dbType)) {
+            throw new InvalidSqlException(msg(DialectSqlLexGuard.REASON_KEY));
         }
         var boundary = TransactionMarkerScanner.scan(sql);
         return switch (boundary.kind()) {
