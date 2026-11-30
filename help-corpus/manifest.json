@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "corpusVersion": "209d6f808214",
-  "generatedAt": "2026-11-30T13:06:42.081Z",
-  "sourceCommit": "1a3358cefa871ff8e98e797ed30a08d26ebfda3f",
+  "corpusVersion": "fbffb6c22ded",
+  "generatedAt": "2026-11-30T14:16:53.552Z",
+  "sourceCommit": "83016055382ab1acdf8afe3558b80bca0aacdd2d",
   "chunkCount": 617,
-  "sha256": "209d6f8082147acc5a15d1d0b10029164768b135fcfa2d062aa9df645e5370a3",
+  "sha256": "fbffb6c22dedfe334a505ce991dabed4f1dab81e693250dc1194b1452c87e120",
   "quickReferenceSha256": "2006608499b52b5406bba8db3000bdeeb47e71681f35947748099318a1cd9139",
   "sources": [
     {
@@ -85,7 +85,7 @@
       "url": "https://accessflow.io/connectors/mariadb/",
       "section": "Connectors",
       "chunks": 7,
-      "sha256": "10dc2c8fd004e12d65af0a18668c7bfb5fcd25cb71b4fd9d8efcefdab0f1c1fd"
+      "sha256": "a4825a3abd1eeb167ed945547e2cbdbba2fee7111906a0023c1b2af35ed38de4"
     },
     {
       "path": "website/connectors/mongodb/index.html",
@@ -101,7 +101,7 @@
       "url": "https://accessflow.io/connectors/mssql/",
       "section": "Connectors",
       "chunks": 8,
-      "sha256": "f6a92a832ba3d0114c330f0931a0e9a4dbe443a7d8912701a61c628576763bf4"
+      "sha256": "4ba880ea28a537a4672825989ddcbe0e66d7291c7d9f3d7a0de03e1f015c72b7"
     },
     {
       "path": "website/connectors/mysql/index.html",
@@ -109,7 +109,7 @@
       "url": "https://accessflow.io/connectors/mysql/",
       "section": "Connectors",
       "chunks": 7,
-      "sha256": "f63a6c1b891e26542433486295de6ea0e5455c740dc1b7da98e1dfd22c3c9271"
+      "sha256": "63a6ec1146257c8239ac4a776155830c2ed3a86b1a47579d54f766583ac20353"
     },
     {
       "path": "website/connectors/neo4j/index.html",
@@ -133,7 +133,7 @@
       "url": "https://accessflow.io/connectors/oracle/",
       "section": "Connectors",
       "chunks": 7,
-      "sha256": "7a4e244b7592dde43444574e3e164e94ea7edacd6b2d70e5a8be6e0fb94021d4"
+      "sha256": "4bbd1284227098b99637d23c6bffc51ccc99ad46568f622bb60eabe363515b51"
     },
     {
       "path": "website/connectors/postgresql/index.html",
@@ -141,7 +141,7 @@
       "url": "https://accessflow.io/connectors/postgresql/",
       "section": "Connectors",
       "chunks": 7,
-      "sha256": "9872a272f03d5462cdb43c3d9e94050aa21c28ec1263282df9777b7d2c54bb52"
+      "sha256": "bb3b2377e3550d4408d75a609a3ea28741337769b61226cf3ee95bb08984a916"
     },
     {
       "path": "website/connectors/redis/index.html",
