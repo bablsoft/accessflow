@@ -1887,9 +1887,20 @@ AccessFlow uses defense-in-depth against injection attacks:
 
    **MongoDB is the one engine plugin that accepts several statements (#1264).** Its parser — not JSqlParser — admits `;`-separated write statements, `bulkWrite` and multi-element JSON `update` / `delete` commands as one batch, under the same narrowing: only insert, update, replace and delete operations may be combined, and a read, a DDL operation or `findOneAndUpdate` inside a batch is rejected. Two things differ from the SQL envelope and are deliberate. A batch **without** an envelope is not atomic: it runs in order and stops at the first failure with the earlier operations applied, which is how MongoDB itself runs a script or a `bulkWrite`, and the failure message states which operation failed and how many completed before it. A batch **inside** `BEGIN; … COMMIT;` (or `session.startTransaction(); … session.commitTransaction();`) is one multi-document transaction, refused before any write on a standalone server that cannot provide one. A write option the engine does not honour (`collation`, `arrayFilters`, `hint`, `writeConcern`, `bypassDocumentValidation`, …) is rejected with HTTP 422 rather than dropped, so a write never runs differently from the text a reviewer approved. Every other engine plugin still rejects multi-statement input.
 
+   **MySQL and MariaDB metadata statements are parsed by a dedicated closed grammar (#1246).** `SHOW TABLES`, `SHOW COLUMNS`, `SHOW INDEX` / `SHOW KEYS`, `SHOW CREATE TABLE` and `DESCRIBE` have no usable JSqlParser syntax tree — most come back as an opaque token bag, the schema-qualified forms do not parse at all — so the table allow-list could not see what they name. `MetadataStatementParser` recognises them instead, on these two dialects only, and classifies them as reads. The defense is in how little it accepts and in what is executed:
+
+   - **The grammar is closed.** Five statement families, an optional `FULL`, an optional `LIKE 'pattern'` (a plain literal of letters, digits, `_`, `$`, `-`, `%` and `\`, bound as a parameter), a table as `tbl`, `db.tbl` or `tbl FROM db`. No comments (MySQL executes the body of `/*! … */`), no `WHERE` (it admits subqueries — a read past the allow-list), ASCII only with an explicit whitespace set (Unicode case folding must not manufacture a keyword), identifiers from a character whitelist. A qualified table followed by another `FROM db` is refused, because MySQL lets the trailing database override the qualifier and the gate would then authorize a different table than the server describes. Anything outside the grammar is refused exactly as it was before this feature — classified `OTHER` and answered 422, or a parse failure. The full grammar is in [docs/05-backend.md](05-backend.md#mysql--mariadb-metadata-statements-1246).
+   - **The submitted text is never executed.** The proxy prepares the statement re-rendered from the parsed form: identifiers re-quoted, the `LIKE` pattern bound. A difference between this parser and MySQL's lexer therefore cannot change what a recognised statement runs. As a backstop, on these dialects a statement whose first word — read the way the server reads it, inside an executable `/*! … */` comment included — is `SHOW`, `DESCRIBE` or `DESC`, and which is not on this path, is refused before a connection is taken.
+   - **Table statements are gated like `SELECT *`.** The named table goes through the allow-list and both deny-lists, and a column deny-list refuses the statement when it denies any column of that table, since a description shows all of them.
+   - **`SHOW TABLES` is filtered row by row** to the tables the submitter could name in a query — the same `AllowedTables` / `DeniedTables` matchers the gates use, so the listing shows only tables the reader could query — the #936 principle that what a user can see never disagrees with what they can query. It is not bounded by the schema browser, though: the browser shows the base tables of the datasource's own database, while a listing also shows views, and the tables of any other database the grant covers. With no grant to take the lists from, and no `QUERY_ADMIN`, the listing is refused rather than returned whole: execution does not re-verify a grant, so a revoked one must not widen what its former holder sees. Break-glass binds administrators to the grant here as it does everywhere.
+
+   What a read grant discloses through these statements is covered in [What metadata statements disclose](#what-metadata-statements-disclose-1246) below.
+
    **Writes hidden inside a query shape are refused, not reclassified.** JSqlParser models a statement by its outer shape, so `WITH d AS (DELETE FROM t RETURNING *) SELECT count(*) FROM d` is a `Select` and `SELECT * INTO new_t FROM t` is a plain select — classified `SELECT`, they would need only `can_read`, ride the auto-approve-reads paths, and execute on the `SELECT` path. `SqlParserServiceImpl` therefore walks every statement (`SqlStatementInspector`) and rejects with HTTP 422 (`error.sql_embedded_write_not_allowed`) any statement containing, at any depth: a data-modifying `WITH` item (`INSERT` / `UPDATE` / `DELETE … RETURNING`, also on an outer `INSERT` / `UPDATE` / `DELETE`), `SELECT … INTO <table>` (PostgreSQL, SQL Server `#temp`), an `INTO TEMP` table, or MySQL `INTO OUTFILE` / `INTO DUMPFILE` (a server-side file write when the pool account holds `FILE`). Rejection rather than reclassification keeps the permission model fail-closed: a statement that both reads and writes has no single capability that describes it, and the plain `INSERT` / `UPDATE` / `DELETE` / `CREATE TABLE … AS` it wraps can be submitted instead. The check sits in the one parser every relational path shares, so query submission, break-glass, request-group members, the access simulator, dry-run and `POST /sql-review/evaluate` all inherit it. If the walk itself fails on a `SELECT` / `INSERT` / `UPDATE` / `DELETE`, the statement is rejected (`error.sql_analysis_failed`, 422) rather than passed with an empty table set.
 
 2. **PreparedStatement only** — The proxy engine uses `PreparedStatement` exclusively for everything that executes. No string concatenation or interpolation is used to build queries. Transactional batches use one `PreparedStatement` per inner statement, never `Statement.execute()` of a stacked string, and `QueryExecutor.dryRun` refuses a transactional envelope outright rather than planning one, so no stacked string reaches a dialect planner either.
+
+   A MySQL / MariaDB metadata statement (above) is prepared as well: the text is generated from the parsed statement — identifiers quoted by `IdentifierQuoter`, as on the sample-data path — and the `LIKE` pattern is a bound parameter.
 
    There is exactly one carve-out, and it never executes anything: **the SQL Server dry-run plan read** (`SqlServerDryRunPlanner`, AF-762). `mssql-jdbc` returns no SHOWPLAN rows at all over the prepared/RPC path, so the plan query is issued as a plain `Statement` language batch. Four properties bound it: the statement text is the caller's own SQL, already JSqlParser-validated and allow-list-checked; nothing is concatenated into it; the planner refuses to run when the row-security rewrite produced binds, so no value is ever interpolated; and `SET SHOWPLAN_ALL ON` means SQL Server plans the statement rather than running it — for DDL and `SET` as much as for DML. All four are verified against a real SQL Server 2022 in `DefaultQueryExecutorMssqlIntegrationTest`, which asserts that an `UPDATE`/`DELETE` dry-run leaves every row untouched and that a `CREATE TABLE` / `DROP TABLE` dry-run changes no schema.
 
@@ -1904,6 +1915,38 @@ AccessFlow uses defense-in-depth against injection attacks:
 7. **Read-only connection for SELECT** — `Connection.setReadOnly(true)` is set for `SELECT` queries before execution, as a backstop if a misclassified statement ever reaches the executor (for example a `SELECT` approved before the check in (1) existed). The proxy runs with `autoCommit=true`, and pgjdbc's default `readOnlyMode=transaction` **ignores** `setReadOnly(true)` under autocommit, so every PostgreSQL pool (primary and read replicas, bundled or uploaded driver) is built with the driver property `readOnlyMode=always`: the session is then genuinely read-only and a write on the `SELECT` path fails with SQLSTATE `25006`. Side effects of that: on the `SELECT` path, PostgreSQL also refuses `SELECT … FOR UPDATE / FOR SHARE` and functions that write (`nextval`, `setval`, user functions that modify data). A `jdbc_url_override` that sets its own `readOnlyMode` query parameter wins over the pool property — do not set one. `DefaultQueryExecutorPostgresIntegrationTest` pins the behaviour against a real PostgreSQL. pgjdbc applies it with a separate `SET SESSION CHARACTERISTICS` round trip, so **behind a transaction-mode pooler (PgBouncer `pool_mode=transaction`, RDS Proxy) it is not guaranteed** — the next statement may run on a different server connection; point AccessFlow at the database directly or at a session-mode pool if you rely on this layer. On other engines the read-only flag is only as strong as the driver makes it (MySQL Connector/J propagates it to the server session by default; other drivers may treat it as a hint), so there the parser checks in (1) and (3) are the control.
 
 8. **Plaintext credentials never escape pool init** — The decrypted customer-database password is handed to HikariCP at pool creation and the local reference is dropped before `createPool` returns. The `QueryExecutor` never sees plaintext credentials; it acquires connections through `DatasourceConnectionPoolManager.resolve(...)`.
+
+---
+
+## What metadata statements disclose (#1246)
+
+On MySQL and MariaDB a `can_read` grant on a table also lets its holder run `DESCRIBE`, `SHOW COLUMNS`,
+`SHOW INDEX` and `SHOW CREATE TABLE` on it, and `SHOW TABLES` on any database. They are governed reads —
+gated, reviewed and audited like a `SELECT` — but what they return is the catalogue, not rows, and three
+of the usual protections have nothing to act on. Worth knowing before granting:
+
+- **`SHOW CREATE TABLE` returns the whole definition.** That includes the tables and columns its
+  foreign keys point at (which the schema browser hides when they fall outside the grant), a view's
+  `SELECT` body, the `AUTO_INCREMENT` counter, partition boundaries, and — for a `FEDERATED`, Spider or
+  CONNECT table — the `CONNECTION` string, which can embed remote credentials.
+- **`SHOW INDEX` returns index cardinality**, a whole-table statistic that row-level security does not
+  narrow.
+- **Row security and column masks do not apply.** No table row is read, and a mask matches a result
+  column by its label — applied here it would blank catalogue columns such as `Type` or `Key`. A column
+  *deny*-list does apply: a grant that denies any column of a table refuses every one of these
+  statements on it.
+- **SQL review rules are not evaluated** ([docs/19-sql-review.md §6](19-sql-review.md)). A
+  `protected_table` rule that forces review of `SELECT … FROM payroll` does not fire for
+  `DESCRIBE payroll`. To require approval for those, use a routing policy with a `referenced_tables`
+  condition, which sees the table either way.
+- **A `SHOW TABLES` listing is filtered to what the reader could query**, but it is not limited to
+  what the schema browser shows: it includes views, and the tables of any other database the grant
+  covers — under a grant with no allow-list, that is every database the datasource account can see,
+  system schemas included. A restricted `SHOW TABLES FROM x` also distinguishes a database that does
+  not exist (a server error) from one the reader may not see (an empty list).
+
+Where any of that matters, deny the table or the schema, or keep the grant to tables whose definitions
+are safe to read.
 
 ---
 

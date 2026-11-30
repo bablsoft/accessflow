@@ -51,6 +51,11 @@ class DefaultRowSecurityClassificationService implements RowSecurityClassificati
         if (engineCatalog.isEngineManaged(dbType)) {
             return classifyThroughEngine(datasourceId, dbType, sql, applicable);
         }
+        if (MetadataStatementParser.supports(dbType)
+                && MetadataStatementParser.parse(sql).isPresent()) {
+            // A metadata statement reads no table row, and execution never rewrites it (#1246).
+            return RowSecurityClassification.notApplicable(RELATIONAL_ENGINE_ID);
+        }
         return classifyRelational(sql, applicable);
     }
 

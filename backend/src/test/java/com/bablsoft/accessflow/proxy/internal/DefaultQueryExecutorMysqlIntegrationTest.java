@@ -13,9 +13,12 @@ import com.bablsoft.accessflow.core.internal.persistence.repo.DatasourceUserPerm
 import com.bablsoft.accessflow.core.internal.persistence.repo.OrganizationRepository;
 import com.bablsoft.accessflow.core.internal.persistence.repo.UserRepository;
 import com.bablsoft.accessflow.proxy.api.DatasourceConnectionPoolManager;
+import com.bablsoft.accessflow.core.api.QueryExecutionFailedException;
 import com.bablsoft.accessflow.core.api.QueryExecutionRequest;
+import com.bablsoft.accessflow.core.api.ResultColumn;
 import com.bablsoft.accessflow.proxy.api.QueryExecutor;
 import com.bablsoft.accessflow.core.api.SelectExecutionResult;
+import com.bablsoft.accessflow.core.api.TableAccessScope;
 import com.bablsoft.accessflow.core.api.UpdateExecutionResult;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
@@ -25,12 +28,15 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.context.ImportTestcontainers;
+import org.springframework.security.access.AccessDeniedException;
 import org.testcontainers.mysql.MySQLContainer;
 
 import java.sql.DriverManager;
+import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @SpringBootTest
 @ImportTestcontainers({TestcontainersConfig.class, MysqlDriverCacheTestcontainersConfig.class})
@@ -166,6 +172,225 @@ class DefaultQueryExecutorMysqlIntegrationTest {
         assertThat(row.get(0).toString()).contains("\"k\":");
         assertThat((String) row.get(1)).startsWith("base64:");
         assertThat(row.get(2)).isEqualTo(42);
+    }
+
+    // ---- metadata statements (#1246) ------------------------------------------------------------
+
+    @Test
+    void everyMetadataStatementFormRunsAgainstMysql() throws Exception {
+        seedCatalogue();
+        for (var sql : List.of("SHOW TABLES", "SHOW FULL TABLES IN customer LIKE 'ord%'",
+                "SHOW INDEX FROM customer.orders", "SHOW INDEXES FROM orders",
+                "SHOW KEYS FROM orders FROM customer", "SHOW CREATE TABLE customer.orders",
+                "SHOW COLUMNS FROM orders FROM customer", "SHOW FIELDS IN customer.orders",
+                "SHOW FULL COLUMNS FROM orders LIKE 'c%'", "DESCRIBE customer.orders;", "desc orders")) {
+            var result = (SelectExecutionResult) executor.execute(
+                    read(sql).withTableAccessScope(TableAccessScope.unrestricted()));
+
+            assertThat(result.rowCount()).as(sql).isPositive();
+            assertThat(result.effectiveSql()).as(sql).isNull();
+        }
+    }
+
+    @Test
+    void describeReturnsTheCatalogueAsPlainUnmaskedText() throws Exception {
+        seedCatalogue();
+        // A mask matches by bare column label; here it would blank the Type and Key columns.
+        var request = new QueryExecutionRequest(datasource.getId(), "DESCRIBE orders",
+                QueryType.SELECT, null, null, List.of("api_keys.key", "users.type"), List.of(),
+                List.of(), false, null);
+
+        var result = (SelectExecutionResult) executor.execute(request);
+
+        assertThat(result.columns()).extracting(ResultColumn::name)
+                .containsExactly("Field", "Type", "Null", "Key", "Default", "Extra");
+        assertThat(result.columns()).noneMatch(ResultColumn::restricted);
+        var status = result.rows().stream().filter(row -> "status".equals(row.get(0))).findFirst()
+                .orElseThrow();
+        assertThat(status.get(1)).isEqualTo("enum('new','paid')");
+        assertThat(status.get(3)).isEqualTo("MUL");
+        assertThat(status.get(4)).isEqualTo("new");
+    }
+
+    @Test
+    void identifiersKeepTheirCaseAndAreAlwaysQuoted() throws Exception {
+        seedCatalogue();
+
+        // Table names are case-sensitive on this server; lower-casing the name would miss it.
+        var mixedCase = (SelectExecutionResult) executor.execute(read("DESCRIBE `Order-Items`"));
+        assertThat(mixedCase.rows()).extracting(row -> row.get(0)).containsExactly("id", "order_id");
+
+        // Written bare, a reserved word is a syntax error on the server; rendered, it is a name.
+        var reserved = (SelectExecutionResult) executor.execute(read("SHOW CREATE TABLE select"));
+        assertThat((String) reserved.rows().getFirst().get(1)).startsWith("CREATE TABLE `select`");
+    }
+
+    @Test
+    void theLikePatternIsBoundAndNarrowsTheListing() throws Exception {
+        seedCatalogue();
+
+        var result = (SelectExecutionResult) executor.execute(read("SHOW TABLES LIKE 'ord%'")
+                .withTableAccessScope(TableAccessScope.unrestricted()));
+
+        assertThat(tableNames(result)).containsExactly("orders");
+    }
+
+    /** {@code _} is a wildcard in LIKE; escaped, it is a literal underscore — on the server too. */
+    @Test
+    void aLikePatternMayEscapeItsWildcards() throws Exception {
+        seedCatalogue();
+
+        var wildcard = (SelectExecutionResult) executor.execute(read("SHOW TABLES LIKE 'a_b'")
+                .withTableAccessScope(TableAccessScope.unrestricted()));
+        var escaped = (SelectExecutionResult) executor.execute(read("SHOW TABLES LIKE 'a\\_b'")
+                .withTableAccessScope(TableAccessScope.unrestricted()));
+
+        assertThat(tableNames(wildcard)).containsExactly("a_b", "axb");
+        assertThat(tableNames(escaped)).containsExactly("a_b");
+    }
+
+    @Test
+    void aListingWithoutAScopeIsRefused() throws Exception {
+        seedCatalogue();
+
+        assertThatThrownBy(() -> executor.execute(read("SHOW TABLES")))
+                .isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    void aRestrictedListingShowsOnlyWhatTheScopePermits() throws Exception {
+        seedCatalogue();
+        // customer.orders by its qualified name; rich by a bare entry, which resolves to the
+        // connection's own database — the one listed here.
+        var scope = new TableAccessScope(List.of(), List.of("customer.orders", "rich"), List.of(),
+                List.of());
+
+        var result = (SelectExecutionResult) executor.execute(read("SHOW TABLES")
+                .withTableAccessScope(scope));
+
+        assertThat(tableNames(result)).containsExactly("orders", "rich");
+        assertThat(result.truncated()).isFalse();
+    }
+
+    @Test
+    void aBareEntryDoesNotReachIntoAnotherDatabase() throws Exception {
+        seedCatalogue();
+        var scope = new TableAccessScope(List.of(), List.of("old_orders", "archive.old_invoices"),
+                List.of(), List.of());
+
+        var result = (SelectExecutionResult) executor.execute(read("SHOW TABLES FROM archive")
+                .withTableAccessScope(scope));
+
+        assertThat(tableNames(result)).containsExactly("old_invoices");
+    }
+
+    @Test
+    void anAllowedSchemaListsItsTablesAndADenialHidesOne() throws Exception {
+        seedCatalogue();
+        var scope = new TableAccessScope(List.of("customer"), List.of(), List.of(),
+                List.of("customer.salaries"));
+
+        var customer = (SelectExecutionResult) executor.execute(read("SHOW FULL TABLES FROM customer")
+                .withTableAccessScope(scope));
+        var archive = (SelectExecutionResult) executor.execute(read("SHOW TABLES FROM archive")
+                .withTableAccessScope(scope));
+
+        assertThat(tableNames(customer)).contains("orders", "Order-Items", "rich", "rich_view")
+                .doesNotContain("salaries");
+        assertThat(tableNames(archive)).isEmpty();
+    }
+
+    /** The cap of one must not be spent on the tables sorting ahead of the only visible one. */
+    @Test
+    void theRowCapCountsVisibleTablesOnly() throws Exception {
+        seedCatalogue();
+        var scope = new TableAccessScope(List.of(), List.of("customer.salaries"), List.of(), List.of());
+        var request = new QueryExecutionRequest(datasource.getId(), "SHOW TABLES", QueryType.SELECT,
+                1, null).withTableAccessScope(scope);
+
+        var result = (SelectExecutionResult) executor.execute(request);
+
+        assertThat(tableNames(result)).containsExactly("salaries");
+        assertThat(result.truncated()).isFalse();
+    }
+
+    @Test
+    void anUnrestrictedListingStillHonoursTheRowCap() throws Exception {
+        seedCatalogue();
+        var request = new QueryExecutionRequest(datasource.getId(), "SHOW TABLES", QueryType.SELECT,
+                2, null).withTableAccessScope(TableAccessScope.unrestricted());
+
+        var result = (SelectExecutionResult) executor.execute(request);
+
+        assertThat(result.rowCount()).isEqualTo(2);
+        assertThat(result.truncated()).isTrue();
+    }
+
+    @Test
+    void showCreateTableOnAViewReturnsItsDefinition() throws Exception {
+        seedCatalogue();
+
+        var result = (SelectExecutionResult) executor.execute(read("SHOW CREATE TABLE rich_view"));
+
+        assertThat(result.columns()).extracting(ResultColumn::name).contains("View", "Create View");
+    }
+
+    @Test
+    void aMissingTableSurfacesTheDatabaseError() throws Exception {
+        seedCatalogue();
+
+        assertThatThrownBy(() -> executor.execute(read("DESCRIBE no_such_table")))
+                .isInstanceOf(QueryExecutionFailedException.class);
+    }
+
+    @Test
+    void aMetadataStatementHasNoDryRun() {
+        var result = executor.dryRun(read("SHOW CREATE TABLE rich"));
+
+        assertThat(result.supported()).isFalse();
+        assertThat(result.unsupportedReason()).contains("SHOW");
+    }
+
+    private QueryExecutionRequest read(String sql) {
+        return new QueryExecutionRequest(datasource.getId(), sql, QueryType.SELECT, null, null);
+    }
+
+    private static List<Object> tableNames(SelectExecutionResult result) {
+        return result.rows().stream().map(row -> row.get(0)).toList();
+    }
+
+    /** The application account owns only {@code customer}; a second database needs root. */
+    private static void seedCatalogue() throws Exception {
+        try (var connection = DriverManager.getConnection(customerDb.getJdbcUrl(), "root",
+                customerDb.getPassword());
+             var statement = connection.createStatement()) {
+            statement.execute("CREATE DATABASE IF NOT EXISTS archive");
+            statement.execute("GRANT ALL ON archive.* TO 'customer_user'@'%'");
+            statement.execute("DROP VIEW IF EXISTS customer.rich_view");
+            statement.execute("DROP TABLE IF EXISTS customer.`Order-Items`, customer.orders, "
+                    + "customer.salaries, customer.`select`, customer.a_b, customer.axb, "
+                    + "archive.old_orders, archive.old_invoices");
+            statement.execute("""
+                    CREATE TABLE customer.orders (
+                        id     INT PRIMARY KEY,
+                        status ENUM('new','paid') NOT NULL DEFAULT 'new',
+                        card   VARCHAR(32) COMMENT 'PAN',
+                        KEY idx_status (status)
+                    )""");
+            statement.execute("""
+                    CREATE TABLE customer.`Order-Items` (
+                        id       INT PRIMARY KEY,
+                        order_id INT NOT NULL,
+                        CONSTRAINT fk_order FOREIGN KEY (order_id) REFERENCES customer.orders (id)
+                    )""");
+            statement.execute("CREATE TABLE customer.salaries (id INT PRIMARY KEY, amount DECIMAL(10,2))");
+            statement.execute("CREATE TABLE customer.`select` (id INT PRIMARY KEY)");
+            statement.execute("CREATE TABLE customer.a_b (id INT PRIMARY KEY)");
+            statement.execute("CREATE TABLE customer.axb (id INT PRIMARY KEY)");
+            statement.execute("CREATE TABLE archive.old_orders (id INT PRIMARY KEY)");
+            statement.execute("CREATE TABLE archive.old_invoices (id INT PRIMARY KEY)");
+            statement.execute("CREATE VIEW customer.rich_view AS SELECT qty FROM customer.rich");
+        }
     }
 
     private DatasourceEntity saveDatasource() {

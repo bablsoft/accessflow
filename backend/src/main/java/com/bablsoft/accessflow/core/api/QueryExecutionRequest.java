@@ -16,6 +16,11 @@ import java.util.UUID;
  * <p>{@code maxResultBytesOverride} (#942) is the reader's remaining data-budget byte allowance:
  * the proxy trims a SELECT result past it (the first row is always kept) and marks it truncated
  * with {@link SelectExecutionResult#TRUNCATED_DATA_BUDGET}. {@code null} leaves only the global cap.
+ *
+ * <p>{@code tableAccessScope} (#1246) is the submitter's table allow/deny lists, which the proxy
+ * needs only to narrow a catalogue listing ({@code SHOW TABLES}) — every other statement is gated
+ * on {@code referencedTables} before it gets here. {@code null} means no scope was established,
+ * and the proxy then refuses the listing rather than returning it unfiltered.
  */
 public record QueryExecutionRequest(
         UUID datasourceId,
@@ -30,7 +35,8 @@ public record QueryExecutionRequest(
         List<String> statements,
         List<SoftDeleteDirective> softDeleteDirectives,
         Set<String> referencedTables,
-        Long maxResultBytesOverride) {
+        Long maxResultBytesOverride,
+        TableAccessScope tableAccessScope) {
 
     public QueryExecutionRequest {
         Objects.requireNonNull(datasourceId, "datasourceId");
@@ -74,6 +80,22 @@ public record QueryExecutionRequest(
         }
     }
 
+    /**
+     * Pre-#1246 canonical shape, without a table access scope — kept so published engine plugins
+     * stay binary-compatible.
+     */
+    public QueryExecutionRequest(UUID datasourceId, String sql, QueryType queryType,
+                                 Integer maxRowsOverride, Duration statementTimeoutOverride,
+                                 List<String> restrictedColumns, List<ColumnMaskDirective> columnMasks,
+                                 List<RowSecurityDirective> rowSecurityPredicates,
+                                 boolean transactional, List<String> statements,
+                                 List<SoftDeleteDirective> softDeleteDirectives,
+                                 Set<String> referencedTables, Long maxResultBytesOverride) {
+        this(datasourceId, sql, queryType, maxRowsOverride, statementTimeoutOverride,
+                restrictedColumns, columnMasks, rowSecurityPredicates, transactional, statements,
+                softDeleteDirectives, referencedTables, maxResultBytesOverride, null);
+    }
+
     /** Backward-compatible constructor without a result-byte override (#942). */
     public QueryExecutionRequest(UUID datasourceId, String sql, QueryType queryType,
                                  Integer maxRowsOverride, Duration statementTimeoutOverride,
@@ -104,7 +126,15 @@ public record QueryExecutionRequest(
         }
         return new QueryExecutionRequest(datasourceId, sql, queryType, rows, statementTimeoutOverride,
                 restrictedColumns, columnMasks, rowSecurityPredicates, transactional, statements,
-                softDeleteDirectives, referencedTables, bytes);
+                softDeleteDirectives, referencedTables, bytes, tableAccessScope);
+    }
+
+    /** Returns a copy running under {@code scope} (#1246); {@code null} clears it. */
+    public QueryExecutionRequest withTableAccessScope(TableAccessScope scope) {
+        return new QueryExecutionRequest(datasourceId, sql, queryType, maxRowsOverride,
+                statementTimeoutOverride, restrictedColumns, columnMasks, rowSecurityPredicates,
+                transactional, statements, softDeleteDirectives, referencedTables,
+                maxResultBytesOverride, scope);
     }
 
     /** Backward-compatible constructor without referenced tables (defaults to unknown). */

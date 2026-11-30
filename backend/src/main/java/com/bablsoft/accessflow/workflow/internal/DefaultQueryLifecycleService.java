@@ -44,6 +44,7 @@ import com.bablsoft.accessflow.proxy.api.QueryExecutor;
 import com.bablsoft.accessflow.proxy.api.QueryParser;
 import com.bablsoft.accessflow.core.api.RowSecurityDirective;
 import com.bablsoft.accessflow.core.api.SelectExecutionResult;
+import com.bablsoft.accessflow.core.api.TableAccessScopeService;
 import com.bablsoft.accessflow.core.api.UnrewritableRowSecurityException;
 import com.bablsoft.accessflow.core.api.UpdateExecutionResult;
 import com.bablsoft.accessflow.workflow.api.QueryLifecycleService;
@@ -104,6 +105,7 @@ class DefaultQueryLifecycleService implements QueryLifecycleService {
     private final QueryCostEstimateService queryCostEstimateService;
     private final DataBudgetStatusService dataBudgetStatusService;
     private final DataBudgetUsageService dataBudgetUsageService;
+    private final TableAccessScopeService tableAccessScopeService;
 
     private String msg(String key) {
         return messageSource.getMessage(key, null, LocaleContextHolder.getLocale());
@@ -368,6 +370,15 @@ class DefaultQueryLifecycleService implements QueryLifecycleService {
                     query.datasourceId(), query.sqlText(), query.queryType(), rowLimitOverride,
                     null, restrictedColumns, columnMasks, rowSecurityPredicates, parsed.transactional(),
                     parsed.statements(), softDeletes, parsed.referencedTables());
+            if (query.queryType() == QueryType.SELECT && parsed.referencedTables().isEmpty()) {
+                // #1246: what a SHOW TABLES listing may show. A listing is a read that names no
+                // table — every other statement was gated on the tables it names — so only such a
+                // read needs a scope. Without one the proxy refuses the listing.
+                executionRequest = executionRequest.withTableAccessScope(tableAccessScopeService
+                        .resolve(query.submittedByUserId(), permission.orElse(null),
+                                successAction == AuditAction.QUERY_BREAK_GLASS_EXECUTED)
+                        .orElse(null));
+            }
             if (budget != null && budget.capped()) {
                 executionRequest = executionRequest.withAllowance(
                         budget.status().remainingRows(), budget.status().remainingBytes());

@@ -40,17 +40,17 @@ class DefaultQueryParserTest {
 
     @Test
     void routesRelationalToSqlParser() {
-        when(sqlParserService.parse("SELECT 1"))
+        when(sqlParserService.parse("SELECT 1", DbType.POSTGRESQL))
                 .thenReturn(new SqlParseResult(QueryType.SELECT, "SELECT 1"));
         var result = parser.parse("SELECT 1", DbType.POSTGRESQL);
         assertThat(result.type()).isEqualTo(QueryType.SELECT);
-        verify(sqlParserService).parse("SELECT 1");
+        verify(sqlParserService).parse("SELECT 1", DbType.POSTGRESQL);
         verify(engineCatalog, never()).engineFor(any());
     }
 
     @Test
     void recordsParseObservationWithDbTypeAndSuccessOutcome() {
-        when(sqlParserService.parse("SELECT 1"))
+        when(sqlParserService.parse("SELECT 1", DbType.POSTGRESQL))
                 .thenReturn(new SqlParseResult(QueryType.SELECT, "SELECT 1"));
 
         parser.parse("SELECT 1", DbType.POSTGRESQL);
@@ -63,7 +63,7 @@ class DefaultQueryParserTest {
 
     @Test
     void recordsFailureOutcomeWhenParserThrows() {
-        when(sqlParserService.parse("bad")).thenThrow(new IllegalStateException("parse failed"));
+        when(sqlParserService.parse("bad", DbType.POSTGRESQL)).thenThrow(new IllegalStateException("parse failed"));
 
         assertThatThrownBy(() -> parser.parse("bad", DbType.POSTGRESQL))
                 .isInstanceOf(IllegalStateException.class);
@@ -85,6 +85,19 @@ class DefaultQueryParserTest {
 
         assertThat(result.type()).isEqualTo(QueryType.SELECT);
         assertThat(result.referencedTables()).containsExactly("users");
+        verify(sqlParserService, never()).parse(anyString());
+        verify(sqlParserService, never()).parse(anyString(), any());
+    }
+
+    /** The dialect decides whether SHOW / DESCRIBE are read as metadata statements (#1246). */
+    @Test
+    void handsTheDialectToTheSqlParser() {
+        when(sqlParserService.parse("SHOW TABLES", DbType.MYSQL))
+                .thenReturn(new SqlParseResult(QueryType.SELECT, "SHOW TABLES"));
+
+        var result = parser.parse("SHOW TABLES", DbType.MYSQL);
+
+        assertThat(result.type()).isEqualTo(QueryType.SELECT);
         verify(sqlParserService, never()).parse(anyString());
     }
 }

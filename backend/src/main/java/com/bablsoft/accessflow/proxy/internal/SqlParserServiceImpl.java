@@ -1,6 +1,7 @@
 package com.bablsoft.accessflow.proxy.internal;
 
 import com.bablsoft.accessflow.core.api.ColumnReference;
+import com.bablsoft.accessflow.core.api.DbType;
 import com.bablsoft.accessflow.core.api.QueryShape;
 import com.bablsoft.accessflow.core.api.QueryType;
 import com.bablsoft.accessflow.core.api.InvalidSqlException;
@@ -53,8 +54,30 @@ class SqlParserServiceImpl implements SqlParserService {
 
     @Override
     public SqlParseResult parse(String sql) {
+        return parse(sql, true);
+    }
+
+    @Override
+    public SqlParseResult parse(String sql, DbType dbType) {
+        return parse(sql, MetadataStatementParser.supports(dbType));
+    }
+
+    @Override
+    public boolean isMetadataStatement(String sql, DbType dbType) {
+        return MetadataStatementParser.supports(dbType)
+                && MetadataStatementParser.parse(sql).isPresent();
+    }
+
+    private SqlParseResult parse(String sql, boolean metadataStatements) {
         if (sql == null || sql.isBlank()) {
             throw new InvalidSqlException(msg("error.sql_empty"));
+        }
+        if (metadataStatements) {
+            // Ahead of the envelope scan: DESCRIBE end would read as an unmatched COMMIT marker.
+            var metadata = MetadataStatementParser.parse(sql);
+            if (metadata.isPresent()) {
+                return metadataResult(sql, metadata.get());
+            }
         }
         var boundary = TransactionMarkerScanner.scan(sql);
         return switch (boundary.kind()) {
@@ -63,6 +86,18 @@ class SqlParserServiceImpl implements SqlParserService {
             case UNMATCHED_COMMIT -> throw new InvalidSqlException(msg("error.transaction_unmatched_commit"));
             case BOTH -> parseTransaction(sql, boundary);
         };
+    }
+
+    /**
+     * A metadata statement is a read (#1246). Describing a table references it and — through a
+     * wildcard — every column of it, so the allow-list, the deny-lists and a column deny-list all
+     * answer for it as they would for {@code SELECT *}. A listing references nothing: the proxy
+     * narrows it row by row when it runs. No shape applies, and none is left unanalyzed.
+     */
+    private static SqlParseResult metadataResult(String sql, MetadataStatement statement) {
+        return new SqlParseResult(QueryType.SELECT, false, List.of(sql),
+                statement.referencedTables(), false, false, statement.referencedColumns(), true,
+                Set.of(), true);
     }
 
     private SqlParseResult parseSingle(String sql) {

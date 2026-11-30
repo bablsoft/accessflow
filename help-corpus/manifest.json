@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "corpusVersion": "70b50ae4ab4f",
-  "generatedAt": "2026-11-30T08:34:03.766Z",
-  "sourceCommit": "613f16ab51ae2a5920a51262e617467d8e7d3e75",
+  "corpusVersion": "209d6f808214",
+  "generatedAt": "2026-11-30T13:06:42.081Z",
+  "sourceCommit": "1a3358cefa871ff8e98e797ed30a08d26ebfda3f",
   "chunkCount": 617,
-  "sha256": "70b50ae4ab4f4c9fae8b31f862f46d472ed85438328325da90a00ffb59673f20",
+  "sha256": "209d6f8082147acc5a15d1d0b10029164768b135fcfa2d062aa9df645e5370a3",
   "quickReferenceSha256": "2006608499b52b5406bba8db3000bdeeb47e71681f35947748099318a1cd9139",
   "sources": [
     {
@@ -85,7 +85,7 @@
       "url": "https://accessflow.io/connectors/mariadb/",
       "section": "Connectors",
       "chunks": 7,
-      "sha256": "097245c7d13e51063277f227912e3b74ac3f95e818e93940b65dbc4e78c0449e"
+      "sha256": "10dc2c8fd004e12d65af0a18668c7bfb5fcd25cb71b4fd9d8efcefdab0f1c1fd"
     },
     {
       "path": "website/connectors/mongodb/index.html",
@@ -109,7 +109,7 @@
       "url": "https://accessflow.io/connectors/mysql/",
       "section": "Connectors",
       "chunks": 7,
-      "sha256": "2bd98813f2e40c515aa7e7d64bdba69de19c46ed220efb99bd66051cd3d4b09a"
+      "sha256": "f63a6c1b891e26542433486295de6ea0e5455c740dc1b7da98e1dfd22c3c9271"
     },
     {
       "path": "website/connectors/neo4j/index.html",
@@ -221,7 +221,7 @@
       "url": "https://accessflow.io/docs/configuration/review-workflows/",
       "section": "Reference",
       "chunks": 26,
-      "sha256": "88541b03a4cd798b3c75980bdebda6a1ba07792738b9044f5cc3846d2483cef7"
+      "sha256": "e0e878447c50fb9418ec70c9174d132fe17b09c0385179fb89b6f8c5607b097c"
     },
     {
       "path": "website/docs/configuration/users-roles/index.html",

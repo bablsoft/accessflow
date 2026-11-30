@@ -20,8 +20,10 @@ import com.bablsoft.accessflow.proxy.internal.dryrun.AffectedRowCounter;
 import com.bablsoft.accessflow.proxy.internal.dryrun.DryRunPlanRequest;
 import com.bablsoft.accessflow.proxy.internal.dryrun.DryRunPlanner;
 import com.bablsoft.accessflow.proxy.internal.dryrun.DryRunPlannerRegistry;
+import com.bablsoft.accessflow.core.api.QueryExecutionFailedException;
 import com.bablsoft.accessflow.core.api.SampleTableRequest;
 import com.bablsoft.accessflow.core.api.SelectExecutionResult;
+import com.bablsoft.accessflow.core.api.TableAccessScope;
 import com.bablsoft.accessflow.core.api.UpdateExecutionResult;
 import io.micrometer.observation.Observation;
 import io.micrometer.observation.ObservationRegistry;
@@ -30,6 +32,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.MessageSource;
 import org.springframework.context.i18n.LocaleContextHolder;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 
 import java.sql.Connection;
@@ -39,6 +42,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.function.Predicate;
 
 @Service
 @RequiredArgsConstructor
@@ -116,6 +120,21 @@ class DefaultQueryExecutor implements QueryExecutor {
             resultCache.invalidateTables(request.datasourceId(), request.referencedTables());
             return result;
         }
+        if (MetadataStatementParser.supports(descriptor.dbType())) {
+            var metadata = MetadataStatementParser.parse(request.sql());
+            if (metadata.isPresent() && request.queryType() == QueryType.SELECT) {
+                observation.lowCardinalityKeyValue("cache", "off");
+                return executeMetadata(request, metadata.get(), descriptor.dbType(),
+                        effectiveMaxRows, effectiveTimeout, execProps, start);
+            }
+            // A statement the server would read as SHOW / DESCRIBE runs through executeMetadata
+            // or is refused: the path below would run the submitted text, unfiltered and without
+            // a table access scope. A backstop behind the parser, not a second parser.
+            if (metadata.isPresent() || MetadataStatementParser.startsLikeMetadata(request.sql())) {
+                throw new QueryExecutionFailedException(msg("error.query_type_not_supported"),
+                        null, null, 0, null);
+            }
+        }
         var rewrite = rowSecurityRewriter.rewrite(request.sql(), request.rowSecurityPredicates(),
                 request.softDeleteDirectives());
         String effectiveSql = effectiveSql(rewrite, request.sql());
@@ -164,6 +183,77 @@ class DefaultQueryExecutor implements QueryExecutor {
             log.debug("SQL execution failed for datasource {}: {}",
                     request.datasourceId(), ex.getMessage());
             throw sqlExceptionTranslator.translate(ex, effectiveTimeout, LocaleContextHolder.getLocale());
+        }
+    }
+
+    /**
+     * Runs a MySQL / MariaDB metadata statement (#1246). What is prepared is the statement
+     * re-rendered from its parsed form, never the submitted text. Row security and column masks do
+     * not apply — no table row is read, and a mask matches by bare column label, so one on
+     * {@code users.type} would blank the {@code Type} column of every {@code DESCRIBE} — and the
+     * result is never cached, since nothing invalidates a catalogue read.
+     *
+     * <p>A table listing is narrowed to the tables the request's {@link TableAccessScope} permits.
+     * The JDBC row cap is left off for a narrowed listing so the cap counts visible tables only;
+     * without a scope the listing is refused rather than returned whole.
+     */
+    private SelectExecutionResult executeMetadata(QueryExecutionRequest request,
+                                                  MetadataStatement metadata, DbType dbType,
+                                                  int effectiveMaxRows, Duration effectiveTimeout,
+                                                  ProxyPoolProperties.Execution execProps,
+                                                  Instant start) {
+        var scope = request.tableAccessScope();
+        if (metadata.listsTables() && scope == null) {
+            throw new AccessDeniedException(msg("error.permission.table_scope_unavailable"));
+        }
+        try (Connection connection = routingResolver.acquire(request.datasourceId(),
+                QueryType.SELECT)) {
+            connection.setReadOnly(true);
+            Predicate<List<Object>> visible = metadata.listsTables() && !scope.isUnrestricted()
+                    ? visibleTables(metadata, scope, currentDatabase(connection, effectiveTimeout))
+                    : null;
+            try (PreparedStatement statement = connection.prepareStatement(metadata.render())) {
+                statement.setQueryTimeout(toTimeoutSeconds(effectiveTimeout));
+                statement.setFetchSize(Math.min(effectiveMaxRows + 1, execProps.defaultFetchSize()));
+                bind(statement, metadata.binds());
+                if (visible == null) {
+                    statement.setMaxRows(effectiveMaxRows + 1);
+                }
+                try (var resultSet = statement.executeQuery()) {
+                    return rowMapper.materialize(resultSet, effectiveMaxRows,
+                            execProps.maxResultBytes(), dbType, durationSince(start), List.of(),
+                            List.of(), visible);
+                }
+            }
+        } catch (SQLException ex) {
+            log.debug("Metadata statement failed for datasource {}: {}",
+                    request.datasourceId(), ex.getMessage());
+            throw sqlExceptionTranslator.translate(ex, effectiveTimeout, LocaleContextHolder.getLocale());
+        }
+    }
+
+    /**
+     * Keeps a {@code SHOW TABLES} row when the reader could name that table in a query: qualified
+     * by the listed database, or bare when the listing is of the connection's own database — the
+     * only one an unqualified name resolves to. The database names are compared exactly, so a
+     * listing written in another case than the server reports never widens through a bare entry.
+     */
+    private static Predicate<List<Object>> visibleTables(MetadataStatement metadata,
+                                                         TableAccessScope scope,
+                                                         String currentDatabase) {
+        String listed = metadata.schema() != null ? metadata.schema() : currentDatabase;
+        boolean listsCurrent = listed != null && listed.equals(currentDatabase);
+        return row -> !row.isEmpty() && row.get(0) instanceof String table
+                && ((listed != null && scope.permits(listed + "." + table))
+                        || (listsCurrent && scope.permits(table)));
+    }
+
+    private String currentDatabase(Connection connection, Duration timeout) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement("SELECT DATABASE()")) {
+            statement.setQueryTimeout(toTimeoutSeconds(timeout));
+            try (var resultSet = statement.executeQuery()) {
+                return resultSet.next() ? resultSet.getString(1) : null;
+            }
         }
     }
 
@@ -221,6 +311,14 @@ class DefaultQueryExecutor implements QueryExecutor {
         if (engineCatalog.isEngineManaged(descriptor.dbType())) {
             return engineCatalog.engineFor(descriptor.dbType())
                     .dryRun(new QueryEngineDryRunRequest(request, descriptor, effectiveTimeout));
+        }
+
+        // A metadata statement has no plan, and EXPLAIN SHOW … is a syntax error on the server
+        // (#1246). Answered here, so a cost estimate records "unsupported" instead of a failure.
+        if (MetadataStatementParser.supports(descriptor.dbType())
+                && MetadataStatementParser.startsLikeMetadata(request.sql())) {
+            return QueryDryRunResult.unsupported(engineId,
+                    msg("error.dry_run.metadata_unsupported"));
         }
 
         DryRunPlanner planner = dryRunPlannerRegistry.forDbType(descriptor.dbType());

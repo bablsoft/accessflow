@@ -340,6 +340,32 @@ class DefaultMaskingPolicySimulationServiceTest {
                 .isEqualTo(1);
     }
 
+    /** Execution never masks a metadata result, so a mask on {@code x.type} must not claim to. */
+    @Test
+    void aMetadataStatementIsNeverEvaluated() {
+        corpus.add(new QueryCorpusRow(UUID.randomUUID(), orgId, datasourceId, "prod", DbType.MYSQL,
+                alice, "a@x.io", "Name", "DESCRIBE customers", QueryType.SELECT, QueryStatus.EXECUTED,
+                false, RiskLevel.LOW, 10, false, null, null, false, FROM));
+        stubColumns("Field", "Type");
+        when(maskingPolicyResolutionService.resolveWithDraft(any(), any(), any(), any()))
+                .thenReturn(List.of(mask("customers.type")));
+
+        var result = service.simulate(orgId, datasourceId, window(), draft());
+
+        assertThat(result.evaluatedCount()).isZero();
+        assertThat(result.changedCount()).isZero();
+    }
+
+    @Test
+    void theSameTextOnAnotherDialectIsEvaluatedLikeAnyStoredResult() {
+        corpus.add(new QueryCorpusRow(UUID.randomUUID(), orgId, datasourceId, "prod",
+                DbType.POSTGRESQL, alice, "a@x.io", "Name", "DESCRIBE customers", QueryType.SELECT,
+                QueryStatus.EXECUTED, false, RiskLevel.LOW, 10, false, null, null, false, FROM));
+
+        assertThat(service.simulate(orgId, datasourceId, window(), draft()).evaluatedCount())
+                .isEqualTo(1);
+    }
+
     @Test
     void anIdenticalMaskOnBothArmsIsNotAChange() {
         corpus.add(row(alice, "a@x.io"));

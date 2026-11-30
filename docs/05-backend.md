@@ -214,13 +214,13 @@ The proxy engine (`accessflow-proxy` module) is the heart of AccessFlow. It is t
 
 1. **Receive request** — `POST /api/v1/queries` hits the controller, which delegates to `QueryProxyService`.
 2. **Permission check** — Load `DatasourceUserPermission` for `(user, datasource)`. Verify `can_read` / `can_write` / `can_ddl` as appropriate. Reject with 403 if no permission record exists.
-3. **SQL parsing** — Parse SQL using `JSqlParser` via `SqlParserService` (`proxy/api/`). Determine `QueryType` (SELECT, INSERT, UPDATE, DELETE, DDL, OTHER). Reject unparseable SQL and stacked / multi-statement input with 422 (`InvalidSqlException` → `error: "INVALID_SQL"`). The one exception is a `BEGIN; … COMMIT;` envelope: when the parser detects leading `BEGIN`/`BEGIN WORK`/`BEGIN TRANSACTION`/`START TRANSACTION` and trailing `COMMIT`/`COMMIT WORK`/`COMMIT TRANSACTION`/`END` markers (lexically — JSqlParser 5.3 cannot itself parse `BEGIN` as a transaction-start), it strips them, re-parses the body, and requires every inner statement to be INSERT/UPDATE/DELETE. Mixing SELECT with DML, SELECT-only transactions, DDL inside the body, `ROLLBACK`/`SAVEPOINT`/nested `BEGIN`, unmatched markers, and an empty body are all rejected with distinct 422 messages. The parsed result records `transactional=true` and the list of inner statement texts so the executor can re-issue them under a single JDBC transaction.
+3. **SQL parsing** — Parse SQL using `JSqlParser` via `SqlParserService` (`proxy/api/`). Determine `QueryType` (SELECT, INSERT, UPDATE, DELETE, DDL, OTHER). On MySQL and MariaDB the metadata statements (`SHOW TABLES`, `SHOW COLUMNS`, `SHOW INDEX`, `SHOW CREATE TABLE`, `DESCRIBE`) are recognised by a dedicated closed-grammar parser ahead of JSqlParser and classified `SELECT` — see [MySQL / MariaDB metadata statements](#mysql--mariadb-metadata-statements-1246). Reject unparseable SQL and stacked / multi-statement input with 422 (`InvalidSqlException` → `error: "INVALID_SQL"`). The one exception is a `BEGIN; … COMMIT;` envelope: when the parser detects leading `BEGIN`/`BEGIN WORK`/`BEGIN TRANSACTION`/`START TRANSACTION` and trailing `COMMIT`/`COMMIT WORK`/`COMMIT TRANSACTION`/`END` markers (lexically — JSqlParser cannot itself parse `BEGIN` as a transaction-start), it strips them, re-parses the body, and requires every inner statement to be INSERT/UPDATE/DELETE. Mixing SELECT with DML, SELECT-only transactions, DDL inside the body, `ROLLBACK`/`SAVEPOINT`/nested `BEGIN`, unmatched markers, and an empty body are all rejected with distinct 422 messages. The parsed result records `transactional=true` and the list of inner statement texts so the executor can re-issue them under a single JDBC transaction.
 4. **Schema allow-list check** — If `allowed_schemas` or `allowed_tables` is set on the permission, the workflow service walks the parsed JSqlParser AST with `TablesNamesFinder`, collects every referenced table into `SqlParseResult.referencedTables`, and rejects with 403 if any referenced table sits outside the allow-list. Empty/null on both columns keeps the historical "all tables permitted" behaviour. See the [Schema / table allow-list enforcement](#schema--table-allow-list-enforcement) subsection below for the match algorithm and normalisation rules.
 5. **Review plan lookup** — Load the `ReviewPlan` assigned to the datasource. Determine whether AI review and/or human approval is required for this `QueryType`.
 6. **Fast path** — If neither AI nor human review is required (e.g. `auto_approve_reads=true` for a SELECT), skip to step 9.
 7. **AI analysis** — If `requires_ai_review=true`, publish `QuerySubmittedEvent`. The `AiAnalyzerService` picks it up asynchronously. Query status → `PENDING_AI`. When complete, status → `PENDING_REVIEW` (or `APPROVED` if no human review needed).
 8. **Human approval** — If `requires_human_approval=true`, status → `PENDING_REVIEW`. Notification Dispatcher sends alerts to reviewers. System waits for decisions. Once `min_approvals_required` is met (respecting `stage` ordering), status → `APPROVED`.
-9. **Execute** — Workflow orchestrator calls `QueryExecutor.execute(...)` (`proxy/api/`). The executor acquires a JDBC connection from the per-datasource pool, runs the SQL via `PreparedStatement` with `setQueryTimeout` and `setMaxRows(N+1)` (truncation detection), and dispatches by `QueryType`: `SELECT → executeQuery`, anything else → `executeLargeUpdate`. Returns a `SelectExecutionResult` (columns + rows + truncated flag) or `UpdateExecutionResult` (rows affected) — both carry `duration`. The orchestrator persists `rows_affected`, `execution_started_at`, `execution_completed_at`, `execution_duration_ms`, and `error_message` onto `query_requests`. On failure (AF-408), `error_message` holds the **verbatim driver message** (the underlying `SQLException` text, e.g. `ERROR: invalid input value for enum query_status: "PENDING"`) rather than the generic localized summary, so the detail page can surface the real cause to the submitter / reviewer; the same value is mirrored into the `QUERY_FAILED` audit metadata `error` field. The generic localized message and `sqlState` / `vendorCode` are still what the `QUERY_EXECUTION_FAILED` 422 `ProblemDetail` exposes — the raw driver text never leaks into an API error envelope.
+9. **Execute** — Workflow orchestrator calls `QueryExecutor.execute(...)` (`proxy/api/`). The executor acquires a JDBC connection from the per-datasource pool, runs the SQL via `PreparedStatement` with `setQueryTimeout` and `setMaxRows(N+1)` (truncation detection), and dispatches by `QueryType`: `SELECT → executeQuery`, anything else → `executeLargeUpdate` (a MySQL / MariaDB metadata statement is a `SELECT` that takes [its own path](#mysql--mariadb-metadata-statements-1246)). Returns a `SelectExecutionResult` (columns + rows + truncated flag) or `UpdateExecutionResult` (rows affected) — both carry `duration`. The orchestrator persists `rows_affected`, `execution_started_at`, `execution_completed_at`, `execution_duration_ms`, and `error_message` onto `query_requests`. On failure (AF-408), `error_message` holds the **verbatim driver message** (the underlying `SQLException` text, e.g. `ERROR: invalid input value for enum query_status: "PENDING"`) rather than the generic localized summary, so the detail page can surface the real cause to the submitter / reviewer; the same value is mirrored into the `QUERY_FAILED` audit metadata `error` field. The generic localized message and `sqlState` / `vendorCode` are still what the `QUERY_EXECUTION_FAILED` 422 `ProblemDetail` exposes — the raw driver text never leaks into an API error envelope.
 10. **Audit** — Every status transition publishes an `AuditEvent` (Spring Application Event) consumed by `AuditLogService` and written to `audit_log`.
 11. **Respond** — Status → `EXECUTED`. WebSocket event pushed to submitter. API returns execution metadata.
 
@@ -382,6 +382,146 @@ Two heap-protection guards on top of the row cap:
   lives at `backend/load-tests/concurrency-budget.js` (k6, manual — see its README).
 
 Out of scope for the executor itself (tracked separately): the workflow orchestrator that flips `QueryStatus` and writes execution metadata onto `query_requests`.
+
+### MySQL / MariaDB metadata statements (#1246)
+
+`SHOW TABLES`, `SHOW COLUMNS`, `SHOW INDEX` / `SHOW KEYS`, `SHOW CREATE TABLE` and `DESCRIBE` run as
+governed **reads** on `MYSQL` and `MARIADB` datasources. Every other dialect classifies the same text
+exactly as before (`OTHER`, rejected at submission with `422 INVALID_SQL`, or a parse failure).
+
+**Why a dedicated parser.** JSqlParser 5.4 has no usable syntax tree for most of these:
+`SHOW CREATE TABLE`, `SHOW KEYS` and `SHOW FULL COLUMNS` come back as an opaque `UnsupportedStatement`,
+`SHOW COLUMNS FROM db.t` and `SHOW INDEX FROM t FROM db` do not parse at all, and `TablesNamesFinder`
+throws on the `Show*` classes — so the allow-list could not see which table a statement names.
+`proxy/internal/MetadataStatementParser` (JDK-only) recognises them instead, ahead of JSqlParser and
+ahead of the `BEGIN … COMMIT` envelope scan (`DESCRIBE end` would otherwise read as an unmatched
+`COMMIT`). This is the documented exception to Security Rule 2 in `CLAUDE.md`.
+
+**The grammar is closed, and narrow on purpose.**
+
+```
+SHOW [FULL] TABLES [{FROM|IN} db] [LIKE 'pattern']
+SHOW [FULL] {COLUMNS|FIELDS} {FROM|IN} table [LIKE 'pattern']
+SHOW {INDEX|INDEXES|KEYS} {FROM|IN} table
+SHOW CREATE TABLE tbl | db.tbl
+{DESCRIBE|DESC} tbl | db.tbl
+
+table := db.tbl | tbl [{FROM|IN} db]
+```
+
+- **No comments of any kind.** MySQL executes the body of `/*! … */`, so a statement carrying a
+  comment is not recognised: it is classified as it was before this feature (`OTHER`, hence a 422).
+- **No `WHERE`.** It admits arbitrary expressions, subqueries included — a read past the allow-list.
+- **ASCII only**, keywords matched over explicit character ranges, whitespace limited to space, tab,
+  CR and LF. Unicode case folding must never turn `ſHOW` into a keyword, and a separator the server
+  and the gate would read differently is refused.
+- **Identifiers from a whitelist**: bare `[A-Za-z0-9_$]` (not all digits) or backtick-quoted with an
+  added `-`, up to 64 characters. The permission matchers strip quotes and brackets when they compare
+  names, so a blacklist would leave collisions.
+- **A qualified table followed by another `FROM db` is refused.** MySQL lets the trailing database
+  override the qualifier (`SHOW COLUMNS FROM a.t FROM b` describes `b.t`), so the gate and the server
+  would disagree about which table is named. `tbl FROM db` and `db.tbl` yield the same reference.
+- **The `LIKE` pattern is a plain literal**: 1–128 characters from letters, digits, `_`, `$`, `-`,
+  `%` and `\` — so `LIKE 'wp\_%'` works — in single quotes. A quote inside it, a space, a dot or any
+  other character is outside the grammar. The pattern is bound, never inlined.
+- **Small print.** At most 1024 characters; one optional trailing `;`; nothing but the dot between
+  the two names of `db.tbl`; and the words `FROM`, `IN`, `LIKE` and `WHERE` are names only when
+  backtick-quoted.
+- `EXTENDED`, `SHOW CREATE VIEW`, `SHOW DATABASES`, `DESC tbl col`, `EXPLAIN tbl` and every other
+  `SHOW` family are outside the grammar.
+
+A statement outside the grammar is refused with the message it always had — `422 INVALID_SQL`,
+"Query type is not supported" or a parse failure — so this list is where its author learns why.
+
+**What the gates see.** `SqlParserServiceImpl` turns a recognised statement into a `SqlParseResult` of
+type `SELECT` with `columnsAnalyzed` and `shapesAnalyzed` both true and no shape:
+
+| Statement | `referencedTables` | `referencedColumns` |
+|---|---|---|
+| `DESCRIBE`, `SHOW COLUMNS`, `SHOW INDEX`, `SHOW CREATE TABLE` | the table, lowercased (`db.t` or `t`) | a wildcard over that table |
+| `SHOW TABLES` | empty | empty |
+
+A table statement is therefore gated exactly like `SELECT * FROM t`: `can_read`, the allow-list, both
+deny-lists, and a column deny-list — a grant that denies any column of the table refuses the statement,
+because describing a table shows all of them. No gate has a metadata-specific branch. `auto_approve_reads`,
+routing conditions on referenced tables, the grant fast path, data budgets and per-table row limits
+all treat it as the read it is.
+
+**Dialect gate.** `SqlParserService.parse(sql, dbType)` recognises these statements for MySQL and
+MariaDB only; `DefaultQueryParser` — the entry point for submission, break-glass, dry-run, request
+groups, the access simulator, MCP and the schema-change gate — uses it, so other dialects are
+unaffected. The dialect-less `parse(sql)` always recognises them. It exists to re-read a statement
+that was already admitted for its datasource (the grant fast path, routing signals, the AI
+classification bump), where it must report the same tables: over an empty set, a table-scoped
+pre-approved grant would cover `SHOW KEYS FROM secret`. Its only other callers are the lifecycle
+module's synthesised `SELECT 1 FROM …` predicates, which can never match the grammar. It must never
+be used to admit a statement — that is what the dialect-aware overload is for.
+
+**Execution** (`DefaultQueryExecutor.executeMetadata`):
+
+- The proxy prepares the statement **re-rendered from the parsed form** (`MetadataStatement.render()`),
+  never the submitted text: identifiers re-quoted with backticks in their original case, the `LIKE`
+  pattern bound as a `?`. What runs is exactly what was authorized, whatever MySQL's lexer would have
+  made of the original.
+- Read-only connection, replica routing, statement timeout and the row cap apply as for any `SELECT`.
+- **No row-security rewrite** — no table row is read, and the rewriter would fail on the forms
+  JSqlParser cannot parse.
+- **No column masks or restricted columns.** A mask matches by bare column label, so one on
+  `users.type` would blank the `Type` column of every `DESCRIBE`.
+- **Never cached** — nothing invalidates a catalogue read.
+- `effective_sql` stays null: the rendering carries no policy content.
+- On these two dialects a statement that opens with `SHOW`, `DESCRIBE` or `DESC` and is not on this
+  path — not recognised, or not typed `SELECT` — is refused before a connection is taken. The check
+  reads the first word the server would see, looking inside a MySQL / MariaDB executable comment
+  (`/*! … */`, `/*M! … */`) rather than past it. It is a backstop behind the parser, not a second
+  parser.
+
+**`SHOW TABLES` is filtered, not refused.** A listing names no table, so it passes the submission
+gates; what it shows is narrowed when it runs. The request carries a `core.api.TableAccessScope` —
+the submitter's `allowed_schemas` / `allowed_tables` / `denied_schemas` / `denied_tables` — and a row
+is kept when the reader could name that table in a query: `scope.permits("db.table")`, or
+`scope.permits("table")` when the listed database is the connection's own (read with
+`SELECT DATABASE()`), the only database a bare name resolves to. `permits` is `AllowedTables` then
+`DeniedTables`, the gates' own matchers, so what is listed is what is queryable — the #936 rule the
+schema browser follows. The row filter runs before the row cap and the JDBC `setMaxRows` is left off
+for a filtered listing, so the cap, the truncation flag, the byte estimate and the data-budget charge
+all describe visible tables only.
+
+`core.api.TableAccessScopeService` decides the scope, for the two places that execute user SQL
+(`DefaultQueryLifecycleService`, `GroupExecutionService`). Both ask for one only when the statement
+is a `SELECT` whose `referencedTables` is empty — the only kind of read a listing can be — so an
+ordinary read costs nothing extra:
+
+| Situation | Scope |
+|---|---|
+| Break-glass | the grant's lists — administrators included; none if the grant is gone |
+| Submitter holds `QUERY_ADMIN` | unrestricted (an administrator is not bound by a grant at submission either) |
+| Grant present | the grant's lists |
+| No grant, not an administrator | none — the proxy refuses the listing (`error.permission.table_scope_unavailable`) |
+
+"No grant" is never "unrestricted": execution does not re-verify the grant, so one revoked between
+approval and a scheduled run must not widen what its former holder sees.
+
+**What does not apply.**
+
+- **Dry-run and the pre-flight estimate.** `EXPLAIN SHOW …` is a syntax error on the server, so
+  `QueryExecutor.dryRun` answers `supported=false` (`error.dry_run.metadata_unsupported`) without a
+  connection, and the estimate is recorded as unsupported rather than failed.
+- **SQL review.** The rules walk a JSqlParser tree these statements do not have;
+  `DefaultSqlReviewService` returns a clean result, and so does the custom-rule *Test against SQL*
+  endpoint for a `MYSQL` / `MARIADB` dialect. A `protected_table` rule therefore does not fire
+  on `DESCRIBE protected` — a routing condition on referenced tables still does.
+- **The policy simulator** classifies them as row-security `NOT_APPLICABLE` and leaves them out of a
+  masking simulation.
+- **Schema change sets.** They now classify `SELECT` on a MySQL / MariaDB target, so the authoring
+  gate refuses them (they were admitted as `OTHER` before, and failed at execution).
+
+**What a reader learns beyond the table.** `SHOW CREATE TABLE` returns the full definition: foreign-key
+targets (which the schema browser hides when they are outside the grant), a view's `SELECT` body, the
+`AUTO_INCREMENT` counter, and for a `FEDERATED` table its `CONNECTION` string. `SHOW INDEX` returns
+index cardinality, a whole-table statistic that row security does not narrow. A listing can also show
+more than the schema browser does — views, and tables of other databases the grant covers. See
+[docs/07-security.md → What metadata statements disclose](07-security.md#what-metadata-statements-disclose-1246).
 
 ### Break-glass / emergency access (AF-385)
 
@@ -711,10 +851,10 @@ exceeding it streams returns `413 CUSTOM_DRIVER_TOO_LARGE`.
 
 ### SQL Injection Prevention
 
-- JSqlParser validates all SQL before any execution path.
+- JSqlParser validates all SQL before any execution path. The one exception is the closed set of MySQL / MariaDB metadata statements, which JSqlParser cannot parse into a tree and which are recognised by `MetadataStatementParser` instead — [above](#mysql--mariadb-metadata-statements-1246).
 - A statement that writes from inside a query shape — a data-modifying `WITH` item at any depth, `SELECT … INTO` a table / temp table, MySQL `INTO OUTFILE` / `INTO DUMPFILE` — is rejected with 422 `error.sql_embedded_write_not_allowed`, never classified `SELECT`. See [docs/07-security.md → SQL Injection Prevention](07-security.md#sql-injection-prevention).
 - PostgreSQL pools set pgjdbc `readOnlyMode=always`, so `setReadOnly(true)` on the `SELECT` path is enforced under autocommit (pgjdbc's default `transaction` mode ignores it). Not guaranteed behind a transaction-mode pooler.
-- Proxy uses `PreparedStatement` exclusively for anything it executes — no string interpolation. The one carve-out is the non-executing SQL Server dry-run plan read (AF-762, below).
+- Proxy uses `PreparedStatement` exclusively for anything it executes — no string interpolation. The one carve-out is the non-executing SQL Server dry-run plan read (AF-762, below). A metadata statement is prepared too: its text is generated from the parsed form, with identifiers quoted by `IdentifierQuoter` and the `LIKE` pattern bound.
 - Schema/table allow-listing validated at the AST level (not string matching).
 - DDL blocked by default; requires explicit `can_ddl=true` permission.
 
@@ -1220,7 +1360,7 @@ The result is a `SelectExecutionResult` mapped to `SampleRowsResponse` for `GET 
    - **Relational** datasources: a per-`DbType` `DryRunPlanner` (`proxy/internal/dryrun/`) runs the dialect's non-executing EXPLAIN — PostgreSQL `EXPLAIN (FORMAT JSON)`, MySQL/MariaDB `EXPLAIN FORMAT=JSON`, Oracle `EXPLAIN PLAN FOR` + `PLAN_TABLE` (rows deleted in a `finally`), SQL Server `SET SHOWPLAN_ALL ON` — and maps it to a `QueryPlanNode` tree. `CUSTOM` JDBC has no planner and degrades gracefully.
    - **SQL Server forks on row security (AF-762).** SHOWPLAN is unreachable over `mssql-jdbc`'s prepared/RPC path — `executeQuery()` raises *"The statement did not return a result set"* and `execute()` + `getMoreResults()` yields `updateCount=-1` with zero rows, for `SHOWPLAN_XML` too. A plain `Statement` language batch is the only shape that returns a plan, so `SqlServerDryRunPlanner` uses one — the single non-constant-SQL `Statement` in the proxy (see [docs/07-security.md → SQL Injection Prevention](07-security.md#sql-injection-prevention)). A `Statement` cannot carry the positional binds `RowSecurityRewriter` emits for a policy value, and inlining them into the SQL text is not an option, so a dry-run whose rewrite produced binds degrades to `supported=false` with `error.dry_run.mssql_row_security_unsupported` instead of surfacing a driver error. Real execution is unaffected — it binds the same predicate through a `PreparedStatement` as always. Covered end-to-end by `DefaultQueryExecutorMssqlIntegrationTest` (amd64-only image, so the class is `@EnabledIfSystemProperty`-gated on `os.arch`).
    - **Engine-managed** datasources: delegates to `QueryEngine.dryRun(QueryEngineDryRunRequest)` (default SPI method returns *unsupported*; overridden by MongoDB `explain` queryPlanner, Couchbase / Neo4j `EXPLAIN`, Elasticsearch/OpenSearch `_validate/query?explain`, Snowflake `EXPLAIN USING TABULAR` (GlobalStats `bytesAssigned` → `estimatedBytesScanned`, per-operator partition pruning in the plan tree — AF-634), Databricks `EXPLAIN COST` via the Statement Execution API (optimized-plan `Statistics` → `estimatedBytesScanned`/`estimatedRows`, rawPlan-only — AF-634), and BigQuery via a **native dry-run job** — `JobConfiguration.dryRun=true`, validated and estimated server-side without running, reporting `totalBytesProcessed` as `estimatedBytesScanned` (AF-634). The engine applies its own row-security splice to the planned statement; deny-all short-circuits to a 0-row/0-byte estimate with zero warehouse calls; DDL degrades to *unsupported*). Redis, Cassandra/ScyllaDB, and DynamoDB inherit the default and degrade gracefully.
-4. **Graceful degradation.** A `QueryDryRunResult` with `supported=false` carries a localized `unsupportedReason` (`error.dry_run.unsupported`, resolved by the host service) — the engine has no plan concept, or the operation isn't explainable (INSERT/DDL on most engines). Two cases supply their own reason instead, which the host passes through verbatim: a SQL Server dry-run under row security (above), and a transactional `BEGIN; … COMMIT;` envelope — `DefaultQueryExecutor.dryRun` refuses it up front with `error.dry_run.transactional_unsupported`, mirroring the transactional branch `executeInternal` takes, because an envelope has no single statement to plan and must never reach a dialect planner as a stacked language batch (AF-762). An engine may supply its own reason the same way: a multi-operation MongoDB batch returns `error.mongo.batch_estimate_unsupported` (#1264), because a batch has no single plan.
+4. **Graceful degradation.** A `QueryDryRunResult` with `supported=false` carries a localized `unsupportedReason` (`error.dry_run.unsupported`, resolved by the host service) — the engine has no plan concept, or the operation isn't explainable (INSERT/DDL on most engines). Three cases supply their own reason instead, which the host passes through verbatim: a SQL Server dry-run under row security (above); a MySQL / MariaDB metadata statement (#1246), which has no plan and is answered with `error.dry_run.metadata_unsupported` before any planner or connection; and a transactional `BEGIN; … COMMIT;` envelope — `DefaultQueryExecutor.dryRun` refuses it up front with `error.dry_run.transactional_unsupported`, mirroring the transactional branch `executeInternal` takes, because an envelope has no single statement to plan and must never reach a dialect planner as a stacked language batch (AF-762). An engine may supply its own reason the same way: a multi-operation MongoDB batch returns `error.mongo.batch_estimate_unsupported` (#1264), because a batch has no single plan.
 
 `QueryDryRunResult.estimatedBytesScanned` (AF-634) carries a warehouse engine's native pre-flight scan estimate in raw bytes — the direct cost signal for bytes-billed warehouses — and is `null` for engines without one; it is serialized as `estimated_bytes_scanned` and rendered as its own line in the editor's dry-run panel. The statement-timeout cap reuses `ACCESSFLOW_PROXY_EXECUTION_STATEMENT_TIMEOUT`; there is no row cap (a dry-run returns no rows). The result is mapped to `QueryDryRunResponse` by the controller in the `security` module (which already depends on `proxy`, so it can host the `/queries/dry-run` endpoint and use `JwtClaims` without a module cycle — the same arrangement as the sample-rows endpoint).
 
@@ -2192,7 +2332,9 @@ in-process relational dialects only — `DefaultSqlReviewService.RELATIONAL_DIAL
 `POSTGRESQL, MYSQL, MARIADB, ORACLE, MSSQL, CUSTOM`. Any other `DbType` (every engine plugin,
 including one added later) returns `SqlReviewResult.notApplicable()` — `applicable: false`, zero
 findings — before the SQL is parsed or a ruleset is loaded. This is deliberately not fail-closed: an
-engine with no rule support must never make its queries harder to approve than they are today. The
+engine with no rule support must never make its queries harder to approve than they are today. On a
+covered dialect one kind of statement is still not evaluated: a MySQL / MariaDB metadata statement
+(#1246) has no syntax tree for a rule to walk and evaluates clean, also before a ruleset is loaded. The
 gate is an explicit allow-list rather than `QueryEngineCatalog.isEngineManaged()`, which reads the
 connector manifest and answers *false* for a type without one. Within the allow-list a rule may
 narrow itself with `SqlRule.appliesTo(DbType)` (default `true`, #1079); `SqlReviewEvaluator.evaluate(dbType, …)`

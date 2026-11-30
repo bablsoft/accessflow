@@ -61,7 +61,7 @@
         "articleSection": "Connectors",
         "inLanguage": "en",
         "datePublished": "2026-09-01",
-        "dateModified": "2026-09-15",
+        "dateModified": "2026-11-30",
         "url": "https://accessflow.io/connectors/mysql/",
         "mainEntityOfPage": "https://accessflow.io/connectors/mysql/",
         "image": "https://accessflow.io/og-image.png",
@@ -245,7 +245,7 @@
           </nav>
           <span class="eyebrow">Connector</span>
           <h1>MySQL access governance — every statement reviewed before it runs</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-09-15">15 September 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-11-30">30 November 2026</time></p>
           <p>AccessFlow governs MySQL as a full query proxy: your team connects to AccessFlow, not to the database, and every statement is parsed, checked against a schema allow-list, risk-scored, routed to an approver, and only then executed — under column masking, row-level security and a row cap. The pipeline itself — parse, risk-score, route, approve, execute, audit — is the same for every relational engine and is described in full on the <a href="/features/database-access-governance/">database access governance</a> page. What follows is what is specific to MySQL.</p>
           <dl class="engine-facts">
             <div><dt>Family</dt><dd>Relational</dd></div>
@@ -286,11 +286,13 @@ com.mysql.cj.jdbc.Driver</pre>
         <section class="docs-section scroll-pad" id="language">
           <h2>What AccessFlow parses</h2>
           <p>Statements are parsed before anything else happens, and the schema allow-list is checked against what the statement actually references rather than against its text — so a table name buried in a comment or a quoted literal cannot smuggle access past it. MySQL accepts backtick-quoted identifiers, which the parser reads as identifiers rather than strings.</p>
+          <p>Metadata statements are governed reads too. <code>SHOW TABLES</code>, <code>SHOW COLUMNS</code>, <code>SHOW INDEX</code>, <code>SHOW CREATE TABLE</code> and <code>DESCRIBE</code> need the same read grant as a query: the table they name has to be one your grant covers, the request enters the review plan a <code>SELECT</code> on that table would, and it lands in the audit log. A table listing shows only the tables you are allowed to query. What these statements return is a table's structure, not its rows, so masking and row-level security have nothing to act on, SQL review rules are not run against them, and they have no dry-run.</p>
         </section>
 
         <section class="docs-section scroll-pad" id="refuses">
           <h2>What it refuses</h2>
           <p>Multi-statement input is refused. That matters more on MySQL than most engines, because the driver has a connection flag that enables stacked queries — the classic SQL-injection amplifier — and AccessFlow simply never gives a submission the shape that would need it. The one exception is a <code>BEGIN; … COMMIT;</code> envelope wrapping a homogeneous write batch, which runs in a single transaction and rolls back as a unit.</p>
+          <p>The metadata statements are accepted in their plain forms only. A <code>WHERE</code> filter on a <code>SHOW</code> statement is turned away, because it can carry a subquery that reads a table outside your grant; narrow a listing with a simple <code>LIKE</code> pattern instead. <code>SHOW</code> commands that report on the server itself, such as its variables, grants or process list, are not run through AccessFlow.</p>
         </section>
 
         <section class="docs-section scroll-pad" id="row-security">

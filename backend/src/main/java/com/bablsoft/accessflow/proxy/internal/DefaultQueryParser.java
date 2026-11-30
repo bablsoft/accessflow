@@ -14,7 +14,8 @@ import org.springframework.stereotype.Service;
  * Engine-aware {@link QueryParser} that routes a submitted query to the parser for its
  * {@link DbType}: engine-managed types (non-RELATIONAL connector category) to the engine plugin
  * resolved from the {@link QueryEngineCatalog}, every relational dialect to the existing
- * JSqlParser-backed {@link SqlParserService}. The parse step is traced as
+ * JSqlParser-backed {@link SqlParserService} — with the dialect, so the MySQL / MariaDB metadata
+ * statements (#1246) are admitted for those two only. The parse step is traced as
  * {@code accessflow.query.parse} (AF-454).
  */
 @Service
@@ -33,7 +34,7 @@ class DefaultQueryParser implements QueryParser {
         try (Observation.Scope ignored = observation.openScope()) {
             SqlParseResult result = engineCatalog.isEngineManaged(dbType)
                     ? engineCatalog.engineFor(dbType).parse(query)
-                    : sqlParserService.parse(query);
+                    : sqlParserService.parse(query, dbType);
             observation.lowCardinalityKeyValue("outcome", "success");
             return result;
         } catch (RuntimeException ex) {

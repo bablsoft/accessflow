@@ -155,6 +155,11 @@ off for those engines, and no finding rows are written for them.
 The gate is an explicit allow-list in `DefaultSqlReviewService`, not "is this engine managed by a
 plugin" — a `DbType` without a connector manifest would otherwise be misclassified.
 
+One kind of statement on a covered dialect is still not evaluated: the **MySQL / MariaDB metadata
+statements** (`SHOW TABLES`, `SHOW COLUMNS`, `SHOW INDEX`, `SHOW CREATE TABLE`, `DESCRIBE` — #1246).
+They have no JSqlParser syntax tree for a rule to walk, so they evaluate **clean** (`applicable: true`,
+zero findings) before a ruleset is loaded. See §6.
+
 **Dialect-specific rules (#1079).** Inside the relational set a rule can narrow itself further
 through `SqlRule.appliesTo(DbType)` (default: every dialect). The evaluator skips a rule that does
 not apply to the datasource's engine exactly as if it were `OFF` — no finding, and the result is
@@ -372,6 +377,11 @@ Named so a reviewer does not have to ask:
 - **Re-analysis.** `POST /queries/{id}/reanalyze` re-runs the AI, not the rules; the findings
   recorded at submission stand.
 - **Engine plugins.** `applicable: false`, zero findings, never a block (§3).
+- **MySQL / MariaDB metadata statements (#1246).** Never evaluated, so no rule — `protected_table`
+  and custom rules included — produces a finding for `DESCRIBE payroll` or `SHOW CREATE TABLE
+  payroll`. They are still governed reads: the allow-list, the deny-lists and a column deny-list
+  gate them, and a routing policy with a `referenced_tables` condition sees the table and can
+  require approval.
 - **Routing `AUTO_REJECT`.** Still rejects; a block never overrides a rejection.
 
 ---

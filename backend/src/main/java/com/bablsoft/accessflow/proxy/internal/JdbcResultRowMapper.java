@@ -25,6 +25,7 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Predicate;
 
 @Component
 class JdbcResultRowMapper {
@@ -56,6 +57,20 @@ class JdbcResultRowMapper {
                                       Duration duration, List<String> restrictedColumns,
                                       List<ColumnMaskDirective> columnMasks)
             throws SQLException {
+        return materialize(rs, maxRows, maxResultBytes, dbType, duration, restrictedColumns,
+                columnMasks, null);
+    }
+
+    /**
+     * @param rowFilter keeps a row when it holds, or {@code null} to keep every row. A dropped row
+     *        is as if the database never returned it: it is tested before the row cap, so the cap,
+     *        the truncation flag and the byte estimate describe the kept rows only (#1246).
+     */
+    SelectExecutionResult materialize(ResultSet rs, int maxRows, long maxResultBytes, DbType dbType,
+                                      Duration duration, List<String> restrictedColumns,
+                                      List<ColumnMaskDirective> columnMasks,
+                                      Predicate<List<Object>> rowFilter)
+            throws SQLException {
         var metadata = rs.getMetaData();
         var resolver = ColumnMaskResolver.build(metadata, restrictedColumns, columnMasks);
         var columns = describeColumns(metadata, resolver);
@@ -64,12 +79,21 @@ class JdbcResultRowMapper {
         String truncatedReason = null;
         long estimatedBytes = 0;
         while (rs.next()) {
+            List<Object> row = null;
+            if (rowFilter != null) {
+                row = readRow(rs, metadata, dbType, resolver);
+                if (!rowFilter.test(row)) {
+                    continue;
+                }
+            }
             if (rows.size() >= maxRows) {
                 truncated = true;
                 truncatedReason = SelectExecutionResult.TRUNCATED_ROW_LIMIT;
                 break;
             }
-            var row = readRow(rs, metadata, dbType, resolver);
+            if (row == null) {
+                row = readRow(rs, metadata, dbType, resolver);
+            }
             estimatedBytes += ResultByteEstimator.estimateRow(row);
             // The first row is always kept, even when it alone exceeds the byte cap —
             // an empty-but-truncated result would be useless to the caller.

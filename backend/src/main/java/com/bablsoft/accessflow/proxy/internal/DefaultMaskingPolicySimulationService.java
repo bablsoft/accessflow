@@ -106,6 +106,12 @@ class DefaultMaskingPolicySimulationService implements MaskingPolicySimulationSe
                 return; // the cap+1 probe row: counted as truncation, never evaluated
             }
             seen++;
+            if (MetadataStatementParser.supports(row.dbType())
+                    && MetadataStatementParser.parse(row.sqlText()).isPresent()) {
+                // Execution never masks a metadata statement's result (#1246): its columns are
+                // catalogue labels such as Type or Key, which a mask would match by name alone.
+                return;
+            }
             var columnNames = resultColumnNames(row.id());
             if (columnNames.isEmpty()) {
                 // No stored result means no columns to compare. Skipping keeps evaluatedCount an

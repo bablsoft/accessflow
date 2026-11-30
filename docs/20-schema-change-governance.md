@@ -170,6 +170,10 @@ records which. What this buys and what it costs, stated plainly:
 - **Admitted that a strict gate would refuse:** `COMMENT ON`, `GRANT`,
   `REFRESH MATERIALIZED VIEW`. (`CREATE FUNCTION` is classified `DDL` by JSqlParser and would have
   passed either way.)
+- **Refused on MySQL / MariaDB targets since #1246:** `SHOW TABLES`, `SHOW COLUMNS`, `SHOW INDEX`,
+  `SHOW CREATE TABLE` and `DESCRIBE`. They are read by the proxy as `SELECT` there, so the gate
+  answers `422 SCHEMA_CHANGE_SET_STATEMENT_DML`. The forms JSqlParser could parse were admitted as
+  `OTHER` before and failed when the promotion ran; on every other dialect nothing changes.
 - **Admitted that is not schema-only:** `MERGE`, `UPSERT`, `CALL`, session settings in the
   `SET name = value` form, and — because JSqlParser 5 falls back to an *unsupported statement*
   rather than an error for a good deal of unrecognised text — some malformed input. The gate is "not DML", not "is DDL": a change set cannot smuggle a

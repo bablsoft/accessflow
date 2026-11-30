@@ -64,7 +64,7 @@
       "inLanguage": "en",
       "articleSection": "Configuration",
       "datePublished": "2026-08-03",
-      "dateModified": "2026-11-02",
+      "dateModified": "2026-11-30",
       "url": "https://accessflow.io/docs/configuration/review-workflows/",
       "mainEntityOfPage": "https://accessflow.io/docs/configuration/review-workflows/",
       "image": "https://accessflow.io/og-image.png",
@@ -275,7 +275,7 @@
           </nav>
           <span class="eyebrow">Documentation</span>
           <h1>Review workflows.</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-11-02">2 November 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-11-30">30 November 2026</time></p>
         </header>
 
 <section class="docs-section">
@@ -699,6 +699,15 @@ APPROVED → FAILED (execution error)</pre>
             lock). Every rule is
             derived from the parsed statement alone — AccessFlow never connects to your database to
             evaluate one.
+          </p>
+          <p>
+            <strong>One exception on MySQL and MariaDB.</strong> The metadata statements
+            <code>SHOW TABLES</code>, <code>SHOW COLUMNS</code>, <code>SHOW INDEX</code>,
+            <code>SHOW CREATE TABLE</code> and <code>DESCRIBE</code> are not checked by any rule, the
+            protected-table rule included: they return a table's structure, not its rows. If
+            describing a sensitive table should need a person, add a
+            <a href="#cfg-routing-policies">routing policy</a> that matches the table and requires
+            approval — a routing policy sees these statements like any other read.
           </p>
           <p>
             <strong>Three severities, per rule.</strong> Each rule runs at one of
