@@ -272,7 +272,7 @@ class DefaultSqlReviewCustomRuleServiceTest {
     @Test
     void testEvaluatesTheDraftAtItsDefaultSeverityAndPersistsNothing() {
         var sql = "UPDATE billing.invoices SET paid = true";
-        when(sqlParserService.parse(sql)).thenReturn(new SqlParseResult(QueryType.UPDATE, sql));
+        when(sqlParserService.parse(sql, DbType.POSTGRESQL)).thenReturn(new SqlParseResult(QueryType.UPDATE, sql));
 
         var result = service.test(command("custom_unbounded_update", NO_WHERE_UPDATE), sql, null);
 
@@ -288,7 +288,7 @@ class DefaultSqlReviewCustomRuleServiceTest {
     @Test
     void testRunsAnOffDraftAtWarnSoItsConditionCanStillBeChecked() {
         var sql = "UPDATE t SET a = 1";
-        when(sqlParserService.parse(sql)).thenReturn(new SqlParseResult(QueryType.UPDATE, sql));
+        when(sqlParserService.parse(sql, DbType.POSTGRESQL)).thenReturn(new SqlParseResult(QueryType.UPDATE, sql));
         var off = new SqlReviewCustomRuleCommand("custom_abc", "n", null, "m", SqlRuleCategory.PERFORMANCE,
                 SqlReviewSeverity.OFF, true, NO_WHERE_UPDATE);
 
@@ -299,9 +299,33 @@ class DefaultSqlReviewCustomRuleServiceTest {
     @Test
     void testOfANonMatchingStatementIsClean() {
         var sql = "UPDATE t SET a = 1 WHERE id = 2";
-        when(sqlParserService.parse(sql)).thenReturn(new SqlParseResult(QueryType.UPDATE, sql));
+        when(sqlParserService.parse(sql, DbType.POSTGRESQL)).thenReturn(new SqlParseResult(QueryType.UPDATE, sql));
 
-        assertThat(service.test(command("custom_abc", NO_WHERE_UPDATE), sql, DbType.MYSQL).findings()).isEmpty();
+        assertThat(service.test(command("custom_abc", NO_WHERE_UPDATE), sql, DbType.POSTGRESQL).findings())
+                .isEmpty();
+    }
+
+    /** The dialect the admin picked decides how the SQL is read, as it does in live evaluation. */
+    @Test
+    void testParsesWithTheChosenDialect() {
+        var sql = "UPDATE t SET a = 1";
+        when(sqlParserService.parse(sql, DbType.MARIADB)).thenReturn(new SqlParseResult(QueryType.UPDATE, sql));
+
+        assertThat(service.test(command("custom_abc", NO_WHERE_UPDATE), sql, DbType.MARIADB).findings())
+                .hasSize(1);
+        verify(sqlParserService).parse(sql, DbType.MARIADB);
+    }
+
+    /** SHOW / DESCRIBE have no syntax tree for a rule to walk (#1246). */
+    @Test
+    void testOfAMetadataStatementIsCleanWithoutParsing() {
+        when(sqlParserService.isMetadataStatement("DESCRIBE payroll", DbType.MYSQL)).thenReturn(true);
+
+        var result = service.test(command("custom_abc", NO_WHERE_UPDATE), "DESCRIBE payroll", DbType.MYSQL);
+
+        assertThat(result.applicable()).isTrue();
+        assertThat(result.findings()).isEmpty();
+        verify(sqlParserService, never()).parse(any(), any());
     }
 
     @Test

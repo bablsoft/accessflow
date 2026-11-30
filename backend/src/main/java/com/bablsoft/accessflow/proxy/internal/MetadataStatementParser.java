@@ -32,7 +32,9 @@ import java.util.Set;
  * {@code ſHOW} into a keyword), and identifiers from a whitelist of characters, because the gates
  * strip quotes and brackets when they compare names. A qualified table followed by another
  * {@code FROM db} is refused as well: MySQL lets the trailing database override the qualifier, so
- * the two would name different tables to the gate and to the server.
+ * the two would name different tables to the gate and to the server. The {@code LIKE} pattern is a
+ * plain literal — word characters, {@code -}, {@code %} and {@code \} — because it is bound as a
+ * parameter, never inlined, and a quote inside it would need the server's escaping rules to read.
  */
 final class MetadataStatementParser {
 
@@ -69,15 +71,17 @@ final class MetadataStatementParser {
     }
 
     /**
-     * Whether {@code sql} opens with {@code SHOW}, {@code DESCRIBE} or {@code DESC} once leading
-     * whitespace and comments are skipped — recognised or not. The executor uses it to keep such a
-     * statement off every path but the metadata one.
+     * Whether the first word of {@code sql}, as the server would read it, is {@code SHOW},
+     * {@code DESCRIBE} or {@code DESC} — recognised or not. Leading whitespace and comments are
+     * skipped, except that a MySQL / MariaDB executable comment ({@code /*! … *}{@code /},
+     * {@code /*M! … *}{@code /}) is read into rather than past: the server runs its body. The
+     * executor uses this to keep such a statement off every path but the metadata one.
      */
     static boolean startsLikeMetadata(String sql) {
         if (sql == null) {
             return false;
         }
-        int start = skipWhitespaceAndComments(sql);
+        int start = firstWordStart(sql);
         int end = start;
         while (end < sql.length() && isAsciiLetter(sql.charAt(end))) {
             end++;
@@ -85,14 +89,24 @@ final class MetadataStatementParser {
         return LEADING_KEYWORDS.contains(sql.substring(start, end).toUpperCase(Locale.ROOT));
     }
 
-    private static int skipWhitespaceAndComments(String sql) {
+    private static int firstWordStart(String sql) {
         int i = 0;
         int n = sql.length();
+        boolean insideExecutableComment = false;
         while (i < n) {
             char c = sql.charAt(i);
             if (Character.isWhitespace(c) || Character.isSpaceChar(c)) {
                 i++;
+            } else if (insideExecutableComment && sql.startsWith("*/", i)) {
+                insideExecutableComment = false;
+                i += 2;
             } else if (sql.startsWith("/*", i)) {
+                int body = executableCommentBody(sql, i);
+                if (body >= 0) {
+                    insideExecutableComment = true;
+                    i = body;
+                    continue;
+                }
                 int close = sql.indexOf("*/", i + 2);
                 if (close < 0) {
                     return n;
@@ -109,6 +123,26 @@ final class MetadataStatementParser {
             }
         }
         return n;
+    }
+
+    /**
+     * Where the body of the executable comment opening at {@code open} starts — past {@code /*!} or
+     * {@code /*M!} and its optional version number — or {@code -1} for an ordinary comment.
+     */
+    private static int executableCommentBody(String sql, int open) {
+        int i = open + 2;
+        int n = sql.length();
+        if (i < n && (sql.charAt(i) == 'M' || sql.charAt(i) == 'm')) {
+            i++;
+        }
+        if (i >= n || sql.charAt(i) != '!') {
+            return -1;
+        }
+        i++;
+        while (i < n && sql.charAt(i) >= '0' && sql.charAt(i) <= '9') {
+            i++;
+        }
+        return i;
     }
 
     private enum TokenType {
@@ -171,7 +205,8 @@ final class MetadataStatementParser {
         }
         for (int i = 0; i < body.length(); i++) {
             char c = body.charAt(i);
-            boolean allowed = isWordChar(c) || c == '-' || (!quotedIdentifier && c == '%');
+            boolean allowed = isWordChar(c) || c == '-'
+                    || (!quotedIdentifier && (c == '%' || c == '\\'));
             if (!allowed) {
                 return false;
             }

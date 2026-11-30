@@ -318,6 +318,16 @@ class DefaultQueryExecutorMetadataTest {
         verify(dataSource, never()).getConnection();
     }
 
+    /** The server would run the comment's body, so the guard reads the first word inside it. */
+    @Test
+    void aMetadataKeywordInsideAnExecutableCommentIsRefusedToo() throws SQLException {
+        assertThatThrownBy(() -> executor.execute(select("/*!50000 SHOW TABLES WHERE */ (SELECT 1)")))
+                .isInstanceOf(QueryExecutionFailedException.class)
+                .hasMessage("error.query_type_not_supported");
+
+        verify(dataSource, never()).getConnection();
+    }
+
     @Test
     void anotherDialectKeepsTheOrdinaryPath() throws SQLException {
         givenDatasource(DbType.POSTGRESQL);

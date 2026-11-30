@@ -235,6 +235,20 @@ class DefaultQueryExecutorMysqlIntegrationTest {
         assertThat(tableNames(result)).containsExactly("orders");
     }
 
+    /** {@code _} is a wildcard in LIKE; escaped, it is a literal underscore — on the server too. */
+    @Test
+    void aLikePatternMayEscapeItsWildcards() throws Exception {
+        seedCatalogue();
+
+        var wildcard = (SelectExecutionResult) executor.execute(read("SHOW TABLES LIKE 'a_b'")
+                .withTableAccessScope(TableAccessScope.unrestricted()));
+        var escaped = (SelectExecutionResult) executor.execute(read("SHOW TABLES LIKE 'a\\_b'")
+                .withTableAccessScope(TableAccessScope.unrestricted()));
+
+        assertThat(tableNames(wildcard)).containsExactly("a_b", "axb");
+        assertThat(tableNames(escaped)).containsExactly("a_b");
+    }
+
     @Test
     void aListingWithoutAScopeIsRefused() throws Exception {
         seedCatalogue();
@@ -354,7 +368,8 @@ class DefaultQueryExecutorMysqlIntegrationTest {
             statement.execute("GRANT ALL ON archive.* TO 'customer_user'@'%'");
             statement.execute("DROP VIEW IF EXISTS customer.rich_view");
             statement.execute("DROP TABLE IF EXISTS customer.`Order-Items`, customer.orders, "
-                    + "customer.salaries, customer.`select`, archive.old_orders, archive.old_invoices");
+                    + "customer.salaries, customer.`select`, customer.a_b, customer.axb, "
+                    + "archive.old_orders, archive.old_invoices");
             statement.execute("""
                     CREATE TABLE customer.orders (
                         id     INT PRIMARY KEY,
@@ -370,6 +385,8 @@ class DefaultQueryExecutorMysqlIntegrationTest {
                     )""");
             statement.execute("CREATE TABLE customer.salaries (id INT PRIMARY KEY, amount DECIMAL(10,2))");
             statement.execute("CREATE TABLE customer.`select` (id INT PRIMARY KEY)");
+            statement.execute("CREATE TABLE customer.a_b (id INT PRIMARY KEY)");
+            statement.execute("CREATE TABLE customer.axb (id INT PRIMARY KEY)");
             statement.execute("CREATE TABLE archive.old_orders (id INT PRIMARY KEY)");
             statement.execute("CREATE TABLE archive.old_invoices (id INT PRIMARY KEY)");
             statement.execute("CREATE VIEW customer.rich_view AS SELECT qty FROM customer.rich");

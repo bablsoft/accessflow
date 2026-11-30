@@ -33,6 +33,15 @@ class MetadataStatementParserTest {
                 .contains(new MetadataStatement(Kind.SHOW_TABLES, null, null, "tmp_2024-01", false));
     }
 
+    /** The pattern is bound, so an escaped wildcard needs no interpretation here. */
+    @Test
+    void aLikePatternMayEscapeItsWildcards() {
+        assertThat(MetadataStatementParser.parse("SHOW TABLES LIKE 'wp\\_%'"))
+                .contains(new MetadataStatement(Kind.SHOW_TABLES, null, null, "wp\\_%", false));
+        assertThat(MetadataStatementParser.parse("SHOW COLUMNS FROM t LIKE 'a\\'"))
+                .contains(new MetadataStatement(Kind.SHOW_COLUMNS, null, "t", "a\\", false));
+    }
+
     @Test
     void recognisesShowColumnsInEverySpelling() {
         var qualified = new MetadataStatement(Kind.SHOW_COLUMNS, "shop", "orders", null, false);
@@ -158,17 +167,17 @@ class MetadataStatementParserTest {
                 // identifiers
                 "DESCRIBE `a``b`", "DESCRIBE ``", "DESCRIBE `a.b`", "DESCRIBE `a*`", "DESCRIBE `a\"b`",
                 "DESCRIBE `a b`", "DESCRIBE `a", "DESCRIBE \"t\"", "DESCRIBE [t]", "DESCRIBE 't'",
-                "DESCRIBE 123", "DESCRIBE a.123", "DESCRIBE t@x", "DESCRIBE täble",
-                "DESCRIBE `täble`", "DESCRIBE " + "t".repeat(65), "DESCRIBE `" + "t".repeat(65) + "`",
+                "DESCRIBE 123", "DESCRIBE a.123", "DESCRIBE t@x", "DESCRIBE t\u00e4ble",
+                "DESCRIBE `t\u00e4ble`", "DESCRIBE " + "t".repeat(65), "DESCRIBE `" + "t".repeat(65) + "`",
                 "DESCRIBE from", "DESCRIBE IN", "DESCRIBE like", "DESCRIBE where",
                 "SHOW COLUMNS FROM t FROM where",
                 // whitespace the server and the gate would not agree on
-                "SHOW TABLES", "SHOW TABLES", "SHOW　TABLES", "SHOW\u000bTABLES",
-                "SHOW\fTABLES", "SHOW TABLES\0", "﻿SHOW TABLES", "SHOW​TABLES",
-                "SHOW TABLES ",
+                "SHOW\u00a0TABLES", "SHOW\u2003TABLES", "SHOW\u3000TABLES", "SHOW\u000bTABLES",
+                "SHOW\fTABLES", "SHOW TABLES\0", "\ufeffSHOW TABLES", "SHOW\u200bTABLES",
+                "SHOW TABLES\u2028",
                 // case folding must not manufacture a keyword
-                "ſHOW TABLES", "SHOW TABLEſ", "SHOW İNDEX FROM t", "SHOW KEYS FROM t",
-                "DEſC t", "ＳＨＯＷ TABLES",
+                "\u017fHOW TABLES", "SHOW TABLE\u017f", "SHOW \u0130NDEX FROM t", "SHOW \u212aEYS FROM t",
+                "DE\u017fC t", "\uff33\uff28\uff2f\uff37 TABLES",
                 // over the length cap
                 "SHOW TABLES" + " ".repeat(1024));
     }
@@ -181,8 +190,12 @@ class MetadataStatementParserTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"SHOW TABLES", "show databases", "  DESC t col", "\n\tDescribe x",
-            "/* c */ SHOW GRANTS", "-- c\nSHOW TABLES WHERE 1", "# c\ndesc t", " SHOW TABLES",
-            "SHOW", "/*!50000 SHOW TABLES */ SHOW TABLES"})
+            "/* c */ SHOW GRANTS", "-- c\nSHOW TABLES WHERE 1", "# c\ndesc t", "\u00a0SHOW TABLES",
+            "SHOW", "/*!50000 SHOW TABLES */ SHOW TABLES",
+            // the server runs the body of an executable comment, so its first word counts
+            "/*!50000 SHOW TABLES WHERE */ (SELECT 1)", "/*! DESC t */", "/*!*/ SHOW TABLES",
+            "/*!50000*/describe t", "/*M!100100 SHOW GRANTS */", "/*M! SHOW TABLES */",
+            "/* c */ /*!80000 SHOW TABLES */", "/*!50000 SHOW TABLES"})
     void aStatementOpeningWithAMetadataKeywordIsFlaggedEvenWhenNotRecognised(String sql) {
         assertThat(MetadataStatementParser.startsLikeMetadata(sql)).isTrue();
     }
@@ -190,7 +203,8 @@ class MetadataStatementParserTest {
     @ParameterizedTest
     @ValueSource(strings = {"", "SELECT 1", "SHOWTABLES", "DESCENDING", "EXPLAIN t",
             "SELECT 'SHOW TABLES'", "/* unterminated SHOW TABLES", "-- SHOW TABLES", "# DESC t",
-            "ſHOW TABLES"})
+            "\u017fHOW TABLES", "/*!50000 SELECT 1 */", "/*! */ SELECT 1", "/*!50000 */ (SELECT 1)",
+            "/* SHOW TABLES */ SELECT 1", "/*M SHOW TABLES */ SELECT 1", "/*", "/*!", "/*M"})
     void anythingElseIsNotFlagged(String sql) {
         assertThat(MetadataStatementParser.startsLikeMetadata(sql)).isFalse();
     }

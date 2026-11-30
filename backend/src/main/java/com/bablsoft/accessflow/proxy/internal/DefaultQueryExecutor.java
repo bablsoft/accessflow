@@ -127,8 +127,9 @@ class DefaultQueryExecutor implements QueryExecutor {
                 return executeMetadata(request, metadata.get(), descriptor.dbType(),
                         effectiveMaxRows, effectiveTimeout, execProps, start);
             }
-            // SHOW / DESCRIBE reach the database through executeMetadata or not at all: the path
-            // below would run the submitted text unfiltered, without a table access scope.
+            // A statement the server would read as SHOW / DESCRIBE runs through executeMetadata
+            // or is refused: the path below would run the submitted text, unfiltered and without
+            // a table access scope. A backstop behind the parser, not a second parser.
             if (metadata.isPresent() || MetadataStatementParser.startsLikeMetadata(request.sql())) {
                 throw new QueryExecutionFailedException(msg("error.query_type_not_supported"),
                         null, null, 0, null);

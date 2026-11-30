@@ -26,8 +26,9 @@ public interface SqlParserService {
      * {@code SHOW CREATE TABLE}, {@code DESCRIBE}): this overload reads them as
      * {@link com.bablsoft.accessflow.core.api.QueryType#SELECT} only for a dialect that has them,
      * so the same text keeps its previous classification everywhere else. The dialect-less
-     * overload always recognises them — it is for re-reading a statement that was already admitted
-     * for its datasource, and must then report the same tables this one did.
+     * overload always recognises them: it exists to re-read a statement that was already admitted
+     * for its datasource, where it must report the same tables this one did. Admit a statement —
+     * decide whether it may be submitted or run — with this overload, never with that one.
      *
      * @throws InvalidSqlException as {@link #parse(String)}
      */
