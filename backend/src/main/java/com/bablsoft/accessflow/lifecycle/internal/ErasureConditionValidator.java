@@ -49,8 +49,10 @@ class ErasureConditionValidator {
                   String rawWhere, String cronSchedule) {
         boolean hasStructured = conditions != null && !conditions.isEmpty();
         boolean hasRawWhere = rawWhere != null && !rawWhere.isBlank();
+        // An unknown datasource is surfaced elsewhere; don't over-reject here.
+        var dbType = datasourceLookupService.findById(datasourceId).map(d -> d.dbType());
 
-        if ((hasStructured || hasRawWhere) && !isSqlFamily(datasourceId)) {
+        if ((hasStructured || hasRawWhere) && dbType.map(t -> !SQL_FAMILY.contains(t)).orElse(false)) {
             throw new InvalidErasureConfigException(
                     InvalidErasureConfigException.Reason.UNSUPPORTED_DATASOURCE);
         }
@@ -61,8 +63,15 @@ class ErasureConditionValidator {
         }
         if (hasRawWhere) {
             var table = targetTable == null || targetTable.isBlank() ? "t" : targetTable;
+            var sql = "SELECT 1 FROM " + table + " WHERE " + rawWhere;
             try {
-                sqlParserService.parse("SELECT 1 FROM " + table + " WHERE " + rawWhere);
+                // The raw WHERE is inlined into the statement that runs, so it is admitted the way
+                // the executor will judge it: with the datasource's dialect when it is known.
+                if (dbType.isPresent()) {
+                    sqlParserService.parse(sql, dbType.get());
+                } else {
+                    sqlParserService.parse(sql);
+                }
             } catch (InvalidSqlException ex) {
                 throw new InvalidErasureConfigException(
                         InvalidErasureConfigException.Reason.INVALID_RAW_WHERE);
@@ -91,11 +100,5 @@ class ErasureConditionValidator {
             throw new InvalidErasureConfigException(
                     InvalidErasureConfigException.Reason.CONDITION_VALUE_ARITY);
         }
-    }
-
-    private boolean isSqlFamily(UUID datasourceId) {
-        return datasourceLookupService.findById(datasourceId)
-                .map(d -> SQL_FAMILY.contains(d.dbType()))
-                .orElse(true); // unknown datasource is surfaced elsewhere; don't over-reject here
     }
 }

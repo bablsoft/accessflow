@@ -24,7 +24,10 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -72,11 +75,38 @@ class ErasureConditionValidatorTest {
     @Test
     void rejectsUnparseableRawWhere() {
         datasourceType(DbType.POSTGRESQL);
-        when(sqlParserService.parse(anyString())).thenThrow(new InvalidSqlException("bad"));
+        when(sqlParserService.parse(anyString(), eq(DbType.POSTGRESQL)))
+                .thenThrow(new InvalidSqlException("bad"));
         assertThatThrownBy(() -> validator.validate(DS, "t", null, "!!!", null))
                 .isInstanceOf(InvalidErasureConfigException.class)
                 .extracting(e -> ((InvalidErasureConfigException) e).reason())
                 .isEqualTo(InvalidErasureConfigException.Reason.INVALID_RAW_WHERE);
+    }
+
+    /** The raw WHERE is inlined into what runs, so it is judged with the datasource's dialect. */
+    @Test
+    void validatesRawWhereWithTheDatasourceDialect() {
+        datasourceType(DbType.MYSQL);
+        when(sqlParserService.parse(anyString(), eq(DbType.MYSQL)))
+                .thenReturn(new SqlParseResult(QueryType.SELECT, "x"));
+
+        validator.validate(DS, "t", null, "a = 1", null);
+
+        verify(sqlParserService).parse("SELECT 1 FROM t WHERE a = 1", DbType.MYSQL);
+        verify(sqlParserService, never()).parse(anyString());
+    }
+
+    /** An unknown datasource is reported elsewhere; the raw WHERE still has to parse. */
+    @Test
+    void validatesRawWhereWithoutADialectWhenTheDatasourceIsUnknown() {
+        when(datasourceLookupService.findById(DS)).thenReturn(Optional.empty());
+        when(sqlParserService.parse(anyString())).thenThrow(new InvalidSqlException("bad"));
+
+        assertThatThrownBy(() -> validator.validate(DS, null, null, "!!!", null))
+                .isInstanceOf(InvalidErasureConfigException.class)
+                .extracting(e -> ((InvalidErasureConfigException) e).reason())
+                .isEqualTo(InvalidErasureConfigException.Reason.INVALID_RAW_WHERE);
+        verify(sqlParserService).parse("SELECT 1 FROM t WHERE !!!");
     }
 
     @Test
@@ -90,7 +120,8 @@ class ErasureConditionValidatorTest {
     @Test
     void acceptsValidSqlConfigAndCron() {
         datasourceType(DbType.POSTGRESQL);
-        when(sqlParserService.parse(anyString())).thenReturn(new SqlParseResult(QueryType.SELECT, "x"));
+        when(sqlParserService.parse(anyString(), eq(DbType.POSTGRESQL)))
+                .thenReturn(new SqlParseResult(QueryType.SELECT, "x"));
         var set = new ErasureConditionSet(List.of(
                 new ErasureCondition("status", RowSecurityOperator.EQUALS, List.of("x"), false)));
         assertThatCode(() -> validator.validate(DS, "t", set, "a = 1", "0 0 3 * * *"))
