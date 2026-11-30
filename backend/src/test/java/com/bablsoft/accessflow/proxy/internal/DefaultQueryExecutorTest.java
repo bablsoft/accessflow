@@ -675,6 +675,37 @@ class DefaultQueryExecutorTest {
     }
 
     @Test
+    void mongoTransactionalEnvelopeIsExecutedByTheEngineNotTheJdbcTransactionPath() {
+        // The engine-managed branch comes before the JDBC transactional one, so the MongoDB engine
+        // receives its own envelope (#1264) with the flag and the inner statements intact.
+        var mongoDescriptor = new DatasourceConnectionDescriptor(datasourceId, UUID.randomUUID(),
+                DbType.MONGODB, "h", 27017, "db", "u", "ENC", SslMode.DISABLE, 10, 2_000,
+                false, null, false, null, null, null, null, null, null, true);
+        when(lookupService.findById(datasourceId)).thenReturn(Optional.of(mongoDescriptor));
+        var engine = mock(com.bablsoft.accessflow.core.api.QueryEngine.class);
+        when(engineCatalog.isEngineManaged(DbType.MONGODB)).thenReturn(true);
+        when(engineCatalog.engineFor(DbType.MONGODB)).thenReturn(engine);
+        var expected = new UpdateExecutionResult(2, Duration.ZERO, java.util.Set.of());
+        when(engine.execute(org.mockito.ArgumentMatchers.any())).thenReturn(expected);
+        var statements = java.util.List.of("db.a.insertOne({ x: 1 })", "db.a.deleteOne({ x: 2 })");
+
+        var request = new QueryExecutionRequest(datasourceId,
+                "BEGIN; db.a.insertOne({ x: 1 }); db.a.deleteOne({ x: 2 }); COMMIT;",
+                QueryType.DELETE, null, null, java.util.List.of(), java.util.List.of(),
+                java.util.List.of(), true, statements, java.util.List.of());
+        var result = executor.execute(request);
+
+        assertThat(result).isSameAs(expected);
+        var captor = org.mockito.ArgumentCaptor.forClass(
+                com.bablsoft.accessflow.core.api.QueryEngineExecutionRequest.class);
+        verify(engine).execute(captor.capture());
+        assertThat(captor.getValue().request().transactional()).isTrue();
+        assertThat(captor.getValue().request().statements()).isEqualTo(statements);
+        // No JDBC connection is resolved for it.
+        org.mockito.Mockito.verifyNoInteractions(poolManager);
+    }
+
+    @Test
     void sampleTableRelationalBuildsQuotedSelectAndAppliesLimits() throws SQLException {
         var rs = emptyResultSet();
         when(statement.executeQuery()).thenReturn(rs);
@@ -789,8 +820,8 @@ class DefaultQueryExecutorTest {
     @Test
     void dryRunTransactionalGuardPreemptsEngineManagedEngines() throws SQLException {
         // The guard sits before the isEngineManaged branch on purpose: no engine plugin should be
-        // handed an envelope either. No engine parser produces transactional=true today, so this
-        // pins the ordering rather than a live path.
+        // handed an envelope to plan either. This is a live path since #1264 — the MongoDB engine
+        // reports transactional=true for a BEGIN … COMMIT envelope.
         var mongoDescriptor = new DatasourceConnectionDescriptor(datasourceId, UUID.randomUUID(),
                 DbType.MONGODB, "h", 27017, "db", "u", "ENC", SslMode.DISABLE, 10, 2_000,
                 false, null, false, null, null, null, null, null, null, true);
