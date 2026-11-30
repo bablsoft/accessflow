@@ -1887,7 +1887,7 @@ Identification and audit only — never an authorization input and not a routing
 - `400 VALIDATION_ERROR` — request body missing `datasource_id` or `sql`.
 - `403 FORBIDDEN` — caller has no active permission row for this datasource, the row is missing the capability matching the query type (`can_read` for SELECT, `can_write` for INSERT/UPDATE/DELETE, `can_ddl` for DDL), the SQL references a table outside the permission's `allowed_schemas` / `allowed_tables` allow-list (walked at the JSqlParser AST level; see [docs/05-backend.md → "Schema / table allow-list enforcement"](05-backend.md#schema--table-allow-list-enforcement)), or a table the permission's `denied_schemas` / `denied_tables` deny-list reaches (#939, `error.permission.table_denied` — a denial beats the allow-list), or a denied column (#935), or a query shape on the permission's `denied_shapes` (#940, `error.permission.shape_denied` — fails closed when the shape could not be analysed). Admins bypass this check.
 - `404 DATASOURCE_NOT_FOUND` — datasource does not exist in the caller's organization, or — for non-admin callers — the caller has no permission row for it.
-- `422 INVALID_SQL` — SQL did not parse, contained multiple statements without a `BEGIN/COMMIT` envelope, or classified as `OTHER`. The `detail` field carries the specific reason. On a MySQL or MariaDB datasource the metadata statements `SHOW TABLES`, `SHOW COLUMNS` / `SHOW FIELDS`, `SHOW INDEX` / `SHOW INDEXES` / `SHOW KEYS`, `SHOW CREATE TABLE` and `DESCRIBE` / `DESC` are accepted as `SELECT` (#1246) — with an optional `FULL` and `LIKE 'pattern'`, no `WHERE`, no comments; every other `SHOW` form, and all of them on any other engine, still classify `OTHER`. Distinct sub-cases include:
+- `422 INVALID_SQL` — SQL did not parse, contained multiple statements without a `BEGIN/COMMIT` envelope, or classified as `OTHER`. The `detail` field carries the specific reason. On a MySQL or MariaDB datasource the metadata statements `SHOW TABLES`, `SHOW COLUMNS` / `SHOW FIELDS`, `SHOW INDEX` / `SHOW INDEXES` / `SHOW KEYS`, `SHOW CREATE TABLE` and `DESCRIBE` / `DESC` are accepted as `SELECT` (#1246) — with an optional `FULL` and a plain `LIKE 'pattern'` (letters, digits, `_`, `$`, `-`, `%`, `\`), no `WHERE`, no comments; the full grammar is in [docs/05-backend.md](05-backend.md#mysql--mariadb-metadata-statements-1246). Every other `SHOW` form, and all of them on any other engine, are refused as before — classified `OTHER`, or a parse failure. Distinct sub-cases include:
   - mixed SELECT with INSERT/UPDATE/DELETE inside a transaction → "Transactions cannot mix SELECT with INSERT/UPDATE/DELETE; submit them as separate query requests";
   - SELECT-only transaction → "SELECT statements do not require a transaction";
   - DDL inside a transaction → "DDL statements are not allowed inside a transaction";
@@ -2449,7 +2449,7 @@ The dialect EXPLAIN is non-executing: PostgreSQL `EXPLAIN (FORMAT JSON)`, MySQL/
 }
 ```
 
-Redis, Cassandra/ScyllaDB, DynamoDB, and custom JDBC drivers degrade gracefully with `supported: false` and a localized `unsupported_reason`. Three further cases return the same envelope rather than an error (AF-762):
+Redis, Cassandra/ScyllaDB, DynamoDB, and custom JDBC drivers degrade gracefully with `supported: false` and a localized `unsupported_reason`. Four further cases return the same envelope rather than an error (AF-762):
 
 - **SQL Server under row security.** SHOWPLAN is only reachable over a plain `Statement`, which cannot carry the bound parameters a row-security policy contributes, so the plan is unavailable for that caller (`unsupported_reason` names row security as the cause). Real execution of the same query is unaffected.
 - **A transactional `BEGIN; … COMMIT;` envelope.** An envelope has no single statement to plan; it is refused before reaching any dialect planner.
@@ -2494,7 +2494,7 @@ Deterministic SQL review (epic #860): evaluates the SQL against the ruleset reso
 
 **Response 400:** `VALIDATION_ERROR` — missing `datasource_id`, blank `sql`, `sql` over 100 000 characters, or a body that does not deserialize (a non-UUID `datasource_id`).
 **Response 404:** `DATASOURCE_NOT_FOUND` — the datasource is missing, in another organization, or not visible to the caller.
-**Response 422:** `INVALID_SQL` — the SQL did not parse, or is a multi-statement input outside a `BEGIN … COMMIT` envelope. An unparseable query is a 422, never an empty (clean-looking) finding list.
+**Response 422:** `INVALID_SQL` — the SQL did not parse, or is a multi-statement input outside a `BEGIN … COMMIT` envelope. An unparseable query is a 422, never an empty (clean-looking) finding list. One kind of statement does return an empty list by design: a MySQL / MariaDB metadata statement (`SHOW TABLES`, `SHOW COLUMNS`, `SHOW INDEX`, `SHOW CREATE TABLE`, `DESCRIBE` — #1246) is valid SQL with no syntax tree for a rule to walk, so it answers `applicable: true` with no findings. The same holds for `POST /admin/sql-review-rules/test` with a `MYSQL` or `MARIADB` dialect.
 
 ### GET /sql-review/rules — Response 200 (#863)
 

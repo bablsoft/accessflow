@@ -286,13 +286,13 @@ com.mysql.cj.jdbc.Driver</pre>
         <section class="docs-section scroll-pad" id="language">
           <h2>What AccessFlow parses</h2>
           <p>Statements are parsed before anything else happens, and the schema allow-list is checked against what the statement actually references rather than against its text — so a table name buried in a comment or a quoted literal cannot smuggle access past it. MySQL accepts backtick-quoted identifiers, which the parser reads as identifiers rather than strings.</p>
-          <p>Schema lookups are governed reads too. <code>SHOW TABLES</code>, <code>SHOW COLUMNS</code>, <code>SHOW INDEX</code>, <code>SHOW CREATE TABLE</code> and <code>DESCRIBE</code> run like any other read: the table they name has to be one your grant covers, the request follows the same approval rules as a <code>SELECT</code> on it, and it lands in the audit log. A table listing shows only the tables you are allowed to query, so it never reveals more than the schema browser does.</p>
+          <p>Metadata statements are governed reads too. <code>SHOW TABLES</code>, <code>SHOW COLUMNS</code>, <code>SHOW INDEX</code>, <code>SHOW CREATE TABLE</code> and <code>DESCRIBE</code> need the same read grant as a query: the table they name has to be one your grant covers, the request enters the review plan a <code>SELECT</code> on that table would, and it lands in the audit log. A table listing shows only the tables you are allowed to query. What these statements return is a table's structure, not its rows, so masking and row-level security have nothing to act on, SQL review rules are not run against them, and they have no dry-run.</p>
         </section>
 
         <section class="docs-section scroll-pad" id="refuses">
           <h2>What it refuses</h2>
           <p>Multi-statement input is refused. That matters more on MySQL than most engines, because the driver has a connection flag that enables stacked queries — the classic SQL-injection amplifier — and AccessFlow simply never gives a submission the shape that would need it. The one exception is a <code>BEGIN; … COMMIT;</code> envelope wrapping a homogeneous write batch, which runs in a single transaction and rolls back as a unit.</p>
-          <p>The schema commands are accepted in their plain forms only. A <code>WHERE</code> filter on a <code>SHOW</code> statement is turned away, because it can carry a subquery that reads a table outside your grant; narrow a listing with <code>LIKE</code> instead. <code>SHOW</code> commands that report on the server itself, such as its variables, grants or process list, are not run through AccessFlow.</p>
+          <p>The metadata statements are accepted in their plain forms only. A <code>WHERE</code> filter on a <code>SHOW</code> statement is turned away, because it can carry a subquery that reads a table outside your grant; narrow a listing with a simple <code>LIKE</code> pattern instead. <code>SHOW</code> commands that report on the server itself, such as its variables, grants or process list, are not run through AccessFlow.</p>
         </section>
 
         <section class="docs-section scroll-pad" id="row-security">
