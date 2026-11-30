@@ -61,7 +61,7 @@
         "articleSection": "Connectors",
         "inLanguage": "en",
         "datePublished": "2026-09-01",
-        "dateModified": "2026-09-15",
+        "dateModified": "2026-11-30",
         "url": "https://accessflow.io/connectors/mongodb/",
         "mainEntityOfPage": "https://accessflow.io/connectors/mongodb/",
         "image": "https://accessflow.io/og-image.png",
@@ -200,6 +200,7 @@
             <p class="docs-toc-label">MongoDB</p>
             <a href="#connection">How AccessFlow connects</a>
             <a href="#language">What AccessFlow understands</a>
+            <a href="#batches">Batches and transactions</a>
             <a href="#refuses">What it refuses</a>
             <a href="#row-security">Row-level security and masking</a>
             <a href="#example">What the rewrite actually does</a>
@@ -246,7 +247,7 @@
           </nav>
           <span class="eyebrow">Connector</span>
           <h1>MongoDB access governance — every command reviewed before it runs</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-09-15">15 September 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-11-30">30 November 2026</time></p>
           <p>AccessFlow governs MongoDB through the same pipeline as a SQL database: a submitted command is parsed, classified, risk-scored by the AI analyzer, routed to an approver, and only then executed — with row-level security injected into the filter and fields masked on the way out. MongoDB is not a SQL database, so AccessFlow governs it through an AccessFlow engine the catalog installs on demand.</p>
           <dl class="engine-facts">
             <div><dt>Family</dt><dd>Document</dd></div>
@@ -273,20 +274,30 @@
 
         <section class="docs-section scroll-pad" id="language">
           <h2>What AccessFlow understands</h2>
-          <p>Both MongoDB query forms are accepted, auto-detected by their leading token. The <strong>shell</strong> form covers <code>db.users.find({…}).limit(10)</code>, <code>aggregate</code>, the insert, update, replace and delete families, <code>createIndex</code>, <code>createCollection</code>, <code>drop</code>, <code>distinct</code> and <code>countDocuments</code>. The <strong>JSON command</strong> form is the native command document — <code>{ "find": "users", "filter": {…} }</code> and its equivalents.</p>
+          <p>Both MongoDB query forms are accepted, auto-detected by their leading token. The <strong>shell</strong> form covers <code>db.users.find({…}).limit(10)</code>, <code>aggregate</code>, the insert, update, replace and delete families, <code>bulkWrite</code>, <code>createIndex</code>, <code>createCollection</code>, <code>drop</code>, <code>distinct</code> and <code>countDocuments</code>. The <strong>JSON command</strong> form is the native command document — <code>{ "find": "users", "filter": {…} }</code> and its equivalents.</p>
           <p>Arguments are read by a relaxed JSON parser that tolerates single quotes, unquoted keys, comments and trailing commas, and falls back to MongoDB's own lenient reader so shell constructors like <code>ObjectId(…)</code>, <code>ISODate(…)</code> and <code>NumberDecimal(…)</code> parse too — which matters because AI-drafted <code>insertMany</code> statements are full of them.</p>
           <p>Each operation maps onto the same query types the SQL engines use: find, aggregate, count and distinct are reads; the insert family is <code>INSERT</code>; update, replace and findAndModify are <code>UPDATE</code>; the delete family is <code>DELETE</code>; collection and index management is <code>DDL</code>. So the permission model, routing policies and approval chains apply completely unchanged.</p>
+        </section>
+
+        <section class="docs-section scroll-pad" id="batches">
+          <h2>Batches and transactions</h2>
+          <p>One request can carry several writes: statements separated by semicolons, a <code>bulkWrite</code>, or a JSON <code>update</code> or <code>delete</code> command with several entries. They are reviewed and approved together and run in the order written. Only inserts, updates, replaces and deletes can be combined; a read, an index change or a <code>findOneAndUpdate</code> inside a batch is refused. Statements have to be separated by semicolons — a line break alone is not enough — and comments (<code>//</code> and <code>/* … */</code>) are allowed.</p>
+          <p>A batch that mixes kinds is classified by its strongest write: one that contains a delete is a <code>DELETE</code>, so a policy written for deletes still sees it. The reverse does not hold. A policy that is stricter for inserts or updates than for deletes does not see them inside a batch classified as a delete.</p>
+          <p>As in MongoDB itself, a batch is not rolled back when one write fails. It stops there, and the error names the write that failed and says how many completed before it. A write that covers many documents, such as an <code>insertMany</code>, can itself fail part-way and leave some of them written — that is how MongoDB behaves, with or without AccessFlow — and the error says how many it is known to have written.</p>
+          <p>To make a batch all-or-nothing, wrap it in <code>BEGIN; … COMMIT;</code> — or <code>session.startTransaction(); … session.commitTransaction();</code> — and it runs as one transaction. That needs a replica set or a sharded cluster. On a standalone server the request fails when it runs, after it has been reviewed, and nothing is written. If the connection drops while the transaction is being committed, the error says the outcome is unknown rather than reporting a failure, because the changes may have been applied.</p>
+          <p><code>upsert: true</code> is honoured on updates and replaces. <code>ordered: false</code> is honoured on <code>insertMany</code> and <code>bulkWrite</code>: every write in that call is attempted even after one fails, and any statements after the call do not run.</p>
         </section>
 
         <section class="docs-section scroll-pad" id="refuses">
           <h2>What it refuses</h2>
           <p>Server-side JavaScript and write-exfiltration operators are rejected with HTTP 422 before execution: <code>$where</code>, <code>$function</code>, <code>$accumulator</code>, <code>$out</code> and <code>$merge</code>. The first three run arbitrary code inside the database; the last two write query output to another collection, which would route data around the audit trail entirely.</p>
           <p>The check runs against the parsed command tree, not the submitted text, so an operator nested deep inside an aggregation pipeline is found just as reliably as one at the top level. Any operation the parser does not recognise is refused rather than passed through.</p>
+          <p>The same rule covers the options of a write. AccessFlow applies <code>upsert</code> and <code>ordered</code>; any other option — <code>collation</code>, <code>arrayFilters</code>, <code>hint</code>, <code>writeConcern</code> and the like — is refused rather than quietly dropped. A missing collation changes which documents match, so running the write without it would run something other than what a reviewer approved.</p>
         </section>
 
         <section class="docs-section scroll-pad" id="row-security">
           <h2>Row-level security and masking</h2>
-          <p>A row-security policy becomes a filter fragment merged into the find, update or delete filter, or prepended to an aggregation pipeline as a <code>$match</code> stage. An <code>INSERT</code> into a collection carrying a policy is rejected outright — a write cannot be filtered into existence. A policy with an empty value list is a deny-all rather than a no-op, so a misconfigured policy denies rather than exposes.</p>
+          <p>A row-security policy becomes a filter fragment merged into the find, update or delete filter, or prepended to an aggregation pipeline as a <code>$match</code> stage. An <code>INSERT</code> into a collection carrying a policy is rejected outright — a write cannot be filtered into existence — and so is an upsert, which becomes an insert when nothing matches. In a batch, every write is checked before the first one runs, so one write that cannot be filtered stops the whole batch with nothing changed. A policy with an empty value list is a deny-all rather than a no-op, so a misconfigured policy denies rather than exposes.</p>
           <p>Result documents are flattened into the same tabular result shape the SQL engines produce — columns are the ordered union of top-level fields, with nested objects and arrays preserved — and masks are applied per value by the same masker every other engine uses. BSON scalars are normalised on the way out: an ObjectId becomes hex, a Decimal128 a decimal, a date an ISO string, binary base64.</p>
         </section>
 
@@ -321,6 +332,7 @@ db.orders.aggregate([{ $match: { region: "EU" } },
           <h2>Introspection, dry-run and cost estimates</h2>
           <p>MongoDB has no fixed schema, so introspection samples documents to infer it: databases become schemas, collections become tables, observed fields become columns, and <code>_id</code> is flagged as the primary key. That view feeds the ER diagram, editor autocomplete and the AI analyzer's prompt exactly as a relational schema would.</p>
           <p>A dry-run runs the command through MongoDB's own <code>explain</code> and returns the query planner's output without executing. On submission, an <code>UPDATE</code> or <code>DELETE</code> additionally gets an exact affected-document count via <code>countDocuments</code>, with the row-security filter applied — so a reviewer sees the real blast radius, not an estimate of the unfiltered statement.</p>
+          <p>A batch of several writes has no single plan, and each write changes what the next one matches, so a batch gets neither a dry-run nor a count. A single update or delete still gets both, including a <code>bulkWrite</code> that holds just one. A routing rule that escalates above a number of estimated rows therefore does not fire for a batch. A rule can instead match requests that have no estimate, and a batch run as a transaction can be matched directly.</p>
         </section>
 
         <section class="docs-section scroll-pad" id="text-to-query">
