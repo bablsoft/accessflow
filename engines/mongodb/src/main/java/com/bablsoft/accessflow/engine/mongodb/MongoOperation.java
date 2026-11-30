@@ -76,6 +76,16 @@ enum MongoOperation {
                 || queryType == QueryType.DELETE;
     }
 
+    /** Whether the operation may be one of several in a batch or transaction. */
+    boolean isBatchable() {
+        return isWrite() && this != FIND_ONE_AND_UPDATE;
+    }
+
+    /** The {@code db.collection.<name>(...)} method name, as users write it. */
+    String shellName() {
+        return shellName;
+    }
+
     static MongoOperation fromShell(String name) {
         return name == null ? null : BY_SHELL.get(name.toLowerCase(Locale.ROOT));
     }

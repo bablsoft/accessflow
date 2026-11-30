@@ -23,13 +23,17 @@ import java.util.UUID;
  * <ul>
  *   <li>find / count / distinct / update / delete → merged into the operation filter;</li>
  *   <li>aggregate → prepended as a {@code $match} stage;</li>
- *   <li>insert into a policied collection → rejected (HTTP 422), since an insert cannot be filtered;</li>
+ *   <li>insert or upsert into a policied collection → rejected (HTTP 422), since an insert cannot
+ *       be filtered;</li>
  *   <li>DDL → unaffected.</li>
  * </ul>
  */
 class MongoRowSecurityApplier {
 
     record Applied(MongoCommand command, Set<UUID> appliedPolicyIds) {
+    }
+
+    record AppliedBatch(MongoBatch batch, Set<UUID> appliedPolicyIds) {
     }
 
     private final EngineMessages messages;
@@ -51,9 +55,17 @@ class MongoRowSecurityApplier {
         }
         var rlsFilter = combine(fragments);
         var rewritten = switch (command.operation()) {
-            case FIND, COUNT_DOCUMENTS, DISTINCT, UPDATE_ONE, UPDATE_MANY, REPLACE_ONE,
-                    FIND_ONE_AND_UPDATE, DELETE_ONE, DELETE_MANY ->
+            case FIND, COUNT_DOCUMENTS, DISTINCT, DELETE_ONE, DELETE_MANY ->
                     command.withFilter(and(command.filter(), rlsFilter));
+            case UPDATE_ONE, UPDATE_MANY, REPLACE_ONE, FIND_ONE_AND_UPDATE -> {
+                if (command.isUpsert()) {
+                    // An upsert that matches nothing inserts, and an insert cannot be filtered.
+                    throw new UnrewritableRowSecurityException(
+                            messages.get("error.row_security_mongo_upsert_unsupported",
+                                    command.collection()));
+                }
+                yield command.withFilter(and(command.filter(), rlsFilter));
+            }
             case AGGREGATE -> command.withPipeline(prependMatch(command.pipeline(), rlsFilter));
             case INSERT_ONE, INSERT_MANY -> throw new UnrewritableRowSecurityException(
                     messages.get("error.row_security_mongo_insert_unsupported",
@@ -61,6 +73,49 @@ class MongoRowSecurityApplier {
             case CREATE_COLLECTION, CREATE_INDEX, DROP_COLLECTION, DROP_INDEX -> command;
         };
         return new Applied(rewritten, policyIds);
+    }
+
+    /**
+     * Rewrite every operation of a batch. The whole batch is rewritten before any of it runs, so an
+     * operation that cannot be filtered rejects the submission with nothing written.
+     */
+    AppliedBatch applyAll(MongoBatch batch, List<RowSecurityDirective> directives) {
+        var policyIds = new LinkedHashSet<UUID>();
+        var rewritten = batch.map(command -> {
+            var applied = apply(command, directives);
+            policyIds.addAll(applied.appliedPolicyIds());
+            return applied.command();
+        });
+        return new AppliedBatch(rewritten, policyIds);
+    }
+
+    /**
+     * Classify a batch from its operations' verdicts: one operation that fails closed rejects the
+     * batch, and it denies everything only when no operation would run filtered.
+     */
+    RowSecurityClassification classify(String engineId, MongoBatch batch,
+                                       List<RowSecurityDirective> directives) {
+        var policyIds = new LinkedHashSet<UUID>();
+        boolean filtered = false;
+        boolean denied = false;
+        for (var command : batch.operations()) {
+            var verdict = classify(engineId, command, directives);
+            switch (verdict.outcome()) {
+                case FAIL_CLOSED -> {
+                    return verdict;
+                }
+                case APPLIED -> filtered = true;
+                case DENY_ALL -> denied = true;
+                default -> { /* not applicable to this operation */ }
+            }
+            policyIds.addAll(verdict.appliedPolicyIds());
+        }
+        if (filtered) {
+            return RowSecurityClassification.applied(engineId, policyIds);
+        }
+        return denied
+                ? RowSecurityClassification.denyAll(engineId, policyIds)
+                : RowSecurityClassification.notApplicable(engineId);
     }
 
     /** The directives whose {@code tableRef} targets this command's collection. */

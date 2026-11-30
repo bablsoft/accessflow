@@ -2,11 +2,11 @@ package com.bablsoft.accessflow.engine.mongodb;
 
 import com.bablsoft.accessflow.core.api.EngineMessages;
 import com.bablsoft.accessflow.core.api.InvalidSqlException;
-import com.bablsoft.accessflow.core.api.QueryType;
 import com.bablsoft.accessflow.core.api.SqlParseResult;
 import org.bson.Document;
 
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -14,15 +14,44 @@ import java.util.Set;
 /**
  * Parses and validates a submitted MongoDB query in either supported form — the mongo-shell method
  * chain ({@code db.users.find({ age: { $gt: 21 } }).limit(10)}) or the native JSON command document
- * ({@code { "find": "users", "filter": { ... } }}) — into an engine-neutral {@link MongoCommand}.
- * The form is auto-detected: a query that begins with {@code db.} is shell, one that begins with
- * <code>{</code> is a command document. Anything else, a multi-statement input, an unsupported
- * operation, or a forbidden operator ({@code $where}/{@code $function}/{@code $out}/{@code $merge})
- * is rejected with {@link InvalidSqlException} (HTTP 422), matching the SQL engine.
+ * ({@code { "find": "users", "filter": { ... } }}) — into a {@link MongoBatch}. The form is
+ * auto-detected per statement: one that begins with {@code db.} is shell, one that begins with
+ * <code>{</code> is a command document.
+ *
+ * <p>A submission is usually one statement. Several write statements separated by {@code ;}, a
+ * {@code db.c.bulkWrite([...])}, and a JSON {@code update}/{@code delete} command with several
+ * elements all become a batch, and a {@code BEGIN; … COMMIT;} (or
+ * {@code session.startTransaction(); … session.commitTransaction();}) envelope marks the batch as
+ * one transaction. Comments are stripped first.
+ *
+ * <p>Anything else, an unsupported operation, a write option the engine does not honour, or a
+ * forbidden operator ({@code $where}/{@code $function}/{@code $out}/{@code $merge}) is rejected
+ * with {@link InvalidSqlException} (HTTP 422), matching the SQL engine. Nothing is ever dropped
+ * silently from a write: what runs is what a reviewer read.
  */
 class MongoQueryParser {
 
     private static final Set<String> READ_MODIFIERS = Set.of("limit", "skip", "sort");
+    private static final String BULK_WRITE = "bulkWrite";
+    private static final String UPSERT = "upsert";
+    private static final String ORDERED = "ordered";
+    private static final String ARG_REQUIRED = "error.mongo.argument_required";
+    private static final String UNSUPPORTED_OPTION = "error.mongo.unsupported_option";
+
+    /** The operations a {@code bulkWrite} array may contain — MongoDB's own list. */
+    private static final Set<MongoOperation> BULK_OPERATIONS = EnumSet.of(
+            MongoOperation.INSERT_ONE, MongoOperation.UPDATE_ONE, MongoOperation.UPDATE_MANY,
+            MongoOperation.REPLACE_ONE, MongoOperation.DELETE_ONE, MongoOperation.DELETE_MANY);
+
+    /** DBRef fields: the only {@code $}-prefixed keys a replacement document may carry. */
+    private static final Set<String> REPLACEMENT_DOLLAR_KEYS = Set.of("$db", "$ref", "$id");
+
+    private static final Set<String> BEGIN_MARKERS = Set.of("begin", "begin transaction",
+            "begin work", "start transaction", "session.starttransaction()");
+    private static final Set<String> COMMIT_MARKERS = Set.of("commit", "commit transaction",
+            "commit work", "end", "session.committransaction()");
+    private static final Set<String> ROLLBACK_MARKERS = Set.of("rollback", "rollback transaction",
+            "rollback work", "session.aborttransaction()");
 
     private final EngineMessages messages;
 
@@ -32,41 +61,141 @@ class MongoQueryParser {
 
     /** Engine-neutral parse result for the workflow layer (query type, collection, routing hints). */
     SqlParseResult parse(String query) {
-        var command = parseCommand(query);
-        boolean hasFilter = (command.filter() != null && !command.filter().isEmpty())
-                || command.pipeline().stream().anyMatch(stage -> stage.containsKey("$match"));
-        boolean hasLimit = command.limit() != null;
+        var batch = parseBatch(query);
+        if (batch.isSingle()) {
+            var command = batch.single();
+            boolean hasFilter = (command.filter() != null && !command.filter().isEmpty())
+                    || command.pipeline().stream().anyMatch(stage -> stage.containsKey("$match"));
+            boolean hasLimit = command.limit() != null;
+            return new SqlParseResult(
+                    command.operation().queryType(),
+                    false,
+                    List.of(query),
+                    Set.of(command.collection().toLowerCase(Locale.ROOT)),
+                    hasFilter,
+                    hasLimit && command.operation().isRead());
+        }
         return new SqlParseResult(
-                command.operation().queryType(),
-                false,
-                List.of(query),
-                Set.of(command.collection().toLowerCase(Locale.ROOT)),
-                hasFilter,
-                hasLimit && command.operation().isRead());
+                batch.queryType(),
+                batch.transactional(),
+                batch.transactional() ? batch.statements() : List.of(query),
+                batch.collections(),
+                batch.everyWriteIsFiltered(),
+                false);
     }
 
-    /** Full parse to the executable {@link MongoCommand}; reused by the executor. */
+    /** Parse a submission that must be exactly one command outside a transaction. */
     MongoCommand parseCommand(String query) {
+        return parseBatch(query).single();
+    }
+
+    /** Full parse to the executable {@link MongoBatch}; reused by the executor. */
+    MongoBatch parseBatch(String query) {
         if (query == null || query.isBlank()) {
             throw invalid("error.mongo.blank");
         }
-        var trimmed = stripTrailingSemicolon(query.strip());
         try {
-            MongoCommand command = trimmed.startsWith("{")
-                    ? parseCommandDocument(trimmed)
-                    : trimmed.startsWith("db.")
-                    ? parseShell(trimmed)
-                    : raise("error.mongo.unrecognized_form");
-            validate(command);
-            return command;
+            var statements = MongoJson.splitStatements(MongoJson.stripComments(query));
+            if (statements.isEmpty()) {
+                throw new MongoParseException("error.mongo.blank");
+            }
+            boolean transactional = isEnvelope(statements);
+            var body = transactional
+                    ? statements.subList(1, statements.size() - 1)
+                    : statements;
+            rejectStrayMarkers(body, transactional);
+            if (body.isEmpty()) {
+                throw new MongoParseException("error.transaction_empty_body");
+            }
+            var steps = new ArrayList<MongoBatch.Step>(body.size());
+            for (var statement : body) {
+                steps.add(parseStatement(statement));
+            }
+            var batch = new MongoBatch(steps, transactional, body);
+            requireBatchable(batch);
+            return batch;
         } catch (MongoParseException ex) {
             throw invalid(ex.messageKey(), ex.args());
         }
     }
 
+    private MongoBatch.Step parseStatement(String statement) {
+        MongoBatch.Step step = statement.startsWith("{")
+                ? parseCommandDocument(statement)
+                : statement.startsWith("db.")
+                ? parseShell(statement)
+                : raise("error.mongo.unrecognized_form");
+        step.operations().forEach(MongoQueryParser::validate);
+        return step;
+    }
+
+    // ---- batches and transactions -----------------------------------------------------------
+
+    /**
+     * True when the statements are wrapped in a transaction envelope. A lone opening or closing
+     * marker is an error rather than a statement, mirroring the SQL envelope.
+     */
+    private static boolean isEnvelope(List<String> statements) {
+        boolean opens = BEGIN_MARKERS.contains(marker(statements.get(0)));
+        boolean closes = COMMIT_MARKERS.contains(marker(statements.get(statements.size() - 1)));
+        if (opens && closes) {
+            return true;
+        }
+        if (opens) {
+            throw new MongoParseException("error.transaction_unmatched_begin");
+        }
+        if (closes) {
+            throw new MongoParseException("error.transaction_unmatched_commit");
+        }
+        return false;
+    }
+
+    private static void rejectStrayMarkers(List<String> body, boolean transactional) {
+        for (var statement : body) {
+            var marker = marker(statement);
+            if (ROLLBACK_MARKERS.contains(marker)) {
+                throw new MongoParseException("error.transaction_rollback_not_allowed");
+            }
+            if (BEGIN_MARKERS.contains(marker)) {
+                throw new MongoParseException(transactional
+                        ? "error.transaction_nested_not_allowed"
+                        : "error.transaction_unmatched_begin");
+            }
+            if (COMMIT_MARKERS.contains(marker)) {
+                throw new MongoParseException(transactional
+                        ? "error.transaction_nested_not_allowed"
+                        : "error.transaction_unmatched_commit");
+            }
+        }
+    }
+
+    /** A statement reduced to marker form: lower-cased, with whitespace collapsed. */
+    private static String marker(String statement) {
+        if (statement.indexOf('{') >= 0 || statement.indexOf('[') >= 0) {
+            // A marker carries no document or array; skip normalising a large write to find out.
+            return "";
+        }
+        return statement.toLowerCase(Locale.ROOT)
+                .replaceAll("\\s+", " ")
+                .replaceAll(" ?([.()]) ?", "$1")
+                .strip();
+    }
+
+    private static void requireBatchable(MongoBatch batch) {
+        if (batch.isSingle()) {
+            return;
+        }
+        for (var command : batch.operations()) {
+            if (!command.operation().isBatchable()) {
+                throw new MongoParseException("error.mongo.batch_unsupported_operation",
+                        command.operation().shellName());
+            }
+        }
+    }
+
     // ---- shell form -------------------------------------------------------------------------
 
-    private MongoCommand parseShell(String query) {
+    private MongoBatch.Step parseShell(String query) {
         var segments = tokenize(query);
         if (segments.isEmpty()) {
             throw new MongoParseException("error.mongo.unrecognized_form");
@@ -78,8 +207,8 @@ class MongoQueryParser {
             requireExtraSegments(segments, 1);
             var name = requireString(args, 0, "collection name");
             Document options = args.size() > 1 ? MongoJson.parseDocument(args.get(1)) : null;
-            return MongoCommand.builder(name, MongoOperation.CREATE_COLLECTION)
-                    .options(options).build();
+            return single(MongoCommand.builder(name, MongoOperation.CREATE_COLLECTION)
+                    .options(options).build());
         }
         String collection;
         int opIndex;
@@ -97,6 +226,10 @@ class MongoQueryParser {
             throw new MongoParseException("error.mongo.operation_required");
         }
         var opSegment = segments.get(opIndex);
+        if (opSegment.args() != null && BULK_WRITE.equalsIgnoreCase(opSegment.name())) {
+            requireExtraSegments(segments, opIndex + 1);
+            return parseBulkWrite(collection, MongoJson.splitArgs(opSegment.args()));
+        }
         var operation = MongoOperation.fromShell(opSegment.name());
         if (operation == null || opSegment.args() == null) {
             throw new MongoParseException("error.mongo.unsupported_operation", opSegment.name());
@@ -104,24 +237,29 @@ class MongoQueryParser {
         var args = MongoJson.splitArgs(opSegment.args());
         var builder = buildShellOperation(collection, operation, args);
         applyModifiers(builder, operation, segments, opIndex + 1);
-        return builder.build();
+        return single(builder.build());
     }
 
     private MongoCommand.Builder buildShellOperation(String collection, MongoOperation operation,
                                                      List<String> args) {
         var b = MongoCommand.builder(collection, operation);
+        var name = operation.shellName();
         switch (operation) {
             case FIND -> b.filter(docArg(args, 0)).projection(docArg(args, 1));
             case AGGREGATE -> b.pipeline(arrayArg(args, 0, "pipeline"));
             case COUNT_DOCUMENTS -> b.filter(docArg(args, 0));
             case DISTINCT -> b.distinctKey(requireString(args, 0, "distinct key"))
                     .filter(docArg(args, 1));
-            case INSERT_ONE -> b.documents(List.of(requireDoc(args, 0, "document")));
-            case INSERT_MANY -> b.documents(arrayArg(args, 0, "documents"));
+            case INSERT_ONE -> b.documents(List.of(requireDoc(args, 0, "document")))
+                    .options(writeOptions(docArg(args, 1), name, Set.of()));
+            case INSERT_MANY -> b.documents(arrayArg(args, 0, "documents"))
+                    .options(writeOptions(docArg(args, 1), name, Set.of(ORDERED)));
             case UPDATE_ONE, UPDATE_MANY, REPLACE_ONE, FIND_ONE_AND_UPDATE -> b
                     .filter(requireDoc(args, 0, "filter"))
-                    .update(requireDoc(args, 1, "update"));
-            case DELETE_ONE, DELETE_MANY -> b.filter(requireDoc(args, 0, "filter"));
+                    .update(requireDoc(args, 1, "update"))
+                    .options(writeOptions(docArg(args, 2), name, Set.of(UPSERT)));
+            case DELETE_ONE, DELETE_MANY -> b.filter(requireDoc(args, 0, "filter"))
+                    .options(writeOptions(docArg(args, 1), name, Set.of()));
             case CREATE_COLLECTION -> { /* handled at the db level */ }
             case CREATE_INDEX -> b.indexKeys(requireDoc(args, 0, "index keys"))
                     .options(docArg(args, 1));
@@ -130,6 +268,61 @@ class MongoQueryParser {
                     requireString(args, 0, "index name")));
         }
         return b;
+    }
+
+    /** {@code db.c.bulkWrite([ { updateOne: { filter, update } }, … ], { ordered })}. */
+    private MongoBatch.Step parseBulkWrite(String collection, List<String> args) {
+        if (args.isEmpty()) {
+            throw new MongoParseException(ARG_REQUIRED, "operations");
+        }
+        var entries = MongoJson.parseDocumentArray(args.get(0));
+        if (entries.isEmpty()) {
+            throw new MongoParseException(ARG_REQUIRED, "operations");
+        }
+        var options = writeOptions(docArg(args, 1), BULK_WRITE, Set.of(ORDERED));
+        var operations = new ArrayList<MongoCommand>(entries.size());
+        for (var entry : entries) {
+            operations.add(parseBulkOperation(collection, entry));
+        }
+        return new MongoBatch.Step(operations, isOrdered(options));
+    }
+
+    private MongoCommand parseBulkOperation(String collection, Document entry) {
+        if (entry.size() != 1) {
+            throw new MongoParseException(ARG_REQUIRED, "operation");
+        }
+        var name = entry.keySet().iterator().next();
+        var operation = MongoOperation.fromShell(name);
+        if (operation == null || !BULK_OPERATIONS.contains(operation)) {
+            throw new MongoParseException("error.mongo.unsupported_operation", name);
+        }
+        if (!(entry.get(name) instanceof Document body)) {
+            throw new MongoParseException("error.mongo.expected_object");
+        }
+        var b = MongoCommand.builder(collection, operation);
+        switch (operation) {
+            case INSERT_ONE -> {
+                allowKeys(body, name, Set.of("document"));
+                b.documents(List.of(requireField(body, "document", "document")));
+            }
+            case UPDATE_ONE, UPDATE_MANY -> {
+                allowKeys(body, name, Set.of("filter", "update", UPSERT));
+                b.filter(requireField(body, "filter", "filter"))
+                        .update(requireField(body, "update", "update"))
+                        .options(upsertOption(body));
+            }
+            case REPLACE_ONE -> {
+                allowKeys(body, name, Set.of("filter", "replacement", UPSERT));
+                b.filter(requireField(body, "filter", "filter"))
+                        .update(requireField(body, "replacement", "replacement"))
+                        .options(upsertOption(body));
+            }
+            default -> {
+                allowKeys(body, name, Set.of("filter"));
+                b.filter(requireField(body, "filter", "filter"));
+            }
+        }
+        return b.build();
     }
 
     private void applyModifiers(MongoCommand.Builder builder, MongoOperation operation,
@@ -183,38 +376,27 @@ class MongoQueryParser {
 
     private int matchingParen(String query, int open) {
         int depth = 0;
-        char quote = 0;
-        boolean escaped = false;
-        for (int i = open; i < query.length(); i++) {
-            char c = query.charAt(i);
-            if (quote != 0) {
-                if (escaped) {
-                    escaped = false;
-                } else if (c == '\\') {
-                    escaped = true;
-                } else if (c == quote) {
-                    quote = 0;
-                }
+        int i = open;
+        while (i < query.length()) {
+            int past = MongoJson.skipLiteral(query, i);
+            if (past > i) {
+                i = past;
                 continue;
             }
-            switch (c) {
-                case '\'', '"' -> quote = c;
-                case '(' -> depth++;
-                case ')' -> {
-                    depth--;
-                    if (depth == 0) {
-                        return i;
-                    }
-                }
-                default -> { /* scan */ }
+            char c = query.charAt(i);
+            if (c == '(') {
+                depth++;
+            } else if (c == ')' && --depth == 0) {
+                return i;
             }
+            i++;
         }
         throw new MongoParseException("error.mongo.unbalanced");
     }
 
     // ---- JSON command form ------------------------------------------------------------------
 
-    private MongoCommand parseCommandDocument(String query) {
+    private MongoBatch.Step parseCommandDocument(String query) {
         var doc = MongoJson.parseDocument(query);
         if (doc == null || doc.isEmpty()) {
             throw new MongoParseException("error.mongo.unrecognized_form");
@@ -234,6 +416,15 @@ class MongoQueryParser {
                     doc.keySet().iterator().next());
         }
         var collection = asString(doc.get(commandKey), "collection name");
+        return switch (operation) {
+            case UPDATE_MANY -> commandUpdates(collection, commandKey, doc);
+            case DELETE_MANY -> commandDeletes(collection, commandKey, doc);
+            default -> single(buildCommand(collection, operation, commandKey, doc));
+        };
+    }
+
+    private MongoCommand buildCommand(String collection, MongoOperation operation,
+                                      String commandKey, Document doc) {
         var b = MongoCommand.builder(collection, operation);
         switch (operation) {
             case FIND -> b.filter(docField(doc, "filter")).projection(docField(doc, "projection"))
@@ -243,11 +434,17 @@ class MongoQueryParser {
             case COUNT_DOCUMENTS -> b.filter(docField(doc, "query"));
             case DISTINCT -> b.distinctKey(asString(doc.get("key"), "distinct key"))
                     .filter(docField(doc, "query"));
-            case INSERT_MANY -> b.documents(docArrayField(doc, "documents", "documents"));
-            case UPDATE_MANY -> applyCommandUpdate(b, doc);
-            case DELETE_MANY -> applyCommandDelete(b, doc);
-            case FIND_ONE_AND_UPDATE -> b.filter(docField(doc, "query"))
-                    .update(requireField(doc, "update", "update"));
+            case INSERT_MANY -> {
+                allowKeys(doc, commandKey, Set.of(commandKey, "documents", ORDERED));
+                b.documents(docArrayField(doc, "documents", "documents"))
+                        .options(orderedOption(doc));
+            }
+            case FIND_ONE_AND_UPDATE -> {
+                allowKeys(doc, commandKey, Set.of(commandKey, "query", "update", UPSERT));
+                b.filter(docField(doc, "query"))
+                        .update(requireField(doc, "update", "update"))
+                        .options(upsertOption(doc));
+            }
             case CREATE_COLLECTION -> { /* collection name only */ }
             case CREATE_INDEX -> applyCommandCreateIndex(b, doc);
             case DROP_COLLECTION -> { /* collection name only */ }
@@ -258,22 +455,51 @@ class MongoQueryParser {
         return b.build();
     }
 
-    private void applyCommandUpdate(MongoCommand.Builder b, Document doc) {
-        var updates = docArrayField(doc, "updates", "update");
-        var first = updates.get(0);
-        b.filter(asDocument(first.get("q"))).update(asDocument(first.get("u")));
-        if (!Boolean.TRUE.equals(first.get("multi"))) {
-            b.narrowOperation(MongoOperation.UPDATE_ONE);
+    /** One operation per {@code updates} element — none is ever dropped. */
+    private MongoBatch.Step commandUpdates(String collection, String commandKey, Document doc) {
+        allowKeys(doc, commandKey, Set.of(commandKey, "updates", ORDERED));
+        var operations = new ArrayList<MongoCommand>();
+        for (var element : docArrayField(doc, "updates", "update")) {
+            allowKeys(element, commandKey, Set.of("q", "u", "multi", UPSERT));
+            var multi = element.get("multi");
+            var operation = multi != null && requireFlag(multi, "multi")
+                    ? MongoOperation.UPDATE_MANY
+                    : MongoOperation.UPDATE_ONE;
+            operations.add(MongoCommand.builder(collection, operation)
+                    .filter(requireField(element, "q", "q"))
+                    .update(asDocument(element.get("u")))
+                    .options(upsertOption(element))
+                    .build());
         }
+        return new MongoBatch.Step(operations, isOrdered(orderedOption(doc)));
     }
 
-    private void applyCommandDelete(MongoCommand.Builder b, Document doc) {
-        var deletes = docArrayField(doc, "deletes", "filter");
-        var first = deletes.get(0);
-        b.filter(asDocument(first.get("q")));
-        if (first.get("limit") instanceof Number n && n.intValue() == 1) {
-            b.narrowOperation(MongoOperation.DELETE_ONE);
+    /** One operation per {@code deletes} element — none is ever dropped. */
+    private MongoBatch.Step commandDeletes(String collection, String commandKey, Document doc) {
+        allowKeys(doc, commandKey, Set.of(commandKey, "deletes", ORDERED));
+        var operations = new ArrayList<MongoCommand>();
+        for (var element : docArrayField(doc, "deletes", "filter")) {
+            allowKeys(element, commandKey, Set.of("q", "limit"));
+            operations.add(MongoCommand.builder(collection, deleteOperation(element.get("limit")))
+                    .filter(requireField(element, "q", "q"))
+                    .build());
         }
+        return new MongoBatch.Step(operations, isOrdered(orderedOption(doc)));
+    }
+
+    /**
+     * MongoDB's {@code limit} is {@code 1} (one document) or {@code 0} (every match), nothing
+     * else. Reading {@code 10} or a missing limit as "every match" would delete more than the
+     * text says.
+     */
+    private static MongoOperation deleteOperation(Object limit) {
+        if (limit instanceof Number n && n.doubleValue() == 1) {
+            return MongoOperation.DELETE_ONE;
+        }
+        if (limit instanceof Number n && n.doubleValue() == 0) {
+            return MongoOperation.DELETE_MANY;
+        }
+        throw new MongoParseException(ARG_REQUIRED, "limit");
     }
 
     private void applyCommandCreateIndex(MongoCommand.Builder b, Document doc) {
@@ -285,9 +511,57 @@ class MongoQueryParser {
         }
     }
 
+    // ---- write options ----------------------------------------------------------------------
+
+    /**
+     * The honoured options of a write, or {@code null} when it carries none. An option outside
+     * {@code allowed} is refused rather than ignored: dropping a {@code collation} or an
+     * {@code arrayFilters} would run a different write from the one that was reviewed.
+     */
+    private static Document writeOptions(Document raw, String operationName, Set<String> allowed) {
+        if (raw == null || raw.isEmpty()) {
+            return null;
+        }
+        allowKeys(raw, operationName, allowed);
+        var options = new Document();
+        for (var entry : raw.entrySet()) {
+            options.put(entry.getKey(), requireFlag(entry.getValue(), entry.getKey()));
+        }
+        return options;
+    }
+
+    private static void allowKeys(Document doc, String operationName, Set<String> allowed) {
+        for (var key : doc.keySet()) {
+            if (!allowed.contains(key)) {
+                throw new MongoParseException(UNSUPPORTED_OPTION, key, operationName);
+            }
+        }
+    }
+
+    private static Document upsertOption(Document source) {
+        var value = source.get(UPSERT);
+        return value != null && requireFlag(value, UPSERT) ? new Document(UPSERT, true) : null;
+    }
+
+    private static Document orderedOption(Document source) {
+        var value = source.get(ORDERED);
+        return value != null && !requireFlag(value, ORDERED) ? new Document(ORDERED, false) : null;
+    }
+
+    private static boolean isOrdered(Document options) {
+        return options == null || !Boolean.FALSE.equals(options.get(ORDERED));
+    }
+
+    private static boolean requireFlag(Object value, String what) {
+        if (value instanceof Boolean flag) {
+            return flag;
+        }
+        throw new MongoParseException(ARG_REQUIRED, what);
+    }
+
     // ---- validation -------------------------------------------------------------------------
 
-    private void validate(MongoCommand command) {
+    private static void validate(MongoCommand command) {
         if (command.collection() == null || command.collection().isBlank()) {
             throw new MongoParseException("error.mongo.collection_required");
         }
@@ -303,6 +577,30 @@ class MongoQueryParser {
                 && command.documents().isEmpty()) {
             throw new MongoParseException(ARG_REQUIRED, "documents");
         }
+        requireWritableUpdate(command);
+    }
+
+    /**
+     * The driver refuses these shapes only when the write is sent. Refusing them here keeps a bad
+     * update from failing part-way through a batch whose earlier operations already ran.
+     */
+    private static void requireWritableUpdate(MongoCommand command) {
+        var update = command.update();
+        switch (command.operation()) {
+            case UPDATE_ONE, UPDATE_MANY, FIND_ONE_AND_UPDATE -> {
+                if (update == null || update.isEmpty()
+                        || !update.keySet().stream().allMatch(key -> key.startsWith("$"))) {
+                    throw new MongoParseException(ARG_REQUIRED, "update");
+                }
+            }
+            case REPLACE_ONE -> {
+                if (update == null || update.keySet().stream().anyMatch(key ->
+                        key.startsWith("$") && !REPLACEMENT_DOLLAR_KEYS.contains(key))) {
+                    throw new MongoParseException(ARG_REQUIRED, "replacement");
+                }
+            }
+            default -> { /* no update document */ }
+        }
     }
 
     // ---- helpers ----------------------------------------------------------------------------
@@ -310,12 +608,8 @@ class MongoQueryParser {
     private record Segment(String name, String args) {
     }
 
-    private static String stripTrailingSemicolon(String q) {
-        var trimmed = q;
-        while (trimmed.endsWith(";")) {
-            trimmed = trimmed.substring(0, trimmed.length() - 1).strip();
-        }
-        return trimmed;
+    private static MongoBatch.Step single(MongoCommand command) {
+        return new MongoBatch.Step(List.of(command), true);
     }
 
     private static void requireExtraSegments(List<Segment> segments, int expected) {
@@ -324,8 +618,6 @@ class MongoQueryParser {
                     segments.get(expected).name());
         }
     }
-
-    private static final String ARG_REQUIRED = "error.mongo.argument_required";
 
     private static Document docArg(List<String> args, int index) {
         if (index >= args.size()) {

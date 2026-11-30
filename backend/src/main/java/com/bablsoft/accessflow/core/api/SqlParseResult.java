@@ -12,6 +12,11 @@ import java.util.Set;
  * holds the inner statement SQL slices (in submission order) so the executor can re-issue them
  * inside a single JDBC transaction.
  *
+ * <p>An engine plugin that accepts several operations in one submission fills the same fields by
+ * its own rules. The MongoDB engine reports the strongest write of a batch as {@code type}
+ * (DELETE over UPDATE over INSERT), sets {@code transactional} only for a transaction envelope,
+ * and sets {@code hasWhereClause} only when every update and delete of the batch is filtered.
+ *
  * <p>{@code referencedTables} is the union of tables touched by every parsed statement, walked
  * from the JSqlParser AST. Identifiers are normalized to lowercase, quotes stripped, and
  * formatted as {@code "schema.table"} when a schema qualifier is present or {@code "table"}

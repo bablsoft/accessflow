@@ -62,7 +62,8 @@ public final class MongoQueryEngine implements QueryEngine {
         this.rowSecurityApplier = applier;
         this.executor = new MongoQueryExecutor(manager, queryParser, applier,
                 new MongoResultMapper(),
-                new MongoExceptionTranslator(context.messages()), context.clock());
+                new MongoExceptionTranslator(context.messages()), context.messages(),
+                context.clock());
         this.connectionProbe = new MongoConnectionProbe(context.credentials(),
                 connectionStringFactory);
         this.schemaIntrospector = new MongoSchemaIntrospector(context.credentials(),
@@ -79,15 +80,15 @@ public final class MongoQueryEngine implements QueryEngine {
         if (request.directives().isEmpty()) {
             return RowSecurityClassification.notApplicable(ENGINE_ID);
         }
-        MongoCommand command;
+        MongoBatch batch;
         try {
-            command = initialized(parser).parseCommand(request.query());
+            batch = initialized(parser).parseBatch(request.query());
         } catch (InvalidSqlException ex) {
             // A stored query that no longer parses cannot be classified — report it as unknown so
             // the simulator counts it as unclassifiable rather than as unaffected.
             return RowSecurityClassification.unknown(ENGINE_ID, ex.getMessage());
         }
-        return initialized(rowSecurityApplier).classify(ENGINE_ID, command, request.directives());
+        return initialized(rowSecurityApplier).classify(ENGINE_ID, batch, request.directives());
     }
 
     @Override

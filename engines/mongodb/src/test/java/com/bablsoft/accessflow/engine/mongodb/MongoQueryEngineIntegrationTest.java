@@ -5,6 +5,7 @@ import com.bablsoft.accessflow.core.api.ConnectionTestResult;
 import com.bablsoft.accessflow.core.api.DatasourceConnectionDescriptor;
 import com.bablsoft.accessflow.core.api.DatasourceConnectionTestException;
 import com.bablsoft.accessflow.core.api.DbType;
+import com.bablsoft.accessflow.core.api.InvalidSqlException;
 import com.bablsoft.accessflow.core.api.MaskingStrategy;
 import com.bablsoft.accessflow.core.api.QueryAffectedRowsResult;
 import com.bablsoft.accessflow.core.api.QueryDryRunResult;
@@ -12,6 +13,7 @@ import com.bablsoft.accessflow.core.api.QueryEngineContext;
 import com.bablsoft.accessflow.core.api.QueryEngineDryRunRequest;
 import com.bablsoft.accessflow.core.api.QueryEngineExecutionRequest;
 import com.bablsoft.accessflow.core.api.QueryEngineSampleRequest;
+import com.bablsoft.accessflow.core.api.QueryExecutionFailedException;
 import com.bablsoft.accessflow.core.api.QueryExecutionRequest;
 import com.bablsoft.accessflow.core.api.QueryType;
 import com.bablsoft.accessflow.core.api.RowSecurityDirective;
@@ -19,6 +21,7 @@ import com.bablsoft.accessflow.core.api.RowSecurityOperator;
 import com.bablsoft.accessflow.core.api.SampleTableRequest;
 import com.bablsoft.accessflow.core.api.SelectExecutionResult;
 import com.bablsoft.accessflow.core.api.SslMode;
+import com.bablsoft.accessflow.core.api.UnrewritableRowSecurityException;
 import com.bablsoft.accessflow.core.api.UpdateExecutionResult;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -48,14 +51,19 @@ class MongoQueryEngineIntegrationTest {
     // that allocator and exercises the same driver surface.
     static final MongoDBContainer MONGO = new MongoDBContainer("mongo:7.0");
 
+    // MONGO is a standalone server, which cannot run transactions; they need a replica set.
+    static final MongoDBContainer REPLICA_SET = new MongoDBContainer("mongo:7.0").withReplicaSet();
+
     @BeforeAll
     static void startContainer() {
         MONGO.start();
+        REPLICA_SET.start();
     }
 
     @AfterAll
     static void stopContainer() {
         MONGO.stop();
+        REPLICA_SET.stop();
     }
 
     private MongoQueryEngine engine;
@@ -67,11 +75,22 @@ class MongoQueryEngineIntegrationTest {
         engine.initialize(new QueryEngineContext(
                 TestMessages.keyEcho(), ciphertext -> ciphertext, Map.of(), Clock.systemUTC()));
         descriptor = descriptor("itest_" + UUID.randomUUID().toString().replace("-", ""));
-        // Seed a couple of documents through the engine itself.
+        seedPeople();
+    }
+
+    /** Seed a few documents through the engine itself. */
+    private void seedPeople() {
         run("db.people.insertMany(["
                 + "{ name: 'Ada', team: 'eng', salary: 100, email: 'ada@x.io' },"
                 + "{ name: 'Bo', team: 'eng', salary: 90, email: 'bo@x.io' },"
                 + "{ name: 'Cy', team: 'sales', salary: 80, email: 'cy@x.io' } ])");
+    }
+
+    /** Point the test at the replica-set container, with the same seed data. */
+    private void useReplicaSet() {
+        descriptor = descriptor(REPLICA_SET.getHost(), REPLICA_SET.getFirstMappedPort(),
+                "itest_" + UUID.randomUUID().toString().replace("-", ""));
+        seedPeople();
     }
 
     @Test
@@ -352,6 +371,324 @@ class MongoQueryEngineIntegrationTest {
         assertThat(result.affectedRows()).isNull();
     }
 
+    // ---- batches, bulkWrite, transactions, upsert (#1264) ---------------------------------------
+
+    private long affected(String query) {
+        return ((UpdateExecutionResult) run(query)).rowsAffected();
+    }
+
+    private long count(String collection, String filter) {
+        return ((SelectExecutionResult) run("db." + collection + ".find(" + filter + ")"))
+                .rowCount();
+    }
+
+    private static RowSecurityDirective salesOnly() {
+        return new RowSecurityDirective(UUID.randomUUID(), "people", "team",
+                RowSecurityOperator.EQUALS, List.of("sales"));
+    }
+
+    @Test
+    void theIssueScriptRunsBothUpdates() {
+        run("db.test_collection.insertMany([{ Id: \"25332\", total: 1 },"
+                + " { Id: \"20261115\", total: 2 }])");
+
+        long affected = affected("""
+                db.test_collection.updateOne({ Id: "25332" }, { $set: { total: NumberLong("4957626553"), updatedAt: new Date() } });
+                db.test_collection.updateOne({ Id: "20261115" }, { $set: { total: NumberLong("1597905496"), updatedAt: new Date() } });
+                """);
+
+        assertThat(affected).isEqualTo(2);
+        assertThat(count("test_collection", "{ Id: \"25332\", total: 4957626553 }")).isEqualTo(1);
+        assertThat(count("test_collection",
+                "{ Id: \"20261115\", total: 1597905496, updatedAt: { $exists: true } }"))
+                .isEqualTo(1);
+    }
+
+    @Test
+    void bulkWriteAppliesMixedOperationsInOrder() {
+        long affected = affected("""
+                db.people.bulkWrite([
+                  { insertOne: { document: { name: 'Di', team: 'ops', salary: 70 } } },
+                  { updateOne: { filter: { name: 'Di' }, update: { $set: { salary: 75 } } } },
+                  { updateMany: { filter: { team: 'eng' }, update: { $inc: { salary: 5 } } } },
+                  { replaceOne: { filter: { name: 'Cy' }, replacement: { name: 'Cy', team: 'sales', salary: 1 } } },
+                  { deleteOne: { filter: { name: 'Bo' } } }
+                ])""");
+
+        // 1 inserted + 1 matched + 2 matched + 1 matched + 1 deleted
+        assertThat(affected).isEqualTo(6);
+        // The second operation saw the document the first one inserted.
+        assertThat(count("people", "{ name: 'Di', salary: 75 }")).isEqualTo(1);
+        assertThat(count("people", "{ name: 'Ada', salary: 105 }")).isEqualTo(1);
+        assertThat(count("people", "{ name: 'Cy', salary: 1 }")).isEqualTo(1);
+        assertThat(count("people", "{ name: 'Bo' }")).isZero();
+        assertThat(engine.parse("db.people.bulkWrite([{ insertOne: { document: { a: 1 } } },"
+                + " { deleteOne: { filter: { a: 1 } } }])").type()).isEqualTo(QueryType.DELETE);
+    }
+
+    @Test
+    void aBatchRunsAcrossCollectionsInSubmissionOrder() {
+        long affected = affected("db.orders.insertOne({ _id: 1, status: 'new' });"
+                + " db.ledger.insertOne({ order: 1 });"
+                + " db.orders.updateOne({ _id: 1 }, { $set: { status: 'paid' } })");
+
+        assertThat(affected).isEqualTo(3);
+        assertThat(count("orders", "{ status: 'paid' }")).isEqualTo(1);
+        assertThat(count("ledger", "{ order: 1 }")).isEqualTo(1);
+    }
+
+    @Test
+    void everyElementOfAJsonUpdatesAndDeletesArrayIsApplied() {
+        long updated = affected("""
+                { "update": "people", "updates": [
+                    { "q": { "name": "Ada" }, "u": { "$set": { "flag": 1 } } },
+                    { "q": { "team": "eng" }, "u": { "$set": { "seen": true } }, "multi": true }
+                ] }""");
+        assertThat(updated).isEqualTo(3);
+        assertThat(count("people", "{ flag: 1 }")).isEqualTo(1);
+        assertThat(count("people", "{ seen: true }")).isEqualTo(2);
+
+        long deleted = affected("""
+                { "delete": "people", "deletes": [
+                    { "q": { "name": "Ada" }, "limit": 1 },
+                    { "q": { "team": "sales" }, "limit": 0 }
+                ] }""");
+        assertThat(deleted).isEqualTo(2);
+        assertThat(count("people", "{}")).isEqualTo(1);
+    }
+
+    @Test
+    void anOrderedBatchStopsAtTheFailureAndKeepsEarlierWrites() {
+        assertThatThrownBy(() -> run("db.t.insertOne({ _id: 1 }); db.t.insertOne({ _id: 1 });"
+                + " db.t.insertOne({ _id: 3 })"))
+                .isInstanceOf(QueryExecutionFailedException.class)
+                .hasMessage("error.mongo.batch_failed [2, 3, 1, 0]")
+                .satisfies(ex -> {
+                    var failed = (QueryExecutionFailedException) ex;
+                    assertThat(failed.detail()).contains("#2: ", "E11000");
+                    assertThat(failed.vendorCode()).isEqualTo(11000);
+                });
+        // Operation 1 stays applied; operation 3 never ran.
+        assertThat(count("t", "{ _id: 1 }")).isEqualTo(1);
+        assertThat(count("t", "{}")).isEqualTo(1);
+    }
+
+    @Test
+    void anUnorderedBulkWriteAppliesEverythingThatCanBeApplied() {
+        assertThatThrownBy(() -> run("db.t.bulkWrite([{ insertOne: { document: { _id: 1 } } },"
+                + " { insertOne: { document: { _id: 1 } } },"
+                + " { insertOne: { document: { _id: 3 } } }], { ordered: false })"))
+                .isInstanceOf(QueryExecutionFailedException.class)
+                .hasMessage("error.mongo.batch_failed [2, 3, 2, 0]");
+        assertThat(count("t", "{}")).isEqualTo(2);
+        assertThat(count("t", "{ _id: 3 }")).isEqualTo(1);
+    }
+
+    @Test
+    void aFailedInsertManyInABatchReportsTheDocumentItAlreadyWrote() {
+        assertThatThrownBy(() -> run(
+                "db.t.insertMany([{ _id: 1 }, { _id: 1 }]); db.t.deleteOne({ _id: 9 })"))
+                .isInstanceOf(QueryExecutionFailedException.class)
+                // operation 1 of 2 failed, 0 other operations completed, 1 document already written
+                .hasMessage("error.mongo.batch_failed [1, 2, 0, 1]");
+        assertThat(count("t", "{}")).isEqualTo(1);
+    }
+
+    @Test
+    void regexLiteralsFilterAsWritten() {
+        assertThat(count("people", "{ name: /^A/ }")).isEqualTo(1);
+        assertThat(count("people", "{ email: /@X\\.IO$/i }")).isEqualTo(3);
+        run("db.pages.insertMany([{ url: 'https://a.io/x' }, { url: 'ftp://b.io/y' }])");
+        // The "//" inside the pattern is part of the regex, not a comment.
+        assertThat(count("pages", "{ url: /^https?:\\/\\// }")).isEqualTo(1);
+        assertThat(affected("db.pages.deleteMany({ url: /^ftp:\\/\\// }); // tidy up\n"
+                + "db.pages.updateOne({ url: /^https:\\/\\// }, { $set: { ok: true } })"))
+                .isEqualTo(2);
+        assertThat(count("pages", "{ ok: true }")).isEqualTo(1);
+    }
+
+    @Test
+    void insertManyIsOrderedUnlessToldOtherwise() {
+        assertThatThrownBy(() -> run(
+                "db.t.insertMany([{ _id: 1 }, { _id: 1 }, { _id: 3 }], { ordered: false })"))
+                .isInstanceOf(QueryExecutionFailedException.class);
+        assertThat(count("t", "{}")).isEqualTo(2);
+
+        assertThatThrownBy(() -> run("db.u.insertMany([{ _id: 1 }, { _id: 1 }, { _id: 3 }])"))
+                .isInstanceOf(QueryExecutionFailedException.class);
+        assertThat(count("u", "{}")).isEqualTo(1);
+    }
+
+    @Test
+    void aTransactionAppliesEverythingOnCommitInEitherSpelling() {
+        useReplicaSet();
+        var sqlStyle = "BEGIN; db.orders.insertOne({ _id: 1, status: 'new' });"
+                + " db.people.updateOne({ name: 'Ada' }, { $set: { orders: 1 } }); COMMIT;";
+        assertThat(engine.parse(sqlStyle).transactional()).isTrue();
+        assertThat(affected(sqlStyle)).isEqualTo(2);
+
+        var shellStyle = "session.startTransaction();\n"
+                + "db.orders.insertOne({ _id: 2, status: 'new' });\n"
+                + "db.people.updateOne({ name: 'Bo' }, { $set: { orders: 1 } });\n"
+                + "session.commitTransaction();";
+        assertThat(affected(shellStyle)).isEqualTo(2);
+
+        assertThat(count("orders", "{}")).isEqualTo(2);
+        assertThat(count("people", "{ orders: 1 }")).isEqualTo(2);
+    }
+
+    @Test
+    void aFailedTransactionLeavesNothingApplied() {
+        useReplicaSet();
+        assertThatThrownBy(() -> run("BEGIN; db.t.insertOne({ _id: 1 });"
+                + " db.people.updateMany({}, { $set: { touched: true } });"
+                + " db.t.insertOne({ _id: 1 }); COMMIT"))
+                .isInstanceOf(QueryExecutionFailedException.class)
+                .hasMessage("error.mongo.transaction_failed [3, 3]")
+                .satisfies(ex -> assertThat(((QueryExecutionFailedException) ex).detail())
+                        .contains("E11000"));
+        assertThat(count("t", "{}")).isZero();
+        assertThat(count("people", "{ touched: true }")).isZero();
+    }
+
+    @Test
+    void aStandaloneServerRefusesATransactionButStillRunsAPlainBatch() {
+        assertThatThrownBy(() -> run("BEGIN; db.t.insertOne({ _id: 1 }); COMMIT"))
+                .isInstanceOf(QueryExecutionFailedException.class)
+                .hasMessage("error.mongo.transactions_unsupported");
+        assertThat(count("t", "{}")).isZero();
+
+        assertThat(affected("db.t.insertOne({ _id: 1 }); db.t.insertOne({ _id: 2 })"))
+                .isEqualTo(2);
+    }
+
+    @Test
+    void aBatchOutsideATransactionBehavesTheSameOnAReplicaSet() {
+        useReplicaSet();
+        assertThatThrownBy(() -> run("db.t.insertOne({ _id: 1 }); db.t.insertOne({ _id: 1 });"
+                + " db.t.insertOne({ _id: 3 })"))
+                .hasMessage("error.mongo.batch_failed [2, 3, 1, 0]");
+        // No envelope, no rollback — whatever the deployment could have offered.
+        assertThat(count("t", "{}")).isEqualTo(1);
+    }
+
+    @Test
+    void upsertInsertsWhenNothingMatchesAndCountsTheDocument() {
+        var upsertZed = "db.people.updateOne({ name: 'Zed' }, { $set: { team: 'ops' } },"
+                + " { upsert: true })";
+        assertThat(affected(upsertZed)).isEqualTo(1);
+        assertThat(count("people", "{ name: 'Zed', team: 'ops' }")).isEqualTo(1);
+        // A second run matches the document it inserted and inserts nothing more.
+        assertThat(affected(upsertZed)).isEqualTo(1);
+        assertThat(count("people", "{ name: 'Zed' }")).isEqualTo(1);
+
+        // Without the option nothing is inserted.
+        assertThat(affected("db.people.updateOne({ name: 'Nobody' }, { $set: { team: 'x' } })"))
+                .isZero();
+        assertThat(count("people", "{ name: 'Nobody' }")).isZero();
+
+        assertThat(affected("db.people.replaceOne({ name: 'Yan' }, { name: 'Yan', team: 'ops' },"
+                + " { upsert: true })")).isEqualTo(1);
+        assertThat(affected("db.people.findOneAndUpdate({ name: 'Xi' }, { $set: { team: 'ops' } },"
+                + " { upsert: true })")).isEqualTo(1);
+        assertThat(affected("db.people.bulkWrite([{ updateOne: { filter: { name: 'Wu' },"
+                + " update: { $set: { team: 'ops' } }, upsert: true } },"
+                + " { deleteOne: { filter: { name: 'Nobody' } } }])")).isEqualTo(1);
+        assertThat(affected("{ \"update\": \"people\", \"updates\": [ { \"q\": { \"name\": \"Vi\" },"
+                + " \"u\": { \"$set\": { \"team\": \"ops\" } }, \"upsert\": true } ] }"))
+                .isEqualTo(1);
+        assertThat(count("people", "{ team: 'ops' }")).isEqualTo(5);
+    }
+
+    @Test
+    void upsertIsRefusedOnACollectionWithARowSecurityPolicy() {
+        assertThatThrownBy(() -> execute("db.people.updateOne({ name: 'Zed' },"
+                        + " { $set: { team: 'ops' } }, { upsert: true })",
+                QueryType.UPDATE, 100, List.of(salesOnly()), List.of()))
+                .isInstanceOf(UnrewritableRowSecurityException.class);
+        assertThat(count("people", "{ name: 'Zed' }")).isZero();
+    }
+
+    @Test
+    void upsertKeepsItsDryRunAndAffectedRowCountWithoutWriting() {
+        var nothingMatches = "db.people.updateOne({ name: 'Zed' }, { $set: { team: 'ops' } },"
+                + " { upsert: true })";
+        assertThat(countAffectedRows(nothingMatches, List.of()).affectedRows()).isEqualTo(1L);
+        assertThat(dryRun(nothingMatches, List.of()).supported()).isTrue();
+        assertThat(count("people", "{ name: 'Zed' }")).isZero();
+
+        var twoMatch = "db.people.updateMany({ team: 'eng' }, { $set: { x: 1 } },"
+                + " { upsert: true })";
+        assertThat(countAffectedRows(twoMatch, List.of()).affectedRows()).isEqualTo(2L);
+    }
+
+    @Test
+    void rowSecurityIsMergedIntoEveryOperationOfABatch() {
+        var directive = salesOnly();
+        var result = (UpdateExecutionResult) execute(
+                "db.people.updateMany({}, { $set: { seen: true } });"
+                        + " db.people.deleteMany({ salary: { $gte: 90 } })",
+                QueryType.DELETE, 100, List.of(directive), List.of());
+
+        // Only Cy (sales) is visible: the update touches one document, and the delete matches
+        // none, because both documents earning 90 or more are in eng.
+        assertThat(result.rowsAffected()).isEqualTo(1);
+        assertThat(result.appliedRowSecurityPolicyIds()).containsExactly(directive.policyId());
+        assertThat(count("people", "{}")).isEqualTo(3);
+        assertThat(count("people", "{ seen: true }")).isEqualTo(1);
+    }
+
+    @Test
+    void aPoliciedInsertRejectsTheWholeBatchWithNothingWritten() {
+        assertThatThrownBy(() -> execute("db.audit.insertOne({ note: 'x' });"
+                        + " db.people.updateMany({}, { $set: { seen: true } });"
+                        + " db.people.insertOne({ name: 'Zed' })",
+                QueryType.UPDATE, 100, List.of(salesOnly()), List.of()))
+                .isInstanceOf(UnrewritableRowSecurityException.class);
+        assertThat(count("audit", "{}")).isZero();
+        assertThat(count("people", "{ seen: true }")).isZero();
+    }
+
+    @Test
+    void commentsAndBlankStatementsAreIgnored() {
+        long affected = affected("""
+                // fix-up — don't run twice
+                db.people.updateOne({ name: 'Ada' }, { $set: { note: 'a // b' } }); /* first */
+
+                /* second,
+                   on two lines */
+                db.people.updateOne({ name: 'Bo' }, { $set: { note: 'c' } });;
+                """);
+
+        assertThat(affected).isEqualTo(2);
+        assertThat(count("people", "{ note: 'a // b' }")).isEqualTo(1);
+        assertThat(count("people", "{ note: 'c' }")).isEqualTo(1);
+    }
+
+    @Test
+    void aBatchHasNoDryRunOrCountButAOneOperationBulkWriteDoes() {
+        var batch = "db.people.updateMany({ team: 'eng' }, { $set: { x: 1 } });"
+                + " db.people.deleteMany({ team: 'sales' })";
+        assertThat(dryRun(batch, List.of()).supported()).isFalse();
+        assertThat(countAffectedRows(batch, List.of()).supported()).isFalse();
+        assertThat(count("people", "{}")).isEqualTo(3);
+        assertThat(count("people", "{ x: 1 }")).isZero();
+
+        var oneOperation = "db.people.bulkWrite([{ deleteMany: { filter: { team: 'eng' } } }])";
+        assertThat(dryRun(oneOperation, List.of()).supported()).isTrue();
+        assertThat(countAffectedRows(oneOperation, List.of()).affectedRows()).isEqualTo(2L);
+        assertThat(affected(oneOperation)).isEqualTo(2);
+    }
+
+    @Test
+    void aWriteOptionTheEngineDoesNotHonourIsRefusedBeforeAnythingRuns() {
+        assertThatThrownBy(() -> run("db.people.updateMany({ name: 'ada' }, { $set: { x: 1 } },"
+                + " { collation: { locale: 'en', strength: 2 } })"))
+                .isInstanceOf(InvalidSqlException.class)
+                .hasMessageContaining("error.mongo.unsupported_option");
+        assertThat(count("people", "{ x: 1 }")).isZero();
+    }
+
     private QueryAffectedRowsResult countAffectedRows(String query,
                                                       List<RowSecurityDirective> rls) {
         var type = engine.parse(query).type();
@@ -391,8 +728,13 @@ class MongoQueryEngineIntegrationTest {
     }
 
     private DatasourceConnectionDescriptor descriptor(String database) {
+        return descriptor(MONGO.getHost(), MONGO.getFirstMappedPort(), database);
+    }
+
+    private static DatasourceConnectionDescriptor descriptor(String host, int port,
+                                                             String database) {
         return new DatasourceConnectionDescriptor(UUID.randomUUID(), UUID.randomUUID(),
-                DbType.MONGODB, MONGO.getHost(), MONGO.getFirstMappedPort(), database, null, "",
+                DbType.MONGODB, host, port, database, null, "",
                 SslMode.DISABLE, 10, 1000, true, null, false, null, null, null, null, null, null,
                 true);
     }

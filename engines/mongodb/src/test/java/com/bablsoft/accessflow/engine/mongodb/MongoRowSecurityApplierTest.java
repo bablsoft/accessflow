@@ -186,4 +186,159 @@ class MongoRowSecurityApplierTest {
         // would land every historical DDL row in the simulator's "newly filtered" count.
         assertThat(result.outcome()).isEqualTo(RowSecurityOutcome.NOT_APPLICABLE);
     }
+
+    // ---- upsert (#1264) ----
+
+    @Test
+    void rejectsAnUpsertIntoAPoliciedCollectionInEveryUpdateForm() {
+        for (var query : List.of(
+                "db.users.updateOne({ id: 1 }, { $set: { a: 1 } }, { upsert: true })",
+                "db.users.updateMany({ id: 1 }, { $set: { a: 1 } }, { upsert: true })",
+                "db.users.replaceOne({ id: 1 }, { a: 1 }, { upsert: true })",
+                "db.users.findOneAndUpdate({ id: 1 }, { $set: { a: 1 } }, { upsert: true })")) {
+            var command = parser.parseCommand(query);
+            assertThatThrownBy(() -> applier.apply(command, List.of(eq("users", "tenant", 7))))
+                    .as(query)
+                    .isInstanceOf(UnrewritableRowSecurityException.class)
+                    .hasMessageContaining("error.row_security_mongo_upsert_unsupported")
+                    .hasMessageContaining("users");
+        }
+    }
+
+    @Test
+    void anUpsertIntoACollectionWithoutAPolicyIsUntouched() {
+        var command = parser.parseCommand(
+                "db.users.updateOne({ id: 1 }, { $set: { a: 1 } }, { upsert: true })");
+        var applied = applier.apply(command, List.of(eq("orders", "tenant", 7)));
+        assertThat(applied.command()).isSameAs(command);
+    }
+
+    @Test
+    void theRewriteKeepsAnUpdatesOptions() {
+        var command = parser.parseCommand(
+                "db.users.updateOne({ id: 1 }, { $set: { a: 1 } }, { upsert: false })");
+        var applied = applier.apply(command, List.of(eq("users", "tenant", 7)));
+        assertThat(applied.command().options()).isEqualTo(command.options());
+        assertThat(applied.command().isUpsert()).isFalse();
+    }
+
+    @Test
+    void classifyReportsFailClosedForAnUpsertIntoAPoliciedCollection() {
+        var command = parser.parseCommand(
+                "db.users.updateOne({ id: 1 }, { $set: { a: 1 } }, { upsert: true })");
+        var result = applier.classify("mongodb", command, List.of(eq("users", "tenant", 7)));
+        assertThat(result.outcome()).isEqualTo(RowSecurityOutcome.FAIL_CLOSED);
+        assertThat(result.reason()).contains("error.row_security_mongo_upsert_unsupported");
+    }
+
+    // ---- batches (#1264) ----
+
+    @Test
+    void applyAllRewritesEveryOperationAndUnionsThePolicyIds() {
+        var batch = parser.parseBatch("db.users.updateOne({ id: 1 }, { $set: { a: 1 } });"
+                + " db.orders.deleteMany({ old: true }); db.logs.deleteOne({ id: 9 })");
+        var users = eq("users", "tenant", 7);
+        var orders = eq("orders", "region", "eu");
+
+        var applied = applier.applyAll(batch, List.of(users, orders));
+
+        var operations = applied.batch().operations();
+        assertThat(operations.get(0).filter()).isEqualTo(new Document("$and",
+                List.of(new Document("id", 1), new Document("tenant", 7))));
+        assertThat(operations.get(1).filter()).isEqualTo(new Document("$and",
+                List.of(new Document("old", true), new Document("region", "eu"))));
+        assertThat(operations.get(2).filter()).isEqualTo(new Document("id", 9));
+        assertThat(applied.appliedPolicyIds())
+                .containsExactly(users.policyId(), orders.policyId());
+        // The submitted batch itself is never mutated.
+        assertThat(batch.operations().get(0).filter()).isEqualTo(new Document("id", 1));
+    }
+
+    @Test
+    void applyAllKeepsStepsAndTheTransactionFlag() {
+        var batch = parser.parseBatch("BEGIN; db.users.bulkWrite([{ deleteOne: { filter:"
+                + " { id: 1 } } }, { deleteOne: { filter: { id: 2 } } }], { ordered: false });"
+                + " COMMIT");
+        var applied = applier.applyAll(batch, List.of(eq("users", "tenant", 7))).batch();
+        assertThat(applied.transactional()).isTrue();
+        assertThat(applied.steps()).hasSize(1);
+        assertThat(applied.steps().get(0).ordered()).isFalse();
+    }
+
+    @Test
+    void applyAllRejectsTheWholeBatchForAnUnfilterableOperationAnywhereInIt() {
+        var insertLast = parser.parseBatch("db.logs.deleteOne({ id: 1 });"
+                + " db.users.updateOne({ id: 1 }, { $set: { a: 1 } }); db.users.insertOne({ a: 1 })");
+        assertThatThrownBy(() -> applier.applyAll(insertLast, List.of(eq("users", "tenant", 7))))
+                .isInstanceOf(UnrewritableRowSecurityException.class)
+                .hasMessageContaining("error.row_security_mongo_insert_unsupported");
+
+        var upsertInBulk = parser.parseBatch("db.users.bulkWrite([{ deleteOne: { filter:"
+                + " { id: 1 } } }, { updateOne: { filter: { id: 2 }, update: { $set: { a: 1 } },"
+                + " upsert: true } }])");
+        assertThatThrownBy(() -> applier.applyAll(upsertInBulk, List.of(eq("users", "tenant", 7))))
+                .isInstanceOf(UnrewritableRowSecurityException.class)
+                .hasMessageContaining("error.row_security_mongo_upsert_unsupported");
+    }
+
+    @Test
+    void applyAllLeavesABatchWithNoMatchingPolicyUnchanged() {
+        var batch = parser.parseBatch("db.a.deleteOne({ id: 1 }); db.b.deleteOne({ id: 2 })");
+        var applied = applier.applyAll(batch, List.of(eq("users", "tenant", 7)));
+        assertThat(applied.batch().operations()).isEqualTo(batch.operations());
+        assertThat(applied.appliedPolicyIds()).isEmpty();
+    }
+
+    @Test
+    void classifyBatchIsAppliedWhenAnyOperationRunsFiltered() {
+        var batch = parser.parseBatch(
+                "db.logs.deleteOne({ id: 1 }); db.users.deleteOne({ id: 1 })");
+        var directive = eq("users", "tenant", 7);
+        var result = applier.classify("mongodb", batch, List.of(directive));
+        assertThat(result.outcome()).isEqualTo(RowSecurityOutcome.APPLIED);
+        assertThat(result.appliedPolicyIds()).containsExactly(directive.policyId());
+    }
+
+    @Test
+    void classifyBatchFailsClosedWhenOneOperationCannotBeFiltered() {
+        var batch = parser.parseBatch(
+                "db.users.deleteOne({ id: 1 }); db.users.insertOne({ a: 1 })");
+        var result = applier.classify("mongodb", batch, List.of(eq("users", "tenant", 7)));
+        assertThat(result.outcome()).isEqualTo(RowSecurityOutcome.FAIL_CLOSED);
+        assertThat(result.reason()).contains("error.row_security_mongo_insert_unsupported");
+        assertThat(result.appliedPolicyIds()).isEmpty();
+    }
+
+    @Test
+    void classifyBatchIsDenyAllOnlyWhenNoOperationRunsFiltered() {
+        var denyUsers = new RowSecurityDirective(UUID.randomUUID(), "users", "tenant",
+                RowSecurityOperator.IN, List.of());
+        var allDenied = parser.parseBatch(
+                "db.users.deleteOne({ id: 1 }); db.users.deleteOne({ id: 2 })");
+        assertThat(applier.classify("mongodb", allDenied, List.of(denyUsers)).outcome())
+                .isEqualTo(RowSecurityOutcome.DENY_ALL);
+
+        var mixed = parser.parseBatch(
+                "db.users.deleteOne({ id: 1 }); db.orders.deleteOne({ id: 2 })");
+        var orders = eq("orders", "region", "eu");
+        var result = applier.classify("mongodb", mixed, List.of(denyUsers, orders));
+        assertThat(result.outcome()).isEqualTo(RowSecurityOutcome.APPLIED);
+        assertThat(result.appliedPolicyIds())
+                .containsExactlyInAnyOrder(denyUsers.policyId(), orders.policyId());
+    }
+
+    @Test
+    void classifyBatchIsNotApplicableWhenNoPolicyTargetsItsCollections() {
+        var batch = parser.parseBatch("db.a.deleteOne({ id: 1 }); db.b.deleteOne({ id: 2 })");
+        assertThat(applier.classify("mongodb", batch, List.of(eq("users", "tenant", 7))).outcome())
+                .isEqualTo(RowSecurityOutcome.NOT_APPLICABLE);
+    }
+
+    @Test
+    void classifyBatchOfOneOperationMatchesTheCommandVerdict() {
+        var batch = parser.parseBatch("db.users.find({})");
+        var directive = eq("users", "tenant", 7);
+        assertThat(applier.classify("mongodb", batch, List.of(directive)))
+                .isEqualTo(applier.classify("mongodb", batch.single(), List.of(directive)));
+    }
 }
