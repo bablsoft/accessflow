@@ -1624,7 +1624,7 @@ posture as the query proxy:
   and a `WARN` is logged (at most one a minute) — the service-account limiter's decision (epic #867), because
   failing closed on a Redis blip would halt every governed call at once. Every such call is still
   permission-checked, reviewed and audited. This is the opposite of `DefaultAiRateLimiter`, which
-  propagates the error. Break-glass (`EMERGENCY_ACCESS`) bypasses the limiter entirely, though its
+  refuses the AI call (fails closed). Break-glass (`EMERGENCY_ACCESS`) bypasses the limiter entirely, though its
   calls still count toward usage and the budget. The monthly budget is an accounting control that
   **never blocks a call**: reaching it sends one admin notification a month and sets a routing fact,
   and only an `AUTO_REJECT` routing policy an admin seeds on `budgetExhausted` turns it into a
