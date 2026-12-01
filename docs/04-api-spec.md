@@ -8867,7 +8867,7 @@ limits are stored but not yet enforced (#972 / #973).
 
 A schema uploaded by `sourceUrl` can opt into a scheduled refresh with `refreshIntervalMinutes`.
 `ApiSchemaRefreshJob` re-fetches each due schema (same http(s)-only, 15 s, 5 MiB bounds as upload),
-parses it, and hashes the full parsed catalog. A catalog equal to the current one stores nothing and resolves any drift finding still open (the upstream has come back). A catalog seen before reuses its revision (its `lastSeenAt` is bumped) and is diffed again unless it was already reported since the last accept — so an upstream rollback and redeploy is reported every time. The schema's `lastRefreshAt` moves on every attempt, which is how to tell the job ran. A new hash is
+parses it, and hashes the full parsed catalog. A catalog equal to the current one stores nothing and resolves any drift finding still open (the upstream has come back). A catalog seen before reuses its revision (its `lastSeenAt` is bumped) and is diffed again unless it was already reported since the last accept — so a redeploy after an admin rolled back by accepting an older revision is reported every time, while an upstream that flaps back to an already-reported document with no accept in between is not reported again. The schema's `lastRefreshAt` moves on every attempt, which is how to tell the job ran. A new hash is
 stored as a revision, and the schema's operation filter is applied to **both** the current catalog
 and the revision before they are diffed — so an operation the filter hides never produces a finding.
 The governed catalog, `GET /operations`, and every grant stay exactly as they were until an admin

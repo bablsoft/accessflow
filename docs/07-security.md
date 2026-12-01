@@ -1674,12 +1674,13 @@ posture as the query proxy:
   `403`, so it cannot probe for another user's runs), compares the already-masked stored snapshots,
   never re-masks, unmasks or calls the upstream API, and parses XML with the same hardened
   `SecureXmlParsers` as masking (no DOCTYPE, no external entities).
-- **Scheduled outbound fetches (#893, #894).** Two jobs now make outbound requests on a timer, with
+- **Scheduled outbound fetches (#893, #894).** Two jobs make outbound requests on a timer, with
   no user action behind each one: `ApiSchemaRefreshJob` re-fetches a schema's stored `source_url`,
   and `ApiConnectorHealthJob` connects to a connector's stored base URL. Neither has an
   outbound-address policy. `SchemaSourceFetcher` — shared with upload and the filter preview —
-  checks the scheme only (http(s)), bounds the fetch at 15 s and 5 MiB, and does **not** follow
-  redirects; `ApiConnectorProber` (also behind *Test connection*) **does** follow them and sends no
+  checks the scheme only (http(s)), sets a 15 s connect and request timeout, rejects a document over
+  5 MiB — measured after the body has been read, so it is a size check, not a download cap — and
+  does **not** follow redirects; `ApiConnectorProber` (also behind *Test connection*) **does** follow them and sends no
   connector auth. There is deliberately no private-range block-list like the decision hook's
   `DecisionHookUrlGuard`: governing internal APIs is the product's core use case, so most connector
   base URLs and many schema URLs *are* private addresses. The exposure is bounded instead by who can

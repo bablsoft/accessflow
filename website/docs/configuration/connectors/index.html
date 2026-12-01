@@ -418,29 +418,38 @@
             before you commit, the schema list reports "keeps N of M", and the filter stays editable
             afterwards without re-uploading the document. Filtered-out operations are unreachable
             everywhere — the API editor, text-to-API, and the per-user allowed-operations picker.
-            A schema loaded from a URL can also take an <em>Auto-refresh interval</em> (minutes; set
-            it when you load the schema, or later with the <em>Auto-refresh</em> button in the schema
-            list) so AccessFlow re-fetches it on that schedule. Changes land on the connector's
-            <strong>Drift</strong> tab as findings — an operation added or removed, a changed verb,
-            path or known request/response shape, a newly deprecated operation, or a read/write
-            flip — with the number of grants that still name a removed operation. The operation
-            catalog does not change until an admin presses <em>Accept revision</em>; a finding can be
-            dismissed instead, <em>Refresh now</em> checks straight away, and a failed fetch is shown
-            as the schema's last refresh error rather than as drift. Only URL-sourced schemas can
-            refresh — a pasted or uploaded document has nothing to re-read.
             Set the review plan, AI-analysis toggle + AI config, text-to-API
             toggle, require-review-on-reads/writes, and the max response size (default 10&nbsp;MiB —
             the full response is stored and downloadable up to this cap, with only a bounded preview
             shown inline). A <em>Test connection</em>
-            button probes reachability (and, for OAuth2 connectors, exercises the token fetch). For
-            ongoing monitoring set a <em>Health check interval</em> (minutes): AccessFlow probes the
-            base URL on that schedule — reachability only, so any HTTP answer, an error page
-            included, counts as up — and after several failed checks in a row
-            (<code>ACCESSFLOW_APIGOV_HEALTH_FAILURE_THRESHOLD</code>, default 3) marks the connector
-            unhealthy and alerts org admins once. The settings page shows a health badge (click it
-            for the recent checks) and the connector list a <em>Health</em> column; leave the
-            interval empty and the connector reads <em>Not monitored</em>. Manual tests never count
-            toward the streak.
+            button probes reachability (and, for OAuth2 connectors, exercises the token fetch).
+          </p>
+          <p>
+            <strong>Watch for schema changes and outages.</strong> A schema loaded from a URL can take
+            an <em>Auto-refresh interval</em> — set it when you load the schema, or later with
+            <em>Edit auto-refresh</em> in the schema list — and AccessFlow re-fetches it on that
+            schedule (checked every 15 minutes by default,
+            <code>ACCESSFLOW_APIGOV_SCHEMA_REFRESH_POLL_INTERVAL</code>, so a shorter interval runs
+            at that pace). Only URL-sourced schemas can refresh; a pasted or uploaded document has
+            nothing to re-read. What changed lands on the connector's <strong>Drift</strong> tab:
+            operations added or removed and, depending on the schema format, an operation that
+            switched between read and write, a changed verb or path, a changed request or response
+            body, or a newly deprecated operation. Bodies are compared only for gRPC
+            <code>.proto</code> and Postman schemas and deprecation only for OpenAPI, so a changed
+            body in an OpenAPI document is not reported. A removed operation shows how many grants
+            still name it. The operation catalog does not change
+            until an admin presses <em>Accept revision</em>; a finding can be dismissed instead,
+            <em>Refresh now</em> checks straight away, and a failed fetch shows as the schema's last
+            refresh error rather than as drift. For uptime, set a
+            <em>Health check interval</em> on the connector: AccessFlow probes the base URL on that
+            schedule — reachability only, so any HTTP answer, an error page included, counts as
+            up — and once a number of checks in a row have failed
+            (<code>ACCESSFLOW_APIGOV_HEALTH_FAILURE_THRESHOLD</code>, default 3) it marks the
+            connector unhealthy and alerts org admins once per outage. The settings page shows a
+            health badge (click it for the recent checks) and the connector list a
+            <em>Health</em> column; leave the interval empty and the connector reads
+            <em>Not monitored</em>. A manual <em>Test connection</em> never counts toward those
+            failures.
           </p>
           <p>
             <strong>Share with the team.</strong> Grant per-user access on a connector

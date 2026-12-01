@@ -5322,8 +5322,11 @@ The result is then parsed and hashed with `OperationCatalogDiff.contentHash` ove
 - **Seen before** — `UNIQUE (schema_id, content_hash)` forces the existing revision row to be reused
   (its `last_seen_at` is bumped). It is diffed again unless it already has findings created since the
   current revision was accepted (any findings at all when nothing has been accepted yet). That keeps a
-  steady drifted upstream quiet while still reporting a rollback-and-redeploy, or a newer revision
-  whose findings an accept of an older one closed.
+  steady drifted upstream quiet while still reporting a redeploy after an admin rolled back by
+  accepting an older revision, or a newer revision whose findings an accept of an older one closed.
+  The cost: with no accept in between, an upstream that flaps back to a drifted document it already
+  served is not reported again — its findings were closed as `DISMISSED` when the upstream returned
+  to the governed document, and nothing reopens them.
 - Either way the schema's `last_refresh_at` / `last_refresh_error` move, through a targeted `UPDATE`
   rather than a whole-row write, so a refresh can never write back a stale catalog over a concurrent
   accept or filter edit. A concurrent refresh that loses the race on the unique constraint returns
