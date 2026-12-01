@@ -14,7 +14,6 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Set;
 
-import static com.bablsoft.accessflow.proxy.internal.dryrun.BoundValueRedactor.MARKER;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 
@@ -40,17 +39,18 @@ class DryRunPlannerTest {
     };
 
     @Test
-    void theDefaultMasksEachBoundValueInThePlanText() throws Exception {
+    void theDefaultDropsThePredicateTextOfADialectWithUnknownRenderings() throws Exception {
+        // A dialect must opt in to masking (#1094); until then its text is dropped as in #1092.
         var request = new DryRunPlanRequest(mock(Connection.class), "SELECT * FROM users",
                 List.of("dana@acme.example"), QueryType.SELECT, "oracle", Duration.ofSeconds(5),
                 Set.of(), clock.instant(), clock);
 
         var result = planner.planWithoutBoundValues(request);
 
-        assertThat(result.plan().detail()).isEqualTo("\"EMAIL\"='" + MARKER + "'");
-        assertThat(result.rawPlan())
-                .isEqualTo("TABLE ACCESS FULL USERS filter(\"EMAIL\"='" + MARKER + "')");
+        assertThat(result.plan().detail()).isNull();
+        assertThat(result.rawPlan()).isNull();
         assertThat(result.estimatedRows()).isEqualTo(2L);
+        assertThat(result.plan().operation()).isEqualTo("TABLE ACCESS");
         assertThat(result.plan().estimatedCost()).isEqualTo(3.0);
     }
 }

@@ -109,12 +109,13 @@ class DefaultQueryExecutorMysqlIntegrationTest {
                         id     INT PRIMARY KEY,
                         email  VARCHAR(128) NOT NULL,
                         tenant INT NOT NULL,
-                        joined DATE NOT NULL
+                        joined DATE NOT NULL,
+                        season YEAR NOT NULL
                     )""");
             statement.execute("""
                     INSERT INTO members VALUES
-                        (1, 'o''brien@acme.example', 42, '2024-01-01'),
-                        (2, 'sam@acme.example', 7, '2025-06-30')""");
+                        (1, 'o''brien@acme.example', 42, '2024-01-01', 2024),
+                        (2, 'sam@acme.example', 7, '2025-06-30', 1999)""");
         }
     }
 
@@ -190,6 +191,16 @@ class DefaultQueryExecutorMysqlIntegrationTest {
         assertThat(member.detail()).isNull();
         assertThat(disclosed.rawPlan()).isNull();
         assertThat(disclosed.toString()).doesNotContain("20240101").doesNotContain("2024-01-01");
+    }
+
+    @Test
+    void dryRunForDisclosureMasksATwoDigitValueMysqlConvertedIntoAYear() {
+        // MySQL prints '24' compared with a YEAR column as 2024.
+        var disclosed = executor.dryRunForDisclosure(rowSecured("season", "24"));
+
+        var member = disclosed.plan().children().getFirst();
+        assertThat(member.detail()).isEqualTo("(`customer`.`members`.`season` = <row-security>)");
+        assertThat(disclosed.toString()).doesNotContainPattern("\\b2024\\b");
     }
 
     private QueryExecutionRequest rowSecured(String column, String value) {

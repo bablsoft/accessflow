@@ -78,7 +78,7 @@ class PlanRedactionTest {
         var result = rowSecuredPlan(policyId);
 
         var redacted = PlanRedaction.withBoundValuesRedacted(result, List.of("dana@acme.example"),
-                null);
+                ValueConversions.NONE);
 
         assertThat(redacted.plan().detail()).isEqualTo("(a.id = b.id)");
         assertThat(redacted.plan().children()).singleElement().satisfies(child -> {
@@ -106,7 +106,7 @@ class PlanRedactionTest {
                 "email:dana", Set.of(), Duration.ZERO);
 
         var redacted = PlanRedaction.withBoundValuesRedacted(result, List.of("dana@acme.example"),
-                null);
+                ValueConversions.NONE);
 
         assertThat(redacted.plan().detail()).isEqualTo("((email)::text = '" + MARKER + "'::text)");
         assertThat(redacted.plan().children().getFirst().detail()).isNull();
@@ -116,7 +116,7 @@ class PlanRedactionTest {
     @Test
     void dropsAllTheTextWhenAValueCannotBeMasked() {
         var redacted = PlanRedaction.withBoundValuesRedacted(rowSecuredPlan(UUID.randomUUID()),
-                List.of(true), null);
+                List.of(true), ValueConversions.NONE);
 
         assertThat(redacted.plan().detail()).isNull();
         assertThat(redacted.plan().children().getFirst().detail()).isNull();
@@ -128,9 +128,10 @@ class PlanRedactionTest {
         var result = rowSecuredPlan(UUID.randomUUID());
         var unsupported = QueryDryRunResult.unsupported("mysql", "no plan");
 
-        assertThat(PlanRedaction.withBoundValuesRedacted(result, List.of(), null))
+        assertThat(PlanRedaction.withBoundValuesRedacted(result, List.of(), ValueConversions.NONE))
                 .isSameAs(result);
-        assertThat(PlanRedaction.withBoundValuesRedacted(unsupported, List.of("x"), null))
+        assertThat(PlanRedaction.withBoundValuesRedacted(unsupported, List.of("x"),
+                ValueConversions.NONE))
                 .isSameAs(unsupported);
     }
 
@@ -150,22 +151,40 @@ class PlanRedactionTest {
 
         assertThat(redacted.plan().detail())
                 .isEqualTo("filter: {\"team\": {\"$eq\": \"" + MARKER + "\"}}");
-        assertThat(redacted.rawPlan()).contains(MARKER).doesNotContain("sales");
+        // The raw explain is dropped: index bounds may carry the value in another form.
+        assertThat(redacted.rawPlan()).isNull();
     }
 
     @Test
-    void refusesACollatedMongoBound() {
+    void dropsAMongoRawPlanWhoseIndexBoundsHashTheValue() {
         var policyId = UUID.randomUUID();
         var result = QueryDryRunResult.of("mongodb", QueryType.SELECT, 3L,
-                new QueryPlanNode("IXSCAN", "orders", 3.0, null, "keyPattern: {\"team\": 1}"),
-                "{\"indexBounds\": {\"team\": [\"[CollationKey(0x2f), CollationKey(0x2f)]\"]}}",
+                new QueryPlanNode("IXSCAN", "orders", 3.0, null,
+                        "keyPattern: {\"team\": \"hashed\"}"),
+                "{\"indexBounds\": {\"team\": [\"[-5776344739422278694, -5776344739422278694]\"]}}",
                 Set.of(policyId), Duration.ZERO);
 
         var redacted = PlanRedaction.forEngine(DbType.MONGODB,
                 List.of(directive(policyId, "sales")), result);
 
-        assertThat(redacted.plan().detail()).isEqualTo("keyPattern: {\"team\": 1}");
+        assertThat(redacted.plan().detail()).isEqualTo("keyPattern: {\"team\": \"hashed\"}");
         assertThat(redacted.rawPlan()).isNull();
+        assertThat(redacted.estimatedRows()).isEqualTo(3L);
+    }
+
+    @Test
+    void masksAParameterisingEnginesRawPlan() {
+        var policyId = UUID.randomUUID();
+        var result = QueryDryRunResult.of("couchbase", QueryType.SELECT, 2L,
+                new QueryPlanNode("Filter", null, 2.0, null, "((`u`.`team`) = $af_rls_0)"),
+                "{plan={spans=[{range=[{low=\"sales\", high=\"sales\"}]}]}}",
+                Set.of(policyId), Duration.ZERO);
+
+        var redacted = PlanRedaction.forEngine(DbType.COUCHBASE,
+                List.of(directive(policyId, "sales")), result);
+
+        assertThat(redacted.plan().detail()).isEqualTo("((`u`.`team`) = $af_rls_0)");
+        assertThat(redacted.rawPlan()).contains("low=\"" + MARKER + "\"").doesNotContain("sales");
     }
 
     @ParameterizedTest

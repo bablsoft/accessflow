@@ -8,7 +8,6 @@ import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
-import java.util.regex.Pattern;
 
 import static com.bablsoft.accessflow.proxy.internal.dryrun.BoundValueRedactor.MARKER;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -16,11 +15,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 class BoundValueRedactorTest {
 
     private static BoundValueRedactor redactor(Object... values) {
-        return redactor(null, values);
+        return redactor(ValueConversions.NONE, values);
     }
 
-    private static BoundValueRedactor redactor(Pattern guard, Object... values) {
-        return BoundValueRedactor.forValues(List.of(values), guard).orElseThrow();
+    private static BoundValueRedactor redactor(ValueConversions conversions, Object... values) {
+        return BoundValueRedactor.forValues(List.of(values), conversions).orElseThrow();
     }
 
     /** A JSON-style unicode escape, built so no escape sequence sits in this source file. */
@@ -115,7 +114,7 @@ class BoundValueRedactorTest {
 
         @Test
         void masksAStringTheServerConvertedIntoANumber() {
-            var masked = redactor(PlanRedaction.MYSQL_CONVERTED_LITERAL, "042")
+            var masked = redactor(ValueConversions.MYSQL, "042")
                     .redact("(`db`.`t`.`tenant` = 42)");
 
             assertThat(masked).isEqualTo("(`db`.`t`.`tenant` = " + MARKER + ")");
@@ -123,7 +122,7 @@ class BoundValueRedactorTest {
 
         @Test
         void refusesATemporalLiteralTheValueWasConvertedInto() {
-            var redactor = redactor(PlanRedaction.MYSQL_CONVERTED_LITERAL, "20240101");
+            var redactor = redactor(ValueConversions.MYSQL, "20240101");
 
             assertThat(redactor.redact("(`db`.`t`.`created` = DATE'2024-01-01')")).isNull();
             assertThat(redactor.redactRaw(
@@ -131,12 +130,36 @@ class BoundValueRedactorTest {
         }
 
         @Test
-        void keepsATemporalLiteralThatHoldsTheMarker() {
-            var masked = redactor(PlanRedaction.MYSQL_CONVERTED_LITERAL, "2024-01-01")
-                    .redact("(`db`.`t`.`created` = TIMESTAMP'2024-01-01 00:00:00')");
+        void keepsATemporalLiteralHoldingOnlyTheMarker() {
+            var masked = redactor(ValueConversions.MYSQL, "2024-01-01")
+                    .redact("(`db`.`t`.`created` = DATE'2024-01-01')");
 
-            assertThat(masked)
-                    .isEqualTo("(`db`.`t`.`created` = TIMESTAMP'" + MARKER + " 00:00:00')");
+            assertThat(masked).isEqualTo("(`db`.`t`.`created` = DATE'" + MARKER + "')");
+        }
+
+        @Test
+        void refusesATemporalLiteralWithAnythingBesidesTheMarker() {
+            assertThat(redactor(ValueConversions.MYSQL, "2024-01-01")
+                    .redact("(`db`.`t`.`created` = TIMESTAMP'2024-01-01 00:00:00')")).isNull();
+        }
+
+        @Test
+        void refusesATemporalLiteralVouchedForOnlyByNumbersOfAnotherValue() {
+            // Masking 01 by value inside the date must not make the date look masked.
+            assertThat(redactor(ValueConversions.MYSQL, "01", "20240101")
+                    .redact("(`t`.`tier` = 01) and (`t`.`d` = DATE'2024-01-01')")).isNull();
+            assertThat(redactor(ValueConversions.MYSQL, "1", "20240101")
+                    .redact("(`t`.`tier` = 1) and (`t`.`d` = DATE'2024-01-01')")).isNull();
+        }
+
+        @Test
+        void masksATwoDigitValueTheServerConvertedIntoAYear() {
+            assertThat(redactor(ValueConversions.MYSQL, "24").redact("(`m`.`y` = 2024)"))
+                    .isEqualTo("(`m`.`y` = " + MARKER + ")");
+            assertThat(redactor(ValueConversions.MYSQL, "75").redact("m.y = 1975"))
+                    .isEqualTo("m.y = " + MARKER);
+            // Without the MySQL conversions a year is just another number.
+            assertThat(redactor("24").redact("(`m`.`y` = 2024)")).isEqualTo("(`m`.`y` = 2024)");
         }
     }
 
@@ -170,14 +193,6 @@ class BoundValueRedactorTest {
                     .doesNotContain("say").doesNotContain("hi");
         }
 
-        @Test
-        void refusesACollatedIndexBound() {
-            var raw = "{\"indexBounds\": {\"team\": "
-                    + "[\"[CollationKey(0x2f4d1b), CollationKey(0x2f4d1b)]\"]}}";
-
-            assertThat(redactor(PlanRedaction.MONGO_COLLATION_KEY, "sales").redactRaw(raw))
-                    .isNull();
-        }
     }
 
     @Nested
@@ -234,6 +249,12 @@ class BoundValueRedactorTest {
         void masksAnEscapedNewline() {
             assertThat(redactor("line1\nline2").redactRaw("{\"f\": \"line1\\nline2\"}"))
                     .isEqualTo("{\"f\": \"" + MARKER + "\"}");
+        }
+
+        @Test
+        void leavesTheEscapeOfTheNextCharacterAfterATrailingBackslash() {
+            assertThat(redactor("dom\\").redactRaw("{\"f\": \"dom\\\\\\\"x\"}"))
+                    .isEqualTo("{\"f\": \"" + MARKER + "\\\"x\"}");
         }
 
         @Test
@@ -312,26 +333,39 @@ class BoundValueRedactorTest {
         }
 
         @Test
-        void refusesAnUnmaskedGuardMatch() {
-            var guard = Pattern.compile("SECRET\\([^)]*\\)");
+        void refusesAValueHiddenByAUnicodeEscape() {
+            assertThat(redactor("acme").redact("(c = 'acm" + unicodeEscape('e') + "')")).isNull();
+        }
 
-            assertThat(redactor(guard, "acme").redact("(a = 'acme') AND SECRET(x)")).isNull();
+        @Test
+        void refusesAValueHiddenByUtf8ByteEscapes() {
+            var cafe = "caf" + (char) 0xE9;
+
+            assertThat(redactor(cafe).redact("(c = _latin1'caf\\xC3\\xA9')")).isNull();
+            assertThat(redactor("acme").redact("(c = 'ac\\x6de')")).isNull();
+        }
+
+        @Test
+        void refusesAValueGluedToAnEscapedNewline() {
+            assertThat(redactor("acme").redact("(c = 'x\\nacme')")).isNull();
         }
 
         @Test
         void cannotMaskAValueOfAnotherType() {
-            assertThat(BoundValueRedactor.forValues(List.of(true), null)).isEmpty();
-            assertThat(BoundValueRedactor.forValues(List.of(1.5d), null)).isEmpty();
-            assertThat(BoundValueRedactor.forValues(List.of(LocalDate.of(2024, 1, 1)), null))
+            assertThat(BoundValueRedactor.forValues(List.of(true), ValueConversions.NONE)).isEmpty();
+            assertThat(BoundValueRedactor.forValues(List.of(1.5d), ValueConversions.NONE)).isEmpty();
+            assertThat(BoundValueRedactor.forValues(List.of(LocalDate.of(2024, 1, 1)),
+                    ValueConversions.NONE))
                     .isEmpty();
-            assertThat(BoundValueRedactor.forValues(Arrays.asList("acme", null), null)).isEmpty();
+            assertThat(BoundValueRedactor.forValues(Arrays.asList("acme", null),
+                    ValueConversions.NONE)).isEmpty();
         }
 
         @Test
         void cannotMaskAValueWithoutALetterOrDigit() {
-            assertThat(BoundValueRedactor.forValues(List.of("  "), null)).isEmpty();
-            assertThat(BoundValueRedactor.forValues(List.of("--"), null)).isEmpty();
-            assertThat(BoundValueRedactor.forValues(List.of(""), null)).isEmpty();
+            assertThat(BoundValueRedactor.forValues(List.of("  "), ValueConversions.NONE)).isEmpty();
+            assertThat(BoundValueRedactor.forValues(List.of("--"), ValueConversions.NONE)).isEmpty();
+            assertThat(BoundValueRedactor.forValues(List.of(""), ValueConversions.NONE)).isEmpty();
         }
 
         @Test
@@ -342,11 +376,10 @@ class BoundValueRedactorTest {
 
         @Test
         void changesNothingWithoutValues() {
-            var none = BoundValueRedactor.forValues(List.of(), PlanRedaction.MONGO_COLLATION_KEY)
+            var none = BoundValueRedactor.forValues(List.of(), ValueConversions.MYSQL)
                     .orElseThrow();
 
-            assertThat(none.redact("CollationKey(0x01) = 'acme'"))
-                    .isEqualTo("CollationKey(0x01) = 'acme'");
+            assertThat(none.redact("(d = DATE'2024-01-01')")).isEqualTo("(d = DATE'2024-01-01')");
             assertThat(none.redactRaw("{\"a\": 1}")).isEqualTo("{\"a\": 1}");
         }
     }

@@ -962,7 +962,7 @@ class DefaultQueryExecutorTest {
 
         assertThat(result.plan().detail()).isEqualTo("filter: {email: \"<row-security>\"}");
         assertThat(result.plan().operation()).isEqualTo("COLLSCAN");
-        assertThat(result.rawPlan()).isEqualTo("{\"filter\": {\"email\": \"<row-security>\"}}");
+        assertThat(result.rawPlan()).isNull();
         assertThat(result.estimatedRows()).isEqualTo(4L);
         verify(engine).dryRun(any());
     }
