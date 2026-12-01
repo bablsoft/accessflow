@@ -61,7 +61,7 @@
         "articleSection": "Features",
         "inLanguage": "en",
         "datePublished": "2026-08-30",
-        "dateModified": "2026-11-04",
+        "dateModified": "2026-12-01",
         "url": "https://accessflow.io/features/api-access-governance/",
         "mainEntityOfPage": "https://accessflow.io/features/api-access-governance/",
         "image": "https://accessflow.io/og-image.png",
@@ -246,7 +246,7 @@
         <section class="docs-section scroll-pad" id="connectors">
           <h2>Register the API, not the credential</h2>
           <p>An admin registers a connector: a name, a protocol — REST, SOAP, GraphQL or gRPC — a base URL, any default headers, a per-call timeout, and an auth method. Auth can be an API key, a bearer token, basic credentials, OAuth2, a custom header, or mTLS. Whatever the secret is, it is AES-256-GCM encrypted before storage and never returned by any endpoint; read views expose only which method is configured and whether a credential exists. From that point on nobody on the team needs the token, because nobody is the one making the call. One limit today: a gRPC connector can be registered, its schema loaded and its calls reviewed, but AccessFlow does not run gRPC calls yet. REST, SOAP and GraphQL calls run in full.</p>
-          <p>OAuth2 connectors go a step further and mint the token themselves rather than relying on one pasted in by hand. AccessFlow supports the client-credentials, refresh-token and resource-owner-password grants, caches the token until just before it expires, and refreshes it on expiry or on a single upstream 401. A test-connection probe checks reachability at setup time — and for OAuth2 connectors performs a live token fetch, so a wrong token endpoint surfaces during configuration rather than during an incident.</p>
+          <p>OAuth2 connectors go a step further and mint the token themselves rather than relying on one pasted in by hand. AccessFlow supports the client-credentials, refresh-token and resource-owner-password grants, caches the token until just before it expires, and refreshes it on expiry or on a single upstream 401. A test-connection probe checks reachability at setup time — and for OAuth2 connectors performs a live token fetch, so a wrong token endpoint surfaces during configuration rather than during an incident. A connector can also have a scheduled health check: if the API stops answering several checks in a row, admins are alerted once, and the connector's page shows its status and its recent checks.</p>
           <figure class="docs-figure">
             <picture>
               <source srcset="/images/docs/api-connectors-list-light.webp" media="(prefers-color-scheme: light)" />
@@ -262,6 +262,7 @@
           <h2>From a schema file to a governed operation catalog</h2>
           <p>Upload the API's contract and AccessFlow parses it into a normalized catalog of operations, each with an id, a verb, a path and a read/write classification — so the same review plans and permissions that work for SELECT and DELETE work here. Reads are the safe verbs and query-shaped operations; everything mutating is a write, and the ambiguous protocols default to write, which fails safe towards review.</p>
           <p>Accepted formats are OpenAPI (2 or 3, JSON or YAML), WSDL, GraphQL SDL, gRPC <code>.proto</code>, and Postman collections — the last because for a great many teams the de-facto contract is a collection export rather than an OpenAPI document. Paste it, drag a file in, or fetch it from a URL. An optional import filter keeps operations you have no intention of governing out of the catalog by path glob, verb, operation id or tag; the effect is previewable before you commit and editable afterwards without re-uploading.</p>
+          <p>APIs change, and a catalog that never updates quietly goes stale. A schema fetched from a URL can be checked again on a schedule you choose. When the published contract changes, AccessFlow lists what changed — an operation added or removed, a changed path or verb, a newly deprecated operation, or one that switched between read and write — and shows which access grants still name an operation that is gone. Nothing changes on its own: the catalog your reviews and permissions rely on stays exactly as it is until an admin accepts the new version, and an API that is simply down is recorded as a failed check, never as a change.</p>
           <p>Calls are composed the way you would compose them in an API client — query parameters, custom headers, and raw, form-data, URL-encoded or binary file bodies — so the governed path is not a downgrade from the tool the team already uses.</p>
         </section>
 
