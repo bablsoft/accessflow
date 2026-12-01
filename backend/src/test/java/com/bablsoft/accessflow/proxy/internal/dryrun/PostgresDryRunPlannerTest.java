@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
+import static com.bablsoft.accessflow.proxy.internal.dryrun.BoundValueRedactor.MARKER;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
@@ -114,7 +115,7 @@ class PostgresDryRunPlannerTest {
         assertThat(result.rawPlan()).contains("Seq Scan on users");
     }
 
-    // ---- planWithoutBoundValues (#1093) -------------------------------------------------------
+    // ---- planWithoutBoundValues (#1093, #1094) ----------------------------------------------
 
     private static final String BOUND_SQL =
             "SELECT * FROM (SELECT * FROM users WHERE email = ? AND tier IN (?)) users";
@@ -189,11 +190,22 @@ class PostgresDryRunPlannerTest {
         return planner.planWithoutBoundValues(rowSecuredRequest(session.connection, NUMBERED_SQL));
     }
 
-    private static void assertTextDropped(QueryDryRunResult result) {
-        assertThat(result.plan().detail()).isNull();
-        assertThat(result.plan().children()).extracting(QueryPlanNode::detail).containsOnlyNulls();
-        assertThat(result.rawPlan()).isNull();
+    /** The bound plan's own text with each value masked (#1094): the generic plan is unused. */
+    private static void assertBoundTextMasked(QueryDryRunResult result) {
+        assertThat(result.plan().detail()).isEqualTo("(o.cid = users.id)");
+        assertThat(result.plan().children()).extracting(QueryPlanNode::detail).containsExactly(
+                "((email)::text = '" + MARKER + "'::text)",
+                "(tier = ANY ('{" + MARKER + "}'::integer[]))");
+        assertRawPlanMasked(result);
         assertThat(result.estimatedRows()).isEqualTo(10L);
+    }
+
+    private static void assertRawPlanMasked(QueryDryRunResult result) {
+        assertThat(result.rawPlan())
+                .contains("\"Index Cond\": \"((email)::text = '" + MARKER + "'::text)\"")
+                .contains("\"Plan Rows\": 10")
+                .doesNotContain("dana").doesNotContain("acme");
+        assertThat(result.toString()).doesNotContain("dana@acme.example");
     }
 
     @Test
@@ -203,7 +215,8 @@ class PostgresDryRunPlannerTest {
         var result = planRowSecured(session);
 
         assertThat(result.supported()).isTrue();
-        assertThat(result.rawPlan()).isNull();
+        // The raw plan is the bound one with each value masked; the generic one's figures differ.
+        assertRawPlanMasked(result);
         assertThat(result.estimatedRows()).isEqualTo(10L);
         var root = result.plan();
         assertThat(root.estimatedRows()).isEqualTo(10.0);
@@ -239,31 +252,31 @@ class PostgresDryRunPlannerTest {
     }
 
     @Test
-    void dropsThePredicateTextWhenTheGenericPlanTakesAnotherNodeType() throws SQLException {
+    void masksTheBoundTextWhenTheGenericPlanTakesAnotherNodeType() throws SQLException {
         var session = new Session(18);
         session.genericJson = GENERIC_JSON.replace("Index Scan", "Bitmap Heap Scan");
 
-        assertTextDropped(planRowSecured(session));
+        assertBoundTextMasked(planRowSecured(session));
         assertThat(session.sql).anyMatch(t -> t.startsWith("DEALLOCATE "));
         verify(session.connection).rollback();
     }
 
     @Test
-    void dropsThePredicateTextWhenTheGenericPlanUsesAnotherIndex() throws SQLException {
+    void masksTheBoundTextWhenTheGenericPlanUsesAnotherIndex() throws SQLException {
         var session = new Session(18);
         session.genericJson = GENERIC_JSON.replace("\"Relation Name\": \"users\", \"Plan Rows\": 5",
                 "\"Relation Name\": \"users\", \"Index Name\": \"users_tier\", \"Plan Rows\": 5");
 
-        assertTextDropped(planRowSecured(session));
+        assertBoundTextMasked(planRowSecured(session));
     }
 
     @Test
-    void dropsThePredicateTextWhenTheGenericPlanFiltersInsteadOfUsingTheIndex()
+    void masksTheBoundTextWhenTheGenericPlanFiltersInsteadOfUsingTheIndex()
             throws SQLException {
         var session = new Session(18);
         session.genericJson = GENERIC_JSON.replace("\"Index Cond\"", "\"Filter\"");
 
-        assertTextDropped(planRowSecured(session));
+        assertBoundTextMasked(planRowSecured(session));
     }
 
     @Test
@@ -271,7 +284,7 @@ class PostgresDryRunPlannerTest {
         var session = new Session(18);
         session.failingPrefix = "PREPARE ";
 
-        assertTextDropped(planRowSecured(session));
+        assertBoundTextMasked(planRowSecured(session));
         assertThat(session.sql).noneMatch(t -> t.startsWith("DEALLOCATE "))
                 .noneMatch(t -> t.contains(" EXECUTE "));
         verify(session.connection).rollback();
@@ -283,7 +296,7 @@ class PostgresDryRunPlannerTest {
         var session = new Session(18);
         session.failingPrefix = "EXPLAIN (FORMAT JSON) EXECUTE ";
 
-        assertTextDropped(planRowSecured(session));
+        assertBoundTextMasked(planRowSecured(session));
         var order = inOrder(session.connection);
         order.verify(session.connection).rollback();
         order.verify(session.connection).setAutoCommit(true);
@@ -295,17 +308,17 @@ class PostgresDryRunPlannerTest {
         var session = new Session(18);
         session.failingPrefix = "SET LOCAL";
 
-        assertTextDropped(planRowSecured(session));
+        assertBoundTextMasked(planRowSecured(session));
         assertThat(session.sql).hasSize(2);
         verify(session.connection).rollback();
     }
 
     @Test
-    void aFailingDeallocateDropsTheTextAndRetriesOutsideTheTransaction() throws SQLException {
+    void aFailingDeallocateMasksTheBoundTextAndRetriesOutsideTheTransaction() throws SQLException {
         var session = new Session(18);
         session.failingPrefix = "DEALLOCATE ";
 
-        assertTextDropped(planRowSecured(session));
+        assertBoundTextMasked(planRowSecured(session));
         assertThat(session.sql).filteredOn(t -> t.startsWith("DEALLOCATE ")).hasSize(2);
     }
 
@@ -322,19 +335,19 @@ class PostgresDryRunPlannerTest {
     }
 
     @Test
-    void serversBeforeTwelveGetTheTextDroppedWithoutAGenericPlan() throws SQLException {
+    void serversBeforeTwelveGetTheBoundTextMaskedWithoutAGenericPlan() throws SQLException {
         var session = new Session(11);
 
-        assertTextDropped(planRowSecured(session));
+        assertBoundTextMasked(planRowSecured(session));
         assertThat(session.sql).containsExactly("EXPLAIN (FORMAT JSON) " + BOUND_SQL);
         verify(session.connection, never()).setAutoCommit(anyBoolean());
     }
 
     @Test
-    void withoutANumberedStatementTheTextIsDropped() throws SQLException {
+    void withoutANumberedStatementTheBoundTextIsMasked() throws SQLException {
         var session = new Session(18);
 
-        assertTextDropped(planner.planWithoutBoundValues(
+        assertBoundTextMasked(planner.planWithoutBoundValues(
                 rowSecuredRequest(session.connection, null)));
         assertThat(session.sql).hasSize(1);
     }

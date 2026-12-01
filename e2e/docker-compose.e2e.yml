@@ -49,11 +49,14 @@ services:
     # captured messages over an HTTP/JSON API on port 1080. Used by
     # tests/auth-forgot-password.spec.ts to fetch the rendered reset email and
     # extract the one-time token from the URL. Plaintext SMTP on 1025; no auth.
-    image: marlonb/mailcrab:latest
+    # Pinned: v1.11.0 (also `latest` from 2026-12-01) ships without a shell or
+    # wget, so the healthcheck below can never pass. Bump only to a tag whose
+    # image still has both, or replace the healthcheck.
+    image: marlonb/mailcrab:v1.10.0
     healthcheck:
       # Mailcrab returns 200 + JSON array (`[]` when empty) on /api/messages,
-      # which doubles as a liveness probe. The image is alpine-based and has
-      # wget available.
+      # which doubles as a liveness probe. The pinned image is alpine-based and
+      # has wget available.
       test: ["CMD-SHELL", "wget --spider -q http://127.0.0.1:1080/api/messages || exit 1"]
       interval: 5s
       timeout: 3s

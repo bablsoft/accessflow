@@ -22,9 +22,9 @@ public interface DryRunPlanner {
 
     /**
      * Plan a statement that carries row-security binds for a result shown beyond the submitter
-     * (#1093): no bound value may appear in the plan text. By default the plan is made with the
-     * values bound and its predicate text dropped; a dialect that can plan without the values
-     * overrides this to keep the text.
+     * (#1093, #1094): no bound value may appear in the plan text. By default the plan is made with
+     * the values bound and its predicate text dropped. A dialect whose renderings of a value are
+     * known overrides this to mask each value instead, or to plan without the values.
      */
     default QueryDryRunResult planWithoutBoundValues(DryRunPlanRequest request)
             throws SQLException {

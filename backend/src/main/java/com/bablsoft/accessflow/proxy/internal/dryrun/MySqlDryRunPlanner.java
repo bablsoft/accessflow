@@ -80,6 +80,20 @@ class MySqlDryRunPlanner implements DryRunPlanner {
         return result(request, estimated, tree, json);
     }
 
+    /**
+     * Connector/J substitutes the binds client-side, so {@code attached_condition} and the raw JSON
+     * carry the values as literals; they are masked (#1094). The server may also have converted a
+     * value it compared with a typed column ({@link ValueConversions#MYSQL}): a number or a year is
+     * still caught by its numeric value, and a temporal literal holding more than a marker drops
+     * the text.
+     */
+    @Override
+    public QueryDryRunResult planWithoutBoundValues(DryRunPlanRequest request)
+            throws SQLException {
+        return PlanRedaction.withBoundValuesRedacted(plan(request), request.binds(),
+                ValueConversions.MYSQL);
+    }
+
     /** Recursively gather every {@code table} access node anywhere under the query block. */
     private static void collectTables(JsonNode node, List<QueryPlanNode> out, int depth) {
         if (node == null || depth > 40) {

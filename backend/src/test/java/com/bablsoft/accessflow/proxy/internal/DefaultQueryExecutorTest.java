@@ -950,11 +950,29 @@ class DefaultQueryExecutorTest {
     }
 
     @Test
-    void dryRunForDisclosureStripsAnEngineManagedPlanUnderRowSecurity() {
-        var engine = mongoEngineReturning(enginePlan(java.util.Set.of()));
+    void dryRunForDisclosureMasksAMongoPlanUnderRowSecurity() {
         var directive = new RowSecurityDirective(UUID.randomUUID(), "users", "email",
                 RowSecurityOperator.EQUALS, List.of("dana@acme.example"));
+        var engine = mongoEngineReturning(enginePlan(java.util.Set.of(directive.policyId())));
         var request = new QueryExecutionRequest(datasourceId, "db.users.find({})",
+                QueryType.SELECT, null, null, List.of(), List.of(), List.of(directive), false,
+                null);
+
+        var result = executor.dryRunForDisclosure(request);
+
+        assertThat(result.plan().detail()).isEqualTo("filter: {email: \"<row-security>\"}");
+        assertThat(result.plan().operation()).isEqualTo("COLLSCAN");
+        assertThat(result.rawPlan()).isNull();
+        assertThat(result.estimatedRows()).isEqualTo(4L);
+        verify(engine).dryRun(any());
+    }
+
+    @Test
+    void dryRunForDisclosureStripsAnEngineThatMayReRenderAValue() {
+        var directive = new RowSecurityDirective(UUID.randomUUID(), "users", "email",
+                RowSecurityOperator.EQUALS, List.of("dana@acme.example"));
+        engineReturning(DbType.ELASTICSEARCH, enginePlan(java.util.Set.of(directive.policyId())));
+        var request = new QueryExecutionRequest(datasourceId, "{\"index\": \"users\"}",
                 QueryType.SELECT, null, null, List.of(), List.of(), List.of(directive), false,
                 null);
 
@@ -963,8 +981,6 @@ class DefaultQueryExecutorTest {
         assertThat(result.plan().detail()).isNull();
         assertThat(result.plan().operation()).isEqualTo("COLLSCAN");
         assertThat(result.rawPlan()).isNull();
-        assertThat(result.estimatedRows()).isEqualTo(4L);
-        verify(engine).dryRun(any());
     }
 
     @Test
@@ -991,13 +1007,18 @@ class DefaultQueryExecutorTest {
 
     private com.bablsoft.accessflow.core.api.QueryEngine mongoEngineReturning(
             QueryDryRunResult result) {
-        var mongoDescriptor = new DatasourceConnectionDescriptor(datasourceId, UUID.randomUUID(),
-                DbType.MONGODB, "h", 27017, "db", "u", "ENC", SslMode.DISABLE, 10, 2_000,
+        return engineReturning(DbType.MONGODB, result);
+    }
+
+    private com.bablsoft.accessflow.core.api.QueryEngine engineReturning(DbType dbType,
+                                                                         QueryDryRunResult result) {
+        var engineDescriptor = new DatasourceConnectionDescriptor(datasourceId, UUID.randomUUID(),
+                dbType, "h", 27017, "db", "u", "ENC", SslMode.DISABLE, 10, 2_000,
                 false, null, false, null, null, null, null, null, null, true);
-        when(lookupService.findById(datasourceId)).thenReturn(Optional.of(mongoDescriptor));
+        when(lookupService.findById(datasourceId)).thenReturn(Optional.of(engineDescriptor));
         var engine = mock(com.bablsoft.accessflow.core.api.QueryEngine.class);
-        when(engineCatalog.isEngineManaged(DbType.MONGODB)).thenReturn(true);
-        when(engineCatalog.engineFor(DbType.MONGODB)).thenReturn(engine);
+        when(engineCatalog.isEngineManaged(dbType)).thenReturn(true);
+        when(engineCatalog.engineFor(dbType)).thenReturn(engine);
         when(engine.dryRun(any())).thenReturn(result);
         return engine;
     }

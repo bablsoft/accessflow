@@ -54,7 +54,8 @@ npm run stack:logs
   via [`../deploy/postgres-init/01-audit-role.sql`](../deploy/postgres-init/01-audit-role.sql),
   mounted into `/docker-entrypoint-initdb.d/`.
 - **Redis** (`redis:8-alpine`) on the compose network.
-- **Mailcrab** (`marlonb/mailcrab:latest`) — SMTP catcher. The backend's
+- **Mailcrab** (`marlonb/mailcrab:v1.10.0`, pinned because later images drop the
+  `wget` its healthcheck needs) — SMTP catcher. The backend's
   bootstrap reconciler points system SMTP at `mailcrab:1025`, so any
   transactional email the product sends (today: password-reset emails) is
   captured here instead of leaving the stack. Mailcrab's HTTP/JSON API is

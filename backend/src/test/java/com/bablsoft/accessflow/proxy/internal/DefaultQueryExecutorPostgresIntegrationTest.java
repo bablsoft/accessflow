@@ -499,7 +499,8 @@ class DefaultQueryExecutorPostgresIntegrationTest {
         assertThat(bound.plan().detail()).contains("banana");
         assertThat(disclosed.plan().detail()).contains("$1");
         assertThat(disclosed.toString()).doesNotContain("banana");
-        assertThat(disclosed.rawPlan()).isNull();
+        // The raw plan is the bound one with the value masked (#1094).
+        assertThat(disclosed.rawPlan()).contains("'<row-security>'::text");
         // #1093's drift measurement: the figures come from the bound plan, so there is none.
         assertThat(disclosed.estimatedRows()).isEqualTo(bound.estimatedRows());
         assertThat(disclosed.plan().operation()).isEqualTo(bound.plan().operation());

@@ -34,9 +34,11 @@ public interface QueryExecutor {
 
     /**
      * {@link #dryRun} for a plan that is persisted and shown beyond the submitter, such as the
-     * pre-flight cost estimate (#1092, #1093): no row-security value bound for the submitter appears
-     * in any node's {@code detail} or in {@code rawPlan}. PostgreSQL keeps the predicate text with
-     * {@code $n} placeholders when it can; otherwise the text is dropped and the figures are kept.
+     * pre-flight cost estimate (#1092, #1093, #1094): no row-security value bound for the submitter
+     * appears in any node's {@code detail} or in {@code rawPlan}. PostgreSQL keeps the predicate
+     * text with {@code $n} placeholders when it can; elsewhere each value is masked as
+     * {@code <row-security>}, and text that may still show a value — or comes from an engine that
+     * re-renders values — is dropped. The figures are always kept.
      */
     QueryDryRunResult dryRunForDisclosure(QueryExecutionRequest request);
 
