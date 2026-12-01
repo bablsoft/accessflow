@@ -69,7 +69,7 @@ An admin registers an **API connector**: `name` (unique per org), `protocol`
 (`NONE`/`API_KEY`/`BEARER_TOKEN`/`BASIC`/`OAUTH2_CLIENT_CREDENTIALS`/`CUSTOM_HEADER`/`MTLS`). The
 auth secret is supplied as a `credentials` map, serialized and **AES-256-GCM encrypted** via
 `core.api.CredentialEncryptionService`, stored in `auth_credentials_encrypted`, `@JsonIgnore`, and
-**never returned** — read views expose only `authMethod` + a `hasCredentials` flag.
+**never returned** — read views expose only `auth_method` + a `has_credentials` flag.
 
 Governance config per connector: `review_plan_id`, `ai_analysis_enabled` + `ai_config_id`,
 `text_to_api_enabled`, `require_review_reads` / `require_review_writes` (map safe vs mutating methods
@@ -124,7 +124,7 @@ encrypted, `@JsonIgnore`, never-returned secrets `oauth2_client_secret_encrypted
 ## 2. Schema ingestion & operation catalog
 
 An admin uploads a schema document (`POST /api-connectors/{id}/schemas`) with a `schema_type`
-(`OPENAPI`/`WSDL`/`GRAPHQL_SDL`/`GRPC_PROTO`/`POSTMAN_COLLECTION`) and `rawContent`. It is parsed **immediately** into a
+(`OPENAPI`/`WSDL`/`GRAPHQL_SDL`/`GRPC_PROTO`/`POSTMAN_COLLECTION`) and `raw_content`. It is parsed **immediately** into a
 normalized `ApiOperation` catalog — `operationId`, `verb`, `path`, `summary`, and a **read/write
 classification** (`write`) so the same review plans and permissions apply uniformly:
 
@@ -177,7 +177,7 @@ accept it ([§9](#9-schema-drift--connector-health-epic-890)). Invalid documents
 subset), and `restricted_response_fields` (dot-paths masked in that user's responses). Admins manage
 grants under `/api-connectors/{id}/permissions`; non-admins only see connectors they're granted. An
 existing grant is editable in place via `PUT /api-connectors/{id}/permissions/{permissionId}` (same
-fields, minus `userId`) — capabilities, expiry, allowed operations, and masked fields can be changed
+fields, minus `user_id`) — capabilities, expiry, allowed operations, and masked fields can be changed
 without revoking and re-creating, preserving the grant's `created_by`/`created_at` provenance.
 
 **Self-service JIT grants (AF-567).** Besides admin grants, a user can *request* time-boxed
@@ -205,8 +205,8 @@ admin-granted expiring rows (excluded once past `expires_at`).
    capability (read vs write); a call is classified write from its schema operation, else from the
    verb (REST mutating verbs; SOAP/GraphQL/gRPC default to write = fail-safe to review).
    `allowed_operations` scopes which operations a user may call.
-2. **Schema validation.** When the connector has a schema and an `operationId` is supplied, it must
-   exist in the catalog (else `422 API_REQUEST_VALIDATION_ERROR`). Free-form calls (no operationId)
+2. **Schema validation.** When the connector has a schema and an `operation_id` is supplied, it must
+   exist in the catalog (else `422 API_REQUEST_VALIDATION_ERROR`). Free-form calls (no `operation_id`)
    are accepted and always routed to review.
 3. **AI risk.** `ApiRequestSubmittedEvent` → `ApiAnalysisListener` → `ai.api.ApiCallAnalyzer`
    (rate-limited, async), persisting into `ai_analyses` (keyed `api_request_id`) and publishing
@@ -851,7 +851,7 @@ The AI analyzer's guardrails look similar and are not:
 | Scope | per organization | per connector, plus an optional per-user slice |
 | Counts | AI requests per minute; provider tokens per month | upstream calls per minute and per day; an admin-declared price per call |
 | Over the limit | blocks — `429 AI_RATE_LIMIT_EXCEEDED` / `AI_BUDGET_EXCEEDED`, or a sentinel `CRITICAL` analysis | rate limit: the call is deferred; budget: nothing is blocked |
-| Redis unavailable | propagates the error — fails closed | allows the call — fails open |
+| Redis unavailable | refuses the AI call — fails closed | allows the call — fails open |
 
 ### Throttled requests
 
