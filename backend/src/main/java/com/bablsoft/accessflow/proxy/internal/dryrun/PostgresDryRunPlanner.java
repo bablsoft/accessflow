@@ -37,9 +37,10 @@ import static com.bablsoft.accessflow.proxy.internal.dryrun.JsonPlanSupport.text
  * {@code NULL} arguments, which a generic plan never reads. It all runs in one transaction that is
  * rolled back, so the session keeps neither the setting nor the statement. {@code EXPLAIN
  * (GENERIC_PLAN)} is not usable here: over pgjdbc's extended protocol {@code $n} becomes a protocol
- * parameter that demands a bound value, and a bound value is inlined again. When the generic plan
- * is unavailable (server before 12, any SQL error) or its tree differs in shape from the bound one,
- * the text is dropped instead.
+ * parameter that demands a bound value, and a bound value is inlined again. The raw plan is the
+ * bound one with each value masked (#1094). When the generic plan is unavailable (server before 12,
+ * any SQL error) or its tree differs in shape from the bound one, the bound plan's own text is
+ * masked instead.
  */
 @Component
 class PostgresDryRunPlanner implements DryRunPlanner {
@@ -95,7 +96,7 @@ class PostgresDryRunPlanner implements DryRunPlanner {
     public QueryDryRunResult planWithoutBoundValues(DryRunPlanRequest request)
             throws SQLException {
         var bound = plan(request);
-        var redacted = PlanRedaction.withoutPredicateText(bound);
+        var redacted = PlanRedaction.withBoundValuesRedacted(bound, request.binds(), null);
         if (bound.plan() == null || request.numberedSql() == null || request.binds().isEmpty()) {
             return redacted;
         }
@@ -105,8 +106,9 @@ class PostgresDryRunPlanner implements DryRunPlanner {
                 .map(this::parseTree)
                 .flatMap(generic -> withGenericDetail(bound.plan(), generic))
                 .map(tree -> new QueryDryRunResult(true, bound.engineId(), bound.queryType(),
-                        bound.estimatedRows(), bound.estimatedBytesScanned(), tree, null,
-                        bound.appliedRowSecurityPolicyIds(), request.elapsed(), null))
+                        bound.estimatedRows(), bound.estimatedBytesScanned(), tree,
+                        redacted.rawPlan(), bound.appliedRowSecurityPolicyIds(),
+                        request.elapsed(), null))
                 .orElse(redacted);
     }
 

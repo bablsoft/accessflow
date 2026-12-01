@@ -77,7 +77,7 @@ class DefaultQueryCostEstimateService implements QueryCostEstimateService {
         try {
             var request = buildRequest(snapshot);
             // Reviewers and every QUERY_VIEW_ALL holder read this plan, so it must not carry the
-            // submitter's row-security values (#1092, #1093).
+            // submitter's row-security values (#1092, #1093, #1094).
             var dryRun = queryExecutor.dryRunForDisclosure(request);
             Long affectedRows = countAffectedRows(request, snapshot.queryType());
             return persistAndPublish(queryRequestId, toCommand(snapshot, dryRun, affectedRows,

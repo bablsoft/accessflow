@@ -22,12 +22,12 @@ public interface DryRunPlanner {
 
     /**
      * Plan a statement that carries row-security binds for a result shown beyond the submitter
-     * (#1093): no bound value may appear in the plan text. By default the plan is made with the
-     * values bound and its predicate text dropped; a dialect that can plan without the values
-     * overrides this to keep the text.
+     * (#1093, #1094): no bound value may appear in the plan text. By default the plan is made with
+     * the values bound and each value is then masked in it, dropping any text that may still show
+     * one; a dialect that converts values, or can plan without them, overrides this.
      */
     default QueryDryRunResult planWithoutBoundValues(DryRunPlanRequest request)
             throws SQLException {
-        return PlanRedaction.withoutPredicateText(plan(request));
+        return PlanRedaction.withBoundValuesRedacted(plan(request), request.binds(), null);
     }
 }

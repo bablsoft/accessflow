@@ -330,7 +330,8 @@ class DefaultQueryExecutor implements QueryExecutor {
             // The engine splices its own row security, and may inline the values into plan text.
             return forDisclosure && (!request.rowSecurityPredicates().isEmpty()
                     || !result.appliedRowSecurityPolicyIds().isEmpty())
-                    ? PlanRedaction.withoutPredicateText(result)
+                    ? PlanRedaction.forEngine(descriptor.dbType(),
+                            request.rowSecurityPredicates(), result)
                     : result;
         }
 
