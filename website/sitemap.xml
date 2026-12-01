@@ -20,7 +20,7 @@
   </url>
   <url>
     <loc>https://accessflow.io/features/api-access-governance/</loc>
-    <lastmod>2026-11-04</lastmod>
+    <lastmod>2026-12-01</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
   </url>
@@ -164,7 +164,7 @@
   </url>
   <url>
     <loc>https://accessflow.io/roadmap/</loc>
-    <lastmod>2026-11-04</lastmod>
+    <lastmod>2026-12-01</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.6</priority>
   </url>
@@ -296,7 +296,7 @@
   </url>
   <url>
     <loc>https://accessflow.io/docs/configuration/connectors/</loc>
-    <lastmod>2026-09-28</lastmod>
+    <lastmod>2026-12-01</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.7</priority>
   </url>

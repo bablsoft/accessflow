@@ -2782,7 +2782,7 @@ epic #890). Enums `api_schema_drift_kind` (`OPERATION_ADDED` / `OPERATION_REMOVE
 | `kind` | `api_schema_drift_kind` | |
 | `operation_id` | VARCHAR(512) | The catalog operation the finding is about. |
 | `detail` | JSONB | Before/after projection of the operation and the affected grant ids. Default `{}`. |
-| `affected_grant_count` | INTEGER | Grants naming the operation. Default `0`. |
+| `affected_grant_count` | INTEGER | User and group grants whose `allowed_operations` names the operation — computed for `OPERATION_REMOVED` only, `0` for every other kind. Default `0`. |
 | `status` | `api_schema_drift_status` | Default `OPEN`. |
 | `created_at` | TIMESTAMPTZ | |
 | `resolved_at` / `resolved_by` | TIMESTAMPTZ / UUID | Nullable. `resolved_by` is a bare UUID (no FK). |

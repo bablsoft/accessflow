@@ -8643,7 +8643,8 @@ no role is required — every authenticated user can read and manage their own i
 events (`ACCESS_REQUEST_*`, `ACCESS_GRANT_*`, `GRANT_STALE`), `ANOMALY_DETECTED`,
 `WEEKLY_DIGEST`, `ATTESTATION_CAMPAIGN_OPENED`, `ERASURE_APPROVED`, the API-request
 events (`API_REQUEST_*`, `API_CONNECTOR_OAUTH2_TOKEN_FAILED` — AF-500), the connector
-events (`API_CONNECTOR_DRIFT` \| `API_CONNECTOR_UNHEALTHY` — #895), and the
+events (`API_CONNECTOR_DRIFT` \| `API_CONNECTOR_UNHEALTHY` — #895 \|
+`API_CONNECTOR_BUDGET_EXCEEDED` — #973), and the
 deployment events (`DEPLOYMENT_SUBMITTED` \| `DEPLOYMENT_APPROVED` \|
 `DEPLOYMENT_REJECTED` \| `DEPLOYMENT_OUTCOME_FAILED` \|
 `DEPLOYMENT_BREAK_GLASS_EXECUTED` — #695 \| `DEPLOYMENT_VERIFICATION_FAILED` — #1026), and the schema-change events
@@ -8660,8 +8661,8 @@ the `datasource` key; schema-change rows add `schema_change_promotion_id`, `chan
 `environment` and `promotion_status` (`FAILED` or `PARTIALLY_APPLIED` on a failure), and a
 drift row adds `new_finding_count` — again with the pipeline name in `datasource`. Data-budget
 rows add `datasource_id`, `budget` and `used_percent`, with the budget's user in `submitter` /
-`submitter_name`. The three `API_CONNECTOR_*` rows (#895) add `connector_id` and, when there is one,
-`detail` (the drift finding count, or the last health-probe error), with the connector name in
+`submitter_name`. The four `API_CONNECTOR_*` rows (#895, #973) add `connector_id` and, when there is one,
+`detail` (the drift finding count, the last health-probe error, or `<spend> / <budget>`), with the connector name in
 `datasource`; they set no target id.
 
 ### GET /notifications/unread-count — Response 200
@@ -8866,7 +8867,7 @@ limits are stored but not yet enforced (#972 / #973).
 
 A schema uploaded by `sourceUrl` can opt into a scheduled refresh with `refreshIntervalMinutes`.
 `ApiSchemaRefreshJob` re-fetches each due schema (same http(s)-only, 15 s, 5 MiB bounds as upload),
-parses it, and hashes the full parsed catalog. A catalog equal to the current one stores nothing and resolves any drift finding still open (the upstream has come back). A catalog seen before reuses its revision (its `lastSeenAt` is bumped) and is diffed again unless it was already reported since the last accept — so an upstream rollback and redeploy is reported every time. The schema's `lastRefreshAt` moves on every attempt, which is how to tell the job ran. A new hash is
+parses it, and hashes the full parsed catalog. A catalog equal to the current one stores nothing and resolves any drift finding still open (the upstream has come back). A catalog seen before reuses its revision (its `lastSeenAt` is bumped) and is diffed again unless it was already reported since the last accept — so a redeploy after an admin rolled back by accepting an older revision is reported every time, while an upstream that flaps back to an already-reported document with no accept in between is not reported again. The schema's `lastRefreshAt` moves on every attempt, which is how to tell the job ran. A new hash is
 stored as a revision, and the schema's operation filter is applied to **both** the current catalog
 and the revision before they are diffed — so an operation the filter hides never produces a finding.
 The governed catalog, `GET /operations`, and every grant stay exactly as they were until an admin
@@ -10305,6 +10306,10 @@ The following codes are returned in addition to the per-endpoint codes documente
 | `API_SCHEMA_NOT_FOUND` | 404 | Unknown schema id for the connector. |
 | `API_SCHEMA_PARSE_ERROR` | 422 | The uploaded schema could not be parsed (`reason` carries detail). |
 | `API_SCHEMA_FETCH_ERROR` | 422 | The schema could not be fetched from `sourceUrl` (#517; `reason` carries detail). |
+| `API_SCHEMA_NOT_REFRESHABLE` | 422 | A refresh, refresh policy or refresh interval was requested for a schema with no `sourceUrl` (#893). |
+| `API_SCHEMA_REVISION_NOT_FOUND` | 404 | Unknown schema revision id, or it belongs to another schema (#893). |
+| `API_SCHEMA_REVISION_ALREADY_ACCEPTED` | 409 | The revision already is the schema's governed catalog (#893). |
+| `API_SCHEMA_DRIFT_FINDING_NOT_FOUND` | 404 | Unknown drift finding id for the connector (#893). |
 | `API_PERMISSION_NOT_FOUND` | 404 | Unknown connector-permission id. |
 | `API_CONNECTION_TEST_FAILED` | 502 | The connectivity probe failed (`reason` carries detail). |
 | `API_REQUEST_NOT_FOUND` | 404 | Unknown API request id, or not visible to the caller. |
