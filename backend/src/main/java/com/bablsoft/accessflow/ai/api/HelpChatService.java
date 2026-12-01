@@ -24,7 +24,8 @@ public interface HelpChatService {
      * @throws AiRateLimitExceededException the organization or the user is over their per-minute
      *                                      limit
      * @throws AiBudgetExceededException    the organization is over its monthly token budget
-     * @throws AiAnalysisException          the provider call failed
+     * @throws AiAnalysisException          the provider call failed, or the AI rate limiter's
+     *                                      Redis is unreachable
      */
     HelpChatAnswer answer(HelpChatRequest request);
 }

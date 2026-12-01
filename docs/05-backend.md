@@ -3568,10 +3568,11 @@ Two entry points:
 
 #### Rate limit & cost budget (AF-55)
 
-Immediately before each `AiAnalyzerStrategy` call — in `analyzePreview`, in `analyzeSubmittedQuery`, and in `DefaultTextToSqlService.generateSql` — the `ai` module's `AiRateLimiter` (`DefaultAiRateLimiter`) enforces two per-organization guardrails so a runaway editor or compromised account cannot drain the provider API key / monthly budget:
+Immediately before each `AiAnalyzerStrategy` call — in `analyzePreview`, in `analyzeSubmittedQuery`, in `DefaultTextToSqlService.generateSql`, in the API-call and deployment analyzers, and before each help-chat turn — the `ai` module's `AiRateLimiter` (`DefaultAiRateLimiter`) enforces two per-organization guardrails so a runaway editor or compromised account cannot drain the provider API key / monthly budget:
 
 - **Requests per minute** — a Redis fixed-window counter (key `accessflow:ai:ratelimit:{orgId}:{epochMinute}`, 60s TTL on first increment), reusing the same Redis that backs JWT revocation / ShedLock. Bound from `accessflow.ai.rate-limit.requests-per-minute` (default 30; `<= 0` disables).
 - **Monthly token budget** — sums `prompt_tokens + completion_tokens` from the org's `ai_analyses` rows since the start of the current calendar month (UTC `Clock`) via the new `core.api` method `AiAnalysisStatsLookupService.sumTokensSince(orgId, since)`. Bound from `accessflow.ai.rate-limit.tokens-per-month` (default 0 = unlimited / opt-in; `<= 0` disables).
+- **When Redis fails** — a Redis error on the per-minute counter is reported as `AiRateLimiterUnavailableException`, an `AiAnalysisException`: the AI call is refused, never run unmetered (fails closed). The async analysis listeners treat it as a failed analysis, so the item leaves `PENDING_AI` through the AI-failed path: a submitted query records a sentinel `CRITICAL` row summarised `AI rate limiter unavailable`, an API request publishes `ApiAnalysisFailedEvent` and a deployment `DeploymentAnalysisFailedEvent`, and each goes to human review (a request group's member analysis already treats any error as failed). The `ai` module's synchronous endpoints — preview, text-to-SQL and help chat — answer `503 AI_PROVIDER_UNAVAILABLE` with their own detail key, `error.ai_rate_limiter_unavailable`, so nobody is sent to check a healthy provider. `HelpChatRateLimiter`'s per-user counter, which cannot be switched off, reports a Redis failure the same way, so help chat answers `503` during any Redis outage. A database error while summing the monthly budget is deliberately not translated: the lookup is transactional, so on an async path it has already marked the listener's transaction rollback-only, no failed analysis could be saved, and the item stays in `PENDING_AI`.
 
 On violation the limiter throws `AiRateLimitExceededException` / `AiBudgetExceededException` (both extend `AiAnalysisException`). On the synchronous preview / text-to-SQL paths these propagate to `AiAnalysisExceptionHandler`, which maps them to **HTTP 429** (`AI_RATE_LIMIT_EXCEEDED` — carrying `limit` + `retryAfterSeconds` — and `AI_BUDGET_EXCEEDED`). On the async submitted-query path the listener catches them and records a sentinel `CRITICAL` analysis row (`summary = "AI rate limit exceeded"` / `"AI budget exhausted"`, `failed = true`) so review still proceeds with a missing-AI-signal surface. The admin connectivity-test path (`POST /admin/ai-configs/{id}/test`) is intentionally **not** rate-limited.
 
@@ -4971,9 +4972,12 @@ reads `principalType` off `core.api.UserView` (#869 sign-in blocking).
   fail-closed rules govern authorization; a rate limiter is a resource guardrail and the request is
   still authenticated, permission-bounded and audited, so on `DataAccessException` (Redis down, or
   the PK lookup timing out) the limiter logs a WARN throttled to once a minute and allows the
-  request. This diverges from `DefaultAiRateLimiter`, which propagates the error because there a
-  failure merely degrades one analysis to human review. The CI wrappers treat the resulting 429 as
-  retryable (see `docs/18-deployment-governance.md` → CI wrappers).
+  request. This diverges from `DefaultAiRateLimiter`, which refuses the AI call instead
+  (`AiRateLimiterUnavailableException`, AF-55 above): an unmetered provider call spends money that
+  cannot be recovered, while a refused one costs the item its automatic decision — it goes to human
+  review, so a deployment that normally releases on its own waits for a reviewer — or a synchronous
+  call answers `503`. The CI wrappers treat the service-account limiter's 429 as retryable (see
+  `docs/18-deployment-governance.md` → CI wrappers).
 - **Bootstrap coexistence.** `managed_by` decides who owns the *declared* fields (email, display
   name, role, the `bootstrap_declared` key). On a `BOOTSTRAP` account the admin service throws
   `ServiceAccountBootstrapManagedException(field)` (409) when a declared field would **change** —

@@ -64,7 +64,7 @@
       "inLanguage": "en",
       "articleSection": "Configuration",
       "datePublished": "2026-08-03",
-      "dateModified": "2026-09-15",
+      "dateModified": "2026-12-01",
       "url": "https://accessflow.io/docs/configuration/ai/",
       "mainEntityOfPage": "https://accessflow.io/docs/configuration/ai/",
       "image": "https://accessflow.io/og-image.png",
@@ -272,7 +272,7 @@
           </nav>
           <span class="eyebrow">Documentation</span>
           <h1>AI configuration.</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-09-15">15 September 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-12-01">1 December 2026</time></p>
         </header>
 
 <section class="docs-section">
@@ -547,7 +547,14 @@
             opt-in) caps the summed prompt + completion tokens of the org's analyses in the current
             calendar month. When a limit is hit, the synchronous editor paths return
             <code>HTTP 429</code> and the async path records a <code>CRITICAL</code> "AI budget exhausted" /
-            "AI rate limit exceeded" analysis row so human review still proceeds.
+            "AI rate limit exceeded" analysis row so human review still proceeds. If Redis is
+            unreachable while the per-minute limit is on, the limit fails closed: the AI call is
+            refused, the editor paths return <code>HTTP 503</code>, and queries, API requests and
+            deployments that would get an AI analysis go to human review instead of being decided
+            automatically until Redis recovers. Help chat returns <code>HTTP 503</code> during any
+            Redis outage. To take AI analysis off Redis, set
+            <code>ACCESSFLOW_AI_RATE_LIMIT_REQUESTS_PER_MINUTE</code> to <code>0</code> (analysis
+            then runs unmetered).
           </p>
         </section>
 

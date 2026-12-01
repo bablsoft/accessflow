@@ -8,11 +8,14 @@ import com.bablsoft.accessflow.ai.api.AiBudgetExceededException;
 import com.bablsoft.accessflow.ai.api.AiIssue;
 import com.bablsoft.accessflow.ai.api.AiModelResult;
 import com.bablsoft.accessflow.ai.api.AiRateLimitExceededException;
+import com.bablsoft.accessflow.ai.api.AiRateLimiterUnavailableException;
 import com.bablsoft.accessflow.ai.api.OptimizationSuggestion;
 import com.bablsoft.accessflow.ai.api.OptimizationType;
+import com.bablsoft.accessflow.ai.internal.config.AiRateLimitProperties;
 import com.bablsoft.accessflow.ai.internal.persistence.entity.AiConfigEntity;
 import com.bablsoft.accessflow.ai.internal.persistence.repo.AiConfigRepository;
 import com.bablsoft.accessflow.core.api.AiAnalysisPersistenceService;
+import com.bablsoft.accessflow.core.api.AiAnalysisStatsLookupService;
 import com.bablsoft.accessflow.core.api.AiProviderType;
 import com.bablsoft.accessflow.core.api.DataClassification;
 import com.bablsoft.accessflow.core.api.DataClassificationQueryService;
@@ -44,9 +47,13 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.data.redis.RedisConnectionFailureException;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -549,6 +556,57 @@ class DefaultAiAnalyzerServiceTest {
         assertThat(captor.getValue().summary()).isEqualTo("AI rate limit exceeded");
         assertThat(captor.getValue().riskLevel()).isEqualTo(RiskLevel.CRITICAL);
         verify(eventPublisher).publishEvent(any(AiAnalysisFailedEvent.class));
+        verify(strategy, never()).analyze(any(), any(), any(), any(), any());
+        verify(strategy, never()).analyze(any(), any(), any(), any(), any(), any());
+    }
+
+    /**
+     * A Redis outage must not strand a submitted query in {@code PENDING_AI}: the real limiter
+     * reports it as {@link AiRateLimiterUnavailableException}, which this path records as a failed
+     * analysis so the query moves on to human review instead of the listener throwing.
+     */
+    @Test
+    void analyzeSubmittedQueryRecordsFailedAnalysisWhenLimiterRedisIsDown() {
+        var redisTemplate = org.mockito.Mockito.mock(StringRedisTemplate.class);
+        when(redisTemplate.opsForValue())
+                .thenThrow(new RedisConnectionFailureException("Unable to connect to Redis"));
+        var realLimiter = new DefaultAiRateLimiter(redisTemplate, new AiRateLimitProperties(30, 0L),
+                org.mockito.Mockito.mock(AiAnalysisStatsLookupService.class),
+                Clock.fixed(Instant.parse("2026-06-15T12:00:00Z"), ZoneOffset.UTC));
+        var withRealLimiter = new DefaultAiAnalyzerService(strategy, aiConfigRepository, promptRenderer,
+                responseParser, datasourceLookupService, datasourceAdminService, queryRequestLookupService,
+                permissionLookupService, aiAnalysisPersistenceService, localizationConfigService,
+                dataClassificationQueryService, sqlParserService, eventPublisher, realLimiter,
+                observationRegistry, queryCostEstimateService, meterRegistry);
+        var snapshot = new QueryRequestSnapshot(queryRequestId, datasourceId, organizationId, userId,
+                "SELECT 1", QueryType.SELECT, false, QueryStatus.PENDING_AI, null, null, null, false);
+        when(queryRequestLookupService.findById(queryRequestId)).thenReturn(Optional.of(snapshot));
+        when(datasourceLookupService.findById(datasourceId)).thenReturn(Optional.of(descriptor(DbType.POSTGRESQL)));
+        when(datasourceAdminService.introspectSchemaForSystem(datasourceId, organizationId)).thenReturn(schemaView());
+
+        withRealLimiter.analyzeSubmittedQuery(queryRequestId);
+
+        ArgumentCaptor<PersistAiAnalysisCommand> captor = ArgumentCaptor.forClass(PersistAiAnalysisCommand.class);
+        verify(aiAnalysisPersistenceService).persist(eq(queryRequestId), captor.capture());
+        assertThat(captor.getValue().summary()).isEqualTo("AI rate limiter unavailable");
+        assertThat(captor.getValue().riskLevel()).isEqualTo(RiskLevel.CRITICAL);
+        assertThat(captor.getValue().failed()).isTrue();
+        verify(eventPublisher).publishEvent(any(AiAnalysisFailedEvent.class));
+        verify(strategy, never()).analyze(any(), any(), any(), any(), any());
+        verify(strategy, never()).analyze(any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void analyzePreviewPropagatesLimiterUnavailable() {
+        when(datasourceLookupService.findById(datasourceId)).thenReturn(Optional.of(descriptor(DbType.POSTGRESQL)));
+        when(datasourceAdminService.introspectSchema(datasourceId, organizationId, userId, false))
+                .thenReturn(schemaView());
+        org.mockito.Mockito.doThrow(new AiRateLimiterUnavailableException(
+                        new RedisConnectionFailureException("down")))
+                .when(aiRateLimiter).enforce(organizationId);
+
+        assertThatThrownBy(() -> service.analyzePreview(datasourceId, "SELECT 1", userId, organizationId, false))
+                .isInstanceOf(AiRateLimiterUnavailableException.class);
         verify(strategy, never()).analyze(any(), any(), any(), any(), any());
         verify(strategy, never()).analyze(any(), any(), any(), any(), any(), any());
     }

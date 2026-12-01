@@ -14,7 +14,8 @@ public interface TextToSqlService {
     /**
      * @throws TextToSqlDisabledException       the datasource has {@code text_to_sql_enabled=false}
      * @throws TextToSqlNotConfiguredException  no {@code ai_config} is bound to the datasource
-     * @throws AiAnalysisException              datasource not accessible or the provider call failed
+     * @throws AiAnalysisException              datasource not accessible, the provider call failed,
+     *                                          or the AI rate limiter's Redis is unreachable
      * @throws AiAnalysisParseException         the provider returned no usable SQL
      */
     GeneratedSqlResult generateSql(UUID datasourceId, String prompt, UUID userId,

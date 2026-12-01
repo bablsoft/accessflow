@@ -1,9 +1,11 @@
 package com.bablsoft.accessflow.ai.internal.help;
 
+import com.bablsoft.accessflow.ai.api.AiRateLimiterUnavailableException;
 import com.bablsoft.accessflow.ai.api.HelpChatRateLimitExceededException;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 
@@ -25,6 +27,10 @@ import java.util.UUID;
  * forward on every request, and what stops the key living forever if the process dies mid-window.
  * The counter is incremented <em>before</em> the work, so a turn that then fails still counts —
  * otherwise a client retrying on error would never be limited at all.
+ *
+ * <p>A Redis failure fails closed, like {@code DefaultAiRateLimiter}: it is reported as
+ * {@link AiRateLimiterUnavailableException} (HTTP 503) rather than escaping as a raw
+ * {@link DataAccessException} (HTTP 500).
  */
 @Component
 @RequiredArgsConstructor
@@ -48,9 +54,14 @@ public class HelpChatRateLimiter {
         }
         long minute = clock.instant().getEpochSecond() / WINDOW.toSeconds();
         var key = KEY_PREFIX + organizationId + ":" + userId + ":" + minute;
-        Long count = redisTemplate.opsForValue().increment(key);
-        if (count != null && count == 1L) {
-            redisTemplate.expire(key, WINDOW);
+        Long count;
+        try {
+            count = redisTemplate.opsForValue().increment(key);
+            if (count != null && count == 1L) {
+                redisTemplate.expire(key, WINDOW);
+            }
+        } catch (DataAccessException ex) {
+            throw new AiRateLimiterUnavailableException(ex);
         }
         if (count != null && count > limit) {
             log.warn("Help chat rate limit exceeded for user {} in org {}: {} > {} requests/minute",

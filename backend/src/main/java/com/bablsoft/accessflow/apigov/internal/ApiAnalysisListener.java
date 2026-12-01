@@ -1,6 +1,7 @@
 package com.bablsoft.accessflow.apigov.internal;
 
 import com.bablsoft.accessflow.ai.api.AiAnalysisException;
+import com.bablsoft.accessflow.ai.api.AiAnalysisParseException;
 import com.bablsoft.accessflow.ai.api.AiAnalysisResult;
 import com.bablsoft.accessflow.ai.api.ApiCallAnalyzer;
 import com.bablsoft.accessflow.apigov.api.ApiSchemaService;
@@ -70,7 +71,9 @@ class ApiAnalysisListener {
             requestRepository.save(request);
             eventPublisher.publishEvent(new ApiAnalysisCompletedEvent(request.getId(), analysisId,
                     result.riskLevel(), result.riskScore(), result.summary()));
-        } catch (AiAnalysisException ex) {
+        } catch (AiAnalysisException | AiAnalysisParseException ex) {
+            // AiAnalysisParseException is NOT a subtype of AiAnalysisException — a strict-JSON failure
+            // must land here too, or the request is stranded in PENDING_AI.
             log.warn("AI analysis failed for API request {}: {}", request.getId(), ex.getMessage());
             eventPublisher.publishEvent(new ApiAnalysisFailedEvent(request.getId(), ex.getMessage()));
         }

@@ -1,13 +1,17 @@
 package com.bablsoft.accessflow.ai.internal;
 
+import com.bablsoft.accessflow.ai.api.AiAnalysisException;
 import com.bablsoft.accessflow.ai.api.AiBudgetExceededException;
 import com.bablsoft.accessflow.ai.api.AiRateLimitExceededException;
+import com.bablsoft.accessflow.ai.api.AiRateLimiterUnavailableException;
 import com.bablsoft.accessflow.ai.internal.config.AiRateLimitProperties;
 import com.bablsoft.accessflow.core.api.AiAnalysisStatsLookupService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 
@@ -126,5 +130,32 @@ class DefaultAiRateLimiterTest {
         assertThatThrownBy(() -> limiter(0, 1000).enforce(orgId))
                 .isInstanceOfSatisfying(AiBudgetExceededException.class,
                         ex -> assertThat(ex.used()).isEqualTo(1050L));
+    }
+
+    /**
+     * A Redis outage fails closed, but as an {@code AiAnalysisException} subtype the async listeners
+     * already handle — a raw {@code DataAccessException} escaped them and stranded the query.
+     */
+    @Test
+    void redisFailureIsReportedAsLimiterUnavailable() {
+        var down = new RedisConnectionFailureException("Unable to connect to Redis");
+        when(redisTemplate.opsForValue()).thenThrow(down);
+
+        assertThatThrownBy(() -> limiter(30, 0).enforce(orgId))
+                .isInstanceOf(AiRateLimiterUnavailableException.class)
+                .isInstanceOf(AiAnalysisException.class)
+                .hasCause(down);
+    }
+
+    /**
+     * Deliberately not translated: the budget lookup is transactional, so on an async path the error
+     * has already marked the listener's transaction rollback-only and no failed analysis could be saved.
+     */
+    @Test
+    void budgetLookupFailurePropagatesUnchanged() {
+        var down = new DataAccessResourceFailureException("database down");
+        when(statsLookupService.sumTokensSince(orgId, monthStart)).thenThrow(down);
+
+        assertThatThrownBy(() -> limiter(0, 1000).enforce(orgId)).isSameAs(down);
     }
 }

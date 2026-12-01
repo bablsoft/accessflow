@@ -13,6 +13,7 @@ import com.bablsoft.accessflow.ai.api.AiConfigProviderInvalidException;
 import com.bablsoft.accessflow.ai.api.AiConfigRagInvalidException;
 import com.bablsoft.accessflow.ai.api.AiGuardrailViolationException;
 import com.bablsoft.accessflow.ai.api.AiRateLimitExceededException;
+import com.bablsoft.accessflow.ai.api.AiRateLimiterUnavailableException;
 import com.bablsoft.accessflow.ai.api.HelpAgentConfigInvalidException;
 import com.bablsoft.accessflow.ai.api.HelpCorpusUnavailableException;
 import com.bablsoft.accessflow.ai.api.KnowledgeDocumentIngestException;
@@ -53,6 +54,21 @@ class AiAnalysisExceptionHandler {
     ProblemDetail handleBadAiAnalysisStatsQuery(BadAiAnalysisStatsQueryException ex) {
         var pd = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, msg(ex.getMessage()));
         pd.setProperty("error", "BAD_AI_ANALYSIS_STATS_QUERY");
+        pd.setProperty("timestamp", Instant.now().toString());
+        return pd;
+    }
+
+    /**
+     * Same status and code as a provider failure — the caller can only retry either way — but its own
+     * detail, so an admin is not sent to look at a healthy provider while AccessFlow's Redis is down.
+     */
+    @ExceptionHandler(AiRateLimiterUnavailableException.class)
+    ProblemDetail handleRateLimiterUnavailable(AiRateLimiterUnavailableException ex) {
+        log.warn("AI rate limiter unavailable, answering 503: {}",
+                ex.getCause() != null ? ex.getCause().getMessage() : ex.getMessage());
+        var pd = ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE,
+                msg("error.ai_rate_limiter_unavailable"));
+        pd.setProperty("error", "AI_PROVIDER_UNAVAILABLE");
         pd.setProperty("timestamp", Instant.now().toString());
         return pd;
     }
