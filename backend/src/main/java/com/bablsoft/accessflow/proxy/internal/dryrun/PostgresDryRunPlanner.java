@@ -96,7 +96,8 @@ class PostgresDryRunPlanner implements DryRunPlanner {
     public QueryDryRunResult planWithoutBoundValues(DryRunPlanRequest request)
             throws SQLException {
         var bound = plan(request);
-        var redacted = PlanRedaction.withBoundValuesRedacted(bound, request.binds(), null);
+        var redacted = PlanRedaction.withBoundValuesRedacted(bound, request.binds(),
+                ValueConversions.NONE);
         if (bound.plan() == null || request.numberedSql() == null || request.binds().isEmpty()) {
             return redacted;
         }
