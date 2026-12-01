@@ -5320,13 +5320,17 @@ The result is then parsed and hashed with `OperationCatalogDiff.contentHash` ove
 - **Equal to the current catalog** — nothing is stored, and every finding still `OPEN` is resolved
   as `DISMISSED` with no `resolved_by`: the upstream has come back to the governed document.
 - **Seen before** — `UNIQUE (schema_id, content_hash)` forces the existing revision row to be reused
-  (its `last_seen_at` is bumped). It is diffed again unless it already has findings created since the
-  current revision was accepted (any findings at all when nothing has been accepted yet). That keeps a
-  steady drifted upstream quiet while still reporting a redeploy after an admin rolled back by
-  accepting an older revision, or a newer revision whose findings an accept of an older one closed.
-  The cost: with no accept in between, an upstream that flaps back to a drifted document it already
-  served is not reported again — its findings were closed as `DISMISSED` when the upstream returned
-  to the governed document, and nothing reopens them.
+  (its `last_seen_at` is bumped). While the revision still has an `OPEN` finding nothing else happens,
+  which keeps a steady drifted upstream quiet. Otherwise it is diffed again against the current
+  catalog and filter, and each finding is written as a new `OPEN` row — except one an admin dismissed:
+  `DISMISSED` with `resolved_by` set, same kind and operation, on this revision, created since the
+  current revision was accepted (at any time when nothing has been accepted yet). A diff yields at
+  most one finding per kind and operation, so that pair is exact. A system dismissal (no
+  `resolved_by`) does not count, so an upstream that flaps back to a drifted document after returning
+  to the governed one is reported again (#1309). The same applies to a redeploy after an admin
+  rolled back by accepting an older revision, and to a newer revision whose findings an accept of an
+  older one closed. An admin's *Dismiss* stays in force, one finding at a time, until the next accept.
+  Nothing reopens a finding; drift reported again gets new rows.
 - Either way the schema's `last_refresh_at` / `last_refresh_error` move, through a targeted `UPDATE`
   rather than a whole-row write, so a refresh can never write back a stale catalog over a concurrent
   accept or filter edit. A concurrent refresh that loses the race on the unique constraint returns

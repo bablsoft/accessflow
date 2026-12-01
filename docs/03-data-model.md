@@ -2785,7 +2785,7 @@ epic #890). Enums `api_schema_drift_kind` (`OPERATION_ADDED` / `OPERATION_REMOVE
 | `affected_grant_count` | INTEGER | User and group grants whose `allowed_operations` names the operation — computed for `OPERATION_REMOVED` only, `0` for every other kind. Default `0`. |
 | `status` | `api_schema_drift_status` | Default `OPEN`. |
 | `created_at` | TIMESTAMPTZ | |
-| `resolved_at` / `resolved_by` | TIMESTAMPTZ / UUID | Nullable. `resolved_by` is a bare UUID (no FK). |
+| `resolved_at` / `resolved_by` | TIMESTAMPTZ / UUID | Nullable. `resolved_by` is a bare UUID (no FK). A `DISMISSED` row with no `resolved_by` was closed by the system when the upstream returned to the governed document; it does not stop the same drift being reported again, while an admin's dismissal does (#1309). |
 | `version` | BIGINT | Optimistic lock (`@Version`), default `0` — a drift scan and an admin accept/dismiss both write `status`, so a stale save fails instead of overwriting. |
 
 Index `idx_api_schema_drift_findings_connector (connector_id, status, created_at DESC)`.
