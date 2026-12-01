@@ -22,9 +22,9 @@ import java.util.function.Supplier;
  * {@code accessflow.proxy.execution.max-concurrent} row-materializing executions are in flight
  * across all datasources; excess callers block up to {@code acquire-timeout} then get a 503.
  *
- * <p>{@link #dryRun} and {@link #dryRunForDisclosure} are deliberately unguarded — it returns a plan, never rows, and is already
- * bounded per-datasource by HikariCP. Per-datasource concurrency is likewise HikariCP's job; this
- * decorator only protects the JVM heap as a whole.
+ * <p>{@link #dryRun} and {@link #dryRunForDisclosure} are deliberately unguarded — they return a
+ * plan, never rows, and are already bounded per-datasource by HikariCP. Per-datasource concurrency
+ * is likewise HikariCP's job; this decorator only protects the JVM heap as a whole.
  */
 @Service
 @Primary

@@ -33,11 +33,13 @@ import static com.bablsoft.accessflow.proxy.internal.dryrun.JsonPlanSupport.text
  * <p>{@link #planWithoutBoundValues} (#1093) keeps predicate text that never saw a row-security
  * value: the figures and tree come from the bound plan as usual, and each node's {@code detail} is
  * taken from a generic plan of the same statement — {@code PREPARE} with {@code $n} placeholders
- * under {@code plan_cache_mode = force_generic_plan}, then {@code EXPLAIN EXECUTE} with {@code NULL}
- * arguments, which a generic plan never reads. {@code EXPLAIN (GENERIC_PLAN)} is not usable here:
- * over pgjdbc's extended protocol {@code $n} becomes a protocol parameter that demands a bound
- * value, and a bound value is inlined again. When the generic plan is unavailable (server before
- * 12, any SQL error) or its tree differs in shape from the bound one, the text is dropped instead.
+ * under {@code SET LOCAL plan_cache_mode = force_generic_plan}, then {@code EXPLAIN EXECUTE} with
+ * {@code NULL} arguments, which a generic plan never reads. It all runs in one transaction that is
+ * rolled back, so the session keeps neither the setting nor the statement. {@code EXPLAIN
+ * (GENERIC_PLAN)} is not usable here: over pgjdbc's extended protocol {@code $n} becomes a protocol
+ * parameter that demands a bound value, and a bound value is inlined again. When the generic plan
+ * is unavailable (server before 12, any SQL error) or its tree differs in shape from the bound one,
+ * the text is dropped instead.
  */
 @Component
 class PostgresDryRunPlanner implements DryRunPlanner {
@@ -46,6 +48,15 @@ class PostgresDryRunPlanner implements DryRunPlanner {
 
     /** {@code plan_cache_mode} — and so a forced generic plan — arrived in PostgreSQL 12. */
     private static final int MIN_GENERIC_PLAN_VERSION = 12;
+
+    /** The plan fields a node's {@code detail} is read from, in order of preference. */
+    private static final List<String> DETAIL_FIELDS = List.of(
+            "Index Cond", "Filter", "Hash Cond", "Join Filter", "Recheck Cond");
+
+    /** What must agree, node for node, before a generic node's text may describe a bound one. */
+    private static final List<String> SHAPE_FIELDS = List.of(
+            "Node Type", "Join Type", "Parent Relationship", "Relation Name", "Alias",
+            "Index Name");
 
     private final ObjectMapper objectMapper;
 
@@ -85,11 +96,13 @@ class PostgresDryRunPlanner implements DryRunPlanner {
             throws SQLException {
         var bound = plan(request);
         var redacted = PlanRedaction.withoutPredicateText(bound);
-        if (!bound.supported() || bound.plan() == null || request.numberedSql() == null
-                || request.binds().isEmpty()) {
+        if (bound.plan() == null || request.numberedSql() == null || request.binds().isEmpty()) {
             return redacted;
         }
-        return genericTree(request)
+        var boundRoot = planRoot(bound.rawPlan());
+        return genericPlanJson(request)
+                .filter(generic -> sameShape(boundRoot, planRoot(generic)))
+                .map(this::parseTree)
                 .flatMap(generic -> withGenericDetail(bound.plan(), generic))
                 .map(tree -> new QueryDryRunResult(true, bound.engineId(), bound.queryType(),
                         bound.estimatedRows(), bound.estimatedBytesScanned(), tree, null,
@@ -99,42 +112,48 @@ class PostgresDryRunPlanner implements DryRunPlanner {
 
     /**
      * Plans {@code numberedSql} as a generic plan and never sends a bound value: only the statement
-     * text, a random statement name and one {@code NULL} per placeholder reach the server. Session
-     * state is restored best-effort; empty on any SQL error.
+     * text, a random statement name and one {@code NULL} per placeholder reach the server. Empty on
+     * any SQL error. {@code SET LOCAL} and the rollback keep the setting out of the pooled session,
+     * also behind a transaction-pooling proxy; the statement is deallocated inside the transaction,
+     * and again after it if the transaction failed first.
      */
-    private Optional<QueryPlanNode> genericTree(DryRunPlanRequest request) {
+    private Optional<String> genericPlanJson(DryRunPlanRequest request) {
         var connection = request.connection();
         String name = "af_dry_run_" + UUID.randomUUID().toString().replace("-", "");
-        boolean modeSet = false;
+        Boolean autoCommit = null;
         boolean prepared = false;
         try {
             if (connection.getMetaData().getDatabaseMajorVersion() < MIN_GENERIC_PLAN_VERSION) {
                 return Optional.empty();
             }
-            execute(connection, "SET plan_cache_mode = force_generic_plan", request);
-            modeSet = true;
+            autoCommit = connection.getAutoCommit();
+            connection.setAutoCommit(false);
+            execute(connection, "SET LOCAL plan_cache_mode = force_generic_plan", request);
             execute(connection, "PREPARE " + name + " AS " + request.numberedSql(), request);
             prepared = true;
             var arguments = String.join(", ",
                     Collections.nCopies(request.binds().size(), "NULL"));
+            String json;
             try (PreparedStatement explain = connection.prepareStatement(
                     "EXPLAIN (FORMAT JSON) EXECUTE " + name + "(" + arguments + ")")) {
                 explain.setQueryTimeout(request.timeoutSeconds());
                 try (ResultSet rs = explain.executeQuery()) {
-                    return rs.next() ? Optional.ofNullable(parseTree(rs.getString(1)))
-                            : Optional.empty();
+                    json = rs.next() ? rs.getString(1) : null;
                 }
             }
+            execute(connection, "DEALLOCATE " + name, request);
+            prepared = false;
+            return Optional.ofNullable(json);
         } catch (SQLException ex) {
             log.debug("PostgreSQL generic plan unavailable, dropping predicate text: {}",
                     ex.getMessage());
             return Optional.empty();
         } finally {
-            if (prepared) {
-                restore(connection, "DEALLOCATE " + name, request);
+            if (autoCommit != null) {
+                endTransaction(connection, autoCommit);
             }
-            if (modeSet) {
-                restore(connection, "RESET plan_cache_mode", request);
+            if (prepared) {
+                deallocate(connection, name, request);
             }
         }
     }
@@ -147,12 +166,57 @@ class PostgresDryRunPlanner implements DryRunPlanner {
         }
     }
 
-    private static void restore(Connection connection, String sql, DryRunPlanRequest request) {
+    /** Nothing was written, so the transaction is rolled back; that also ends {@code SET LOCAL}. */
+    private static void endTransaction(Connection connection, boolean autoCommit) {
         try {
-            execute(connection, sql, request);
+            connection.rollback();
         } catch (SQLException ex) {
-            log.warn("Could not restore the dry-run session ({}): {}", sql, ex.getMessage());
+            log.warn("Could not roll back the dry-run transaction: {}", ex.getMessage());
         }
+        try {
+            connection.setAutoCommit(autoCommit);
+        } catch (SQLException ex) {
+            log.warn("Could not restore autocommit after the dry-run: {}", ex.getMessage());
+        }
+    }
+
+    private static void deallocate(Connection connection, String name,
+                                   DryRunPlanRequest request) {
+        try {
+            execute(connection, "DEALLOCATE " + name, request);
+        } catch (SQLException ex) {
+            log.warn("Could not deallocate dry-run statement {}: {}", name, ex.getMessage());
+        }
+    }
+
+    /**
+     * Whether two EXPLAIN JSON plan trees have the same shape: per node the {@link #SHAPE_FIELDS},
+     * which field the {@code detail} comes from, and the child count. A node that scans another
+     * index, or filters where the other uses an index condition, does not match.
+     */
+    static boolean sameShape(JsonNode bound, JsonNode generic) {
+        if (bound == null || generic == null) {
+            return false;
+        }
+        for (var field : SHAPE_FIELDS) {
+            if (!Objects.equals(text(bound, field), text(generic, field))) {
+                return false;
+            }
+        }
+        if (!Objects.equals(detailField(bound), detailField(generic))) {
+            return false;
+        }
+        var boundChildren = children(bound);
+        var genericChildren = children(generic);
+        if (boundChildren.size() != genericChildren.size()) {
+            return false;
+        }
+        for (int i = 0; i < boundChildren.size(); i++) {
+            if (!sameShape(boundChildren.get(i), genericChildren.get(i))) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
@@ -179,12 +243,19 @@ class PostgresDryRunPlanner implements DryRunPlanner {
     }
 
     private QueryPlanNode parseTree(String json) {
+        JsonNode planNode = planRoot(json);
+        return planNode != null ? toNode(planNode) : null;
+    }
+
+    private JsonNode planRoot(String json) {
+        if (json == null) {
+            return null;
+        }
         try {
             JsonNode root = objectMapper.readTree(json);
-            JsonNode planNode = root.isArray() && !root.isEmpty()
+            return root.isArray() && !root.isEmpty()
                     ? root.get(0).get("Plan")
                     : root.get("Plan");
-            return planNode != null ? toNode(planNode) : null;
         } catch (RuntimeException ex) {
             log.debug("Could not parse PostgreSQL EXPLAIN JSON, returning raw plan: {}",
                     ex.getMessage());
@@ -194,21 +265,35 @@ class PostgresDryRunPlanner implements DryRunPlanner {
 
     private static QueryPlanNode toNode(JsonNode node) {
         List<QueryPlanNode> children = new ArrayList<>();
-        JsonNode plans = node.get("Plans");
-        if (plans != null && plans.isArray()) {
-            for (JsonNode child : plans) {
-                children.add(toNode(child));
-            }
+        for (JsonNode child : children(node)) {
+            children.add(toNode(child));
         }
+        var detailField = detailField(node);
         return new QueryPlanNode(
                 text(node, "Node Type"),
                 firstNonNull(text(node, "Relation Name"), text(node, "Alias")),
                 number(node, "Plan Rows"),
                 number(node, "Total Cost"),
-                firstNonNull(text(node, "Index Cond"), text(node, "Filter"),
-                        text(node, "Hash Cond"), text(node, "Join Filter"),
-                        text(node, "Recheck Cond")),
+                detailField != null ? text(node, detailField) : null,
                 children);
+    }
+
+    private static String detailField(JsonNode node) {
+        for (var field : DETAIL_FIELDS) {
+            if (text(node, field) != null) {
+                return field;
+            }
+        }
+        return null;
+    }
+
+    private static List<JsonNode> children(JsonNode node) {
+        JsonNode plans = node.get("Plans");
+        var out = new ArrayList<JsonNode>();
+        if (plans != null && plans.isArray()) {
+            plans.forEach(out::add);
+        }
+        return out;
     }
 
     private static QueryDryRunResult result(DryRunPlanRequest request, Long estimated,

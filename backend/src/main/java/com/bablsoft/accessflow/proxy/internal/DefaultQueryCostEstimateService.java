@@ -34,8 +34,9 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * Reuses the AF-445 dry-run machinery ({@code QueryExecutor.dryRun} — dialect EXPLAIN planners and
- * engine {@code dryRun} overrides) plus the AF-624 affected-row count, bounded by the tighter
+ * Reuses the AF-445 dry-run machinery ({@code QueryExecutor.dryRunForDisclosure} — dialect EXPLAIN
+ * planners and engine {@code dryRun} overrides, with row-security values kept out of the plan text)
+ * plus the AF-624 affected-row count, bounded by the tighter
  * {@code accessflow.proxy.estimate-timeout}. Two independent triggers call this (the
  * submission-event listener and the AI analyzer, which needs the estimate for its prompt); the
  * persistence layer's insert-once semantics make the race harmless.

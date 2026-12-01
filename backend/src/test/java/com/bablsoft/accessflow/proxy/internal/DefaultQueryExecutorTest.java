@@ -903,6 +903,39 @@ class DefaultQueryExecutorTest {
     }
 
     @Test
+    void dryRunForDisclosureKeepsTheTextWhenRowSecurityBindsNothing() throws SQLException {
+        // IS NULL and the deny-all 1 = 0 put no value in the SQL, so there is nothing to hide; a
+        // rewriter change that starts inlining a literal here must fail this test, not leak.
+        var expected = QueryDryRunResult.of("postgresql", QueryType.SELECT, 0L, null, "{}",
+                java.util.Set.of(), Duration.ZERO);
+        when(dryRunPlanner.plan(any())).thenReturn(expected);
+        var isNull = new RowSecurityDirective(UUID.randomUUID(), "t", "deleted_at",
+                RowSecurityOperator.IS_NULL, List.of());
+        var denyAll = new RowSecurityDirective(UUID.randomUUID(), "u", "region",
+                RowSecurityOperator.EQUALS, List.of());
+
+        for (var directive : List.of(isNull, denyAll)) {
+            var request = new QueryExecutionRequest(datasourceId,
+                    "SELECT v FROM " + directive.tableRef(), QueryType.SELECT, null, null,
+                    List.of(), List.of(), List.of(directive), false, null);
+
+            assertThat(executor.dryRunForDisclosure(request)).isSameAs(expected);
+        }
+
+        var captor = org.mockito.ArgumentCaptor.forClass(
+                com.bablsoft.accessflow.proxy.internal.dryrun.DryRunPlanRequest.class);
+        verify(dryRunPlanner, org.mockito.Mockito.times(2)).plan(captor.capture());
+        assertThat(captor.getAllValues()).allSatisfy(planRequest -> {
+            assertThat(planRequest.binds()).isEmpty();
+            assertThat(planRequest.numberedSql()).isNull();
+            assertThat(planRequest.appliedRowSecurityPolicyIds()).hasSize(1);
+        });
+        assertThat(captor.getAllValues().get(0).sql()).contains("deleted_at IS NULL");
+        assertThat(captor.getAllValues().get(1).sql()).contains("1 = 0");
+        verify(dryRunPlanner, never()).planWithoutBoundValues(any());
+    }
+
+    @Test
     void dryRunKeepsTheBoundPlanForTheCallerUnderRowSecurity() throws SQLException {
         var expected = QueryDryRunResult.of("postgresql", QueryType.SELECT, 3L, null, "{}",
                 java.util.Set.of(), Duration.ZERO);
