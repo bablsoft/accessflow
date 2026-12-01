@@ -224,6 +224,54 @@ class ApiSchemaRefreshIntegrationTest {
     }
 
     @Test
+    void aFlappingUpstreamIsReportedEachTimeItDriftsAgain() {
+        var connector = saveConnector(true);
+        var schemaId = upload(connector, 5);
+
+        served.set(V2);
+        var first = revisionService.refresh(connector.getId(), org.getId(), schemaId);
+        assertThat(first.findingCount()).isEqualTo(2);
+
+        // Back on the governed document: the open drift is closed by the system.
+        served.set(V1);
+        assertThat(revisionService.refresh(connector.getId(), org.getId(), schemaId).unchanged()).isTrue();
+        assertThat(openFindings(connector)).isZero();
+
+        // Drifted again with no accept in between: reported afresh against the same revision row.
+        served.set(V2);
+        var again = revisionService.refresh(connector.getId(), org.getId(), schemaId);
+        assertThat(again.unchanged()).isFalse();
+        assertThat(again.revisionId()).isEqualTo(first.revisionId());
+        assertThat(again.findingCount()).isEqualTo(2);
+        assertThat(openFindings(connector)).isEqualTo(2);
+
+        // A steady drifted upstream is not reported on every tick.
+        assertThat(revisionService.refresh(connector.getId(), org.getId(), schemaId).unchanged()).isTrue();
+        assertThat(openFindings(connector)).isEqualTo(2);
+
+        // An admin's dismissal survives the next flap; the finding the system closed does not.
+        assertThat(dismiss(connector, openFindingId(schemaId, "createPet"))).hasStatus(204);
+        served.set(V1);
+        revisionService.refresh(connector.getId(), org.getId(), schemaId);
+        served.set(V2);
+        var third = revisionService.refresh(connector.getId(), org.getId(), schemaId);
+        assertThat(third.findingCount()).isEqualTo(1);
+        assertThat(get("/api/v1/api-connectors/%s/drift-findings?status=OPEN".formatted(connector.getId()),
+                adminToken)).bodyJson().extractingPath("$[*].operation_id").asArray().containsExactly("deletePet");
+
+        // Once every finding of the revision is dismissed by an admin, the flap is quiet.
+        assertThat(dismiss(connector, openFindingId(schemaId, "deletePet"))).hasStatus(204);
+        served.set(V1);
+        revisionService.refresh(connector.getId(), org.getId(), schemaId);
+        served.set(V2);
+        assertThat(revisionService.refresh(connector.getId(), org.getId(), schemaId).unchanged()).isTrue();
+        assertThat(openFindings(connector)).isZero();
+        assertThat(jdbcTemplate.queryForObject(
+                "select count(*) from api_schema_revisions where schema_id = ?", Integer.class, schemaId))
+                .isEqualTo(1);
+    }
+
+    @Test
     void anUpstreamFailureIsRecordedAndProducesNoRevision() {
         var connector = saveConnector(true);
         var schemaId = upload(connector, 5);
@@ -300,6 +348,25 @@ class ApiSchemaRefreshIntegrationTest {
                                                                          UUID schemaId, UUID revisionId) {
         return post("/api/v1/api-connectors/%s/schemas/%s/revisions/%s/accept"
                 .formatted(connector.getId(), schemaId, revisionId), adminToken);
+    }
+
+    private org.springframework.test.web.servlet.assertj.MvcTestResult dismiss(ApiConnectorEntity connector,
+                                                                          UUID findingId) {
+        return post("/api/v1/api-connectors/%s/drift-findings/%s/dismiss".formatted(connector.getId(), findingId),
+                adminToken);
+    }
+
+    private int openFindings(ApiConnectorEntity connector) {
+        return jdbcTemplate.queryForObject(
+                "select count(*) from api_schema_drift_findings where connector_id = ? and status = 'OPEN'",
+                Integer.class, connector.getId());
+    }
+
+    private UUID openFindingId(UUID schemaId, String operationId) {
+        return jdbcTemplate.queryForObject("""
+                select id from api_schema_drift_findings
+                where schema_id = ? and operation_id = ? and status = 'OPEN'
+                """, UUID.class, schemaId, operationId);
     }
 
     private List<String> operationIds(ApiConnectorEntity connector) {
