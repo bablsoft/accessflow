@@ -13,7 +13,7 @@ reinventing them.
 > **Delivery status.** Both halves are now implemented: the **foundation** (connector management,
 > schema ingestion + operation catalog, per-user permissions) and the governed-call **pipeline**
 > (submit → AI risk → routing → human review → guarded execution with response masking + snapshot,
-> text-to-API, break-glass, scheduled execution). The gRPC connector accepts registration, schema
+> text-to-API, break-glass, scheduled execution, per-connector rate limits and call budgets). The gRPC connector accepts registration, schema
 > upload, and review, but **call execution** for gRPC is not yet wired (REST / SOAP / GraphQL execute
 > over the JDK HTTP client); a gRPC execution attempt returns a clear error.
 
@@ -25,13 +25,17 @@ reinventing them.
 com.bablsoft.accessflow.apigov/
 ├── api/         # ApiProtocol, ApiAuthMethod, ApiSchemaType, ApiOperation, views, commands,
 │                # ApiConnectorAdminService, ApiSchemaService, ApiSchemaRevisionService,
-│                # ApiConnectorHealthService, exceptions (JDK + project types only)
+│                # ApiConnectorHealthService, ApiConnectorUsageService + usage views, ApiUsageOutcome,
+│                # ApiConnectorLimitKind, exceptions incl. ApiConnectorQuotaExceededException and
+│                # IllegalApiUsageRangeException (§10) (JDK + project types only)
 ├── events/      # request lifecycle events and the connector events — ApiConnectorTokenFailureEvent,
 │                # ApiConnectorBudgetExceededEvent, ApiSchemaDriftDetectedEvent, ApiConnectorUnhealthyEvent (§9)
 └── internal/
     ├── DefaultApiConnectorAdminService, DefaultApiSchemaService
     ├── DefaultApiSchemaRevisionService  # schema refresh, revisions, drift findings, accept (§9)
     ├── DefaultApiConnectorHealthService # scheduled probe outcome + health read (§9)
+    ├── ApiConnectorRateLimiter          # Redis token bucket + UTC day counter, fails open (§10)
+    ├── DefaultApiConnectorUsageService  # cost accrual, usage read, budget percentage + notice (§10)
     ├── ApiSchemaCatalogCodec            # parsed-operation / filter JSON codec for schemas and revisions
     ├── DefaultApiRequestReplayService   # replay a terminal request as a new submission (§8)
     ├── DefaultApiResponseDiffService,   # structural diff of two stored response snapshots (§8)
@@ -39,13 +43,14 @@ com.bablsoft.accessflow.apigov/
     ├── SecureXmlParsers                 # the one hardened XML parser — masking and the diff
     ├── persistence/{entity,repo}/   # ApiConnectorEntity, ApiSchemaEntity,
     │                                 # ApiConnectorUserPermissionEntity, ApiSchemaRevisionEntity,
-    │                                 # ApiSchemaDriftFindingEntity, ApiConnectorHealthCheckEntity + repos
+    │                                 # ApiSchemaDriftFindingEntity, ApiConnectorHealthCheckEntity,
+    │                                 # ApiConnectorUsageDailyEntity (§10) + repos
     ├── schema/      # ApiSchemaParser SPI + OpenApi/GraphQl/Proto/Wsdl/Postman parsers + SchemaParserRegistry,
     │                # OperationCatalogDiff (pure catalog diff + content hash), SchemaSourceFetcher (URL fetch)
     ├── client/      # ApiCallExecutor (REST/SOAP/GraphQL over the JDK HTTP client; gRPC not yet wired),
     │                # ApiConnectorAuthApplier, ApiConnectorProber (test connection + scheduled health)
-    ├── scheduled/   # ApiSchemaRefreshJob, ApiConnectorHealthJob (§9); ApiRequestRunJob,
-    │                # ApiRequestTimeoutJob, ApiReviewEscalationJob
+    ├── scheduled/   # ApiSchemaRefreshJob, ApiConnectorHealthJob (§9); ApiRequestRunJob (scheduled
+    │                # runs + throttled retries, §10), ApiRequestTimeoutJob, ApiReviewEscalationJob
     └── web/         # ApiConnectorController, ApiSchemaController, DTOs, exception handler, audit writer
 ```
 
@@ -208,14 +213,20 @@ admin-granted expiring rows (excluded once past `expires_at`).
    completed/failed/skipped. Failure escalates to human review — never blocks.
 4. **Routing + review.** `ApiReviewStateMachine` applies the first matching `api_routing_policies`
    entry (`AUTO_APPROVE`/`AUTO_REJECT`/`REQUIRE_APPROVALS`/`ESCALATE`), else the connector's
-   require-review flags + review plan. `ApiReviewService` records per-stage decisions;
+   require-review flags + review plan. Policies can also match the connector's month-to-date budget
+   (`budgetExhausted`, `minBudgetUsedPercent` — [§10](#10-rate-limits-quotas--call-budgets-epic-970)).
+   `ApiReviewService` records per-stage decisions;
    **the submitter can never self-approve**; decisions are idempotent.
 5. **Execution.** `ApiExecutionService` runs an APPROVED call (submitter-triggered
-   `POST /{id}/execute`, or the scheduled-run job at `scheduled_for`): injects connector auth +
+   `POST /{id}/execute`, or the scheduled-run job at `scheduled_for`). A connector rate-limit
+   pre-check runs first ([§10](#10-rate-limits-quotas--call-budgets-epic-970)): a call over the
+   connector's per-minute or per-day limit is not sent — the request stays `APPROVED`, gains
+   `throttled_until` and is retried automatically. A call that passes injects connector auth +
    default headers, caps the response at min(`max_response_bytes`, system `max-response-bytes` ceiling)
    with a UTF-8-safe cut, masks the caller's `restricted_response_fields` recursively by dot-path via
    `ColumnMasker`, stores the full masked response snapshot for download, and records EXECUTED /
-   FAILED. The detail view returns a bounded inline preview (`response_preview_bytes`); the full body
+   FAILED. Every outcome, a throttled attempt included, accrues into the connector's daily usage
+   rollup. The detail view returns a bounded inline preview (`response_preview_bytes`); the full body
    is fetched via `GET /api-requests/{id}/response`.
 
 **Break-glass** (`submission_reason=EMERGENCY_ACCESS`, gated by `can_break_glass`) force-approves and
@@ -225,59 +236,15 @@ synchronous `ApiBreakGlassExecutedEvent`; the workflow module's `ApiBreakGlassRe
 apigov never depends on workflow, which would close an access → apigov → workflow module cycle,
 AF-567), writes a prominent
 `API_REQUEST_BREAK_GLASS_EXECUTED` audit row, and fans out to org admins. **Scheduled execution**:
-`ApiRequestRunJob` fires APPROVED requests at `scheduled_for`; `ApiRequestTimeoutJob` auto-rejects
+`ApiRequestRunJob` fires APPROVED requests at `scheduled_for`, and on the same tick retries throttled
+ones whose `throttled_until` has passed (§10); `ApiRequestTimeoutJob` auto-rejects
 (TIMED_OUT) requests that sit in PENDING_REVIEW past `accessflow.apigov.review-timeout`. Both are
 `@SchedulerLock`-guarded.
 
-**Connector rate limits (#972).** `ApiConnectorRateLimiter` enforces a connector's
-`calls_per_minute`, `calls_per_day` and optional `per_user_share_percent` **at execution**, inside
-`ApiExecutionService` — not at submission, because a request may wait days in review, and not in the
-controller, because the run job and request groups are not HTTP callers. The per-minute limit is a
-token bucket (burst = `calls_per_minute`, refilled at `calls_per_minute / 60` tokens per second); the
-daily quota is a fixed window per UTC day. With a share below 100 %, each submitter also gets a bucket and a
-daily counter sized `ceil(limit × share / 100)`; a call must pass every configured limit. All keys
-are checked and consumed by one atomic Lua script, so a call refused by the daily counter never
-burns a minute token. A connector with every limit `NULL` never touches Redis.
-
-A throttled request is not a new status: it stays `APPROVED`, gains `throttled_until` and
-`throttle_count`, and `ApiRequestRunJob` retries it (trigger `quota_retry`) once `throttled_until`
-passes — the synchronous execute answers `429 API_CONNECTOR_QUOTA_EXCEEDED` with the retry time and
-`queuedForRetry: true`. The submitter may cancel a throttled request exactly like a scheduled one.
-Only the **first** deferral of a request writes an `API_QUOTA_EXCEEDED` audit row (later ones are
-`DEBUG` logs). Break-glass executions skip the limiter — a break-glass request group's API members
-too. Any other request-group API member that is throttled is reported as a failed member — groups have
-no retry loop. The limiter **fails open**: if Redis is
-unreachable the call proceeds and a `WARN` is logged — a deliberate divergence from the AI rate
-limiter, because a rate limit protects the upstream from load and is not an authorization control.
-
-**Cost and monthly budget (#973).** Every governed call — break-glass and request-group members
-included — accrues into `api_connector_usage_daily` (keyed connector × user × UTC day) in the
-execution transaction: an executed or failed call adds the connector's `cost_per_call_micros`
-(snapshotted on the request as `cost_micros`), a throttled one is counted but never priced. Day and
-month boundaries are UTC, computed from the injected `Clock`. A budget **never blocks**: when
-month-to-date spend first reaches `monthly_budget_micros`, admins get one
-`API_CONNECTOR_BUDGET_EXCEEDED` notification for that month (never a page), and routing policies see
-the month-to-date percentage — `budgetExhausted: true` matches at ≥ 100 %, `minBudgetUsedPercent: 80`
-from 80 % on — so an admin can write an `AUTO_REJECT` policy on `budgetExhausted: true` to reject
-**new submissions** once the budget is used up. That is not a hard spend cap: the percentage is read
-only when a request is routed, so requests approved earlier (scheduled or waiting out a throttle),
-break-glass calls and request-group API members still run and still accrue. `api_routing_policies`
-has no REST API, UI or Terraform resource yet, so such a policy is currently seeded directly in the
-database. Because accrual shares the execution transaction, a database error while accruing rolls
-the request's outcome back with it (the request stays `APPROVED`); request-group members, which run
-outside a transaction, log the failed accrual instead and keep their result. The budget notification
-fires at most once per connector per month; two calls that cross the budget at the same instant may
-leave it to the next priced call. A connector with no budget or no price has no percentage: `budgetExhausted:
-false` matches it, `minBudgetUsedPercent` never does. `GET /api-connectors/{id}/usage` reads the
-rollup back.
-
-**In the UI (#974)** the five numbers are set on the connector's **Limits & budget** settings tab
-(an empty field means no limit, price or budget; the tab always submits all five, an empty field
-as `0`), which also charts daily calls, failed and throttled calls and shows month-to-date spend
-against the budget. The connector
-list's *Limits* column summarises the rate limits. On a request page a throttled `APPROVED` request
-reads *Queued — retries at …* — the status stays *Approved* — and a 429 from *Execute* is a warning,
-not a failure. Request-group members are not retried, so the UI never shows them as queued.
+**Rate limits, cost and budget** (epic #970) act at step 5 — a throttled request stays `APPROVED`
+and is retried by `ApiRequestRunJob`, and every outcome accrues into a daily usage rollup — and feed
+step 4 through the budget conditions. Break-glass skips the limiter; a throttled request-group member
+fails. See [§10](#10-rate-limits-quotas--call-budgets-epic-970).
 
 **Replay and response diff** work on a finished request: the submitter can re-submit a terminal
 request as a new governed call, and an executed request's stored response can be compared with the
@@ -809,6 +776,217 @@ attestation worklists.
 
 ---
 
+## 10. Rate limits, quotas & call budgets (epic #970)
+
+Before this epic an API connector had one cost control, `max_response_bytes`. Nothing bounded how
+often the estate could call an upstream, how much of a shared allowance one person could use, or what
+a month of governed calls was worth — the first sign of an overrun was the upstream's own `429`, or
+the invoice. Three controls close that gap: a **rate limit** (per minute and per day, with an
+optional per-user share), **cost attribution** into a daily usage rollup, and a **monthly call
+budget**. Two of their properties are deliberate and easy to misread, so they come first:
+
+- **The rate limiter fails open.** If Redis is unreachable, governed calls run unmetered. A rate
+  limit protects the upstream from load; it is not an authorization control.
+- **The budget never blocks.** Reaching it notifies admins and becomes a routing fact; no call is
+  ever refused because of it.
+
+Internals are in [docs/05-backend.md](05-backend.md#api-access-governance-apigov-module-af-500),
+endpoints in [docs/04-api-spec.md](04-api-spec.md#connectors), columns in
+[docs/03-data-model.md](03-data-model.md#api_connectors-af-500) and
+[`api_connector_usage_daily`](03-data-model.md#api_connector_usage_daily-971).
+
+### The five settings (#971)
+
+| Column (API field) | Meaning | `NULL` means |
+|---|---|---|
+| `calls_per_minute` (`callsPerMinute`) | Burst size and refill rate of the connector-wide per-minute bucket | no per-minute limit |
+| `calls_per_day` (`callsPerDay`) | Calls per UTC day, connector-wide | no daily limit |
+| `per_user_share_percent` (`perUserSharePercent`, 1–100) | Each submitter's slice of both limits | no per-user split |
+| `cost_per_call_micros` (`costPerCallMicros`) | Price of one call, in micros (millionths) of one unlabelled accounting unit | unpriced |
+| `monthly_budget_micros` (`monthlyBudgetMicros`) | Spend per UTC calendar month at which admins are told | no budget |
+
+Every column is nullable and `NULL` means unlimited. On create, an omitted field or `0` stores
+`NULL`; on update, an omitted field is unchanged and `0` clears it — there is no `clear*` flag. That
+includes the price: `0` is stored as `NULL`, so a connector can be unpriced but never priced at zero.
+A share of `100` is the same as no share. Cost has no currency column, no FX and no decimals at rest:
+the unit is whatever the organization decides it is (dollars, credits, vendor units), and integer
+micros keep the rollup sums free of rounding drift. The system-owned `budget_exceeded_notified_month`
+is never on the wire.
+
+### Enforcement at execution (#972)
+
+`ApiConnectorRateLimiter` runs inside `ApiExecutionService`, before any upstream call, on every
+execution path — the submitter's `POST /api-requests/{id}/execute`, `ApiRequestRunJob`, and the
+inline path request groups use. Not at submission, because a request may wait days in review and a
+token taken then would mean nothing by the time the call runs; not in the controller, because the run
+job and request groups are not HTTP callers.
+
+- **Per minute** — a token bucket: it holds up to `calls_per_minute` tokens (the burst) and refills at
+  `calls_per_minute / 60` tokens per second.
+- **Per day** — a fixed-window counter per UTC day, reset at 00:00 UTC.
+- **Per user** — with a share below 100 %, each submitter also gets their own bucket and daily
+  counter, sized `ceil(limit × share / 100)` (at least 1). A call must pass the connector-wide limits
+  *and* the submitter's slice.
+
+All the keys of one call (`accessflow:apigov:ratelimit:{<connectorId>}:…`) are checked and consumed
+by **one atomic Lua script**: tokens are taken only when every limit allows, so a call refused by the
+daily counter never burns a minute token. A connector with no rate limit set never touches Redis.
+
+### The limiter fails open
+
+On a Redis error (`DataAccessException`) the limiter **allows the call** and logs a `WARN`, throttled
+to one a minute. This is the decision the service-account limiter made in epic #867
+([docs/22 §6](22-service-accounts.md#6-rate-limits)): failing closed on a Redis blip would halt every
+governed call in the estate at once, which is worse than a briefly unenforced vendor rate. A call that
+runs unmetered is still permission-checked, reviewed and audited. The class javadoc says the same, so
+that nobody "fixes" it.
+
+The AI analyzer's guardrails look similar and are not:
+
+| | `DefaultAiRateLimiter` (AF-55) | Connector controls (this section) |
+|---|---|---|
+| Scope | per organization | per connector, plus an optional per-user slice |
+| Counts | AI requests per minute; provider tokens per month | upstream calls per minute and per day; an admin-declared price per call |
+| Over the limit | blocks — `429 AI_RATE_LIMIT_EXCEEDED` / `AI_BUDGET_EXCEEDED`, or a sentinel `CRITICAL` analysis | rate limit: the call is deferred; budget: nothing is blocked |
+| Redis unavailable | propagates the error — fails closed (one analysis degrades to human review) | allows the call — fails open |
+
+### Throttled requests
+
+A throttled request is **not a new status** — the `query_status` enum, shared with queries, request
+groups and deployments, is untouched. The request stays `APPROVED`, `throttled_until` is set to when
+the refused limit next allows a call, and `throttle_count` goes up by one. Then:
+
+- The synchronous execute answers **`429 API_CONNECTOR_QUOTA_EXCEEDED`** with `limitKind` (`MINUTE`,
+  `DAY`, `USER_MINUTE`, `USER_DAY`), `retryAfterSeconds`, `throttledUntil` and `queuedForRetry: true`.
+  There is deliberately no `Retry-After` header: the request is already queued, so the client should
+  not call execute again (once the job has run it, another execute answers `409`). This is not
+  `409 QUOTA_EXCEEDED`, the organization quotas of AF-456 (datasources, users, queries per day),
+  checked when something is created or submitted.
+- `ApiRequestRunJob` — the existing job, on its existing cadence
+  (`ACCESSFLOW_APIGOV_SCHEDULED_RUN_POLL_INTERVAL`, default one minute) — runs the due scheduled
+  requests and then every request whose `throttled_until` has passed, with trigger `quota_retry`. There
+  is no new job and no new knob; the partial index `idx_api_requests_throttled`
+  (`WHERE status = 'APPROVED' AND throttled_until IS NOT NULL`) keeps the scan cheap. A retry that is
+  throttled again just moves `throttled_until` forward.
+- When a run gets through, `throttled_until` is cleared; `throttle_count` stays as history.
+- The submitter can cancel a throttled request exactly like a scheduled one.
+- Only the **first** deferral of a request writes an `API_QUOTA_EXCEEDED` audit row (resource
+  `API_REQUEST`, metadata `connector_id`, `limit_kind`, `retry_at`, `trigger`; the actor is the
+  submitter on a manual execute and empty on a job retry). Later deferrals are `DEBUG` logs — otherwise
+  a request queued behind a long throttle would write an audit row every minute. A run by the job
+  writes its own `API_REQUEST_EXECUTED` / `_FAILED` row ([Audit & notifications](#audit--notifications)).
+
+### Break-glass and request groups
+
+- **Break-glass** (`EMERGENCY_ACCESS`) skips the limiter entirely — an emergency that waits in a
+  throttle queue is not an emergency — and so do the API members of a break-glass request group. The
+  call and its cost still count toward the rollup and the budget.
+- **Request groups** (AF-501) have no retry loop: a throttled API member of an ordinary group is a
+  **member failure, not a deferral**. It is recorded `FAILED` with a message naming the limit and the
+  wait, the attempt counts as throttled in the rollup, and with `continue_on_error=false` the remaining
+  members are skipped. When sizing a connector's limits, leave headroom for the groups that call it, or
+  they fail rather than wait.
+
+### Cost and the usage rollup (#973)
+
+Every call that reaches the upstream — executed or failed, break-glass and request-group members
+included — is priced at the connector's `cost_per_call_micros` at that moment, and the price is
+snapshotted on the request as `cost_micros`, so a later price change never rewrites history. A
+throttled attempt is counted but never priced. `DefaultApiConnectorUsageService` accrues the numbers
+into `api_connector_usage_daily`, one row per connector × user × UTC day, upserted atomically
+(`INSERT … ON CONFLICT DO UPDATE` adding deltas):
+
+| Counter | Counts |
+|---|---|
+| `calls` | every call that reached the upstream, executed or failed |
+| `failed_calls` | the failed ones — a subset of `calls` |
+| `throttled_calls` | every refused attempt — a request throttled three times counts three |
+| `spend_micros` | `cost_per_call_micros` × units, for executed and failed calls |
+
+Day and month boundaries are computed in Java from the injected `Clock` in UTC — never with SQL
+`date_trunc`, which buckets in the database session's zone. The accrual entry point takes a `units`
+argument, always `1` today, so a future per-page or per-byte price is a one-line change at the caller.
+
+Accrual shares the execution transaction: a database error while accruing rolls the request's outcome
+back with it, and the request stays `APPROVED`. Request-group members run outside a transaction and
+have no `api_requests` row, so they stamp no `cost_micros`, and a failed accrual is logged at `WARN`
+while the member keeps its result.
+
+### Reading usage
+
+`GET /api/v1/api-connectors/{id}/usage` returns the rollup for an inclusive UTC date range — `from` /
+`to`, default the current month up to today, at most 92 days (else `422 API_USAGE_RANGE_INVALID`,
+with `maxDays`) — plus month-to-date spend, the budget, the price and the percentage of the budget
+used. Every date in the range is returned, zeros included. Who sees what:
+
+- a `QUERY_ADMIN` holder sees every user's rows;
+- a user with a read or write grant on the connector sees **only their own** daily rows — but the
+  month-to-date spend and budget percentage are connector-wide, because they describe the connector,
+  not the person;
+- anyone else gets `404 API_CONNECTOR_NOT_FOUND`, never `403`, so the endpoint cannot be used to
+  probe which connectors exist.
+
+The *Limits & budget* tab's usage panel reads the same endpoint, so it shows every user's calls only to
+a `QUERY_ADMIN` holder (the system `ADMIN` role, or a custom role carrying it); a custom role with
+`API_CONNECTOR_MANAGE` but not `QUERY_ADMIN` sees only what a granted user would.
+
+### Monthly budget
+
+A budget is an accounting signal, not a safety control, and **it never blocks a call**: refusing
+reviewed, approved work at month end over a number an admin typed would do more harm than the
+overrun. Reaching it does two things.
+
+1. **One notification a month.** When month-to-date spend first reaches `monthly_budget_micros`,
+   `API_CONNECTOR_BUDGET_EXCEEDED` goes to every active org admin on every active channel — never a
+   page, never a ticket ([docs/08](08-notifications.md)). It fires at most once per connector per UTC
+   calendar month: one conditional `UPDATE` of `budget_exceeded_notified_month` decides which call
+   sends it, and raising the budget afterwards does not re-arm it until next month. Two calls that
+   cross the budget at the same instant can each miss the other's uncommitted spend, which leaves the
+   notification to the next priced call. Crossing the budget writes no audit row.
+2. **A routing fact.** When a request is routed, `ApiReviewStateMachine` reads the connector's
+   month-to-date percentage (`budgetUsedPercent`, rounded down; absent when the connector has no
+   budget or no price), and routing policies can match on it:
+
+   | Condition | Matches |
+   |---|---|
+   | `budgetExhausted: true` | spend ≥ 100 % of the budget |
+   | `budgetExhausted: false` | under 100 %, **or** no budget or no price |
+   | `minBudgetUsedPercent: 80` | spend ≥ 80 % — never a connector with no budget or no price |
+
+An admin who wants a hard stop writes an `AUTO_REJECT` policy on `budgetExhausted: true` (or a softer
+`REQUIRE_APPROVALS` / `ESCALATE` on `minBudgetUsedPercent`). Know what that does and does not do:
+
+- it rejects **new submissions** only. The percentage is read when a request is routed, so requests
+  approved earlier (scheduled, or waiting out a throttle), break-glass calls and request-group API
+  members still run and still accrue — it is not a spend cap;
+- `api_routing_policies` has no REST API, UI or Terraform resource yet, so the policy is seeded
+  directly in the database;
+- the decision trace ([§7](#7-decision-trace-af-967)) evaluates the same fact, so a seeded policy can
+  be checked against a hypothetical call before anyone submits one.
+
+### In the UI (#974)
+
+The five numbers are set on the connector's **Limits & budget** settings tab (`?tab=limits`). An
+empty field means no limit, price or budget, and the tab always submits all five, an empty field as
+`0`; prices are entered in units, not micros (up to six decimals). The same tab charts daily calls, failed calls and throttled
+calls for this month or the last 7, 30 or 90 days, and shows month-to-date spend against the budget.
+The connector list's *Limits* column summarises the rate limits. On a request page a throttled
+request reads *Queued — retries at …* while its status stays *Approved*, and a 429 from *Execute* is
+a warning, not a failure. Request-group members are not retried, so the UI never shows them as
+queued. Limits are set after a connector is created: the create command accepts them, the create
+form does not.
+
+### Not in this epic
+
+A `THROTTLED` request status; blocking on budget; failing closed on Redis loss; currencies, FX, tiered
+or per-operation pricing (one flat price per connector); org-wide or per-user budgets across
+connectors, and budgets on database datasources; honouring an upstream's own `Retry-After` (the
+limiter enforces AccessFlow's configured rate — an upstream `429` is still just a failed call);
+per-page or per-byte accrual (the `units` argument keeps the door open); and a REST API or UI for
+routing policies.
+
+---
+
 ## Audit & notifications
 
 Every connector/schema/permission/request action writes a tamper-evident `audit_log` row via
@@ -826,7 +1004,7 @@ metadata `trigger=health`, `consecutive_failures` and the probe `message`) (reso
 `action=refresh_policy_updated`, and a refresh itself — scheduled or *Refresh now* — writes no audit
 row), and
 `API_REQUEST_SUBMITTED`/`_APPROVED`/`_REJECTED`/`_EXECUTED`/`_FAILED`/`_CANCELLED`/`_BREAK_GLASS_EXECUTED`
-and `API_QUOTA_EXCEEDED` (#972; first deferral only, metadata includes `connector_id`/`limit_kind`/`retry_at`/`trigger`)
+and `API_QUOTA_EXCEEDED` (#972; first deferral only, metadata includes `connector_id`/`limit_kind`/`retry_at`/`trigger`; no actor when the deferral came from a job retry — §10)
 (resource `API_REQUEST`; a run by `ApiRequestRunJob` writes its `_EXECUTED`/`_FAILED` row itself,
 attributed to the submitter so grant-usage intelligence still counts it, with `trigger=scheduled|quota_retry`
 and the `operation_id`; a synchronous execute always writes `API_REQUEST_EXECUTED` attributed to the caller, with the outcome — `EXECUTED` or `FAILED` — in `metadata.status`, so filter on that field rather than on `API_REQUEST_FAILED` alone) — delivering the full audit of which APIs are called, how, and by whom.
@@ -838,7 +1016,9 @@ admins), delivered as in-app + chat notifications (Slack / Discord / Teams / Tel
 Four connector-scoped events go to every active org admin on every active org channel, email
 included: `API_CONNECTOR_OAUTH2_TOKEN_FAILED`, `API_CONNECTOR_DRIFT` (a refresh recorded drift
 findings — a new revision, or a seen-before one reported again; #895), `API_CONNECTOR_UNHEALTHY` (the
-health probes crossed the failure threshold, #895) and `API_CONNECTOR_BUDGET_EXCEEDED` (#973). The
+health probes crossed the failure threshold, #895) and `API_CONNECTOR_BUDGET_EXCEEDED` (#973 — once
+per connector per UTC month; crossing a budget writes no audit row, see
+[§10](#10-rate-limits-quotas--call-budgets-epic-970)). The
 in-app rows link to the connector's settings page (the drift row opens its *Drift* tab,
 `?tab=drift` — #896). Only `API_CONNECTOR_UNHEALTHY` can page, through the PagerDuty
 `CONNECTOR_DOWN` trigger; none opens a ticket.

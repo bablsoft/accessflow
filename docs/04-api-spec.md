@@ -8772,7 +8772,7 @@ never a silent mutation of the query under review.
 | `404` | Not Found |
 | `409` | Conflict — e.g. duplicate datasource name |
 | `422` | Unprocessable Entity — SQL parse error, query execution failure, datasource unavailable |
-| `429` | Too Many Requests — `SERVICE_ACCOUNT_RATE_LIMIT_EXCEEDED` on an API-key request over its per-identity window (honour `Retry-After`), or a feature-specific limit such as `AI_RATE_LIMIT_EXCEEDED` |
+| `429` | Too Many Requests — `SERVICE_ACCOUNT_RATE_LIMIT_EXCEEDED` on an API-key request over its per-identity window (honour `Retry-After`), or a feature-specific limit such as `AI_RATE_LIMIT_EXCEEDED`, or `API_CONNECTOR_QUOTA_EXCEEDED` when an API connector's rate limit defers an execution (no `Retry-After`: the request is already queued and retries on its own) |
 | `500` | Internal Server Error |
 | `503` | Service Unavailable — connection pool initialization failed |
 | `504` | Gateway Timeout — query exceeded `accessflow.proxy.execution.statement-timeout` |
@@ -8806,7 +8806,9 @@ structural diff of two stored responses (#887). Design: [docs/17-api-governance.
 (`NONE`/`API_KEY`/`BEARER_TOKEN`/`BASIC`/`OAUTH2_CLIENT_CREDENTIALS`/`CUSTOM_HEADER`/`MTLS`),
 `credentials` (map, write-only), `reviewPlanId`, `aiAnalysisEnabled`, `aiConfigId`,
 `textToApiEnabled`, `requireReviewReads`, `requireReviewWrites`, `maxResponseBytes` (≥1),
-`healthCheckIntervalMinutes` (≥1, optional — see **Connector health** below). The read view also
+`healthCheckIntervalMinutes` (≥1, optional — see **Connector health** below), `callsPerMinute`,
+`callsPerDay`, `perUserSharePercent` (≤100), `costPerCallMicros`, `monthlyBudgetMicros` (each ≥0,
+optional — see **Rate limits and budgets** below). The read view also
 returns `defaultHeaders` + `traceHeaderMapping`.
 
 **Review plan assignment (AF-579).** `reviewPlanId` must reference a review plan belonging to the
@@ -8843,8 +8845,12 @@ fields: `callsPerMinute`, `callsPerDay`, `perUserSharePercent`, `costPerCallMicr
 `monthlyBudgetMicros` — cost is an integer number of micros of one unlabelled accounting unit, with
 no currency. A field absent from the read view (responses omit nulls) means unlimited. Each field is
 `≥ 0` on the wire and the share is at most `100` (a negative value, or a share above `100`, is `400`). On create, `0` or an omitted field stores no limit; on
-update, an omitted field is unchanged and `0` clears the limit — there is no `clear*` flag. The
-limits are stored but not yet enforced (#972 / #973).
+update, an omitted field is unchanged and `0` clears the limit — there is no `clear*` flag. A price
+of `0` is stored as no price, so the connector contributes no spend and has no budget percentage. The
+rate limits are enforced when an approved request executes (`429 API_CONNECTOR_QUOTA_EXCEEDED` on
+`POST /api-requests/{id}/execute`, #972); the price and budget feed `GET /api-connectors/{id}/usage`
+and the budget routing conditions, and **a budget never blocks a call** (#973). See
+[docs/17 §10](17-api-governance.md#10-rate-limits-quotas--call-budgets-epic-970).
 
 ### Schemas & operations
 
@@ -10322,6 +10328,9 @@ The following codes are returned in addition to the per-endpoint codes documente
 | `API_RESPONSE_DIFF_INCOMPATIBLE` | 422 | The `against` request is not an earlier `EXECUTED` run of the same connector + operation with a stored snapshot (#887). |
 | `API_RESPONSE_DIFF_UNSUPPORTED` | 422 | A response being diffed is neither JSON nor XML, or does not parse (`contentType`, #887). |
 | `API_EXECUTION_FAILED` | 502 | The upstream API call could not be executed (`reason`). |
+| `API_CONNECTOR_QUOTA_EXCEEDED` | 429 | The connector's `calls_per_minute` / `calls_per_day`, or the submitter's `per_user_share_percent` slice of them, is used up at **execution** (#972). The request stays `APPROVED` and is already queued for an automatic retry — do not call execute again. Body: `limitKind` (`MINUTE` / `DAY` / `USER_MINUTE` / `USER_DAY`), `retryAfterSeconds`, `throttledUntil`, `queuedForRetry: true`; no `Retry-After` header. Not `QUOTA_EXCEEDED`. |
+| `API_USAGE_RANGE_INVALID` | 422 | `GET /api-connectors/{id}/usage` was given a range over 92 days, or `from` after `to` (`maxDays`, #973). |
+| `QUOTA_EXCEEDED` | 409 | An organization quota (AF-456 — datasources, users, queries per day; `quotaType`, `limit`) is exhausted when something is created or submitted. Unrelated to `API_CONNECTOR_QUOTA_EXCEEDED`, which is a connector's call rate checked when an approved API request executes. |
 | `SCIM_TOKEN_NOT_FOUND` | 404 | Unknown SCIM token id for the caller's organization (#621). |
 | `SCIM_TOKEN_NAME_CONFLICT` | 409 | A SCIM token with that name already exists in the org (#621). |
 | `DEPLOYMENT_PIPELINE_NOT_FOUND` | 404 | Unknown deployment-pipeline id, or the pipeline is in another organization (#688) — or, on the version-inventory endpoints, a pipeline the caller may not see (#742). |
