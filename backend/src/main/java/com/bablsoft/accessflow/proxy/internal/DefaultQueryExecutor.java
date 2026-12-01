@@ -115,6 +115,7 @@ class DefaultQueryExecutor implements QueryExecutor {
 
         Instant start = clock.instant();
         if (request.transactional()) {
+            refuseLexicallyAmbiguous(request.sql(), descriptor.dbType());
             var result = executeTransactional(request, descriptor.dbType(), effectiveTimeout,
                     start);
             resultCache.invalidateTables(request.datasourceId(), request.referencedTables());
@@ -135,6 +136,11 @@ class DefaultQueryExecutor implements QueryExecutor {
                         null, null, 0, null);
             }
         }
+        // A backstop behind the dialect-aware parse, for text that reaches the executor without it
+        // (a statement stored before the check existed, an erasure or retention WHERE): what runs
+        // below is the submitted text, so it must not read differently to the server than to the
+        // gate. A metadata statement never gets here — it runs re-rendered from its parsed form.
+        refuseLexicallyAmbiguous(request.sql(), descriptor.dbType());
         var rewrite = rowSecurityRewriter.rewrite(request.sql(), request.rowSecurityPredicates(),
                 request.softDeleteDirectives());
         String effectiveSql = effectiveSql(rewrite, request.sql());
@@ -321,6 +327,12 @@ class DefaultQueryExecutor implements QueryExecutor {
                     msg("error.dry_run.metadata_unsupported"));
         }
 
+        // Planning sends the text to the server too, and EXPLAIN of a statement the server reads
+        // past the allow-list would describe a table outside the grant. Not planned, no connection.
+        if (DialectSqlLexGuard.reject(request.sql(), descriptor.dbType())) {
+            return QueryDryRunResult.unsupported(engineId, msg(DialectSqlLexGuard.REASON_KEY));
+        }
+
         DryRunPlanner planner = dryRunPlannerRegistry.forDbType(descriptor.dbType());
         if (planner == null) {
             return QueryDryRunResult.unsupported(engineId);
@@ -362,6 +374,11 @@ class DefaultQueryExecutor implements QueryExecutor {
                             effectiveTimeout));
         }
 
+        // The count is derived from this parser's reading of the statement; for text the server
+        // reads differently that count would describe a statement that will never run.
+        if (DialectSqlLexGuard.reject(request.sql(), descriptor.dbType())) {
+            return QueryAffectedRowsResult.unsupported(engineId, msg(DialectSqlLexGuard.REASON_KEY));
+        }
         var countSql = AffectedRowCounter.toCountSql(request.sql());
         if (countSql.isEmpty()) {
             return QueryAffectedRowsResult.unsupported(engineId);
@@ -543,6 +560,13 @@ class DefaultQueryExecutor implements QueryExecutor {
     private static void bind(PreparedStatement statement, List<Object> binds) throws SQLException {
         for (int i = 0; i < binds.size(); i++) {
             statement.setObject(i + 1, binds.get(i));
+        }
+    }
+
+    private void refuseLexicallyAmbiguous(String sql, DbType dbType) {
+        if (DialectSqlLexGuard.reject(sql, dbType)) {
+            throw new QueryExecutionFailedException(msg(DialectSqlLexGuard.REASON_KEY), null, null,
+                    0, null);
         }
     }
 

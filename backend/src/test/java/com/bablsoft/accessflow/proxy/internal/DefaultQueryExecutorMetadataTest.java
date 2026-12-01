@@ -173,6 +173,29 @@ class DefaultQueryExecutorMetadataTest {
         verify(statement).setObject(1, "ord%");
     }
 
+    /**
+     * The submitted text is never what runs here, so the lexical backstop — which refuses a
+     * backslash inside a MySQL string everywhere else — does not apply to the bound pattern.
+     */
+    @Test
+    void anEscapedWildcardIsBoundRatherThanRefused() throws SQLException {
+        givenResult(resultSet(new String[]{"Tables_in_shop (a\\_b)"}, new Object[]{"a_b"}));
+
+        executor.execute(select("SHOW TABLES LIKE 'a\\_b'")
+                .withTableAccessScope(TableAccessScope.unrestricted()));
+
+        verify(connection).prepareStatement("SHOW TABLES LIKE ?");
+        verify(statement).setObject(1, "a\\_b");
+    }
+
+    @Test
+    void anEscapedWildcardHasNoDryRunForTheMetadataReason() {
+        var result = executor.dryRun(select("SHOW TABLES LIKE 'a\\_b'"));
+
+        assertThat(result.supported()).isFalse();
+        assertThat(result.unsupportedReason()).isEqualTo("error.dry_run.metadata_unsupported");
+    }
+
     @Test
     void anUnrestrictedListingIsNotFilteredAndKeepsTheJdbcRowCap() throws SQLException {
         givenResult(resultSet(new String[]{"Tables_in_shop"}, new Object[]{"orders"},

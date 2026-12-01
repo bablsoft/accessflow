@@ -293,6 +293,7 @@ org.mariadb.jdbc.Driver</pre>
           <h2>What it refuses</h2>
           <p>Multi-statement input is refused, except for a <code>BEGIN; … COMMIT;</code> envelope around a homogeneous batch of writes, which executes in one transaction and rolls back as a unit if any statement in it fails. Inside that envelope a read, a DDL statement, a savepoint or a nested transaction each get their own rejection message rather than a generic one.</p>
           <p>A <code>SHOW</code> statement carrying a <code>WHERE</code> clause is refused as well, since the clause may hold a subquery over a table you cannot read. Use a plain <code>LIKE</code> pattern to narrow one. Any <code>SHOW</code> command about the server rather than about a table stays outside what AccessFlow will run.</p>
+          <p>Comments and quoting that MariaDB would read differently from AccessFlow's own check are refused too, so the statement that gets approved is always the statement MariaDB runs. That covers the version comments MariaDB executes (<code>/*! … */</code> and <code>/*M! … */</code>), <code>#</code> comments, a <code>--</code> comment with no space after it, nested comments, and string literals written in double quotes or with backslash escapes. Write strings in single quotes, double a quote that appears inside one (<code>'it''s'</code>), and leave a space after <code>--</code>.</p>
         </section>
 
         <section class="docs-section scroll-pad" id="row-security">
