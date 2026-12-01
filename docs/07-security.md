@@ -1254,13 +1254,14 @@ on a table — a primary access boundary at the row grain, enforced in the proxy
 - **Bound values never reach a persisted plan.** The pre-flight cost estimate (AF-624) dry-runs the
   governed statement with the submitter's values bound, and engines inline those values into plan
   predicate text (PostgreSQL `Index Cond` / `Filter`, MySQL `attached_condition`, MongoDB stage
-  filters). So the persisted estimate never stores that text: on PostgreSQL each node's `detail`
-  is taken from a generic plan of the same statement, which the server plans from `$n`
-  placeholders and is never sent a value (#1093); when that plan is unavailable or differs in
-  shape, and on every other engine, every node's `detail` and the `raw_plan` are dropped (#1092;
-  V188 stripped the rows stored before the fix). Reviewers and `QUERY_VIEW_ALL` holders never see
-  another user's attribute values and nothing is kept at rest. Operation, table, row and cost
-  figures are kept, always from the bound plan. The ad-hoc `POST /queries/dry-run` still returns
+  filters). So the persisted estimate never stores that text, and its `raw_plan` is always null
+  when row security applied. On PostgreSQL each node's `detail` is taken from a generic plan of
+  the same statement, which the server plans from `$n` placeholders without being sent any
+  row-security value (#1093). When that plan is unavailable or differs in shape, and on every
+  other engine, every node's `detail` is dropped (#1092; V188 stripped the rows stored before the
+  fix). Reviewers and `QUERY_VIEW_ALL` holders never see another user's attribute values and
+  nothing is kept at rest. Operation, table, row and cost figures are kept, always from the bound
+  plan. The ad-hoc `POST /queries/dry-run` still returns
   the full plan, but only to the caller about their own values, and stores nothing.
 
 ### Per-table row-limit policies (#934)
