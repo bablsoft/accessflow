@@ -1332,8 +1332,8 @@ Persisted pre-flight cost / blast-radius estimate for a submitted query (AF-624,
 | `scan_type` | VARCHAR(128) nullable — the plan's root operation (e.g. `Seq Scan`, `COLLSCAN`) |
 | `estimated_cost` | DOUBLE PRECISION nullable — the plan's root cost when the engine exposes one |
 | `estimated_bytes_scanned` | BIGINT nullable (#941, V192) — the warehouse engine's native pre-flight scan estimate in raw bytes (AF-634: BigQuery dry-run `totalBytesProcessed`, Snowflake `bytesAssigned`, Databricks `sizeInBytes`); NULL for every other engine. Read by the `estimated_bytes_scanned` routing condition and the bytes-scanned cap |
-| `plan` | JSONB nullable — the snake_case plan-node tree (same shape as the dry-run endpoint's `plan`). Every node's `detail` is null when row security applied to the submitter, because engines inline the bound values into predicate text (#1092; V188 stripped all rows stored earlier) |
-| `raw_plan` | TEXT nullable — the engine's raw plan output; null when row security applied (#1092) |
+| `plan` | JSONB nullable — the snake_case plan-node tree (same shape as the dry-run endpoint's `plan`). When a row-security value was bound for the submitter, no node's `detail` carries it: PostgreSQL keeps the predicate text with `$n` placeholders taken from a generic plan when the two plans have the same shape (#1093); otherwise, and on every other engine, `detail` is null (#1092; V188 stripped all rows stored earlier) |
+| `raw_plan` | TEXT nullable — the engine's raw plan output; null when a row-security value was bound for the submitter (#1092, #1093) |
 | `unsupported_reason` | VARCHAR(500) nullable — localized reason when `supported=false` |
 | `failed` | BOOLEAN NOT NULL DEFAULT false — true when the computation hit an unexpected error (sentinel row) |
 | `error_message` | VARCHAR(500) nullable — failure reason when `failed=true` |
