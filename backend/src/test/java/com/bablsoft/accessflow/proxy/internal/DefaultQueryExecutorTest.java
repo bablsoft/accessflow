@@ -867,6 +867,116 @@ class DefaultQueryExecutorTest {
         assertThat(captor.getValue().effectiveTimeout()).isEqualTo(Duration.ofSeconds(30));
     }
 
+    @Test
+    void dryRunForDisclosureWithRowSecurityBindsAsksThePlannerForAValueFreePlan()
+            throws SQLException {
+        var expected = QueryDryRunResult.of("postgresql", QueryType.SELECT, 3L, null, null,
+                java.util.Set.of(), Duration.ZERO);
+        when(dryRunPlanner.planWithoutBoundValues(any())).thenReturn(expected);
+        var directive = new RowSecurityDirective(UUID.randomUUID(), "t", "region",
+                RowSecurityOperator.EQUALS, List.of("EU"));
+        var request = new QueryExecutionRequest(datasourceId, "SELECT v FROM t", QueryType.SELECT,
+                null, null, List.of(), List.of(), List.of(directive), false, null);
+
+        var result = executor.dryRunForDisclosure(request);
+
+        assertThat(result).isSameAs(expected);
+        var captor = org.mockito.ArgumentCaptor.forClass(
+                com.bablsoft.accessflow.proxy.internal.dryrun.DryRunPlanRequest.class);
+        verify(dryRunPlanner).planWithoutBoundValues(captor.capture());
+        assertThat(captor.getValue().sql()).contains("region = ?");
+        assertThat(captor.getValue().numberedSql()).contains("region = $1");
+        assertThat(captor.getValue().binds()).containsExactly("EU");
+        verify(dryRunPlanner, never()).plan(any());
+    }
+
+    @Test
+    void dryRunForDisclosureWithoutBindsUsesTheOrdinaryPlan() throws SQLException {
+        var expected = QueryDryRunResult.of("postgresql", QueryType.SELECT, 3L, null, "{}",
+                java.util.Set.of(), Duration.ZERO);
+        when(dryRunPlanner.plan(any())).thenReturn(expected);
+        var request = new QueryExecutionRequest(datasourceId, "SELECT v FROM t WHERE id = 7",
+                QueryType.SELECT, null, null);
+
+        assertThat(executor.dryRunForDisclosure(request)).isSameAs(expected);
+        verify(dryRunPlanner, never()).planWithoutBoundValues(any());
+    }
+
+    @Test
+    void dryRunKeepsTheBoundPlanForTheCallerUnderRowSecurity() throws SQLException {
+        var expected = QueryDryRunResult.of("postgresql", QueryType.SELECT, 3L, null, "{}",
+                java.util.Set.of(), Duration.ZERO);
+        when(dryRunPlanner.plan(any())).thenReturn(expected);
+        var directive = new RowSecurityDirective(UUID.randomUUID(), "t", "region",
+                RowSecurityOperator.EQUALS, List.of("EU"));
+        var request = new QueryExecutionRequest(datasourceId, "SELECT v FROM t", QueryType.SELECT,
+                null, null, List.of(), List.of(), List.of(directive), false, null);
+
+        assertThat(executor.dryRun(request)).isSameAs(expected);
+        verify(dryRunPlanner, never()).planWithoutBoundValues(any());
+    }
+
+    @Test
+    void dryRunForDisclosureStripsAnEngineManagedPlanUnderRowSecurity() {
+        var engine = mongoEngineReturning(enginePlan(java.util.Set.of()));
+        var directive = new RowSecurityDirective(UUID.randomUUID(), "users", "email",
+                RowSecurityOperator.EQUALS, List.of("dana@acme.example"));
+        var request = new QueryExecutionRequest(datasourceId, "db.users.find({})",
+                QueryType.SELECT, null, null, List.of(), List.of(), List.of(directive), false,
+                null);
+
+        var result = executor.dryRunForDisclosure(request);
+
+        assertThat(result.plan().detail()).isNull();
+        assertThat(result.plan().operation()).isEqualTo("COLLSCAN");
+        assertThat(result.rawPlan()).isNull();
+        assertThat(result.estimatedRows()).isEqualTo(4L);
+        verify(engine).dryRun(any());
+    }
+
+    @Test
+    void dryRunForDisclosureStripsWhenTheEngineReportsAnAppliedPolicy() {
+        mongoEngineReturning(enginePlan(java.util.Set.of(UUID.randomUUID())));
+        var request = new QueryExecutionRequest(datasourceId, "db.users.find({})",
+                QueryType.SELECT, null, null);
+
+        var result = executor.dryRunForDisclosure(request);
+
+        assertThat(result.plan().detail()).isNull();
+        assertThat(result.rawPlan()).isNull();
+    }
+
+    @Test
+    void dryRunForDisclosureKeepsAnEngineManagedPlanWithoutRowSecurity() {
+        var plan = enginePlan(java.util.Set.of());
+        mongoEngineReturning(plan);
+        var request = new QueryExecutionRequest(datasourceId, "db.users.find({})",
+                QueryType.SELECT, null, null);
+
+        assertThat(executor.dryRunForDisclosure(request)).isSameAs(plan);
+    }
+
+    private com.bablsoft.accessflow.core.api.QueryEngine mongoEngineReturning(
+            QueryDryRunResult result) {
+        var mongoDescriptor = new DatasourceConnectionDescriptor(datasourceId, UUID.randomUUID(),
+                DbType.MONGODB, "h", 27017, "db", "u", "ENC", SslMode.DISABLE, 10, 2_000,
+                false, null, false, null, null, null, null, null, null, true);
+        when(lookupService.findById(datasourceId)).thenReturn(Optional.of(mongoDescriptor));
+        var engine = mock(com.bablsoft.accessflow.core.api.QueryEngine.class);
+        when(engineCatalog.isEngineManaged(DbType.MONGODB)).thenReturn(true);
+        when(engineCatalog.engineFor(DbType.MONGODB)).thenReturn(engine);
+        when(engine.dryRun(any())).thenReturn(result);
+        return engine;
+    }
+
+    private static QueryDryRunResult enginePlan(java.util.Set<UUID> appliedPolicyIds) {
+        var plan = new com.bablsoft.accessflow.core.api.QueryPlanNode("COLLSCAN", "users", 4.0,
+                null, "filter: {email: \"dana@acme.example\"}");
+        return QueryDryRunResult.of("mongodb", QueryType.SELECT, 4L, plan,
+                "{\"filter\": {\"email\": \"dana@acme.example\"}}", appliedPolicyIds,
+                Duration.ZERO);
+    }
+
     private DatasourceConnectionDescriptor descriptor(int maxRows) {
         return new DatasourceConnectionDescriptor(datasourceId, UUID.randomUUID(),
                 DbType.POSTGRESQL, "h", 5432, "db", "u", "ENC", SslMode.DISABLE, 10, maxRows,

@@ -123,14 +123,17 @@ class ConcurrencyLimitingQueryExecutorTest {
             return new UpdateExecutionResult(0, Duration.ZERO, Set.of());
         });
         var dryRunResult = QueryDryRunResult.unsupported("postgresql");
+        var disclosureResult = QueryDryRunResult.unsupported("postgresql", "disclosure");
         when(delegate.dryRun(any())).thenReturn(dryRunResult);
+        when(delegate.dryRunForDisclosure(any())).thenReturn(disclosureResult);
         var executor = executor(1, Duration.ofSeconds(5));
 
-        // Saturate the single permit, then prove dryRun still goes through instantly.
+        // Saturate the single permit, then prove both dry-runs still go through instantly.
         var holder = Thread.ofVirtual().start(() -> executor.execute(request()));
         assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
         try {
             assertThat(executor.dryRun(request())).isSameAs(dryRunResult);
+            assertThat(executor.dryRunForDisclosure(request())).isSameAs(disclosureResult);
         } finally {
             release.countDown();
             holder.join(Duration.ofSeconds(5));

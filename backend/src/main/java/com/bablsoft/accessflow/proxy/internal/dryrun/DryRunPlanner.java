@@ -19,4 +19,15 @@ public interface DryRunPlanner {
 
     /** Run the dialect EXPLAIN and map it onto an engine-neutral {@link QueryDryRunResult}. */
     QueryDryRunResult plan(DryRunPlanRequest request) throws SQLException;
+
+    /**
+     * Plan a statement that carries row-security binds for a result shown beyond the submitter
+     * (#1093): no bound value may appear in the plan text. By default the plan is made with the
+     * values bound and its predicate text dropped; a dialect that can plan without the values
+     * overrides this to keep the text.
+     */
+    default QueryDryRunResult planWithoutBoundValues(DryRunPlanRequest request)
+            throws SQLException {
+        return PlanRedaction.withoutPredicateText(plan(request));
+    }
 }

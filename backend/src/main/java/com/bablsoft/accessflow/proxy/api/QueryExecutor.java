@@ -33,6 +33,14 @@ public interface QueryExecutor {
     QueryDryRunResult dryRun(QueryExecutionRequest request);
 
     /**
+     * {@link #dryRun} for a plan that is persisted and shown beyond the submitter, such as the
+     * pre-flight cost estimate (#1092, #1093): no row-security value bound for the submitter appears
+     * in any node's {@code detail} or in {@code rawPlan}. PostgreSQL keeps the predicate text with
+     * {@code $n} placeholders when it can; otherwise the text is dropped and the figures are kept.
+     */
+    QueryDryRunResult dryRunForDisclosure(QueryExecutionRequest request);
+
+    /**
      * Read a bounded, governance-applied sample of rows from a single table/collection (issue
      * AF-443). For relational datasources the executor builds a {@code SELECT * FROM <table>} from
      * the (introspection-validated) identifier and runs it through the same row-security rewrite +

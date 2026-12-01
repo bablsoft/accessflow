@@ -22,7 +22,7 @@ import java.util.function.Supplier;
  * {@code accessflow.proxy.execution.max-concurrent} row-materializing executions are in flight
  * across all datasources; excess callers block up to {@code acquire-timeout} then get a 503.
  *
- * <p>{@link #dryRun} is deliberately unguarded — it returns a plan, never rows, and is already
+ * <p>{@link #dryRun} and {@link #dryRunForDisclosure} are deliberately unguarded — it returns a plan, never rows, and is already
  * bounded per-datasource by HikariCP. Per-datasource concurrency is likewise HikariCP's job; this
  * decorator only protects the JVM heap as a whole.
  */
@@ -53,6 +53,11 @@ class ConcurrencyLimitingQueryExecutor implements QueryExecutor {
     @Override
     public QueryDryRunResult dryRun(QueryExecutionRequest request) {
         return delegate.dryRun(request);
+    }
+
+    @Override
+    public QueryDryRunResult dryRunForDisclosure(QueryExecutionRequest request) {
+        return delegate.dryRunForDisclosure(request);
     }
 
     // Like dryRun: a COUNT(*) materializes a single row, so the heap-protecting permit budget

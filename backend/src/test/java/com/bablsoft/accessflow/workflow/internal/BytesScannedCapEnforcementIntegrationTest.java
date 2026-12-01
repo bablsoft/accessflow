@@ -72,8 +72,9 @@ import static org.mockito.Mockito.when;
  * re-checked just before execution, and an {@code estimated_bytes_scanned} routing policy sees the
  * estimate on the AI-skipped path, where nothing else waits for it.
  *
- * <p>No warehouse is contacted: {@link QueryExecutor} is mocked, so its {@code dryRun} supplies the
- * estimate the BigQuery engine would report.
+ * <p>No warehouse is contacted: {@link QueryExecutor} is mocked, so its {@code dryRunForDisclosure}
+ * (the persisted estimate) and {@code dryRun} (the execution-time re-check) supply the estimate the
+ * BigQuery engine would report.
  */
 @SpringBootTest
 @ImportTestcontainers(TestcontainersConfig.class)
@@ -158,6 +159,7 @@ class BytesScannedCapEnforcementIntegrationTest {
     @Test
     void aMissingEstimateUnderRequireReviewHoldsAnAutoApprovalForAPerson() {
         when(queryExecutor.dryRun(any())).thenReturn(QueryDryRunResult.unsupported("bigquery"));
+        when(queryExecutor.dryRunForDisclosure(any())).thenReturn(QueryDryRunResult.unsupported("bigquery"));
         var datasource = persistDatasource(persistPlan(false), ONE_TB,
                 BytesCapMissingEstimateAction.REQUIRE_REVIEW);
         var query = persistPendingAiQuery(datasource);
@@ -235,6 +237,7 @@ class BytesScannedCapEnforcementIntegrationTest {
     @Test
     void anEstimatedBytesPolicyDoesNotFireWithoutAnEstimate() {
         when(queryExecutor.dryRun(any())).thenReturn(QueryDryRunResult.unsupported("bigquery"));
+        when(queryExecutor.dryRunForDisclosure(any())).thenReturn(QueryDryRunResult.unsupported("bigquery"));
         var datasource = persistDatasource(persistPlan(false), null,
                 BytesCapMissingEstimateAction.REQUIRE_REVIEW);
         persistPolicy(new ConditionNode.EstimatedBytesScanned(ComparisonOperator.GTE, 0));
@@ -249,9 +252,10 @@ class BytesScannedCapEnforcementIntegrationTest {
     // ── Fixtures ──────────────────────────────────────────────────────────────
 
     private void givenBytesEstimate(long bytes) {
-        when(queryExecutor.dryRun(any())).thenReturn(QueryDryRunResult.of("bigquery",
-                QueryType.SELECT, null, null, null, Set.of(), Duration.ofMillis(2))
-                .withEstimatedBytesScanned(bytes));
+        var estimate = QueryDryRunResult.of("bigquery", QueryType.SELECT, null, null, null,
+                Set.of(), Duration.ofMillis(2)).withEstimatedBytesScanned(bytes);
+        when(queryExecutor.dryRun(any())).thenReturn(estimate);
+        when(queryExecutor.dryRunForDisclosure(any())).thenReturn(estimate);
     }
 
     private void publish(Object event) {

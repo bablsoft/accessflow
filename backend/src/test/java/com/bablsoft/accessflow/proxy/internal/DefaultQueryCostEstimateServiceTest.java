@@ -139,7 +139,7 @@ class DefaultQueryCostEstimateServiceTest {
         when(rowSecurityResolutionService.resolveApplicable(organizationId, datasourceId, userId))
                 .thenReturn(List.of());
         var plan = new QueryPlanNode("Seq Scan", "users", 120.0, 44.5, null);
-        when(queryExecutor.dryRun(any())).thenReturn(QueryDryRunResult.of(
+        when(queryExecutor.dryRunForDisclosure(any())).thenReturn(QueryDryRunResult.of(
                 "postgresql", QueryType.DELETE, 120L, plan, "[raw]", Set.of(),
                 Duration.ofMillis(12)));
         when(queryExecutor.countAffectedRows(any()))
@@ -160,7 +160,7 @@ class DefaultQueryCostEstimateServiceTest {
                 .contains("\"estimated_rows\":120.0");
         verify(eventPublisher).publishEvent(any(QueryEstimateCompletedEvent.class));
         var requestCaptor = ArgumentCaptor.forClass(QueryExecutionRequest.class);
-        verify(queryExecutor).dryRun(requestCaptor.capture());
+        verify(queryExecutor).dryRunForDisclosure(requestCaptor.capture());
         assertThat(requestCaptor.getValue().statementTimeoutOverride())
                 .isEqualTo(Duration.ofSeconds(5));
     }
@@ -174,7 +174,7 @@ class DefaultQueryCostEstimateServiceTest {
                 .thenReturn(Optional.of(snapshot(QueryType.SELECT, false)));
         when(rowSecurityResolutionService.resolveApplicable(any(), any(), any()))
                 .thenReturn(List.of());
-        when(queryExecutor.dryRun(any())).thenReturn(QueryDryRunResult.of(
+        when(queryExecutor.dryRunForDisclosure(any())).thenReturn(QueryDryRunResult.of(
                 "bigquery", QueryType.SELECT, null, null, null, Set.of(), Duration.ofMillis(4))
                 .withEstimatedBytesScanned(3_000_000_000L));
         when(persistenceService.persist(eq(queryRequestId), any())).thenReturn(estimateId);
@@ -227,7 +227,7 @@ class DefaultQueryCostEstimateServiceTest {
         // PostgreSQL-style write plan: root ModifyTable with Plan Rows 0, child Seq Scan.
         var scan = new QueryPlanNode("Seq Scan", "users", 2_400_000.0, 44_543.5, null);
         var root = new QueryPlanNode("ModifyTable", "users", 0.0, 44_543.5, null, List.of(scan));
-        when(queryExecutor.dryRun(any())).thenReturn(QueryDryRunResult.of(
+        when(queryExecutor.dryRunForDisclosure(any())).thenReturn(QueryDryRunResult.of(
                 "postgresql", QueryType.UPDATE, 0L, root, "[raw]", Set.of(), Duration.ZERO));
         when(queryExecutor.countAffectedRows(any()))
                 .thenReturn(QueryAffectedRowsResult.unsupported("postgresql"));
@@ -243,7 +243,11 @@ class DefaultQueryCostEstimateServiceTest {
 
     @Test
     void keepsPredicateDetailAndRawPlanWithoutRowSecurity() {
-        stubSelectDryRun(List.of(), Set.of());
+        var index = new QueryPlanNode("Index Scan", "orders", 1.0, 2.0, "(id = 7)");
+        var root = new QueryPlanNode("Nested Loop", null, 10.0, 8.0, "(active = false)",
+                List.of(index));
+        stubSelectDryRun(List.of(), QueryDryRunResult.of("postgresql", QueryType.SELECT, 10L,
+                root, "[raw (active = false)]", Set.of(), Duration.ZERO));
 
         service.estimateSubmittedQuery(queryRequestId);
 
@@ -253,38 +257,50 @@ class DefaultQueryCostEstimateServiceTest {
     }
 
     @Test
-    void dropsPredicateDetailAndRawPlanWhenRowSecurityResolved() {
+    void persistsThePlaceholderTextTheDisclosureDryRunReturns() {
         var policyId = UUID.randomUUID();
-        stubSelectDryRun(List.of(new ResolvedRowSecurityPredicate(policyId, "public.users",
-                "email", RowSecurityOperator.EQUALS, List.of("dana@acme.example"))),
-                Set.of(policyId));
+        var predicates = List.of(new ResolvedRowSecurityPredicate(policyId, "public.users",
+                "email", RowSecurityOperator.EQUALS, List.of("dana@acme.example")));
+        var index = new QueryPlanNode("Index Scan", "users", 1.0, 2.0, "((email)::text = $1)");
+        stubSelectDryRun(predicates, QueryDryRunResult.of("postgresql", QueryType.SELECT, 1L,
+                index, null, Set.of(policyId), Duration.ZERO));
 
         service.estimateSubmittedQuery(queryRequestId);
 
         var command = capturePersisted();
-        assertThat(command.planJson()).doesNotContain("active = false")
-                .doesNotContain("id = 7")
-                .contains("\"operation\":\"Nested Loop\"")
-                .contains("\"operation\":\"Index Scan\"")
+        assertThat(command.planJson()).contains("((email)::text = $1)")
+                .doesNotContain("dana@acme.example");
+        assertThat(command.rawPlan()).isNull();
+        var requestCaptor = ArgumentCaptor.forClass(QueryExecutionRequest.class);
+        verify(queryExecutor).dryRunForDisclosure(requestCaptor.capture());
+        assertThat(requestCaptor.getValue().rowSecurityPredicates()).singleElement()
+                .satisfies(d -> {
+                    assertThat(d.policyId()).isEqualTo(policyId);
+                    assertThat(d.values()).containsExactly("dana@acme.example");
+                });
+        verify(queryExecutor, never()).dryRun(any());
+    }
+
+    @Test
+    void persistsAStrippedPlanAsReturned() {
+        var policyId = UUID.randomUUID();
+        var index = new QueryPlanNode("Index Scan", "orders", 1.0, 2.0, null);
+        var root = new QueryPlanNode("Nested Loop", null, 10.0, 8.0, null, List.of(index));
+        stubSelectDryRun(List.of(), QueryDryRunResult.of("postgresql", QueryType.SELECT, 10L,
+                root, null, Set.of(policyId), Duration.ZERO));
+
+        service.estimateSubmittedQuery(queryRequestId);
+
+        var command = capturePersisted();
+        assertThat(command.planJson()).contains("\"operation\":\"Nested Loop\"")
                 .contains("\"detail\":null");
         assertThat(command.rawPlan()).isNull();
         assertThat(command.scanType()).isEqualTo("Nested Loop");
         assertThat(command.estimatedRows()).isEqualTo(10L);
     }
 
-    @Test
-    void dropsPredicateDetailWhenEngineReportsAppliedPolicyWithoutResolvedDirective() {
-        stubSelectDryRun(List.of(), Set.of(UUID.randomUUID()));
-
-        service.estimateSubmittedQuery(queryRequestId);
-
-        var command = capturePersisted();
-        assertThat(command.planJson()).doesNotContain("active = false");
-        assertThat(command.rawPlan()).isNull();
-    }
-
     private void stubSelectDryRun(List<ResolvedRowSecurityPredicate> predicates,
-                                  Set<UUID> appliedPolicyIds) {
+                                  QueryDryRunResult dryRun) {
         when(lookupService.findByQueryRequestId(queryRequestId))
                 .thenReturn(Optional.empty())
                 .thenReturn(Optional.of(persistedSnapshot()));
@@ -292,12 +308,7 @@ class DefaultQueryCostEstimateServiceTest {
                 .thenReturn(Optional.of(snapshot(QueryType.SELECT, false)));
         when(rowSecurityResolutionService.resolveApplicable(organizationId, datasourceId, userId))
                 .thenReturn(predicates);
-        var index = new QueryPlanNode("Index Scan", "orders", 1.0, 2.0, "(id = 7)");
-        var root = new QueryPlanNode("Nested Loop", null, 10.0, 8.0, "(active = false)",
-                List.of(index));
-        when(queryExecutor.dryRun(any())).thenReturn(QueryDryRunResult.of("postgresql",
-                QueryType.SELECT, 10L, root, "[raw (active = false)]", appliedPolicyIds,
-                Duration.ZERO));
+        when(queryExecutor.dryRunForDisclosure(any())).thenReturn(dryRun);
         when(persistenceService.persist(eq(queryRequestId), any())).thenReturn(estimateId);
     }
 
@@ -316,7 +327,7 @@ class DefaultQueryCostEstimateServiceTest {
                 .thenReturn(Optional.of(snapshot(QueryType.SELECT, false)));
         when(rowSecurityResolutionService.resolveApplicable(any(), any(), any()))
                 .thenReturn(List.of());
-        when(queryExecutor.dryRun(any())).thenReturn(QueryDryRunResult.of(
+        when(queryExecutor.dryRunForDisclosure(any())).thenReturn(QueryDryRunResult.of(
                 "postgresql", QueryType.SELECT, 10L, null, null, Set.of(), Duration.ZERO));
         when(persistenceService.persist(eq(queryRequestId), any())).thenReturn(estimateId);
 
@@ -334,7 +345,7 @@ class DefaultQueryCostEstimateServiceTest {
                 .thenReturn(Optional.of(snapshot(QueryType.SELECT, false)));
         when(rowSecurityResolutionService.resolveApplicable(any(), any(), any()))
                 .thenReturn(List.of());
-        when(queryExecutor.dryRun(any())).thenReturn(QueryDryRunResult.unsupported("redis"));
+        when(queryExecutor.dryRunForDisclosure(any())).thenReturn(QueryDryRunResult.unsupported("redis"));
         when(persistenceService.persist(eq(queryRequestId), any())).thenReturn(estimateId);
 
         service.estimateSubmittedQuery(queryRequestId);
@@ -355,7 +366,7 @@ class DefaultQueryCostEstimateServiceTest {
                 .thenReturn(Optional.of(snapshot(QueryType.UPDATE, false)));
         when(rowSecurityResolutionService.resolveApplicable(any(), any(), any()))
                 .thenReturn(List.of());
-        when(queryExecutor.dryRun(any())).thenReturn(QueryDryRunResult.unsupported("custom"));
+        when(queryExecutor.dryRunForDisclosure(any())).thenReturn(QueryDryRunResult.unsupported("custom"));
         when(queryExecutor.countAffectedRows(any()))
                 .thenReturn(QueryAffectedRowsResult.of("custom", 7L, Duration.ofMillis(4)));
         when(persistenceService.persist(eq(queryRequestId), any())).thenReturn(estimateId);
@@ -377,7 +388,7 @@ class DefaultQueryCostEstimateServiceTest {
                 .thenReturn(Optional.of(snapshot(QueryType.DELETE, false)));
         when(rowSecurityResolutionService.resolveApplicable(any(), any(), any()))
                 .thenReturn(List.of());
-        when(queryExecutor.dryRun(any())).thenThrow(new IllegalStateException("boom"));
+        when(queryExecutor.dryRunForDisclosure(any())).thenThrow(new IllegalStateException("boom"));
         when(persistenceService.persist(eq(queryRequestId), any())).thenReturn(estimateId);
 
         var result = service.estimateSubmittedQuery(queryRequestId);
@@ -400,7 +411,7 @@ class DefaultQueryCostEstimateServiceTest {
                 .thenReturn(Optional.of(snapshot(QueryType.DELETE, false)));
         when(rowSecurityResolutionService.resolveApplicable(any(), any(), any()))
                 .thenReturn(List.of());
-        when(queryExecutor.dryRun(any())).thenReturn(QueryDryRunResult.of(
+        when(queryExecutor.dryRunForDisclosure(any())).thenReturn(QueryDryRunResult.of(
                 "postgresql", QueryType.DELETE, 120L, null, null, Set.of(), Duration.ZERO));
         lenient().when(queryExecutor.countAffectedRows(any()))
                 .thenThrow(new IllegalStateException("count failed"));

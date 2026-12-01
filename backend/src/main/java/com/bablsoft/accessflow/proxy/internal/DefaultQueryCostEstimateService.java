@@ -75,12 +75,12 @@ class DefaultQueryCostEstimateService implements QueryCostEstimateService {
         Instant start = clock.instant();
         try {
             var request = buildRequest(snapshot);
-            var dryRun = queryExecutor.dryRun(request);
+            // Reviewers and every QUERY_VIEW_ALL holder read this plan, so it must not carry the
+            // submitter's row-security values (#1092, #1093).
+            var dryRun = queryExecutor.dryRunForDisclosure(request);
             Long affectedRows = countAffectedRows(request, snapshot.queryType());
-            boolean redactPredicates = !request.rowSecurityPredicates().isEmpty()
-                    || !dryRun.appliedRowSecurityPolicyIds().isEmpty();
             return persistAndPublish(queryRequestId, toCommand(snapshot, dryRun, affectedRows,
-                    redactPredicates, durationMs(start)), true);
+                    durationMs(start)), true);
         } catch (RuntimeException ex) {
             log.warn("Cost estimate failed for query {}: {}", queryRequestId, ex.getMessage());
             var command = new PersistQueryEstimateCommand(null, snapshot.queryType(), false, null,
@@ -140,7 +140,7 @@ class DefaultQueryCostEstimateService implements QueryCostEstimateService {
 
     private PersistQueryEstimateCommand toCommand(QueryRequestSnapshot snapshot,
                                                   QueryDryRunResult dryRun, Long affectedRows,
-                                                  boolean redactPredicates, int durationMs) {
+                                                  int durationMs) {
         if (!dryRun.supported()) {
             var reason = dryRun.unsupportedReason() != null
                     ? dryRun.unsupportedReason()
@@ -164,8 +164,7 @@ class DefaultQueryCostEstimateService implements QueryCostEstimateService {
                 access != null ? truncateTo(access.operation(), 128) : null,
                 root != null ? root.estimatedCost() : null,
                 dryRun.estimatedBytesScanned(),
-                planJson(root, redactPredicates),
-                redactPredicates ? null : dryRun.rawPlan(), null, false, null, durationMs);
+                planJson(root), dryRun.rawPlan(), null, false, null, durationMs);
     }
 
     /**
@@ -198,19 +197,15 @@ class DefaultQueryCostEstimateService implements QueryCostEstimateService {
                 command.unsupportedReason(), command.failed(), command.errorMessage(), durationMs);
     }
 
-    /**
-     * Serializes the plan tree with explicit snake_case keys — the frontend's PlanTree shape. With
-     * {@code redactPredicates} every node's {@code detail} is dropped: the dry-run bound the
-     * submitter's row-security values, and engines inline them into predicate text (#1092).
-     */
-    private String planJson(QueryPlanNode root, boolean redactPredicates) {
+    /** Serializes the plan tree with explicit snake_case keys — the frontend's PlanTree shape. */
+    private String planJson(QueryPlanNode root) {
         if (root == null) {
             return null;
         }
-        return objectMapper.writeValueAsString(planNode(root, redactPredicates));
+        return objectMapper.writeValueAsString(planNode(root));
     }
 
-    private ObjectNode planNode(QueryPlanNode node, boolean redactPredicates) {
+    private ObjectNode planNode(QueryPlanNode node) {
         var out = objectMapper.createObjectNode();
         out.put("operation", node.operation());
         out.put("target", node.target());
@@ -224,10 +219,10 @@ class DefaultQueryCostEstimateService implements QueryCostEstimateService {
         } else {
             out.putNull("estimated_cost");
         }
-        out.put("detail", redactPredicates ? null : node.detail());
+        out.put("detail", node.detail());
         var children = out.putArray("children");
         for (var child : node.children()) {
-            children.add(planNode(child, redactPredicates));
+            children.add(planNode(child));
         }
         return out;
     }
