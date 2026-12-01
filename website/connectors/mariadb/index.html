@@ -324,7 +324,7 @@ SELECT id, carrier FROM shipments WHERE (dispatched_at IS NULL) AND shipments.wa
         <section class="docs-section scroll-pad" id="introspection">
           <h2>Introspection, dry-run and cost estimates</h2>
           <p>A dry-run plans the governed statement with <code>EXPLAIN FORMAT=JSON</code> and maps the output into a plan tree without executing. The automatic submission estimate uses the same path, and a write additionally gets an exact affected-row count from a governed <code>SELECT COUNT(*)</code> rewrite.</p>
-          <p>Reviewers can read that estimate, so the plan never shows another person's row-security value: in the filter text the value reads <code>&lt;row-security&gt;</code> instead, while the row and cost figures stay as MariaDB planned them. When MariaDB rewrites the value into another form, such as a date, the filter text is left out rather than risk showing it.</p>
+          <p>Reviewers can read the automatic estimate made on submission, so it never shows another person's policy value: in the filter text the value reads <code>&lt;row-security&gt;</code> instead, while the row and cost figures stay as MariaDB planned them. A value MariaDB converts to suit the column, such as a number or a year, is masked the same way. When MariaDB turns the value into a date, or any filter text could still reveal it, that text is left out instead.</p>
         </section>
 
       </article>

@@ -324,7 +324,7 @@ SELECT `id`, `total` FROM `invoices` WHERE (`paid` = 0) AND `invoices`.`unit` = 
         <section class="docs-section scroll-pad" id="introspection">
           <h2>Introspection, dry-run and cost estimates</h2>
           <p>A dry-run plans the governed statement with <code>EXPLAIN FORMAT=JSON</code> — the row-security predicate already spliced in — and maps the output into a plan tree without executing anything. The same path runs automatically on submission, and an <code>UPDATE</code> or <code>DELETE</code> additionally gets an exact affected-row count from a <code>SELECT COUNT(*)</code> rewrite that is itself subject to row security, so a reviewer sees the real blast radius rather than a guess.</p>
-          <p>Reviewers can read that estimate, so the plan never shows another person's row-security value: in the filter text the value reads <code>&lt;row-security&gt;</code> instead, while the row and cost figures stay as MySQL planned them. When MySQL rewrites the value into another form, such as a date, the filter text is left out rather than risk showing it.</p>
+          <p>Reviewers can read the automatic estimate made on submission, so it never shows another person's policy value: in the filter text the value reads <code>&lt;row-security&gt;</code> instead, while the row and cost figures stay as MySQL planned them. A value MySQL converts to suit the column, such as a number or a year, is masked the same way. When MySQL turns the value into a date, or any filter text could still reveal it, that text is left out instead.</p>
         </section>
 
       </article>

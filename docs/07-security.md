@@ -1260,12 +1260,13 @@ on a table — a primary access boundary at the row grain, enforced in the proxy
   whenever the generic plan is unavailable or differs in shape, each value is replaced with
   `<row-security>`, matched in its quoted and escaped forms and, for a number, by its value (#1094).
   The masked text is checked again: a `detail` that may still carry a word of a value, a number
-  equal to one, or a literal the server converted a value into (MySQL `DATE'…'`, MongoDB
-  `CollationKey(…)`) is dropped, and such a `raw_plan` nulled — the #1092 behaviour, kept for that
-  piece only (V188 stripped the rows stored before #1092). Elasticsearch / OpenSearch, Snowflake
-  and Databricks can print a value in a form its own text cannot match (keyword normalizers,
-  epoch dates, folded casts), so their text is always dropped, as is that of any engine added
-  later. Reviewers and `QUERY_VIEW_ALL` holders never see another user's attribute values and
+  equal to one, or a literal the server converted a value into (MySQL / MariaDB `DATE'…'`) is
+  dropped, and such a `raw_plan` nulled — the #1092 behaviour, kept for that piece only (V188
+  stripped the rows stored before #1092). MongoDB's raw `explain` is always dropped, because its
+  index bounds can carry a value as a hashed-index hash or a collation sort key. Elasticsearch /
+  OpenSearch, Snowflake and Databricks can print a value in a form its own text cannot match
+  (keyword normalizers, epoch dates, folded casts), so their text is always dropped, as is that
+  of any relational dialect or engine added later until its renderings are known. Reviewers and `QUERY_VIEW_ALL` holders never see another user's attribute values and
   nothing is kept at rest. Operation, table, row and cost figures are kept, always from the bound
   plan. The ad-hoc `POST /queries/dry-run` still returns
   the full plan, but only to the caller about their own values, and stores nothing.
