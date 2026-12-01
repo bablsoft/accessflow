@@ -282,6 +282,14 @@
 
 ---
 
+## v2.9 🚧 in progress
+
+**Theme:** Connector operations & post-deploy verification — API schema drift and health, rate limits & budgets, a deployment verification gate, a multilingual website.
+
+- **API schema drift & connector health** — an API connector's schema loaded from a URL can be re-fetched on a per-schema interval, and an API connector can be probed on one, both opt-in. A refresh never replaces the governed catalog: it stores a hash-deduplicated revision and reports what changed against the catalog in force — operations added or removed, a changed verb, path or known request/response shape, a newly deprecated operation, or a read/write flip — computed over the import-filtered catalog, with every grant that still names a removed operation listed and left untouched. Nothing changes until an admin accepts the revision, which replaces the catalog in place; findings can be dismissed, an older revision can be accepted again, and a failed fetch is recorded but never reported as drift. The health probe checks reachability only — no connector auth, any HTTP answer counts as up — and marks a connector unhealthy after a configurable streak of failures, alerting org admins once per outage (paging only on the opt-in PagerDuty `CONNECTOR_DOWN` trigger) while recovery is audited but not notified. Both live on the connector settings page — a **Drift** tab and a health badge with recent checks (epic #890 — #891–#897) — see [docs/17-api-governance.md](17-api-governance.md#9-schema-drift--connector-health-epic-890)
+
+---
+
 ## Backlog / Unscheduled
 
 **Theme:** Candidate features not yet scheduled into a milestone.

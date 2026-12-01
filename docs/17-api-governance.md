@@ -24,18 +24,28 @@ reinventing them.
 ```
 com.bablsoft.accessflow.apigov/
 ├── api/         # ApiProtocol, ApiAuthMethod, ApiSchemaType, ApiOperation, views, commands,
-│                # ApiConnectorAdminService, ApiSchemaService, exceptions (JDK + project types only)
+│                # ApiConnectorAdminService, ApiSchemaService, ApiSchemaRevisionService,
+│                # ApiConnectorHealthService, exceptions (JDK + project types only)
+├── events/      # request lifecycle events, plus ApiSchemaDriftDetectedEvent and
+│                # ApiConnectorUnhealthyEvent (§9)
 └── internal/
     ├── DefaultApiConnectorAdminService, DefaultApiSchemaService
+    ├── DefaultApiSchemaRevisionService  # schema refresh, revisions, drift findings, accept (§9)
+    ├── DefaultApiConnectorHealthService # scheduled probe outcome + health read (§9)
+    ├── ApiSchemaCatalogCodec            # parsed-operation / filter JSON codec for schemas and revisions
     ├── DefaultApiRequestReplayService   # replay a terminal request as a new submission (§8)
     ├── DefaultApiResponseDiffService,   # structural diff of two stored response snapshots (§8)
     │   ApiResponseStructuralDiffer      #   pure JSON / XML differ
     ├── SecureXmlParsers                 # the one hardened XML parser — masking and the diff
     ├── persistence/{entity,repo}/   # ApiConnectorEntity, ApiSchemaEntity,
-    │                                 # ApiConnectorUserPermissionEntity + repos
-    ├── schema/      # ApiSchemaParser SPI + OpenApi/GraphQl/Proto/Wsdl/Postman parsers + SchemaParserRegistry
+    │                                 # ApiConnectorUserPermissionEntity, ApiSchemaRevisionEntity,
+    │                                 # ApiSchemaDriftFindingEntity, ApiConnectorHealthCheckEntity + repos
+    ├── schema/      # ApiSchemaParser SPI + OpenApi/GraphQl/Proto/Wsdl/Postman parsers + SchemaParserRegistry,
+    │                # OperationCatalogDiff (pure catalog diff + content hash), SchemaSourceFetcher (URL fetch)
     ├── client/      # ApiCallExecutor (REST/SOAP/GraphQL over the JDK HTTP client; gRPC not yet wired),
-    │                # ApiConnectorAuthApplier, ApiConnectorProber (test-connection)
+    │                # ApiConnectorAuthApplier, ApiConnectorProber (test connection + scheduled health)
+    ├── scheduled/   # ApiSchemaRefreshJob, ApiConnectorHealthJob (§9); ApiRequestRunJob,
+    │                # ApiRequestTimeoutJob, ApiReviewEscalationJob
     └── web/         # ApiConnectorController, ApiSchemaController, DTOs, exception handler, audit writer
 ```
 
@@ -70,28 +80,10 @@ endpoint / credentials surface at setup time.
 CRUD is admin-gated and org-scoped; every mutation writes an audit row
 (`API_CONNECTOR_CREATED`/`_UPDATED`/`_DELETED`).
 
-**Scheduled health (#894).** A connector can also be monitored on a timer: set
-`healthCheckIntervalMinutes` (≥ 1) and `ApiConnectorHealthJob` runs the same probe as the test
-action on that cadence, without the OAuth2 token fetch. Like the test action it checks reachability only, so any HTTP response, `5xx` included, counts as up. Each probe is kept as a history row, and
-consecutive failures are counted. When the count reaches `ACCESSFLOW_APIGOV_HEALTH_FAILURE_THRESHOLD`
-(default 3), the connector becomes `UNHEALTHY`. That flip is audited as `API_CONNECTOR_UNHEALTHY`
-and raises one connector-down event, delivered to org admins as the `API_CONNECTOR_UNHEALTHY` notification (#895; pages PagerDuty only on the opt-in `CONNECTOR_DOWN` trigger); recovery is audited as `API_CONNECTOR_RECOVERED`. Admins read
-the status and the 20 newest probes from `GET /api-connectors/{id}/health`. The manual test action
-never counts toward the streak. Detail: [docs/05-backend.md](05-backend.md) → *Scheduled connector
-health*.
-
-**UI (#896).** The settings page header carries a health badge (`ApiConnectorHealthBadge`): status,
-last probe time and, on click, a drawer listing the 20 recent checks. A connector without an
-interval reads **Not monitored** — never a red state. The *Configuration* tab has the
-`health_check_interval_minutes` field; emptying it sends `clear_health_check: true`. The connector
-list shows a *Health* column (`—` while unmonitored or not yet probed). A schema loaded from a URL
-takes a `refresh_interval_minutes` at upload and shows "Every N min · last refreshed …", plus the
-last refresh error when there is one, with an *Auto-refresh* modal for `PUT …/refresh-policy`. The **Drift** tab
-(`ApiConnectorDriftTab`, `?tab=drift`) lists findings filtered by status (`OPEN` by default) with a
-*Dismiss* action and an advisory grant-impact link to the *Permissions* tab, then one card per
-URL-sourced schema with *Refresh now* and its revisions. *Accept revision* sits behind a confirm that
-names the operation delta and is offered on every revision except the current one. Accepting is the
-only action that changes the catalog: until then the *Operations* tab keeps the current one.
+**Scheduled health (#894).** A connector can also be probed on a timer — set
+`health_check_interval_minutes` — and is marked `UNHEALTHY` after enough consecutive failures, which
+alerts org admins once per outage. The manual test above never counts toward that. See
+[§9](#9-schema-drift--connector-health-epic-890).
 
 ### OAuth2 token sourcing (AF-500 / #506)
 
@@ -167,40 +159,11 @@ stores the document verbatim, the parser returns a redacted copy (credential arr
 blocks removed) as `sanitizedContent`, and that is what gets stored. A v1 export is rejected `422`
 with a pointer to Postman's v2.1 export; documents over 5 MiB or 2000 requests are rejected too.
 
-The catalog is cached on `api_schemas.parsed_operations` and re-parsed on each upload. Invalid
-documents are rejected `422 API_SCHEMA_PARSE_ERROR`. The editor reads it via
-`GET /api-connectors/{id}/operations`.
-
-**Catalog diff (#892, epic #890).** `internal/schema/OperationCatalogDiff` compares two
-`ApiOperation` lists and returns a sorted list of `OperationDiffFinding` records — `(kind,
-operationId, before, after)`, where `before` is `null` for an added operation and `after` is `null`
-for a removed one. It holds no mutable state and touches no repository, clock or I/O. The
-schema-refresh job (#893) builds drift findings from it — see [docs/05-backend.md](05-backend.md) → *Schema refresh & drift*.
-
-- Operations are keyed by `operationId`. On a duplicate id the first occurrence wins; an operation
-  with no id is ignored.
-- An id on one side only is `OPERATION_ADDED` or `OPERATION_REMOVED`, and nothing else is reported
-  for it.
-- For an id on both sides, each of these is checked independently:
-  - `CLASSIFICATION_FLIPPED` — `write` changed.
-  - `SHAPE_CHANGED` (at most one) — `verb` or `path` changed, or a request or response shape that
-    is known on **both** sides differs. Shapes are compared as JSON trees, so key order and
-    whitespace do not count; if either side is not JSON they are compared as trimmed strings.
-  - `DEPRECATED` — `deprecated` became `true`.
-- A `null` shape means *unknown* and is never a change. OpenAPI, GraphQL and WSDL parse no shapes
-  today.
-- Un-deprecation and `summary` / `tags` edits produce nothing.
-- Output is sorted by `operationId`, then by the `ApiSchemaDriftKind` declaration order
-  (`OPERATION_ADDED`, `OPERATION_REMOVED`, `SHAPE_CHANGED`, `DEPRECATED`,
-  `CLASSIFICATION_FLIPPED`).
-- The diff never applies an operation filter; the caller filters both sides first.
-
-**Catalog content hash.** `OperationCatalogDiff.contentHash` computes the value stored in
-`api_schema_revisions.content_hash`, so the hash and the diff agree on what "the same catalog"
-means. It applies the diff's keying rules (first occurrence per id, id-less operations dropped),
-sorts by `operationId`, builds a JSON array with each operation's fields in record order and nulls
-written out, and takes the SHA-256 of it in lower-case hex. Because the tree is built explicitly,
-the hash does not depend on the `ObjectMapper`'s inclusion settings.
+The catalog is cached on `api_schemas.parsed_operations` and parsed on upload. A schema loaded from
+a `sourceUrl` can also be re-fetched on a schedule, but a refresh never replaces the catalog by
+itself: it records a revision, reports the differences as drift findings, and waits for an admin to
+accept it ([§9](#9-schema-drift--connector-health-epic-890)). Invalid documents are rejected
+`422 API_SCHEMA_PARSE_ERROR`. The editor reads the catalog via `GET /api-connectors/{id}/operations`.
 
 ## 3. Sharing connectivity with the team
 
@@ -483,9 +446,11 @@ gate, at execution time, or in a separate submission mode. One trace covers the 
 | `RESPONSE_MASKING` | which masking rules resolve — see below |
 | `BREAK_GLASS` | whether the submitter could bypass everything above. Informational |
 
-**There is no connector-health stage**, because enforcement has none: the only reachability probe is
-the admin-triggered `POST /api-connectors/{id}/test`, and submission gates on `active` and nothing
-else. A health stage here would report something the pipeline never checks.
+**There is no connector-health stage**, because enforcement has none: submission and execution gate
+on `active` and nothing else. The scheduled health status ([§9](#9-schema-drift--connector-health-epic-890))
+is advisory: it alerts admins, but no request path reads it, so a call to an `UNHEALTHY` connector
+is still submitted, reviewed and attempted. A health stage here would report something the pipeline
+never checks.
 
 **Masking is reported per rule, not per field.** The live masker walks the real response body by
 dot-path, which does not exist until the call has run, so the step lists the masking policies,
@@ -623,6 +588,195 @@ and [the diff endpoint](04-api-spec.md#get-api-requestsiddiff--response-200).
 
 ---
 
+## 9. Schema drift & connector health (epic #890)
+
+Before this epic, AccessFlow learned about an API exactly twice: when an admin loaded its schema, and
+when an admin pressed *Test connection*. Between those clicks an upstream team could remove an
+operation (leaving every grant that names it as dead weight), turn a `GET` into a `POST` (still
+classified as a read), or take the base URL down (first noticed as a failed call in someone's review
+queue). Two opt-in loops close that gap: a **scheduled schema refresh** that reports drift for a human
+to accept, and a **scheduled health probe** with status and history. Neither ever changes what a
+request may do on its own. Internals — transactions, row locks, race handling — are in
+[docs/05-backend.md](05-backend.md#api-access-governance-apigov-module-af-500) (*Schema refresh &
+drift*, *Scheduled connector health*); endpoints in
+[docs/04-api-spec.md](04-api-spec.md#schema-refresh--drift-893).
+
+### Revisions and the accept flow (#893)
+
+**Only URL-sourced schemas refresh.** A pasted or uploaded document has no source of truth to
+re-read, so `refresh_interval_minutes` is accepted only on a schema with a `source_url` (otherwise
+`422 API_SCHEMA_NOT_REFRESHABLE`), at upload or later through
+`PUT …/schemas/{schemaId}/refresh-policy`. `NULL` means never; the value is per schema, while the
+deployment-wide `ACCESSFLOW_APIGOV_SCHEMA_REFRESH_POLL_INTERVAL` (default `PT15M`) only sets how
+often `ApiSchemaRefreshJob` looks for schemas that are due. The job skips inactive connectors.
+*Refresh now* (`POST …/schemas/{schemaId}/refresh`) runs the same refresh immediately, whatever the
+interval.
+
+A refresh fetches the document through `SchemaSourceFetcher` — the same http(s)-only, 15 s, 5 MiB
+code path upload uses — parses it, and takes `OperationCatalogDiff.contentHash` of the **full**
+parsed catalog. Then exactly one of four things happens:
+
+| Outcome | What is stored |
+|---|---|
+| Hash equals the current catalog | Nothing. Every finding still `OPEN` on the schema is closed as `DISMISSED` with no `resolved_by`: the upstream is back on the governed document. |
+| Hash seen before | The existing `api_schema_revisions` row is reused (`UNIQUE (schema_id, content_hash)`) and its `last_seen_at` bumped. It is diffed again only if it has not been reported since the last accept — so a steady drifted upstream stays quiet, while a rollback-and-redeploy is reported again. |
+| New hash | A new revision row: the full catalog, its hash, the document. Then the diff, one `api_schema_drift_findings` row per finding. |
+| Fetch or parse failed | Only `last_refresh_at` and `last_refresh_error` (truncated to 1 024 characters) on the schema. No revision, no finding: a `502` from the upstream is not drift. |
+
+Revisions are append-only and hash-deduplicated, so hourly polling of a stable document creates no
+rows. Uploading a schema creates no revision; `current_revision_id` stays `NULL` until the first
+accept.
+
+**The governed catalog changes only on accept.**
+`POST …/schemas/{schemaId}/revisions/{revisionId}/accept` overwrites `parsed_operations`,
+`raw_content` and `operation_count` on the **existing** `api_schemas` row, keeps its
+`operation_filter`, stamps `current_revision_id`, and marks every `OPEN` finding of the schema
+`ACCEPTED`. `409 API_SCHEMA_REVISION_ALREADY_ACCEPTED` means the revision already is the governed
+one; an older revision can be accepted again, which is how an admin rolls back. Accept is the only
+write to the catalog — the *Operations* tab, the editor, text-to-API and every grant keep the
+current catalog until then.
+
+Why in place, rather than inserting a new `api_schemas` row for the accepted revision:
+`GET /operations` (`DefaultApiSchemaService.listOperations`) reads the connector's **newest** schema
+row by `created_at`. A new row would make the swap silent — the newest row simply wins — and would
+change the schema id every client holds. In place, the schema id, its filter and its refresh policy
+stay valid.
+
+### What counts as drift (#892)
+
+`internal/schema/OperationCatalogDiff` compares two `ApiOperation` lists and returns a sorted list of
+`OperationDiffFinding` records — `(kind, operationId, before, after)`, where `before` is `null` for
+an added operation and `after` is `null` for a removed one. It holds no mutable state and touches no
+repository, clock or I/O.
+
+- Operations are keyed by `operationId`. On a duplicate id the first occurrence wins; an operation
+  with no id is ignored.
+- An id on one side only is `OPERATION_ADDED` or `OPERATION_REMOVED`, and nothing else is reported
+  for it.
+- For an id on both sides, each of these is checked independently:
+  - `CLASSIFICATION_FLIPPED` — `write` changed.
+  - `SHAPE_CHANGED` (at most one) — `verb` or `path` changed, or a request or response shape that
+    is known on **both** sides differs. Shapes are compared as JSON trees, so key order and
+    whitespace do not count; if either side is not JSON they are compared as trimmed strings.
+  - `DEPRECATED` — `deprecated` became `true`.
+- Un-deprecation and `summary` / `tags` edits produce nothing.
+- Output is sorted by `operationId`, then by the `ApiSchemaDriftKind` declaration order
+  (`OPERATION_ADDED`, `OPERATION_REMOVED`, `SHAPE_CHANGED`, `DEPRECATED`,
+  `CLASSIFICATION_FLIPPED`).
+
+**A `null` shape means unknown, never changed.** Only the gRPC-proto and Postman parsers fill
+`requestSchema` / `responseSchema`; OpenAPI, GraphQL and WSDL leave both `null`. For those three
+formats `SHAPE_CHANGED` therefore fires only on a `verb` or `path` change — a changed request body in
+an OpenAPI document is not detected. Treating `null` as a value would instead flag every operation
+of every schema the first time a parser learned to emit shapes.
+
+**Findings are computed over the governed catalog.** The diff never filters; the refresh applies the
+schema's import filter (AF-614) to **both** sides first. An operation the filter excludes is
+unreachable from the editor, text-to-API and the grant picker, so a change to it is noise: a refresh
+whose differences all fall outside the filter stores a revision with no findings and notifies no
+one. The revision still keeps the **full** catalog, so widening the filter later loses nothing.
+
+**Catalog content hash.** `OperationCatalogDiff.contentHash` computes the value stored in
+`api_schema_revisions.content_hash`, so the hash and the diff agree on what "the same catalog"
+means. It applies the diff's keying rules (first occurrence per id, id-less operations dropped),
+sorts by `operationId`, builds a JSON array with each operation's fields in record order and nulls
+written out, and takes the SHA-256 of it in lower-case hex. Because the tree is built explicitly,
+the hash does not depend on the `ObjectMapper`'s inclusion settings.
+
+Findings move `OPEN → ACCEPTED` (accept) or `OPEN → DISMISSED` (an admin's *Dismiss*, or the system
+when the upstream returns to the current catalog); nothing reopens a finding. One notification,
+`API_CONNECTOR_DRIFT`, goes to org admins for each refresh that recorded at least one finding — a new
+revision, or a seen-before one reported again — and never pages.
+
+### Grant impact
+
+An `OPERATION_REMOVED` finding lists the grants that still name the operation in
+`allowed_operations` — user grants (`api_connector_user_permissions`) and group grants
+(`api_connector_group_permissions`) — as `affected_grant_count` plus the grant ids. It is advisory:
+grants are never modified, the drift UI links to the *Permissions* tab, and the admin decides. Every
+other finding kind carries `0`.
+
+Pending JIT access requests that name the operation (`access_grant_request.allowed_operations`, see
+§3) are **not** scanned: a request is not a grant yet. Its operations are checked against the
+catalog when it is submitted, not when it is approved, so a request approved after an accept removed
+the operation still materialises a grant that names it — the next refresh does not report it,
+because the removal was already accepted. Showing removed operations on attestation worklists
+(AF-384) is a deferred follow-up.
+
+### Scheduled health (#894)
+
+A connector opts in with `health_check_interval_minutes` (≥ 1; `NULL` = not monitored, the
+default). `ApiConnectorHealthJob` ticks every `ACCESSFLOW_APIGOV_HEALTH_POLL_INTERVAL` (default
+`PT1M`) and probes each active, opted-in connector whose interval has elapsed. It calls
+`ApiConnectorProber` exactly as the test action does: an HTTP `GET` of the base URL for
+REST / SOAP / GraphQL, a TCP connect for gRPC. That confirms DNS + TCP + TLS, not endpoint
+correctness — **any** HTTP response, `5xx` included, is a success — and it never uses the
+connector's auth.
+
+| From | Probe | To | Recorded |
+|---|---|---|---|
+| `UNKNOWN` or `HEALTHY` | success | `HEALTHY` | streak reset to `0`; nothing audited |
+| `UNHEALTHY` | success | `HEALTHY` | streak reset; `API_CONNECTOR_RECOVERED` audited, **not** notified |
+| `UNKNOWN` or `HEALTHY` | failure, streak below the threshold | unchanged | streak + 1 |
+| `UNKNOWN` or `HEALTHY` | failure, streak reaches `ACCESSFLOW_APIGOV_HEALTH_FAILURE_THRESHOLD` (default `3`) | `UNHEALTHY` | `API_CONNECTOR_UNHEALTHY` audited; one `API_CONNECTOR_UNHEALTHY` notification to org admins |
+| `UNHEALTHY` | failure | `UNHEALTHY` | streak + 1; nothing else |
+
+Because the flip is gated on the previous status, an outage notifies once however long it lasts.
+`API_CONNECTOR_UNHEALTHY` is the only one of the connector events that can page, and only through the
+PagerDuty `CONNECTOR_DOWN` trigger a channel opts into; a changed spec is not an incident. Both
+audit rows are system rows (no actor, `trigger=health`). Clearing the interval
+(`clear_health_check: true`) resets the status to `UNKNOWN` silently — the connector was
+unmonitored, not recovered — and deactivating a connector stops its probes.
+
+Every scheduled probe writes an `api_connector_health_checks` row. Rows older than
+`ACCESSFLOW_APIGOV_HEALTH_HISTORY_RETENTION` (default `P7D`) are deleted at the end of every tick —
+at a one-minute interval a connector writes 1 440 rows a day. `GET /api-connectors/{id}/health`
+(admin-only) returns the status, the streak, the interval and the **20** newest probes.
+
+**The manual test is not the job.**
+
+| | `POST /api-connectors/{id}/test` | `ApiConnectorHealthJob` |
+|---|---|---|
+| Triggered by | an admin's click | the connector's own interval |
+| Live OAuth2 token fetch (`OAUTH2_CLIENT_CREDENTIALS`) | yes — surfaces a bad token endpoint at setup | **no** — a fetch per tick would hammer the token endpoint, and token failures have their own counter and `API_CONNECTOR_OAUTH2_TOKEN_FAILED` alert (§1) |
+| History row, failure streak, status | never | always |
+| Can alert or page | no | on the flip to `UNHEALTHY` |
+
+A manual success never resets the streak, so it cannot mask a real outage.
+
+### UI (#896)
+
+The connector settings page header carries a health badge (`ApiConnectorHealthBadge`): the status,
+the last probe time and, on click, a drawer listing the recent checks. A connector without an
+interval reads **Not monitored** — never a red state. The *Configuration* tab has the health
+interval field; emptying it sends `clear_health_check: true`. The connector list shows a *Health*
+column (`—` while unmonitored or not yet probed).
+
+A schema loaded from a URL takes a refresh interval at upload and shows "Every N min · last
+refreshed …" in the schema list, with the last refresh error when there is one and an
+*Auto-refresh* modal for the refresh policy. The **Drift** tab (`ApiConnectorDriftTab`,
+`?tab=drift`) lists findings filtered by status (`OPEN` by default) with *Dismiss* and the
+grant-impact link, then one card per URL-sourced schema with *Refresh now* and its revisions.
+*Accept revision* sits behind a confirm that names the operation delta and is offered on every
+revision except the current one. The in-app drift notification opens this tab.
+
+### Outbound fetches
+
+The refresh job re-reads URLs an admin already stored, and the health job connects to base URLs an
+admin already stored — on a timer, with no outbound-address policy. Both widen **cadence**, not
+**reach**. The fetcher checks the scheme only and does not follow redirects; the prober does follow
+them. See [docs/07-security.md](07-security.md#api-access-governance-security-af-500) → *Scheduled
+outbound fetches*.
+
+### Out of scope
+
+Auto-accepting "safe" revisions (additions only) — every promotion is human-initiated; per-connector
+alert thresholds and notification routing; probing through the connector's auth; diffs below the
+`ApiOperation` record (parameter-level changes need shapes the OpenAPI, GraphQL and WSDL parsers do
+not emit); flagging API request templates (none exist); and the attestation badge above.
+
+---
+
 ## Audit & notifications
 
 Every connector/schema/permission/request action writes a tamper-evident `audit_log` row via
@@ -631,8 +785,14 @@ Every connector/schema/permission/request action writes a tamper-evident `audit_
 `_DELETED`/`API_CONNECTOR_VARIABLES_REORDERED` (AF-613; metadata carries the variable name, kind and
 flags — never the expression or the secret),
 `API_CONNECTOR_MASKING_POLICY_CREATED`/`_UPDATED`/`_DELETED`,
-`API_CONNECTOR_CLASSIFICATION_TAG_ADDED`/`_REMOVED`, the system-attributed scheduled-health rows
-`API_CONNECTOR_UNHEALTHY`/`_RECOVERED` (#894; `trigger=health`) (resource `API_CONNECTOR`), and
+`API_CONNECTOR_CLASSIFICATION_TAG_ADDED`/`_REMOVED`, `API_SCHEMA_REVISION_ACCEPTED` (#893; metadata
+`schema_id`, `revision_id`, `content_hash`, `operation_count`, `total_operation_count`),
+`API_SCHEMA_DRIFT_DISMISSED` (#893; `finding_id`, written only when the finding was still `OPEN`),
+the system-attributed scheduled-health rows `API_CONNECTOR_UNHEALTHY`/`_RECOVERED` (#894; no actor,
+metadata `trigger=health`, `consecutive_failures` and the probe `message`) (resource
+`API_CONNECTOR`; a refresh-policy change is recorded as `API_SCHEMA_UPLOADED` with
+`action=refresh_policy_updated`, and a refresh itself — scheduled or *Refresh now* — writes no audit
+row), and
 `API_REQUEST_SUBMITTED`/`_APPROVED`/`_REJECTED`/`_EXECUTED`/`_FAILED`/`_CANCELLED`/`_BREAK_GLASS_EXECUTED`
 and `API_QUOTA_EXCEEDED` (#972; first deferral only, metadata includes `connector_id`/`limit_kind`/`retry_at`/`trigger`)
 (resource `API_REQUEST`; a run by `ApiRequestRunJob` writes its `_EXECUTED`/`_FAILED` row itself,
@@ -643,12 +803,13 @@ Notifications add `API_REQUEST_SUBMITTED`/`_APPROVED`/`_EXECUTED`/`_FAILED` even
 notifications module's `ApiNotificationListener` consumes `ApiRequestReadyForReviewEvent` (alert
 reviewers + admins) and `ApiRequestDecidedEvent` (alert the submitter; break-glass executions alert
 admins), delivered as in-app + chat notifications (Slack / Discord / Teams / Telegram).
-Three connector-scoped events go to every active org admin on every active org channel, email
-included: `API_CONNECTOR_OAUTH2_TOKEN_FAILED`, `API_CONNECTOR_DRIFT` (a refresh stored a revision
-with drift findings) and `API_CONNECTOR_UNHEALTHY` (the health probes crossed the failure threshold,
-#895). The in-app rows link to the connector's settings page (the drift row opens its *Drift* tab,
-`?tab=drift` — #896). Only `API_CONNECTOR_UNHEALTHY` can
-page, through the PagerDuty `CONNECTOR_DOWN` trigger; none opens a ticket.
+Four connector-scoped events go to every active org admin on every active org channel, email
+included: `API_CONNECTOR_OAUTH2_TOKEN_FAILED`, `API_CONNECTOR_DRIFT` (a refresh recorded drift
+findings — a new revision, or a seen-before one reported again; #895), `API_CONNECTOR_UNHEALTHY` (the
+health probes crossed the failure threshold, #895) and `API_CONNECTOR_BUDGET_EXCEEDED` (#973). The
+in-app rows link to the connector's settings page (the drift row opens its *Drift* tab,
+`?tab=drift` — #896). Only `API_CONNECTOR_UNHEALTHY` can page, through the PagerDuty
+`CONNECTOR_DOWN` trigger; none opens a ticket.
 
 ---
 

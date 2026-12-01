@@ -1674,6 +1674,22 @@ posture as the query proxy:
   `403`, so it cannot probe for another user's runs), compares the already-masked stored snapshots,
   never re-masks, unmasks or calls the upstream API, and parses XML with the same hardened
   `SecureXmlParsers` as masking (no DOCTYPE, no external entities).
+- **Scheduled outbound fetches (#893, #894).** Two jobs now make outbound requests on a timer, with
+  no user action behind each one: `ApiSchemaRefreshJob` re-fetches a schema's stored `source_url`,
+  and `ApiConnectorHealthJob` connects to a connector's stored base URL. Neither has an
+  outbound-address policy. `SchemaSourceFetcher` — shared with upload and the filter preview —
+  checks the scheme only (http(s)), bounds the fetch at 15 s and 5 MiB, and does **not** follow
+  redirects; `ApiConnectorProber` (also behind *Test connection*) **does** follow them and sends no
+  connector auth. There is deliberately no private-range block-list like the decision hook's
+  `DecisionHookUrlGuard`: governing internal APIs is the product's core use case, so most connector
+  base URLs and many schema URLs *are* private addresses. The exposure is bounded instead by who can
+  set the URLs — only a `PERM_API_CONNECTOR_MANAGE` holder can store a `source_url` or base URL, and
+  that holder could already make the server issue the same request with one click (upload by URL,
+  *Test connection*). The jobs widen **cadence**, not **reach**. Both are opt-in per schema and per
+  connector, skip inactive connectors, and keep their bounds (`timeout_ms` for the probe). Probe
+  history (`GET /api-connectors/{id}/health`) is admin-only, because probe messages can name internal
+  hosts. Operators who need a hard egress boundary should enforce it at the network layer. See
+  [docs/17 §9](17-api-governance.md#9-schema-drift--connector-health-epic-890).
 
 ---
 
