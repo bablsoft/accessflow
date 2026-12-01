@@ -1621,7 +1621,7 @@ posture as the query proxy:
   bounding memory and exfiltration blast radius.
 - **Connector rate limits and budgets are resource controls, not a safety boundary (#972, #973).**
   `ApiConnectorRateLimiter` **fails open**: when Redis is unreachable a governed call runs unmetered
-  and a throttled `WARN` is logged — the service-account limiter's decision (epic #867), because
+  and a `WARN` is logged (at most one a minute) — the service-account limiter's decision (epic #867), because
   failing closed on a Redis blip would halt every governed call at once. Every such call is still
   permission-checked, reviewed and audited. This is the opposite of `DefaultAiRateLimiter`, which
   propagates the error. Break-glass (`EMERGENCY_ACCESS`) bypasses the limiter entirely, though its

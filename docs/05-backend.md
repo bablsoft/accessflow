@@ -3576,9 +3576,9 @@ Immediately before each `AiAnalyzerStrategy` call — in `analyzePreview`, in `a
 On violation the limiter throws `AiRateLimitExceededException` / `AiBudgetExceededException` (both extend `AiAnalysisException`). On the synchronous preview / text-to-SQL paths these propagate to `AiAnalysisExceptionHandler`, which maps them to **HTTP 429** (`AI_RATE_LIMIT_EXCEEDED` — carrying `limit` + `retryAfterSeconds` — and `AI_BUDGET_EXCEEDED`). On the async submitted-query path the listener catches them and records a sentinel `CRITICAL` analysis row (`summary = "AI rate limit exceeded"` / `"AI budget exhausted"`, `failed = true`) so review still proceeds with a missing-AI-signal surface. The admin connectivity-test path (`POST /admin/ai-configs/{id}/test`) is intentionally **not** rate-limited.
 
 A Redis failure in the per-minute counter is **not** caught: `DefaultAiRateLimiter` propagates it, so
-it fails closed — on the async path that degrades one analysis to human review. The two other Redis
-limiters deliberately do the opposite: the service-account limiter (#873, below) and the API
-connector limiter (`ApiConnectorRateLimiter`, #972) **fail open**, because each guards a resource
+it fails closed. The service-account
+limiter (#873, below) and the API connector limiter (`ApiConnectorRateLimiter`, #972) deliberately
+do the opposite and **fail open**, because each guards a resource
 rather than authorization, and failing closed would halt every agent or every governed API call at
 once. The connector's monthly budget also differs from the AI token budget: it is per connector,
 counts an admin-declared price rather than provider tokens, and never blocks — see

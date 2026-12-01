@@ -437,15 +437,17 @@
             <code>ACCESSFLOW_APIGOV_SCHEDULED_RUN_POLL_INTERVAL</code>); the submitter can cancel it
             meanwhile. Break-glass calls are never throttled, and a call inside a grouped request is
             not retried — it fails that step, so leave headroom for groups that use the connector.
-            The counts live in Redis, and if Redis is unreachable calls run uncounted rather than
-            stall. The budget never blocks a call: when this month's spend first reaches it, org
+            The limits are checked in Redis, and if Redis is unreachable calls run without the
+            limits being checked rather than stall — they are still recorded in the usage report.
+            The budget never blocks a call by itself: when this month's spend first reaches it, org
             admins get one notification for the month.
           </p>
           <p>
             <strong>Read the usage panel.</strong> The same tab charts calls, failed calls and
             throttled calls per day — for this month or the last 7, 30 or 90 days — and shows this
             month's spend against the budget, tagged <em>Budget exceeded</em> once it is reached.
-            Admins see everyone's calls. A user granted the connector can read only their own usage,
+            Users with the Admin role see everyone's calls. A user granted the connector can read
+            only their own usage,
             through <code>GET /api/v1/api-connectors/{id}/usage</code>; the month's spend and budget
             figures there still cover the whole connector. The connector list's <em>Limits</em>
             column summarises each connector's rate limits.

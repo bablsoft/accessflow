@@ -787,8 +787,9 @@ budget**. Two of their properties are deliberate and easy to misread, so they co
 
 - **The rate limiter fails open.** If Redis is unreachable, governed calls run unmetered. A rate
   limit protects the upstream from load; it is not an authorization control.
-- **The budget never blocks.** Reaching it notifies admins and becomes a routing fact; no call is
-  ever refused because of it.
+- **The budget never blocks.** Reaching it notifies admins and becomes a routing fact; the budget
+  itself never refuses a call. Only a routing policy an admin writes on that fact can reject new
+  submissions.
 
 Internals are in [docs/05-backend.md](05-backend.md#api-access-governance-apigov-module-af-500),
 endpoints in [docs/04-api-spec.md](04-api-spec.md#connectors), columns in
@@ -797,15 +798,17 @@ endpoints in [docs/04-api-spec.md](04-api-spec.md#connectors), columns in
 
 ### The five settings (#971)
 
-| Column (API field) | Meaning | `NULL` means |
+| Column and JSON field | Meaning | `NULL` means |
 |---|---|---|
-| `calls_per_minute` (`callsPerMinute`) | Burst size and refill rate of the connector-wide per-minute bucket | no per-minute limit |
-| `calls_per_day` (`callsPerDay`) | Calls per UTC day, connector-wide | no daily limit |
-| `per_user_share_percent` (`perUserSharePercent`, 1–100) | Each submitter's slice of both limits | no per-user split |
-| `cost_per_call_micros` (`costPerCallMicros`) | Price of one call, in micros (millionths) of one unlabelled accounting unit | unpriced |
-| `monthly_budget_micros` (`monthlyBudgetMicros`) | Spend per UTC calendar month at which admins are told | no budget |
+| `calls_per_minute` | Burst size and refill rate of the connector-wide per-minute bucket | no per-minute limit |
+| `calls_per_day` | Calls per UTC day, connector-wide | no daily limit |
+| `per_user_share_percent` (1–100) | Each submitter's slice of both limits | no per-user split |
+| `cost_per_call_micros` | Price of one call, in micros (millionths) of one unlabelled accounting unit | unpriced |
+| `monthly_budget_micros` | Spend per UTC calendar month at which admins are told | no budget |
 
-Every column is nullable and `NULL` means unlimited. On create, an omitted field or `0` stores
+The JSON fields on the connector create / update / read bodies are spelled like the columns
+(snake_case, as every request and response body is). Every column is nullable and `NULL` means
+unlimited. On create, an omitted field or `0` stores
 `NULL`; on update, an omitted field is unchanged and `0` clears it — there is no `clear*` flag. That
 includes the price: `0` is stored as `NULL`, so a connector can be unpriced but never priced at zero.
 A share of `100` is the same as no share. Cost has no currency column, no FX and no decimals at rest:
@@ -848,7 +851,7 @@ The AI analyzer's guardrails look similar and are not:
 | Scope | per organization | per connector, plus an optional per-user slice |
 | Counts | AI requests per minute; provider tokens per month | upstream calls per minute and per day; an admin-declared price per call |
 | Over the limit | blocks — `429 AI_RATE_LIMIT_EXCEEDED` / `AI_BUDGET_EXCEEDED`, or a sentinel `CRITICAL` analysis | rate limit: the call is deferred; budget: nothing is blocked |
-| Redis unavailable | propagates the error — fails closed (one analysis degrades to human review) | allows the call — fails open |
+| Redis unavailable | propagates the error — fails closed | allows the call — fails open |
 
 ### Throttled requests
 
@@ -872,7 +875,8 @@ the refused limit next allows a call, and `throttle_count` goes up by one. Then:
 - The submitter can cancel a throttled request exactly like a scheduled one.
 - Only the **first** deferral of a request writes an `API_QUOTA_EXCEEDED` audit row (resource
   `API_REQUEST`, metadata `connector_id`, `limit_kind`, `retry_at`, `trigger`; the actor is the
-  submitter on a manual execute and empty on a job retry). Later deferrals are `DEBUG` logs — otherwise
+  submitter on a manual execute and empty whenever the job ran it — a scheduled run or a retry).
+  Later deferrals are `DEBUG` logs — otherwise
   a request queued behind a long throttle would write an audit row every minute. A run by the job
   writes its own `API_REQUEST_EXECUTED` / `_FAILED` row ([Audit & notifications](#audit--notifications)).
 
@@ -889,17 +893,23 @@ the refused limit next allows a call, and `throttle_count` goes up by one. Then:
 
 ### Cost and the usage rollup (#973)
 
-Every call that reaches the upstream — executed or failed, break-glass and request-group members
+Every attempt that gets past the limiter — executed or failed, break-glass and request-group members
 included — is priced at the connector's `cost_per_call_micros` at that moment, and the price is
 snapshotted on the request as `cost_micros`, so a later price change never rewrites history. A
-throttled attempt is counted but never priced. `DefaultApiConnectorUsageService` accrues the numbers
+throttled attempt is counted but never priced. *Executed* means the upstream answered, with any
+status — an upstream `4xx` or `5xx` is an executed, priced call. *Failed* means AccessFlow got no
+HTTP response — a transport, auth or configuration failure: a connection error or timeout, an OAuth2
+token fetch or a dynamic-variable resolution that failed, a request it could not build (an invalid
+base64 body), or a gRPC call, which is not executed yet. So a priced gRPC connector, or one with
+broken OAuth2 settings, is charged for every attempt and can reach its budget without a single
+upstream call. `DefaultApiConnectorUsageService` accrues the numbers
 into `api_connector_usage_daily`, one row per connector × user × UTC day, upserted atomically
 (`INSERT … ON CONFLICT DO UPDATE` adding deltas):
 
 | Counter | Counts |
 |---|---|
-| `calls` | every call that reached the upstream, executed or failed |
-| `failed_calls` | the failed ones — a subset of `calls` |
+| `calls` | every attempt past the limiter, executed or failed |
+| `failed_calls` | the attempts that got no HTTP response — a subset of `calls`; an upstream error status is not one |
 | `throttled_calls` | every refused attempt — a request throttled three times counts three |
 | `spend_micros` | `cost_per_call_micros` × units, for executed and failed calls |
 
@@ -1004,7 +1014,7 @@ metadata `trigger=health`, `consecutive_failures` and the probe `message`) (reso
 `action=refresh_policy_updated`, and a refresh itself — scheduled or *Refresh now* — writes no audit
 row), and
 `API_REQUEST_SUBMITTED`/`_APPROVED`/`_REJECTED`/`_EXECUTED`/`_FAILED`/`_CANCELLED`/`_BREAK_GLASS_EXECUTED`
-and `API_QUOTA_EXCEEDED` (#972; first deferral only, metadata includes `connector_id`/`limit_kind`/`retry_at`/`trigger`; no actor when the deferral came from a job retry — §10)
+and `API_QUOTA_EXCEEDED` (#972; first deferral only, metadata includes `connector_id`/`limit_kind`/`retry_at`/`trigger`; no actor when the job ran the request — §10)
 (resource `API_REQUEST`; a run by `ApiRequestRunJob` writes its `_EXECUTED`/`_FAILED` row itself,
 attributed to the submitter so grant-usage intelligence still counts it, with `trigger=scheduled|quota_retry`
 and the `operation_id`; a synchronous execute always writes `API_REQUEST_EXECUTED` attributed to the caller, with the outcome — `EXECUTED` or `FAILED` — in `metadata.status`, so filter on that field rather than on `API_REQUEST_FAILED` alone) — delivering the full audit of which APIs are called, how, and by whom.
