@@ -624,16 +624,20 @@ parsed catalog. Every attempt stamps the schema's `last_refresh_at`; a successfu
 | Outcome | What is stored |
 |---|---|
 | Hash equals the current catalog | No revision and no finding. Every finding still `OPEN` on the schema is closed as `DISMISSED` with no `resolved_by`: the upstream is back on the governed document. |
-| Hash seen before | The existing `api_schema_revisions` row is reused (`UNIQUE (schema_id, content_hash)`) and its `last_seen_at` bumped. It is diffed again only if it has no findings since the last accept (any findings at all, while nothing has been accepted yet). |
+| Hash seen before | The existing `api_schema_revisions` row is reused (`UNIQUE (schema_id, content_hash)`) and its `last_seen_at` bumped. While the revision still has an `OPEN` finding, nothing else happens. Otherwise it is diffed again and each finding is written as a new `OPEN` row, except one an admin dismissed since the last accept (same kind, same operation, this revision). |
 | New hash | A new revision row: the full catalog, its hash, the document. Then the diff, one `api_schema_drift_findings` row per finding. |
 | Fetch or parse failed | Only `last_refresh_error` (truncated to 1 024 characters). No revision, no finding: a `502` from the upstream is not drift. |
 
-The seen-before rule keeps a steady drifted upstream quiet, and it has one consequence worth knowing:
-an upstream that **flaps** between the governed document and a drifted one is reported once. When
-it returns to the governed document its open findings are closed; when it serves the drifted
-document again, that revision already has findings, so nothing is reopened and no one is notified —
-the *Drift* tab shows the earlier findings only under `DISMISSED`. The same document is reported
-afresh once an admin has accepted any revision since.
+The seen-before rule keeps a steady drifted upstream quiet, because its findings are still open. An
+upstream that **flaps** between the governed document and a drifted one is reported each time it
+drifts (#1309). When it returns to the governed document, the system closes its open findings as
+`DISMISSED` with no `resolved_by`. When it serves the drifted document again, that revision has no
+open finding, so it is diffed again: new `OPEN` findings, and another `API_CONNECTOR_DRIFT`
+notification. A system dismissal never holds back a report, but an admin's *Dismiss* does. The
+same kind of finding on the same operation of that revision is not raised again until an accept
+changes the catalog, so dismissing a flapping upstream's findings is how an admin quiets it. After
+an accept, the same document is checked again against the new catalog, and any differences are
+reported.
 
 Revisions are hash-deduplicated, so hourly polling of a stable document creates no rows; only
 `last_seen_at` and the accept stamps change on an existing one. Uploading a schema creates no
@@ -710,7 +714,8 @@ written out, and takes the SHA-256 of it in lower-case hex. Because the tree is 
 the hash does not depend on the `ObjectMapper`'s inclusion settings.
 
 Findings move `OPEN → ACCEPTED` (accept) or `OPEN → DISMISSED` (an admin's *Dismiss*, or the system
-when the upstream returns to the current catalog); nothing reopens a finding. One notification,
+when the upstream returns to the current catalog); nothing reopens a finding. Drift that is
+reported again is written as new rows, so the *Drift* tab keeps each episode. One notification,
 `API_CONNECTOR_DRIFT`, goes to org admins for each refresh that recorded at least one finding — a new
 revision, or a seen-before one reported again — and never pages.
 

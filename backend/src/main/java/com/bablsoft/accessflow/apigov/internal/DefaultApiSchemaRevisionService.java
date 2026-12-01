@@ -48,7 +48,9 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * Drift detection for {@code sourceUrl} schemas (#893). A refresh fetches and parses outside any
@@ -159,15 +161,19 @@ public class DefaultApiSchemaRevisionService implements ApiSchemaRevisionService
             return ApiSchemaRefreshResult.unchangedResult();
         }
         ApiSchemaRevisionEntity revision;
+        Set<DriftKey> dismissedByAdmin;
         if (existing.isPresent()) {
-            // The unique (schema_id, content_hash) constraint forces reuse of the row. It is re-diffed
-            // unless it was already reported against the current catalog — after a rollback, or after
-            // an older revision was accepted, the same document is fresh drift again.
+            // The unique (schema_id, content_hash) constraint forces reuse of the row. An open finding
+            // means its drift is still on screen; without one it is diffed again, because the same
+            // document is fresh drift after an accept, or after the upstream came back to the governed
+            // document (which closed its findings) and left it again.
             revision = existing.get();
-            if (reportedSinceLastAccept(schema, revision.getId())) {
+            if (findingRepository.existsByRevisionIdAndStatus(revision.getId(), ApiSchemaDriftStatus.OPEN)) {
                 return ApiSchemaRefreshResult.unchangedResult();
             }
+            dismissedByAdmin = dismissedByAdminSinceLastAccept(schema, revision.getId());
         } else {
+            dismissedByAdmin = Set.of();
             revision = new ApiSchemaRevisionEntity();
             revision.setId(UUID.randomUUID());
             revision.setSchemaId(schemaId);
@@ -182,7 +188,10 @@ public class DefaultApiSchemaRevisionService implements ApiSchemaRevisionService
         }
 
         var filter = codec.readFilter(schema);
-        var findings = catalogDiff.diff(filterMatcher.apply(current, filter), filterMatcher.apply(candidate, filter));
+        var findings = catalogDiff.diff(filterMatcher.apply(current, filter), filterMatcher.apply(candidate, filter))
+                .stream()
+                .filter(finding -> !dismissedByAdmin.contains(new DriftKey(finding.kind(), finding.operationId())))
+                .toList();
         for (var finding : findings) {
             findingRepository.save(toFindingEntity(finding, organizationId, connectorId, schemaId,
                     revision.getId(), now));
@@ -196,14 +205,19 @@ public class DefaultApiSchemaRevisionService implements ApiSchemaRevisionService
         return new ApiSchemaRefreshResult(revision.getId(), findings.size(), false);
     }
 
-    /** Whether {@code revisionId} already has findings computed against the current catalog. */
-    private boolean reportedSinceLastAccept(ApiSchemaEntity schema, UUID revisionId) {
+    /**
+     * Findings of {@code revisionId} an admin dismissed against the current catalog: they stay dismissed
+     * until an accept changes the catalog. A system dismissal has no {@code resolved_by} and is not one.
+     */
+    private Set<DriftKey> dismissedByAdminSinceLastAccept(ApiSchemaEntity schema, UUID revisionId) {
         var lastAcceptedAt = schema.getCurrentRevisionId() == null ? null
                 : revisionRepository.findById(schema.getCurrentRevisionId())
                         .map(ApiSchemaRevisionEntity::getAcceptedAt).orElse(null);
-        return lastAcceptedAt == null
-                ? findingRepository.existsByRevisionId(revisionId)
-                : findingRepository.existsByRevisionIdAndCreatedAtGreaterThanEqual(revisionId, lastAcceptedAt);
+        return findingRepository.findByRevisionIdAndStatusAndResolvedByIsNotNull(revisionId,
+                        ApiSchemaDriftStatus.DISMISSED).stream()
+                .filter(finding -> lastAcceptedAt == null || !finding.getCreatedAt().isBefore(lastAcceptedAt))
+                .map(finding -> new DriftKey(finding.getKind(), finding.getOperationId()))
+                .collect(Collectors.toUnmodifiableSet());
     }
 
     /** System resolution: no {@code resolved_by}. */
@@ -384,5 +398,9 @@ public class DefaultApiSchemaRevisionService implements ApiSchemaRevisionService
     }
 
     private record RefreshSource(ApiSchemaType schemaType, String sourceUrl, UUID organizationId) {
+    }
+
+    /** A diff yields at most one finding per kind and operation. */
+    private record DriftKey(ApiSchemaDriftKind kind, String operationId) {
     }
 }

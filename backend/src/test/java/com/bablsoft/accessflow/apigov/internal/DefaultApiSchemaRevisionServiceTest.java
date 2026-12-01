@@ -159,14 +159,16 @@ class DefaultApiSchemaRevisionServiceTest {
     }
 
     @Test
-    void anAlreadyReportedRevisionBumpsLastSeenAtOnly() {
+    void aRevisionWithAnOpenFindingBumpsLastSeenAtOnly() {
+        // A steady drifted upstream: its findings are still on screen, so it is not reported again.
         connectorExists();
         schema(URL, List.of(listPets));
         upstreamServes(List.of(listPets, createPet));
         var existing = revision(List.of(listPets, createPet));
         when(revisionRepository.findBySchemaIdAndContentHash(schemaId, existing.getContentHash()))
                 .thenReturn(Optional.of(existing));
-        when(findingRepository.existsByRevisionId(existing.getId())).thenReturn(true);
+        when(findingRepository.existsByRevisionIdAndStatus(existing.getId(), ApiSchemaDriftStatus.OPEN))
+                .thenReturn(true);
 
         var result = service.refresh(connectorId, orgId, schemaId);
 
@@ -175,6 +177,86 @@ class DefaultApiSchemaRevisionServiceTest {
         assertThat(existing.getLastSeenAt()).isEqualTo(NOW);
         verify(schemaRepository).updateRefreshOutcome(schemaId, NOW, null);
         verify(revisionRepository, never()).save(any());
+        verify(findingRepository, never()).save(any());
+        verify(findingRepository, never()).findByRevisionIdAndStatusAndResolvedByIsNotNull(any(), any());
+        verifyNoInteractions(eventPublisher);
+    }
+
+    @Test
+    void aRevisionWhoseFindingsTheSystemClosedIsReportedAgain() {
+        // governed → drifted → governed (its findings closed with no resolved_by) → drifted again, with no
+        // accept in between: nothing is on screen, so the drift is reported afresh.
+        connectorExists();
+        schema(URL, List.of(listPets, createPet));
+        var drifted = revision(List.of(listPets, deletePet));
+        when(revisionRepository.findBySchemaIdAndContentHash(schemaId, drifted.getContentHash()))
+                .thenReturn(Optional.of(drifted));
+        when(findingRepository.findByRevisionIdAndStatusAndResolvedByIsNotNull(drifted.getId(),
+                ApiSchemaDriftStatus.DISMISSED)).thenReturn(List.of());
+        upstreamServes(List.of(listPets, deletePet));
+
+        var result = service.refresh(connectorId, orgId, schemaId);
+
+        assertThat(result.unchanged()).isFalse();
+        assertThat(result.revisionId()).isEqualTo(drifted.getId());
+        assertThat(result.findingCount()).isEqualTo(2);
+        assertThat(savedFindings()).extracting(ApiSchemaDriftFindingEntity::getKind,
+                        ApiSchemaDriftFindingEntity::getOperationId, ApiSchemaDriftFindingEntity::getStatus)
+                .containsExactly(
+                        tuple(ApiSchemaDriftKind.OPERATION_REMOVED, "createPet", ApiSchemaDriftStatus.OPEN),
+                        tuple(ApiSchemaDriftKind.OPERATION_ADDED, "deletePet", ApiSchemaDriftStatus.OPEN));
+        verify(revisionRepository, never()).save(any());
+        verify(revisionRepository, never()).findById(any());
+        verify(eventPublisher).publishEvent(new ApiSchemaDriftDetectedEvent(schemaId, connectorId, orgId,
+                drifted.getId(), 2));
+    }
+
+    @Test
+    void anAdminDismissalSinceTheLastAcceptIsNotRaisedAgain() {
+        connectorExists();
+        var schema = schema(URL, List.of(listPets, createPet));
+        var currentRevision = revision(List.of(listPets, createPet));
+        currentRevision.setAcceptedAt(NOW.minusSeconds(60));
+        schema.setCurrentRevisionId(currentRevision.getId());
+        when(revisionRepository.findById(currentRevision.getId())).thenReturn(Optional.of(currentRevision));
+        var drifted = revision(List.of(listPets, deletePet));
+        when(revisionRepository.findBySchemaIdAndContentHash(schemaId, drifted.getContentHash()))
+                .thenReturn(Optional.of(drifted));
+        // Dismissed at the accept boundary: sticky. Dismissed before the accept: about another catalog.
+        var sticky = adminDismissed(drifted, ApiSchemaDriftKind.OPERATION_REMOVED, "createPet", NOW.minusSeconds(60));
+        var stale = adminDismissed(drifted, ApiSchemaDriftKind.OPERATION_ADDED, "deletePet", NOW.minusSeconds(61));
+        when(findingRepository.findByRevisionIdAndStatusAndResolvedByIsNotNull(drifted.getId(),
+                ApiSchemaDriftStatus.DISMISSED)).thenReturn(List.of(sticky, stale));
+        upstreamServes(List.of(listPets, deletePet));
+
+        var result = service.refresh(connectorId, orgId, schemaId);
+
+        assertThat(result.findingCount()).isEqualTo(1);
+        assertThat(savedFindings()).extracting(ApiSchemaDriftFindingEntity::getKind,
+                        ApiSchemaDriftFindingEntity::getOperationId)
+                .containsExactly(tuple(ApiSchemaDriftKind.OPERATION_ADDED, "deletePet"));
+        verify(eventPublisher).publishEvent(new ApiSchemaDriftDetectedEvent(schemaId, connectorId, orgId,
+                drifted.getId(), 1));
+    }
+
+    @Test
+    void aRevisionWhoseFindingsAnAdminAllDismissedStaysUnchanged() {
+        connectorExists();
+        schema(URL, List.of(listPets, createPet));
+        var drifted = revision(List.of(listPets));
+        when(revisionRepository.findBySchemaIdAndContentHash(schemaId, drifted.getContentHash()))
+                .thenReturn(Optional.of(drifted));
+        // Nothing accepted yet: every admin dismissal of the revision counts, however old.
+        when(findingRepository.findByRevisionIdAndStatusAndResolvedByIsNotNull(drifted.getId(),
+                ApiSchemaDriftStatus.DISMISSED)).thenReturn(List.of(
+                        adminDismissed(drifted, ApiSchemaDriftKind.OPERATION_REMOVED, "createPet",
+                                NOW.minusSeconds(86_400))));
+        upstreamServes(List.of(listPets));
+
+        var result = service.refresh(connectorId, orgId, schemaId);
+
+        assertThat(result.unchanged()).isTrue();
+        assertThat(drifted.getLastSeenAt()).isEqualTo(NOW);
         verify(findingRepository, never()).save(any());
         verifyNoInteractions(eventPublisher);
     }
@@ -192,8 +274,6 @@ class DefaultApiSchemaRevisionServiceTest {
         var v2 = revision(List.of(listPets, createPet));
         v2.setAcceptedAt(NOW.minusSeconds(600));
         when(revisionRepository.findBySchemaIdAndContentHash(schemaId, v2.getContentHash())).thenReturn(Optional.of(v2));
-        when(findingRepository.existsByRevisionIdAndCreatedAtGreaterThanEqual(v2.getId(), NOW.minusSeconds(60)))
-                .thenReturn(false);
         upstreamServes(List.of(listPets, createPet));
 
         var result = service.refresh(connectorId, orgId, schemaId);
@@ -676,6 +756,18 @@ class DefaultApiSchemaRevisionServiceTest {
         finding.setKind(ApiSchemaDriftKind.OPERATION_ADDED);
         finding.setOperationId("x");
         finding.setStatus(status);
+        return finding;
+    }
+
+    private ApiSchemaDriftFindingEntity adminDismissed(ApiSchemaRevisionEntity revision, ApiSchemaDriftKind kind,
+                                                       String operationId, Instant createdAt) {
+        var finding = finding(ApiSchemaDriftStatus.DISMISSED);
+        finding.setRevisionId(revision.getId());
+        finding.setKind(kind);
+        finding.setOperationId(operationId);
+        finding.setCreatedAt(createdAt);
+        finding.setResolvedAt(createdAt.plusSeconds(1));
+        finding.setResolvedBy(adminId);
         return finding;
     }
 }
