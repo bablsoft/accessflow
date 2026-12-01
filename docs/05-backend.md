@@ -5334,7 +5334,9 @@ The result is then parsed and hashed with `OperationCatalogDiff.contentHash` ove
   `api_schema_drift_findings` row per finding. An `OPERATION_REMOVED` finding also lists the user and
   group grants whose `allowed_operations` names the operation (`affected_grant_count` plus
   `detail.affected_grants`); the grants are never modified, and pending JIT access requests are not
-  scanned. `ApiSchemaDriftDetectedEvent` is published once per new revision with at least one finding; the
+  scanned.
+- **Notify** — `ApiSchemaDriftDetectedEvent` is published once per refresh that wrote at least one
+  finding, whether the revision is new or a seen-before one being reported again; the
   notifications module fans it out to org admins as `API_CONNECTOR_DRIFT` (#895, never pages).
 - **Failed** — a fetch or parse failure writes `last_refresh_error` (truncated to 1,024 characters) in its own
   transaction and produces no revision and no finding: an upstream outage is not drift.
