@@ -20,6 +20,7 @@ import com.bablsoft.accessflow.proxy.internal.dryrun.AffectedRowCounter;
 import com.bablsoft.accessflow.proxy.internal.dryrun.DryRunPlanRequest;
 import com.bablsoft.accessflow.proxy.internal.dryrun.DryRunPlanner;
 import com.bablsoft.accessflow.proxy.internal.dryrun.DryRunPlannerRegistry;
+import com.bablsoft.accessflow.proxy.internal.dryrun.PlanRedaction;
 import com.bablsoft.accessflow.core.api.QueryExecutionFailedException;
 import com.bablsoft.accessflow.core.api.SampleTableRequest;
 import com.bablsoft.accessflow.core.api.SelectExecutionResult;
@@ -295,6 +296,15 @@ class DefaultQueryExecutor implements QueryExecutor {
 
     @Override
     public QueryDryRunResult dryRun(QueryExecutionRequest request) {
+        return dryRun(request, false);
+    }
+
+    @Override
+    public QueryDryRunResult dryRunForDisclosure(QueryExecutionRequest request) {
+        return dryRun(request, true);
+    }
+
+    private QueryDryRunResult dryRun(QueryExecutionRequest request, boolean forDisclosure) {
         var descriptor = datasourceLookupService.findById(request.datasourceId())
                 .orElseThrow(() -> new DatasourceUnavailableException(
                         msg("error.datasource_unavailable_not_found")));
@@ -315,8 +325,13 @@ class DefaultQueryExecutor implements QueryExecutor {
         }
 
         if (engineCatalog.isEngineManaged(descriptor.dbType())) {
-            return engineCatalog.engineFor(descriptor.dbType())
+            var result = engineCatalog.engineFor(descriptor.dbType())
                     .dryRun(new QueryEngineDryRunRequest(request, descriptor, effectiveTimeout));
+            // The engine splices its own row security, and may inline the values into plan text.
+            return forDisclosure && (!request.rowSecurityPredicates().isEmpty()
+                    || !result.appliedRowSecurityPolicyIds().isEmpty())
+                    ? PlanRedaction.withoutPredicateText(result)
+                    : result;
         }
 
         // A metadata statement has no plan, and EXPLAIN SHOW … is a syntax error on the server
@@ -345,9 +360,14 @@ class DefaultQueryExecutor implements QueryExecutor {
         Instant start = clock.instant();
         try (Connection connection = routingResolver.acquire(request.datasourceId(),
                 request.queryType())) {
-            return planner.plan(new DryRunPlanRequest(connection, rewrite.sql(), rewrite.binds(),
+            var planRequest = new DryRunPlanRequest(connection, rewrite.sql(), rewrite.binds(),
                     request.queryType(), engineId, effectiveTimeout, rewrite.appliedPolicyIds(),
-                    start, clock));
+                    start, clock, rewrite.numberedSql());
+            // Only a bound value can carry a row-security value into the plan text; IS NULL and
+            // the deny-all 1 = 0 bind nothing.
+            return forDisclosure && !rewrite.binds().isEmpty()
+                    ? planner.planWithoutBoundValues(planRequest)
+                    : planner.plan(planRequest);
         } catch (SQLException ex) {
             log.debug("Dry-run failed for datasource {}: {}",
                     request.datasourceId(), ex.getMessage());

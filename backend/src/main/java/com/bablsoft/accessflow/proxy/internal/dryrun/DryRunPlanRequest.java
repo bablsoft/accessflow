@@ -14,8 +14,9 @@ import java.util.UUID;
  * Everything a {@link DryRunPlanner} needs to run one dialect {@code EXPLAIN} (issue AF-445): the
  * acquired JDBC {@link Connection}, the row-security-rewritten SQL and its positional binds, the
  * query type, the engine id to stamp on the result, the statement timeout, the applied row-security
- * policy ids, and the clock + start instant for the duration measurement. The planner owns all
- * connection-level settings (read-only, session toggles) and any scratch-table cleanup.
+ * policy ids, the clock + start instant for the duration measurement, and the same statement with
+ * {@code $1…$n} placeholders ({@code numberedSql}, null when nothing was bound — #1093). The planner
+ * owns all connection-level settings (read-only, session toggles) and any scratch-table cleanup.
  */
 public record DryRunPlanRequest(Connection connection,
                                 String sql,
@@ -25,7 +26,15 @@ public record DryRunPlanRequest(Connection connection,
                                 Duration timeout,
                                 Set<UUID> appliedRowSecurityPolicyIds,
                                 Instant start,
-                                Clock clock) {
+                                Clock clock,
+                                String numberedSql) {
+
+    public DryRunPlanRequest(Connection connection, String sql, List<Object> binds,
+                             QueryType queryType, String engineId, Duration timeout,
+                             Set<UUID> appliedRowSecurityPolicyIds, Instant start, Clock clock) {
+        this(connection, sql, binds, queryType, engineId, timeout, appliedRowSecurityPolicyIds,
+                start, clock, null);
+    }
 
     public Duration elapsed() {
         return Duration.between(start, clock.instant());

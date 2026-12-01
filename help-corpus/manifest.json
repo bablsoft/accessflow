@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "corpusVersion": "fbffb6c22ded",
-  "generatedAt": "2026-11-30T14:16:53.552Z",
-  "sourceCommit": "83016055382ab1acdf8afe3558b80bca0aacdd2d",
+  "corpusVersion": "d25934b1af14",
+  "generatedAt": "2026-12-01T07:53:18.399Z",
+  "sourceCommit": "62e96b43881ef38caedb9d5fa39cee38ab8dc99b",
   "chunkCount": 617,
-  "sha256": "fbffb6c22dedfe334a505ce991dabed4f1dab81e693250dc1194b1452c87e120",
+  "sha256": "d25934b1af141bd8dc8a87eb549612ed830faf93feda71b461bc2ac297b445fa",
   "quickReferenceSha256": "2006608499b52b5406bba8db3000bdeeb47e71681f35947748099318a1cd9139",
   "sources": [
     {
@@ -141,7 +141,7 @@
       "url": "https://accessflow.io/connectors/postgresql/",
       "section": "Connectors",
       "chunks": 7,
-      "sha256": "bb3b2377e3550d4408d75a609a3ea28741337769b61226cf3ee95bb08984a916"
+      "sha256": "353944b8f2cc09133d32b48384972f79f63b094b62b2ac288bd25932fbfe1933"
     },
     {
       "path": "website/connectors/redis/index.html",

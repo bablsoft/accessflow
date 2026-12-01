@@ -65,10 +65,30 @@ class RowSecurityRewriter {
     private final MessageSource messageSource;
 
     /** Result of a rewrite: the (possibly unchanged) SQL, the ordered JDBC bind values, and the
-     *  ids of the policies actually applied (for audit). */
-    record RewriteResult(String sql, List<Object> binds, Set<UUID> appliedPolicyIds) {
+     *  ids of the policies actually applied (for audit). {@code numberedSql} is the same statement
+     *  with PostgreSQL {@code $1…$n} placeholders instead of {@code ?} — what a generic-plan
+     *  {@code PREPARE} needs (#1093) — and is null when nothing was bound. */
+    record RewriteResult(String sql, List<Object> binds, Set<UUID> appliedPolicyIds,
+                         String numberedSql) {
+        RewriteResult(String sql, List<Object> binds, Set<UUID> appliedPolicyIds) {
+            this(sql, binds, appliedPolicyIds, null);
+        }
+
         static RewriteResult noop(String sql) {
             return new RewriteResult(sql, List.of(), Set.of());
+        }
+    }
+
+    /** Bind values in placeholder order, alongside the placeholders that carry them. */
+    private static final class Binds {
+        private final List<Object> values = new ArrayList<>();
+        private final List<JdbcParameter> parameters = new ArrayList<>();
+
+        JdbcParameter bind(Object value) {
+            var parameter = new JdbcParameter();
+            values.add(value);
+            parameters.add(parameter);
+            return parameter;
         }
     }
 
@@ -84,7 +104,7 @@ class RowSecurityRewriter {
             return RewriteResult.noop(sql);
         }
         var statement = parse(sql);
-        var binds = new ArrayList<Object>();
+        var binds = new Binds();
         var applied = new LinkedHashSet<UUID>();
         // Soft-delete (AF-499): a DELETE against a soft-delete target becomes UPDATE … SET marker =
         // CURRENT_TIMESTAMP. The matching IS_NULL row-security directive (resolved alongside) then
@@ -108,7 +128,21 @@ class RowSecurityRewriter {
         if (applied.isEmpty()) {
             return RewriteResult.noop(sql);
         }
-        return new RewriteResult(statement.toString(), binds, applied);
+        var sqlText = statement.toString();
+        return new RewriteResult(sqlText, binds.values, applied, numbered(statement, binds));
+    }
+
+    /** Re-renders the rewritten statement with {@code $1…$n} in place of this rewrite's own
+     *  {@code ?} placeholders; the statement is not reused after this. */
+    private static String numbered(Statement statement, Binds binds) {
+        if (binds.parameters.isEmpty()) {
+            return null;
+        }
+        for (int i = 0; i < binds.parameters.size(); i++) {
+            binds.parameters.get(i).withIndex(i + 1).withUseFixedIndex(true)
+                    .setParameterCharacter("$");
+        }
+        return statement.toString();
     }
 
     // ---- soft delete ----------------------------------------------------------------------------
@@ -155,7 +189,7 @@ class RowSecurityRewriter {
     // ---- SELECT ---------------------------------------------------------------------------------
 
     private void rewriteSelect(Select select, List<RowSecurityDirective> directives,
-                               List<Object> binds, Set<UUID> applied) {
+                               Binds binds, Set<UUID> applied) {
         var policiedReferenced = policiedReferenced(select, directives);
         if (policiedReferenced.isEmpty()) {
             return;
@@ -254,7 +288,7 @@ class RowSecurityRewriter {
         }
     }
 
-    private FromItem wrap(Table table, List<RowSecurityDirective> matching, List<Object> binds,
+    private FromItem wrap(Table table, List<RowSecurityDirective> matching, Binds binds,
                           Set<UUID> applied) {
         var outerAlias = table.getAlias() != null ? table.getAlias() : new Alias(table.getName());
         table.setAlias(null);
@@ -277,7 +311,7 @@ class RowSecurityRewriter {
     // ---- UPDATE / DELETE ------------------------------------------------------------------------
 
     private void rewriteDml(Table target, Statement statement, List<RowSecurityDirective> directives,
-                            List<Object> binds, Set<UUID> applied,
+                            Binds binds, Set<UUID> applied,
                             java.util.function.Supplier<Expression> getWhere,
                             java.util.function.Consumer<Expression> setWhere) {
         var policiedReferenced = policiedReferenced(statement, directives);
@@ -320,7 +354,7 @@ class RowSecurityRewriter {
 
     // ---- predicate building ---------------------------------------------------------------------
 
-    private Expression predicate(Column column, RowSecurityDirective directive, List<Object> binds) {
+    private Expression predicate(Column column, RowSecurityDirective directive, Binds binds) {
         if (directive.operator() == RowSecurityOperator.IS_NULL) {
             return new IsNullExpression(column); // unary; binds nothing (soft-delete read filter)
         }
@@ -332,8 +366,7 @@ class RowSecurityRewriter {
         if (operator.isMultiValue()) {
             var list = new ParenthesedExpressionList<JdbcParameter>();
             for (var value : values) {
-                list.add(new JdbcParameter());
-                binds.add(value);
+                list.add(binds.bind(value));
             }
             var in = new InExpression();
             in.setLeftExpression(column);
@@ -341,9 +374,7 @@ class RowSecurityRewriter {
             in.setNot(operator == RowSecurityOperator.NOT_IN);
             return in;
         }
-        var parameter = new JdbcParameter();
-        binds.add(values.get(0));
-        return scalarComparison(operator, column, parameter);
+        return scalarComparison(operator, column, binds.bind(values.get(0)));
     }
 
     private static Expression scalarComparison(RowSecurityOperator operator, Column column,

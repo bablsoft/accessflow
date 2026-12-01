@@ -32,6 +32,31 @@ class MySqlDryRunPlannerTest {
     }
 
     @Test
+    void planWithoutBoundValuesDropsThePredicateTextItCannotKeep() throws SQLException {
+        // MySQL / MariaDB have no generic-plan EXPLAIN (#1093): the inherited default plans with
+        // the values bound and drops the text the value may have been inlined into.
+        var connection = mock(Connection.class);
+        var statement = mock(PreparedStatement.class);
+        var rs = mock(ResultSet.class);
+        when(connection.prepareStatement(anyString())).thenReturn(statement);
+        when(statement.executeQuery()).thenReturn(rs);
+        when(rs.next()).thenReturn(true, false);
+        when(rs.getString(1)).thenReturn("""
+                { "query_block": { "select_id": 1,
+                    "table": { "table_name": "users", "access_type": "ref",
+                        "rows_produced_per_join": 1,
+                        "attached_condition": "(`db`.`users`.`email` = 'dana@acme.example')" }
+                } }""");
+
+        var result = planner.planWithoutBoundValues(request(connection));
+
+        assertThat(result.plan().children().getFirst().detail()).isNull();
+        assertThat(result.plan().children().getFirst().target()).isEqualTo("users");
+        assertThat(result.rawPlan()).isNull();
+        assertThat(result.toString()).doesNotContain("dana@acme.example");
+    }
+
+    @Test
     void supportsMysqlAndMariadb() {
         assertThat(planner.supportedTypes()).containsExactlyInAnyOrder(DbType.MYSQL, DbType.MARIADB);
     }

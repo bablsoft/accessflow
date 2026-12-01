@@ -156,6 +156,7 @@ class DecisionHookIntegrationTest {
         datasource = persistDatasource(plan);
         when(queryParser.parse(any(), any())).thenReturn(new SqlParseResult(QueryType.SELECT, SQL));
         when(queryExecutor.dryRun(any())).thenReturn(QueryDryRunResult.unsupported("postgresql"));
+        when(queryExecutor.dryRunForDisclosure(any())).thenReturn(QueryDryRunResult.unsupported("postgresql"));
     }
 
     @AfterEach

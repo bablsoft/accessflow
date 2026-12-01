@@ -484,7 +484,73 @@ class DefaultQueryExecutorPostgresIntegrationTest {
         assertThat(result.appliedRowSecurityPolicyIds()).containsExactly(policyId);
     }
 
+    @Test
+    void dryRunForDisclosureShowsPlaceholdersAndTheSameFiguresAsTheBoundPlan() {
+        var directive = new RowSecurityDirective(UUID.randomUUID(), "items", "name",
+                RowSecurityOperator.EQUALS, List.of("banana"));
+        var request = new QueryExecutionRequest(datasource.getId(), "SELECT id, qty FROM items",
+                QueryType.SELECT, null, null, List.of(), List.of(), List.of(directive), false,
+                null);
+
+        QueryDryRunResult bound = executor.dryRun(request);
+        QueryDryRunResult disclosed = executor.dryRunForDisclosure(request);
+
+        // The caller's own dry-run still shows their value; the disclosed one never does.
+        assertThat(bound.plan().detail()).contains("banana");
+        assertThat(disclosed.plan().detail()).contains("$1");
+        assertThat(disclosed.toString()).doesNotContain("banana");
+        assertThat(disclosed.rawPlan()).isNull();
+        // #1093's drift measurement: the figures come from the bound plan, so there is none.
+        assertThat(disclosed.estimatedRows()).isEqualTo(bound.estimatedRows());
+        assertThat(disclosed.plan().operation()).isEqualTo(bound.plan().operation());
+        assertThat(disclosed.plan().estimatedRows()).isEqualTo(bound.plan().estimatedRows());
+        assertThat(disclosed.plan().estimatedCost()).isEqualTo(bound.plan().estimatedCost());
+        assertThat(disclosed.appliedRowSecurityPolicyIds()).containsExactly(directive.policyId());
+    }
+
+    @Test
+    void dryRunForDisclosureOfARowSecuredWriteNeverMutatesOrLeaks() {
+        var directive = new RowSecurityDirective(UUID.randomUUID(), "items", "name",
+                RowSecurityOperator.IN, List.of("apple", "banana"));
+        var request = new QueryExecutionRequest(datasource.getId(), "UPDATE items SET qty = 0",
+                QueryType.UPDATE, null, null, List.of(), List.of(), List.of(directive), false,
+                null);
+
+        QueryDryRunResult disclosed = executor.dryRunForDisclosure(request);
+
+        assertThat(disclosed.plan().operation()).isEqualTo("ModifyTable");
+        assertThat(disclosed.plan().children().getFirst().detail()).contains("$1").contains("$2");
+        assertThat(disclosed.toString()).doesNotContain("apple").doesNotContain("banana");
+        var check = (SelectExecutionResult) executor.execute(new QueryExecutionRequest(
+                datasource.getId(), "SELECT count(*) FROM items WHERE qty = 0",
+                QueryType.SELECT, null, null));
+        assertThat(((Number) check.rows().getFirst().getFirst()).longValue()).isZero();
+    }
+
+    @Test
+    void dryRunForDisclosureRestoresTheSession() throws Exception {
+        var single = saveDatasource(1);
+        var directive = new RowSecurityDirective(UUID.randomUUID(), "items", "name",
+                RowSecurityOperator.EQUALS, List.of("banana"));
+
+        executor.dryRunForDisclosure(new QueryExecutionRequest(single.getId(),
+                "SELECT id FROM items", QueryType.SELECT, null, null, List.of(), List.of(),
+                List.of(directive), false, null));
+
+        // One pooled connection, so this reads the same session the dry-run used.
+        var check = (SelectExecutionResult) executor.execute(new QueryExecutionRequest(
+                single.getId(), "SELECT current_setting('plan_cache_mode'), (SELECT count(*) "
+                + "FROM pg_prepared_statements WHERE name LIKE 'af_dry_run_%')",
+                QueryType.SELECT, null, null));
+        assertThat(check.rows().getFirst().get(0)).isEqualTo("auto");
+        assertThat(((Number) check.rows().getFirst().get(1)).longValue()).isZero();
+    }
+
     private DatasourceEntity saveDatasource() {
+        return saveDatasource(3);
+    }
+
+    private DatasourceEntity saveDatasource(int poolSize) {
         var ds = new DatasourceEntity();
         ds.setId(UUID.randomUUID());
         ds.setOrganization(org);
@@ -496,7 +562,7 @@ class DefaultQueryExecutorPostgresIntegrationTest {
         ds.setUsername(customerDb.getUsername());
         ds.setPasswordEncrypted(encryptionService.encrypt(customerDb.getPassword()));
         ds.setSslMode(SslMode.DISABLE);
-        ds.setConnectionPoolSize(3);
+        ds.setConnectionPoolSize(poolSize);
         ds.setMaxRowsPerQuery(1000);
         ds.setRequireReviewReads(false);
         ds.setRequireReviewWrites(true);

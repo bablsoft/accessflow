@@ -371,4 +371,41 @@ class RowSecurityRewriterTest {
         assertThat(result.appliedPolicyIds()).containsExactly(directive.policyId());
         assertThat(result.binds()).containsExactly("EU");
     }
+
+    // ---- numbered placeholders (#1093) ----------------------------------------------------------
+
+    @Test
+    void numberedSqlRendersDollarPlaceholdersInBindOrder() {
+        var result = rewriter.rewrite("SELECT o.id FROM orders o JOIN customers c ON c.id = o.cid",
+                List.of(dir("orders", "region", RowSecurityOperator.IN, "EU", "US"),
+                        dir("customers", "tier", RowSecurityOperator.GREATER_THAN, 2)));
+
+        assertThat(result.binds()).containsExactly("EU", "US", 2);
+        assertThat(result.numberedSql())
+                .contains("region IN ($1, $2)")
+                .contains("tier > $3")
+                .doesNotContain("?");
+        assertThat(result.sql()).contains("region IN (?, ?)").contains("tier > ?");
+    }
+
+    @Test
+    void numberedSqlCoversWrites() {
+        var result = rewriter.rewrite("DELETE FROM orders WHERE id = 1",
+                List.of(dir("orders", "region", RowSecurityOperator.NOT_EQUALS, "EU")));
+
+        assertThat(result.numberedSql()).contains("WHERE id = 1 AND orders.region <> $1");
+    }
+
+    @Test
+    void numberedSqlIsNullWhenNothingWasBound() {
+        assertThat(rewriter.rewrite("SELECT id FROM orders", List.of()).numberedSql()).isNull();
+        assertThat(rewriter.rewrite("SELECT id FROM orders",
+                List.of(isNull("orders", "deleted_at"))).numberedSql()).isNull();
+        assertThat(rewriter.rewrite("SELECT id FROM orders",
+                List.of(denyDir("orders", "region", RowSecurityOperator.EQUALS))).numberedSql())
+                .isNull();
+        assertThat(rewriter.rewrite("DELETE FROM orders WHERE id = 5",
+                List.of(isNull("orders", "deleted_at")), List.of(soft("orders", "deleted_at")))
+                .numberedSql()).isNull();
+    }
 }
