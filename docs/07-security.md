@@ -1254,12 +1254,18 @@ on a table — a primary access boundary at the row grain, enforced in the proxy
 - **Bound values never reach a persisted plan.** The pre-flight cost estimate (AF-624) dry-runs the
   governed statement with the submitter's values bound, and engines inline those values into plan
   predicate text (PostgreSQL `Index Cond` / `Filter`, MySQL `attached_condition`, MongoDB stage
-  filters). So the persisted estimate never stores that text, and its `raw_plan` is always null
-  when row security applied. On PostgreSQL each node's `detail` is taken from a generic plan of
-  the same statement, which the server plans from `$n` placeholders without being sent any
-  row-security value (#1093). When that plan is unavailable or differs in shape, and on every
-  other engine, every node's `detail` is dropped (#1092; V188 stripped the rows stored before the
-  fix). Reviewers and `QUERY_VIEW_ALL` holders never see another user's attribute values and
+  filters). So the persisted estimate never stores a value. On PostgreSQL each node's `detail` is
+  taken from a generic plan of the same statement, which the server plans from `$n` placeholders
+  without being sent any row-security value (#1093). Elsewhere, and on PostgreSQL in `raw_plan` and
+  whenever the generic plan is unavailable or differs in shape, each value is replaced with
+  `<row-security>`, matched in its quoted and escaped forms and, for a number, by its value (#1094).
+  The masked text is checked again: a `detail` that may still carry a word of a value, a number
+  equal to one, or a literal the server converted a value into (MySQL `DATE'…'`, MongoDB
+  `CollationKey(…)`) is dropped, and such a `raw_plan` nulled — the #1092 behaviour, kept for that
+  piece only (V188 stripped the rows stored before #1092). Elasticsearch / OpenSearch, Snowflake
+  and Databricks can print a value in a form its own text cannot match (keyword normalizers,
+  epoch dates, folded casts), so their text is always dropped, as is that of any engine added
+  later. Reviewers and `QUERY_VIEW_ALL` holders never see another user's attribute values and
   nothing is kept at rest. Operation, table, row and cost figures are kept, always from the bound
   plan. The ad-hoc `POST /queries/dry-run` still returns
   the full plan, but only to the caller about their own values, and stores nothing.
