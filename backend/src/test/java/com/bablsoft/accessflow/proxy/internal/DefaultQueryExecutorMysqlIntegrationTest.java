@@ -16,6 +16,8 @@ import com.bablsoft.accessflow.proxy.api.DatasourceConnectionPoolManager;
 import com.bablsoft.accessflow.core.api.QueryExecutionFailedException;
 import com.bablsoft.accessflow.core.api.QueryExecutionRequest;
 import com.bablsoft.accessflow.core.api.ResultColumn;
+import com.bablsoft.accessflow.core.api.RowSecurityDirective;
+import com.bablsoft.accessflow.core.api.RowSecurityOperator;
 import com.bablsoft.accessflow.proxy.api.QueryExecutor;
 import com.bablsoft.accessflow.core.api.SelectExecutionResult;
 import com.bablsoft.accessflow.core.api.TableAccessScope;
@@ -101,6 +103,18 @@ class DefaultQueryExecutorMysqlIntegrationTest {
                         UNHEX('DEADBEEF'),
                         42
                     )""");
+            statement.execute("DROP TABLE IF EXISTS members");
+            statement.execute("""
+                    CREATE TABLE members (
+                        id     INT PRIMARY KEY,
+                        email  VARCHAR(128) NOT NULL,
+                        tenant INT NOT NULL,
+                        joined DATE NOT NULL
+                    )""");
+            statement.execute("""
+                    INSERT INTO members VALUES
+                        (1, 'o''brien@acme.example', 42, '2024-01-01'),
+                        (2, 'sam@acme.example', 7, '2025-06-30')""");
         }
     }
 
@@ -135,6 +149,55 @@ class DefaultQueryExecutorMysqlIntegrationTest {
         // EXPLAIN FORMAT=JSON yields a query_block; the planner returns a tree + raw JSON.
         assertThat(result.rawPlan()).contains("query_block");
         assertThat(result.plan()).isNotNull();
+    }
+
+    @Test
+    void dryRunForDisclosureMasksTheValueConnectorJInlined() {
+        var request = rowSecured("email", "o'brien@acme.example");
+
+        var bound = executor.dryRun(request);
+        var disclosed = executor.dryRunForDisclosure(request);
+
+        // The caller's own dry-run still shows their value; the disclosed one masks it (#1094).
+        assertThat(bound.toString()).contains("brien");
+        var member = disclosed.plan().children().getFirst();
+        assertThat(member.target()).isEqualTo("members");
+        assertThat(member.detail()).isEqualTo("(`customer`.`members`.`email` = '<row-security>')");
+        assertThat(disclosed.rawPlan()).contains("'<row-security>'");
+        assertThat(disclosed.toString()).doesNotContain("brien");
+        assertThat(disclosed.estimatedRows()).isEqualTo(bound.estimatedRows());
+    }
+
+    @Test
+    void dryRunForDisclosureMasksAValueMysqlConvertedIntoANumber() {
+        // MySQL prints '042' compared with an INT column as 42; it is masked by its value.
+        var disclosed = executor.dryRunForDisclosure(rowSecured("tenant", "042"));
+
+        var member = disclosed.plan().children().getFirst();
+        assertThat(member.detail()).isEqualTo("(`customer`.`members`.`tenant` = <row-security>)");
+        assertThat(disclosed.rawPlan()).contains("= <row-security>)");
+        assertThat(disclosed.toString()).doesNotContain("042").doesNotContainPattern("\\b42\\b");
+    }
+
+    @Test
+    void dryRunForDisclosureDropsAValueMysqlConvertedIntoADateLiteral() {
+        // MySQL prints '20240101' compared with a DATE column as DATE'2024-01-01', a form the
+        // value's own text cannot match, so the text is dropped.
+        var disclosed = executor.dryRunForDisclosure(rowSecured("joined", "20240101"));
+
+        var member = disclosed.plan().children().getFirst();
+        assertThat(member.target()).isEqualTo("members");
+        assertThat(member.detail()).isNull();
+        assertThat(disclosed.rawPlan()).isNull();
+        assertThat(disclosed.toString()).doesNotContain("20240101").doesNotContain("2024-01-01");
+    }
+
+    private QueryExecutionRequest rowSecured(String column, String value) {
+        var directive = new RowSecurityDirective(UUID.randomUUID(), "members", column,
+                RowSecurityOperator.EQUALS, List.of(value));
+        return new QueryExecutionRequest(datasource.getId(), "SELECT id FROM members",
+                QueryType.SELECT, null, null, List.of(), List.of(), List.of(directive), false,
+                null);
     }
 
     @Test

@@ -46,9 +46,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 
 /**
- * #1093 acceptance: a row-secured PostgreSQL cost estimate keeps its predicate text with
- * {@code $n} placeholders, and the submitter's bound value appears nowhere a reviewer can read it —
- * not in {@code query_estimates.plan} / {@code raw_plan}, not in {@code GET /queries/{id}}.
+ * #1093 / #1094 acceptance: a row-secured PostgreSQL cost estimate keeps its predicate text — with
+ * {@code $n} placeholders from the generic plan, or with each value masked as
+ * {@code <row-security>} when the generic plan cannot be used and in the raw plan — and the
+ * submitter's bound value appears nowhere a reviewer can read it: not in
+ * {@code query_estimates.plan} / {@code raw_plan}, not in {@code GET /queries/{id}}.
  */
 @SpringBootTest
 @ImportTestcontainers(TestcontainersConfig.class)
@@ -100,6 +102,21 @@ class QueryCostEstimateRowSecurityPostgresIntegrationTest {
                     SELECT g, 'customer-' || g || '@acme.example', g % 4
                     FROM generate_series(1, 2000) g""");
             statement.execute("ANALYZE customers");
+            // One value per partition: the bound plan prunes to one, the generic plan cannot.
+            statement.execute("""
+                    CREATE TABLE accounts (
+                        id     integer NOT NULL,
+                        region varchar(32) NOT NULL
+                    ) PARTITION BY LIST (region)""");
+            statement.execute("CREATE TABLE accounts_p1 PARTITION OF accounts "
+                    + "FOR VALUES IN ('north-zone-77')");
+            statement.execute("CREATE TABLE accounts_p2 PARTITION OF accounts "
+                    + "FOR VALUES IN ('south-zone-88')");
+            statement.execute("""
+                    INSERT INTO accounts
+                    SELECT g, CASE WHEN g % 2 = 0 THEN 'north-zone-77' ELSE 'south-zone-88' END
+                    FROM generate_series(1, 400) g""");
+            statement.execute("ANALYZE accounts");
         }
     }
 
@@ -166,7 +183,9 @@ class QueryCostEstimateRowSecurityPostgresIntegrationTest {
         // JSONB re-serialises the stored tree, so match on the values, not the spacing.
         assertThat(row.getPlan()).contains("((email)::text = $1)").contains("Index Scan")
                 .doesNotContain(BOUND_VALUE).doesNotContain("customer-1234");
-        assertThat(row.getRawPlan()).isNull();
+        // The raw plan is the bound one with the value masked (#1094).
+        assertThat(row.getRawPlan()).contains("((email)::text = '<row-security>'::text)")
+                .doesNotContain(BOUND_VALUE).doesNotContain("customer-1234");
 
         var response = mvc.get().uri("/api/v1/queries/{id}", query.getId())
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenFor(reviewer))
@@ -177,6 +196,61 @@ class QueryCostEstimateRowSecurityPostgresIntegrationTest {
                 .asString().contains("$1");
         assertThat(response.getResponse().getContentAsString())
                 .doesNotContain(BOUND_VALUE).doesNotContain("customer-1234");
+    }
+
+    @Test
+    void aQuotedValueIsMaskedInTheRawPlan() {
+        scopedSubmitter.setAttributes("{\"customer_email\": \"o'brien-55@acme.example\"}");
+        scopedSubmitter = userRepository.save(scopedSubmitter);
+        var query = persistQuery(scopedSubmitter, "SELECT id, tier FROM customers");
+
+        queryCostEstimateService.estimateSubmittedQuery(query.getId()).orElseThrow();
+
+        var row = queryEstimateRepository.findByQueryRequestId(query.getId()).orElseThrow();
+        assertThat(row.getPlan()).contains("((email)::text = $1)").doesNotContain("brien");
+        assertThat(row.getRawPlan()).contains("((email)::text = '<row-security>'::text)")
+                .doesNotContain("brien");
+    }
+
+    @Test
+    void aPrunedPlanKeepsItsPredicateShapeWithTheValueMasked() throws Exception {
+        scopedSubmitter.setAttributes("{\"region\": \"north-zone-77\"}");
+        scopedSubmitter = userRepository.save(scopedSubmitter);
+        var policy = new RowSecurityPolicyEntity();
+        policy.setId(UUID.randomUUID());
+        policy.setOrganizationId(org.getId());
+        policy.setDatasourceId(datasource.getId());
+        policy.setTableName("accounts");
+        policy.setColumnName("region");
+        policy.setOperator(RowSecurityOperator.EQUALS);
+        policy.setValueType(RowSecurityValueType.VARIABLE);
+        policy.setValueExpression("user.region");
+        policy.setAppliesToUserIds(new UUID[] {scopedSubmitter.getId()});
+        rowSecurityPolicyRepository.save(policy);
+        var query = persistQuery(scopedSubmitter, "SELECT id FROM accounts");
+
+        var estimate = queryCostEstimateService.estimateSubmittedQuery(query.getId())
+                .orElseThrow();
+
+        // The bound plan scans one partition and the generic plan cannot prune at plan time, so
+        // the shapes differ: the bound plan's own text is kept with the value masked.
+        assertThat(estimate.supported()).isTrue();
+        assertThat(estimate.scanType()).isEqualTo("Seq Scan");
+        var row = queryEstimateRepository.findByQueryRequestId(query.getId()).orElseThrow();
+        assertThat(row.getPlan()).contains("((region)::text = '<row-security>'::text)")
+                .doesNotContain("north-zone").doesNotContain("$1");
+        assertThat(row.getRawPlan()).contains("((region)::text = '<row-security>'::text)")
+                .doesNotContain("north-zone");
+
+        var response = mvc.get().uri("/api/v1/queries/{id}", query.getId())
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenFor(reviewer))
+                .exchange();
+
+        assertThat(response).hasStatus(200);
+        assertThat(response).bodyJson().extractingPath("$.cost_estimate.plan.detail")
+                .asString().contains("<row-security>");
+        assertThat(response.getResponse().getContentAsString())
+                .doesNotContain("north-zone").doesNotContain("zone-77");
     }
 
     @Test
