@@ -59,6 +59,28 @@ export async function uploadApiSchemaViaApi(
   }
 }
 
+export interface ApiSchemaSummary {
+  id: string;
+  operation_count: number;
+  total_operation_count: number;
+  operation_filter: Record<string, unknown> | null;
+}
+
+/** Lists the connector's uploaded schemas, newest first, as the backend serializes them (AF-614). */
+export async function listApiSchemasViaApi(
+  request: APIRequestContext,
+  token: string,
+  connectorId: string,
+): Promise<ApiSchemaSummary[]> {
+  const res = await request.get(`${apiBase()}/api/v1/api-connectors/${connectorId}/schemas`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok()) {
+    throw new Error(`List API schemas failed: ${res.status()} ${await res.text()}`);
+  }
+  return (await res.json()) as ApiSchemaSummary[];
+}
+
 export async function deleteApiConnectorViaApi(
   request: APIRequestContext,
   token: string,

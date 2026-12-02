@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "corpusVersion": "ff3ce74996e0",
-  "generatedAt": "2026-12-01T14:44:39.170Z",
-  "sourceCommit": "ee76fc905513925fcea195c6a6e317feb343a7c8",
-  "chunkCount": 620,
-  "sha256": "ff3ce74996e0c23627f5b46b9dc16f0c8bc8a8f80fe68f17f086d31d8698f17d",
+  "corpusVersion": "fb25bd19ca14",
+  "generatedAt": "2026-12-02T07:53:00.563Z",
+  "sourceCommit": "fefcf79753d8b1ec7e1056ebc1969a1fc0065f0d",
+  "chunkCount": 621,
+  "sha256": "fb25bd19ca14fda0fa2081b8afce4569422fd73f36905db055c62abff0f1bcfa",
   "quickReferenceSha256": "2006608499b52b5406bba8db3000bdeeb47e71681f35947748099318a1cd9139",
   "sources": [
     {
@@ -196,8 +196,8 @@
       "title": "Connectors",
       "url": "https://accessflow.io/docs/configuration/connectors/",
       "section": "Reference",
-      "chunks": 13,
-      "sha256": "0917f4d512e38bc11df33fbab48613be8470108c55ee924cffccf2e94d81cb26"
+      "chunks": 14,
+      "sha256": "2959f89a64b3ebb3c2d069a5b654a73d7138f46bfff901d042278598389b8780"
     },
     {
       "path": "website/docs/configuration/datasources/index.html",
@@ -245,7 +245,7 @@
       "url": "https://accessflow.io/docs/guides/api-governance/",
       "section": "Guides",
       "chunks": 9,
-      "sha256": "89116c2ed2a115bd3e8eb8335387193b1ca767f374f9b69459b979180fbc20e6"
+      "sha256": "ad2f1cf780be30e0af70be61ddb94340f8304f81b8e69c71450eab5bc6d8bb2e"
     },
     {
       "path": "website/docs/guides/datasource/index.html",
@@ -365,7 +365,7 @@
       "url": "https://accessflow.io/features/api-access-governance/",
       "section": "Features",
       "chunks": 6,
-      "sha256": "108d301615dd3552990a64cd752426336af28bce87c49cac62ec77a89b710348"
+      "sha256": "7bd18938fd19a19cca140b283ab63cb30d1958543338d776e6add341c8b8d72e"
     },
     {
       "path": "website/features/database-access-governance/index.html",
@@ -389,7 +389,7 @@
       "url": "https://accessflow.io/features/",
       "section": "Features",
       "chunks": 17,
-      "sha256": "0516561a759f69ca839c73b1fc7f5d79bbc986293289e59e598b959e585c9d79"
+      "sha256": "63bda5a5e5aa7e1cb1cc44acaa2d11b5d713465c4d3c424c76d498b612caa87d"
     },
     {
       "path": "website/index.html",

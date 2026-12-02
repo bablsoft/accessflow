@@ -4002,15 +4002,15 @@ export interface GrantApiConnectorGroupPermissionInput {
 export type UpdateApiConnectorGroupPermissionInput = UpdateApiConnectorPermissionInput;
 
 export interface ApiOperationFilter {
-  includePaths?: string[];
-  excludePaths?: string[];
-  includeVerbs?: string[];
-  excludeVerbs?: string[];
-  includeOperationIds?: string[];
-  excludeOperationIds?: string[];
-  includeTags?: string[];
-  excludeTags?: string[];
-  excludeDeprecated?: boolean;
+  include_paths?: string[];
+  exclude_paths?: string[];
+  include_verbs?: string[];
+  exclude_verbs?: string[];
+  include_operation_ids?: string[];
+  exclude_operation_ids?: string[];
+  include_tags?: string[];
+  exclude_tags?: string[];
+  exclude_deprecated?: boolean;
 }
 
 export interface ApiSchema {
