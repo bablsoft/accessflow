@@ -2997,12 +2997,13 @@ Java from the injected `Clock`, never with `date_trunc` (which buckets in the se
 | `connector_id` | UUID | FK → `api_connectors` `ON DELETE CASCADE` — a deleted connector takes its rollup with it. |
 | `user_id` | UUID | Bare UUID (no FK). |
 | `usage_date` | DATE | UTC calendar day. |
-| `calls` / `failed_calls` / `throttled_calls` | BIGINT NOT NULL DEFAULT 0 | `calls` counts every attempted upstream call that day (executed **and** failed); `failed_calls` is the subset of `calls` that failed; `throttled_calls` counts rate-limit **deferrals** — every refused pass through the limiter, so one request re-throttled on each retry counts several times — which never reach the upstream and are not in `calls`. |
+| `calls` / `failed_calls` / `throttled_calls` | BIGINT NOT NULL DEFAULT 0 | `calls` counts every attempted upstream call that day (executed **and** failed); `failed_calls` is the subset of `calls` that failed — no HTTP response at all (connection error, timeout, a failed OAuth2 token fetch or variable resolution, an unbuildable request, a gRPC call); an upstream `4xx` / `5xx` is an executed call; `throttled_calls` counts rate-limit **deferrals** — every refused pass through the limiter, so one request re-throttled on each retry counts several times — which never reach the upstream and are not in `calls`. |
 | `spend_micros` | BIGINT NOT NULL DEFAULT 0 | Spend accrued that day — the connector's `cost_per_call_micros` × units for each executed or failed call (break-glass included); throttled calls add nothing. Written only by `DefaultApiConnectorUsageService.accrue` in the execution transaction (#973). |
 | `updated_at` | TIMESTAMPTZ NOT NULL | |
 
-`UNIQUE (connector_id, user_id, usage_date)` is the upsert target; indexed `(organization_id,
-connector_id, usage_date)`. No `@Version`: rows are written only by one atomic `INSERT … ON CONFLICT
+`UNIQUE (connector_id, user_id, usage_date)` (`uq_api_connector_usage_daily_key`) is the upsert
+target; `idx_api_connector_usage_daily_org_connector_date` indexes `(organization_id, connector_id,
+usage_date)`. No `@Version`: rows are written only by one atomic `INSERT … ON CONFLICT
 … DO UPDATE SET calls = calls + EXCLUDED.calls, …` that adds deltas, so concurrent writers never lose
 an increment.
 
