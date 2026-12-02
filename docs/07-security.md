@@ -1836,10 +1836,11 @@ reviewer, and it pages PagerDuty through `REVIEW_STALLED` like a stalled query r
 **Outbound target policy for verification checks (#1024, epic #1022).** A post-deployment
 verification check makes AccessFlow fetch an admin-supplied URL from inside the network — an
 HTTP health endpoint or a Prometheus `/api/v1/query`. `deploygov/internal/verification/VerificationTargetPolicy`
-is the first explicit outbound URL policy in the codebase and stays inside `deploygov`;
-generalising it to apigov and webhooks is a separate decision. It is not the decision-hook guard
-(#945): Prometheus is almost always internal, so **private (RFC 1918) ranges are allowed**. It
-refuses:
+is the second outbound URL policy in the codebase, after the decision hook's `DecisionHookUrlGuard`
+([#945](#external-decision-hook-trust-model-945)), and it stays inside `deploygov`. The two differ on
+purpose: Prometheus is almost always internal, so **private (RFC 1918) ranges are allowed** here. One
+shared address classifier for both, and its reach to apigov and the outbound notification channels,
+is tracked in #1332. It refuses:
 
 - any scheme but `http` / `https`, a URL with `userinfo`, and a URL with no host;
 - `localhost` / `*.localhost`, and any host that resolves — even one of several addresses — to a
