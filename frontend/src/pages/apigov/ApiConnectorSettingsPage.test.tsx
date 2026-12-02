@@ -254,7 +254,7 @@ describe('ApiConnectorSettingsPage — schema import filter (AF-614)', () => {
       source_url: null,
       operation_count: 2,
       total_operation_count: 5,
-      operation_filter: { excludePaths: ['/internal/**'] },
+      operation_filter: { exclude_paths: ['/internal/**'] },
       created_at: '2026-05-01T00:00:00Z',
     });
 
@@ -295,16 +295,16 @@ describe('ApiConnectorSettingsPage — schema import filter (AF-614)', () => {
       source_url: null,
       operation_count: 1,
       total_operation_count: 2,
-      operation_filter: { excludePaths: ['/internal/**'] },
+      operation_filter: { exclude_paths: ['/internal/**'] },
       created_at: '2026-05-01T00:00:00Z',
     });
 
     await openSchemaTabWithContent();
     fireEvent.click(screen.getByText('Import filter (optional)'));
 
-    const excludePaths = await screen.findByLabelText('Exclude paths');
-    fireEvent.change(excludePaths, { target: { value: '/internal/**' } });
-    fireEvent.keyDown(excludePaths, { key: 'Enter', keyCode: 13 });
+    const excludePathsInput = await screen.findByLabelText('Exclude paths');
+    fireEvent.change(excludePathsInput, { target: { value: '/internal/**' } });
+    fireEvent.keyDown(excludePathsInput, { key: 'Enter', keyCode: 13 });
 
     fireEvent.click(screen.getByRole('button', { name: 'Upload schema' }));
 
@@ -312,7 +312,7 @@ describe('ApiConnectorSettingsPage — schema import filter (AF-614)', () => {
       expect(uploadApiSchema).toHaveBeenCalledWith(
         'conn-1',
         expect.objectContaining({
-          filter: expect.objectContaining({ excludePaths: ['/internal/**'] }),
+          filter: expect.objectContaining({ exclude_paths: ['/internal/**'] }),
         }),
       ),
     );
@@ -326,7 +326,7 @@ describe('ApiConnectorSettingsPage — schema import filter (AF-614)', () => {
         source_url: null,
         operation_count: 1,
         total_operation_count: 2,
-        operation_filter: { excludePaths: ['/internal/**'], excludeDeprecated: false },
+        operation_filter: { exclude_paths: ['/internal/**'], exclude_deprecated: false },
         created_at: '2026-05-01T00:00:00Z',
       },
     ]);
@@ -347,8 +347,8 @@ describe('ApiConnectorSettingsPage — schema import filter (AF-614)', () => {
         'conn-1',
         's1',
         expect.objectContaining({
-          excludePaths: ['/internal/**'],
-          excludeDeprecated: true,
+          exclude_paths: ['/internal/**'],
+          exclude_deprecated: true,
         }),
       ),
     );
