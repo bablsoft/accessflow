@@ -30,7 +30,10 @@ concepts are the **pipeline / environment** hierarchy, **freeze windows**, and t
 > #984–#987, section 10a below): deployment frequency, lead time, change failure rate, time to
 > restore, approval latency and timeout rate computed at read time, escalation and nudges for idle
 > deployment reviews, a signed `DEPLOYMENT_METRICS` compliance export, and the
-> `/deployment-metrics` page.
+> `/deployment-metrics` page. v2.9 adds post-deployment verification (epic #1022, #1023–#1028,
+> section 8a below): after a `SUCCEEDED` report an environment can watch HTTP health checks and
+> Prometheus queries for a while and mark the release `FAILED` when one breaches, and every CI
+> wrapper can optionally wait for that verdict.
 
 ---
 
@@ -64,7 +67,10 @@ com.bablsoft.accessflow.deploygov/
     ├── config/      # DeploygovProperties (accessflow.deploygov.*), DeploygovConfiguration (#985)
     ├── routing/     # DeploymentRoutingPolicyEngine
     ├── scheduled/   # DeploymentTimeoutJob, ScheduledDeploymentReleaseJob,
-    │                # DeploymentReviewEscalationJob (#985)
+    │                # DeploymentReviewEscalationJob (#985), DeploymentVerificationJob (#1025)
+    ├── verification/ # post-deployment verification (epic #1022): config codec + validator,
+    │                # VerificationTargetPolicy, the HTTP-health / PromQL check evaluators,
+    │                # DefaultDeploymentVerificationService (#1023–#1025)
     └── web/         # ten controllers (incl. DeploymentMetricsController, #984), request/response records,
                      # DeploygovExceptionHandler, SpringPageableAdapter
 ```
@@ -150,36 +156,11 @@ check is either `HTTP_HEALTH` (a URL and the status code it should answer) or `P
 (a Prometheus query compared against a threshold). `null` means verification is off. #1023 adds
 only the storage: the config column, the `deployment_requests.verification_*` columns that
 hold a snapshot of the config and the verdict, and the `deployment_verifications` samples table.
-#1024 adds the evaluators and the save-time checks; #1025 adds the runtime below.
+#1024 adds the evaluators and the save-time checks; #1025 adds the runtime, #1026 the audit and
+notification fan-out, #1027 the web UI and #1028 the CI wait step. How a window runs and what a
+breach does is [section 8a](#8a-post-deployment-verification-epic-1022); this section covers the
+config.
 
-- **What passes.** An `HTTP_HEALTH` check passes when the URL answers `expected_status` and, when
-  `body_contains` is set, the response body (its first 64 KiB) contains that text. A
-  `PROMQL_THRESHOLD` check passes when the first series of the instant query satisfies the
-  comparator against the threshold.
-- **Fail closed.** A check that cannot be evaluated counts as a **failed** sample, never a skipped
-  one: a timeout, a refused connection, a status other than the expected one (redirects are never
-  followed, so a 3xx fails unless it is the expected status), a Prometheus error, an unparseable
-  or `NaN` value, and no data when `no_data_is_failure`.
-- **Outbound target policy.** Every URL is checked before it is fetched. Private addresses are
-  allowed; loopback, link-local and cloud metadata endpoints never are; an operator can pin the
-  reachable hosts with `ACCESSFLOW_DEPLOYGOV_VERIFICATION_ALLOWED_HOSTS` (see
-  [07-security.md](07-security.md#deployment-governance-security-epic-af-682)).
-- **When it runs.** Verification starts when the pipeline reports `SUCCEEDED` — not when it
-  confirms execution, which happens before the new version is out. The config is copied onto the
-  request at that moment, so editing the environment later never changes a running window.
-  `DeploymentVerificationJob` then samples every check once per interval until the window ends.
-  Break-glass deployments are verified like any other. A request whose environment has no config,
-  or whose first report was `FAILED` / `ROLLED_BACK`, is `SKIPPED`.
-- **What a breach does.** When one check reaches its failure threshold, the verification is
-  `FAILED` and the request flips `EXECUTED → FAILED`. The reported outcome stays `SUCCEEDED` — it
-  is what the pipeline claimed, and the samples are the evidence it was wrong. AccessFlow does
-  **not** roll anything back and does not revert the version matrix: the new version is still
-  running, so it is still shown as current until the pipeline reports `ROLLED_BACK`, which is
-  accepted after a failed verification as the one exception to "the first outcome is final".
-  A clean window ends `PASSED`. The gate and the request carry `verification_status`, and
-  `GET /deployment-requests/{id}/verification-samples` lists every sample. A breach is audited as
-  `DEPLOYMENT_VERIFICATION_FAILED` and notifies the approvers plus the submitter (see
-  [Audit & notifications](#audit--notifications)).
 - **Save-time rules.** A config is rejected with `422 DEPLOYMENT_VERIFICATION_INVALID` when its
   window is outside 1 minute–24 hours, its interval outside 30 seconds–window, its failure
   threshold one the window cannot reach, two checks share a name, or a URL is refused or does not
@@ -588,6 +569,64 @@ The rollback review is a deploygov-owned table rather than a reuse of `break_gla
 that table's unique `deployment_request_id` is already claimed by break-glass deploys — and a
 break-glass deployment that later rolls back must still get its own follow-up.
 
+## 8a. Post-deployment verification (epic #1022)
+
+The gate decides whether a release may *start*; verification asks whether it *worked*. An
+environment with a `verification` config ([section 1](#1-pipelines-environments--trigger-grants))
+watches the new version for a while after the pipeline says it shipped, and turns a release that
+reported `SUCCEEDED` into `FAILED` when a check breaches. It is off unless configured, never blocks
+the gate (`releasable` ignores it), and never rolls anything back.
+
+**The window opens on a `SUCCEEDED` outcome report** — not on `confirm-execution`, which is stamped
+before the deploy steps run, so sampling then would test the old version. **A pipeline that never
+reports the outcome is never verified**: its `verification_status` stays `PENDING` forever. A
+first report of `FAILED` or `ROLLED_BACK`, or an environment with no config, records `SKIPPED`
+(with `verification_detail` = `outcome:<OUTCOME>` or `no verification configured`) — `SKIPPED`
+means "nothing to verify", not an error.
+
+**Two check kinds, one window.** `HTTP_HEALTH` fetches a URL and expects a status code (and,
+optionally, a substring in the first 64 KiB of the body); `PROMQL_THRESHOLD` runs an instant query
+and compares the first series against a threshold. The config is snapshotted onto the request when
+the window opens, then `DeploymentVerificationJob` (`accessflow.deploygov.verification-check`,
+default `PT30S`, `@SchedulerLock`) samples every check once per `sample_interval` until `window`
+has elapsed. A check fails the verification when `failure_threshold` of its samples have failed
+(counted across the window, not consecutively); a window that ends without any check reaching its
+threshold is `PASSED`. Editing the environment later never changes a running window, and
+break-glass deployments are verified like any other.
+
+- **What passes.** An `HTTP_HEALTH` check passes when the URL answers `expected_status` and, when
+  `body_contains` is set, the response body (its first 64 KiB) contains that text. A
+  `PROMQL_THRESHOLD` check passes when the first series of the instant query satisfies the
+  comparator against the threshold.
+- **Fail closed.** A check that cannot be evaluated counts as a **failed** sample, never a skipped
+  one: a timeout, a refused connection, a status other than the expected one (redirects are never
+  followed, so a 3xx fails unless it is the expected status), a Prometheus error, an unparseable
+  or `NaN` value, and no data when `no_data_is_failure`.
+- **Outbound target policy.** Every URL is checked before it is fetched. Private addresses are
+  allowed; loopback, link-local and cloud metadata endpoints never are; an operator can pin the
+  reachable hosts with `ACCESSFLOW_DEPLOYGOV_VERIFICATION_ALLOWED_HOSTS` (see
+  [07-security.md](07-security.md#deployment-governance-security-epic-af-682)).
+- **What a breach does.** When one check reaches its failure threshold, the verification is
+  `FAILED` and the request flips `EXECUTED → FAILED`. The reported outcome stays `SUCCEEDED` — it
+  is what the pipeline claimed, and the samples are the evidence it was wrong. AccessFlow does
+  **not** roll anything back and does not revert the version matrix: the new version is still
+  running, so it is still shown as current until the pipeline reports `ROLLED_BACK`, which is
+  accepted after a failed verification as the one exception to "the first outcome is final".
+  A clean window ends `PASSED`. The gate and the request carry `verification_status`, and
+  `GET /deployment-requests/{id}/verification-samples` lists every sample. A breach is audited as
+  `DEPLOYMENT_VERIFICATION_FAILED` and notifies the approvers plus the submitter (see
+  [Audit & notifications](#audit--notifications)).
+
+**The `ROLLED_BACK` carve-out.** A failed verification is the one case where a second outcome
+report is accepted: `ROLLED_BACK` replaces the `SUCCEEDED`, reverts the version matrix like any
+rollback, and opens the rollback follow-up review on a `require_review` environment
+([section 8](#8-outcome-reporting--rollback-follow-up-reviews)). Any other second report still
+conflicts.
+
+**The CI side.** Every outcome wrapper can optionally wait for the verdict — see
+[section 9](#9-ci-wrappers--service-account-setup). The wait polls the gate (not the request), which
+carries `verification_status` and `verification_detail`.
+
 ---
 
 ## 9. CI wrappers & service-account setup
@@ -622,6 +661,21 @@ panel for each pipeline. The wrappers are exercised offline by a fake-curl harne
 the `Retry-After` handling are covered without a backend); the GitLab and Azure inline bodies are
 extracted from their YAML (`extract-template-scripts.py`) and run — and shellchecked — through the
 same double by `ci-templates-test.sh`.
+
+**Waiting for verification (#1028).** The outcome wrappers take an opt-in fifth beat: after a
+`SUCCEEDED` report, keep polling `GET /deployment-gate?request_id=` until `verification_status` is
+terminal — `wait-for-verification` / `verification-timeout` on the GitHub action (output
+`verification-status`), `AF_WAIT_FOR_VERIFICATION` / `AF_VERIFICATION_TIMEOUT` on the GitLab
+outcome job, `waitForVerification` / `verificationTimeout` on the Azure template, section 5 of the
+curl walkthrough. It is **off by default**, so an existing pipeline makes exactly the calls it made
+before. It fails closed like the gate: `PASSED` and `SKIPPED` succeed; `FAILED` (its
+`verification_detail` is printed), a `404`, any non-retryable error or the timeout fail the job;
+5xx, network errors and `429`s retry until the deadline. A `FAILED` or `ROLLED_BACK` report never
+waits. The timeout has to outlast the environment's `window` plus one `sample_interval` and the
+job's cadence (`PT30S`) — a `30m` timeout against a one-hour window fails every healthy deploy
+while still `RUNNING`. A timeout still at `PENDING` means the window never opened — the `SUCCEEDED` report was not
+recorded. What the pipeline does about a failure (roll back, then report `ROLLED_BACK`) is its own
+`finally` block; the wrapper only fails the job.
 
 **Service-account setup.** Create a dedicated **service account** (*Identity & access → Identity →
 Service accounts*, role `READONLY` — the trigger endpoint checks the pipeline grant, not the role)

@@ -223,6 +223,46 @@ AF_REQUEST_ID="" AF_OUTCOME="SUCCEEDED" run "$scripts/gitlab-deployment-outcome.
 assert_eq "exit code" 0 "$run_rc"
 assert_eq "curl calls" 0 "$(calls '.')"
 
+scenario "gitlab-outcome-default-does-not-wait-for-verification"
+resp 1 200 '{"id":"req-1","status":"EXECUTED","outcome":"SUCCEEDED"}'
+AF_OUTCOME="SUCCEEDED" run "$scripts/gitlab-deployment-outcome.sh"
+assert_eq "exit code" 0 "$run_rc"
+assert_eq "curl calls" 1 "$(calls '.')"
+
+scenario "gitlab-outcome-waits-for-verification-passed"
+resp 1 200 '{"id":"req-1","status":"EXECUTED","outcome":"SUCCEEDED"}'
+resp 2 503 'unavailable'
+resp 3 429 '{"title":"Too Many Requests"}'
+hdr 3 'Retry-After: 1'
+resp 4 200 '{"request_id":"req-1","status":"EXECUTED","verification_status":"RUNNING"}'
+resp 5 200 '{"request_id":"req-1","status":"EXECUTED","verification_status":"PASSED"}'
+AF_OUTCOME="SUCCEEDED" AF_WAIT_FOR_VERIFICATION="true" run "$scripts/gitlab-deployment-outcome.sh"
+assert_eq "exit code" 0 "$run_rc"
+assert_eq "gate calls" 4 "$(calls 'GET .*/deployment-gate\?request_id=req-1$')"
+assert_log_contains "rate limited (HTTP 429), retrying in 1s"
+assert_log_contains "Post-deployment verification PASSED for req-1"
+
+scenario "gitlab-outcome-verification-failed-fails"
+resp 1 200 '{"id":"req-1","status":"EXECUTED","outcome":"SUCCEEDED"}'
+resp 2 200 '{"request_id":"req-1","status":"FAILED","verification_status":"FAILED","verification_detail":"health check breached"}'
+AF_OUTCOME="SUCCEEDED" AF_WAIT_FOR_VERIFICATION="true" run "$scripts/gitlab-deployment-outcome.sh"
+assert_eq "exit code" 1 "$run_rc"
+assert_log_contains "Post-deployment verification FAILED for req-1: health check breached"
+
+scenario "gitlab-outcome-verification-timeout-fails"
+resp 1 200 '{"id":"req-1","status":"EXECUTED","outcome":"SUCCEEDED"}'
+resp default 200 '{"request_id":"req-1","status":"EXECUTED","verification_status":"RUNNING"}'
+AF_OUTCOME="SUCCEEDED" AF_WAIT_FOR_VERIFICATION="true" AF_VERIFICATION_TIMEOUT="2s" AF_POLL_INTERVAL="1s" \
+  run "$scripts/gitlab-deployment-outcome.sh"
+assert_eq "exit code" 1 "$run_rc"
+assert_log_contains "Timed out after 2s waiting for post-deployment verification"
+
+scenario "gitlab-outcome-failed-never-waits"
+resp 1 200 '{"id":"req-1","status":"FAILED","outcome":"FAILED"}'
+AF_OUTCOME="FAILED" AF_WAIT_FOR_VERIFICATION="true" run "$scripts/gitlab-deployment-outcome.sh"
+assert_eq "exit code" 0 "$run_rc"
+assert_eq "curl calls" 1 "$(calls '.')"
+
 # ---------------------------------------------------------------- Azure: deployment gate / outcome
 
 scenario "azure-gate-releasable-confirms-and-sets-variable"
@@ -290,5 +330,33 @@ AF_REQUEST_ID='$(accessflowRequestId)' AGENT_JOBSTATUS="Succeeded" run "$scripts
 assert_eq "exit code" 0 "$run_rc"
 assert_eq "curl calls" 0 "$(calls '.')"
 assert_log_contains "never created a request"
+
+scenario "azure-outcome-default-does-not-wait-for-verification"
+resp 1 200 '{"id":"req-1","status":"EXECUTED","outcome":"SUCCEEDED"}'
+AF_WAIT_FOR_VERIFICATION="False" AGENT_JOBSTATUS="Succeeded" run "$scripts/azure-deployment-outcome.sh"
+assert_eq "exit code" 0 "$run_rc"
+assert_eq "curl calls" 1 "$(calls '.')"
+
+scenario "azure-outcome-waits-for-verification-skipped"
+resp 1 200 '{"id":"req-1","status":"EXECUTED","outcome":"SUCCEEDED"}'
+resp 2 200 '{"request_id":"req-1","status":"EXECUTED","verification_status":"SKIPPED","verification_detail":"no verification configured"}'
+AF_WAIT_FOR_VERIFICATION="True" AGENT_JOBSTATUS="Succeeded" run "$scripts/azure-deployment-outcome.sh"
+assert_eq "exit code" 0 "$run_rc"
+assert_log_contains "Post-deployment verification SKIPPED for req-1 (no verification configured)"
+
+scenario "azure-outcome-verification-failed-fails"
+resp 1 200 '{"id":"req-1","status":"EXECUTED","outcome":"SUCCEEDED"}'
+resp 2 200 '{"request_id":"req-1","status":"EXECUTED","verification_status":"RUNNING"}'
+resp 3 200 '{"request_id":"req-1","status":"FAILED","verification_status":"FAILED","verification_detail":"p99 latency breached"}'
+AF_WAIT_FOR_VERIFICATION="True" AGENT_JOBSTATUS="Succeeded" run "$scripts/azure-deployment-outcome.sh"
+assert_eq "exit code" 1 "$run_rc"
+assert_log_contains "##vso[task.logissue type=error]post-deployment verification FAILED for req-1: p99 latency breached"
+
+scenario "azure-outcome-verification-gate-404-fails-closed"
+resp 1 200 '{"id":"req-1","status":"EXECUTED","outcome":"SUCCEEDED"}'
+resp 2 404 '{"title":"Not Found"}'
+AF_WAIT_FOR_VERIFICATION="True" AGENT_JOBSTATUS="Succeeded" run "$scripts/azure-deployment-outcome.sh"
+assert_eq "exit code" 1 "$run_rc"
+assert_log_contains "fail closed"
 
 report "CI template script"

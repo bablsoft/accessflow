@@ -80,6 +80,8 @@ test.describe('deployment CI snippets (#696)', () => {
 
     await expect(snippet).toContainText(`accessflow-url: ${base}`, { timeout: 15_000 });
     await expect(snippet).toContainText(`pipeline-id: ${pipeline!.id}`);
+    // The post-deployment verification wait is opt-in and ships commented out.
+    await expect(snippet).toContainText('# wait-for-verification: true');
 
     // Segmented renders zero-size radio inputs behind their labels — click the label text.
     // Scoped through the active panel because AntD keeps the six other tab panes mounted.
@@ -88,15 +90,18 @@ test.describe('deployment CI snippets (#696)', () => {
     await platforms.getByText('GitLab CI', { exact: true }).click();
     await expect(snippet).toContainText(`ACCESSFLOW_ENDPOINT: "${base}"`);
     await expect(snippet).toContainText(`AF_PIPELINE_ID: "${pipeline!.id}"`);
+    await expect(snippet).toContainText('# AF_WAIT_FOR_VERIFICATION: "true"');
 
     await platforms.getByText('Azure Pipelines', { exact: true }).click();
     await expect(snippet).toContainText(`accessflowUrl: "${base}"`);
     await expect(snippet).toContainText(`pipelineId: "${pipeline!.id}"`);
+    await expect(snippet).toContainText('# waitForVerification: true');
 
     await platforms.getByText('curl', { exact: true }).click();
     await expect(snippet).toContainText(`${base}/api/v1/deployment-requests`);
     await expect(snippet).toContainText(`"pipeline_id": "${pipeline!.id}"`);
     await expect(snippet).toContainText(`${base}/api/v1/deployment-gate?request_id=`);
+    await expect(snippet).toContainText('post-deployment verification');
 
     // Presence only. The copyable text is the same string the <pre> renders, so clicking it would
     // add clipboard permissions and headless flakiness without adding an assertion.

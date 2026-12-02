@@ -64,7 +64,7 @@
       "inLanguage": "en",
       "articleSection": "Infrastructure as Code",
       "datePublished": "2026-08-03",
-      "dateModified": "2026-10-06",
+      "dateModified": "2026-12-02",
       "url": "https://accessflow.io/docs/iac/",
       "mainEntityOfPage": "https://accessflow.io/docs/iac/",
       "image": "https://accessflow.io/og-image.png",
@@ -269,7 +269,7 @@
           </nav>
           <span class="eyebrow">Documentation</span>
           <h1>Infrastructure as Code.</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-10-06">6 October 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-12-02">2 December 2026</time></p>
         </header>
 
 <section id="iac" class="docs-section">
@@ -539,6 +539,19 @@ resource <span class="c-str">"accessflow_datasource"</span> <span class="c-str">
             that opens a follow-up review the submitter can never close. The pipeline is identified
             by <strong>UUID</strong>, not by name: a trigger-only API key cannot list pipelines to
             resolve one.
+          </p>
+          <p>
+            <strong>Waiting for post-deployment checks.</strong> When the environment checks a release
+            after it ships, add <code>wait-for-verification: true</code> to the outcome step (with
+            optional <code>verification-timeout</code>, default <code>30m</code>, and
+            <code>poll-interval</code>, default <code>15s</code>). After a success report the step
+            waits for the verdict and exposes it as the <code>verification-status</code> output: a
+            pass, or an environment with no checks, succeeds; a failed check, a not-found answer,
+            any other error or the timeout fails the step. It is off by default, and a failure or
+            rollback report never waits. Make the timeout longer than the environment's checking
+            period, or a healthy release fails while its checks are still running. GitLab uses <code>AF_WAIT_FOR_VERIFICATION</code> /
+            <code>AF_VERIFICATION_TIMEOUT</code>, Azure <code>waitForVerification</code> /
+            <code>verificationTimeout</code>.
           </p>
           <p>
             On GitLab, <code>include:</code> the

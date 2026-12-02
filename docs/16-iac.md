@@ -302,6 +302,18 @@ trigger authorisation is the per-pipeline `can_trigger` grant (admins bypass it)
 admin bypass. Note the pipeline is identified by **UUID**: a trigger-only key cannot list
 pipelines to resolve a name.
 
+**Waiting for post-deployment verification (#1028, epic #1022).** When an environment verifies
+releases after they ship, the outcome action can stay on the job until the verdict is in: set
+`wait-for-verification: true` (plus optional `verification-timeout`, default `30m`, and
+`poll-interval`, default `15s`). After a `SUCCEEDED` report it polls the same gate for
+`verification_status` and exposes it as the `verification-status` output — `PASSED` or `SKIPPED`
+(the environment has no checks) succeeds; `FAILED`, a gate 404, any non-retryable error or the
+timeout fails the step, while 5xx / network errors and 429s are retried. It is off by default, a
+`FAILED` / `ROLLED_BACK` report never waits, and nothing is rolled back for you. Set
+`verification-timeout` longer than the environment's verification window plus one sample interval. GitLab takes
+`AF_WAIT_FOR_VERIFICATION` / `AF_VERIFICATION_TIMEOUT` on `.accessflow_deployment_outcome`, Azure
+`waitForVerification` / `verificationTimeout`, and the curl walkthrough has an optional section 5.
+
 The governance model behind these wrappers — pipelines, environments, the fail-closed gate
-contract, freeze windows and outcome reporting — is
+contract, freeze windows, outcome reporting and post-deployment verification — is
 [18-deployment-governance.md](18-deployment-governance.md).

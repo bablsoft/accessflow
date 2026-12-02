@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "corpusVersion": "fb25bd19ca14",
-  "generatedAt": "2026-12-02T07:53:00.563Z",
-  "sourceCommit": "fefcf79753d8b1ec7e1056ebc1969a1fc0065f0d",
-  "chunkCount": 621,
-  "sha256": "fb25bd19ca14fda0fa2081b8afce4569422fd73f36905db055c62abff0f1bcfa",
+  "corpusVersion": "ce52e32c1038",
+  "generatedAt": "2026-12-02T11:13:46.155Z",
+  "sourceCommit": "30b7d0d44f764794a2d4ff5c63c28ccadaebb75d",
+  "chunkCount": 623,
+  "sha256": "ce52e32c10381f7b92c892e2fff52f10a806ebe963357fec7de080e85110a292",
   "quickReferenceSha256": "2006608499b52b5406bba8db3000bdeeb47e71681f35947748099318a1cd9139",
   "sources": [
     {
@@ -260,8 +260,8 @@
       "title": "Gate a deployment pipeline",
       "url": "https://accessflow.io/docs/guides/deployment-approval/",
       "section": "Guides",
-      "chunks": 13,
-      "sha256": "007917ec077871b0877328a6fce5fad6348ff1941fb88a949fbe1c1c4c88dc38"
+      "chunks": 14,
+      "sha256": "809441dd994927d9d84006c4519e139c9d1df0fc2867cdcf5d3a646740704a84"
     },
     {
       "path": "website/docs/guides/first-query/index.html",
@@ -325,7 +325,7 @@
       "url": "https://accessflow.io/docs/iac/",
       "section": "Reference",
       "chunks": 9,
-      "sha256": "cc6903e7432337e42e5b705cde5f4e595168744962bea69ba4f9ec0012cc9dcd"
+      "sha256": "7301a6224db06badd17dc8f9a477a124742d6e87f9c6a2e9fbe28c204fb853e9"
     },
     {
       "path": "website/docs/index.html",
@@ -380,8 +380,8 @@
       "title": "Deployment approval governance — gate every CI/CD release",
       "url": "https://accessflow.io/features/deployment-governance/",
       "section": "Features",
-      "chunks": 10,
-      "sha256": "439a936f1a867d00f42742c82f8d4198a5cf60bbb313a6d7bbca290d45aae653"
+      "chunks": 11,
+      "sha256": "3199bcfa5fd5a84f13daf8dc741e28e5bf4985016110fa944425f4b704ac3d93"
     },
     {
       "path": "website/features/index.html",

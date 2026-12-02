@@ -32,6 +32,9 @@ report_success:
   needs: [gate_production, deploy_production]
   variables:
     AF_OUTCOME: "SUCCEEDED"
+    # Optional: wait for the post-deployment verification verdict and fail on FAILED / timeout.
+    # AF_WAIT_FOR_VERIFICATION: "true"
+    # AF_VERIFICATION_TIMEOUT: "30m"
 
 report_failure:
   stage: report

@@ -30,6 +30,8 @@ describe('CiSnippetPanel', () => {
     expect(text).toContain('pipeline-id: pipe-42');
     // The API base URL, not the SPA origin — CI posts to the backend.
     expect(text).toContain(`accessflow-url: ${apiBaseUrl().replace(/\/+$/, '')}`);
+    // The verification wait is opt-in, so it ships commented out.
+    expect(text).toContain('# wait-for-verification: true');
   });
 
   it('switches to the GitLab CI snippet', () => {
@@ -41,6 +43,7 @@ describe('CiSnippetPanel', () => {
     expect(text).toContain('.accessflow_deployment_gate');
     expect(text).toContain('AF_PIPELINE_ID: "pipe-42"');
     expect(text).not.toContain('deployment-gate@main');
+    expect(text).toContain('# AF_WAIT_FOR_VERIFICATION: "true"');
   });
 
   it('switches to the Azure Pipelines snippet', () => {
@@ -51,6 +54,7 @@ describe('CiSnippetPanel', () => {
     const text = snippetText();
     expect(text).toContain('ci-templates/azure/accessflow-deployment.yml@accessflow');
     expect(text).toContain('pipelineId: "pipe-42"');
+    expect(text).toContain('# waitForVerification: true');
   });
 
   it('switches to the curl snippet targeting the deployment-requests endpoint', () => {
@@ -62,5 +66,6 @@ describe('CiSnippetPanel', () => {
     expect(text).toContain(`${apiBaseUrl().replace(/\/+$/, '')}/api/v1/deployment-requests`);
     expect(text).toContain('"pipeline_id": "pipe-42"');
     expect(text).toContain('/api/v1/deployment-gate?request_id=');
+    expect(text).toContain('post-deployment verification');
   });
 });

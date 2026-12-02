@@ -7,7 +7,9 @@ description: >-
   explicit `outcome` (e.g. ROLLED_BACK) to override the mapping. A request the gate never
   released is skipped without failing the step; reporting an outcome that conflicts with one
   already recorded fails. A rate-limited report (HTTP 429) is retried honouring Retry-After
-  until retry-timeout elapses.
+  until retry-timeout elapses. Set wait-for-verification to keep the step running after a
+  SUCCEEDED report until the environment's post-deployment verification finishes — PASSED or
+  SKIPPED succeeds, FAILED or the verification-timeout elapsing fails the step. Off by default.
 author: AccessFlow
 branding:
   icon: flag
@@ -40,11 +42,33 @@ inputs:
       Retry-After header — e.g. 90, 45s, 2m. Other failures are never retried.
     required: false
     default: "2m"
+  wait-for-verification:
+    description: >-
+      After a SUCCEEDED report, poll the deployment gate until the environment's post-deployment
+      verification is PASSED or SKIPPED (step succeeds) or FAILED (step fails). Fail-closed: a gate
+      404, any non-retryable error or the verification-timeout elapsing fails the step; 5xx,
+      network errors and 429s are retried. FAILED / ROLLED_BACK reports never wait.
+    required: false
+    default: "false"
+  verification-timeout:
+    description: "How long to wait for the verification verdict when wait-for-verification is true — e.g. 30m, 1h. Set it longer than the environment's verification window plus one sample interval and a minute, or a healthy deploy times out while still RUNNING."
+    required: false
+    default: "30m"
+  poll-interval:
+    description: "How often to poll the gate while waiting for the verification verdict."
+    required: false
+    default: "15s"
 
 outputs:
   status:
     description: "The request status after reporting (FAILED outcomes flip EXECUTED to FAILED)."
     value: ${{ steps.outcome.outputs.status }}
+  verification-status:
+    description: >-
+      The post-deployment verification verdict (PASSED / SKIPPED / FAILED), or the last status
+      seen (PENDING / RUNNING) when the wait timed out or the gate answered an error. Set only
+      when wait-for-verification is true and the reported outcome was SUCCEEDED.
+    value: ${{ steps.outcome.outputs.verification-status }}
 
 runs:
   using: composite
@@ -59,4 +83,7 @@ runs:
         AF_OUTCOME: ${{ inputs.outcome }}
         AF_DETAIL: ${{ inputs.detail }}
         AF_RETRY_TIMEOUT: ${{ inputs.retry-timeout }}
+        AF_WAIT_FOR_VERIFICATION: ${{ inputs.wait-for-verification }}
+        AF_VERIFICATION_TIMEOUT: ${{ inputs.verification-timeout }}
+        AF_POLL_INTERVAL: ${{ inputs.poll-interval }}
       run: ${{ github.action_path }}/deployment-outcome.sh
