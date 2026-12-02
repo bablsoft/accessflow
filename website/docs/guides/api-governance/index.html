@@ -64,7 +64,7 @@
       "inLanguage": "en",
       "articleSection": "Guides",
       "datePublished": "2026-09-01",
-      "dateModified": "2026-11-10",
+      "dateModified": "2026-12-01",
       "url": "https://accessflow.io/docs/guides/api-governance/",
       "mainEntityOfPage": "https://accessflow.io/docs/guides/api-governance/",
       "image": "https://accessflow.io/og-image.png",
@@ -280,7 +280,7 @@
           </nav>
           <span class="eyebrow">Guides</span>
           <h1>Govern an outbound API call.</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-11-10">10 November 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-12-01">1 December 2026</time></p>
         </header>
 
 <section class="docs-section">
@@ -348,7 +348,10 @@
           <p>
             <strong>Default headers</strong> are merged into every governed call, which is a tidy
             place for a version header or a tenant id. <strong>Timeout</strong> and <strong>Max
-            response bytes</strong> bound what a single call can cost you.
+            response bytes</strong> bound what a single call can cost you; after creating the
+            connector, its <em>Limits &amp; budget</em> tab bounds how often it can be called and
+            tracks what the calls cost (see <a href="#guide-api-limits">capping how often
+            an API is called</a>).
           </p>
           <p>
             Use <strong>Test connection</strong> before going further. It checks the API is

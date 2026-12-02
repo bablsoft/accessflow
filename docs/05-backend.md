@@ -3575,6 +3575,15 @@ Immediately before each `AiAnalyzerStrategy` call — in `analyzePreview`, in `a
 
 On violation the limiter throws `AiRateLimitExceededException` / `AiBudgetExceededException` (both extend `AiAnalysisException`). On the synchronous preview / text-to-SQL paths these propagate to `AiAnalysisExceptionHandler`, which maps them to **HTTP 429** (`AI_RATE_LIMIT_EXCEEDED` — carrying `limit` + `retryAfterSeconds` — and `AI_BUDGET_EXCEEDED`). On the async submitted-query path the listener catches them and records a sentinel `CRITICAL` analysis row (`summary = "AI rate limit exceeded"` / `"AI budget exhausted"`, `failed = true`) so review still proceeds with a missing-AI-signal surface. The admin connectivity-test path (`POST /admin/ai-configs/{id}/test`) is intentionally **not** rate-limited.
 
+A Redis failure in the per-minute counter fails **closed**: `DefaultAiRateLimiter` refuses the AI
+call. The service-account
+limiter (#873, below) and the API connector limiter (`ApiConnectorRateLimiter`, #972) deliberately
+do the opposite and **fail open**, because each guards a resource
+rather than authorization, and failing closed would halt every agent or every governed API call at
+once. The connector's monthly budget also differs from the AI token budget: it is per connector,
+counts an admin-declared price rather than provider tokens, and never blocks — see
+[docs/17 §10](17-api-governance.md#10-rate-limits-quotas--call-budgets-epic-970).
+
 ### System Prompt Template
 
 ```
@@ -5138,16 +5147,10 @@ fail-safe) → routing (`api_routing_policies`) + human review (`ApiReviewServic
 forbidden, via `ApiReviewStateMachine`) → guarded execution (`ApiExecutionService`: connector-auth
 injection, response cap = min(per-connector `max_response_bytes`, system `max-response-bytes`
 ceiling), **dynamic-variable resolution + substitution** (AF-613, below), recursive dot-path response
-masking via `ColumnMasker`, immutable masked snapshot stored in full for download — all of it behind a
-connector rate-limit pre-check that runs first, before any upstream call: `ApiConnectorRateLimiter`, a Redis
-token bucket + UTC daily counter in one Lua script, fail-open on Redis loss, break-glass exempt; a throttled
-request stays `APPROVED` with `throttled_until` and the sync execute answers
-`429 API_CONNECTOR_QUOTA_EXCEEDED`, #972; every outcome then accrues through
-`DefaultApiConnectorUsageService.accrue` into the `api_connector_usage_daily` rollup in the same
-transaction, stamping `cost_micros`, and the month-to-date budget percentage feeds the
-`budgetExhausted` / `minBudgetUsedPercent` routing conditions and a once-a-month
-`API_CONNECTOR_BUDGET_EXCEEDED` notification — never an execution block, #973). Break-glass (`EMERGENCY_ACCESS` + `can_break_glass`), scheduled execution
-(`ApiRequestRunJob`), review timeout (`ApiRequestTimeoutJob`), and text-to-API
+masking via `ColumnMasker`, immutable masked snapshot stored in full for download — all of it behind
+the connector rate-limit pre-check described below). Break-glass (`EMERGENCY_ACCESS` + `can_break_glass`), scheduled execution
+(`ApiRequestRunJob`, which on the same tick also retries throttled requests whose `throttled_until`
+has passed, trigger `quota_retry`), review timeout (`ApiRequestTimeoutJob`), and text-to-API
 (`ApiCallAnalyzer.generateApiCall`, schema connectors only) all mirror the query path. **Replay**
 (`DefaultApiRequestReplayService`, #886) re-submits a terminal request through the same `submit` path
 as a new request — submitter-only, re-checked against the current permission, catalog and overridable
@@ -5158,6 +5161,31 @@ operation structurally (JSON / XML), picking the previous run at read time; see
 **execution** is the one piece not yet wired (REST/SOAP/GraphQL execute over the JDK HTTP client).
 Cross-module references are bare UUIDs (like `access`); `apigov.api` is JDK + project types only.
 Full design: [docs/17-api-governance.md](17-api-governance.md).
+
+**Connector rate limits, cost and budget (epic #970).** Three controls, each at a different point
+of the pipeline. (1) **Rate limit, at execution** — `ApiExecutionService` asks
+`ApiConnectorRateLimiter` before any upstream call, on the synchronous, job and inline (request-group)
+paths alike; break-glass skips it. The limiter is one atomic Lua script over a token bucket
+(`calls_per_minute`, keys `accessflow:apigov:ratelimit:{<connectorId>}:…`), a UTC-day counter
+(`calls_per_day`) and, under `per_user_share_percent`, a per-submitter slice of both; tokens are
+consumed only when every key allows, and a connector with no limit never touches Redis. It **fails
+open** on `DataAccessException` (allows the call, `WARN` throttled to once a minute). A refusal leaves
+the request `APPROVED` with `throttled_until` / `throttle_count` set (the transaction does not roll
+back on `ApiConnectorQuotaExceededException`), writes `API_QUOTA_EXCEEDED` on the first deferral only,
+and answers `429 API_CONNECTOR_QUOTA_EXCEEDED`; `ApiRequestRunJob` retries it once `throttled_until`
+passes (`findThrottledDueIds`, served by `idx_api_requests_throttled`). A throttled inline member is a
+failed member. (2) **Cost, after the call** — every outcome is passed to
+`DefaultApiConnectorUsageService.accrue` with a `units` count (always 1), which upserts the
+`api_connector_usage_daily` row for connector × user × UTC day in the execution transaction and stamps
+`cost_micros`; executed and failed calls are priced, throttled attempts only counted. Day and month
+boundaries come from the injected `Clock` in UTC. (3) **Budget, at routing** — the month-to-date
+spend as a percentage of `monthly_budget_micros` (`budgetUsedPercent`) is read by
+`ApiReviewStateMachine` and the decision-trace simulator, and the `ApiRoutingPolicyEngine` conditions
+`budgetExhausted` / `minBudgetUsedPercent` match on it. When spend first reaches the budget,
+`markBudgetExceededNotified` (a conditional `UPDATE` of `budget_exceeded_notified_month`) lets exactly
+one caller publish `ApiConnectorBudgetExceededEvent` per UTC month, delivered as
+`API_CONNECTOR_BUDGET_EXCEEDED`. The budget never blocks execution. No job or property was added. See
+[docs/17 §10](17-api-governance.md#10-rate-limits-quotas--call-budgets-epic-970).
 
 **Operation import filter (AF-614).** Real-world OpenAPI documents carry operations nobody should
 reach through AccessFlow (`/internal/**`, `/actuator/**`, deprecated or admin-only surfaces). An

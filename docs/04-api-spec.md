@@ -8772,7 +8772,7 @@ never a silent mutation of the query under review.
 | `404` | Not Found |
 | `409` | Conflict — e.g. duplicate datasource name |
 | `422` | Unprocessable Entity — SQL parse error, query execution failure, datasource unavailable |
-| `429` | Too Many Requests — `SERVICE_ACCOUNT_RATE_LIMIT_EXCEEDED` on an API-key request over its per-identity window (honour `Retry-After`), or a feature-specific limit such as `AI_RATE_LIMIT_EXCEEDED` |
+| `429` | Too Many Requests — `SERVICE_ACCOUNT_RATE_LIMIT_EXCEEDED` on an API-key request over its per-identity window (honour `Retry-After`), or a feature-specific limit such as `AI_RATE_LIMIT_EXCEEDED`, or `API_CONNECTOR_QUOTA_EXCEEDED` when an API connector's rate limit defers an execution (no `Retry-After`: the request is already queued and retries on its own) |
 | `500` | Internal Server Error |
 | `503` | Service Unavailable — connection pool initialization failed |
 | `504` | Gateway Timeout — query exceeded `accessflow.proxy.execution.statement-timeout` |
@@ -8785,93 +8785,103 @@ foundation and the governed-call pipeline built on it: `/api/v1/api-requests/**`
 routing → review → execute, text-to-API, break-glass, replay of a finished request (#886) and the
 structural diff of two stored responses (#887). Design: [docs/17-api-governance.md](17-api-governance.md).
 
+Request and response bodies are snake_case on the wire, like every body in this spec. The extra
+properties an error `ProblemDetail` carries (`limitKind`, `retryAfterSeconds`, `maxDays`, …) are
+camelCase.
+
 ### Connectors
 
 | Method | Path | Description |
 |--------|------|-------------|
 | `GET` | `/api-connectors` | List connectors. Admins see all org connectors; other roles see only connectors they hold an active permission on. Paginated. |
-| `GET` | `/api-connectors/{id}` | Get one connector (admin: any; others: must be granted). Secrets never returned — only `authMethod` + `hasCredentials`. |
+| `GET` | `/api-connectors/{id}` | Get one connector (admin: any; others: must be granted). Secrets never returned — only `auth_method` + `has_credentials`. |
 | `POST` | `/api-connectors` | **Admin.** Create a connector (`201`). Auth secret (if any) is AES-256-GCM encrypted at rest. |
 | `PUT` | `/api-connectors/{id}` | **Admin.** Update a connector. Omitting `credentials` leaves the stored secret unchanged. |
 | `DELETE` | `/api-connectors/{id}` | **Admin.** Delete a connector (`204`), cascading its schemas and permissions. |
 | `POST` | `/api-connectors/{id}/test` | **Admin.** Probe connectivity to the base URL (HTTP for REST/SOAP/GraphQL, TCP for gRPC). For `OAUTH2_CLIENT_CREDENTIALS` connectors it also performs a live token fetch and reports a misconfiguration. Ad hoc only — it never writes health history or touches the scheduled failure streak (#894). |
-| `GET` | `/api-connectors/{id}/health` | **Admin** (`API_CONNECTOR_MANAGE` — probe messages can name internal hosts). Scheduled health of the connector (#894): `{ status, lastProbeAt, consecutiveFailures, healthCheckIntervalMinutes, recentChecks[] }`, where `recentChecks` holds the 20 newest scheduled probes, newest first, each `{ checkedAt, success, message, durationMs }`. `404 API_CONNECTOR_NOT_FOUND` for a connector outside the caller's organization. |
-| `GET` | `/api-connectors/{id}/usage` | Usage and spend of a connector (#973). Query: optional `from` / `to` — ISO dates, UTC, inclusive; default the current UTC month up to today; at most **92** days, and `from` must not be after `to`, otherwise **`422 API_USAGE_RANGE_INVALID`** (body property `maxDays`). Response `{ connectorId, monthStart, monthToDateSpendMicros, monthlyBudgetMicros, budgetUsedPercent, costPerCallMicros, days[] }`, each day `{ date, calls, failedCalls, throttledCalls, spendMicros }` — **every** date in the range, zeros included. `calls` counts every attempted upstream call (executed and failed), `failedCalls` is a subset of it, and `throttledCalls` counts rate-limit deferrals — one per refused attempt, so a request re-throttled on retry counts each time — and is not in `calls`. Same visibility as `GET /api-connectors/{id}`: an admin (`QUERY_ADMIN`, as for `GET /api-connectors/{id}`) reads the whole connector; a granted user reads only **their own** daily rows; an ungranted user gets `404 API_CONNECTOR_NOT_FOUND`, never a 403. `monthToDateSpendMicros` and `budgetUsedPercent` (floored, may exceed 100; `null` when the connector has no budget or no price) are connector-wide for every caller, because the budget is. Spend is micros of one unlabelled accounting unit. Read-only: a budget never blocks an execution. |
+| `GET` | `/api-connectors/{id}/health` | **Admin** (`API_CONNECTOR_MANAGE` — probe messages can name internal hosts). Scheduled health of the connector (#894): `{ status, last_probe_at, consecutive_failures, health_check_interval_minutes, recent_checks[] }`, where `recent_checks` holds the 20 newest scheduled probes, newest first, each `{ checked_at, success, message, duration_ms }`. `404 API_CONNECTOR_NOT_FOUND` for a connector outside the caller's organization. |
+| `GET` | `/api-connectors/{id}/usage` | Usage and spend of a connector (#973). Query: optional `from` / `to` — ISO dates, UTC, inclusive; default the current UTC month up to today; at most **92** days, and `from` must not be after `to`, otherwise **`422 API_USAGE_RANGE_INVALID`** (problem property `maxDays`). Response `{ connector_id, month_start, month_to_date_spend_micros, monthly_budget_micros, budget_used_percent, cost_per_call_micros, days[] }`, each day `{ date, calls, failed_calls, throttled_calls, spend_micros }` — **every** date in the range, zeros included. `calls` counts every attempted upstream call (executed and failed), `failed_calls` is a subset of it (no HTTP response — a transport, auth or configuration failure; an upstream `4xx` / `5xx` counts as executed), and `throttled_calls` counts rate-limit deferrals — one per refused attempt, so a request re-throttled on retry counts each time — and is not in `calls`. Same visibility as `GET /api-connectors/{id}`: an admin (`QUERY_ADMIN`, as for `GET /api-connectors/{id}`) reads the whole connector; a granted user reads only **their own** daily rows; an ungranted user gets `404 API_CONNECTOR_NOT_FOUND`, never a 403. `month_to_date_spend_micros` and `budget_used_percent` (floored, may exceed 100; `null` when the connector has no budget or no price) are connector-wide for every caller, because the budget is. Spend is micros of one unlabelled accounting unit. Read-only: a budget never blocks an execution. |
 
 `CreateApiConnectorRequest` fields: `name` (3–255, required), `protocol`
-(`REST`/`SOAP`/`GRAPHQL`/`GRPC`, required), `baseUrl` (≤2048, required), `defaultHeaders` (map),
-`traceHeaderMapping` (map — header keys carrying the W3C trace context, #517; default
-`{"traceparent":"traceparent","tracestate":"tracestate"}`), `timeoutMs` (≥1), `tlsVerify`,
-`authMethod`
-(`NONE`/`API_KEY`/`BEARER_TOKEN`/`BASIC`/`OAUTH2_CLIENT_CREDENTIALS`/`CUSTOM_HEADER`/`MTLS`),
-`credentials` (map, write-only), `reviewPlanId`, `aiAnalysisEnabled`, `aiConfigId`,
-`textToApiEnabled`, `requireReviewReads`, `requireReviewWrites`, `maxResponseBytes` (≥1),
-`healthCheckIntervalMinutes` (≥1, optional — see **Connector health** below). The read view also
-returns `defaultHeaders` + `traceHeaderMapping`.
+(`REST`/`SOAP`/`GRAPHQL`/`GRPC`, required), `base_url` (≤2048, required), `default_headers` (map),
+`trace_header_mapping` (map — header keys carrying the W3C trace context, #517; default
+`{"traceparent":"traceparent","tracestate":"tracestate"}`), `timeout_ms` (≥1), `tls_verify`,
+`auth_method` (`NONE`/`API_KEY`/`BEARER_TOKEN`/`BASIC`/`OAUTH2_CLIENT_CREDENTIALS`/`CUSTOM_HEADER`/`MTLS`),
+`credentials` (map, write-only), `review_plan_id`, `ai_analysis_enabled`, `ai_config_id`,
+`text_to_api_enabled`, `require_review_reads`, `require_review_writes`, `max_response_bytes` (≥1),
+`health_check_interval_minutes` (≥1, optional — see **Connector health** below),
+`calls_per_minute`, `calls_per_day`, `per_user_share_percent` (≤100), `cost_per_call_micros`,
+`monthly_budget_micros` (each ≥0, optional — see **Rate limits and budgets** below). The read view
+also returns `default_headers` + `trace_header_mapping`.
 
-**Review plan assignment (AF-579).** `reviewPlanId` must reference a review plan belonging to the
+**Review plan assignment (AF-579).** `review_plan_id` must reference a review plan belonging to the
 caller's organization — a non-existent or cross-org id is rejected with `404 REVIEW_PLAN_NOT_FOUND`
 (on both create and update). The assigned plan's `min_approvals_required` governs API requests
 routed to review on this connector; without a plan the default is a single approval. On update,
-`reviewPlanId = null` (or omitted) leaves the assignment unchanged; pass `clearReviewPlan: true` to
-unassign the plan (persists `review_plan_id = NULL`) — the flag wins over any `reviewPlanId` sent in
+`review_plan_id = null` (or omitted) leaves the assignment unchanged; pass `clear_review_plan: true` to
+unassign the plan (persists `review_plan_id = NULL`) — the flag wins over any `review_plan_id` sent in
 the same request.
 
-**Outbound OAuth2 token sourcing (#506).** When `authMethod = OAUTH2_CLIENT_CREDENTIALS`, the
-create/update requests also accept (no new endpoints): `oauth2TokenUri` (≤2048), `oauth2ClientId`
-(≤512), `oauth2ClientSecret` (≤1024, **write-only**), `oauth2Scopes` (≤1024), `oauth2Audience`
-(≤512), `oauth2RefreshToken` (≤4096, **write-only**), `oauth2Username` (≤255), `oauth2Password`
-(≤1024, **write-only**), `oauth2GrantType` (`CLIENT_CREDENTIALS`/`REFRESH_TOKEN`/`PASSWORD`, default
-`CLIENT_CREDENTIALS`), `oauth2ClientAuth` (`CLIENT_SECRET_BASIC`/`CLIENT_SECRET_POST`, default
-`CLIENT_SECRET_BASIC`). On update, omitting a `*Secret`/`*RefreshToken`/`*Password` field leaves the
+**Outbound OAuth2 token sourcing (#506).** When `auth_method = OAUTH2_CLIENT_CREDENTIALS`, the
+create/update requests also accept (no new endpoints): `oauth2_token_uri` (≤2048), `oauth2_client_id`
+(≤512), `oauth2_client_secret` (≤1024, **write-only**), `oauth2_scopes` (≤1024), `oauth2_audience`
+(≤512), `oauth2_refresh_token` (≤4096, **write-only**), `oauth2_username` (≤255), `oauth2_password`
+(≤1024, **write-only**), `oauth2_grant_type` (`CLIENT_CREDENTIALS`/`REFRESH_TOKEN`/`PASSWORD`, default
+`CLIENT_CREDENTIALS`), `oauth2_client_auth` (`CLIENT_SECRET_BASIC`/`CLIENT_SECRET_POST`, default
+`CLIENT_SECRET_BASIC`). On update, omitting a `*_secret`/`*_refresh_token`/`*_password` field leaves the
 stored value unchanged. The read view returns the non-secret config plus the booleans
-`oauth2ClientSecretConfigured`, `oauth2RefreshTokenConfigured`, `oauth2PasswordConfigured` — the
+`oauth2_client_secret_configured`, `oauth2_refresh_token_configured`, `oauth2_password_configured` — the
 secrets themselves are never returned.
 
 **Connector health (#891, #894).** The connector read view also returns
-`healthCheckIntervalMinutes` (`null` = not monitored), `lastProbeStatus`
-(`UNKNOWN`/`HEALTHY`/`UNHEALTHY`, `UNKNOWN` until a probe has run) and `lastProbeAt`. Create and
-update accept `healthCheckIntervalMinutes` (≥ 1 minute; `0` or less is `400`) to opt the connector
+`health_check_interval_minutes` (`null` = not monitored), `last_probe_status`
+(`UNKNOWN`/`HEALTHY`/`UNHEALTHY`, `UNKNOWN` until a probe has run) and `last_probe_at`. Create and
+update accept `health_check_interval_minutes` (≥ 1 minute; `0` or less is `400`) to opt the connector
 into the scheduled probe. On update it follows the null-means-unchanged rule, so turning monitoring
-off is `clearHealthCheck: true`. That flag wins over any `healthCheckIntervalMinutes` sent in the
-same request, and it also resets `lastProbeStatus` to `UNKNOWN`, `lastProbeAt` to `null` and the
-failure streak to `0`. `lastProbeStatus`, `lastProbeAt` and the failure streak are written only by
+off is `clear_health_check: true`. That flag wins over any `health_check_interval_minutes` sent in the
+same request, and it also resets `last_probe_status` to `UNKNOWN`, `last_probe_at` to `null` and the
+failure streak to `0`. `last_probe_status`, `last_probe_at` and the failure streak are written only by
 the scheduled probe — a connector update never changes them.
 
 **Rate limits and budgets (#971, epic #970).** Create, update and the read view carry five optional
-fields: `callsPerMinute`, `callsPerDay`, `perUserSharePercent`, `costPerCallMicros` and
-`monthlyBudgetMicros` — cost is an integer number of micros of one unlabelled accounting unit, with
+fields: `calls_per_minute`, `calls_per_day`, `per_user_share_percent`, `cost_per_call_micros` and
+`monthly_budget_micros` — cost is an integer number of micros of one unlabelled accounting unit, with
 no currency. A field absent from the read view (responses omit nulls) means unlimited. Each field is
-`≥ 0` on the wire and the share is at most `100` (a negative value, or a share above `100`, is `400`). On create, `0` or an omitted field stores no limit; on
-update, an omitted field is unchanged and `0` clears the limit — there is no `clear*` flag. The
-limits are stored but not yet enforced (#972 / #973).
+`≥ 0` and the share is at most `100` (a negative value, or a share above `100`, is `400`). On
+create, `0` or an omitted field stores no limit; on update, an omitted field is unchanged and `0`
+clears the limit — there is no `clear_*` flag. A price
+of `0` is stored as no price, so the connector contributes no spend and has no budget percentage. The
+rate limits are enforced when an approved request executes (`429 API_CONNECTOR_QUOTA_EXCEEDED` on
+`POST /api-requests/{id}/execute`, #972); the price and budget feed `GET /api-connectors/{id}/usage`
+and the budget routing conditions, and **a budget never blocks a call** (#973). See
+[docs/17 §10](17-api-governance.md#10-rate-limits-quotas--call-budgets-epic-970).
 
 ### Schemas & operations
 
 | Method | Path | Description |
 |--------|------|-------------|
-| `POST` | `/api-connectors/{id}/schemas` | **Admin.** Upload + parse a schema (`schemaType` ∈ `OPENAPI`/`WSDL`/`GRAPHQL_SDL`/`GRPC_PROTO`/`POSTMAN_COLLECTION`). Three ingestion modes (#517): paste `rawContent`, upload a file (frontend reads it into `rawContent`), or set `sourceUrl` (server fetches it, http(s), bounded size/timeout — `422 API_SCHEMA_FETCH_ERROR` on failure). Parses immediately into a normalized operation catalog; `422 API_SCHEMA_PARSE_ERROR` on parse failure. Optional `filter` object (AF-614) narrows the governed catalog at import — see **Operation import filter** below. Optional `refreshIntervalMinutes` (≥ 1, #893) opts a `sourceUrl` schema into the scheduled refresh; sending it without a `sourceUrl` is `422 API_SCHEMA_NOT_REFRESHABLE`. At least one of `rawContent` / `sourceUrl` is required (`400` otherwise). See **Postman collection import** below for the `POSTMAN_COLLECTION` specifics (#612). |
-| `POST` | `/api-connectors/{id}/schemas/preview` | **Admin** (AF-614). Dry-runs the same body's `filter` against the parsed document **without persisting**. Returns `{ totalCount, keptCount, excluded[] }` so the admin sees what a pattern drops before committing. |
-| `GET` | `/api-connectors/{id}/schemas` | List a connector's uploaded schemas (raw content not echoed). Each row carries `operationCount` (post-filter), `totalOperationCount` (pre-filter), `operationFilter` (null when unset), `detectedAuthMethod` (the auth type the document itself declared — Postman collections carry one; `null` for every other schema type), and the read-only refresh fields (#891) `refreshIntervalMinutes` (`null` = never refreshed), `currentRevisionId`, `lastRefreshAt`, `lastRefreshError` (#893 — see **Schema refresh & drift** below). |
-| `PUT` | `/api-connectors/{id}/schemas/{schemaId}/filter` | **Admin** (AF-614). Replaces a schema's operation filter **without re-uploading the document** and recomputes `operationCount` from the stored full catalog. Body is the filter object. |
+| `POST` | `/api-connectors/{id}/schemas` | **Admin.** Upload + parse a schema (`schema_type` ∈ `OPENAPI`/`WSDL`/`GRAPHQL_SDL`/`GRPC_PROTO`/`POSTMAN_COLLECTION`). Three ingestion modes (#517): paste `raw_content`, upload a file (frontend reads it into `raw_content`), or set `source_url` (server fetches it, http(s), bounded size/timeout — `422 API_SCHEMA_FETCH_ERROR` on failure). Parses immediately into a normalized operation catalog; `422 API_SCHEMA_PARSE_ERROR` on parse failure. Optional `filter` object (AF-614) narrows the governed catalog at import — see **Operation import filter** below. Optional `refresh_interval_minutes` (≥ 1, #893) opts a `source_url` schema into the scheduled refresh; sending it without a `source_url` is `422 API_SCHEMA_NOT_REFRESHABLE`. At least one of `raw_content` / `source_url` is required (`400` otherwise). See **Postman collection import** below for the `POSTMAN_COLLECTION` specifics (#612). |
+| `POST` | `/api-connectors/{id}/schemas/preview` | **Admin** (AF-614). Dry-runs the same body's `filter` against the parsed document **without persisting**. Returns `{ total_count, kept_count, excluded[] }` so the admin sees what a pattern drops before committing. |
+| `GET` | `/api-connectors/{id}/schemas` | List a connector's uploaded schemas (raw content not echoed). Each row carries `operation_count` (post-filter), `total_operation_count` (pre-filter), `operation_filter` (null when unset), `detected_auth_method` (the auth type the document itself declared — Postman collections carry one; `null` for every other schema type), and the read-only refresh fields (#891) `refresh_interval_minutes` (`null` = never refreshed), `current_revision_id`, `last_refresh_at`, `last_refresh_error` (#893 — see **Schema refresh & drift** below). |
+| `PUT` | `/api-connectors/{id}/schemas/{schemaId}/filter` | **Admin** (AF-614). Replaces a schema's operation filter **without re-uploading the document** and recomputes `operation_count` from the stored full catalog. Body is the filter object. |
 | `DELETE` | `/api-connectors/{id}/schemas/{schemaId}` | **Admin.** Delete a schema (`204`). |
-| `GET` | `/api-connectors/{id}/operations` | The **governed** operation catalog from the connector's latest schema (post-filter) — `operationId`, `verb`, `path`, `summary`, `write` (read/write classification), plus `tags` / `deprecated` (OpenAPI-only, null elsewhere). Filtered-out operations are unreachable here, and therefore also from `/api-editor`, text-to-API, and the `allowedOperations` grant picker. |
-| `POST` | `/api-connectors/{id}/schemas/{schemaId}/refresh` | **Admin** (#893). Re-fetches the schema's `sourceUrl` now and records drift — never changes the governed catalog. `200` with `{ revisionId, findingCount, unchanged }` (`revisionId` is `null` and `unchanged` is `true` when the fetched catalog equals the current catalog, or matches a known revision with nothing new to report — it still has an open finding, or an admin dismissed every finding it would raise). `422 API_SCHEMA_NOT_REFRESHABLE` when the schema has no `sourceUrl`; `422 API_SCHEMA_FETCH_ERROR` / `API_SCHEMA_PARSE_ERROR` when the upstream cannot be read — the failure is also stored on `lastRefreshError`, and produces no revision and no finding. |
-| `PUT` | `/api-connectors/{id}/schemas/{schemaId}/refresh-policy` | **Admin** (#893). Body `{ refreshIntervalMinutes }` (≥ 1; `null` disables the scheduled refresh). `200` with the schema view. `422 API_SCHEMA_NOT_REFRESHABLE` when the schema has no `sourceUrl`. Audited as `API_SCHEMA_UPLOADED` with `action=refresh_policy_updated`. |
-| `GET` | `/api-connectors/{id}/schemas/{schemaId}/revisions` | **Admin** (#893). The schema's fetched revisions, newest first: `id`, `schemaId`, `contentHash`, `operationCount` (full catalog), `fetchedAt`, `lastSeenAt`, `acceptedAt`, `acceptedBy`. Raw content is not echoed. |
-| `POST` | `/api-connectors/{id}/schemas/{schemaId}/revisions/{revisionId}/accept` | **Admin** (#893). The **only** way a fetched revision becomes the governed catalog: overwrites the schema row in place (same schema id, operation filter kept, `operationCount` recomputed through it), stamps `currentRevisionId`, and marks every `OPEN` finding of the schema `ACCEPTED`. `200` with the updated schema view. `404 API_SCHEMA_REVISION_NOT_FOUND` when the revision is unknown or belongs to another schema; `409 API_SCHEMA_REVISION_ALREADY_ACCEPTED` when the revision already **is** the governed catalog (an earlier revision may be accepted again, e.g. after an upstream rollback). Audited `API_SCHEMA_REVISION_ACCEPTED`. |
-| `GET` | `/api-connectors/{id}/drift-findings` | **Admin** (#893). Drift findings across every schema of the connector, newest first; optional `?status=OPEN\|ACCEPTED\|DISMISSED`. Each finding: `id`, `schemaId`, `revisionId`, `kind` (`OPERATION_ADDED`/`OPERATION_REMOVED`/`SHAPE_CHANGED`/`DEPRECATED`/`CLASSIFICATION_FLIPPED`), `operationId`, `before` / `after` (the operation on each side, `null` where absent), `affectedGrantCount` and `affectedUserGrantIds` / `affectedGroupGrantIds` (`OPERATION_REMOVED` only: the user and group grants whose `allowedOperations` names the removed id — read-only, never modified), `status`, `createdAt`, `resolvedAt`, `resolvedBy`. |
-| `POST` | `/api-connectors/{id}/drift-findings/{findingId}/dismiss` | **Admin** (#893). Marks an `OPEN` finding `DISMISSED` (`204`; a finding that is no longer `OPEN` is left as is) and records the caller as `resolvedBy`. The dismissal sticks: a later refresh that sees the same revision again does not raise the same kind of finding on the same operation until a revision is accepted (#1309). `404 API_SCHEMA_DRIFT_FINDING_NOT_FOUND`. Audited `API_SCHEMA_DRIFT_DISMISSED` only when the finding was still `OPEN`. |
+| `GET` | `/api-connectors/{id}/operations` | The **governed** operation catalog from the connector's latest schema (post-filter) — `operation_id`, `verb`, `path`, `summary`, `write` (read/write classification), plus `tags` / `deprecated` (OpenAPI-only, null elsewhere). Filtered-out operations are unreachable here, and therefore also from `/api-editor`, text-to-API, and the `allowed_operations` grant picker. |
+| `POST` | `/api-connectors/{id}/schemas/{schemaId}/refresh` | **Admin** (#893). Re-fetches the schema's `source_url` now and records drift — never changes the governed catalog. `200` with `{ revision_id, finding_count, unchanged }` (`revision_id` is `null` and `unchanged` is `true` when the fetched catalog equals the current catalog, or matches a known revision with nothing new to report — it still has an open finding, or an admin dismissed every finding it would raise). `422 API_SCHEMA_NOT_REFRESHABLE` when the schema has no `source_url`; `422 API_SCHEMA_FETCH_ERROR` / `API_SCHEMA_PARSE_ERROR` when the upstream cannot be read — the failure is also stored on `last_refresh_error`, and produces no revision and no finding. |
+| `PUT` | `/api-connectors/{id}/schemas/{schemaId}/refresh-policy` | **Admin** (#893). Body `{ refresh_interval_minutes }` (≥ 1; `null` disables the scheduled refresh). `200` with the schema view. `422 API_SCHEMA_NOT_REFRESHABLE` when the schema has no `source_url`. Audited as `API_SCHEMA_UPLOADED` with `action=refresh_policy_updated`. |
+| `GET` | `/api-connectors/{id}/schemas/{schemaId}/revisions` | **Admin** (#893). The schema's fetched revisions, newest first: `id`, `schema_id`, `content_hash`, `operation_count` (full catalog), `fetched_at`, `last_seen_at`, `accepted_at`, `accepted_by`. Raw content is not echoed. |
+| `POST` | `/api-connectors/{id}/schemas/{schemaId}/revisions/{revisionId}/accept` | **Admin** (#893). The **only** way a fetched revision becomes the governed catalog: overwrites the schema row in place (same schema id, operation filter kept, `operation_count` recomputed through it), stamps `current_revision_id`, and marks every `OPEN` finding of the schema `ACCEPTED`. `200` with the updated schema view. `404 API_SCHEMA_REVISION_NOT_FOUND` when the revision is unknown or belongs to another schema; `409 API_SCHEMA_REVISION_ALREADY_ACCEPTED` when the revision already **is** the governed catalog (an earlier revision may be accepted again, e.g. after an upstream rollback). Audited `API_SCHEMA_REVISION_ACCEPTED`. |
+| `GET` | `/api-connectors/{id}/drift-findings` | **Admin** (#893). Drift findings across every schema of the connector, newest first; optional `?status=OPEN\|ACCEPTED\|DISMISSED`. Each finding: `id`, `schema_id`, `revision_id`, `kind` (`OPERATION_ADDED`/`OPERATION_REMOVED`/`SHAPE_CHANGED`/`DEPRECATED`/`CLASSIFICATION_FLIPPED`), `operation_id`, `before` / `after` (the operation on each side, `null` where absent), `affected_grant_count` and `affected_user_grant_ids` / `affected_group_grant_ids` (`OPERATION_REMOVED` only: the user and group grants whose `allowed_operations` names the removed id — read-only, never modified), `status`, `created_at`, `resolved_at`, `resolved_by`. |
+| `POST` | `/api-connectors/{id}/drift-findings/{findingId}/dismiss` | **Admin** (#893). Marks an `OPEN` finding `DISMISSED` (`204`; a finding that is no longer `OPEN` is left as is) and records the caller as `resolved_by`. The dismissal sticks: a later refresh that sees the same revision again does not raise the same kind of finding on the same operation until a revision is accepted (#1309). `404 API_SCHEMA_DRIFT_FINDING_NOT_FOUND`. Audited `API_SCHEMA_DRIFT_DISMISSED` only when the finding was still `OPEN`. |
 
 #### Schema refresh & drift (#893)
 
-A schema uploaded by `sourceUrl` can opt into a scheduled refresh with `refreshIntervalMinutes`.
+A schema uploaded by `source_url` can opt into a scheduled refresh with `refresh_interval_minutes`.
 `ApiSchemaRefreshJob` re-fetches each due schema (same http(s)-only, 15 s, 5 MiB bounds as upload),
-parses it, and hashes the full parsed catalog. A catalog equal to the current one stores nothing and resolves any drift finding still open (the upstream has come back). A catalog seen before reuses its revision (its `lastSeenAt` is bumped) and is diffed again unless it still has an open finding. So a steady drifted upstream is reported once, and an upstream that comes back to the governed document and drifts again is reported again each time — whether or not an admin accepted a revision in between (#1309). Findings an admin dismissed on that revision since the last accept are not raised again; findings the system closed when the upstream came back are. The schema's `lastRefreshAt` moves on every attempt, which is how to tell the job ran. A new hash is
+parses it, and hashes the full parsed catalog. A catalog equal to the current one stores nothing and resolves any drift finding still open (the upstream has come back). A catalog seen before reuses its revision (its `last_seen_at` is bumped) and is diffed again unless it still has an open finding. So a steady drifted upstream is reported once, and an upstream that comes back to the governed document and drifts again is reported again each time — whether or not an admin accepted a revision in between (#1309). Findings an admin dismissed on that revision since the last accept are not raised again; findings the system closed when the upstream came back are. The schema's `last_refresh_at` moves on every attempt, which is how to tell the job ran. A new hash is
 stored as a revision, and the schema's operation filter is applied to **both** the current catalog
 and the revision before they are diffed — so an operation the filter hides never produces a finding.
 The governed catalog, `GET /operations`, and every grant stay exactly as they were until an admin
-accepts the revision. A failed fetch or parse records `lastRefreshError` and produces nothing else:
+accepts the revision. A failed fetch or parse records `last_refresh_error` and produces nothing else:
 an upstream outage is not drift.
 
 The six #893 endpoints (refresh, refresh-policy, revisions, accept, drift-findings, dismiss) require `API_CONNECTOR_MANAGE` and are scoped to the caller's organization
@@ -8886,36 +8896,36 @@ dimension matches — exclude wins.**
 
 ```json
 {
-  "schemaType": "OPENAPI",
-  "rawContent": "openapi: 3.0.0\n...",
+  "schema_type": "OPENAPI",
+  "raw_content": "openapi: 3.0.0\n...",
   "filter": {
-    "excludePaths": ["/internal/**", "/actuator/**"],
-    "includePaths": [],
-    "excludeVerbs": ["DELETE"],
-    "excludeOperationIds": ["internal_*"],
-    "excludeTags": ["internal"],
-    "excludeDeprecated": true
+    "exclude_paths": ["/internal/**", "/actuator/**"],
+    "include_paths": [],
+    "exclude_verbs": ["DELETE"],
+    "exclude_operation_ids": ["internal_*"],
+    "exclude_tags": ["internal"],
+    "exclude_deprecated": true
   }
 }
 ```
 
-- `*Paths` / `*OperationIds` are **globs** (`*` matches any run of characters, including `/`).
-- `*Verbs` / `*Tags` are exact, case-insensitive matches.
-- `excludeDeprecated` honours the OpenAPI `deprecated: true` flag.
+- `*_paths` / `*_operation_ids` are **globs** (`*` matches any run of characters, including `/`).
+- `*_verbs` / `*_tags` are exact, case-insensitive matches.
+- `exclude_deprecated` honours the OpenAPI `deprecated: true` flag.
 - Tags and `deprecated` are OpenAPI-only; for GraphQL SDL / WSDL / gRPC proto the operation-id glob
   is the load-bearing dimension (`path` is synthesized).
 - Each list is capped at 100 entries and each pattern at 200 characters (`400` otherwise).
 - An absent or empty filter is exactly the pre-AF-614 behaviour.
 
 The document itself is always stored complete in `parsed_operations`, so the filter is re-editable
-via `PUT .../filter` without re-fetching a remote `sourceUrl`. `API_SCHEMA_UPLOADED` audit metadata
+via `PUT .../filter` without re-fetching a remote `source_url`. `API_SCHEMA_UPLOADED` audit metadata
 records the filter, `total_operation_count`, and `excluded_count` for both upload and filter edits.
 
 #### Postman collection import (#612)
 
-`schemaType=POSTMAN_COLLECTION` accepts a **Postman Collection v2.x export** (v2.0 and v2.1; a v1
+`schema_type=POSTMAN_COLLECTION` accepts a **Postman Collection v2.x export** (v2.0 and v2.1; a v1
 export is rejected `422` with a reason pointing at Postman's Collection v2.1 export). A public
-collection link is a natural `sourceUrl`.
+collection link is a natural `source_url`.
 
 | Postman v2.x | `ApiOperation` |
 |---|---|
@@ -8937,7 +8947,7 @@ collection link is a natural `sourceUrl`.
   own `base_url` is the admin's to set — an Environment export is not consumed.
 - **Auth.** The collection's declared auth *type* maps onto `ApiAuthMethod` (`apikey`→`API_KEY`,
   `bearer`/`jwt`→`BEARER_TOKEN`, `basic`→`BASIC`, `oauth2`→`OAUTH2_CLIENT_CREDENTIALS`,
-  `noauth`→`NONE`) and is surfaced as `detectedAuthMethod`. **No credential value is ever read or
+  `noauth`→`NONE`) and is surfaced as `detected_auth_method`. **No credential value is ever read or
   stored** — exports frequently contain live tokens, and the admin re-enters credentials through the
   connector's own authentication settings.
 - **`event` blocks** (arbitrary pre-request/test JavaScript) are ignored entirely: never stored,
@@ -8953,12 +8963,12 @@ collection link is a natural `sourceUrl`.
 | Method | Path | Description |
 |--------|------|-------------|
 | `GET` | `/api-connectors/{id}/permissions` | **Admin.** List per-user grants on the connector. |
-| `POST` | `/api-connectors/{id}/permissions` | **Admin.** Grant/update a user's access (`201`): `userId`, `canRead`, `canWrite`, `canBreakGlass`, `expiresAt` (JIT), `allowedOperations` (subset), `restrictedResponseFields` (dot-paths masked in responses). |
-| `PUT` | `/api-connectors/{id}/permissions/{permissionId}` | **Admin.** Update an existing grant in place (`200`): same body as `POST` **minus** `userId` (the target user is fixed by the permission id, so `createdBy`/`createdAt` provenance is preserved). `404 API_CONNECTOR_PERMISSION_NOT_FOUND` when the permission is missing or belongs to a different connector. |
+| `POST` | `/api-connectors/{id}/permissions` | **Admin.** Grant/update a user's access (`201`): `user_id`, `can_read`, `can_write`, `can_break_glass`, `expires_at` (JIT), `allowed_operations` (subset), `restricted_response_fields` (dot-paths masked in responses). |
+| `PUT` | `/api-connectors/{id}/permissions/{permissionId}` | **Admin.** Update an existing grant in place (`200`): same body as `POST` **minus** `user_id` (the target user is fixed by the permission id, so `created_by`/`created_at` provenance is preserved). `404 API_CONNECTOR_PERMISSION_NOT_FOUND` when the permission is missing or belongs to a different connector. |
 | `DELETE` | `/api-connectors/{id}/permissions/{permissionId}` | **Admin.** Revoke a grant (`204`). |
-| `GET` | `/api-connectors/{id}/permissions/groups` | **Admin.** List group-based access grants on the connector (AF-530). Each row carries `groupId`, `groupName`, `memberCount`. |
-| `POST` | `/api-connectors/{id}/permissions/groups` | **Admin.** Grant/update a user group's access (`201`, upsert by `(connector, group)`): same body as the per-user grant with `groupId` in place of `userId`. `404 USER_GROUP_NOT_FOUND` when the group is missing or in another org. Members inherit the grant; effective access is the most-permissive union of a user's direct grant and every unexpired group grant (`allowedOperations` unioned, `restrictedResponseFields` intersected). |
-| `PUT` | `/api-connectors/{id}/permissions/groups/{permissionId}` | **Admin.** Update an existing group grant in place (`200`): same body as the group `POST` **minus** `groupId` (the target group is fixed by the permission id, so `createdBy`/`createdAt` provenance is preserved). `404 API_CONNECTOR_PERMISSION_NOT_FOUND` when the permission is missing or belongs to a different connector. |
+| `GET` | `/api-connectors/{id}/permissions/groups` | **Admin.** List group-based access grants on the connector (AF-530). Each row carries `group_id`, `group_name`, `member_count`. |
+| `POST` | `/api-connectors/{id}/permissions/groups` | **Admin.** Grant/update a user group's access (`201`, upsert by `(connector, group)`): same body as the per-user grant with `group_id` in place of `user_id`. `404 USER_GROUP_NOT_FOUND` when the group is missing or in another org. Members inherit the grant; effective access is the most-permissive union of a user's direct grant and every unexpired group grant (`allowed_operations` unioned, `restricted_response_fields` intersected). |
+| `PUT` | `/api-connectors/{id}/permissions/groups/{permissionId}` | **Admin.** Update an existing group grant in place (`200`): same body as the group `POST` **minus** `group_id` (the target group is fixed by the permission id, so `created_by`/`created_at` provenance is preserved). `404 API_CONNECTOR_PERMISSION_NOT_FOUND` when the permission is missing or belongs to a different connector. |
 | `DELETE` | `/api-connectors/{id}/permissions/groups/{permissionId}` | **Admin.** Revoke a group grant (`204`). |
 
 ### Connector response masking & classification (AF-518)
@@ -8966,11 +8976,11 @@ collection link is a natural `sourceUrl`.
 | Method | Path | Description |
 |--------|------|-------------|
 | `GET` | `/api-connectors/{connectorId}/masking-policies` | **Admin.** List connector-level response-masking policies. Returns `{ content: [...] }`. |
-| `POST` | `/api-connectors/{connectorId}/masking-policies` | **Admin.** Create a masking policy (`201`): `matcherType` (`SCHEMA_FIELD`/`JSON_PATH`/`XML_PATH`/`REGEX`), `operationId` (required for `SCHEMA_FIELD`), `fieldRef`, `strategy` (`masking_strategy`), `strategyParams`, `revealToRoles`/`revealToGroupIds`/`revealToUserIds`, `enabled`. `422 ILLEGAL_API_MASKING_POLICY` on a bad matcher / params / reveal target, and on a `fieldRef` whose syntax the masker cannot evaluate (#1110): an `XML_PATH` that is not an XPath 1.0 expression selecting a node-set (e.g. `//user[`, `count(//ssn)`, a namespace prefix such as `//ns:ssn`, or a `$variable`), or a `REGEX` that `java.util.regex.Pattern` cannot compile. The `detail` names the offending expression. `SCHEMA_FIELD`/`JSON_PATH` refs are only checked for blank. |
+| `POST` | `/api-connectors/{connectorId}/masking-policies` | **Admin.** Create a masking policy (`201`): `matcher_type` (`SCHEMA_FIELD`/`JSON_PATH`/`XML_PATH`/`REGEX`), `operation_id` (required for `SCHEMA_FIELD`), `field_ref`, `strategy` (`masking_strategy`), `strategy_params`, `reveal_to_roles`/`reveal_to_group_ids`/`reveal_to_user_ids`, `enabled`. `422 ILLEGAL_API_MASKING_POLICY` on a bad matcher / params / reveal target, and on a `field_ref` whose syntax the masker cannot evaluate (#1110): an `XML_PATH` that is not an XPath 1.0 expression selecting a node-set (e.g. `//user[`, `count(//ssn)`, a namespace prefix such as `//ns:ssn`, or a `$variable`), or a `REGEX` that `java.util.regex.Pattern` cannot compile. The `detail` names the offending expression. `SCHEMA_FIELD`/`JSON_PATH` refs are only checked for blank. |
 | `PUT` | `/api-connectors/{connectorId}/masking-policies/{policyId}` | **Admin.** Update a masking policy. Same validation and `422 ILLEGAL_API_MASKING_POLICY` cases as create. |
 | `DELETE` | `/api-connectors/{connectorId}/masking-policies/{policyId}` | **Admin.** Delete a masking policy (`204`). |
 | `GET` | `/api-connectors/{connectorId}/classification-tags` | **Admin.** List data-classification tags. Returns `{ content: [...] }`. |
-| `POST` | `/api-connectors/{connectorId}/classification-tags` | **Admin.** Tag a response field (`201`): `matcherType`, `operationId`, `fieldRef`, `classifications` (≥1 of PII/PCI/PHI/GDPR/FINANCIAL/SENSITIVE), `note`, `applyMasking`. One tag per classification; `applyMasking` idempotently derives a masking policy. Returns `{ content: [...] }`. |
+| `POST` | `/api-connectors/{connectorId}/classification-tags` | **Admin.** Tag a response field (`201`): `matcher_type`, `operation_id`, `field_ref`, `classifications` (≥1 of PII/PCI/PHI/GDPR/FINANCIAL/SENSITIVE), `note`, `apply_masking`. One tag per classification; `apply_masking` idempotently derives a masking policy. Returns `{ content: [...] }`. |
 | `DELETE` | `/api-connectors/{connectorId}/classification-tags/{tagId}` | **Admin.** Remove a classification tag (`204`; keeps the derived masking policy). |
 | `GET` | `/api-connectors/{connectorId}/classification-tags/derivation-preview` | **Admin.** Preview the aggregated review posture + masking suggestions implied by the connector's tags (suggested, never auto-applied). |
 
@@ -8992,15 +9002,15 @@ re-scanned.
 
 | Method | Path | Description |
 |--------|------|-------------|
-| `GET` | `/api-connectors/{connectorId}/variables` | **Admin.** List the connector's variables in evaluation order. Returns `{ content: [...] }`. The stored secret is never returned — only `hasSecret`. |
-| `POST` | `/api-connectors/{connectorId}/variables` | **Admin.** Create a variable (`201`): `name` (`^[A-Za-z][A-Za-z0-9_]{0,63}$`, unique per connector), `kind` (`CONSTANT`/`UUID`/`TIMESTAMP`/`EPOCH_MILLIS`/`RANDOM_HEX`/`HASH`/`HMAC`/`ENCODE`), `expression?`, `algorithm?` (`HMAC_SHA256`/`HMAC_SHA512` for `HMAC`; `SHA256`/`MD5` for `HASH`), `encoding?` (`HEX`/`BASE64`/`BASE64URL` — unpadded), `secret?` (write-only, required for `HMAC`, AES-256-GCM at rest), `target?` (`header:<Name>` or `query:<name>`), `overridable?`, `description?`, `sortOrder?`. `422 ILLEGAL_API_CONNECTOR_VARIABLE` on a bad name, a field the kind forbids or requires, a malformed or duplicate target, a reference to an unknown variable, or a dependency cycle. |
-| `PUT` | `/api-connectors/{connectorId}/variables/{variableId}` | **Admin.** Update a variable. `secret` is tri-state: omit to keep the stored value, send a value to replace it, or send `clearSecret: true` to remove it. A rename is rejected while another variable references the old name. |
+| `GET` | `/api-connectors/{connectorId}/variables` | **Admin.** List the connector's variables in evaluation order. Returns `{ content: [...] }`. The stored secret is never returned — only `has_secret`. |
+| `POST` | `/api-connectors/{connectorId}/variables` | **Admin.** Create a variable (`201`): `name` (`^[A-Za-z][A-Za-z0-9_]{0,63}$`, unique per connector), `kind` (`CONSTANT`/`UUID`/`TIMESTAMP`/`EPOCH_MILLIS`/`RANDOM_HEX`/`HASH`/`HMAC`/`ENCODE`), `expression?`, `algorithm?` (`HMAC_SHA256`/`HMAC_SHA512` for `HMAC`; `SHA256`/`MD5` for `HASH`), `encoding?` (`HEX`/`BASE64`/`BASE64URL` — unpadded), `secret?` (write-only, required for `HMAC`, AES-256-GCM at rest), `target?` (`header:<Name>` or `query:<name>`), `overridable?`, `description?`, `sort_order?`. `422 ILLEGAL_API_CONNECTOR_VARIABLE` on a bad name, a field the kind forbids or requires, a malformed or duplicate target, a reference to an unknown variable, or a dependency cycle. |
+| `PUT` | `/api-connectors/{connectorId}/variables/{variableId}` | **Admin.** Update a variable. `secret` is tri-state: omit to keep the stored value, send a value to replace it, or send `clear_secret: true` to remove it. A rename is rejected while another variable references the old name. |
 | `DELETE` | `/api-connectors/{connectorId}/variables/{variableId}` | **Admin.** Delete a variable (`204`). `422` when another variable still references it. |
-| `PUT` | `/api-connectors/{connectorId}/variables/order` | **Admin.** Reassign evaluation order: `variableIds` must list the connector's complete set exactly once (`422` otherwise). Order is observable for the time- and randomness-dependent kinds. |
+| `PUT` | `/api-connectors/{connectorId}/variables/order` | **Admin.** Reassign evaluation order: `variable_ids` must list the connector's complete set exactly once (`422` otherwise). Order is observable for the time- and randomness-dependent kinds. |
 | `GET` | `/api-connectors/{id}/variables/summary` | Submitter-visible projection — `name`, `kind`, `description`, `overridable` only. Carries no expression, algorithm or secret: a submitter may reference `{{signature}}` but must never learn how it is computed. Same visibility guard as `GET /api-connectors/{id}`. |
 
 **Per-request overrides.** A variable marked `overridable` may be given a value per request via
-`variableOverrides` on the submit endpoint. Supplying any override requires `canOverrideVariables` on
+`variable_overrides` on the submit endpoint. Supplying any override requires `can_override_variables` on
 the connector grant. A secret-bearing variable can never be overridable (enforced by the service
 *and* a database CHECK constraint), and an override value is inserted as an opaque literal that is
 never itself expanded as a template. Overrides are persisted and shown to reviewers, so an approval
@@ -9010,12 +9020,12 @@ covers exactly what will execute.
 
 | Method | Path | Description |
 |--------|------|-------------|
-| `POST` | `/api-requests` | Submit a governed API call (`202`): `connectorId`, `operationId?`, `verb`, `requestPath`, `requestHeaders?`, `queryParams?` (#517), `bodyType?` (`NONE`/`RAW`/`FORM_DATA`/`FORM_URLENCODED`/`BINARY`, default `RAW`; #517), `requestContentType?` (for `RAW`), `requestBody?` (raw text or base64 for `BINARY`), `formFields?` (`[{key,type,value,filename,contentType}]` for form bodies; file parts base64), `binaryFilename?`, `variableOverrides?` (AF-613; per-request values for connector variables marked `overridable` — requires `canOverrideVariables` on the connector grant, max 32 entries, each bounded by `ACCESSFLOW_APIGOV_MAX_VARIABLE_VALUE_BYTES` and rejected if it contains CR/LF/NUL; a name outside the connector's overridable set is `422` with a uniform message so the set cannot be enumerated), `justification?`, `scheduledFor?`, `submissionReason?` (`EMERGENCY_ACCESS` = break-glass). The total encoded body is capped by `ACCESSFLOW_APIGOV_MAX_REQUEST_BODY_BYTES` (`422` when exceeded). A W3C `trace_id`/`span_id` is generated. Runs AI → routing → review. |
-| `GET` | `/api-requests` | List requests (admins see all; others their own). Paginated. Optional filters: `status`, `connector_id`, `verb`, `submitted_by` (admin-only, #517), `trace_id`, `span_id` (#517), `from`, `to` (ISO-8601 instants; `from` inclusive, `to` exclusive). The response carries `submittedByEmail`, `bodyType`, `traceId`, `spanId`, and `responseContentType`. |
-| `GET` | `/api-requests/{id}` | Get a request with its (masked) response snapshot + review decisions. Readable by the **submitter, a REVIEWER, or an ADMIN** in the org (parity with query detail / "View all query history"); anyone else gets `404`. The view also returns three read-only fields (#971): `throttledUntil` (when a rate-limited `APPROVED` request may next run; absent when not throttled), `throttleCount` and `costMicros` (the charge recorded on execution; absent when not charged). |
+| `POST` | `/api-requests` | Submit a governed API call (`202`): `connector_id`, `operation_id?`, `verb`, `request_path`, `request_headers?`, `query_params?` (#517), `body_type?` (`NONE`/`RAW`/`FORM_DATA`/`FORM_URLENCODED`/`BINARY`, default `RAW`; #517), `request_content_type?` (for `RAW`), `request_body?` (raw text or base64 for `BINARY`), `form_fields?` (`[{key,type,value,filename,content_type}]` for form bodies; file parts base64), `binary_filename?`, `variable_overrides?` (AF-613; per-request values for connector variables marked `overridable` — requires `can_override_variables` on the connector grant, max 32 entries, each bounded by `ACCESSFLOW_APIGOV_MAX_VARIABLE_VALUE_BYTES` and rejected if it contains CR/LF/NUL; a name outside the connector's overridable set is `422` with a uniform message so the set cannot be enumerated), `justification?`, `scheduled_for?`, `submission_reason?` (`EMERGENCY_ACCESS` = break-glass). The total encoded body is capped by `ACCESSFLOW_APIGOV_MAX_REQUEST_BODY_BYTES` (`422` when exceeded). A W3C `trace_id`/`span_id` is generated. Runs AI → routing → review. |
+| `GET` | `/api-requests` | List requests (admins see all; others their own). Paginated. Optional filters: `status`, `connector_id`, `verb`, `submitted_by` (admin-only, #517), `trace_id`, `span_id` (#517), `from`, `to` (ISO-8601 instants; `from` inclusive, `to` exclusive). The response carries `submitted_by_email`, `body_type`, `trace_id`, `span_id`, and `response_content_type`. |
+| `GET` | `/api-requests/{id}` | Get a request with its (masked) response snapshot + review decisions. Readable by the **submitter, a REVIEWER, or an ADMIN** in the org (parity with query detail / "View all query history"); anyone else gets `404`. The view also returns three read-only fields (#971): `throttled_until` (when a rate-limited `APPROVED` request may next run; absent when not throttled), `throttle_count` and `cost_micros` (the charge recorded on execution; absent when not charged). |
 | `GET` | `/api-requests/{id}/response` | Download the full stored (masked, size-capped) response snapshot as an attachment in its captured `Content-Type` (#517). Same access guard as the detail endpoint (submitter / REVIEWER / ADMIN); `409` if no response is stored. |
-| `POST` | `/api-requests/{id}/cancel` | Submitter cancels a pending, scheduled-and-approved, or throttled-and-approved (`throttledUntil` set, #972) request (`204`). |
-| `POST` | `/api-requests/{id}/execute` | Submitter executes an APPROVED request against the upstream target. **`429 API_CONNECTOR_QUOTA_EXCEEDED`** (#972) when the connector's `calls_per_minute` / `calls_per_day` (or the submitter's `per_user_share_percent` slice of them) is used up: the request stays `APPROVED`, `throttledUntil` is stamped and `ApiRequestRunJob` runs it automatically once the limit allows. Body properties: `limitKind` (`MINUTE`, `DAY`, `USER_MINUTE`, `USER_DAY`), `retryAfterSeconds`, `throttledUntil` (ISO-8601) and `queuedForRetry: true`. No `Retry-After` header is set, and the client should **not** re-call execute: the request is already queued, and a later call after the job has run it answers `409`. Break-glass executions are never throttled. |
+| `POST` | `/api-requests/{id}/cancel` | Submitter cancels a pending, scheduled-and-approved, or throttled-and-approved (`throttled_until` set, #972) request (`204`). |
+| `POST` | `/api-requests/{id}/execute` | Submitter executes an APPROVED request against the upstream target. **`429 API_CONNECTOR_QUOTA_EXCEEDED`** (#972) when the connector's `calls_per_minute` / `calls_per_day` (or the submitter's `per_user_share_percent` slice of them) is used up: the request stays `APPROVED`, `throttled_until` is stamped and `ApiRequestRunJob` runs it automatically once the limit allows. Problem properties: `limitKind` (`MINUTE`, `DAY`, `USER_MINUTE`, `USER_DAY`), `retryAfterSeconds`, `throttledUntil` (ISO-8601, the same instant as the request's `throttled_until`) and `queuedForRetry: true`. No `Retry-After` header is set, and the client should **not** re-call execute: the request is already queued, and a later call after the job has run it answers `409`. Break-glass executions are never throttled. |
 | `POST` | `/api-requests/analyze` | Debounced AI risk preview of a draft call. AI failures answer with the same codes as `POST /queries/analyze` (#1313): `429 AI_RATE_LIMIT_EXCEEDED` (per-minute request cap; `limit`, `retryAfterSeconds`), `429 AI_BUDGET_EXCEEDED` (monthly token budget used up), `503 AI_PROVIDER_UNAVAILABLE` (the provider call failed; the underlying message is never returned), `422 AI_RESPONSE_INVALID` (unparseable model response; `reason`) and `422 AI_GUARDRAIL_BLOCKED` (a guardrail pattern matched before the model call). |
 | `POST` | `/api-requests/generate` | Text-to-API: plain English → draft call (schema connectors with `text_to_api_enabled` only; otherwise `422 API_REQUEST_VALIDATION_ERROR`). AI failures answer with the same `429` / `503` / `422` codes as `/api-requests/analyze`. |
 | `POST` | `/api-requests/{id}/replay` | **Submitter only.** Clone a **terminal** request into a new governed submission (`202`, #886); the response adds `dropped_variable_override_count` — see below. |
@@ -10322,6 +10332,9 @@ The following codes are returned in addition to the per-endpoint codes documente
 | `API_RESPONSE_DIFF_INCOMPATIBLE` | 422 | The `against` request is not an earlier `EXECUTED` run of the same connector + operation with a stored snapshot (#887). |
 | `API_RESPONSE_DIFF_UNSUPPORTED` | 422 | A response being diffed is neither JSON nor XML, or does not parse (`contentType`, #887). |
 | `API_EXECUTION_FAILED` | 502 | The upstream API call could not be executed (`reason`). |
+| `API_CONNECTOR_QUOTA_EXCEEDED` | 429 | The connector's `calls_per_minute` / `calls_per_day`, or the submitter's `per_user_share_percent` slice of them, is used up at **execution** (#972). The request stays `APPROVED` and is already queued for an automatic retry — do not call execute again. Body: `limitKind` (`MINUTE` / `DAY` / `USER_MINUTE` / `USER_DAY`), `retryAfterSeconds`, `throttledUntil`, `queuedForRetry: true`; no `Retry-After` header. Not `QUOTA_EXCEEDED`. |
+| `API_USAGE_RANGE_INVALID` | 422 | `GET /api-connectors/{id}/usage` was given a range over 92 days, or `from` after `to` (`maxDays`, #973). |
+| `QUOTA_EXCEEDED` | 409 | An organization quota (AF-456 — datasources, users, queries per day; `quotaType`, `limit`) is exhausted when something is created or submitted. Unrelated to `API_CONNECTOR_QUOTA_EXCEEDED`, which is a connector's call rate checked when an approved API request executes. |
 | `SCIM_TOKEN_NOT_FOUND` | 404 | Unknown SCIM token id for the caller's organization (#621). |
 | `SCIM_TOKEN_NAME_CONFLICT` | 409 | A SCIM token with that name already exists in the org (#621). |
 | `DEPLOYMENT_PIPELINE_NOT_FOUND` | 404 | Unknown deployment-pipeline id, or the pipeline is in another organization (#688) — or, on the version-inventory endpoints, a pipeline the caller may not see (#742). |

@@ -1619,6 +1619,20 @@ posture as the query proxy:
   never stored. Mirrors the query masking model and is keyed on the submitter's effective grant.
 - **Response-size cap.** The executor reads at most `max_response_bytes` and flags `truncated`,
   bounding memory and exfiltration blast radius.
+- **Connector rate limits and budgets are resource controls, not a safety boundary (#972, #973).**
+  `ApiConnectorRateLimiter` **fails open**: when Redis is unreachable a governed call runs unmetered
+  and a `WARN` is logged (at most one a minute) — the service-account limiter's decision (epic #867), because
+  failing closed on a Redis blip would halt every governed call at once. Every such call is still
+  permission-checked, reviewed and audited. This is the opposite of `DefaultAiRateLimiter`, which
+  refuses the AI call (fails closed). Break-glass (`EMERGENCY_ACCESS`) bypasses the limiter entirely, though its
+  calls still count toward usage and the budget. The monthly budget is an accounting control that
+  **never blocks a call**: reaching it sends one admin notification a month and sets a routing fact,
+  and only an `AUTO_REJECT` routing policy an admin seeds on `budgetExhausted` turns it into a
+  rejection — of new submissions only. Do not read either as a guarantee that an upstream is never
+  called more often, or more expensively, than configured. Usage reporting
+  (`GET /api-connectors/{id}/usage`) shows a non-admin only their own daily rows (the month-to-date
+  spend stays connector-wide) and answers `404`, never `403`, to anyone without a grant on the
+  connector. See [docs/17 §10](17-api-governance.md#10-rate-limits-quotas--call-budgets-epic-970).
 - **A submitter can never approve their own API request.** Enforced in `DefaultApiReviewService`
   (`SelfApprovalNotAllowedException`, 403), exactly like the query-review / JIT / break-glass blocks.
 - **Reviewers and admins may view any API request's detail + response snapshot** in their org —

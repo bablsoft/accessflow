@@ -425,6 +425,34 @@
             button probes reachability (and, for OAuth2 connectors, exercises the token fetch).
           </p>
           <p>
+            <strong>Limit calls and track cost.</strong> Once a connector exists, its
+            <em>Limits &amp; budget</em> tab takes five optional numbers: <em>calls per minute</em>,
+            <em>calls per day</em>, a <em>per-user share</em> (the percentage of each limit one person
+            may use), a <em>cost per call</em> and a <em>monthly budget</em>. Leave a field empty for
+            no limit, no price or no budget. Cost is in plain units with no currency — use whatever
+            your vendor bills in. The limits apply when an approved request runs, not when it is
+            submitted: over the limit, the request stays approved, its page reads
+            <em>Queued — retries at …</em>, and AccessFlow runs it automatically once the limit allows
+            (the retry check runs every minute by default,
+            <code>ACCESSFLOW_APIGOV_SCHEDULED_RUN_POLL_INTERVAL</code>); the submitter can cancel it
+            meanwhile. Break-glass calls are never throttled, and a call inside a grouped request is
+            not retried — it fails that step, so leave headroom for groups that use the connector.
+            The limits are checked in Redis, and if Redis is unreachable calls run without the
+            limits being checked rather than stall — they are still recorded in the usage report.
+            The budget never blocks a call by itself: when this month's spend first reaches it, org
+            admins get one notification for the month.
+          </p>
+          <p>
+            <strong>Read the usage panel.</strong> The same tab charts calls, failed calls and
+            throttled calls per day — for this month or the last 7, 30 or 90 days — and shows this
+            month's spend against the budget, tagged <em>Budget exceeded</em> once it is reached.
+            Users with the Admin role see everyone's calls. A user granted the connector can read
+            only their own usage,
+            through <code>GET /api/v1/api-connectors/{id}/usage</code>; the month's spend and budget
+            figures there still cover the whole connector. The connector list's <em>Limits</em>
+            column summarises each connector's rate limits.
+          </p>
+          <p>
             <strong>Watch for schema changes and outages.</strong> A schema loaded from a URL can take
             an <em>Auto-refresh interval</em> — set it when you load the schema, or later with
             <em>Edit auto-refresh</em> in the schema list — and AccessFlow re-fetches it on that
