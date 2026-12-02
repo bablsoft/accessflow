@@ -173,6 +173,11 @@ class ApiRequestController {
     @PostMapping("/analyze")
     @Operation(summary = "Debounced AI risk preview of a draft API call")
     @ApiResponse(responseCode = "200", description = "Risk preview")
+    @ApiResponse(responseCode = "422", description = "Unparseable AI response (AI_RESPONSE_INVALID) or a "
+            + "guardrail pattern matched (AI_GUARDRAIL_BLOCKED)")
+    @ApiResponse(responseCode = "429", description = "AI per-minute limit (AI_RATE_LIMIT_EXCEEDED) or monthly "
+            + "token budget (AI_BUDGET_EXCEEDED) used up")
+    @ApiResponse(responseCode = "503", description = "AI provider call failed (AI_PROVIDER_UNAVAILABLE)")
     ApiAiPreviewResponse analyze(@Valid @RequestBody AnalyzeApiCallRequest body,
                                  Authentication authentication) {
         var caller = claims(authentication);
@@ -185,7 +190,11 @@ class ApiRequestController {
     @PostMapping("/generate")
     @Operation(summary = "Text-to-API: turn plain English into a draft call (schema connectors only)")
     @ApiResponse(responseCode = "200", description = "Draft call")
-    @ApiResponse(responseCode = "422", description = "Text-to-API disabled or no schema")
+    @ApiResponse(responseCode = "422", description = "Text-to-API disabled or no schema, unparseable AI "
+            + "response (AI_RESPONSE_INVALID) or a guardrail pattern matched (AI_GUARDRAIL_BLOCKED)")
+    @ApiResponse(responseCode = "429", description = "AI per-minute limit (AI_RATE_LIMIT_EXCEEDED) or monthly "
+            + "token budget (AI_BUDGET_EXCEEDED) used up")
+    @ApiResponse(responseCode = "503", description = "AI provider call failed (AI_PROVIDER_UNAVAILABLE)")
     GeneratedApiCallResponse generate(@Valid @RequestBody GenerateApiCallRequest body,
                                       Authentication authentication) {
         var caller = claims(authentication);

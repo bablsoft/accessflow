@@ -2,6 +2,7 @@ import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App } from 'antd';
+import { AxiosError, type AxiosResponse } from 'axios';
 import { useState, type ReactNode } from 'react';
 import type { ApiConnector } from '@/types/api';
 import { newComposition } from '@/utils/apiRequestComposition';
@@ -62,6 +63,17 @@ function Harness({ connector }: { connector: ApiConnector | null }) {
       />
     </>
   );
+}
+
+function problem(status: number, error: string, detail: string): AxiosError {
+  const response = {
+    data: { status, error, detail },
+    status,
+    statusText: '',
+    headers: {},
+    config: {} as never,
+  } as AxiosResponse;
+  return new AxiosError('Request failed', undefined, undefined, undefined, response);
 }
 
 function wrap(node: ReactNode) {
@@ -161,5 +173,38 @@ describe('ApiAuthoringPanel', () => {
       connector_id: 'c-1',
       prompt: 'create a ticket',
     });
+  });
+
+  // #1313: the AI preview / text-to-API failures are mapped server-side; the toast shows that detail.
+  it('shows the server detail when the AI rate limit answers 429', async () => {
+    listApiOperationsMock.mockResolvedValue([]);
+    analyzeApiCallMock.mockRejectedValue(
+      problem(429, 'AI_RATE_LIMIT_EXCEEDED', 'Too many AI analysis requests for your organization'),
+    );
+    render(wrap(<Harness connector={baseConnector} />));
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'host-analyze' }));
+    });
+
+    expect(
+      await screen.findByText('Too many AI analysis requests for your organization'),
+    ).toBeInTheDocument();
+  });
+
+  it('shows the server detail when the AI provider answers 503', async () => {
+    listApiOperationsMock.mockResolvedValue([]);
+    generateApiCallMock.mockRejectedValue(
+      problem(503, 'AI_PROVIDER_UNAVAILABLE', 'AI provider is currently unavailable'),
+    );
+    render(wrap(<Harness connector={baseConnector} />));
+
+    const prompt = await screen.findByPlaceholderText(/text-to-API is enabled/i);
+    fireEvent.change(prompt, { target: { value: 'create a ticket' } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Generate/i }));
+    });
+
+    expect(await screen.findByText('AI provider is currently unavailable')).toBeInTheDocument();
   });
 });
