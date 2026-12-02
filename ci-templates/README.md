@@ -83,17 +83,35 @@ the workflow re-attaches to the same request instead of duplicating it.
 | `outcome` | no | — | Explicit `SUCCEEDED` / `FAILED` / `ROLLED_BACK`; overrides `job-status` |
 | `detail` | no | — | Free-form detail (≤ 4000 chars) |
 | `retry-timeout` | no | `2m` | How long to keep retrying a rate-limited (`429`) report, honouring `Retry-After` |
+| `wait-for-verification` | no | `false` | After a `SUCCEEDED` report, wait for the post-deployment verification verdict (see below) |
+| `verification-timeout` | no | `30m` | How long to wait for that verdict |
+| `poll-interval` | no | `15s` | Delay between gate polls while waiting |
 
-Output: `status`. Run it with `if: always()` (composite actions have no post-run hook). A
+Outputs: `status`, and `verification-status` (`PASSED` / `SKIPPED` / `FAILED`, or the last seen
+`PENDING` / `RUNNING` on a timeout) when waiting. Run it with `if: always()` (composite actions have no post-run hook). A
 request the gate never released is skipped without failing; reporting an outcome that
 *conflicts* with one already recorded fails (`DEPLOYMENT_OUTCOME_CONFLICT`).
+
+**Waiting for post-deployment verification (epic #1022).** An environment can be configured to
+verify a release after it ships: a `SUCCEEDED` report opens a window in which AccessFlow samples
+health checks and records a verdict, exposed as `verification_status` on the same gate. Every
+outcome wrapper can optionally wait for it — `wait-for-verification` on GitHub,
+`AF_WAIT_FOR_VERIFICATION` on GitLab, `waitForVerification` on Azure, section 5 of the curl
+walkthrough. It is **off by default**, so existing pipelines are unchanged, and it is fail-closed:
+`PASSED` and `SKIPPED` (no checks configured) succeed; `FAILED`, a gate `404`, any non-retryable
+error or the verification timeout fail the job, while 5xx / network errors and `429`s are retried.
+`FAILED` / `ROLLED_BACK` reports never wait. The poll interval (`poll-interval` /
+`AF_POLL_INTERVAL` / `pollInterval`) paces the wait, and the timeout must outlast the environment's
+verification window plus one sample interval and a minute — with the `30m` default, an environment
+verifying for an hour times out every healthy deploy while still `RUNNING`. Nothing rolls back automatically — if your pipeline
+rolls back, report `ROLLED_BACK`, which is accepted after a failed verification.
 
 ### GitLab
 
 [`gitlab/accessflow-deployment.gitlab-ci.yml`](gitlab/accessflow-deployment.gitlab-ci.yml)
 exposes `.accessflow_deployment_gate` and `.accessflow_deployment_outcome`. Variables mirror
 the action inputs (`ACCESSFLOW_ENDPOINT`, `ACCESSFLOW_API_KEY`, `AF_PIPELINE_ID`, `AF_VERSION`,
-`AF_ENVIRONMENT`, `AF_WAIT_TIMEOUT`, `AF_POLL_INTERVAL`, `AF_RETRY_TIMEOUT` on the outcome job, optional `AF_ARTIFACT_REF` /
+`AF_ENVIRONMENT`, `AF_WAIT_TIMEOUT`, `AF_POLL_INTERVAL`, `AF_RETRY_TIMEOUT` / `AF_WAIT_FOR_VERIFICATION` (default `"false"`) / `AF_VERIFICATION_TIMEOUT` (default `"30m"`) on the outcome job, optional `AF_ARTIFACT_REF` /
 `AF_JUSTIFICATION` / `AF_SCHEDULED_FOR` / `AF_METADATA_FILE` / `AF_BREAK_GLASS` / `AF_DETAIL`;
 `commit_sha` and `run_url` come from `$CI_COMMIT_SHA` / `$CI_PIPELINE_URL` automatically);
 `external_run_id` is `$CI_PIPELINE_ID`.
@@ -109,7 +127,8 @@ pre-validate a consumer pipeline with GitLab's own CI Lint (`/-/ci/lint`).
 (`accessflowUrl`, `apiKeyVariable` — the *name* of the secret variable, default
 `accessflow-api-key` — `pipelineId`, `version`, `environment`, `commitSha` — default
 `$(Build.SourceVersion)` — `artifactRef`, `justification`, `scheduledFor`, `metadataFile`,
-`breakGlass`, `waitTimeout`, `pollInterval`, `retryTimeout`, `reportOutcome`), plus `deploySteps` (a
+`breakGlass`, `waitTimeout`, `pollInterval`, `retryTimeout`, `reportOutcome`, `waitForVerification` — default
+`false` — and `verificationTimeout` — default `30m`), plus `deploySteps` (a
 `stepList` run between the gate and the outcome step, so the `condition: always()` outcome
 report sees your deployment's job status). `external_run_id` is `$(Build.BuildId)`. See
 [`examples/azure-deployment-pipeline.yml`](examples/azure-deployment-pipeline.yml).

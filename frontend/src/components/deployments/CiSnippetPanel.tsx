@@ -32,7 +32,10 @@ const githubSnippet = (origin: string, pipelineId: string) => `- name: Wait for 
     accessflow-url: ${origin}
     api-key: \${{ secrets.ACCESSFLOW_API_KEY }}
     request-id: \${{ steps.gate.outputs.request-id }}
-    job-status: \${{ job.status }}`;
+    job-status: \${{ job.status }}
+    # Optional: fail the job if post-deployment verification fails.
+    # wait-for-verification: true
+    # verification-timeout: 30m`;
 
 const gitlabSnippet = (origin: string, pipelineId: string) => `# ACCESSFLOW_API_KEY must exist as a masked, protected CI/CD variable.
 include:
@@ -63,6 +66,9 @@ report_success:
   needs: [gate_production, deploy_production]
   variables:
     AF_OUTCOME: "SUCCEEDED"
+    # Optional: fail the job if post-deployment verification fails.
+    # AF_WAIT_FOR_VERIFICATION: "true"
+    # AF_VERIFICATION_TIMEOUT: "30m"
 
 report_failure:
   stage: report
@@ -92,6 +98,9 @@ steps:
       environment: "production"
       waitTimeout: "30m"
       pollInterval: "15s"
+      # Optional: fail the run if post-deployment verification fails.
+      # waitForVerification: true
+      # verificationTimeout: "30m"
       deploySteps:
         - script: ./deploy.sh "$(Build.SourceBranchName)"
           displayName: Deploy`;
@@ -109,7 +118,8 @@ const curlSnippet = (origin: string, pipelineId: string) => `request_id=$(curl -
       }' \\
   "${origin}/api/v1/deployment-requests" | jq -r '.id')
 
-# Poll until releasable, then confirm and report — full walkthrough:
+# Poll until releasable, then confirm, report and (optionally) wait for
+# post-deployment verification — full walkthrough:
 # https://github.com/bablsoft/accessflow/blob/main/ci-templates/examples/generic-curl-deployment.md
 curl -sS -H "Authorization: ApiKey $ACCESSFLOW_API_KEY" \\
   "${origin}/api/v1/deployment-gate?request_id=$request_id"`;

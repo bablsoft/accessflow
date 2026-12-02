@@ -48,3 +48,7 @@ jobs:
           api-key: ${{ secrets.ACCESSFLOW_API_KEY }}
           request-id: ${{ steps.gate.outputs.request-id }}
           job-status: ${{ job.status }}
+          # Optional: keep the job running until the environment's post-deployment verification
+          # finishes, and fail it on FAILED or after verification-timeout. Off by default.
+          # wait-for-verification: true
+          # verification-timeout: 30m

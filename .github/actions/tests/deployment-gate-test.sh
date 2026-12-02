@@ -256,4 +256,99 @@ AF_JOB_STATUS="cancelled" run "$outcome_script"
 assert_eq "exit code" 0 "$run_rc"
 assert_eq "curl calls" 0 "$(grep -c '' "$MOCK_DIR/calls.log" 2>/dev/null || echo 0)"
 
+# --- wait-for-verification (#1028): opt-in, fail-closed poll of the gate after a SUCCEEDED report.
+gate_calls() { calls 'GET .*/deployment-gate\?request_id=req-1$'; }
+
+scenario "verification-default-off-makes-no-gate-call"
+resp 1 200 '{"id":"req-1","status":"EXECUTED","outcome":"SUCCEEDED"}'
+AF_JOB_STATUS="success" run "$outcome_script"
+assert_eq "exit code" 0 "$run_rc"
+assert_eq "curl calls" 1 "$(grep -c '' "$MOCK_DIR/calls.log")"
+assert_eq "verification-status lines" 0 "$(grep -c '^verification-status=' "$GITHUB_OUTPUT" || true)"
+
+scenario "verification-passed-succeeds"
+resp 1 200 '{"id":"req-1","status":"EXECUTED","outcome":"SUCCEEDED"}'
+resp 2 200 '{"request_id":"req-1","status":"EXECUTED","releasable":false,"verification_status":"RUNNING"}'
+resp 3 200 '{"request_id":"req-1","status":"EXECUTED","releasable":false,"verification_status":"PASSED"}'
+AF_WAIT_FOR_VERIFICATION="true" AF_JOB_STATUS="success" run "$outcome_script"
+assert_eq "exit code" 0 "$run_rc"
+assert_eq "gate calls" 2 "$(gate_calls)"
+assert_output "status=EXECUTED"
+assert_output "verification-status=PASSED"
+assert_log_contains "verification_status=RUNNING"
+
+scenario "verification-skipped-succeeds"
+resp 1 200 '{"id":"req-1","status":"EXECUTED","outcome":"SUCCEEDED"}'
+resp 2 200 '{"request_id":"req-1","status":"EXECUTED","releasable":false,"verification_status":"SKIPPED","verification_detail":"no verification configured"}'
+AF_WAIT_FOR_VERIFICATION="true" AF_JOB_STATUS="success" run "$outcome_script"
+assert_eq "exit code" 0 "$run_rc"
+assert_output "verification-status=SKIPPED"
+assert_log_contains "no verification configured"
+
+scenario "verification-failed-fails"
+resp 1 200 '{"id":"req-1","status":"EXECUTED","outcome":"SUCCEEDED"}'
+resp 2 200 '{"request_id":"req-1","status":"EXECUTED","releasable":false,"verification_status":"RUNNING"}'
+resp 3 200 '{"request_id":"req-1","status":"FAILED","releasable":false,"verification_status":"FAILED","verification_detail":"check error-rate breached 3/3"}'
+AF_WAIT_FOR_VERIFICATION="true" AF_JOB_STATUS="success" run "$outcome_script"
+assert_eq "exit code" 1 "$run_rc"
+assert_output "verification-status=FAILED"
+assert_log_contains "::error::Post-deployment verification FAILED for deployment request req-1: check error-rate breached 3/3"
+
+scenario "verification-timeout-fails"
+resp 1 200 '{"id":"req-1","status":"EXECUTED","outcome":"SUCCEEDED"}'
+resp default 200 '{"request_id":"req-1","status":"EXECUTED","releasable":false,"verification_status":"RUNNING"}'
+AF_WAIT_FOR_VERIFICATION="true" AF_VERIFICATION_TIMEOUT="2s" AF_POLL_INTERVAL="1s" AF_JOB_STATUS="success" \
+  run "$outcome_script"
+assert_eq "exit code" 1 "$run_rc"
+assert_output "verification-status=RUNNING"
+assert_log_contains "Timed out after 2s waiting for post-deployment verification"
+
+scenario "verification-pending-timeout-explains"
+resp 1 200 '{"id":"req-1","status":"EXECUTED","outcome":"SUCCEEDED"}'
+resp default 200 '{"request_id":"req-1","status":"EXECUTED","releasable":false,"verification_status":"PENDING"}'
+AF_WAIT_FOR_VERIFICATION="true" AF_VERIFICATION_TIMEOUT="1s" AF_POLL_INTERVAL="1s" AF_JOB_STATUS="success" \
+  run "$outcome_script"
+assert_eq "exit code" 1 "$run_rc"
+assert_log_contains "never started"
+
+scenario "verification-5xx-blip-retried"
+resp 1 200 '{"id":"req-1","status":"EXECUTED","outcome":"SUCCEEDED"}'
+resp 2 502 '<html>bad gateway</html>'
+resp 3 "EXIT 7"
+resp 4 200 '{"request_id":"req-1","status":"EXECUTED","releasable":false,"verification_status":"PASSED"}'
+AF_WAIT_FOR_VERIFICATION="true" AF_POLL_INTERVAL="0s" AF_JOB_STATUS="success" run "$outcome_script"
+assert_eq "exit code" 0 "$run_rc"
+assert_eq "gate calls" 3 "$(gate_calls)"
+assert_output "verification-status=PASSED"
+
+scenario "verification-429-honours-retry-after"
+resp 1 200 '{"id":"req-1","status":"EXECUTED","outcome":"SUCCEEDED"}'
+resp 2 429 '{"title":"Too Many Requests"}'
+hdr 2 'Retry-After: 1'
+resp 3 200 '{"request_id":"req-1","status":"EXECUTED","releasable":false,"verification_status":"PASSED"}'
+AF_WAIT_FOR_VERIFICATION="true" AF_POLL_INTERVAL="0s" AF_JOB_STATUS="success" run "$outcome_script"
+assert_eq "exit code" 0 "$run_rc"
+assert_log_contains "rate limited (HTTP 429), retrying in 1s"
+assert_output "verification-status=PASSED"
+
+scenario "verification-gate-404-fails-closed"
+resp 1 200 '{"id":"req-1","status":"EXECUTED","outcome":"SUCCEEDED"}'
+resp 2 404 '{"title":"Not Found","detail":"deployment request not found"}'
+AF_WAIT_FOR_VERIFICATION="true" AF_JOB_STATUS="success" run "$outcome_script"
+assert_eq "exit code" 1 "$run_rc"
+assert_log_contains "fail closed"
+assert_log_contains "Not Found: deployment request not found"
+
+scenario "verification-not-waited-when-outcome-failed"
+resp 1 200 '{"id":"req-1","status":"FAILED","outcome":"FAILED"}'
+AF_WAIT_FOR_VERIFICATION="true" AF_JOB_STATUS="failure" run "$outcome_script"
+assert_eq "exit code" 0 "$run_rc"
+assert_eq "gate calls" 0 "$(gate_calls)"
+assert_log_contains "no post-deployment verification to wait for"
+
+scenario "verification-invalid-timeout-fails"
+AF_WAIT_FOR_VERIFICATION="true" AF_VERIFICATION_TIMEOUT="soon" AF_JOB_STATUS="success" run "$outcome_script"
+assert_eq "exit code" 1 "$run_rc"
+assert_log_contains "Invalid verification-timeout"
+
 report "deployment action script"

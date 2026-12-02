@@ -25,6 +25,9 @@ steps:
       environment: "production"
       waitTimeout: "30m"
       pollInterval: "15s"
+      # Optional: wait for the post-deployment verification verdict and fail on FAILED / timeout.
+      # waitForVerification: true
+      # verificationTimeout: "30m"
       deploySteps:
         - script: echo "deploying $(Build.SourceBranchName) (request $(accessflowRequestId))…"
           displayName: Deploy

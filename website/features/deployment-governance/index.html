@@ -61,7 +61,7 @@
         "articleSection": "Features",
         "inLanguage": "en",
         "datePublished": "2026-08-30",
-        "dateModified": "2026-11-02",
+        "dateModified": "2026-12-02",
         "url": "https://accessflow.io/features/deployment-governance/",
         "mainEntityOfPage": "https://accessflow.io/features/deployment-governance/",
         "image": "https://accessflow.io/og-image.png",
@@ -202,6 +202,7 @@
             <a href="#gate">The fail-closed gate</a>
             <a href="#freeze">Freeze windows and break-glass</a>
             <a href="#outcome">After the deploy</a>
+            <a href="#verification">Did the release actually work?</a>
             <a href="#versions">Which version is where</a>
             <a href="#metrics">How your releases are doing</a>
             <a href="#schema-changes">Schema changes, environment by environment</a>
@@ -284,6 +285,13 @@
           <h2>What happened after the deploy</h2>
           <p>Approval without an outcome is half a record, so the pipeline reports back: succeeded, failed, or rolled back. Repeating the same report is idempotent; reporting a <em>different</em> outcome is a conflict rather than a silent overwrite. A failure report flips the request from executed to failed — the one post-terminal transition the state machine allows.</p>
           <p>A rollback on an environment that requires review opens a follow-up review in the same transaction, so a governed rollback can never exist without one. As everywhere else, the submitter cannot close their own: acknowledgement is somebody else's, and it is a latch rather than a contested decision.</p>
+        </section>
+
+        <section class="docs-section scroll-pad" id="verification">
+          <h2>Did the release actually work?</h2>
+          <p>A pipeline that says "succeeded" only knows its own steps finished. An environment can be set to check for itself: once the pipeline reports success, AccessFlow keeps an eye on the new version for a period you choose — calling a health-check URL and expecting the right status, or asking your Prometheus server whether a number such as the error rate stays within bounds — and repeats each check at a steady pace until the period is over.</p>
+          <p>A check that cannot be carried out at all counts as a failure, not as a pass. When one check fails often enough, the release is marked as failed, the people who approved it and the person who asked are told, and the record keeps every reading as evidence — while still showing that the pipeline itself reported success. AccessFlow never rolls anything back on its own: that decision stays with your team, and when the pipeline does roll back and says so, the rollback is recorded on top. A release whose pipeline never reports back is never checked, so the report is worth sending.</p>
+          <p>Your pipeline can wait for the verdict too. Every ready-made step — GitHub Actions, GitLab CI, Azure Pipelines and the plain command-line recipe — can stay on the job until the checks are done and fail it if they find a problem. Waiting is off unless you turn it on, so existing pipelines carry on exactly as before. <a href="/docs/guides/deployment-approval/#guide-deployment-run">Deployment guide →</a></p>
         </section>
 
         <section class="docs-section scroll-pad" id="versions">

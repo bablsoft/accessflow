@@ -25,7 +25,9 @@
 #     stage: report
 #     extends: .accessflow_deployment_outcome
 #     needs: [gate_production, deploy_production]
-#     variables: { AF_OUTCOME: "SUCCEEDED" }
+#     variables:
+#       AF_OUTCOME: "SUCCEEDED"
+#       AF_WAIT_FOR_VERIFICATION: "true"   # optional: fail the job if post-deployment verification fails
 #   report_failure:
 #     stage: report
 #     extends: .accessflow_deployment_outcome
@@ -38,6 +40,11 @@
 # Transient 5xx / network errors and rate-limited calls (HTTP 429, honouring Retry-After) are
 # retried until the deadline. Note the scripts run under `bash -c '…'`, so a single quote can
 # never appear inside them.
+# AF_WAIT_FOR_VERIFICATION (default "false") keeps a SUCCEEDED outcome job running until the
+# environment's post-deployment verification ends: PASSED or SKIPPED (no checks configured)
+# succeeds; FAILED, a gate 404, a non-retryable error or AF_VERIFICATION_TIMEOUT elapsing fails the
+# job. Nothing rolls back automatically — report ROLLED_BACK yourself if you do. AF_POLL_INTERVAL
+# paces that wait; set AF_VERIFICATION_TIMEOUT longer than the environment's verification window.
 # Set ACCESSFLOW_API_KEY as a masked, protected CI/CD variable.
 
 .accessflow_deploy_base:
@@ -125,6 +132,9 @@
   variables:
     AF_OUTCOME: "SUCCEEDED"
     AF_RETRY_TIMEOUT: "2m"
+    AF_WAIT_FOR_VERIFICATION: "false"
+    AF_VERIFICATION_TIMEOUT: "30m"
+    AF_POLL_INTERVAL: "15s"
   script:
     - |
       bash -euo pipefail -c '
@@ -146,7 +156,32 @@
           fi
           break
         done
-        [ "$code" = "200" ] && { echo "Outcome $AF_OUTCOME reported for $AF_REQUEST_ID"; exit 0; }
+        if [ "$code" = "200" ]; then
+          echo "Outcome $AF_OUTCOME reported for $AF_REQUEST_ID"
+          case "${AF_WAIT_FOR_VERIFICATION:-false}" in true|True|TRUE) ;; *) exit 0 ;; esac; [ "$AF_OUTCOME" = "SUCCEEDED" ] || exit 0
+          # Opt-in: poll the fail-closed gate until the post-deployment verification has a verdict.
+          int=$(secs "${AF_POLL_INTERVAL:-15s}"); end=$(( $(date +%s) + $(secs "${AF_VERIFICATION_TIMEOUT:-30m}") )); vs=PENDING
+          echo "Waiting up to ${AF_VERIFICATION_TIMEOUT:-30m} for post-deployment verification of $AF_REQUEST_ID"
+          while [ "$(date +%s)" -lt "$end" ]; do
+            resp=$(curl -sS -D "$hf" -w "\n%{http_code}" -H "Authorization: ApiKey $ACCESSFLOW_API_KEY" -H "X-AccessFlow-CI: true" "$base/deployment-gate?request_id=$AF_REQUEST_ID") || { echo "  gate unreachable, retrying…"; sleep "$int"; continue; }
+            code=$(tail -n1 <<<"$resp"); gate=$(sed "\$d" <<<"$resp")
+            [ "$code" = "404" ] && { echo "gate answered 404 for $AF_REQUEST_ID — fail closed, verification unknown"; exit 1; }
+            [ "$code" -ge 500 ] && { echo "  gate HTTP $code, retrying…"; sleep "$int"; continue; }
+            if [ "$code" = "429" ]; then
+              d=$(sed -n "s/^[Rr]etry-[Aa]fter:[[:space:]]*\([0-9][0-9]*\)[[:space:]]*$/\1/p" "$hf" | tail -n1); d="${d:-$int}"
+              rem=$(( end - $(date +%s) )); [ "$d" -gt "$rem" ] && d=$(( rem > 0 ? rem : 0 ))
+              echo "  rate limited (HTTP 429), retrying in ${d}s…"; sleep "$d"; continue
+            fi
+            [ "$code" -ge 400 ] && { echo "gate HTTP $code: $gate"; exit 1; }
+            vs=$(jq -r ".verification_status // \"PENDING\"" <<<"$gate"); vd=$(jq -r ".verification_detail // empty" <<<"$gate")
+            case "$vs" in
+              PASSED|SKIPPED) echo "Post-deployment verification $vs for $AF_REQUEST_ID${vd:+ ($vd)}"; exit 0 ;;
+              FAILED) echo "Post-deployment verification FAILED for $AF_REQUEST_ID${vd:+: $vd}"; exit 1 ;;
+            esac
+            echo "  verification_status=$vs, waiting ${int}s…"; sleep "$int"
+          done
+          echo "Timed out after ${AF_VERIFICATION_TIMEOUT:-30m} waiting for post-deployment verification of $AF_REQUEST_ID (last status: $vs)"; exit 1
+        fi
         # A request the gate never released has no outcome to record — benign under when: on_failure.
         [ "$code" = "409" ] && [ "$(jq -r ".error // empty" <<<"$payload")" = "DEPLOYMENT_REQUEST_INVALID_STATE" ] && { echo "request $AF_REQUEST_ID was never executed; nothing to report"; exit 0; }
         echo "outcome report failed HTTP $code: $payload"; exit 1

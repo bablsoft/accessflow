@@ -31,6 +31,12 @@
 # (REJECTED / TIMED_OUT / CANCELLED / FAILED) or the waitTimeout elapsing fails the gate step.
 # Transient 5xx / network errors and rate-limited calls (HTTP 429, honouring Retry-After) are
 # retried until the deadline.
+#
+# waitForVerification (default false) keeps a SUCCEEDED outcome step running until the
+# environment's post-deployment verification ends: PASSED or SKIPPED (no checks configured)
+# succeeds; FAILED, a gate 404, a non-retryable error or verificationTimeout elapsing fails it.
+# Nothing rolls back automatically. pollInterval paces that wait too; set verificationTimeout
+# longer than the environment's verification window.
 
 parameters:
   - name: accessflowUrl
@@ -79,6 +85,13 @@ parameters:
   - name: reportOutcome
     type: boolean
     default: true
+  # Opt-in: after a SUCCEEDED report, wait for the post-deployment verification verdict.
+  - name: waitForVerification
+    type: boolean
+    default: false
+  - name: verificationTimeout
+    type: string
+    default: "30m"
 
 steps:
   - bash: |
@@ -195,7 +208,33 @@ steps:
             fi
             break
           done
-          if [ "$code" = "200" ]; then echo "Outcome $outcome reported for $AF_REQUEST_ID"; exit 0; fi
+          if [ "$code" = "200" ]; then
+            echo "Outcome $outcome reported for $AF_REQUEST_ID"
+            case "${AF_WAIT_FOR_VERIFICATION:-false}" in True|true) ;; *) exit 0 ;; esac
+            if [ "$outcome" != "SUCCEEDED" ]; then exit 0; fi
+            # Opt-in: poll the fail-closed gate until the post-deployment verification has a verdict.
+            int=$(secs "${AF_POLL_INTERVAL:-15s}"); end=$(( $(date +%s) + $(secs "${AF_VERIFICATION_TIMEOUT:-30m}") )); vs=PENDING
+            echo "Waiting up to ${AF_VERIFICATION_TIMEOUT:-30m} for post-deployment verification of $AF_REQUEST_ID"
+            while [ "$(date +%s)" -lt "$end" ]; do
+              resp=$(curl -sS -D "$hf" -w $'\n%{http_code}' -H "Authorization: ApiKey $ACCESSFLOW_API_KEY" -H "X-AccessFlow-CI: true" "$base/deployment-gate?request_id=$AF_REQUEST_ID") || { echo "  gate unreachable, retrying..."; sleep "$int"; continue; }
+              code="${resp##*$'\n'}"; gate="${resp%$'\n'*}"
+              if [ "$code" = "404" ]; then echo "##vso[task.logissue type=error]gate answered 404 for $AF_REQUEST_ID — fail closed, verification unknown"; exit 1; fi
+              if [ "$code" -ge 500 ]; then echo "  gate HTTP $code, retrying..."; sleep "$int"; continue; fi
+              if [ "$code" = "429" ]; then
+                d=$(sed -n -E 's/^[Rr]etry-[Aa]fter:[[:space:]]*([0-9]+)[[:space:]]*$/\1/p' "$hf" | tail -n1); d="${d:-$int}"
+                rem=$(( end - $(date +%s) )); if [ "$d" -gt "$rem" ]; then d=$(( rem > 0 ? rem : 0 )); fi
+                echo "  rate limited (HTTP 429), retrying in ${d}s..."; sleep "$d"; continue
+              fi
+              if [ "$code" -ge 400 ]; then echo "##vso[task.logissue type=error]gate HTTP $code: $gate"; exit 1; fi
+              vs=$(jq -r '.verification_status // "PENDING"' <<<"$gate"); vd=$(jq -r '.verification_detail // empty' <<<"$gate")
+              case "$vs" in
+                PASSED|SKIPPED) echo "Post-deployment verification $vs for $AF_REQUEST_ID${vd:+ ($vd)}"; exit 0 ;;
+                FAILED) echo "##vso[task.logissue type=error]post-deployment verification FAILED for $AF_REQUEST_ID${vd:+: $vd}"; exit 1 ;;
+              esac
+              echo "  verification_status=$vs, waiting ${int}s..."; sleep "$int"
+            done
+            echo "##vso[task.logissue type=error]timed out after ${AF_VERIFICATION_TIMEOUT:-30m} waiting for post-deployment verification of $AF_REQUEST_ID (last status: $vs)"; exit 1
+          fi
           # A request the gate never released has no outcome to record — benign under always().
           if [ "$code" = "409" ] && [ "$(jq -r '.error // empty' <<<"$payload")" = "DEPLOYMENT_REQUEST_INVALID_STATE" ]; then echo "request $AF_REQUEST_ID was never executed; nothing to report"; exit 0; fi
           echo "##vso[task.logissue type=error]outcome report failed HTTP $code: $payload"; exit 1
@@ -207,3 +246,6 @@ steps:
           AF_REQUEST_ID: $(accessflowRequestId)
           AGENT_JOBSTATUS: $(Agent.JobStatus)
           AF_RETRY_TIMEOUT: ${{ parameters.retryTimeout }}
+          AF_WAIT_FOR_VERIFICATION: ${{ parameters.waitForVerification }}
+          AF_VERIFICATION_TIMEOUT: ${{ parameters.verificationTimeout }}
+          AF_POLL_INTERVAL: ${{ parameters.pollInterval }}

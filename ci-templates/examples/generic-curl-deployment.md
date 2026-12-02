@@ -122,6 +122,45 @@ code="${resp##*$'\n'}"; body="${resp%$'\n'*}"
 - HTTP 429 → rate limited; wait `Retry-After` seconds and report again (the report is
   idempotent for the same outcome).
 
+## 5. Wait for verification (optional)
+
+When the environment configures post-deployment verification, a `SUCCEEDED` report opens a
+verification window: AccessFlow samples the environment's health checks for a while and records a
+verdict. To make the pipeline wait for it, keep polling the same gate after step 4 and read
+`verification_status`:
+
+```bash
+deadline=$(( $(date +%s) + 1800 ))   # 30 min
+while [ "$(date +%s)" -lt "$deadline" ]; do
+  resp=$(curl -sS -w $'\n%{http_code}' \
+    -H "Authorization: ApiKey $ACCESSFLOW_API_KEY" \
+    -H "X-AccessFlow-CI: true" \
+    "$ACCESSFLOW_URL/api/v1/deployment-gate?request_id=$request_id")
+  code="${resp##*$'\n'}"; gate="${resp%$'\n'*}"
+  case "$code" in
+    200) ;;
+    404) echo "gate 404 — fail closed"; exit 1 ;;
+    000 | 429 | 5??) sleep 15; continue ;;   # network error, rate limit, 5xx — honour Retry-After on a 429 if you can
+    *) echo "gate HTTP $code: $gate"; exit 1 ;;
+  esac
+  case "$(jq -r '.verification_status' <<<"$gate")" in
+    PASSED | SKIPPED) echo "verification ok"; exit 0 ;;
+    FAILED) echo "verification FAILED: $(jq -r '.verification_detail // ""' <<<"$gate")"; exit 1 ;;
+  esac
+  sleep 15   # PENDING or RUNNING
+done
+echo "timed out waiting for verification"; exit 1
+```
+
+- `PASSED` → every check stayed healthy for the whole window.
+- `SKIPPED` → the environment has no checks (or the outcome was not `SUCCEEDED`) — not an error.
+- `FAILED` → a check breached its threshold; `verification_detail` says which. The request flips
+  to `FAILED` while its outcome stays `SUCCEEDED`. Nothing is rolled back for you: if your
+  pipeline rolls back, report it — a `ROLLED_BACK` report is accepted after a failed
+  verification even though an outcome was already recorded.
+- `PENDING` for the whole wait → the window never opened; the `SUCCEEDED` report was probably
+  never recorded. A pipeline that never reports the outcome is never verified.
+
 ## Secret handling
 
 Store the API key as your CI system's masked/protected secret. Never enable shell tracing

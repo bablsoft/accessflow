@@ -64,7 +64,7 @@
       "inLanguage": "en",
       "articleSection": "Guides",
       "datePublished": "2026-09-01",
-      "dateModified": "2026-11-18",
+      "dateModified": "2026-12-02",
       "url": "https://accessflow.io/docs/guides/deployment-approval/",
       "mainEntityOfPage": "https://accessflow.io/docs/guides/deployment-approval/",
       "image": "https://accessflow.io/og-image.png",
@@ -282,7 +282,7 @@
           </nav>
           <span class="eyebrow">Guides</span>
           <h1>Gate a deployment pipeline.</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-11-18">18 November 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-12-02">2 December 2026</time></p>
         </header>
 
 <section class="docs-section">
@@ -588,6 +588,8 @@
     api-key: ${{ secrets.ACCESSFLOW_API_KEY }}
     request-id: ${{ steps.gate.outputs.request-id }}
     job-status: ${{ job.status }}
+    <span class="c-com"># optional: fail the job if the post-deployment checks fail</span>
+    <span class="c-com"># wait-for-verification: true</span>
 </pre>
           </div>
           <p>
@@ -674,6 +676,13 @@
               the server asks for before trying again. A pipeline that hits this constantly is
               polling too fast — lengthen the poll interval, or have an admin raise the account's
               limit on its <strong>Limits</strong> tab.</li>
+            <li><strong>The outcome step fails with "Post-deployment verification FAILED".</strong> You
+              turned on <code>wait-for-verification</code> and one of the environment's
+              post-deployment checks failed too often; the message names the check. The release is
+              still running — AccessFlow does not roll back. If you roll back, report
+              <code>outcome: ROLLED_BACK</code>. If the step instead times out with the status still
+              <em>PENDING</em>, the checks never started, which means the success report was not
+              recorded.</li>
           </ul>
           <div class="docs-callout ok">
             <strong>A real worked example.</strong> The AccessFlow public demo deploys itself
