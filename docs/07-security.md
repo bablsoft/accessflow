@@ -1836,10 +1836,11 @@ reviewer, and it pages PagerDuty through `REVIEW_STALLED` like a stalled query r
 **Outbound target policy for verification checks (#1024, epic #1022).** A post-deployment
 verification check makes AccessFlow fetch an admin-supplied URL from inside the network — an
 HTTP health endpoint or a Prometheus `/api/v1/query`. `deploygov/internal/verification/VerificationTargetPolicy`
-is the first explicit outbound URL policy in the codebase and stays inside `deploygov`;
-generalising it to apigov and webhooks is a separate decision. It is not the decision-hook guard
-(#945): Prometheus is almost always internal, so **private (RFC 1918) ranges are allowed**. It
-refuses:
+is the second outbound URL policy in the codebase, after `DecisionHookUrlGuard` (see
+[External decision hook trust model](#external-decision-hook-trust-model-945)), and it stays inside
+`deploygov`. The two differ on purpose: the decision hook refuses private (RFC 1918) ranges unless
+`ACCESSFLOW_WORKFLOW_DECISION_HOOK_ALLOW_PRIVATE_NETWORK` is on, while Prometheus is almost always
+internal, so **private ranges are allowed** here. `VerificationTargetPolicy` refuses:
 
 - any scheme but `http` / `https`, a URL with `userinfo`, and a URL with no host;
 - `localhost` / `*.localhost`, and any host that resolves — even one of several addresses — to a
@@ -1860,7 +1861,9 @@ DNS rebinding between the policy's lookup and the HTTP client's own; the JVM's p
 lookup cache (30 s by default) usually returns the array the policy just checked, and the gap
 widens if an operator sets `networkaddress.cache.ttl=0`. The save-time check resolves each host
 inside the environment write transaction, so a slow resolver holds a pooled connection for that
-time — accepted, because the timeout bounds it and admin writes are rare.
+time — accepted, because the timeout bounds it and admin writes are rare. #1332 tracks one shared
+address classifier for both policies, and whether its rules should reach apigov and the outbound
+notification channels.
 
 ---
 
