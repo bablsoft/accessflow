@@ -332,42 +332,42 @@ const MAX_FILTER_PATTERN = 200;
 const MAX_SCHEMA_FILE_BYTES = 5 * 1024 * 1024;
 
 const EMPTY_FILTER: ApiOperationFilter = {
-  includePaths: [],
-  excludePaths: [],
-  includeVerbs: [],
-  excludeVerbs: [],
-  includeOperationIds: [],
-  excludeOperationIds: [],
-  includeTags: [],
-  excludeTags: [],
-  excludeDeprecated: false,
+  include_paths: [],
+  exclude_paths: [],
+  include_verbs: [],
+  exclude_verbs: [],
+  include_operation_ids: [],
+  exclude_operation_ids: [],
+  include_tags: [],
+  exclude_tags: [],
+  exclude_deprecated: false,
 };
 
 function filterIsEmpty(f: ApiOperationFilter): boolean {
   return (
-    !f.excludeDeprecated &&
-    !f.includePaths?.length &&
-    !f.excludePaths?.length &&
-    !f.includeVerbs?.length &&
-    !f.excludeVerbs?.length &&
-    !f.includeOperationIds?.length &&
-    !f.excludeOperationIds?.length &&
-    !f.includeTags?.length &&
-    !f.excludeTags?.length
+    !f.exclude_deprecated &&
+    !f.include_paths?.length &&
+    !f.exclude_paths?.length &&
+    !f.include_verbs?.length &&
+    !f.exclude_verbs?.length &&
+    !f.include_operation_ids?.length &&
+    !f.exclude_operation_ids?.length &&
+    !f.include_tags?.length &&
+    !f.exclude_tags?.length
   );
 }
 
 /** Returns a validation-error i18n key when the filter breaks the size caps, else null. */
 function filterViolation(f: ApiOperationFilter): string | null {
   const lists = [
-    f.includePaths,
-    f.excludePaths,
-    f.includeVerbs,
-    f.excludeVerbs,
-    f.includeOperationIds,
-    f.excludeOperationIds,
-    f.includeTags,
-    f.excludeTags,
+    f.include_paths,
+    f.exclude_paths,
+    f.include_verbs,
+    f.exclude_verbs,
+    f.include_operation_ids,
+    f.exclude_operation_ids,
+    f.include_tags,
+    f.exclude_tags,
   ];
   for (const list of lists) {
     if ((list?.length ?? 0) > MAX_FILTER_LIST) return 'apiGov.settings.filterTooManyPatterns';
@@ -406,24 +406,24 @@ function OperationFilterFields({ value, onChange }: FilterFieldsProps) {
   );
   return (
     <Space orientation="vertical" className="u-w-full" size={12}>
-      {tagsInput('excludePaths', t('apiGov.settings.filterExcludePaths'), t('apiGov.settings.filterPathPlaceholder'))}
-      {tagsInput('includePaths', t('apiGov.settings.filterIncludePaths'), t('apiGov.settings.filterPathPlaceholder'))}
+      {tagsInput('exclude_paths', t('apiGov.settings.filterExcludePaths'), t('apiGov.settings.filterPathPlaceholder'))}
+      {tagsInput('include_paths', t('apiGov.settings.filterIncludePaths'), t('apiGov.settings.filterPathPlaceholder'))}
       <label className="u-flex u-col u-gap-1">
         <span>{t('apiGov.settings.filterExcludeVerbs')}</span>
         <Select<string[]>
           mode="multiple"
           allowClear
-          value={value.excludeVerbs ?? []}
-          onChange={(v) => set({ excludeVerbs: v })}
+          value={value.exclude_verbs ?? []}
+          onChange={(v) => set({ exclude_verbs: v })}
           options={HTTP_VERBS.map((v) => ({ value: v, label: v }))}
           aria-label={t('apiGov.settings.filterExcludeVerbs')}
         />
       </label>
-      {tagsInput('excludeOperationIds', t('apiGov.settings.filterExcludeOperationIds'), t('apiGov.settings.filterOperationIdPlaceholder'))}
-      {tagsInput('excludeTags', t('apiGov.settings.filterExcludeTags'), t('apiGov.settings.filterTagPlaceholder'))}
+      {tagsInput('exclude_operation_ids', t('apiGov.settings.filterExcludeOperationIds'), t('apiGov.settings.filterOperationIdPlaceholder'))}
+      {tagsInput('exclude_tags', t('apiGov.settings.filterExcludeTags'), t('apiGov.settings.filterTagPlaceholder'))}
       <Checkbox
-        checked={value.excludeDeprecated ?? false}
-        onChange={(e) => set({ excludeDeprecated: e.target.checked })}
+        checked={value.exclude_deprecated ?? false}
+        onChange={(e) => set({ exclude_deprecated: e.target.checked })}
       >
         {t('apiGov.settings.filterExcludeDeprecated')}
       </Checkbox>
