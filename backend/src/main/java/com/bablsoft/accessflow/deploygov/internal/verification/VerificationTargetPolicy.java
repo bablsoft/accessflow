@@ -14,8 +14,9 @@ import java.util.Locale;
 import java.util.Optional;
 
 /**
- * The outbound URL policy for post-deployment verification checks (#1024) — the first explicit
- * outbound policy in the codebase, deliberately kept inside {@code deploygov}. It runs at write time
+ * The outbound URL policy for post-deployment verification checks (#1024), deliberately kept inside
+ * {@code deploygov}; the decision hook's guard (#945) predates it, and #1332 tracks sharing one
+ * address classifier between the two. It runs at write time
  * and again before every sample, so an allow-list change applies on the next sample.
  *
  * <p>Private (RFC 1918) ranges are allowed: Prometheus is almost always internal. Loopback,
