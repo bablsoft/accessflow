@@ -4,6 +4,8 @@ import com.bablsoft.accessflow.MysqlDriverCacheTestcontainersConfig;
 import com.bablsoft.accessflow.TestcontainersConfig;
 import com.bablsoft.accessflow.core.api.CredentialEncryptionService;
 import com.bablsoft.accessflow.core.api.DbType;
+import com.bablsoft.accessflow.core.api.QueryDryRunResult;
+import com.bablsoft.accessflow.core.api.QueryPlanNode;
 import com.bablsoft.accessflow.core.api.QueryType;
 import com.bablsoft.accessflow.core.api.SslMode;
 import com.bablsoft.accessflow.core.internal.persistence.entity.DatasourceEntity;
@@ -35,7 +37,10 @@ import org.testcontainers.mysql.MySQLContainer;
 
 import java.sql.DriverManager;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -160,24 +165,28 @@ class DefaultQueryExecutorMysqlIntegrationTest {
         var disclosed = executor.dryRunForDisclosure(request);
 
         // The caller's own dry-run still shows their value; the disclosed one masks it (#1094).
-        assertThat(bound.toString()).contains("brien");
+        assertThat(planText(bound)).contains("brien");
         var member = disclosed.plan().children().getFirst();
         assertThat(member.target()).isEqualTo("members");
         assertThat(member.detail()).isEqualTo("(`customer`.`members`.`email` = '<row-security>')");
         assertThat(disclosed.rawPlan()).contains("'<row-security>'");
-        assertThat(disclosed.toString()).doesNotContain("brien");
+        assertThat(planText(disclosed)).doesNotContain("brien");
         assertThat(disclosed.estimatedRows()).isEqualTo(bound.estimatedRows());
     }
 
     @Test
     void dryRunForDisclosureMasksAValueMysqlConvertedIntoANumber() {
         // MySQL prints '042' compared with an INT column as 42; it is masked by its value.
-        var disclosed = executor.dryRunForDisclosure(rowSecured("tenant", "042"));
+        var request = rowSecured("tenant", "042");
 
+        var bound = executor.dryRun(request);
+        var disclosed = executor.dryRunForDisclosure(request);
+
+        assertThat(planText(bound)).containsPattern("\\b42\\b");
         var member = disclosed.plan().children().getFirst();
         assertThat(member.detail()).isEqualTo("(`customer`.`members`.`tenant` = <row-security>)");
         assertThat(disclosed.rawPlan()).contains("= <row-security>)");
-        assertThat(disclosed.toString()).doesNotContain("042").doesNotContainPattern("\\b42\\b");
+        assertThat(planText(disclosed)).doesNotContain("042").doesNotContainPattern("\\b42\\b");
     }
 
     @Test
@@ -190,17 +199,21 @@ class DefaultQueryExecutorMysqlIntegrationTest {
         assertThat(member.target()).isEqualTo("members");
         assertThat(member.detail()).isNull();
         assertThat(disclosed.rawPlan()).isNull();
-        assertThat(disclosed.toString()).doesNotContain("20240101").doesNotContain("2024-01-01");
+        assertThat(planText(disclosed)).doesNotContain("20240101").doesNotContain("2024-01-01");
     }
 
     @Test
     void dryRunForDisclosureMasksATwoDigitValueMysqlConvertedIntoAYear() {
         // MySQL prints '24' compared with a YEAR column as 2024.
-        var disclosed = executor.dryRunForDisclosure(rowSecured("season", "24"));
+        var request = rowSecured("season", "24");
 
+        var bound = executor.dryRun(request);
+        var disclosed = executor.dryRunForDisclosure(request);
+
+        assertThat(planText(bound)).containsPattern("\\b2024\\b");
         var member = disclosed.plan().children().getFirst();
         assertThat(member.detail()).isEqualTo("(`customer`.`members`.`season` = <row-security>)");
-        assertThat(disclosed.toString()).doesNotContainPattern("\\b2024\\b");
+        assertThat(planText(disclosed)).doesNotContainPattern("\\b2024\\b");
     }
 
     private QueryExecutionRequest rowSecured(String column, String value) {
@@ -209,6 +222,27 @@ class DefaultQueryExecutorMysqlIntegrationTest {
         return new QueryExecutionRequest(datasource.getId(), "SELECT id FROM members",
                 QueryType.SELECT, null, null, List.of(), List.of(), List.of(directive), false,
                 null);
+    }
+
+    /**
+     * The text a dry-run shows: the raw plan and each plan node's own strings. Not the record's
+     * {@code toString()}, which also prints the wall-clock duration and random policy ids — a
+     * duration such as {@code PT0.017800423S} contains {@code 042}.
+     */
+    private static String planText(QueryDryRunResult result) {
+        return Stream.concat(Stream.of(result.rawPlan(), result.unsupportedReason()),
+                        nodeText(result.plan()))
+                .filter(Objects::nonNull)
+                .collect(Collectors.joining("\n"));
+    }
+
+    private static Stream<String> nodeText(QueryPlanNode node) {
+        if (node == null) {
+            return Stream.empty();
+        }
+        return Stream.concat(Stream.of(node.operation(), node.target(), node.detail()),
+                node.children().stream()
+                        .flatMap(DefaultQueryExecutorMysqlIntegrationTest::nodeText));
     }
 
     @Test
