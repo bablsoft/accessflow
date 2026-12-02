@@ -1,8 +1,11 @@
 package com.bablsoft.accessflow.apigov.internal;
 
 import com.bablsoft.accessflow.ai.api.AiAnalysisException;
+import com.bablsoft.accessflow.ai.api.AiAnalysisParseException;
 import com.bablsoft.accessflow.ai.api.AiAnalysisResult;
+import com.bablsoft.accessflow.ai.api.AiRateLimiterUnavailableException;
 import com.bablsoft.accessflow.ai.api.ApiCallAnalyzer;
+import com.bablsoft.accessflow.apigov.api.ApiProtocol;
 import com.bablsoft.accessflow.apigov.api.ApiSchemaService;
 import com.bablsoft.accessflow.apigov.events.ApiAnalysisCompletedEvent;
 import com.bablsoft.accessflow.apigov.events.ApiAnalysisFailedEvent;
@@ -12,7 +15,6 @@ import com.bablsoft.accessflow.apigov.internal.persistence.entity.ApiConnectorEn
 import com.bablsoft.accessflow.apigov.internal.persistence.entity.ApiRequestEntity;
 import com.bablsoft.accessflow.apigov.internal.persistence.repo.ApiConnectorRepository;
 import com.bablsoft.accessflow.apigov.internal.persistence.repo.ApiRequestRepository;
-import com.bablsoft.accessflow.apigov.api.ApiProtocol;
 import com.bablsoft.accessflow.core.api.AiAnalysisPersistenceService;
 import com.bablsoft.accessflow.core.api.AiProviderType;
 import com.bablsoft.accessflow.core.api.RiskLevel;
@@ -22,6 +24,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.data.redis.RedisConnectionFailureException;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.util.List;
@@ -120,6 +123,33 @@ class ApiAnalysisListenerTest {
         when(requestRepository.findById(requestId)).thenReturn(Optional.of(request()));
         when(connectorRepository.findById(connectorId)).thenReturn(Optional.of(connector(true, aiConfigId)));
         when(apiCallAnalyzer.analyzeApiCall(any())).thenThrow(new AiAnalysisException("provider down"));
+
+        listener.onSubmitted(new ApiRequestSubmittedEvent(requestId));
+
+        verify(eventPublisher).publishEvent(any(ApiAnalysisFailedEvent.class));
+    }
+
+    /** A strict-JSON parse failure is not an AiAnalysisException, but must still move the request on. */
+    @Test
+    void parseFailurePublishesFailed() {
+        var aiConfigId = UUID.randomUUID();
+        when(requestRepository.findById(requestId)).thenReturn(Optional.of(request()));
+        when(connectorRepository.findById(connectorId)).thenReturn(Optional.of(connector(true, aiConfigId)));
+        when(apiCallAnalyzer.analyzeApiCall(any())).thenThrow(new AiAnalysisParseException("not JSON"));
+
+        listener.onSubmitted(new ApiRequestSubmittedEvent(requestId));
+
+        verify(eventPublisher).publishEvent(any(ApiAnalysisFailedEvent.class));
+    }
+
+    /** A Redis outage in the AI limiter must still move the request on, never strand it in PENDING_AI. */
+    @Test
+    void limiterUnavailablePublishesFailed() {
+        var aiConfigId = UUID.randomUUID();
+        when(requestRepository.findById(requestId)).thenReturn(Optional.of(request()));
+        when(connectorRepository.findById(connectorId)).thenReturn(Optional.of(connector(true, aiConfigId)));
+        when(apiCallAnalyzer.analyzeApiCall(any())).thenThrow(
+                new AiRateLimiterUnavailableException(new RedisConnectionFailureException("down")));
 
         listener.onSubmitted(new ApiRequestSubmittedEvent(requestId));
 

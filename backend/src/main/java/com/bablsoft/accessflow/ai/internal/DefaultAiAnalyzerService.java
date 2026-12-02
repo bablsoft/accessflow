@@ -7,6 +7,7 @@ import com.bablsoft.accessflow.ai.api.AiAnalyzerService;
 import com.bablsoft.accessflow.ai.api.AiAnalyzerStrategy;
 import com.bablsoft.accessflow.ai.api.AiBudgetExceededException;
 import com.bablsoft.accessflow.ai.api.AiRateLimitExceededException;
+import com.bablsoft.accessflow.ai.api.AiRateLimiterUnavailableException;
 import com.bablsoft.accessflow.ai.internal.persistence.repo.AiConfigRepository;
 import com.bablsoft.accessflow.core.api.ByteSizeFormat;
 import com.bablsoft.accessflow.core.api.AiAnalysisPersistenceService;
@@ -175,6 +176,11 @@ class DefaultAiAnalyzerService implements AiAnalyzerService {
             log.warn("AI analysis blocked for query {}: rate limit exceeded ({})",
                     queryRequestId, e.getMessage());
             persistSentinel(queryRequestId, descriptor.aiConfigId(), "AI rate limit exceeded", e.getMessage());
+        } catch (AiRateLimiterUnavailableException e) {
+            log.warn("AI analysis failed for query {}: rate limiter unavailable ({})", queryRequestId,
+                    e.getCause() != null ? e.getCause().getMessage() : e.getMessage());
+            persistSentinel(queryRequestId, descriptor.aiConfigId(), "AI rate limiter unavailable",
+                    e.getMessage());
         } catch (AiAnalysisException | AiAnalysisParseException e) {
             log.warn("AI analysis failed for query {}: {}", queryRequestId, e.getMessage());
             persistFailureAndPublish(queryRequestId, descriptor.aiConfigId(), e.getMessage());
@@ -394,7 +400,8 @@ class DefaultAiAnalyzerService implements AiAnalyzerService {
      * Writes a sentinel {@code CRITICAL} analysis row (risk 100, no tokens) carrying {@code summary}
      * as the reviewer-facing reason, then publishes {@link AiAnalysisFailedEvent}. Used for provider
      * failures ({@code "AI analysis failed: …"}) and for the AF-55 guardrails
-     * ({@code "AI budget exhausted"} / {@code "AI rate limit exceeded"}).
+     * ({@code "AI budget exhausted"} / {@code "AI rate limit exceeded"} /
+     * {@code "AI rate limiter unavailable"}).
      */
     private void persistSentinel(UUID queryRequestId, UUID aiConfigId, String summary, String reason) {
         var fallback = resolveSentinelConfig(aiConfigId);

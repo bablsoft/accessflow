@@ -3,6 +3,7 @@ package com.bablsoft.accessflow.deploygov.internal;
 import com.bablsoft.accessflow.ai.api.AiAnalysisException;
 import com.bablsoft.accessflow.ai.api.AiAnalysisParseException;
 import com.bablsoft.accessflow.ai.api.AiAnalysisResult;
+import com.bablsoft.accessflow.ai.api.AiRateLimiterUnavailableException;
 import com.bablsoft.accessflow.ai.api.DeploymentAnalyzer;
 import com.bablsoft.accessflow.core.api.AiAnalysisPersistenceService;
 import com.bablsoft.accessflow.core.api.AiProviderType;
@@ -23,6 +24,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.data.redis.RedisConnectionFailureException;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.util.List;
@@ -242,5 +244,19 @@ class DeploymentAnalysisListenerTest {
         entity.setName("production");
         entity.setRequireReview(true);
         return entity;
+    }
+
+    /** A Redis outage in the AI limiter must still move the deployment on, never strand it in PENDING_AI. */
+    @Test
+    void limiterUnavailablePublishesFailed() {
+        var request = stubRequest("{}");
+        when(deploymentAnalyzer.analyzeDeployment(any())).thenThrow(
+                new AiRateLimiterUnavailableException(new RedisConnectionFailureException("down")));
+
+        listener.onSubmitted(new DeploymentSubmittedEvent(request.getId()));
+
+        var captor = ArgumentCaptor.forClass(DeploymentAnalysisFailedEvent.class);
+        verify(eventPublisher).publishEvent(captor.capture());
+        assertThat(captor.getValue().reason()).isEqualTo("AI rate limiter unavailable");
     }
 }

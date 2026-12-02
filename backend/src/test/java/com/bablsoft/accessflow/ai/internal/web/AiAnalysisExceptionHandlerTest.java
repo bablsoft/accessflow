@@ -8,11 +8,13 @@ import com.bablsoft.accessflow.ai.api.AiConfigProviderInvalidException;
 import com.bablsoft.accessflow.ai.api.AiConfigRagInvalidException;
 import com.bablsoft.accessflow.ai.api.AiGuardrailViolationException;
 import com.bablsoft.accessflow.ai.api.AiRateLimitExceededException;
+import com.bablsoft.accessflow.ai.api.AiRateLimiterUnavailableException;
 import com.bablsoft.accessflow.ai.api.HelpCorpusUnavailableException;
 import com.bablsoft.accessflow.ai.api.KnowledgeDocumentIngestException;
 import com.bablsoft.accessflow.ai.api.KnowledgeDocumentNotFoundException;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.MessageSource;
+import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.http.HttpStatus;
 
 import java.util.Locale;
@@ -191,5 +193,19 @@ class AiAnalysisExceptionHandlerTest {
 
         assertThat(pd.getStatus()).isEqualTo(HttpStatus.BAD_GATEWAY.value());
         assertThat(pd.getProperties()).containsEntry("error", "RAG_INGEST_FAILED");
+    }
+
+    @Test
+    void mapsLimiterUnavailableToServiceUnavailableWithItsOwnDetail() {
+        when(messageSource.getMessage(eq("error.ai_rate_limiter_unavailable"), any(), any(Locale.class)))
+                .thenReturn("AI analysis is temporarily unavailable. Try again in a moment.");
+
+        var pd = handler.handleRateLimiterUnavailable(
+                new AiRateLimiterUnavailableException(new RedisConnectionFailureException("redis-host:6379 down")));
+
+        assertThat(pd.getStatus()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE.value());
+        assertThat(pd.getProperties()).containsEntry("error", "AI_PROVIDER_UNAVAILABLE");
+        assertThat(pd.getDetail()).isEqualTo("AI analysis is temporarily unavailable. Try again in a moment.");
+        assertThat(pd.getDetail()).doesNotContain("redis-host");
     }
 }
