@@ -1,5 +1,5 @@
 {
-  "version": "2.8.0",
+  "version": "2.9.0",
   "connectors": [
     {
       "id": "bigquery",
@@ -97,7 +97,7 @@
       "bundled": false,
       "driver": {
         "type": "url",
-        "sha256": "d96c9362cc32b84945d68e654448ea6893d9957c1e917228105552f7c74abd7a"
+        "sha256": "0b8b47bffdbb825d5d840e6e7c08df51f7c821b6a3852bf03e4cc92223279dda"
       }
     },
     {
@@ -119,7 +119,7 @@
       "bundled": false,
       "driver": {
         "type": "maven",
-        "sha256": "0353648eaa1c91e0f4020c959abf756bc866ffd583df22ae6b6f6e0cbd43eb44"
+        "sha256": "cef70caf532833c9ab8f41f74773ce22c08bf503fad215c9c2ee1e9db87e759e"
       }
     },
     {
