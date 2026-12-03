@@ -1,0 +1,114 @@
+{
+  "mappings": [
+    {
+      "name": "inventory-spec-v1",
+      "metadata": {
+        "note": "Website screenshots (screenshots/capture.ts). Served once: the first fetch moves the scenario to v2, so the next refresh reports drift. Restart mock-ai before re-running the capture. Keep stub names ASCII: WireMock echoes them in a response header."
+      },
+      "scenarioName": "inventory-spec",
+      "requiredScenarioState": "Started",
+      "newScenarioState": "v2",
+      "request": {
+        "method": "GET",
+        "url": "/specs/inventory.json"
+      },
+      "response": {
+        "status": 200,
+        "headers": { "Content-Type": "application/json" },
+        "jsonBody": {
+          "openapi": "3.0.0",
+          "info": { "title": "Inventory", "version": "1.0.0" },
+          "paths": {
+            "/items": {
+              "get": {
+                "operationId": "listItems",
+                "summary": "List items",
+                "responses": { "200": { "description": "ok" } }
+              }
+            },
+            "/items/{id}": {
+              "get": {
+                "operationId": "getItem",
+                "summary": "Get one item",
+                "responses": { "200": { "description": "ok" } }
+              },
+              "delete": {
+                "operationId": "deleteItem",
+                "summary": "Delete an item",
+                "responses": { "204": { "description": "deleted" } }
+              }
+            },
+            "/items/{id}/archive": {
+              "post": {
+                "operationId": "archiveItem",
+                "summary": "Archive an item",
+                "responses": { "200": { "description": "archived" } }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "inventory-spec-v2",
+      "scenarioName": "inventory-spec",
+      "requiredScenarioState": "v2",
+      "request": {
+        "method": "GET",
+        "url": "/specs/inventory.json"
+      },
+      "response": {
+        "status": 200,
+        "headers": { "Content-Type": "application/json" },
+        "jsonBody": {
+          "openapi": "3.0.0",
+          "info": { "title": "Inventory", "version": "2.0.0" },
+          "paths": {
+            "/items": {
+              "get": {
+                "operationId": "listItems",
+                "summary": "List items",
+                "deprecated": true,
+                "responses": { "200": { "description": "ok" } }
+              },
+              "post": {
+                "operationId": "createItem",
+                "summary": "Create an item",
+                "responses": { "201": { "description": "created" } }
+              }
+            },
+            "/items/{id}": {
+              "get": {
+                "operationId": "getItem",
+                "summary": "Get one item",
+                "responses": { "200": { "description": "ok" } }
+              }
+            },
+            "/items/{id}/archive": {
+              "patch": {
+                "operationId": "archiveItem",
+                "summary": "Archive an item",
+                "responses": { "200": { "description": "archived" } }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "inventory-items",
+      "request": {
+        "method": "GET",
+        "url": "/items"
+      },
+      "response": {
+        "status": 200,
+        "headers": { "Content-Type": "application/json" },
+        "jsonBody": [
+          { "id": 1, "sku": "SKU-1001", "name": "Widget", "on_hand": 42 },
+          { "id": 2, "sku": "SKU-1002", "name": "Gadget", "on_hand": 7 }
+        ]
+      }
+    }
+  ]
+}

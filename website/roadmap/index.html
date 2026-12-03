@@ -62,7 +62,7 @@
         "description": "What AccessFlow can do today, grouped by capability — and what the next milestone adds. The full roadmap, with links to the GitHub milestones.",
         "inLanguage": "en",
         "datePublished": "2026-08-30",
-        "dateModified": "2026-12-01",
+        "dateModified": "2026-12-03",
         "url": "https://accessflow.io/roadmap/",
         "image": "https://accessflow.io/og-image.png",
         "isPartOf": { "@id": "https://accessflow.io/#website" },
@@ -241,7 +241,7 @@
         <section class="docs-section scroll-pad" id="available">
           <h2>Available now</h2>
           <p>
-            Everything in this grid is generally available today in v2.8 — self-hosted with Docker
+            Everything in this grid is generally available today in v2.9 — self-hosted with Docker
             Compose or Helm, and governed by the same review pipeline and tamper-evident audit log
             throughout. The map itself is driven by community input and adapter contributions.
           </p>
@@ -261,6 +261,7 @@
               <li>Neo4j (Cypher) · text-to-query for NoSQL</li>
               <li>Cloud data warehouses — Snowflake, BigQuery, Databricks SQL (native auth)</li>
               <li>Per-table row limits · bytes-scanned cost caps · per-user data-volume budgets</li>
+              <li>MySQL &amp; MariaDB SHOW / DESCRIBE as reads · MongoDB write batches &amp; transactions</li>
             </ul>
           </div>
           <div class="rm-cell">
@@ -297,6 +298,7 @@
               <li>Deterministic SQL review rules — eighteen named checks, per-environment severity, lint as you type</li>
               <li>Policy simulator — replay a draft routing, masking or row-security rule against past traffic</li>
               <li>Effective-access explainer — trace why a request would be approved, routed or held, and who can write to a table</li>
+              <li>Command palette · side preview and keyboard triage on every review queue · editor draft autosave</li>
               <li>Table, column and query-shape deny-lists · configurable masking strategies</li>
               <li>External policy decision hook — your own policy service can escalate or reject, never approve</li>
               <li>Effective-permission explorer — everything one person can do on a datasource, and where it comes from</li>
@@ -311,6 +313,7 @@
               <li>Decision trace for a hypothetical API call — never contacts the governed API</li>
               <li>Replay a finished call as a new reviewed request · compare its response with the previous run</li>
               <li>Schema drift review with admin-accepted revisions · scheduled connector health checks</li>
+              <li>Per-connector rate limits &amp; monthly call budgets — a call over the limit is queued until it may run</li>
             </ul>
           </div>
           <div class="rm-cell">
@@ -328,6 +331,7 @@
               <li>Opt-in schema drift scan — tables, columns and foreign keys compared, never written</li>
               <li>Change tickets — an environment can wait for an approved ServiceNow or Jira ticket</li>
               <li>DORA metrics — deployment frequency, lead time, failure rate, time to restore — and review deadlines</li>
+              <li>Post-deployment verification — health and Prometheus checks after a release; a breach fails it, never auto-rolls back</li>
             </ul>
           </div>
           <div class="rm-cell">
@@ -389,20 +393,20 @@
             does, version by version since v1.0.
           </p>
           <p>
-            The two most recent shipped themes: <strong>v2.7</strong> gives CI pipelines and AI agents
-            service accounts of their own — API-key only, limited to chosen tools, rate-limited, and
-            recording the person they act for; lets an access grant deny tables, columns and query
-            shapes as precisely as it allows them, with per-table row limits, warehouse scan caps and
-            per-person data budgets; hands undecided queries to the organisation's own policy service,
-            which can escalate or reject but never approve; and governs database schema changes written
-            once and promoted environment by environment, with an opt-in scan that reports schema
-            drift. <strong>v2.8</strong> makes deployments accountable end to end: an environment can
-            wait for an approved ServiceNow or Jira change ticket, opened automatically for each
-            deployment, before anything is released to it; deployment frequency, lead time, failure
-            rate and time to restore are measured per pipeline and exportable as signed evidence, while
-            idle deployment reviews are escalated. It also lets a finished API call be replayed as a
-            new reviewed request and its response compared with the previous run, and lets admins write
-            SQL review rules of their own without code.
+            The two most recent shipped themes: <strong>v2.8</strong> makes deployments accountable
+            end to end: an environment can wait for an approved ServiceNow or Jira change ticket,
+            opened automatically for each deployment, before anything is released to it; deployment
+            frequency, lead time, failure rate and time to restore are measured per pipeline and
+            exportable as signed evidence, while idle deployment reviews are escalated. It also lets a
+            finished API call be replayed as a new reviewed request and its response compared with the
+            previous run, and lets admins write SQL review rules of their own without code.
+            <strong>v2.9</strong> keeps watching after the approval: an API connector reports when its
+            schema changes and when it goes down, carries rate limits and a monthly
+            call budget, and queues a call over its limit until it may run; a
+            deployment environment checks a release with health and Prometheus probes after it ships
+            and marks it failed when they breach. It also runs MySQL and MariaDB metadata statements
+            and MongoDB write batches and transactions under review, and reworks the web app around a
+            command palette, faster review queues and forms that warn before unsaved changes are lost.
           </p>
           <p>
             What shipped when, release by release, is in
@@ -517,7 +521,7 @@
             <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" /></svg>
           </a>
         </span>
-        <span class="status"><span class="status-dot" aria-hidden="true"></span> v2.8 generally available</span>
+        <span class="status"><span class="status-dot" aria-hidden="true"></span> v2.9 generally available</span>
       </div>
     </div>
   </footer>

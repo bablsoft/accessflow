@@ -64,7 +64,7 @@
       "inLanguage": "en",
       "articleSection": "Configuration",
       "datePublished": "2026-08-03",
-      "dateModified": "2026-12-01",
+      "dateModified": "2026-12-03",
       "url": "https://accessflow.io/docs/configuration/connectors/",
       "mainEntityOfPage": "https://accessflow.io/docs/configuration/connectors/",
       "image": "https://accessflow.io/og-image.png",
@@ -269,7 +269,7 @@
           </nav>
           <span class="eyebrow">Documentation</span>
           <h1>Connectors.</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-12-01">1 December 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-12-03">3 December 2026</time></p>
         </header>
 
 <section class="docs-section">
@@ -452,6 +452,15 @@
             figures there still cover the whole connector. The connector list's <em>Limits</em>
             column summarises each connector's rate limits.
           </p>
+          <figure class="docs-figure">
+            <picture>
+              <source srcset="/images/docs/api-connector-limits-light.webp" media="(prefers-color-scheme: light)" />
+              <img src="/images/docs/api-connector-limits-dark.webp"
+                   alt="The Limits &amp; budget tab of an API connector: the cost-per-call and monthly-budget fields with a Save limits button, above a usage panel with a This month / 7 / 30 / 90 days switch, a daily chart of calls, failed calls and throttled calls, and a ring reading 20% of the monthly budget used — 10 of 50 units."
+                   loading="lazy" width="1440" height="900" />
+            </picture>
+            <figcaption>Connector settings → <strong>Limits &amp; budget</strong> — the limits form, then this month's calls and spend against the budget.</figcaption>
+          </figure>
           <p>
             <strong>Watch for schema changes and outages.</strong> A schema loaded from a URL can take
             an <em>Auto-refresh interval</em> — set it when you load the schema, or later with
@@ -470,15 +479,26 @@
             <em>Refresh now</em> checks straight away, and a failed fetch shows as the schema's last
             refresh error rather than as drift. For uptime, set a
             <em>Health check interval</em> on the connector: AccessFlow probes the base URL on that
-            schedule — reachability only, so any HTTP answer, an error page included, counts as
-            up — and once a number of checks in a row have failed
+            schedule (checked every minute by default,
+            <code>ACCESSFLOW_APIGOV_HEALTH_POLL_INTERVAL</code>) — reachability only, so any HTTP
+            answer, an error page included, counts as up — and once a number of checks in a row have failed
             (<code>ACCESSFLOW_APIGOV_HEALTH_FAILURE_THRESHOLD</code>, default 3) it marks the
             connector unhealthy and alerts org admins once per outage. The settings page shows a
-            health badge (click it for the recent checks) and the connector list a
+            health badge (click it for the most recent checks; check history is kept for seven days
+            by default, <code>ACCESSFLOW_APIGOV_HEALTH_HISTORY_RETENTION</code>) and the connector list a
             <em>Health</em> column; leave the interval empty and the connector reads
             <em>Not monitored</em>. A manual <em>Test connection</em> never counts toward those
             failures.
           </p>
+          <figure class="docs-figure">
+            <picture>
+              <source srcset="/images/docs/api-connector-drift-light.webp" media="(prefers-color-scheme: light)" />
+              <img src="/images/docs/api-connector-drift-dark.webp"
+                   alt="The Drift tab of an API connector with a green Healthy badge in the header: four open findings — an operation whose method changed from POST to PATCH, an added operation, a removed operation still named by one grant, and a newly deprecated operation — each with a Dismiss button, and below them the schema URL with its 60-minute refresh interval, a Refresh now button and an unaccepted revision with an Accept revision button."
+                   loading="lazy" width="1440" height="900" />
+            </picture>
+            <figcaption>Connector settings → <strong>Drift</strong> — what changed since the catalog in force, the grants a removed operation strands, and the revision an admin accepts or leaves. The health badge sits in the page header.</figcaption>
+          </figure>
           <p>
             <strong>Share with the team.</strong> Grant per-user access on a connector
             (<em>can read</em> / <em>can write</em> / <em>can break-glass</em>, an optional expiry, an
@@ -635,7 +655,7 @@
             <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" /></svg>
           </a>
         </span>
-        <span class="status"><span class="status-dot" aria-hidden="true"></span> v2.8 generally available</span>
+        <span class="status"><span class="status-dot" aria-hidden="true"></span> v2.9 generally available</span>
       </div>
     </div>
   </footer>

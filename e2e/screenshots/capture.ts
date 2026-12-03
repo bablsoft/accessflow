@@ -32,7 +32,13 @@ import {
   openAttestationCampaignViaApi,
   createRetentionPolicyViaApi,
 } from '../helpers/datasources';
-import { createApiConnectorViaApi } from '../helpers/apiConnectors';
+import {
+  createApiConnectorViaApi,
+  submitApiRequestViaApi,
+  waitForApiRequestStatus,
+  executeApiRequestViaApi,
+  waitForApiConnectorProbed,
+} from '../helpers/apiConnectors';
 import { setGovernanceDomainsViaApi } from '../helpers/governanceDomains';
 import {
   createDeploymentPipelineViaApi,
@@ -62,6 +68,35 @@ const REVIEWER_EMAIL = `reviewer-${RUN_SUFFIX}@accessflow.test`;
 const REVIEWER_PASSWORD = 'ReviewerPassword!123';
 
 const VIEWPORT = { width: 1440, height: 900 };
+
+// WireMock (the mock-ai service) is reachable from the backend container only. It serves the
+// inventory schema, the GET /items call and its own /__admin/health — see
+// fixtures/mock-ai/mappings/inventory-api.json.
+const MOCK_BASE = 'http://mock-ai:8080';
+
+// #1022: the canary environment checks a release for two minutes after it ships. Both checks pass
+// against WireMock, so the deployment page shows a PASSED verification with its samples.
+const CANARY_VERIFICATION = {
+  window: 'PT2M',
+  sample_interval: 'PT30S',
+  failure_threshold: 2,
+  checks: [
+    {
+      kind: 'HTTP_HEALTH',
+      name: 'health',
+      url: `${MOCK_BASE}/__admin/health`,
+      expected_status: 200,
+      body_contains: 'healthy',
+    },
+    {
+      kind: 'HTTP_HEALTH',
+      name: 'inventory',
+      url: `${MOCK_BASE}/items`,
+      expected_status: 200,
+      body_contains: 'SKU-1001',
+    },
+  ],
+};
 
 async function seedData() {
   console.log('[seed] starting API seeding');
@@ -345,6 +380,82 @@ async function seedData() {
     console.warn(`  [warn] api connector: ${(e as Error).message}`);
   }
 
+  // v2.9 (epics #890, #970): a connector whose schema is loaded from a URL that changes between
+  // fetches — inventory-api.json serves v1 once, then v2 — so a refresh opens real drift findings.
+  // A health interval and limits/price/budget make the health badge and the Limits & budget tab
+  // render populated, and five executed calls fill the usage panel. Re-running the full seed
+  // against the same stack needs `docker compose restart mock-ai` first, or v1 is never served.
+  let apiConnectorId: string | null = null;
+  try {
+    const created = await api.post(`${apiB}/api/v1/api-connectors`, {
+      headers: adminHeaders,
+      data: {
+        name: `Inventory API ${RUN_SUFFIX}`,
+        protocol: 'REST',
+        base_url: MOCK_BASE,
+        auth_method: 'NONE',
+        ai_analysis_enabled: false,
+        health_check_interval_minutes: 1,
+        calls_per_minute: 60,
+        calls_per_day: 5000,
+        per_user_share_percent: 25,
+        cost_per_call_micros: 2_000_000,
+        monthly_budget_micros: 50_000_000,
+      },
+    });
+    if (!created.ok()) throw new Error(`create: ${created.status()} ${await created.text()}`);
+    const connId = ((await created.json()) as { id: string }).id;
+
+    const schema = await api.post(`${apiB}/api/v1/api-connectors/${connId}/schemas`, {
+      headers: adminHeaders,
+      data: {
+        schema_type: 'OPENAPI',
+        source_url: `${MOCK_BASE}/specs/inventory.json`,
+        refresh_interval_minutes: 60,
+      },
+    });
+    if (!schema.ok()) throw new Error(`schema: ${schema.status()} ${await schema.text()}`);
+    const schemaId = ((await schema.json()) as { id: string }).id;
+
+    // A grant that names deleteItem, so the drift finding for its removal counts one grant.
+    const grant = await api.post(`${apiB}/api/v1/api-connectors/${connId}/permissions`, {
+      headers: adminHeaders,
+      data: {
+        user_id: reviewerId,
+        can_read: true,
+        can_write: true,
+        can_break_glass: false,
+        allowed_operations: ['listItems', 'getItem', 'deleteItem'],
+      },
+    });
+    if (!grant.ok()) console.warn(`  [warn] inventory grant: ${grant.status()} ${await grant.text()}`);
+
+    try {
+      for (let i = 0; i < 5; i++) {
+        const call = await submitApiRequestViaApi(api, reviewerToken, {
+          connectorId: connId,
+          verb: 'GET',
+          requestPath: '/items',
+          justification: 'Nightly stock reconciliation',
+        });
+        await waitForApiRequestStatus(api, reviewerToken, call.id, 'APPROVED', 20_000);
+        await executeApiRequestViaApi(api, reviewerToken, call.id);
+      }
+      console.log('[seed] inventory API: 5 executed calls');
+    } catch (e) {
+      console.warn(`  [warn] inventory calls: ${(e as Error).message}`);
+    }
+
+    const refresh = await api.post(
+      `${apiB}/api/v1/api-connectors/${connId}/schemas/${schemaId}/refresh`,
+      { headers: adminHeaders },
+    );
+    console.log(`[seed] inventory API ${connId}, refresh ${refresh.status()} ${await refresh.text()}`);
+    apiConnectorId = connId;
+  } catch (e) {
+    console.warn(`  [warn] inventory api connector: ${(e as Error).message}`);
+  }
+
   // Retention policy (AF-499) for /admin/lifecycle/policies. Targets a real
   // table in the in-stack AccessFlow DB the datasource points at.
   try {
@@ -384,9 +495,14 @@ async function seedData() {
   //     reviewer submits the requests the admin reviews — the self-approval ban
   //     covers deployments too, so an admin-submitted request would never show
   //     up in the admin's own queue.
-  const deploy: { pipelineId: string | null; requestId: string | null } = {
+  const deploy: {
+    pipelineId: string | null;
+    requestId: string | null;
+    verificationRequestId: string | null;
+  } = {
     pipelineId: null,
     requestId: null,
+    verificationRequestId: null,
   };
   try {
     const pipeline = await createDeploymentPipelineViaApi(api, adminToken, {
@@ -401,6 +517,7 @@ async function seedData() {
     // Versions figures both show the column, and an empty one would illustrate nothing.
     for (const [name, tags] of [
       ['staging', ['staging', 'eu-west']],
+      ['canary', ['prod', 'canary', 'eu-west']],
       ['production', ['prod', 'eu-west']],
     ] as const) {
       await createDeploymentEnvironmentViaApi(api, adminToken, pipeline.id, {
@@ -410,6 +527,8 @@ async function seedData() {
         requireReview: true,
         // #990: show the change-ticket column with a value, and the detail page's ticket card.
         changeTicketRequired: name === 'production',
+        // #1022: canary verifies each release after it ships.
+        ...(name === 'canary' ? { verification: CANARY_VERIFICATION } : {}),
       });
     }
 
@@ -483,6 +602,35 @@ async function seedData() {
     console.warn(`  [warn] deploygov seed: ${(e as Error).message}`);
   }
 
+  // #1022: a canary release that reports success, so its verification window opens and the
+  // deployment page shows the Verification card filling with samples. The canary has no change
+  // ticket and no active freeze window, so its gate opens once the admin approves.
+  if (deploy.pipelineId) {
+    try {
+      const canary = await triggerDeploymentViaApi(api, reviewerToken, {
+        pipelineId: deploy.pipelineId,
+        environment: 'canary',
+        version: 'v4.12.0',
+        externalRunId: `ci-run-${RUN_SUFFIX}-canary`,
+        commitSha: '9f2c1ab4d7e83b5619ac0f2d4e7b81c3a5d69e07',
+        justification: 'Canary the checkout hotfix before it reaches production.',
+      });
+      await waitForDeploymentStatus(api, reviewerToken, canary.id, 'PENDING_REVIEW', 20_000).catch(
+        () => {},
+      );
+      await approveDeploymentViaApi(api, adminToken, canary.id, 'Approved for the canary pool.');
+      await confirmDeploymentExecutionViaApi(api, reviewerToken, canary.id);
+      const reported = await reportDeploymentOutcomeViaApi(api, reviewerToken, canary.id, 'SUCCEEDED', {
+        detail: 'Rolled out to the canary pool.',
+      });
+      if (!reported.ok) throw new Error(`outcome ${reported.status} ${reported.error}`);
+      deploy.verificationRequestId = canary.id;
+      console.log(`[seed] canary deployment ${canary.id} verifying`);
+    } catch (e) {
+      console.warn(`  [warn] canary verification seed: ${(e as Error).message}`);
+    }
+  }
+
   // #926 — the stack's baseline is database-only, which hides the API and Deployments nav
   // sub-sections, the review-hub tabs and the dashboard widgets. The published screenshots must
   // show the full product, so switch both domains on. Deliberately last: the connector and the
@@ -499,7 +647,13 @@ async function seedData() {
   }
 
   await api.dispose();
-  return { datasourceId: ds.id, deploymentPipelineId: deploy.pipelineId, deploymentRequestId: deploy.requestId };
+  return {
+    datasourceId: ds.id,
+    deploymentPipelineId: deploy.pipelineId,
+    deploymentRequestId: deploy.requestId,
+    verificationRequestId: deploy.verificationRequestId,
+    apiConnectorId,
+  };
 }
 
 async function setTheme(page: Page, theme: 'light' | 'dark') {
@@ -901,6 +1055,70 @@ async function prepDatasourcesEffectiveAccess(page: Page, datasourceId: string) 
   await page.waitForTimeout(500);
 }
 
+// ----------------------- v2.9 (epics #890, #970, #1022) -----------------------
+
+async function waitUntil(label: string, timeoutMs: number, check: () => Promise<boolean>) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (await check()) return;
+    await new Promise((r) => setTimeout(r, 3_000));
+  }
+  console.warn(`  [warn] ${label} not reached after ${timeoutMs / 1000}s — capturing anyway`);
+}
+
+async function prepApiConnectorDrift(page: Page, connectorId: string) {
+  // The health badge reads "Not monitored" until the scheduled probe has run once.
+  const api = await pwRequest.newContext();
+  try {
+    const token = await loginViaApi(api, ADMIN_EMAIL, ADMIN_PASSWORD);
+    await waitForApiConnectorProbed(api, token, connectorId).catch(() => {});
+  } finally {
+    await api.dispose();
+  }
+  await gotoAndSettle(page, `/api-connectors/${connectorId}/settings?tab=drift`);
+  await page.waitForTimeout(800);
+}
+
+async function prepApiConnectorLimits(page: Page, connectorId: string) {
+  await gotoAndSettle(page, `/api-connectors/${connectorId}/settings?tab=limits`);
+  // The usage panel is the last card, under the limits form: scrolling its title up lands at the
+  // bottom of the page, where the budget fields and the whole panel share the frame.
+  const usage = page.locator('.ant-card-head-title', { hasText: /^Usage$/ }).first();
+  await usage.waitFor({ state: 'visible', timeout: 15_000 });
+  await usage.evaluate((el) => el.scrollIntoView({ block: 'start' }));
+  // The usage chart draws itself in; let the animation finish.
+  await page.waitForTimeout(2_500);
+}
+
+async function prepDeploymentVerification(page: Page, requestId: string) {
+  // The window is two minutes; wait for the verdict so the card shows PASSED, not RUNNING.
+  const api = await pwRequest.newContext();
+  try {
+    const token = await loginViaApi(api, ADMIN_EMAIL, ADMIN_PASSWORD);
+    await waitUntil('canary verification verdict', 240_000, async () => {
+      const res = await api.get(`${apiBase()}/api/v1/deployment-requests/${requestId}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok()) return false;
+      const status = ((await res.json()) as { verification_status?: string }).verification_status;
+      return status === 'PASSED' || status === 'FAILED';
+    });
+  } finally {
+    await api.dispose();
+  }
+  await gotoAndSettle(page, `/deployments/${requestId}`);
+  const title = page.locator('.af-surface-title', { hasText: /^Verification$/ }).first();
+  await title.waitFor({ state: 'visible', timeout: 15_000 });
+  // Bring the card to the top of whichever element scrolls, leaving room for the sticky header.
+  await title.evaluate((el) => {
+    el.scrollIntoView({ block: 'start' });
+    let box: HTMLElement | null = el.parentElement;
+    while (box && box.scrollHeight <= box.clientHeight) box = box.parentElement;
+    (box ?? document.scrollingElement)?.scrollBy(0, -96);
+  });
+  await page.waitForTimeout(600);
+}
+
 async function prepLangfuseConfig(page: Page) {
   // LangfuseConfigPage renders the editable form inline (Connection + Features
   // sections, Save / Test connection buttons) — no Edit gate to click.
@@ -1052,12 +1270,16 @@ async function main() {
     datasourceId: string;
     deploymentPipelineId: string | null;
     deploymentRequestId: string | null;
+    verificationRequestId: string | null;
+    apiConnectorId: string | null;
   };
   if (process.env.SKIP_SEED) {
     seed = {
       datasourceId: process.env.SEEDED_DATASOURCE_ID ?? '',
       deploymentPipelineId: process.env.SEEDED_DEPLOYMENT_PIPELINE_ID ?? null,
       deploymentRequestId: process.env.SEEDED_DEPLOYMENT_REQUEST_ID ?? null,
+      verificationRequestId: process.env.SEEDED_VERIFICATION_REQUEST_ID ?? null,
+      apiConnectorId: process.env.SEEDED_API_CONNECTOR_ID ?? null,
     };
     console.log(`[seed] skipped (using SEEDED_DATASOURCE_ID=${seed.datasourceId})`);
   } else {
@@ -1088,6 +1310,9 @@ async function main() {
   });
 
   await loginUi(page);
+  // Prime af-preferences once. On a fresh browser the first write does not always stick — the
+  // run's first capture then shows the setup-progress banner the preferences hide.
+  await setTheme(page, 'light');
 
   type Target = {
     name: string;
@@ -1192,6 +1417,29 @@ async function main() {
           {
             name: 'deployment-pipeline-ci',
             prep: (p: Page) => prepPipelineTab(p, seed.deploymentPipelineId!, /CI setup/i),
+          },
+        ]
+      : []),
+
+    // v2.9 — API schema drift & health (#890), connector limits & budget (#970), post-deployment
+    // verification (#1022). Spread in only when the best-effort seed produced their ids.
+    ...(seed.apiConnectorId
+      ? [
+          {
+            name: 'api-connector-drift',
+            prep: (p: Page) => prepApiConnectorDrift(p, seed.apiConnectorId!),
+          },
+          {
+            name: 'api-connector-limits',
+            prep: (p: Page) => prepApiConnectorLimits(p, seed.apiConnectorId!),
+          },
+        ]
+      : []),
+    ...(seed.verificationRequestId
+      ? [
+          {
+            name: 'deployment-verification',
+            prep: (p: Page) => prepDeploymentVerification(p, seed.verificationRequestId!),
           },
         ]
       : []),

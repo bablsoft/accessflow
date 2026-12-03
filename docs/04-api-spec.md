@@ -5685,9 +5685,11 @@ schema catalog and the permission allow-list are checked against, and `verb` is 
 classifier uses when no schema operation matches. Omitting both models a free-form call on a
 protocol-defaulted connector.
 
-There is **no `risk_score`**. API routing conditions gate on `minRiskLevel` only — unlike query
-routing, nothing on this kind reads a numeric score, so accepting one would imply a precision the
-evaluator does not have. `ai_outcome` defaults to `SKIPPED` and carries the same three meanings as on
+There is **no `risk_score`**. API routing conditions gate on risk through `minRiskLevel` only — unlike
+query routing, nothing on this kind reads a numeric score, so accepting one would imply a precision
+the evaluator does not have. The connector budget conditions (`budgetExhausted`,
+`minBudgetUsedPercent` — #973) take no input either: the simulation reads the connector's live
+month-to-date spend, exactly as routing does. `ai_outcome` defaults to `SKIPPED` and carries the same three meanings as on
 the query endpoint; on `FAILED`, routing and the review-requirement fold are both `SKIP`, because
 production sends a failed analysis straight to `PENDING_REVIEW`.
 
