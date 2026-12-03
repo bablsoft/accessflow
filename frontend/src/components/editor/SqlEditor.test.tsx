@@ -108,7 +108,9 @@ describe('SqlEditor view lifecycle', () => {
     const { container } = render(<SqlEditor value="select id from t" onChange={onChange} />);
     const view = EditorView.findFromDOM(container.querySelector('.cm-editor') as HTMLElement)!;
     // jsdom reports no platform, so CodeMirror resolves Mod to Ctrl.
+    // CodeMirror reads keyCode to resolve the unshifted key name when Shift is held.
     const formatKey = () =>
+      // eslint-disable-next-line @typescript-eslint/no-deprecated
       new KeyboardEvent('keydown', { key: 'F', keyCode: 70, shiftKey: true, ctrlKey: true });
     const handled = runScopeHandlers(view, formatKey(), 'editor');
     expect(handled).toBe(true);
