@@ -64,7 +64,7 @@
       "inLanguage": "en",
       "articleSection": "Guides",
       "datePublished": "2026-09-01",
-      "dateModified": "2026-12-02",
+      "dateModified": "2026-12-03",
       "url": "https://accessflow.io/docs/guides/deployment-approval/",
       "mainEntityOfPage": "https://accessflow.io/docs/guides/deployment-approval/",
       "image": "https://accessflow.io/og-image.png",
@@ -282,7 +282,7 @@
           </nav>
           <span class="eyebrow">Guides</span>
           <h1>Gate a deployment pipeline.</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-12-02">2 December 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-12-03">3 December 2026</time></p>
         </header>
 
 <section class="docs-section">
@@ -461,6 +461,19 @@
             Jira channel that has the <strong>Deployment submitted</strong> trigger ticked. Without
             one, a release to this environment never goes out, and the form says so next to the
             switch.
+          </p>
+          <p>
+            Turn on <strong>Verify after release</strong> when AccessFlow should check that a release
+            actually worked. Set the <strong>Window</strong> to watch for, how often to
+            <strong>Sample every</strong>, and how many <strong>Failures to breach</strong>, then add
+            up to ten checks: an <strong>HTTP health</strong> check names a <strong>Health URL</strong>,
+            the <strong>Expected status</strong> and, optionally, text the response must contain; a
+            <strong>PromQL threshold</strong> check names a <strong>Prometheus URL</strong>, a query
+            and the value it must stay on the right side of. Watching starts when the pipeline reports
+            that the deploy succeeded, so the outcome step in step 7 has to run. A check that cannot
+            be answered counts as a failure, and once one check reaches its threshold the release is
+            marked failed and its approvers and submitter are told. AccessFlow does not roll anything
+            back for you.
           </p>
           <figure class="docs-figure">
             <picture>
@@ -647,6 +660,24 @@
             </picture>
             <figcaption>The Deployments tab of the review queue — where an approver picks the release up. A deployment never appears here for its own submitter.</figcaption>
           </figure>
+          <p>
+            If the environment verifies releases (step 4), the deployment page then gains a
+            <strong>Verification</strong> card once the outcome step reports success: the window,
+            every sample with the status it observed, and the verdict, also shown as the last stage
+            of the timeline. To make the CI job itself wait for that verdict and fail on a breach,
+            turn on the outcome step's wait from step 7 — <code>wait-for-verification: true</code> in
+            GitHub Actions, <code>AF_WAIT_FOR_VERIFICATION</code> in GitLab CI,
+            <code>waitForVerification</code> in Azure Pipelines.
+          </p>
+          <figure class="docs-figure">
+            <picture>
+              <source srcset="/images/docs/deployment-verification-light.webp" media="(prefers-color-scheme: light)" />
+              <img src="/images/docs/deployment-verification-dark.webp"
+                   alt="A deployment page for a canary release: an approvals card reading 1 of 1, then a Verification card marked passed with a two-minute window, a 30-second sample interval and a failure threshold of 2, above a table of samples from two checks, health and inventory, each passed with status 200; the timeline on the right ends with Outcome succeeded and Verification passed."
+                   loading="lazy" width="1440" height="900" />
+            </picture>
+            <figcaption>A released deployment's <strong>Verification</strong> card — every sample of every check, and the verdict that closes the timeline.</figcaption>
+          </figure>
           <h3>If the job fails instead</h3>
           <ul>
             <li><strong>The gate returns 404.</strong> The key cannot see that request — usually a
@@ -804,7 +835,7 @@
             <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" /></svg>
           </a>
         </span>
-        <span class="status"><span class="status-dot" aria-hidden="true"></span> v2.8 generally available</span>
+        <span class="status"><span class="status-dot" aria-hidden="true"></span> v2.9 generally available</span>
       </div>
     </div>
   </footer>

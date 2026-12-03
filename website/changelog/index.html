@@ -62,7 +62,7 @@
         "description": "What each AccessFlow release added, newest first — one stable link per version, from v1.0 onward. The page a self-hosted install's update hint opens.",
         "inLanguage": "en",
         "datePublished": "2026-09-03",
-        "dateModified": "2026-11-04",
+        "dateModified": "2026-12-03",
         "url": "https://accessflow.io/changelog/",
         "image": "https://accessflow.io/og-image.png",
         "isPartOf": { "@id": "https://accessflow.io/#website" },
@@ -197,6 +197,7 @@
           <summary>On this page</summary>
           <nav class="docs-toc">
             <p class="docs-toc-label">Releases</p>
+            <a href="#v2-9-0">v2.9.0</a>
             <a href="#v2-8-0">v2.8.0</a>
             <a href="#v2-7-0">v2.7.0</a>
             <a href="#v2-6-0">v2.6.0</a>
@@ -248,6 +249,21 @@
             <a href="/roadmap/" class="btn btn-ghost">What's planned next</a>
           </div>
         </header>
+
+        <section class="docs-section scroll-pad" id="v2-9-0">
+          <h2>v2.9.0 — Connector operations &amp; post-deploy verification: API schema drift and health, rate limits &amp; budgets, a deployment verification gate, wider MySQL and MongoDB query support, a reworked web app</h2>
+          <p class="changelog-meta">
+            Released <time datetime="2026-12-03">3 December 2026</time> ·
+            <a href="https://github.com/bablsoft/accessflow/releases/tag/v2.9.0">Release on GitHub</a>
+          </p>
+          <ul>
+            <li><strong>Know when an API changes or goes down.</strong> An API connector whose schema was loaded from a URL can re-read it on a schedule, and AccessFlow reports what changed against the operations you govern today: operations added or removed, an operation that switched between read and write, or a changed method or path — plus, for gRPC and Postman schemas, a changed request or response body, and for OpenAPI, a newly deprecated operation. Each removed operation shows how many access grants still name it. Nothing changes until an admin accepts the new version; findings can be dismissed, and a failed download is recorded without being reported as a change. Connectors can also be checked for reachability on a schedule: after a run of failed checks the connector is marked unhealthy and admins are alerted once per outage. Both live on the connector's settings page, as a Drift tab and a health badge with the recent checks.</li>
+            <li><strong>Rate limits and call budgets for API connectors.</strong> A connector can carry a per-minute and a per-day call limit, a per-person share of both, a price per call and a monthly budget — all optional, on a new Limits &amp; budget tab. A call over the limit is not failed: it stays approved and runs by itself as soon as the limit allows, and its requester can cancel it meanwhile. Break-glass calls are never held back. The one exception is a call inside a grouped request, which fails that step instead of waiting — leave headroom for groups that use the connector. Every call is priced into a daily usage report, which admins see for everyone and other users for their own calls. Reaching the budget never blocks a call: admins are told once a month.</li>
+            <li><strong>Check a release after it ships.</strong> A deployment environment can watch a release once the pipeline reports success: AccessFlow samples up to ten health endpoints or Prometheus queries on an interval for a set window. A check that cannot be answered counts as a failure, and a check that fails too often marks the deployment failed and notifies its approvers and the person who submitted it, while the pipeline's own success report is kept as evidence. AccessFlow never rolls back by itself, and a rollback reported afterwards is accepted. Check addresses can never point at the server itself or a cloud metadata endpoint, and operators can pin the hosts they may reach. The deployment page shows a Verification stage with every sample, and each CI integration can wait for the verdict and fail the job.</li>
+            <li><strong>More of MySQL, MariaDB and MongoDB.</strong> On MySQL and MariaDB, <code>SHOW TABLES</code>, <code>SHOW COLUMNS</code>, <code>SHOW INDEX</code>, <code>SHOW CREATE TABLE</code> and <code>DESCRIBE</code> now run as reads instead of being refused, under the same permissions and review rules as a <code>SELECT</code> on that table, and a table listing shows only the tables you may read. On MongoDB you can submit several write statements at once or a <code>bulkWrite</code>: they run in order, and if one fails the message says which writes stayed applied. Wrap them in a transaction to make them all-or-nothing (this needs a replica set or a sharded cluster); upserts, unordered writes and comments work too. If you have scheduled or recurring MongoDB queries, read <a class="prose-link" href="https://github.com/bablsoft/accessflow/blob/main/docs/05-backend.md#mongodb-engine">the upgrade note</a> first: a stored JSON <code>update</code> or <code>delete</code> command now runs every element instead of only the first, and a write option that was silently ignored before is now honoured or refused.</li>
+            <li><strong>A reworked web app.</strong> Every page now shares one look and one set of building blocks. Press Ctrl/Cmd+K to jump anywhere, pin the pages you use most, and follow breadcrumbs back. Every review queue gains a side preview, keyboard shortcuts and instant decisions. The query editor keeps your draft when you leave and has shortcuts for dry run and submit. Long forms warn before you lose unsaved changes, the datasource wizard has been rebuilt, and a failed connection test now says why — wrong password, SSL settings or an unreachable host.</li>
+          </ul>
+        </section>
 
         <section class="docs-section scroll-pad" id="v2-8-0">
           <h2>v2.8.0 — Deployments accountable end to end: change tickets, DORA/SLA metrics, API replay &amp; diff, custom SQL review rules</h2>
@@ -593,7 +609,7 @@
             <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" /></svg>
           </a>
         </span>
-        <span class="status"><span class="status-dot" aria-hidden="true"></span> v2.8 generally available</span>
+        <span class="status"><span class="status-dot" aria-hidden="true"></span> v2.9 generally available</span>
       </div>
     </div>
   </footer>
