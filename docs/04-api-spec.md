@@ -9373,6 +9373,30 @@ the trigger, `confirm-execution` and `outcome` — always reports `false`, exact
 always `[]` on the list. An id the caller
 cannot see never reaches the flag — the visibility `404` fires first.
 
+**Reviewer identity on `decisions`.** Each `decisions[]` entry — on every request body that carries
+decisions and on the [gate response](#deployment-gate--outcome-reporting-693) — names the reviewer
+as `reviewer_id` plus `reviewer_email` and `reviewer_display_name`, read from the reviewer's user
+record when the body is built (the identity a query's `review_decisions[].reviewer` carries, kept
+flat here like `submitted_by_email`). Both are additive: `reviewer_id` is unchanged, and they are
+omitted only when the reviewer's user row no longer exists (nulls are not serialised), so a client
+falls back to the id. A deactivated reviewer keeps their name. The users of one body are loaded in
+a single query.
+
+```json
+"decisions": [
+  {
+    "id": "…",
+    "reviewer_id": "…",
+    "reviewer_email": "bob@company.com",
+    "reviewer_display_name": "Bob",
+    "decision": "APPROVED",
+    "comment": "Looks good",
+    "stage": 1,
+    "decided_at": "2026-12-03T10:00:45Z"
+  }
+]
+```
+
 **Change ticket on every request body (#994).** Each body this resource returns — list, detail,
 trigger, `confirm-execution`, `outcome` — carries `change_ticket_required` (mirrors the environment's
 flag; `false` when the environment row is gone) and `change_ticket`, the linked ServiceNow / Jira
@@ -9462,7 +9486,7 @@ caller for every rule below.
   "status": "APPROVED",
   "releasable": true,
   "approvals": { "required": 2, "granted": 2 },
-  "decisions": [ { "id": "…", "reviewer_id": "…", "decision": "APPROVED", "comment": null, "stage": 1, "decided_at": "…" } ],
+  "decisions": [ { "id": "…", "reviewer_id": "…", "reviewer_email": "bob@company.com", "reviewer_display_name": "Bob", "decision": "APPROVED", "comment": null, "stage": 1, "decided_at": "…" } ],
   "frozen": false,
   "freeze_reason": null,
   "scheduled_for": null,

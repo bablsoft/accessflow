@@ -5534,6 +5534,9 @@ export interface UpdateDeploymentRoutingPolicyInput {
 export interface DeploymentDecision {
   id: string;
   reviewer_id: string;
+  /** Omitted when the reviewer's user row no longer exists — fall back to `reviewer_id`. */
+  reviewer_email?: string | null;
+  reviewer_display_name?: string | null;
   decision: ReviewDecisionType;
   comment: string | null;
   stage: number;

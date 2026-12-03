@@ -14,6 +14,7 @@ import com.bablsoft.accessflow.deploygov.api.DeploymentPipelineNotFoundException
 import com.bablsoft.accessflow.deploygov.api.DeploymentRequestNotFoundException;
 import com.bablsoft.accessflow.deploygov.api.VerificationStatus;
 import com.bablsoft.accessflow.deploygov.api.DeploymentRequestPermissionException;
+import com.bablsoft.accessflow.deploygov.api.DeploymentReviewDecisionView;
 import com.bablsoft.accessflow.deploygov.api.EffectiveDeploymentPermission;
 import com.bablsoft.accessflow.deploygov.api.FreezeBehavior;
 import com.bablsoft.accessflow.deploygov.api.IllegalDeploymentRequestStateException;
@@ -158,6 +159,20 @@ class DefaultDeploymentGateServiceTest {
         assertThat(view.grantedApprovals()).isEqualTo(2);
         assertThat(view.frozen()).isFalse();
         assertThat(view.freezeReason()).isNull();
+    }
+
+    @Test
+    void gateCarriesTheNamedDecisionsTheDetailViewBuilds() {
+        var fixture = tupleFixture(request(QueryStatus.APPROVED));
+        stubNoFreeze(fixture.request());
+        var decision = new DeploymentReviewDecisionView(UUID.randomUUID(), UUID.randomUUID(),
+                "bob@example.com", "Bob", DecisionType.APPROVED, null, 1, NOW);
+        when(requestService.decisionViews(fixture.request().getId())).thenReturn(List.of(decision));
+
+        var view = service.gate("payments-api", "production", "2.4.1", ORG,
+                fixture.request().getSubmittedBy(), Set.of());
+
+        assertThat(view.decisions()).containsExactly(decision);
     }
 
     @Test

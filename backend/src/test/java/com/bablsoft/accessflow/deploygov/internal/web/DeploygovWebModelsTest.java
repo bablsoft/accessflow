@@ -278,8 +278,10 @@ class DeploygovWebModelsTest {
 
     @Test
     void deploymentRequestResponseMapsTheViewIncludingDecisions() {
-        var decision = new DeploymentReviewDecisionView(UUID.randomUUID(), UUID.randomUUID(),
-                DecisionType.APPROVED, "lgtm", 1, Instant.parse("2026-08-21T18:00:00Z"));
+        var reviewerId = UUID.randomUUID();
+        var decision = new DeploymentReviewDecisionView(UUID.randomUUID(), reviewerId,
+                "bob@example.com", "Bob", DecisionType.APPROVED, "lgtm", 1,
+                Instant.parse("2026-08-21T18:00:00Z"));
         var view = new DeploymentRequestView(UUID.randomUUID(), UUID.randomUUID(), "payments-api",
                 PipelineProvider.GITHUB_ACTIONS, UUID.randomUUID(), "production", UUID.randomUUID(),
                 "ci@example.com", "2.4.1", "abc123", "ghcr.io/app:2.4.1", "https://ci/run/1",
@@ -303,6 +305,9 @@ class DeploygovWebModelsTest {
         assertThat(response.decisions()).hasSize(1);
         assertThat(response.decisions().get(0).decision()).isEqualTo(DecisionType.APPROVED);
         assertThat(response.decisions().get(0).comment()).isEqualTo("lgtm");
+        assertThat(response.decisions().get(0).reviewerId()).isEqualTo(reviewerId);
+        assertThat(response.decisions().get(0).reviewerEmail()).isEqualTo("bob@example.com");
+        assertThat(response.decisions().get(0).reviewerDisplayName()).isEqualTo("Bob");
         // The single-argument mapper is the list/trigger path, where reviewer eligibility is not
         // resolved — it must never claim the caller may decide (#770).
         assertThat(response.canReview()).isFalse();
@@ -486,7 +491,7 @@ class DeploygovWebModelsTest {
     void gateResponseNestsApprovalsAndMapsDecisions() {
         var requestId = UUID.randomUUID();
         var decision = new DeploymentReviewDecisionView(UUID.randomUUID(), UUID.randomUUID(),
-                DecisionType.APPROVED, "lgtm", 1, Instant.parse("2026-08-24T11:00:00Z"));
+                null, null, DecisionType.APPROVED, "lgtm", 1, Instant.parse("2026-08-24T11:00:00Z"));
         var view = new DeploymentGateView(requestId, QueryStatus.APPROVED, true, 2, 1,
                 List.of(decision), true, "change freeze",
                 Instant.parse("2026-08-24T12:00:00Z"), RiskLevel.LOW, false, null,
@@ -500,6 +505,9 @@ class DeploygovWebModelsTest {
         assertThat(response.approvals().granted()).isEqualTo(1);
         assertThat(response.decisions()).hasSize(1);
         assertThat(response.decisions().getFirst().decision()).isEqualTo(DecisionType.APPROVED);
+        // A reviewer whose user row is gone keeps only the id.
+        assertThat(response.decisions().getFirst().reviewerEmail()).isNull();
+        assertThat(response.decisions().getFirst().reviewerDisplayName()).isNull();
         assertThat(response.frozen()).isTrue();
         assertThat(response.freezeReason()).isEqualTo("change freeze");
         assertThat(response.aiRiskLevel()).isEqualTo(RiskLevel.LOW);

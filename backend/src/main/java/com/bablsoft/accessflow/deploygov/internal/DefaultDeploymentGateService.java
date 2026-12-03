@@ -17,7 +17,6 @@ import com.bablsoft.accessflow.deploygov.api.DeploymentPipelineNotFoundException
 import com.bablsoft.accessflow.deploygov.api.DeploymentRequestNotFoundException;
 import com.bablsoft.accessflow.deploygov.api.DeploymentRequestPermissionException;
 import com.bablsoft.accessflow.deploygov.api.DeploymentRequestView;
-import com.bablsoft.accessflow.deploygov.api.DeploymentReviewDecisionView;
 import com.bablsoft.accessflow.deploygov.api.DeploymentTicketView;
 import com.bablsoft.accessflow.deploygov.api.EffectiveDeploymentPermission;
 import com.bablsoft.accessflow.deploygov.api.IllegalDeploymentRequestStateException;
@@ -247,11 +246,7 @@ public class DefaultDeploymentGateService implements DeploymentGateService {
 
     private DeploymentGateView toGateView(DeploymentRequestEntity request) {
         var evaluation = evaluate(request, clock.instant());
-        var decisions = decisionRepository
-                .findByDeploymentRequestIdOrderByStageAscDecidedAtAsc(request.getId()).stream()
-                .map(d -> new DeploymentReviewDecisionView(d.getId(), d.getReviewerId(),
-                        d.getDecision(), d.getComment(), d.getStage(), d.getDecidedAt()))
-                .toList();
+        var decisions = requestService.decisionViews(request.getId());
         int granted = (int) decisionRepository.countByDeploymentRequestIdAndStageAndDecision(
                 request.getId(), 1, DecisionType.APPROVED);
         RiskLevel aiRiskLevel = request.getAiAnalysisId() == null ? null

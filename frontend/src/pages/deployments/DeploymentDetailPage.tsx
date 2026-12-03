@@ -54,6 +54,8 @@ import type {
   VerificationStatus,
 } from '@/types/api';
 import { OnBehalfOfTag } from '@/components/common/OnBehalfOfTag';
+import { Avatar } from '@/components/common/Avatar';
+import { userDisplay } from '@/utils/userDisplay';
 
 /**
  * Mirrors DefaultDeploymentRequestService.cancel: PENDING_REVIEW always, and APPROVED only while
@@ -237,11 +239,19 @@ export default function DeploymentDetailPage() {
     {
       title: t('deploygov.detail.reviewer'),
       dataIndex: 'reviewer_id',
-      render: (v: string) => (
-        <span className="mono u-text-xs">
-          {v}
-        </span>
-      ),
+      render: (_v: string, d) => {
+        const label = userDisplay(d.reviewer_display_name, d.reviewer_email);
+        // Only a reviewer whose user row is gone comes without a name or email.
+        if (!label) {
+          return <span className="mono u-text-xs">{d.reviewer_id}</span>;
+        }
+        return (
+          <div className="u-flex u-items-center u-gap-2">
+            <Avatar name={label} size={20} />
+            <span className="u-text-xs">{label}</span>
+          </div>
+        );
+      },
     },
     {
       title: t('deploygov.detail.decision'),
