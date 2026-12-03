@@ -5,6 +5,7 @@ import com.bablsoft.accessflow.audit.api.AuditResourceType;
 import com.bablsoft.accessflow.core.api.AiAnalysisLookupService;
 import com.bablsoft.accessflow.core.api.AuthProviderType;
 import com.bablsoft.accessflow.core.api.AiAnalysisSummaryView;
+import com.bablsoft.accessflow.core.api.DecisionType;
 import com.bablsoft.accessflow.core.api.PageRequest;
 import com.bablsoft.accessflow.core.api.Permission;
 import com.bablsoft.accessflow.core.api.QueryStatus;
@@ -37,6 +38,7 @@ import com.bablsoft.accessflow.deploygov.events.DeploymentSubmittedEvent;
 import com.bablsoft.accessflow.deploygov.internal.persistence.entity.DeploymentEnvironmentEntity;
 import com.bablsoft.accessflow.deploygov.internal.persistence.entity.DeploymentPipelineEntity;
 import com.bablsoft.accessflow.deploygov.internal.persistence.entity.DeploymentRequestEntity;
+import com.bablsoft.accessflow.deploygov.internal.persistence.entity.DeploymentReviewDecisionEntity;
 import com.bablsoft.accessflow.deploygov.internal.persistence.entity.DeploymentTicketEntity;
 import com.bablsoft.accessflow.deploygov.internal.persistence.repo.DeploymentEnvironmentRepository;
 import com.bablsoft.accessflow.deploygov.internal.persistence.repo.DeploymentPipelineRepository;
@@ -71,6 +73,7 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -750,6 +753,53 @@ class DefaultDeploymentRequestServiceTest {
     }
 
     @Test
+    void getNamesEachReviewerFromOneBatchedUserLookup() {
+        var entity = existing(QueryStatus.APPROVED);
+        when(requestRepository.findByIdAndOrganizationId(entity.getId(), ORG))
+                .thenReturn(Optional.of(entity));
+        var alice = UUID.randomUUID();
+        var bob = UUID.randomUUID();
+        when(decisionRepository.findByDeploymentRequestIdOrderByStageAscDecidedAtAsc(entity.getId()))
+                .thenReturn(List.of(decision(entity.getId(), alice, DecisionType.APPROVED),
+                        decision(entity.getId(), bob, DecisionType.APPROVED),
+                        decision(entity.getId(), alice, DecisionType.REQUESTED_CHANGES)));
+        when(userQueryService.findByIds(Set.of(alice, bob))).thenReturn(List.of(
+                reviewer(alice, "alice@example.com", "Alice"), reviewer(bob, "bob@example.com", "Bob")));
+
+        var decisions = service.get(entity.getId(), ORG, SUBMITTER, Set.of()).decisions();
+
+        assertThat(decisions).extracting(d -> d.reviewerDisplayName())
+                .containsExactly("Alice", "Bob", "Alice");
+        assertThat(decisions).extracting(d -> d.reviewerEmail())
+                .containsExactly("alice@example.com", "bob@example.com", "alice@example.com");
+        assertThat(decisions).extracting(d -> d.reviewerId()).containsExactly(alice, bob, alice);
+        verify(userQueryService, times(1)).findByIds(any());
+    }
+
+    @Test
+    void decisionViewsKeepOnlyTheIdOfAReviewerWhoseUserIsGone() {
+        var requestId = UUID.randomUUID();
+        var gone = UUID.randomUUID();
+        when(decisionRepository.findByDeploymentRequestIdOrderByStageAscDecidedAtAsc(requestId))
+                .thenReturn(List.of(decision(requestId, gone, DecisionType.REJECTED)));
+        when(userQueryService.findByIds(Set.of(gone))).thenReturn(List.of());
+
+        var decisions = service.decisionViews(requestId);
+
+        assertThat(decisions).singleElement().satisfies(d -> {
+            assertThat(d.reviewerId()).isEqualTo(gone);
+            assertThat(d.reviewerEmail()).isNull();
+            assertThat(d.reviewerDisplayName()).isNull();
+            assertThat(d.decision()).isEqualTo(DecisionType.REJECTED);
+        });
+    }
+
+    @Test
+    void decisionViewsOfAnUndecidedRequestAreEmpty() {
+        assertThat(service.decisionViews(UUID.randomUUID())).isEmpty();
+    }
+
+    @Test
     void getRejectsACrossOrgId() {
         var id = UUID.randomUUID();
         when(requestRepository.findByIdAndOrganizationId(id, ORG)).thenReturn(Optional.empty());
@@ -961,6 +1011,23 @@ class DefaultDeploymentRequestServiceTest {
         // Never a paged read: the dashboard badge must not materialize a row it does not render.
         verify(requestRepository, never())
                 .findAll(any(Specification.class), any(org.springframework.data.domain.Pageable.class));
+    }
+
+    private static DeploymentReviewDecisionEntity decision(UUID requestId, UUID reviewerId,
+                                                           DecisionType type) {
+        var decision = new DeploymentReviewDecisionEntity();
+        decision.setId(UUID.randomUUID());
+        decision.setDeploymentRequestId(requestId);
+        decision.setReviewerId(reviewerId);
+        decision.setDecision(type);
+        decision.setStage(1);
+        decision.setDecidedAt(NOW);
+        return decision;
+    }
+
+    private static UserView reviewer(UUID id, String email, String displayName) {
+        return new UserView(id, email, displayName, UserRoleType.REVIEWER, ORG, true,
+                AuthProviderType.LOCAL, null, null, "en", false, Instant.now());
     }
 
     private static UserView user() {

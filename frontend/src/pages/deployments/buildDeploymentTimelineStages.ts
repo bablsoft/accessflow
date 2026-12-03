@@ -2,6 +2,7 @@ import type { TFunction } from 'i18next';
 import type { TimelineStage } from '@/components/review/ApprovalTimeline';
 import type { DeploymentRequest, VerificationStatus } from '@/types/api';
 import { fmtDate } from '@/utils/dateFormat';
+import { userDisplay } from '@/utils/userDisplay';
 import {
   deploymentOutcomeLabel,
   riskLevelLabel,
@@ -87,8 +88,14 @@ export function buildDeploymentTimelineStages(
   let reviewDetail: string | null = null;
   if (rejected) {
     const lastReject = [...request.decisions].reverse().find((d) => d.decision === 'REJECTED');
+    // A routing, freeze or ticket rejection has no decision row, so no reviewer to name.
+    const rejecter = lastReject
+      ? userDisplay(lastReject.reviewer_display_name, lastReject.reviewer_email)
+      : '';
     reviewWho =
-      request.status === 'TIMED_OUT' ? t('deploygov.detail.timeline_timed_out_who') : '—';
+      request.status === 'TIMED_OUT'
+        ? t('deploygov.detail.timeline_timed_out_who')
+        : rejecter || '—';
     reviewDetail = lastReject?.comment ? `"${lastReject.comment}"` : null;
   } else if (reviewDone && request.decisions.length === 0) {
     reviewWho =

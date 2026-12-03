@@ -98,6 +98,8 @@ const baseRequest: DeploymentRequest = {
     {
       id: 'dec-1',
       reviewer_id: 'u-reviewer',
+      reviewer_email: 'rita@example.com',
+      reviewer_display_name: 'Rita Reviewer',
       decision: 'APPROVED',
       comment: 'Looks safe',
       stage: 1,
@@ -194,11 +196,45 @@ describe('DeploymentDetailPage', () => {
     expect(screen.getAllByText('2.4.1').length).toBeGreaterThan(0);
     expect(screen.getAllByText(/production/).length).toBeGreaterThan(0);
     expect(screen.getByText('dev@example.com')).toBeInTheDocument();
-    // Decisions table row.
-    expect(screen.getByText('u-reviewer')).toBeInTheDocument();
+    // Decisions table row names the reviewer, never the raw id.
+    expect(screen.getByText('Rita Reviewer')).toBeInTheDocument();
+    expect(screen.queryByText('u-reviewer')).not.toBeInTheDocument();
     expect(screen.getByText('Looks safe')).toBeInTheDocument();
     // Rendered in both the approvals card and the timeline stage.
     expect(screen.getAllByText('1 of 2 approvals').length).toBeGreaterThan(0);
+  });
+
+  it('falls back to the email, then to the id, when the reviewer has no name', async () => {
+    getDeploymentRequestMock.mockResolvedValue({
+      ...baseRequest,
+      decisions: [
+        {
+          id: 'dec-1',
+          reviewer_id: 'u-no-name',
+          reviewer_email: 'noname@example.com',
+          reviewer_display_name: ' ',
+          decision: 'APPROVED',
+          comment: null,
+          stage: 1,
+          decided_at: '2026-05-01T11:00:00Z',
+        },
+        {
+          id: 'dec-2',
+          reviewer_id: 'u-deleted',
+          decision: 'APPROVED',
+          comment: null,
+          stage: 1,
+          decided_at: '2026-05-01T11:05:00Z',
+        },
+      ],
+    });
+    getDeploymentGateMock.mockResolvedValue(releasableGate);
+
+    render(wrap(<DeploymentDetailPage />));
+
+    expect(await screen.findByText('noname@example.com')).toBeInTheDocument();
+    expect(screen.queryByText('u-no-name')).not.toBeInTheDocument();
+    expect(screen.getByText('u-deleted')).toBeInTheDocument();
   });
 
   it('shows the releasable banner for an APPROVED request with an open gate', async () => {

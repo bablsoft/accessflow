@@ -199,6 +199,10 @@ test.describe.serial('deployment governance review flow (#696)', () => {
       // The approvals card reflects the granted decision. The same sentence also renders as
       // the timeline's review stage, so match the first occurrence rather than both.
       await expect(reviewerPage.getByText('1 of 1 approvals').first()).toBeVisible();
+      // The decision names its reviewer instead of printing the reviewer's user id.
+      const approvalRow = reviewerPage.locator('.ant-table-row', { hasText: 'E2E Admin' });
+      await expect(approvalRow).toHaveCount(1);
+      await expect(approvalRow).not.toContainText(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-/);
     } finally {
       await reviewerCtx.close();
     }

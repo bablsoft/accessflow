@@ -2,6 +2,7 @@ package com.bablsoft.accessflow.deploygov.internal.web;
 
 
 import com.bablsoft.accessflow.serviceaccounts.api.OnBehalfOfPrincipalService;
+import com.bablsoft.accessflow.core.api.DecisionType;
 import com.bablsoft.accessflow.core.api.PageResponse;
 import com.bablsoft.accessflow.core.api.Permission;
 import com.bablsoft.accessflow.core.api.QueryStatus;
@@ -19,6 +20,7 @@ import com.bablsoft.accessflow.deploygov.api.VerificationCheckKind;
 import com.bablsoft.accessflow.deploygov.internal.DeploygovAuditWriter;
 import com.bablsoft.accessflow.deploygov.api.DeploymentRequestSubmissionResult;
 import com.bablsoft.accessflow.deploygov.api.DeploymentRequestView;
+import com.bablsoft.accessflow.deploygov.api.DeploymentReviewDecisionView;
 import com.bablsoft.accessflow.deploygov.api.DeploymentReviewService;
 import com.bablsoft.accessflow.deploygov.api.PipelineProvider;
 import com.bablsoft.accessflow.deploygov.api.SubmitDeploymentRequestCommand;
@@ -29,6 +31,9 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
+import tools.jackson.databind.PropertyNamingStrategies;
+import tools.jackson.databind.json.JsonMapper;
+import com.fasterxml.jackson.annotation.JsonInclude;
 
 import java.time.Instant;
 import java.util.List;
@@ -215,6 +220,34 @@ class DeploymentRequestControllerTest {
     }
 
     @Test
+    void getNamesEachReviewerOnTheWireAndOmitsTheNameOfAReviewerWhoIsGone() {
+        // Mirrors spring.jackson: SNAKE_CASE naming, nulls omitted.
+        var mapper = JsonMapper.builder()
+                .propertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE)
+                .changeDefaultPropertyInclusion(incl -> incl.withValueInclusion(
+                        JsonInclude.Include.NON_NULL))
+                .build();
+        var bob = UUID.randomUUID();
+        var gone = UUID.randomUUID();
+        var decidedAt = Instant.parse("2026-08-21T18:00:00Z");
+        when(requestService.get(requestId, orgId, userId, Set.of())).thenReturn(view(List.of(
+                new DeploymentReviewDecisionView(UUID.randomUUID(), bob, "bob@example.com", "Bob",
+                        DecisionType.APPROVED, "lgtm", 1, decidedAt),
+                new DeploymentReviewDecisionView(UUID.randomUUID(), gone, null, null,
+                        DecisionType.APPROVED, null, 1, decidedAt))));
+
+        var decisions = mapper.readTree(mapper.writeValueAsString(
+                controller.get(requestId, auth(false)))).get("decisions");
+
+        assertThat(decisions.get(0).get("reviewer_id").asString()).isEqualTo(bob.toString());
+        assertThat(decisions.get(0).get("reviewer_email").asString()).isEqualTo("bob@example.com");
+        assertThat(decisions.get(0).get("reviewer_display_name").asString()).isEqualTo("Bob");
+        assertThat(decisions.get(1).get("reviewer_id").asString()).isEqualTo(gone.toString());
+        assertThat(decisions.get(1).has("reviewer_email")).isFalse();
+        assertThat(decisions.get(1).has("reviewer_display_name")).isFalse();
+    }
+
+    @Test
     void verificationSamplesMapsTheServiceListWithTheCallerContext() {
         var sample = new DeploymentVerificationSampleView(UUID.randomUUID(), requestId, "health",
                 VerificationCheckKind.HTTP_HEALTH, Instant.parse("2026-08-24T12:00:00Z"), false,
@@ -304,12 +337,16 @@ class DeploymentRequestControllerTest {
     }
 
     private DeploymentRequestView view() {
+        return view(List.of());
+    }
+
+    private DeploymentRequestView view(List<DeploymentReviewDecisionView> decisions) {
         return new DeploymentRequestView(requestId, pipelineId, "payments-api",
                 PipelineProvider.GITHUB_ACTIONS, UUID.randomUUID(), "production", userId,
                 "ci@example.com", "2.4.1", "abc123", null, null, "run-1", Map.of(),
                 QueryStatus.PENDING_REVIEW, SubmissionReason.USER_SUBMITTED, "ship it",
                 UUID.randomUUID(), RiskLevel.HIGH, 80, "schema migration", 2, null, null, null,
-                null, Instant.parse("2026-08-21T17:30:00Z"), List.of());
+                null, Instant.parse("2026-08-21T17:30:00Z"), decisions);
     }
 
     private Authentication auth(boolean admin) {

@@ -9,6 +9,7 @@ import com.bablsoft.accessflow.core.api.Permission;
 import com.bablsoft.accessflow.core.api.QueryStatus;
 import com.bablsoft.accessflow.core.api.SubmissionReason;
 import com.bablsoft.accessflow.core.api.UserQueryService;
+import com.bablsoft.accessflow.core.api.UserView;
 import com.bablsoft.accessflow.deploygov.api.DeploymentBreakGlassNotAllowedException;
 import com.bablsoft.accessflow.deploygov.api.DeploymentEnvironmentNotFoundException;
 import com.bablsoft.accessflow.deploygov.api.DeploymentPipelineNotFoundException;
@@ -31,6 +32,7 @@ import com.bablsoft.accessflow.deploygov.events.DeploymentSubmittedEvent;
 import com.bablsoft.accessflow.deploygov.internal.persistence.entity.DeploymentEnvironmentEntity;
 import com.bablsoft.accessflow.deploygov.internal.persistence.entity.DeploymentPipelineEntity;
 import com.bablsoft.accessflow.deploygov.internal.persistence.entity.DeploymentRequestEntity;
+import com.bablsoft.accessflow.deploygov.internal.persistence.entity.DeploymentReviewDecisionEntity;
 import com.bablsoft.accessflow.deploygov.internal.persistence.entity.DeploymentTicketEntity;
 import com.bablsoft.accessflow.deploygov.internal.persistence.repo.DeploymentEnvironmentRepository;
 import com.bablsoft.accessflow.deploygov.internal.persistence.repo.DeploymentPipelineRepository;
@@ -56,6 +58,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
@@ -383,15 +386,32 @@ public class DefaultDeploymentRequestService implements DeploymentRequestService
     }
 
     private DeploymentRequestView toDetailView(DeploymentRequestEntity entity) {
-        var decisions = decisionRepository
-                .findByDeploymentRequestIdOrderByStageAscDecidedAtAsc(entity.getId()).stream()
-                .map(d -> new DeploymentReviewDecisionView(d.getId(), d.getReviewerId(),
-                        d.getDecision(), d.getComment(), d.getStage(), d.getDecidedAt()))
-                .toList();
+        var decisions = decisionViews(entity.getId());
         // Unlike the gate, loaded whatever the environment flag: a linked ticket is worth showing.
         var changeTicket = DefaultDeploymentTicketService.representative(
                 ticketRepository.findAllByDeploymentRequestId(entity.getId()));
         return toView(entity, decisions, changeTicket);
+    }
+
+    /**
+     * The request's decisions with each reviewer's email and display name — one user query for
+     * all of them; a reviewer whose user row is gone keeps only the id. Shared with the gate.
+     */
+    List<DeploymentReviewDecisionView> decisionViews(UUID requestId) {
+        var rows = decisionRepository.findByDeploymentRequestIdOrderByStageAscDecidedAtAsc(requestId);
+        var reviewerIds = rows.stream().map(DeploymentReviewDecisionEntity::getReviewerId)
+                .collect(Collectors.toSet());
+        var reviewers = userQueryService.findByIds(reviewerIds).stream()
+                .collect(Collectors.toMap(UserView::id, Function.identity(), (a, b) -> a));
+        return rows.stream()
+                .map(d -> {
+                    var reviewer = reviewers.get(d.getReviewerId());
+                    return new DeploymentReviewDecisionView(d.getId(), d.getReviewerId(),
+                            reviewer != null ? reviewer.email() : null,
+                            reviewer != null ? reviewer.displayName() : null,
+                            d.getDecision(), d.getComment(), d.getStage(), d.getDecidedAt());
+                })
+                .toList();
     }
 
     private DeploymentRequestView toView(DeploymentRequestEntity entity,

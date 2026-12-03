@@ -99,6 +99,35 @@ describe('buildDeploymentTimelineStages', () => {
     expect(review?.label).toBe('deploygov.detail.timeline_rejected');
     expect(review?.rejected).toBe(true);
     expect(review?.detail).toBe('"too risky"');
+    // The fixture decision carries no name or email (a reviewer whose user is gone).
+    expect(review?.who).toBe('—');
+  });
+
+  it('names the reviewer of the last rejection', () => {
+    const stages = buildDeploymentTimelineStages(
+      makeRequest({
+        status: 'REJECTED',
+        decisions: [
+          { ...decision('1', 'REJECTED'), reviewer_display_name: 'Priya Shah' },
+          { ...decision('2', 'APPROVED'), reviewer_display_name: 'Marcus Lee' },
+          {
+            ...decision('3', 'REJECTED'),
+            reviewer_display_name: null,
+            reviewer_email: 'sam@example.com',
+          },
+        ],
+      }),
+      t,
+    );
+    expect(stages[stages.length - 1]?.who).toBe('sam@example.com');
+  });
+
+  it('names no one for a rejection with no decision row', () => {
+    const stages = buildDeploymentTimelineStages(
+      makeRequest({ status: 'REJECTED', decisions: [] }),
+      t,
+    );
+    expect(stages[stages.length - 1]?.who).toBe('—');
   });
 
   it('labels a timeout distinctly', () => {
