@@ -166,7 +166,7 @@ For the full request flow, technology stack table, and component-level diagrams,
 | Layer | Stack |
 |-------|-------|
 | Backend runtime | Java 25, virtual threads |
-| Backend framework | Spring Boot 4, Spring Modulith 2, Spring Security, Spring Data JPA, Spring AI 2.0 |
+| Backend framework | Spring Boot 4, Spring Modulith 2, Spring Security, Spring Data JPA, Spring AI 2.1 |
 | Internal database | PostgreSQL 18 |
 | Migrations | Flyway |
 | Target databases | **SQL:** PostgreSQL, MySQL, MariaDB, Oracle, Microsoft SQL Server, ClickHouse via the declarative connector catalog (one-click driver install) — plus any JDBC-compatible engine via an admin-uploaded custom driver JAR. **NoSQL:** MongoDB, Couchbase, Redis, Apache Cassandra, ScyllaDB, Elasticsearch, OpenSearch, Amazon DynamoDB, and Neo4j (native engine plugins, installed on demand). **Cloud data warehouses:** Snowflake, Google BigQuery, and Databricks SQL (native-auth engine plugins, installed on demand) |
@@ -206,7 +206,7 @@ The setup wizard creates the first organization and admin user, asks which gover
 For the hot-reload dev loop you'll also need:
 
 - JDK 25 (e.g. `sdk install java 25-tem`)
-- Node.js 20 LTS
+- Node.js 24 LTS
 
 The dev compose boots just the infrastructure (Postgres + Redis + a fake SMTP inbox at <http://localhost:1080>) so it can coexist with `mvn spring-boot:run` and `npm run dev`:
 
@@ -282,7 +282,7 @@ accessflow/
 │   │   ├── notifications/    # Email / Slack / Webhook / Discord / Telegram / MS Teams / PagerDuty / ServiceNow / Jira dispatchers
 │   │   ├── audit/            # INSERT-only, HMAC-chained audit log
 │   │   ├── apigov/           # API Access Governance — governed outbound REST/SOAP/GraphQL/gRPC calls
-│   │   ├── deploygov/        # Deployment approval governance — pipelines, the fail-closed CI gate, freeze windows, version drift (#742), DORA metrics (#984) and idle-review escalation (#985)
+│   │   ├── deploygov/        # Deployment approval governance — pipelines, the fail-closed CI gate, freeze windows, version drift (#742), DORA metrics (#984), idle-review escalation (#985) and post-deployment verification (#1022)
 │   │   ├── sqlreview/        # Deterministic SQL review rules — per-environment rulesets, BLOCK escalates and never rejects
 │   │   ├── schemachange/     # Governed DDL change sets — authoring + the DDL validation gate (#879), promotion along a pipeline's environment ladder (#880) and the scheduled schema drift job (#881)
 │   │   ├── compliance/       # Compliance reports + signed PDF/CSV exports (AF-459)

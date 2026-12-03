@@ -2203,7 +2203,9 @@ In-app notification inbox rows, persisted per recipient. Each domain event that 
 notifications module dispatches also writes one row per recipient here so the bell-icon
 inbox can show history, unread counts, and act on individual entries. The
 `event_type` mirrors the backend `NotificationEventType` enum — query, review, access,
-anomaly, API-request (`API_REQUEST_*`, AF-500), deployment (`DEPLOYMENT_*`, #695) and
+anomaly, API-request (`API_REQUEST_*`, `API_CONNECTOR_OAUTH2_TOKEN_FAILED`, AF-500), API-connector
+(`API_CONNECTOR_DRIFT`, `API_CONNECTOR_UNHEALTHY`, #895; `API_CONNECTOR_BUDGET_EXCEEDED`, #973),
+deployment (`DEPLOYMENT_*`, #695) and
 schema-change (`SCHEMA_CHANGE_PROMOTION_*`, `SCHEMA_DRIFT_DETECTED`, #882) and data-budget
 (`DATA_BUDGET_THRESHOLD_REACHED`, `DATA_BUDGET_EXHAUSTED`, #942) events; `TEST`
 events are skipped.
