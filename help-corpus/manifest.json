@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "corpusVersion": "a97f1b75d428",
-  "generatedAt": "2026-12-09T08:14:00.592Z",
-  "sourceCommit": "8d0934fd4657cfb7e31429750d6216e9f4d72eff",
+  "corpusVersion": "b71b7fe9b356",
+  "generatedAt": "2026-12-09T08:16:59.230Z",
+  "sourceCommit": "9eba18e514d0bf14023b470bd3401403973ab296",
   "chunkCount": 625,
-  "sha256": "a97f1b75d428111962a566a89101d64b605c0d2093d07eadd5a6c3c5d2b55f74",
+  "sha256": "b71b7fe9b35693878b49a3847450f182acd5fdc8c1bd75163a61a0db0dca9470",
   "quickReferenceSha256": "2006608499b52b5406bba8db3000bdeeb47e71681f35947748099318a1cd9139",
   "sources": [
     {
@@ -397,7 +397,7 @@
       "url": "https://accessflow.io/",
       "section": "Overview",
       "chunks": 19,
-      "sha256": "69f9b8aa62d1d216585631b554795a05decb8bc27dcee9482142f937cb6c194e"
+      "sha256": "74164320930179c49194f0d0ad547cd6ec4d135828295bd3f60d3ffca9f24d2e"
     },
     {
       "path": "website/security/index.html",
