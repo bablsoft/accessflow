@@ -10,7 +10,7 @@
   <meta name="robots" content="index, follow" />
   <meta name="author" content="bablsoft" />
   <meta name="keywords" content="database access governance, API access governance, SQL and NoSQL proxy, REST SOAP GraphQL gRPC proxy, query approval workflow, API call approval workflow, deployment approval governance, CI/CD deployment gate, deployment freeze window, tamper-evident audit log, open source, PostgreSQL, MySQL, MariaDB, Oracle, SQL Server, ClickHouse, MongoDB, Couchbase, Redis, Cassandra, ScyllaDB, Elasticsearch, OpenSearch, Neo4j, DynamoDB, Snowflake, BigQuery, Databricks, AI query review, Apache 2.0" />
-  <meta name="theme-color" content="#0A0D11" />
+  <meta name="theme-color" content="#080A11" />
   <meta name="color-scheme" content="dark light" />
 
   <script>
@@ -44,12 +44,15 @@
   <meta name="twitter:image:alt" content="AccessFlow — governed database, API &amp; deployment access, built for engineers. Open-source SQL, NoSQL &amp; API proxy with AI review and approval workflows." />
 
   <link rel="preload" href="/fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="/fonts/space-grotesk-latin.woff2" as="font" type="font/woff2" crossorigin />
 
   <link rel="icon" href="/favicon.ico" sizes="32x32" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
   <link rel="stylesheet" href="/styles.css" />
   <script src="/app.js" defer></script>
+  <script src="/vendor/motion-15.0.2.min.js" defer></script>
+  <script src="/motion.js" defer></script>
 
   <script type="application/ld+json">
   {
@@ -68,7 +71,7 @@
         "operatingSystem": "Linux, macOS, Windows (Docker)",
         "softwareVersion": "2.9.0",
         "datePublished": "2026-04-30",
-        "dateModified": "2026-12-03",
+        "dateModified": "2026-12-09",
         "license": "https://www.apache.org/licenses/LICENSE-2.0",
         "image": "https://accessflow.io/og-image.png",
         "screenshot": "https://accessflow.io/images/docs/dashboard-light.webp",
@@ -133,7 +136,7 @@
         "primaryImageOfPage": "https://accessflow.io/og-image.png",
         "inLanguage": "en",
         "datePublished": "2026-05-14",
-        "dateModified": "2026-12-03"
+        "dateModified": "2026-12-09"
       }
     ]
   }
@@ -147,9 +150,9 @@
         <span class="logo-mark" aria-hidden="true">
           <svg viewBox="0 0 24 24" fill="none">
             <rect x="2" y="3" width="20" height="6" rx="1" stroke="currentColor" stroke-width="1.6" />
-            <rect x="2" y="15" width="20" height="6" rx="1" stroke="oklch(0.82 0.17 145)" stroke-width="1.6" />
+            <rect x="2" y="15" width="20" height="6" rx="1" class="logo-accent" stroke="currentColor" stroke-width="1.6" />
             <path d="M8 9v2M12 9v2M16 9v2" stroke="currentColor" stroke-width="1.6" />
-            <path d="M8 13v2M12 13v2M16 13v2" stroke="oklch(0.82 0.17 145)" stroke-width="1.6" />
+            <path d="M8 13v2M12 13v2M16 13v2" class="logo-accent" stroke="currentColor" stroke-width="1.6" />
           </svg>
         </span>
         accessflow
@@ -220,59 +223,128 @@
     <section class="hero" id="top">
       <div class="hero-grid-bg" aria-hidden="true"></div>
       <div class="wrap hero-inner">
-        <div class="hero-left">
-          <span class="badge">
+        <div class="hero-copy">
+          <a class="badge" href="/changelog/">
             <span class="badge-tag">v2.9</span>
             generally available — Apache 2.0 licensed
-          </span>
+          </a>
           <h1>
             Governed database, API &amp; deployment access,<br />
-            built for <span class="underline">engineers</span>.
+            <span class="grad">built for engineers.</span>
           </h1>
           <p class="hero-sub">
-            AccessFlow is an open-source access proxy for databases, APIs and CI/CD deployments:
-            every request is reviewable, every approval is traceable, and AI catches the obvious
-            problems before a human ever sees the request. It is the missing middle between the two
-            extremes most teams pick from — <b>shared production credentials</b>, fast, but one
-            mistake is unbounded and there is no record of who did what, or a <b>ticket-driven DBA
-            queue</b>, safe, but slow enough that engineers route around it.
+            AccessFlow is an open-source access proxy for databases, APIs and CI/CD deployments.
+            Every request is reviewable, every approval is traceable, and AI catches the obvious
+            problems before a human ever sees the request.
           </p>
           <div class="hero-cta">
-            <a href="/#install" class="btn btn-primary">
+            <a href="/#install" class="btn btn-primary btn-lg">
               <span class="mono">$</span> docker compose up
             </a>
-            <a href="https://github.com/bablsoft/accessflow" class="btn">
-              <svg viewBox="0 0 24 24" fill="currentColor" width="14" height="14" aria-hidden="true"><path d="M12 2C6.5 2 2 6.6 2 12.3c0 4.5 2.9 8.4 7 9.7.5.1.7-.2.7-.5v-1.8c-2.8.6-3.4-1.4-3.4-1.4-.5-1.2-1.1-1.5-1.1-1.5-.9-.6.1-.6.1-.6 1 .1 1.5 1 1.5 1 .9 1.6 2.4 1.1 3 .9.1-.7.4-1.1.7-1.4-2.3-.3-4.6-1.2-4.6-5.1 0-1.1.4-2 1-2.8-.1-.3-.5-1.3.1-2.7 0 0 .8-.3 2.8 1.1.8-.2 1.7-.3 2.5-.3.9 0 1.7.1 2.5.3 1.9-1.4 2.8-1.1 2.8-1.1.5 1.4.2 2.4.1 2.7.6.7 1 1.6 1 2.8 0 3.9-2.3 4.8-4.6 5 .4.3.7 1 .7 1.9v2.8c0 .3.2.6.7.5 4.1-1.4 7-5.2 7-9.7C22 6.6 17.5 2 12 2z"/></svg>
+            <a href="https://github.com/bablsoft/accessflow" class="btn btn-lg">
+              <svg viewBox="0 0 24 24" fill="currentColor" width="16" height="16" aria-hidden="true"><path d="M12 2C6.5 2 2 6.6 2 12.3c0 4.5 2.9 8.4 7 9.7.5.1.7-.2.7-.5v-1.8c-2.8.6-3.4-1.4-3.4-1.4-.5-1.2-1.1-1.5-1.1-1.5-.9-.6.1-.6.1-.6 1 .1 1.5 1 1.5 1 .9 1.6 2.4 1.1 3 .9.1-.7.4-1.1.7-1.4-2.3-.3-4.6-1.2-4.6-5.1 0-1.1.4-2 1-2.8-.1-.3-.5-1.3.1-2.7 0 0 .8-.3 2.8 1.1.8-.2 1.7-.3 2.5-.3.9 0 1.7.1 2.5.3 1.9-1.4 2.8-1.1 2.8-1.1.5 1.4.2 2.4.1 2.7.6.7 1 1.6 1 2.8 0 3.9-2.3 4.8-4.6 5 .4.3.7 1 .7 1.9v2.8c0 .3.2.6.7.5 4.1-1.4 7-5.2 7-9.7C22 6.6 17.5 2 12 2z"/></svg>
               View on GitHub
             </a>
           </div>
-          <div class="hero-meta">
-            <span><b>PostgreSQL</b> · <b>MySQL</b> · <b>MariaDB</b> · <b>Oracle</b> · <b>MSSQL</b> · <b>ClickHouse</b> · <b>MongoDB</b> · <b>Couchbase</b> · <b>Redis</b> · <b>Cassandra</b> · <b>ScyllaDB</b> · <b>Elasticsearch</b> · <b>OpenSearch</b> · <b>DynamoDB</b> · <b>Neo4j</b> · <b>Snowflake</b> · <b>BigQuery</b> · <b>Databricks</b></span>
-            <span>CI/CD gates · <b>GitHub Actions</b> · <b>GitLab CI</b> · <b>Azure Pipelines</b> · <b>Jenkins</b></span>
-            <span>Self-hosted · <b>SAML</b> · <b>OAuth</b> · <b>TOTP</b></span>
-            <span>Anthropic · OpenAI · Ollama · OpenAI-compatible · Hugging Face · Voyage AI embeddings</span>
-          </div>
         </div>
 
-        <div class="terminal" aria-label="Quick start terminal preview">
-          <div class="terminal-head">
-            <span class="tl-dot" aria-hidden="true"></span>
-            <span class="tl-dot" aria-hidden="true"></span>
-            <span class="tl-dot" aria-hidden="true"></span>
-            <span class="terminal-title mono">~/accessflow — zsh</span>
+        <!-- Product proof: the one real screenshot on this page -->
+        <figure class="hero-shot scroll-pad" id="proof">
+          <div class="hero-shot-frame">
+            <picture>
+              <source srcset="/images/docs/dashboard-light.webp" media="(prefers-color-scheme: light)" />
+              <img src="/images/docs/dashboard-dark.webp"
+                   alt="The AccessFlow dashboard on a demo instance: counters reading six open queries and zero pending approvals, anomalies, suggestions and API requests, above panels for pending approvals and attestations due showing their empty states, and a list of five recent SELECT queries badged pending review or approved."
+                   fetchpriority="high" width="1440" height="900" />
+            </picture>
           </div>
-          <div class="terminal-body">
-<div><span class="prompt">$</span> <span class="cmd">git clone github.com/bablsoft/accessflow</span></div>
-<div><span class="out">Cloning into 'accessflow'... done.</span></div>
-<div><span class="prompt">$</span> <span class="cmd">cd accessflow</span></div>
-<div><span class="prompt">$</span> <span class="cmd">docker compose up -d</span></div>
-<div><span class="dim">[+]</span> <span class="out">Running 4/4</span></div>
-<div><span class="ok"> ✓</span> <span class="out">postgres   Healthy</span>     <span class="dim">12.3s</span></div>
-<div><span class="ok"> ✓</span> <span class="out">redis      Started</span>     <span class="dim"> 1.4s</span></div>
-<div><span class="ok"> ✓</span> <span class="out">backend    Started</span>     <span class="dim"> 6.1s</span></div>
-<div><span class="ok"> ✓</span> <span class="out">frontend   Started</span>     <span class="dim"> 0.8s</span></div>
-<div><span class="info">→</span> <span class="out">Open</span> <span class="ok">http://localhost:5173</span> <span class="out">— the setup wizard creates the first admin</span></div>
-<div><span class="prompt">$</span><span class="cursor" aria-hidden="true"></span></div>
+          <figcaption>The dashboard: every approval waiting on you, scoped to what you are allowed to see.</figcaption>
+        </figure>
+      </div>
+
+      <div class="wrap marquee-band">
+        <p class="marquee-label">One governed checkpoint in front of eighteen database engines</p>
+        <div class="marquee">
+          <ul class="marquee-track">
+            <li><img src="/db-icons/postgresql.svg" alt="PostgreSQL" width="32" height="32" /></li>
+            <li><img src="/db-icons/mysql.svg" alt="MySQL" width="32" height="32" /></li>
+            <li><img src="/db-icons/mariadb.svg" alt="MariaDB" width="32" height="32" /></li>
+            <li><img src="/db-icons/oracle.svg" alt="Oracle" width="32" height="32" /></li>
+            <li><img src="/db-icons/mssql.svg" alt="SQL Server" width="32" height="32" /></li>
+            <li><img src="/db-icons/clickhouse.svg" alt="ClickHouse" width="32" height="32" /></li>
+            <li><img src="/db-icons/mongodb.svg" alt="MongoDB" width="32" height="32" /></li>
+            <li><img src="/db-icons/couchbase.svg" alt="Couchbase" width="32" height="32" /></li>
+            <li><img src="/db-icons/redis.svg" alt="Redis" width="32" height="32" /></li>
+            <li><img src="/db-icons/cassandra.svg" alt="Cassandra" width="32" height="32" /></li>
+            <li><img src="/db-icons/scylladb.svg" alt="ScyllaDB" width="32" height="32" /></li>
+            <li><img src="/db-icons/elasticsearch.svg" alt="Elasticsearch" width="32" height="32" /></li>
+            <li><img src="/db-icons/opensearch.svg" alt="OpenSearch" width="32" height="32" /></li>
+            <li><img src="/db-icons/dynamodb.svg" alt="DynamoDB" width="32" height="32" /></li>
+            <li><img src="/db-icons/neo4j.svg" alt="Neo4j" width="32" height="32" /></li>
+            <li><img src="/db-icons/snowflake.svg" alt="Snowflake" width="32" height="32" /></li>
+            <li><img src="/db-icons/bigquery.svg" alt="BigQuery" width="32" height="32" /></li>
+            <li><img src="/db-icons/databricks.svg" alt="Databricks" width="32" height="32" /></li>
+          </ul>
+          <ul class="marquee-track" aria-hidden="true">
+            <li><img src="/db-icons/postgresql.svg" alt="" width="32" height="32" /></li>
+            <li><img src="/db-icons/mysql.svg" alt="" width="32" height="32" /></li>
+            <li><img src="/db-icons/mariadb.svg" alt="" width="32" height="32" /></li>
+            <li><img src="/db-icons/oracle.svg" alt="" width="32" height="32" /></li>
+            <li><img src="/db-icons/mssql.svg" alt="" width="32" height="32" /></li>
+            <li><img src="/db-icons/clickhouse.svg" alt="" width="32" height="32" /></li>
+            <li><img src="/db-icons/mongodb.svg" alt="" width="32" height="32" /></li>
+            <li><img src="/db-icons/couchbase.svg" alt="" width="32" height="32" /></li>
+            <li><img src="/db-icons/redis.svg" alt="" width="32" height="32" /></li>
+            <li><img src="/db-icons/cassandra.svg" alt="" width="32" height="32" /></li>
+            <li><img src="/db-icons/scylladb.svg" alt="" width="32" height="32" /></li>
+            <li><img src="/db-icons/elasticsearch.svg" alt="" width="32" height="32" /></li>
+            <li><img src="/db-icons/opensearch.svg" alt="" width="32" height="32" /></li>
+            <li><img src="/db-icons/dynamodb.svg" alt="" width="32" height="32" /></li>
+            <li><img src="/db-icons/neo4j.svg" alt="" width="32" height="32" /></li>
+            <li><img src="/db-icons/snowflake.svg" alt="" width="32" height="32" /></li>
+            <li><img src="/db-icons/bigquery.svg" alt="" width="32" height="32" /></li>
+            <li><img src="/db-icons/databricks.svg" alt="" width="32" height="32" /></li>
+          </ul>
+        </div>
+        <dl class="hero-facts">
+          <div>
+            <dt>CI/CD gates</dt>
+            <dd>GitHub Actions · GitLab CI · Azure Pipelines · Jenkins</dd>
+          </div>
+          <div>
+            <dt>Self-hosted sign-in</dt>
+            <dd>SAML · OAuth · TOTP</dd>
+          </div>
+          <div>
+            <dt>AI providers</dt>
+            <dd>Anthropic · OpenAI · Ollama · OpenAI-compatible · Hugging Face · Voyage AI embeddings</dd>
+          </div>
+        </dl>
+      </div>
+    </section>
+
+    <!-- Why: the two extremes most teams pick from -->
+    <section class="band scroll-pad" id="why">
+      <div class="wrap">
+        <div class="section-head section-head-center">
+          <span class="eyebrow">Why AccessFlow</span>
+          <h2>The missing middle between fast and safe.</h2>
+        </div>
+        <div class="middle-grid">
+          <div class="middle-card">
+            <span class="middle-tag">Fast, but unbounded</span>
+            <h3>Shared production credentials</h3>
+            <p>Quick to use, but one mistake is unbounded and there is no record of who did what.</p>
+          </div>
+          <div class="middle-card is-us">
+            <span class="middle-tag">AccessFlow</span>
+            <h3>Reviewed, approved, recorded</h3>
+            <p>AI screens every request first, the right people approve it, and each step lands in the audit log.</p>
+          </div>
+          <div class="middle-card">
+            <span class="middle-tag">Safe, but slow</span>
+            <h3>A ticket-driven DBA queue</h3>
+            <p>Careful, but slow enough that engineers route around it.</p>
           </div>
         </div>
       </div>
@@ -286,22 +358,34 @@
           <h2>One open-source approval pipeline — databases, APIs and deployments.</h2>
           <p>Three governance surfaces, one approval pipeline and one audit trail behind all of them. Self-hosted in your own infrastructure — and with a local Ollama analyzer, air-gap friendly. <a class="prose-link" href="/features/">All 12 capabilities →</a></p>
         </div>
-        <div class="feat-grid">
+        <div class="feat-grid bento">
 
-          <div class="feat">
+          <div class="feat feat-lg">
             <div class="feat-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2L4 5v6c0 5 3.5 9 8 11 4.5-2 8-6 8-11V5l-8-3z"/></svg>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6"/><path d="M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg>
             </div>
             <h3>Databases</h3>
             <p>Every SQL and NoSQL query is parsed, classified, checked against your own SQL review rules, AI risk-scored, and routed through human review before it reaches production — with dynamic masking, row-level security, and data-classification tags applied to what comes back. <a class="prose-link" href="/features/database-access-governance/">Database access governance →</a></p>
+            <div class="feat-visual" aria-hidden="true">
+              <span class="chip">SQL review rules</span>
+              <span class="chip">AI risk score</span>
+              <span class="chip">Dynamic masking</span>
+              <span class="chip">Row-level security</span>
+            </div>
           </div>
 
-          <div class="feat">
+          <div class="feat feat-lg">
             <div class="feat-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h16"/><path d="M4 12h16"/><path d="M4 17h16"/><circle cx="8" cy="7" r="1.6" fill="currentColor"/><circle cx="16" cy="17" r="1.6" fill="currentColor"/></svg>
             </div>
             <h3>APIs</h3>
             <p>Outbound REST, SOAP and GraphQL calls flow through the same submit → AI review → approve → execute pipeline, with schema-ingested operation catalogs and connector-level response masking. <a class="prose-link" href="/features/api-access-governance/">API access governance →</a></p>
+            <div class="feat-visual" aria-hidden="true">
+              <span class="chip">REST</span>
+              <span class="chip">SOAP</span>
+              <span class="chip">GraphQL</span>
+              <span class="chip">gRPC</span>
+            </div>
           </div>
 
           <div class="feat">
@@ -312,32 +396,28 @@
             <p>CI/CD releases block on a fail-closed approval gate — freeze windows, audited break-glass, rollback tracking, delivery metrics — from GitHub Actions, GitLab CI, Azure Pipelines and more. Schema changes promote through environments. <a class="prose-link" href="/features/deployment-governance/">Deployment approval governance →</a></p>
           </div>
 
-        </div>
-      </div>
-    </section>
+          <div class="feat">
+            <div class="feat-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>
+            </div>
+            <h3>AI review first</h3>
+            <p>Each request gets a risk score, anti-pattern flags and missing-index hints before a reviewer opens it — from a hosted provider or a local model.</p>
+          </div>
 
-    <!-- Product proof -->
-    <section class="scroll-pad" id="proof">
-      <div class="wrap">
-        <div class="section-head">
-          <span class="eyebrow">In the product</span>
-          <h2>One dashboard for approvals — queries, API calls and deployments.</h2>
-          <p>Counters for what is still open, a panel for each thing awaiting your decision, and your own recent requests — every number scoped to what you are allowed to see.</p>
+          <div class="feat">
+            <div class="feat-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M7 3h8l4 4v14H7z"/><path d="M15 3v4h4"/><path d="M10 12h6M10 16h6"/></svg>
+            </div>
+            <h3>A tamper-evident audit trail</h3>
+            <p>Every submission, decision and execution lands in an append-only log, with signed compliance reports.</p>
+          </div>
+
         </div>
-        <figure class="docs-figure">
-          <picture>
-            <source srcset="/images/docs/dashboard-light.webp" media="(prefers-color-scheme: light)" />
-            <img src="/images/docs/dashboard-dark.webp"
-                 alt="The AccessFlow dashboard on a demo instance: counters reading six open queries and zero pending approvals, anomalies, suggestions and API requests, above panels for pending approvals and attestations due showing their empty states, and a list of five recent SELECT queries badged pending review or approved."
-                 loading="lazy" width="1440" height="900" />
-          </picture>
-          <figcaption><code>/dashboard</code> — where most users land after sign-in, assembled from panels each of them can reorder or hide.</figcaption>
-        </figure>
       </div>
     </section>
 
     <!-- How it works -->
-    <section class="how scroll-pad" id="how">
+    <section class="how band scroll-pad" id="how">
       <div class="wrap">
         <div class="section-head">
           <span class="eyebrow">Request flow</span>
@@ -402,9 +482,9 @@
                   <div class="sql-line"><span class="ln">4</span><span> <span class="sql-kw">WHERE</span> region_code <span class="sql-kw">IS NULL</span></span></div>
                   <div class="sql-line"><span class="ln">5</span><span>   <span class="sql-kw">AND</span> created_at <span class="sql-op">&gt;</span> <span class="sql-str">'2026-01-01'</span><span class="sql-op">;</span></span></div>
                 </div>
-                <div style="padding: 12px 16px; border-top: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between;">
-                  <span class="mono" style="font-size: 11px; color: var(--fg-mute);">5 lines · <span class="t-warn">DML detected</span> · review required</span>
-                  <span class="btn btn-primary" style="padding: 6px 12px; font-size: 12px;">Submit for review</span>
+                <div class="mock-foot">
+                  <span class="mock-meta">5 lines · <span class="t-warn">DML detected</span> · review required</span>
+                  <span class="btn btn-primary btn-sm">Submit for review</span>
                 </div>
               </div>
             </div>
@@ -412,15 +492,15 @@
             <!-- Stage 2: AI -->
             <div data-flow-stage="1" hidden id="flow-pane-1" role="tabpanel" aria-label="Illustration: the AI analysis panel scoring the query">
               <div class="ai-panel" aria-hidden="true">
-                <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px;">
-                  <div style="display: flex; align-items: center; gap: 10px;">
+                <div class="ai-head">
+                  <div class="ai-head-left">
                     <span class="pill ai">analyzing</span>
-                    <span class="mono" style="font-size: 11px; color: var(--fg-mute);">req_a8c91f · ai_analyzer</span>
+                    <span class="mock-meta">req_a8c91f · ai_analyzer</span>
                   </div>
-                  <span class="mono" style="font-size: 11px; color: var(--fg-faint);">1.4s</span>
+                  <span class="mock-meta mock-meta-faint">1.4s</span>
                 </div>
                 <div class="risk-bar">
-                  <span class="mono" style="font-size: 11px; color: var(--fg-mute);">RISK</span>
+                  <span class="mock-meta">RISK</span>
                   <div class="risk-meter"><div class="risk-fill"></div></div>
                   <span class="risk-label">62 · MEDIUM</span>
                 </div>
@@ -463,10 +543,10 @@
                     <span class="sql">UPDATE orders SET region_code = UPPER(substr(...))</span>
                     <span class="who">alice@co · ANALYST</span>
                     <span class="pill pending">PENDING</span>
-                    <span style="display: flex; gap: 6px;">
-                      <span style="font-size: 11px; color: var(--accent); cursor: pointer;">approve</span>
-                      <span style="font-size: 11px; color: var(--fg-faint);">·</span>
-                      <span style="font-size: 11px; color: var(--danger); cursor: pointer;">reject</span>
+                    <span class="review-actions">
+                      <span class="act-approve">approve</span>
+                      <span class="act-sep">·</span>
+                      <span class="act-reject">reject</span>
                     </span>
                   </div>
                   <div class="review-row">
@@ -508,26 +588,26 @@
                   <span class="seg on">Execution · q_42081</span>
                   <span class="mono ml-auto"><span class="t-accent">● live</span> · streaming via /ws</span>
                 </div>
-                <div style="padding: 20px; font-family: var(--mono); font-size: 12px; line-height: 1.9;">
+                <div class="exec-log">
                   <div class="t-mute">↳ proxy → <span class="t-fg">postgresql://prod-orders.db.internal:5432</span></div>
                   <div class="t-mute">↳ pool <span class="t-info">pool-prod-orders</span> · borrowed conn #7 of 20</div>
                   <div class="t-mute">↳ setMaxRows = 10000 (datasource cap)</div>
-                  <div style="margin-top: 8px; color: var(--accent);">↳ executing...</div>
-                  <div style="margin-top: 12px; padding: 12px; background: var(--bg-1); border: 1px solid var(--line); border-radius: 4px;">
-                    <div style="display: flex; justify-content: space-between;">
+                  <div class="exec-run">↳ executing...</div>
+                  <div class="exec-stats">
+                    <div>
                       <span class="t-mute">rows_affected</span>
                       <span class="t-fg">238,420</span>
                     </div>
-                    <div style="display: flex; justify-content: space-between;">
+                    <div>
                       <span class="t-mute">duration_ms</span>
                       <span class="t-fg">4,182</span>
                     </div>
-                    <div style="display: flex; justify-content: space-between;">
+                    <div>
                       <span class="t-mute">conn_returned</span>
                       <span class="t-accent">ok</span>
                     </div>
                   </div>
-                  <div style="margin-top: 12px; color: var(--accent);">✓ status → EXECUTED · ws event pushed to submitter</div>
+                  <div class="exec-done">✓ status → EXECUTED · ws event pushed to submitter</div>
                 </div>
               </div>
             </div>
@@ -539,36 +619,36 @@
                   <span class="seg on">Audit log</span>
                   <span class="mono ml-auto">append-only · HMAC-SHA256 chained</span>
                 </div>
-                <div style="padding: 0; font-family: var(--mono); font-size: 12px;">
-                  <div style="display: grid; grid-template-columns: 80px 200px 100px 1fr; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--line); font-size: 11px;">
+                <div class="audit-rows">
+                  <div class="audit-row">
                     <span class="t-faint">14:02:51</span>
                     <span class="t-accent">QUERY_SUBMITTED</span>
                     <span class="t-dim">alice@co</span>
-                    <span style="color: var(--fg-mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">q_42081 · datasource=prod-orders</span>
+                    <span class="audit-detail">q_42081 · datasource=prod-orders</span>
                   </div>
-                  <div style="display: grid; grid-template-columns: 80px 200px 100px 1fr; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--line); font-size: 11px;">
+                  <div class="audit-row">
                     <span class="t-faint">14:02:52</span>
                     <span class="t-accent">AI_REVIEW_STARTED</span>
                     <span class="t-dim">system</span>
-                    <span style="color: var(--fg-mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">provider=anthropic</span>
+                    <span class="audit-detail">provider=anthropic</span>
                   </div>
-                  <div style="display: grid; grid-template-columns: 80px 200px 100px 1fr; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--line); font-size: 11px;">
+                  <div class="audit-row">
                     <span class="t-faint">14:02:53</span>
                     <span class="t-accent">AI_REVIEW_COMPLETED</span>
                     <span class="t-dim">system</span>
-                    <span style="color: var(--fg-mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">risk=62 MEDIUM · 3 findings</span>
+                    <span class="audit-detail">risk=62 MEDIUM · 3 findings</span>
                   </div>
-                  <div style="display: grid; grid-template-columns: 80px 200px 100px 1fr; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--line); font-size: 11px;">
+                  <div class="audit-row">
                     <span class="t-faint">14:04:11</span>
                     <span class="t-accent">QUERY_APPROVED</span>
                     <span class="t-dim">eve@co</span>
-                    <span style="color: var(--fg-mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">stage=1/1 · note="add index first"</span>
+                    <span class="audit-detail">stage=1/1 · note="add index first"</span>
                   </div>
-                  <div style="display: grid; grid-template-columns: 80px 200px 100px 1fr; gap: 12px; padding: 10px 16px; font-size: 11px;">
+                  <div class="audit-row">
                     <span class="t-faint">14:04:12</span>
                     <span class="t-accent">QUERY_EXECUTED</span>
                     <span class="t-dim">system</span>
-                    <span style="color: var(--fg-mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">rows=238420 · duration=4182ms</span>
+                    <span class="audit-detail">rows=238420 · duration=4182ms</span>
                   </div>
                 </div>
               </div>
@@ -587,7 +667,7 @@
           <h2>Eighteen engines, one governed checkpoint.</h2>
           <p>PostgreSQL to Snowflake to MongoDB — find your engine and start governing. PostgreSQL is already there; for the rest, <strong>Install</strong> fetches the driver and SHA-256-verifies it before a single query runs. Using something else? Upload any JDBC driver. <a class="prose-link" href="/connectors/">All database connectors →</a></p>
         </div>
-        <p class="eyebrow" style="margin-top:8px">SQL</p>
+        <p class="eyebrow conn-group-label">SQL</p>
         <div class="conn-grid">
 
           <div class="conn-card">
@@ -633,7 +713,7 @@
           </div>
 
         </div>
-        <p class="eyebrow" style="margin-top:24px">NoSQL</p>
+        <p class="eyebrow conn-group-label">NoSQL</p>
         <div class="conn-grid">
 
           <div class="conn-card">
@@ -713,7 +793,7 @@
     </section>
 
     <!-- Install -->
-    <section class="install scroll-pad" id="install">
+    <section class="install band scroll-pad" id="install">
       <div class="wrap">
         <div class="section-head">
           <span class="eyebrow">Quick start</span>
@@ -721,6 +801,7 @@
           <p>Pick your platform. The backend initializes its schema on first boot, and the in-app setup wizard creates the first admin. <a class="prose-link" href="/docs/install/">Full install guide →</a></p>
         </div>
 
+        <div class="install-grid">
         <div>
           <div class="install-tabs" role="tablist" aria-label="Install method">
             <button class="install-tab active" role="tab" aria-selected="true" data-install-tab="docker">Docker Compose</button>
@@ -777,6 +858,29 @@
             </div>
           </div>
         </div>
+
+        <div class="terminal" aria-label="Quick start terminal preview">
+          <div class="terminal-head">
+            <span class="tl-dot" aria-hidden="true"></span>
+            <span class="tl-dot" aria-hidden="true"></span>
+            <span class="tl-dot" aria-hidden="true"></span>
+            <span class="terminal-title mono">~/accessflow — zsh</span>
+          </div>
+          <div class="terminal-body">
+<div><span class="prompt">$</span> <span class="cmd">git clone github.com/bablsoft/accessflow</span></div>
+<div><span class="out">Cloning into 'accessflow'... done.</span></div>
+<div><span class="prompt">$</span> <span class="cmd">cd accessflow</span></div>
+<div><span class="prompt">$</span> <span class="cmd">docker compose up -d</span></div>
+<div><span class="dim">[+]</span> <span class="out">Running 4/4</span></div>
+<div><span class="ok"> ✓</span> <span class="out">postgres   Healthy</span>     <span class="dim">12.3s</span></div>
+<div><span class="ok"> ✓</span> <span class="out">redis      Started</span>     <span class="dim"> 1.4s</span></div>
+<div><span class="ok"> ✓</span> <span class="out">backend    Started</span>     <span class="dim"> 6.1s</span></div>
+<div><span class="ok"> ✓</span> <span class="out">frontend   Started</span>     <span class="dim"> 0.8s</span></div>
+<div><span class="info">→</span> <span class="out">Open</span> <span class="ok">http://localhost:5173</span> <span class="out">— the setup wizard creates the first admin</span></div>
+<div><span class="prompt">$</span><span class="cursor" aria-hidden="true"></span></div>
+          </div>
+        </div>
+        </div>
       </div>
     </section>
 
@@ -788,7 +892,7 @@
           <h2>What seven different teams are actually trying to fix.</h2>
           <p>Different teams, one governed checkpoint underneath. <a class="prose-link" href="/use-cases/">All database access management use cases →</a></p>
         </div>
-        <div class="docs-grid">
+        <div class="docs-grid uc-cards">
           <a href="/use-cases/#platform" class="doc-card">
             <h3>Platform &amp; infrastructure</h3>
             <p>Production access without shared credentials.</p>
@@ -822,25 +926,25 @@
     </section>
 
     <!-- Common questions -->
-    <section class="questions scroll-pad" id="questions">
+    <section class="questions band scroll-pad" id="questions">
       <div class="wrap">
         <div class="section-head">
           <span class="eyebrow">Common questions</span>
           <h2>AccessFlow FAQ — what people ask before they install it.</h2>
           <p>Short answers, with links onward to the pages that cover each properly.</p>
         </div>
-        <div class="qa-grid">
-          <div class="qa-item">
-            <h3>What is a database access proxy?</h3>
+        <div class="qa-list">
+          <details class="qa-item" open>
+            <summary><h3>What is a database access proxy?</h3></summary>
             <p>
               A database access proxy sits between users and a database and brokers every
               connection, so nobody holds production credentials directly. Queries arrive at the
               proxy, which authenticates the person, applies policy, and only then talks to the
               database on their behalf. AccessFlow adds review and approval to that path.
             </p>
-          </div>
-          <div class="qa-item">
-            <h3>How is AccessFlow different from a VPN or a bastion host?</h3>
+          </details>
+          <details class="qa-item">
+            <summary><h3>How is AccessFlow different from a VPN or a bastion host?</h3></summary>
             <p>
               A VPN or bastion controls who reaches the database; neither reads the query. Once
               you are through, you hold real credentials and can run anything. AccessFlow governs
@@ -848,36 +952,35 @@
               masking columns at execution time.
               <a class="prose-link" href="/security/">Database proxy security architecture →</a>
             </p>
-          </div>
-          <div class="qa-item">
-            <h3>Is AccessFlow free, and what licence is it under?</h3>
+          </details>
+          <details class="qa-item">
+            <summary><h3>Is AccessFlow free, and what licence is it under?</h3></summary>
             <p>
               AccessFlow is free and open source under the Apache 2.0 licence. There is no
               open-core tier, no paid edition, and no feature held back for a commercial version.
               You self-host it, and you can fork, audit, and modify it. The full source is on
               <a href="https://github.com/bablsoft/accessflow">GitHub</a>.
             </p>
-          </div>
-          <div class="qa-item">
-            <h3>I have a question about how AccessFlow works. Who do I ask?</h3>
+          </details>
+          <details class="qa-item">
+            <summary><h3>I have a question about how AccessFlow works. Who do I ask?</h3></summary>
             <p>
               Ask AccessFlow. Start it locally, point it at an AI provider — a hosted one or a
               local model — and switch on the built-in help assistant. It answers questions about
               the application from the documentation shipped inside your version and cites the
-              sections it used, whether you are a new user wondering what happens after you press
-              Submit or an admin looking for the setting that controls a job. It reads
+              sections it used. It reads
               documentation only: it never sees a query, a result, or an audit row.
               <a class="prose-link" href="/docs/guides/help-assistant/">Ask the help assistant →</a>
             </p>
-          </div>
+          </details>
         </div>
       </div>
     </section>
 
     <!-- Roadmap — stub only; the capability map lives at /roadmap/ (the #roadmap id must stay alive) -->
-    <section class="roadmap scroll-pad" id="roadmap">
+    <section class="roadmap roadmap-teaser scroll-pad" id="roadmap">
       <div class="wrap">
-        <div class="section-head">
+        <div class="section-head teaser">
           <span class="eyebrow">Roadmap</span>
           <h2>Where the platform is headed.</h2>
           <p>The full capability map — everything available now, per-milestone scope, and what's planned — is on the <a class="prose-link" href="/roadmap/">AccessFlow roadmap →</a></p>
@@ -886,17 +989,17 @@
     </section>
 
     <!-- Big CTA -->
-    <section style="padding: 120px 0; border-top: 1px solid var(--line);" id="contact">
+    <section class="cta-section" id="contact">
       <div class="wrap">
         <div class="big-cta">
           <h2>Stop choosing between speed and safety.</h2>
           <p>Pull the images, run <span class="mono">docker compose up</span>, point AccessFlow at your dev database, and watch a real query run through a real review workflow.</p>
           <div class="hero-cta">
-            <a href="/#install" class="btn btn-primary">
+            <a href="/#install" class="btn btn-primary btn-lg">
               Quick start
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="14" height="14" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
             </a>
-            <a href="https://github.com/bablsoft/accessflow" class="btn">
+            <a href="https://github.com/bablsoft/accessflow" class="btn btn-lg">
               <svg viewBox="0 0 24 24" fill="currentColor" width="14" height="14" aria-hidden="true"><path d="M12 2C6.5 2 2 6.6 2 12.3c0 4.5 2.9 8.4 7 9.7.5.1.7-.2.7-.5v-1.8c-2.8.6-3.4-1.4-3.4-1.4-.5-1.2-1.1-1.5-1.1-1.5-.9-.6.1-.6.1-.6 1 .1 1.5 1 1.5 1 .9 1.6 2.4 1.1 3 .9.1-.7.4-1.1.7-1.4-2.3-.3-4.6-1.2-4.6-5.1 0-1.1.4-2 1-2.8-.1-.3-.5-1.3.1-2.7 0 0 .8-.3 2.8 1.1.8-.2 1.7-.3 2.5-.3.9 0 1.7.1 2.5.3 1.9-1.4 2.8-1.1 2.8-1.1.5 1.4.2 2.4.1 2.7.6.7 1 1.6 1 2.8 0 3.9-2.3 4.8-4.6 5 .4.3.7 1 .7 1.9v2.8c0 .3.2.6.7.5 4.1-1.4 7-5.2 7-9.7C22 6.6 17.5 2 12 2z"/></svg>
               Star on GitHub
             </a>
@@ -917,11 +1020,11 @@
         </p>
         <dl class="provenance-grid">
           <div>
-            <dt><a href="https://github.com/bablsoft/accessflow/commits/main">900+ commits</a></dt>
+            <dt><a href="https://github.com/bablsoft/accessflow/commits/main"><span data-count="900">900</span>+ commits</a></dt>
             <dd>Full history, public from the first commit.</dd>
           </div>
           <div>
-            <dt><a href="https://github.com/bablsoft/accessflow/releases">20+ tagged releases</a></dt>
+            <dt><a href="https://github.com/bablsoft/accessflow/releases"><span data-count="20">20</span>+ tagged releases</a></dt>
             <dd>Semver, published to GHCR and a Helm repo — not a rolling snapshot.</dd>
           </div>
           <div>
@@ -950,9 +1053,9 @@
             <span class="logo-mark" aria-hidden="true">
               <svg viewBox="0 0 24 24" fill="none">
                 <rect x="2" y="3" width="20" height="6" rx="1" stroke="currentColor" stroke-width="1.6" />
-                <rect x="2" y="15" width="20" height="6" rx="1" stroke="oklch(0.82 0.17 145)" stroke-width="1.6" />
+                <rect x="2" y="15" width="20" height="6" rx="1" class="logo-accent" stroke="currentColor" stroke-width="1.6" />
                 <path d="M8 9v2M12 9v2M16 9v2" stroke="currentColor" stroke-width="1.6" />
-                <path d="M8 13v2M12 13v2M16 13v2" stroke="oklch(0.82 0.17 145)" stroke-width="1.6" />
+                <path d="M8 13v2M12 13v2M16 13v2" class="logo-accent" stroke="currentColor" stroke-width="1.6" />
               </svg>
             </span>
             accessflow

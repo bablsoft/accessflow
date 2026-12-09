@@ -19,9 +19,15 @@
         panes.forEach(function (p) {
           var match = p.getAttribute('data-install-pane') === target;
           p.hidden = !match;
+          if (match) announcePane(p);
         });
       });
     });
+  }
+
+  // motion.js eases a newly shown pane in; without it this is a no-op.
+  function announcePane(pane) {
+    document.dispatchEvent(new CustomEvent('accessflow:pane', { detail: { pane: pane } }));
   }
 
   function initCopyButtons() {
@@ -78,9 +84,11 @@
     var stages = Array.prototype.slice.call(document.querySelectorAll('[data-flow-stage]'));
     if (!steps.length || !stages.length) return;
 
+    var rail = steps[0].parentElement;
     var active = 0;
     var timer = null;
-    var INTERVAL = 5200;
+    var INTERVAL = 5200; // keep in step with the flow-progress animation in styles.css
+    var first = true;
 
     function render() {
       steps.forEach(function (s, i) {
@@ -89,11 +97,14 @@
       });
       stages.forEach(function (st, i) {
         st.hidden = i !== active;
+        if (i === active && !first) announcePane(st);
       });
+      first = false;
     }
 
     function start() {
       stop();
+      rail.classList.add('is-auto');
       timer = setInterval(function () {
         active = (active + 1) % steps.length;
         render();
@@ -101,6 +112,7 @@
     }
 
     function stop() {
+      rail.classList.remove('is-auto');
       if (timer) {
         clearInterval(timer);
         timer = null;

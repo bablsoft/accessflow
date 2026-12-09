@@ -24,8 +24,8 @@
 #    Those three origins are the ONLY third parties the site talks to;
 #    websiteCsp.test.ts pins that list, so a fourth one has to be a deliberate edit
 #    rather than a quiet drift.
-#  - style-src keeps 'unsafe-inline' only because 36 inline style="" attributes
-#    remain site-wide. There are no inline <style> blocks. Move those 36 into
+#  - style-src keeps 'unsafe-inline' only because 3 inline style="" attributes
+#    remain site-wide. There are no inline <style> blocks. Move those 3 into
 #    styles.css and this can tighten to 'self'. websitePages.test.ts pins the count
 #    and ratchets it down — never raise its budget to make a new page pass.
 
@@ -41,9 +41,14 @@
 /db-icons/*
   Cache-Control: public, max-age=31536000, immutable
 
-# Subsetted Geist woff2 — content-stable, never edited in place, and
-# geist-latin.woff2 is preloaded on every page. Same treatment as /db-icons/*.
+# Subsetted Geist and Space Grotesk woff2 — content-stable, never edited in place;
+# geist-latin.woff2 and space-grotesk-latin.woff2 are preloaded on every page. Same treatment as /db-icons/*.
 /fonts/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# Vendored third-party JS (the Motion animation library). The version is in the
+# filename, so an upgrade is a new URL and the old one can be pinned forever.
+/vendor/*
   Cache-Control: public, max-age=31536000, immutable
 
 /favicon.svg
@@ -78,6 +83,9 @@
   Cache-Control: public, max-age=3600, must-revalidate
 
 /app.js
+  Cache-Control: public, max-age=3600, must-revalidate
+
+/motion.js
   Cache-Control: public, max-age=3600, must-revalidate
 
 # The release manifest a self-hosted install polls (at most daily) for the update hint. Edited in

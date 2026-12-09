@@ -31,7 +31,7 @@ When you change one of the source files on the left, check the corresponding sec
 the right.
 
 > **Since [#789](https://github.com/bablsoft/accessflow/issues/789) the homepage is a hub of
-> teasers**: `/` keeps the hero, one real product screenshot (`#proof`, filled by
+> teasers**: `/` keeps the hero, one real product screenshot (`#proof`, the framed shot under the hero headline, filled by
 > [#790](https://github.com/bablsoft/accessflow/issues/790)), the request-flow tablist, three
 > pillar cards under `#features`, the connector logo grid, one-command install tabs, seven
 > persona tiles, three FAQ answers, and a `#roadmap` stub — everything else lives on the
@@ -50,7 +50,7 @@ the right.
 
 | Source of truth | Website section |
 |---|---|
-| [`README.md`](../README.md) (pitch, quick start) | Hero, Install tabs, terminal preview. The hero subhead is the `## Why AccessFlow` two-extremes / missing-middle framing — change both together |
+| [`README.md`](../README.md) (pitch, quick start) | Hero, Install tabs, terminal preview (beside the tabs in `#install`). The `#why` section's three cards are the `## Why AccessFlow` two-extremes / missing-middle framing — change both together |
 | [`README.md`](../README.md), [`docs/01-overview.md`](../docs/01-overview.md), [`docs/07-security.md`](../docs/07-security.md), [`LICENSE.md`](../LICENSE.md) | **"Common questions" section** (homepage, `#questions`) — three question-form headings with short, self-contained answers (what a database access proxy is, VPN/bastion contrast, licence). The other three moved with [#789](https://github.com/bablsoft/accessflow/issues/789): supported engines to `/connectors/`, data handling to `/security/`, AI-agent/MCP access to `/ai-agents/`. Question-form headings and standalone answers are what AI-search surfaces extract, so keep each answer readable with **no surrounding context**. Deliberately **no `FAQPage` schema** — Google retired FAQ rich results for all sites in May 2026. Also linked from [`llms.txt`](llms.txt) |
 | (no upstream — derived from the chapter it opens) | The question-form `<h3>` + answer block at the top of each [`docs/`](docs/) chapter, and the `Last updated <time>` line under every docs `<h1>`. The `datetime` attribute must stay equal to that page's JSON-LD `dateModified` **and** its [`sitemap.xml`](sitemap.xml) `<lastmod>` — move all three together, which `frontend/src/config/__tests__/websitePages.test.ts` now enforces |
 | [`docs/02-architecture.md`](../docs/02-architecture.md), [`docs/07-security.md`](../docs/07-security.md), [`docs/09-deployment.md`](../docs/09-deployment.md) (`ENCRYPTION_KEY` / `JWT_PRIVATE_KEY` / `AUDIT_DB_USER`, observability vars) | **`/security/` page** ([`security/index.html`](security/index.html)) — the buying-question security answer: architecture canvas + Encryption / Runtime / Observability callouts, credential storage (AES-256-GCM at rest vs. Vault / AWS Secrets Manager / Azure Key Vault secret references), the "Workforce-ready auth" tile (`#auth`), the "Tamper-evident audit &amp; compliance reports" tile (`#audit`), and the data-handling answer (`#data-handling`). Note the `/features/` hub carries **shortened rewrites** of those same two tiles. `docs/02-architecture.md` still owns the *design* question — this page answers the *buying* one. Since [#789](https://github.com/bablsoft/accessflow/issues/789) cut the homepage `#architecture` section, feature tiles and data-handling FAQ entry, this page holds the **only** copy of the architecture canvas and the data-handling answer — no homepage twin to keep in sync |
@@ -146,9 +146,11 @@ the right.
 ```
 website/
 ├── index.html       # Landing page — a hub of teasers linking to the topic pages
-├── styles.css       # Hi-tech dark theme — Geist + Geist Mono, OKLCH accents
+├── styles.css       # Ink + cobalt theme, dark-first — Space Grotesk display, Geist body, Geist Mono code; every colour token defined once with light-dark()
 ├── app.js           # Vanilla JS: install tabs, copy buttons, how-it-works stepper, theme toggle, AI chat bubble injection
-├── favicon.svg      # Brand mark (shared with frontend/public/favicon.svg)
+├── motion.js        # Motion layer — scroll reveals, hero-shot tilt, card glow, reading progress (see "Design system & motion")
+├── vendor/          # Vendored third-party JS — motion-<version>.min.js (motion.dev, MIT)
+├── favicon.svg      # Brand mark — same shape as frontend/public/favicon.svg, in the site's cobalt (the app still uses its own green)
 ├── favicon.ico      # 32+16 px raster fallback — browsers and crawlers request it unprompted
 ├── apple-touch-icon.png # 180 px, from logo.png — iOS ignores an SVG touch icon
 ├── og-image.png     # 1200×630 social-share image (Open Graph / Twitter Card)
@@ -327,21 +329,51 @@ chat, ask something, click a citation link in the answer, and confirm the window
 the same turns — that is the undocumented-member restore above, and a rename upstream turns
 it silently into a fresh chat.
 
-Geist and Geist Mono (SIL OFL 1.1) are vendored in `fonts/` rather than loaded from Google
+Geist, Geist Mono and Space Grotesk (all SIL OFL 1.1) are vendored in `fonts/` rather than loaded from Google
 Fonts, which removes two DNS+TLS handshakes from the critical path before first paint and
-lets the CSP stay `default-src 'self'`. Both are *variable* fonts, so one file covers the
-whole weight range — hence four files, not one per weight:
+lets the CSP stay `default-src 'self'`. All three are *variable* fonts, so one file covers the
+whole weight range — hence six files, not one per weight:
 
 | File | Subset |
 |---|---|
 | `geist-latin.woff2`, `geist-latin-ext.woff2` | Geist, weights 300–700 |
 | `geist-mono-latin.woff2`, `geist-mono-latin-ext.woff2` | Geist Mono, weights 400–600 |
+| `space-grotesk-latin.woff2`, `space-grotesk-latin-ext.woff2` | Space Grotesk (display face, h1–h3), weights 300–700 — from `@fontsource-variable/space-grotesk` 5.3.1 |
 
 Cyrillic, Vietnamese, and symbol subsets are deliberately not shipped (this site is
 English-only). `@font-face` rules with matching `unicode-range` values live at the top of
-`styles.css`; every page preloads `geist-latin.woff2`, and only that file. To
+`styles.css`; every page preloads `geist-latin.woff2` and `space-grotesk-latin.woff2`, and only those. To
 refresh or add a subset, pull the CSS from `fonts.googleapis.com/css2?family=Geist:...`
 with a modern browser User-Agent, and download the `.woff2` URLs it returns.
+
+### Design system & motion
+
+`styles.css` opens with the token block — the one place colours, radii, the type scale and
+layer order are defined. Every colour is written once as `light-dark(<light>, <dark>)`;
+`color-scheme` (set from `<html data-theme>` by the toggle, else the OS preference) picks
+the side, so there is no second light-theme block to keep in step. Cobalt (`--accent`,
+`--accent-solid` for filled buttons) is the brand colour, cyan (`--accent-2`) appears only
+in the headline / glow gradient, and green (`--ok`) means *approved / passed* and nothing
+else. Do not write a colour literal in a rule — add or reuse a token.
+
+Motion comes in two layers, and both are progressive enhancement:
+
+- **CSS** owns everything above the fold — the hero entrance, the logo marquee, the stepper
+  progress bar — under `@media (prefers-reduced-motion: no-preference)`, so nothing is ever
+  hidden waiting on a script.
+- **`motion.js`** adds what CSS cannot: scroll reveals (only for blocks below the fold at
+  load), the hero screenshot settling flat on scroll, the cursor-follow card glow, the
+  reading-progress bar on docs-layout pages, count-up figures, and the ease-in of a stepper
+  or install pane (`app.js` dispatches `accessflow:pane`). It selects by the classes the
+  pages already use, so no page carries motion-specific markup, and it exits immediately
+  under `prefers-reduced-motion` or when the library is missing.
+
+It is built on [Motion](https://motion.dev) (MIT), **vendored** because the CSP allows no
+CDN: `vendor/motion-15.0.2.min.js` is `dist/motion.js` from the `motion@15.0.2` npm tarball,
+unmodified (SHA-256 `e336d2b1d398ebd0255fe3ec26eb2fceac9bae15bd3dd4b9193801e1bd2145a3`). To
+upgrade: `npm pack motion@<version>`, copy `package/dist/motion.js` to
+`vendor/motion-<version>.min.js`, delete the old file, update the `<script>` tag on every
+page in one mechanical edit, and record the new hash here.
 
 ---
 
@@ -478,8 +510,8 @@ it will silently go stale.** It sat at "v1.0 · Open-source SQL proxy" long afte
 product covered NoSQL, warehouses and API governance. Re-cut it whenever the version
 badge, the hero headline, or the supported-engine list changes.
 
-Build a throwaway `_og-template.html` in this folder (dark `#0A0D11` background, the
-`@font-face` rules pointing at `/fonts/`, the wordmark + version pill + hero headline +
+Build a throwaway `_og-template.html` in this folder (dark `#080A11` background with the two
+hero glows, `/styles.css` linked for the fonts and tokens, the wordmark + version pill + hero headline +
 subtitle + a single non-wrapping row of connector chips), serve the folder so `/fonts/`
 resolves, then:
 
@@ -598,10 +630,10 @@ every navigation. `_headers` overrides that:
 | Path | Cache-Control | Why |
 |---|---|---|
 | `/db-icons/*`, `/favicon.svg`, `/favicon.ico`, `/apple-touch-icon.png`, `/logo.png` | 1 year, `immutable` | Vendor logos, the favicon and its raster fallbacks, and the raster Organization logo for JSON-LD — effectively static |
-| `/fonts/*` | 1 year, `immutable` | Subsetted Geist woff2 — content-stable, and `geist-latin.woff2` is preloaded on every page |
+| `/fonts/*`, `/vendor/*` | 1 year, `immutable` | Subsetted Geist and Space Grotesk woff2 (content-stable; the two `-latin.woff2` files a page needs first are preloaded) and the version-named Motion build — a new version is a new filename |
 | `/images/*`, `/og-image.png` | 7 days | Screenshots are regenerated **under the same filenames** at release time, so `immutable` would strand viewers on a stale image |
 | `/version.json` | 1 hour, `must-revalidate` | The release manifest self-hosted installs poll for the update hint — edited in place at release time, so it gets the same short window as `/styles.css` and `/app.js` |
-| `/styles.css`, `/app.js` | 1 hour, `must-revalidate` | Unhashed filenames; any site edit changes them in place |
+| `/styles.css`, `/app.js`, `/motion.js` | 1 hour, `must-revalidate` | Unhashed filenames; any site edit changes them in place |
 
 `_headers` also sets HSTS, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`,
 `Permissions-Policy`, and a `Content-Security-Policy` on `/*`. The file is parsed as config
@@ -654,12 +686,15 @@ non-JavaScript MIME types, so `script-src` does not apply to them.
 
 #### Why style-src keeps 'unsafe-inline'
 
-36 multi-declaration inline `style=""` attributes remain site-wide (the single-declaration
-colour and `margin-left` ones were replaced by the `.t-*` / `.ml-auto` utilities, and the
-sidebar-less prose column by `.wrap-narrow`).
+3 inline `style=""` attributes remain site-wide, all on `/ai-agents/` (the homepage's 33 moved
+into `styles.css` classes with the redesign; earlier the single-declaration colour and
+`margin-left` ones were replaced by the `.t-*` / `.ml-auto` utilities, and the sidebar-less
+prose column by `.wrap-narrow`).
 `websitePages.test.ts` pins that number and ratchets it down — it is the one place to read it. Dropping the
 directive is **all-or-nothing** — one leftover inline style and it has to stay — so the
-partial cleanup bought readability, not a tighter policy.
+partial cleanup bought readability, not a tighter policy. The motion layer does not depend on
+it: `motion.js` and the Motion library set styles through the CSSOM, which `style-src` does
+not govern.
 
 Leaving it is a considered call, not an oversight. CSS injection needs an injection vector,
 and this site has no forms, no query-param rendering, no user content and no CMS: it is
