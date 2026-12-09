@@ -4,11 +4,7 @@ interface LogoMarkProps {
   accentColor?: string;
 }
 
-export function LogoMark({
-  size = 24,
-  className,
-  accentColor = 'oklch(0.82 0.17 145)',
-}: LogoMarkProps) {
+export function LogoMark({ size = 24, className, accentColor = 'var(--accent)' }: LogoMarkProps) {
   return (
     <svg
       className={className}

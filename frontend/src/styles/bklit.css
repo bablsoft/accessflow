@@ -54,33 +54,33 @@
   --chart-marker-badge-foreground: var(--accent-strong);
 
   /* Fallback categorical ramp (series usually receive explicit token colors from widgets). */
-  --chart-1: oklch(0.55 0.19 275);
-  --chart-2: oklch(0.45 0.03 275);
-  --chart-3: oklch(0.6 0.02 275);
-  --chart-4: oklch(0.72 0.015 275);
-  --chart-5: oklch(0.84 0.01 275);
+  --chart-1: oklch(0.55 0.22 264);
+  --chart-2: oklch(0.45 0.03 262);
+  --chart-3: oklch(0.6 0.02 262);
+  --chart-4: oklch(0.72 0.015 262);
+  --chart-5: oklch(0.84 0.01 262);
 
-  /* Heatmap intensity ramp — indigo, matching the accent hue. */
-  --chart-scale-01: oklch(0.95 0.02 275);
-  --chart-scale-02: oklch(0.86 0.06 275);
-  --chart-scale-03: oklch(0.74 0.11 275);
-  --chart-scale-04: oklch(0.62 0.17 275);
-  --chart-scale-05: oklch(0.51 0.22 275);
+  /* Heatmap intensity ramp — cobalt, matching the accent hue. */
+  --chart-scale-01: oklch(0.95 0.02 262);
+  --chart-scale-02: oklch(0.86 0.06 262);
+  --chart-scale-03: oklch(0.74 0.11 262);
+  --chart-scale-04: oklch(0.62 0.17 262);
+  --chart-scale-05: oklch(0.51 0.22 262);
   --chart-scale-pattern-color: var(--fg-faint);
 }
 
 [data-theme='dark'] {
-  --chart-1: oklch(0.72 0.16 275);
-  --chart-2: oklch(0.78 0.03 275);
-  --chart-3: oklch(0.62 0.02 275);
-  --chart-4: oklch(0.48 0.015 275);
-  --chart-5: oklch(0.38 0.01 275);
+  --chart-1: oklch(0.74 0.135 258);
+  --chart-2: oklch(0.78 0.03 262);
+  --chart-3: oklch(0.62 0.02 262);
+  --chart-4: oklch(0.48 0.015 262);
+  --chart-5: oklch(0.38 0.01 262);
 
-  --chart-scale-01: oklch(0.28 0.04 275);
-  --chart-scale-02: oklch(0.38 0.08 275);
-  --chart-scale-03: oklch(0.5 0.13 275);
-  --chart-scale-04: oklch(0.62 0.18 275);
-  --chart-scale-05: oklch(0.75 0.16 275);
+  --chart-scale-01: oklch(0.28 0.04 262);
+  --chart-scale-02: oklch(0.38 0.08 262);
+  --chart-scale-03: oklch(0.5 0.13 262);
+  --chart-scale-04: oklch(0.62 0.18 262);
+  --chart-scale-05: oklch(0.75 0.16 262);
 }
 
 /* Register the bridged colors as Tailwind theme colors so utilities such as `text-foreground`,
