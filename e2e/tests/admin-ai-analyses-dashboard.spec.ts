@@ -47,7 +47,7 @@ test.describe.serial('/admin/ai-analyses dashboard renders seeded analyses', () 
     if (!mock) {
       throw new Error(
         'Bootstrap-seeded e2e-mock-openai AI config not found — '
-          + 'check docker-compose.e2e.yml ACCESSFLOW_BOOTSTRAP_AICONFIGS_0_* env vars.',
+          + 'check docker-compose.e2e.yml ACCESSFLOW_BOOTSTRAP_AI_CONFIGS_0_* env vars.',
       );
     }
     const datasource = await createPostgresDatasource(request, adminToken, {
