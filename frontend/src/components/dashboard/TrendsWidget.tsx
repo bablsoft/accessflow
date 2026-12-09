@@ -23,14 +23,17 @@ import { pivotDailySeries, trendsFiltersForRange, type DaySeriesPoint } from '@/
 
 type TrendMetric = 'status' | 'risk';
 
+// Room for the date axis only: the card's fixed body is too short for the chart's default margins.
+const CHART_MARGIN = { top: 8, right: 28, bottom: 28, left: 28 };
+
 interface TrendsWidgetProps {
   /** Which trend series this instance renders: the user's queries or governed API requests. */
   kind: 'queries' | 'apiRequests';
 }
 
 /**
- * Status/risk trend chart over the user's own queries or API requests (AF-498 redesign): a
- * Bklit gradient area chart with a metric toggle and a shared 7d/30d/90d range control
+ * Status/risk trend chart over the user's own queries or API requests: a Bklit gradient area
+ * chart that fills the card's fixed body, with a metric toggle and a shared 7d/30d/90d range control
  * (persisted as a UI preference). Series colors come from the status/risk tokens, so the
  * chart follows the app theme via the CSS-variable bridge in styles/bklit.css.
  */
@@ -77,8 +80,8 @@ export function TrendsWidget({ kind }: TrendsWidgetProps) {
   const labels = [...colors.keys()];
 
   return (
-    <div className="u-flex u-col u-gap-3">
-      <div className="u-flex u-items-center u-gap-2 u-wrap">
+    <div className="af-chart-widget">
+      <div className="af-chart-toolbar">
         <Segmented<TrendMetric>
           size="small"
           value={metric}
@@ -116,36 +119,38 @@ export function TrendsWidget({ kind }: TrendsWidgetProps) {
         />
       ) : (
         <>
-          <AreaChart
-            data={rows}
-            aspectRatio="2.6 / 1"
-            status={trendsQuery.isLoading ? 'loading' : 'ready'}
-            loadingLabel={t('dashboard.trends.loading')}
-          >
-            <Grid horizontal />
-            {labels.map((label) => (
-              <Area
-                key={label}
-                dataKey={label}
-                fill={colors.get(label)}
-                stroke={colors.get(label)}
-                strokeWidth={2}
-                fillOpacity={0.25}
-              />
-            ))}
-            <XAxis />
-            <ChartTooltip />
-          </AreaChart>
-          {labels.length > 0 && (
-            <div className="u-flex u-wrap" style={{ gap: '4px 14px' }}>
+          <div className="af-chart-area">
+            <AreaChart
+              data={rows}
+              aspectRatio="auto"
+              style={{ height: '100%' }}
+              margin={CHART_MARGIN}
+              status={trendsQuery.isLoading ? 'loading' : 'ready'}
+              loadingLabel={t('dashboard.trends.loading')}
+            >
+              <Grid horizontal />
               {labels.map((label) => (
-                <span
+                <Area
                   key={label}
-                  className="muted u-inline-flex u-items-center u-text-xs u-gap-2"
-                >
+                  dataKey={label}
+                  fill={colors.get(label)}
+                  stroke={colors.get(label)}
+                  strokeWidth={2}
+                  fillOpacity={0.25}
+                />
+              ))}
+              <XAxis />
+              <ChartTooltip />
+            </AreaChart>
+          </div>
+          {labels.length > 0 && (
+            <div className="af-chart-legend">
+              {labels.map((label) => (
+                <span key={label} className="af-chart-legend-item">
                   <span
                     aria-hidden
-                    className="u-rounded-full u-inline-block" style={{ width: 8, height: 8, background: colors.get(label) }}
+                    className="af-chart-dot"
+                    style={{ background: colors.get(label) }}
                   />
                   {label}
                 </span>

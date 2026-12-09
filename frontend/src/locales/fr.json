@@ -4578,8 +4578,13 @@
     },
     "view_all": "Tout afficher",
     "reset_layout": "Réinitialiser la disposition",
-    "widen": "Élargir le widget {{title}}",
-    "narrow": "Rétrécir le widget {{title}}",
+    "resize": "Redimensionner le widget {{title}} à {{size}}",
+    "size": {
+      "third": "un tiers de la largeur",
+      "half": "la moitié de la largeur",
+      "wide": "deux tiers de la largeur",
+      "full": "toute la largeur"
+    },
     "error_title": "Chargement impossible",
     "retry": "Réessayer",
     "digest_last_sent": "Dernier envoi : {{time}}",
@@ -4616,6 +4621,16 @@
     },
     "deployment_versions": {
       "empty": "Tous les environnements sont à la dernière version"
+    },
+    "tile": {
+      "needs_you": "En attente de votre décision",
+      "all_clear": "Rien à signaler",
+      "in_flight": "En cours",
+      "none_open": "Rien d’ouvert",
+      "window_total": "{{range}} derniers : {{count}} soumises",
+      "suggestions_ready": "Prêtes à examiner",
+      "status_breakdown": "Vos requêtes par statut",
+      "status_count": "{{status}} : {{count}}"
     }
   },
   "attestation": {

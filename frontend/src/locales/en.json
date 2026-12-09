@@ -4578,8 +4578,13 @@
     },
     "view_all": "View all",
     "reset_layout": "Reset layout",
-    "widen": "Widen the {{title}} widget",
-    "narrow": "Narrow the {{title}} widget",
+    "resize": "Resize the {{title}} widget to {{size}}",
+    "size": {
+      "third": "one third width",
+      "half": "half width",
+      "wide": "two thirds width",
+      "full": "full width"
+    },
     "error_title": "Couldn't load this",
     "retry": "Retry",
     "digest_last_sent": "Last sent {{time}}",
@@ -4616,6 +4621,16 @@
     },
     "deployment_versions": {
       "empty": "Every environment is on the latest version"
+    },
+    "tile": {
+      "needs_you": "Waiting on you",
+      "all_clear": "All clear",
+      "in_flight": "In progress",
+      "none_open": "Nothing open",
+      "window_total": "Last {{range}}: {{count}} submitted",
+      "suggestions_ready": "Ready to review",
+      "status_breakdown": "Your queries by status",
+      "status_count": "{{status}}: {{count}}"
     }
   },
   "attestation": {

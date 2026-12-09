@@ -17,11 +17,9 @@ interface WidgetErrorProps {
 export function WidgetError({ error, onRetry, messageFor = dashboardErrorMessage }: WidgetErrorProps) {
   const { t } = useTranslation();
   return (
-    <div role="alert" className="u-text-center u-py-5 u-px-4">
-      <div
-        className="u-flex u-items-center u-justify-center u-fg-warning" style={{ width: 36, height: 36, margin: '0 auto 10px', borderRadius: 10, background: 'var(--status-warn-bg)', border: '1px solid var(--status-warn-border)' }}
-      >
-        <WarningOutlined className="u-text-lg" />
+    <div role="alert" className="af-widget-error">
+      <div className="af-widget-error-icon" aria-hidden>
+        <WarningOutlined />
       </div>
       <div className="u-fw-600 u-mb-1 u-text-sm">
         {t('dashboard.error_title')}

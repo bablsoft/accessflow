@@ -91,14 +91,16 @@ export function SuggestionBacklogWidget() {
         >
           <List.Item.Meta
             title={
-              <div className="u-flex u-items-center u-gap-2 u-wrap">
-                <Tag>{optimizationTypeLabel(t, s.type)}</Tag>
-                <span>{s.title}</span>
+              <div className="u-flex u-items-center u-gap-2">
+                <Tag className="u-m-0">{optimizationTypeLabel(t, s.type)}</Tag>
+                <span className="af-clamp-1 u-flex-1 u-min-w-0" title={s.title}>
+                  {s.title}
+                </span>
                 <RiskPill level={s.risk_level} size="sm" />
               </div>
             }
             description={
-              <span className="muted u-text-xs">
+              <span className="muted u-text-xs af-clamp-1" title={s.rationale}>
                 {s.datasource_name ?? '—'} · {s.rationale}
               </span>
             }

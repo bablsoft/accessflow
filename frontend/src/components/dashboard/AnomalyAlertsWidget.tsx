@@ -90,9 +90,13 @@ export function AnomalyAlertsWidget() {
           ]}
         >
           <List.Item.Meta
-            title={<span>{a.ai_summary ?? a.feature}</span>}
+            title={
+              <span className="af-clamp-1" title={a.ai_summary ?? a.feature}>
+                {a.ai_summary ?? a.feature}
+              </span>
+            }
             description={
-              <span className="muted u-text-xs">
+              <span className="muted u-text-xs af-clamp-1">
                 {a.datasource_name ?? '—'} · {t('dashboard.anomalies.score')}: {fmtNum(a.score)} ·{' '}
                 {timeAgo(a.detected_at)}
               </span>

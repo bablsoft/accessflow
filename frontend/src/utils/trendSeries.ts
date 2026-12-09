@@ -35,6 +35,18 @@ export function trendsFiltersForRange(range: TrendsRange, now: Date): TrendsWind
   return { from: from.toISOString(), to: to.toISOString() };
 }
 
+/**
+ * The 90-day heatmap window, with its start moved back to the Monday of that week. The heatmap
+ * sizes its rows from the first column, so a window that opens mid-week must not start with a
+ * partial one — and the extra days are fetched, not assumed empty.
+ */
+export function heatmapFilters(now: Date): TrendsWindow {
+  const window = trendsFiltersForRange('90d', now);
+  const from = new Date(window.from);
+  const sinceMonday = (from.getUTCDay() + 6) % 7;
+  return { from: new Date(from.getTime() - sinceMonday * DAY_MS).toISOString(), to: window.to };
+}
+
 function utcDayStart(iso: string): number {
   const d = new Date(iso);
   return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());

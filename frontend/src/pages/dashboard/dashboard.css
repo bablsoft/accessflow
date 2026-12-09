@@ -1,107 +1,617 @@
-/* Personalized dashboard layout (AF-498 redesign). */
+/* Personalized dashboard. Everything sits on one 12-track grid: the stat tiles and the widget
+   cards are packed in JS (utils/dashboardLayout.ts) so each row adds up to the full width, and
+   the track span arrives as an `af-span-N` class. */
 
+.af-dashboard {
+  --dash-body-h: 248px;
+  width: 100%;
+  max-width: 1680px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+
+.af-dashboard-stats,
 .af-dashboard-grid {
   display: grid;
   grid-template-columns: repeat(12, minmax(0, 1fr));
-  gap: var(--sp-4);
-  margin-top: var(--sp-4);
-  align-items: start;
-}
-
-.af-widget--half {
-  grid-column: span 6;
-}
-
-.af-widget--full {
-  grid-column: span 12;
 }
 
 .af-dashboard-stats {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
   gap: var(--sp-3);
+  grid-auto-rows: 1fr;
 }
 
-/* Stat tiles are whole-surface links to the matching list page. */
+.af-dashboard-grid {
+  gap: var(--sp-4);
+  align-items: stretch;
+}
+
+.af-span-3 {
+  grid-column: span 3;
+}
+.af-span-4 {
+  grid-column: span 4;
+}
+.af-span-6 {
+  grid-column: span 6;
+}
+.af-span-8 {
+  grid-column: span 8;
+}
+.af-span-12 {
+  grid-column: span 12;
+}
+
+/* ── Stat tiles ─────────────────────────────────────────────────────────── */
+
 .af-stat-tile {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 10px var(--sp-4);
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
   cursor: pointer;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  transition:
+    border-color var(--dur-1) var(--ease-out),
+    box-shadow var(--dur-1) var(--ease-out);
 }
 
-.af-stat-tile:hover,
-.af-stat-tile:focus-visible {
-  border-color: var(--accent);
+.af-stat-tile:hover {
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-sm);
 }
 
 .af-stat-tile:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--border-focus);
   outline-offset: 1px;
+}
+
+.af-stat-tile--loading {
+  cursor: default;
+  min-height: 100px;
+  justify-content: center;
+}
+
+.af-stat-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+
+.af-stat-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius);
+  background: var(--bg-sunken);
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+}
+
+.af-stat-tile--attention .af-stat-icon {
+  background: var(--accent-bg);
+  color: var(--accent);
+}
+
+.af-stat-tile--attention {
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.af-stat-tile--attention:hover {
+  box-shadow:
+    inset 2px 0 0 var(--accent),
+    var(--shadow-sm);
+}
+
+.af-stat-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+.af-stat-delta {
+  flex: none;
+}
+
+.af-stat-main {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  min-height: 30px;
+}
+
+.af-stat-value {
+  font-size: var(--text-2xl);
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  color: var(--fg);
+}
+
+.af-stat-spark {
+  flex: 1;
+  max-width: 120px;
+  height: 26px;
+  margin-bottom: 2px;
+  min-width: 0;
+}
+
+.af-stat-foot {
+  min-height: 18px;
+  min-width: 0;
+}
+
+.af-stat-hint {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--fg-subtle);
+  font-size: var(--text-xs);
+}
+
+.af-stat-tile--attention .af-stat-hint {
+  color: var(--accent);
 }
 
 .af-stat-breakdown {
   display: flex;
-  flex-wrap: wrap;
-  gap: var(--sp-2);
-  margin-top: var(--sp-2);
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
 }
 
-/* Aligned widget rows: pills | truncating primary | muted meta | action. */
+.af-stat-bar {
+  display: flex;
+  gap: 2px;
+  height: 4px;
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.af-stat-bar-seg {
+  min-width: 3px;
+  border-radius: 2px;
+}
+
+.af-stat-legend {
+  display: flex;
+  gap: var(--sp-3);
+  overflow: hidden;
+  white-space: nowrap;
+  color: var(--fg-subtle);
+  font-size: var(--text-2xs);
+}
+
+.af-stat-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  min-width: 0;
+}
+
+.af-stat-legend-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.af-stat-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+
+/* ── Widget cards ───────────────────────────────────────────────────────── */
+
+.af-widget {
+  display: flex;
+  min-width: 0;
+}
+
+.af-widget.is-collapsed {
+  align-self: start;
+}
+
+.af-widget.is-dragging {
+  z-index: 2;
+}
+
+.af-widget-card {
+  container-type: inline-size;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  transition:
+    border-color var(--dur-1) var(--ease-out),
+    box-shadow var(--dur-1) var(--ease-out);
+}
+
+.af-widget.is-dragging .af-widget-card {
+  border-color: var(--accent-border);
+  box-shadow: var(--shadow-lg);
+}
+
+.af-widget-header {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  flex: none;
+  height: 44px;
+  padding: 0 var(--sp-2) 0 var(--sp-1);
+  border-bottom: 1px solid var(--border);
+}
+
+.af-widget.is-collapsed .af-widget-header {
+  border-bottom-color: transparent;
+}
+
+.af-widget-title {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  line-height: var(--leading-tight);
+}
+
+.af-widget-count {
+  flex: none;
+  margin-left: var(--sp-1);
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--accent-bg);
+  color: var(--accent);
+  font-size: var(--text-2xs);
+  font-weight: 600;
+}
+
+.af-widget-tools {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+  flex: none;
+}
+
+.af-widget-handle {
+  cursor: grab;
+  touch-action: none;
+}
+
+.af-widget.is-dragging .af-widget-handle {
+  cursor: grabbing;
+}
+
+/* The chrome stays quiet until the card is hovered or focused; on touch it is always legible. */
+.af-widget-header .af-icon-btn {
+  color: var(--fg-faint);
+}
+
+.af-widget-card:hover .af-widget-header .af-icon-btn,
+.af-widget-card:focus-within .af-widget-header .af-icon-btn {
+  color: var(--fg-muted);
+}
+
+@media (hover: none) {
+  .af-widget-header .af-icon-btn {
+    color: var(--fg-muted);
+  }
+}
+
+.af-widget-body {
+  display: flex;
+  flex-direction: column;
+  height: var(--dash-body-h);
+  min-height: 0;
+  padding: var(--sp-3) var(--sp-4);
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+/* Whatever a widget renders alone (empty state, error, skeleton) is centred in the fixed body. */
+.af-widget-body .af-empty,
+.af-widget-body .af-widget-error {
+  margin: auto;
+}
+
+.af-widget-body .af-empty--sm {
+  padding: var(--sp-3) var(--sp-4);
+}
+
+.af-widget-body .af-empty--sm .af-empty-icon {
+  width: 32px;
+  height: 32px;
+  margin-bottom: var(--sp-2);
+  border-radius: var(--radius-md);
+  color: var(--fg-subtle);
+  font-size: var(--text-md);
+}
+
+.af-widget-body .af-empty--sm .af-empty-title {
+  color: var(--fg-muted);
+  font-weight: 500;
+}
+
+.af-widget-error {
+  padding: var(--sp-3) var(--sp-4);
+  text-align: center;
+}
+
+.af-widget-error-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  margin: 0 auto var(--sp-2);
+  border-radius: var(--radius-md);
+  background: var(--status-warn-bg);
+  border: 1px solid var(--status-warn-border);
+  color: var(--status-warn);
+  font-size: var(--text-md);
+}
+
+/* ── Activity rows ──────────────────────────────────────────────────────── */
+
 .af-activity-list {
   display: flex;
   flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.af-activity-rows {
+  display: flex;
+  flex-direction: column;
+  margin: calc(var(--sp-1) * -1) calc(var(--sp-2) * -1) 0;
 }
 
 .af-activity-row {
   display: flex;
   align-items: center;
   gap: var(--sp-3);
-  padding: var(--sp-2) 0;
-  min-height: 36px;
+  height: 40px;
+  padding: 0 var(--sp-2);
+  border-radius: var(--radius);
+  transition: background var(--dur-1) var(--ease-out);
+}
+
+.af-activity-row:hover {
+  background: var(--bg-hover);
 }
 
 .af-activity-row + .af-activity-row {
-  border-top: 1px solid var(--border);
+  box-shadow: 0 -1px 0 var(--border);
 }
 
 .af-activity-pills {
   display: flex;
   align-items: center;
-  gap: var(--sp-2);
+  gap: var(--sp-1);
   flex: none;
 }
 
 .af-activity-primary {
-  flex: 1;
-  min-width: 0;
-  font-size: 13px;
+  flex: 1 1 40%;
+  min-width: 72px;
+  font-size: var(--text-sm);
 }
 
+/* Long metadata (a submitter's email) gives way before the row's main text does. */
 .af-activity-meta {
-  flex: none;
-  font-size: 12px;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--text-xs);
   white-space: nowrap;
 }
 
 .af-activity-action {
   flex: none;
+  font-size: var(--text-sm);
 }
 
 .af-activity-footer {
-  border-top: 1px solid var(--border);
+  margin-top: auto;
   padding-top: var(--sp-2);
-  margin-top: var(--sp-1);
   text-align: right;
-  font-size: 13px;
+  font-size: var(--text-xs);
+  font-weight: 500;
 }
 
-/* Single column on narrow viewports; the per-widget size toggle disappears with it. */
-@media (max-width: 1100px) {
-  .af-widget--half,
-  .af-widget--full {
-    grid-column: span 12;
+/* AntD lists (suggestions, anomalies) share the activity rhythm. */
+.af-widget-body .ant-list-item {
+  padding: var(--sp-2) 0;
+}
+
+.af-widget-body .ant-list-item-meta {
+  min-width: 0;
+}
+
+.af-widget-body .ant-list-item-meta-content {
+  min-width: 0;
+}
+
+.af-widget-body .ant-list-item-meta-title {
+  margin-bottom: 2px;
+  font-size: var(--text-sm);
+}
+
+/* In a narrow card the row's text matters more than the button captions: keep the icons, and
+   keep the captions for assistive technology. */
+@container (max-width: 460px) {
+  .af-widget-body .ant-list-item-action .ant-btn > span:not(.ant-btn-icon) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 
-  .af-widget-size-toggle {
+  .af-widget-body .ant-list-item-action {
+    margin-inline-start: var(--sp-2);
+  }
+}
+
+.af-clamp-1 {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── Charts ─────────────────────────────────────────────────────────────── */
+
+.af-chart-widget {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  flex: 1;
+  min-height: 0;
+}
+
+.af-chart-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  flex: none;
+}
+
+.af-chart-area {
+  flex: 1;
+  min-height: 0;
+}
+
+/* A chart's tooltip is positioned inside the chart and may be taller than it: let it spill over
+   the card instead of clipping it or giving the body a scrollbar. */
+.af-widget-body:has(.af-chart-widget) {
+  overflow: visible;
+}
+
+/* The heatmap sits inside the vendored interaction boundary, which is not a flex parent, so its
+   height is stated outright: the fixed body minus the legend row. */
+.af-chart-area--heatmap {
+  flex: none;
+  height: calc(var(--dash-body-h) - 60px);
+}
+
+.af-chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--sp-3);
+  flex: none;
+  color: var(--fg-muted);
+  font-size: var(--text-xs);
+}
+
+.af-chart-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.af-chart-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.af-ring-widget {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-4);
+  flex: 1;
+  min-height: 0;
+}
+
+/* The ring gives way before the legend wraps: a third-width card on a 1280px screen has about
+   290px for the pair. */
+.af-ring-chart {
+  flex: 0 1 168px;
+  min-width: 112px;
+  aspect-ratio: 1;
+}
+
+.af-ring-legend {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  flex: none;
+  min-width: 112px;
+  font-size: var(--text-sm);
+}
+
+.af-ring-legend-item {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+@media (max-width: 760px) {
+  .af-dashboard {
+    gap: var(--sp-3);
+  }
+
+  .af-dashboard-stats {
+    gap: var(--sp-2);
+  }
+
+  .af-dashboard-grid {
+    gap: var(--sp-3);
+  }
+
+  .af-stat-tile {
+    padding: var(--sp-3);
+  }
+
+  .af-stat-spark {
     display: none;
+  }
+
+  .af-activity-meta {
+    display: none;
+  }
+
+  /* One column: nothing sits beside a card, so a short list need not be padded to full height. */
+  .af-widget-body {
+    height: auto;
+    min-height: 112px;
+    max-height: var(--dash-body-h);
+  }
+
+  .af-chart-widget,
+  .af-ring-widget {
+    flex: none;
+    height: calc(var(--dash-body-h) - var(--sp-3) * 2);
+  }
+
+  .af-ring-widget {
+    height: auto;
   }
 }

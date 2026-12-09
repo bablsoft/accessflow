@@ -173,6 +173,17 @@ npx -y tsx screenshots/capture.ts
 
 Useful env knobs: `ONLY=name1,name2` captures a subset; `SKIP_SEED` + `SEEDED_DATASOURCE_ID` /
 `SEEDED_DEPLOYMENT_PIPELINE_ID` / `SEEDED_DEPLOYMENT_REQUEST_ID` reuse an already-seeded stack.
+`E2E_BASE_URL` points the browser at a frontend that is not on `localhost:5173`, and
+`E2E_COMPOSE_PROJECT` names the compose project when the stack was not started as plain `e2e`.
+
+The `/dashboard` shot has its own seed ([`dashboardSeed.ts`](../../e2e/screenshots/dashboardSeed.ts)):
+approvals waiting on the admin, the admin's own queries / API requests / deployments in mixed
+states, suggestions, and a month of history. Two parts of it are not API calls — it backdates the
+rows it created and inserts three anomaly rows through `psql` in the stack's postgres container
+([`sql.ts`](../../e2e/screenshots/sql.ts)), because the API stamps everything "now" and the anomaly
+detector needs a week of baseline. That is a capture-only carve-out; specs still seed through the
+API alone. The seed paces its submissions under the 30-per-minute AI guardrail, so a full run takes
+a few minutes longer than it used to.
 
 Per-target failures are **non-fatal by design** — the script logs `FAIL: <name>` and continues. Read
 the output for those lines; a silent gap otherwise looks like a successful run.

@@ -1,0 +1,238 @@
+{
+  "mappings": [
+    {
+      "priority": 1,
+      "request": {
+        "method": "POST",
+        "urlPattern": "/v1/chat/completions.*",
+        "bodyPatterns": [
+          {
+            "contains": "recent_migrations"
+          }
+        ]
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "id": "chatcmpl-mock-capture",
+          "object": "chat.completion",
+          "created": 1700000000,
+          "model": "gpt-4o-mock",
+          "choices": [
+            {
+              "index": 0,
+              "message": {
+                "role": "assistant",
+                "content": "{\"risk_score\": 14, \"risk_level\": \"LOW\", \"summary\": \"Small bounded read of migration history.\", \"missing_indexes_detected\": false, \"affects_row_estimate\": null, \"issues\": [{\"severity\": \"LOW\", \"category\": \"data_volume\", \"message\": \"Read is bounded by LIMIT\", \"suggestion\": \"No change needed\"}]}"
+              },
+              "finish_reason": "stop"
+            }
+          ],
+          "usage": {
+            "prompt_tokens": 30,
+            "completion_tokens": 60,
+            "total_tokens": 90
+          }
+        }
+      }
+    },
+    {
+      "priority": 1,
+      "request": {
+        "method": "POST",
+        "urlPattern": "/v1/chat/completions.*",
+        "bodyPatterns": [
+          {
+            "contains": "shipment_events"
+          }
+        ]
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "id": "chatcmpl-mock-capture",
+          "object": "chat.completion",
+          "created": 1700000000,
+          "model": "gpt-4o-mock",
+          "choices": [
+            {
+              "index": 0,
+              "message": {
+                "role": "assistant",
+                "content": "{\"risk_score\": 22, \"risk_level\": \"LOW\", \"summary\": \"Read filtered by an unindexed timestamp column.\", \"missing_indexes_detected\": true, \"affects_row_estimate\": null, \"issues\": [{\"severity\": \"LOW\", \"category\": \"performance\", \"message\": \"Filter on shipped_at scans the whole table\", \"suggestion\": \"Add an index on shipped_at\"}], \"optimizations\": [{\"type\": \"INDEX\", \"title\": \"Index shipment_events.shipped_at\", \"rationale\": \"The date-range filter scans every row; an index turns it into a range scan.\", \"sql\": \"CREATE INDEX CONCURRENTLY idx_shipment_events_shipped_at ON shipment_events (shipped_at)\"}]}"
+              },
+              "finish_reason": "stop"
+            }
+          ],
+          "usage": {
+            "prompt_tokens": 30,
+            "completion_tokens": 60,
+            "total_tokens": 90
+          }
+        }
+      }
+    },
+    {
+      "priority": 1,
+      "request": {
+        "method": "POST",
+        "urlPattern": "/v1/chat/completions.*",
+        "bodyPatterns": [
+          {
+            "contains": "invoice_lines"
+          }
+        ]
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "id": "chatcmpl-mock-capture",
+          "object": "chat.completion",
+          "created": 1700000000,
+          "model": "gpt-4o-mock",
+          "choices": [
+            {
+              "index": 0,
+              "message": {
+                "role": "assistant",
+                "content": "{\"risk_score\": 48, \"risk_level\": \"MEDIUM\", \"summary\": \"Correlated subquery runs once per invoice.\", \"missing_indexes_detected\": false, \"affects_row_estimate\": null, \"issues\": [{\"severity\": \"MEDIUM\", \"category\": \"performance\", \"message\": \"Correlated subquery in the select list\", \"suggestion\": \"Rewrite as a join with GROUP BY\"}], \"optimizations\": [{\"type\": \"REWRITE\", \"title\": \"Replace the correlated subquery with a join\", \"rationale\": \"The per-row subquery re-reads invoice_lines for every invoice; one grouped join reads it once.\", \"sql\": \"SELECT i.id, SUM(l.amount) AS total FROM invoices i JOIN invoice_lines l ON l.invoice_id = i.id GROUP BY i.id\"}]}"
+              },
+              "finish_reason": "stop"
+            }
+          ],
+          "usage": {
+            "prompt_tokens": 30,
+            "completion_tokens": 60,
+            "total_tokens": 90
+          }
+        }
+      }
+    },
+    {
+      "priority": 1,
+      "request": {
+        "method": "POST",
+        "urlPattern": "/v1/chat/completions.*",
+        "bodyPatterns": [
+          {
+            "contains": "payment_attempts"
+          }
+        ]
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "id": "chatcmpl-mock-capture",
+          "object": "chat.completion",
+          "created": 1700000000,
+          "model": "gpt-4o-mock",
+          "choices": [
+            {
+              "index": 0,
+              "message": {
+                "role": "assistant",
+                "content": "{\"risk_score\": 74, \"risk_level\": \"HIGH\", \"summary\": \"Bulk update without an index on the filter column.\", \"missing_indexes_detected\": true, \"affects_row_estimate\": null, \"issues\": [{\"severity\": \"HIGH\", \"category\": \"data_modification\", \"message\": \"UPDATE touches every failed attempt in the range\", \"suggestion\": \"Batch the update and index status\"}], \"optimizations\": [{\"type\": \"INDEX\", \"title\": \"Index payment_attempts (status, created_at)\", \"rationale\": \"The update finds its rows by status and date; without the index it locks while scanning the table.\", \"sql\": \"CREATE INDEX CONCURRENTLY idx_payment_attempts_status_created ON payment_attempts (status, created_at)\"}]}"
+              },
+              "finish_reason": "stop"
+            }
+          ],
+          "usage": {
+            "prompt_tokens": 30,
+            "completion_tokens": 60,
+            "total_tokens": 90
+          }
+        }
+      }
+    },
+    {
+      "priority": 1,
+      "request": {
+        "method": "POST",
+        "urlPattern": "/v1/chat/completions.*",
+        "bodyPatterns": [
+          {
+            "contains": "ledger_entries"
+          }
+        ]
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "id": "chatcmpl-mock-capture",
+          "object": "chat.completion",
+          "created": 1700000000,
+          "model": "gpt-4o-mock",
+          "choices": [
+            {
+              "index": 0,
+              "message": {
+                "role": "assistant",
+                "content": "{\"risk_score\": 81, \"risk_level\": \"HIGH\", \"summary\": \"Write against the financial ledger with a broad predicate.\", \"missing_indexes_detected\": false, \"affects_row_estimate\": null, \"issues\": [{\"severity\": \"HIGH\", \"category\": \"data_modification\", \"message\": \"Predicate matches a large share of the ledger\", \"suggestion\": \"Narrow the WHERE clause or run in batches\"}]}"
+              },
+              "finish_reason": "stop"
+            }
+          ],
+          "usage": {
+            "prompt_tokens": 30,
+            "completion_tokens": 60,
+            "total_tokens": 90
+          }
+        }
+      }
+    },
+    {
+      "priority": 1,
+      "request": {
+        "method": "POST",
+        "urlPattern": "/v1/chat/completions.*",
+        "bodyPatterns": [
+          {
+            "contains": "customer_pii"
+          }
+        ]
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "id": "chatcmpl-mock-capture",
+          "object": "chat.completion",
+          "created": 1700000000,
+          "model": "gpt-4o-mock",
+          "choices": [
+            {
+              "index": 0,
+              "message": {
+                "role": "assistant",
+                "content": "{\"risk_score\": 93, \"risk_level\": \"CRITICAL\", \"summary\": \"Unbounded change to personal data.\", \"missing_indexes_detected\": false, \"affects_row_estimate\": null, \"issues\": [{\"severity\": \"CRITICAL\", \"category\": \"data_modification\", \"message\": \"Statement rewrites personal data for every matching customer\", \"suggestion\": \"Restrict to explicit ids and take a backup first\"}]}"
+              },
+              "finish_reason": "stop"
+            }
+          ],
+          "usage": {
+            "prompt_tokens": 30,
+            "completion_tokens": 60,
+            "total_tokens": 90
+          }
+        }
+      }
+    }
+  ]
+}

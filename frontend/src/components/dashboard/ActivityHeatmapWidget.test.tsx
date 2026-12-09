@@ -43,12 +43,13 @@ describe('ActivityHeatmapWidget', () => {
     renderWidget();
     const chart = await screen.findByTestId('bklit-heatmap-chart');
     const columns = Number(chart.getAttribute('data-columns'));
-    // 90 days spans 13–14 Monday-anchored columns depending on the weekday of `from`.
+    // 90 days, opened on the Monday of its first week, spans 13–14 columns.
     expect(columns).toBeGreaterThanOrEqual(13);
     expect(columns).toBeLessThanOrEqual(14);
-    expect(fetchTrends).toHaveBeenCalledWith(
-      expect.objectContaining({ from: expect.any(String), to: expect.any(String) }),
-    );
+    const filters = fetchTrends.mock.calls[0]?.[0] as { from: string; to: string };
+    // The window opens on a Monday so the first column is a whole week.
+    expect(new Date(filters.from).getUTCDay()).toBe(1);
+    expect(filters.to).toEqual(expect.any(String));
   });
 
   it('shows the compact empty state when the window has no activity', async () => {

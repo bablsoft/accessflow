@@ -37,6 +37,8 @@ describe('StatTile', () => {
     const tile = screen.getByTestId('t');
     expect(tile).toHaveAttribute('tabindex', '0');
     expect(tile).toHaveAttribute('aria-label', 'Open Pending');
+    // The count and footer are the button's description, so they are still announced.
+    expect(tile).toHaveAccessibleDescription(expect.stringContaining('1'));
   });
 
   it('renders the sparkline and delta chip when a trend is provided', () => {
@@ -71,5 +73,44 @@ describe('StatTile', () => {
       />,
     );
     expect(screen.queryByTestId('bklit-line-chart')).not.toBeInTheDocument();
+  });
+
+  it('shows the hint line, and a footer child replaces it', () => {
+    const { rerender } = render(
+      <StatTile label="Open" value={0} testId="t" onOpen={() => {}} hint="Nothing open" />,
+    );
+    expect(screen.getByText('Nothing open')).toBeInTheDocument();
+    rerender(
+      <StatTile label="Open" value={0} testId="t" onOpen={() => {}} hint="Nothing open">
+        <span data-testid="footer" />
+      </StatTile>,
+    );
+    expect(screen.queryByText('Nothing open')).not.toBeInTheDocument();
+    expect(screen.getByTestId('footer')).toBeInTheDocument();
+  });
+
+  it('flags an attention tile only while its count is above zero', () => {
+    const { rerender } = render(
+      <StatTile label="Pending" value={3} testId="t" onOpen={() => {}} tone="attention" />,
+    );
+    expect(screen.getByTestId('t')).toHaveClass('af-stat-tile--attention');
+    rerender(<StatTile label="Pending" value={0} testId="t" onOpen={() => {}} tone="attention" />);
+    expect(screen.getByTestId('t')).not.toHaveClass('af-stat-tile--attention');
+    rerender(<StatTile label="Pending" value={3} testId="t" onOpen={() => {}} />);
+    expect(screen.getByTestId('t')).not.toHaveClass('af-stat-tile--attention');
+  });
+
+  it('renders the icon chip and groups large values', () => {
+    render(
+      <StatTile
+        label="Open"
+        value={12345}
+        testId="t"
+        onOpen={() => {}}
+        icon={<span data-testid="icon" />}
+      />,
+    );
+    expect(screen.getByTestId('icon').parentElement).toHaveClass('af-stat-icon');
+    expect(screen.getByText('12,345')).toBeInTheDocument();
   });
 });
