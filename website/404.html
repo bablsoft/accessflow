@@ -9,7 +9,7 @@
   <!-- A 404 is never a destination: keep it out of the index, but let the crawler
        follow the recovery links below so the crawl path does not dead-end here. -->
   <meta name="robots" content="noindex, follow" />
-  <meta name="theme-color" content="#0A0D11" />
+  <meta name="theme-color" content="#080A11" />
   <meta name="color-scheme" content="dark light" />
 
   <script>
@@ -25,12 +25,15 @@
   </script>
 
   <link rel="preload" href="/fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="/fonts/space-grotesk-latin.woff2" as="font" type="font/woff2" crossorigin />
 
   <link rel="icon" href="/favicon.ico" sizes="32x32" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
   <link rel="stylesheet" href="/styles.css" />
   <script src="/app.js" defer></script>
+  <script src="/vendor/motion-15.0.2.min.js" defer></script>
+  <script src="/motion.js" defer></script>
 </head>
 <body>
 
@@ -40,9 +43,9 @@
         <span class="logo-mark" aria-hidden="true">
           <svg viewBox="0 0 24 24" fill="none">
             <rect x="2" y="3" width="20" height="6" rx="1" stroke="currentColor" stroke-width="1.6" />
-            <rect x="2" y="15" width="20" height="6" rx="1" stroke="oklch(0.82 0.17 145)" stroke-width="1.6" />
+            <rect x="2" y="15" width="20" height="6" rx="1" class="logo-accent" stroke="currentColor" stroke-width="1.6" />
             <path d="M8 9v2M12 9v2M16 9v2" stroke="currentColor" stroke-width="1.6" />
-            <path d="M8 13v2M12 13v2M16 13v2" stroke="oklch(0.82 0.17 145)" stroke-width="1.6" />
+            <path d="M8 13v2M12 13v2M16 13v2" class="logo-accent" stroke="currentColor" stroke-width="1.6" />
           </svg>
         </span>
         accessflow
@@ -108,7 +111,7 @@
   </header>
 
   <main>
-    <section class="scroll-pad">
+    <section class="notfound scroll-pad">
       <div class="wrap section-head">
         <span class="eyebrow">404</span>
         <h1>That page isn't here.</h1>
@@ -141,9 +144,9 @@
             <span class="logo-mark" aria-hidden="true">
               <svg viewBox="0 0 24 24" fill="none">
                 <rect x="2" y="3" width="20" height="6" rx="1" stroke="currentColor" stroke-width="1.6" />
-                <rect x="2" y="15" width="20" height="6" rx="1" stroke="oklch(0.82 0.17 145)" stroke-width="1.6" />
+                <rect x="2" y="15" width="20" height="6" rx="1" class="logo-accent" stroke="currentColor" stroke-width="1.6" />
                 <path d="M8 9v2M12 9v2M16 9v2" stroke="currentColor" stroke-width="1.6" />
-                <path d="M8 13v2M12 13v2M16 13v2" stroke="oklch(0.82 0.17 145)" stroke-width="1.6" />
+                <path d="M8 13v2M12 13v2M16 13v2" class="logo-accent" stroke="currentColor" stroke-width="1.6" />
               </svg>
             </span>
             accessflow

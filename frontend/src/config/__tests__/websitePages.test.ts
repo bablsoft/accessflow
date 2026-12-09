@@ -54,7 +54,7 @@ const graphOf = (html: string, label: string): GraphNode[] => {
  * 'unsafe-inline' to 'self' until this reaches 0 (website/_headers). Ratchet only
  * downwards — never raise this number to make a new page pass.
  */
-const INLINE_STYLE_BUDGET = 36;
+const INLINE_STYLE_BUDGET = 3;
 
 /**
  * AF-789 landing composition: index.html is a hub of teasers, not the
