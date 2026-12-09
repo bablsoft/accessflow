@@ -74,6 +74,8 @@ function buildTheme(p: Palette, dark: boolean): ThemeConfig {
       },
       Button: {
         fontWeight: 500,
+        // The dark accent is a light cobalt; Ant Design's default white label fails AA on it.
+        primaryColor: p.accentFg,
         primaryShadow: 'none',
         defaultShadow: 'none',
         dangerShadow: 'none',

@@ -31,7 +31,7 @@ function TableNode({ id, data }: NodeProps<Node<TableNodeData>>) {
     <div
       onClick={() => data.onSelect(id)}
       className="u-text-xs u-rounded u-bg u-overflow-hidden u-pointer" style={{ width: NODE_WIDTH, border: `1px solid ${isSelected ? 'var(--accent)' : 'var(--border)'}`, boxShadow: isSelected
-          ? '0 0 0 2px var(--accent-soft, rgba(99,102,241,0.18))'
+          ? '0 0 0 2px var(--accent-bg-hover)'
           : '0 1px 2px rgba(0,0,0,0.04)' }}
     >
       <Handle type="target" position={Position.Left} style={{ background: 'var(--border)' }} />
