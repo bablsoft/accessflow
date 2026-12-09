@@ -79,6 +79,14 @@ a dropped package by its internal (slash) name, or a listed provider is missing;
 classes that name xDS reflectively (`AltsProtocolNegotiator`, `AdminInterface`) already tolerate
 its absence. `check-engine-pins.mjs` fails any engine JAR over 95 MiB.
 
+**Results are fetched as JSON, not Arrow.** `SnowflakeConnectionFactory` sets the session parameter
+`JDBC_QUERY_RESULT_FORMAT=JSON` on every connection. The driver's default, Arrow, cannot
+initialise its memory allocator unless the JVM was started with
+`--add-opens=java.base/java.nio=ALL-UNNAMED`; the backend does not set that flag, so every
+statement failed with `Could not initialize class …arrow.memory.RootAllocator` (#1340). Results are
+row-capped, so Arrow's large-result throughput is not needed. Do not drop the property without
+adding the flag to every way the backend is started.
+
 **No live-database IT.** There is no free Snowflake emulator (LocalStack's Snowflake emulation is
 a Pro feature), so the test suite is: exhaustive unit tests for the tokenizer / classifier /
 row-security applier / result mapper / settings / key parser / exception translator, executor and

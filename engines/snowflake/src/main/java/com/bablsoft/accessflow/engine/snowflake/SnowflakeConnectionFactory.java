@@ -34,6 +34,14 @@ class SnowflakeConnectionFactory {
 
     static final String URL_PREFIX = "jdbc:snowflake://";
 
+    /**
+     * Session parameter selecting the wire format of result sets. Pinned to JSON: the driver's
+     * default, Arrow, cannot initialise its memory allocator unless the JVM was started with
+     * {@code --add-opens=java.base/java.nio=ALL-UNNAMED}, which the host does not require (#1340).
+     */
+    static final String RESULT_FORMAT_PARAMETER = "JDBC_QUERY_RESULT_FORMAT";
+    static final String RESULT_FORMAT = "JSON";
+
     private final CredentialDecryptor credentials;
     private final SnowflakeEngineSettings settings;
 
@@ -77,6 +85,7 @@ class SnowflakeConnectionFactory {
         }
         properties.put("loginTimeout", String.valueOf(settings.loginTimeout().toSeconds()));
         properties.put("networkTimeout", String.valueOf(settings.networkTimeout().toMillis()));
+        properties.put(RESULT_FORMAT_PARAMETER, RESULT_FORMAT);
         applyCredential(properties, credentials.decrypt(descriptor.passwordEncrypted()),
                 () -> decryptPassphrase(descriptor));
         return properties;

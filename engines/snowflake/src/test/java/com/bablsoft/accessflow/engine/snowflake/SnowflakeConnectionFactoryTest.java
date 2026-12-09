@@ -101,6 +101,19 @@ class SnowflakeConnectionFactoryTest {
     }
 
     @Test
+    void requestsJsonResultsForEveryCredentialAndUrlShape() throws Exception {
+        // Arrow, the driver default, needs --add-opens=java.base/java.nio on the host JVM (#1340).
+        var password = descriptor("h", "db", "svc", "enc:pw", null);
+        var override = descriptor("h", "db", "svc", "enc:pw",
+                "jdbc:snowflake://acct.snowflakecomputing.com/?warehouse=WH");
+        var keyPair = descriptorWithPassphrase("enc:" + encryptedPem("hunter2"), "enc:hunter2");
+        for (var descriptor : List.of(password, override, keyPair)) {
+            assertThat(factory.connectionProperties(descriptor).get("JDBC_QUERY_RESULT_FORMAT"))
+                    .isEqualTo("JSON");
+        }
+    }
+
+    @Test
     void omitsBlankDbAndUser() {
         var descriptor = descriptor("h", " ", null, "enc:pw", null);
         var properties = factory.connectionProperties(descriptor);
