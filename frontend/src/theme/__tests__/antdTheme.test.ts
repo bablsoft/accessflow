@@ -38,6 +38,11 @@ describe('antdTheme', () => {
       expect(t.colorTextQuaternary).toBeTruthy();
     });
 
+    it('labels primary buttons with the dark accent foreground', () => {
+      expect(darkTheme.components?.Button?.primaryColor).toBe('#0a0a0c');
+      expect(lightTheme.components?.Button?.primaryColor).toBe('#ffffff');
+    });
+
     it('lifts secondary/tertiary/quaternary above the previous low-contrast hexes', () => {
       const t = darkTheme.token!;
       expect(t.colorTextSecondary).not.toBe('#a1a1aa');

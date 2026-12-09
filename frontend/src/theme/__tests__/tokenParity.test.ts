@@ -59,6 +59,22 @@ describe.each(themes)('%s tokens', (_name, palette, vars) => {
     }
   });
 
+  it('keep the accent readable as text, as a fill and on its own tint', () => {
+    const pairs: [string, string][] = [
+      ['--accent', '--bg'],
+      ['--accent', '--bg-elev'],
+      ['--accent', '--accent-bg'],
+      ['--accent', '--accent-bg-hover'],
+      ['--accent-strong', '--accent-bg'],
+      ['--accent-fg', '--accent'],
+      ['--accent-fg', '--accent-hover'],
+    ];
+    for (const [fg, bg] of pairs) {
+      const ratio = contrast(vars[fg] as string, vars[bg] as string);
+      expect(ratio, `${fg} on ${bg}`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
   it('keep status and risk text readable on its own tint', () => {
     for (const name of ['risk-low', 'risk-med', 'risk-high', 'risk-crit', 'status-info', 'status-warn', 'status-neutral']) {
       const ratio = contrast(vars[`--${name}`] as string, vars[`--${name}-bg`] as string);
