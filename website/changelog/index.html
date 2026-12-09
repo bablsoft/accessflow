@@ -65,7 +65,7 @@
         "description": "What each AccessFlow release added, newest first — one stable link per version, from v1.0 onward. The page a self-hosted install's update hint opens.",
         "inLanguage": "en",
         "datePublished": "2026-09-03",
-        "dateModified": "2026-12-03",
+        "dateModified": "2026-12-09",
         "url": "https://accessflow.io/changelog/",
         "image": "https://accessflow.io/og-image.png",
         "isPartOf": { "@id": "https://accessflow.io/#website" },
@@ -257,7 +257,8 @@
           <h2>v2.9.0 — Connector operations &amp; post-deploy verification: API schema drift and health, rate limits &amp; budgets, a deployment verification gate, wider MySQL and MongoDB query support, a reworked web app</h2>
           <p class="changelog-meta">
             Released <time datetime="2026-12-03">3 December 2026</time> ·
-            <a href="https://github.com/bablsoft/accessflow/releases/tag/v2.9.0">Release on GitHub</a>
+            <a href="https://github.com/bablsoft/accessflow/releases/tag/v2.9.0">Release on GitHub</a> ·
+            Patch release: <a href="https://github.com/bablsoft/accessflow/releases/tag/v2.9.1">v2.9.1</a>
           </p>
           <ul>
             <li><strong>Know when an API changes or goes down.</strong> An API connector whose schema was loaded from a URL can re-read it on a schedule, and AccessFlow reports what changed against the operations you govern today: operations added or removed, an operation that switched between read and write, or a changed method or path — plus, for gRPC and Postman schemas, a changed request or response body, and for OpenAPI, a newly deprecated operation. Each removed operation shows how many access grants still name it. Nothing changes until an admin accepts the new version; findings can be dismissed, and a failed download is recorded without being reported as a change. Connectors can also be checked for reachability on a schedule: after a run of failed checks the connector is marked unhealthy and admins are alerted once per outage. Both live on the connector's settings page, as a Drift tab and a health badge with the recent checks.</li>
