@@ -50,6 +50,7 @@ import {
   confirmDeploymentExecutionViaApi,
   reportDeploymentOutcomeViaApi,
 } from '../helpers/deployments';
+import { seedDashboard } from './dashboardSeed';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mkdirSync } from 'node:fs';
@@ -60,7 +61,7 @@ const __dirname = path.dirname(__filename);
 const OUT_DIR = path.resolve(__dirname, '../../website/images/docs');
 mkdirSync(OUT_DIR, { recursive: true });
 
-const BASE = 'http://localhost:5173';
+const BASE = process.env.E2E_BASE_URL ?? 'http://localhost:5173';
 const ADMIN_EMAIL = 'e2e@accessflow.test';
 const ADMIN_PASSWORD = 'E2ePassword!123';
 const RUN_SUFFIX = Date.now();
@@ -107,6 +108,19 @@ async function seedData() {
   const configs = await listAiConfigsViaApi(api, adminToken);
   const mockAi = configs.find((c) => c.name === 'e2e-mock-openai');
   if (!mockAi) throw new Error('Bootstrap mock AI config not found');
+
+  // The bootstrap row cannot reach the mock as seeded: it arrives without its API key (the compose
+  // file's ..._API_KEY variable does not bind to the `apiKey` property), and the OpenAI client
+  // posts to `<endpoint>/chat/completions` while the mock's mappings live under `/v1`. Either one
+  // fails every analysis — queries would show no risk level and the dashboard no risk mix or
+  // suggestions. The mock ignores the key's value; it only has to be present.
+  {
+    const res = await api.put(`${apiBase()}/api/v1/admin/ai-configs/${mockAi.id}`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+      data: { api_key: 'dummy-key-for-mock', endpoint: `${MOCK_BASE}/v1` },
+    });
+    if (!res.ok()) console.warn(`  [warn] mock AI config: ${res.status()} ${await res.text()}`);
+  }
 
   // 2. Provision a reviewer (needed to approve admin's own queries — the
   //    workflow forbids self-approval).
@@ -630,6 +644,19 @@ async function seedData() {
       console.warn(`  [warn] canary verification seed: ${(e as Error).message}`);
     }
   }
+
+  // The personalized dashboard: everything the admin's own home page shows.
+  await seedDashboard({
+    api,
+    adminToken,
+    reviewerToken,
+    reviewerId,
+    datasourceId: ds.id,
+    mockAiConfigId: mockAi.id,
+    inventoryConnectorId: apiConnectorId,
+    deploymentPipelineId: deploy.pipelineId,
+    runSuffix: RUN_SUFFIX,
+  });
 
   // #926 — the stack's baseline is database-only, which hides the API and Deployments nav
   // sub-sections, the review-hub tabs and the dashboard widgets. The published screenshots must
@@ -1227,10 +1254,15 @@ async function prepBreakGlassLog(page: Page) {
 // v2.1 pages -------------------------------------------------
 
 async function prepDashboard(page: Page) {
-  // AF-498 — personalized dashboard (default post-login home). Renders the
-  // seeded admin's own queries, pending approvals, and suggestion backlog.
+  // AF-498 — personalized dashboard (default post-login home). dashboardSeed.ts fills it for the
+  // admin: approvals waiting on them, their own activity, suggestions, anomalies and a month of
+  // history. Wait for the summary and the trend series, then for the charts' entrance animation.
+  const summary = page.waitForResponse((r) => r.url().includes('/api/v1/dashboard/summary'));
+  const trends = page.waitForResponse((r) => r.url().includes('/api/v1/dashboard/my-query-trends'));
   await gotoAndSettle(page, '/dashboard');
-  await page.waitForTimeout(1000);
+  await Promise.all([summary, trends]);
+  await page.getByTestId('dashboard-stat-open').waitFor();
+  await page.waitForTimeout(3000);
 }
 
 async function prepAttestationCampaigns(page: Page) {

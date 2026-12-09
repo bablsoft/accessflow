@@ -480,6 +480,24 @@ export async function approveQueryViaApi(
   }
 }
 
+// POST /api/v1/reviews/{queryId}/reject — the reviewer-side counterpart of
+// approveQueryViaApi (PENDING_REVIEW → REJECTED). Same self-review ban: the
+// token must belong to someone other than the submitter.
+export async function rejectQueryViaApi(
+  request: APIRequestContext,
+  accessToken: string,
+  queryId: string,
+  comment?: string,
+): Promise<void> {
+  const res = await request.post(`${apiBase()}/api/v1/reviews/${queryId}/reject`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    data: comment ? { comment } : {},
+  });
+  if (!res.ok()) {
+    throw new Error(`Reject query failed: ${res.status()} ${await res.text()}`);
+  }
+}
+
 // POST /api/v1/queries/{id}/cancel — submitter-only, PENDING_REVIEW → CANCELLED.
 // Specs that seed queries they never approve should call this in afterAll:
 // rows left in PENDING_REVIEW pile up in the shared /reviews queue and break
