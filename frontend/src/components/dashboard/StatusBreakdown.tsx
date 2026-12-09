@@ -12,8 +12,8 @@ interface StatusBreakdownProps {
 
 /**
  * A one-line proportional bar of the viewer's queries by status, with a legend for the largest
- * few. Colours come from the status tokens; each segment carries its own label for assistive
- * technology and on hover.
+ * few. Colours come from the status tokens; each segment names itself on hover, and the legend
+ * is the text equivalent.
  */
 export function StatusBreakdown({ counts, legendSize = 3 }: StatusBreakdownProps) {
   const { t } = useTranslation();
@@ -26,7 +26,10 @@ export function StatusBreakdown({ counts, legendSize = 3 }: StatusBreakdownProps
           <span
             key={c.status}
             className="af-stat-bar-seg"
-            title={`${queryStatusLabel(t, c.status)}: ${fmtNum(c.count)}`}
+            title={t('dashboard.tile.status_count', {
+              status: queryStatusLabel(t, c.status),
+              count: fmtNum(c.count),
+            })}
             style={{ flexGrow: c.count, background: statusColor(c.status).fg }}
           />
         ))}

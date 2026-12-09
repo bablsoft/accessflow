@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DeltaBadge } from '@/components/common/DeltaBadge';
 import { Line, LineChart } from '@/components/charts';
@@ -48,6 +48,7 @@ export function StatTile({
 }: StatTileProps) {
   const { t } = useTranslation();
   const active = tone === 'attention' && value > 0;
+  const detailId = useId();
   return (
     <div
       className={active ? 'af-stat-tile af-stat-tile--attention' : 'af-stat-tile'}
@@ -57,6 +58,9 @@ export function StatTile({
       role="button"
       tabIndex={0}
       aria-label={t('dashboard.stat_open', { label })}
+      // The label names the action; the count and the footer are its description, so a screen
+      // reader still hears the number and what it means.
+      aria-describedby={`${detailId}-value ${detailId}-foot`}
       onClick={onOpen}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
@@ -79,7 +83,9 @@ export function StatTile({
         )}
       </div>
       <div className="af-stat-main">
-        <span className="af-stat-value">{fmtNum(value)}</span>
+        <span className="af-stat-value" id={`${detailId}-value`}>
+          {fmtNum(value)}
+        </span>
         {trend && trend.spark.length > 1 && (
           <div className="af-stat-spark" aria-hidden>
             <LineChart
@@ -94,7 +100,7 @@ export function StatTile({
           </div>
         )}
       </div>
-      <div className="af-stat-foot">{children ?? <span className="af-stat-hint">{hint}</span>}</div>
+      <div className="af-stat-foot" id={`${detailId}-foot`}>{children ?? <span className="af-stat-hint">{hint}</span>}</div>
     </div>
   );
 }

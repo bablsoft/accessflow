@@ -20,10 +20,29 @@ export function widgetSpan(size: DashboardWidgetSize, tier: DashboardTier): numb
   return DESKTOP_SPAN[size];
 }
 
-/** The width the card's resize button moves to next (wraps from full back to a third). */
-export function nextWidgetSize(size: DashboardWidgetSize): DashboardWidgetSize {
-  const index = DASHBOARD_WIDGET_SIZES.indexOf(size);
-  return DASHBOARD_WIDGET_SIZES[(index + 1) % DASHBOARD_WIDGET_SIZES.length] ?? 'half';
+/**
+ * The width the card's resize button moves to next: the following size that actually changes the
+ * card's span on `tier`, wrapping from full back to the narrowest. On a tablet a third and a half
+ * are the same column, so the button steps half ↔ full there rather than doing nothing twice.
+ */
+export function nextWidgetSize(
+  size: DashboardWidgetSize,
+  tier: DashboardTier = 'desktop',
+): DashboardWidgetSize {
+  const start = DASHBOARD_WIDGET_SIZES.indexOf(size);
+  const current = widgetSpan(size, tier);
+  for (let step = 1; step < DASHBOARD_WIDGET_SIZES.length; step += 1) {
+    const candidate = DASHBOARD_WIDGET_SIZES[(start + step) % DASHBOARD_WIDGET_SIZES.length];
+    if (candidate && widgetSpan(candidate, tier) !== current) return candidate;
+  }
+  return size;
+}
+
+const SPAN_SIZE: Record<number, DashboardWidgetSize> = { 4: 'third', 6: 'half', 8: 'wide', 12: 'full' };
+
+/** The width name that describes how a widget of `size` actually renders on `tier`. */
+export function effectiveWidgetSize(size: DashboardWidgetSize, tier: DashboardTier): DashboardWidgetSize {
+  return SPAN_SIZE[widgetSpan(size, tier)] ?? size;
 }
 
 export interface PackedWidget<T extends string> {

@@ -4629,7 +4629,8 @@
       "none_open": "Nothing open",
       "window_total": "Last {{range}}: {{count}} submitted",
       "suggestions_ready": "Ready to review",
-      "status_breakdown": "Your queries by status"
+      "status_breakdown": "Your queries by status",
+      "status_count": "{{status}}: {{count}}"
     }
   },
   "attestation": {

@@ -3,7 +3,7 @@
    the track span arrives as an `af-span-N` class. */
 
 .af-dashboard {
-  --af-widget-body-h: 248px;
+  --dash-body-h: 248px;
   width: 100%;
   max-width: 1680px;
   margin: 0 auto;
@@ -240,7 +240,6 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
-  overflow: hidden;
   transition:
     border-color var(--dur-1) var(--ease-out),
     box-shadow var(--dur-1) var(--ease-out);
@@ -323,7 +322,7 @@
 .af-widget-body {
   display: flex;
   flex-direction: column;
-  height: var(--af-widget-body-h);
+  height: var(--dash-body-h);
   min-height: 0;
   padding: var(--sp-3) var(--sp-4);
   overflow-x: hidden;
@@ -505,14 +504,19 @@
 .af-chart-area {
   flex: 1;
   min-height: 0;
-  overflow: hidden;
+}
+
+/* A chart's tooltip is positioned inside the chart and may be taller than it: let it spill over
+   the card instead of clipping it or giving the body a scrollbar. */
+.af-widget-body:has(.af-chart-widget) {
+  overflow: visible;
 }
 
 /* The heatmap sits inside the vendored interaction boundary, which is not a flex parent, so its
    height is stated outright: the fixed body minus the legend row. */
 .af-chart-area--heatmap {
   flex: none;
-  height: calc(var(--af-widget-body-h) - 60px);
+  height: calc(var(--dash-body-h) - 60px);
 }
 
 .af-chart-legend {
@@ -539,25 +543,27 @@
 
 .af-ring-widget {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: var(--sp-3) var(--sp-5);
+  gap: var(--sp-4);
   flex: 1;
   min-height: 0;
 }
 
+/* The ring gives way before the legend wraps: a third-width card on a 1280px screen has about
+   290px for the pair. */
 .af-ring-chart {
-  flex: none;
-  width: 168px;
-  height: 168px;
+  flex: 0 1 168px;
+  min-width: 112px;
+  aspect-ratio: 1;
 }
 
 .af-ring-legend {
   display: flex;
   flex-direction: column;
   gap: var(--sp-2);
-  min-width: 128px;
+  flex: none;
+  min-width: 112px;
   font-size: var(--text-sm);
 }
 
@@ -596,13 +602,13 @@
   .af-widget-body {
     height: auto;
     min-height: 112px;
-    max-height: var(--af-widget-body-h);
+    max-height: var(--dash-body-h);
   }
 
   .af-chart-widget,
   .af-ring-widget {
     flex: none;
-    height: calc(var(--af-widget-body-h) - var(--sp-3) * 2);
+    height: calc(var(--dash-body-h) - var(--sp-3) * 2);
   }
 
   .af-ring-widget {

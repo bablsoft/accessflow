@@ -37,6 +37,8 @@ describe('StatTile', () => {
     const tile = screen.getByTestId('t');
     expect(tile).toHaveAttribute('tabindex', '0');
     expect(tile).toHaveAttribute('aria-label', 'Open Pending');
+    // The count and footer are the button's description, so they are still announced.
+    expect(tile).toHaveAccessibleDescription(expect.stringContaining('1'));
   });
 
   it('renders the sparkline and delta chip when a trend is provided', () => {

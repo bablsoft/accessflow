@@ -592,7 +592,9 @@ expanded card has the same body height (`--af-widget-body-h`; lists pin their **
 the bottom, charts fill the body instead of keeping an aspect ratio), so the cards of a row always
 line up. `useDashboardTier` re-packs for narrower viewports: two columns at ≤ 1180 px (`third` /
 `half` → 6, `wide` / `full` → 12; stat tiles two per row) and one column at ≤ 760 px, where the
-resize button is not rendered. Drag-and-drop reorder uses `@dnd-kit` with `rectSortingStrategy`.
+resize button is not rendered. The button only ever steps to a width that changes the card on the
+current tier (`nextWidgetSize(size, tier)` — on a tablet, where a third and a half are the same
+column, it alternates half ↔ full) and is labelled with the width it will actually render at. Drag-and-drop reorder uses `@dnd-kit` with `rectSortingStrategy`.
 
 Widgets (and their matching stat tiles) are **role-gated** to what the current user can actually use,
 mirroring the sidebar nav model (`WIDGET_PERMISSIONS`), and since #926 additionally **domain-gated**

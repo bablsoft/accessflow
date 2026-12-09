@@ -66,6 +66,7 @@ import {
 import { dailyTotals, halfWindowDelta, trendsFiltersForRange } from '@/utils/trendSeries';
 import type { StatTileTrend } from '@/components/dashboard/StatTile';
 import {
+  effectiveWidgetSize,
   nextWidgetSize,
   packWidgetRows,
   tileSpans,
@@ -96,7 +97,7 @@ import type { AuthUser } from '@/api/auth';
 import { hasAnyPermission, type Permission } from '@/utils/permissions';
 import { apiErrorMessage, dashboardErrorMessage } from '@/utils/apiErrors';
 import { showApiError } from '@/utils/showApiError';
-import { fmtDate } from '@/utils/dateFormat';
+import { fmtDate, fmtNum } from '@/utils/dateFormat';
 import type { DashboardSummary, MyQueryTrends, MyQueryTrendsFilters } from '@/types/api';
 import './dashboard.css';
 import { reviewHubPath } from '@/utils/reviewHubTabs';
@@ -438,9 +439,14 @@ export default function DashboardPage() {
                       badge={badgeFor(id, summary)}
                       collapsed={!!widgets.collapsed[id]}
                       span={span}
-                      nextSize={tier === 'mobile' ? undefined : nextWidgetSize(size)}
+                      // Named by how the next width renders here: on a tablet "wide" is the full row.
+                      nextSize={
+                        tier === 'mobile'
+                          ? undefined
+                          : effectiveWidgetSize(nextWidgetSize(size, tier), tier)
+                      }
                       onToggleCollapsed={() => toggleCollapsed(id)}
-                      onResize={() => setWidgetSizePref(id, nextWidgetSize(size))}
+                      onResize={() => setWidgetSizePref(id, nextWidgetSize(size, tier))}
                     >
                       {renderWidget(id, summaryQuery)}
                     </DashboardWidgetCard>
@@ -647,7 +653,7 @@ function SummaryCounts({
   const windowTotal = (trend: StatTileTrend | undefined, value: number) =>
     trend
       ? t('dashboard.tile.window_total', {
-          count: sparkTotal(trend),
+          count: fmtNum(sparkTotal(trend)),
           range: t(`dashboard.trends.range_${range}`),
         })
       : inFlight(value);

@@ -4629,7 +4629,8 @@
       "none_open": "Բաց հարցումներ չկան",
       "window_total": "Վերջին {{range}}՝ ուղարկվել է {{count}}",
       "suggestions_ready": "Պատրաստ է դիտարկման",
-      "status_breakdown": "Ձեր հարցումներն ըստ կարգավիճակի"
+      "status_breakdown": "Ձեր հարցումներն ըստ կարգավիճակի",
+      "status_count": "{{status}}՝ {{count}}"
     }
   },
   "attestation": {

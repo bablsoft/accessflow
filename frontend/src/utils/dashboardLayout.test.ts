@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   GRID_TRACKS,
+  effectiveWidgetSize,
   nextWidgetSize,
   packWidgetRows,
   tileSpans,
@@ -40,11 +41,32 @@ describe('widgetSpan', () => {
 });
 
 describe('nextWidgetSize', () => {
-  it('steps third → half → wide → full and wraps', () => {
+  it('steps third → half → wide → full and wraps on desktop', () => {
     expect(nextWidgetSize('third')).toBe('half');
-    expect(nextWidgetSize('half')).toBe('wide');
-    expect(nextWidgetSize('wide')).toBe('full');
-    expect(nextWidgetSize('full')).toBe('third');
+    expect(nextWidgetSize('half', 'desktop')).toBe('wide');
+    expect(nextWidgetSize('wide', 'desktop')).toBe('full');
+    expect(nextWidgetSize('full', 'desktop')).toBe('third');
+  });
+
+  it('skips sizes that render the same on a tablet, so every click changes the card', () => {
+    expect(nextWidgetSize('third', 'tablet')).toBe('wide');
+    expect(nextWidgetSize('half', 'tablet')).toBe('wide');
+    expect(nextWidgetSize('wide', 'tablet')).toBe('third');
+    expect(nextWidgetSize('full', 'tablet')).toBe('third');
+  });
+
+  it('has nowhere to go on a phone, where every size is the full row', () => {
+    expect(nextWidgetSize('half', 'mobile')).toBe('half');
+  });
+});
+
+describe('effectiveWidgetSize', () => {
+  it('names a width by how it renders on the tier', () => {
+    expect(effectiveWidgetSize('wide', 'desktop')).toBe('wide');
+    expect(effectiveWidgetSize('third', 'desktop')).toBe('third');
+    expect(effectiveWidgetSize('third', 'tablet')).toBe('half');
+    expect(effectiveWidgetSize('wide', 'tablet')).toBe('full');
+    expect(effectiveWidgetSize('half', 'mobile')).toBe('full');
   });
 });
 

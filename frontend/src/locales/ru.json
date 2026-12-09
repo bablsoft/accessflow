@@ -4629,7 +4629,8 @@
       "none_open": "Нет открытых",
       "window_total": "За {{range}}: отправлено {{count}}",
       "suggestions_ready": "Готовы к просмотру",
-      "status_breakdown": "Ваши запросы по статусам"
+      "status_breakdown": "Ваши запросы по статусам",
+      "status_count": "{{status}}: {{count}}"
     }
   },
   "attestation": {

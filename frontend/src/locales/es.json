@@ -4629,7 +4629,8 @@
       "none_open": "Nada abierto",
       "window_total": "Últimos {{range}}: {{count}} enviadas",
       "suggestions_ready": "Listas para revisar",
-      "status_breakdown": "Sus consultas por estado"
+      "status_breakdown": "Sus consultas por estado",
+      "status_count": "{{status}}: {{count}}"
     }
   },
   "attestation": {

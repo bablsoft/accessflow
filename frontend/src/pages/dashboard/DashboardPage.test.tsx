@@ -515,6 +515,49 @@ describe('DashboardPage', () => {
     expect(within(anomalies).getByText('All clear')).toBeInTheDocument();
   });
 
+  it('describes the activity tiles: window total, in progress, and suggestions ready', async () => {
+    const day = new Date().toISOString().slice(0, 10);
+    fetchTrends.mockResolvedValue({
+      status_by_day: [{ date: day, status: 'EXECUTED', count: 1234 }],
+      risk_by_day: [],
+    });
+    fetchSummary.mockResolvedValue({
+      ...summary(),
+      status_counts: [],
+      open_deployments_count: 2,
+      open_suggestions_count: 4,
+      open_api_requests_count: 0,
+    });
+    renderPage();
+    const open = await screen.findByTestId('dashboard-stat-open');
+    // No status breakdown, so the tile falls back to its hint: the window's grouped total.
+    expect(await within(open).findByText('Last 30d: 1,234 submitted')).toBeInTheDocument();
+    expect(
+      within(screen.getByTestId('dashboard-stat-openDeployments')).getByText('In progress'),
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByTestId('dashboard-stat-suggestions')).getByText('Ready to review'),
+    ).toBeInTheDocument();
+    // API trends are empty in this fixture and nothing is open.
+    expect(
+      within(screen.getByTestId('dashboard-stat-openApiRequests')).getByText('Nothing open'),
+    ).toBeInTheDocument();
+  });
+
+  it('says so when nothing is in progress and no suggestion is waiting', async () => {
+    fetchSummary.mockResolvedValue({
+      ...summary(),
+      open_deployments_count: 0,
+      open_suggestions_count: 0,
+    });
+    renderPage();
+    const deployments = await screen.findByTestId('dashboard-stat-openDeployments');
+    expect(within(deployments).getByText('Nothing open')).toBeInTheDocument();
+    expect(
+      within(screen.getByTestId('dashboard-stat-suggestions')).getByText('All clear'),
+    ).toBeInTheDocument();
+  });
+
   describe('narrow viewports', () => {
     const original = window.matchMedia;
     const stubWidth = (width: number) => {
@@ -544,6 +587,21 @@ describe('DashboardPage', () => {
       expect(screen.getByTestId('dashboard-widget-riskMix')).toHaveClass('af-span-6');
       const pending = await screen.findByTestId('dashboard-stat-pending');
       expect(pending.parentElement).toHaveClass('af-span-6');
+    });
+
+    it('names the resize step by what it does on a tablet and skips the no-op sizes', async () => {
+      stubWidth(1000);
+      renderPage();
+      const riskMix = await screen.findByTestId('dashboard-widget-riskMix');
+      // A third and a half are the same column here, so the next step is the full row.
+      fireEvent.click(within(riskMix).getByLabelText(/resize the risk mix widget to full width/i));
+      expect(usePreferencesStore.getState().dashboardWidgets.size.riskMix).toBe('wide');
+      expect(screen.getByTestId('dashboard-widget-riskMix')).toHaveClass('af-span-12');
+      expect(
+        within(screen.getByTestId('dashboard-widget-riskMix')).getByLabelText(
+          /resize the risk mix widget to half width/i,
+        ),
+      ).toBeInTheDocument();
     });
 
     it('stacks every widget on a phone and drops the resize control', async () => {

@@ -4629,7 +4629,8 @@
       "none_open": "Rien d’ouvert",
       "window_total": "{{range}} derniers : {{count}} soumises",
       "suggestions_ready": "Prêtes à examiner",
-      "status_breakdown": "Vos requêtes par statut"
+      "status_breakdown": "Vos requêtes par statut",
+      "status_count": "{{status}} : {{count}}"
     }
   },
   "attestation": {

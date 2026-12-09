@@ -4629,7 +4629,8 @@
       "none_open": "暂无未结项",
       "window_total": "近 {{range}}:已提交 {{count}}",
       "suggestions_ready": "可供查看",
-      "status_breakdown": "按状态划分的查询"
+      "status_breakdown": "按状态划分的查询",
+      "status_count": "{{status}}:{{count}}"
     }
   },
   "attestation": {
