@@ -1,5 +1,5 @@
 {
-  "version": "2.9.0",
+  "version": "2.9.1",
   "connectors": [
     {
       "id": "bigquery",
@@ -193,7 +193,7 @@
       "bundled": false,
       "driver": {
         "type": "url",
-        "sha256": "73fbaf14a7fdc7147d5cf09cbe484717e48714129c9e5924585f479bcc0cb941"
+        "sha256": "42ea70d6382e18a9a072e1ff13b02b96bf1a6fac83218edea31ef8c6f887545f"
       }
     }
   ]
