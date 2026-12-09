@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { Skeleton, Typography } from 'antd';
+import { ArrowRightOutlined } from '@ant-design/icons';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { EmptyState } from '@/components/common/EmptyState';
@@ -32,9 +33,9 @@ interface ActivityListProps<T> {
 }
 
 /**
- * Shared row list for dashboard widgets (AF-498 redesign): aligned columns instead of wrapping
- * pill soup, single-line truncation with a tooltip, compact empty/error states, and an optional
- * "View all" footer to the full page.
+ * Shared row list for dashboard widgets: aligned columns instead of wrapping pill soup,
+ * single-line truncation with a tooltip, compact empty/error states, and an optional "View all"
+ * footer pinned to the bottom of the card so every list widget ends on the same line.
  */
 export function ActivityList<T>({
   items,
@@ -61,24 +62,26 @@ export function ActivityList<T>({
   }
   return (
     <div className="af-activity-list">
-      {items.slice(0, maxRows).map((item) => {
-        const row = renderRow(item);
-        return (
-          <div key={rowKey(item)} className="af-activity-row">
-            {row.pills && <div className="af-activity-pills">{row.pills}</div>}
-            <Typography.Text className="af-activity-primary" ellipsis={{ tooltip: true }}>
-              {row.primary}
-            </Typography.Text>
-            {row.meta && (
-              <span className="muted af-activity-meta">{row.meta}</span>
-            )}
-            {row.action && <div className="af-activity-action">{row.action}</div>}
-          </div>
-        );
-      })}
+      <div className="af-activity-rows">
+        {items.slice(0, maxRows).map((item) => {
+          const row = renderRow(item);
+          return (
+            <div key={rowKey(item)} className="af-activity-row">
+              {row.pills && <div className="af-activity-pills">{row.pills}</div>}
+              <Typography.Text className="af-activity-primary" ellipsis={{ tooltip: true }}>
+                {row.primary}
+              </Typography.Text>
+              {row.meta && <span className="muted af-activity-meta">{row.meta}</span>}
+              {row.action && <div className="af-activity-action">{row.action}</div>}
+            </div>
+          );
+        })}
+      </div>
       {viewAllTo && (
         <div className="af-activity-footer">
-          <Link to={viewAllTo}>{t('dashboard.view_all')}</Link>
+          <Link to={viewAllTo}>
+            {t('dashboard.view_all')} <ArrowRightOutlined aria-hidden />
+          </Link>
         </div>
       )}
     </div>

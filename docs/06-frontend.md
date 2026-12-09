@@ -564,9 +564,15 @@ default post-login landing for non-auditor roles). The header shows **clickable*
 queries → `/queries`, anomalies → `/admin/anomalies`, API requests → `/api-requests`, API approvals →
 `/reviews?tab=api`, open deployments → `/deployments`, deployment approvals → `/reviews?tab=deployments`;
 the suggestions tile scrolls to and expands the suggestions widget since no dedicated
-page exists). The open-queries tile renders the summary's `status_counts` as a mini per-status
-breakdown, and the open-queries / open-API-requests tiles carry a **Bklit sparkline + `DeltaBadge`**
-(second-half vs first-half of the trends window, sharing the trends query cache).
+page exists). The tiles sit on the same 12-track grid as the widgets, ordered by intent — what is
+waiting on the viewer first (the three approval queues and anomalies, accent-marked while non-zero),
+then the viewer's own activity — and `tileSpans` (`utils/dashboardLayout.ts`) shares them evenly
+between as few rows as fit (8 → 4 + 4, 7 → 4 + 3, 5 → 3 + 2), so a role that sees fewer tiles never
+gets an orphan or an empty cell. Every tile has the same three rows: icon + label (+ `DeltaBadge`),
+the value (+ a **Bklit sparkline** on the open-queries / open-API-requests tiles, second-half vs
+first-half of the trends window, sharing the trends query cache), and a footer — a one-line hint, or
+on the open-queries tile `StatusBreakdown`, a proportional per-status bar of the summary's
+`status_counts` with a legend for the largest three.
 
 **Bklit charts (vendored).** The dashboard's charts are Bklit UI components vendored via the shadcn
 registry into `src/components/charts/` (see the CLAUDE.md tech-stack rows for the Tailwind scoping and
@@ -576,10 +582,17 @@ the `@visx` alpha-pin exception): app code imports them only through the
 follows `[data-theme]` with no JS. Data shaping (sparse day buckets → dense Date-keyed rows, daily
 totals, half-window deltas, weekly heatmap columns) lives in `src/utils/trendSeries.ts`; unit tests
 stub the barrel via `components/dashboard/chartsTestMocks.tsx` because jsdom cannot lay out
-visx/motion SVG. Below, widgets live on a **responsive 12-column grid** (`.af-dashboard-grid`,
-`pages/dashboard/dashboard.css`): each widget is `half` (span 6) or `full` (span 12) — toggleable per
-widget from the card header, defaults in `DEFAULT_WIDGET_SIZE` — collapsing to a single column below
-1100 px. Drag-and-drop reorder uses `@dnd-kit` with `rectSortingStrategy`.
+visx/motion SVG. Below, widgets live on a **12-track grid** (`.af-dashboard-grid`,
+`pages/dashboard/dashboard.css`). Each widget has one of four widths — `third` (4 tracks), `half`
+(6), `wide` (8) or `full` (12); defaults in `DEFAULT_WIDGET_SIZE`, stepped per widget by the resize
+button in the card header — and the rows are **packed in JS, not CSS**: `packWidgetRows` walks the
+visible widgets in order and widens the last widget of any row that came up short, so hiding a
+widget, a role or governance domain that lacks one, or any mix of widths never leaves a hole. Every
+expanded card has the same body height (`--af-widget-body-h`; lists pin their **View all** link to
+the bottom, charts fill the body instead of keeping an aspect ratio), so the cards of a row always
+line up. `useDashboardTier` re-packs for narrower viewports: two columns at ≤ 1180 px (`third` /
+`half` → 6, `wide` / `full` → 12; stat tiles two per row) and one column at ≤ 760 px, where the
+resize button is not rendered. Drag-and-drop reorder uses `@dnd-kit` with `rectSortingStrategy`.
 
 Widgets (and their matching stat tiles) are **role-gated** to what the current user can actually use,
 mirroring the sidebar nav model (`WIDGET_PERMISSIONS`), and since #926 additionally **domain-gated**
@@ -598,9 +611,11 @@ versions** (`DEPLOYMENT_PIPELINE_MANAGE` / `DEPLOYMENT_REVIEW` / `QUERY_ADMIN`, 
 it asks the #742 org-wide inventory for the **drifted** rows only (`drifted: true, size: 5`), so an
 up-to-date fleet is its empty state and the full matrix is one **View all** click away on
 `/deployment-versions`. Row lists share `components/dashboard/ActivityList` (aligned pill/primary/meta
-columns, single-line truncation with tooltip, ≤5 rows, a **View all** footer link to the full page);
+columns, single-line truncation with tooltip, ≤5 rows, a **View all** footer link to the full page,
+pinned to the bottom of the card);
 every widget has a `Skeleton` (or the Bklit loading chrome) while loading, a compact
-`EmptyState size="sm"` when empty, and a `WidgetError` block (surfacing the server `detail`, with
+`EmptyState size="sm"` when empty (centred in the fixed-height body, so an empty widget is no
+taller or shorter than a full one), and a `WidgetError` block (surfacing the server `detail`, with
 retry) on failure — including the stat row when `/dashboard/summary` fails. The two trend widgets are
 one `TrendsWidget` (`kind: 'queries'|'apiRequests'`): a Bklit **gradient `AreaChart`** (one `Area` per
 status/risk series, colored by the status/risk tokens, with a custom legend row) plus a status/risk
@@ -612,12 +627,15 @@ metric toggle and a 7d/30d/90d range control feeding `?from&to` (range persisted
 `QUERY_SUBMIT_SELECT`.
 
 Widget hide/show, collapse, size, and order persist in `preferencesStore.dashboardWidgets`
-(`{ hidden[], order[], collapsed{}, size{} }`, `af-preferences`, persist **version 1**): visibility is
+(`{ hidden[], order[], collapsed{}, size{} }`, `af-preferences`, persist **version 3**): visibility is
 a deny-list (`hidden`), so a widget shipped after prefs were persisted appears — and can be hidden —
-without migration; `migratePreferences` converts the v0 `visible[]` allow-list. The **Customize**
+without migration; `migratePreferences` converts the v0 `visible[]` allow-list and, for v3, moves a
+layout the user never reordered or resized onto the regrouped default order (a customised layout is
+kept exactly as it was). The **Customize**
 dropdown stays open across toggles (whole row is the hit target; the checkbox is presentational) and
 carries a **Reset layout** action. The header **Refresh** invalidates every dashboard-related query key
-(dashboard, anomalies-mine, attestation worklist, access requests, request groups), and the page
+(dashboard, anomalies-mine, attestation worklist, access requests, request groups, deployment
+versions), and the page
 subscribes to `anomaly.detected` / `query.status_changed` / `review.new_request` WebSocket events as
 invalidation hints. A header `Switch` toggles the opt-in weekly email digest (server-persisted via
 `GET`/`PUT /dashboard/digest-subscription`; its tooltip surfaces `last_sent_at`), and an **Export this

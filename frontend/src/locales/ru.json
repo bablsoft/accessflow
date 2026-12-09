@@ -4578,8 +4578,13 @@
     },
     "view_all": "Показать все",
     "reset_layout": "Сбросить макет",
-    "widen": "Расширить виджет {{title}}",
-    "narrow": "Сузить виджет {{title}}",
+    "resize": "Изменить ширину виджета «{{title}}»: {{size}}",
+    "size": {
+      "third": "треть ширины",
+      "half": "половина ширины",
+      "wide": "две трети ширины",
+      "full": "полная ширина"
+    },
     "error_title": "Не удалось загрузить",
     "retry": "Повторить",
     "digest_last_sent": "Последняя отправка: {{time}}",
@@ -4616,6 +4621,15 @@
     },
     "deployment_versions": {
       "empty": "Все среды на последней версии"
+    },
+    "tile": {
+      "needs_you": "Ждёт вашего решения",
+      "all_clear": "Всё в порядке",
+      "in_flight": "В работе",
+      "none_open": "Нет открытых",
+      "window_total": "За {{range}}: отправлено {{count}}",
+      "suggestions_ready": "Готовы к просмотру",
+      "status_breakdown": "Ваши запросы по статусам"
     }
   },
   "attestation": {

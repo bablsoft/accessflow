@@ -15,7 +15,7 @@ import {
   HeatmapYAxis,
 } from '@/components/charts';
 import { dashboardKeys, fetchMyQueryTrends } from '@/api/dashboard';
-import { dailyTotals, trendsFiltersForRange, weeklyHeatmapColumns } from '@/utils/trendSeries';
+import { dailyTotals, heatmapFilters, weeklyHeatmapColumns } from '@/utils/trendSeries';
 
 /**
  * GitHub-style calendar heatmap of the user's query activity over the last 90 days (AF-498
@@ -24,7 +24,7 @@ import { dailyTotals, trendsFiltersForRange, weeklyHeatmapColumns } from '@/util
  */
 export function ActivityHeatmapWidget() {
   const { t } = useTranslation();
-  const filters = useMemo(() => trendsFiltersForRange('90d', new Date()), []);
+  const filters = useMemo(() => heatmapFilters(new Date()), []);
 
   const trendsQuery = useQuery({
     queryKey: dashboardKeys.trends(filters),
@@ -58,19 +58,21 @@ export function ActivityHeatmapWidget() {
   return (
     <HeatmapInteractionProvider>
       <HeatmapInteractionBoundary>
-        <div className="u-flex u-col u-gap-3 u-w-full">
-          <HeatmapChart
-            data={columns}
-            layout="fluid"
-            gap={3}
-            status={trendsQuery.isLoading ? 'loading' : 'ready'}
-            loadingLabel={t('dashboard.trends.loading')}
-          >
-            <HeatmapCells />
-            <HeatmapXAxis />
-            <HeatmapYAxis />
-            <HeatmapTooltip />
-          </HeatmapChart>
+        <div className="af-chart-widget">
+          <div className="af-chart-area af-chart-area--heatmap">
+            <HeatmapChart
+              data={columns}
+              layout="fill"
+              gap={3}
+              status={trendsQuery.isLoading ? 'loading' : 'ready'}
+              loadingLabel={t('dashboard.trends.loading')}
+            >
+              <HeatmapCells />
+              <HeatmapXAxis />
+              <HeatmapYAxis />
+              <HeatmapTooltip />
+            </HeatmapChart>
+          </div>
           <HeatmapLegend />
         </div>
       </HeatmapInteractionBoundary>

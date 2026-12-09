@@ -1,12 +1,5 @@
 import type { ReactNode } from 'react';
-import { Card } from 'antd';
-import {
-  CompressOutlined,
-  DownOutlined,
-  ExpandOutlined,
-  HolderOutlined,
-  RightOutlined,
-} from '@ant-design/icons';
+import { ColumnWidthOutlined, DownOutlined, HolderOutlined, RightOutlined } from '@ant-design/icons';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { useTranslation } from 'react-i18next';
@@ -17,59 +10,77 @@ interface DashboardWidgetCardProps {
   title: string;
   badge?: number;
   collapsed: boolean;
-  size: DashboardWidgetSize;
+  /** Tracks (of 12) the card occupies in its packed row. */
+  span: number;
+  /** The width the resize button moves to; omitted where the grid is a single column. */
+  nextSize?: DashboardWidgetSize;
   onToggleCollapsed: () => void;
-  onToggleSize: () => void;
+  onResize: () => void;
   children: ReactNode;
 }
 
 /**
- * A drag-sortable, collapsible, resizable card hosting a dashboard widget (AF-498). The drag
- * handle is the only draggable affordance so inner buttons/links stay clickable; collapse hides
- * the body but keeps the card in the layout; the size toggle switches the card between a half
- * and a full grid row (hidden below the single-column breakpoint via CSS). Keyboard-accessible
- * via dnd-kit's keyboard sensor on the handle.
+ * A drag-sortable, collapsible, resizable card hosting a dashboard widget. The drag handle is the
+ * only draggable affordance so inner buttons/links stay clickable; collapse hides the body but
+ * keeps the card in the layout; the resize button steps through the four widths. Every expanded
+ * card has the same body height, so the cards in a row always line up. Keyboard-accessible via
+ * dnd-kit's keyboard sensor on the handle.
  */
 export function DashboardWidgetCard({
   id,
   title,
   badge,
   collapsed,
-  size,
+  span,
+  nextSize,
   onToggleCollapsed,
-  onToggleSize,
+  onResize,
   children,
 }: DashboardWidgetCardProps) {
   const { t } = useTranslation();
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id });
 
-  const style = {
-    transform: CSS.Transform.toString(transform),
-    transition,
-    opacity: isDragging ? 0.6 : 1,
-  };
+  const classes = ['af-widget', `af-span-${span}`];
+  if (collapsed) classes.push('is-collapsed');
+  if (isDragging) classes.push('is-dragging');
 
   return (
-    <div
+    <section
       ref={setNodeRef}
-      style={style}
-      className={size === 'full' ? 'af-widget--full' : 'af-widget--half'}
+      style={{ transform: CSS.Transform.toString(transform), transition }}
+      className={classes.join(' ')}
       data-testid={`dashboard-widget-${id}`}
+      aria-label={title}
     >
-      <Card
-        styles={{ body: { padding: collapsed ? 0 : 16 } }}
-        title={
-          <div className="u-flex u-items-center u-gap-2">
-            <button
-              type="button"
-              className="af-icon-btn"
-              aria-label={t('dashboard.drag_handle', { title })}
-              style={{ cursor: 'grab', touchAction: 'none' }}
-              {...attributes}
-              {...listeners}
-            >
-              <HolderOutlined />
-            </button>
+      <div className="af-surface af-widget-card">
+        <header className="af-widget-header">
+          <button
+            type="button"
+            className="af-icon-btn af-widget-handle"
+            aria-label={t('dashboard.drag_handle', { title })}
+            {...attributes}
+            {...listeners}
+          >
+            <HolderOutlined />
+          </button>
+          <h2 className="af-widget-title">{title}</h2>
+          {typeof badge === 'number' && badge > 0 && (
+            <span className="af-widget-count mono">{badge}</span>
+          )}
+          <div className="af-widget-tools">
+            {nextSize && (
+              <button
+                type="button"
+                className="af-icon-btn af-widget-size-toggle"
+                aria-label={t('dashboard.resize', {
+                  title,
+                  size: t(`dashboard.size.${nextSize}`),
+                })}
+                onClick={onResize}
+              >
+                <ColumnWidthOutlined />
+              </button>
+            )}
             <button
               type="button"
               className="af-icon-btn"
@@ -79,29 +90,10 @@ export function DashboardWidgetCard({
             >
               {collapsed ? <RightOutlined /> : <DownOutlined />}
             </button>
-            <span className="u-fw-600">{title}</span>
-            {typeof badge === 'number' && badge > 0 && (
-              <span className="af-sidebar-badge mono u-ml-1">
-                {badge}
-              </span>
-            )}
-            <button
-              type="button"
-              className="af-icon-btn af-widget-size-toggle u-ml-auto"
-              aria-label={
-                size === 'half'
-                  ? t('dashboard.widen', { title })
-                  : t('dashboard.narrow', { title })
-              }
-              onClick={onToggleSize}
-            >
-              {size === 'half' ? <ExpandOutlined /> : <CompressOutlined />}
-            </button>
           </div>
-        }
-      >
-        {!collapsed && children}
-      </Card>
-    </div>
+        </header>
+        {!collapsed && <div className="af-widget-body">{children}</div>}
+      </div>
+    </section>
   );
 }

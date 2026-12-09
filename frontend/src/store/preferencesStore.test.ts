@@ -166,12 +166,8 @@ describe('migratePreferences', () => {
       0,
     ) as { theme: string; dashboardWidgets: DashboardWidgetPreferences };
     expect(migrated.dashboardWidgets.hidden).toEqual(['suggestions', 'anomalies']);
-    expect(migrated.dashboardWidgets.order).toEqual([
-      'recentQueries',
-      'trends',
-      'suggestions',
-      'anomalies',
-    ]);
+    // The stored order was still the old default, so the v3 step moves it to the new one.
+    expect(migrated.dashboardWidgets.order).toEqual(DASHBOARD_WIDGET_IDS);
     expect(migrated.dashboardWidgets.collapsed).toEqual({ trends: true });
     expect(migrated.dashboardWidgets.size).toEqual({});
     expect(migrated.theme).toBe('dark');
@@ -245,10 +241,72 @@ describe('migratePreferences', () => {
     expect(migrated.dashboardWidgets.hidden).toEqual(['riskMix']);
   });
 
-  it('passes v2 state and non-object payloads through unchanged', () => {
-    const v2 = { dashboardWidgets: { hidden: [], order: [], collapsed: {}, size: {} } };
-    expect(migratePreferences(v2, 2)).toBe(v2);
+  it('passes v3 state and non-object payloads through unchanged', () => {
+    const v3 = { dashboardWidgets: { hidden: [], order: [], collapsed: {}, size: {} } };
+    expect(migratePreferences(v3, 3)).toBe(v3);
     expect(migratePreferences(null, 0)).toBeNull();
+  });
+
+  const LEGACY_ORDER = [
+    'pendingApprovals',
+    'attestationsDue',
+    'recentQueries',
+    'myAccessRequests',
+    'myRequestGroups',
+    'trends',
+    'riskMix',
+    'activityHeatmap',
+    'suggestions',
+    'anomalies',
+    'recentApiRequests',
+    'apiRequestTrends',
+    'pendingApiApprovals',
+    'pendingDeploymentApprovals',
+    'myDeployments',
+    'deploymentVersions',
+  ];
+
+  it('v2 → v3 moves an untouched layout to the regrouped default, keeping hidden and collapsed', () => {
+    const migrated = migratePreferences(
+      {
+        dashboardWidgets: {
+          hidden: ['anomalies'],
+          order: LEGACY_ORDER,
+          collapsed: { trends: true },
+          size: {},
+        },
+      },
+      2,
+    ) as { dashboardWidgets: DashboardWidgetPreferences };
+    expect(migrated.dashboardWidgets.order).toEqual(DASHBOARD_WIDGET_IDS);
+    expect(migrated.dashboardWidgets.hidden).toEqual(['anomalies']);
+    expect(migrated.dashboardWidgets.collapsed).toEqual({ trends: true });
+  });
+
+  it('v2 → v3 also recognises an older, shorter default order', () => {
+    const migrated = migratePreferences(
+      { dashboardWidgets: { hidden: [], order: LEGACY_ORDER.slice(0, 10), collapsed: {}, size: {} } },
+      2,
+    ) as { dashboardWidgets: DashboardWidgetPreferences };
+    expect(migrated.dashboardWidgets.order).toEqual(DASHBOARD_WIDGET_IDS);
+  });
+
+  it('v2 → v3 keeps a reordered layout exactly as the user left it', () => {
+    const order = ['trends', ...LEGACY_ORDER.filter((id) => id !== 'trends')];
+    const state = { dashboardWidgets: { hidden: [], order, collapsed: {}, size: {} } };
+    expect(migratePreferences(state, 2)).toBe(state);
+  });
+
+  it('v2 → v3 keeps the order of a layout with a resized widget', () => {
+    const state = {
+      dashboardWidgets: { hidden: [], order: LEGACY_ORDER, collapsed: {}, size: { trends: 'full' } },
+    };
+    expect(migratePreferences(state, 2)).toBe(state);
+  });
+
+  it('v2 → v3 tolerates a payload with no widget prefs', () => {
+    const state = { theme: 'dark' };
+    expect(migratePreferences(state, 2)).toBe(state);
   });
 });
 

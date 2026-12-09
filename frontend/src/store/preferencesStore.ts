@@ -31,12 +31,33 @@ export type DashboardWidgetId =
   | 'deploymentVersions';
 
 /**
- * New ids are appended, never inserted: `DashboardPage` reconciles a user's persisted `order`
- * with this list by keeping the known ids in their stored positions and appending the rest, and
+ * The widget registry, in the default layout order (pairs that share a grid row sit next to each
+ * other — see `DEFAULT_WIDGET_SIZE`). `DashboardPage` reconciles a user's persisted `order` with
+ * this list by keeping the known ids in their stored positions and appending the rest, and
  * `hidden[]` is a deny-list, so a widget shipped after the prefs were first persisted shows up
  * without a store migration and an existing `hidden`/`order`/`size` survives untouched.
  */
 export const DASHBOARD_WIDGET_IDS: DashboardWidgetId[] = [
+  'pendingApprovals',
+  'recentQueries',
+  'trends',
+  'riskMix',
+  'suggestions',
+  'anomalies',
+  'attestationsDue',
+  'activityHeatmap',
+  'myAccessRequests',
+  'myRequestGroups',
+  'pendingApiApprovals',
+  'recentApiRequests',
+  'pendingDeploymentApprovals',
+  'myDeployments',
+  'apiRequestTrends',
+  'deploymentVersions',
+];
+
+/** The default order persisted by prefs v2 and earlier; only the v3 migration reads it. */
+const LEGACY_WIDGET_ORDER: DashboardWidgetId[] = [
   'pendingApprovals',
   'attestationsDue',
   'recentQueries',
@@ -55,26 +76,30 @@ export const DASHBOARD_WIDGET_IDS: DashboardWidgetId[] = [
   'deploymentVersions',
 ];
 
-export type DashboardWidgetSize = 'half' | 'full';
+/** Widget widths on the 12-track dashboard grid: a third, a half, two thirds, or the full row. */
+export type DashboardWidgetSize = 'third' | 'half' | 'wide' | 'full';
 
-/** Grid span each widget gets until the user overrides it (suggestions carry long rationale text). */
+/** The order the card's resize button steps through. */
+export const DASHBOARD_WIDGET_SIZES: DashboardWidgetSize[] = ['third', 'half', 'wide', 'full'];
+
+/** Grid width each widget gets until the user overrides it. */
 export const DEFAULT_WIDGET_SIZE: Record<DashboardWidgetId, DashboardWidgetSize> = {
   pendingApprovals: 'half',
-  attestationsDue: 'half',
   recentQueries: 'half',
+  trends: 'wide',
+  riskMix: 'third',
+  suggestions: 'half',
+  anomalies: 'half',
+  attestationsDue: 'wide',
+  activityHeatmap: 'third',
   myAccessRequests: 'half',
   myRequestGroups: 'half',
-  trends: 'half',
-  riskMix: 'half',
-  activityHeatmap: 'half',
-  suggestions: 'full',
-  anomalies: 'half',
-  recentApiRequests: 'half',
-  apiRequestTrends: 'half',
   pendingApiApprovals: 'half',
+  recentApiRequests: 'half',
   pendingDeploymentApprovals: 'half',
   myDeployments: 'half',
-  deploymentVersions: 'full',
+  apiRequestTrends: 'wide',
+  deploymentVersions: 'third',
 };
 
 export type DashboardTrendsRange = '7d' | '30d' | '90d';
@@ -100,7 +125,7 @@ const defaultDashboardWidgets = (): DashboardWidgetPreferences => ({
   size: {},
 });
 
-/** Effective grid span for a widget: the user's override, else the widget default. */
+/** Effective grid width for a widget: the user's override, else the widget default. */
 export function widgetSize(
   prefs: DashboardWidgetPreferences,
   id: DashboardWidgetId,
@@ -170,7 +195,7 @@ const initialTheme = (): ThemeMode => {
 };
 
 type PersistedPreferences = Record<string, unknown> & {
-  dashboardWidgets?: DashboardWidgetPreferencesV0;
+  dashboardWidgets?: DashboardWidgetPreferencesV0 | Partial<DashboardWidgetPreferences>;
 };
 
 /**
@@ -179,7 +204,7 @@ type PersistedPreferences = Record<string, unknown> & {
  * `order` was always shown regardless of `visible`, so it must not migrate to hidden.
  */
 function migrateWidgetsToV1(state: PersistedPreferences): PersistedPreferences {
-  const v0 = state.dashboardWidgets;
+  const v0 = state.dashboardWidgets as DashboardWidgetPreferencesV0 | undefined;
   if (!v0) {
     return { ...state, dashboardWidgets: defaultDashboardWidgets() };
   }
@@ -206,15 +231,40 @@ function migrateNavSubgroupsToV2(state: PersistedPreferences): PersistedPreferen
   return next;
 }
 
+/**
+ * v2 → v3: the dashboard redesign regroups the default layout. A user who never rearranged or
+ * resized anything (stored order is still the old default, no size overrides) moves to the new
+ * default; any customised layout is kept exactly as it was.
+ */
+function migrateWidgetOrderToV3(state: PersistedPreferences): PersistedPreferences {
+  const widgets = state.dashboardWidgets as Partial<DashboardWidgetPreferences> | undefined;
+  if (!widgets?.order) {
+    return state;
+  }
+  const order = widgets.order;
+  const legacy = LEGACY_WIDGET_ORDER.filter((id) => order.includes(id));
+  const untouched =
+    Object.keys(widgets.size ?? {}).length === 0 &&
+    legacy.length === order.length &&
+    legacy.every((id, i) => order[i] === id);
+  if (!untouched) {
+    return state;
+  }
+  return { ...state, dashboardWidgets: { ...widgets, order: [...DASHBOARD_WIDGET_IDS] } };
+}
+
 export function migratePreferences(persisted: unknown, version: number): unknown {
-  if (version >= 2 || typeof persisted !== 'object' || persisted === null) {
+  if (version >= 3 || typeof persisted !== 'object' || persisted === null) {
     return persisted;
   }
   let state = persisted as PersistedPreferences;
   if (version < 1) {
     state = migrateWidgetsToV1(state);
   }
-  return migrateNavSubgroupsToV2(state);
+  if (version < 2) {
+    state = migrateNavSubgroupsToV2(state);
+  }
+  return migrateWidgetOrderToV3(state);
 }
 
 export const usePreferencesStore = create<PreferencesState>()(
@@ -306,7 +356,7 @@ export const usePreferencesStore = create<PreferencesState>()(
     }),
     {
       name: 'af-preferences',
-      version: 2,
+      version: 3,
       // Everything but the help chat's two keys. `activeHelpSessionId` names a conversation that
       // belongs to one signed-in user, and `logout` does not clear `af-preferences` — persisting
       // it would hand the next person on this browser a 404 on someone else's transcript, and

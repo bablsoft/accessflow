@@ -4578,8 +4578,13 @@
     },
     "view_all": "Alle anzeigen",
     "reset_layout": "Layout zurücksetzen",
-    "widen": "Widget {{title}} verbreitern",
-    "narrow": "Widget {{title}} verschmälern",
+    "resize": "Widget „{{title}}“ auf {{size}} ändern",
+    "size": {
+      "third": "ein Drittel der Breite",
+      "half": "halbe Breite",
+      "wide": "zwei Drittel der Breite",
+      "full": "volle Breite"
+    },
     "error_title": "Laden fehlgeschlagen",
     "retry": "Erneut versuchen",
     "digest_last_sent": "Zuletzt gesendet: {{time}}",
@@ -4616,6 +4621,15 @@
     },
     "deployment_versions": {
       "empty": "Alle Umgebungen sind auf der neuesten Version"
+    },
+    "tile": {
+      "needs_you": "Wartet auf Sie",
+      "all_clear": "Alles erledigt",
+      "in_flight": "In Bearbeitung",
+      "none_open": "Nichts offen",
+      "window_total": "Letzte {{range}}: {{count}} eingereicht",
+      "suggestions_ready": "Bereit zur Prüfung",
+      "status_breakdown": "Ihre Abfragen nach Status"
     }
   },
   "attestation": {

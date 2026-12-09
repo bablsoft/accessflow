@@ -58,28 +58,20 @@ export function RiskRingWidget() {
     );
   }
   return (
-    <div className="u-flex u-items-center u-gap-5 u-wrap">
-      <div style={{ width: 190, height: 190, flex: 'none' }}>
+    <div className="af-ring-widget">
+      <div className="af-ring-chart">
         {/* geometryScrubbing: the vendored RingChart draws arcs only in this mode or from
             explicit <Ring> children, which the barrel does not export. */}
-        <RingChart data={rings} strokeWidth={10} ringGap={5} baseInnerRadius={46} geometryScrubbing>
+        <RingChart data={rings} strokeWidth={10} ringGap={5} baseInnerRadius={40} geometryScrubbing>
           <RingCenter defaultLabel={t('dashboard.risk_mix.total')} />
         </RingChart>
       </div>
-      <div className="u-flex u-col u-gap-2" style={{ minWidth: 120 }}>
+      <div className="af-ring-legend">
         {rings.map((ring) => (
-          <span
-            key={ring.label}
-            className="u-inline-flex u-items-center u-gap-2 u-text-sm"
-          >
-            <span
-              aria-hidden
-              className="u-rounded-full u-inline-block" style={{ width: 9, height: 9, background: ring.color }}
-            />
+          <span key={ring.label} className="af-ring-legend-item">
+            <span aria-hidden className="af-chart-dot" style={{ background: ring.color }} />
             <span className="u-flex-1">{ring.label}</span>
-            <span className="mono muted u-text-xs">
-              {ring.value}
-            </span>
+            <span className="mono muted u-text-xs">{ring.value}</span>
           </span>
         ))}
       </div>

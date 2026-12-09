@@ -4,6 +4,8 @@ import {
   halfWindowDelta,
   pivotDailySeries,
   weeklyHeatmapColumns,
+  heatmapFilters,
+  trendsFiltersForRange,
 } from '../trendSeries';
 
 const FROM = '2026-08-03T00:00:00.000Z'; // a Monday
@@ -93,5 +95,30 @@ describe('weeklyHeatmapColumns', () => {
     const columns = weeklyHeatmapColumns(totals);
     expect(columns).toHaveLength(2);
     expect(columns[1]?.bins).toHaveLength(2);
+  });
+});
+
+describe('heatmapFilters', () => {
+  it('moves a mid-week start back to that week\'s Monday', () => {
+    // 2026-12-09 is a Wednesday; 90 days before the window's end is Thursday 2026-09-10.
+    const window = heatmapFilters(new Date('2026-12-09T15:00:00Z'));
+    expect(window.to).toBe('2026-12-10T00:00:00.000Z');
+    expect(window.from).toBe('2026-09-07T00:00:00.000Z');
+    expect(new Date(window.from ?? '').getUTCDay()).toBe(1);
+  });
+
+  it('leaves a window that already starts on a Monday alone', () => {
+    // Ninety days before the end of 2026-12-05 is Monday 2026-09-07.
+    const window = heatmapFilters(new Date('2026-12-05T08:00:00Z'));
+    const plain = trendsFiltersForRange('90d', new Date('2026-12-05T08:00:00Z'));
+    expect(new Date(plain.from ?? '').getUTCDay()).toBe(1);
+    expect(window).toEqual(plain);
+  });
+
+  it('always opens on a Monday, whatever the day', () => {
+    for (let day = 1; day <= 14; day += 1) {
+      const window = heatmapFilters(new Date(Date.UTC(2026, 10, day, 12)));
+      expect(new Date(window.from ?? '').getUTCDay()).toBe(1);
+    }
   });
 });

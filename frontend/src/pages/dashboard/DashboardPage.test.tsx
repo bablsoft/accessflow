@@ -1,4 +1,4 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { afterEach, describe, expect, it, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -465,15 +465,95 @@ describe('DashboardPage', () => {
     await waitFor(() => expect(screen.getByTestId('dashboard-widget-trends')).toBeInTheDocument());
   });
 
-  it('toggles the widget size preference from the card header', async () => {
+  it('steps the widget width from the card header and repacks the row', async () => {
     renderPage();
-    await screen.findByTestId('dashboard-widget-trends');
-    // jsdom's 1024px viewport is under the 1100px breakpoint whose CSS hides the toggle, so it
-    // has no accessible name there; match its aria-label instead.
-    const widen = within(screen.getByTestId('dashboard-widget-trends')).getByLabelText(/widen/i);
-    fireEvent.click(widen);
+    const trends = await screen.findByTestId('dashboard-widget-trends');
+    // Default: two thirds, sharing its row with the risk mix (a third).
+    expect(trends).toHaveClass('af-span-8');
+    expect(screen.getByTestId('dashboard-widget-riskMix')).toHaveClass('af-span-4');
+    fireEvent.click(within(trends).getByLabelText(/resize the query trends widget to full width/i));
     expect(usePreferencesStore.getState().dashboardWidgets.size.trends).toBe('full');
-    expect(screen.getByTestId('dashboard-widget-trends')).toHaveClass('af-widget--full');
+    expect(screen.getByTestId('dashboard-widget-trends')).toHaveClass('af-span-12');
+    // Risk mix can no longer share that row: it leads the next one beside the suggestions.
+    expect(screen.getByTestId('dashboard-widget-riskMix')).toHaveClass('af-span-4');
+  });
+
+  it('widens the last widget of a short row so hiding one leaves no gap', async () => {
+    usePreferencesStore.getState().toggleWidgetVisibility('riskMix');
+    renderPage();
+    // Trends (two thirds) is now followed by suggestions (half), which does not fit beside it.
+    expect(await screen.findByTestId('dashboard-widget-trends')).toHaveClass('af-span-12');
+  });
+
+  it('lays the eight stat tiles out as two full rows of four', async () => {
+    renderPage();
+    const first = await screen.findByTestId('dashboard-stat-pending');
+    const tiles = [...(first.closest('.af-dashboard-stats')?.children ?? [])];
+    expect(tiles).toHaveLength(8);
+    for (const tile of tiles) expect(tile).toHaveClass('af-span-3');
+    // What is waiting on the viewer leads; their own activity follows.
+    expect(tiles.map((el) => el.firstElementChild?.getAttribute('data-testid'))).toEqual([
+      'dashboard-stat-pending',
+      'dashboard-stat-pendingApiApprovals',
+      'dashboard-stat-pendingDeploymentApprovals',
+      'dashboard-stat-anomalies',
+      'dashboard-stat-open',
+      'dashboard-stat-openApiRequests',
+      'dashboard-stat-openDeployments',
+      'dashboard-stat-suggestions',
+    ]);
+  });
+
+  it('marks a non-zero approval tile as waiting on the viewer and a zero one as clear', async () => {
+    fetchSummary.mockResolvedValue({ ...summary(), open_anomalies_count: 0 });
+    renderPage();
+    const pending = await screen.findByTestId('dashboard-stat-pending');
+    expect(pending).toHaveClass('af-stat-tile--attention');
+    expect(within(pending).getByText('Waiting on you')).toBeInTheDocument();
+    const anomalies = screen.getByTestId('dashboard-stat-anomalies');
+    expect(anomalies).not.toHaveClass('af-stat-tile--attention');
+    expect(within(anomalies).getByText('All clear')).toBeInTheDocument();
+  });
+
+  describe('narrow viewports', () => {
+    const original = window.matchMedia;
+    const stubWidth = (width: number) => {
+      window.matchMedia = ((query: string) => {
+        const max = Number(/max-width:\s*(\d+)px/.exec(query)?.[1] ?? 0);
+        return {
+          matches: max > 0 && width <= max,
+          media: query,
+          onchange: null,
+          addEventListener: () => {},
+          removeEventListener: () => {},
+          addListener: () => {},
+          removeListener: () => {},
+          dispatchEvent: () => false,
+        };
+      }) as unknown as typeof window.matchMedia;
+    };
+    afterEach(() => {
+      window.matchMedia = original;
+    });
+
+    it('packs two widgets a row on a tablet and two stat tiles a row', async () => {
+      stubWidth(1000);
+      renderPage();
+      expect(await screen.findByTestId('dashboard-widget-trends')).toHaveClass('af-span-12');
+      expect(screen.getByTestId('dashboard-widget-pendingApprovals')).toHaveClass('af-span-6');
+      expect(screen.getByTestId('dashboard-widget-riskMix')).toHaveClass('af-span-6');
+      const pending = await screen.findByTestId('dashboard-stat-pending');
+      expect(pending.parentElement).toHaveClass('af-span-6');
+    });
+
+    it('stacks every widget on a phone and drops the resize control', async () => {
+      stubWidth(390);
+      renderPage();
+      const trends = await screen.findByTestId('dashboard-widget-trends');
+      expect(trends).toHaveClass('af-span-12');
+      expect(screen.getByTestId('dashboard-widget-riskMix')).toHaveClass('af-span-12');
+      expect(within(trends).queryByLabelText(/resize/i)).not.toBeInTheDocument();
+    });
   });
 
   it('toggles the weekly digest opt-in', async () => {
