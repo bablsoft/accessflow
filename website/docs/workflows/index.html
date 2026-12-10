@@ -67,7 +67,7 @@
       "inLanguage": "en",
       "articleSection": "Workflows",
       "datePublished": "2026-08-03",
-      "dateModified": "2026-11-19",
+      "dateModified": "2026-12-10",
       "url": "https://accessflow.io/docs/workflows/",
       "mainEntityOfPage": "https://accessflow.io/docs/workflows/",
       "image": "https://accessflow.io/og-image.png",
@@ -271,7 +271,7 @@
           </nav>
           <span class="eyebrow">Documentation</span>
           <h1>End-user workflows.</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-11-19">19 November 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-12-10">10 December 2026</time></p>
         </header>
 
 <section id="end-user" class="docs-section">
@@ -431,6 +431,17 @@
             </picture>
             <figcaption><code>/queries</code> — submitter view of every query, with Export CSV.</figcaption>
           </figure>
+          <p>
+            While a query waits for approval, the <em>Human review</em> step of the approval
+            timeline on <code>/queries/&lt;id&gt;</code> shows who has decided and who has not:
+            each approver by name and role with their decision, a <em>Pending</em> line for every
+            named approver the review plan is still waiting on, and a count such as
+            <em>1 of 2 approvals</em>. When the plan asks for a role rather than a person, the line
+            reads <em>Any Reviewer</em> and stays until the step has all the approvals it needs —
+            it means one more approval from that role would count, not that nobody in the role has
+            voted. The timeline updates as each decision is made, so a query that needs several
+            approvals never looks untouched after the first one.
+          </p>
 
           <h3 id="flow-schedule">Scheduling a query</h3>
           <p>

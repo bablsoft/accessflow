@@ -1,6 +1,7 @@
-import type { TimelineStage } from '@/components/review/ApprovalTimeline';
-import type { QueryDetail, ReviewDecisionDetail } from '@/types/api';
+import type { TimelineApprover, TimelineStage } from '@/components/review/ApprovalTimeline';
+import type { QueryDetail, ReviewDecisionDetail, ReviewProgress } from '@/types/api';
 import { fmtDate, fmtNum } from '@/utils/dateFormat';
+import { reviewDecisionTypeLabel, roleLabel } from '@/utils/enumLabels';
 import { userDisplay } from '@/utils/userDisplay';
 import type { TFunction } from 'i18next';
 
@@ -57,26 +58,33 @@ export function buildTimelineStages(
     const reviewDone = ['APPROVED', 'EXECUTED', 'REJECTED', 'TIMED_OUT'].includes(query.status);
     const reviewLabel =
       query.status === 'REJECTED'
-        ? 'Rejected'
+        ? t('queries.detail.timeline_rejected_label')
         : query.status === 'TIMED_OUT'
-        ? 'Timed out'
-        : 'Human review';
+        ? t('queries.detail.timeline_timed_out')
+        : t('queries.detail.timeline_review_label');
+    const decisions = query.review_decisions ?? [];
+    const decided = decisions.map((d) => decidedApprover(d, t));
     let reviewerWho: string;
     let rejectionDetail: string | null = null;
+    let approvers: TimelineApprover[] = decided;
     if (query.status === 'REJECTED') {
-      const decisions = query.review_decisions ?? [];
-      const lastReject = [...decisions]
-        .reverse()
-        .find((d) => d.decision === 'REJECTED');
+      const lastReject = [...decisions].reverse().find((d) => d.decision === 'REJECTED');
       reviewerWho = lastReject ? decisionWho(lastReject, t) : '—';
       rejectionDetail = lastReject?.comment ? `"${lastReject.comment}"` : null;
-    } else if (reviewDone) {
-      const approvers = (query.review_decisions ?? [])
-        .filter((d) => d.decision === 'APPROVED')
-        .map((decision) => decisionWho(decision, t));
-      reviewerWho = approvers.length > 0 ? approvers.join(', ') : '—';
+      // A lone rejection is already the stage's own line; the list only adds other decisions.
+      if (decisions.length === 1 && lastReject) approvers = [];
+    } else if (query.status === 'PENDING_REVIEW') {
+      reviewerWho = pendingWho(query.review_progress, t);
+      approvers = [...decided, ...pendingApprovers(query.review_progress, t)];
     } else {
-      reviewerWho = 'awaiting reviewer';
+      // Review over, or the query left review another way (FAILED / CANCELLED): only what was
+      // actually decided is shown — never a pending row.
+      const approvals = decisions.filter((d) => d.decision === 'APPROVED').length;
+      if (approvals > 0) {
+        reviewerWho = t('queries.detail.timeline_approvals_count', { count: approvals });
+      } else {
+        reviewerWho = reviewDone ? '—' : t('queries.detail.timeline_awaiting_reviewer');
+      }
     }
     out.push({
       label: reviewLabel,
@@ -86,6 +94,7 @@ export function buildTimelineStages(
       active: query.status === 'PENDING_REVIEW',
       rejected: query.status === 'REJECTED' || query.status === 'TIMED_OUT',
       detail: rejectionDetail,
+      approvers,
     });
   }
   const showScheduledStage =
@@ -168,4 +177,73 @@ function decisionWho(decision: ReviewDecisionDetail, t: Translate): string {
     decision.on_behalf_of.email,
   );
   return t('queries.detail.timeline_on_behalf_of', { actor, delegator });
+}
+
+/** A recorded decision as an approver row: who decided, their role, and the decision (#1312). */
+function decidedApprover(decision: ReviewDecisionDetail, t: Translate): TimelineApprover {
+  return {
+    key: decision.id,
+    name: decisionWho(decision, t),
+    role: decision.reviewer.role ? roleLabel(t, decision.reviewer.role) : null,
+    status: reviewDecisionTypeLabel(t, decision.decision),
+    tone:
+      decision.decision === 'APPROVED'
+        ? 'approved'
+        : decision.decision === 'REJECTED'
+        ? 'rejected'
+        : 'changes',
+  };
+}
+
+/** "1 of 2 approvals", prefixed with the stage position when the plan has several stages. */
+function pendingWho(progress: ReviewProgress | null | undefined, t: Translate): string {
+  if (progress == null || progress.stages.length === 0) {
+    return t('queries.detail.timeline_awaiting_reviewer');
+  }
+  const index = progress.stages.findIndex((s) => s.stage === progress.current_stage);
+  const granted = index >= 0 ? progress.stages[index]!.approvals_granted : 0;
+  const counts = { granted, required: progress.required_approvals };
+  return progress.stages.length > 1 && index >= 0
+    ? t('queries.detail.timeline_stage_progress', {
+        ...counts,
+        stage: index + 1,
+        total: progress.stages.length,
+      })
+    : t('queries.detail.timeline_approvals_progress', counts);
+}
+
+/**
+ * The plan rules still waiting, at rule level: a named approver, or "Any <role>" for a role rule —
+ * a role is never expanded into its members. Later stages are listed too, marked as not yet open.
+ */
+function pendingApprovers(
+  progress: ReviewProgress | null | undefined,
+  t: Translate,
+): TimelineApprover[] {
+  if (progress == null) return [];
+  // Ordinal position, matching the "Stage X of Y" summary — plan stage numbers may have gaps.
+  const ordinal = new Map(progress.stages.map((stage, i) => [stage.stage, i + 1]));
+  return progress.stages
+    .filter((stage) => stage.state !== 'COMPLETED')
+    .flatMap((stage) =>
+      stage.pending_approvers
+        .filter((pending) => pending.user != null || !!pending.role)
+        .map((pending, i): TimelineApprover => {
+          const user = pending.user;
+          return {
+            key: `pending-${stage.stage}-${i}`,
+            name: user
+              ? userDisplay(user.display_name, user.email)
+              : t('queries.detail.timeline_any_role', { role: roleLabel(t, pending.role ?? '') }),
+            role: user?.role ? roleLabel(t, user.role) : null,
+            status:
+              stage.state === 'CURRENT'
+                ? t('queries.detail.timeline_approver_pending')
+                : t('queries.detail.timeline_approver_upcoming', {
+                    stage: ordinal.get(stage.stage),
+                  }),
+            tone: 'pending',
+          };
+        }),
+    );
 }

@@ -4817,7 +4817,7 @@ Browsers cannot set a custom `Authorization` header on a WebSocket upgrade, so t
 | `query.estimate_complete` | `QueryEstimateCompletedEvent` / `QueryEstimateFailedEvent` (in `core/events/`, AF-624) | submitter          |
 | `query.prediction_complete` | `ApprovalPredictionCompletedEvent` (in `core/events/`, AF-645) | first-stage approvers (never the submitter) |
 | `review.new_request`    | `QueryReadyForReviewEvent` (in `core/events/`)            | eligible reviewers   |
-| `review.decision_made`  | `ReviewDecisionMadeEvent` (in `workflow/events/`)         | submitter            |
+| `review.decision_made`  | `ReviewDecisionMadeEvent` (in `workflow/events/`)         | submitter (full payload) + every active reviewer the plan names, at any stage (`query_id` + `decision` only — #1312) |
 | `notification.created`  | `UserNotificationCreatedEvent` (in `notifications/events/`) | the recipient user |
 | `request_group.status_changed` | `RequestGroupStatusChangedEvent` (in `requestgroups/events/`) | submitter; reviewers on ready-for-review |
 | `request_group.item_executed`  | `RequestGroupItemExecutedEvent` (in `requestgroups/events/`)  | submitter            |
@@ -4825,6 +4825,8 @@ Browsers cannot set a custom `Authorization` header on a WebSocket upgrade, so t
 `QueryStatusChangedEvent` is published from the single chokepoint `DefaultQueryRequestStateService.transitionTo(...)` and the explicit decision/execution paths in the same service — every status mutation funnels through entity save in this service.
 
 `ReviewDecisionMadeEvent` fires from `DefaultReviewService.approve/reject/requestChanges` on every non-replay decision (the existing `QueryApprovedEvent`/`QueryRejectedEvent` pair is unchanged and still consumed by audit/notifications — they signal terminal state, not every review touch).
+
+`review.decision_made` reaches the submitter and every active reviewer the query's review plan names at any stage — user rules and role members alike (#1312). All stages, not only the current one, because an approval that completes a stage publishes no event of its own: this push is what refreshes the next stage's reviewers. Those reviewers get only `query_id` and `decision` — a refetch trigger — while the deciding reviewer's email and comment go to the submitter alone: a plan rule does not imply `QUERY_VIEW_ALL` or datasource scope, so the push must not carry what `GET /queries/{id}` would refuse. A delegate acting under an out-of-office delegation (#622) is not named by the plan and is not pushed; their page refreshes on their own action or reload. The detail page then re-reads `GET /queries/{id}`, whose `review_progress` block is built by `workflow/internal/ReviewProgressService` — approvals per stage against the effective minimum (routing override, else the plan's), plus the approver rules still waiting, reported at rule level (a role is never expanded into its members). It is display data only; `DefaultReviewService` remains the sole authority on who may decide.
 
 `QueryExecutedEvent` fires from `DefaultQueryLifecycleService.execute(...)` on both the success and failure branches.
 

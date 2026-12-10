@@ -16,7 +16,7 @@ import {
   type CreatedReviewPlan,
 } from '../helpers/datasources';
 import { login } from '../helpers/login';
-import { findRowAcrossPages } from '../helpers/ui';
+import { findRowAcrossPages, muteRealtime } from '../helpers/ui';
 
 const ADMIN_EMAIL = 'e2e@accessflow.test';
 const ADMIN_PASSWORD = 'E2ePassword!123';
@@ -246,6 +246,8 @@ test.describe.serial('reviews approve (AF-268)', () => {
     const approverCtx = await browser.newContext();
     try {
       const approverPage = await approverCtx.newPage();
+      // Keep this page stale: without the live push the decision below goes unnoticed.
+      await muteRealtime(approverPage);
       await login(approverPage, approverAEmail, approverAPassword);
       await approverPage.goto('/reviews');
       const reviewRow = approverPage.getByRole('row').filter({ hasText: submitted.id });

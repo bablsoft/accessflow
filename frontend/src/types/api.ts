@@ -1467,9 +1467,36 @@ export interface ApprovalPredictionDetail {
   created_at: string;
 }
 
+/** A reviewer with their current role name (#1312) — not the role held when they decided. */
+export interface ReviewerRef extends UserRef {
+  role?: string | null;
+}
+
+export type ReviewStageState = 'COMPLETED' | 'CURRENT' | 'UPCOMING';
+
+/** A plan rule still waiting: a named approver (`user`) or any holder of a role (`role`). */
+export interface PendingApprover {
+  user?: ReviewerRef | null;
+  role?: string | null;
+}
+
+export interface ReviewStageProgress {
+  stage: number;
+  approvals_granted: number;
+  state: ReviewStageState;
+  pending_approvers: PendingApprover[];
+}
+
+/** Approval progress of a query in review (#1312); absent in every other status. */
+export interface ReviewProgress {
+  current_stage: number;
+  required_approvals: number;
+  stages: ReviewStageProgress[];
+}
+
 export interface ReviewDecisionDetail {
   id: string;
-  reviewer: UserRef;
+  reviewer: ReviewerRef;
   decision: ReviewDecisionType;
   comment: string | null;
   stage: number;
@@ -1521,6 +1548,7 @@ export interface QueryDetail {
   matched_policy: MatchedRoutingPolicy | null;
   approved_by_grant: ApprovedByGrant | null;
   review_decisions: ReviewDecisionDetail[];
+  review_progress?: ReviewProgress | null;
   linked_tickets: LinkedTicketRef[];
   scheduled_for: string | null;
   recurrence_rule: string | null;

@@ -5,6 +5,7 @@ import com.bablsoft.accessflow.core.api.DbType;
 import com.bablsoft.accessflow.core.api.DecisionType;
 import com.bablsoft.accessflow.core.api.QueryListFilter;
 import com.bablsoft.accessflow.core.api.QueryStatus;
+import com.bablsoft.accessflow.core.api.UserRoleType;
 import com.bablsoft.accessflow.core.api.QueryType;
 import com.bablsoft.accessflow.core.api.RiskLevel;
 import com.bablsoft.accessflow.core.internal.persistence.entity.AiAnalysisEntity;
@@ -478,6 +479,9 @@ class DefaultQueryRequestLookupServiceTest {
 
         var reviewer1 = newReviewer("first@example.com", "First Reviewer");
         var reviewer2 = newReviewer("second@example.com", "");
+        var customRole = new com.bablsoft.accessflow.core.internal.persistence.entity.RoleEntity();
+        customRole.setName("dba-team");
+        reviewer2.setRoleRef(customRole);
         var decision1 = newDecision(entity, reviewer1, DecisionType.REQUESTED_CHANGES,
                 "needs LIMIT", 1, Instant.parse("2025-01-15T10:30:00Z"));
         var decision2 = newDecision(entity, reviewer2, DecisionType.REJECTED,
@@ -493,6 +497,7 @@ class DefaultQueryRequestLookupServiceTest {
         assertThat(first.reviewer().id()).isEqualTo(reviewer1.getId());
         assertThat(first.reviewer().email()).isEqualTo("first@example.com");
         assertThat(first.reviewer().displayName()).isEqualTo("First Reviewer");
+        assertThat(first.reviewer().roleName()).isEqualTo("REVIEWER");
         assertThat(first.decision()).isEqualTo(DecisionType.REQUESTED_CHANGES);
         assertThat(first.comment()).isEqualTo("needs LIMIT");
         assertThat(first.stage()).isEqualTo(1);
@@ -501,6 +506,8 @@ class DefaultQueryRequestLookupServiceTest {
         var second = detail.reviewDecisions().get(1);
         assertThat(second.reviewer().email()).isEqualTo("second@example.com");
         assertThat(second.reviewer().displayName()).isEmpty();
+        // A custom role's name wins over the legacy system-role enum.
+        assertThat(second.reviewer().roleName()).isEqualTo("dba-team");
         assertThat(second.decision()).isEqualTo(DecisionType.REJECTED);
         assertThat(second.stage()).isEqualTo(2);
     }
@@ -510,6 +517,7 @@ class DefaultQueryRequestLookupServiceTest {
         user.setId(UUID.randomUUID());
         user.setEmail(email);
         user.setDisplayName(displayName);
+        user.setRole(UserRoleType.REVIEWER);
         return user;
     }
 

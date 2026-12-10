@@ -1,0 +1,98 @@
+import { randomUUID } from 'node:crypto';
+import { expect, test } from '@playwright/test';
+import {
+  acceptInvitationViaApi,
+  approveQueryViaApi,
+  createPostgresDatasource,
+  createReviewPlanViaApi,
+  deleteDatasource,
+  findUserByEmailViaApi,
+  inviteUserViaApi,
+  loginViaApi,
+  submitQueryViaApi,
+  waitForInviteToken,
+  waitForQueryStatus,
+  type CreatedDatasource,
+} from '../helpers/datasources';
+import { login } from '../helpers/login';
+
+const ADMIN_EMAIL = 'e2e@accessflow.test';
+const ADMIN_PASSWORD = 'E2ePassword!123';
+const APPROVER_PASSWORD = 'Approver-Pwd!123';
+
+// Two invited approvers (Mailcrab → accept) before the first assertion.
+test.describe.configure({ timeout: 90_000 });
+
+test.describe.serial('approver identity in the approval timeline (AF-1312)', () => {
+  let adminToken = '';
+  let approverAToken = '';
+  let datasource: CreatedDatasource | null = null;
+  // Invited users carry no display name here, so the timeline falls back to the email.
+  const approverAEmail = `af1312-a-${randomUUID()}@e2e.local`;
+  const approverBEmail = `af1312-b-${randomUUID()}@e2e.local`;
+
+  test.beforeAll(async ({ request }) => {
+    adminToken = await loginViaApi(request, ADMIN_EMAIL, ADMIN_PASSWORD);
+
+    const ids: string[] = [];
+    for (const email of [approverAEmail, approverBEmail]) {
+      // REVIEWER, eligible only through the plan's user_id rules below.
+      await inviteUserViaApi(request, adminToken, email, 'AF-1312 Approver', 'REVIEWER');
+      const invite = await waitForInviteToken(request, email);
+      await acceptInvitationViaApi(request, invite, APPROVER_PASSWORD, 'AF-1312 Approver');
+      ids.push((await findUserByEmailViaApi(request, adminToken, email)).id);
+    }
+    approverAToken = await loginViaApi(request, approverAEmail, APPROVER_PASSWORD);
+
+    const plan = await createReviewPlanViaApi(request, adminToken, {
+      name: `E2E Review Plan AF1312 ${Date.now()}`,
+      approvers: ids.map((userId) => ({ userId, stage: 1 })),
+      minApprovalsRequired: 2,
+    });
+    datasource = await createPostgresDatasource(request, adminToken, {
+      name: `Postgres E2E AF1312 ${Date.now()}`,
+      reviewPlanId: plan.id,
+    });
+  });
+
+  test.afterAll(async ({ request }) => {
+    if (datasource) await deleteDatasource(request, adminToken, datasource.id);
+  });
+
+  test('submitter sees each approver and the first approval land without a reload', async ({
+    page,
+    request,
+  }) => {
+    if (!datasource) throw new Error('datasource not created in beforeAll');
+    const query = await submitQueryViaApi(
+      request,
+      adminToken,
+      datasource.id,
+      'SELECT 1',
+      'AF-1312 approver timeline',
+    );
+    await waitForQueryStatus(request, adminToken, query.id, 'PENDING_REVIEW');
+
+    await login(page, ADMIN_EMAIL, ADMIN_PASSWORD);
+    await page.goto(`/queries/${query.id}`);
+
+    const rows = page.locator('.af-timeline-approvers li');
+    const rowA = rows.filter({ hasText: approverAEmail });
+    const rowB = rows.filter({ hasText: approverBEmail });
+
+    await expect(page.getByText('0 of 2 approvals')).toBeVisible({ timeout: 15_000 });
+    await expect(rowA).toContainText(`(Reviewer) — Pending`);
+    await expect(rowB).toContainText(`(Reviewer) — Pending`);
+
+    // First of two approvals: the query stays in review, but the timeline must
+    // show it at once — pushed over the WebSocket, no reload.
+    await approveQueryViaApi(request, approverAToken, query.id);
+
+    await expect(page.getByText('1 of 2 approvals')).toBeVisible({ timeout: 15_000 });
+    await expect(rowA).toContainText(`(Reviewer) — Approved`);
+    await expect(rowB).toContainText(`(Reviewer) — Pending`);
+    await expect(
+      page.getByRole('heading', { level: 1 }).getByText('Pending review'),
+    ).toBeVisible();
+  });
+});

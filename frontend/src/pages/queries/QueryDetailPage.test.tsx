@@ -638,7 +638,8 @@ describe('QueryDetailPage — reviewer decision panel (AF-269)', () => {
 
     render(wrap(<QueryDetailPage />));
 
-    expect(await screen.findByText('Changes requested')).toBeInTheDocument();
+    // Twice: the banner title and the reviewer's row in the timeline (#1312).
+    expect(await screen.findAllByText('Changes requested')).toHaveLength(2);
     expect(screen.getByText(/add LIMIT 100/)).toBeInTheDocument();
   });
 

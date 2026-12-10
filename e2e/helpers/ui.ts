@@ -74,3 +74,12 @@ export async function findRowAcrossPages(
     }
   }
 }
+
+// A page with no realtime channel: the socket "opens" but nothing is ever delivered. For specs
+// that need a deliberately stale view — since #1312 a reviewer's open page refreshes live when a
+// colleague decides, which would otherwise erase the staleness a 409 test depends on.
+export async function muteRealtime(page: Page): Promise<void> {
+  await page.routeWebSocket(/\/ws(\?|$)/, () => {
+    // Deliberately never connected to the server.
+  });
+}

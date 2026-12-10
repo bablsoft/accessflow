@@ -30,6 +30,8 @@ import com.bablsoft.accessflow.workflow.api.QueryNotCancellableException;
 import com.bablsoft.accessflow.workflow.api.QueryNotExecutableException;
 import com.bablsoft.accessflow.workflow.api.QueryNotReanalyzableException;
 import com.bablsoft.accessflow.workflow.api.QuerySnapshotService;
+import com.bablsoft.accessflow.workflow.internal.ReviewProgress;
+import com.bablsoft.accessflow.workflow.internal.ReviewProgressService;
 import com.bablsoft.accessflow.workflow.api.QuerySnapshotView;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -75,6 +77,7 @@ class QueryReadControllerIntegrationTest {
     @MockitoBean QueryCsvExportService queryCsvExportService;
     @MockitoBean AuditLogService auditLogService;
     @MockitoBean QuerySnapshotService querySnapshotService;
+    @MockitoBean ReviewProgressService reviewProgressService;
 
     private MockMvcTester mvc;
     private OrganizationEntity org;
@@ -541,6 +544,59 @@ class QueryReadControllerIntegrationTest {
 
         assertThat(response).hasStatus(200);
         assertThat(response).bodyJson().doesNotHavePath("$.approval_prediction");
+    }
+
+    /** #1312: the wire shape the timeline reads — snake_case, null halves of a pending rule omitted. */
+    @Test
+    void getReturnsReviewProgressWhileInReview() {
+        var qid = UUID.randomUUID();
+        var detail = detailWithPrediction(qid, analyst);
+        when(queryRequestLookupService.findDetailById(qid, org.getId()))
+                .thenReturn(Optional.of(detail));
+        when(reviewProgressService.forQuery(detail)).thenReturn(Optional.of(new ReviewProgress(1,
+                2, List.of(new ReviewProgress.StageProgress(1, 1,
+                ReviewProgress.StageState.CURRENT, List.of(
+                new ReviewProgress.PendingApprover(new QueryDetailView.ReviewerRef(
+                        reviewer.getId(), reviewer.getEmail(), "Reviewer", "REVIEWER"), null),
+                new ReviewProgress.PendingApprover(null, "ADMIN")))))));
+
+        var response = mvc.get().uri("/api/v1/queries/" + qid)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + analystToken)
+                .exchange();
+
+        assertThat(response).hasStatus(200);
+        assertThat(response).bodyJson().extractingPath("$.review_progress.current_stage")
+                .isEqualTo(1);
+        assertThat(response).bodyJson().extractingPath("$.review_progress.required_approvals")
+                .isEqualTo(2);
+        assertThat(response).bodyJson()
+                .extractingPath("$.review_progress.stages[0].approvals_granted").isEqualTo(1);
+        assertThat(response).bodyJson().extractingPath("$.review_progress.stages[0].state")
+                .isEqualTo("CURRENT");
+        assertThat(response).bodyJson()
+                .extractingPath("$.review_progress.stages[0].pending_approvers[0].user.role")
+                .isEqualTo("REVIEWER");
+        assertThat(response).bodyJson()
+                .doesNotHavePath("$.review_progress.stages[0].pending_approvers[0].role");
+        assertThat(response).bodyJson()
+                .extractingPath("$.review_progress.stages[0].pending_approvers[1].role")
+                .isEqualTo("ADMIN");
+        assertThat(response).bodyJson()
+                .doesNotHavePath("$.review_progress.stages[0].pending_approvers[1].user");
+    }
+
+    @Test
+    void getOmitsReviewProgressWhenThereIsNone() {
+        var qid = UUID.randomUUID();
+        when(queryRequestLookupService.findDetailById(qid, org.getId()))
+                .thenReturn(Optional.of(detailWithPrediction(qid, analyst)));
+
+        var response = mvc.get().uri("/api/v1/queries/" + qid)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + analystToken)
+                .exchange();
+
+        assertThat(response).hasStatus(200);
+        assertThat(response).bodyJson().doesNotHavePath("$.review_progress");
     }
 
     private QueryDetailView detailWithPrediction(UUID qid, UserEntity submitter) {

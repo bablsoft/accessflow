@@ -24,6 +24,7 @@ import com.bablsoft.accessflow.workflow.api.QueryLifecycleService.ExecuteQueryCo
 import com.bablsoft.accessflow.workflow.api.QueryLifecycleService.ReanalyzeQueryCommand;
 import com.bablsoft.accessflow.workflow.api.QuerySnapshotService;
 import com.bablsoft.accessflow.workflow.api.QuerySnapshotView;
+import com.bablsoft.accessflow.workflow.internal.ReviewProgressService;
 import com.bablsoft.accessflow.workflow.internal.hook.DecisionHookResultService;
 import com.bablsoft.accessflow.workflow.internal.routing.RoutingDecisionService;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -72,6 +73,7 @@ class QueryReadController {
     private final QueryCsvExportService queryCsvExportService;
     private final RoutingDecisionService routingDecisionService;
     private final DecisionHookResultService decisionHookResultService;
+    private final ReviewProgressService reviewProgressService;
     private final AccessGrantLookupService accessGrantLookupService;
     private final QueryTicketService queryTicketService;
     private final SqlReviewFindingService sqlReviewFindingService;
@@ -183,7 +185,8 @@ class QueryReadController {
     @Operation(summary = "Fetch one query request, including its AI analysis",
             description = "The `approval_prediction` block (AF-645) is omitted for callers without "
                     + "QUERY_REVIEW and for the query's own submitter; every other field is "
-                    + "caller-independent.")
+                    + "caller-independent. `review_progress` is present only while the query is "
+                    + "PENDING_REVIEW.")
     @ApiResponse(responseCode = "200", description = "Query detail")
     @ApiResponse(responseCode = "403", description = "Caller is not the submitter, a reviewer, or an admin")
     @ApiResponse(responseCode = "404", description = "Query not found in caller's organization")
@@ -219,8 +222,9 @@ class QueryReadController {
         var effectiveSql = querySnapshotService.find(id, caller.organizationId())
                 .map(QuerySnapshotView::effectiveSql).orElse(null);
         var decisionHook = decisionHookResultService.findForQuery(id).orElse(null);
+        var reviewProgress = reviewProgressService.forQuery(detail).orElse(null);
         return QueryDetailResponse.from(detail, matchedPolicy, approvingGrant, tickets,
-                includeApprovalPrediction, findings, effectiveSql, decisionHook);
+                includeApprovalPrediction, findings, effectiveSql, decisionHook, reviewProgress);
     }
 
     @PostMapping("/{id}/cancel")

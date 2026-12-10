@@ -15,6 +15,7 @@ import {
   type CreatedReviewPlan,
 } from '../helpers/datasources';
 import { login } from '../helpers/login';
+import { muteRealtime } from '../helpers/ui';
 
 const ADMIN_EMAIL = 'e2e@accessflow.test';
 const ADMIN_PASSWORD = 'E2ePassword!123';
@@ -241,7 +242,8 @@ test.describe.serial('reviews reject + request-changes (AF-269)', () => {
       await submitterPage.goto(`/queries/${submitted.id}`);
 
       await expect(
-        submitterPage.getByText('Changes requested'),
+        // Scoped to the banner: the reviewer's timeline row carries the same words (#1312).
+        submitterPage.getByRole('alert').getByText('Changes requested'),
       ).toBeVisible({ timeout: 15_000 });
       await expect(
         submitterPage.getByText(new RegExp(reviewerComment)),
@@ -326,6 +328,8 @@ test.describe.serial('reviews reject + request-changes (AF-269)', () => {
     const approverCtx = await browser.newContext();
     try {
       const approverPage = await approverCtx.newPage();
+      // Keep this page stale: without the live push the decision below goes unnoticed.
+      await muteRealtime(approverPage);
       await login(approverPage, approverAEmail, APPROVER_PASSWORD);
       await approverPage.goto(`/queries/${submitted.id}`);
       await expect(
