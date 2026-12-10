@@ -1,8 +1,33 @@
+/* Side-panel widths are user-resizable (preferencesStore.editorPanelWidths). The percentage caps
+   keep the editor column usable however wide a panel was dragged on a larger screen. */
 .af-editor-grid {
+  --af-editor-schema-w: 240px;
+  --af-editor-rail-w: 340px;
+  position: relative;
   display: grid;
-  grid-template-columns: 240px 1fr 340px;
+  grid-template-columns:
+    min(var(--af-editor-schema-w), 30%)
+    minmax(0, 1fr)
+    min(var(--af-editor-rail-w), 36%);
+  /* A definite row: without it the row grows to the tallest column and the form under the
+     editor runs off the bottom of the page instead of scrolling inside .af-editor-body. */
+  grid-template-rows: minmax(0, 1fr);
   flex: 1;
   min-height: 0;
+}
+.af-editor-schema-handle {
+  left: calc(min(var(--af-editor-schema-w), 30%) - 5px);
+}
+.af-editor-rail-handle {
+  right: calc(min(var(--af-editor-rail-w), 36%) - 5px);
+}
+.af-editor-rail {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border-left: 1px solid var(--border);
 }
 .af-editor-center {
   display: flex;
@@ -14,10 +39,14 @@
   padding: 8px 16px;
   border-bottom: 1px solid var(--border);
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   font-size: 12px;
   background: var(--bg-elev);
+}
+.af-editor-toolbar > span {
+  white-space: nowrap;
 }
 .af-editor-body {
   padding: 16px;
@@ -28,27 +57,52 @@
   min-height: 0;
   overflow: auto;
 }
+/* The column scrolls; its rows keep their own height instead of being squeezed to fit. */
+.af-editor-body > * {
+  flex-shrink: 0;
+}
 /* Narrower columns when the panel mounts inside the group-member edit drawer (#559). */
 .af-editor-grid--drawer {
-  grid-template-columns: 200px 1fr 280px;
-  min-height: 480px;
+  grid-template-columns: 200px minmax(0, 1fr) 280px;
+  /* Bounded, so a long schema scrolls inside its column instead of stretching the drawer. */
+  flex: none;
+  height: clamp(480px, 70vh, 720px);
   border: 1px solid var(--border);
   border-radius: 8px;
   overflow: hidden;
 }
-@media (max-width: 1100px) {
-  .af-editor-grid {
-    grid-template-columns: 220px 1fr 300px;
-  }
-}
+/* Narrow: one column that scrolls. The right rail stacks under the editor rather than
+   disappearing. On the page the schema column gives way to the toolbar's datasource picker;
+   the drawer has no such picker, so there the schema column stacks on top instead. */
 @media (max-width: 900px) {
   .af-editor-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+    grid-auto-rows: max-content;
     overflow: auto;
   }
-  .af-editor-grid > :first-child,
-  .af-editor-grid > :last-child {
-    display: none;
+  .af-editor-grid:not(.af-editor-grid--drawer) > :first-child,
+  .af-editor-grid > .af-resize-handle {
+    /* The schema column's root carries utility classes, whose display is !important. */
+    display: none !important;
+  }
+  .af-editor-grid--drawer {
+    height: auto;
+  }
+  .af-editor-grid--drawer > :first-child {
+    max-height: 280px;
+  }
+  .af-editor-center {
+    border-right: 0;
+  }
+  .af-editor-body {
+    flex: none;
+    overflow: visible;
+  }
+  .af-editor-rail {
+    min-height: 320px;
+    border-left: 0;
+    border-top: 1px solid var(--border);
   }
 }
 

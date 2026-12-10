@@ -632,6 +632,8 @@
       }
     },
     "datasource_label": "Fuente de datos",
+    "resize_schema_panel": "Cambiar el tamaño del panel de esquema",
+    "resize_rail_panel": "Cambiar el tamaño del panel de análisis",
     "break_glass_button": "Acceso de emergencia",
     "break_glass_success": "Consulta de emergencia ejecutada",
     "break_glass_error": "Error en el acceso de emergencia",

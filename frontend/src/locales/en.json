@@ -632,6 +632,8 @@
       }
     },
     "datasource_label": "Datasource",
+    "resize_schema_panel": "Resize the schema panel",
+    "resize_rail_panel": "Resize the analysis panel",
     "break_glass_button": "Emergency access",
     "break_glass_success": "Emergency query executed",
     "break_glass_error": "Emergency access failed",

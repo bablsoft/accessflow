@@ -285,7 +285,7 @@ function SchemaRevisionsCard({ connectorId, schema }: { connectorId: string; sch
     <Card
       size="small"
       title={
-        <Typography.Text ellipsis style={{ maxWidth: 520 }}>
+        <Typography.Text ellipsis={{ tooltip: schema.source_url }} style={{ maxWidth: 520 }}>
           {schema.source_url}
         </Typography.Text>
       }

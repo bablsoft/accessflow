@@ -632,6 +632,8 @@
       }
     },
     "datasource_label": "数据源",
+    "resize_schema_panel": "调整架构面板宽度",
+    "resize_rail_panel": "调整分析面板宽度",
     "break_glass_button": "应急访问",
     "break_glass_success": "应急查询已执行",
     "break_glass_error": "应急访问失败",

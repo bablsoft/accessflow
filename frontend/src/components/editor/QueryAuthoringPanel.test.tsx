@@ -62,6 +62,7 @@ vi.mock('@/components/editor/SqlEditor', () => ({
   ),
 }));
 
+const { usePreferencesStore } = await import('@/store/preferencesStore');
 const { QueryAuthoringPanel } = await import('./QueryAuthoringPanel');
 const { useQueryAuthoring } = await import('./useQueryAuthoring');
 
@@ -83,7 +84,15 @@ const mongoDs = {
   database_name: 'docs',
 } as Datasource;
 
-function Harness({ ds, initialSql = '' }: { ds: Datasource; initialSql?: string }) {
+function Harness({
+  ds,
+  initialSql = '',
+  variant,
+}: {
+  ds: Datasource;
+  initialSql?: string;
+  variant?: 'page' | 'drawer';
+}) {
   const [sql, setSql] = useState(initialSql);
   const authoring = useQueryAuthoring({ ds, sql, onSqlChange: setSql });
   return (
@@ -93,6 +102,7 @@ function Harness({ ds, initialSql = '' }: { ds: Datasource; initialSql?: string 
       datasources={[ds]}
       onChangeDs={() => {}}
       sql={sql}
+      variant={variant}
       footer={<div data-testid="footer-slot" />}
     />
   );
@@ -167,6 +177,32 @@ describe('QueryAuthoringPanel', () => {
     fireEvent.click(within(rail).getByText('Dry run'));
     // Selecting the plan side keeps the panel mounted without errors.
     expect(screen.getByTestId('footer-slot')).toBeInTheDocument();
+  });
+
+  it('lets both side panels be dragged wider and remembers the widths', () => {
+    usePreferencesStore.setState({ editorPanelWidths: { schema: 240, rail: 340 } });
+    const { container } = render(wrap(<Harness ds={pgDs} initialSql="select 1" />));
+    const grid = container.querySelector('.af-editor-grid') as HTMLElement;
+    expect(grid.style.getPropertyValue('--af-editor-schema-w')).toBe('240px');
+    expect(grid.style.getPropertyValue('--af-editor-rail-w')).toBe('340px');
+
+    fireEvent.keyDown(screen.getByRole('separator', { name: 'Resize the schema panel' }), {
+      key: 'ArrowRight',
+    });
+    fireEvent.keyDown(screen.getByRole('separator', { name: 'Resize the analysis panel' }), {
+      key: 'ArrowLeft',
+    });
+
+    expect(usePreferencesStore.getState().editorPanelWidths).toEqual({ schema: 256, rail: 356 });
+    expect(grid.style.getPropertyValue('--af-editor-schema-w')).toBe('256px');
+    expect(grid.style.getPropertyValue('--af-editor-rail-w')).toBe('356px');
+  });
+
+  it('keeps the drawer variant on its own fixed columns, with no resize handles', () => {
+    const { container } = render(wrap(<Harness ds={pgDs} initialSql="select 1" variant="drawer" />));
+    expect(screen.queryByRole('separator')).not.toBeInTheDocument();
+    const grid = container.querySelector('.af-editor-grid--drawer') as HTMLElement;
+    expect(grid.style.getPropertyValue('--af-editor-schema-w')).toBe('');
   });
 
   it('offers the suggestions rail as a third option and mounts it when chosen', async () => {

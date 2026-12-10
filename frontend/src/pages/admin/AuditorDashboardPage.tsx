@@ -4,7 +4,7 @@ import { App, Alert, Button, DatePicker, Segmented, Skeleton, Space, Typography 
 import { DownloadOutlined, FilePdfOutlined } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 import { useTranslation } from 'react-i18next';
-import { DataTable, StatusTag } from '@/components/layout';
+import { DataTable, Page, PageBody, StatusTag } from '@/components/layout';
 import dayjs, { type Dayjs } from 'dayjs';
 import { PageHeader } from '@/components/common/PageHeader';
 import { EmptyState } from '@/components/common/EmptyState';
@@ -240,7 +240,7 @@ export default function AuditorDashboardPage() {
   };
 
   return (
-    <div>
+    <Page>
       <PageHeader
         docsAnchor="compliance-reports"
         title={t('auditor.title')}
@@ -265,6 +265,7 @@ export default function AuditorDashboardPage() {
         }
       />
 
+      <PageBody>
       <Space orientation="vertical" size="middle" className="u-w-full">
         <Space wrap>
           <Segmented<ComplianceReportType>
@@ -305,6 +306,7 @@ export default function AuditorDashboardPage() {
           table()
         )}
       </Space>
-    </div>
+      </PageBody>
+    </Page>
   );
 }

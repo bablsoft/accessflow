@@ -51,6 +51,15 @@ describe('SchemaObjectTree', () => {
     expect(screen.getByRole('button', { name: 'orders' })).toBeInTheDocument();
   });
 
+  it('carries the full name as a title on every truncatable row', () => {
+    // Names ellipsise in a narrow panel, so the title is the only place the whole name shows.
+    renderTree();
+    expect(screen.getByRole('button', { name: 'users' })).toHaveAttribute('title', 'users');
+    expect(screen.getByText('public')).toHaveAttribute('title', 'public');
+    fireEvent.click(screen.getByRole('button', { name: 'users' }));
+    expect(screen.getByText('email').parentElement).toHaveAttribute('title', 'email · varchar');
+  });
+
   it('filters tables by a column-name query across the hierarchy', () => {
     renderTree();
     fireEvent.change(screen.getByPlaceholderText(/filter/i), { target: { value: 'email' } });

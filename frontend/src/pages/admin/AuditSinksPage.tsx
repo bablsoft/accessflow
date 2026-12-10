@@ -284,6 +284,7 @@ function SinkCard({
       </div>
       <div
         className="mono u-mt-3 u-text-xs u-leading-normal u-nowrap u-bg-sunken u-rounded u-overflow-hidden u-ellipsis u-p-2"
+        title={destinationSummary(sink)}
       >
         {destinationSummary(sink)}
       </div>

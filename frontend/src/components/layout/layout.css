@@ -145,6 +145,50 @@
   color: var(--warning);
 }
 
+/* Main column beside a fixed-width aside (a submit / preview / summary card). The main track
+   may shrink below its content, so a long unbroken line truncates or scrolls instead of pushing
+   the aside off the page; under 900px the aside drops below. */
+.af-main-aside {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--af-aside-w, 320px);
+  align-items: start;
+}
+.af-main-aside > * {
+  min-width: 0;
+}
+@media (max-width: 900px) {
+  .af-main-aside {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Draggable divider on the edge of a fixed-width side panel. The owner positions it. */
+.af-resize-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 9px;
+  z-index: 2;
+  cursor: col-resize;
+  touch-action: none;
+  outline: none;
+}
+.af-resize-handle::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 3px;
+  background: transparent;
+  transition: background-color var(--dur-1) var(--ease-out);
+}
+.af-resize-handle:hover::after,
+.af-resize-handle:active::after,
+.af-resize-handle:focus-visible::after {
+  background: var(--accent);
+}
+
 /* A settings page with a grouped tab list beside its content. */
 .af-split {
   flex: 1;

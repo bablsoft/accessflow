@@ -632,6 +632,8 @@
       }
     },
     "datasource_label": "Տվյալների աղբյուր",
+    "resize_schema_panel": "Փոխել սխեմայի վահանակի լայնությունը",
+    "resize_rail_panel": "Փոխել վերլուծության վահանակի լայնությունը",
     "break_glass_button": "Արտակարգ մուտք",
     "break_glass_success": "Արտակարգ հարցումը կատարվեց",
     "break_glass_error": "Արտակարգ մուտքը ձախողվեց",

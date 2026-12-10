@@ -462,6 +462,20 @@
 /* In a narrow card the row's text matters more than the button captions: keep the icons, and
    keep the captions for assistive technology. */
 @container (max-width: 460px) {
+  /* Three pills, the row text and its link do not fit on one line here: wrap, so the link stays
+     reachable instead of being cut off by the card. */
+  .af-activity-row {
+    flex-wrap: wrap;
+    row-gap: 2px;
+    height: auto;
+    min-height: 40px;
+    padding-block: var(--sp-1);
+  }
+
+  .af-activity-meta {
+    display: none;
+  }
+
   .af-widget-body .ant-list-item-action .ant-btn > span:not(.ant-btn-icon) {
     position: absolute;
     width: 1px;

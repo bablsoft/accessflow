@@ -75,7 +75,7 @@ export function StatTile({
             {icon}
           </span>
         )}
-        <span className="af-stat-label">{label}</span>
+        <span className="af-stat-label" title={label}>{label}</span>
         {trend && (
           <span className="af-stat-delta">
             <DeltaBadge delta={trend.delta} previous={trend.previous} size="sm" positiveIsGood />
@@ -100,7 +100,7 @@ export function StatTile({
           </div>
         )}
       </div>
-      <div className="af-stat-foot" id={`${detailId}-foot`}>{children ?? <span className="af-stat-hint">{hint}</span>}</div>
+      <div className="af-stat-foot" id={`${detailId}-foot`}>{children ?? <span className="af-stat-hint" title={hint}>{hint}</span>}</div>
     </div>
   );
 }

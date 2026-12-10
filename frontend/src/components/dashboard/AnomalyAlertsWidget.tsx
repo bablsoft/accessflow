@@ -96,7 +96,7 @@ export function AnomalyAlertsWidget() {
               </span>
             }
             description={
-              <span className="muted u-text-xs af-clamp-1">
+              <span className="muted u-text-xs af-clamp-1" title={a.datasource_name ?? undefined}>
                 {a.datasource_name ?? '—'} · {t('dashboard.anomalies.score')}: {fmtNum(a.score)} ·{' '}
                 {timeAgo(a.detected_at)}
               </span>

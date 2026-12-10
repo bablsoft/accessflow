@@ -127,7 +127,7 @@ function DsCard({ ds, plan }: CardProps) {
           <Link to={`/datasources/${ds.id}/settings`} className="af-ds-card-name">
             {ds.name}
           </Link>
-          <div className="af-ds-card-host">
+          <div className="af-ds-card-host" title={`${ds.host}:${ds.port} / ${ds.database_name ?? ''}`}>
             {ds.host}:{ds.port} / {ds.database_name}
           </div>
         </div>

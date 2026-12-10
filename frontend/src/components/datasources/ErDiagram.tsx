@@ -37,7 +37,8 @@ function TableNode({ id, data }: NodeProps<Node<TableNodeData>>) {
       <Handle type="target" position={Position.Left} style={{ background: 'var(--border)' }} />
       <Handle type="source" position={Position.Right} style={{ background: 'var(--border)' }} />
       <div
-        className="u-fw-600 u-mono u-text-xs u-py-2 u-px-3 u-bg-sunken u-border-b"
+        className="u-fw-600 u-mono u-text-xs u-py-2 u-px-3 u-bg-sunken u-border-b u-nowrap u-overflow-hidden u-ellipsis"
+        title={`${data.schema}.${data.table}`}
       >
         <span className="muted u-fw-400">{data.schema}.</span>
         {data.table}
@@ -47,8 +48,9 @@ function TableNode({ id, data }: NodeProps<Node<TableNodeData>>) {
           <div
             key={c.name}
             className="u-flex u-justify-between u-gap-2 u-mono" style={{ padding: '3px 12px', borderBottom: '1px solid var(--border-faint, transparent)' }}
+            title={`${c.name} · ${c.type}`}
           >
-            <span>
+            <span className="u-min-w-0 u-nowrap u-overflow-hidden u-ellipsis">
               {c.primary_key && (
                 <span
                   className="muted u-text-2xs u-fw-600 u-mr-2"
@@ -58,7 +60,7 @@ function TableNode({ id, data }: NodeProps<Node<TableNodeData>>) {
               )}
               {c.name}
             </span>
-            <span className="muted u-text-2xs">{c.type}</span>
+            <span className="muted u-text-2xs u-min-w-0 u-nowrap u-overflow-hidden u-ellipsis">{c.type}</span>
           </div>
         ))}
       </div>

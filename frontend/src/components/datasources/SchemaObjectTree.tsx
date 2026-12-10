@@ -69,6 +69,7 @@ export function SchemaObjectTree({ schemas, onPreview, selected, tagsByObject }:
           prefix={<SearchOutlined className="u-fg-faint" />}
           placeholder={t('datasources.settings.object_tree_search_placeholder')}
           aria-label={t('datasources.settings.object_tree_search_placeholder')}
+          title={t('datasources.settings.object_tree_search_placeholder')}
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
         />
@@ -96,7 +97,9 @@ export function SchemaObjectTree({ schemas, onPreview, selected, tagsByObject }:
                 ) : (
                   <RightOutlined className="u-text-2xs" />
                 )}
-                {s.name}
+                <span className={NAME_CLASS} title={s.name}>
+                  {s.name}
+                </span>
               </button>
               {open &&
                 s.tables.map((tab) => {
@@ -115,11 +118,12 @@ export function SchemaObjectTree({ schemas, onPreview, selected, tagsByObject }:
                           // Explicit label so the accessible name is exactly the table name —
                           // the visible column-count badge below would otherwise leak into it.
                           aria-label={tab.name}
+                          title={tab.name}
                           style={tableButtonStyle}
                         >
-                          <TableOutlined className="u-text-2xs" style={{ color: 'var(--sql-table)' }} />
-                          <span>{tab.name}</span>
-                          <span className="u-text-2xs u-fg-faint">
+                          <TableOutlined className="u-text-2xs u-shrink-0" style={{ color: 'var(--sql-table)' }} />
+                          <span className={NAME_CLASS}>{tab.name}</span>
+                          <span className="u-text-2xs u-fg-faint u-shrink-0">
                             {tab.columns.length}
                           </span>
                         </button>
@@ -134,6 +138,7 @@ export function SchemaObjectTree({ schemas, onPreview, selected, tagsByObject }:
                               aria-label={t('datasources.settings.sample_preview_aria', {
                                 table: tab.name,
                               })}
+                              className="u-shrink-0"
                               style={previewButtonStyle}
                             >
                               <EyeOutlined className="u-text-xs" />
@@ -143,20 +148,20 @@ export function SchemaObjectTree({ schemas, onPreview, selected, tagsByObject }:
                       </div>
                       {isOpen &&
                         tab.columns.map((c) => (
-                          <div key={c.name} style={columnRowStyle}>
+                          <div key={c.name} style={columnRowStyle} title={`${c.name} · ${c.type}`}>
                             {c.primary_key ? (
-                              <span className="u-text-2xs u-fg-risk-med">PK</span>
+                              <span className="u-text-2xs u-fg-risk-med u-shrink-0">PK</span>
                             ) : (
-                              <span style={{ width: 12 }} />
+                              <span className="u-shrink-0" style={{ width: 12 }} />
                             )}
-                            <span>{c.name}</span>
+                            <span className={NAME_CLASS}>{c.name}</span>
                             <ClassificationBadges
                               classifications={classificationsFor(
                                 tagsByObject,
                                 `${tab.name}.${c.name}`,
                               )}
                             />
-                            <span className="u-ml-auto u-fg-faint u-text-2xs">
+                            <span className={`u-ml-auto u-fg-faint u-text-2xs ${NAME_CLASS}`}>
                               {c.type}
                             </span>
                           </div>
@@ -171,6 +176,9 @@ export function SchemaObjectTree({ schemas, onPreview, selected, tagsByObject }:
     </div>
   );
 }
+
+// A name never wraps or overlaps its neighbours: it truncates, and the full text is the `title`.
+const NAME_CLASS = 'u-min-w-0 u-overflow-hidden u-ellipsis u-nowrap';
 
 const schemaHeaderStyle: React.CSSProperties = {
   display: 'flex',
