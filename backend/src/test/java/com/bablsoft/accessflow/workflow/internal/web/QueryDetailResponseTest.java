@@ -33,7 +33,7 @@ class QueryDetailResponseTest {
         var decisionId = UUID.randomUUID();
         var decision = new QueryDetailView.ReviewDecisionView(
                 decisionId,
-                new QueryDetailView.ReviewerRef(reviewerId, "bob@example.com", "Bob"),
+                new QueryDetailView.ReviewerRef(reviewerId, "bob@example.com", "Bob", "REVIEWER"),
                 DecisionType.APPROVED,
                 "lgtm",
                 1,
@@ -59,7 +59,9 @@ class QueryDetailResponseTest {
         var decisionOut = response.reviewDecisions().get(0);
         assertThat(decisionOut.id()).isEqualTo(decisionId);
         assertThat(decisionOut.reviewer())
-                .isEqualTo(new QueryDetailResponse.ReviewerRef(reviewerId, "bob@example.com", "Bob"));
+                .isEqualTo(new QueryDetailResponse.ReviewerRef(reviewerId, "bob@example.com", "Bob",
+                        "REVIEWER"));
+        assertThat(response.reviewProgress()).isNull();
         assertThat(decisionOut.decision()).isEqualTo(DecisionType.APPROVED);
         assertThat(decisionOut.comment()).isEqualTo("lgtm");
         assertThat(decisionOut.stage()).isEqualTo(1);
@@ -523,5 +525,42 @@ class QueryDetailResponseTest {
                 QueryType.SELECT, true, 1L, null, null, null, null, null, null, false, null, 4);
 
         assertThat(estimate.estimatedBytesScanned()).isNull();
+    }
+
+    @Test
+    void fromMapsReviewProgress() {
+        var userId = UUID.randomUUID();
+        var now = Instant.parse("2026-05-01T10:00:00Z");
+        var view = new QueryDetailView(UUID.randomUUID(), UUID.randomUUID(), "Prod PG",
+                DbType.POSTGRESQL, UUID.randomUUID(), UUID.randomUUID(), "alice@example.com",
+                "Alice", "SELECT 1", QueryType.SELECT, QueryStatus.PENDING_REVIEW, null, null,
+                null, null, null, null, null, "Prod plan", 24, List.of(), null, now, now);
+        var progress = new com.bablsoft.accessflow.workflow.internal.ReviewProgress(1, 2, List.of(
+                new com.bablsoft.accessflow.workflow.internal.ReviewProgress.StageProgress(1, 1,
+                        com.bablsoft.accessflow.workflow.internal.ReviewProgress.StageState.CURRENT,
+                        List.of(
+                                new com.bablsoft.accessflow.workflow.internal.ReviewProgress
+                                        .PendingApprover(new QueryDetailView.ReviewerRef(userId,
+                                        "bob@example.com", "Bob", "ADMIN"), null),
+                                new com.bablsoft.accessflow.workflow.internal.ReviewProgress
+                                        .PendingApprover(null, "REVIEWER")))));
+
+        var response = QueryDetailResponse.from(view, null, null, List.of(), false, List.of(),
+                null, null, progress);
+
+        var out = response.reviewProgress();
+        assertThat(out.currentStage()).isEqualTo(1);
+        assertThat(out.requiredApprovals()).isEqualTo(2);
+        var stage = out.stages().get(0);
+        assertThat(stage.stage()).isEqualTo(1);
+        assertThat(stage.approvalsGranted()).isEqualTo(1);
+        assertThat(stage.state()).isEqualTo(
+                com.bablsoft.accessflow.workflow.internal.ReviewProgress.StageState.CURRENT);
+        assertThat(stage.pendingApprovers()).containsExactly(
+                new QueryDetailResponse.ReviewProgressDetail.PendingApproverDetail(
+                        new QueryDetailResponse.ReviewerRef(userId, "bob@example.com", "Bob",
+                                "ADMIN"), null),
+                new QueryDetailResponse.ReviewProgressDetail.PendingApproverDetail(null,
+                        "REVIEWER"));
     }
 }

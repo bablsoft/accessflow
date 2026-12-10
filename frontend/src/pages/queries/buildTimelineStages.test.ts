@@ -75,13 +75,14 @@ describe('buildTimelineStages — reviewer names on the Human review stage', () 
       review_decisions: [decision(alice, 'APPROVED')],
     });
     const stages = buildTimelineStages(q, false, t);
-    const review = stages.find((s) => s.label === 'Human review');
+    const review = stages.find((s) => s.label === 'queries.detail.timeline_review_label');
     expect(review).toBeDefined();
-    expect(review!.who).toBe('Alice');
+    expect(review!.who).toBe('queries.detail.timeline_approvals_count:count=1');
+    expect(review!.approvers!.map((a) => a.name)).toEqual(['Alice']);
     expect(review!.done).toBe(true);
   });
 
-  it('joins multiple approvers with a comma on an EXECUTED query, in decision order', () => {
+  it('lists every approver on an EXECUTED query, in decision order', () => {
     const alice = reviewer('r1', 'Alice', 'alice@example.com');
     const bob = reviewer('r2', 'Bob', 'bob@example.com');
     const q = makeQuery({
@@ -93,8 +94,9 @@ describe('buildTimelineStages — reviewer names on the Human review stage', () 
       ],
     });
     const stages = buildTimelineStages(q, false, t);
-    const review = stages.find((s) => s.label === 'Human review');
-    expect(review!.who).toBe('Alice, Bob');
+    const review = stages.find((s) => s.label === 'queries.detail.timeline_review_label');
+    expect(review!.who).toBe('queries.detail.timeline_approvals_count:count=2');
+    expect(review!.approvers!.map((a) => a.name)).toEqual(['Alice', 'Bob']);
   });
 
   it('falls back to email when approver has no display name', () => {
@@ -104,8 +106,8 @@ describe('buildTimelineStages — reviewer names on the Human review stage', () 
       review_decisions: [decision(carol, 'APPROVED')],
     });
     const stages = buildTimelineStages(q, false, t);
-    const review = stages.find((s) => s.label === 'Human review');
-    expect(review!.who).toBe('carol@example.com');
+    const review = stages.find((s) => s.label === 'queries.detail.timeline_review_label');
+    expect(review!.approvers![0]!.name).toBe('carol@example.com');
   });
 
   it('still shows the rejecter name on a REJECTED query (regression guard)', () => {
@@ -115,24 +117,27 @@ describe('buildTimelineStages — reviewer names on the Human review stage', () 
       review_decisions: [{ ...decision(dave, 'REJECTED'), comment: 'No way' }],
     });
     const stages = buildTimelineStages(q, false, t);
-    const rejected = stages.find((s) => s.label === 'Rejected');
+    const rejected = stages.find((s) => s.label === 'queries.detail.timeline_rejected_label');
     expect(rejected).toBeDefined();
     expect(rejected!.who).toBe('Dave');
     expect(rejected!.detail).toBe('"No way"');
+    // A lone rejection is the stage's own line; repeating it as a row would be noise.
+    expect(rejected!.approvers).toEqual([]);
   });
 
   it('emits "awaiting reviewer" on PENDING_REVIEW with no decisions', () => {
     const q = makeQuery({ status: 'PENDING_REVIEW' });
     const stages = buildTimelineStages(q, false, t);
-    const review = stages.find((s) => s.label === 'Human review');
-    expect(review!.who).toBe('awaiting reviewer');
+    const review = stages.find((s) => s.label === 'queries.detail.timeline_review_label');
+    expect(review!.who).toBe('queries.detail.timeline_awaiting_reviewer');
+    expect(review!.approvers).toEqual([]);
     expect(review!.active).toBe(true);
   });
 
   it('emits — on TIMED_OUT (done, but no approvers)', () => {
     const q = makeQuery({ status: 'TIMED_OUT' });
     const stages = buildTimelineStages(q, false, t);
-    const timed = stages.find((s) => s.label === 'Timed out');
+    const timed = stages.find((s) => s.label === 'queries.detail.timeline_timed_out');
     expect(timed!.who).toBe('—');
     expect(timed!.rejected).toBe(true);
   });
@@ -356,9 +361,9 @@ describe('buildTimelineStages — delegated decisions (#622)', () => {
       review_decisions: [decision(alice, 'APPROVED')],
     });
 
-    const review = buildTimelineStages(q, false, t).find((s) => s.label === 'Human review');
+    const review = buildTimelineStages(q, false, t).find((s) => s.label === 'queries.detail.timeline_review_label');
 
-    expect(review!.who).toBe('Alice');
+    expect(review!.approvers![0]!.name).toBe('Alice');
   });
 
   it('names both parties when a decision was taken under a delegation', () => {
@@ -373,10 +378,12 @@ describe('buildTimelineStages — delegated decisions (#622)', () => {
       ],
     });
 
-    const review = buildTimelineStages(q, false, t).find((s) => s.label === 'Human review');
+    const review = buildTimelineStages(q, false, t).find((s) => s.label === 'queries.detail.timeline_review_label');
 
     // Routed through t() so all seven locales render it — never a hardcoded English string.
-    expect(review!.who).toBe('queries.detail.timeline_on_behalf_of:actor=Bob,delegator=Alice');
+    expect(review!.approvers![0]!.name).toBe(
+      'queries.detail.timeline_on_behalf_of:actor=Bob,delegator=Alice',
+    );
   });
 
   it('names both parties on a rejection too', () => {
@@ -391,7 +398,7 @@ describe('buildTimelineStages — delegated decisions (#622)', () => {
       ],
     });
 
-    const review = buildTimelineStages(q, false, t).find((s) => s.label === 'Rejected');
+    const review = buildTimelineStages(q, false, t).find((s) => s.label === 'queries.detail.timeline_rejected_label');
 
     expect(review!.who).toBe('queries.detail.timeline_on_behalf_of:actor=Bob,delegator=Alice');
   });
@@ -408,8 +415,151 @@ describe('buildTimelineStages — delegated decisions (#622)', () => {
       ],
     });
 
-    const review = buildTimelineStages(q, false, t).find((s) => s.label === 'Human review');
+    const review = buildTimelineStages(q, false, t).find((s) => s.label === 'queries.detail.timeline_review_label');
 
-    expect(review!.who).toContain('delegator=alice@example.com');
+    expect(review!.approvers![0]!.name).toContain('delegator=alice@example.com');
+  });
+});
+
+describe('buildTimelineStages — incremental approvals while in review (#1312)', () => {
+  const find = (q: QueryDetail) =>
+    buildTimelineStages(q, false, t).find(
+      (s) => s.label === 'queries.detail.timeline_review_label',
+    )!;
+
+  it('lists the decided approver with role next to the rules still pending', () => {
+    const alice = { ...reviewer('r1', 'Alice', 'alice@example.com'), role: 'REVIEWER' };
+    const review = find(
+      makeQuery({
+        status: 'PENDING_REVIEW',
+        review_decisions: [decision(alice, 'APPROVED')],
+        review_progress: {
+          current_stage: 1,
+          required_approvals: 2,
+          stages: [
+            {
+              stage: 1,
+              approvals_granted: 1,
+              state: 'CURRENT',
+              pending_approvers: [
+                { user: { ...reviewer('r2', 'Bob', 'bob@example.com'), role: 'ADMIN' } },
+                { role: 'dba-team' },
+              ],
+            },
+          ],
+        },
+      }),
+    );
+
+    expect(review.who).toBe('queries.detail.timeline_approvals_progress:granted=1,required=2');
+    expect(review.active).toBe(true);
+    expect(review.approvers).toEqual([
+      {
+        key: 'dec-r1-APPROVED',
+        name: 'Alice',
+        role: 'enums.role.REVIEWER:defaultValue=REVIEWER',
+        status: 'enums.decision_type.APPROVED',
+        tone: 'approved',
+      },
+      {
+        key: 'pending-1-r2',
+        name: 'Bob',
+        role: 'enums.role.ADMIN:defaultValue=ADMIN',
+        status: 'queries.detail.timeline_approver_pending',
+        tone: 'pending',
+      },
+      {
+        key: 'pending-1-role-dba-team',
+        name: 'queries.detail.timeline_any_role:role=enums.role.dba-team:defaultValue=dba-team',
+        role: null,
+        status: 'queries.detail.timeline_approver_pending',
+        tone: 'pending',
+      },
+    ]);
+  });
+
+  it('reports the stage position and marks later stages as not yet open', () => {
+    const review = find(
+      makeQuery({
+        status: 'PENDING_REVIEW',
+        review_decisions: [decision(reviewer('r1', 'Alice', 'alice@example.com'), 'APPROVED')],
+        review_progress: {
+          current_stage: 20,
+          required_approvals: 1,
+          stages: [
+            { stage: 10, approvals_granted: 1, state: 'COMPLETED', pending_approvers: [] },
+            { stage: 20, approvals_granted: 0, state: 'CURRENT', pending_approvers: [{ role: 'ADMIN' }] },
+            {
+              stage: 30,
+              approvals_granted: 0,
+              state: 'UPCOMING',
+              pending_approvers: [{ user: reviewer('r9', null, 'zed@example.com') }, {}],
+            },
+          ],
+        },
+      }),
+    );
+
+    expect(review.who).toBe(
+      'queries.detail.timeline_stage_progress:granted=0,required=1,stage=2,total=3',
+    );
+    const rows = review.approvers!;
+    expect(rows.map((a) => a.status)).toEqual([
+      'enums.decision_type.APPROVED',
+      'queries.detail.timeline_approver_pending',
+      'queries.detail.timeline_approver_upcoming:stage=30',
+      'queries.detail.timeline_approver_upcoming:stage=30',
+    ]);
+    expect(rows[0]!.role).toBeNull();
+    expect(rows[2]!.name).toBe('zed@example.com');
+    expect(rows[3]!.key).toBe('pending-30-role-1');
+  });
+
+  it('marks a changes-requested and a rejected decision with their own tone', () => {
+    const alice = reviewer('r1', 'Alice', 'alice@example.com');
+    const bob = reviewer('r2', 'Bob', 'bob@example.com');
+    const pending = find(
+      makeQuery({
+        status: 'PENDING_REVIEW',
+        review_decisions: [decision(alice, 'REQUESTED_CHANGES')],
+      }),
+    );
+    expect(pending.who).toBe('queries.detail.timeline_awaiting_reviewer');
+    expect(pending.approvers![0]!.tone).toBe('changes');
+
+    const rejected = buildTimelineStages(
+      makeQuery({
+        status: 'REJECTED',
+        review_decisions: [decision(alice, 'APPROVED'), decision(bob, 'REJECTED')],
+      }),
+      false,
+      t,
+    ).find((s) => s.label === 'queries.detail.timeline_rejected_label')!;
+    expect(rejected.approvers!.map((a) => a.tone)).toEqual(['approved', 'rejected']);
+  });
+
+  it('falls back to "awaiting reviewer" for progress without stages or a stale current stage', () => {
+    expect(
+      find(
+        makeQuery({
+          status: 'PENDING_REVIEW',
+          review_progress: { current_stage: 1, required_approvals: 1, stages: [] },
+        }),
+      ).who,
+    ).toBe('queries.detail.timeline_awaiting_reviewer');
+    expect(
+      find(
+        makeQuery({
+          status: 'PENDING_REVIEW',
+          review_progress: {
+            current_stage: 9,
+            required_approvals: 2,
+            stages: [
+              { stage: 1, approvals_granted: 2, state: 'COMPLETED', pending_approvers: [] },
+            ],
+          },
+        }),
+      ).who,
+    ).toBe('queries.detail.timeline_approvals_progress:granted=0,required=2');
   });
 });

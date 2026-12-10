@@ -17,6 +17,7 @@ import com.bablsoft.accessflow.workflow.api.DecisionHookFailure;
 import com.bablsoft.accessflow.workflow.api.DecisionHookOutcome;
 import com.bablsoft.accessflow.workflow.api.RoutingAction;
 import com.bablsoft.accessflow.workflow.api.RoutingDecisionSource;
+import com.bablsoft.accessflow.workflow.internal.ReviewProgress;
 import com.bablsoft.accessflow.workflow.internal.hook.DecisionHookResultView;
 import com.bablsoft.accessflow.workflow.internal.routing.MatchedRoutingPolicyView;
 
@@ -54,6 +55,8 @@ public record QueryDetailResponse(
         MatchedPolicyDetail matchedPolicy,
         ApprovedByGrantDetail approvedByGrant,
         List<ReviewDecisionDetail> reviewDecisions,
+        /** Approval progress while the query is in review (#1312); null otherwise. */
+        ReviewProgressDetail reviewProgress,
         List<LinkedTicketDetail> linkedTickets,
         List<SqlReviewFindingDetail> sqlReviewFindings,
         Instant scheduledFor,
@@ -140,6 +143,18 @@ public record QueryDetailResponse(
                                            List<SqlReviewFindingDetail> sqlReviewFindings,
                                            String effectiveSql,
                                            DecisionHookResultView decisionHook) {
+        return from(view, matched, grant, tickets, includeApprovalPrediction, sqlReviewFindings,
+                effectiveSql, decisionHook, null);
+    }
+
+    /** @param reviewProgress approval progress of a query in review (#1312), or null */
+    public static QueryDetailResponse from(QueryDetailView view, MatchedRoutingPolicyView matched,
+                                           AccessGrantView grant, List<QueryTicketView> tickets,
+                                           boolean includeApprovalPrediction,
+                                           List<SqlReviewFindingDetail> sqlReviewFindings,
+                                           String effectiveSql,
+                                           DecisionHookResultView decisionHook,
+                                           ReviewProgress reviewProgress) {
         return new QueryDetailResponse(
                 view.id(),
                 new QueryListItem.DatasourceRef(view.datasourceId(), view.datasourceName()),
@@ -167,6 +182,7 @@ public record QueryDetailResponse(
                 MatchedPolicyDetail.from(matched),
                 ApprovedByGrantDetail.from(view.approvedByGrantId(), grant),
                 view.reviewDecisions().stream().map(ReviewDecisionDetail::from).toList(),
+                ReviewProgressDetail.from(reviewProgress),
                 tickets == null
                         ? List.of()
                         : tickets.stream().map(LinkedTicketDetail::from).toList(),
@@ -413,25 +429,62 @@ public record QueryDetailResponse(
         static ReviewDecisionDetail from(QueryDetailView.ReviewDecisionView src) {
             return new ReviewDecisionDetail(
                     src.id(),
-                    new ReviewerRef(
-                            src.reviewer().id(),
-                            src.reviewer().email(),
-                            src.reviewer().displayName()),
+                    ReviewerRef.from(src.reviewer()),
                     src.decision(),
                     src.comment(),
                     src.stage(),
                     src.decidedAt(),
-                    src.onBehalfOf() == null ? null : new ReviewerRef(
-                            src.onBehalfOf().id(),
-                            src.onBehalfOf().email(),
-                            src.onBehalfOf().displayName()));
+                    ReviewerRef.from(src.onBehalfOf()));
         }
     }
 
+    /** {@code role} is the user's current role name (#1312), not the role held when deciding. */
     public record ReviewerRef(
             UUID id,
             String email,
-            String displayName) {
+            String displayName,
+            String role) {
+
+        static ReviewerRef from(QueryDetailView.ReviewerRef src) {
+            return src == null ? null
+                    : new ReviewerRef(src.id(), src.email(), src.displayName(), src.roleName());
+        }
+    }
+
+    /**
+     * Where a query in review stands (#1312): approvals collected per stage and who is still
+     * expected to decide. Advisory — eligibility is decided by the review service alone.
+     */
+    public record ReviewProgressDetail(
+            int currentStage,
+            int requiredApprovals,
+            List<StageDetail> stages) {
+
+        static ReviewProgressDetail from(ReviewProgress src) {
+            return src == null ? null : new ReviewProgressDetail(src.currentStage(),
+                    src.requiredApprovals(),
+                    src.stages().stream().map(StageDetail::from).toList());
+        }
+
+        public record StageDetail(
+                int stage,
+                int approvalsGranted,
+                ReviewProgress.StageState state,
+                List<PendingApproverDetail> pendingApprovers) {
+
+            static StageDetail from(ReviewProgress.StageProgress src) {
+                return new StageDetail(src.stage(), src.approvalsGranted(), src.state(),
+                        src.pendingApprovers().stream().map(PendingApproverDetail::from).toList());
+            }
+        }
+
+        /** A named approver ({@code user}) or any holder of a role ({@code role}); one is null. */
+        public record PendingApproverDetail(ReviewerRef user, String role) {
+
+            static PendingApproverDetail from(ReviewProgress.PendingApprover src) {
+                return new PendingApproverDetail(ReviewerRef.from(src.user()), src.role());
+            }
+        }
     }
 
     public record OnBehalfOfRef(UUID id, String email) {

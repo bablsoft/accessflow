@@ -3,6 +3,24 @@ import { timeAgo } from '@/utils/dateFormat';
 import { riskColor } from '@/utils/riskColors';
 import type { RiskLevel } from '@/types/api';
 
+export type TimelineApproverTone = 'approved' | 'rejected' | 'changes' | 'pending';
+
+/** One approver row under a stage: "Name (Role) — Status". */
+export interface TimelineApprover {
+  key: string;
+  name: string;
+  role?: string | null;
+  status: string;
+  tone: TimelineApproverTone;
+}
+
+const APPROVER_TONE_COLOR: Record<TimelineApproverTone, string> = {
+  approved: 'var(--risk-low)',
+  rejected: 'var(--risk-crit)',
+  changes: 'var(--risk-med)',
+  pending: 'var(--fg-muted)',
+};
+
 export interface TimelineStage {
   label: string;
   who: string;
@@ -15,6 +33,7 @@ export interface TimelineStage {
   skipped?: boolean;
   detail?: string | null;
   riskLevel?: RiskLevel | null;
+  approvers?: TimelineApprover[];
 }
 
 export function ApprovalTimeline({ stages }: { stages: TimelineStage[] }) {
@@ -94,6 +113,23 @@ export function ApprovalTimeline({ stages }: { stages: TimelineStage[] }) {
                 >
                   {s.detail}
                 </div>
+              )}
+              {s.approvers && s.approvers.length > 0 && (
+                <ul
+                  className="af-timeline-approvers u-text-xs u-mt-1"
+                  style={{ listStyle: 'none', margin: 0, padding: 0 }}
+                >
+                  {s.approvers.map((a) => (
+                    <li key={a.key} data-tone={a.tone} style={{ marginTop: 2 }}>
+                      <span>{a.name}</span>
+                      {a.role && <span className="muted"> ({a.role})</span>}
+                      <span className="muted"> — </span>
+                      <span className="u-fw-600" style={{ color: APPROVER_TONE_COLOR[a.tone] }}>
+                        {a.status}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
               )}
             </div>
           );

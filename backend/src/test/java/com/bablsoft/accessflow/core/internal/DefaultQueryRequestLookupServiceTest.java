@@ -5,6 +5,7 @@ import com.bablsoft.accessflow.core.api.DbType;
 import com.bablsoft.accessflow.core.api.DecisionType;
 import com.bablsoft.accessflow.core.api.QueryListFilter;
 import com.bablsoft.accessflow.core.api.QueryStatus;
+import com.bablsoft.accessflow.core.api.UserRoleType;
 import com.bablsoft.accessflow.core.api.QueryType;
 import com.bablsoft.accessflow.core.api.RiskLevel;
 import com.bablsoft.accessflow.core.internal.persistence.entity.AiAnalysisEntity;
@@ -493,6 +494,7 @@ class DefaultQueryRequestLookupServiceTest {
         assertThat(first.reviewer().id()).isEqualTo(reviewer1.getId());
         assertThat(first.reviewer().email()).isEqualTo("first@example.com");
         assertThat(first.reviewer().displayName()).isEqualTo("First Reviewer");
+        assertThat(first.reviewer().roleName()).isEqualTo("REVIEWER");
         assertThat(first.decision()).isEqualTo(DecisionType.REQUESTED_CHANGES);
         assertThat(first.comment()).isEqualTo("needs LIMIT");
         assertThat(first.stage()).isEqualTo(1);
@@ -510,6 +512,7 @@ class DefaultQueryRequestLookupServiceTest {
         user.setId(UUID.randomUUID());
         user.setEmail(email);
         user.setDisplayName(displayName);
+        user.setRole(UserRoleType.REVIEWER);
         return user;
     }
 

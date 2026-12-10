@@ -19,6 +19,35 @@ describe('ApprovalTimeline', () => {
     expect(getByText('alice')).toBeInTheDocument();
   });
 
+  it('renders approver rows as "Name (Role) — Status", toned by decision', () => {
+    const stages: TimelineStage[] = [
+      {
+        label: 'Human review',
+        who: '1 of 2 approvals',
+        active: true,
+        approvers: [
+          { key: 'a', name: 'Alice', role: 'Reviewer', status: 'Approved', tone: 'approved' },
+          { key: 'b', name: 'Any Admin', status: 'Pending', tone: 'pending' },
+        ],
+      },
+    ];
+    const { container, getByText, queryByText } = render(<ApprovalTimeline stages={stages} />);
+    const rows = container.querySelectorAll('.af-timeline-approvers li');
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveTextContent('Alice (Reviewer) — Approved');
+    expect(rows[1]).toHaveTextContent('Any Admin — Pending');
+    expect(getByText('Approved').getAttribute('style')).toContain('--risk-low');
+    expect(getByText('Pending').getAttribute('style')).toContain('--fg-muted');
+    expect(queryByText('()')).toBeNull();
+  });
+
+  it('renders no approver list for a stage without approvers', () => {
+    const { container } = render(
+      <ApprovalTimeline stages={[{ label: 'Execute', who: '—', approvers: [] }]} />,
+    );
+    expect(container.querySelector('.af-timeline-approvers')).toBeNull();
+  });
+
   it('uses risk-low color for the dot of a done stage with LOW riskLevel', () => {
     const stages: TimelineStage[] = [
       { label: 'AI analysis', who: 'anthropic', done: true, riskLevel: 'LOW' },

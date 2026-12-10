@@ -390,7 +390,7 @@ class DefaultQueryRequestLookupService implements QueryRequestLookupService {
         }
         return userRepository.findAllById(ids).stream()
                 .collect(Collectors.toMap(UserEntity::getId, user -> new QueryDetailView.ReviewerRef(
-                        user.getId(), user.getEmail(), user.getDisplayName())));
+                        user.getId(), user.getEmail(), user.getDisplayName(), user.roleName())));
     }
 
     private static QueryDetailView.ReviewDecisionView toReviewDecisionView(
@@ -401,7 +401,8 @@ class DefaultQueryRequestLookupService implements QueryRequestLookupService {
                 new QueryDetailView.ReviewerRef(
                         reviewer.getId(),
                         reviewer.getEmail(),
-                        reviewer.getDisplayName()),
+                        reviewer.getDisplayName(),
+                        reviewer.roleName()),
                 entity.getDecision(),
                 entity.getComment(),
                 entity.getStage(),

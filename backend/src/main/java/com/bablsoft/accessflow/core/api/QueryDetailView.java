@@ -267,9 +267,19 @@ public record QueryDetailView(
         }
     }
 
+    /**
+     * {@code roleName} is the user's role <em>now</em> — a system role name or a custom role's
+     * name. {@code review_decisions} records no role, so this is not the role held when deciding.
+     */
     public record ReviewerRef(
             UUID id,
             String email,
-            String displayName) {
+            String displayName,
+            String roleName) {
+
+        /** Convenience constructor for callers that carry no role. */
+        public ReviewerRef(UUID id, String email, String displayName) {
+            this(id, email, displayName, null);
+        }
     }
 }

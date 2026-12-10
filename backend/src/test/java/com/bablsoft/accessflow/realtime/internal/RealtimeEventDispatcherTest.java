@@ -310,6 +310,42 @@ class RealtimeEventDispatcherTest {
     }
 
     @Test
+    void onReviewDecisionMadeAlsoReachesPlanReviewersOfEveryStage() {
+        var laterStageReviewer = UUID.randomUUID();
+        var roleMember = UUID.randomUUID();
+        var inactive = UUID.randomUUID();
+        when(queryRequestLookupService.findById(queryId)).thenReturn(Optional.of(snapshot()));
+        when(reviewPlanLookupService.findForDatasource(datasourceId)).thenReturn(Optional.of(
+                new ReviewPlanSnapshot(UUID.randomUUID(), organizationId, true, true, 1, false, 2,
+                        List.of(new ApproverRule(reviewerId, null, 1),
+                                new ApproverRule(inactive, null, 1),
+                                new ApproverRule(laterStageReviewer, null, 2),
+                                new ApproverRule(null, "ADMIN", 2)),
+                        List.of())));
+        when(userQueryService.findById(reviewerId))
+                .thenReturn(Optional.of(activeUser(reviewerId, "rev@example.com")));
+        when(userQueryService.findById(laterStageReviewer))
+                .thenReturn(Optional.of(activeUser(laterStageReviewer, "late@example.com")));
+        when(userQueryService.findById(inactive)).thenReturn(Optional.of(
+                new UserView(inactive, "gone@example.com", "Gone", UserRoleType.REVIEWER,
+                        organizationId, false, AuthProviderType.LOCAL, null, Instant.now(), null,
+                        false, Instant.now())));
+        when(userQueryService.findByOrganizationAndRoleName(organizationId, "ADMIN"))
+                .thenReturn(List.of(activeUser(roleMember, "admin@example.com"),
+                        activeUser(submitterId, "sub@example.com")));
+
+        dispatcher.onReviewDecisionMade(new ReviewDecisionMadeEvent(queryId, submitterId,
+                reviewerId, DecisionType.APPROVED, null));
+
+        for (var recipient : List.of(submitterId, reviewerId, laterStageReviewer, roleMember)) {
+            verify(sessionRegistry).sendToUser(org.mockito.ArgumentMatchers.eq(recipient),
+                    org.mockito.ArgumentMatchers.contains("review.decision_made"));
+        }
+        verify(sessionRegistry, never()).sendToUser(org.mockito.ArgumentMatchers.eq(inactive),
+                org.mockito.ArgumentMatchers.anyString());
+    }
+
+    @Test
     void onReviewDecisionMadeRendersNullCommentAsJsonNull() throws Exception {
         var event = new ReviewDecisionMadeEvent(queryId, submitterId, reviewerId,
                 DecisionType.REQUESTED_CHANGES, null);

@@ -264,9 +264,9 @@ class RealtimeEventDispatcher {
                 data.putNull("probability");
             }
             var envelope = serialize("query.prediction_complete", data);
-            // eligibleReviewersForLowestStage already excludes the submitter, which is exactly the
-            // recipient set we want here — no explicit add.
-            for (var userId : eligibleReviewersForLowestStage(snapshot)) {
+            // planReviewers already excludes the submitter, which is exactly the recipient set we
+            // want here — no explicit add.
+            for (var userId : planReviewers(snapshot, true)) {
                 sessionRegistry.sendToUser(userId, envelope);
             }
         });
@@ -303,7 +303,7 @@ class RealtimeEventDispatcher {
                 data.putNull("datasource");
             }
             var envelope = serialize("review.new_request", data);
-            for (var reviewerId : eligibleReviewersForLowestStage(snapshot)) {
+            for (var reviewerId : planReviewers(snapshot, true)) {
                 sessionRegistry.sendToUser(reviewerId, envelope);
             }
         });
@@ -350,7 +350,17 @@ class RealtimeEventDispatcher {
             } else {
                 data.putNull("comment");
             }
-            sendTo(event.submitterId(), "review.decision_made", data);
+            var envelope = serialize("review.decision_made", data);
+            // Beyond the submitter, every reviewer the plan names at any stage (#1312): an open
+            // detail page shows each approval as it lands, and a stage advance — which publishes
+            // no event of its own — still reaches the next stage's reviewers.
+            Set<UUID> recipients = new LinkedHashSet<>();
+            recipients.add(event.submitterId());
+            queryRequestLookupService.findById(event.queryRequestId())
+                    .ifPresent(snapshot -> recipients.addAll(planReviewers(snapshot, false)));
+            for (var userId : recipients) {
+                sessionRegistry.sendToUser(userId, envelope);
+            }
         });
     }
 
@@ -458,7 +468,8 @@ class RealtimeEventDispatcher {
         return envelope.toString();
     }
 
-    private Set<UUID> eligibleReviewersForLowestStage(QueryRequestSnapshot snapshot) {
+    /** Active, non-submitter users the plan names — at its lowest stage only, or at every one. */
+    private Set<UUID> planReviewers(QueryRequestSnapshot snapshot, boolean lowestStageOnly) {
         var plan = reviewPlanLookupService.findForDatasource(snapshot.datasourceId()).orElse(null);
         if (plan == null || plan.approvers() == null || plan.approvers().isEmpty()) {
             return Set.of();
@@ -469,7 +480,7 @@ class RealtimeEventDispatcher {
                 .orElse(0);
         Set<UUID> reviewers = new LinkedHashSet<>();
         for (ApproverRule rule : plan.approvers()) {
-            if (rule.stage() != lowestStage) {
+            if (lowestStageOnly && rule.stage() != lowestStage) {
                 continue;
             }
             if (rule.userId() != null) {
