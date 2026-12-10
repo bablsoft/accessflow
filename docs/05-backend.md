@@ -3520,12 +3520,18 @@ notifications dispatchers). Outbound host/timeouts come from `accessflow.langfus
 - **Tracing.** `AiAnalyzerStrategyHolder` wraps every built delegate in a `TracingAiAnalyzerStrategy`
   decorator, so both the editor-preview and submitted-query paths are covered. After each
   `analyze(...)` the decorator fires `LangfuseTracer.trace(...)` (on success and failure). The tracer
-  resolves the org config on the calling thread (cheap, cached) to skip disabled orgs, then posts a
-  batched `trace-create` + `GENERATION` observation to `POST {host}/api/public/ingestion` on a
-  dedicated virtual-thread executor. It is **best-effort and non-blocking**: any failure (or a
-  disabled org) is logged and swallowed — analysis is never affected. The trace input is the SQL +
-  db-type + schema-context; the output is the structured `AiAnalysisResult` (model, provider, token
-  usage, latency in `usageDetails`).
+  resolves the org config on the calling thread (cheap, cached) to skip disabled orgs, then posts one
+  OTLP/JSON span of observation type `generation` to `POST {host}/api/public/otel/v1/traces` (with
+  `x-langfuse-ingestion-version: 4`) on a dedicated virtual-thread executor. Langfuse removed
+  trace and observation events from the legacy `/api/public/ingestion` endpoint (Cloud:
+  2026-11-16; self-hosted v4), so that endpoint must not come back; the OTLP endpoint needs
+  self-hosted Langfuse ≥ 3.22.0. It is **best-effort and non-blocking**: any failure is logged at
+  `WARN` and swallowed (a disabled org is skipped silently) — analysis is never affected. A 2xx
+  answer is not trusted on its own: `LangfuseClient` reads the OTLP `partialSuccess` body and
+  treats rejected spans as a failure, so a dropped trace always leaves a log line. The span input
+  is the SQL + db-type + schema-context; the output is the structured `AiAnalysisResult`, with
+  model and token usage in `langfuse.observation.*` attributes and org / `ai_config` / provider in
+  `langfuse.trace.metadata.*`.
 - **Prompt management.** Strategies resolve their template at call time via a `SystemPromptSource`.
   When an `ai_config` row sets `langfuse_prompt_name`, the holder builds a source that asks
   `LangfusePromptProvider` first (`GET {host}/api/public/v2/prompts/{name}?label={label}`), falling

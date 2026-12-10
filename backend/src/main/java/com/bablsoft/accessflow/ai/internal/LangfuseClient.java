@@ -8,6 +8,8 @@ import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.util.UriComponentsBuilder;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import java.net.URI;
@@ -24,6 +26,10 @@ import java.util.Optional;
 class LangfuseClient {
 
     private static final Logger log = LoggerFactory.getLogger(LangfuseClient.class);
+    private static final String OTLP_TRACES_PATH = "api/public/otel/v1/traces";
+    /** Selects Langfuse's real-time v4 ingestion path; without it traces lag by minutes. */
+    private static final String INGESTION_VERSION_HEADER = "x-langfuse-ingestion-version";
+    private static final String INGESTION_VERSION = "4";
 
     private final RestClient restClient;
     private final ObjectMapper objectMapper;
@@ -33,17 +39,41 @@ class LangfuseClient {
         this.objectMapper = objectMapper;
     }
 
-    /** POSTs a batched ingestion payload (traces + observations). Throws on transport / HTTP errors. */
+    /**
+     * POSTs an OTLP/JSON trace payload. Throws on transport / HTTP errors and when Langfuse answers
+     * 2xx but reports rejected spans, so a dropped trace is never silent.
+     */
     void ingest(ResolvedLangfuseConfig config, Object body) {
-        var uri = resolve(config, "api/public/ingestion");
+        var uri = resolve(config, OTLP_TRACES_PATH);
         var json = objectMapper.writeValueAsString(body);
-        restClient.post()
+        var response = restClient.post()
                 .uri(uri)
                 .header(HttpHeaders.AUTHORIZATION, basicAuth(config))
+                .header(INGESTION_VERSION_HEADER, INGESTION_VERSION)
                 .contentType(MediaType.APPLICATION_JSON)
+                .accept(MediaType.APPLICATION_JSON)
                 .body(json)
                 .retrieve()
-                .toBodilessEntity();
+                .body(String.class);
+        rejectPartialSuccess(response);
+    }
+
+    private void rejectPartialSuccess(String response) {
+        if (response == null || response.isBlank()) {
+            return;
+        }
+        JsonNode partial;
+        try {
+            partial = objectMapper.readTree(response).path("partialSuccess");
+        } catch (JacksonException e) {
+            log.debug("Langfuse OTLP response was not JSON; treating as accepted");
+            return;
+        }
+        var rejected = partial.path("rejectedSpans").asLong(0L);
+        if (rejected > 0) {
+            throw new LangfuseIngestionException("Langfuse rejected " + rejected + " span(s): "
+                    + partial.path("errorMessage").asString(""));
+        }
     }
 
     /**

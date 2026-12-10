@@ -13,6 +13,7 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.content;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
@@ -36,16 +37,54 @@ class LangfuseClientTest {
         client = new LangfuseClient(builder.build(), JsonMapper.builder().build());
     }
 
+    private static final String OTLP_URL = "https://lf.example.com/api/public/otel/v1/traces";
+
     @Test
-    void ingestPostsWithBasicAuth() {
-        server.expect(requestTo("https://lf.example.com/api/public/ingestion"))
+    void ingestPostsOtlpJsonWithBasicAuthAndV4Header() {
+        server.expect(requestTo(OTLP_URL))
                 .andExpect(method(org.springframework.http.HttpMethod.POST))
                 .andExpect(header("Authorization", BASIC_AUTH))
-                .andRespond(withSuccess());
+                .andExpect(header("x-langfuse-ingestion-version", "4"))
+                .andExpect(content().json("{\"resourceSpans\":[]}"))
+                .andRespond(withSuccess("{}", MediaType.APPLICATION_JSON));
 
-        client.ingest(CONFIG, Map.of("batch", java.util.List.of()));
+        client.ingest(CONFIG, Map.of("resourceSpans", java.util.List.of()));
 
         server.verify();
+    }
+
+    @Test
+    void ingestAcceptsEmptyAndNonJsonBodies() {
+        server.expect(requestTo(OTLP_URL)).andRespond(withSuccess());
+        server.expect(requestTo(OTLP_URL)).andRespond(withSuccess("OK", MediaType.TEXT_PLAIN));
+        server.expect(requestTo(OTLP_URL)).andRespond(withSuccess(
+                "{\"partialSuccess\":{\"rejectedSpans\":0}}", MediaType.APPLICATION_JSON));
+
+        client.ingest(CONFIG, Map.of());
+        client.ingest(CONFIG, Map.of());
+        client.ingest(CONFIG, Map.of());
+
+        server.verify();
+    }
+
+    @Test
+    void ingestThrowsWhenSpansRejected() {
+        server.expect(requestTo(OTLP_URL)).andRespond(withSuccess(
+                "{\"partialSuccess\":{\"rejectedSpans\":\"1\",\"errorMessage\":\"bad span\"}}",
+                MediaType.APPLICATION_JSON));
+
+        assertThatThrownBy(() -> client.ingest(CONFIG, Map.of()))
+                .isInstanceOf(LangfuseIngestionException.class)
+                .hasMessageContaining("1 span(s)")
+                .hasMessageContaining("bad span");
+    }
+
+    @Test
+    void ingestThrowsOnUnauthorized() {
+        server.expect(requestTo(OTLP_URL))
+                .andRespond(withStatus(org.springframework.http.HttpStatus.UNAUTHORIZED));
+
+        assertThatThrownBy(() -> client.ingest(CONFIG, Map.of())).isInstanceOf(RuntimeException.class);
     }
 
     @Test

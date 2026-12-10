@@ -4,7 +4,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.ObjectMapper;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -13,7 +15,8 @@ import java.util.UUID;
 import java.util.concurrent.Executor;
 
 /**
- * Posts analysis traces to the Langfuse ingestion API on a virtual-thread executor. Resolves the
+ * Posts analysis traces to the Langfuse OTLP endpoint on a virtual-thread executor — one trace per
+ * analysis, carried by a single root span of observation type {@code generation}. Resolves the
  * org's credentials (cheap, cached) on the calling thread to skip disabled orgs without spawning a
  * task; everything else — JSON assembly and the HTTP call — runs off the request thread and any
  * failure is logged and swallowed.
@@ -23,16 +26,25 @@ class DefaultLangfuseTracer implements LangfuseTracer {
 
     private static final Logger log = LoggerFactory.getLogger(DefaultLangfuseTracer.class);
     private static final String TRACE_NAME = "sql-analysis";
+    private static final String SERVICE_NAME = "accessflow";
+    private static final String SCOPE_NAME = "accessflow.langfuse";
+    private static final int SPAN_KIND_CLIENT = 3;
+    private static final int STATUS_CODE_ERROR = 2;
+    private static final int SPAN_ID_LENGTH = 16;
+    private static final long NANOS_PER_SECOND = 1_000_000_000L;
 
     private final LangfuseConfigResolver configResolver;
     private final LangfuseClient client;
     private final Executor executor;
+    private final ObjectMapper objectMapper;
 
     DefaultLangfuseTracer(LangfuseConfigResolver configResolver, LangfuseClient client,
-                          @Qualifier("langfuseTracingExecutor") Executor executor) {
+                          @Qualifier("langfuseTracingExecutor") Executor executor,
+                          ObjectMapper objectMapper) {
         this.configResolver = configResolver;
         this.client = client;
         this.executor = executor;
+        this.objectMapper = objectMapper;
     }
 
     @Override
@@ -46,62 +58,88 @@ class DefaultLangfuseTracer implements LangfuseTracer {
 
     private void post(ResolvedLangfuseConfig config, LangfuseTraceContext context) {
         try {
-            client.ingest(config, buildBatch(context));
+            client.ingest(config, buildPayload(context));
         } catch (RuntimeException e) {
             log.warn("Langfuse trace ingestion failed for org={} ai_config={}: {}",
                     context.organizationId(), context.aiConfigId(), e.getMessage());
         }
     }
 
-    private static Map<String, Object> buildBatch(LangfuseTraceContext ctx) {
-        var traceId = UUID.randomUUID().toString();
-        var input = input(ctx);
+    private Map<String, Object> buildPayload(LangfuseTraceContext ctx) {
+        var attributes = new ArrayList<Map<String, Object>>();
+        attributes.add(attribute("langfuse.observation.type", "generation"));
+        attributes.add(attribute("langfuse.trace.name", TRACE_NAME));
+        attributes.add(arrayAttribute("langfuse.trace.tags", List.of("accessflow", TRACE_NAME)));
+        addIfPresent(attributes, "langfuse.observation.model.name", model(ctx));
+        addIfPresent(attributes, "gen_ai.request.model", model(ctx));
+        attributes.add(attribute("langfuse.observation.input", json(input(ctx))));
         var output = output(ctx);
-        var metadata = metadata(ctx);
-
-        var traceBody = new LinkedHashMap<String, Object>();
-        traceBody.put("id", traceId);
-        traceBody.put("name", TRACE_NAME);
-        traceBody.put("timestamp", ctx.startTime().toString());
-        traceBody.put("input", input);
-        traceBody.put("output", output);
-        traceBody.put("metadata", metadata);
-        traceBody.put("tags", List.of("accessflow", TRACE_NAME));
-
-        var generationBody = new LinkedHashMap<String, Object>();
-        generationBody.put("id", UUID.randomUUID().toString());
-        generationBody.put("traceId", traceId);
-        generationBody.put("type", "GENERATION");
-        generationBody.put("name", TRACE_NAME);
-        generationBody.put("startTime", ctx.startTime().toString());
-        generationBody.put("endTime", ctx.endTime().toString());
-        generationBody.put("model", model(ctx));
-        generationBody.put("input", input);
-        generationBody.put("output", output);
-        generationBody.put("metadata", metadata);
-        usageDetails(ctx).ifPresent(usage -> generationBody.put("usageDetails", usage));
-        if (ctx.errorMessage() != null) {
-            generationBody.put("level", "ERROR");
-            generationBody.put("statusMessage", ctx.errorMessage());
-        } else {
-            generationBody.put("level", "DEFAULT");
+        if (output != null) {
+            attributes.add(attribute("langfuse.observation.output", json(output)));
         }
+        usageDetails(ctx).ifPresent(usage ->
+                attributes.add(attribute("langfuse.observation.usage_details", json(usage))));
+        metadata(ctx).forEach((key, value) -> {
+            if (value != null) {
+                attributes.add(attribute("langfuse.trace.metadata." + key, value.toString()));
+            }
+        });
 
-        var batch = new ArrayList<Map<String, Object>>(2);
-        batch.add(event("trace-create", ctx.startTime().toString(), traceBody));
-        batch.add(event("generation-create", ctx.endTime().toString(), generationBody));
+        var span = new LinkedHashMap<String, Object>();
+        span.put("traceId", hex(UUID.randomUUID()));
+        span.put("spanId", hex(UUID.randomUUID()).substring(0, SPAN_ID_LENGTH));
+        span.put("name", TRACE_NAME);
+        span.put("kind", SPAN_KIND_CLIENT);
+        span.put("startTimeUnixNano", unixNano(ctx.startTime()));
+        span.put("endTimeUnixNano", unixNano(ctx.endTime()));
+        if (ctx.errorMessage() != null) {
+            attributes.add(attribute("langfuse.observation.level", "ERROR"));
+            attributes.add(attribute("langfuse.observation.status_message", ctx.errorMessage()));
+            span.put("status", Map.of("code", STATUS_CODE_ERROR, "message", ctx.errorMessage()));
+        } else {
+            attributes.add(attribute("langfuse.observation.level", "DEFAULT"));
+        }
+        span.put("attributes", attributes);
+
+        var scopeSpans = new LinkedHashMap<String, Object>();
+        scopeSpans.put("scope", Map.of("name", SCOPE_NAME));
+        scopeSpans.put("spans", List.of(span));
+        var resourceSpans = new LinkedHashMap<String, Object>();
+        resourceSpans.put("resource",
+                Map.of("attributes", List.of(attribute("service.name", SERVICE_NAME))));
+        resourceSpans.put("scopeSpans", List.of(scopeSpans));
         var root = new LinkedHashMap<String, Object>();
-        root.put("batch", batch);
+        root.put("resourceSpans", List.of(resourceSpans));
         return root;
     }
 
-    private static Map<String, Object> event(String type, String timestamp, Map<String, Object> body) {
-        var event = new LinkedHashMap<String, Object>();
-        event.put("id", UUID.randomUUID().toString());
-        event.put("type", type);
-        event.put("timestamp", timestamp);
-        event.put("body", body);
-        return event;
+    private static Map<String, Object> attribute(String key, String value) {
+        return Map.of("key", key, "value", Map.of("stringValue", value));
+    }
+
+    private static Map<String, Object> arrayAttribute(String key, List<String> values) {
+        var items = values.stream().map(v -> Map.of("stringValue", v)).toList();
+        return Map.of("key", key, "value", Map.of("arrayValue", Map.of("values", items)));
+    }
+
+    private static void addIfPresent(List<Map<String, Object>> attributes, String key, String value) {
+        if (value != null && !value.isBlank()) {
+            attributes.add(attribute(key, value));
+        }
+    }
+
+    private String json(Object value) {
+        return objectMapper.writeValueAsString(value);
+    }
+
+    private static String hex(UUID value) {
+        return value.toString().replace("-", "");
+    }
+
+    /** OTLP/JSON carries 64-bit nanosecond timestamps as decimal strings. */
+    private static String unixNano(Instant instant) {
+        return Long.toString(Math.addExact(
+                Math.multiplyExact(instant.getEpochSecond(), NANOS_PER_SECOND), instant.getNano()));
     }
 
     private static Map<String, Object> input(LangfuseTraceContext ctx) {
