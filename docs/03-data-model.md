@@ -2320,7 +2320,7 @@ Unique constraint: `(organization_id, provider)`. Partial index on `(organizatio
 
 ## langfuse_config
 
-Per-organization [Langfuse](https://langfuse.com) integration settings — one row per organization (singleton, like `saml_config`). Drives both LLM-call **tracing** (the analyzer posts a trace per AI analysis to the Langfuse ingestion API) and **prompt management** (analyzer prompts fetched at render time per `ai_config.langfuse_prompt_name`). The decrypted credentials are cached per org and evicted on update. See [docs/05-backend.md → "Langfuse integration"](05-backend.md#langfuse-integration).
+Per-organization [Langfuse](https://langfuse.com) integration settings — one row per organization (singleton, like `saml_config`). Drives both LLM-call **tracing** (the analyzer posts a trace per AI analysis to the Langfuse OTLP endpoint) and **prompt management** (analyzer prompts fetched at render time per `ai_config.langfuse_prompt_name`). The decrypted credentials are cached per org and evicted on update. See [docs/05-backend.md → "Langfuse integration"](05-backend.md#langfuse-integration).
 
 | Column | Type / Notes |
 |--------|-------------|
