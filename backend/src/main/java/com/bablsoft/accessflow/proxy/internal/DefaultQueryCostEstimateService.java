@@ -172,8 +172,9 @@ class DefaultQueryCostEstimateService implements QueryCostEstimateService {
      * Relational write plans wrap the access path in a modify node (e.g. PostgreSQL's
      * {@code ModifyTable} with {@code Plan Rows: 0}) — the scan type and row estimate a reviewer
      * or routing policy cares about live in its first child, so descend one level for writes.
-     * Where that child is a structural step with no table of its own (a MySQL
-     * {@code ordering_operation} — #1341), the first table access beneath it is the access path.
+     * Where that child is a purely structural step — no table and no row figure of its own, as a
+     * MySQL {@code ordering_operation} or {@code nested_loop} (#1341) — the first table access
+     * beneath it is the access path. A PostgreSQL join has a row figure and stays the access node.
      */
     private static QueryPlanNode accessNode(QueryPlanNode root, QueryType queryType) {
         if (root == null) {
@@ -182,7 +183,8 @@ class DefaultQueryCostEstimateService implements QueryCostEstimateService {
         if ((queryType == QueryType.UPDATE || queryType == QueryType.DELETE
                 || queryType == QueryType.INSERT) && !root.children().isEmpty()) {
             var first = root.children().get(0);
-            var access = first.target() != null ? first : firstTableAccess(first);
+            var structural = first.target() == null && first.estimatedRows() == null;
+            var access = structural ? firstTableAccess(first) : first;
             return access != null ? access : first;
         }
         return root;

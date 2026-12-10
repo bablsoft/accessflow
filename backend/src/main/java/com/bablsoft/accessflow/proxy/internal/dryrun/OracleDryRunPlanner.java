@@ -5,6 +5,7 @@ import com.bablsoft.accessflow.core.api.QueryDryRunResult;
 import com.bablsoft.accessflow.core.api.QueryPlanNode;
 import org.springframework.stereotype.Component;
 
+import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -31,7 +32,7 @@ class OracleDryRunPlanner implements DryRunPlanner {
     private static final List<String> ATTRIBUTE_COLUMNS = List.of(
             "object_owner", "object_type", "optimizer", "bytes", "cpu_cost", "io_cost",
             "temp_space", "time", "partition_start", "partition_stop", "partition_id",
-            "distribution", "depth", "position");
+            "distribution");
 
     @Override
     public Set<DbType> supportedTypes() {
@@ -66,15 +67,30 @@ class OracleDryRunPlanner implements DryRunPlanner {
         }
     }
 
-    private QueryPlanNode readPlan(java.sql.Connection connection, String statementId)
+    /**
+     * Reads the plan with the #1341 columns; a site whose {@code PLAN_TABLE} predates one of them
+     * (an old {@code utlxplan} table) gets the core columns alone rather than an error.
+     */
+    private QueryPlanNode readPlan(Connection connection, String statementId)
+            throws SQLException {
+        try {
+            return readPlan(connection, statementId, true);
+        } catch (SQLException ex) {
+            return readPlan(connection, statementId, false);
+        }
+    }
+
+    private QueryPlanNode readPlan(Connection connection, String statementId, boolean detailed)
             throws SQLException {
         var nodes = new LinkedHashMap<Integer, QueryPlanNode>();
         var childrenOf = new LinkedHashMap<Integer, List<Integer>>();
         Integer rootId = null;
-        try (PreparedStatement select = connection.prepareStatement(
-                "SELECT id, parent_id, operation, options, object_name, cardinality, cost, "
-                        + String.join(", ", ATTRIBUTE_COLUMNS)
+        String extra = detailed
+                ? ", " + String.join(", ", ATTRIBUTE_COLUMNS)
                         + ", access_predicates, filter_predicates "
+                : " ";
+        try (PreparedStatement select = connection.prepareStatement(
+                "SELECT id, parent_id, operation, options, object_name, cardinality, cost" + extra
                         + "FROM plan_table WHERE statement_id = ? ORDER BY id")) {
             select.setString(1, statementId);
             try (ResultSet rs = select.executeQuery()) {
@@ -93,7 +109,8 @@ class OracleDryRunPlanner implements DryRunPlanner {
                             ? operation + " " + options
                             : operation;
                     nodes.put(id, new QueryPlanNode(op, objectName, rows, costValue,
-                            predicates(rs), List.of(), attributes(rs)));
+                            detailed ? predicates(rs) : null, List.of(),
+                            detailed ? attributes(rs) : Map.of()));
                     if (hasParent) {
                         childrenOf.computeIfAbsent(parent, k -> new ArrayList<>()).add(id);
                     } else {

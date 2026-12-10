@@ -65,12 +65,12 @@ describe('PlanTree', () => {
     expect(screen.getByText('filtered')).toBeInTheDocument();
 
     const toggle = screen.getByRole('button', { name: 'Hide details' });
-    expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
     fireEvent.click(toggle);
 
     expect(screen.queryByText('possible_keys')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Show details' })).toHaveAttribute(
-      'aria-pressed',
+      'aria-expanded',
       'false',
     );
     expect(screen.getAllByRole('treeitem')).toHaveLength(2);

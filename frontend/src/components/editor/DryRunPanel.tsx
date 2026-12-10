@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Button, Modal, Segmented } from 'antd';
+import { Button, Drawer, Segmented } from 'antd';
 import { ExperimentOutlined, InfoCircleOutlined, WarningOutlined } from '@ant-design/icons';
 import { useTranslation } from 'react-i18next';
 import type { QueryDryRunResult } from '@/types/api';
@@ -24,6 +24,15 @@ export function DryRunPanel({ running, result, stale = false, onRun }: DryRunPan
   const showStale = stale && !!result && !running;
   const planTable = result?.plan_table && result.plan_table.rows.length > 0 ? result.plan_table : null;
   const showTable = !!planTable && (view === 'table' || !result?.plan);
+  // With a tree or a table on screen the engine's raw output stays one click away.
+  const rawPlanDisclosure = result?.raw_plan ? (
+    <details className="u-mt-4">
+      <summary className="muted u-text-xs u-pointer">{t('dry_run_panel.raw_plan_label')}</summary>
+      <pre className="mono u-m-0 u-mt-1 u-p-2 u-text-2xs u-bg-elev u-border u-rounded-sm u-pre-wrap u-break-word">
+        <code>{result.raw_plan}</code>
+      </pre>
+    </details>
+  ) : null;
   return (
     <div
       className="u-flex u-col u-bg-sunken u-overflow-auto u-min-h-0"
@@ -119,29 +128,20 @@ export function DryRunPanel({ running, result, stale = false, onRun }: DryRunPan
                   </Button>
                 </div>
                 <PlanTable table={planTable} />
-                <Modal
+                <Drawer
                   open={tableExpanded}
                   title={t('dry_run_panel.table_label')}
-                  footer={null}
-                  width="min(1280px, 94vw)"
-                  onCancel={() => setTableExpanded(false)}
+                  placement="bottom"
+                  onClose={() => setTableExpanded(false)}
                 >
                   <PlanTable table={planTable} />
-                </Modal>
+                </Drawer>
+                {rawPlanDisclosure}
               </>
             ) : result.plan ? (
               <>
                 <PlanTree plan={result.plan} />
-                {result.raw_plan && (
-                  <details className="u-mt-4">
-                    <summary className="muted u-text-xs" style={{ cursor: 'pointer' }}>
-                      {t('dry_run_panel.raw_plan_label')}
-                    </summary>
-                    <pre className="mono u-m-0 u-mt-1 u-p-2 u-text-2xs u-bg-elev u-border u-rounded-sm u-pre-wrap u-break-word">
-                      <code>{result.raw_plan}</code>
-                    </pre>
-                  </details>
-                )}
+                {rawPlanDisclosure}
               </>
             ) : result.raw_plan ? (
               <pre

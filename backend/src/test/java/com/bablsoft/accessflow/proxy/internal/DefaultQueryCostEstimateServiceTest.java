@@ -482,4 +482,31 @@ class DefaultQueryCostEstimateServiceTest {
         assertThat(captor.getValue().scanType()).isEqualTo("Result");
         assertThat(captor.getValue().planJson()).doesNotContain("attributes");
     }
+
+    @Test
+    void aPostgresJoinUnderAWriteStaysTheAccessNode() {
+        when(lookupService.findByQueryRequestId(queryRequestId))
+                .thenReturn(Optional.empty())
+                .thenReturn(Optional.of(persistedSnapshot()));
+        when(queryRequestLookupService.findById(queryRequestId))
+                .thenReturn(Optional.of(snapshot(QueryType.UPDATE, false)));
+        when(rowSecurityResolutionService.resolveApplicable(any(), any(), any()))
+                .thenReturn(List.of());
+        // UPDATE … FROM: the join has no relation of its own but does carry the row figure.
+        var join = new QueryPlanNode("Hash Join", null, 3.0, 50.0, null,
+                List.of(new QueryPlanNode("Seq Scan", "big", 1_000_000.0, 40.0, null)));
+        var root = new QueryPlanNode("ModifyTable", "users", 0.0, 50.0, null, List.of(join));
+        when(queryExecutor.dryRunForDisclosure(any())).thenReturn(QueryDryRunResult.of(
+                "postgresql", QueryType.UPDATE, 0L, root, null, Set.of(), Duration.ZERO));
+        when(queryExecutor.countAffectedRows(any()))
+                .thenReturn(QueryAffectedRowsResult.unsupported("postgresql"));
+        when(persistenceService.persist(eq(queryRequestId), any())).thenReturn(estimateId);
+
+        service.estimateSubmittedQuery(queryRequestId);
+
+        var captor = ArgumentCaptor.forClass(PersistQueryEstimateCommand.class);
+        verify(persistenceService).persist(eq(queryRequestId), captor.capture());
+        assertThat(captor.getValue().scanType()).isEqualTo("Hash Join");
+        assertThat(captor.getValue().estimatedRows()).isEqualTo(3L);
+    }
 }

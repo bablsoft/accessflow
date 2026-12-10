@@ -6,6 +6,7 @@ import com.bablsoft.accessflow.core.api.QueryPlanNode;
 import com.bablsoft.accessflow.core.api.RowSecurityDirective;
 
 import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -78,6 +79,25 @@ public final class PlanRedaction {
             return result;
         }
         return result.withPlan(withoutDetail(result.plan()), null);
+    }
+
+    /**
+     * Drops one attribute from every node — for the rare structural field that is a function of a
+     * bound value on one dialect (MySQL's {@code partitions}, pruned on the inlined literal).
+     */
+    static QueryDryRunResult withoutAttribute(QueryDryRunResult result, String name) {
+        return result.plan() == null
+                ? result
+                : result.withPlan(withoutAttribute(result.plan(), name), result.rawPlan());
+    }
+
+    private static QueryPlanNode withoutAttribute(QueryPlanNode node, String name) {
+        var attributes = new LinkedHashMap<>(node.attributes());
+        attributes.remove(name);
+        return new QueryPlanNode(node.operation(), node.target(), node.estimatedRows(),
+                node.estimatedCost(), node.detail(),
+                node.children().stream().map(child -> withoutAttribute(child, name)).toList(),
+                attributes);
     }
 
     static QueryPlanNode withoutDetail(QueryPlanNode node) {

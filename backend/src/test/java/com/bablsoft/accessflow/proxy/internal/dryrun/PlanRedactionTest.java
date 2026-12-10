@@ -284,4 +284,24 @@ class PlanRedactionTest {
         }
         assertThat(masked.plan().children().getFirst().detail()).contains(MARKER);
     }
+
+    @Test
+    void withoutAttributeDropsItFromEveryNodeAndKeepsTheRest() {
+        var leaf = new QueryPlanNode("ref", "users", 1.0, 2.5, "(a = 1)", List.of(),
+                java.util.Map.of("partitions", "p_42", "key", "idx"));
+        var root = new QueryPlanNode("query_block", null, 1.0, 3.0, null, List.of(leaf),
+                java.util.Map.of("partitions", "p_42"));
+        var result = QueryDryRunResult.of("mysql", QueryType.SELECT, 1L, root, "raw", Set.of(),
+                Duration.ZERO);
+
+        var stripped = PlanRedaction.withoutAttribute(result, "partitions");
+
+        assertThat(stripped.plan().attributes()).isEmpty();
+        assertThat(stripped.plan().children().getFirst().attributes())
+                .containsOnly(java.util.Map.entry("key", "idx"));
+        assertThat(stripped.plan().children().getFirst().detail()).isEqualTo("(a = 1)");
+        assertThat(stripped.rawPlan()).isEqualTo("raw");
+        var planless = QueryDryRunResult.unsupported("mysql");
+        assertThat(PlanRedaction.withoutAttribute(planless, "partitions")).isSameAs(planless);
+    }
 }

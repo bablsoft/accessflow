@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 import static com.bablsoft.accessflow.proxy.internal.dryrun.JsonPlanSupport.firstNonNull;
@@ -45,6 +46,16 @@ class MySqlDryRunPlanner implements DryRunPlanner {
     private static final int MAX_DEPTH = 40;
     private static final int MAX_TABLE_ROWS = 500;
     private static final String PARTITIONS = "partitions";
+
+    /**
+     * Every column the classic tabular {@code EXPLAIN} can return. A result set with any other
+     * column is not that grid — a server with {@code explain_format=TREE} or {@code JSON} answers a
+     * bare {@code EXPLAIN} with one column of plan text, predicates and literals included — and is
+     * discarded, so the table can only ever hold these structural columns.
+     */
+    private static final Set<String> TABULAR_COLUMNS = Set.of(
+            "id", "select_type", "table", PARTITIONS, "type", "possible_keys", "key", "key_len",
+            "ref", "rows", "filtered", "Extra");
 
     /** Containers that are a plan step of their own and so become a node. */
     private static final Set<String> STRUCTURAL_KEYS = Set.of(
@@ -90,6 +101,16 @@ class MySqlDryRunPlanner implements DryRunPlanner {
 
     @Override
     public QueryDryRunResult plan(DryRunPlanRequest request) throws SQLException {
+        var json = jsonPlan(request);
+        var table = json.rawPlan() == null ? null : tabularPlan(request);
+        return result(request, json).withPlanTable(table);
+    }
+
+    /** The parsed {@code EXPLAIN FORMAT=JSON}: estimate, tree (null when unparseable), raw text. */
+    private record JsonPlan(Long estimatedRows, QueryPlanNode tree, String rawPlan) {
+    }
+
+    private JsonPlan jsonPlan(DryRunPlanRequest request) throws SQLException {
         request.connection().setReadOnly(request.readOnlyEligible());
         String explainSql = "EXPLAIN FORMAT=JSON " + request.sql();
         String json;
@@ -98,7 +119,7 @@ class MySqlDryRunPlanner implements DryRunPlanner {
             request.bind(statement);
             try (ResultSet rs = statement.executeQuery()) {
                 if (!rs.next()) {
-                    return result(request, null, null, null);
+                    return new JsonPlan(null, null, null);
                 }
                 json = rs.getString(1);
             }
@@ -119,7 +140,7 @@ class MySqlDryRunPlanner implements DryRunPlanner {
             log.debug("Could not parse MySQL EXPLAIN JSON, returning raw plan: {}", ex.getMessage());
         }
         Long estimated = maxRows != null ? Math.round(maxRows) : null;
-        return result(request, estimated, tree, json).withPlanTable(tabularPlan(request));
+        return new JsonPlan(estimated, tree, json);
     }
 
     /**
@@ -127,13 +148,20 @@ class MySqlDryRunPlanner implements DryRunPlanner {
      * carry the values as literals; they are masked (#1094). The server may also have converted a
      * value it compared with a typed column ({@link ValueConversions#MYSQL}): a number or a year is
      * still caught by its numeric value, and a temporal literal holding more than a marker drops
-     * the text. The attributes and the tabular plan name indexes, access types and figures only.
+     * the text. The attributes name indexes, access types and figures only — except
+     * {@code partitions}: the server prunes on the inlined value, so on a table partitioned by a
+     * row-security column the surviving partition is a function of that value, and it is dropped
+     * whenever a value was bound. The tabular plan is not fetched at all here: it is never
+     * persisted, so the estimate would only pay for statements whose result it throws away.
      */
     @Override
     public QueryDryRunResult planWithoutBoundValues(DryRunPlanRequest request)
             throws SQLException {
-        return PlanRedaction.withBoundValuesRedacted(plan(request), request.binds(),
-                ValueConversions.MYSQL);
+        var redacted = PlanRedaction.withBoundValuesRedacted(result(request, jsonPlan(request)),
+                request.binds(), ValueConversions.MYSQL);
+        return request.binds().isEmpty()
+                ? redacted
+                : PlanRedaction.withoutAttribute(redacted, PARTITIONS);
     }
 
     /**
@@ -196,11 +224,15 @@ class MySqlDryRunPlanner implements DryRunPlanner {
                     }
                     rows.add(row);
                 }
-                return rows.isEmpty() ? null : new QueryPlanTable(columns, rows);
+                if (rows.isEmpty() || !TABULAR_COLUMNS.containsAll(columns)) {
+                    return null;
+                }
+                return new QueryPlanTable(columns, rows);
             }
         } catch (SQLException ex) {
-            log.warn("'{}' failed, leaving it out of the dry-run plan: {}", explain.trim(),
-                    ex.getMessage());
+            // The server's message can quote the statement, values included — log the codes only.
+            log.warn("'{}' failed (SQLState {}, code {}), leaving it out of the dry-run plan",
+                    explain.trim(), ex.getSQLState(), ex.getErrorCode());
             return null;
         }
     }
@@ -254,18 +286,17 @@ class MySqlDryRunPlanner implements DryRunPlanner {
                 node.estimatedCost(), node.detail(), node.children(), merged));
     }
 
-    private static java.util.Optional<QueryPlanNode> structuralNode(String key, JsonNode value,
-                                                                     int depth) {
+    private static Optional<QueryPlanNode> structuralNode(String key, JsonNode value,
+                                                          int depth) {
         var children = childNodes(value, depth);
         var attributes = value.isObject() ? structuralAttributes(value) : Map.<String, String>of();
         if (children.isEmpty() && attributes.isEmpty()) {
-            return java.util.Optional.empty();
+            return Optional.empty();
         }
         Double cost = value.isObject()
                 ? firstNonNull(number(value.get("cost_info"), "query_cost"), number(value, "cost"))
                 : null;
-        return java.util.Optional.of(
-                new QueryPlanNode(key, null, null, cost, null, children, attributes));
+        return Optional.of(new QueryPlanNode(key, null, null, cost, null, children, attributes));
     }
 
     private static QueryPlanNode tableNode(JsonNode table, int depth) {
@@ -349,9 +380,9 @@ class MySqlDryRunPlanner implements DryRunPlanner {
         return max;
     }
 
-    private static QueryDryRunResult result(DryRunPlanRequest request, Long estimated,
-                                            QueryPlanNode tree, String json) {
-        return QueryDryRunResult.of(request.engineId(), request.queryType(), estimated, tree, json,
+    private static QueryDryRunResult result(DryRunPlanRequest request, JsonPlan plan) {
+        return QueryDryRunResult.of(request.engineId(), request.queryType(),
+                plan.estimatedRows(), plan.tree(), plan.rawPlan(),
                 request.appliedRowSecurityPolicyIds(), request.elapsed());
     }
 }

@@ -84,4 +84,56 @@ class OracleDryRunPlannerTest {
         assertThat(access.detail()).isEqualTo("access: \"ID\"=:1; filter: \"AGE\">21");
         verify(delete).executeUpdate();
     }
+
+    @Test
+    void aPlanTableWithoutTheNewerColumnsStillYieldsTheCorePlan() throws SQLException {
+        var connection = mock(Connection.class);
+        var explain = mock(PreparedStatement.class);
+        var detailed = mock(PreparedStatement.class);
+        var core = mock(PreparedStatement.class);
+        var delete = mock(PreparedStatement.class);
+        var rs = mock(ResultSet.class);
+        when(connection.prepareStatement(startsWith("EXPLAIN PLAN"))).thenReturn(explain);
+        when(connection.prepareStatement(startsWith("SELECT id"))).thenReturn(detailed, core);
+        when(connection.prepareStatement(startsWith("DELETE"))).thenReturn(delete);
+        when(detailed.executeQuery()).thenThrow(new SQLException("ORA-00904: invalid identifier"));
+        when(core.executeQuery()).thenReturn(rs);
+        when(rs.next()).thenReturn(true, false);
+        when(rs.getInt("id")).thenReturn(0);
+        when(rs.getString("operation")).thenReturn("SELECT STATEMENT");
+        when(rs.getDouble("cardinality")).thenReturn(7.0);
+        when(rs.wasNull()).thenReturn(true, false, false);
+
+        var result = planner.plan(request(connection));
+
+        assertThat(result.plan().operation()).isEqualTo("SELECT STATEMENT");
+        assertThat(result.estimatedRows()).isEqualTo(7L);
+        assertThat(result.plan().attributes()).isEmpty();
+        assertThat(result.plan().detail()).isNull();
+        org.mockito.Mockito.verify(rs, org.mockito.Mockito.never()).getString("optimizer");
+    }
+
+    @Test
+    void aLoneAccessOrFilterPredicateFormsTheDetail() throws SQLException {
+        var connection = mock(Connection.class);
+        var explain = mock(PreparedStatement.class);
+        var select = mock(PreparedStatement.class);
+        var delete = mock(PreparedStatement.class);
+        var rs = mock(ResultSet.class);
+        when(connection.prepareStatement(startsWith("EXPLAIN PLAN"))).thenReturn(explain);
+        when(connection.prepareStatement(startsWith("SELECT id"))).thenReturn(select);
+        when(connection.prepareStatement(startsWith("DELETE"))).thenReturn(delete);
+        when(select.executeQuery()).thenReturn(rs);
+        when(rs.next()).thenReturn(true, true, false);
+        when(rs.getInt("id")).thenReturn(0, 1);
+        when(rs.getString("operation")).thenReturn("INDEX", "TABLE ACCESS");
+        when(rs.getString("access_predicates")).thenReturn("\"ID\"=:1", " ");
+        when(rs.getString("filter_predicates")).thenReturn(null, "\"AGE\">21");
+        when(rs.wasNull()).thenReturn(true, false, false, false, false, false);
+
+        var result = planner.plan(request(connection));
+
+        assertThat(result.plan().detail()).isEqualTo("access: \"ID\"=:1");
+        assertThat(result.plan().children().getFirst().detail()).isEqualTo("filter: \"AGE\">21");
+    }
 }

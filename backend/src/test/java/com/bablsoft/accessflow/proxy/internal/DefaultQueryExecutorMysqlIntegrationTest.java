@@ -180,13 +180,14 @@ class DefaultQueryExecutorMysqlIntegrationTest {
     }
 
     @Test
-    void dryRunForDisclosureKeepsAttributesAndTheNativeTableWithoutTheBoundValue() {
+    void dryRunForDisclosureKeepsAttributesAndFetchesNoNativeTable() {
         var disclosed = executor.dryRunForDisclosure(rowSecured("email", "o'brien@acme.example"));
 
         var member = disclosed.plan().children().getFirst();
-        assertThat(member.attributes()).containsEntry("access_type", "ALL");
-        assertThat(disclosed.planTable()).isNotNull();
-        assertThat(disclosed.planTable().toString() + member.attributes()).doesNotContain("brien");
+        assertThat(member.attributes()).containsEntry("access_type", "ALL")
+                .doesNotContainKey("partitions");
+        assertThat(disclosed.planTable()).isNull();
+        assertThat(member.attributes().toString()).doesNotContain("brien");
     }
 
     private static Stream<QueryPlanNode> flatten(QueryPlanNode node) {

@@ -31,7 +31,7 @@ export function PlanTree({ plan }: PlanTreeProps) {
           <Button
             type="link"
             size="small"
-            aria-pressed={showAttributes}
+            aria-expanded={showAttributes}
             onClick={() => setShowAttributes((shown) => !shown)}
           >
             {showAttributes

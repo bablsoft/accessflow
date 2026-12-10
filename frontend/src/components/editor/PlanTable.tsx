@@ -13,17 +13,22 @@ interface PlanTableProps {
 export function PlanTable({ table }: PlanTableProps) {
   const { t } = useTranslation();
   return (
-    <div className="u-bg-elev u-border u-rounded-sm" style={{ overflowX: 'auto' }}>
+    <div
+      className="u-bg-elev u-border u-rounded-sm"
+      style={{ overflowX: 'auto' }}
+      // Focusable so the grid can be scrolled sideways from the keyboard.
+      tabIndex={0}
+    >
       <table
         aria-label={t('dry_run_panel.table_label')}
-        className="mono u-text-2xs"
-        style={{ borderCollapse: 'collapse', whiteSpace: 'nowrap', width: '100%' }}
+        className="mono u-text-2xs u-nowrap"
+        style={{ borderCollapse: 'collapse', width: '100%' }}
       >
         <thead>
           <tr>
-            {table.columns.map((column) => (
+            {table.columns.map((column, columnIndex) => (
               <th
-                key={column}
+                key={columnIndex}
                 scope="col"
                 className="muted u-fw-500"
                 style={{
@@ -40,11 +45,11 @@ export function PlanTable({ table }: PlanTableProps) {
         <tbody>
           {table.rows.map((row, rowIndex) => (
             <tr key={rowIndex}>
-              {table.columns.map((column, columnIndex) => {
+              {table.columns.map((_, columnIndex) => {
                 const cell = row[columnIndex];
                 return (
                   <td
-                    key={column}
+                    key={columnIndex}
                     style={{ padding: '6px 10px', borderTop: '1px solid var(--border)' }}
                   >
                     {cell === null || cell === undefined ? (

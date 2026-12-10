@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "corpusVersion": "f9421123afbc",
-  "generatedAt": "2026-12-10T10:42:28.849Z",
-  "sourceCommit": "c7c3f184fd1e71623a9909c482c88f361f080744",
+  "corpusVersion": "01ab1ea643dc",
+  "generatedAt": "2026-12-10T11:29:55.227Z",
+  "sourceCommit": "9eb1e58adcd606cf0042813205840ff9e28bdd55",
   "chunkCount": 625,
-  "sha256": "f9421123afbc93e2993ee55250dc3b3cbfdbacb4fb14ae1037346c0b59778a2d",
+  "sha256": "01ab1ea643dcfe8a9defa8af97bdfa5044815dac9aaf3868854a3fa7c7d0e23b",
   "quickReferenceSha256": "2006608499b52b5406bba8db3000bdeeb47e71681f35947748099318a1cd9139",
   "sources": [
     {
@@ -85,7 +85,7 @@
       "url": "https://accessflow.io/connectors/mariadb/",
       "section": "Connectors",
       "chunks": 7,
-      "sha256": "609b8f08ce007dbe54884f30d8ff0bee5ed3972f602e4011cf3e08f377984795"
+      "sha256": "e46575b5cf4238434fbae76905833775adae2e29dcdb3c7ed36efb9c733c8ae0"
     },
     {
       "path": "website/connectors/mongodb/index.html",

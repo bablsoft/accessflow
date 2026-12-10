@@ -123,6 +123,9 @@ describe('DryRunPanel', () => {
 
     expect(screen.getByRole('table')).toBeInTheDocument();
     expect(screen.queryByText('Tree')).not.toBeInTheDocument();
+    // the engine's raw output stays reachable when the tree could not be built
+    expect(screen.getByText('Raw plan')).toBeInTheDocument();
+    expect(screen.getByText('{"query_block":{}}')).toBeInTheDocument();
   });
 
   it('ignores an empty native table', () => {
@@ -137,7 +140,7 @@ describe('DryRunPanel', () => {
     expect(screen.queryByText('Table')).not.toBeInTheDocument();
   });
 
-  it('opens the native table at full width on request', () => {
+  it('opens the native table in a full-width drawer on request', () => {
     render(<DryRunPanel running={false} result={mysqlResult} />);
     fireEvent.click(screen.getByText('Table'));
     expect(screen.getAllByRole('table')).toHaveLength(1);

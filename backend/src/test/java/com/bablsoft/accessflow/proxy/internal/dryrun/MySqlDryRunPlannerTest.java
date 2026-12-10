@@ -315,18 +315,51 @@ class MySqlDryRunPlannerTest {
     }
 
     @Test
-    void tabularPlanSurvivesBoundValueRedaction() throws SQLException {
+    void theDisclosurePlanFetchesNoTabularPlanAndDropsPartitionsWhenAValueWasBound()
+            throws SQLException {
         var connection = answering("""
                 { "query_block": { "table": { "table_name": "users", "rows": 4,
-                    "attached_condition": "(`db`.`users`.`email` = 'a@b.c')" } } }""");
-        answerTabular(connection, List.of("id"), List.of(List.of("1")));
-        var request = new DryRunPlanRequest(connection, "SELECT * FROM users", List.of("a@b.c"),
+                    "partitions": ["p_tenant_42"], "key": "idx_tenant",
+                    "attached_condition": "(`db`.`users`.`tenant` = 42)" } } }""");
+        answerTabular(connection, List.of("id", "partitions"), List.of(List.of("1", "p_tenant_42")));
+        var request = new DryRunPlanRequest(connection, "SELECT * FROM users", List.of(42),
                 QueryType.SELECT, "mysql", Duration.ofSeconds(30), Set.of(), clock.instant(), clock);
 
         var result = planner.planWithoutBoundValues(request);
 
-        assertThat(result.planTable().rows()).containsExactly(List.of("1"));
-        assertThat(result.toString()).doesNotContain("a@b.c");
+        assertThat(result.planTable()).isNull();
+        verify(connection, never()).prepareStatement("EXPLAIN SELECT * FROM users");
+        var table = result.plan().children().getFirst();
+        assertThat(table.attributes()).containsEntry("key", "idx_tenant")
+                .doesNotContainKey("partitions");
+        assertThat(result.toString()).doesNotContain("p_tenant_42");
+    }
+
+    @Test
+    void theDisclosurePlanKeepsPartitionsWhenNoValueWasBound() throws SQLException {
+        var connection = answering("""
+                { "query_block": { "table": { "table_name": "users", "rows": 4,
+                    "partitions": ["p2025"] } } }""");
+
+        var result = planner.planWithoutBoundValues(request(connection));
+
+        assertThat(result.plan().children().getFirst().attributes())
+                .containsEntry("partitions", "p2025");
+        assertThat(result.planTable()).isNull();
+    }
+
+    @Test
+    void aBareExplainThatAnswersWithPlanTextIsNotTakenForTheTabularPlan() throws SQLException {
+        // explain_format=TREE (MySQL 8.0.32+): one "EXPLAIN" column of text, predicates included.
+        var connection = answering("""
+                { "query_block": { "table": { "table_name": "users", "rows": 4 } } }""");
+        answerTabular(connection, List.of("EXPLAIN"),
+                List.of(List.of("-> Filter: (users.email = 'dana@acme.example')")));
+
+        var result = planner.plan(request(connection));
+
+        assertThat(result.planTable()).isNull();
+        assertThat(result.plan()).isNotNull();
     }
 
     @Test
