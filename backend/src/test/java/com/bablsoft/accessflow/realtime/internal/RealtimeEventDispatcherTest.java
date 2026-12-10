@@ -310,7 +310,7 @@ class RealtimeEventDispatcherTest {
     }
 
     @Test
-    void onReviewDecisionMadeAlsoReachesPlanReviewersOfEveryStage() {
+    void onReviewDecisionMadeAlsoReachesPlanReviewersOfEveryStage() throws Exception {
         var laterStageReviewer = UUID.randomUUID();
         var roleMember = UUID.randomUUID();
         var inactive = UUID.randomUUID();
@@ -335,12 +335,20 @@ class RealtimeEventDispatcherTest {
                         activeUser(submitterId, "sub@example.com")));
 
         dispatcher.onReviewDecisionMade(new ReviewDecisionMadeEvent(queryId, submitterId,
-                reviewerId, DecisionType.APPROVED, null));
+                reviewerId, DecisionType.APPROVED, "private note"));
 
-        for (var recipient : List.of(submitterId, reviewerId, laterStageReviewer, roleMember)) {
-            verify(sessionRegistry).sendToUser(org.mockito.ArgumentMatchers.eq(recipient),
-                    org.mockito.ArgumentMatchers.contains("review.decision_made"));
+        // Plan reviewers get a bare refetch trigger: being named by a plan is not the right to
+        // read the query, so who decided and the comment stay with the submitter.
+        for (var recipient : List.of(reviewerId, laterStageReviewer, roleMember)) {
+            var data = captureEnvelope(recipient).get("data");
+            assertThat(data.get("query_id").asString()).isEqualTo(queryId.toString());
+            assertThat(data.get("decision").asString()).isEqualTo("APPROVED");
+            assertThat(data.has("comment")).isFalse();
+            assertThat(data.has("reviewer")).isFalse();
         }
+        var submitterData = captureEnvelope(submitterId).get("data");
+        assertThat(submitterData.get("comment").asString()).isEqualTo("private note");
+        assertThat(submitterData.get("reviewer").asString()).isEqualTo("rev@example.com");
         verify(sessionRegistry, never()).sendToUser(org.mockito.ArgumentMatchers.eq(inactive),
                 org.mockito.ArgumentMatchers.anyString());
     }

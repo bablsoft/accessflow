@@ -64,8 +64,9 @@ export interface WsEventPayloadMap {
   'review.decision_made': {
     query_id: string;
     decision: ReviewDecision;
-    reviewer: string | null;
-    comment: string | null;
+    /** Sent to the submitter only (#1312); plan reviewers get a bare refetch trigger. */
+    reviewer?: string | null;
+    comment?: string | null;
   };
   'query.executed': {
     query_id: string;

@@ -276,10 +276,5 @@ public record QueryDetailView(
             String email,
             String displayName,
             String roleName) {
-
-        /** Convenience constructor for callers that carry no role. */
-        public ReviewerRef(UUID id, String email, String displayName) {
-            this(id, email, displayName, null);
-        }
     }
 }

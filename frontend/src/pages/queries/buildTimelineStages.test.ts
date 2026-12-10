@@ -154,7 +154,7 @@ describe('buildTimelineStages — Scheduled run stage', () => {
     });
     const stages = buildTimelineStages(q, false, t);
     const labels = stages.map((s) => s.label);
-    const reviewIdx = labels.indexOf('Human review');
+    const reviewIdx = labels.indexOf('queries.detail.timeline_review_label');
     const scheduledIdx = labels.indexOf('queries.detail.timeline_scheduled_label');
     const executeIdx = labels.indexOf('Execute');
     expect(scheduledIdx).toBeGreaterThan(-1);
@@ -462,14 +462,14 @@ describe('buildTimelineStages — incremental approvals while in review (#1312)'
         tone: 'approved',
       },
       {
-        key: 'pending-1-r2',
+        key: 'pending-1-0',
         name: 'Bob',
         role: 'enums.role.ADMIN:defaultValue=ADMIN',
         status: 'queries.detail.timeline_approver_pending',
         tone: 'pending',
       },
       {
-        key: 'pending-1-role-dba-team',
+        key: 'pending-1-1',
         name: 'queries.detail.timeline_any_role:role=enums.role.dba-team:defaultValue=dba-team',
         role: null,
         status: 'queries.detail.timeline_approver_pending',
@@ -504,15 +504,15 @@ describe('buildTimelineStages — incremental approvals while in review (#1312)'
       'queries.detail.timeline_stage_progress:granted=0,required=1,stage=2,total=3',
     );
     const rows = review.approvers!;
+    // The empty rule ({}) names nobody and is dropped rather than rendered as "Any ".
     expect(rows.map((a) => a.status)).toEqual([
       'enums.decision_type.APPROVED',
       'queries.detail.timeline_approver_pending',
-      'queries.detail.timeline_approver_upcoming:stage=30',
-      'queries.detail.timeline_approver_upcoming:stage=30',
+      'queries.detail.timeline_approver_upcoming:stage=3',
     ]);
     expect(rows[0]!.role).toBeNull();
     expect(rows[2]!.name).toBe('zed@example.com');
-    expect(rows[3]!.key).toBe('pending-30-role-1');
+    expect(rows[2]!.key).toBe('pending-30-0');
   });
 
   it('marks a changes-requested and a rejected decision with their own tone', () => {
@@ -536,6 +536,47 @@ describe('buildTimelineStages — incremental approvals while in review (#1312)'
       t,
     ).find((s) => s.label === 'queries.detail.timeline_rejected_label')!;
     expect(rejected.approvers!.map((a) => a.tone)).toEqual(['approved', 'rejected']);
+  });
+
+  it('keeps a lone approval on a query rejected without a rejection row', () => {
+    const rejected = buildTimelineStages(
+      makeQuery({
+        status: 'REJECTED',
+        review_decisions: [decision(reviewer('r1', 'Alice', 'alice@example.com'), 'APPROVED')],
+      }),
+      false,
+      t,
+    ).find((s) => s.label === 'queries.detail.timeline_rejected_label')!;
+    expect(rejected.who).toBe('—');
+    expect(rejected.approvers!.map((a) => a.name)).toEqual(['Alice']);
+  });
+
+  it('shows what was decided, never a pending row, once the query left review', () => {
+    const alice = reviewer('r1', 'Alice', 'alice@example.com');
+    const failed = find(makeQuery({ status: 'FAILED', review_decisions: [decision(alice, 'APPROVED')] }));
+    expect(failed.who).toBe('queries.detail.timeline_approvals_count:count=1');
+    expect(failed.approvers!.map((a) => a.tone)).toEqual(['approved']);
+
+    const cancelled = find(makeQuery({ status: 'CANCELLED' }));
+    expect(cancelled.who).toBe('queries.detail.timeline_awaiting_reviewer');
+    expect(cancelled.approvers).toEqual([]);
+  });
+
+  it('drops the stage position when a multi-stage plan reports no current stage', () => {
+    const review = find(
+      makeQuery({
+        status: 'PENDING_REVIEW',
+        review_progress: {
+          current_stage: 9,
+          required_approvals: 1,
+          stages: [
+            { stage: 1, approvals_granted: 1, state: 'COMPLETED', pending_approvers: [] },
+            { stage: 2, approvals_granted: 1, state: 'COMPLETED', pending_approvers: [] },
+          ],
+        },
+      }),
+    );
+    expect(review.who).toBe('queries.detail.timeline_approvals_progress:granted=0,required=1');
   });
 
   it('falls back to "awaiting reviewer" for progress without stages or a stale current stage', () => {

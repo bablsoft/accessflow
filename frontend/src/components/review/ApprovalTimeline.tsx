@@ -120,7 +120,7 @@ export function ApprovalTimeline({ stages }: { stages: TimelineStage[] }) {
                   style={{ listStyle: 'none', margin: 0, padding: 0 }}
                 >
                   {s.approvers.map((a) => (
-                    <li key={a.key} data-tone={a.tone} style={{ marginTop: 2 }}>
+                    <li key={a.key} style={{ marginTop: 2 }}>
                       <span>{a.name}</span>
                       {a.role && <span className="muted"> ({a.role})</span>}
                       <span className="muted"> — </span>

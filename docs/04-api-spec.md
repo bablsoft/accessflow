@@ -2077,7 +2077,6 @@ Each subsequent row contains the same fields as `QueryListItemView`. `ai_risk_le
       "decided_at": "2025-01-15T10:00:45Z"
     }
   ],
-  "review_progress": null,
   "review_plan_name": "Production reviews",
   "approval_timeout_hours": 24,
   "matched_policy": {
@@ -2129,7 +2128,7 @@ Each subsequent row contains the same fields as `QueryListItemView`. `ai_risk_le
 
 `review_decisions[].reviewer.role` (and `on_behalf_of.role`) is the user's **current** role name — a system role (`ADMIN`, `REVIEWER`, …) or a custom role's name (#1312). `review_decisions` stores no role, so it is not necessarily the role held when the decision was made.
 
-`review_progress` (#1312) is present only while the query is `PENDING_REVIEW` and its datasource's review plan has approver rules; it is `null` in every other status. It is what the detail page's *Human review* timeline step renders, and it is the same for every caller who may read the query:
+`review_progress` (#1312) is present only while the query is `PENDING_REVIEW` and its datasource's review plan has approver rules; in every other status the key is **omitted** (null fields are never sent as `null`). It is what the detail page's *Human review* timeline step renders, and it is the same for every caller who may read the query:
 
 ```json
 "review_progress": {
@@ -2141,8 +2140,8 @@ Each subsequent row contains the same fields as `QueryListItemView`. `ai_risk_le
       "approvals_granted": 1,
       "state": "CURRENT",
       "pending_approvers": [
-        { "user": { "id": "uuid", "email": "carol@company.com", "display_name": "Carol", "role": "ADMIN" }, "role": null },
-        { "user": null, "role": "REVIEWER" }
+        { "user": { "id": "uuid", "email": "carol@company.com", "display_name": "Carol", "role": "ADMIN" } },
+        { "role": "REVIEWER" }
       ]
     }
   ]
@@ -2150,8 +2149,8 @@ Each subsequent row contains the same fields as `QueryListItemView`. `ai_risk_le
 ```
 
 - `required_approvals` is the per-stage minimum actually in force — a routing-policy or decision-hook override when one was recorded, otherwise the plan's `min_approvals_required`.
-- `stages[].state` is `COMPLETED` (minimum reached), `CURRENT` (the lowest stage still short) or `UPCOMING`. `current_stage` is the `CURRENT` stage's number.
-- `pending_approvers` is **rule-level** and empty for a `COMPLETED` stage: a plan rule naming a user yields that `user`; a role rule yields the `role` name only — a role is never expanded into its members, so the submitter never receives the reviewer roster. A named user is omitted when inactive, when they are the submitter (or the human the query was submitted on behalf of), or when their approval at that stage is already recorded — their own or one cast under their delegated authority.
+- `stages[].state` is `COMPLETED` (minimum reached), `CURRENT` (the lowest stage still short) or `UPCOMING`. `current_stage` is the `CURRENT` stage's number; in the narrow window where every stage has reached its minimum but the status has not moved yet, no stage is `CURRENT` and it falls back to the plan's highest stage.
+- `pending_approvers` is **rule-level** and empty for a `COMPLETED` stage: a plan rule naming a user yields that `user`; a role rule yields the `role` name only (the other key is omitted in each case) — a role is never expanded into its members, so the submitter never receives the reviewer roster. A named user is omitted when inactive, when they are the submitter (or the human the query was submitted on behalf of), or when their approval at that stage is already recorded — their own or one cast under their delegated authority. A role rule is **not** removed when one of its members approves: it stays listed until the stage reaches `required_approvals`, because it means "one more approval from this role would count", not "this role has not voted".
 - It is display data. Who may actually decide is still determined by the review service alone (datasource reviewer scope, `QUERY_REVIEW`, delegation), so a row here is not a guarantee of eligibility.
 
 `matched_policy` is the routing policy that decided this query's routing (AF-379); `null` when no policy matched and the query fell through to the datasource's review plan. `policy_name` is `null` when the matched policy was later deleted. The frontend renders a "matched policy" alert on the detail page when this object is present. See [docs/05-backend.md → "Policy-as-code routing engine"](05-backend.md#policy-as-code-routing-engine-af-379).
@@ -8759,7 +8758,7 @@ Clients subscribe to real-time updates for their own queries and (for reviewers)
 |-------|-------------|----------------|
 | `query.status_changed` | Query request changes status | `query_id`, `old_status`, `new_status` |
 | `review.new_request` | New query needs reviewer's approval | `query_id`, `risk_level`, `submitter`, `datasource` |
-| `review.decision_made` | A reviewer recorded a decision on a query — sent on **every** decision, not only the final one, to the submitter and to every active reviewer the review plan names at any stage (#1312) | `query_id`, `decision`, `reviewer`, `comment` |
+| `review.decision_made` | A reviewer recorded a decision on a query — sent on **every** decision, not only the final one, to the submitter and to every active reviewer the review plan names at any stage (#1312). Plan reviewers receive a bare refetch trigger; `reviewer` and `comment` are sent to the submitter only, because being named by a plan is not the right to read the query | `query_id`, `decision`; submitter only: `reviewer`, `comment` |
 | `query.executed` | Execution completed | `query_id`, `rows_affected`, `duration_ms` |
 | `ai.analysis_complete` | AI analysis finished | `query_id`, `risk_level`, `risk_score` |
 | `query.estimate_complete` | The automatic pre-flight cost estimate finished (AF-624) — detail views refetch to render the cost-estimate panel | `query_id`, `supported` |

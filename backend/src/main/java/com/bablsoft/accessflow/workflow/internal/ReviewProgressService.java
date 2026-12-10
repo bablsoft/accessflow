@@ -4,8 +4,10 @@ import com.bablsoft.accessflow.core.api.ApproverRule;
 import com.bablsoft.accessflow.core.api.DecisionType;
 import com.bablsoft.accessflow.core.api.QueryDetailView;
 import com.bablsoft.accessflow.core.api.QueryStatus;
+import com.bablsoft.accessflow.core.api.ReviewDecisionSnapshot;
 import com.bablsoft.accessflow.core.api.ReviewPlanLookupService;
 import com.bablsoft.accessflow.core.api.ReviewPlanSnapshot;
+import com.bablsoft.accessflow.core.api.ReviewStages;
 import com.bablsoft.accessflow.core.api.UserQueryService;
 import com.bablsoft.accessflow.core.api.UserView;
 import com.bablsoft.accessflow.workflow.internal.ReviewProgress.PendingApprover;
@@ -28,7 +30,8 @@ import java.util.UUID;
 /**
  * Builds the approval progress shown on the query detail timeline (#1312). Pending approvers are
  * reported at rule level: a rule naming a user yields that user, a role rule yields the role —
- * a role is never expanded into its members.
+ * a role is never expanded into its members, and a named user is not checked for datasource scope
+ * or {@code QUERY_REVIEW}. Advisory: the review service alone decides who may act.
  */
 @Service
 @RequiredArgsConstructor
@@ -50,26 +53,35 @@ public class ReviewProgressService {
         // Same rule as DefaultReviewService: a routing override wins over the plan's value.
         int required = routingDecisionService.findEffectiveMinApprovals(query.id())
                 .orElseGet(plan::minApprovalsRequired);
-        var stageNumbers = plan.approvers().stream()
-                .map(ApproverRule::stage).distinct().sorted().toList();
-        var stages = new ArrayList<StageProgress>();
-        Integer currentStage = null;
-        for (int stage : stageNumbers) {
-            var granted = approvalsAt(query, stage);
-            StageState state;
-            if (granted >= required) {
-                state = StageState.COMPLETED;
-            } else if (currentStage == null) {
-                state = StageState.CURRENT;
-                currentStage = stage;
-            } else {
-                state = StageState.UPCOMING;
-            }
-            stages.add(new StageProgress(stage, granted, state,
-                    state == StageState.COMPLETED ? List.of() : pendingAt(plan, query, stage)));
+        // The shared definition of "current stage" — the one the review service authorizes against.
+        int currentStage = ReviewStages.current(plan, snapshots(query), required);
+        var stages = plan.approvers().stream()
+                .map(ApproverRule::stage).distinct().sorted()
+                .map(stage -> stageProgress(plan, query, stage, currentStage, required))
+                .toList();
+        return Optional.of(new ReviewProgress(currentStage, required, stages));
+    }
+
+    private StageProgress stageProgress(ReviewPlanSnapshot plan, QueryDetailView query, int stage,
+                                        int currentStage, int required) {
+        var granted = approvalsAt(query, stage);
+        StageState state;
+        if (granted >= required) {
+            state = StageState.COMPLETED;
+        } else if (stage == currentStage) {
+            state = StageState.CURRENT;
+        } else {
+            state = StageState.UPCOMING;
         }
-        return Optional.of(new ReviewProgress(
-                currentStage != null ? currentStage : plan.maxStage(), required, stages));
+        return new StageProgress(stage, granted, state,
+                state == StageState.COMPLETED ? List.of() : pendingAt(plan, query, stage));
+    }
+
+    private static List<ReviewDecisionSnapshot> snapshots(QueryDetailView query) {
+        return query.reviewDecisions().stream()
+                .map(d -> new ReviewDecisionSnapshot(d.id(), query.id(), d.reviewer().id(),
+                        d.decision(), d.comment(), d.stage(), d.decidedAt()))
+                .toList();
     }
 
     private static int approvalsAt(QueryDetailView query, int stage) {
@@ -104,11 +116,14 @@ public class ReviewProgressService {
         return pending;
     }
 
-    /** Users whose approval at this stage is already used — their own vote or a delegate's. */
+    /**
+     * Users whose vote at this stage is already used — their own or a delegate's, of any decision
+     * type: one decision per reviewer per stage, so someone who requested changes cannot approve.
+     */
     private static Set<UUID> spentAuthorities(QueryDetailView query, int stage) {
         Set<UUID> spent = new LinkedHashSet<>();
         query.reviewDecisions().stream()
-                .filter(d -> d.stage() == stage && d.decision() == DecisionType.APPROVED)
+                .filter(d -> d.stage() == stage)
                 .forEach(d -> {
                     spent.add(d.reviewer().id());
                     if (d.onBehalfOf() != null) {

@@ -340,6 +340,16 @@ class RealtimeEventDispatcher {
             ObjectNode data = objectMapper.createObjectNode();
             data.put("query_id", event.queryRequestId().toString());
             data.put("decision", event.decision().name());
+            // Every reviewer the plan names at any stage gets this bare refetch trigger (#1312):
+            // an open detail page shows each approval as it lands, and a stage advance — which
+            // publishes no event of its own — still reaches the next stage's reviewers. Being
+            // named by a plan does not imply the right to read the query, so who decided and the
+            // comment go to the submitter only.
+            var trigger = serialize("review.decision_made", data.deepCopy());
+            queryRequestLookupService.findById(event.queryRequestId())
+                    .map(snapshot -> planReviewers(snapshot, false))
+                    .orElseGet(Set::of)
+                    .forEach(userId -> sessionRegistry.sendToUser(userId, trigger));
             if (reviewerEmail != null) {
                 data.put("reviewer", reviewerEmail);
             } else {
@@ -350,17 +360,7 @@ class RealtimeEventDispatcher {
             } else {
                 data.putNull("comment");
             }
-            var envelope = serialize("review.decision_made", data);
-            // Beyond the submitter, every reviewer the plan names at any stage (#1312): an open
-            // detail page shows each approval as it lands, and a stage advance — which publishes
-            // no event of its own — still reaches the next stage's reviewers.
-            Set<UUID> recipients = new LinkedHashSet<>();
-            recipients.add(event.submitterId());
-            queryRequestLookupService.findById(event.queryRequestId())
-                    .ifPresent(snapshot -> recipients.addAll(planReviewers(snapshot, false)));
-            for (var userId : recipients) {
-                sessionRegistry.sendToUser(userId, envelope);
-            }
+            sendTo(event.submitterId(), "review.decision_made", data);
         });
     }
 

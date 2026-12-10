@@ -71,15 +71,20 @@ export function buildTimelineStages(
       const lastReject = [...decisions].reverse().find((d) => d.decision === 'REJECTED');
       reviewerWho = lastReject ? decisionWho(lastReject, t) : '—';
       rejectionDetail = lastReject?.comment ? `"${lastReject.comment}"` : null;
-      // A lone rejection is already the stage's own line; the list only adds earlier decisions.
-      if (decisions.length <= 1) approvers = [];
-    } else if (reviewDone) {
-      const approvals = decisions.filter((d) => d.decision === 'APPROVED').length;
-      reviewerWho =
-        approvals > 0 ? t('queries.detail.timeline_approvals_count', { count: approvals }) : '—';
-    } else {
+      // A lone rejection is already the stage's own line; the list only adds other decisions.
+      if (decisions.length === 1 && lastReject) approvers = [];
+    } else if (query.status === 'PENDING_REVIEW') {
       reviewerWho = pendingWho(query.review_progress, t);
       approvers = [...decided, ...pendingApprovers(query.review_progress, t)];
+    } else {
+      // Review over, or the query left review another way (FAILED / CANCELLED): only what was
+      // actually decided is shown — never a pending row.
+      const approvals = decisions.filter((d) => d.decision === 'APPROVED').length;
+      if (approvals > 0) {
+        reviewerWho = t('queries.detail.timeline_approvals_count', { count: approvals });
+      } else {
+        reviewerWho = reviewDone ? '—' : t('queries.detail.timeline_awaiting_reviewer');
+      }
     }
     out.push({
       label: reviewLabel,
@@ -198,7 +203,7 @@ function pendingWho(progress: ReviewProgress | null | undefined, t: Translate): 
   const index = progress.stages.findIndex((s) => s.stage === progress.current_stage);
   const granted = index >= 0 ? progress.stages[index]!.approvals_granted : 0;
   const counts = { granted, required: progress.required_approvals };
-  return progress.stages.length > 1
+  return progress.stages.length > 1 && index >= 0
     ? t('queries.detail.timeline_stage_progress', {
         ...counts,
         stage: index + 1,
@@ -216,24 +221,29 @@ function pendingApprovers(
   t: Translate,
 ): TimelineApprover[] {
   if (progress == null) return [];
+  // Ordinal position, matching the "Stage X of Y" summary — plan stage numbers may have gaps.
+  const ordinal = new Map(progress.stages.map((stage, i) => [stage.stage, i + 1]));
   return progress.stages
     .filter((stage) => stage.state !== 'COMPLETED')
     .flatMap((stage) =>
-      stage.pending_approvers.map((pending, i): TimelineApprover => {
-        const user = pending.user;
-        const ruleRole = pending.role ? roleLabel(t, pending.role) : '';
-        return {
-          key: `pending-${stage.stage}-${user?.id ?? `role-${pending.role ?? i}`}`,
-          name: user
-            ? userDisplay(user.display_name, user.email)
-            : t('queries.detail.timeline_any_role', { role: ruleRole }),
-          role: user?.role ? roleLabel(t, user.role) : null,
-          status:
-            stage.state === 'CURRENT'
-              ? t('queries.detail.timeline_approver_pending')
-              : t('queries.detail.timeline_approver_upcoming', { stage: stage.stage }),
-          tone: 'pending',
-        };
-      }),
+      stage.pending_approvers
+        .filter((pending) => pending.user != null || !!pending.role)
+        .map((pending, i): TimelineApprover => {
+          const user = pending.user;
+          return {
+            key: `pending-${stage.stage}-${i}`,
+            name: user
+              ? userDisplay(user.display_name, user.email)
+              : t('queries.detail.timeline_any_role', { role: roleLabel(t, pending.role ?? '') }),
+            role: user?.role ? roleLabel(t, user.role) : null,
+            status:
+              stage.state === 'CURRENT'
+                ? t('queries.detail.timeline_approver_pending')
+                : t('queries.detail.timeline_approver_upcoming', {
+                    stage: ordinal.get(stage.stage),
+                  }),
+            tone: 'pending',
+          };
+        }),
     );
 }

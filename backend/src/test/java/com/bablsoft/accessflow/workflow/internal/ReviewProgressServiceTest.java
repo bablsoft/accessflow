@@ -152,18 +152,17 @@ class ReviewProgressServiceTest {
                         new ApproverRule(bob, null, 1), new ApproverRule(null, null, 1)))));
         when(routingDecisionService.findEffectiveMinApprovals(queryId))
                 .thenReturn(Optional.empty());
-        when(userQueryService.findById(bob)).thenReturn(Optional.of(user(bob, "bob", true)));
         var changes = new QueryDetailView.ReviewDecisionView(UUID.randomUUID(),
                 new QueryDetailView.ReviewerRef(bob, "bob@example.com", "Bob", "REVIEWER"),
                 DecisionType.REQUESTED_CHANGES, "add a LIMIT", 1, Instant.now());
 
         var progress = service.forQuery(pending(List.of(changes))).orElseThrow();
 
+        // bob requested changes: no approval is counted, but his one vote at this stage is spent,
+        // so he is no longer someone the stage is waiting on.
         var stage = progress.stages().get(0);
         assertThat(stage.approvalsGranted()).isZero();
-        assertThat(stage.pendingApprovers()).hasSize(2);
-        assertThat(stage.pendingApprovers().get(0).role()).isEqualTo("Admin");
-        assertThat(stage.pendingApprovers().get(1).user().id()).isEqualTo(bob);
+        assertThat(stage.pendingApprovers()).containsExactly(new PendingApprover(null, "Admin"));
     }
 
     @Test

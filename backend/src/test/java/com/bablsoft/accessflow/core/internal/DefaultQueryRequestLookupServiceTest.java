@@ -479,6 +479,9 @@ class DefaultQueryRequestLookupServiceTest {
 
         var reviewer1 = newReviewer("first@example.com", "First Reviewer");
         var reviewer2 = newReviewer("second@example.com", "");
+        var customRole = new com.bablsoft.accessflow.core.internal.persistence.entity.RoleEntity();
+        customRole.setName("dba-team");
+        reviewer2.setRoleRef(customRole);
         var decision1 = newDecision(entity, reviewer1, DecisionType.REQUESTED_CHANGES,
                 "needs LIMIT", 1, Instant.parse("2025-01-15T10:30:00Z"));
         var decision2 = newDecision(entity, reviewer2, DecisionType.REJECTED,
@@ -503,6 +506,8 @@ class DefaultQueryRequestLookupServiceTest {
         var second = detail.reviewDecisions().get(1);
         assertThat(second.reviewer().email()).isEqualTo("second@example.com");
         assertThat(second.reviewer().displayName()).isEmpty();
+        // A custom role's name wins over the legacy system-role enum.
+        assertThat(second.reviewer().roleName()).isEqualTo("dba-team");
         assertThat(second.decision()).isEqualTo(DecisionType.REJECTED);
         assertThat(second.stage()).isEqualTo(2);
     }
