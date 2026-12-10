@@ -15,7 +15,9 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -58,6 +60,17 @@ class PostgresDryRunPlanner implements DryRunPlanner {
     private static final List<String> SHAPE_FIELDS = List.of(
             "Node Type", "Join Type", "Parent Relationship", "Relation Name", "Alias",
             "Index Name");
+
+    /**
+     * The structural plan fields kept as node attributes (#1341). Conditions, filters, sort and
+     * group keys and output lists are expression text and stay out.
+     */
+    private static final List<String> ATTRIBUTE_FIELDS = List.of(
+            "Parent Relationship", "Subplan Name", "Join Type", "Strategy", "Partial Mode",
+            "Operation", "Schema", "Alias", "Index Name", "Scan Direction", "CTE Name",
+            "Function Name", "Startup Cost", "Plan Width", "Parallel Aware", "Async Capable",
+            "Workers Planned", "Single Copy", "Inner Unique", "Hash Buckets", "Hash Batches",
+            "Sort Method", "Sort Space Type", "Subplans Removed");
 
     private final ObjectMapper objectMapper;
 
@@ -109,7 +122,7 @@ class PostgresDryRunPlanner implements DryRunPlanner {
                 .map(tree -> new QueryDryRunResult(true, bound.engineId(), bound.queryType(),
                         bound.estimatedRows(), bound.estimatedBytesScanned(), tree,
                         redacted.rawPlan(), bound.appliedRowSecurityPolicyIds(),
-                        request.elapsed(), null))
+                        request.elapsed(), null, bound.planTable()))
                 .orElse(redacted);
     }
 
@@ -241,8 +254,7 @@ class PostgresDryRunPlanner implements DryRunPlanner {
             }
             children.add(child.get());
         }
-        return Optional.of(new QueryPlanNode(bound.operation(), bound.target(),
-                bound.estimatedRows(), bound.estimatedCost(), generic.detail(), children));
+        return Optional.of(bound.withDetail(generic.detail(), children));
     }
 
     private QueryPlanNode parseTree(String json) {
@@ -278,7 +290,22 @@ class PostgresDryRunPlanner implements DryRunPlanner {
                 number(node, "Plan Rows"),
                 number(node, "Total Cost"),
                 detailField != null ? text(node, detailField) : null,
-                children);
+                children,
+                attributes(node));
+    }
+
+    private static Map<String, String> attributes(JsonNode node) {
+        var attributes = new LinkedHashMap<String, String>();
+        for (String field : ATTRIBUTE_FIELDS) {
+            JsonNode value = node.get(field);
+            if (value != null && value.isValueNode() && !value.isNull()) {
+                String rendered = value.isString() ? value.stringValue() : value.asString();
+                if (rendered != null && !rendered.isBlank()) {
+                    attributes.put(field, rendered);
+                }
+            }
+        }
+        return attributes;
     }
 
     private static String detailField(JsonNode node) {

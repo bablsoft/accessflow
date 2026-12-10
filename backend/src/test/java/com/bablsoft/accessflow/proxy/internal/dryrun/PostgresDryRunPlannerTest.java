@@ -406,4 +406,35 @@ class PostgresDryRunPlannerTest {
                     assertThat(tree.children().getFirst().detail()).isEqualTo("(a = $1)");
                 });
     }
+
+    @Test
+    void keepsStructuralFieldsAsAttributesAndLeavesExpressionTextOut() throws SQLException {
+        var connection = mock(Connection.class);
+        var statement = mock(PreparedStatement.class);
+        var rs = mock(ResultSet.class);
+        when(connection.prepareStatement(anyString())).thenReturn(statement);
+        when(statement.executeQuery()).thenReturn(rs);
+        when(rs.next()).thenReturn(true, false);
+        when(rs.getString(1)).thenReturn("""
+                [ { "Plan": {
+                    "Node Type": "Index Scan", "Parallel Aware": false,
+                    "Scan Direction": "Forward", "Index Name": "users_email_idx",
+                    "Relation Name": "users", "Schema": "public", "Alias": "u",
+                    "Startup Cost": 0.29, "Total Cost": 8.3, "Plan Rows": 1, "Plan Width": 72,
+                    "Index Cond": "(email = 'dana@acme.example'::text)",
+                    "Sort Key": ["(lower(email) = 'x')"], "Output": ["id", "email"]
+                } } ]""");
+
+        var node = planner.plan(request(connection)).plan();
+
+        assertThat(node.attributes()).containsExactly(
+                java.util.Map.entry("Schema", "public"),
+                java.util.Map.entry("Alias", "u"),
+                java.util.Map.entry("Index Name", "users_email_idx"),
+                java.util.Map.entry("Scan Direction", "Forward"),
+                java.util.Map.entry("Startup Cost", "0.29"),
+                java.util.Map.entry("Plan Width", "72"),
+                java.util.Map.entry("Parallel Aware", "false"));
+        assertThat(node.detail()).contains("dana@acme.example");
+    }
 }

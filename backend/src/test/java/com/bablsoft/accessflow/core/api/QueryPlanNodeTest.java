@@ -38,4 +38,41 @@ class QueryPlanNodeTest {
         assertThat(node.estimatedRows()).isNull();
         assertThat(node.estimatedCost()).isNull();
     }
+
+    @Test
+    void attributesDefaultToEmptyAndKeepTheirOrder() {
+        assertThat(new QueryPlanNode("Seq Scan", "users", 1.0, 2.0, null).attributes()).isEmpty();
+        assertThat(new QueryPlanNode("Seq Scan", "users", 1.0, 2.0, null,
+                java.util.List.of()).attributes()).isEmpty();
+        assertThat(new QueryPlanNode("Seq Scan", "users", 1.0, 2.0, null, null, null).attributes())
+                .isEmpty();
+
+        var source = new java.util.LinkedHashMap<String, String>();
+        source.put("key", "idx_b");
+        source.put("access_type", "ref");
+        var node = new QueryPlanNode("ref", "users", 1.0, 2.0, null, null, source);
+        source.put("later", "ignored");
+
+        assertThat(node.attributes()).containsExactly(
+                java.util.Map.entry("key", "idx_b"), java.util.Map.entry("access_type", "ref"));
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> node.attributes().put("x", "y"))
+                .isInstanceOf(UnsupportedOperationException.class);
+    }
+
+    @Test
+    void withDetailKeepsEverythingElse() {
+        var child = new QueryPlanNode("Seq Scan", "b", null, null, null);
+        var node = new QueryPlanNode("ref", "users", 1.0, 2.0, "(a = 1)", java.util.List.of(),
+                java.util.Map.of("key", "idx"));
+
+        var copy = node.withDetail(null, java.util.List.of(child));
+
+        assertThat(copy.detail()).isNull();
+        assertThat(copy.children()).containsExactly(child);
+        assertThat(copy.attributes()).containsEntry("key", "idx");
+        assertThat(copy.operation()).isEqualTo("ref");
+        assertThat(copy.target()).isEqualTo("users");
+        assertThat(copy.estimatedRows()).isEqualTo(1.0);
+        assertThat(copy.estimatedCost()).isEqualTo(2.0);
+    }
 }

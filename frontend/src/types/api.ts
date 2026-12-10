@@ -1310,6 +1310,18 @@ export interface QueryPlanNode {
   estimated_cost?: number | null;
   detail?: string | null;
   children: QueryPlanNode[];
+  /**
+   * The engine's remaining native plan fields for this node, keyed by the engine's own field
+   * name (#1341) — index choice, partitions, cost components. Absent on older stored estimates.
+   */
+  attributes?: Record<string, string> | null;
+}
+
+/** An engine's native tabular plan (#1341) — MySQL / MariaDB's classic EXPLAIN grid. */
+export interface QueryPlanTable {
+  columns: string[];
+  /** One array per row, ordered like `columns`; a cell is null where the engine reported NULL. */
+  rows: (string | null)[][];
 }
 
 /** Result of `POST /queries/dry-run` — a non-committing EXPLAIN plan + estimated impact (AF-445). */
@@ -1325,6 +1337,8 @@ export interface QueryDryRunResult {
   /** Localized reason when `supported` is false (engine has no plan concept). */
   unsupported_reason?: string | null;
   duration_ms: number;
+  /** Native tabular plan where the engine has one (MySQL / MariaDB); absent otherwise. */
+  plan_table?: QueryPlanTable | null;
 }
 
 export interface GeneratedSql {

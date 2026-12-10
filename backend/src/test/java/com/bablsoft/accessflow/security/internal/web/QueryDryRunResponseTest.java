@@ -33,6 +33,8 @@ class QueryDryRunResponseTest {
         assertThat(response.plan().children()).hasSize(1);
         assertThat(response.plan().children().getFirst().operation()).isEqualTo("Seq Scan");
         assertThat(response.plan().children().getFirst().detail()).isEqualTo("(age > 21)");
+        assertThat(response.plan().attributes()).isEmpty();
+        assertThat(response.planTable()).isNull();
     }
 
     @Test
@@ -59,5 +61,21 @@ class QueryDryRunResponseTest {
         assertThat(response.supported()).isTrue();
         assertThat(response.estimatedBytesScanned()).isEqualTo(10_500_000L);
         assertThat(response.plan()).isNull();
+    }
+
+    @Test
+    void mapsNodeAttributesAndTheNativePlanTable() {
+        var plan = new QueryPlanNode("ref", "users", 1.0, 2.0, null, List.of(),
+                java.util.Map.of("key", "idx_email"));
+        var table = new com.bablsoft.accessflow.core.api.QueryPlanTable(
+                List.of("id", "Extra"), List.of(List.of("1", "Using where")));
+        var result = QueryDryRunResult.of("mysql", QueryType.SELECT, 1L, plan, null, Set.of(),
+                Duration.ZERO).withPlanTable(table);
+
+        var response = QueryDryRunResponse.from(result);
+
+        assertThat(response.plan().attributes()).containsEntry("key", "idx_email");
+        assertThat(response.planTable().columns()).containsExactly("id", "Extra");
+        assertThat(response.planTable().rows()).containsExactly(List.of("1", "Using where"));
     }
 }

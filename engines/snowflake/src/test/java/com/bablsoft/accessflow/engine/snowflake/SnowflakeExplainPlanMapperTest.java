@@ -57,7 +57,15 @@ class SnowflakeExplainPlanMapperTest {
         var root = explained.plan();
         assertThat(root.operation()).isEqualTo("Result");
         assertThat(root.children()).hasSize(1);
+        assertThat(root.attributes()).isEmpty();
+        var tableScan = root.children().getFirst().children().getFirst();
+        assertThat(tableScan.attributes()).containsExactly(
+                java.util.Map.entry("partitionsAssigned", "1"),
+                java.util.Map.entry("partitionsTotal", "3"),
+                java.util.Map.entry("bytesAssigned", "1536"));
         var filter = root.children().getFirst();
+        // the filter's expression stays in detail only — never in the attributes
+        assertThat(filter.attributes()).isEmpty();
         assertThat(filter.operation()).isEqualTo("Filter");
         assertThat(filter.detail()).isEqualTo("T.TENANT = 'acme'");
         var scan = filter.children().getFirst();

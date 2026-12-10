@@ -682,7 +682,16 @@
     "rows_badge": "≈ {{value}} 行",
     "cost_badge": "成本 {{value}}",
     "no_plan": "引擎未返回此查询的计划。",
-    "rerun_button": "重新运行"
+    "rerun_button": "重新运行",
+    "view_switch_label": "计划视图",
+    "view_tree": "树",
+    "view_table": "表格",
+    "table_label": "原生执行计划表",
+    "show_details_button": "显示详情",
+    "hide_details_button": "隐藏详情",
+    "raw_plan_label": "原始计划",
+    "null_cell": "NULL",
+    "expand_table_button": "展开"
   },
   "cost_estimate_panel": {
     "pending": "正在计算成本预估…",

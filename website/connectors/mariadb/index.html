@@ -64,7 +64,7 @@
         "articleSection": "Connectors",
         "inLanguage": "en",
         "datePublished": "2026-09-01",
-        "dateModified": "2026-12-01",
+        "dateModified": "2026-12-10",
         "url": "https://accessflow.io/connectors/mariadb/",
         "mainEntityOfPage": "https://accessflow.io/connectors/mariadb/",
         "image": "https://accessflow.io/og-image.png",
@@ -248,7 +248,7 @@
           </nav>
           <span class="eyebrow">Connector</span>
           <h1>MariaDB access governance — every statement reviewed before it runs</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-12-01">1 December 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-12-10">10 December 2026</time></p>
           <p>AccessFlow governs MariaDB as a full query proxy: your team connects to AccessFlow, not to the database, and every statement is parsed, checked against a schema allow-list, risk-scored, routed to an approver, and only then executed — under column masking, row-level security and a row cap. The pipeline itself — parse, risk-score, route, approve, execute, audit — is the same for every relational engine and is described in full on the <a href="/features/database-access-governance/">database access governance</a> page. What follows is what is specific to MariaDB.</p>
           <dl class="engine-facts">
             <div><dt>Family</dt><dd>Relational</dd></div>
@@ -327,6 +327,7 @@ SELECT id, carrier FROM shipments WHERE (dispatched_at IS NULL) AND shipments.wa
         <section class="docs-section scroll-pad" id="introspection">
           <h2>Introspection, dry-run and cost estimates</h2>
           <p>A dry-run plans the governed statement with <code>EXPLAIN FORMAT=JSON</code> and maps the output into a plan tree without executing. The automatic submission estimate uses the same path, and a write additionally gets an exact affected-row count from a governed <code>SELECT COUNT(*)</code> rewrite.</p>
+          <p>The plan keeps the shape the server gave it: tables sit under the join, sort or subquery step they belong to, and each one lists the index MariaDB chose (<code>key</code>), the indexes it considered (<code>possible_keys</code>), the partitions it will read, the access type, and the estimated and <code>filtered</code> row figures. A <em>Table</em> view beside the tree shows the classic <code>EXPLAIN</code> grid as the MariaDB client prints it, so <em>Using filesort</em> or <em>Using temporary</em> is visible before the query is ever submitted. The <code>partitions</code> and <code>filtered</code> columns are already included; there is no need to run <code>EXPLAIN PARTITIONS</code> and <code>EXPLAIN EXTENDED</code> separately.</p>
           <p>Reviewers can read the automatic estimate made on submission, so it never shows another person's policy value: in the filter text the value reads <code>&lt;row-security&gt;</code> instead, while the row and cost figures stay as MariaDB planned them. A value MariaDB converts to suit the column, such as a number or a year, is masked the same way. When MariaDB turns the value into a date, or any filter text could still reveal it, that text is left out instead.</p>
         </section>
 

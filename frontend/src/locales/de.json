@@ -682,7 +682,16 @@
     "rows_badge": "≈ {{value}} Zeilen",
     "cost_badge": "Kosten {{value}}",
     "no_plan": "Die Engine hat keinen Plan für diese Abfrage zurückgegeben.",
-    "rerun_button": "Erneut ausführen"
+    "rerun_button": "Erneut ausführen",
+    "view_switch_label": "Planansicht",
+    "view_tree": "Baum",
+    "view_table": "Tabelle",
+    "table_label": "Native Ausführungsplan-Tabelle",
+    "show_details_button": "Details anzeigen",
+    "hide_details_button": "Details ausblenden",
+    "raw_plan_label": "Rohplan",
+    "null_cell": "NULL",
+    "expand_table_button": "Vergrößern"
   },
   "cost_estimate_panel": {
     "pending": "Kostenschätzung wird berechnet…",

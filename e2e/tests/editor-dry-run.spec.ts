@@ -75,7 +75,16 @@ test.describe.serial('query dry-run from /editor (AF-445)', () => {
     await expect(page.getByText('Estimated impact')).toBeVisible({ timeout: 10_000 });
     await expect(page.getByRole('tree', { name: 'Execution plan' })).toBeVisible();
     // PostgreSQL EXPLAIN of `SELECT 1` yields a single "Result" plan node.
-    await expect(page.getByRole('treeitem').first()).toBeVisible();
+    const rootNode = page.getByRole('treeitem').first();
+    await expect(rootNode).toBeVisible();
+
+    // Each node lists the engine's native plan fields (#1341) — PostgreSQL reports a startup
+    // cost and a row width for every node — and the reader can fold them away.
+    await expect(rootNode.getByText('Startup Cost')).toBeVisible();
+    await expect(rootNode.getByText('Plan Width')).toBeVisible();
+    await page.getByRole('button', { name: 'Hide details' }).click();
+    await expect(rootNode.getByText('Startup Cost')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Show details' })).toBeVisible();
 
     // No query_request was created — we never left /editor.
     expect(new URL(page.url()).pathname).toBe('/editor');

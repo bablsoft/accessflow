@@ -1269,7 +1269,19 @@ on a table — a primary access boundary at the row grain, enforced in the proxy
   of any relational dialect or engine added later until its renderings are known. Reviewers and `QUERY_VIEW_ALL` holders never see another user's attribute values and
   nothing is kept at rest. Operation, table, row and cost figures are kept, always from the bound
   plan. The ad-hoc `POST /queries/dry-run` still returns
-  the full plan, but only to the caller about their own values, and stores nothing.
+  the full plan, but only to the caller about their own values, and stores nothing. A node's
+  `attributes` (#1341) are outside this redaction on purpose: they are filled from per-engine
+  allow-lists of structural fields — index names, access types, cost components — that never hold
+  predicate text or a row-security value, so they are persisted with the estimate and shown as-is.
+  A field that can hold expression text (`Sort Key`, `OutputList`, `sort_key`, index bounds,
+  spans) must never be added to one of those lists. One structural field is still a function of a
+  bound value: MySQL / MariaDB prune partitions on the literal Connector/J inlines, so on a table
+  partitioned by a row-security column the surviving partition name gives the value away — the
+  `partitions` attribute is therefore dropped from the disclosure plan whenever a value was bound.
+  The MySQL / MariaDB `plan_table` is never part of the disclosure plan and is never stored: the
+  estimate path does not fetch it, and only the ad-hoc dry run returns it, to the caller alone. It
+  is accepted only when its columns are the classic `EXPLAIN` set, because a server configured
+  with `explain_format=TREE` or `JSON` answers a bare `EXPLAIN` with plan text instead.
 
 ### Per-table row-limit policies (#934)
 

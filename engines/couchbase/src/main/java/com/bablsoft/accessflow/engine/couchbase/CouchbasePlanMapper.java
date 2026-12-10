@@ -3,6 +3,7 @@ package com.bablsoft.accessflow.engine.couchbase;
 import com.bablsoft.accessflow.core.api.QueryPlanNode;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -12,8 +13,18 @@ import java.util.Map;
  * row is {@code { "plan": { "#operator": …, "~children": [...] }, "text": "…" }}; we walk the
  * operator tree, keying each node off {@code #operator} and recursing into {@code ~child(ren)} and
  * any nested operator maps. Best-effort: returns {@code null} when no {@code plan} operator is found.
+ * An operator's naming fields and the optimizer's estimates are kept as node attributes (#1341);
+ * spans, conditions and projections are expression text and are left out.
  */
 final class CouchbasePlanMapper {
+
+    /** Scalar operator fields kept as attributes, in display order. */
+    private static final List<String> ATTRIBUTE_FIELDS = List.of(
+            "namespace", "bucket", "scope", "keyspace", "as", "index", "index_id", "using",
+            "outer", "nested_loop", "alias");
+
+    private static final List<String> ESTIMATE_FIELDS = List.of(
+            "cardinality", "cost", "fr_cost", "size");
 
     private CouchbasePlanMapper() {
     }
@@ -58,7 +69,27 @@ final class CouchbasePlanMapper {
                 node.get("cardinality") instanceof Number n ? n.doubleValue() : null,
                 node.get("cost") instanceof Number c ? c.doubleValue() : null,
                 asString(node.get("condition")),
-                children);
+                children,
+                attributes(node));
+    }
+
+    private static Map<String, String> attributes(Map<String, Object> node) {
+        var attributes = new LinkedHashMap<String, String>();
+        for (String field : ATTRIBUTE_FIELDS) {
+            putScalar(attributes, field, node.get(field));
+        }
+        if (node.get("optimizer_estimates") instanceof Map<?, ?> estimates) {
+            for (String field : ESTIMATE_FIELDS) {
+                putScalar(attributes, field, estimates.get(field));
+            }
+        }
+        return attributes;
+    }
+
+    private static void putScalar(Map<String, String> attributes, String key, Object value) {
+        if (value instanceof String || value instanceof Number || value instanceof Boolean) {
+            attributes.put(key, String.valueOf(value));
+        }
     }
 
     @SuppressWarnings("unchecked")

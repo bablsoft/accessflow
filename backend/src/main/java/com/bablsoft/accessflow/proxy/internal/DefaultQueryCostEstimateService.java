@@ -172,6 +172,9 @@ class DefaultQueryCostEstimateService implements QueryCostEstimateService {
      * Relational write plans wrap the access path in a modify node (e.g. PostgreSQL's
      * {@code ModifyTable} with {@code Plan Rows: 0}) — the scan type and row estimate a reviewer
      * or routing policy cares about live in its first child, so descend one level for writes.
+     * Where that child is a purely structural step — no table and no row figure of its own, as a
+     * MySQL {@code ordering_operation} or {@code nested_loop} (#1341) — the first table access
+     * beneath it is the access path. A PostgreSQL join has a row figure and stays the access node.
      */
     private static QueryPlanNode accessNode(QueryPlanNode root, QueryType queryType) {
         if (root == null) {
@@ -179,9 +182,25 @@ class DefaultQueryCostEstimateService implements QueryCostEstimateService {
         }
         if ((queryType == QueryType.UPDATE || queryType == QueryType.DELETE
                 || queryType == QueryType.INSERT) && !root.children().isEmpty()) {
-            return root.children().get(0);
+            var first = root.children().get(0);
+            var structural = first.target() == null && first.estimatedRows() == null;
+            var access = structural ? firstTableAccess(first) : first;
+            return access != null ? access : first;
         }
         return root;
+    }
+
+    private static QueryPlanNode firstTableAccess(QueryPlanNode node) {
+        for (var child : node.children()) {
+            if (child.target() != null) {
+                return child;
+            }
+            var below = firstTableAccess(child);
+            if (below != null) {
+                return below;
+            }
+        }
+        return null;
     }
 
     private PersistQueryEstimateCommand unsupportedCommand(QueryRequestSnapshot snapshot,
@@ -221,6 +240,10 @@ class DefaultQueryCostEstimateService implements QueryCostEstimateService {
             out.putNull("estimated_cost");
         }
         out.put("detail", node.detail());
+        if (!node.attributes().isEmpty()) {
+            var attributes = out.putObject("attributes");
+            node.attributes().forEach(attributes::put);
+        }
         var children = out.putArray("children");
         for (var child : node.children()) {
             children.add(planNode(child));

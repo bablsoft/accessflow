@@ -13,7 +13,8 @@ import java.util.UUID;
  * {@code estimatedRows}/{@code estimatedBytesScanned}/{@code plan}/{@code rawPlan} are individually
  * nullable — engines fill in what their EXPLAIN exposes. {@code estimatedBytesScanned} is the
  * engine's native pre-flight scan estimate in raw bytes (issue AF-634), reported by the warehouse
- * engines (BigQuery dry-run job, Snowflake EXPLAIN, Databricks EXPLAIN COST).
+ * engines (BigQuery dry-run job, Snowflake EXPLAIN, Databricks EXPLAIN COST). {@code planTable} is
+ * the engine's native tabular plan where it has one (#1341, MySQL / MariaDB), else {@code null}.
  */
 public record QueryDryRunResult(
         boolean supported,
@@ -25,11 +26,20 @@ public record QueryDryRunResult(
         String rawPlan,
         Set<UUID> appliedRowSecurityPolicyIds,
         Duration duration,
-        String unsupportedReason) {
+        String unsupportedReason,
+        QueryPlanTable planTable) {
 
     public QueryDryRunResult {
         appliedRowSecurityPolicyIds = appliedRowSecurityPolicyIds == null
                 ? Set.of() : Set.copyOf(appliedRowSecurityPolicyIds);
+    }
+
+    public QueryDryRunResult(boolean supported, String engineId, QueryType queryType,
+                             Long estimatedRows, Long estimatedBytesScanned, QueryPlanNode plan,
+                             String rawPlan, Set<UUID> appliedRowSecurityPolicyIds,
+                             Duration duration, String unsupportedReason) {
+        this(supported, engineId, queryType, estimatedRows, estimatedBytesScanned, plan, rawPlan,
+                appliedRowSecurityPolicyIds, duration, unsupportedReason, null);
     }
 
     /** Degraded result for an engine that cannot produce a plan; the host fills in the reason. */
@@ -53,13 +63,28 @@ public record QueryDryRunResult(
     /** Returns a copy with the unsupported reason set (host localizes the message). */
     public QueryDryRunResult withUnsupportedReason(String reason) {
         return new QueryDryRunResult(supported, engineId, queryType, estimatedRows,
-                estimatedBytesScanned, plan, rawPlan, appliedRowSecurityPolicyIds, duration, reason);
+                estimatedBytesScanned, plan, rawPlan, appliedRowSecurityPolicyIds, duration, reason,
+                planTable);
     }
 
     /** Returns a copy carrying the engine's native scan-bytes estimate (warehouse engines). */
     public QueryDryRunResult withEstimatedBytesScanned(Long estimatedBytesScanned) {
         return new QueryDryRunResult(supported, engineId, queryType, estimatedRows,
                 estimatedBytesScanned, plan, rawPlan, appliedRowSecurityPolicyIds, duration,
-                unsupportedReason);
+                unsupportedReason, planTable);
+    }
+
+    /** Returns a copy carrying the engine's native tabular plan (#1341). */
+    public QueryDryRunResult withPlanTable(QueryPlanTable planTable) {
+        return new QueryDryRunResult(supported, engineId, queryType, estimatedRows,
+                estimatedBytesScanned, plan, rawPlan, appliedRowSecurityPolicyIds, duration,
+                unsupportedReason, planTable);
+    }
+
+    /** Returns a copy with the plan tree and raw plan replaced; every other field kept. */
+    public QueryDryRunResult withPlan(QueryPlanNode plan, String rawPlan) {
+        return new QueryDryRunResult(supported, engineId, queryType, estimatedRows,
+                estimatedBytesScanned, plan, rawPlan, appliedRowSecurityPolicyIds, duration,
+                unsupportedReason, planTable);
     }
 }

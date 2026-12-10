@@ -35,6 +35,14 @@ class SqlServerDryRunPlanner implements DryRunPlanner {
 
     private static final Logger log = LoggerFactory.getLogger(SqlServerDryRunPlanner.class);
 
+    /**
+     * SHOWPLAN_ALL columns surfaced as attributes (#1341). {@code OutputList} and
+     * {@code DefinedValues} are expression text and stay out.
+     */
+    private static final List<String> ATTRIBUTE_COLUMNS = List.of(
+            "LogicalOp", "Type", "EstimateIO", "EstimateCPU", "AvgRowSize", "EstimateExecutions",
+            "Parallel", "Warnings");
+
     private final MessageSource messageSource;
 
     SqlServerDryRunPlanner(MessageSource messageSource) {
@@ -123,7 +131,15 @@ class SqlServerDryRunPlanner implements DryRunPlanner {
             double subtreeCost = rs.getDouble("TotalSubtreeCost");
             Double cost = rs.wasNull() ? null : subtreeCost;
             String operation = physicalOp != null ? physicalOp : stmtText;
-            nodes.put(nodeId, new QueryPlanNode(operation, null, rows, cost, argument));
+            var attributes = new LinkedHashMap<String, String>();
+            for (String column : ATTRIBUTE_COLUMNS) {
+                String value = optional(rs, column);
+                if (value != null) {
+                    attributes.put(column, value);
+                }
+            }
+            nodes.put(nodeId, new QueryPlanNode(operation, null, rows, cost, argument, List.of(),
+                    attributes));
             if (parent == 0) {
                 if (rootId == null) {
                     rootId = nodeId;
@@ -146,8 +162,7 @@ class SqlServerDryRunPlanner implements DryRunPlanner {
         for (int childId : childIds) {
             children.add(assemble(childId, nodes, childrenOf));
         }
-        return new QueryPlanNode(self.operation(), self.target(), self.estimatedRows(),
-                self.estimatedCost(), self.detail(), children);
+        return self.withDetail(self.detail(), children);
     }
 
     private static String optional(ResultSet rs, String column) {
