@@ -2426,15 +2426,45 @@ Returns a **non-committing dry-run** (AF-445): the engine's execution plan and a
     "estimated_rows": 1000.0,
     "estimated_cost": 25.5,
     "detail": "(age > 21)",
-    "children": []
+    "children": [],
+    "attributes": { "Schema": "public", "Startup Cost": "0.0", "Plan Width": "72" }
   },
   "raw_plan": "[ { \"Plan\": { … } } ]",
   "unsupported_reason": null,
-  "duration_ms": 12
+  "duration_ms": 12,
+  "plan_table": null
 }
 ```
 
-The dialect EXPLAIN is non-executing: PostgreSQL `EXPLAIN (FORMAT JSON)`, MySQL/MariaDB `EXPLAIN FORMAT=JSON`, Oracle `EXPLAIN PLAN FOR` + `PLAN_TABLE`, SQL Server `SET SHOWPLAN_ALL ON` (over a plain `Statement` — see the AF-762 note below), MongoDB `explain` (queryPlanner verbosity), Couchbase / Neo4j `EXPLAIN`, Elasticsearch/OpenSearch `_validate/query?explain`, Snowflake `EXPLAIN USING TABULAR`, Databricks `EXPLAIN COST`, BigQuery a native dry-run job. `plan` is a recursive node tree (`operation`, `target`, `estimated_rows`, `estimated_cost`, `detail`, `children`); `estimated_rows`/`plan`/`raw_plan` are individually nullable when an engine's plan does not expose them. `estimated_bytes_scanned` (AF-634) is the warehouse engine's native pre-flight scan estimate in raw bytes — BigQuery reports the dry-run job's `totalBytesProcessed` (the on-demand billing basis), Snowflake the EXPLAIN GlobalStats `bytesAssigned` after partition pruning, Databricks the optimized plan's top-level `Statistics` `sizeInBytes` — and is `null` for engines without one.
+The dialect EXPLAIN is non-executing: PostgreSQL `EXPLAIN (FORMAT JSON)`, MySQL/MariaDB `EXPLAIN FORMAT=JSON`, Oracle `EXPLAIN PLAN FOR` + `PLAN_TABLE`, SQL Server `SET SHOWPLAN_ALL ON` (over a plain `Statement` — see the AF-762 note below), MongoDB `explain` (queryPlanner verbosity), Couchbase / Neo4j `EXPLAIN`, Elasticsearch/OpenSearch `_validate/query?explain`, Snowflake `EXPLAIN USING TABULAR`, Databricks `EXPLAIN COST`, BigQuery a native dry-run job. `plan` is a recursive node tree (`operation`, `target`, `estimated_rows`, `estimated_cost`, `detail`, `children`, `attributes`); `estimated_rows`/`plan`/`raw_plan` are individually nullable when an engine's plan does not expose them.
+
+**Native plan fields (#1341).** `attributes` is an ordered string→string map of the engine's remaining plan fields for that node, keyed by the engine's own field name — never translated, and empty (`{}`) when the engine reports none. What it carries per engine:
+
+| Engine | `attributes` keys |
+|---|---|
+| MySQL / MariaDB | table access: `partitions`, `access_type`, `possible_keys`, `key`, `used_key_parts`, `key_length`, `ref`, `rows_examined_per_scan` / `rows`, `rows_produced_per_join`, `filtered`, `using_index`, `using_index_condition`, `read_cost` / `eval_cost` / `prefix_cost`; structural steps: `select_id`, `using_filesort`, `using_temporary_table`, `dependent`, `cacheable`, `query_cost` |
+| PostgreSQL | `Parent Relationship`, `Join Type`, `Strategy`, `Schema`, `Alias`, `Index Name`, `Scan Direction`, `Startup Cost`, `Plan Width`, `Parallel Aware`, `Workers Planned`, … |
+| Oracle | `object_owner`, `object_type`, `optimizer`, `bytes`, `cpu_cost`, `io_cost`, `time`, `partition_start`, `partition_stop`, `partition_id`, `depth`, `position` |
+| SQL Server | `LogicalOp`, `Type`, `EstimateIO`, `EstimateCPU`, `AvgRowSize`, `EstimateExecutions`, `Parallel`, `Warnings` |
+| MongoDB | `indexName`, `direction`, `isMultiKey`, `isUnique`, `isSparse`, `isPartial`, `sortPattern`, … |
+| Couchbase | `namespace`, `bucket`, `scope`, `keyspace`, `index`, `index_id`, `using`, optimizer `cardinality` / `cost` / `size` |
+| Neo4j | `planner`, `runtime`, their `-impl` / `-version` forms, `batch-size` |
+| Snowflake | `partitionsAssigned`, `partitionsTotal`, `bytesAssigned`, `alias` |
+
+Elasticsearch / OpenSearch, Databricks and BigQuery return no structured per-node fields, so their nodes carry `{}`. **`attributes` never holds predicate text or a literal value** — conditions stay in `detail` and `raw_plan`, the only plan text the row-security redaction masks or drops — so the map is returned unchanged to every caller.
+
+The MySQL / MariaDB tree keeps the plan's own nesting: `query_block` → `ordering_operation` / `grouping_operation` → `nested_loop` → table accesses, with subqueries and unions as child blocks (before #1341 every table was a direct child of the root).
+
+`plan_table` is the engine's native tabular plan, `null` for every engine but MySQL and MariaDB:
+
+```json
+"plan_table": {
+  "columns": ["id", "select_type", "table", "partitions", "type", "possible_keys", "key", "key_len", "ref", "rows", "filtered", "Extra"],
+  "rows": [["1", "SIMPLE", "orders", "p2025", "range", "idx_created", "idx_created", "5", null, "40", "30.00", "Using index condition; Using filesort"]]
+}
+```
+
+`columns` are the server's own names; a cell is `null` for SQL `NULL`. It comes from a second, plain `EXPLAIN` (the JSON form has no `select_type` or `Extra`) and is best-effort — `null` when the server refuses it. MariaDB lists `partitions` and `filtered` only under `EXPLAIN PARTITIONS` / `EXPLAIN EXTENDED`, so there the two columns are fetched with their own statements and merged in. `estimated_bytes_scanned` (AF-634) is the warehouse engine's native pre-flight scan estimate in raw bytes — BigQuery reports the dry-run job's `totalBytesProcessed` (the on-demand billing basis), Snowflake the EXPLAIN GlobalStats `bytesAssigned` after partition pruning, Databricks the optimized plan's top-level `Statistics` `sizeInBytes` — and is `null` for engines without one.
 
 **Response 200 (engine without a plan concept):**
 ```json
@@ -2447,7 +2477,8 @@ The dialect EXPLAIN is non-executing: PostgreSQL `EXPLAIN (FORMAT JSON)`, MySQL/
   "plan": null,
   "raw_plan": null,
   "unsupported_reason": "Dry-run is not supported for the redis engine",
-  "duration_ms": 0
+  "duration_ms": 0,
+  "plan_table": null
 }
 ```
 

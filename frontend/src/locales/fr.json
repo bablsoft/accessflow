@@ -682,7 +682,16 @@
     "rows_badge": "≈ {{value}} lignes",
     "cost_badge": "coût {{value}}",
     "no_plan": "Le moteur n'a renvoyé aucun plan pour cette requête.",
-    "rerun_button": "Relancer"
+    "rerun_button": "Relancer",
+    "view_switch_label": "Vue du plan",
+    "view_tree": "Arbre",
+    "view_table": "Tableau",
+    "table_label": "Tableau natif du plan d'exécution",
+    "show_details_button": "Afficher les détails",
+    "hide_details_button": "Masquer les détails",
+    "raw_plan_label": "Plan brut",
+    "null_cell": "NULL",
+    "expand_table_button": "Agrandir"
   },
   "cost_estimate_panel": {
     "pending": "Calcul de l’estimation du coût…",

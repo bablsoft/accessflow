@@ -20,6 +20,16 @@ export function flattenPlan(root: QueryPlanNode | null | undefined): FlatPlanNod
   return out;
 }
 
+/** A node's native plan attributes as ordered `[name, value]` pairs (empty when absent). */
+export function planAttributes(node: QueryPlanNode): [string, string][] {
+  return Object.entries(node.attributes ?? {});
+}
+
+/** Whether any node of the tree carries native plan attributes. */
+export function planHasAttributes(root: QueryPlanNode | null | undefined): boolean {
+  return flattenPlan(root).some(({ node }) => planAttributes(node).length > 0);
+}
+
 /** Total number of nodes in the plan tree (0 when absent). */
 export function countPlanNodes(root: QueryPlanNode | null | undefined): number {
   if (!root) {

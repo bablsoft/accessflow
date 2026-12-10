@@ -56,13 +56,13 @@
   </url>
   <url>
     <loc>https://accessflow.io/connectors/mysql/</loc>
-    <lastmod>2026-12-01</lastmod>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>
   </url>
   <url>
     <loc>https://accessflow.io/connectors/mariadb/</loc>
-    <lastmod>2026-12-01</lastmod>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>
   </url>

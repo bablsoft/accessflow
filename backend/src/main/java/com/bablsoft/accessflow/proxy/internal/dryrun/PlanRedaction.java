@@ -14,8 +14,9 @@ import java.util.stream.Collectors;
  * strengths: {@link #withBoundValuesRedacted} masks each value in every node's {@code detail} and
  * in the raw plan (#1094), and {@link #withoutPredicateText} drops that text altogether (#1092) —
  * the default, kept for a value that cannot be masked reliably and for every dialect or engine
- * whose renderings are not known. Operation, target, row and cost figures, the tree shape and the
- * applied policy ids are always kept.
+ * whose renderings are not known. Operation, target, row and cost figures, the tree shape, the
+ * applied policy ids and the structural {@code attributes} / {@code planTable} (#1341 — which by
+ * contract never carry predicate text) are always kept.
  */
 public final class PlanRedaction {
 
@@ -38,11 +39,8 @@ public final class PlanRedaction {
         if (redactor.isEmpty()) {
             return withoutPredicateText(result);
         }
-        return new QueryDryRunResult(result.supported(), result.engineId(), result.queryType(),
-                result.estimatedRows(), result.estimatedBytesScanned(),
-                redacted(result.plan(), redactor.get()), redactor.get().redactRaw(result.rawPlan()),
-                result.appliedRowSecurityPolicyIds(), result.duration(),
-                result.unsupportedReason());
+        return result.withPlan(redacted(result.plan(), redactor.get()),
+                redactor.get().redactRaw(result.rawPlan()));
     }
 
     /**
@@ -79,34 +77,26 @@ public final class PlanRedaction {
         if (result.plan() == null && result.rawPlan() == null) {
             return result;
         }
-        return new QueryDryRunResult(result.supported(), result.engineId(), result.queryType(),
-                result.estimatedRows(), result.estimatedBytesScanned(),
-                withoutDetail(result.plan()), null, result.appliedRowSecurityPolicyIds(),
-                result.duration(), result.unsupportedReason());
+        return result.withPlan(withoutDetail(result.plan()), null);
     }
 
     static QueryPlanNode withoutDetail(QueryPlanNode node) {
         if (node == null) {
             return null;
         }
-        return new QueryPlanNode(node.operation(), node.target(), node.estimatedRows(),
-                node.estimatedCost(), null,
+        return node.withDetail(null,
                 node.children().stream().map(PlanRedaction::withoutDetail).toList());
     }
 
     private static QueryDryRunResult withoutRawPlan(QueryDryRunResult result) {
-        return new QueryDryRunResult(result.supported(), result.engineId(), result.queryType(),
-                result.estimatedRows(), result.estimatedBytesScanned(), result.plan(), null,
-                result.appliedRowSecurityPolicyIds(), result.duration(),
-                result.unsupportedReason());
+        return result.withPlan(result.plan(), null);
     }
 
     private static QueryPlanNode redacted(QueryPlanNode node, BoundValueRedactor redactor) {
         if (node == null) {
             return null;
         }
-        return new QueryPlanNode(node.operation(), node.target(), node.estimatedRows(),
-                node.estimatedCost(), redactor.redact(node.detail()),
+        return node.withDetail(redactor.redact(node.detail()),
                 node.children().stream().map(child -> redacted(child, redactor)).toList());
     }
 }

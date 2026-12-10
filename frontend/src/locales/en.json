@@ -682,7 +682,16 @@
     "rows_badge": "≈ {{value}} rows",
     "cost_badge": "cost {{value}}",
     "no_plan": "The engine returned no plan for this query.",
-    "rerun_button": "Run again"
+    "rerun_button": "Run again",
+    "view_switch_label": "Plan view",
+    "view_tree": "Tree",
+    "view_table": "Table",
+    "table_label": "Native execution plan table",
+    "show_details_button": "Show details",
+    "hide_details_button": "Hide details",
+    "raw_plan_label": "Raw plan",
+    "null_cell": "NULL",
+    "expand_table_button": "Expand table"
   },
   "cost_estimate_panel": {
     "pending": "Computing the cost estimate…",

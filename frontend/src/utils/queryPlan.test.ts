@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { QueryPlanNode } from '@/types/api';
-import { countPlanNodes, flattenPlan, formatBytes, formatCost, formatEstimatedRows } from './queryPlan';
+import {
+  countPlanNodes,
+  flattenPlan,
+  formatBytes,
+  formatCost,
+  formatEstimatedRows,
+  planAttributes,
+  planHasAttributes,
+} from './queryPlan';
 
 const tree: QueryPlanNode = {
   operation: 'Nested Loop',
@@ -92,5 +100,24 @@ describe('formatBytes', () => {
 
   it('caps at PB for very large values', () => {
     expect(formatBytes(3_000_000_000_000_000_000)).toBe('3,000 PB');
+  });
+
+  describe('planAttributes / planHasAttributes', () => {
+    const leaf = { operation: 'ref', attributes: { key: 'idx', filtered: '10' }, children: [] };
+
+    it('returns the attributes as ordered pairs, empty when absent', () => {
+      expect(planAttributes(leaf)).toEqual([
+        ['key', 'idx'],
+        ['filtered', '10'],
+      ]);
+      expect(planAttributes({ operation: 'x', children: [] })).toEqual([]);
+      expect(planAttributes({ operation: 'x', attributes: null, children: [] })).toEqual([]);
+    });
+
+    it('finds attributes anywhere in the tree', () => {
+      expect(planHasAttributes({ operation: 'root', children: [leaf] })).toBe(true);
+      expect(planHasAttributes({ operation: 'root', children: [] })).toBe(false);
+      expect(planHasAttributes(null)).toBe(false);
+    });
   });
 });

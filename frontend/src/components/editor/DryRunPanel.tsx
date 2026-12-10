@@ -1,10 +1,12 @@
-import { Button } from 'antd';
+import { useState } from 'react';
+import { Button, Modal, Segmented } from 'antd';
 import { ExperimentOutlined, InfoCircleOutlined, WarningOutlined } from '@ant-design/icons';
 import { useTranslation } from 'react-i18next';
 import type { QueryDryRunResult } from '@/types/api';
 import { fmtNum } from '@/utils/dateFormat';
 import { queryTypeLabel } from '@/utils/enumLabels';
 import { formatBytes } from '@/utils/queryPlan';
+import { PlanTable } from './PlanTable';
 import { PlanTree } from './PlanTree';
 
 interface DryRunPanelProps {
@@ -17,7 +19,11 @@ interface DryRunPanelProps {
 /** Right-rail panel showing the dry-run execution plan + estimated impact (AF-445). */
 export function DryRunPanel({ running, result, stale = false, onRun }: DryRunPanelProps) {
   const { t } = useTranslation();
+  const [view, setView] = useState<'tree' | 'table'>('tree');
+  const [tableExpanded, setTableExpanded] = useState(false);
   const showStale = stale && !!result && !running;
+  const planTable = result?.plan_table && result.plan_table.rows.length > 0 ? result.plan_table : null;
+  const showTable = !!planTable && (view === 'table' || !result?.plan);
   return (
     <div
       className="u-flex u-col u-bg-sunken u-overflow-auto u-min-h-0"
@@ -91,8 +97,52 @@ export function DryRunPanel({ running, result, stale = false, onRun }: DryRunPan
                 )}
             </div>
 
-            {result.plan ? (
-              <PlanTree plan={result.plan} />
+            {planTable && result.plan && (
+              <Segmented<'tree' | 'table'>
+                size="small"
+                block
+                className="u-mb-4"
+                aria-label={t('dry_run_panel.view_switch_label')}
+                value={view}
+                onChange={(next) => setView(next)}
+                options={[
+                  { value: 'tree', label: t('dry_run_panel.view_tree') },
+                  { value: 'table', label: t('dry_run_panel.view_table') },
+                ]}
+              />
+            )}
+            {showTable && planTable ? (
+              <>
+                <div className="u-flex u-justify-end">
+                  <Button type="link" size="small" onClick={() => setTableExpanded(true)}>
+                    {t('dry_run_panel.expand_table_button')}
+                  </Button>
+                </div>
+                <PlanTable table={planTable} />
+                <Modal
+                  open={tableExpanded}
+                  title={t('dry_run_panel.table_label')}
+                  footer={null}
+                  width="min(1280px, 94vw)"
+                  onCancel={() => setTableExpanded(false)}
+                >
+                  <PlanTable table={planTable} />
+                </Modal>
+              </>
+            ) : result.plan ? (
+              <>
+                <PlanTree plan={result.plan} />
+                {result.raw_plan && (
+                  <details className="u-mt-4">
+                    <summary className="muted u-text-xs" style={{ cursor: 'pointer' }}>
+                      {t('dry_run_panel.raw_plan_label')}
+                    </summary>
+                    <pre className="mono u-m-0 u-mt-1 u-p-2 u-text-2xs u-bg-elev u-border u-rounded-sm u-pre-wrap u-break-word">
+                      <code>{result.raw_plan}</code>
+                    </pre>
+                  </details>
+                )}
+              </>
             ) : result.raw_plan ? (
               <pre
                 className="mono u-m-0 u-p-2 u-text-2xs u-bg-elev u-border u-rounded-sm u-pre-wrap u-break-word"

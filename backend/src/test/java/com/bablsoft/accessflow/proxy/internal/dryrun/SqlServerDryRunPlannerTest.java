@@ -63,6 +63,9 @@ class SqlServerDryRunPlannerTest {
         when(rs.getString("StmtText")).thenReturn("SELECT * FROM users", "  |--Table Scan");
         when(rs.getString("PhysicalOp")).thenReturn(null, "Table Scan");
         when(rs.getString("Argument")).thenReturn(null, "OBJECT:([users])");
+        when(rs.getString("LogicalOp")).thenReturn(null, " Table Scan ");
+        when(rs.getString("EstimateIO")).thenReturn(null, "0.003125");
+        when(rs.getString("Warnings")).thenThrow(new SQLException("no such column"));
         when(rs.getDouble("EstimateRows")).thenReturn(1000.0, 1000.0);
         when(rs.getDouble("TotalSubtreeCost")).thenReturn(0.5, 0.4);
         when(rs.wasNull()).thenReturn(false, false, false, false);
@@ -75,6 +78,10 @@ class SqlServerDryRunPlannerTest {
         assertThat(result.plan().children()).hasSize(1);
         assertThat(result.plan().children().getFirst().operation()).isEqualTo("Table Scan");
         assertThat(result.plan().children().getFirst().detail()).isEqualTo("OBJECT:([users])");
+        assertThat(result.plan().attributes()).isEmpty();
+        assertThat(result.plan().children().getFirst().attributes()).containsExactly(
+                java.util.Map.entry("LogicalOp", "Table Scan"),
+                java.util.Map.entry("EstimateIO", "0.003125"));
         // SET SHOWPLAN_ALL ON, the plan statement, then SET SHOWPLAN_ALL OFF
         verify(connection, times(3)).createStatement();
         verify(toggleOn).execute("SET SHOWPLAN_ALL ON");
@@ -153,4 +160,6 @@ class SqlServerDryRunPlannerTest {
         verify(connection, never()).prepareStatement(anyString());
         verify(connection, never()).setReadOnly(true);
     }
+
+
 }

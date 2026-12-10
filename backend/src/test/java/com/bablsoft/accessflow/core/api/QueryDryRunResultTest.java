@@ -89,4 +89,38 @@ class QueryDryRunResultTest {
         assertThat(QueryDryRunResult.unsupported("redis").estimatedBytesScanned()).isNull();
         assertThat(QueryDryRunResult.unsupported("redis", "why").estimatedBytesScanned()).isNull();
     }
+
+    @Test
+    void planTableDefaultsToNullAndSurvivesEveryWither() {
+        var table = new QueryPlanTable(java.util.List.of("id"),
+                java.util.List.of(java.util.List.of("1")));
+        var base = QueryDryRunResult.of("mysql", QueryType.SELECT, 1L, null, "raw", Set.of(),
+                Duration.ZERO);
+        assertThat(base.planTable()).isNull();
+
+        var withTable = base.withPlanTable(table);
+
+        assertThat(withTable.planTable()).isEqualTo(table);
+        assertThat(withTable.rawPlan()).isEqualTo("raw");
+        assertThat(withTable.withUnsupportedReason("r").planTable()).isEqualTo(table);
+        assertThat(withTable.withEstimatedBytesScanned(5L).planTable()).isEqualTo(table);
+    }
+
+    @Test
+    void withPlanReplacesTreeAndRawPlanOnly() {
+        var table = new QueryPlanTable(java.util.List.of("id"), java.util.List.of());
+        var node = new QueryPlanNode("ALL", "users", 1.0, 2.0, null);
+        var base = QueryDryRunResult.of("mysql", QueryType.SELECT, 9L, null, "raw", Set.of(),
+                Duration.ofMillis(3)).withEstimatedBytesScanned(7L).withPlanTable(table);
+
+        var copy = base.withPlan(node, null);
+
+        assertThat(copy.plan()).isEqualTo(node);
+        assertThat(copy.rawPlan()).isNull();
+        assertThat(copy.planTable()).isEqualTo(table);
+        assertThat(copy.estimatedRows()).isEqualTo(9L);
+        assertThat(copy.estimatedBytesScanned()).isEqualTo(7L);
+        assertThat(copy.duration()).isEqualTo(Duration.ofMillis(3));
+        assertThat(copy.supported()).isTrue();
+    }
 }

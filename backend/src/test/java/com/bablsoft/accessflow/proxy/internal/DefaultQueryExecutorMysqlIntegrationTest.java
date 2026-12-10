@@ -158,6 +158,43 @@ class DefaultQueryExecutorMysqlIntegrationTest {
     }
 
     @Test
+    void dryRunKeepsThePlanStructureAndTheNativeExplainTable() {
+        var result = executor.dryRun(new QueryExecutionRequest(datasource.getId(), """
+                SELECT m.email, r.qty FROM members m JOIN rich r ON r.qty = m.tenant
+                WHERE m.id IN (SELECT tenant FROM members WHERE season > 2000)
+                ORDER BY r.qty""", QueryType.SELECT, null, null));
+
+        assertThat(result.supported()).isTrue();
+        var nodes = flatten(result.plan()).toList();
+        assertThat(nodes).extracting(QueryPlanNode::target).contains("m", "r");
+        // The plan is a tree again (#1341): tables sit beneath their join / sort step.
+        assertThat(result.plan().children()).noneMatch(node -> node.target() != null);
+        assertThat(nodes).filteredOn(node -> "m".equals(node.target())).first()
+                .satisfies(node -> assertThat(node.attributes())
+                        .containsKeys("access_type", "filtered", "rows_examined_per_scan")
+                        .containsEntry("possible_keys", "PRIMARY"));
+        assertThat(result.planTable().columns()).contains("id", "select_type", "table",
+                "partitions", "type", "possible_keys", "key", "key_len", "ref", "rows",
+                "filtered", "Extra");
+        assertThat(result.planTable().rows()).hasSizeGreaterThanOrEqualTo(3);
+    }
+
+    @Test
+    void dryRunForDisclosureKeepsAttributesAndTheNativeTableWithoutTheBoundValue() {
+        var disclosed = executor.dryRunForDisclosure(rowSecured("email", "o'brien@acme.example"));
+
+        var member = disclosed.plan().children().getFirst();
+        assertThat(member.attributes()).containsEntry("access_type", "ALL");
+        assertThat(disclosed.planTable()).isNotNull();
+        assertThat(disclosed.planTable().toString() + member.attributes()).doesNotContain("brien");
+    }
+
+    private static Stream<QueryPlanNode> flatten(QueryPlanNode node) {
+        return Stream.concat(Stream.of(node),
+                node.children().stream().flatMap(DefaultQueryExecutorMysqlIntegrationTest::flatten));
+    }
+
+    @Test
     void dryRunForDisclosureMasksTheValueConnectorJInlined() {
         var request = rowSecured("email", "o'brien@acme.example");
 

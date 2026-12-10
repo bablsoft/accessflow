@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import '@/i18n';
 import type { QueryPlanNode } from '@/types/api';
 import { PlanTree } from './PlanTree';
@@ -44,5 +44,40 @@ describe('PlanTree', () => {
     const items = screen.getAllByRole('treeitem');
     expect(items[0]).toHaveAttribute('aria-level', '1');
     expect(items[1]).toHaveAttribute('aria-level', '2');
+  });
+
+  it('lists each node\'s native plan attributes and lets the reader hide them', () => {
+    const detailed: QueryPlanNode = {
+      operation: 'query_block',
+      children: [
+        {
+          operation: 'ref',
+          target: 'orders',
+          attributes: { possible_keys: 'idx_a, idx_b', key: 'idx_a', filtered: '30.00' },
+          children: [],
+        },
+      ],
+    };
+    render(<PlanTree plan={detailed} />);
+
+    expect(screen.getByText('possible_keys')).toBeInTheDocument();
+    expect(screen.getByText('idx_a, idx_b')).toBeInTheDocument();
+    expect(screen.getByText('filtered')).toBeInTheDocument();
+
+    const toggle = screen.getByRole('button', { name: 'Hide details' });
+    expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(toggle);
+
+    expect(screen.queryByText('possible_keys')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Show details' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+    expect(screen.getAllByRole('treeitem')).toHaveLength(2);
+  });
+
+  it('offers no details toggle for a plan without attributes', () => {
+    render(<PlanTree plan={{ ...plan, attributes: null }} />);
+    expect(screen.queryByRole('button', { name: /details/i })).not.toBeInTheDocument();
   });
 });

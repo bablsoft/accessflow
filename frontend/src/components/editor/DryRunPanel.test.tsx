@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import '@/i18n';
 import type { QueryDryRunResult } from '@/types/api';
 import { DryRunPanel } from './DryRunPanel';
@@ -75,5 +75,76 @@ describe('DryRunPanel', () => {
     };
     render(<DryRunPanel running={false} result={result} />);
     expect(screen.getByText('user.email:acme')).toBeInTheDocument();
+  });
+
+  const mysqlResult: QueryDryRunResult = {
+    supported: true,
+    engine_id: 'mysql',
+    query_type: 'SELECT',
+    estimated_rows: 40,
+    plan: {
+      operation: 'query_block',
+      children: [
+        { operation: 'range', target: 'orders', attributes: { key: 'idx_created' }, children: [] },
+      ],
+    },
+    raw_plan: '{"query_block":{}}',
+    plan_table: {
+      columns: ['id', 'select_type', 'Extra'],
+      rows: [['1', 'SIMPLE', 'Using index condition']],
+    },
+    duration_ms: 3,
+  };
+
+  it('switches between the plan tree and the native table when the engine returns both', () => {
+    render(<DryRunPanel running={false} result={mysqlResult} />);
+
+    expect(screen.getByRole('tree', { name: 'Execution plan' })).toBeInTheDocument();
+    expect(screen.getByText('idx_created')).toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByText('Table'));
+
+    expect(screen.getByRole('table', { name: 'Native execution plan table' })).toBeInTheDocument();
+    expect(screen.getByText('Using index condition')).toBeInTheDocument();
+    expect(screen.queryByRole('tree')).not.toBeInTheDocument();
+  });
+
+  it('keeps the raw plan behind a disclosure when a tree is shown', () => {
+    render(<DryRunPanel running={false} result={mysqlResult} />);
+
+    const summary = screen.getByText('Raw plan');
+    expect(summary.closest('details')).not.toHaveAttribute('open');
+    expect(screen.getByText('{"query_block":{}}')).toBeInTheDocument();
+  });
+
+  it('shows the native table without a switch when there is no tree', () => {
+    render(<DryRunPanel running={false} result={{ ...mysqlResult, plan: null }} />);
+
+    expect(screen.getByRole('table')).toBeInTheDocument();
+    expect(screen.queryByText('Tree')).not.toBeInTheDocument();
+  });
+
+  it('ignores an empty native table', () => {
+    render(
+      <DryRunPanel
+        running={false}
+        result={{ ...mysqlResult, plan_table: { columns: ['id'], rows: [] } }}
+      />,
+    );
+
+    expect(screen.getByRole('tree')).toBeInTheDocument();
+    expect(screen.queryByText('Table')).not.toBeInTheDocument();
+  });
+
+  it('opens the native table at full width on request', () => {
+    render(<DryRunPanel running={false} result={mysqlResult} />);
+    fireEvent.click(screen.getByText('Table'));
+    expect(screen.getAllByRole('table')).toHaveLength(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Expand table' }));
+
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(screen.getAllByRole('table')).toHaveLength(2);
   });
 });

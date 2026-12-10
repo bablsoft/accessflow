@@ -682,7 +682,16 @@
     "rows_badge": "≈ {{value}} строк",
     "cost_badge": "стоимость {{value}}",
     "no_plan": "Движок не вернул план для этого запроса.",
-    "rerun_button": "Запустить снова"
+    "rerun_button": "Запустить снова",
+    "view_switch_label": "Вид плана",
+    "view_tree": "Дерево",
+    "view_table": "Таблица",
+    "table_label": "Нативная таблица плана выполнения",
+    "show_details_button": "Показать детали",
+    "hide_details_button": "Скрыть детали",
+    "raw_plan_label": "Исходный план",
+    "null_cell": "NULL",
+    "expand_table_button": "Развернуть"
   },
   "cost_estimate_panel": {
     "pending": "Вычисляется оценка стоимости…",

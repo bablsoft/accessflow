@@ -4,16 +4,26 @@ import com.bablsoft.accessflow.core.api.QueryPlanNode;
 import org.bson.Document;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Maps a MongoDB {@code explain} (queryPlanner verbosity) response into the engine-neutral
  * {@link QueryPlanNode} tree (issue AF-445). The response shape varies by operation and server
  * version, so we recursively locate the first {@code queryPlanner.winningPlan} and walk its
  * {@code stage}/{@code inputStage(s)} chain. Best-effort: returns {@code null} when no winning plan
- * is present (the caller still returns the raw JSON).
+ * is present (the caller still returns the raw JSON). A stage's structural fields — index name,
+ * scan direction, index flags, sort pattern — are kept as node attributes (#1341); {@code filter}
+ * and {@code indexBounds} carry query values and are left out.
  */
 final class MongoPlanMapper {
+
+    /** Scalar stage fields kept as attributes, in display order. */
+    private static final List<String> ATTRIBUTE_FIELDS = List.of(
+            "planNodeId", "indexName", "direction", "isMultiKey", "isUnique", "isSparse",
+            "isPartial", "indexVersion", "type", "memLimit", "limitAmount", "skipAmount",
+            "isCached", "nss");
 
     private MongoPlanMapper() {
     }
@@ -66,7 +76,22 @@ final class MongoPlanMapper {
                 }
             }
         }
-        return new QueryPlanNode(operation, target, null, null, detail, children);
+        return new QueryPlanNode(operation, target, null, null, detail, children,
+                attributes(stage));
+    }
+
+    private static Map<String, String> attributes(Document stage) {
+        var attributes = new LinkedHashMap<String, String>();
+        for (String field : ATTRIBUTE_FIELDS) {
+            Object value = stage.get(field);
+            if (value instanceof String || value instanceof Number || value instanceof Boolean) {
+                attributes.put(field, String.valueOf(value));
+            }
+        }
+        if (stage.get("sortPattern") instanceof Document sortPattern) {
+            attributes.put("sortPattern", sortPattern.toJson());
+        }
+        return attributes;
     }
 
     private static String detail(Document stage) {

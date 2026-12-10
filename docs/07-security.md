@@ -1269,7 +1269,12 @@ on a table — a primary access boundary at the row grain, enforced in the proxy
   of any relational dialect or engine added later until its renderings are known. Reviewers and `QUERY_VIEW_ALL` holders never see another user's attribute values and
   nothing is kept at rest. Operation, table, row and cost figures are kept, always from the bound
   plan. The ad-hoc `POST /queries/dry-run` still returns
-  the full plan, but only to the caller about their own values, and stores nothing.
+  the full plan, but only to the caller about their own values, and stores nothing. A node's
+  `attributes` and the MySQL / MariaDB `plan_table` (#1341) are outside this redaction on purpose:
+  they are filled from per-engine allow-lists of structural fields — index names, access types,
+  partitions, cost components — that cannot echo a value, so they are persisted and shown as-is.
+  A field that can hold expression text (`Sort Key`, `OutputList`, `sort_key`, index bounds,
+  spans) must never be added to one of those lists.
 
 ### Per-table row-limit policies (#934)
 

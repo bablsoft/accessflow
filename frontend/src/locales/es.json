@@ -682,7 +682,16 @@
     "rows_badge": "≈ {{value}} filas",
     "cost_badge": "coste {{value}}",
     "no_plan": "El motor no devolvió ningún plan para esta consulta.",
-    "rerun_button": "Ejecutar de nuevo"
+    "rerun_button": "Ejecutar de nuevo",
+    "view_switch_label": "Vista del plan",
+    "view_tree": "Árbol",
+    "view_table": "Tabla",
+    "table_label": "Tabla nativa del plan de ejecución",
+    "show_details_button": "Mostrar detalles",
+    "hide_details_button": "Ocultar detalles",
+    "raw_plan_label": "Plan sin procesar",
+    "null_cell": "NULL",
+    "expand_table_button": "Ampliar"
   },
   "cost_estimate_panel": {
     "pending": "Calculando la estimación de coste…",

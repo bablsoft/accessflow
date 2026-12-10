@@ -56,6 +56,12 @@ class OracleDryRunPlannerTest {
         when(rs.getString("object_name")).thenReturn(null, "USERS");
         when(rs.getDouble("cardinality")).thenReturn(1000.0, 1000.0);
         when(rs.getDouble("cost")).thenReturn(50.0, 50.0);
+        when(rs.getString("optimizer")).thenReturn("ALL_ROWS", null);
+        when(rs.getString("bytes")).thenReturn(null, "64000");
+        when(rs.getString("partition_start")).thenReturn(null, "1");
+        when(rs.getString("partition_stop")).thenReturn(null, "4");
+        when(rs.getString("access_predicates")).thenReturn(null, "\"ID\"=:1");
+        when(rs.getString("filter_predicates")).thenReturn(null, "\"AGE\">21");
         // wasNull() order per row: [parent?, cardinality?, cost?]
         when(rs.wasNull()).thenReturn(true, false, false, false, false, false);
 
@@ -67,6 +73,15 @@ class OracleDryRunPlannerTest {
         assertThat(result.plan().children()).hasSize(1);
         assertThat(result.plan().children().getFirst().operation()).isEqualTo("TABLE ACCESS FULL");
         assertThat(result.plan().children().getFirst().target()).isEqualTo("USERS");
+        assertThat(result.plan().attributes()).containsOnly(
+                java.util.Map.entry("optimizer", "ALL_ROWS"));
+        assertThat(result.plan().detail()).isNull();
+        var access = result.plan().children().getFirst();
+        assertThat(access.attributes()).containsExactly(
+                java.util.Map.entry("bytes", "64000"),
+                java.util.Map.entry("partition_start", "1"),
+                java.util.Map.entry("partition_stop", "4"));
+        assertThat(access.detail()).isEqualTo("access: \"ID\"=:1; filter: \"AGE\">21");
         verify(delete).executeUpdate();
     }
 }

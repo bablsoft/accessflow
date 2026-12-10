@@ -425,4 +425,61 @@ class DefaultQueryCostEstimateServiceTest {
         assertThat(captor.getValue().affectedRowCount()).isNull();
         verify(eventPublisher).publishEvent(any(QueryEstimateCompletedEvent.class));
     }
+
+    @Test
+    void writePlanSkipsStructuralStepsToTheFirstTableAccessAndStoresAttributes() {
+        when(lookupService.findByQueryRequestId(queryRequestId))
+                .thenReturn(Optional.empty())
+                .thenReturn(Optional.of(persistedSnapshot()));
+        when(queryRequestLookupService.findById(queryRequestId))
+                .thenReturn(Optional.of(snapshot(QueryType.DELETE, false)));
+        when(rowSecurityResolutionService.resolveApplicable(any(), any(), any()))
+                .thenReturn(List.of());
+        // MySQL-style write plan: query_block -> ordering_operation -> table.
+        var table = new QueryPlanNode("range", "users", 40.0, 9.0, null, List.of(),
+                java.util.Map.of("key", "idx_created"));
+        var ordering = new QueryPlanNode("ordering_operation", null, null, null, null,
+                List.of(new QueryPlanNode("nested_loop", null, null, null, null, List.of(table))));
+        var root = new QueryPlanNode("query_block", null, null, 12.0, null, List.of(ordering));
+        when(queryExecutor.dryRunForDisclosure(any())).thenReturn(QueryDryRunResult.of(
+                "mysql", QueryType.DELETE, null, root, null, Set.of(), Duration.ZERO));
+        when(queryExecutor.countAffectedRows(any()))
+                .thenReturn(QueryAffectedRowsResult.unsupported("mysql"));
+        when(persistenceService.persist(eq(queryRequestId), any())).thenReturn(estimateId);
+
+        service.estimateSubmittedQuery(queryRequestId);
+
+        var captor = ArgumentCaptor.forClass(PersistQueryEstimateCommand.class);
+        verify(persistenceService).persist(eq(queryRequestId), captor.capture());
+        assertThat(captor.getValue().scanType()).isEqualTo("range");
+        assertThat(captor.getValue().estimatedRows()).isEqualTo(40L);
+        assertThat(captor.getValue().planJson())
+                .contains("\"attributes\":{\"key\":\"idx_created\"}");
+    }
+
+    @Test
+    void writePlanFallsBackToTheFirstChildWhenNoTableAccessIsBelowIt() {
+        when(lookupService.findByQueryRequestId(queryRequestId))
+                .thenReturn(Optional.empty())
+                .thenReturn(Optional.of(persistedSnapshot()));
+        when(queryRequestLookupService.findById(queryRequestId))
+                .thenReturn(Optional.of(snapshot(QueryType.UPDATE, false)));
+        when(rowSecurityResolutionService.resolveApplicable(any(), any(), any()))
+                .thenReturn(List.of());
+        var result = new QueryPlanNode("Result", null, 1.0, 0.01, null,
+                List.of(new QueryPlanNode("Values", null, 1.0, 0.0, null)));
+        var root = new QueryPlanNode("ModifyTable", "users", 0.0, 0.01, null, List.of(result));
+        when(queryExecutor.dryRunForDisclosure(any())).thenReturn(QueryDryRunResult.of(
+                "postgresql", QueryType.UPDATE, 0L, root, null, Set.of(), Duration.ZERO));
+        when(queryExecutor.countAffectedRows(any()))
+                .thenReturn(QueryAffectedRowsResult.unsupported("postgresql"));
+        when(persistenceService.persist(eq(queryRequestId), any())).thenReturn(estimateId);
+
+        service.estimateSubmittedQuery(queryRequestId);
+
+        var captor = ArgumentCaptor.forClass(PersistQueryEstimateCommand.class);
+        verify(persistenceService).persist(eq(queryRequestId), captor.capture());
+        assertThat(captor.getValue().scanType()).isEqualTo("Result");
+        assertThat(captor.getValue().planJson()).doesNotContain("attributes");
+    }
 }

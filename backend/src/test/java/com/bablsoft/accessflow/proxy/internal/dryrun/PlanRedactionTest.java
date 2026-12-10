@@ -258,4 +258,30 @@ class PlanRedactionTest {
         return new RowSecurityDirective(policyId, "orders", "team", RowSecurityOperator.EQUALS,
                 List.of(value));
     }
+
+    @Test
+    void keepsAttributesAndTheTabularPlanUnderBothStrengths() {
+        var leaf = new QueryPlanNode("ref", "users", 1.0, 2.5,
+                "(`users`.`email` = 'dana@acme.example')", List.of(),
+                java.util.Map.of("key", "idx_email"));
+        var root = new QueryPlanNode("query_block", null, 1.0, 3.0, null, List.of(leaf),
+                java.util.Map.of("select_id", "1"));
+        var table = new com.bablsoft.accessflow.core.api.QueryPlanTable(
+                List.of("id", "key"), List.of(List.of("1", "idx_email")));
+        var result = QueryDryRunResult.of("mysql", QueryType.SELECT, 1L, root, "raw", Set.of(),
+                Duration.ZERO).withPlanTable(table);
+
+        var dropped = PlanRedaction.withoutPredicateText(result);
+        var masked = PlanRedaction.withBoundValuesRedacted(result,
+                List.of("dana@acme.example"), ValueConversions.MYSQL);
+
+        for (var redacted : List.of(dropped, masked)) {
+            assertThat(redacted.planTable()).isEqualTo(table);
+            assertThat(redacted.plan().attributes()).containsEntry("select_id", "1");
+            assertThat(redacted.plan().children().getFirst().attributes())
+                    .containsEntry("key", "idx_email");
+            assertThat(redacted.toString()).doesNotContain("dana@acme.example");
+        }
+        assertThat(masked.plan().children().getFirst().detail()).contains(MARKER);
+    }
 }

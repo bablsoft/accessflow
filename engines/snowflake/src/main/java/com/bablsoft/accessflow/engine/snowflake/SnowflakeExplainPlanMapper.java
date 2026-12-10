@@ -30,7 +30,7 @@ final class SnowflakeExplainPlanMapper {
     }
 
     private record Operator(Integer id, List<Integer> parents, String operation, String objects,
-                            String detail) {
+                            String detail, Map<String, String> attributes) {
     }
 
     private SnowflakeExplainPlanMapper() {
@@ -57,7 +57,9 @@ final class SnowflakeExplainPlanMapper {
             operators.add(new Operator(intOrNull(number(resultSet, labels, "id")),
                     parents(resultSet, labels),
                     operation == null ? "?" : operation, objects,
-                    detail(expressions, partitionsAssigned, partitionsTotal, bytesAssigned)));
+                    detail(expressions, partitionsAssigned, partitionsTotal, bytesAssigned),
+                    attributes(partitionsAssigned, partitionsTotal, bytesAssigned,
+                            string(resultSet, labels, "alias"))));
         }
         return new Explained(toTree(operators), globalBytes,
                 raw.isEmpty() ? null : raw.toString());
@@ -121,7 +123,7 @@ final class SnowflakeExplainPlanMapper {
             }
         }
         return new QueryPlanNode(operator.operation(), operator.objects(), null, null,
-                operator.detail(), children);
+                operator.detail(), children, operator.attributes());
     }
 
     // ---- row reading ----------------------------------------------------------------------------
@@ -207,6 +209,28 @@ final class SnowflakeExplainPlanMapper {
             parts.add("bytes " + bytesAssigned);
         }
         return parts.isEmpty() ? null : String.join(" · ", parts);
+    }
+
+    /**
+     * Partition pruning and scan size as structured attributes (#1341). Unlike {@code detail},
+     * which also holds the operator's expressions, these survive the disclosure redaction.
+     */
+    private static Map<String, String> attributes(Long partitionsAssigned, Long partitionsTotal,
+                                                  Long bytesAssigned, String alias) {
+        var attributes = new LinkedHashMap<String, String>();
+        if (alias != null) {
+            attributes.put("alias", alias);
+        }
+        if (partitionsAssigned != null) {
+            attributes.put("partitionsAssigned", String.valueOf(partitionsAssigned));
+        }
+        if (partitionsTotal != null) {
+            attributes.put("partitionsTotal", String.valueOf(partitionsTotal));
+        }
+        if (bytesAssigned != null) {
+            attributes.put("bytesAssigned", String.valueOf(bytesAssigned));
+        }
+        return attributes;
     }
 
     private static void appendRawLine(StringBuilder raw, String operation, String objects,

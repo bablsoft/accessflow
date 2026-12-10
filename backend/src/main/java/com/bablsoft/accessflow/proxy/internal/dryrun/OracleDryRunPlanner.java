@@ -20,10 +20,18 @@ import java.util.UUID;
  * scratch {@code PLAN_TABLE} <em>without</em> executing the statement; the rows are then read back
  * and the planner's own rows deleted in a {@code finally}. The user's tables are never touched. The
  * root {@code CARDINALITY} is the estimate. A missing {@code PLAN_TABLE} surfaces as the translated
- * SQL error.
+ * SQL error. The remaining structural {@code PLAN_TABLE} columns — optimizer, bytes, CPU / IO cost,
+ * partition range — become node attributes, and the access / filter predicates the node's
+ * {@code detail} (#1341).
  */
 @Component
 class OracleDryRunPlanner implements DryRunPlanner {
+
+    /** {@code PLAN_TABLE} columns surfaced as attributes, in display order. */
+    private static final List<String> ATTRIBUTE_COLUMNS = List.of(
+            "object_owner", "object_type", "optimizer", "bytes", "cpu_cost", "io_cost",
+            "temp_space", "time", "partition_start", "partition_stop", "partition_id",
+            "distribution", "depth", "position");
 
     @Override
     public Set<DbType> supportedTypes() {
@@ -64,7 +72,9 @@ class OracleDryRunPlanner implements DryRunPlanner {
         var childrenOf = new LinkedHashMap<Integer, List<Integer>>();
         Integer rootId = null;
         try (PreparedStatement select = connection.prepareStatement(
-                "SELECT id, parent_id, operation, options, object_name, cardinality, cost "
+                "SELECT id, parent_id, operation, options, object_name, cardinality, cost, "
+                        + String.join(", ", ATTRIBUTE_COLUMNS)
+                        + ", access_predicates, filter_predicates "
                         + "FROM plan_table WHERE statement_id = ? ORDER BY id")) {
             select.setString(1, statementId);
             try (ResultSet rs = select.executeQuery()) {
@@ -82,7 +92,8 @@ class OracleDryRunPlanner implements DryRunPlanner {
                     String op = options != null && !options.isBlank()
                             ? operation + " " + options
                             : operation;
-                    nodes.put(id, new QueryPlanNode(op, objectName, rows, costValue, null));
+                    nodes.put(id, new QueryPlanNode(op, objectName, rows, costValue,
+                            predicates(rs), List.of(), attributes(rs)));
                     if (hasParent) {
                         childrenOf.computeIfAbsent(parent, k -> new ArrayList<>()).add(id);
                     } else {
@@ -105,7 +116,30 @@ class OracleDryRunPlanner implements DryRunPlanner {
         for (int childId : childIds) {
             children.add(assemble(childId, nodes, childrenOf));
         }
-        return new QueryPlanNode(self.operation(), self.target(), self.estimatedRows(),
-                self.estimatedCost(), self.detail(), children);
+        return self.withDetail(self.detail(), children);
+    }
+
+    private static Map<String, String> attributes(ResultSet rs) throws SQLException {
+        var attributes = new LinkedHashMap<String, String>();
+        for (String column : ATTRIBUTE_COLUMNS) {
+            String value = rs.getString(column);
+            if (value != null && !value.isBlank()) {
+                attributes.put(column, value.trim());
+            }
+        }
+        return attributes;
+    }
+
+    private static String predicates(ResultSet rs) throws SQLException {
+        String access = rs.getString("access_predicates");
+        String filter = rs.getString("filter_predicates");
+        var parts = new ArrayList<String>();
+        if (access != null && !access.isBlank()) {
+            parts.add("access: " + access.trim());
+        }
+        if (filter != null && !filter.isBlank()) {
+            parts.add("filter: " + filter.trim());
+        }
+        return parts.isEmpty() ? null : String.join("; ", parts);
     }
 }

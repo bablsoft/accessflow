@@ -682,7 +682,16 @@
     "rows_badge": "≈ {{value}} տող",
     "cost_badge": "արժեք {{value}}",
     "no_plan": "Շարժիչը այս հարցման համար պլան չվերադարձրեց։",
-    "rerun_button": "Կրկին գործարկել"
+    "rerun_button": "Կրկին գործարկել",
+    "view_switch_label": "Պլանի տեսք",
+    "view_tree": "Ծառ",
+    "view_table": "Աղյուսակ",
+    "table_label": "Կատարման պլանի բնիկ աղյուսակ",
+    "show_details_button": "Ցույց տալ մանրամասները",
+    "hide_details_button": "Թաքցնել մանրամասները",
+    "raw_plan_label": "Չմշակված պլան",
+    "null_cell": "NULL",
+    "expand_table_button": "Ընդարձակել"
   },
   "cost_estimate_panel": {
     "pending": "Հաշվարկվում է արժեքի գնահատումը…",
