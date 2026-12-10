@@ -4,7 +4,7 @@ import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { DataTable } from '@/components/layout';
+import { DataTable, Page, PageBody } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
 import { EmptyState } from '@/components/common/EmptyState';
 import {
@@ -119,7 +119,7 @@ export default function CustomDriversPage() {
   ];
 
   return (
-    <div className="u-p-6 u-flex u-col u-gap-4">
+    <Page>
       <PageHeader
         docsAnchor="cfg-drivers"
         title={t('drivers.list.title')}
@@ -134,6 +134,7 @@ export default function CustomDriversPage() {
           </Button>
         }
       />
+      <PageBody>
       {listQuery.isLoading ? (
         <Skeleton active paragraph={{ rows: 5 }} />
       ) : listQuery.isError ? (
@@ -165,7 +166,8 @@ export default function CustomDriversPage() {
           scroll={{ x: 'max-content' }}
         />
       )}
+      </PageBody>
       <CustomDriverUploadModal open={uploadOpen} onClose={() => setUploadOpen(false)} />
-    </div>
+    </Page>
   );
 }

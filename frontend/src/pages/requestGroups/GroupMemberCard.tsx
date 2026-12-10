@@ -122,6 +122,7 @@ export function GroupMemberCard({
           {preview ? (
             <span
               className="mono u-text-xs u-nowrap u-overflow-hidden u-ellipsis"
+              title={preview}
             >
               {preview}
             </span>

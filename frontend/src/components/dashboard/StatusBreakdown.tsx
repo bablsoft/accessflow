@@ -36,7 +36,11 @@ export function StatusBreakdown({ counts, legendSize = 3 }: StatusBreakdownProps
       </div>
       <div className="af-stat-legend">
         {present.slice(0, legendSize).map((c) => (
-          <span key={c.status} className="af-stat-legend-item">
+          <span
+            key={c.status}
+            className="af-stat-legend-item"
+            title={`${queryStatusLabel(t, c.status)} · ${fmtNum(c.count)}`}
+          >
             <span
               aria-hidden
               className="af-stat-dot"

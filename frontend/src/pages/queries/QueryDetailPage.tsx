@@ -1146,6 +1146,7 @@ function Row({ k, v }: { k: string; v: string }) {
       <span className="muted">{k}</span>
       <span
         className="u-text-right u-min-w-0 u-nowrap u-overflow-hidden u-ellipsis"
+        title={v}
       >
         {v}
       </span>

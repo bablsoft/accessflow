@@ -63,7 +63,7 @@ export function DashboardWidgetCard({
           >
             <HolderOutlined />
           </button>
-          <h2 className="af-widget-title">{title}</h2>
+          <h2 className="af-widget-title" title={title}>{title}</h2>
           {typeof badge === 'number' && badge > 0 && (
             <span className="af-widget-count mono">{badge}</span>
           )}

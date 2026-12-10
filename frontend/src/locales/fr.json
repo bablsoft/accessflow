@@ -632,6 +632,8 @@
       }
     },
     "datasource_label": "Source de données",
+    "resize_schema_panel": "Redimensionner le panneau du schéma",
+    "resize_rail_panel": "Redimensionner le panneau d’analyse",
     "break_glass_button": "Accès d'urgence",
     "break_glass_success": "Requête d'urgence exécutée",
     "break_glass_error": "Échec de l'accès d'urgence",

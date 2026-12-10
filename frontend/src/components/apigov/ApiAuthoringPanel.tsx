@@ -88,16 +88,10 @@ export function ApiAuthoringPanel({
 
   return (
     <div
+      className={layout === 'page' ? 'af-main-aside u-flex-1 u-p-6 u-gap-5 u-overflow-auto' : undefined}
       style={
         layout === 'page'
-          ? {
-              flex: 1,
-              overflow: 'auto',
-              padding: 24,
-              display: 'grid',
-              gridTemplateColumns: '1fr 360px',
-              gap: 20,
-            }
+          ? { ['--af-aside-w' as string]: '360px', alignItems: 'stretch' }
           : { display: 'flex', flexDirection: 'column', gap: 14 }
       }
     >

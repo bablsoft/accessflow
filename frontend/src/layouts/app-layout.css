@@ -20,11 +20,13 @@
 /* Page-content slot: pages that set height: 100% on their root anchor to this
    wrapper's height (the remaining space after the setup-progress widget).
    Without it, height: 100% resolves to the full af-app-content height and the
-   widget gets pushed off the visible area. */
+   widget gets pushed off the visible area.
+   It scrolls rather than clips: a page normally fits and scrolls inside its own
+   PageBody, but one that is wider or taller than this slot must stay reachable. */
 .af-app-content-page {
   flex: 1;
   min-height: 0;
-  overflow: hidden;
+  overflow: auto;
   display: flex;
   flex-direction: column;
 }

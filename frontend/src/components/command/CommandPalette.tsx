@@ -56,7 +56,7 @@ export function CommandPalette({ open, onClose, user }: CommandPaletteProps) {
     >
       <span className="af-cmd-icon" aria-hidden>{entry.item.icon}</span>
       <span className="af-cmd-label">{entry.item.label}</span>
-      <span className="af-cmd-hint">{trail(entry)}</span>
+      <span className="af-cmd-hint" title={trail(entry)}>{trail(entry)}</span>
     </Command.Item>
   );
 
@@ -105,7 +105,7 @@ export function CommandPalette({ open, onClose, user }: CommandPaletteProps) {
               >
                 <span className="af-cmd-icon" aria-hidden><HistoryOutlined /></span>
                 <span className="af-cmd-label mono">{q.id.slice(0, 8)}</span>
-                <span className="af-cmd-hint">{q.datasource.name}</span>
+                <span className="af-cmd-hint" title={q.datasource.name}>{q.datasource.name}</span>
                 <StatusPill status={q.status} />
               </Command.Item>
             ))}

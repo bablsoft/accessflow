@@ -80,7 +80,9 @@ export function Topbar({ onOpenMobileNav, onOpenCommandPalette }: TopbarProps) {
             </span>
           ))}
           {location.pathname === here.item.to ? (
-            <span className="af-topbar-crumb-current" aria-current="page">{here.item.label}</span>
+            <span className="af-topbar-crumb-current" aria-current="page" title={here.item.label}>
+              {here.item.label}
+            </span>
           ) : (
             // On a page below the destination (a detail or settings page) the crumb leads back.
             <Link to={here.item.to}>{here.item.label}</Link>
@@ -130,7 +132,9 @@ export function Topbar({ onOpenMobileNav, onOpenCommandPalette }: TopbarProps) {
           type="button"
         >
           <UserOutlined />
-          <span className="af-user-menu-name">{user?.display_name ?? user?.email ?? ''}</span>
+          <span className="af-user-menu-name" title={user?.display_name ?? user?.email ?? undefined}>
+            {user?.display_name ?? user?.email ?? ''}
+          </span>
           <DownOutlined className="u-text-2xs" />
         </button>
       </Dropdown>

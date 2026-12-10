@@ -338,7 +338,11 @@ export function Sidebar({
           />
         )}
         <span className="af-sidebar-icon">{item.icon}</span>
-        {!collapsed && <span className="af-sidebar-label">{item.label}</span>}
+        {!collapsed && (
+          <span className="af-sidebar-label" title={item.label}>
+            {item.label}
+          </span>
+        )}
         {item.badge === 'pending' && pendingCount > 0 && (
           collapsed ? (
             <span className="af-badge-dot" />
@@ -481,6 +485,7 @@ export function Sidebar({
                   <div className="u-min-w-0 u-flex-1">
                     <div
                       className="u-text-sm u-fw-500 u-nowrap u-overflow-hidden u-ellipsis"
+                      title={label}
                     >
                       {label}
                     </div>

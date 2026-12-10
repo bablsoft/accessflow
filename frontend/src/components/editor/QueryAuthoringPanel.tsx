@@ -1,7 +1,8 @@
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { Button, Segmented, Select } from 'antd';
 import { ThunderboltOutlined } from '@ant-design/icons';
 import { useTranslation } from 'react-i18next';
+import { ResizeHandle } from '@/components/layout';
 import { RiskPill } from '@/components/common/RiskPill';
 import { SqlEditor } from '@/components/editor/SqlEditor';
 import { SqlReviewFindingsStrip } from '@/components/editor/SqlReviewFindingsStrip';
@@ -15,6 +16,11 @@ import { SaveTemplateModal } from '@/components/editor/SaveTemplateModal';
 import { LoadTemplateModal } from '@/components/editor/LoadTemplateModal';
 import { useSchemaIntrospect } from '@/hooks/useSchemaIntrospect';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
+import {
+  EDITOR_PANEL_LIMITS,
+  usePreferencesStore,
+  type EditorPanelId,
+} from '@/store/preferencesStore';
 import type { Datasource } from '@/types/api';
 import type { QueryAuthoring, RightPanel } from './useQueryAuthoring';
 import '@/pages/editor/editor.css';
@@ -58,9 +64,27 @@ export function QueryAuthoringPanel({
   const narrow = useMediaQuery('(max-width: 900px)');
   const schema = schemaQuery.data ?? EMPTY_SCHEMA;
   const lineCount = (sql.match(/\n/g) ?? []).length + 1;
+  const resizable = variant === 'page';
+  const panelWidths = usePreferencesStore((s) => s.editorPanelWidths);
+  const setPanelWidth = usePreferencesStore((s) => s.setEditorPanelWidth);
+  // The drawer keeps its own fixed tracks; only the page reads the stored widths.
+  const gridStyle = resizable
+    ? ({
+        '--af-editor-schema-w': `${panelWidths.schema}px`,
+        '--af-editor-rail-w': `${panelWidths.rail}px`,
+      } as CSSProperties)
+    : undefined;
+  const handleProps = (panel: EditorPanelId) => ({
+    ...EDITOR_PANEL_LIMITS[panel],
+    value: panelWidths[panel],
+    onChange: (width: number) => setPanelWidth(panel, width),
+  });
 
   return (
-    <div className={`af-editor-grid${variant === 'drawer' ? ' af-editor-grid--drawer' : ''}`}>
+    <div
+      className={`af-editor-grid${variant === 'drawer' ? ' af-editor-grid--drawer' : ''}`}
+      style={gridStyle}
+    >
       <SchemaTree ds={ds} datasources={datasources} onChangeDs={onChangeDs} />
       <div className="af-editor-center">
         <div className="af-editor-toolbar">
@@ -132,9 +156,7 @@ export function QueryAuthoringPanel({
           {footer}
         </div>
       </div>
-      <div
-        className="u-grid u-min-h-0" style={{ gridTemplateRows: 'auto 1fr', borderLeft: '1px solid var(--border)' }}
-      >
+      <div className="af-editor-rail">
         <div
           className="u-p-2 u-border-b u-bg-sunken"
         >
@@ -173,6 +195,22 @@ export function QueryAuthoringPanel({
           <SuggestionsPanel datasourceId={ds.id} onApply={authoring.applyHistorySuggestion} />
         )}
       </div>
+      {resizable && (
+        <>
+          <ResizeHandle
+            {...handleProps('schema')}
+            side="start"
+            className="af-editor-schema-handle"
+            label={t('editor.resize_schema_panel')}
+          />
+          <ResizeHandle
+            {...handleProps('rail')}
+            side="end"
+            className="af-editor-rail-handle"
+            label={t('editor.resize_rail_panel')}
+          />
+        </>
+      )}
       <QueryTemplatesDrawer
         open={authoring.templatesOpen}
         onClose={authoring.closeTemplates}

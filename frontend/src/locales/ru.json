@@ -632,6 +632,8 @@
       }
     },
     "datasource_label": "Источник данных",
+    "resize_schema_panel": "Изменить ширину панели схемы",
+    "resize_rail_panel": "Изменить ширину панели анализа",
     "break_glass_button": "Аварийный доступ",
     "break_glass_success": "Аварийный запрос выполнен",
     "break_glass_error": "Ошибка аварийного доступа",

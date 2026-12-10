@@ -40,9 +40,14 @@ export function SchemaTree({ ds, datasources, onChangeDs }: SchemaTreeProps) {
           className="mono muted u-text-2xs u-mt-2 u-flex u-items-center u-gap-2"
         >
           <span
-            className="u-rounded-full" style={{ width: 6, height: 6, background: 'var(--risk-low)' }}
+            className="u-rounded-full u-shrink-0" style={{ width: 6, height: 6, background: 'var(--risk-low)' }}
           />
-          {dbTypeLabel(t, ds.db_type)} · {ds.host}:{ds.port}
+          <span
+            className="u-min-w-0 u-overflow-hidden u-ellipsis u-nowrap"
+            title={`${dbTypeLabel(t, ds.db_type)} · ${ds.host}:${ds.port}`}
+          >
+            {dbTypeLabel(t, ds.db_type)} · {ds.host}:{ds.port}
+          </span>
         </div>
       </div>
       {schemaQuery.isLoading && (

@@ -632,6 +632,8 @@
       }
     },
     "datasource_label": "Datenquelle",
+    "resize_schema_panel": "Schema-Bereich in der Größe ändern",
+    "resize_rail_panel": "Analyse-Bereich in der Größe ändern",
     "break_glass_button": "Notfallzugriff",
     "break_glass_success": "Notfallabfrage ausgeführt",
     "break_glass_error": "Notfallzugriff fehlgeschlagen",

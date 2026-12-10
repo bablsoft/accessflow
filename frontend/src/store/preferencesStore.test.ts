@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import {
   DASHBOARD_WIDGET_IDS,
   DEFAULT_WIDGET_SIZE,
+  EDITOR_PANEL_LIMITS,
+  clampEditorPanelWidth,
   migratePreferences,
   usePreferencesStore,
   widgetSize,
@@ -23,6 +25,7 @@ function reset() {
       size: {},
     },
     dashboardTrendsRange: '30d',
+    editorPanelWidths: { schema: 240, rail: 340 },
   });
 }
 
@@ -32,6 +35,22 @@ describe('preferencesStore base actions', () => {
   it('setTheme updates the theme', () => {
     usePreferencesStore.getState().setTheme('dark');
     expect(usePreferencesStore.getState().theme).toBe('dark');
+  });
+
+  it('setEditorPanelWidth stores one panel, rounded and clamped to its limits', () => {
+    const { setEditorPanelWidth } = usePreferencesStore.getState();
+    setEditorPanelWidth('schema', 312.6);
+    expect(usePreferencesStore.getState().editorPanelWidths).toEqual({ schema: 313, rail: 340 });
+    setEditorPanelWidth('rail', 9_999);
+    setEditorPanelWidth('schema', 1);
+    expect(usePreferencesStore.getState().editorPanelWidths).toEqual({
+      schema: EDITOR_PANEL_LIMITS.schema.min,
+      rail: EDITOR_PANEL_LIMITS.rail.max,
+    });
+  });
+
+  it('clampEditorPanelWidth falls back to the initial width for a non-number', () => {
+    expect(clampEditorPanelWidth('rail', Number.NaN)).toBe(EDITOR_PANEL_LIMITS.rail.initial);
   });
 
   it('toggleNavSubgroup adds then removes a sidebar sub-section id (AF-837)', () => {

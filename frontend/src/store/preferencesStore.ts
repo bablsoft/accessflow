@@ -168,6 +168,8 @@ interface PreferencesState {
   language: Language;
   dashboardWidgets: DashboardWidgetPreferences;
   dashboardTrendsRange: DashboardTrendsRange;
+  /** Widths in px of the query editor's draggable side panels. Clamped to `EDITOR_PANEL_LIMITS`. */
+  editorPanelWidths: Record<EditorPanelId, number>;
   setTheme: (t: ThemeMode) => void;
   toggleSidebar: () => void;
   toggleNavSubgroup: (id: string) => void;
@@ -185,6 +187,20 @@ interface PreferencesState {
   setWidgetSize: (id: DashboardWidgetId, size: DashboardWidgetSize) => void;
   resetDashboardWidgets: () => void;
   setDashboardTrendsRange: (range: DashboardTrendsRange) => void;
+  setEditorPanelWidth: (panel: EditorPanelId, width: number) => void;
+}
+
+export type EditorPanelId = 'schema' | 'rail';
+
+export const EDITOR_PANEL_LIMITS: Record<EditorPanelId, { min: number; max: number; initial: number }> = {
+  schema: { min: 180, max: 520, initial: 240 },
+  rail: { min: 280, max: 640, initial: 340 },
+};
+
+export function clampEditorPanelWidth(panel: EditorPanelId, width: number): number {
+  const { min, max, initial } = EDITOR_PANEL_LIMITS[panel];
+  if (!Number.isFinite(width)) return initial;
+  return Math.min(max, Math.max(min, Math.round(width)));
 }
 
 export const NAV_RECENT_LIMIT = 6;
@@ -282,6 +298,10 @@ export const usePreferencesStore = create<PreferencesState>()(
       language: 'en',
       dashboardWidgets: defaultDashboardWidgets(),
       dashboardTrendsRange: '30d',
+      editorPanelWidths: {
+        schema: EDITOR_PANEL_LIMITS.schema.initial,
+        rail: EDITOR_PANEL_LIMITS.rail.initial,
+      },
       setTheme: (theme) => set({ theme }),
       toggleSidebar: () =>
         set((s) => ({ sidebarCollapsed: !s.sidebarCollapsed })),
@@ -353,6 +373,13 @@ export const usePreferencesStore = create<PreferencesState>()(
         })),
       resetDashboardWidgets: () => set({ dashboardWidgets: defaultDashboardWidgets() }),
       setDashboardTrendsRange: (range) => set({ dashboardTrendsRange: range }),
+      setEditorPanelWidth: (panel, width) =>
+        set((s) => ({
+          editorPanelWidths: {
+            ...s.editorPanelWidths,
+            [panel]: clampEditorPanelWidth(panel, width),
+          },
+        })),
     }),
     {
       name: 'af-preferences',
