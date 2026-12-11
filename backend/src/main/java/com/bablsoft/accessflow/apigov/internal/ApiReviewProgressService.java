@@ -32,9 +32,11 @@ import java.util.UUID;
  * Builds the approval progress shown on the API request detail page (#1360) — the apigov
  * counterpart of the query timeline's progress. Pending approvers are reported at rule level: a
  * rule naming a user yields that user, a role rule yields the role, never its members. A request
- * whose connector has no plan (or a plan with no stage-1 rules) still reports its counts, with
- * nobody named: any {@code API_REQUEST_REVIEW} holder may decide there. Advisory: the review
- * service alone decides who may act.
+ * whose plan yields no stage-1 rule still reports its counts, with nobody named. That covers two
+ * cases the block does not tell apart: no plan (or a plan with no approver rules), where any
+ * {@code API_REQUEST_REVIEW} holder may decide, and a plan whose rules all sit at later stages,
+ * where only {@code REVIEW_OVERRIDE} holders can. Advisory: the review service alone decides who
+ * may act.
  */
 @Service
 @RequiredArgsConstructor

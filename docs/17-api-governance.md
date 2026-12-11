@@ -224,7 +224,8 @@ admin-granted expiring rows (excluded once past `expires_at`).
    `ApiReviewProgressService` builds it; it is the apigov counterpart of `workflow`'s
    `ReviewProgressService`, rebuilt here because `apigov` must not depend on `workflow`. Review is
    single-stage, so there is always one stage. A connector with no plan still reports the counts
-   with nobody named (any `API_REQUEST_REVIEW` holder may decide). The block is advisory — the
+   with nobody named (any `API_REQUEST_REVIEW` holder may decide) — as does a plan whose rules all
+   sit at stage 2 or later, where only `REVIEW_OVERRIDE` holders can decide. The block is advisory — the
    review service alone decides who may act — and the detail page does not refresh on its own
    (there are no apigov realtime events).
 5. **Execution.** `ApiExecutionService` runs an APPROVED call (submitter-triggered
