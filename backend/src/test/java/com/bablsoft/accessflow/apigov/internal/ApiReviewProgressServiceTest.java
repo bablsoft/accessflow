@@ -168,6 +168,22 @@ class ApiReviewProgressServiceTest {
     }
 
     @Test
+    void aRuleCarryingBothAUserAndARoleKeepsItsRoleOnceTheUserHasVoted() {
+        givenPlan(List.of(new ApproverRule(alice, "Release Manager", 1),
+                new ApproverRule(bob, "Release Manager", 1)));
+        when(userQueryService.findById(bob)).thenReturn(Optional.of(user(bob, "Bob", true)));
+
+        var progress = service.forRequest(request(QueryStatus.PENDING_REVIEW, 2),
+                List.of(decision(alice, null, DecisionType.APPROVED, 1))).orElseThrow();
+
+        // Any Release Manager may still decide, so the role outlives alice's spent vote.
+        var pending = progress.stages().getFirst().pendingApprovers();
+        assertThat(pending).hasSize(2);
+        assertThat(pending.get(0).role()).isEqualTo("Release Manager");
+        assertThat(pending.get(1).user().id()).isEqualTo(bob);
+    }
+
+    @Test
     void completedStageNamesNobody() {
         var progress = service.forRequest(request(QueryStatus.PENDING_REVIEW, 1),
                 List.of(decision(alice, null, DecisionType.APPROVED, 1))).orElseThrow();
