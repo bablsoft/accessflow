@@ -44,9 +44,9 @@ class McpServerConfigurationTest {
                 Mockito.mock(OnBehalfOfPrincipalService.class),
                 new StaticMessageSource(), new ObjectMapper());
         assertThat(provider).isNotNull();
-        // Every tool object's @Tool methods (7 + 2 + 3 = 12), each behind the allow-list guard.
+        // Every tool object's @Tool methods (8 + 2 + 3 = 13), each behind the allow-list guard.
         var callbacks = provider.getToolCallbacks();
-        assertThat(callbacks).hasSize(12);
+        assertThat(callbacks).hasSize(13);
         assertThat(callbacks).allSatisfy(cb -> assertThat(cb).isInstanceOf(GuardedToolCallback.class));
         assertThat(Arrays.stream(callbacks).map(ToolCallback::getToolDefinition).map(d -> d.name()))
                 .containsExactlyInAnyOrderElementsOf(

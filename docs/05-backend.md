@@ -6316,9 +6316,9 @@ The **`mcp/` module** hosts the Spring AI stateless MCP server. It depends on `s
   property `McpCurrentUser` already relies on; `McpToolAllowListIntegrationTest` pins it by
   verifying the policy was asked with the key owner's id over the real transport. `tools/list` is
   deliberately **not** filtered: the SDK's stateless list handler ignores the transport context, so
-  every caller sees all twelve tools and a restricted agent learns its limits only when it calls.
+  every caller sees all thirteen tools and a restricted agent learns its limits only when it calls.
   `McpToolNameParityTest` keeps the `McpToolName` catalog equal to the registered `@Tool` set, and
-  the policy denies any name outside it, so a thirteenth tool defaults closed.
+  the policy denies any name outside it, so a fourteenth tool defaults closed.
 
 ### Exposed MCP tools
 
@@ -6330,6 +6330,7 @@ The **`mcp/` module** hosts the Spring AI stateless MCP server. It depends on `s
 | `get_query_status` | `QueryRequestLookupService.findDetailById` | Submitter-or-admin enforced inside the tool. |
 | `get_query_result` | `QueryResultPersistenceService.find` | Requires `SELECT` query in `EXECUTED` status. |
 | `submit_query` | `QuerySubmissionService.submit` | Goes through the normal AI-analysis + review workflow. |
+| `execute_query` | `QueryLifecycleService.execute` | Manual execution of an `APPROVED` query, same command as `POST /queries/{id}/execute`; submitter-or-admin and status enforced in service. A `FAILED` outcome is returned, not thrown. |
 | `cancel_query` | `QueryLifecycleService.cancel` | Submitter-only (enforced in service). |
 | `list_pending_reviews` | `ReviewService.listPendingForReviewer` | `@PreAuthorize("hasAuthority('PERM_QUERY_REVIEW')")`. |
 | `review_query` | `ReviewService.approve` / `reject` / `requestChanges` | `decision` enum dispatch; self-approval still blocked by `DefaultReviewService.prepareDecision`. Refused with `permission_denied` by `GuardedToolCallback` whenever the request carries an on-behalf-of principal (#874) — an agent may submit *for* a human, never vote *as* one. |
@@ -6351,7 +6352,7 @@ spring:
         protocol: STATELESS
         instructions: |
           AccessFlow MCP server. Use list_datasources, validate_sql, submit_query,
-          get_query_status, get_column_samples, get_audit_log, … Every tool is advertised
+          get_query_status, execute_query, get_column_samples, get_audit_log, … Every tool is advertised
           to every caller, but a service account may be limited to a subset: a call outside
           its allow-list returns {"code":"permission_denied"} without running. Report that
           to the user; do not retry it or reach for another tool to obtain the same data.

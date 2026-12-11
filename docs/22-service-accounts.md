@@ -211,8 +211,8 @@ Every issue, rotate, and revoke is audited as a `SERVICE_ACCOUNT_*` action again
 
 ## 5. MCP tool allow-list
 
-`service_accounts.mcp_tool_allow_list` (`TEXT[]`) limits which of the twelve MCP tools
-(`backend/src/main/java/com/bablsoft/accessflow/serviceaccounts/api/McpToolName.java:14-25`) the
+`service_accounts.mcp_tool_allow_list` (`TEXT[]`) limits which of the thirteen MCP tools
+(`backend/src/main/java/com/bablsoft/accessflow/serviceaccounts/api/McpToolName.java:14-26`) the
 account's keys may call:
 
 | Value | Meaning |
@@ -223,7 +223,7 @@ account's keys may call:
 
 The tools are `list_datasources`, `get_datasource_schema`, `list_my_queries`, `get_query_status`,
 `get_query_result`, `submit_query`, `cancel_query`, `list_pending_reviews`, `review_query`,
-`validate_sql`, `get_column_samples`, and `get_audit_log`.
+`validate_sql`, `get_column_samples`, `get_audit_log`, and `execute_query`.
 
 **Enforcement.**
 - `mcp.internal.tools.GuardedToolCallback` wraps every tool callback and consults
@@ -241,6 +241,17 @@ The tools are `list_datasources`, `get_datasource_schema`, `list_my_queries`, `g
 > says the same.
 
 The allow-list only narrows. It never grants a tool the account's role could not already use.
+
+> **Upgrade note: `execute_query` (#1376).** A `NULL` list means *every tool*, including one a
+> later release adds. An account left on *Every tool* can therefore call `execute_query` — run
+> its own approved queries over MCP — as soon as it is upgraded to a release that has the tool.
+> The tool grants nothing the account's key could not already do through
+> `POST /api/v1/queries/{id}/execute`; what changes is that an agent confined to its MCP tools
+> can now reach it. To pin an account to the tools it has today, switch it to *Only the selected
+> tools* on the *MCP tools* tab and tick them — or send the names as `mcp_tool_allow_list` on
+> `PUT /api/v1/admin/service-accounts/{id}` — before upgrading. An account that already has an
+> explicit list is unaffected, and needs `execute_query` added to it before its agent can run
+> what it submitted.
 
 ---
 

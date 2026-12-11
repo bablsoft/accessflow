@@ -136,7 +136,7 @@ curl -s -X POST https://accessflow.example.com/mcp \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | jq .
 ```
 
-You should see all twelve tools listed — for every key, including a service account whose
+You should see all thirteen tools listed — for every key, including a service account whose
 allow-list excludes most of them (see §4). The stateless transport answers `400` unless `Accept`
 names both `application/json` and `text/event-stream`; real MCP clients send both.
 
@@ -162,6 +162,7 @@ names both `application/json` and `text/event-stream`; real MCP clients send bot
 | Tool | Args | Notes |
 |------|------|-------|
 | `submit_query` | `datasourceId`, `sql`, `justification?` | Submits a SQL query for review. Returns `{ queryRequestId, status: "PENDING_AI" }`. The query proceeds through AI analysis and the datasource's configured review workflow. Permission and parse errors come back as structured MCP errors. |
+| `execute_query` | `queryId` | Runs an `APPROVED` query — approval does not execute a query by itself — and returns `{ queryRequestId, status, rowsAffected, durationMs }`, where `status` is `EXECUTED` or `FAILED` (a statement the database refused is a normal result, not an MCP error). Submitter or admin only; the same path as `POST /api/v1/queries/{id}/execute`. Fetch a `SELECT`'s rows with `get_query_result` afterwards. |
 | `cancel_query` | `queryId` | Cancels a `PENDING_AI` or `PENDING_REVIEW` query. Submitter only. |
 
 ### Reviewer-only
@@ -182,6 +183,16 @@ names both `application/json` and `text/event-stream`; real MCP clients send bot
 - **Authorization:** all guards run inside the underlying service. Specifically:
   - `submit_query` enforces `canRead` / `canWrite` / `canDdl` on the datasource permission.
   - `get_query_result` requires `SELECT` + `EXECUTED`.
+  - `execute_query` delegates to `QueryLifecycleService.execute`, which requires the caller to be
+    the submitter (or an admin) and the query to be `APPROVED`, and refuses a recurring series or
+    one of its occurrences. It is the command the REST endpoint issues, so everything a manual
+    execution enforces there is enforced here too. A statement the database refuses comes back as
+    `status: FAILED`; a query that can no longer be parsed or row-filtered is raised as a tool
+    error instead and stays `APPROVED`, as on the REST endpoint (422). The execution is claimed
+    before it runs (#1375), so an agent that retries cannot run a query twice: a call that
+    overlaps a running execution is refused (the REST endpoint's 409
+    `QUERY_EXECUTION_IN_PROGRESS`), and one that arrives after it finished finds the query no
+    longer `APPROVED`.
   - `review_query` enforces stage eligibility + the "no self-approval" rule — which, since #874,
     also refuses the human a query was submitted *on behalf of*.
   - `get_column_samples` runs through the same governed read path as the schema explorer (AF-443):
@@ -200,16 +211,29 @@ names both `application/json` and `text/event-stream`; real MCP clients send bot
   decides which tools its key may *invoke*. It is enforced at
   invocation by a decorator around every registered tool — `GuardedToolCallback` consults
   `ServiceAccountToolPolicyService` on the request thread before the tool body runs, so no tool
-  (including one added later) can be reached past it. Decision order: a name outside the twelve-tool
+  (including one added later) can be reached past it. Decision order: a name outside the thirteen-tool
   catalog is denied for everyone; a person (no service-account row) and a service account with a
   `NULL` list are allowed every tool; `[]` allows none; otherwise the tool must be listed. The
   usual permission checks then still run inside the tool — the allow-list can only *narrow* what
   the account's role and grants already permit, never widen it.
-  **`tools/list` still advertises all twelve tools to every caller.** The stateless server's list
+  **`tools/list` still advertises all thirteen tools to every caller.** The stateless server's list
   handler cannot see who is asking, so the allow-list is an enforcement boundary, not a discovery
   filter — the MCP tools tab in the admin UI states the same: an agent limited to `["list_datasources", "validate_sql"]` still *sees* `submit_query`
   and, if it tries it, gets the structured `permission_denied` below without the service ever being
   invoked. The server `instructions` tell the model to report such a denial rather than retry it.
+  **Upgrading to a release that has `execute_query` (#1376).** The list names what is *allowed*,
+  so a caller without one gains every tool a release adds: people, and service accounts whose
+  list is `NULL` (*Every tool*), can call `execute_query` as soon as the upgrade lands. It grants
+  no new permission — the same key could already run its own approved query through
+  `POST /api/v1/queries/{id}/execute`, and approval is as required as before — but an agent
+  confined to its MCP tools had no way to issue that call, so in practice such an agent can now
+  run what it submitted instead of waiting for a person to do it. A service account with an
+  explicit list does **not** gain the tool; add `execute_query` to the list if that agent should
+  finish the flow itself. To keep a `NULL`-list account exactly as it was, pin an explicit list
+  before upgrading: on its **MCP tools** tab choose *Only the selected tools* and tick the ones
+  it needs, or send them as `mcp_tool_allow_list` on `PUT /api/v1/admin/service-accounts/{id}`
+  ([22-service-accounts.md §5](22-service-accounts.md#5-mcp-tool-allow-list)). A person's key
+  cannot be restricted this way.
 - **Rate limits (#873).** Every API-key-authenticated `POST /mcp` counts against the calling
   identity's per-minute / per-day cap — the service account's `rate_limit_per_minute` /
   `rate_limit_per_day` when set (`/admin/service-accounts`), otherwise the deployment defaults
@@ -247,7 +271,9 @@ names both `application/json` and `text/event-stream`; real MCP clients send bot
   web UI — `submit_query` writes `QUERY_SUBMITTED` itself (`metadata.channel = "mcp"`; no client
   IP / user agent, because the tool layer has no `RequestAuditContext` the way a controller does —
   fixed in #874, before which the MCP path wrote no submission row at all) and `review_query`
-  records the decision row like the REST endpoint, likewise without IP / user agent. On an API-key request every row also carries the request provenance
+  records the decision row like the REST endpoint, likewise without IP / user agent. `execute_query`
+  writes nothing itself: the lifecycle service records `QUERY_EXECUTED` / `QUERY_FAILED` with the
+  caller as actor, exactly as it does for the REST endpoint. On an API-key request every row also carries the request provenance
   (`api_key_id`, `service_account`, `on_behalf_of_user_id` when named). No new audit action
   types are introduced.
 - **Notifications:** the same notification fanout applies — review queue events, query-status

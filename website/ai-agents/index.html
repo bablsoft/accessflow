@@ -65,7 +65,7 @@
         "inLanguage": "en",
         "articleSection": "AI agents",
         "datePublished": "2026-08-25",
-        "dateModified": "2026-09-30",
+        "dateModified": "2026-12-11",
         "url": "https://accessflow.io/ai-agents/",
         "mainEntityOfPage": "https://accessflow.io/ai-agents/",
         "image": "https://accessflow.io/og-image.png",
@@ -258,7 +258,7 @@
         <h2>The agent joins the queue, like everyone else</h2>
         <p>
           AccessFlow exposes a Model Context Protocol server. An agent connects with an API key and
-          sees twelve tools; a service account's key can be limited to the subset an admin
+          sees thirteen tools; a service account's key can be limited to the subset an admin
           allow-lists. Submitting a query does not execute it — it enters the same state
           machine a query from the web editor enters.
         </p>
@@ -296,7 +296,7 @@
             <div class="flow-num">05</div>
             <div>
               <h3>Execute, under the same guards</h3>
-              <p>On approval the proxy runs it with the schema allow-list, column masking, row-level security, and row caps applied — then <span class="mono">get_query_result</span> returns the rows to the agent.</p>
+              <p>Once approved, the agent calls <span class="mono">execute_query</span> and the proxy runs it with the schema allow-list, column masking, row-level security, and row caps applied — then <span class="mono">get_query_result</span> returns the rows to the agent.</p>
             </div>
           </div>
         </div>

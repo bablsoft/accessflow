@@ -3933,7 +3933,8 @@
       "review_query": "批准或拒绝查询",
       "validate_sql": "解析并校验 SQL 而不提交",
       "get_column_samples": "从数据源采样列值",
-      "get_audit_log": "读取审计日志"
+      "get_audit_log": "读取审计日志",
+      "execute_query": "执行已批准的查询"
     },
     "schema_change_set_status": {
       "DRAFT": "草稿",

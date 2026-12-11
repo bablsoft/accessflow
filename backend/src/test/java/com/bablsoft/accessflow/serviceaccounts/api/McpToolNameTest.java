@@ -9,8 +9,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 class McpToolNameTest {
 
     @Test
-    void catalogHoldsTheTwelveAdvertisedToolsWithDistinctWireNames() {
-        assertThat(McpToolName.values()).hasSize(12);
+    void catalogHoldsTheThirteenAdvertisedToolsWithDistinctWireNames() {
+        assertThat(McpToolName.values()).hasSize(13);
         assertThat(Arrays.stream(McpToolName.values()).map(McpToolName::toolName))
                 .doesNotHaveDuplicates()
                 .allMatch(name -> name.matches("[a-z_]+"));

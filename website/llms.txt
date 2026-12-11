@@ -58,7 +58,7 @@ Sourced, dated comparisons with the products AccessFlow is evaluated against. Ev
 
 ## Docs
 
-- [Governed database access for AI agents](https://accessflow.io/ai-agents/): How AI agents query production through AccessFlow's MCP server — scoped API keys, the twelve-tool surface, AI risk analysis and human approval before execution, masking and row-level security on samples, caller-scoped audit
+- [Governed database access for AI agents](https://accessflow.io/ai-agents/): How AI agents query production through AccessFlow's MCP server — scoped API keys, the thirteen-tool surface, AI risk analysis and human approval before execution, masking and row-level security on samples, caller-scoped audit
 - [Documentation home](https://accessflow.io/docs/): Hub for the operator and admin documentation — install AccessFlow, complete first-run setup, and configure every entity in the review pipeline
 - [Install & first run](https://accessflow.io/docs/install/): Run AccessFlow with Docker Compose, Kubernetes and Helm, or from source, then complete first-time setup with the browser wizard or GitOps bootstrap
 - [Guides](https://accessflow.io/docs/guides/): Step-by-step manuals for setting up AccessFlow, in the order a new deployment needs them
