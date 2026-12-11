@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "corpusVersion": "b53a93fc85e3",
-  "generatedAt": "2026-12-11T08:17:27.027Z",
-  "sourceCommit": "e9cfea273a565d214e0ab1a2b0c8f996ee58c9dc",
+  "corpusVersion": "53267a2a3e98",
+  "generatedAt": "2026-12-11T10:48:33.512Z",
+  "sourceCommit": "a3954570d24c99e91a1feea0ddabe5d661af4238",
   "chunkCount": 625,
-  "sha256": "b53a93fc85e3ba2236c5ea72f82dfb1b9668e614e9f6da61c4a8ddf995a08cae",
+  "sha256": "53267a2a3e989d86de0281b27e34dfb96c8f5510b7704a5c92e07dd3187838c0",
   "quickReferenceSha256": "2006608499b52b5406bba8db3000bdeeb47e71681f35947748099318a1cd9139",
   "sources": [
     {
@@ -261,7 +261,7 @@
       "url": "https://accessflow.io/docs/guides/deployment-approval/",
       "section": "Guides",
       "chunks": 15,
-      "sha256": "f097d05dbbcec2147086f7db32803050cab547a8eaab68f2acf60efae0c7a5f7"
+      "sha256": "670ced8b4f1327b43fb584660555b4818be5cdd9fd6981493e1a1a349640e494"
     },
     {
       "path": "website/docs/guides/first-query/index.html",

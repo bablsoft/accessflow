@@ -17,6 +17,7 @@ import com.bablsoft.accessflow.deploygov.api.DeploymentPipelineView;
 import com.bablsoft.accessflow.deploygov.api.DeploymentRequestView;
 import com.bablsoft.accessflow.deploygov.api.DeploymentTicketView;
 import com.bablsoft.accessflow.deploygov.api.DeploymentReviewDecisionView;
+import com.bablsoft.accessflow.deploygov.api.DeploymentReviewerRef;
 import com.bablsoft.accessflow.deploygov.api.DeploymentRoutingAction;
 import com.bablsoft.accessflow.deploygov.api.DeploymentRoutingConditions;
 import com.bablsoft.accessflow.deploygov.api.DeploymentRoutingPolicyView;
@@ -274,6 +275,29 @@ class DeploygovWebModelsTest {
         assertThat(new SubmitDeploymentRequestRequest(pipelineId, "production", "2.4.1", null,
                 null, null, null, null, null, null, true).isBreakGlassUnscheduled())
                 .isTrue();
+    }
+
+    @Test
+    void gateResponseCarriesTheReviewerWithTheirRole() {
+        var reviewerId = UUID.randomUUID();
+        var decision = new DeploymentReviewDecisionView(UUID.randomUUID(), reviewerId,
+                "bob@example.com", "Bob", DecisionType.APPROVED, "lgtm", 1,
+                Instant.parse("2026-08-21T18:00:00Z"),
+                new DeploymentReviewerRef(reviewerId, "bob@example.com", "Bob", "REVIEWER"));
+        var view = new DeploymentGateView(UUID.randomUUID(), QueryStatus.APPROVED, true, 1, 1,
+                List.of(decision), false, null, null, RiskLevel.LOW, false, null,
+                VerificationStatus.PENDING, null);
+
+        var mapped = DeploymentGateResponse.from(view).decisions().getFirst();
+
+        assertThat(mapped.reviewer()).isEqualTo(new DeploymentReviewDecisionResponse.ReviewerRef(
+                reviewerId, "bob@example.com", "Bob", "REVIEWER"));
+        assertThat(mapped.reviewerEmail()).isEqualTo("bob@example.com");
+    }
+
+    @Test
+    void reviewProgressMapsNullToNull() {
+        assertThat(DeploymentRequestResponse.ReviewProgress.from(null)).isNull();
     }
 
     @Test

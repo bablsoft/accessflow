@@ -61,6 +61,8 @@ export async function createDeploymentEnvironmentViaApi(
     changeTicketRequired?: boolean;
     /** Post-deployment verification config (#1023), snake_case wire shape. */
     verification?: Record<string, unknown>;
+    /** Review plan override for this environment; wins over the pipeline's plan. */
+    reviewPlanId?: string;
   },
 ): Promise<CreatedDeploymentEnvironment> {
   const res = await request.post(
@@ -79,6 +81,7 @@ export async function createDeploymentEnvironmentViaApi(
           ? {}
           : { change_ticket_required: options.changeTicketRequired }),
         ...(options.verification === undefined ? {} : { verification: options.verification }),
+        ...(options.reviewPlanId === undefined ? {} : { review_plan_id: options.reviewPlanId }),
       },
     },
   );

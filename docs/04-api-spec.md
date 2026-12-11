@@ -9454,7 +9454,7 @@ submitter for every downstream rule, including "a submitter can never approve th
 |--------|------|-------------|
 | `POST` | `/deployment-requests` | Trigger a governed deployment (`202`). Requires an active **`can_trigger`** grant on the pipeline — the most-permissive union of the caller's direct grant and every unexpired group grant; `QUERY_ADMIN` holders bypass the grant. **Idempotent**: when `externalRunId` is supplied, a repeat of the same `(pipelineId, environment, version, externalRunId)` returns the **existing** request with **`200 OK`** and creates nothing (a replayed CI job must not queue a second approval). The grant is checked *before* the replay lookup, so a repeat cannot be used to probe for existing runs. `403 DEPLOYMENT_REQUEST_PERMISSION_DENIED`, `404 DEPLOYMENT_PIPELINE_NOT_FOUND` / `DEPLOYMENT_ENVIRONMENT_NOT_FOUND`. |
 | `GET` | `/deployment-requests` | List requests. Paginated (`page`, `size`). Optional filters: `status`, `pipeline_id`, `environment` (environment **name**, case-insensitive), `version` (exact), `submitted_by` (honoured only for callers who may see the whole org — a **`DEPLOYMENT_REVIEW`** or **`QUERY_ADMIN`** holder; everyone else is hard-scoped to their own submissions, matching the detail endpoint's visibility rule), `from`, `to` (ISO-8601 instants; `from` inclusive, `to` exclusive). |
-| `GET` | `/deployment-requests/{id}` | Get one request with its AI analysis summary and review decisions. Visible to the **submitter**, and to any holder of **`DEPLOYMENT_REVIEW`** or **`QUERY_ADMIN`** in the organization; everyone else gets `404` (never `403` — the endpoint is not an existence oracle). The response also carries **`canReview`** — see below. |
+| `GET` | `/deployment-requests/{id}` | Get one request with its AI analysis summary and review decisions. Visible to the **submitter**, and to any holder of **`DEPLOYMENT_REVIEW`** or **`QUERY_ADMIN`** in the organization; everyone else gets `404` (never `403` — the endpoint is not an existence oracle). The response also carries **`canReview`** and, while the request is `PENDING_REVIEW`, **`review_progress`** (#1361) — see below. |
 | `GET` | `/deployment-requests/{id}/verification-samples` | The request's post-deployment verification samples (#1025), oldest first (`sampled_at` ascending) — one entry per check per tick. Not paginated: a window is bounded by `window / sample_interval × checks`. Same visibility as the detail read (submitter, `DEPLOYMENT_REVIEW`, `QUERY_ADMIN`); anyone else — and an id in another organization — gets `404 DEPLOYMENT_REQUEST_NOT_FOUND`, never `403`. An unverified request returns `[]`. See [Post-deployment verification](#post-deployment-verification-1025). |
 | `POST` | `/deployment-requests/{id}/cancel` | Submitter cancels the request (`204`). Allowed from `PENDING_REVIEW`, or from `APPROVED` while a `scheduledFor` deferral is still in the future. `403 DEPLOYMENT_REQUEST_PERMISSION_DENIED` for a non-submitter, `409 DEPLOYMENT_REQUEST_INVALID_STATE` otherwise. |
 
@@ -9482,6 +9482,13 @@ omitted only when the reviewer's user row no longer exists (nulls are not serial
 falls back to the id. A deactivated reviewer keeps their name. The users of one body are loaded in
 a single query.
 
+Each entry also carries a nested **`reviewer`** object (#1361) — `id`, `email`, `display_name` and
+`role` — the shape a query's and an API request's decision use. `role` is the reviewer's **current**
+role name (a system role or a custom role's name); `deployment_review_decisions` stores no role.
+`reviewer` is additive too: the flat fields stay, and it is omitted when the user row no longer
+exists. Like the flat fields it is on the gate response's `decisions[]` as well. There is no
+`on_behalf_of` — review delegation does not extend to deployments.
+
 ```json
 "decisions": [
   {
@@ -9489,6 +9496,7 @@ a single query.
     "reviewer_id": "…",
     "reviewer_email": "bob@company.com",
     "reviewer_display_name": "Bob",
+    "reviewer": { "id": "…", "email": "bob@company.com", "display_name": "Bob", "role": "REVIEWER" },
     "decision": "APPROVED",
     "comment": "Looks good",
     "stage": 1,
@@ -9496,6 +9504,52 @@ a single query.
   }
 ]
 ```
+
+**`review_progress` on the detail response (#1361).** Approvals collected so far and the approver
+rules still awaited, in the shape of the query detail's `review_progress`
+([`GET /queries/{id}`](#get-queriesid--response)).
+
+```json
+"review_progress": {
+  "current_stage": 1,
+  "required_approvals": 2,
+  "stages": [
+    {
+      "stage": 1,
+      "approvals_granted": 1,
+      "state": "CURRENT",
+      "pending_approvers": [
+        { "user": { "id": "…", "email": "carol@company.com", "display_name": "Carol", "role": "ADMIN" } },
+        { "role": "REVIEWER" }
+      ]
+    }
+  ]
+}
+```
+
+- Present only on `GET /deployment-requests/{id}` and only while the request is `PENDING_REVIEW`;
+  otherwise the key is **omitted**. The list, the trigger, `confirm-execution`, `outcome` and the
+  gate response never carry it.
+- Deployment review is single-stage, so `stages` always holds exactly one entry (`stage: 1`,
+  `current_stage: 1`). `required_approvals` is the request's own count, fixed when it was routed to
+  review. `stages[0].state` is `CURRENT`, or `COMPLETED` in the narrow window where the approvals
+  are in but the status has not moved yet.
+- `pending_approvers` is **rule-level**, taken from the stage-1 approver rules of the plan the
+  review service resolves — the environment's review plan, else the pipeline's. A rule naming a
+  user yields that `user`; a role rule yields the `role` name only. A role is never expanded into
+  its members, and it stays listed until `required_approvals` is reached, at which point the stage
+  is `COMPLETED` and the whole list — named users included — is empty. A named user is omitted when
+  inactive, when they are the submitter (or the human the request was submitted on behalf of), or
+  when they have already decided, whatever the decision. A rule carrying both a user and a role
+  lists both. A named user is not checked for `DEPLOYMENT_REVIEW`.
+- The block is still returned when the plan yields no stage-1 rule; `pending_approvers` is then
+  empty. That covers two cases the block does not tell apart (an empty list can also mean every
+  named user was filtered out): no review plan (or a plan with no
+  approver rules at all), where any `DEPLOYMENT_REVIEW` holder may decide, and a plan whose rules
+  all sit at stage 2 or later, where deployment review — which only ever decides at stage 1 —
+  matches nobody and only `REVIEW_OVERRIDE` holders can decide.
+- It is display data. Who may actually decide is determined by the review service alone (see
+  `canReview` above for the caller's own answer), so a row here is not a guarantee of eligibility.
 
 **Change ticket on every request body (#994).** Each body this resource returns — list, detail,
 trigger, `confirm-execution`, `outcome` — carries `change_ticket_required` (mirrors the environment's
@@ -9586,7 +9640,7 @@ caller for every rule below.
   "status": "APPROVED",
   "releasable": true,
   "approvals": { "required": 2, "granted": 2 },
-  "decisions": [ { "id": "…", "reviewer_id": "…", "reviewer_email": "bob@company.com", "reviewer_display_name": "Bob", "decision": "APPROVED", "comment": null, "stage": 1, "decided_at": "…" } ],
+  "decisions": [ { "id": "…", "reviewer_id": "…", "reviewer_email": "bob@company.com", "reviewer_display_name": "Bob", "reviewer": { "id": "…", "email": "bob@company.com", "display_name": "Bob", "role": "REVIEWER" }, "decision": "APPROVED", "comment": null, "stage": 1, "decided_at": "…" } ],
   "frozen": false,
   "freeze_reason": null,
   "scheduled_for": null,

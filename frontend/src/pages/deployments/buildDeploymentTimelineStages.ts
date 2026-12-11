@@ -1,8 +1,13 @@
 import type { TFunction } from 'i18next';
-import type { TimelineStage } from '@/components/review/ApprovalTimeline';
+import type { TimelineApprover, TimelineStage } from '@/components/review/ApprovalTimeline';
 import type { DeploymentRequest, VerificationStatus } from '@/types/api';
 import { fmtDate } from '@/utils/dateFormat';
-import { userDisplay } from '@/utils/userDisplay';
+import {
+  decidedApprover,
+  decisionWho,
+  pendingApprovers,
+  pendingWho,
+} from '@/utils/reviewApprovers';
 import {
   deploymentOutcomeLabel,
   riskLevelLabel,
@@ -86,17 +91,20 @@ export function buildDeploymentTimelineStages(
   const approvals = request.decisions.filter((d) => d.decision === 'APPROVED').length;
   let reviewWho: string;
   let reviewDetail: string | null = null;
+  // Who decided, with their role (#1361); the approvers still awaited join only while in review.
+  let approvers: TimelineApprover[] = request.decisions.map((d) => decidedApprover(d, t));
   if (rejected) {
     const lastReject = [...request.decisions].reverse().find((d) => d.decision === 'REJECTED');
     // A routing, freeze or ticket rejection has no decision row, so no reviewer to name.
-    const rejecter = lastReject
-      ? userDisplay(lastReject.reviewer_display_name, lastReject.reviewer_email)
-      : '';
     reviewWho =
       request.status === 'TIMED_OUT'
         ? t('deploygov.detail.timeline_timed_out_who')
-        : rejecter || '—';
+        : lastReject
+        ? decisionWho(lastReject, t)
+        : '—';
     reviewDetail = lastReject?.comment ? `"${lastReject.comment}"` : null;
+    // A lone rejection is already the stage's own line; the list only adds other decisions.
+    if (request.decisions.length === 1 && lastReject) approvers = [];
   } else if (reviewDone && request.decisions.length === 0) {
     reviewWho =
       request.submission_reason === 'EMERGENCY_ACCESS'
@@ -107,6 +115,9 @@ export function buildDeploymentTimelineStages(
       granted: approvals,
       required: request.required_approvals,
     });
+  } else if (request.status === 'PENDING_REVIEW' && request.review_progress != null) {
+    reviewWho = pendingWho(request.review_progress, t);
+    approvers = [...approvers, ...pendingApprovers(request.review_progress, t)];
   } else {
     reviewWho = t('deploygov.detail.timeline_awaiting_reviewer');
   }
@@ -122,6 +133,7 @@ export function buildDeploymentTimelineStages(
     active: request.status === 'PENDING_REVIEW',
     rejected,
     detail: reviewDetail,
+    approvers,
   });
   if (rejected) return out;
 

@@ -17,6 +17,7 @@ import com.bablsoft.accessflow.deploygov.api.CreateDeploymentPipelineCommand;
 import com.bablsoft.accessflow.deploygov.api.DeploymentPermissionService;
 import com.bablsoft.accessflow.deploygov.api.DeploymentPipelineAdminService;
 import com.bablsoft.accessflow.deploygov.api.DeploymentRequestService;
+import com.bablsoft.accessflow.deploygov.api.DeploymentReviewProgressView;
 import com.bablsoft.accessflow.deploygov.api.DeploymentReviewService;
 import com.bablsoft.accessflow.deploygov.api.DeploymentReviewService.ReviewerContext;
 import com.bablsoft.accessflow.deploygov.api.DeploymentSelfApprovalException;
@@ -133,6 +134,34 @@ class DeploymentReviewIntegrationTest {
         assertThat(requestRepository.findById(requestId).orElseThrow().getStatus())
                 .isEqualTo(QueryStatus.APPROVED);
         assertThat(reviewService.canReview(requestId, reviewer)).isFalse();
+    }
+
+    @Test
+    void detailNamesTheReviewerRoleAndReportsApprovalProgressOnlyWhileInReview() {
+        var fixture = fixture();
+        var requestId = submitToPendingReview(fixture);
+        var reviewer = reviewerContext(fixture);
+        reviewService.approve(requestId, reviewer, "lgtm");
+
+        var inReview = requestService.get(requestId, fixture.orgId(), fixture.userId(), Set.of());
+
+        assertThat(inReview.decisions()).singleElement().satisfies(d -> {
+            assertThat(d.reviewer().id()).isEqualTo(reviewer.userId());
+            assertThat(d.reviewer().roleName()).isEqualTo("ANALYST");
+        });
+        assertThat(inReview.reviewProgress().requiredApprovals()).isEqualTo(2);
+        assertThat(inReview.reviewProgress().stages()).singleElement().satisfies(stage -> {
+            assertThat(stage.approvalsGranted()).isEqualTo(1);
+            assertThat(stage.state()).isEqualTo(DeploymentReviewProgressView.StageState.CURRENT);
+            // The fixture resolves no review plan, so nobody is named.
+            assertThat(stage.pendingApprovers()).isEmpty();
+        });
+
+        reviewService.approve(requestId, reviewerContext(fixture), "ship it");
+
+        var approved = requestService.get(requestId, fixture.orgId(), fixture.userId(), Set.of());
+        assertThat(approved.reviewProgress()).isNull();
+        assertThat(approved.decisions()).hasSize(2);
     }
 
     @Test

@@ -98,7 +98,10 @@ class DeploymentRequestController {
     }
 
     @GetMapping("/{id}")
-    @Operation(summary = "Get a deployment request with its AI analysis and review decisions")
+    @Operation(summary = "Get a deployment request with its AI analysis and review decisions",
+            description = "Each decision names its reviewer with their current role. While the "
+                    + "request is PENDING_REVIEW, review_progress reports the approvals collected "
+                    + "and the approver rules still awaited.")
     @ApiResponse(responseCode = "200", description = "Deployment request")
     @ApiResponse(responseCode = "404", description = "Not found, or not visible to the caller")
     DeploymentRequestResponse get(@PathVariable UUID id, Authentication authentication) {
