@@ -4676,6 +4676,24 @@ export interface RequestGroup {
   created_at: string;
   updated_at: string;
   items: RequestGroupItem[];
+  /** Every recorded review decision (#1362); empty on list rows. */
+  decisions?: GroupReviewDecision[];
+  /** Approval progress while PENDING_REVIEW (#1362); absent in every other status. */
+  review_progress?: ReviewProgress | null;
+}
+
+/** One recorded decision on a grouped request (#1362). */
+export interface GroupReviewDecision {
+  id: string;
+  reviewer_id: string;
+  /** Absent when the reviewer no longer resolves to a user. */
+  reviewer?: ReviewerRef | null;
+  /** The delegator a delegate decided for (#622); absent for a decision in the reviewer's own right. */
+  on_behalf_of?: ReviewerRef | null;
+  decision: 'APPROVED' | 'REJECTED';
+  comment?: string | null;
+  stage: number;
+  decided_at: string;
 }
 
 export type RequestGroupPage = PaginatedResponse<RequestGroup>;

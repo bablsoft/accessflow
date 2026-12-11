@@ -21,5 +21,8 @@ public interface GroupReviewDecisionRepository extends JpaRepository<GroupReview
     /** Whether any person approved the group — the review a missing bytes estimate demands (#941). */
     boolean existsByRequestGroupIdAndDecision(UUID requestGroupId, DecisionType decision);
 
+    /** Whether the user already decided on the group — they keep read access to it (#1362). */
+    boolean existsByRequestGroupIdAndReviewerId(UUID requestGroupId, UUID reviewerId);
+
     long countByRequestGroupIdAndStageAndDecision(UUID requestGroupId, int stage, DecisionType decision);
 }

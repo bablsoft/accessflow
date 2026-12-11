@@ -143,7 +143,7 @@ com.bablsoft.accessflow/
 │   ├── api/
 │   ├── events/
 │   └── internal/   # persistence, services, resolver/evaluator, scheduled, web
-├── requestgroups/  # Request chaining & grouping: bundle ordered query + API-call members into one grouped request — aggregated AI/review/approval (union of approvers, satisfy every plan), ordered executor with NO distributed rollback (AF-501)
+├── requestgroups/  # Request chaining & grouping: bundle ordered query + API-call members into one grouped request — aggregated AI/review/approval (union of approvers, satisfy every plan), ordered executor with NO distributed rollback (AF-501); #1362 puts the review timeline on the detail read — `RequestGroupService.getDetail` (behind `GET /request-groups/{id}` only; `get` keeps the submitter-or-admin rule and no decisions, because `schemachange` calls it) returns every decision with a nested `reviewer` / `on_behalf_of` carrying the user's *current* role and, while `PENDING_REVIEW`, `review_progress` from the package-private `GroupReviewProgressService` — rule level over every member plan (`GroupReviewPlanResolver.memberPlans`, rules of any stage, datasource reviewer assignments not listed), advisory display data that never decides eligibility; `getDetail` is also readable by anyone with a decision row on the group and, while pending, anyone `DefaultGroupReviewService.canReview` accepts — the decision guard's own predicate, never a looser one
 │   ├── api/
 │   ├── events/
 │   └── internal/   # persistence, scheduled (run + timeout jobs), web

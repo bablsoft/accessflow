@@ -430,4 +430,44 @@ class DefaultGroupReviewServiceTest {
         assertThat(service.listPending(reviewerContext,
                 com.bablsoft.accessflow.core.api.PageRequest.of(0, 20)).content()).hasSize(1);
     }
+
+    @Test
+    void canReviewMirrorsTheDecisionGuard() {
+        var reviewerContext = new ReviewerContext(reviewerId, orgId, "REVIEWER",
+                SystemRolePermissions.of(UserRoleType.REVIEWER));
+        when(itemRepository.findByGroupIdOrderBySequenceOrderAsc(group.getId()))
+                .thenReturn(java.util.List.of());
+        when(reviewPlanResolver.resolve(any(), any())).thenReturn(
+                new GroupReviewPlanResolver.GroupReviewResolution(true, 1,
+                        java.util.Set.of(), java.util.Set.of("REVIEWER")));
+
+        assertThat(service.canReview(group, reviewerContext)).isTrue();
+        assertThat(service.canReview(group, adminContext())).isTrue();
+    }
+
+    @Test
+    void canReviewIsFalseForAnIneligibleReviewer() {
+        var reviewerContext = new ReviewerContext(reviewerId, orgId, "REVIEWER",
+                SystemRolePermissions.of(UserRoleType.REVIEWER));
+        when(itemRepository.findByGroupIdOrderBySequenceOrderAsc(group.getId()))
+                .thenReturn(java.util.List.of());
+        when(reviewPlanResolver.resolve(any(), any())).thenReturn(
+                new GroupReviewPlanResolver.GroupReviewResolution(true, 1,
+                        java.util.Set.of(), java.util.Set.of("ADMIN")));
+
+        assertThat(service.canReview(group, reviewerContext)).isFalse();
+    }
+
+    @Test
+    void canReviewIsFalseWithoutPermissionForASubmitterIdentityOrOutsideReview() {
+        var analystContext = new ReviewerContext(reviewerId, orgId, "ANALYST",
+                SystemRolePermissions.of(UserRoleType.ANALYST));
+        var selfContext = new ReviewerContext(submitterId, orgId, "ADMIN",
+                SystemRolePermissions.of(UserRoleType.ADMIN));
+
+        assertThat(service.canReview(group, analystContext)).isFalse();
+        assertThat(service.canReview(group, selfContext)).isFalse();
+        group.setStatus(RequestGroupStatus.APPROVED);
+        assertThat(service.canReview(group, adminContext())).isFalse();
+    }
 }

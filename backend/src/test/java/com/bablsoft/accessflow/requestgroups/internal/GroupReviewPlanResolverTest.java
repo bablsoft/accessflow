@@ -127,4 +127,31 @@ class GroupReviewPlanResolverTest {
                 .assertThatThrownBy(() -> resolver.resolve(group, List.of(apiItem)))
                 .isInstanceOf(RuntimeException.class);
     }
+
+    @Test
+    void memberPlansAreDistinctAndInMemberOrder() {
+        var ds1 = UUID.randomUUID();
+        var ds2 = UUID.randomUUID();
+        var unplanned = UUID.randomUUID();
+        var first = plan(1, new ApproverRule(UUID.randomUUID(), null, 1));
+        var second = plan(2, new ApproverRule(null, "REVIEWER", 1));
+        when(reviewPlanLookupService.findForDatasource(ds1)).thenReturn(Optional.of(first));
+        when(reviewPlanLookupService.findForDatasource(ds2)).thenReturn(Optional.of(second));
+        when(reviewPlanLookupService.findForDatasource(unplanned)).thenReturn(Optional.empty());
+
+        var plans = resolver.memberPlans(group,
+                List.of(queryItem(ds1), queryItem(unplanned), queryItem(ds2), queryItem(ds1)));
+
+        assertThat(plans).containsExactly(first, second);
+    }
+
+    @Test
+    void memberPlansPropagateALookupFailure() {
+        var ds = UUID.randomUUID();
+        when(reviewPlanLookupService.findForDatasource(ds)).thenThrow(new RuntimeException("gone"));
+
+        org.assertj.core.api.Assertions
+                .assertThatThrownBy(() -> resolver.memberPlans(group, List.of(queryItem(ds))))
+                .isInstanceOf(RuntimeException.class);
+    }
 }

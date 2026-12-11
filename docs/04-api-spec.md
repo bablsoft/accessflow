@@ -9237,12 +9237,54 @@ do not create `query_requests` / `api_requests` rows.
 |--------|------|-------------|
 | `POST` | `/request-groups` | Create a `DRAFT` group (`201`): `name` (3–255, required), `description?`, `continueOnError?` (default false), `items[]` (ordered members, ≥1). Each item: `targetKind` (`QUERY`/`API_CALL`); for `QUERY` → `datasourceId`, `sqlText`, `transactional?`; for `API_CALL` → `connectorId`, `operationId?`, `verb`, `requestPath`, `requestHeaders?`, `queryParams?`, `bodyType?`, `requestContentType?`, `requestBody?`, `formFields?`, `binaryFilename?`. A grouped member does **not** accept `variableOverrides` — the connector's dynamic variables (AF-613) still resolve normally at execution, but per-request overrides are out of scope for grouped requests. `formFields` items use the same shape as the `/api-requests` submit body (#559): `key`, `type` (`TEXT`/`FILE`), `value` (literal or base64 for `FILE`), `filename?`, `contentType?`. Each member is validated against the submitter's permission for its target — `403` when the submitter can't use a referenced datasource/connector. |
 | `GET` | `/request-groups` | List the caller's groups (admins see all org groups). Paginated (`page`, `size`). Optional filter: `status`. |
-| `GET` | `/request-groups/{id}` | Get a group with its ordered items (per-member status, risk, and result snapshot) + group review decisions. Each item embeds its full **`aiAnalysis`** object (AF-531) when one was persisted — same shape as the query-detail `aiAnalysis`: `summary`, raw `issues`/`optimizations` JSON arrays, `missingIndexesDetected`, `affectsRowEstimate`, `aiProvider`/`aiModel`, token counts, `failed`/`errorMessage`. Both `QUERY` and `API_CALL` members are analyzed and persisted at submission. Each `API_CALL` item also embeds its full saved **request composition** (#559) — `requestHeaders`, `queryParams`, `bodyType`, `requestContentType`, `requestBody`, `formFields` (same `key`/`type` shape as create), `binaryFilename` — so a `DRAFT` can be re-opened for editing without losing the composed request. Note that `FILE`/`BINARY` payloads ride back as the originally uploaded base64. Each `QUERY` item also carries **`sql_review_findings`** (#864) — the deterministic SQL review findings recorded for that member when the group was submitted, in the rendered per-finding shape of [`GET /queries/{id}`](#get-queriesid--response); empty for `API_CALL` members and for a clean / not-applicable evaluation. A `BLOCK` on any member forced the whole group to `PENDING_REVIEW` (audited once as `SQL_REVIEW_BLOCKED` against the group when it changed the outcome). The **list** endpoint does *not* embed `aiAnalysis`, the composition, or the findings (risk scalars + call shape only). |
+| `GET` | `/request-groups/{id}` | Get a group with its ordered items (per-member status, risk, and result snapshot), its review `decisions` and, while `PENDING_REVIEW`, `review_progress` — see [Review decisions and progress](#get-request-groupsid--review-decisions-and-progress) (#1362). Readable by the submitter, a `QUERY_ADMIN` holder, anyone who already decided on the group and, while it is `PENDING_REVIEW`, its eligible reviewers; anyone else in the organization gets `403 REQUEST_GROUP_PERMISSION_DENIED` (`404` outside it). Each item embeds its full **`aiAnalysis`** object (AF-531) when one was persisted — same shape as the query-detail `aiAnalysis`: `summary`, raw `issues`/`optimizations` JSON arrays, `missingIndexesDetected`, `affectsRowEstimate`, `aiProvider`/`aiModel`, token counts, `failed`/`errorMessage`. Both `QUERY` and `API_CALL` members are analyzed and persisted at submission. Each `API_CALL` item also embeds its full saved **request composition** (#559) — `requestHeaders`, `queryParams`, `bodyType`, `requestContentType`, `requestBody`, `formFields` (same `key`/`type` shape as create), `binaryFilename` — so a `DRAFT` can be re-opened for editing without losing the composed request. Note that `FILE`/`BINARY` payloads ride back as the originally uploaded base64. Each `QUERY` item also carries **`sql_review_findings`** (#864) — the deterministic SQL review findings recorded for that member when the group was submitted, in the rendered per-finding shape of [`GET /queries/{id}`](#get-queriesid--response); empty for `API_CALL` members and for a clean / not-applicable evaluation. A `BLOCK` on any member forced the whole group to `PENDING_REVIEW` (audited once as `SQL_REVIEW_BLOCKED` against the group when it changed the outcome). The **list** endpoint does *not* embed `aiAnalysis`, the composition, or the findings (risk scalars + call shape only). |
 | `PUT` | `/request-groups/{id}` | **Submitter only.** Replace a `DRAFT` group's editable fields + items (same body as create). `409` when the group is no longer `DRAFT`. |
 | `DELETE` | `/request-groups/{id}` | **Submitter only.** Delete a `DRAFT` group (`204`). |
 | `POST` | `/request-groups/{id}/submit` | Submit the bundle for governance (`202`): `{breakGlass?, scheduledFor?}`. Transitions `DRAFT → PENDING_AI`; per-member AI runs async + rate-limited + fail-safe; the aggregate group risk = **max** of members. Every `QUERY` member is also evaluated by the deterministic SQL review engine synchronously at submit (#864) and its findings persisted; a member `BLOCK` forces the group to human review even when no member plan requires it (never rejects). A break-glass group requires `can_break_glass` on **every** member target and records the findings without being gated by them. `scheduledFor` defers the ordered run until after approval. |
-| `POST` | `/request-groups/{id}/execute` | **Submitter only.** Run an `APPROVED` group's ordered sequence (`202`). On the first member failure with `continueOnError=false`, the run stops, remaining members are `SKIPPED`, and the group becomes `PARTIALLY_EXECUTED` (or `FAILED` if the first member fails); with `continueOnError=true` all members run and the group becomes `EXECUTED` with mixed item statuses. |
+| `POST` | `/request-groups/{id}/execute` | **Submitter, or a `QUERY_ADMIN` holder.** Run an `APPROVED` group's ordered sequence (`202`). On the first member failure with `continueOnError=false`, the run stops, remaining members are `SKIPPED`, and the group becomes `PARTIALLY_EXECUTED` (or `FAILED` if the first member fails); with `continueOnError=true` all members run and the group becomes `EXECUTED` with mixed item statuses. |
 | `POST` | `/request-groups/{id}/cancel` | **Submitter only.** Cancel a `PENDING_REVIEW` group, or an `APPROVED` group whose deferred (`scheduledFor`) run has not yet fired (`204`). |
+
+### `GET /request-groups/{id}` — Review decisions and progress
+
+The detail response names who decided and who the group is still waiting on (#1362):
+
+```json
+"decisions": [
+  {
+    "id": "uuid",
+    "reviewer_id": "uuid",
+    "reviewer": { "id": "uuid", "email": "bob@company.com", "display_name": "Bob", "role": "REVIEWER" },
+    "on_behalf_of": { "id": "uuid", "email": "dana@company.com", "display_name": "Dana", "role": "ADMIN" },
+    "decision": "APPROVED",
+    "comment": "ok",
+    "stage": 1,
+    "decided_at": "2026-12-11T10:00:00Z"
+  }
+],
+"review_progress": {
+  "current_stage": 1,
+  "required_approvals": 2,
+  "stages": [
+    {
+      "stage": 1,
+      "approvals_granted": 1,
+      "state": "CURRENT",
+      "pending_approvers": [
+        { "user": { "id": "uuid", "email": "carol@company.com", "display_name": "Carol", "role": "ADMIN" } },
+        { "role": "REVIEWER" }
+      ]
+    }
+  ]
+}
+```
+
+- `decisions` lists every recorded decision in the order it was made, in every status — it is how a finished group still shows who approved or rejected it. `reviewer` is the human who acted; `on_behalf_of` is the delegator whose authority they borrowed (#622) and is **omitted** for a decision cast in the reviewer's own right. `role` is the user's **current** role name — a system role or a custom role's name; `group_review_decisions` stores no role. `reviewer_id` is always present; `reviewer` is omitted only when the user no longer resolves. `decisions` is empty on the list endpoint and on the create / update / submit / execute / cancel responses.
+- `review_progress` is present only on this endpoint and only while the group is `PENDING_REVIEW`; otherwise the key is **omitted**. It has the shape of the query detail's `review_progress` ([`GET /queries/{id}`](#get-queriesid--response)), and because a group is reviewed in a single stage, `stages` always holds exactly one entry.
+- `required_approvals` is the count fixed when the group was routed to review: the **maximum** `min_approvals_required` across those of its members' review plans that require human approval, at least 1. `stages[0].state` is `CURRENT`, or `COMPLETED` in the narrow window where the approvals are in but the status has not moved yet.
+- `pending_approvers` is **rule-level**, taken from the approver rules of **every member's review plan** — the union the group is reviewed against — in member order, each plan counted once. Rules count whatever their `stage`, because the group's single stage pools them all. A rule naming a user yields that `user`; a role rule yields the `role` name only — a role is never expanded into its members, and it stays listed until `required_approvals` is reached, at which point the stage is `COMPLETED` and the whole list is empty. A named user is omitted when inactive, when they are the submitter (or the human the group was submitted on behalf of), or when their vote is already used — their own or one cast under their delegated authority, of any decision type. A rule carrying both a user and a role lists both, as two entries. A user or role named by more than one plan is listed once.
+- Reviewers assigned to a member's **datasource** rather than named by a plan rule can decide on the group but are not listed.
+- It is display data. Who may actually decide is determined by the review service alone, so a row here is not a guarantee of eligibility.
+- An approval that leaves the group in `PENDING_REVIEW` pushes no WebSocket event; a client sees it on its next read.
 
 ### Group reviews
 

@@ -211,4 +211,143 @@ describe('RequestGroupDetailPage', () => {
     // The generic fallback must NOT be shown when the envelope carries a detail.
     expect(screen.queryByText('Something went wrong. Please try again.')).not.toBeInTheDocument();
   });
+
+  describe('review timeline (#1362)', () => {
+    const approverRows = (container: HTMLElement) =>
+      Array.from(container.querySelectorAll('.af-timeline-approvers li')).map(
+        (li) => li.textContent,
+      );
+
+    it('names decided and awaited approvers while the group is in review', async () => {
+      getRequestGroupMock.mockResolvedValue({
+        ...group([item()]),
+        required_approvals: 2,
+        decisions: [
+          {
+            id: 'd-1',
+            reviewer_id: 'u-r',
+            reviewer: { id: 'u-r', email: 'rita@x.io', display_name: 'Rita Reviewer', role: 'REVIEWER' },
+            decision: 'APPROVED',
+            stage: 1,
+            decided_at: '2026-07-01T11:00:00Z',
+          },
+        ],
+        review_progress: {
+          current_stage: 1,
+          required_approvals: 2,
+          stages: [
+            {
+              stage: 1,
+              approvals_granted: 1,
+              state: 'CURRENT',
+              pending_approvers: [
+                { user: { id: 'u-c', email: 'carol@x.io', display_name: 'Carol', role: 'ADMIN' } },
+                { role: 'REVIEWER' },
+              ],
+            },
+          ],
+        },
+      });
+      const { container } = renderPage();
+
+      expect(await screen.findByText('1 of 2 approvals')).toBeInTheDocument();
+      expect(approverRows(container)).toEqual([
+        'Rita Reviewer (Reviewer) — Approved',
+        'Carol (Admin) — Pending',
+        'Any Reviewer — Pending',
+      ]);
+    });
+
+    it('keeps the recorded decisions once review is over', async () => {
+      getRequestGroupMock.mockResolvedValue({
+        ...group([item()]),
+        status: 'EXECUTED',
+        decisions: [
+          {
+            id: 'd-1',
+            reviewer_id: 'u-r',
+            reviewer: { id: 'u-r', email: 'rita@x.io', display_name: 'Rita Reviewer', role: 'REVIEWER' },
+            decision: 'APPROVED',
+            stage: 1,
+            decided_at: '2026-07-01T11:00:00Z',
+          },
+        ],
+      });
+      const { container } = renderPage();
+
+      expect(await screen.findByText('Approvals: 1')).toBeInTheDocument();
+      expect(approverRows(container)).toEqual(['Rita Reviewer (Reviewer) — Approved']);
+    });
+
+    it('shows no timeline for a group that was never reviewed', async () => {
+      getRequestGroupMock.mockResolvedValue({ ...group([item()]), status: 'DRAFT' });
+      renderPage();
+
+      await screen.findByTestId('group-step-0');
+      expect(screen.queryByText('Approval timeline')).not.toBeInTheDocument();
+    });
+  });
+
+  it('offers a reviewer who did not submit the group only the review actions', async () => {
+    useAuthStore.setState({
+      user: {
+        id: 'u-reviewer',
+        email: 'r@x.io',
+        display_name: 'Rita',
+        role: 'REVIEWER',
+        organization_id: 'org-1',
+      } as never,
+    });
+    getRequestGroupMock.mockResolvedValue(group([item()]));
+    renderPage();
+
+    expect(await screen.findByRole('button', { name: 'Approve' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Reject' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+  });
+
+  it('lets a QUERY_ADMIN holder, whatever their role, run an approved group they did not submit', async () => {
+    // A custom role carries no system role name; the API authorises on the permission.
+    useAuthStore.setState({
+      user: {
+        id: 'u-ops',
+        email: 'o@x.io',
+        display_name: 'Ola',
+        role: null,
+        organization_id: 'org-1',
+        permissions: ['QUERY_ADMIN'],
+      } as never,
+    });
+    getRequestGroupMock.mockResolvedValue({ ...group([item()]), status: 'APPROVED' });
+    const first = renderPage();
+    expect(await screen.findByRole('button', { name: 'Execute' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+    first.unmount();
+
+    useAuthStore.setState({
+      user: {
+        id: 'u-rev',
+        email: 'r@x.io',
+        display_name: 'Rita',
+        role: 'REVIEWER',
+        organization_id: 'org-1',
+        permissions: ['QUERY_REVIEW'],
+      } as never,
+    });
+    renderPage();
+    await screen.findByTestId('group-step-0');
+    expect(screen.queryByRole('button', { name: 'Execute' })).not.toBeInTheDocument();
+  });
+
+  it('keeps Execute and Cancel for the submitter, who holds no admin permission', async () => {
+    getRequestGroupMock.mockResolvedValue({ ...group([item()]), status: 'APPROVED' });
+    const first = renderPage();
+    expect(await screen.findByRole('button', { name: 'Execute' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+    first.unmount();
+
+    getRequestGroupMock.mockResolvedValue(group([item()]));
+    renderPage();
+    expect(await screen.findByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+  });
 });

@@ -1741,6 +1741,16 @@ security posture — every per-member control still fires, and the group aggrega
 - **A submitter can never approve their own group.** Enforced at the service layer
   (`SelfApprovalNotAllowedException`, 403), exactly like the query-review / JIT / break-glass / API
   blocks. One decision is recorded per reviewer/stage covering the whole group.
+- **Who can read a group (#1362).** `GET /request-groups/{id}` returns the whole bundle — every
+  member's SQL or composed API request (headers and body included), its AI analysis, and the review
+  decisions. It is readable by the submitter, a `QUERY_ADMIN` holder, and the group's reviewers:
+  while the group is `PENDING_REVIEW`, anyone the decision guard itself would accept (review
+  permission, an eligible approver or delegate, never a submitter identity), and afterwards anyone
+  who recorded a decision on it. That last grant is by the decision row alone — it does not lapse
+  when the group leaves review or the reviewer later loses `QUERY_REVIEW`, so a reviewer can always
+  re-read what they decided on. A delegator whose delegate decided for them holds no decision row
+  and gets no read access from it. Everyone else in the organization gets 403; another
+  organization's group is 404.
 - **Per-member masking & row-security still apply.** Each query member resolves and applies its
   datasource's masking + row-security directives at execution; each API member applies the connector's
   per-user response-field masking. The group does not bypass any member's data-protection control.
