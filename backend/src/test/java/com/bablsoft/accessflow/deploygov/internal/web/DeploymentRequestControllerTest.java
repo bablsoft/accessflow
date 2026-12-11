@@ -21,6 +21,9 @@ import com.bablsoft.accessflow.deploygov.internal.DeploygovAuditWriter;
 import com.bablsoft.accessflow.deploygov.api.DeploymentRequestSubmissionResult;
 import com.bablsoft.accessflow.deploygov.api.DeploymentRequestView;
 import com.bablsoft.accessflow.deploygov.api.DeploymentReviewDecisionView;
+import com.bablsoft.accessflow.deploygov.api.VerificationStatus;
+import com.bablsoft.accessflow.deploygov.api.DeploymentReviewerRef;
+import com.bablsoft.accessflow.deploygov.api.DeploymentReviewProgressView;
 import com.bablsoft.accessflow.deploygov.api.DeploymentReviewService;
 import com.bablsoft.accessflow.deploygov.api.PipelineProvider;
 import com.bablsoft.accessflow.deploygov.api.SubmitDeploymentRequestCommand;
@@ -248,6 +251,66 @@ class DeploymentRequestControllerTest {
     }
 
     @Test
+    void getPutsTheReviewerRoleAndTheReviewProgressOnTheWire() {
+        var mapper = JsonMapper.builder()
+                .propertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE)
+                .changeDefaultPropertyInclusion(incl -> incl.withValueInclusion(
+                        JsonInclude.Include.NON_NULL))
+                .build();
+        var bob = UUID.randomUUID();
+        var carol = UUID.randomUUID();
+        var decision = new DeploymentReviewDecisionView(UUID.randomUUID(), bob, "bob@example.com",
+                "Bob", DecisionType.APPROVED, "lgtm", 1, Instant.parse("2026-08-21T18:00:00Z"),
+                new DeploymentReviewerRef(bob, "bob@example.com", "Bob", "REVIEWER"));
+        var progress = new DeploymentReviewProgressView(1, 2, List.of(
+                new DeploymentReviewProgressView.Stage(1, 1,
+                        DeploymentReviewProgressView.StageState.CURRENT, List.of(
+                        new DeploymentReviewProgressView.PendingApprover(new DeploymentReviewerRef(
+                                carol, "carol@example.com", "Carol", "ADMIN"), null),
+                        new DeploymentReviewProgressView.PendingApprover(null, "REVIEWER")))));
+        when(requestService.get(requestId, orgId, userId, Set.of()))
+                .thenReturn(view(List.of(decision), progress));
+
+        var body = mapper.readTree(mapper.writeValueAsString(controller.get(requestId, auth(false))));
+
+        var reviewer = body.get("decisions").get(0).get("reviewer");
+        assertThat(reviewer.get("id").asString()).isEqualTo(bob.toString());
+        assertThat(reviewer.get("display_name").asString()).isEqualTo("Bob");
+        assertThat(reviewer.get("role").asString()).isEqualTo("REVIEWER");
+        assertThat(body.get("decisions").get(0).get("reviewer_email").asString())
+                .isEqualTo("bob@example.com");
+        var reviewProgress = body.get("review_progress");
+        assertThat(reviewProgress.get("current_stage").asInt()).isEqualTo(1);
+        assertThat(reviewProgress.get("required_approvals").asInt()).isEqualTo(2);
+        var stage = reviewProgress.get("stages").get(0);
+        assertThat(stage.get("approvals_granted").asInt()).isEqualTo(1);
+        assertThat(stage.get("state").asString()).isEqualTo("CURRENT");
+        var pending = stage.get("pending_approvers");
+        assertThat(pending.get(0).get("user").get("email").asString()).isEqualTo("carol@example.com");
+        assertThat(pending.get(0).get("user").get("role").asString()).isEqualTo("ADMIN");
+        assertThat(pending.get(0).has("role")).isFalse();
+        assertThat(pending.get(1).get("role").asString()).isEqualTo("REVIEWER");
+        assertThat(pending.get(1).has("user")).isFalse();
+    }
+
+    @Test
+    void getOmitsTheReviewProgressAndTheReviewerOfAUserWhoIsGone() {
+        var mapper = JsonMapper.builder()
+                .propertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE)
+                .changeDefaultPropertyInclusion(incl -> incl.withValueInclusion(
+                        JsonInclude.Include.NON_NULL))
+                .build();
+        when(requestService.get(requestId, orgId, userId, Set.of())).thenReturn(view(List.of(
+                new DeploymentReviewDecisionView(UUID.randomUUID(), UUID.randomUUID(), null, null,
+                        DecisionType.APPROVED, null, 1, Instant.parse("2026-08-21T18:00:00Z")))));
+
+        var body = mapper.readTree(mapper.writeValueAsString(controller.get(requestId, auth(false))));
+
+        assertThat(body.has("review_progress")).isFalse();
+        assertThat(body.get("decisions").get(0).has("reviewer")).isFalse();
+    }
+
+    @Test
     void verificationSamplesMapsTheServiceListWithTheCallerContext() {
         var sample = new DeploymentVerificationSampleView(UUID.randomUUID(), requestId, "health",
                 VerificationCheckKind.HTTP_HEALTH, Instant.parse("2026-08-24T12:00:00Z"), false,
@@ -341,12 +404,18 @@ class DeploymentRequestControllerTest {
     }
 
     private DeploymentRequestView view(List<DeploymentReviewDecisionView> decisions) {
+        return view(decisions, null);
+    }
+
+    private DeploymentRequestView view(List<DeploymentReviewDecisionView> decisions,
+                                       DeploymentReviewProgressView reviewProgress) {
         return new DeploymentRequestView(requestId, pipelineId, "payments-api",
                 PipelineProvider.GITHUB_ACTIONS, UUID.randomUUID(), "production", userId,
                 "ci@example.com", "2.4.1", "abc123", null, null, "run-1", Map.of(),
                 QueryStatus.PENDING_REVIEW, SubmissionReason.USER_SUBMITTED, "ship it",
                 UUID.randomUUID(), RiskLevel.HIGH, 80, "schema migration", 2, null, null, null,
-                null, Instant.parse("2026-08-21T17:30:00Z"), decisions);
+                null, Instant.parse("2026-08-21T17:30:00Z"), decisions, null, null, false, null,
+                VerificationStatus.PENDING, null, null, null, null, reviewProgress);
     }
 
     private Authentication auth(boolean admin) {

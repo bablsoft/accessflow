@@ -67,7 +67,7 @@
       "inLanguage": "en",
       "articleSection": "Guides",
       "datePublished": "2026-09-01",
-      "dateModified": "2026-12-03",
+      "dateModified": "2026-12-11",
       "url": "https://accessflow.io/docs/guides/deployment-approval/",
       "mainEntityOfPage": "https://accessflow.io/docs/guides/deployment-approval/",
       "image": "https://accessflow.io/og-image.png",
@@ -285,7 +285,7 @@
           </nav>
           <span class="eyebrow">Guides</span>
           <h1>Gate a deployment pipeline.</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-12-03">3 December 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-12-11">11 December 2026</time></p>
         </header>
 
 <section class="docs-section">
@@ -663,6 +663,20 @@
             </picture>
             <figcaption>The Deployments tab of the review queue — where an approver picks the release up. A deployment never appears here for its own submitter.</figcaption>
           </figure>
+          <p>
+            While a release waits for approval, the timeline on its page shows who has decided and
+            who has not: each reviewer by name and role with their decision, a <em>Pending</em>
+            line for every named approver the review plan is still waiting on, and a count such as
+            <em>1 of 2 approvals</em>. When the plan asks for a role rather than a person, the line
+            reads <em>Any</em> followed by the role — <em>Any Reviewer</em>, for example — and
+            stays until the release has all the approvals it needs.
+          </p>
+          <p>
+            An approval that still leaves the release waiting does not update the page on its own:
+            reload it to see one made since you opened it. When neither the environment nor the
+            pipeline has a review plan, the timeline lists no pending lines, only the count and
+            the decisions already made.
+          </p>
           <p>
             If the environment verifies releases (step 4), the deployment page then gains a
             <strong>Verification</strong> card once the outcome step reports success: the window,

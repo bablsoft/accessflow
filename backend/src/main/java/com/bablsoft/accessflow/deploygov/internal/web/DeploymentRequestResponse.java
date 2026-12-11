@@ -5,6 +5,7 @@ import com.bablsoft.accessflow.core.api.RiskLevel;
 import com.bablsoft.accessflow.core.api.SubmissionReason;
 import com.bablsoft.accessflow.deploygov.api.DeploymentOutcome;
 import com.bablsoft.accessflow.deploygov.api.DeploymentRequestView;
+import com.bablsoft.accessflow.deploygov.api.DeploymentReviewProgressView;
 import com.bablsoft.accessflow.deploygov.api.DeploymentVerificationSnapshotView;
 import com.bablsoft.accessflow.deploygov.api.PipelineProvider;
 import com.bablsoft.accessflow.deploygov.api.VerificationStatus;
@@ -58,7 +59,36 @@ public record DeploymentRequestResponse(
         Instant verificationFinishedAt,
         String verificationDetail,
         /** The config the window was opened with (#1027); null (omitted) when never verified. */
-        VerificationSnapshot verificationSnapshot) {
+        VerificationSnapshot verificationSnapshot,
+        /** Approval progress (#1361); null (omitted) unless this is the detail of a request in review. */
+        ReviewProgress reviewProgress) {
+
+    public record ReviewProgress(int currentStage, int requiredApprovals, List<StageDetail> stages) {
+
+        static ReviewProgress from(DeploymentReviewProgressView src) {
+            return src == null ? null : new ReviewProgress(src.currentStage(),
+                    src.requiredApprovals(), src.stages().stream().map(StageDetail::from).toList());
+        }
+
+        public record StageDetail(int stage, int approvalsGranted,
+                                  DeploymentReviewProgressView.StageState state,
+                                  List<PendingApproverDetail> pendingApprovers) {
+
+            static StageDetail from(DeploymentReviewProgressView.Stage src) {
+                return new StageDetail(src.stage(), src.approvalsGranted(), src.state(),
+                        src.pendingApprovers().stream().map(PendingApproverDetail::from).toList());
+            }
+        }
+
+        public record PendingApproverDetail(DeploymentReviewDecisionResponse.ReviewerRef user,
+                                            String role) {
+
+            static PendingApproverDetail from(DeploymentReviewProgressView.PendingApprover src) {
+                return new PendingApproverDetail(
+                        DeploymentReviewDecisionResponse.ReviewerRef.from(src.user()), src.role());
+            }
+        }
+    }
 
     /** Window and interval as ISO-8601 strings; no check URLs or queries. */
     public record VerificationSnapshot(String window, String sampleInterval, int failureThreshold,
@@ -97,6 +127,7 @@ public record DeploymentRequestResponse(
                 DeploymentChangeTicketResponse.from(view.changeTicket()),
                 view.verificationStatus(), view.verificationStartedAt(),
                 view.verificationFinishedAt(), view.verificationDetail(),
-                VerificationSnapshot.from(view.verificationSnapshot()));
+                VerificationSnapshot.from(view.verificationSnapshot()),
+                ReviewProgress.from(view.reviewProgress()));
     }
 }

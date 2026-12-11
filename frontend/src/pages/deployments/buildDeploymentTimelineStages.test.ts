@@ -25,6 +25,10 @@ function decision(id: string, d: DeploymentDecision['decision'], comment: string
   };
 }
 
+function reviewer(id: string, name: string, role = 'REVIEWER') {
+  return { id, email: `${id}@example.com`, display_name: name, role };
+}
+
 function makeRequest(overrides: Partial<DeploymentRequest>): DeploymentRequest {
   return {
     id: 'd-1',
@@ -99,8 +103,10 @@ describe('buildDeploymentTimelineStages', () => {
     expect(review?.label).toBe('deploygov.detail.timeline_rejected');
     expect(review?.rejected).toBe(true);
     expect(review?.detail).toBe('"too risky"');
-    // The fixture decision carries no name or email (a reviewer whose user is gone).
-    expect(review?.who).toBe('—');
+    // The fixture decision carries no reviewer (a user who is gone), so the id stands in.
+    expect(review?.who).toBe('u-1');
+    // A lone rejection is the stage's own line — no approver list repeats it.
+    expect(review?.approvers).toEqual([]);
   });
 
   it('names the reviewer of the last rejection', () => {
@@ -108,17 +114,22 @@ describe('buildDeploymentTimelineStages', () => {
       makeRequest({
         status: 'REJECTED',
         decisions: [
-          { ...decision('1', 'REJECTED'), reviewer_display_name: 'Priya Shah' },
-          { ...decision('2', 'APPROVED'), reviewer_display_name: 'Marcus Lee' },
+          { ...decision('1', 'REJECTED'), reviewer: reviewer('u-1', 'Priya Shah') },
+          { ...decision('2', 'APPROVED'), reviewer: reviewer('u-2', 'Marcus Lee') },
           {
             ...decision('3', 'REJECTED'),
-            reviewer_display_name: null,
-            reviewer_email: 'sam@example.com',
+            reviewer: { id: 'u-3', email: 'sam@example.com', display_name: '' },
           },
         ],
       }),
       t,
     );
+    // With other decisions on record, every one is listed.
+    expect(stages[stages.length - 1]?.approvers?.map((a) => a.name)).toEqual([
+      'Priya Shah',
+      'Marcus Lee',
+      'sam@example.com',
+    ]);
     expect(stages[stages.length - 1]?.who).toBe('sam@example.com');
   });
 
@@ -151,6 +162,105 @@ describe('buildDeploymentTimelineStages', () => {
     const release = stages[stages.length - 1];
     expect(release?.label).toBe('deploygov.detail.timeline_released');
     expect(release?.active).toBe(true);
+  });
+
+  describe('approver rows (#1361)', () => {
+    const progress = (
+      granted: number,
+      pending: NonNullable<DeploymentRequest['review_progress']>['stages'][number]['pending_approvers'],
+    ): DeploymentRequest['review_progress'] => ({
+      current_stage: 1,
+      required_approvals: 2,
+      stages: [
+        { stage: 1, approvals_granted: granted, state: 'CURRENT', pending_approvers: pending },
+      ],
+    });
+
+    const reviewStage = (request: DeploymentRequest) =>
+      buildDeploymentTimelineStages(request, t).find(
+        (s) => s.label === 'deploygov.detail.timeline_review',
+      );
+
+    it('lists who decided and who is still awaited while in review', () => {
+      const review = reviewStage(
+        makeRequest({
+          status: 'PENDING_REVIEW',
+          decisions: [{ ...decision('1', 'APPROVED'), reviewer: reviewer('u-1', 'Priya Shah') }],
+          review_progress: progress(1, [
+            { user: reviewer('u-2', 'Marcus Lee', 'ADMIN') },
+            { role: 'Release Manager' },
+          ]),
+        }),
+      );
+      expect(review?.active).toBe(true);
+      expect(review?.who).toBe('queries.detail.timeline_approvals_progress:granted=1,required=2');
+      expect(review?.approvers).toEqual([
+        {
+          key: '1',
+          name: 'Priya Shah',
+          role: 'enums.role.REVIEWER:defaultValue=REVIEWER',
+          status: 'enums.decision_type.APPROVED',
+          tone: 'approved',
+        },
+        {
+          key: 'pending-1-0',
+          name: 'Marcus Lee',
+          role: 'enums.role.ADMIN:defaultValue=ADMIN',
+          status: 'queries.detail.timeline_approver_pending',
+          tone: 'pending',
+        },
+        {
+          key: 'pending-1-1',
+          name: 'queries.detail.timeline_any_role:role=enums.role.Release Manager:defaultValue=Release Manager',
+          role: null,
+          status: 'queries.detail.timeline_approver_pending',
+          tone: 'pending',
+        },
+      ]);
+    });
+
+    it('shows the count alone when the plan names nobody', () => {
+      const review = reviewStage(
+        makeRequest({ status: 'PENDING_REVIEW', review_progress: progress(0, []) }),
+      );
+      expect(review?.who).toBe('queries.detail.timeline_approvals_progress:granted=0,required=2');
+      expect(review?.approvers).toEqual([]);
+    });
+
+    it('falls back to "awaiting reviewer" when the response carries no progress', () => {
+      const review = reviewStage(makeRequest({ status: 'PENDING_REVIEW' }));
+      expect(review?.who).toBe('deploygov.detail.timeline_awaiting_reviewer');
+      expect(review?.approvers).toEqual([]);
+    });
+
+    it('keeps the decided rows but never a pending row once review is over', () => {
+      const review = reviewStage(
+        makeRequest({
+          status: 'APPROVED',
+          decisions: [
+            { ...decision('1', 'APPROVED'), reviewer: reviewer('u-1', 'Priya Shah') },
+            { ...decision('2', 'REQUESTED_CHANGES'), reviewer: reviewer('u-2', 'Marcus Lee') },
+          ],
+          // Stale progress from a cached response must not surface.
+          review_progress: progress(1, [{ role: 'REVIEWER' }]),
+        }),
+      );
+      expect(review?.approvers?.map((a) => [a.name, a.tone])).toEqual([
+        ['Priya Shah', 'approved'],
+        ['Marcus Lee', 'changes'],
+      ]);
+    });
+
+    it('lists the approvals collected before a timeout', () => {
+      const stages = buildDeploymentTimelineStages(
+        makeRequest({
+          status: 'TIMED_OUT',
+          decisions: [{ ...decision('1', 'APPROVED'), reviewer: reviewer('u-1', 'Priya Shah') }],
+        }),
+        t,
+      );
+      expect(stages[stages.length - 1]?.approvers?.map((a) => a.name)).toEqual(['Priya Shah']);
+    });
   });
 
   it('marks a break-glass approval without decisions', () => {

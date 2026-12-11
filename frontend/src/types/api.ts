@@ -5585,6 +5585,8 @@ export interface DeploymentDecision {
   /** Omitted when the reviewer's user row no longer exists — fall back to `reviewer_id`. */
   reviewer_email?: string | null;
   reviewer_display_name?: string | null;
+  /** The reviewer with their current role (#1361); omitted when the user row is gone. */
+  reviewer?: ReviewerRef | null;
   decision: ReviewDecisionType;
   comment: string | null;
   stage: number;
@@ -5712,6 +5714,11 @@ export interface DeploymentRequest {
   created_at: string;
   /** Always [] on the list endpoint; populated on the detail endpoint. */
   decisions: DeploymentDecision[];
+  /**
+   * Approvals collected and the approver rules still awaited (#1361). Detail endpoint only, and
+   * only while `PENDING_REVIEW` — omitted otherwise.
+   */
+  review_progress?: ReviewProgress | null;
   /**
    * Whether *this* viewer may record a decision right now — the same predicate the approve/reject
    * endpoints enforce (not the submitter, still `PENDING_REVIEW`, holds `DEPLOYMENT_REVIEW`, and

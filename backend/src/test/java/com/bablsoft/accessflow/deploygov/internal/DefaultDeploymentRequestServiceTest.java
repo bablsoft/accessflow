@@ -23,6 +23,8 @@ import com.bablsoft.accessflow.deploygov.api.DeploymentEnvironmentNotFoundExcept
 import com.bablsoft.accessflow.deploygov.api.DeploymentPipelineNotFoundException;
 import com.bablsoft.accessflow.deploygov.api.DeploymentRequestListFilter;
 import com.bablsoft.accessflow.deploygov.api.DeploymentRequestNotFoundException;
+import com.bablsoft.accessflow.deploygov.api.DeploymentReviewerRef;
+import com.bablsoft.accessflow.deploygov.api.DeploymentReviewProgressView;
 import com.bablsoft.accessflow.deploygov.api.VerificationCheckKind;
 import com.bablsoft.accessflow.deploygov.api.VerificationStatus;
 import com.bablsoft.accessflow.deploygov.internal.persistence.entity.DeploymentVerificationEntity;
@@ -75,6 +77,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class DefaultDeploymentRequestServiceTest {
@@ -98,6 +101,7 @@ class DefaultDeploymentRequestServiceTest {
     private UserQueryService userQueryService;
     private ApplicationEventPublisher eventPublisher;
     private DeploymentVerificationRepository verificationRepository;
+    private DeploymentReviewProgressService reviewProgressService;
     private DefaultDeploymentRequestService service;
 
     private DeploymentPipelineEntity pipeline;
@@ -119,13 +123,15 @@ class DefaultDeploymentRequestServiceTest {
         userQueryService = mock(UserQueryService.class);
         eventPublisher = mock(ApplicationEventPublisher.class);
         verificationRepository = mock(DeploymentVerificationRepository.class);
+        reviewProgressService = mock(DeploymentReviewProgressService.class);
         service = new DefaultDeploymentRequestService(requestRepository, requestInserter,
                 pipelineRepository, environmentRepository, decisionRepository, ticketRepository,
                 permissionResolver,
                 freezeWindowEvaluator, stateService, auditWriter, aiAnalysisLookupService,
                 userQueryService, eventPublisher, JsonMapper.builder().build(), CLOCK,
                 verificationRepository,
-                new DeploymentVerificationConfigCodec(JsonMapper.builder().build()));
+                new DeploymentVerificationConfigCodec(JsonMapper.builder().build()),
+                reviewProgressService);
 
         pipeline = pipeline();
         environment = environment();
@@ -774,6 +780,65 @@ class DefaultDeploymentRequestServiceTest {
                 .containsExactly("alice@example.com", "bob@example.com", "alice@example.com");
         assertThat(decisions).extracting(d -> d.reviewerId()).containsExactly(alice, bob, alice);
         verify(userQueryService, times(1)).findByIds(any());
+    }
+
+    @Test
+    void getCarriesEachReviewersCurrentRole() {
+        var entity = existing(QueryStatus.APPROVED);
+        when(requestRepository.findByIdAndOrganizationId(entity.getId(), ORG))
+                .thenReturn(Optional.of(entity));
+        var alice = UUID.randomUUID();
+        var gone = UUID.randomUUID();
+        when(decisionRepository.findByDeploymentRequestIdOrderByStageAscDecidedAtAsc(entity.getId()))
+                .thenReturn(List.of(decision(entity.getId(), alice, DecisionType.APPROVED),
+                        decision(entity.getId(), gone, DecisionType.APPROVED)));
+        when(userQueryService.findByIds(Set.of(alice, gone))).thenReturn(List.of(
+                new UserView(alice, "alice@example.com", "Alice", null, UUID.randomUUID(),
+                        "Release Manager", ORG, true, AuthProviderType.LOCAL, null, null, "en",
+                        false, false, null, null, null)));
+
+        var decisions = service.get(entity.getId(), ORG, SUBMITTER, Set.of()).decisions();
+
+        assertThat(decisions.get(0).reviewer()).isEqualTo(new DeploymentReviewerRef(alice,
+                "alice@example.com", "Alice", "Release Manager"));
+        assertThat(decisions.get(1).reviewerId()).isEqualTo(gone);
+        assertThat(decisions.get(1).reviewer()).isNull();
+    }
+
+    @Test
+    void getAttachesTheReviewProgressBuiltFromTheSameDecisionRows() {
+        var entity = existing(QueryStatus.PENDING_REVIEW);
+        when(requestRepository.findByIdAndOrganizationId(entity.getId(), ORG))
+                .thenReturn(Optional.of(entity));
+        var rows = List.of(decision(entity.getId(), UUID.randomUUID(), DecisionType.APPROVED));
+        when(decisionRepository.findByDeploymentRequestIdOrderByStageAscDecidedAtAsc(entity.getId()))
+                .thenReturn(rows);
+        var progress = new DeploymentReviewProgressView(1, 2, List.of());
+        when(reviewProgressService.forRequest(entity, rows)).thenReturn(Optional.of(progress));
+
+        var view = service.get(entity.getId(), ORG, SUBMITTER, Set.of());
+
+        assertThat(view.reviewProgress()).isSameAs(progress);
+        verify(decisionRepository, times(1))
+                .findByDeploymentRequestIdOrderByStageAscDecidedAtAsc(entity.getId());
+    }
+
+    @Test
+    void getLeavesTheReviewProgressNullWhenThereIsNone() {
+        var entity = existing(QueryStatus.APPROVED);
+        when(requestRepository.findByIdAndOrganizationId(entity.getId(), ORG))
+                .thenReturn(Optional.of(entity));
+        when(reviewProgressService.forRequest(any(), any())).thenReturn(Optional.empty());
+
+        assertThat(service.get(entity.getId(), ORG, SUBMITTER, Set.of()).reviewProgress()).isNull();
+    }
+
+    @Test
+    void theGateAndOutcomeDetailViewNeverComputesReviewProgress() {
+        var entity = existing(QueryStatus.PENDING_REVIEW);
+
+        assertThat(service.detailView(entity).reviewProgress()).isNull();
+        verifyNoInteractions(reviewProgressService);
     }
 
     @Test

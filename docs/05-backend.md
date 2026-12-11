@@ -4830,6 +4830,8 @@ Browsers cannot set a custom `Authorization` header on a WebSocket upgrade, so t
 
 API requests have a counterpart, `apigov.internal.ApiReviewProgressService` (#1360), feeding `review_progress` on `GET /api-requests/{id}` — single-stage, and with no realtime push. See [docs/17-api-governance.md](17-api-governance.md) §4.
 
+Deployments have the same counterpart, `deploygov.internal.DeploymentReviewProgressService` (#1361), feeding `review_progress` on `GET /deployment-requests/{id}` — single-stage, resolved against the environment's review plan (else the pipeline's), and with no realtime push. See [docs/18-deployment-governance.md](18-deployment-governance.md) §4.
+
 `QueryExecutedEvent` fires from `DefaultQueryLifecycleService.execute(...)` on both the success and failure branches.
 
 ### Dispatcher

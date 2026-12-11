@@ -2,17 +2,29 @@ package com.bablsoft.accessflow.deploygov.internal.web;
 
 import com.bablsoft.accessflow.core.api.DecisionType;
 import com.bablsoft.accessflow.deploygov.api.DeploymentReviewDecisionView;
+import com.bablsoft.accessflow.deploygov.api.DeploymentReviewerRef;
 
 import java.time.Instant;
 import java.util.UUID;
 
 public record DeploymentReviewDecisionResponse(
         UUID id, UUID reviewerId, String reviewerEmail, String reviewerDisplayName,
-        DecisionType decision, String comment, int stage, Instant decidedAt) {
+        DecisionType decision, String comment, int stage, Instant decidedAt,
+        /** The reviewer with their current role (#1361); null (omitted) when the user is gone. */
+        ReviewerRef reviewer) {
+
+    /** {@code role} is the user's role now — the decision row stores none (#1361). */
+    public record ReviewerRef(UUID id, String email, String displayName, String role) {
+
+        static ReviewerRef from(DeploymentReviewerRef src) {
+            return src == null ? null
+                    : new ReviewerRef(src.id(), src.email(), src.displayName(), src.roleName());
+        }
+    }
 
     static DeploymentReviewDecisionResponse from(DeploymentReviewDecisionView view) {
         return new DeploymentReviewDecisionResponse(view.id(), view.reviewerId(),
                 view.reviewerEmail(), view.reviewerDisplayName(), view.decision(),
-                view.comment(), view.stage(), view.decidedAt());
+                view.comment(), view.stage(), view.decidedAt(), ReviewerRef.from(view.reviewer()));
     }
 }
