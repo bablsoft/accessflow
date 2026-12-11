@@ -100,16 +100,17 @@ public class ReviewProgressService {
             if (rule.stage() != stage) {
                 continue;
             }
-            if (rule.userId() != null) {
-                if (!spent.contains(rule.userId()) && !isSubmitterIdentity(query, rule.userId())
-                        && seenUsers.add(rule.userId())) {
-                    userQueryService.findById(rule.userId())
-                            .filter(UserView::active)
-                            .ifPresent(user -> pending.add(new PendingApprover(
-                                    new QueryDetailView.ReviewerRef(user.id(), user.email(),
-                                            user.displayName(), user.roleName()), null)));
-                }
-            } else if (rule.role() != null && seenRoles.add(rule.role().toLowerCase(Locale.ROOT))) {
+            // A rule may carry both halves; the review service honours either, so both are listed.
+            if (rule.userId() != null
+                    && !spent.contains(rule.userId()) && !isSubmitterIdentity(query, rule.userId())
+                    && seenUsers.add(rule.userId())) {
+                userQueryService.findById(rule.userId())
+                        .filter(UserView::active)
+                        .ifPresent(user -> pending.add(new PendingApprover(
+                                new QueryDetailView.ReviewerRef(user.id(), user.email(),
+                                        user.displayName(), user.roleName()), null)));
+            }
+            if (rule.role() != null && seenRoles.add(rule.role().toLowerCase(Locale.ROOT))) {
                 pending.add(new PendingApprover(null, rule.role()));
             }
         }
