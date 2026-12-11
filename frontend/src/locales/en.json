@@ -5268,6 +5268,7 @@
       "submissionReason": "Submission reason",
       "aiSummary": "AI summary",
       "error": "Error",
+      "reviewer": "Reviewer",
       "decision": "Decision",
       "stage": "Stage",
       "comment": "Comment",

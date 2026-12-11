@@ -4828,6 +4828,8 @@ Browsers cannot set a custom `Authorization` header on a WebSocket upgrade, so t
 
 `review.decision_made` reaches the submitter and every active reviewer the query's review plan names at any stage — user rules and role members alike (#1312). All stages, not only the current one, because an approval that completes a stage publishes no event of its own: this push is what refreshes the next stage's reviewers. Those reviewers get only `query_id` and `decision` — a refetch trigger — while the deciding reviewer's email and comment go to the submitter alone: a plan rule does not imply `QUERY_VIEW_ALL` or datasource scope, so the push must not carry what `GET /queries/{id}` would refuse. A delegate acting under an out-of-office delegation (#622) is not named by the plan and is not pushed; their page refreshes on their own action or reload. The detail page then re-reads `GET /queries/{id}`, whose `review_progress` block is built by `workflow/internal/ReviewProgressService` — approvals per stage against the effective minimum (routing override, else the plan's), plus the approver rules still waiting, reported at rule level (a role is never expanded into its members). It is display data only; `DefaultReviewService` remains the sole authority on who may decide.
 
+API requests have a counterpart, `apigov.internal.ApiReviewProgressService` (#1360), feeding `review_progress` on `GET /api-requests/{id}` — single-stage, and with no realtime push. See [docs/17-api-governance.md](17-api-governance.md) §4.
+
 `QueryExecutedEvent` fires from `DefaultQueryLifecycleService.execute(...)` on both the success and failure branches.
 
 ### Dispatcher

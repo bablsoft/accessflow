@@ -57,6 +57,7 @@ class DefaultApiRequestServiceTest {
     @Mock private UserQueryService userQueryService;
     @Mock private AuditLogService auditLogService;
     @Mock private ApplicationEventPublisher eventPublisher;
+    @Mock private ApiReviewProgressService reviewProgressService;
 
     @Mock private com.bablsoft.accessflow.apigov.api.ApiConnectorVariableLookupService
             variableLookupService;
@@ -73,7 +74,8 @@ class DefaultApiRequestServiceTest {
                 decisionRepository, schemaService, stateService, executionService,
                 aiAnalysisLookupService, userQueryService, variableLookupService,
                 new ApigovRequestProperties(5_242_880L, 10_485_760L, 65_536L, 8192, 500, 0, null),
-                auditLogService, eventPublisher, JsonMapper.builder().build());
+                auditLogService, eventPublisher, JsonMapper.builder().build(), reviewProgressService);
+        lenient().when(reviewProgressService.forRequest(any(), any())).thenReturn(Optional.empty());
         lenient().when(schemaService.listOperations(any(), any())).thenReturn(List.of());
         lenient().when(userQueryService.findById(any())).thenReturn(Optional.empty());
     }
@@ -288,6 +290,78 @@ class DefaultApiRequestServiceTest {
     }
 
     @Test
+    void detailNamesEachReviewerAndTheDelegator() {
+        var e = persisted(QueryStatus.PENDING_REVIEW);
+        var reviewer = UUID.randomUUID();
+        var delegator = UUID.randomUUID();
+        var vanished = UUID.randomUUID();
+        var delegated = decision(e.getId(), reviewer, delegator);
+        var orphan = decision(e.getId(), vanished, null);
+        var progress = new com.bablsoft.accessflow.apigov.api.ApiReviewProgressView(1, 2, List.of());
+        when(requestRepository.findByIdAndOrganizationId(e.getId(), orgId)).thenReturn(Optional.of(e));
+        when(connectorRepository.findById(connectorId)).thenReturn(Optional.of(connector()));
+        when(decisionRepository.findByApiRequestIdOrderByStageAscDecidedAtAsc(e.getId()))
+                .thenReturn(List.of(delegated, orphan));
+        when(userQueryService.findByIds(java.util.Set.of(reviewer, delegator, vanished)))
+                .thenReturn(List.of(namedUser(reviewer, "Bob", "REVIEWER"),
+                        namedUser(delegator, "Carol", "Data Steward")));
+        when(reviewProgressService.forRequest(e, List.of(delegated, orphan)))
+                .thenReturn(Optional.of(progress));
+
+        var view = service.get(e.getId(), orgId, userId, SystemRolePermissions.of(UserRoleType.ANALYST));
+
+        assertThat(view.decisions()).hasSize(2);
+        var first = view.decisions().get(0);
+        assertThat(first.reviewerId()).isEqualTo(reviewer);
+        assertThat(first.reviewer().displayName()).isEqualTo("Bob");
+        assertThat(first.reviewer().email()).isEqualTo(reviewer + "@example.com");
+        assertThat(first.reviewer().roleName()).isEqualTo("REVIEWER");
+        assertThat(first.onBehalfOf().id()).isEqualTo(delegator);
+        assertThat(first.onBehalfOf().roleName()).isEqualTo("Data Steward");
+        var second = view.decisions().get(1);
+        assertThat(second.reviewerId()).isEqualTo(vanished);
+        assertThat(second.reviewer()).isNull();
+        assertThat(second.onBehalfOf()).isNull();
+        assertThat(view.reviewProgress()).isSameAs(progress);
+    }
+
+    @Test
+    void listViewSkipsDecisionsAndReviewProgress() {
+        var e = persisted(QueryStatus.PENDING_REVIEW);
+        when(requestRepository.findAll(
+                org.mockito.ArgumentMatchers.<org.springframework.data.jpa.domain.Specification<ApiRequestEntity>>any(),
+                any(org.springframework.data.domain.Pageable.class)))
+                .thenReturn(new org.springframework.data.domain.PageImpl<>(List.of(e)));
+
+        var page = service.list(new com.bablsoft.accessflow.apigov.api.ApiRequestListFilter(orgId, null,
+                null, null, null, null, null, null, null),
+                com.bablsoft.accessflow.core.api.PageRequest.of(0, 20));
+
+        assertThat(page.content().getFirst().decisions()).isEmpty();
+        assertThat(page.content().getFirst().reviewProgress()).isNull();
+        verify(reviewProgressService, never()).forRequest(any(), any());
+        verify(decisionRepository, never()).findByApiRequestIdOrderByStageAscDecidedAtAsc(any());
+    }
+
+    private static com.bablsoft.accessflow.apigov.internal.persistence.entity.ApiReviewDecisionEntity decision(
+            UUID requestId, UUID reviewer, UUID onBehalfOf) {
+        var d = new com.bablsoft.accessflow.apigov.internal.persistence.entity.ApiReviewDecisionEntity();
+        d.setId(UUID.randomUUID());
+        d.setApiRequestId(requestId);
+        d.setReviewerId(reviewer);
+        d.setOnBehalfOfUserId(onBehalfOf);
+        d.setDecision(com.bablsoft.accessflow.core.api.DecisionType.APPROVED);
+        d.setStage(1);
+        return d;
+    }
+
+    private UserView namedUser(UUID id, String name, String roleName) {
+        return new UserView(id, id + "@example.com", name, null, null, roleName, orgId, true,
+                com.bablsoft.accessflow.core.api.AuthProviderType.LOCAL, null, null, "en", false, false,
+                null, null, null);
+    }
+
+    @Test
     void viewCarriesThrottleAndCostFields() {
         var e = persisted(QueryStatus.APPROVED);
         var until = java.time.Instant.parse("2026-11-09T12:00:00Z");
@@ -350,7 +424,7 @@ class DefaultApiRequestServiceTest {
                 decisionRepository, schemaService, stateService, executionService,
                 aiAnalysisLookupService, userQueryService, variableLookupService,
                 new ApigovRequestProperties(5_242_880L, 10_485_760L, 8L, 8192, 500, 0, null),
-                auditLogService, eventPublisher, JsonMapper.builder().build());
+                auditLogService, eventPublisher, JsonMapper.builder().build(), reviewProgressService);
         lenient().when(schemaService.listOperations(any(), any())).thenReturn(List.of());
         var full = "0123456789ABCDEF"; // 16 chars, longer than the 8-char preview budget
         var e = persisted(QueryStatus.EXECUTED);
@@ -418,7 +492,7 @@ class DefaultApiRequestServiceTest {
                 decisionRepository, schemaService, stateService, executionService,
                 aiAnalysisLookupService, userQueryService, variableLookupService,
                 new ApigovRequestProperties(4L, 10_485_760L, 65_536L, 8192, 500, 0, null),
-                auditLogService, eventPublisher, JsonMapper.builder().build());
+                auditLogService, eventPublisher, JsonMapper.builder().build(), reviewProgressService);
         lenient().when(schemaService.listOperations(any(), any())).thenReturn(List.of());
         when(connectorRepository.findByIdAndOrganizationId(connectorId, orgId)).thenReturn(Optional.of(connector()));
         when(permissionResolver.resolve(connectorId, userId))
