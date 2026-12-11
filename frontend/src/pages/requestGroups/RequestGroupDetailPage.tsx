@@ -20,7 +20,9 @@ import {
 import { fmtDate } from '@/utils/dateFormat';
 import { apiErrorMessage } from '@/utils/apiErrors';
 import { showApiError } from '@/utils/showApiError';
+import { ApprovalTimeline } from '@/components/review/ApprovalTimeline';
 import { RequestGroupMemberPanel } from './RequestGroupMemberPanel';
+import { buildGroupTimelineStages } from './buildGroupTimelineStages';
 
 export default function RequestGroupDetailPage() {
   const { t } = useTranslation();
@@ -80,11 +82,16 @@ export default function RequestGroupDetailPage() {
   });
 
   const group = groupQuery.data;
-  const canExecute = group?.status === 'APPROVED';
+  // A reviewer can open a group they did not submit (#1362); running it stays with the submitter
+  // and admins, cancelling it with the submitter alone — as the API enforces.
+  const isSubmitter = group?.submitted_by_user_id === userId;
+  const canExecute = group?.status === 'APPROVED' && (isSubmitter || role === 'ADMIN');
   const canCancel =
-    group?.status === 'PENDING_AI' ||
-    group?.status === 'PENDING_REVIEW' ||
-    group?.status === 'APPROVED';
+    isSubmitter &&
+    (group?.status === 'PENDING_AI' ||
+      group?.status === 'PENDING_REVIEW' ||
+      group?.status === 'APPROVED');
+  const timelineStages = group ? buildGroupTimelineStages(group, t) : [];
   const canReview = isReviewer && group?.status === 'PENDING_REVIEW';
   // Only the submitter can re-open their own DRAFT in the builder (#559).
   const canEdit = group?.status === 'DRAFT' && group.submitted_by_user_id === userId;
@@ -206,6 +213,8 @@ export default function RequestGroupDetailPage() {
                 )}
               </Space>
             )}
+
+            {timelineStages.length > 0 && <ApprovalTimeline stages={timelineStages} />}
 
             <Card size="small" title={t('requestGroups.detail.sequence')}>
               <div className="u-flex u-col u-gap-2">

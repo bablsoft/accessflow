@@ -136,6 +136,17 @@ public class DefaultGroupReviewService implements GroupReviewService {
                         "You are not an eligible approver for this group"));
     }
 
+    /**
+     * Whether the caller could decide on this group right now — the read-access half of the
+     * decision guard (#1362), so a reviewer can open the group they are asked to review.
+     */
+    boolean canReview(RequestGroupEntity group, ReviewerContext context) {
+        return group.getStatus() == RequestGroupStatus.PENDING_REVIEW
+                && hasReviewPermission(context)
+                && !isSubmitterIdentity(group, context.userId())
+                && isEligible(group, context);
+    }
+
     private boolean isEligible(RequestGroupEntity group, ReviewerContext context) {
         return eligibleCandidate(group, context).isPresent();
     }

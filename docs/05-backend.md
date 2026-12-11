@@ -4834,6 +4834,8 @@ API requests have a counterpart, `apigov.internal.ApiReviewProgressService` (#13
 
 Deployments have the same counterpart, `deploygov.internal.DeploymentReviewProgressService` (#1361), feeding `review_progress` on `GET /deployment-requests/{id}` — single-stage, resolved against the environment's review plan (else the pipeline's), and with no realtime push. See [docs/18-deployment-governance.md](18-deployment-governance.md) §4.
 
+Request groups have it too, `requestgroups.internal.GroupReviewProgressService` (#1362), feeding `review_progress` on `GET /request-groups/{id}` — single-stage, built from the approver rules of every member's review plan (`GroupReviewPlanResolver.memberPlans`, rules of any `stage`), and with no realtime push. The same read returns the group's `decisions` with each reviewer's current role.
+
 `QueryExecutedEvent` fires from `DefaultQueryLifecycleService.execute(...)` on both the success and failure branches.
 
 ### Dispatcher
@@ -5487,6 +5489,19 @@ eligible approvers = the **union** across all members; the group advances to `AP
 **every** member plan's per-stage `min_approvals_required` is satisfied, so bundling never weakens a
 member's policy. One `group_review_decisions` row is recorded per reviewer/stage covering the whole
 group (idempotent on `(group, reviewer, stage)`); **the submitter can never approve their own group**.
+
+**Review timeline (#1362).** `RequestGroupService.getDetail` — the read behind
+`GET /request-groups/{id}` — returns those decision rows with the reviewer (and any delegator)
+resolved to a name and current role, and, while the group is `PENDING_REVIEW`, the
+`review_progress` block built by the package-private `GroupReviewProgressService`: approvals
+granted against `required_approvals`, plus the approver rules still waiting, at rule level (a role
+is never expanded into its members; datasource reviewer assignments are eligible but are not rules,
+so they are not listed). It is advisory display data — `DefaultGroupReviewService` alone decides
+who may act. `getDetail` also widens who may read a group: besides the submitter and `QUERY_ADMIN`
+holders, anyone with a decision row on the group, and — while it is pending review — anyone
+`DefaultGroupReviewService.canReview` accepts (the decision guard's own predicate, so a reviewer can
+open exactly the groups their queue lists). `get(...)`, used by other modules and by the mutation
+responses, keeps the submitter-or-admin rule and carries no decisions.
 Routing policy may still escalate at group level.
 
 **Per-member AI risk + aggregate.** On submit, each member is analyzed via the async pattern — a new

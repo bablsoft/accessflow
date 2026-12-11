@@ -1,5 +1,9 @@
 package com.bablsoft.accessflow.requestgroups;
 
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import com.bablsoft.accessflow.core.api.SystemRolePermissions;
+import com.bablsoft.accessflow.requestgroups.api.RequestGroupPermissionException;
+import com.bablsoft.accessflow.requestgroups.api.GroupReviewService;
 import com.bablsoft.accessflow.TestcontainersConfig;
 import com.bablsoft.accessflow.core.api.AuthProviderType;
 import com.bablsoft.accessflow.core.api.CredentialEncryptionService;
@@ -162,6 +166,33 @@ class GroupSqlReviewEnforcementIntegrationTest {
                 .contains("\"trigger\": \"sql_review\"")
                 .contains("GROUP_REVIEW_PLAN")
                 .contains("select_star");
+    }
+
+    /** #1362: the group's eligible reviewers can read it, and see who it is waiting on. */
+    @Test
+    void anEligibleReviewerReadsThePendingGroupWithItsReviewProgress() {
+        seedRuleset(SqlReviewSeverity.BLOCK);
+        var groupId = draftWithOneQueryMember("SELECT * FROM orders");
+        requestGroupService.submit(new SubmitRequestGroupCommand(groupId, organization.getId(),
+                submitter.getId(), true, false, null, null, null));
+        Awaitility.await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> assertThat(
+                requestGroupService.get(groupId, organization.getId(), submitter.getId(), true)
+                        .status()).isEqualTo(RequestGroupStatus.PENDING_REVIEW));
+        var reviewer = new GroupReviewService.ReviewerContext(UUID.randomUUID(),
+                organization.getId(), "REVIEWER", SystemRolePermissions.of(UserRoleType.REVIEWER));
+        var analyst = new GroupReviewService.ReviewerContext(UUID.randomUUID(),
+                organization.getId(), "ANALYST", SystemRolePermissions.of(UserRoleType.ANALYST));
+
+        var view = requestGroupService.getDetail(groupId, reviewer, false);
+
+        assertThat(view.decisions()).isEmpty();
+        var stage = view.reviewProgress().stages().get(0);
+        assertThat(view.reviewProgress().requiredApprovals()).isEqualTo(1);
+        assertThat(stage.approvalsGranted()).isZero();
+        assertThat(stage.pendingApprovers()).singleElement()
+                .satisfies(pending -> assertThat(pending.role()).isEqualTo("REVIEWER"));
+        assertThatThrownBy(() -> requestGroupService.getDetail(groupId, analyst, false))
+                .isInstanceOf(RequestGroupPermissionException.class);
     }
 
     @Test

@@ -5,6 +5,8 @@ import com.bablsoft.accessflow.apigov.api.ApiFormField;
 import com.bablsoft.accessflow.core.api.DatasourceRef;
 import com.bablsoft.accessflow.core.api.QueryDetailView;
 import com.bablsoft.accessflow.core.api.UserView;
+import com.bablsoft.accessflow.requestgroups.api.GroupReviewDecisionView;
+import com.bablsoft.accessflow.requestgroups.api.GroupReviewProgressView;
 import com.bablsoft.accessflow.requestgroups.api.RequestGroupItemInput;
 import com.bablsoft.accessflow.requestgroups.api.RequestGroupItemView;
 import com.bablsoft.accessflow.requestgroups.api.RequestGroupTargetKind;
@@ -31,6 +33,18 @@ final class RequestGroupMapper {
                                    Map<UUID, QueryDetailView.AiAnalysisDetail> analysesByItemId,
                                    Map<UUID, List<SqlReviewFinding>> findingsByItemId,
                                    ObjectMapper objectMapper, boolean includeComposition) {
+        return toView(group, items, submitter, datasources, connectors, analysesByItemId,
+                findingsByItemId, objectMapper, includeComposition, List.of(), null);
+    }
+
+    static RequestGroupView toView(RequestGroupEntity group, List<RequestGroupItemEntity> items,
+                                   UserView submitter, Map<UUID, DatasourceRef> datasources,
+                                   Map<UUID, ApiConnectorView> connectors,
+                                   Map<UUID, QueryDetailView.AiAnalysisDetail> analysesByItemId,
+                                   Map<UUID, List<SqlReviewFinding>> findingsByItemId,
+                                   ObjectMapper objectMapper, boolean includeComposition,
+                                   List<GroupReviewDecisionView> decisions,
+                                   GroupReviewProgressView reviewProgress) {
         var itemViews = items.stream()
                 .map(i -> toItemView(i, datasources, connectors, analysesByItemId, findingsByItemId,
                         objectMapper, includeComposition))
@@ -55,7 +69,9 @@ final class RequestGroupMapper {
                 group.getCreatedAt(),
                 group.getUpdatedAt(),
                 itemViews,
-                group.getOnBehalfOfUserId());
+                group.getOnBehalfOfUserId(),
+                decisions,
+                reviewProgress);
     }
 
     static RequestGroupItemView toItemView(RequestGroupItemEntity i,

@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "corpusVersion": "7ecbada6ad7b",
-  "generatedAt": "2026-12-11T12:00:29.945Z",
-  "sourceCommit": "f531fef362a2ca624442b54698a4e8a4fd9e2ccb",
-  "chunkCount": 625,
-  "sha256": "7ecbada6ad7ba5ee35a1e7b8e449fb285908ee6b122a4ef8476d6cd9d2b8300a",
+  "corpusVersion": "2e1866555926",
+  "generatedAt": "2026-12-11T12:48:28.389Z",
+  "sourceCommit": "95f3bd56150ad6905a9ecf569952ce9123f0e124",
+  "chunkCount": 626,
+  "sha256": "2e1866555926700e8e175d8d47358160e725ecd19286c26250426df40f71f130",
   "quickReferenceSha256": "2006608499b52b5406bba8db3000bdeeb47e71681f35947748099318a1cd9139",
   "sources": [
     {
@@ -356,8 +356,8 @@
       "title": "End-user workflows",
       "url": "https://accessflow.io/docs/workflows/",
       "section": "Reference",
-      "chunks": 13,
-      "sha256": "2966f604a926a8e438e310a39f2bfd27dc32e755ffe0c9b5e26c8018249022d9"
+      "chunks": 14,
+      "sha256": "6434f262f9c6d3ca8112d217a9648c12a73d6fe381be65a73d92cf46313af348"
     },
     {
       "path": "website/features/api-access-governance/index.html",
