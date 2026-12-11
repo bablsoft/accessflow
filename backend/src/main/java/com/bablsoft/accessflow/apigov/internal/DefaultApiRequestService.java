@@ -16,6 +16,7 @@ import com.bablsoft.accessflow.apigov.api.ApiRequestSubmissionResult;
 import com.bablsoft.accessflow.apigov.api.ApiRequestValidationException;
 import com.bablsoft.accessflow.apigov.api.ApiResponsePayload;
 import com.bablsoft.accessflow.apigov.api.ApiReviewDecisionView;
+import com.bablsoft.accessflow.apigov.api.ApiReviewerRef;
 import com.bablsoft.accessflow.apigov.api.ApiRequestView;
 import com.bablsoft.accessflow.apigov.api.IllegalApiRequestStateException;
 import com.bablsoft.accessflow.apigov.api.SubmitApiRequestCommand;
@@ -24,6 +25,7 @@ import com.bablsoft.accessflow.apigov.events.ApiRequestSubmittedEvent;
 import com.bablsoft.accessflow.apigov.internal.persistence.entity.ApiConnectorEntity;
 import com.bablsoft.accessflow.apigov.internal.EffectiveApiConnectorPermissionResolver.ResolvedApiConnectorPermission;
 import com.bablsoft.accessflow.apigov.internal.persistence.entity.ApiRequestEntity;
+import com.bablsoft.accessflow.apigov.internal.persistence.entity.ApiReviewDecisionEntity;
 import com.bablsoft.accessflow.apigov.internal.persistence.repo.ApiConnectorRepository;
 import com.bablsoft.accessflow.apigov.internal.persistence.repo.ApiRequestRepository;
 import com.bablsoft.accessflow.apigov.internal.persistence.repo.ApiReviewDecisionRepository;
@@ -52,6 +54,7 @@ import tools.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -82,6 +85,7 @@ public class DefaultApiRequestService implements ApiRequestService {
     private final AuditLogService auditLogService;
     private final ApplicationEventPublisher eventPublisher;
     private final ObjectMapper objectMapper;
+    private final ApiReviewProgressService reviewProgressService;
 
     @Override
     @Transactional
@@ -331,12 +335,12 @@ public class DefaultApiRequestService implements ApiRequestService {
                 : userQueryService.findById(e.getOnBehalfOfUserId()).map(UserView::email).orElse(null);
         var summary = e.getAiAnalysisId() != null
                 ? aiAnalysisLookupService.findById(e.getAiAnalysisId()).orElse(null) : null;
-        List<ApiReviewDecisionView> decisions = detail
-                ? decisionRepository.findByApiRequestIdOrderByStageAscDecidedAtAsc(e.getId()).stream()
-                        .map(d -> new ApiReviewDecisionView(d.getId(), d.getReviewerId(), d.getDecision(),
-                                d.getComment(), d.getStage(), d.getDecidedAt()))
-                        .toList()
-                : List.of();
+        var decisionEntities = detail
+                ? decisionRepository.findByApiRequestIdOrderByStageAscDecidedAtAsc(e.getId())
+                : List.<ApiReviewDecisionEntity>of();
+        var decisions = decisionViews(decisionEntities);
+        var reviewProgress = detail
+                ? reviewProgressService.forRequest(e, decisionEntities).orElse(null) : null;
         var fullSnapshot = detail ? e.getResponseSnapshot() : null;
         int previewLimit = (int) Math.min(requestProperties.responsePreviewBytes(), Integer.MAX_VALUE);
         boolean previewTruncated = fullSnapshot != null && fullSnapshot.length() > previewLimit;
@@ -353,7 +357,31 @@ public class DefaultApiRequestService implements ApiRequestService {
                 e.getResponseBytes(), e.isResponseTruncated(), snapshotPreview, previewTruncated,
                 e.getResponseContentType(), e.getErrorMessage(), e.getCreatedAt(), decisions,
                 e.getOnBehalfOfUserId(), onBehalfOfEmail, e.getThrottledUntil(), e.getThrottleCount(),
-                e.getCostMicros());
+                e.getCostMicros(), reviewProgress);
+    }
+
+    private List<ApiReviewDecisionView> decisionViews(List<ApiReviewDecisionEntity> decisions) {
+        if (decisions.isEmpty()) {
+            return List.of();
+        }
+        Set<UUID> userIds = new HashSet<>();
+        for (var decision : decisions) {
+            userIds.add(decision.getReviewerId());
+            if (decision.getOnBehalfOfUserId() != null) {
+                userIds.add(decision.getOnBehalfOfUserId());
+            }
+        }
+        Map<UUID, ApiReviewerRef> users = new HashMap<>();
+        for (var user : userQueryService.findByIds(userIds)) {
+            users.put(user.id(), new ApiReviewerRef(user.id(), user.email(), user.displayName(),
+                    user.roleName()));
+        }
+        return decisions.stream()
+                .map(d -> new ApiReviewDecisionView(d.getId(), d.getReviewerId(),
+                        users.get(d.getReviewerId()),
+                        d.getOnBehalfOfUserId() == null ? null : users.get(d.getOnBehalfOfUserId()),
+                        d.getDecision(), d.getComment(), d.getStage(), d.getDecidedAt()))
+                .toList();
     }
 
     @Override

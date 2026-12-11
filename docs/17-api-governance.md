@@ -217,6 +217,17 @@ admin-granted expiring rows (excluded once past `expires_at`).
    (`budgetExhausted`, `minBudgetUsedPercent` — [§10](#10-rate-limits-quotas--call-budgets-epic-970)).
    `ApiReviewService` records per-stage decisions;
    **the submitter can never self-approve**; decisions are idempotent.
+   The request detail names each decision's reviewer (name, email, current role, and the delegator
+   for a delegated decision) and, while `PENDING_REVIEW`, carries `review_progress` (#1360):
+   approvals granted against `api_requests.required_approvals`, plus the plan's stage-1 approver
+   rules still awaited — a named user, or a role that is never expanded into its members.
+   `ApiReviewProgressService` builds it; it is the apigov counterpart of `workflow`'s
+   `ReviewProgressService`, rebuilt here because `apigov` must not depend on `workflow`. Review is
+   single-stage, so there is always one stage. A connector with no plan still reports the counts
+   with nobody named (any `API_REQUEST_REVIEW` holder may decide) — as does a plan whose rules all
+   sit at stage 2 or later, where only `REVIEW_OVERRIDE` holders can decide. The block is advisory — the
+   review service alone decides who may act — and the detail page does not refresh on its own
+   (there are no apigov realtime events).
 5. **Execution.** `ApiExecutionService` runs an APPROVED call (submitter-triggered
    `POST /{id}/execute`, or the scheduled-run job at `scheduled_for`). A connector rate-limit
    pre-check runs first ([§10](#10-rate-limits-quotas--call-budgets-epic-970)): a call over the

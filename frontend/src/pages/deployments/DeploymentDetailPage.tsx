@@ -35,6 +35,7 @@ import {
   channelTypeLabel,
   pipelineProviderLabel,
   reviewDecisionTypeLabel,
+  roleLabel,
   submissionReasonLabel,
   verificationStatusLabel,
 } from '@/utils/enumLabels';
@@ -226,8 +227,8 @@ export default function DeploymentDetailPage() {
   });
 
   const canCancel = request != null && request.submitted_by === user?.id && isCancellable(request);
-  // Eligibility is the server's answer (#770) — the review plan's approver rules are invisible
-  // here, so a client-side permission check would offer a decision the backend then refuses.
+  // Eligibility is the server's answer (#770) — it is not derivable here (review_progress lists
+  // the awaited rules but is advisory), so a client-side check would offer a refused decision.
   const canDecide = request?.can_review === true;
   const isOwnPendingRequest =
     request != null && request.submitted_by === user?.id && request.status === 'PENDING_REVIEW';
@@ -249,6 +250,9 @@ export default function DeploymentDetailPage() {
           <div className="u-flex u-items-center u-gap-2">
             <Avatar name={label} size={20} />
             <span className="u-text-xs">{label}</span>
+            {d.reviewer?.role && (
+              <span className="u-text-xs u-fg-muted">({roleLabel(t, d.reviewer.role)})</span>
+            )}
           </div>
         );
       },

@@ -26,8 +26,12 @@ import { useAuthStore } from '@/store/authStore';
 import {
   apiLimitKindLabel,
   reviewDecisionTypeLabel,
+  roleLabel,
   submissionReasonLabel,
 } from '@/utils/enumLabels';
+import { ApprovalTimeline, type TimelineStage } from '@/components/review/ApprovalTimeline';
+import { decidedApprover, pendingApprovers, pendingWho } from '@/utils/reviewApprovers';
+import { userDisplay } from '@/utils/userDisplay';
 import { fmtDate } from '@/utils/dateFormat';
 import {
   apiErrorMessage,
@@ -163,7 +167,39 @@ export default function ApiRequestDetailPage() {
     request.status === 'PENDING_REVIEW' &&
     request.submitted_by !== user?.id;
 
+  // Who has decided and who is still awaited (#1360) — only while the request is in review.
+  const reviewStages: TimelineStage[] =
+    request?.review_progress != null
+      ? [
+          {
+            label: t('queries.detail.timeline_review_label'),
+            who: pendingWho(request.review_progress, t),
+            active: true,
+            approvers: [
+              ...request.decisions.map((d) => decidedApprover(d, t)),
+              ...pendingApprovers(request.review_progress, t),
+            ],
+          },
+        ]
+      : [];
+
   const decisionColumns: TableColumnsType<ApiReviewDecision> = [
+    {
+      title: t('apiGov.requests.reviewer'),
+      key: 'reviewer',
+      render: (_: unknown, d: ApiReviewDecision) => (
+        <span className="u-flex u-items-center u-gap-2 u-wrap">
+          <span>{userDisplay(d.reviewer?.display_name, d.reviewer?.email) || d.reviewer_id}</span>
+          {d.reviewer?.role && (
+            <span className="u-fg-muted">({roleLabel(t, d.reviewer.role)})</span>
+          )}
+          <OnBehalfOfTag
+            email={d.on_behalf_of?.email}
+            displayName={d.on_behalf_of?.display_name}
+          />
+        </span>
+      ),
+    },
     {
       title: t('apiGov.requests.decision'),
       dataIndex: 'decision',
@@ -448,6 +484,8 @@ export default function ApiRequestDetailPage() {
             {request.status === 'EXECUTED' && request.response_snapshot && (
               <ApiResponseDiffCard request={request} />
             )}
+
+            {reviewStages.length > 0 && <ApprovalTimeline stages={reviewStages} />}
 
             <DetailCard title={t('apiGov.requests.decisions')}>
               <div className="u-p-4">

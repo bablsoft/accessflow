@@ -2,6 +2,7 @@ package com.bablsoft.accessflow.workflow.internal.web;
 
 import com.bablsoft.accessflow.workflow.api.BulkReviewCommentRequiredException;
 import com.bablsoft.accessflow.workflow.api.InvalidRecurrenceRuleException;
+import com.bablsoft.accessflow.workflow.api.QueryExecutionInProgressException;
 import com.bablsoft.accessflow.workflow.api.QueryNotCancellableException;
 import com.bablsoft.accessflow.workflow.api.QueryNotExecutableException;
 import com.bablsoft.accessflow.workflow.api.QueryNotPendingReviewException;
@@ -66,6 +67,15 @@ class ReviewExceptionHandler {
         pd.setProperty("error", "QUERY_NOT_EXECUTABLE");
         pd.setProperty("timestamp", Instant.now().toString());
         pd.setProperty("currentStatus", ex.currentStatus().name());
+        return pd;
+    }
+
+    @ExceptionHandler(QueryExecutionInProgressException.class)
+    ProblemDetail handleQueryExecutionInProgress(QueryExecutionInProgressException ex) {
+        var pd = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT,
+                msg("error.query_execution_in_progress"));
+        pd.setProperty("error", "QUERY_EXECUTION_IN_PROGRESS");
+        pd.setProperty("timestamp", Instant.now().toString());
         return pd;
     }
 

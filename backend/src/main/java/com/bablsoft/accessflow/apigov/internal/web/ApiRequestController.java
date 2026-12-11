@@ -88,7 +88,10 @@ class ApiRequestController {
     }
 
     @GetMapping("/{id}")
-    @Operation(summary = "Get an API request with its response snapshot and review decisions")
+    @Operation(summary = "Get an API request with its response snapshot and review decisions",
+            description = "Each decision names its reviewer (name, email, current role). While the "
+                    + "request is PENDING_REVIEW the response also carries review_progress: approvals "
+                    + "granted against the number required, and the approver rules still awaited.")
     @ApiResponse(responseCode = "200", description = "Request")
     @ApiResponse(responseCode = "404",
             description = "Not found in caller's org, or caller is not the submitter, a reviewer, or an admin")

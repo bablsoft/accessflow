@@ -47,6 +47,8 @@ import com.bablsoft.accessflow.core.api.SelectExecutionResult;
 import com.bablsoft.accessflow.core.api.TableAccessScopeService;
 import com.bablsoft.accessflow.core.api.UnrewritableRowSecurityException;
 import com.bablsoft.accessflow.core.api.UpdateExecutionResult;
+import com.bablsoft.accessflow.scheduling.api.DistributedLockService;
+import com.bablsoft.accessflow.workflow.api.QueryExecutionInProgressException;
 import com.bablsoft.accessflow.workflow.api.QueryLifecycleService;
 import com.bablsoft.accessflow.workflow.api.QueryNotCancellableException;
 import com.bablsoft.accessflow.workflow.api.QueryNotExecutableException;
@@ -54,6 +56,7 @@ import com.bablsoft.accessflow.workflow.api.QueryNotReanalyzableException;
 import com.bablsoft.accessflow.core.events.AiReanalysisRequestedEvent;
 import com.bablsoft.accessflow.workflow.events.QueryCancelledEvent;
 import com.bablsoft.accessflow.workflow.events.QueryExecutedEvent;
+import com.bablsoft.accessflow.workflow.internal.config.WorkflowProperties;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
@@ -72,11 +75,14 @@ import java.util.Map;
 import java.util.stream.Stream;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 
 @Service
 @RequiredArgsConstructor
 @Slf4j
 class DefaultQueryLifecycleService implements QueryLifecycleService {
+
+    static final String EXECUTION_LOCK_PREFIX = "queryExecution:";
 
     private final QueryRequestLookupService queryRequestLookupService;
     private final QueryRequestPersistenceService queryRequestPersistenceService;
@@ -106,6 +112,8 @@ class DefaultQueryLifecycleService implements QueryLifecycleService {
     private final DataBudgetStatusService dataBudgetStatusService;
     private final DataBudgetUsageService dataBudgetUsageService;
     private final TableAccessScopeService tableAccessScopeService;
+    private final DistributedLockService distributedLockService;
+    private final WorkflowProperties workflowProperties;
 
     private String msg(String key) {
         return messageSource.getMessage(key, null, LocaleContextHolder.getLocale());
@@ -291,9 +299,46 @@ class DefaultQueryLifecycleService implements QueryLifecycleService {
                 parent.submittedByUserId(), parent.organizationId(), metadata);
     }
 
+    /**
+     * Runs one execution of {@code query} under a cluster-wide claim on its id. The callers' own
+     * {@code APPROVED} check reads an unlocked snapshot and the status only leaves
+     * {@code APPROVED} after the statement has run, so without the claim two overlapping calls
+     * (a client retry, two replicas) would both run it. The status is re-read under the claim,
+     * which also refuses a call that arrives just after the first one finished.
+     *
+     * @return the outcome, or {@code null} when a system-driven run found nothing to do
+     */
     private ExecutionOutcome doExecute(QueryRequestSnapshot query, UUID actorUserId,
-                                       String trigger, boolean surfaceClientErrors,
+                                       String trigger, boolean interactive,
                                        AuditAction successAction) {
+        var outcome = new AtomicReference<ExecutionOutcome>();
+        var claimed = distributedLockService.runLocked(EXECUTION_LOCK_PREFIX + query.id(),
+                workflowProperties.executionLockTtl(), () -> {
+                    var current = queryRequestLookupService.findById(query.id())
+                            .orElseThrow(() -> new QueryRequestNotFoundException(query.id()));
+                    if (current.status() != QueryStatus.APPROVED) {
+                        if (interactive) {
+                            throw new QueryNotExecutableException(current.id(), current.status());
+                        }
+                        log.debug("Skipping execution of {} — status is now {}", current.id(),
+                                current.status());
+                        return;
+                    }
+                    outcome.set(executeClaimed(current, actorUserId, trigger, interactive,
+                            successAction));
+                });
+        if (!claimed) {
+            if (interactive) {
+                throw new QueryExecutionInProgressException(query.id());
+            }
+            log.debug("Skipping execution of {} — another execution holds the claim", query.id());
+        }
+        return outcome.get();
+    }
+
+    private ExecutionOutcome executeClaimed(QueryRequestSnapshot query, UUID actorUserId,
+                                            String trigger, boolean surfaceClientErrors,
+                                            AuditAction successAction) {
         var startedAt = Instant.now();
         try {
             // #941: re-checked here, not only when the query left PENDING_AI — scheduled, recurring

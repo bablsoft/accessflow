@@ -4294,6 +4294,10 @@ export interface ApiConnectorVariableSummary {
 export interface ApiReviewDecision {
   id: string;
   reviewer_id: string;
+  /** Who decided (#1360); absent when the user no longer resolves. */
+  reviewer?: ReviewerRef | null;
+  /** The delegator whose authority the reviewer acted under (#622); absent otherwise. */
+  on_behalf_of?: ReviewerRef | null;
   decision: 'APPROVED' | 'REJECTED' | 'REQUESTED_CHANGES';
   comment: string | null;
   stage: number;
@@ -4339,6 +4343,8 @@ export interface ApiRequest {
   throttle_count?: number;
   /** The call's attributed cost in micro-units (#973); null when the connector has no price. */
   cost_micros?: number | null;
+  /** Approval progress (#1360); present only on the detail of a request in review. */
+  review_progress?: ReviewProgress | null;
   created_at: string;
   decisions: ApiReviewDecision[];
 }
@@ -5579,6 +5585,8 @@ export interface DeploymentDecision {
   /** Omitted when the reviewer's user row no longer exists — fall back to `reviewer_id`. */
   reviewer_email?: string | null;
   reviewer_display_name?: string | null;
+  /** The reviewer with their current role (#1361); omitted when the user row is gone. */
+  reviewer?: ReviewerRef | null;
   decision: ReviewDecisionType;
   comment: string | null;
   stage: number;
@@ -5706,6 +5714,11 @@ export interface DeploymentRequest {
   created_at: string;
   /** Always [] on the list endpoint; populated on the detail endpoint. */
   decisions: DeploymentDecision[];
+  /**
+   * Approvals collected and the approver rules still awaited (#1361). Detail endpoint only, and
+   * only while `PENDING_REVIEW` — omitted otherwise.
+   */
+  review_progress?: ReviewProgress | null;
   /**
    * Whether *this* viewer may record a decision right now — the same predicate the approve/reject
    * endpoints enforce (not the submitter, still `PENDING_REVIEW`, holds `DEPLOYMENT_REVIEW`, and

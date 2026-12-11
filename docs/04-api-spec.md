@@ -1772,7 +1772,7 @@ Synchronous.
 | `GET` | `/queries/{id}` | Get full query request details including AI analysis |
 | `POST` | `/queries/{id}/cancel` | Cancel a pending query (submitter only, while `PENDING_AI`, `PENDING_REVIEW`, or `APPROVED` with `scheduled_for` set). For a recurring series (#627, `recurrence_rule` set) the `APPROVED` parent may additionally be cancelled by any holder of `QUERY_REVIEW` in the organization |
 | `GET` | `/queries/{id}/occurrences` | List the executed occurrences of a recurring query series (#627), newest first, paginated |
-| `POST` | `/queries/{id}/execute` | Manually trigger execution of an approved query |
+| `POST` | `/queries/{id}/execute` | Manually trigger execution of an approved query. `409 QUERY_NOT_EXECUTABLE` when the query is not `APPROVED` (carries `currentStatus`); `409 QUERY_EXECUTION_IN_PROGRESS` when another call is executing it right now — the statement runs once, so do not retry, read the query's status instead |
 | `POST` | `/queries/{id}/replay` | Replay an executed query's immutable snapshot against a test datasource (`?targetDatasourceId=`), re-entering the full review workflow (AF-449) |
 | `GET` | `/queries/{id}/results` | Stream paginated query results (SELECT only) |
 | `GET` | `/queries/{id}/results/export` | Download the persisted result set as a signed, watermark-governed CSV or PDF file (#626) |
@@ -2150,7 +2150,7 @@ Each subsequent row contains the same fields as `QueryListItemView`. `ai_risk_le
 
 - `required_approvals` is the per-stage minimum actually in force — a routing-policy or decision-hook override when one was recorded, otherwise the plan's `min_approvals_required`.
 - `stages[].state` is `COMPLETED` (minimum reached), `CURRENT` (the lowest stage still short) or `UPCOMING`. `current_stage` is the `CURRENT` stage's number; in the narrow window where every stage has reached its minimum but the status has not moved yet, no stage is `CURRENT` and it falls back to the plan's highest stage.
-- `pending_approvers` is **rule-level** and empty for a `COMPLETED` stage: a plan rule naming a user yields that `user`; a role rule yields the `role` name only (the other key is omitted in each case) — a role is never expanded into its members, so the submitter never receives the reviewer roster. A named user is omitted when inactive, when they are the submitter (or the human the query was submitted on behalf of), or when their approval at that stage is already recorded — their own or one cast under their delegated authority. A role rule is **not** removed when one of its members approves: it stays listed until the stage reaches `required_approvals`, because it means "one more approval from this role would count", not "this role has not voted".
+- `pending_approvers` is **rule-level** and empty for a `COMPLETED` stage: a plan rule naming a user yields that `user`; a role rule yields the `role` name only (the other key is omitted in each case) — a role is never expanded into its members, so the submitter never receives the reviewer roster. A rule carrying both a user and a role lists both, as two entries, so the role stays listed after its named user drops out. A named user is omitted when inactive, when they are the submitter (or the human the query was submitted on behalf of), or when their approval at that stage is already recorded — their own or one cast under their delegated authority. A role rule is **not** removed when one of its members approves: it stays listed until the stage reaches `required_approvals`, because it means "one more approval from this role would count", not "this role has not voted".
 - It is display data. Who may actually decide is still determined by the review service alone (datasource reviewer scope, `QUERY_REVIEW`, delegation), so a row here is not a guarantee of eligibility.
 
 `matched_policy` is the routing policy that decided this query's routing (AF-379); `null` when no policy matched and the query fell through to the datasource's review plan. `policy_name` is `null` when the matched policy was later deleted. The frontend renders a "matched policy" alert on the detail page when this object is present. See [docs/05-backend.md → "Policy-as-code routing engine"](05-backend.md#policy-as-code-routing-engine-af-379).
@@ -9081,7 +9081,7 @@ covers exactly what will execute.
 |--------|------|-------------|
 | `POST` | `/api-requests` | Submit a governed API call (`202`): `connector_id`, `operation_id?`, `verb`, `request_path`, `request_headers?`, `query_params?` (#517), `body_type?` (`NONE`/`RAW`/`FORM_DATA`/`FORM_URLENCODED`/`BINARY`, default `RAW`; #517), `request_content_type?` (for `RAW`), `request_body?` (raw text or base64 for `BINARY`), `form_fields?` (`[{key,type,value,filename,content_type}]` for form bodies; file parts base64), `binary_filename?`, `variable_overrides?` (AF-613; per-request values for connector variables marked `overridable` — requires `can_override_variables` on the connector grant, max 32 entries, each bounded by `ACCESSFLOW_APIGOV_MAX_VARIABLE_VALUE_BYTES` and rejected if it contains CR/LF/NUL; a name outside the connector's overridable set is `422` with a uniform message so the set cannot be enumerated), `justification?`, `scheduled_for?`, `submission_reason?` (`EMERGENCY_ACCESS` = break-glass). The total encoded body is capped by `ACCESSFLOW_APIGOV_MAX_REQUEST_BODY_BYTES` (`422` when exceeded). A W3C `trace_id`/`span_id` is generated. Runs AI → routing → review. |
 | `GET` | `/api-requests` | List requests (admins see all; others their own). Paginated. Optional filters: `status`, `connector_id`, `verb`, `submitted_by` (admin-only, #517), `trace_id`, `span_id` (#517), `from`, `to` (ISO-8601 instants; `from` inclusive, `to` exclusive). The response carries `submitted_by_email`, `body_type`, `trace_id`, `span_id`, and `response_content_type`. |
-| `GET` | `/api-requests/{id}` | Get a request with its (masked) response snapshot + review decisions. Readable by the **submitter, a REVIEWER, or an ADMIN** in the org (parity with query detail / "View all query history"); anyone else gets `404`. The view also returns three read-only fields (#971): `throttled_until` (when a rate-limited `APPROVED` request may next run; absent when not throttled), `throttle_count` and `cost_micros` (the charge recorded on execution; absent when not charged). |
+| `GET` | `/api-requests/{id}` | Get a request with its (masked) response snapshot + review decisions — each naming its reviewer — and, while `PENDING_REVIEW`, a `review_progress` block (#1360, [see below](#get-api-requestsid--review-decisions-and-progress)). Readable by the **submitter, a REVIEWER, or an ADMIN** in the org (parity with query detail / "View all query history"); anyone else gets `404`. The view also returns three read-only fields (#971): `throttled_until` (when a rate-limited `APPROVED` request may next run; absent when not throttled), `throttle_count` and `cost_micros` (the charge recorded on execution; absent when not charged). |
 | `GET` | `/api-requests/{id}/response` | Download the full stored (masked, size-capped) response snapshot as an attachment in its captured `Content-Type` (#517). Same access guard as the detail endpoint (submitter / REVIEWER / ADMIN); `409` if no response is stored. |
 | `POST` | `/api-requests/{id}/cancel` | Submitter cancels a pending, scheduled-and-approved, or throttled-and-approved (`throttled_until` set, #972) request (`204`). |
 | `POST` | `/api-requests/{id}/execute` | Submitter executes an APPROVED request against the upstream target. **`429 API_CONNECTOR_QUOTA_EXCEEDED`** (#972) when the connector's `calls_per_minute` / `calls_per_day` (or the submitter's `per_user_share_percent` slice of them) is used up: the request stays `APPROVED`, `throttled_until` is stamped and `ApiRequestRunJob` runs it automatically once the limit allows. Problem properties: `limitKind` (`MINUTE`, `DAY`, `USER_MINUTE`, `USER_DAY`), `retryAfterSeconds`, `throttledUntil` (ISO-8601, the same instant as the request's `throttled_until`) and `queuedForRetry: true`. No `Retry-After` header is set, and the client should **not** re-call execute: the request is already queued, and a later call after the job has run it answers `409`. Break-glass executions are never throttled. |
@@ -9089,6 +9089,47 @@ covers exactly what will execute.
 | `POST` | `/api-requests/generate` | Text-to-API: plain English → draft call (schema connectors with `text_to_api_enabled` only; otherwise `422 API_REQUEST_VALIDATION_ERROR`). AI failures answer with the same `429` / `503` / `422` codes as `/api-requests/analyze`. |
 | `POST` | `/api-requests/{id}/replay` | **Submitter only.** Clone a **terminal** request into a new governed submission (`202`, #886); the response adds `dropped_variable_override_count` — see below. |
 | `GET` | `/api-requests/{id}/diff` | Structural JSON / XML diff of this request's stored (masked) response snapshot against the previous run of the same connector + operation, or against `?against=<id>` (#887). Same visibility guard as the detail endpoint — see below. |
+
+### GET /api-requests/{id} — Review decisions and progress
+
+Each entry of `decisions` names who decided (#1360), and a request in review reports how far its approval has come:
+
+```json
+"decisions": [
+  {
+    "id": "uuid",
+    "reviewer_id": "uuid",
+    "reviewer": { "id": "uuid", "email": "bob@company.com", "display_name": "Bob", "role": "REVIEWER" },
+    "on_behalf_of": { "id": "uuid", "email": "dana@company.com", "display_name": "Dana", "role": "ADMIN" },
+    "decision": "APPROVED",
+    "comment": "ok",
+    "stage": 1,
+    "decided_at": "2026-12-11T10:00:00Z"
+  }
+],
+"review_progress": {
+  "current_stage": 1,
+  "required_approvals": 2,
+  "stages": [
+    {
+      "stage": 1,
+      "approvals_granted": 1,
+      "state": "CURRENT",
+      "pending_approvers": [
+        { "user": { "id": "uuid", "email": "carol@company.com", "display_name": "Carol", "role": "ADMIN" } },
+        { "role": "REVIEWER" }
+      ]
+    }
+  ]
+}
+```
+
+- `decisions[].reviewer` is the human who acted; `on_behalf_of` is the delegator whose authority they borrowed (#622) and is **omitted** for a decision cast in the reviewer's own right. `role` is the user's **current** role name — a system role or a custom role's name; `api_review_decisions` stores no role. `reviewer_id` is always present; `reviewer` is omitted only when the user no longer resolves. `decisions` is empty on the list endpoint.
+- `review_progress` is present only on this detail endpoint and only while the request is `PENDING_REVIEW`; otherwise the key is **omitted**. It has the shape of the query detail's `review_progress` ([`GET /queries/{id}`](#get-queriesid--response)), and because API review is single-stage, `stages` always holds exactly one entry (`stage: 1`, `current_stage: 1`).
+- `required_approvals` is the count fixed when the request was routed to review: a routing policy's `REQUIRE_APPROVALS` count, or for `ESCALATE` the plan's minimum plus the policy's delta; with no matching policy the connector review plan's minimum; 1 when there is no plan. `stages[0].state` is `CURRENT`, or `COMPLETED` in the narrow window where the approvals are in but the status has not moved yet.
+- `pending_approvers` is **rule-level**, taken from the stage-1 approver rules of the connector's review plan: a rule naming a user yields that `user`; a role rule yields the `role` name only — a role is never expanded into its members, and it stays listed until `required_approvals` is reached, at which point the stage is `COMPLETED` and the whole list — named users included — is empty. A named user is omitted when inactive, when they are the submitter (or the human the request was submitted on behalf of), or when their vote is already used — their own or one cast under their delegated authority, of any decision type. A rule carrying both a user and a role lists both, as two entries, so the role stays listed after its named user drops out.
+- **Unlike queries**, the block is still returned when the plan yields no stage-1 rule; `pending_approvers` is then empty. That covers two cases the block does not tell apart: no review plan (or a plan with no approver rules at all), where any `API_REQUEST_REVIEW` holder may decide, and a plan whose rules all sit at stage 2 or later, where API review — which only ever decides at stage 1 — matches nobody and only `REVIEW_OVERRIDE` holders can decide.
+- It is display data. Who may actually decide is determined by the review service alone, so a row here is not a guarantee of eligibility.
 
 ### POST /api-requests/{id}/replay — Response 202
 
@@ -9413,7 +9454,7 @@ submitter for every downstream rule, including "a submitter can never approve th
 |--------|------|-------------|
 | `POST` | `/deployment-requests` | Trigger a governed deployment (`202`). Requires an active **`can_trigger`** grant on the pipeline — the most-permissive union of the caller's direct grant and every unexpired group grant; `QUERY_ADMIN` holders bypass the grant. **Idempotent**: when `externalRunId` is supplied, a repeat of the same `(pipelineId, environment, version, externalRunId)` returns the **existing** request with **`200 OK`** and creates nothing (a replayed CI job must not queue a second approval). The grant is checked *before* the replay lookup, so a repeat cannot be used to probe for existing runs. `403 DEPLOYMENT_REQUEST_PERMISSION_DENIED`, `404 DEPLOYMENT_PIPELINE_NOT_FOUND` / `DEPLOYMENT_ENVIRONMENT_NOT_FOUND`. |
 | `GET` | `/deployment-requests` | List requests. Paginated (`page`, `size`). Optional filters: `status`, `pipeline_id`, `environment` (environment **name**, case-insensitive), `version` (exact), `submitted_by` (honoured only for callers who may see the whole org — a **`DEPLOYMENT_REVIEW`** or **`QUERY_ADMIN`** holder; everyone else is hard-scoped to their own submissions, matching the detail endpoint's visibility rule), `from`, `to` (ISO-8601 instants; `from` inclusive, `to` exclusive). |
-| `GET` | `/deployment-requests/{id}` | Get one request with its AI analysis summary and review decisions. Visible to the **submitter**, and to any holder of **`DEPLOYMENT_REVIEW`** or **`QUERY_ADMIN`** in the organization; everyone else gets `404` (never `403` — the endpoint is not an existence oracle). The response also carries **`canReview`** — see below. |
+| `GET` | `/deployment-requests/{id}` | Get one request with its AI analysis summary and review decisions. Visible to the **submitter**, and to any holder of **`DEPLOYMENT_REVIEW`** or **`QUERY_ADMIN`** in the organization; everyone else gets `404` (never `403` — the endpoint is not an existence oracle). The response also carries **`canReview`** and, while the request is `PENDING_REVIEW`, **`review_progress`** (#1361) — see below. |
 | `GET` | `/deployment-requests/{id}/verification-samples` | The request's post-deployment verification samples (#1025), oldest first (`sampled_at` ascending) — one entry per check per tick. Not paginated: a window is bounded by `window / sample_interval × checks`. Same visibility as the detail read (submitter, `DEPLOYMENT_REVIEW`, `QUERY_ADMIN`); anyone else — and an id in another organization — gets `404 DEPLOYMENT_REQUEST_NOT_FOUND`, never `403`. An unverified request returns `[]`. See [Post-deployment verification](#post-deployment-verification-1025). |
 | `POST` | `/deployment-requests/{id}/cancel` | Submitter cancels the request (`204`). Allowed from `PENDING_REVIEW`, or from `APPROVED` while a `scheduledFor` deferral is still in the future. `403 DEPLOYMENT_REQUEST_PERMISSION_DENIED` for a non-submitter, `409 DEPLOYMENT_REQUEST_INVALID_STATE` otherwise. |
 
@@ -9441,6 +9482,13 @@ omitted only when the reviewer's user row no longer exists (nulls are not serial
 falls back to the id. A deactivated reviewer keeps their name. The users of one body are loaded in
 a single query.
 
+Each entry also carries a nested **`reviewer`** object (#1361) — `id`, `email`, `display_name` and
+`role` — the shape a query's and an API request's decision use. `role` is the reviewer's **current**
+role name (a system role or a custom role's name); `deployment_review_decisions` stores no role.
+`reviewer` is additive too: the flat fields stay, and it is omitted when the user row no longer
+exists. Like the flat fields it is on the gate response's `decisions[]` as well. There is no
+`on_behalf_of` — review delegation does not extend to deployments.
+
 ```json
 "decisions": [
   {
@@ -9448,6 +9496,7 @@ a single query.
     "reviewer_id": "…",
     "reviewer_email": "bob@company.com",
     "reviewer_display_name": "Bob",
+    "reviewer": { "id": "…", "email": "bob@company.com", "display_name": "Bob", "role": "REVIEWER" },
     "decision": "APPROVED",
     "comment": "Looks good",
     "stage": 1,
@@ -9455,6 +9504,52 @@ a single query.
   }
 ]
 ```
+
+**`review_progress` on the detail response (#1361).** Approvals collected so far and the approver
+rules still awaited, in the shape of the query detail's `review_progress`
+([`GET /queries/{id}`](#get-queriesid--response)).
+
+```json
+"review_progress": {
+  "current_stage": 1,
+  "required_approvals": 2,
+  "stages": [
+    {
+      "stage": 1,
+      "approvals_granted": 1,
+      "state": "CURRENT",
+      "pending_approvers": [
+        { "user": { "id": "…", "email": "carol@company.com", "display_name": "Carol", "role": "ADMIN" } },
+        { "role": "REVIEWER" }
+      ]
+    }
+  ]
+}
+```
+
+- Present only on `GET /deployment-requests/{id}` and only while the request is `PENDING_REVIEW`;
+  otherwise the key is **omitted**. The list, the trigger, `confirm-execution`, `outcome` and the
+  gate response never carry it.
+- Deployment review is single-stage, so `stages` always holds exactly one entry (`stage: 1`,
+  `current_stage: 1`). `required_approvals` is the request's own count, fixed when it was routed to
+  review. `stages[0].state` is `CURRENT`, or `COMPLETED` in the narrow window where the approvals
+  are in but the status has not moved yet.
+- `pending_approvers` is **rule-level**, taken from the stage-1 approver rules of the plan the
+  review service resolves — the environment's review plan, else the pipeline's. A rule naming a
+  user yields that `user`; a role rule yields the `role` name only. A role is never expanded into
+  its members, and it stays listed until `required_approvals` is reached, at which point the stage
+  is `COMPLETED` and the whole list — named users included — is empty. A named user is omitted when
+  inactive, when they are the submitter (or the human the request was submitted on behalf of), or
+  when they have already decided, whatever the decision. A rule carrying both a user and a role
+  lists both. A named user is not checked for `DEPLOYMENT_REVIEW`.
+- The block is still returned when the plan yields no stage-1 rule; `pending_approvers` is then
+  empty. That covers two cases the block does not tell apart (an empty list can also mean every
+  named user was filtered out): no review plan (or a plan with no
+  approver rules at all), where any `DEPLOYMENT_REVIEW` holder may decide, and a plan whose rules
+  all sit at stage 2 or later, where deployment review — which only ever decides at stage 1 —
+  matches nobody and only `REVIEW_OVERRIDE` holders can decide.
+- It is display data. Who may actually decide is determined by the review service alone (see
+  `canReview` above for the caller's own answer), so a row here is not a guarantee of eligibility.
 
 **Change ticket on every request body (#994).** Each body this resource returns — list, detail,
 trigger, `confirm-execution`, `outcome` — carries `change_ticket_required` (mirrors the environment's
@@ -9545,7 +9640,7 @@ caller for every rule below.
   "status": "APPROVED",
   "releasable": true,
   "approvals": { "required": 2, "granted": 2 },
-  "decisions": [ { "id": "…", "reviewer_id": "…", "reviewer_email": "bob@company.com", "reviewer_display_name": "Bob", "decision": "APPROVED", "comment": null, "stage": 1, "decided_at": "…" } ],
+  "decisions": [ { "id": "…", "reviewer_id": "…", "reviewer_email": "bob@company.com", "reviewer_display_name": "Bob", "reviewer": { "id": "…", "email": "bob@company.com", "display_name": "Bob", "role": "REVIEWER" }, "decision": "APPROVED", "comment": null, "stage": 1, "decided_at": "…" } ],
   "frozen": false,
   "freeze_reason": null,
   "scheduled_for": null,

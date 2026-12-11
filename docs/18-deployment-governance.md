@@ -282,6 +282,21 @@ resolved review plan, which the request payload does not carry, so a client gati
 plan excludes and turn every click into a `403`. The flag never widens anything — it answers the
 guard's own question without throwing, and the decision endpoints re-run the guard regardless.
 
+The detail read also says **who** (#1361). Every decision names its reviewer with their current
+role, and while the request is `PENDING_REVIEW` the response carries `review_progress`: approvals
+granted against `required_approvals`, plus the resolved plan's stage-1 approver rules still
+awaited — a named user, or a role that is never expanded into its members.
+`DeploymentReviewProgressService` builds it, resolving the plan exactly as the review service does
+(the environment's override, else the pipeline's); it is the deploygov counterpart of `workflow`'s
+`ReviewProgressService` and `apigov`'s `ApiReviewProgressService`, rebuilt here because `deploygov`
+must not depend on either. A request that resolves no plan at either level still reports the
+counts with nobody named (any `DEPLOYMENT_REVIEW` holder may decide) — as does a plan whose rules
+all sit at stage 2 or later, where only `REVIEW_OVERRIDE` holders can decide. A rule carrying both
+a user and a role lists both, since the review service honours either. The block is advisory — the
+review service alone decides who may act, and a named user is not checked for `DEPLOYMENT_REVIEW`
+(plans are shared with queries and API requests). `review_progress` is on the detail read only,
+never on the gate; the nested `reviewer` rides on every `decisions[]` entry, the gate's included.
+
 **Break-glass** mirrors AF-385 and is gated twice, with **no admin bypass**: the submitter needs an
 effective `can_break_glass` grant on the pipeline **and** the target environment must have
 `allow_break_glass = true`. Either failure is `403 DEPLOYMENT_BREAK_GLASS_NOT_ALLOWED`, and the
@@ -752,6 +767,15 @@ same comment modal as the queue. This is the surface a queue row click lands on,
 opens a deployment to read its metadata decides there rather than navigating back. Where the flag
 is false there is no control at all — no disabled button, no server-side surprise; the submitter,
 who can never decide their own deployment, is told so in place of the buttons.
+
+**Approvers on the timeline (#1361).** The timeline's review step lists approver rows —
+"Name (Role) — Status": the recorded decisions, and, while the request is in review, everyone the
+review plan still awaits (a named approver, or "Any Reviewer" for a role rule). The step's summary
+reads "1 of 2 approvals". Once the request leaves review only the recorded decisions remain, and a
+request rejected by its only decision shows no rows at all — that reviewer is already the step's
+own line. A status change refreshes the submitter's open page, but an approval that leaves the
+request in review pushes nothing to anyone, and reviewers get no push at all — reload to see a
+decision made elsewhere.
 
 
 ---

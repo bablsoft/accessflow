@@ -166,6 +166,24 @@ class ReviewProgressServiceTest {
     }
 
     @Test
+    void aRuleCarryingBothAUserAndARoleKeepsItsRoleOnceTheUserHasVoted() {
+        when(reviewPlanLookupService.findForDatasource(datasourceId)).thenReturn(Optional.of(
+                plan(2, List.of(new ApproverRule(alice, "Release Manager", 1),
+                        new ApproverRule(bob, "Release Manager", 1)))));
+        when(routingDecisionService.findEffectiveMinApprovals(queryId))
+                .thenReturn(Optional.empty());
+        when(userQueryService.findById(bob)).thenReturn(Optional.of(user(bob, "bob", true)));
+
+        var progress = service.forQuery(pending(List.of(approval(alice, 1, null)))).orElseThrow();
+
+        // Any Release Manager may still decide, so the role outlives alice's spent vote.
+        assertThat(progress.stages().get(0).pendingApprovers()).containsExactly(
+                new PendingApprover(null, "Release Manager"),
+                new PendingApprover(new QueryDetailView.ReviewerRef(bob, "bob@example.com",
+                        "Display bob", "REVIEWER"), null));
+    }
+
+    @Test
     void fallsBackToMaxStageWhenEveryStageIsSatisfied() {
         when(reviewPlanLookupService.findForDatasource(datasourceId)).thenReturn(Optional.of(
                 plan(1, List.of(new ApproverRule(null, "REVIEWER", 1)))));

@@ -5268,6 +5268,7 @@
       "submissionReason": "Причина отправки",
       "aiSummary": "Сводка ИИ",
       "error": "Ошибка",
+      "reviewer": "Проверяющий",
       "decision": "Решение",
       "stage": "Этап",
       "comment": "Комментарий",

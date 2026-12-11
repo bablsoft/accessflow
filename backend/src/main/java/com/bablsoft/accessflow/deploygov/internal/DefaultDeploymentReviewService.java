@@ -217,8 +217,8 @@ public class DefaultDeploymentReviewService implements DeploymentReviewService {
         return planId == null ? null : reviewPlanLookupService.findById(planId).orElse(null);
     }
 
-    private static UUID resolvePlanId(DeploymentPipelineEntity pipeline,
-                                      DeploymentEnvironmentEntity environment) {
+    static UUID resolvePlanId(DeploymentPipelineEntity pipeline,
+                              DeploymentEnvironmentEntity environment) {
         return environment.getReviewPlanId() != null
                 ? environment.getReviewPlanId() : pipeline.getReviewPlanId();
     }

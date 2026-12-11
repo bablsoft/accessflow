@@ -1,0 +1,152 @@
+import type { TFunction } from 'i18next';
+import { describe, expect, it } from 'vitest';
+import type { ReviewProgress } from '@/types/api';
+import { decidedApprover, decisionWho, pendingApprovers, pendingWho } from './reviewApprovers';
+
+// Echoes the key plus its interpolation, so tests assert the shape without pinning English copy.
+const t = ((key: string, options?: Record<string, unknown>) =>
+  options
+    ? `${key}:${Object.entries(options).map(([k, v]) => `${k}=${String(v)}`).join(',')}`
+    : key) as unknown as TFunction;
+
+const bob = { id: 'u-bob', email: 'bob@example.com', display_name: 'Bob', role: 'REVIEWER' };
+const carol = { id: 'u-carol', email: 'carol@example.com', display_name: 'Carol', role: 'ADMIN' };
+
+function progress(overrides: Partial<ReviewProgress> = {}): ReviewProgress {
+  return {
+    current_stage: 1,
+    required_approvals: 2,
+    stages: [{ stage: 1, approvals_granted: 1, state: 'CURRENT', pending_approvers: [] }],
+    ...overrides,
+  };
+}
+
+describe('decisionWho', () => {
+  it('names the reviewer', () => {
+    expect(decisionWho({ id: 'd', reviewer: bob, decision: 'APPROVED' }, t)).toBe('Bob');
+  });
+
+  it('names both parties of a delegated decision', () => {
+    expect(
+      decisionWho({ id: 'd', reviewer: bob, on_behalf_of: carol, decision: 'APPROVED' }, t),
+    ).toBe('queries.detail.timeline_on_behalf_of:actor=Bob,delegator=Carol');
+  });
+
+  it('falls back to the reviewer id, then a dash, when the reviewer does not resolve', () => {
+    expect(decisionWho({ id: 'd', reviewer_id: 'u-gone', decision: 'REJECTED' }, t)).toBe(
+      'u-gone',
+    );
+    expect(decisionWho({ id: 'd', reviewer: null, decision: 'REJECTED' }, t)).toBe('—');
+  });
+});
+
+describe('decidedApprover', () => {
+  it('maps each decision type to its tone, with the role label', () => {
+    expect(decidedApprover({ id: 'd1', reviewer: bob, decision: 'APPROVED' }, t)).toEqual({
+      key: 'd1',
+      name: 'Bob',
+      role: 'enums.role.REVIEWER:defaultValue=REVIEWER',
+      status: expect.stringContaining('APPROVED'),
+      tone: 'approved',
+    });
+    expect(decidedApprover({ id: 'd2', reviewer: bob, decision: 'REJECTED' }, t).tone).toBe(
+      'rejected',
+    );
+    expect(
+      decidedApprover({ id: 'd3', reviewer: bob, decision: 'REQUESTED_CHANGES' }, t).tone,
+    ).toBe('changes');
+  });
+
+  it('leaves the role empty when the reviewer has none or does not resolve', () => {
+    expect(decidedApprover({ id: 'd', reviewer_id: 'u-gone', decision: 'APPROVED' }, t).role)
+      .toBeNull();
+    expect(
+      decidedApprover({ id: 'd', reviewer: { ...bob, role: null }, decision: 'APPROVED' }, t)
+        .role,
+    ).toBeNull();
+  });
+});
+
+describe('pendingWho', () => {
+  it('awaits a reviewer when there is no progress', () => {
+    expect(pendingWho(undefined, t)).toBe('queries.detail.timeline_awaiting_reviewer');
+    expect(pendingWho(progress({ stages: [] }), t)).toBe(
+      'queries.detail.timeline_awaiting_reviewer',
+    );
+  });
+
+  it('summarises a single stage as granted of required', () => {
+    expect(pendingWho(progress(), t)).toBe(
+      'queries.detail.timeline_approvals_progress:granted=1,required=2',
+    );
+  });
+
+  it('adds the stage position when there are several stages', () => {
+    const multi = progress({
+      current_stage: 5,
+      stages: [
+        { stage: 2, approvals_granted: 2, state: 'COMPLETED', pending_approvers: [] },
+        { stage: 5, approvals_granted: 0, state: 'CURRENT', pending_approvers: [] },
+      ],
+    });
+    expect(pendingWho(multi, t)).toBe(
+      'queries.detail.timeline_stage_progress:granted=0,required=2,stage=2,total=2',
+    );
+  });
+
+  it('reports zero granted when no stage is current', () => {
+    expect(pendingWho(progress({ current_stage: 9 }), t)).toBe(
+      'queries.detail.timeline_approvals_progress:granted=0,required=2',
+    );
+  });
+});
+
+describe('pendingApprovers', () => {
+  it('is empty without progress', () => {
+    expect(pendingApprovers(null, t)).toEqual([]);
+  });
+
+  it('lists a named approver and an any-role rule, skipping empty rules', () => {
+    const rows = pendingApprovers(
+      progress({
+        stages: [
+          {
+            stage: 1,
+            approvals_granted: 0,
+            state: 'CURRENT',
+            pending_approvers: [{ user: carol }, { role: 'REVIEWER' }, {}],
+          },
+        ],
+      }),
+      t,
+    );
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toMatchObject({
+      name: 'Carol',
+      role: 'enums.role.ADMIN:defaultValue=ADMIN',
+      status: 'queries.detail.timeline_approver_pending',
+      tone: 'pending',
+    });
+    expect(rows[1]).toMatchObject({
+      name: 'queries.detail.timeline_any_role:role=enums.role.REVIEWER:defaultValue=REVIEWER',
+      role: null,
+    });
+  });
+
+  it('skips completed stages and marks later stages as not yet open', () => {
+    const rows = pendingApprovers(
+      progress({
+        stages: [
+          { stage: 1, approvals_granted: 2, state: 'COMPLETED', pending_approvers: [{ user: bob }] },
+          { stage: 2, approvals_granted: 0, state: 'CURRENT', pending_approvers: [{ user: bob }] },
+          { stage: 4, approvals_granted: 0, state: 'UPCOMING', pending_approvers: [{ role: 'ADMIN' }] },
+        ],
+      }),
+      t,
+    );
+    expect(rows.map((r) => r.status)).toEqual([
+      'queries.detail.timeline_approver_pending',
+      'queries.detail.timeline_approver_upcoming:stage=3',
+    ]);
+  });
+});

@@ -152,6 +152,9 @@ test.describe.serial('api request review (#567)', () => {
       // Row click navigates to the request detail, where the reviewer sees the
       // full request context and the inline Approve/Reject decision block.
       await reviewerPage.waitForURL(`**/api-requests/${submitted.id}`, { timeout: 15_000 });
+      // Wait for the detail summary first: until it renders, the queue's own per-row Approve
+      // buttons are still on screen and would match the locator below.
+      await expect(reviewerPage.locator('.ant-descriptions')).toBeVisible({ timeout: 15_000 });
       await expect(reviewerPage.getByRole('button', { name: 'Approve' })).toBeVisible({
         timeout: 15_000,
       });

@@ -396,6 +396,10 @@ accessflow:
     # Minimum gap between two occurrences of a recurring series; shorter recurrence rules are
     # rejected at submission with HTTP 400 (#627).
     recurrence-min-interval: ${ACCESSFLOW_WORKFLOW_RECURRENCE_MIN_INTERVAL:PT5M}
+    # How long one execution may hold the cluster-wide claim on its query, which is what stops two
+    # overlapping calls from running the same approved statement twice. Must exceed the longest
+    # execution; the claim is released as soon as the run ends.
+    execution-lock-ttl: ${ACCESSFLOW_WORKFLOW_EXECUTION_LOCK_TTL:PT1H}
     decision-hook:
       # External policy decision hook (#945). Permits plain http:// and endpoints that are, or
       # resolve to, loopback / private / link-local / unique-local addresses — e.g. an in-cluster

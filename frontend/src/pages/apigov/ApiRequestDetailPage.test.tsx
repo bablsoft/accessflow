@@ -219,6 +219,111 @@ describe('ApiRequestDetailPage', () => {
     });
   });
 
+  describe('reviewers and approval progress (#1360)', () => {
+    const bob = { id: 'u-bob', email: 'bob@example.com', display_name: 'Bob', role: 'REVIEWER' };
+    const carol = { id: 'u-carol', email: 'carol@example.com', display_name: 'Carol', role: 'ADMIN' };
+
+    it('names decided and awaited approvers while the request is in review', async () => {
+      mocks.getApiRequest.mockResolvedValue(
+        request({
+          status: 'PENDING_REVIEW',
+          decisions: [
+            {
+              id: 'd-1',
+              reviewer_id: 'u-bob',
+              reviewer: bob,
+              decision: 'APPROVED',
+              comment: 'looks fine',
+              stage: 1,
+              decided_at: '2026-11-01T11:00:00Z',
+            },
+          ],
+          review_progress: {
+            current_stage: 1,
+            required_approvals: 2,
+            stages: [
+              {
+                stage: 1,
+                approvals_granted: 1,
+                state: 'CURRENT',
+                pending_approvers: [{ user: carol }, { role: 'REVIEWER' }],
+              },
+            ],
+          },
+        }),
+      );
+      const { container } = render(wrap(<ApiRequestDetailPage />));
+
+      expect(await screen.findByText('1 of 2 approvals')).toBeInTheDocument();
+      const rows = Array.from(container.querySelectorAll('.af-timeline-approvers li')).map(
+        (li) => li.textContent,
+      );
+      expect(rows).toEqual([
+        'Bob (Reviewer) — Approved',
+        'Carol (Admin) — Pending',
+        'Any Reviewer — Pending',
+      ]);
+      // The decisions table names the reviewer too.
+      const table = screen.getByText('looks fine').closest('table') as HTMLElement;
+      expect(within(table).getByText('Bob')).toBeInTheDocument();
+      expect(within(table).getByText('(Reviewer)')).toBeInTheDocument();
+      expect(within(table).getByText('looks fine')).toBeInTheDocument();
+    });
+
+    it('shows the count alone when no approver is named', async () => {
+      mocks.getApiRequest.mockResolvedValue(
+        request({
+          status: 'PENDING_REVIEW',
+          review_progress: {
+            current_stage: 1,
+            required_approvals: 1,
+            stages: [{ stage: 1, approvals_granted: 0, state: 'CURRENT', pending_approvers: [] }],
+          },
+        }),
+      );
+      const { container } = render(wrap(<ApiRequestDetailPage />));
+
+      expect(await screen.findByText('0 of 1 approvals')).toBeInTheDocument();
+      expect(container.querySelector('.af-timeline-approvers')).toBeNull();
+    });
+
+    it('keeps reviewer identity in the table after review, with no progress timeline', async () => {
+      mocks.getApiRequest.mockResolvedValue(
+        request({
+          status: 'REJECTED',
+          decisions: [
+            {
+              id: 'd-1',
+              reviewer_id: 'u-bob',
+              reviewer: bob,
+              on_behalf_of: carol,
+              decision: 'REJECTED',
+              comment: null,
+              stage: 1,
+              decided_at: '2026-11-01T11:00:00Z',
+            },
+            {
+              id: 'd-2',
+              reviewer_id: 'u-gone',
+              decision: 'REQUESTED_CHANGES',
+              comment: null,
+              stage: 1,
+              decided_at: '2026-11-01T12:00:00Z',
+            },
+          ],
+        }),
+      );
+      const { container } = render(wrap(<ApiRequestDetailPage />));
+
+      expect(await screen.findByText('Bob')).toBeInTheDocument();
+      expect(screen.getByTestId('on-behalf-of-tag')).toHaveTextContent('Carol');
+      // A reviewer who no longer resolves falls back to the id.
+      expect(screen.getByText('u-gone')).toBeInTheDocument();
+      expect(container.querySelector('.af-timeline-approvers')).toBeNull();
+      expect(screen.queryByText(/of \d+ approvals/)).not.toBeInTheDocument();
+    });
+  });
+
   it('executes an approved request', async () => {
     mocks.getApiRequest.mockResolvedValue(request({ status: 'APPROVED', response_snapshot: null }));
     mocks.executeApiRequest.mockResolvedValue(request());

@@ -921,6 +921,23 @@ class QueryReadControllerIntegrationTest {
     }
 
     @Test
+    void executeReturns409WhenAnotherExecutionIsInProgress() {
+        var qid = UUID.randomUUID();
+        doThrow(new com.bablsoft.accessflow.workflow.api.QueryExecutionInProgressException(qid))
+                .when(queryLifecycleService).execute(any());
+
+        var response = mvc.post().uri("/api/v1/queries/" + qid + "/execute")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + analystToken)
+                .exchange();
+
+        assertThat(response).hasStatus(409);
+        assertThat(response).bodyJson().extractingPath("$.error").asString()
+                .isEqualTo("QUERY_EXECUTION_IN_PROGRESS");
+        assertThat(response).bodyJson().extractingPath("$.detail").asString()
+                .contains("already being executed");
+    }
+
+    @Test
     void executeReturns409WhenNotApproved() {
         var qid = UUID.randomUUID();
         doThrow(new QueryNotExecutableException(qid, QueryStatus.PENDING_REVIEW))

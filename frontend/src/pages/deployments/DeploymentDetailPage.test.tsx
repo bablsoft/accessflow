@@ -100,6 +100,12 @@ const baseRequest: DeploymentRequest = {
       reviewer_id: 'u-reviewer',
       reviewer_email: 'rita@example.com',
       reviewer_display_name: 'Rita Reviewer',
+      reviewer: {
+        id: 'u-reviewer',
+        email: 'rita@example.com',
+        display_name: 'Rita Reviewer',
+        role: 'REVIEWER',
+      },
       decision: 'APPROVED',
       comment: 'Looks safe',
       stage: 1,
@@ -196,8 +202,8 @@ describe('DeploymentDetailPage', () => {
     expect(screen.getAllByText('2.4.1').length).toBeGreaterThan(0);
     expect(screen.getAllByText(/production/).length).toBeGreaterThan(0);
     expect(screen.getByText('dev@example.com')).toBeInTheDocument();
-    // Decisions table row names the reviewer, never the raw id.
-    expect(screen.getByText('Rita Reviewer')).toBeInTheDocument();
+    // The decisions table and the timeline both name the reviewer, never the raw id.
+    expect(screen.getAllByText('Rita Reviewer').length).toBeGreaterThan(0);
     expect(screen.queryByText('u-reviewer')).not.toBeInTheDocument();
     expect(screen.getByText('Looks safe')).toBeInTheDocument();
     // Rendered in both the approvals card and the timeline stage.
@@ -213,6 +219,7 @@ describe('DeploymentDetailPage', () => {
           reviewer_id: 'u-no-name',
           reviewer_email: 'noname@example.com',
           reviewer_display_name: ' ',
+          reviewer: { id: 'u-no-name', email: 'noname@example.com', display_name: ' ' },
           decision: 'APPROVED',
           comment: null,
           stage: 1,
@@ -232,9 +239,68 @@ describe('DeploymentDetailPage', () => {
 
     render(wrap(<DeploymentDetailPage />));
 
-    expect(await screen.findByText('noname@example.com')).toBeInTheDocument();
+    expect((await screen.findAllByText('noname@example.com')).length).toBeGreaterThan(0);
     expect(screen.queryByText('u-no-name')).not.toBeInTheDocument();
-    expect(screen.getByText('u-deleted')).toBeInTheDocument();
+    expect(screen.getAllByText('u-deleted').length).toBeGreaterThan(0);
+  });
+
+  describe('approver rows (#1361)', () => {
+    const approverRows = (container: HTMLElement) =>
+      Array.from(container.querySelectorAll('.af-timeline-approvers li')).map(
+        (li) => li.textContent,
+      );
+
+    it('names decided and awaited approvers while the request is in review', async () => {
+      getDeploymentRequestMock.mockResolvedValue({
+        ...baseRequest,
+        status: 'PENDING_REVIEW',
+        review_progress: {
+          current_stage: 1,
+          required_approvals: 2,
+          stages: [
+            {
+              stage: 1,
+              approvals_granted: 1,
+              state: 'CURRENT',
+              pending_approvers: [
+                {
+                  user: {
+                    id: 'u-carol',
+                    email: 'carol@example.com',
+                    display_name: 'Carol',
+                    role: 'ADMIN',
+                  },
+                },
+                { role: 'REVIEWER' },
+              ],
+            },
+          ],
+        },
+      });
+      getDeploymentGateMock.mockResolvedValue(releasableGate);
+
+      const { container } = render(wrap(<DeploymentDetailPage />));
+
+      await screen.findAllByText('Rita Reviewer');
+      expect(approverRows(container)).toEqual([
+        'Rita Reviewer (Reviewer) — Approved',
+        'Carol (Admin) — Pending',
+        'Any Reviewer — Pending',
+      ]);
+      // The decisions table carries the reviewer's role too.
+      const table = screen.getByText('Looks safe').closest('table') as HTMLElement;
+      expect(table).toHaveTextContent('Rita Reviewer(Reviewer)');
+    });
+
+    it('lists only what was decided once the request has left review', async () => {
+      getDeploymentRequestMock.mockResolvedValue({ ...baseRequest, status: 'APPROVED' });
+      getDeploymentGateMock.mockResolvedValue(releasableGate);
+
+      const { container } = render(wrap(<DeploymentDetailPage />));
+
+      await screen.findAllByText('Rita Reviewer');
+      expect(approverRows(container)).toEqual(['Rita Reviewer (Reviewer) — Approved']);
+    });
   });
 
   it('shows the releasable banner for an APPROVED request with an open gate', async () => {

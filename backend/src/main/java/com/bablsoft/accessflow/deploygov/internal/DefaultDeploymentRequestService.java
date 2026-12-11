@@ -22,6 +22,8 @@ import com.bablsoft.accessflow.deploygov.api.DeploymentRequestView;
 import com.bablsoft.accessflow.deploygov.api.DeploymentVerificationSampleView;
 import com.bablsoft.accessflow.deploygov.api.DeploymentVerificationSnapshotView;
 import com.bablsoft.accessflow.deploygov.api.DeploymentReviewDecisionView;
+import com.bablsoft.accessflow.deploygov.api.DeploymentReviewProgressView;
+import com.bablsoft.accessflow.deploygov.api.DeploymentReviewerRef;
 import com.bablsoft.accessflow.deploygov.api.DeploymentTicketView;
 import com.bablsoft.accessflow.deploygov.api.FreezeBehavior;
 import com.bablsoft.accessflow.deploygov.api.IllegalDeploymentRequestStateException;
@@ -96,6 +98,7 @@ public class DefaultDeploymentRequestService implements DeploymentRequestService
     private final Clock clock;
     private final DeploymentVerificationRepository verificationRepository;
     private final DeploymentVerificationConfigCodec verificationConfigCodec;
+    private final DeploymentReviewProgressService reviewProgressService;
 
     @Override
     @Transactional
@@ -319,7 +322,7 @@ public class DefaultDeploymentRequestService implements DeploymentRequestService
             // 404 rather than 403 — the endpoint must not confirm that an id exists.
             throw new DeploymentRequestNotFoundException(id);
         }
-        return toDetailView(entity);
+        return toDetailView(entity, true);
     }
 
     @Override
@@ -371,7 +374,7 @@ public class DefaultDeploymentRequestService implements DeploymentRequestService
                         .collect(Collectors.groupingBy(DeploymentTicketEntity::getDeploymentRequestId));
         var content = page.getContent().stream()
                 .map(e -> toView(e, List.of(), DefaultDeploymentTicketService.representative(
-                        ticketsByRequest.getOrDefault(e.getId(), List.of()))))
+                        ticketsByRequest.getOrDefault(e.getId(), List.of())), null))
                 .toList();
         return new PageResponse<>(content, page.getNumber(), page.getSize() <= 0 ? 1 : page.getSize(),
                 page.getTotalElements(), page.getTotalPages());
@@ -386,19 +389,33 @@ public class DefaultDeploymentRequestService implements DeploymentRequestService
     }
 
     private DeploymentRequestView toDetailView(DeploymentRequestEntity entity) {
-        var decisions = decisionViews(entity.getId());
+        return toDetailView(entity, false);
+    }
+
+    /** Approval progress (#1361) is a detail-read concern: the trigger, gate and outcome omit it. */
+    private DeploymentRequestView toDetailView(DeploymentRequestEntity entity, boolean withProgress) {
+        var rows = decisionRepository
+                .findByDeploymentRequestIdOrderByStageAscDecidedAtAsc(entity.getId());
+        var progress = withProgress
+                ? reviewProgressService.forRequest(entity, rows).orElse(null) : null;
         // Unlike the gate, loaded whatever the environment flag: a linked ticket is worth showing.
         var changeTicket = DefaultDeploymentTicketService.representative(
                 ticketRepository.findAllByDeploymentRequestId(entity.getId()));
-        return toView(entity, decisions, changeTicket);
+        return toView(entity, decisionViews(rows), changeTicket, progress);
     }
 
     /**
-     * The request's decisions with each reviewer's email and display name — one user query for
-     * all of them; a reviewer whose user row is gone keeps only the id. Shared with the gate.
+     * The request's decisions with each reviewer's email, display name and current role — one
+     * user query for all of them; a reviewer whose user row is gone keeps only the id. Shared
+     * with the gate.
      */
     List<DeploymentReviewDecisionView> decisionViews(UUID requestId) {
-        var rows = decisionRepository.findByDeploymentRequestIdOrderByStageAscDecidedAtAsc(requestId);
+        return decisionViews(
+                decisionRepository.findByDeploymentRequestIdOrderByStageAscDecidedAtAsc(requestId));
+    }
+
+    private List<DeploymentReviewDecisionView> decisionViews(
+            List<DeploymentReviewDecisionEntity> rows) {
         var reviewerIds = rows.stream().map(DeploymentReviewDecisionEntity::getReviewerId)
                 .collect(Collectors.toSet());
         var reviewers = userQueryService.findByIds(reviewerIds).stream()
@@ -409,14 +426,18 @@ public class DefaultDeploymentRequestService implements DeploymentRequestService
                     return new DeploymentReviewDecisionView(d.getId(), d.getReviewerId(),
                             reviewer != null ? reviewer.email() : null,
                             reviewer != null ? reviewer.displayName() : null,
-                            d.getDecision(), d.getComment(), d.getStage(), d.getDecidedAt());
+                            d.getDecision(), d.getComment(), d.getStage(), d.getDecidedAt(),
+                            reviewer != null ? new DeploymentReviewerRef(reviewer.id(),
+                                    reviewer.email(), reviewer.displayName(), reviewer.roleName())
+                                    : null);
                 })
                 .toList();
     }
 
     private DeploymentRequestView toView(DeploymentRequestEntity entity,
                                          List<DeploymentReviewDecisionView> decisions,
-                                         DeploymentTicketView changeTicket) {
+                                         DeploymentTicketView changeTicket,
+                                         DeploymentReviewProgressView reviewProgress) {
         var pipeline = pipelineRepository.findById(entity.getPipelineId()).orElse(null);
         var environment = environmentRepository.findById(entity.getEnvironmentId()).orElse(null);
         var analysis = entity.getAiAnalysisId() == null ? null
@@ -461,7 +482,8 @@ public class DefaultDeploymentRequestService implements DeploymentRequestService
                 entity.getVerificationStartedAt(),
                 entity.getVerificationFinishedAt(),
                 entity.getVerificationDetail(),
-                readVerificationSnapshot(entity));
+                readVerificationSnapshot(entity),
+                reviewProgress);
     }
 
     /** Fail-soft on read: an unreadable snapshot hides the card; the job already failed it closed. */

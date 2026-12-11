@@ -45,7 +45,8 @@ class DeploymentGateController {
     @Operation(summary = "Poll releasability for a deployment (JWT or API key)",
             description = "Pass either request_id, or all three of pipeline, version and "
                     + "environment. The newest request for the tuple wins; any 404 means "
-                    + "not-releasable to the CI wrappers.")
+                    + "not-releasable to the CI wrappers. Each decision names its reviewer "
+                    + "with their current role.")
     @ApiResponse(responseCode = "200", description = "Gate answer — releasable may be false")
     @ApiResponse(responseCode = "400", description = "Invalid parameter combination")
     @ApiResponse(responseCode = "404",

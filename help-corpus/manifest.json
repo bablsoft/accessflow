@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "corpusVersion": "3e971a69ec60",
-  "generatedAt": "2026-12-10T13:40:50.477Z",
-  "sourceCommit": "332c3bccf83f5beed1ba1aec56731f9d4f47d3af",
+  "corpusVersion": "7ecbada6ad7b",
+  "generatedAt": "2026-12-11T12:00:29.945Z",
+  "sourceCommit": "f531fef362a2ca624442b54698a4e8a4fd9e2ccb",
   "chunkCount": 625,
-  "sha256": "3e971a69ec60294a88d0a43ee42b2d2e424c6362dd6e4757373e3f6030aded31",
+  "sha256": "7ecbada6ad7ba5ee35a1e7b8e449fb285908ee6b122a4ef8476d6cd9d2b8300a",
   "quickReferenceSha256": "2006608499b52b5406bba8db3000bdeeb47e71681f35947748099318a1cd9139",
   "sources": [
     {
@@ -245,7 +245,7 @@
       "url": "https://accessflow.io/docs/guides/api-governance/",
       "section": "Guides",
       "chunks": 9,
-      "sha256": "1e8e007d560f93566a18f623f3d6adb205a8c0d7e01977f814a61e73b3c76596"
+      "sha256": "3b7df087158041b1d5591300c2c7b7650847ba1047a0d30c986572f8b41de01e"
     },
     {
       "path": "website/docs/guides/datasource/index.html",
@@ -261,7 +261,7 @@
       "url": "https://accessflow.io/docs/guides/deployment-approval/",
       "section": "Guides",
       "chunks": 15,
-      "sha256": "f097d05dbbcec2147086f7db32803050cab547a8eaab68f2acf60efae0c7a5f7"
+      "sha256": "670ced8b4f1327b43fb584660555b4818be5cdd9fd6981493e1a1a349640e494"
     },
     {
       "path": "website/docs/guides/first-query/index.html",
@@ -421,7 +421,7 @@
       "url": "https://github.com/bablsoft/accessflow/blob/main/docs/09-deployment.md",
       "section": "Deployment",
       "chunks": 97,
-      "sha256": "7920468d5ecaa5481d74f274e324425877545a358527c8e81a028cb947b0cc8b"
+      "sha256": "b6c0e5591508d71d8e50101b6712d329c680638de218f37f473c1f18449f0bb6"
     },
     {
       "path": "frontend/src/components/common/Sidebar.tsx",
@@ -429,7 +429,7 @@
       "url": "https://accessflow.io/docs/",
       "section": "Navigation",
       "chunks": 9,
-      "sha256": "0fc257539c4fbd13702ac7c2eee6af7a9aaf29bf0efc20383b203b67b633109b"
+      "sha256": "ebeeab8632e280ca99e1e98a8bc5cf7c2bb5b3feb168da82d056ec64a5bb504e"
     }
   ]
 }
