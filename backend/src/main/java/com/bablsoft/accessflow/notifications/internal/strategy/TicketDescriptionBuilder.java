@@ -25,6 +25,8 @@ final class TicketDescriptionBuilder {
             case QUERY_ESCALATED -> "Query escalated for review on " + datasource;
             case REVIEW_ESCALATED -> "Review escalated — no decision yet on " + datasource;
             case REVIEW_NUDGE -> "Reminder: request awaiting review on " + datasource;
+            // #1365: no TicketingTrigger maps it — spelled out so one added later reads properly.
+            case REVIEW_STAGE_ADVANCED -> "Query awaiting next-stage review on " + datasource;
             case REVIEW_TIMEOUT -> "Query review timed out on " + datasource;
             // #882: no TicketingTrigger maps these, so they never open a ticket today — spelled out
             // so one added later renders a real headline rather than the enum name.

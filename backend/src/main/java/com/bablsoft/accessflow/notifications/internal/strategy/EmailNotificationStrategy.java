@@ -292,6 +292,8 @@ public class EmailNotificationStrategy implements NotificationChannelStrategy {
             case QUERY_ESCALATED -> "email/query-escalated";
             case REVIEW_ESCALATED -> "email/review-escalated";
             case REVIEW_NUDGE -> "email/review-nudge";
+            // #1365: the same request, now in front of the next stage — only the subject differs.
+            case REVIEW_STAGE_ADVANCED -> "email/query-ready-for-review";
             // #627: recurring occurrence result delivery (successful runs carry a results.csv).
             case QUERY_EXECUTED -> "email/query-executed";
             case REVIEW_TIMEOUT -> "email/query-review-timeout";
@@ -348,7 +350,8 @@ public class EmailNotificationStrategy implements NotificationChannelStrategy {
             case SENSITIVE_RESULT_EXPORTED -> new Object[]{ctx.datasourceName()};
             // #622: same shape as the default, spelled out so this switch's silent default is a
             // deliberate choice for these two rather than something nobody looked at.
-            case REVIEW_ESCALATED, REVIEW_NUDGE -> new Object[]{ctx.datasourceName()};
+            case REVIEW_ESCALATED, REVIEW_NUDGE, REVIEW_STAGE_ADVANCED ->
+                    new Object[]{ctx.datasourceName()};
             // #695: the pipeline name rides in datasourceName; the version is the second argument.
             // Spelled out — this switch has a silent default and would otherwise pass only the
             // pipeline, leaving "{1}" unfilled in every deployment subject.
@@ -385,6 +388,7 @@ public class EmailNotificationStrategy implements NotificationChannelStrategy {
             case QUERY_ESCALATED -> "notification.email.subject.query_escalated";
             case REVIEW_ESCALATED -> "notification.email.subject.review_escalated";
             case REVIEW_NUDGE -> "notification.email.subject.review_nudge";
+            case REVIEW_STAGE_ADVANCED -> "notification.email.subject.review_stage_advanced";
             case QUERY_EXECUTED -> "notification.email.subject.query_executed";
             case REVIEW_TIMEOUT -> "notification.email.subject.review_timeout";
             case AI_HIGH_RISK -> "notification.email.subject.ai_high_risk";

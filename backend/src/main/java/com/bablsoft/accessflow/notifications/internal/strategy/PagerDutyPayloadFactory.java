@@ -202,6 +202,10 @@ class PagerDutyPayloadFactory {
                             + " has had no review decision"
                     : "AccessFlow: a query on " + datasource + " has had no review decision";
             case REVIEW_TIMEOUT -> "AccessFlow: review timed out for a query on " + datasource;
+            // #1365: no PagerDutyTrigger maps a stage hand-over, so it never pages — spelled out so
+            // one added later never falls into the enum-name default below.
+            case REVIEW_STAGE_ADVANCED ->
+                    "AccessFlow: a query on " + datasource + " moved to its next review stage";
             case ANOMALY_DETECTED -> "AccessFlow: behavioral anomaly detected on " + datasource;
             case BREAK_GLASS_EXECUTED -> "AccessFlow: break-glass query executed on " + datasource;
             // #695: the only deployment event with a PagerDuty trigger; datasource is the pipeline.

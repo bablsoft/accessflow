@@ -1,5 +1,6 @@
 package com.bablsoft.accessflow.notifications.internal;
 
+import com.bablsoft.accessflow.core.events.QueryReviewStageAdvancedEvent;
 import com.bablsoft.accessflow.core.api.QueryStatus;
 import com.bablsoft.accessflow.core.api.RiskLevel;
 import com.bablsoft.accessflow.core.events.AiAnalysisCompletedEvent;
@@ -199,5 +200,23 @@ class NotificationListenerTest {
         listener.onQueryTimedOut(new QueryTimedOutEvent(id, 24));
         listener.onAiCompleted(new AiAnalysisCompletedEvent(id, UUID.randomUUID(),
                 RiskLevel.CRITICAL));
+    }
+
+    @Test
+    void stageAdvanceDispatchesToTheNextStage() {
+        var id = UUID.randomUUID();
+        listener.onReviewStageAdvanced(new QueryReviewStageAdvancedEvent(id, 1));
+        verify(dispatcher).dispatchStageAdvanced(id, 1);
+    }
+
+    @Test
+    void stageAdvanceSwallowsDispatchFailures() {
+        var id = UUID.randomUUID();
+        org.mockito.Mockito.doThrow(new IllegalStateException("smtp down"))
+                .when(dispatcher).dispatchStageAdvanced(id, 1);
+
+        org.assertj.core.api.Assertions.assertThatCode(() ->
+                listener.onReviewStageAdvanced(new QueryReviewStageAdvancedEvent(id, 1)))
+                .doesNotThrowAnyException();
     }
 }

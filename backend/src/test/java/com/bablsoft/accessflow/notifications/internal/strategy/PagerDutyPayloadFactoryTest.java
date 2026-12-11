@@ -73,6 +73,19 @@ class PagerDutyPayloadFactoryTest {
     }
 
     @Test
+    void stageAdvanceSummaryNeverFallsIntoTheEnumNameDefault() {
+        var ctx = sampleContext(NotificationEventType.REVIEW_STAGE_ADVANCED, null);
+        var config = new PagerDutyChannelConfig("k", PagerDutySeverity.ERROR,
+                EnumSet.of(PagerDutyTrigger.CRITICAL_RISK));
+
+        var tree = objectMapper.readTree(factory.buildEventBody(ctx, config));
+
+        assertThat(tree.get("payload").get("summary").asString())
+                .contains("moved to its next review stage")
+                .doesNotContain("REVIEW_STAGE_ADVANCED");
+    }
+
+    @Test
     void connectorTokenFailureSummaryMentionsConnector() {
         var ctx = sampleContext(NotificationEventType.API_CONNECTOR_OAUTH2_TOKEN_FAILED, null);
         var config = new PagerDutyChannelConfig("k", PagerDutySeverity.ERROR,

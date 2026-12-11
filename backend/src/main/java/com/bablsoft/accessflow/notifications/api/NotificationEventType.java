@@ -19,6 +19,11 @@ public enum NotificationEventType {
      * {@code nudge_interval_hours} cadence.
      */
     REVIEW_NUDGE,
+    /**
+     * #1365: an approval completed a non-final stage of a multi-stage plan — tells the next stage's
+     * approvers it is their turn. Never pages, never opens a ticket.
+     */
+    REVIEW_STAGE_ADVANCED,
     AI_HIGH_RISK,
     ACCESS_REQUEST_SUBMITTED,
     ACCESS_REQUEST_APPROVED,

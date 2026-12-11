@@ -31,6 +31,10 @@ class TicketDescriptionBuilderTest {
                 .isEqualTo("[AccessFlow] Review escalated — no decision yet on Production");
         assertThat(TicketDescriptionBuilder.summary(ctx(NotificationEventType.REVIEW_NUDGE)))
                 .isEqualTo("[AccessFlow] Reminder: request awaiting review on Production");
+        // #1365
+        assertThat(TicketDescriptionBuilder.summary(
+                ctx(NotificationEventType.REVIEW_STAGE_ADVANCED)))
+                .isEqualTo("[AccessFlow] Query awaiting next-stage review on Production");
     }
 
     @Test

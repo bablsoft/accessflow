@@ -48,7 +48,9 @@ class SlackNotificationStrategy implements NotificationChannelStrategy {
         var config = codec.decodeSlack(channel.getConfigJson());
         var app = appConfigService.findActiveByOrg(ctx.organizationId()).orElse(null);
         if (app != null) {
-            var withButtons = ctx.eventType() == NotificationEventType.QUERY_SUBMITTED;
+            // #1365: a stage hand-over asks for the same decision as the first review request.
+            var withButtons = ctx.eventType() == NotificationEventType.QUERY_SUBMITTED
+                    || ctx.eventType() == NotificationEventType.REVIEW_STAGE_ADVANCED;
             botMessenger.postMessage(app.botToken(), targetChannel(config, app),
                     blockKitFactory.fallbackText(ctx), blockKitFactory.buildBlocks(ctx, withButtons));
             return;

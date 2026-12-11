@@ -86,6 +86,9 @@ class MsTeamsPayloadFactoryTest {
         // policy raised the approval bar at submission. Sharing a headline would conflate them.
         var escalated = factory.buildEventBody(ctx(NotificationEventType.REVIEW_ESCALATED, null));
         var nudge = factory.buildEventBody(ctx(NotificationEventType.REVIEW_NUDGE, null));
+        // #1365
+        assertThat(factory.buildEventBody(ctx(NotificationEventType.REVIEW_STAGE_ADVANCED, null)))
+                .contains("Your Turn");
 
         assertThat(escalated).contains("Review Escalated");
         assertThat(escalated).doesNotContain("Query Escalated for Review");

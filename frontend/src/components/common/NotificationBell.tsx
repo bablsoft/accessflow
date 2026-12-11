@@ -210,6 +210,9 @@ function renderMessage(
       return item.deployment_request_id
         ? t('notifications.events.REVIEW_NUDGE_deployment', { pipeline: datasource })
         : t('notifications.events.REVIEW_NUDGE', { datasource });
+    // #1365 — an earlier stage approved; the recipient's stage is now the one being waited on.
+    case 'REVIEW_STAGE_ADVANCED':
+      return t('notifications.events.REVIEW_STAGE_ADVANCED', { datasource });
     case 'AI_HIGH_RISK':
       return t('notifications.events.AI_HIGH_RISK', { datasource });
     case 'API_REQUEST_SUBMITTED':
@@ -367,7 +370,7 @@ export function routeForNotification(item: UserNotification): string | null {
     return item.api_request_id ? reviewHubPath('api') : reviewHubPath('queries');
   }
   // Reviewer-targeted: lands on the review queue, not the submitter-only detail page.
-  if (item.event_type === 'QUERY_SUBMITTED') {
+  if (item.event_type === 'QUERY_SUBMITTED' || item.event_type === 'REVIEW_STAGE_ADVANCED') {
     return reviewHubPath('queries');
   }
   if (item.event_type === 'API_REQUEST_SUBMITTED') {
