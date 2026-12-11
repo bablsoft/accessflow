@@ -211,8 +211,8 @@ Every issue, rotate, and revoke is audited as a `SERVICE_ACCOUNT_*` action again
 
 ## 5. MCP tool allow-list
 
-`service_accounts.mcp_tool_allow_list` (`TEXT[]`) limits which of the twelve MCP tools
-(`backend/src/main/java/com/bablsoft/accessflow/serviceaccounts/api/McpToolName.java:14-25`) the
+`service_accounts.mcp_tool_allow_list` (`TEXT[]`) limits which of the thirteen MCP tools
+(`backend/src/main/java/com/bablsoft/accessflow/serviceaccounts/api/McpToolName.java:14-26`) the
 account's keys may call:
 
 | Value | Meaning |
@@ -223,7 +223,7 @@ account's keys may call:
 
 The tools are `list_datasources`, `get_datasource_schema`, `list_my_queries`, `get_query_status`,
 `get_query_result`, `submit_query`, `cancel_query`, `list_pending_reviews`, `review_query`,
-`validate_sql`, `get_column_samples`, and `get_audit_log`.
+`validate_sql`, `get_column_samples`, `get_audit_log`, and `execute_query`.
 
 **Enforcement.**
 - `mcp.internal.tools.GuardedToolCallback` wraps every tool callback and consults

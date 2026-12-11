@@ -120,7 +120,7 @@ class ServiceAccountControllerTest {
                 java.util.Arrays.stream(com.bablsoft.accessflow.serviceaccounts.api.McpToolName.values())
                         .map(com.bablsoft.accessflow.serviceaccounts.api.McpToolName::toolName)
                         .toArray(String[]::new));
-        assertThat(result.tools()).hasSize(12).contains("list_datasources", "validate_sql", "get_audit_log");
+        assertThat(result.tools()).hasSize(13).contains("list_datasources", "validate_sql", "get_audit_log");
     }
 
     @Test

@@ -22,7 +22,8 @@ public enum McpToolName {
     REVIEW_QUERY("review_query"),
     VALIDATE_SQL("validate_sql"),
     GET_COLUMN_SAMPLES("get_column_samples"),
-    GET_AUDIT_LOG("get_audit_log");
+    GET_AUDIT_LOG("get_audit_log"),
+    EXECUTE_QUERY("execute_query");
 
     private final String toolName;
 

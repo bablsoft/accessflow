@@ -96,6 +96,7 @@ spring:
         instructions: >
           AccessFlow MCP server. Use list_datasources to discover databases you can query,
           submit_query to enqueue a SQL query for review, get_query_status to monitor it,
+          execute_query to run it once it is APPROVED (approval does not run it by itself),
           and get_query_result once it is EXECUTED. Reviewers can additionally call
           list_pending_reviews and review_query. Every tool is advertised to every caller,
           but a service account may be limited to a subset: a call outside its allow-list
