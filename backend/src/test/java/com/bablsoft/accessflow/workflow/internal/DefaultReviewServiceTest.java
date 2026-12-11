@@ -244,7 +244,6 @@ class DefaultReviewServiceTest {
         when(reviewPlanLookupService.findForDatasource(datasourceId))
                 .thenReturn(Optional.of(planWith(List.of(
                         new ApproverRule(null, "REVIEWER", 1)))));
-        when(queryRequestStateService.listDecisions(queryId)).thenReturn(List.of());
 
         var page = service.listPendingForReviewer(reviewerContext(UserRoleType.REVIEWER),
                 PageRequest.of(0, 20));
@@ -411,7 +410,6 @@ class DefaultReviewServiceTest {
         when(reviewPlanLookupService.findForDatasource(datasourceId))
                 .thenReturn(Optional.of(planWith(List.of(
                         new ApproverRule(null, "REVIEWER", 1)))));
-        when(queryRequestStateService.listDecisions(queryId)).thenReturn(List.of());
 
         var page = service.listPendingForReviewer(reviewerContext(UserRoleType.REVIEWER),
                 PageRequest.of(0, 20));
@@ -437,7 +435,6 @@ class DefaultReviewServiceTest {
         when(reviewPlanLookupService.findForDatasource(datasourceId))
                 .thenReturn(Optional.of(planWith(List.of(
                         new ApproverRule(null, "REVIEWER", 1)))));
-        when(queryRequestStateService.listDecisions(any())).thenReturn(List.of());
         // Second row is a skipped sentinel: no probability, so the queue shows nothing for it.
         when(approvalPredictionLookupService.findByQueryRequestIds(List.of(queryId, secondQueryId)))
                 .thenReturn(List.of(
@@ -465,7 +462,6 @@ class DefaultReviewServiceTest {
         when(reviewPlanLookupService.findForDatasource(datasourceId))
                 .thenReturn(Optional.of(planWith(List.of(
                         new ApproverRule(null, "REVIEWER", 1)))));
-        when(queryRequestStateService.listDecisions(any())).thenReturn(List.of());
         when(sqlReviewFindingService.countBlockingByQueryRequests(List.of(queryId, secondQueryId)))
                 .thenReturn(Map.of(queryId, 2));
 
@@ -512,7 +508,6 @@ class DefaultReviewServiceTest {
                 .thenReturn(Optional.of(planWith(List.of(
                         new ApproverRule(UUID.randomUUID(), null, 1),
                         new ApproverRule(reviewerId, null, 2)))));
-        when(queryRequestStateService.listDecisions(queryId)).thenReturn(List.of());
 
         var page = service.listPendingForReviewer(reviewerContext(UserRoleType.REVIEWER),
                 PageRequest.of(0, 20));
@@ -874,7 +869,6 @@ class DefaultReviewServiceTest {
                 .thenReturn(new PageResponse<>(List.of(view), 0, 20, 1, 1));
         when(reviewPlanLookupService.findForDatasource(datasourceId))
                 .thenReturn(Optional.of(planWith(List.of(new ApproverRule(delegatorId, null, 1)))));
-        when(queryRequestStateService.listDecisions(queryId)).thenReturn(List.of());
 
         when(userQueryService.findByIds(List.of(delegatorId))).thenReturn(List.of(
                 new com.bablsoft.accessflow.core.api.UserView(delegatorId, "alice@example.com",
@@ -930,5 +924,261 @@ class DefaultReviewServiceTest {
 
         assertThat(service.approve(queryId, reviewerContext(UserRoleType.REVIEWER), "again")
                 .wasIdempotentReplay()).isTrue();
+    }
+
+    // ---------------------------------------------------------------- queue progress (#1363)
+
+    private com.bablsoft.accessflow.core.api.UserView user(UUID id, String name) {
+        return new com.bablsoft.accessflow.core.api.UserView(id, name.toLowerCase() + "@example.com",
+                name, UserRoleType.REVIEWER, organizationId, true,
+                com.bablsoft.accessflow.core.api.AuthProviderType.LOCAL, null, null, null,
+                false, Instant.parse("2025-01-15T10:00:00Z"));
+    }
+
+    private void givenQueuePage(PendingReviewView... views) {
+        when(queryRequestLookupService.findPendingForReviewer(eq(organizationId), eq(reviewerId),
+                any(), any(), any()))
+                .thenReturn(new PageResponse<>(List.of(views), 0, 20, views.length, 1));
+    }
+
+    @Test
+    void listPendingCarriesApprovalProgressAndWhoApproved() {
+        var ann = UUID.randomUUID();
+        givenQueuePage(view(QueryStatus.PENDING_REVIEW, submitterId));
+        givenSingleStagePlanWithMinApprovals(2);
+        when(queryRequestStateService.listDecisionsByQueryIds(List.of(queryId)))
+                .thenReturn(Map.of(queryId, List.of(decisionAt(1, DecisionType.APPROVED, ann))));
+        when(userQueryService.findByIds(List.of(ann))).thenReturn(List.of(user(ann, "Ann")));
+
+        var page = service.listPendingForReviewer(reviewerContext(UserRoleType.REVIEWER),
+                PageRequest.of(0, 20));
+
+        var progress = page.content().get(0).reviewProgress();
+        assertThat(progress.currentStage()).isEqualTo(1);
+        assertThat(progress.stagePosition()).isEqualTo(1);
+        assertThat(progress.totalStages()).isEqualTo(1);
+        assertThat(progress.requiredApprovals()).isEqualTo(2);
+        assertThat(progress.approvalsGranted()).isEqualTo(1);
+        assertThat(progress.approvers()).singleElement().satisfies(approver -> {
+            assertThat(approver.id()).isEqualTo(ann);
+            assertThat(approver.displayName()).isEqualTo("Ann");
+            assertThat(approver.email()).isEqualTo("ann@example.com");
+            assertThat(approver.roleName()).isEqualTo("REVIEWER");
+            assertThat(approver.onBehalfOf()).isNull();
+        });
+    }
+
+    @Test
+    void listPendingProgressNamesTheDelegatorOfADelegatedApproval() {
+        var delegate = UUID.randomUUID();
+        var delegator = UUID.randomUUID();
+        givenQueuePage(view(QueryStatus.PENDING_REVIEW, submitterId));
+        givenSingleStagePlanWithMinApprovals(2);
+        when(queryRequestStateService.listDecisionsByQueryIds(List.of(queryId)))
+                .thenReturn(Map.of(queryId, List.of(new ReviewDecisionSnapshot(UUID.randomUUID(),
+                        queryId, delegate, DecisionType.APPROVED, "ok", 1, Instant.now(),
+                        delegator, UUID.randomUUID()))));
+        when(userQueryService.findByIds(List.of(delegate, delegator)))
+                .thenReturn(List.of(user(delegate, "Dee"), user(delegator, "Olu")));
+
+        var page = service.listPendingForReviewer(reviewerContext(UserRoleType.REVIEWER),
+                PageRequest.of(0, 20));
+
+        assertThat(page.content().get(0).reviewProgress().approvers()).singleElement()
+                .satisfies(approver -> {
+                    assertThat(approver.displayName()).isEqualTo("Dee");
+                    assertThat(approver.onBehalfOf().displayName()).isEqualTo("Olu");
+                });
+    }
+
+    @Test
+    void listPendingProgressCountsAnApproverWhoseAccountIsGoneButDoesNotListThem() {
+        var gone = UUID.randomUUID();
+        givenQueuePage(view(QueryStatus.PENDING_REVIEW, submitterId));
+        givenSingleStagePlanWithMinApprovals(2);
+        when(queryRequestStateService.listDecisionsByQueryIds(List.of(queryId)))
+                .thenReturn(Map.of(queryId, List.of(decisionAt(1, DecisionType.APPROVED, gone))));
+        when(userQueryService.findByIds(List.of(gone))).thenReturn(List.of());
+
+        var page = service.listPendingForReviewer(reviewerContext(UserRoleType.REVIEWER),
+                PageRequest.of(0, 20));
+
+        var progress = page.content().get(0).reviewProgress();
+        assertThat(progress.approvalsGranted()).isEqualTo(1);
+        assertThat(progress.approvers()).isEmpty();
+    }
+
+    @Test
+    void listPendingProgressIgnoresDecisionsThatAreNotApprovals() {
+        var other = UUID.randomUUID();
+        givenQueuePage(view(QueryStatus.PENDING_REVIEW, submitterId));
+        givenSingleStagePlanWithMinApprovals(2);
+        when(queryRequestStateService.listDecisionsByQueryIds(List.of(queryId)))
+                .thenReturn(Map.of(queryId,
+                        List.of(decisionAt(1, DecisionType.REQUESTED_CHANGES, other))));
+
+        var page = service.listPendingForReviewer(reviewerContext(UserRoleType.REVIEWER),
+                PageRequest.of(0, 20));
+
+        var progress = page.content().get(0).reviewProgress();
+        assertThat(progress.approvalsGranted()).isZero();
+        assertThat(progress.approvers()).isEmpty();
+        verify(userQueryService, never()).findByIds(any());
+    }
+
+    @Test
+    void listPendingProgressUsesTheRoutingOverrideAsTheRequiredCount() {
+        givenQueuePage(view(QueryStatus.PENDING_REVIEW, submitterId));
+        givenSingleStagePlan();
+        when(routingDecisionService.findEffectiveMinApprovals(List.of(queryId)))
+                .thenReturn(Map.of(queryId, 3));
+
+        var page = service.listPendingForReviewer(reviewerContext(UserRoleType.REVIEWER),
+                PageRequest.of(0, 20));
+
+        assertThat(page.content().get(0).reviewProgress().requiredApprovals()).isEqualTo(3);
+    }
+
+    @Test
+    void listPendingProgressReportsTheStageOnAMultiStagePlan() {
+        var first = UUID.randomUUID();
+        givenQueuePage(view(QueryStatus.PENDING_REVIEW, submitterId));
+        when(reviewPlanLookupService.findForDatasource(datasourceId))
+                .thenReturn(Optional.of(planWith(List.of(
+                        new ApproverRule(first, null, 1),
+                        new ApproverRule(null, "REVIEWER", 3)))));
+        // Stage 1 is satisfied, so the row waits on the plan's second stage — numbered 3 — with
+        // nothing granted there yet.
+        when(queryRequestStateService.listDecisionsByQueryIds(List.of(queryId)))
+                .thenReturn(Map.of(queryId, List.of(decisionAt(1, DecisionType.APPROVED, first))));
+        when(userQueryService.findByIds(List.of(first))).thenReturn(List.of(user(first, "Fay")));
+
+        var page = service.listPendingForReviewer(reviewerContext(UserRoleType.REVIEWER),
+                PageRequest.of(0, 20));
+
+        var progress = page.content().get(0).reviewProgress();
+        assertThat(progress.currentStage()).isEqualTo(3);
+        assertThat(progress.stagePosition()).isEqualTo(2);
+        assertThat(progress.totalStages()).isEqualTo(2);
+        assertThat(progress.approvalsGranted()).isZero();
+        assertThat(progress.approvers()).isEmpty();
+    }
+
+    /**
+     * Plan, decisions, routing override and users each cost one read per page, never per row — and
+     * each row still gets its own plan, decisions and override.
+     */
+    @Test
+    void listPendingLoadsItsInputsOncePerPageAndKeepsThemApartPerRow() {
+        var secondQueryId = UUID.randomUUID();
+        var thirdQueryId = UUID.randomUUID();
+        var otherDatasourceId = UUID.randomUUID();
+        var planlessDatasourceId = UUID.randomUUID();
+        var ann = UUID.randomUUID();
+        givenQueuePage(view(QueryStatus.PENDING_REVIEW, submitterId),
+                viewFor(secondQueryId, QueryStatus.PENDING_REVIEW, submitterId),
+                viewOn(thirdQueryId, otherDatasourceId),
+                viewOn(UUID.randomUUID(), planlessDatasourceId));
+        givenSingleStagePlanWithMinApprovals(2);
+        when(reviewPlanLookupService.findForDatasource(otherDatasourceId))
+                .thenReturn(Optional.of(new ReviewPlanSnapshot(UUID.randomUUID(), organizationId,
+                        true, true, 4, false, 1,
+                        List.of(new ApproverRule(null, "REVIEWER", 1)), List.of())));
+        when(reviewPlanLookupService.findForDatasource(planlessDatasourceId))
+                .thenReturn(Optional.empty());
+        when(queryRequestStateService.listDecisionsByQueryIds(any())).thenReturn(Map.of(
+                queryId, List.of(decisionAt(1, DecisionType.APPROVED, ann))));
+        when(routingDecisionService.findEffectiveMinApprovals(
+                org.mockito.ArgumentMatchers.<java.util.Collection<UUID>>any()))
+                .thenReturn(Map.of(secondQueryId, 3));
+        when(userQueryService.findByIds(List.of(ann))).thenReturn(List.of(user(ann, "Ann")));
+
+        var page = service.listPendingForReviewer(reviewerContext(UserRoleType.REVIEWER),
+                PageRequest.of(0, 20));
+
+        // The plan-less datasource's row is not actionable and drops out.
+        assertThat(page.content()).extracting(row -> row.queryRequestId())
+                .containsExactly(queryId, secondQueryId, thirdQueryId);
+        assertThat(page.content()).extracting(
+                        row -> row.reviewProgress().approvalsGranted(),
+                        row -> row.reviewProgress().requiredApprovals(),
+                        row -> row.reviewProgress().approvers().size())
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple(1, 2, 1),   // one approval, plan minimum
+                        org.assertj.core.groups.Tuple.tuple(0, 3, 0),   // same plan, routing override
+                        org.assertj.core.groups.Tuple.tuple(0, 4, 0));  // the other datasource's plan
+        verify(reviewPlanLookupService, times(1)).findForDatasource(datasourceId);
+        verify(reviewPlanLookupService, times(1)).findForDatasource(otherDatasourceId);
+        verify(reviewPlanLookupService, times(1)).findForDatasource(planlessDatasourceId);
+        verify(queryRequestStateService, times(1)).listDecisionsByQueryIds(any());
+        verify(routingDecisionService, times(1)).findEffectiveMinApprovals(
+                org.mockito.ArgumentMatchers.<java.util.Collection<UUID>>any());
+        verify(userQueryService, times(1)).findByIds(List.of(ann));
+        verify(queryRequestStateService, never()).listDecisions(any());
+        verify(routingDecisionService, never()).findEffectiveMinApprovals(any(UUID.class));
+    }
+
+    private PendingReviewView viewOn(UUID id, UUID onDatasourceId) {
+        return new PendingReviewView(
+                id, onDatasourceId, "ds", organizationId, submitterId, "submitter@example.com",
+                "SELECT 1", QueryType.SELECT, QueryStatus.PENDING_REVIEW, "justification",
+                UUID.randomUUID(), RiskLevel.LOW, 10, "summary",
+                Instant.parse("2025-01-15T10:00:00Z"));
+    }
+
+    // The queue's eligibility re-check reads the same batched inputs; these pin that who sees a
+    // row is decided exactly as it was when they were read per row.
+
+    @Test
+    void listPendingStageFollowsTheBatchedRoutingOverride() {
+        var stageOneApprover = UUID.randomUUID();
+        givenQueuePage(view(QueryStatus.PENDING_REVIEW, submitterId));
+        when(reviewPlanLookupService.findForDatasource(datasourceId))
+                .thenReturn(Optional.of(planWith(List.of(
+                        new ApproverRule(stageOneApprover, null, 1),
+                        new ApproverRule(null, "REVIEWER", 2)))));
+        when(queryRequestStateService.listDecisionsByQueryIds(List.of(queryId)))
+                .thenReturn(Map.of(queryId,
+                        List.of(decisionAt(1, DecisionType.APPROVED, stageOneApprover))));
+        // The plan's minimum of 1 would open stage 2 to the caller; the override of 2 keeps the
+        // query on stage 1, where the caller matches no rule.
+        when(routingDecisionService.findEffectiveMinApprovals(List.of(queryId)))
+                .thenReturn(Map.of(queryId, 2));
+
+        var page = service.listPendingForReviewer(reviewerContext(UserRoleType.REVIEWER),
+                PageRequest.of(0, 20));
+
+        assertThat(page.content()).isEmpty();
+    }
+
+    @Test
+    void listPendingDropsABorrowedIdentityWhoseDelegatorAlreadyVotedInTheBatchedDecisions() {
+        var delegatorId = UUID.randomUUID();
+        givenQueuePage(view(QueryStatus.PENDING_REVIEW, submitterId));
+        when(reviewPlanLookupService.findForDatasource(datasourceId))
+                .thenReturn(Optional.of(new ReviewPlanSnapshot(UUID.randomUUID(), organizationId,
+                        true, true, 2, false, 1,
+                        List.of(new ApproverRule(delegatorId, null, 1)), List.of())));
+        givenDelegationFrom(delegatorId, "ANALYST");
+        when(queryRequestStateService.listDecisionsByQueryIds(List.of(queryId)))
+                .thenReturn(Map.of(queryId,
+                        List.of(decisionAt(1, DecisionType.APPROVED, delegatorId))));
+
+        var page = service.listPendingForReviewer(reviewerContext(UserRoleType.REVIEWER),
+                PageRequest.of(0, 20));
+
+        assertThat(page.content()).isEmpty();
+    }
+
+    @Test
+    void listPendingLoadsNothingForAnEmptyPage() {
+        givenQueuePage();
+
+        var page = service.listPendingForReviewer(reviewerContext(UserRoleType.REVIEWER),
+                PageRequest.of(0, 20));
+
+        assertThat(page.content()).isEmpty();
+        verify(queryRequestStateService, never()).listDecisionsByQueryIds(any());
+        verifyNoInteractions(reviewPlanLookupService, routingDecisionService);
     }
 }

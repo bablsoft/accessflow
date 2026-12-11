@@ -169,6 +169,28 @@ describe('QueryReviewPreview', () => {
     expect(onReject).toHaveBeenCalledWith(item.id);
   });
 
+  it('shows the approval progress of the selected request (#1363)', () => {
+    show({
+      ...item,
+      review_progress: {
+        current_stage: 1,
+        stage_position: 1,
+        total_stages: 1,
+        required_approvals: 2,
+        approvals_granted: 1,
+        approvers: [{ id: 'u-ann', email: 'ann@example.com', display_name: 'Ann' }],
+      },
+    });
+    expect(screen.getByText('Approvals')).toBeInTheDocument();
+    expect(screen.getByText('1 of 2 approvals')).toBeInTheDocument();
+    expect(screen.getByText('Approved by Ann')).toBeInTheDocument();
+  });
+
+  it('leaves the progress row out when the request carries none (#1363)', () => {
+    show(item);
+    expect(screen.queryByText('Approvals')).toBeNull();
+  });
+
   it('omits the optional sections when the request has none', () => {
     show({ ...item, justification: '', ai_analysis: null, approval_probability: null, sql_review_blocking_count: 0 });
     expect(screen.queryByText('Justification')).toBeNull();

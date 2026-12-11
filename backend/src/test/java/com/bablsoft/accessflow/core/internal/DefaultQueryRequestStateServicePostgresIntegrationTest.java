@@ -195,6 +195,23 @@ class DefaultQueryRequestStateServicePostgresIntegrationTest {
     }
 
     @Test
+    void listDecisionsByQueryIdsReadsEachQuerysDecisionsFromTheDatabase() {
+        stateService.recordChangesRequested(queryRequestId, reviewerId, 1, "fix WHERE");
+        var withoutDecisions = UUID.randomUUID();
+
+        var decisions = stateService.listDecisionsByQueryIds(
+                java.util.List.of(queryRequestId, withoutDecisions));
+
+        assertThat(decisions).containsOnlyKeys(queryRequestId);
+        assertThat(decisions.get(queryRequestId)).singleElement().satisfies(decision -> {
+            assertThat(decision.queryRequestId()).isEqualTo(queryRequestId);
+            assertThat(decision.reviewerId()).isEqualTo(reviewerId);
+            assertThat(decision.decision()).isEqualTo(DecisionType.REQUESTED_CHANGES);
+            assertThat(decision.stage()).isEqualTo(1);
+        });
+    }
+
+    @Test
     void transitionToWritesNextStatus() {
         // bring it back to PENDING_AI to test transition
         var query = queryRequestRepository.findById(queryRequestId).orElseThrow();

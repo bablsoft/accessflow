@@ -2706,6 +2706,16 @@ Standard pagination (`page`, `size`). Result is filtered to queries the caller c
       },
       "approval_probability": 0.78,
       "current_stage": 1,
+      "review_progress": {
+        "current_stage": 1,
+        "stage_position": 1,
+        "total_stages": 2,
+        "required_approvals": 2,
+        "approvals_granted": 1,
+        "approvers": [
+          { "id": "uuid", "email": "bob@company.com", "display_name": "Bob", "role": "REVIEWER" }
+        ]
+      },
       "created_at": "2025-01-15T10:00:00Z",
       "sql_review_blocking_count": 1
     }
@@ -2716,6 +2726,30 @@ Standard pagination (`page`, `size`). Result is filtered to queries the caller c
   "total_pages": 1
 }
 ```
+
+`review_progress` (#1363) is where the row stands at the stage it is waiting on, so the queue can
+show "1 of 2 approvals" and who gave them without opening the request. It is omitted when the
+datasource's review plan has no approver rules.
+
+- `required_approvals` is the routing-policy or decision-hook override when one was recorded for
+  the query, otherwise the plan's `min_approvals_required` — the same value as
+  `review_progress.required_approvals` on [GET /queries/{id}](#get-queriesid--response).
+- `current_stage` is the plan stage number, equal to the row's own `current_stage`.
+  `stage_position` is its 1-based position among the plan's `total_stages` stages; the two differ
+  when stage numbers have gaps, and "Stage X of Y" should be built from the position.
+- `approvals_granted` counts `APPROVED` decisions at the current stage only. Approvals that
+  completed an earlier stage are not included, and neither is a `REQUESTED_CHANGES` decision.
+- `approvers` are the reviewers behind those approvals, in decision order. `role` is the user's
+  **current** role, as on `review_decisions[].reviewer`. An approval given under an out-of-office
+  delegation (#622) carries `on_behalf_of` — the delegator, in the same shape. A reviewer whose
+  account no longer resolves is counted in `approvals_granted` but left out of the list; a
+  delegator who no longer resolves leaves the approver listed without `on_behalf_of`.
+- Display data only: it never decides who may review. The detail endpoint's `review_progress` is
+  the fuller view (every stage, and the approver rules still waiting); the queue row is computed
+  from the same current stage and the same approval count, so the two cannot disagree.
+
+The decisions, the routing overrides and the approvers' user records are each read once for the
+whole page, and a review plan once per distinct datasource on it — never once per row.
 
 `sql_review_blocking_count` (#864) is how many deterministic SQL review findings fired at `BLOCK`
 severity for the row — the signal that the query could not auto-approve and is in front of a human

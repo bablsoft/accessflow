@@ -1,7 +1,14 @@
 import type { TFunction } from 'i18next';
 import { describe, expect, it } from 'vitest';
-import type { ReviewProgress } from '@/types/api';
-import { decidedApprover, decisionWho, pendingApprovers, pendingWho } from './reviewApprovers';
+import type { PendingReviewProgress, ReviewProgress } from '@/types/api';
+import {
+  decidedApprover,
+  decisionWho,
+  pendingApprovers,
+  pendingWho,
+  queueApproverNames,
+  queueProgressLabel,
+} from './reviewApprovers';
 
 // Echoes the key plus its interpolation, so tests assert the shape without pinning English copy.
 const t = ((key: string, options?: Record<string, unknown>) =>
@@ -148,5 +155,57 @@ describe('pendingApprovers', () => {
       'queries.detail.timeline_approver_pending',
       'queries.detail.timeline_approver_upcoming:stage=3',
     ]);
+  });
+});
+
+function queueProgress(overrides: Partial<PendingReviewProgress> = {}): PendingReviewProgress {
+  return {
+    current_stage: 1,
+    stage_position: 1,
+    total_stages: 1,
+    required_approvals: 2,
+    approvals_granted: 1,
+    approvers: [bob],
+    ...overrides,
+  };
+}
+
+describe('queueProgressLabel (#1363)', () => {
+  it('reports granted of required on a single-stage plan', () => {
+    expect(queueProgressLabel(queueProgress(), t)).toBe(
+      'queries.detail.timeline_approvals_progress:granted=1,required=2',
+    );
+  });
+
+  it('prefixes the stage position, not the plan stage number, on a multi-stage plan', () => {
+    const label = queueProgressLabel(
+      queueProgress({ current_stage: 5, stage_position: 2, total_stages: 3, approvals_granted: 0 }),
+      t,
+    );
+    expect(label).toBe(
+      'queries.detail.timeline_stage_progress:granted=0,required=2,stage=2,total=3',
+    );
+  });
+});
+
+describe('queueApproverNames (#1363)', () => {
+  it('names each approver, falling back to the email', () => {
+    const names = queueApproverNames(
+      queueProgress({ approvers: [bob, { id: 'u-x', email: 'x@example.com', display_name: '' }] }),
+      t,
+    );
+    expect(names).toEqual(['Bob', 'x@example.com']);
+  });
+
+  it('names both parties of a delegated approval', () => {
+    const names = queueApproverNames(
+      queueProgress({ approvers: [{ ...bob, on_behalf_of: carol }] }),
+      t,
+    );
+    expect(names).toEqual(['queries.detail.timeline_on_behalf_of:actor=Bob,delegator=Carol']);
+  });
+
+  it('is empty when nobody has approved yet', () => {
+    expect(queueApproverNames(queueProgress({ approvals_granted: 0, approvers: [] }), t)).toEqual([]);
   });
 });

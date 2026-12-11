@@ -43,6 +43,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -94,21 +95,22 @@ class DefaultReviewService implements ReviewService {
                 .forEach(roleNames::add);
         var page = queryRequestLookupService.findPendingForReviewer(context.organizationId(),
                 context.userId(), principalIds, roleNames, pageRequest);
+        var inputs = queueInputs(page.content());
         var actionable = new ArrayList<PendingReviewView>();
         var matchedIdentity = new HashMap<UUID, ReviewCandidate>();
         for (var view : page.content()) {
-            actionableAs(view, context, delegations).ifPresent(candidate -> {
+            actionableAs(view, context, delegations, inputs).ifPresent(candidate -> {
                 actionable.add(view);
                 matchedIdentity.put(view.queryRequestId(), candidate);
             });
         }
         var probabilities = approvalProbabilities(actionable);
-        var delegators = delegatorRefs(matchedIdentity.values());
+        var users = userRefs(actionable, matchedIdentity.values(), inputs);
         var blockingCounts = sqlReviewBlockingCounts(actionable);
         var visible = actionable.stream()
-                .map(view -> toPendingReview(view, context,
+                .map(view -> toPendingReview(view,
                         probabilities.get(view.queryRequestId()),
-                        matchedIdentity.get(view.queryRequestId()), delegators,
+                        matchedIdentity.get(view.queryRequestId()), users, inputs,
                         blockingCounts.getOrDefault(view.queryRequestId(), 0)))
                 .toList();
         return new PageResponse<>(visible, page.page(), page.size(), page.totalElements(),
@@ -378,17 +380,17 @@ class DefaultReviewService implements ReviewService {
      * datasource scope a second time per row would be a needless N+1 on every queue render.
      */
     private Optional<ReviewCandidate> actionableAs(PendingReviewView view, ReviewerContext context,
-                                                   List<DelegatedIdentity> delegations) {
+                                                   List<DelegatedIdentity> delegations,
+                                                   QueueInputs inputs) {
         if (isSubmitterIdentity(view, context.userId())) {
             return Optional.empty();
         }
-        var plan = reviewPlanLookupService.findForDatasource(view.datasourceId()).orElse(null);
+        var plan = inputs.plan(view);
         if (plan == null) {
             return Optional.empty();
         }
-        var decisions = queryRequestStateService.listDecisions(view.queryRequestId());
-        var stage = currentStage(plan, decisions,
-                effectiveMinApprovals(view.queryRequestId(), plan));
+        var decisions = inputs.decisions(view);
+        var stage = currentStage(plan, decisions, inputs.requiredApprovals(view, plan));
         var applicable = delegations.stream()
                 .filter(identity -> identity.covers(DelegationScopeKind.DATASOURCE,
                         view.datasourceId()))
@@ -426,32 +428,107 @@ class DefaultReviewService implements ReviewService {
                 views.stream().map(PendingReviewView::queryRequestId).toList());
     }
 
-    /** One batch lookup for the delegators named across the page — not one per row. */
-    private Map<UUID, com.bablsoft.accessflow.core.api.UserView> delegatorRefs(
-            Collection<ReviewCandidate> matched) {
-        var ids = matched.stream()
-                .map(ReviewCandidate::onBehalfOfUserId)
-                .filter(Objects::nonNull)
-                .distinct()
-                .toList();
+    /**
+     * Everything the page's rows are evaluated against, loaded once (#1363): the decisions and the
+     * routing overrides in one read each, and each datasource's plan once however many rows share
+     * it. The re-check and the row mapping both read from here, so neither queries per row.
+     */
+    private QueueInputs queueInputs(List<PendingReviewView> views) {
+        if (views.isEmpty()) {
+            return new QueueInputs(Map.of(), Map.of(), Map.of());
+        }
+        var queryRequestIds = views.stream().map(PendingReviewView::queryRequestId).toList();
+        var plans = new HashMap<UUID, Optional<ReviewPlanSnapshot>>();
+        for (var view : views) {
+            plans.computeIfAbsent(view.datasourceId(), reviewPlanLookupService::findForDatasource);
+        }
+        return new QueueInputs(plans,
+                queryRequestStateService.listDecisionsByQueryIds(queryRequestIds),
+                routingDecisionService.findEffectiveMinApprovals(queryRequestIds));
+    }
+
+    private record QueueInputs(Map<UUID, Optional<ReviewPlanSnapshot>> plans,
+                               Map<UUID, List<ReviewDecisionSnapshot>> decisions,
+                               Map<UUID, Integer> minApprovalOverrides) {
+
+        ReviewPlanSnapshot plan(PendingReviewView view) {
+            var plan = plans.get(view.datasourceId());
+            return plan == null ? null : plan.orElse(null);
+        }
+
+        List<ReviewDecisionSnapshot> decisions(PendingReviewView view) {
+            return decisions.getOrDefault(view.queryRequestId(), List.of());
+        }
+
+        /** Same rule as effectiveMinApprovals: a routing override wins over the plan. */
+        int requiredApprovals(PendingReviewView view, ReviewPlanSnapshot plan) {
+            var override = minApprovalOverrides.get(view.queryRequestId());
+            return override != null ? override : plan.minApprovalsRequired();
+        }
+    }
+
+    /**
+     * One batch lookup for every user named across the page — the delegators behind the
+     * "delegated" badge, and the reviewers (and their delegators) who already approved (#1363).
+     */
+    private Map<UUID, com.bablsoft.accessflow.core.api.UserView> userRefs(
+            List<PendingReviewView> actionable, Collection<ReviewCandidate> matched,
+            QueueInputs inputs) {
+        var ids = new LinkedHashSet<UUID>();
+        matched.stream().map(ReviewCandidate::onBehalfOfUserId).filter(Objects::nonNull)
+                .forEach(ids::add);
+        for (var view : actionable) {
+            for (var decision : inputs.decisions(view)) {
+                if (decision.decision() == DecisionType.APPROVED) {
+                    ids.add(decision.reviewerId());
+                    if (decision.onBehalfOfUserId() != null) {
+                        ids.add(decision.onBehalfOfUserId());
+                    }
+                }
+            }
+        }
         if (ids.isEmpty()) {
             return Map.of();
         }
-        return userQueryService.findByIds(ids).stream()
+        return userQueryService.findByIds(List.copyOf(ids)).stream()
                 .collect(Collectors.toMap(com.bablsoft.accessflow.core.api.UserView::id,
                         user -> user));
     }
 
-    private PendingReview toPendingReview(PendingReviewView view, ReviewerContext context,
+    private static ReviewProgressSummary reviewProgress(
+            ReviewProgressService.QueueProgress progress,
+            Map<UUID, com.bablsoft.accessflow.core.api.UserView> users) {
+        var approvers = progress.approvals().stream()
+                .map(approval -> approverRef(users.get(approval.reviewerId()),
+                        approval.onBehalfOfUserId() == null
+                                ? null
+                                : approverRef(users.get(approval.onBehalfOfUserId()), null)))
+                .filter(Objects::nonNull)
+                .toList();
+        return new ReviewProgressSummary(progress.currentStage(), progress.stagePosition(),
+                progress.totalStages(), progress.requiredApprovals(), progress.approvals().size(),
+                approvers);
+    }
+
+    private static ApproverRef approverRef(com.bablsoft.accessflow.core.api.UserView user,
+                                           ApproverRef onBehalfOf) {
+        return user == null ? null : new ApproverRef(user.id(), user.email(), user.displayName(),
+                user.roleName(), onBehalfOf);
+    }
+
+    private PendingReview toPendingReview(PendingReviewView view,
                                           Double approvalProbability, ReviewCandidate matched,
-                                          Map<UUID, com.bablsoft.accessflow.core.api.UserView> delegators,
-                                          int sqlReviewBlockingCount) {
-        var plan = reviewPlanLookupService.findForDatasource(view.datasourceId()).orElseThrow();
-        var decisions = queryRequestStateService.listDecisions(view.queryRequestId());
-        var stage = currentStage(plan, decisions,
-                effectiveMinApprovals(view.queryRequestId(), plan));
+                                          Map<UUID, com.bablsoft.accessflow.core.api.UserView> users,
+                                          QueueInputs inputs, int sqlReviewBlockingCount) {
+        var plan = inputs.plan(view);
+        var decisions = inputs.decisions(view);
+        var required = inputs.requiredApprovals(view, plan);
+        var stage = currentStage(plan, decisions, required);
+        var progress = ReviewProgressService.forQueue(plan, decisions, required)
+                .map(queueProgress -> reviewProgress(queueProgress, users))
+                .orElse(null);
         var delegator = matched.onBehalfOfUserId() == null
-                ? null : delegators.get(matched.onBehalfOfUserId());
+                ? null : users.get(matched.onBehalfOfUserId());
         return new PendingReview(
                 view.queryRequestId(),
                 view.datasourceId(),
@@ -472,7 +549,8 @@ class DefaultReviewService implements ReviewService {
                 delegator == null ? null : delegator.email(),
                 delegator == null ? null : delegator.displayName(),
                 sqlReviewBlockingCount,
-                view.onBehalfOfUserId());
+                view.onBehalfOfUserId(),
+                progress);
     }
 
     private static <T> T mapTransitionFailure(UUID queryRequestId,

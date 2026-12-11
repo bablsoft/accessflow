@@ -13,6 +13,8 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -78,6 +80,28 @@ class RoutingDecisionServiceTest {
         when(routingDecisionRepository.findByQueryRequestId(queryId)).thenReturn(Optional.empty());
 
         assertThat(service().findEffectiveMinApprovals(queryId)).isEmpty();
+    }
+
+    @Test
+    void findEffectiveMinApprovalsInBatchKeepsOnlyQueriesWithAnOverride() {
+        var overridden = new RoutingDecisionEntity();
+        overridden.setQueryRequestId(queryId);
+        overridden.setEffectiveMinApprovals(3);
+        var plain = new RoutingDecisionEntity();
+        plain.setQueryRequestId(UUID.randomUUID());
+        var ids = List.of(queryId, plain.getQueryRequestId(), UUID.randomUUID());
+        when(routingDecisionRepository.findByQueryRequestIdIn(ids))
+                .thenReturn(List.of(overridden, plain));
+
+        assertThat(service().findEffectiveMinApprovals(ids)).isEqualTo(Map.of(queryId, 3));
+    }
+
+    @Test
+    void findEffectiveMinApprovalsInBatchSkipsTheReadForNoIds() {
+        assertThat(service().findEffectiveMinApprovals(List.of())).isEmpty();
+        assertThat(service().findEffectiveMinApprovals((java.util.Collection<UUID>) null))
+                .isEmpty();
+        org.mockito.Mockito.verifyNoInteractions(routingDecisionRepository);
     }
 
     @Test

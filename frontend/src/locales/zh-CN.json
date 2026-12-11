@@ -952,6 +952,8 @@
     "col_type": "类型",
     "col_risk": "风险",
     "col_approval_likelihood": "批准可能性",
+    "col_progress": "批准进度",
+    "progress_approved_by": "已批准：{{names}}",
     "col_datasource": "数据源",
     "col_submitter": "提交人",
     "col_created": "创建时间",

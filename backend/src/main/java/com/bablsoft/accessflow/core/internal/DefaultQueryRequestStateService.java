@@ -27,8 +27,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -261,6 +264,19 @@ class DefaultQueryRequestStateService implements QueryRequestStateService {
                 .stream()
                 .map(DefaultQueryRequestStateService::toSnapshot)
                 .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Map<UUID, List<ReviewDecisionSnapshot>> listDecisionsByQueryIds(
+            Collection<UUID> queryRequestIds) {
+        if (queryRequestIds == null || queryRequestIds.isEmpty()) {
+            return Map.of();
+        }
+        return reviewDecisionRepository
+                .findAllByQueryRequest_IdInOrderByDecidedAtAsc(queryRequestIds).stream()
+                .map(DefaultQueryRequestStateService::toSnapshot)
+                .collect(Collectors.groupingBy(ReviewDecisionSnapshot::queryRequestId));
     }
 
     private QueryRequestEntity lockOrThrow(UUID id) {

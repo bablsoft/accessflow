@@ -95,4 +95,39 @@ test.describe.serial('approver identity in the approval timeline (AF-1312)', () 
       page.getByRole('heading', { level: 1 }).getByText('Pending review'),
     ).toBeVisible();
   });
+
+  test('the second approver sees the progress and who approved on the queue row (AF-1363)', async ({
+    page,
+    request,
+  }) => {
+    if (!datasource) throw new Error('datasource not created in beforeAll');
+    const query = await submitQueryViaApi(
+      request,
+      adminToken,
+      datasource.id,
+      'SELECT 1',
+      'AF-1363 queue progress',
+    );
+    await waitForQueryStatus(request, adminToken, query.id, 'PENDING_REVIEW');
+
+    await login(page, approverBEmail, APPROVER_PASSWORD);
+    await page.goto('/reviews');
+
+    // The row renders the full UUID, which keeps the locator off the first test's query.
+    const row = page.getByRole('row').filter({ hasText: query.id });
+    await expect(row.getByTestId('review-progress')).toHaveText('0 of 2 approvals', {
+      timeout: 15_000,
+    });
+
+    await approveQueryViaApi(request, approverAToken, query.id);
+    // Reload rather than wait on a push: the assertion is about the row's payload.
+    await page.reload();
+
+    await expect(row.getByTestId('review-progress')).toContainText('1 of 2 approvals', {
+      timeout: 15_000,
+    });
+    await expect(row.getByTestId('review-progress-approvers')).toHaveText(
+      `Approved by ${approverAEmail}`,
+    );
+  });
 });

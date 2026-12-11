@@ -4,6 +4,7 @@ import com.bablsoft.accessflow.TestcontainersConfig;
 import com.bablsoft.accessflow.core.api.AuthProviderType;
 import com.bablsoft.accessflow.core.api.CredentialEncryptionService;
 import com.bablsoft.accessflow.core.api.DbType;
+import com.bablsoft.accessflow.core.api.DecisionType;
 import com.bablsoft.accessflow.core.api.QueryStatus;
 import com.bablsoft.accessflow.core.api.QueryType;
 import com.bablsoft.accessflow.core.api.SslMode;
@@ -11,12 +12,14 @@ import com.bablsoft.accessflow.core.api.UserRoleType;
 import com.bablsoft.accessflow.core.internal.persistence.entity.DatasourceEntity;
 import com.bablsoft.accessflow.core.internal.persistence.entity.OrganizationEntity;
 import com.bablsoft.accessflow.core.internal.persistence.entity.QueryRequestEntity;
+import com.bablsoft.accessflow.core.internal.persistence.entity.ReviewDecisionEntity;
 import com.bablsoft.accessflow.core.internal.persistence.entity.ReviewPlanApproverEntity;
 import com.bablsoft.accessflow.core.internal.persistence.entity.ReviewPlanEntity;
 import com.bablsoft.accessflow.core.internal.persistence.entity.UserEntity;
 import com.bablsoft.accessflow.core.internal.persistence.repo.DatasourceRepository;
 import com.bablsoft.accessflow.core.internal.persistence.repo.OrganizationRepository;
 import com.bablsoft.accessflow.core.internal.persistence.repo.QueryRequestRepository;
+import com.bablsoft.accessflow.core.internal.persistence.repo.ReviewDecisionRepository;
 import com.bablsoft.accessflow.core.internal.persistence.repo.ReviewPlanApproverRepository;
 import com.bablsoft.accessflow.core.internal.persistence.repo.ReviewPlanRepository;
 import com.bablsoft.accessflow.core.internal.persistence.repo.UserRepository;
@@ -28,6 +31,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.context.ImportTestcontainers;
 import org.springframework.data.domain.PageRequest;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
@@ -44,6 +48,7 @@ class QueryRequestRepositoryReviewQueueIntegrationTest {
     @Autowired ReviewPlanRepository reviewPlanRepository;
     @Autowired ReviewPlanApproverRepository approverRepository;
     @Autowired CredentialEncryptionService encryptionService;
+    @Autowired ReviewDecisionRepository reviewDecisionRepository;
 
     private OrganizationEntity organization;
     private UserEntity submitter;
@@ -64,6 +69,7 @@ class QueryRequestRepositoryReviewQueueIntegrationTest {
 
     @AfterEach
     void cleanup() {
+        reviewDecisionRepository.deleteAll();
         queryRequestRepository.deleteAll();
         datasourceRepository.deleteAll();
         approverRepository.deleteAll();
@@ -207,6 +213,37 @@ class QueryRequestRepositoryReviewQueueIntegrationTest {
         query.setQueryType(QueryType.SELECT);
         query.setStatus(status);
         return queryRequestRepository.save(query);
+    }
+
+    // ------------------------------------------------- batch decisions read (#1363)
+
+    @Test
+    void decisionsOfSeveralQueriesComeBackInOneReadOrderedByDecisionTime() {
+        var first = saveQuery(QueryStatus.PENDING_REVIEW, submitter);
+        var second = saveQuery(QueryStatus.PENDING_REVIEW, submitter);
+        var untouched = saveQuery(QueryStatus.PENDING_REVIEW, submitter);
+        var other = saveUser("other", UserRoleType.REVIEWER);
+        var later = saveDecision(first, other, Instant.parse("2025-01-15T11:00:00Z"));
+        var earlier = saveDecision(first, reviewer, Instant.parse("2025-01-15T10:00:00Z"));
+        var onSecond = saveDecision(second, reviewer, Instant.parse("2025-01-15T10:30:00Z"));
+
+        var decisions = reviewDecisionRepository.findAllByQueryRequest_IdInOrderByDecidedAtAsc(
+                List.of(first.getId(), second.getId(), untouched.getId()));
+
+        assertThat(decisions).extracting(ReviewDecisionEntity::getId)
+                .containsExactly(earlier.getId(), onSecond.getId(), later.getId());
+    }
+
+    private ReviewDecisionEntity saveDecision(QueryRequestEntity query, UserEntity by,
+                                              Instant decidedAt) {
+        var decision = new ReviewDecisionEntity();
+        decision.setId(UUID.randomUUID());
+        decision.setQueryRequest(query);
+        decision.setReviewer(by);
+        decision.setDecision(DecisionType.APPROVED);
+        decision.setStage(1);
+        decision.setDecidedAt(decidedAt);
+        return reviewDecisionRepository.save(decision);
     }
 
     // ------------------------------------------------- delegated identities (#622)
