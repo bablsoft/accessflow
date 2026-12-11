@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "corpusVersion": "7ecbada6ad7b",
-  "generatedAt": "2026-12-11T12:00:29.945Z",
-  "sourceCommit": "f531fef362a2ca624442b54698a4e8a4fd9e2ccb",
+  "corpusVersion": "bdeb5a04cd23",
+  "generatedAt": "2026-12-11T13:12:28.306Z",
+  "sourceCommit": "94eb1f0515eb42411e36261792b06af6f9c38e2b",
   "chunkCount": 625,
-  "sha256": "7ecbada6ad7ba5ee35a1e7b8e449fb285908ee6b122a4ef8476d6cd9d2b8300a",
+  "sha256": "bdeb5a04cd23de04fa643c37863bfd5c552d28f0e5ae403bd197ecbc441ab1d9",
   "quickReferenceSha256": "2006608499b52b5406bba8db3000bdeeb47e71681f35947748099318a1cd9139",
   "sources": [
     {
@@ -13,7 +13,7 @@
       "url": "https://accessflow.io/ai-agents/",
       "section": "AI agents",
       "chunks": 21,
-      "sha256": "1511cd989bfe2cf570c68e796255655d92c80a1d5a5e8816f79843ea0903c8b6"
+      "sha256": "467b517ee7e94ec3a2438cc4a457f7a295925386a12f5caf7168b48b0904f86f"
     },
     {
       "path": "website/connectors/bigquery/index.html",
@@ -429,7 +429,7 @@
       "url": "https://accessflow.io/docs/",
       "section": "Navigation",
       "chunks": 9,
-      "sha256": "ebeeab8632e280ca99e1e98a8bc5cf7c2bb5b3feb168da82d056ec64a5bb504e"
+      "sha256": "adfb5f89bd9a7799ef76ccb8819e2f20d9a524c7974aebbc44a523c7e1b0441f"
     }
   ]
 }

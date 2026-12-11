@@ -3931,7 +3931,8 @@
       "review_query": "Approuver ou rejeter une requête",
       "validate_sql": "Analyser et valider du SQL sans le soumettre",
       "get_column_samples": "Échantillonner des valeurs de colonnes d'une source de données",
-      "get_audit_log": "Lire le journal d'audit"
+      "get_audit_log": "Lire le journal d'audit",
+      "execute_query": "Exécuter une requête approuvée"
     },
     "schema_change_set_status": {
       "DRAFT": "Brouillon",

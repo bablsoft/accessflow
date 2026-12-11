@@ -188,7 +188,11 @@ names both `application/json` and `text/event-stream`; real MCP clients send bot
     one of its occurrences. It is the command the REST endpoint issues, so everything a manual
     execution enforces there is enforced here too. A statement the database refuses comes back as
     `status: FAILED`; a query that can no longer be parsed or row-filtered is raised as a tool
-    error instead and stays `APPROVED`, as on the REST endpoint (422).
+    error instead and stays `APPROVED`, as on the REST endpoint (422). The execution is claimed
+    before it runs (#1375), so an agent that retries cannot run a query twice: a call that
+    overlaps a running execution is refused (the REST endpoint's 409
+    `QUERY_EXECUTION_IN_PROGRESS`), and one that arrives after it finished finds the query no
+    longer `APPROVED`.
   - `review_query` enforces stage eligibility + the "no self-approval" rule — which, since #874,
     also refuses the human a query was submitted *on behalf of*.
   - `get_column_samples` runs through the same governed read path as the schema explorer (AF-443):
@@ -217,6 +221,19 @@ names both `application/json` and `text/event-stream`; real MCP clients send bot
   filter — the MCP tools tab in the admin UI states the same: an agent limited to `["list_datasources", "validate_sql"]` still *sees* `submit_query`
   and, if it tries it, gets the structured `permission_denied` below without the service ever being
   invoked. The server `instructions` tell the model to report such a denial rather than retry it.
+  **Upgrading to a release that has `execute_query` (#1376).** The list names what is *allowed*,
+  so a caller without one gains every tool a release adds: people, and service accounts whose
+  list is `NULL` (*Every tool*), can call `execute_query` as soon as the upgrade lands. It grants
+  no new permission — the same key could already run its own approved query through
+  `POST /api/v1/queries/{id}/execute`, and approval is as required as before — but an agent
+  confined to its MCP tools had no way to issue that call, so in practice such an agent can now
+  run what it submitted instead of waiting for a person to do it. A service account with an
+  explicit list does **not** gain the tool; add `execute_query` to the list if that agent should
+  finish the flow itself. To keep a `NULL`-list account exactly as it was, pin an explicit list
+  before upgrading: on its **MCP tools** tab choose *Only the selected tools* and tick the ones
+  it needs, or send them as `mcp_tool_allow_list` on `PUT /api/v1/admin/service-accounts/{id}`
+  ([22-service-accounts.md §5](22-service-accounts.md#5-mcp-tool-allow-list)). A person's key
+  cannot be restricted this way.
 - **Rate limits (#873).** Every API-key-authenticated `POST /mcp` counts against the calling
   identity's per-minute / per-day cap — the service account's `rate_limit_per_minute` /
   `rate_limit_per_day` when set (`/admin/service-accounts`), otherwise the deployment defaults

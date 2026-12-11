@@ -98,7 +98,7 @@ describe('ServiceAccountsPage', () => {
     expect(cells.getByText('Active')).toBeInTheDocument();
     expect(cells.getByTestId('managed-by-tag')).toHaveTextContent('UI');
     expect(cells.getByText('1')).toBeInTheDocument();
-    expect(await cells.findByText('2 / 12 tools')).toBeInTheDocument();
+    expect(await cells.findByText('2 / 13 tools')).toBeInTheDocument();
     expect(cells.getByText('60/min')).toBeInTheDocument();
 
     const bootstrapRow = screen.getByText('Terraform').closest('tr');

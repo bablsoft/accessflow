@@ -3931,7 +3931,8 @@
       "review_query": "Abfrage genehmigen oder ablehnen",
       "validate_sql": "SQL parsen und validieren, ohne es einzureichen",
       "get_column_samples": "Spaltenwerte aus einer Datenquelle stichprobenartig lesen",
-      "get_audit_log": "Audit-Log lesen"
+      "get_audit_log": "Audit-Log lesen",
+      "execute_query": "Genehmigte Abfrage ausführen"
     },
     "schema_change_set_status": {
       "DRAFT": "Entwurf",

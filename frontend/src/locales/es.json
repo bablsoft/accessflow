@@ -3931,7 +3931,8 @@
       "review_query": "Aprobar o rechazar una consulta",
       "validate_sql": "Analizar y validar SQL sin enviarlo",
       "get_column_samples": "Muestrear valores de columnas de una fuente de datos",
-      "get_audit_log": "Leer el registro de auditoría"
+      "get_audit_log": "Leer el registro de auditoría",
+      "execute_query": "Ejecutar una consulta aprobada"
     },
     "schema_change_set_status": {
       "DRAFT": "Borrador",

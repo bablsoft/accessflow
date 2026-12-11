@@ -242,6 +242,17 @@ The tools are `list_datasources`, `get_datasource_schema`, `list_my_queries`, `g
 
 The allow-list only narrows. It never grants a tool the account's role could not already use.
 
+> **Upgrade note: `execute_query` (#1376).** A `NULL` list means *every tool*, including one a
+> later release adds. An account left on *Every tool* can therefore call `execute_query` — run
+> its own approved queries over MCP — as soon as it is upgraded to a release that has the tool.
+> The tool grants nothing the account's key could not already do through
+> `POST /api/v1/queries/{id}/execute`; what changes is that an agent confined to its MCP tools
+> can now reach it. To pin an account to the tools it has today, switch it to *Only the selected
+> tools* on the *MCP tools* tab and tick them — or send the names as `mcp_tool_allow_list` on
+> `PUT /api/v1/admin/service-accounts/{id}` — before upgrading. An account that already has an
+> explicit list is unaffected, and needs `execute_query` added to it before its agent can run
+> what it submitted.
+
 ---
 
 ## 6. Rate limits

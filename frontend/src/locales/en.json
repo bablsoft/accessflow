@@ -3969,7 +3969,8 @@
       "review_query": "Approve or reject a query",
       "validate_sql": "Parse and validate SQL without submitting it",
       "get_column_samples": "Sample column values from a datasource",
-      "get_audit_log": "Read the audit log"
+      "get_audit_log": "Read the audit log",
+      "execute_query": "Run an approved query"
     },
     "schema_change_set_status": {
       "DRAFT": "Draft",
