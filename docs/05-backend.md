@@ -5502,6 +5502,7 @@ holders, anyone with a decision row on the group, and — while it is pending re
 `DefaultGroupReviewService.canReview` accepts (the decision guard's own predicate, so a reviewer can
 open exactly the groups their queue lists). `get(...)`, used by other modules and by the mutation
 responses, keeps the submitter-or-admin rule and carries no decisions.
+
 Routing policy may still escalate at group level.
 
 **Per-member AI risk + aggregate.** On submit, each member is analyzed via the async pattern — a new

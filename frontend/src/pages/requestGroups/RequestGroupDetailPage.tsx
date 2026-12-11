@@ -20,6 +20,7 @@ import {
 import { fmtDate } from '@/utils/dateFormat';
 import { apiErrorMessage } from '@/utils/apiErrors';
 import { showApiError } from '@/utils/showApiError';
+import { usePermission } from '@/utils/permissions';
 import { ApprovalTimeline } from '@/components/review/ApprovalTimeline';
 import { RequestGroupMemberPanel } from './RequestGroupMemberPanel';
 import { buildGroupTimelineStages } from './buildGroupTimelineStages';
@@ -33,6 +34,7 @@ export default function RequestGroupDetailPage() {
   const role = useAuthStore((s) => s.user?.role);
   const userId = useAuthStore((s) => s.user?.id);
   const isReviewer = role === 'REVIEWER' || role === 'ADMIN';
+  const isQueryAdmin = usePermission('QUERY_ADMIN');
 
   const [decisionFor, setDecisionFor] = useState<'approve' | 'reject' | null>(null);
   const [comment, setComment] = useState('');
@@ -82,10 +84,10 @@ export default function RequestGroupDetailPage() {
   });
 
   const group = groupQuery.data;
-  // A reviewer can open a group they did not submit (#1362); running it stays with the submitter
-  // and admins, cancelling it with the submitter alone — as the API enforces.
+  // A reviewer can open a group they did not submit (#1362). The API lets the submitter or a
+  // QUERY_ADMIN holder run a group, and the submitter alone cancel it.
   const isSubmitter = group?.submitted_by_user_id === userId;
-  const canExecute = group?.status === 'APPROVED' && (isSubmitter || role === 'ADMIN');
+  const canExecute = group?.status === 'APPROVED' && (isSubmitter || isQueryAdmin);
   const canCancel =
     isSubmitter &&
     (group?.status === 'PENDING_AI' ||

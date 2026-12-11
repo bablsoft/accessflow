@@ -89,7 +89,7 @@ test.describe.serial('approver identity on the request group timeline (AF-1362)'
     }
   });
 
-  test('names awaited approvers, then the one who approved', async ({ page, request }) => {
+  test('names awaited approvers, then the one who approved', async ({ page, request, browser }) => {
     if (!datasource) throw new Error('datasource not created in beforeAll');
     // The admin submits the bundle and watches it.
     const group = await createQueryGroupViaApi(request, adminToken, {
@@ -113,6 +113,20 @@ test.describe.serial('approver identity on the request group timeline (AF-1362)'
     await expect(rowA).toContainText('(Reviewer) — Pending', { timeout: 15_000 });
     await expect(rowB).toContainText('(Reviewer) — Pending');
     await expect(reviewStep).toContainText('0 of 2 approvals');
+
+    // An awaited reviewer opens the same page: the timeline and the review actions, but not the
+    // submitter's Cancel.
+    const reviewerContext = await browser.newContext();
+    const reviewerPage = await reviewerContext.newPage();
+    await login(reviewerPage, approverBEmail, USER_PASSWORD);
+    await reviewerPage.goto(`/request-groups/${group.id}`);
+    await expect(
+      reviewerPage.locator('.af-timeline-approvers li').filter({ hasText: approverBEmail }),
+    ).toContainText('(Reviewer) — Pending', { timeout: 15_000 });
+    await expect(reviewerPage.getByRole('button', { name: 'Approve' })).toBeVisible();
+    await expect(reviewerPage.getByRole('button', { name: 'Reject' })).toBeVisible();
+    await expect(reviewerPage.getByRole('button', { name: 'Cancel' })).toHaveCount(0);
+    await reviewerContext.close();
 
     await approveGroupViaApi(request, approverAToken, group.id);
     // An approval that leaves the group in review pushes no realtime event; reload to see it.

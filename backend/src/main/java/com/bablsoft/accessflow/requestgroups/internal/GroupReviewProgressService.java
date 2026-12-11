@@ -35,7 +35,8 @@ import java.util.UUID;
  * rule yields the role, never its members. Rules count whatever their {@code stage}, because the
  * group's single review stage pools them all ({@link GroupReviewPlanResolver}). Datasource reviewer
  * assignments are eligible but are not plan rules, so they are not listed. Advisory: the review
- * service alone decides who may act.
+ * service alone decides who may act — in particular a named user is not checked for
+ * {@code QUERY_REVIEW}, so a plan can name someone who cannot decide.
  */
 @Service
 @RequiredArgsConstructor

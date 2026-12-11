@@ -306,20 +306,48 @@ describe('RequestGroupDetailPage', () => {
     expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
   });
 
-  it('lets an admin, but not a reviewer, run an approved group they did not submit', async () => {
+  it('lets a QUERY_ADMIN holder, whatever their role, run an approved group they did not submit', async () => {
+    // A custom role carries no system role name; the API authorises on the permission.
     useAuthStore.setState({
-      user: { id: 'u-admin', email: 'a@x.io', display_name: 'Ada', role: 'ADMIN', organization_id: 'org-1' } as never,
+      user: {
+        id: 'u-ops',
+        email: 'o@x.io',
+        display_name: 'Ola',
+        role: null,
+        organization_id: 'org-1',
+        permissions: ['QUERY_ADMIN'],
+      } as never,
     });
     getRequestGroupMock.mockResolvedValue({ ...group([item()]), status: 'APPROVED' });
     const first = renderPage();
     expect(await screen.findByRole('button', { name: 'Execute' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
     first.unmount();
 
     useAuthStore.setState({
-      user: { id: 'u-rev', email: 'r@x.io', display_name: 'Rita', role: 'REVIEWER', organization_id: 'org-1' } as never,
+      user: {
+        id: 'u-rev',
+        email: 'r@x.io',
+        display_name: 'Rita',
+        role: 'REVIEWER',
+        organization_id: 'org-1',
+        permissions: ['QUERY_REVIEW'],
+      } as never,
     });
     renderPage();
     await screen.findByTestId('group-step-0');
     expect(screen.queryByRole('button', { name: 'Execute' })).not.toBeInTheDocument();
+  });
+
+  it('keeps Execute and Cancel for the submitter, who holds no admin permission', async () => {
+    getRequestGroupMock.mockResolvedValue({ ...group([item()]), status: 'APPROVED' });
+    const first = renderPage();
+    expect(await screen.findByRole('button', { name: 'Execute' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+    first.unmount();
+
+    getRequestGroupMock.mockResolvedValue(group([item()]));
+    renderPage();
+    expect(await screen.findByRole('button', { name: 'Cancel' })).toBeInTheDocument();
   });
 });

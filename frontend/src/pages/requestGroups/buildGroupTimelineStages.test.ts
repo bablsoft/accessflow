@@ -102,6 +102,17 @@ describe('buildGroupTimelineStages', () => {
     );
   });
 
+  it('still shows the step for a review that ended with no decision at all', () => {
+    const [timedOut] = buildGroupTimelineStages(makeGroup({ status: 'TIMED_OUT' }), t);
+    const [rejected] = buildGroupTimelineStages(makeGroup({ status: 'REJECTED' }), t);
+
+    expect(timedOut?.label).toBe('queries.detail.timeline_timed_out');
+    expect(timedOut?.who).toBe('—');
+    expect(timedOut?.approvers).toEqual([]);
+    expect(rejected?.label).toBe('queries.detail.timeline_rejected_label');
+    expect(rejected?.who).toBe('—');
+  });
+
   it('keeps the decided rows, and no pending ones, once review is over', () => {
     const [stage] = buildGroupTimelineStages(
       makeGroup({
