@@ -41,7 +41,10 @@ class ReviewController {
 
     @GetMapping("/pending")
     @PreAuthorize("hasAuthority('PERM_QUERY_REVIEW')")
-    @Operation(summary = "List queries the caller can act on as a reviewer")
+    @Operation(summary = "List queries the caller can act on as a reviewer",
+            description = "Each row carries `review_progress` — approvals granted against the "
+                    + "required minimum at the current stage, and who approved — when the "
+                    + "datasource's review plan has approver rules.")
     @ApiResponse(responseCode = "200", description = "Page of currently-actionable pending queries")
     @ApiResponse(responseCode = "401", description = "Missing or invalid JWT")
     @ApiResponse(responseCode = "403", description = "Caller is not a reviewer")

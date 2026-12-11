@@ -28,7 +28,8 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * Builds the approval progress shown on the query detail timeline (#1312). Pending approvers are
+ * Builds the approval progress shown on the query detail timeline (#1312) and, in compact form, on
+ * each review-queue row (#1363). Pending approvers are
  * reported at rule level: a rule naming a user yields that user, a role rule yields the role —
  * a role is never expanded into its members, and a named user is not checked for datasource scope
  * or {@code QUERY_REVIEW}. Advisory: the review service alone decides who may act.
@@ -54,17 +55,48 @@ public class ReviewProgressService {
         int required = routingDecisionService.findEffectiveMinApprovals(query.id())
                 .orElseGet(plan::minApprovalsRequired);
         // The shared definition of "current stage" — the one the review service authorizes against.
-        int currentStage = ReviewStages.current(plan, snapshots(query), required);
-        var stages = plan.approvers().stream()
-                .map(ApproverRule::stage).distinct().sorted()
-                .map(stage -> stageProgress(plan, query, stage, currentStage, required))
+        var decisions = snapshots(query);
+        int currentStage = ReviewStages.current(plan, decisions, required);
+        var stages = stagesOf(plan).stream()
+                .map(stage -> stageProgress(plan, query, decisions, stage, currentStage, required))
                 .toList();
         return Optional.of(new ReviewProgress(currentStage, required, stages));
     }
 
-    private StageProgress stageProgress(ReviewPlanSnapshot plan, QueryDetailView query, int stage,
+    /**
+     * The compact progress of one review-queue row (#1363), from inputs the queue has already
+     * batch-loaded: no lookup happens here. Uses the same current stage and the same approval
+     * count as {@link #forQuery}, so a row and its detail page cannot disagree.
+     *
+     * @param required the effective minimum — the routing override when there is one, else the
+     *                 plan's value
+     */
+    static Optional<QueueProgress> forQueue(ReviewPlanSnapshot plan,
+                                            List<ReviewDecisionSnapshot> decisions, int required) {
+        if (plan == null || plan.approvers() == null || plan.approvers().isEmpty()) {
+            return Optional.empty();
+        }
+        int currentStage = ReviewStages.current(plan, decisions, required);
+        var stages = stagesOf(plan);
+        // Ordinal position, as the detail timeline reports it — plan stage numbers may have gaps.
+        int position = Math.max(stages.indexOf(currentStage), 0) + 1;
+        return Optional.of(new QueueProgress(currentStage, position, stages.size(), required,
+                approvalsAt(decisions, currentStage)));
+    }
+
+    /** {@code approvals} are the APPROVED decisions at {@code currentStage}, in decision order. */
+    record QueueProgress(int currentStage, int stagePosition, int totalStages,
+                         int requiredApprovals, List<ReviewDecisionSnapshot> approvals) {
+    }
+
+    private static List<Integer> stagesOf(ReviewPlanSnapshot plan) {
+        return plan.approvers().stream().map(ApproverRule::stage).distinct().sorted().toList();
+    }
+
+    private StageProgress stageProgress(ReviewPlanSnapshot plan, QueryDetailView query,
+                                        List<ReviewDecisionSnapshot> decisions, int stage,
                                         int currentStage, int required) {
-        var granted = approvalsAt(query, stage);
+        var granted = approvalsAt(decisions, stage).size();
         StageState state;
         if (granted >= required) {
             state = StageState.COMPLETED;
@@ -84,10 +116,12 @@ public class ReviewProgressService {
                 .toList();
     }
 
-    private static int approvalsAt(QueryDetailView query, int stage) {
-        return (int) query.reviewDecisions().stream()
+    /** The one definition of "an approval at this stage", shared by the detail and the queue. */
+    private static List<ReviewDecisionSnapshot> approvalsAt(List<ReviewDecisionSnapshot> decisions,
+                                                            int stage) {
+        return decisions.stream()
                 .filter(d -> d.stage() == stage && d.decision() == DecisionType.APPROVED)
-                .count();
+                .toList();
     }
 
     private List<PendingApprover> pendingAt(ReviewPlanSnapshot plan, QueryDetailView query,

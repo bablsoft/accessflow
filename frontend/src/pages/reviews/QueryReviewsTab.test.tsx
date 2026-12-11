@@ -317,6 +317,34 @@ describe('QueryReviewsTab — reject modal flow (AF-269)', () => {
     expect(screen.queryByTestId('approval-prediction-badge')).toBeNull();
   });
 
+  it('shows approval progress and who approved on the row (#1363)', async () => {
+    const page = pendingPage();
+    page.content[0]!.review_progress = {
+      current_stage: 1,
+      stage_position: 1,
+      total_stages: 1,
+      required_approvals: 2,
+      approvals_granted: 1,
+      approvers: [{ id: 'u-ann', email: 'ann@example.com', display_name: 'Ann' }],
+    };
+    listPendingReviewsMock.mockResolvedValue(page);
+
+    render(wrap(<QueryReviewsTab />));
+
+    expect(await screen.findByText('1 of 2 approvals')).toBeInTheDocument();
+    expect(screen.getByTestId('review-progress-approvers')).toHaveTextContent('Approved by Ann');
+    expect(screen.getAllByText('Approvals').length).toBeGreaterThan(0);
+  });
+
+  it('leaves the progress column blank for a row without progress (#1363)', async () => {
+    listPendingReviewsMock.mockResolvedValue(pendingPage());
+
+    render(wrap(<QueryReviewsTab />));
+
+    await screen.findAllByText('Approvals');
+    expect(screen.queryByTestId('review-progress')).toBeNull();
+  });
+
   it('tags a row the caller can only review through a delegation (#622)', async () => {
     const page = pendingPage();
     page.content[0]!.delegated_for = { id: 'delegator-1' };

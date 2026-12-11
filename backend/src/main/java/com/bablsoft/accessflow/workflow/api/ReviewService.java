@@ -84,7 +84,28 @@ public interface ReviewService {
              */
             int sqlReviewBlockingCount,
             /** The human an API-key submitter acted for (#874); null for a human submission. */
-            UUID onBehalfOfUserId) {
+            UUID onBehalfOfUserId,
+            /**
+             * Approvals collected at the current stage and who gave them (#1363); null when the
+             * datasource's plan has no approver rules. Display data only.
+             */
+            ReviewProgressSummary reviewProgress) {
+
+        /** Convenience constructor for callers that predate queue review progress (#1363). */
+        public PendingReview(UUID queryRequestId, UUID datasourceId, String datasourceName,
+                             UUID submittedByUserId, String submittedByEmail, String sqlText,
+                             QueryType queryType, String justification, UUID aiAnalysisId,
+                             RiskLevel aiRiskLevel, Integer aiRiskScore, String aiSummary,
+                             Double approvalProbability, int currentStage, Instant createdAt,
+                             UUID delegatedForUserId, String delegatedForEmail,
+                             String delegatedForDisplayName, int sqlReviewBlockingCount,
+                             UUID onBehalfOfUserId) {
+            this(queryRequestId, datasourceId, datasourceName, submittedByUserId, submittedByEmail,
+                    sqlText, queryType, justification, aiAnalysisId, aiRiskLevel, aiRiskScore,
+                    aiSummary, approvalProbability, currentStage, createdAt, delegatedForUserId,
+                    delegatedForEmail, delegatedForDisplayName, sqlReviewBlockingCount,
+                    onBehalfOfUserId, null);
+        }
 
         /** Convenience constructor for callers that predate on-behalf-of attribution (#874). */
         public PendingReview(UUID queryRequestId, UUID datasourceId, String datasourceName,
@@ -97,7 +118,8 @@ public interface ReviewService {
             this(queryRequestId, datasourceId, datasourceName, submittedByUserId, submittedByEmail,
                     sqlText, queryType, justification, aiAnalysisId, aiRiskLevel, aiRiskScore,
                     aiSummary, approvalProbability, currentStage, createdAt, delegatedForUserId,
-                    delegatedForEmail, delegatedForDisplayName, sqlReviewBlockingCount, null);
+                    delegatedForEmail, delegatedForDisplayName, sqlReviewBlockingCount,
+                    null);
         }
 
         /** Convenience constructor for callers that predate reviewer delegation. */
@@ -124,6 +146,27 @@ public interface ReviewService {
                     aiSummary, approvalProbability, currentStage, createdAt, delegatedForUserId,
                     delegatedForEmail, delegatedForDisplayName, 0);
         }
+    }
+
+    /**
+     * Where a queued query stands at its current review stage (#1363): {@code approvalsGranted} of
+     * {@code requiredApprovals}, on plan stage {@code currentStage} — the {@code stagePosition}-th
+     * of the plan's {@code totalStages} stages, since stage numbers may have gaps.
+     * {@code approvers} are the reviewers behind the granted approvals, in decision order;
+     * one whose account can no longer be resolved is counted but not listed, and an unresolvable
+     * delegator leaves the approver listed without {@code onBehalfOf}.
+     */
+    record ReviewProgressSummary(int currentStage, int stagePosition, int totalStages,
+                                 int requiredApprovals, int approvalsGranted,
+                                 List<ApproverRef> approvers) {
+    }
+
+    /**
+     * A reviewer who approved. {@code roleName} is the user's current role; {@code onBehalfOf} is
+     * the delegator whose authority was borrowed (#622), null for an approval in their own right.
+     */
+    record ApproverRef(UUID id, String email, String displayName, String roleName,
+                       ApproverRef onBehalfOf) {
     }
 
     record DecisionOutcome(UUID decisionId, DecisionType decision, QueryStatus resultingStatus,

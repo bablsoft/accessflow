@@ -13,6 +13,7 @@ import { Pill } from '@/components/common/Pill';
 import { Avatar } from '@/components/common/Avatar';
 import { ApprovalPredictionBadge } from '@/components/review/ApprovalPredictionBadge';
 import { RejectModal } from '@/components/review/RejectModal';
+import { ReviewProgressCell } from '@/components/review/ReviewProgressCell';
 import { BulkDecisionModal } from '@/components/review/BulkDecisionModal';
 import {
   QueryReviewPreview,
@@ -256,6 +257,13 @@ export function QueryReviewsTab() {
           ) : (
             <ApprovalPredictionBadge probability={item.approval_probability} size="sm" />
           ),
+      },
+      {
+        title: t('reviews.col_progress'),
+        key: 'progress',
+        render: (_: unknown, item: PendingReviewItem) => (
+          <ReviewProgressCell progress={item.review_progress} />
+        ),
       },
       {
         title: t('reviews.col_datasource'),

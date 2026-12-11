@@ -1092,7 +1092,28 @@ export interface PendingReviewItem {
    */
   sql_review_blocking_count?: number;
   current_stage: number;
+  /**
+   * Approvals collected at the current stage and who gave them (#1363). Omitted when the
+   * datasource's plan has no approver rules.
+   */
+  review_progress?: PendingReviewProgress | null;
   created_at: string;
+}
+
+/** A reviewer who approved a queued query; `on_behalf_of` names the delegator of a delegated approval. */
+export interface QueueApprover extends ReviewerRef {
+  on_behalf_of?: ReviewerRef | null;
+}
+
+/** Approval progress of one review-queue row at its current stage (#1363). Display data only. */
+export interface PendingReviewProgress {
+  current_stage: number;
+  /** 1-based position of the current stage among the plan's stages — stage numbers may have gaps. */
+  stage_position: number;
+  total_stages: number;
+  required_approvals: number;
+  approvals_granted: number;
+  approvers: QueueApprover[];
 }
 
 export interface PendingReviewsPage {

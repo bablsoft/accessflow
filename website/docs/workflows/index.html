@@ -542,7 +542,10 @@
             Reviewers land on <code>/reviews</code> — one review queue with a tab per kind of
             request they may decide (queries, API requests, deployments, rollbacks), each tab
             showing its pending count. On the <strong>Queries</strong> tab each row shows the
-            query id, classification, AI risk, datasource, submitter, and elapsed time. Two
+            query id, classification, AI risk, datasource, submitter, and elapsed time, along
+            with how far the review has got — a count such as <em>1 of 2 approvals</em>, the
+            stage on a multi-stage plan, and the names of the reviewers who have already
+            approved. Two
             views scope the list: <em>Assigned to you</em> and <em>All pending</em> (visible to
             anyone the plan grants approver eligibility).
           </p>

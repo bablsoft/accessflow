@@ -1,7 +1,9 @@
 package com.bablsoft.accessflow.core.api;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -86,6 +88,13 @@ public interface QueryRequestStateService {
                                                 UUID delegationId);
 
     List<ReviewDecisionSnapshot> listDecisions(UUID queryRequestId);
+
+    /**
+     * The decisions of several queries in one read, keyed by query id and ordered by decision time
+     * within each (#1363). A query with no decision has no entry.
+     */
+    Map<UUID, List<ReviewDecisionSnapshot>> listDecisionsByQueryIds(
+            Collection<UUID> queryRequestIds);
 
     /**
      * Atomically records the outcome of executing an {@code APPROVED} query: transitions to

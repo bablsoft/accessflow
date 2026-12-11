@@ -2,10 +2,13 @@ package com.bablsoft.accessflow.workflow.internal.web;
 
 import com.bablsoft.accessflow.core.api.QueryType;
 import com.bablsoft.accessflow.core.api.RiskLevel;
+import com.bablsoft.accessflow.workflow.api.ReviewService.ApproverRef;
 import com.bablsoft.accessflow.workflow.api.ReviewService.PendingReview;
+import com.bablsoft.accessflow.workflow.api.ReviewService.ReviewProgressSummary;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -93,5 +96,44 @@ class PendingReviewItemTest {
 
         assertThat(item.sqlReviewBlockingCount()).isEqualTo(3);
         assertThat(item.delegatedFor()).isNull();
+    }
+
+    @Test
+    void fromMapsReviewProgressAndItsApprovers() {
+        var annId = UUID.randomUUID();
+        var oluId = UUID.randomUUID();
+        var progress = new ReviewProgressSummary(4, 2, 3, 2, 1, List.of(
+                new ApproverRef(annId, "ann@example.com", "Ann", "REVIEWER",
+                        new ApproverRef(oluId, "olu@example.com", "Olu", "ADMIN", null))));
+        var pending = new PendingReview(
+                UUID.randomUUID(), UUID.randomUUID(), "Production",
+                UUID.randomUUID(), "alice@example.com",
+                "SELECT 1", QueryType.SELECT, null,
+                null, null, null, null,
+                null, 2, Instant.parse("2025-01-15T10:00:00Z"),
+                null, null, null, 0, null, progress);
+
+        var item = PendingReviewItem.from(pending).reviewProgress();
+
+        assertThat(item.currentStage()).isEqualTo(4);
+        assertThat(item.stagePosition()).isEqualTo(2);
+        assertThat(item.totalStages()).isEqualTo(3);
+        assertThat(item.requiredApprovals()).isEqualTo(2);
+        assertThat(item.approvalsGranted()).isEqualTo(1);
+        assertThat(item.approvers()).containsExactly(new PendingReviewItem.ApproverItem(annId,
+                "ann@example.com", "Ann", "REVIEWER", new PendingReviewItem.ApproverItem(oluId,
+                "olu@example.com", "Olu", "ADMIN", null)));
+    }
+
+    @Test
+    void fromLeavesReviewProgressNullWhenThereIsNone() {
+        var pending = new PendingReview(
+                UUID.randomUUID(), UUID.randomUUID(), "Staging",
+                UUID.randomUUID(), "bob@example.com",
+                "SELECT 1", QueryType.SELECT, null,
+                null, null, null, null,
+                null, 1, Instant.parse("2025-01-15T10:00:00Z"));
+
+        assertThat(PendingReviewItem.from(pending).reviewProgress()).isNull();
     }
 }

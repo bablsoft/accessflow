@@ -952,6 +952,8 @@
     "col_type": "Տեսակ",
     "col_risk": "Ռիսկ",
     "col_approval_likelihood": "Հաստ. հավանականություն",
+    "col_progress": "Հաստատումներ",
+    "progress_approved_by": "Հաստատել է՝ {{names}}",
     "col_datasource": "Տվյալների աղբյուր",
     "col_submitter": "Ներկայացնող",
     "col_created": "Ստեղծվել է",
