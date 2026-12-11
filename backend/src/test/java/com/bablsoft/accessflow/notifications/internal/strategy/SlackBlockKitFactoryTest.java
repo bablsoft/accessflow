@@ -437,6 +437,11 @@ class SlackBlockKitFactoryTest {
 
         assertThat(escalated.getText().getText()).contains("Review Escalated");
         assertThat(nudge.getText().getText()).contains("Reminder");
+        // #1365
+        var advanced = (HeaderBlock) factory
+                .buildEventPayload(ctxWith(NotificationEventType.REVIEW_STAGE_ADVANCED), null)
+                .getBlocks().get(0);
+        assertThat(advanced.getText().getText()).contains("Your Turn");
         assertThat(escalated.getText().getText()).isNotEqualTo(nudge.getText().getText());
     }
 }

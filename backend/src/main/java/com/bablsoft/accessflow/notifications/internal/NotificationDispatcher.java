@@ -73,6 +73,18 @@ class NotificationDispatcher {
         deliver(eventType, contextOpt.get());
     }
 
+    /** Dispatch a completed review stage (#1365) to the next stage's approvers, through the review
+     *  plan's channels like the submission-time review request. */
+    void dispatchStageAdvanced(UUID queryRequestId, int completedStage) {
+        var contextOpt = contextBuilder.buildStageAdvanced(queryRequestId, completedStage);
+        if (contextOpt.isEmpty()) {
+            log.debug("Skipping REVIEW_STAGE_ADVANCED for query {} (unknown or no longer pending)",
+                    queryRequestId);
+            return;
+        }
+        deliver(NotificationEventType.REVIEW_STAGE_ADVANCED, contextOpt.get());
+    }
+
     /** Dispatch a completed recurring occurrence (#627) to the submitter, with the execution
      *  outcome riding on the context so the email strategy can attach the results CSV. Routed
      *  through the review plan's channels like every other submitter-targeted event. */

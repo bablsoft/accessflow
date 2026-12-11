@@ -79,6 +79,9 @@ class TelegramMessageFactoryTest {
         var escalated = factory.buildEventBody(
                 ctx(NotificationEventType.REVIEW_ESCALATED, null), "-100");
         var nudge = factory.buildEventBody(ctx(NotificationEventType.REVIEW_NUDGE, null), "-100");
+        // #1365
+        assertThat(factory.buildEventBody(
+                ctx(NotificationEventType.REVIEW_STAGE_ADVANCED, null), "-100")).contains("Your Turn");
 
         assertThat(escalated).contains("Review Escalated");
         assertThat(escalated).doesNotContain("Query Escalated for Review");

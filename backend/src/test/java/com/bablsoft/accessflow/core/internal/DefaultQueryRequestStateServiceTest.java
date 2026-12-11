@@ -1,5 +1,6 @@
 package com.bablsoft.accessflow.core.internal;
 
+import com.bablsoft.accessflow.core.events.QueryReviewStageAdvancedEvent;
 import com.bablsoft.accessflow.core.api.DecisionType;
 import com.bablsoft.accessflow.core.api.IllegalQueryStatusTransitionException;
 import com.bablsoft.accessflow.core.api.QueryRequestNotFoundException;
@@ -580,5 +581,86 @@ class DefaultQueryRequestStateServiceTest {
         decision.setStage(stage);
         decision.setDecidedAt(java.time.Instant.now());
         return decision;
+    }
+
+    // ----------------------------------------------------------- #1365 stage hand-over event
+
+    @Test
+    void recordApprovalAndAdvanceAnnouncesTheStageItCompleted() {
+        query.setStatus(QueryStatus.PENDING_REVIEW);
+        when(queryRequestRepository.findByIdForUpdate(queryId)).thenReturn(Optional.of(query));
+        when(reviewDecisionRepository.findAllByQueryRequest_IdAndStage(queryId, 1))
+                .thenReturn(List.of())
+                .thenReturn(List.of(approvedAt(1)));
+        when(userRepository.findById(reviewerId)).thenReturn(Optional.of(reviewer));
+        when(reviewDecisionRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        service.recordApprovalAndAdvance(new RecordApprovalCommand(
+                queryId, reviewerId, 1, 1, false, "ok"));
+
+        verify(eventPublisher).publishEvent(new QueryReviewStageAdvancedEvent(queryId, 1));
+    }
+
+    @Test
+    void recordApprovalAndAdvanceStaysSilentWhileTheStageIsStillOpen() {
+        query.setStatus(QueryStatus.PENDING_REVIEW);
+        when(queryRequestRepository.findByIdForUpdate(queryId)).thenReturn(Optional.of(query));
+        when(reviewDecisionRepository.findAllByQueryRequest_IdAndStage(queryId, 1))
+                .thenReturn(List.of())
+                .thenReturn(List.of(approvedAt(1)));
+        when(userRepository.findById(reviewerId)).thenReturn(Optional.of(reviewer));
+        when(reviewDecisionRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        service.recordApprovalAndAdvance(new RecordApprovalCommand(
+                queryId, reviewerId, 1, 2, false, "ok"));
+
+        verify(eventPublisher, never()).publishEvent(any(QueryReviewStageAdvancedEvent.class));
+    }
+
+    @Test
+    void recordApprovalAndAdvanceDoesNotAnnounceAStageOnTheFinalApproval() {
+        query.setStatus(QueryStatus.PENDING_REVIEW);
+        when(queryRequestRepository.findByIdForUpdate(queryId)).thenReturn(Optional.of(query));
+        when(reviewDecisionRepository.findAllByQueryRequest_IdAndStage(queryId, 2))
+                .thenReturn(List.of())
+                .thenReturn(List.of(approvedAt(2)));
+        when(userRepository.findById(reviewerId)).thenReturn(Optional.of(reviewer));
+        when(reviewDecisionRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        service.recordApprovalAndAdvance(new RecordApprovalCommand(
+                queryId, reviewerId, 2, 1, true, "ok"));
+
+        verify(eventPublisher, never()).publishEvent(any(QueryReviewStageAdvancedEvent.class));
+    }
+
+    @Test
+    void recordApprovalReplayDoesNotAnnounceTheStageAgain() {
+        query.setStatus(QueryStatus.PENDING_REVIEW);
+        when(queryRequestRepository.findByIdForUpdate(queryId)).thenReturn(Optional.of(query));
+        when(reviewDecisionRepository.findAllByQueryRequest_IdAndStage(queryId, 1))
+                .thenReturn(List.of(approvedAt(1)));
+
+        var result = service.recordApprovalAndAdvance(new RecordApprovalCommand(
+                queryId, reviewerId, 1, 1, false, "ok"));
+
+        assertThat(result.wasIdempotentReplay()).isTrue();
+        verify(eventPublisher, never()).publishEvent(any(QueryReviewStageAdvancedEvent.class));
+    }
+
+    @Test
+    void recordApprovalBeyondTheThresholdDoesNotAnnounceTheStageTwice() {
+        // Two reviewers racing on a min=1 stage both record at it; only the first fills it.
+        query.setStatus(QueryStatus.PENDING_REVIEW);
+        when(queryRequestRepository.findByIdForUpdate(queryId)).thenReturn(Optional.of(query));
+        when(reviewDecisionRepository.findAllByQueryRequest_IdAndStage(queryId, 1))
+                .thenReturn(List.of())
+                .thenReturn(List.of(approvedAt(1), approvedAt(1)));
+        when(userRepository.findById(reviewerId)).thenReturn(Optional.of(reviewer));
+        when(reviewDecisionRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        service.recordApprovalAndAdvance(new RecordApprovalCommand(
+                queryId, reviewerId, 1, 1, false, "ok"));
+
+        verify(eventPublisher, never()).publishEvent(any(QueryReviewStageAdvancedEvent.class));
     }
 }

@@ -1963,9 +1963,24 @@ matching the existing `notifications → ai/workflow` direction — so no cycle.
 
 ### Multi-Stage Approval
 
-`review_plan_approvers` rows have a `stage` integer. Stage 1 approvers must all approve before stage 2 notifications are sent. The workflow service tracks current stage and advances automatically.
+`review_plan_approvers` rows have a `stage` integer. A stage's approvers are told it is their turn only once the stage before it has collected its approvals. The workflow service tracks current stage and advances automatically.
 
 `review_plan.min_approvals_required` is **per stage**: each stage must collect that many `APPROVED` decisions before the next stage's approvers become current. Current-stage computation is decision-derived: `min(stage : count(APPROVED at stage) < min_approvals_required)`, scoped to the plan's approver rules.
+
+**Stage hand-over (#1365).** The approval that fills a non-final stage leaves the query in `PENDING_REVIEW`, so no status event marks it. `DefaultQueryRequestStateService.recordApprovalAndAdvance` therefore publishes `core.events.QueryReviewStageAdvancedEvent(queryRequestId, completedStage)` under the row lock, in the transaction that recorded the decision — exactly once per stage (`count == min_approvals_required`, never on an idempotent replay, never on the final approval). Three listeners consume it, all after commit and all best-effort:
+
+- `NotificationListener` → `REVIEW_STAGE_ADVANCED` through the plan's channels and the in-app inbox ([08-notifications.md](08-notifications.md)).
+- `WebPushNotificationListener` → the same one-tap review-request push the first stage got.
+- `RealtimeEventDispatcher` → `review.new_request` to the next stage's reviewers.
+
+The event carries the stage that **completed**, and consumers take the next stage to be the lowest plan stage above it. They do not recompute the current stage: `notifications` only knows the plan's own `min_approvals_required`, and a routing policy that raised the minimum would make it disagree with `DefaultReviewService` about which stage is current.
+
+Who is told (`NotificationContextBuilder.reviewersForNextStage`, shared by the notification and the web push) — the next stage's active approvers, minus:
+
+- the submitter, and the human a service account submitted for (neither may ever decide);
+- anyone who already has a decision row **at that next stage**, as reviewer or as the delegator a delegate voted for. Delivery is asynchronous, so a fast approver may have voted before it runs.
+
+A reviewer the plan names at two stages **is** told again: an earlier-stage vote does not count at the next one, so the request really is waiting on them. The `review.new_request` push applies the first exclusion only — it is a refetch trigger, and the review queue itself decides who may act. A request that left `PENDING_REVIEW` before delivery (a rejection racing the hand-over) notifies nobody. As with every other query notification, a #622 delegate is not named by the plan and is not notified, datasource reviewer scope is not applied to the recipient list, and the plan's chat channels receive the message even when no individual recipient remains; none of this affects who may decide.
 
 ### Implementation: AI-completion → review transition
 
@@ -4467,7 +4482,7 @@ advisory-only guarantee enforceable rather than merely stated:
 - `RealtimeEventDispatcher` consumes `ApprovalPredictionCompletedEvent` and pushes
   `query.prediction_complete`. It is the mirror image of the submitter-only
   `query.estimate_complete`: it fans out via `eligibleReviewersForLowestStage` — the review plan's
-  **first-stage** approvers, the same set `review.new_request` targets — and to nobody else. That
+  **first-stage** approvers, the set `review.new_request` targets at submission — and to nobody else. That
   helper already excludes the submitter, which is exactly right here, because `QueryReadController`
   withholds the prediction block from the submitter (see the visibility rule below); pushing them a
   refetch trigger would only make them refetch nothing. The payload is a refetch trigger, not data:
@@ -4818,7 +4833,7 @@ Browsers cannot set a custom `Authorization` header on a WebSocket upgrade, so t
 | `ai.analysis_complete`  | `AiAnalysisCompletedEvent` (in `core/events/`)            | submitter            |
 | `query.estimate_complete` | `QueryEstimateCompletedEvent` / `QueryEstimateFailedEvent` (in `core/events/`, AF-624) | submitter          |
 | `query.prediction_complete` | `ApprovalPredictionCompletedEvent` (in `core/events/`, AF-645) | first-stage approvers (never the submitter) |
-| `review.new_request`    | `QueryReadyForReviewEvent` (in `core/events/`)            | eligible reviewers   |
+| `review.new_request`    | `QueryReadyForReviewEvent`; `QueryReviewStageAdvancedEvent` (both in `core/events/`, the latter #1365) | lowest-stage reviewers at submission; the next stage's reviewers when a stage completes |
 | `review.decision_made`  | `ReviewDecisionMadeEvent` (in `workflow/events/`)         | submitter (full payload) + every active reviewer the plan names, at any stage (`query_id` + `decision` only — #1312) |
 | `notification.created`  | `UserNotificationCreatedEvent` (in `notifications/events/`) | the recipient user |
 | `request_group.status_changed` | `RequestGroupStatusChangedEvent` (in `requestgroups/events/`) | submitter; reviewers on ready-for-review |
@@ -4828,7 +4843,7 @@ Browsers cannot set a custom `Authorization` header on a WebSocket upgrade, so t
 
 `ReviewDecisionMadeEvent` fires from `DefaultReviewService.approve/reject/requestChanges` on every non-replay decision (the existing `QueryApprovedEvent`/`QueryRejectedEvent` pair is unchanged and still consumed by audit/notifications — they signal terminal state, not every review touch).
 
-`review.decision_made` reaches the submitter and every active reviewer the query's review plan names at any stage — user rules and role members alike (#1312). All stages, not only the current one, because an approval that completes a stage publishes no event of its own: this push is what refreshes the next stage's reviewers. Those reviewers get only `query_id` and `decision` — a refetch trigger — while the deciding reviewer's email and comment go to the submitter alone: a plan rule does not imply `QUERY_VIEW_ALL` or datasource scope, so the push must not carry what `GET /queries/{id}` would refuse. A delegate acting under an out-of-office delegation (#622) is not named by the plan and is not pushed; their page refreshes on their own action or reload. The detail page then re-reads `GET /queries/{id}`, whose `review_progress` block is built by `workflow/internal/ReviewProgressService` — approvals per stage against the effective minimum (routing override, else the plan's), plus the approver rules still waiting, reported at rule level (a role is never expanded into its members). It is display data only; `DefaultReviewService` remains the sole authority on who may decide.
+`review.decision_made` reaches the submitter and every active reviewer the query's review plan names at any stage — user rules and role members alike (#1312). All stages, not only the current one, so an open detail page shows each approval as it lands whichever stage it belongs to. (The next stage's reviewers additionally get `review.new_request` and a `REVIEW_STAGE_ADVANCED` notification when a stage completes — #1365.) Those reviewers get only `query_id` and `decision` — a refetch trigger — while the deciding reviewer's email and comment go to the submitter alone: a plan rule does not imply `QUERY_VIEW_ALL` or datasource scope, so the push must not carry what `GET /queries/{id}` would refuse. A delegate acting under an out-of-office delegation (#622) is not named by the plan and is not pushed; their page refreshes on their own action or reload. The detail page then re-reads `GET /queries/{id}`, whose `review_progress` block is built by `workflow/internal/ReviewProgressService` — approvals per stage against the effective minimum (routing override, else the plan's), plus the approver rules still waiting, reported at rule level (a role is never expanded into its members). It is display data only; `DefaultReviewService` remains the sole authority on who may decide.
 
 API requests have a counterpart, `apigov.internal.ApiReviewProgressService` (#1360), feeding `review_progress` on `GET /api-requests/{id}` — single-stage, and with no realtime push. See [docs/17-api-governance.md](17-api-governance.md) §4.
 

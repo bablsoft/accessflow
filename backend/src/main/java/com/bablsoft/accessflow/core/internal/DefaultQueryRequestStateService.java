@@ -13,6 +13,7 @@ import com.bablsoft.accessflow.core.api.RecordExecutionCommand;
 import com.bablsoft.accessflow.core.api.ReviewDecisionSnapshot;
 import com.bablsoft.accessflow.core.events.QueryReviewEscalatedEvent;
 import com.bablsoft.accessflow.core.events.QueryReviewNudgedEvent;
+import com.bablsoft.accessflow.core.events.QueryReviewStageAdvancedEvent;
 import com.bablsoft.accessflow.core.events.QueryStatusChangedEvent;
 import com.bablsoft.accessflow.core.events.QueryTimedOutEvent;
 import com.bablsoft.accessflow.core.internal.persistence.entity.QueryRequestEntity;
@@ -118,6 +119,12 @@ class DefaultQueryRequestStateService implements QueryRequestStateService {
             queryRequestRepository.save(entity);
             publishStatusChanged(entity, previous, QueryStatus.APPROVED);
             return new RecordDecisionResult(inserted.getId(), QueryStatus.APPROVED, false);
+        }
+        // Exactly the approval that fills the stage, so a stage hands over once. Published under
+        // the row lock, in the transaction that recorded the decision.
+        if (stageApproved == command.minApprovalsRequired() && !command.isLastStage()) {
+            eventPublisher.publishEvent(new QueryReviewStageAdvancedEvent(
+                    command.queryRequestId(), command.stage()));
         }
         return new RecordDecisionResult(inserted.getId(), QueryStatus.PENDING_REVIEW, false);
     }
