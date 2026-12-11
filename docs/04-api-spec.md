@@ -1772,7 +1772,7 @@ Synchronous.
 | `GET` | `/queries/{id}` | Get full query request details including AI analysis |
 | `POST` | `/queries/{id}/cancel` | Cancel a pending query (submitter only, while `PENDING_AI`, `PENDING_REVIEW`, or `APPROVED` with `scheduled_for` set). For a recurring series (#627, `recurrence_rule` set) the `APPROVED` parent may additionally be cancelled by any holder of `QUERY_REVIEW` in the organization |
 | `GET` | `/queries/{id}/occurrences` | List the executed occurrences of a recurring query series (#627), newest first, paginated |
-| `POST` | `/queries/{id}/execute` | Manually trigger execution of an approved query |
+| `POST` | `/queries/{id}/execute` | Manually trigger execution of an approved query. `409 QUERY_NOT_EXECUTABLE` when the query is not `APPROVED` (carries `currentStatus`); `409 QUERY_EXECUTION_IN_PROGRESS` when another call is executing it right now — the statement runs once, so do not retry, read the query's status instead |
 | `POST` | `/queries/{id}/replay` | Replay an executed query's immutable snapshot against a test datasource (`?targetDatasourceId=`), re-entering the full review workflow (AF-449) |
 | `GET` | `/queries/{id}/results` | Stream paginated query results (SELECT only) |
 | `GET` | `/queries/{id}/results/export` | Download the persisted result set as a signed, watermark-governed CSV or PDF file (#626) |
