@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import {
   acceptInvitationViaApi,
   apiBase,
@@ -19,6 +19,7 @@ import {
   deleteApiConnectorViaApi,
   type CreatedApiConnector,
 } from '../helpers/apiConnectors';
+import { approveGroupViaApi, waitForGroupStatus } from '../helpers/requestGroups';
 import { activeTabPanel } from '../helpers/ui';
 import { login } from '../helpers/login';
 
@@ -109,53 +110,6 @@ async function addQueryStep(page: Page, ds: CreatedDatasource, sql: string): Pro
   await editDrawer(page).locator('.cm-content').first().waitFor();
   await typeInDrawerEditor(page, sql);
   await closeDrawer(page);
-}
-
-// Approve the group through a reviewer token that is NOT the submitter (self-approval is blocked).
-async function approveGroupViaApi(
-  request: APIRequestContext,
-  reviewerToken: string,
-  groupId: string,
-): Promise<void> {
-  const res = await request.post(`${apiBase()}/api/v1/request-groups/${groupId}/approve`, {
-    headers: { Authorization: `Bearer ${reviewerToken}` },
-    data: { comment: 'e2e approve' },
-  });
-  if (!res.ok()) {
-    throw new Error(`Approve group failed: ${res.status()} ${await res.text()}`);
-  }
-}
-
-async function getGroupViaApi(
-  request: APIRequestContext,
-  token: string,
-  groupId: string,
-): Promise<{ status: string }> {
-  const res = await request.get(`${apiBase()}/api/v1/request-groups/${groupId}`, {
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  if (!res.ok()) {
-    throw new Error(`Get group failed: ${res.status()} ${await res.text()}`);
-  }
-  return (await res.json()) as { status: string };
-}
-
-async function waitForGroupStatus(
-  request: APIRequestContext,
-  token: string,
-  groupId: string,
-  expected: string,
-  timeoutMs = 20_000,
-): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  let last = '';
-  while (Date.now() < deadline) {
-    const body = await getGroupViaApi(request, token, groupId);
-    last = body.status;
-    if (body.status === expected) return;
-    await new Promise((r) => setTimeout(r, 250));
-  }
-  throw new Error(`Group ${groupId} did not reach ${expected} within ${timeoutMs}ms (last: ${last})`);
 }
 
 test.describe('request groups (AF-501)', () => {

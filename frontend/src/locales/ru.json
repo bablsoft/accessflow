@@ -952,6 +952,8 @@
     "col_type": "Тип",
     "col_risk": "Риск",
     "col_approval_likelihood": "Вероятн. одобрения",
+    "col_progress": "Одобрения",
+    "progress_approved_by": "Одобрили: {{names}}",
     "col_datasource": "Источник данных",
     "col_submitter": "Отправитель",
     "col_created": "Создано",

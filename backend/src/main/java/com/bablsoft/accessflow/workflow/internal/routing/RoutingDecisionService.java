@@ -11,9 +11,12 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Collection;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * Records the {@code routing_decision} for a matched query and drives the corresponding state
@@ -84,6 +87,22 @@ public class RoutingDecisionService {
         return routingDecisionRepository.findByQueryRequestId(queryRequestId)
                 .map(RoutingDecisionEntity::getEffectiveMinApprovals)
                 .filter(Objects::nonNull);
+    }
+
+    /**
+     * The routing overrides of several queries in one read (#1363). A query without an override —
+     * no routing decision, or one that set no minimum — has no entry.
+     */
+    @Transactional(readOnly = true)
+    public Map<UUID, Integer> findEffectiveMinApprovals(Collection<UUID> queryRequestIds) {
+        if (queryRequestIds == null || queryRequestIds.isEmpty()) {
+            return Map.of();
+        }
+        return routingDecisionRepository.findByQueryRequestIdIn(queryRequestIds).stream()
+                .filter(decision -> decision.getEffectiveMinApprovals() != null)
+                // No merge function: routing_decision.query_request_id is UNIQUE.
+                .collect(Collectors.toMap(RoutingDecisionEntity::getQueryRequestId,
+                        RoutingDecisionEntity::getEffectiveMinApprovals));
     }
 
     @Transactional(readOnly = true)

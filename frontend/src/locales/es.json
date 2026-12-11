@@ -952,6 +952,8 @@
     "col_type": "Tipo",
     "col_risk": "Riesgo",
     "col_approval_likelihood": "Prob. de aprobación",
+    "col_progress": "Aprobaciones",
+    "progress_approved_by": "Aprobado por {{names}}",
     "col_datasource": "Fuente de datos",
     "col_submitter": "Remitente",
     "col_created": "Creada",

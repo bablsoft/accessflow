@@ -14,7 +14,9 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -78,6 +80,19 @@ public class GroupReviewPlanResolver {
         }
         return new GroupReviewResolution(requiresHuman, Math.max(requiredApprovals, requiresHuman ? 1 : 0),
                 Set.copyOf(eligibleUserIds), Set.copyOf(eligibleRoleNames));
+    }
+
+    /**
+     * The distinct review plans of the group's members, in member order — the plans whose approver
+     * rules {@link #resolve} unions. Propagates a plan lookup failure, like {@link #resolve}.
+     */
+    public List<ReviewPlanSnapshot> memberPlans(RequestGroupEntity group,
+                                                List<RequestGroupItemEntity> items) {
+        Map<UUID, ReviewPlanSnapshot> plans = new LinkedHashMap<>();
+        for (RequestGroupItemEntity item : items) {
+            planFor(group, item).ifPresent(plan -> plans.putIfAbsent(plan.id(), plan));
+        }
+        return List.copyOf(plans.values());
     }
 
     private Optional<ReviewPlanSnapshot> planFor(RequestGroupEntity group, RequestGroupItemEntity item) {

@@ -952,6 +952,8 @@
     "col_type": "Type",
     "col_risk": "Risk",
     "col_approval_likelihood": "Approval likelihood",
+    "col_progress": "Approvals",
+    "progress_approved_by": "Approved by {{names}}",
     "col_datasource": "Datasource",
     "col_submitter": "Submitter",
     "col_created": "Created",

@@ -1,5 +1,10 @@
 import type { TimelineApprover } from '@/components/review/ApprovalTimeline';
-import type { ReviewDecisionType, ReviewProgress, ReviewerRef } from '@/types/api';
+import type {
+  PendingReviewProgress,
+  ReviewDecisionType,
+  ReviewProgress,
+  ReviewerRef,
+} from '@/types/api';
 import { reviewDecisionTypeLabel, roleLabel } from '@/utils/enumLabels';
 import { userDisplay } from '@/utils/userDisplay';
 import type { TFunction } from 'i18next';
@@ -67,6 +72,33 @@ export function pendingWho(progress: ReviewProgress | null | undefined, t: Trans
         total: progress.stages.length,
       })
     : t('queries.detail.timeline_approvals_progress', counts);
+}
+
+/**
+ * A review-queue row's progress (#1363), worded exactly as the detail timeline words it:
+ * "1 of 2 approvals", prefixed with the stage position when the plan has several stages.
+ */
+export function queueProgressLabel(progress: PendingReviewProgress, t: Translate): string {
+  const counts = { granted: progress.approvals_granted, required: progress.required_approvals };
+  return progress.total_stages > 1
+    ? t('queries.detail.timeline_stage_progress', {
+        ...counts,
+        stage: progress.stage_position,
+        total: progress.total_stages,
+      })
+    : t('queries.detail.timeline_approvals_progress', counts);
+}
+
+/** Who approved a queue row so far, a delegated approval naming both parties (#622). */
+export function queueApproverNames(progress: PendingReviewProgress, t: Translate): string[] {
+  return progress.approvers.map((approver) => {
+    const actor = userDisplay(approver.display_name, approver.email);
+    if (!approver.on_behalf_of) return actor;
+    return t('queries.detail.timeline_on_behalf_of', {
+      actor,
+      delegator: userDisplay(approver.on_behalf_of.display_name, approver.on_behalf_of.email),
+    });
+  });
 }
 
 /**

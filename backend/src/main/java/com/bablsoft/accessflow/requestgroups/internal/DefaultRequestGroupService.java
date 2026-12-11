@@ -23,8 +23,12 @@ import com.bablsoft.accessflow.core.api.QueryDetailView;
 import com.bablsoft.accessflow.core.api.QueryType;
 import com.bablsoft.accessflow.core.api.SqlParseResult;
 import com.bablsoft.accessflow.core.api.UserQueryService;
+import com.bablsoft.accessflow.core.api.UserView;
 import com.bablsoft.accessflow.proxy.api.QueryParser;
 import com.bablsoft.accessflow.requestgroups.api.CreateRequestGroupCommand;
+import com.bablsoft.accessflow.requestgroups.api.GroupReviewDecisionView;
+import com.bablsoft.accessflow.requestgroups.api.GroupReviewService;
+import com.bablsoft.accessflow.requestgroups.api.GroupReviewerRef;
 import com.bablsoft.accessflow.requestgroups.api.IllegalRequestGroupStateException;
 import com.bablsoft.accessflow.requestgroups.api.RequestGroupItemInput;
 import com.bablsoft.accessflow.requestgroups.api.RequestGroupListFilter;
@@ -39,8 +43,10 @@ import com.bablsoft.accessflow.requestgroups.api.RequestGroupView;
 import com.bablsoft.accessflow.requestgroups.api.SubmitRequestGroupCommand;
 import com.bablsoft.accessflow.requestgroups.api.UpdateRequestGroupCommand;
 import com.bablsoft.accessflow.requestgroups.events.RequestGroupSubmittedEvent;
+import com.bablsoft.accessflow.requestgroups.internal.persistence.entity.GroupReviewDecisionEntity;
 import com.bablsoft.accessflow.requestgroups.internal.persistence.entity.RequestGroupEntity;
 import com.bablsoft.accessflow.requestgroups.internal.persistence.entity.RequestGroupItemEntity;
+import com.bablsoft.accessflow.requestgroups.internal.persistence.repo.GroupReviewDecisionRepository;
 import com.bablsoft.accessflow.requestgroups.internal.persistence.repo.RequestGroupItemRepository;
 import com.bablsoft.accessflow.requestgroups.internal.persistence.repo.RequestGroupRepository;
 import com.bablsoft.accessflow.sqlreview.api.SqlReviewFinding;
@@ -58,6 +64,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.time.Instant;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -73,6 +80,9 @@ public class DefaultRequestGroupService implements RequestGroupService {
 
     private final RequestGroupRepository groupRepository;
     private final RequestGroupItemRepository itemRepository;
+    private final GroupReviewDecisionRepository decisionRepository;
+    private final DefaultGroupReviewService groupReviewService;
+    private final GroupReviewProgressService reviewProgressService;
     private final RequestGroupStateService stateService;
     private final GroupExecutionService executionService;
     private final QueryParser queryParser;
@@ -196,6 +206,19 @@ public class DefaultRequestGroupService implements RequestGroupService {
     @Transactional(readOnly = true)
     public RequestGroupView get(UUID id, UUID organizationId, UUID userId, boolean admin) {
         return assembleView(requireOwned(id, organizationId, userId, admin), true);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public RequestGroupView getDetail(UUID id, GroupReviewService.ReviewerContext caller, boolean admin) {
+        var group = groupRepository.findByIdAndOrganizationId(id, caller.organizationId())
+                .orElseThrow(() -> new RequestGroupNotFoundException(id));
+        if (!admin && !group.getSubmittedBy().equals(caller.userId())
+                && !decisionRepository.existsByRequestGroupIdAndReviewerId(id, caller.userId())
+                && !groupReviewService.canReview(group, caller)) {
+            throw new RequestGroupPermissionException("You do not have access to this group");
+        }
+        return assembleView(group, true, true);
     }
 
     @Override
@@ -432,6 +455,11 @@ public class DefaultRequestGroupService implements RequestGroupService {
     }
 
     private RequestGroupView assembleView(RequestGroupEntity group, boolean includeAnalyses) {
+        return assembleView(group, includeAnalyses, false);
+    }
+
+    private RequestGroupView assembleView(RequestGroupEntity group, boolean includeAnalyses,
+                                          boolean includeReview) {
         var items = itemRepository.findByGroupIdOrderBySequenceOrderAsc(group.getId());
         var submitter = userQueryService.findById(group.getSubmittedBy()).orElse(null);
         Map<UUID, DatasourceRef> datasources = new HashMap<>();
@@ -462,8 +490,40 @@ public class DefaultRequestGroupService implements RequestGroupService {
                         .ifPresent(detail -> analysesByItemId.put(item.getId(), detail));
             }
         }
+        if (!includeReview) {
+            return RequestGroupMapper.toView(group, items, submitter, datasources, connectors,
+                    analysesByItemId, findingsByItemId, objectMapper, includeAnalyses);
+        }
+        var decisions = decisionRepository.findByRequestGroupIdOrderByStageAscDecidedAtAsc(group.getId());
         return RequestGroupMapper.toView(group, items, submitter, datasources, connectors,
-                analysesByItemId, findingsByItemId, objectMapper, includeAnalyses);
+                analysesByItemId, findingsByItemId, objectMapper, includeAnalyses,
+                decisionViews(decisions),
+                reviewProgressService.forGroup(group, items, decisions).orElse(null));
+    }
+
+    /** Decision rows with the reviewer — and any delegator — resolved in one user lookup. */
+    private List<GroupReviewDecisionView> decisionViews(List<GroupReviewDecisionEntity> decisions) {
+        if (decisions.isEmpty()) {
+            return List.of();
+        }
+        Set<UUID> userIds = new HashSet<>();
+        for (GroupReviewDecisionEntity decision : decisions) {
+            userIds.add(decision.getReviewerId());
+            if (decision.getOnBehalfOfUserId() != null) {
+                userIds.add(decision.getOnBehalfOfUserId());
+            }
+        }
+        Map<UUID, GroupReviewerRef> refs = new HashMap<>();
+        for (UserView user : userQueryService.findByIds(userIds)) {
+            refs.put(user.id(), new GroupReviewerRef(user.id(), user.email(), user.displayName(),
+                    user.roleName()));
+        }
+        return decisions.stream()
+                .map(d -> new GroupReviewDecisionView(d.getId(), d.getReviewerId(),
+                        refs.get(d.getReviewerId()),
+                        d.getOnBehalfOfUserId() == null ? null : refs.get(d.getOnBehalfOfUserId()),
+                        d.getDecision(), d.getComment(), d.getStage(), d.getDecidedAt()))
+                .toList();
     }
 
     private void audit(AuditAction action, RequestGroupEntity group, UUID actorId,

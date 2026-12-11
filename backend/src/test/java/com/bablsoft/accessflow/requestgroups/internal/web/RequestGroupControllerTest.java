@@ -1,5 +1,11 @@
 package com.bablsoft.accessflow.requestgroups.internal.web;
 
+import static org.mockito.ArgumentMatchers.eq;
+import com.bablsoft.accessflow.requestgroups.api.GroupReviewerRef;
+import com.bablsoft.accessflow.requestgroups.api.GroupReviewService;
+import com.bablsoft.accessflow.requestgroups.api.GroupReviewProgressView;
+import com.bablsoft.accessflow.requestgroups.api.GroupReviewDecisionView;
+import com.bablsoft.accessflow.core.api.DecisionType;
 import com.bablsoft.accessflow.serviceaccounts.api.OnBehalfOfPrincipalService;
 import com.bablsoft.accessflow.apigov.api.ApiFormField;
 import com.bablsoft.accessflow.audit.api.RequestAuditContext;
@@ -140,8 +146,15 @@ class RequestGroupControllerTest {
 
     @Test
     void getDelegates() {
-        when(service.get(groupId, orgId, userId, false)).thenReturn(view(RequestGroupStatus.PENDING_REVIEW));
+        var callerCaptor = org.mockito.ArgumentCaptor.forClass(GroupReviewService.ReviewerContext.class);
+        when(service.getDetail(eq(groupId), callerCaptor.capture(), eq(false)))
+                .thenReturn(view(RequestGroupStatus.PENDING_REVIEW));
         var resp = controller.get(groupId, auth(UserRoleType.ANALYST));
+        assertThat(callerCaptor.getValue().userId()).isEqualTo(userId);
+        assertThat(callerCaptor.getValue().organizationId()).isEqualTo(orgId);
+        assertThat(callerCaptor.getValue().roleName()).isEqualTo("ANALYST");
+        assertThat(resp.decisions()).isEmpty();
+        assertThat(resp.reviewProgress()).isNull();
         assertThat(resp.status()).isEqualTo(RequestGroupStatus.PENDING_REVIEW);
         var analysis = resp.items().get(0).aiAnalysis();
         assertThat(analysis).isNotNull();
@@ -220,5 +233,39 @@ class RequestGroupControllerTest {
         var resp = controller.cancel(groupId, auth(UserRoleType.ANALYST));
         verify(service).cancel(groupId, orgId, userId);
         assertThat(resp.status()).isEqualTo(RequestGroupStatus.CANCELLED);
+    }
+
+    @Test
+    void getMapsReviewDecisionsAndProgress() {
+        var reviewer = new GroupReviewerRef(UUID.randomUUID(), "rae@acme.test", "Rae", "REVIEWER");
+        var delegator = new GroupReviewerRef(UUID.randomUUID(), "del@acme.test", "Del", "ADMIN");
+        var decision = new GroupReviewDecisionView(UUID.randomUUID(), reviewer.id(), reviewer,
+                delegator, DecisionType.APPROVED, "ok", 1, Instant.now());
+        var progress = new GroupReviewProgressView(1, 2, List.of(new GroupReviewProgressView.Stage(1,
+                1, GroupReviewProgressView.StageState.CURRENT, List.of(
+                        new GroupReviewProgressView.PendingApprover(delegator, null),
+                        new GroupReviewProgressView.PendingApprover(null, "REVIEWER")))));
+        var base = view(RequestGroupStatus.PENDING_REVIEW);
+        var detail = new RequestGroupView(base.id(), base.organizationId(), base.submittedByUserId(),
+                base.submittedByDisplayName(), base.name(), base.description(), base.status(),
+                base.continueOnError(), base.scheduledFor(), base.aiRiskLevel(), base.aiRiskScore(),
+                base.requiredApprovals(), base.currentReviewStage(), base.errorMessage(),
+                base.executionStartedAt(), base.executionCompletedAt(), base.createdAt(),
+                base.updatedAt(), base.items(), null, List.of(decision), progress);
+        when(service.getDetail(eq(groupId), any(), eq(true))).thenReturn(detail);
+
+        var resp = controller.get(groupId, auth(UserRoleType.ADMIN));
+
+        var mapped = resp.decisions().get(0);
+        assertThat(mapped.reviewer().displayName()).isEqualTo("Rae");
+        assertThat(mapped.reviewer().role()).isEqualTo("REVIEWER");
+        assertThat(mapped.onBehalfOf().email()).isEqualTo("del@acme.test");
+        assertThat(mapped.decision()).isEqualTo(DecisionType.APPROVED);
+        var stage = resp.reviewProgress().stages().get(0);
+        assertThat(resp.reviewProgress().requiredApprovals()).isEqualTo(2);
+        assertThat(stage.approvalsGranted()).isEqualTo(1);
+        assertThat(stage.pendingApprovers().get(0).user().role()).isEqualTo("ADMIN");
+        assertThat(stage.pendingApprovers().get(1).user()).isNull();
+        assertThat(stage.pendingApprovers().get(1).role()).isEqualTo("REVIEWER");
     }
 }

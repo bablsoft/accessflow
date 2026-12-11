@@ -502,6 +502,29 @@ class DefaultQueryRequestStateServiceTest {
         assertThat(decisions.get(0).decision()).isEqualTo(DecisionType.APPROVED);
     }
 
+    @Test
+    void listDecisionsByQueryIdsGroupsThemByQuery() {
+        var first = approvedAt(1);
+        var second = approvedAt(2);
+        when(reviewDecisionRepository
+                .findAllByQueryRequest_IdInOrderByDecidedAtAsc(List.of(queryId)))
+                .thenReturn(List.of(first, second));
+
+        var decisions = service.listDecisionsByQueryIds(List.of(queryId));
+
+        assertThat(decisions).containsOnlyKeys(queryId);
+        assertThat(decisions.get(queryId)).extracting(d -> d.id())
+                .containsExactly(first.getId(), second.getId());
+    }
+
+    @Test
+    void listDecisionsByQueryIdsSkipsTheReadForNoIds() {
+        assertThat(service.listDecisionsByQueryIds(List.of())).isEmpty();
+        assertThat(service.listDecisionsByQueryIds(null)).isEmpty();
+        org.mockito.Mockito.verify(reviewDecisionRepository, org.mockito.Mockito.never())
+                .findAllByQueryRequest_IdInOrderByDecidedAtAsc(org.mockito.ArgumentMatchers.any());
+    }
+
     // --- #622 escalation / nudge stamping -------------------------------------------------
 
     @Test

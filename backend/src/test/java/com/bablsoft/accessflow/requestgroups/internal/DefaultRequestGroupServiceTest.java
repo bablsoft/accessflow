@@ -21,6 +21,7 @@ import com.bablsoft.accessflow.requestgroups.api.RequestGroupValidationException
 import com.bablsoft.accessflow.requestgroups.api.SubmitRequestGroupCommand;
 import com.bablsoft.accessflow.requestgroups.internal.persistence.entity.RequestGroupEntity;
 import com.bablsoft.accessflow.requestgroups.internal.persistence.entity.RequestGroupItemEntity;
+import com.bablsoft.accessflow.requestgroups.internal.persistence.repo.GroupReviewDecisionRepository;
 import com.bablsoft.accessflow.requestgroups.internal.persistence.repo.RequestGroupItemRepository;
 import com.bablsoft.accessflow.requestgroups.internal.persistence.repo.RequestGroupRepository;
 import org.junit.jupiter.api.Test;
@@ -42,6 +43,9 @@ class DefaultRequestGroupServiceTest {
 
     @Mock private RequestGroupRepository groupRepository;
     @Mock private RequestGroupItemRepository itemRepository;
+    @Mock private GroupReviewDecisionRepository decisionRepository;
+    @Mock private DefaultGroupReviewService groupReviewService;
+    @Mock private GroupReviewProgressService reviewProgressService;
     @Mock private RequestGroupStateService stateService;
     @Mock private GroupExecutionService executionService;
     @Mock private QueryParser queryParser;
@@ -64,7 +68,8 @@ class DefaultRequestGroupServiceTest {
     private final UUID datasourceId = UUID.randomUUID();
 
     private DefaultRequestGroupService newService() {
-        return new DefaultRequestGroupService(groupRepository, itemRepository, stateService,
+        return new DefaultRequestGroupService(groupRepository, itemRepository, decisionRepository,
+                groupReviewService, reviewProgressService, stateService,
                 executionService, queryParser, datasourceLookupService, aiAnalysisLookupService,
                 datasourcePermissionLookupService, apiConnectorPermissionLookupService,
                 apiConnectorAdminService, userQueryService, sqlReviewService,

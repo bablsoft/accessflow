@@ -226,4 +226,23 @@ class RequestGroupMapperTest {
         assertThat(v.formFields()).isEmpty();
         assertThat(v.bodyType()).isEqualTo(ApiBodyType.FORM_DATA);
     }
+
+    @Test
+    void carriesReviewDecisionsAndProgressWhenGiven() {
+        var decision = new com.bablsoft.accessflow.requestgroups.api.GroupReviewDecisionView(
+                UUID.randomUUID(), UUID.randomUUID(), null, null,
+                com.bablsoft.accessflow.core.api.DecisionType.APPROVED, null, 1, Instant.now());
+        var progress = new com.bablsoft.accessflow.requestgroups.api.GroupReviewProgressView(1, 1,
+                List.of());
+
+        var view = RequestGroupMapper.toView(group(), List.of(), null, Map.of(), Map.of(),
+                Map.of(), Map.of(), objectMapper, true, List.of(decision), progress);
+        var bare = RequestGroupMapper.toView(group(), List.of(), null, Map.of(), Map.of(),
+                Map.of(), Map.of(), objectMapper, true);
+
+        assertThat(view.decisions()).containsExactly(decision);
+        assertThat(view.reviewProgress()).isSameAs(progress);
+        assertThat(bare.decisions()).isEmpty();
+        assertThat(bare.reviewProgress()).isNull();
+    }
 }

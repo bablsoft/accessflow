@@ -4828,11 +4828,13 @@ Browsers cannot set a custom `Authorization` header on a WebSocket upgrade, so t
 
 `ReviewDecisionMadeEvent` fires from `DefaultReviewService.approve/reject/requestChanges` on every non-replay decision (the existing `QueryApprovedEvent`/`QueryRejectedEvent` pair is unchanged and still consumed by audit/notifications — they signal terminal state, not every review touch).
 
-`review.decision_made` reaches the submitter and every active reviewer the query's review plan names at any stage — user rules and role members alike (#1312). All stages, not only the current one, because an approval that completes a stage publishes no event of its own: this push is what refreshes the next stage's reviewers. Those reviewers get only `query_id` and `decision` — a refetch trigger — while the deciding reviewer's email and comment go to the submitter alone: a plan rule does not imply `QUERY_VIEW_ALL` or datasource scope, so the push must not carry what `GET /queries/{id}` would refuse. A delegate acting under an out-of-office delegation (#622) is not named by the plan and is not pushed; their page refreshes on their own action or reload. The detail page then re-reads `GET /queries/{id}`, whose `review_progress` block is built by `workflow/internal/ReviewProgressService` — approvals per stage against the effective minimum (routing override, else the plan's), plus the approver rules still waiting, reported at rule level (a role is never expanded into its members). It is display data only; `DefaultReviewService` remains the sole authority on who may decide.
+`review.decision_made` reaches the submitter and every active reviewer the query's review plan names at any stage — user rules and role members alike (#1312). All stages, not only the current one, because an approval that completes a stage publishes no event of its own: this push is what refreshes the next stage's reviewers. Those reviewers get only `query_id` and `decision` — a refetch trigger — while the deciding reviewer's email and comment go to the submitter alone: a plan rule does not imply `QUERY_VIEW_ALL` or datasource scope, so the push must not carry what `GET /queries/{id}` would refuse. A delegate acting under an out-of-office delegation (#622) is not named by the plan and is not pushed; their page refreshes on their own action or reload. The detail page then re-reads `GET /queries/{id}`, whose `review_progress` block is built by `workflow/internal/ReviewProgressService` — approvals per stage against the effective minimum (routing override, else the plan's), plus the approver rules still waiting, reported at rule level (a role is never expanded into its members). It is display data only; `DefaultReviewService` remains the sole authority on who may decide. The same class builds the compact progress on each `GET /reviews/pending` row (#1363): the static `forQueue(plan, decisions, required)` shares the current stage (`ReviewStages.current`) and the one definition of "an approval at this stage" with the detail path, and does no lookup of its own. `DefaultReviewService.listPendingForReviewer` loads the page's inputs once — each datasource's plan memoised, `QueryRequestStateService.listDecisionsByQueryIds`, the batch `RoutingDecisionService.findEffectiveMinApprovals(Collection)`, and one `UserQueryService.findByIds` covering the delegators behind the "delegated" badge and the approvers — and both the per-row eligibility re-check (`actionableAs`) and the row mapping read from that, so the queue no longer queries plan, decisions or routing override per row. The single-request decision path (`prepareDecision`) still loads its own.
 
 API requests have a counterpart, `apigov.internal.ApiReviewProgressService` (#1360), feeding `review_progress` on `GET /api-requests/{id}` — single-stage, and with no realtime push. See [docs/17-api-governance.md](17-api-governance.md) §4.
 
 Deployments have the same counterpart, `deploygov.internal.DeploymentReviewProgressService` (#1361), feeding `review_progress` on `GET /deployment-requests/{id}` — single-stage, resolved against the environment's review plan (else the pipeline's), and with no realtime push. See [docs/18-deployment-governance.md](18-deployment-governance.md) §4.
+
+Request groups have it too, `requestgroups.internal.GroupReviewProgressService` (#1362), feeding `review_progress` on `GET /request-groups/{id}` — single-stage, built from the approver rules of every member's review plan (`GroupReviewPlanResolver.memberPlans`, rules of any `stage`), and with no realtime push. The same read returns the group's `decisions` with each reviewer's current role.
 
 `QueryExecutedEvent` fires from `DefaultQueryLifecycleService.execute(...)` on both the success and failure branches.
 
@@ -5487,6 +5489,20 @@ eligible approvers = the **union** across all members; the group advances to `AP
 **every** member plan's per-stage `min_approvals_required` is satisfied, so bundling never weakens a
 member's policy. One `group_review_decisions` row is recorded per reviewer/stage covering the whole
 group (idempotent on `(group, reviewer, stage)`); **the submitter can never approve their own group**.
+
+**Review timeline (#1362).** `RequestGroupService.getDetail` — the read behind
+`GET /request-groups/{id}` — returns those decision rows with the reviewer (and any delegator)
+resolved to a name and current role, and, while the group is `PENDING_REVIEW`, the
+`review_progress` block built by the package-private `GroupReviewProgressService`: approvals
+granted against `required_approvals`, plus the approver rules still waiting, at rule level (a role
+is never expanded into its members; datasource reviewer assignments are eligible but are not rules,
+so they are not listed). It is advisory display data — `DefaultGroupReviewService` alone decides
+who may act. `getDetail` also widens who may read a group: besides the submitter and `QUERY_ADMIN`
+holders, anyone with a decision row on the group, and — while it is pending review — anyone
+`DefaultGroupReviewService.canReview` accepts (the decision guard's own predicate, so a reviewer can
+open exactly the groups their queue lists). `get(...)`, used by other modules and by the mutation
+responses, keeps the submitter-or-admin rule and carries no decisions.
+
 Routing policy may still escalate at group level.
 
 **Per-member AI risk + aggregate.** On submit, each member is analyzed via the async pattern — a new

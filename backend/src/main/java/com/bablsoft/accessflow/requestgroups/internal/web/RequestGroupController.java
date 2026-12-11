@@ -2,6 +2,7 @@ package com.bablsoft.accessflow.requestgroups.internal.web;
 
 import com.bablsoft.accessflow.core.api.Permission;
 import com.bablsoft.accessflow.audit.api.RequestAuditContext;
+import com.bablsoft.accessflow.requestgroups.api.GroupReviewService;
 import com.bablsoft.accessflow.requestgroups.api.RequestGroupListFilter;
 import com.bablsoft.accessflow.requestgroups.api.RequestGroupService;
 import com.bablsoft.accessflow.requestgroups.api.RequestGroupStatus;
@@ -70,13 +71,20 @@ class RequestGroupController {
     }
 
     @GetMapping("/{id}")
-    @Operation(summary = "Get a request group with its ordered members")
+    @Operation(summary = "Get a request group with its ordered members and review timeline",
+            description = "Returns the group with every recorded review decision (reviewer name and "
+                    + "current role) and, while PENDING_REVIEW, review_progress: the approvals "
+                    + "granted and the approvers still awaited. Readable by the submitter, a "
+                    + "QUERY_ADMIN holder, anyone who already decided on the group and, while it "
+                    + "is pending review, its eligible reviewers.")
     @ApiResponse(responseCode = "200", description = "The group")
+    @ApiResponse(responseCode = "403", description = "Caller may not read this group")
     @ApiResponse(responseCode = "404", description = "Not found")
     RequestGroupResponse get(@PathVariable UUID id, Authentication authentication) {
         var caller = claims(authentication);
-        return RequestGroupResponse.from(requestGroupService.get(id, caller.organizationId(),
-                caller.userId(), isAdmin(caller)), renderer());
+        return RequestGroupResponse.from(requestGroupService.getDetail(id,
+                new GroupReviewService.ReviewerContext(caller.userId(), caller.organizationId(),
+                        caller.roleName(), caller.permissions()), isAdmin(caller)), renderer());
     }
 
     @PutMapping("/{id}")

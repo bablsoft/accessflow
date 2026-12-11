@@ -1,5 +1,8 @@
 package com.bablsoft.accessflow.requestgroups.internal;
 
+import com.bablsoft.accessflow.requestgroups.internal.persistence.entity.GroupReviewDecisionEntity;
+import com.bablsoft.accessflow.requestgroups.api.GroupReviewProgressView;
+import com.bablsoft.accessflow.requestgroups.api.GroupReviewService;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorAdminService;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorPermissionLookupService;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorPermissionLookupService.ApiConnectorPermissionLookupView;
@@ -32,6 +35,7 @@ import com.bablsoft.accessflow.requestgroups.api.SubmitRequestGroupCommand;
 import com.bablsoft.accessflow.requestgroups.events.RequestGroupSubmittedEvent;
 import com.bablsoft.accessflow.requestgroups.internal.persistence.entity.RequestGroupEntity;
 import com.bablsoft.accessflow.requestgroups.internal.persistence.entity.RequestGroupItemEntity;
+import com.bablsoft.accessflow.requestgroups.internal.persistence.repo.GroupReviewDecisionRepository;
 import com.bablsoft.accessflow.requestgroups.internal.persistence.repo.RequestGroupItemRepository;
 import com.bablsoft.accessflow.requestgroups.internal.persistence.repo.RequestGroupRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -62,6 +66,9 @@ class DefaultRequestGroupServiceCrudTest {
 
     @Mock private RequestGroupRepository groupRepository;
     @Mock private RequestGroupItemRepository itemRepository;
+    @Mock private GroupReviewDecisionRepository decisionRepository;
+    @Mock private DefaultGroupReviewService groupReviewService;
+    @Mock private GroupReviewProgressService reviewProgressService;
     @Mock private RequestGroupStateService stateService;
     @Mock private GroupExecutionService executionService;
     @Mock private QueryParser queryParser;
@@ -86,7 +93,8 @@ class DefaultRequestGroupServiceCrudTest {
 
     @BeforeEach
     void setUp() {
-        service = new DefaultRequestGroupService(groupRepository, itemRepository, stateService,
+        service = new DefaultRequestGroupService(groupRepository, itemRepository, decisionRepository,
+                groupReviewService, reviewProgressService, stateService,
                 executionService, queryParser, datasourceLookupService, aiAnalysisLookupService,
                 datasourcePermissionLookupService, apiConnectorPermissionLookupService,
                 apiConnectorAdminService, userQueryService, sqlReviewService,
@@ -703,5 +711,109 @@ class DefaultRequestGroupServiceCrudTest {
 
         assertThat(page.content().get(0).items().get(0).aiAnalysis()).isNull();
         verify(aiAnalysisLookupService, org.mockito.Mockito.never()).findDetailById(any());
+    }
+
+    private GroupReviewService.ReviewerContext caller(UUID id) {
+        return new GroupReviewService.ReviewerContext(id, orgId, "REVIEWER", java.util.Set.of());
+    }
+
+    private RequestGroupEntity pendingGroup() {
+        var group = draftGroup();
+        group.setStatus(RequestGroupStatus.PENDING_REVIEW);
+        when(groupRepository.findByIdAndOrganizationId(group.getId(), orgId)).thenReturn(Optional.of(group));
+        lenient().when(itemRepository.findByGroupIdOrderBySequenceOrderAsc(group.getId()))
+                .thenReturn(List.of());
+        lenient().when(reviewProgressService.forGroup(any(), any(), any())).thenReturn(Optional.empty());
+        return group;
+    }
+
+    @Test
+    void getDetailCarriesDecisionsWithReviewerIdentityAndProgress() {
+        var group = pendingGroup();
+        var reviewer = UUID.randomUUID();
+        var delegator = UUID.randomUUID();
+        var vanished = UUID.randomUUID();
+        var delegated = new GroupReviewDecisionEntity();
+        delegated.setId(UUID.randomUUID());
+        delegated.setReviewerId(reviewer);
+        delegated.setOnBehalfOfUserId(delegator);
+        delegated.setDecision(com.bablsoft.accessflow.core.api.DecisionType.APPROVED);
+        delegated.setComment("ok");
+        var orphan = new GroupReviewDecisionEntity();
+        orphan.setId(UUID.randomUUID());
+        orphan.setReviewerId(vanished);
+        orphan.setDecision(com.bablsoft.accessflow.core.api.DecisionType.REJECTED);
+        var decisions = List.of(delegated, orphan);
+        when(decisionRepository.findByRequestGroupIdOrderByStageAscDecidedAtAsc(group.getId()))
+                .thenReturn(decisions);
+        when(userQueryService.findByIds(java.util.Set.of(reviewer, delegator, vanished))).thenReturn(List.of(
+                namedUser(reviewer, "Rae", "REVIEWER"), namedUser(delegator, "Del", "ADMIN")));
+        var progress = new GroupReviewProgressView(1, 2, List.of());
+        when(reviewProgressService.forGroup(group, List.of(), decisions)).thenReturn(Optional.of(progress));
+
+        var view = service.getDetail(group.getId(), caller(userId), false);
+
+        assertThat(view.reviewProgress()).isSameAs(progress);
+        assertThat(view.decisions()).hasSize(2);
+        var first = view.decisions().get(0);
+        assertThat(first.reviewer().displayName()).isEqualTo("Rae");
+        assertThat(first.reviewer().roleName()).isEqualTo("REVIEWER");
+        assertThat(first.onBehalfOf().displayName()).isEqualTo("Del");
+        assertThat(first.comment()).isEqualTo("ok");
+        assertThat(view.decisions().get(1).reviewerId()).isEqualTo(vanished);
+        assertThat(view.decisions().get(1).reviewer()).isNull();
+        assertThat(view.decisions().get(1).onBehalfOf()).isNull();
+    }
+
+    @Test
+    void getDetailWithoutDecisionsSkipsTheUserLookup() {
+        var group = pendingGroup();
+        when(decisionRepository.findByRequestGroupIdOrderByStageAscDecidedAtAsc(group.getId()))
+                .thenReturn(List.of());
+
+        var view = service.getDetail(group.getId(), caller(userId), false);
+
+        assertThat(view.decisions()).isEmpty();
+        assertThat(view.reviewProgress()).isNull();
+        org.mockito.Mockito.verify(userQueryService, org.mockito.Mockito.never()).findByIds(any());
+    }
+
+    @Test
+    void getDetailIsReadableByAnAdminAPastDeciderAndAnEligibleReviewer() {
+        var group = pendingGroup();
+        var admin = caller(UUID.randomUUID());
+        var decider = caller(UUID.randomUUID());
+        var eligible = caller(UUID.randomUUID());
+        when(decisionRepository.existsByRequestGroupIdAndReviewerId(group.getId(), decider.userId()))
+                .thenReturn(true);
+        when(groupReviewService.canReview(group, eligible)).thenReturn(true);
+
+        assertThat(service.getDetail(group.getId(), admin, true).id()).isEqualTo(group.getId());
+        assertThat(service.getDetail(group.getId(), decider, false).id()).isEqualTo(group.getId());
+        assertThat(service.getDetail(group.getId(), eligible, false).id()).isEqualTo(group.getId());
+    }
+
+    @Test
+    void getDetailRefusesAnUnrelatedCaller() {
+        var group = pendingGroup();
+        var stranger = caller(UUID.randomUUID());
+
+        assertThatThrownBy(() -> service.getDetail(group.getId(), stranger, false))
+                .isInstanceOf(RequestGroupPermissionException.class);
+    }
+
+    @Test
+    void getDetailOfAGroupOutsideTheOrganizationIsNotFound() {
+        var id = UUID.randomUUID();
+        when(groupRepository.findByIdAndOrganizationId(id, orgId)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.getDetail(id, caller(userId), true))
+                .isInstanceOf(com.bablsoft.accessflow.requestgroups.api.RequestGroupNotFoundException.class);
+    }
+
+    private UserView namedUser(UUID id, String name, String role) {
+        return new UserView(id, name + "@x.io", name, null, null, role, orgId, true,
+                com.bablsoft.accessflow.core.api.AuthProviderType.LOCAL, null, null, "en", false,
+                false, null, null, null);
     }
 }
