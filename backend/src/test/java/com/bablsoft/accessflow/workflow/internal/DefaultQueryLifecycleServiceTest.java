@@ -100,6 +100,11 @@ class DefaultQueryLifecycleServiceTest {
     @Mock com.bablsoft.accessflow.core.api.DataBudgetStatusService dataBudgetStatusService;
     @Mock com.bablsoft.accessflow.core.api.DataBudgetUsageService dataBudgetUsageService;
     @Mock com.bablsoft.accessflow.core.api.TableAccessScopeService tableAccessScopeService;
+    @Mock com.bablsoft.accessflow.scheduling.api.DistributedLockService distributedLockService;
+
+    private final com.bablsoft.accessflow.workflow.internal.config.WorkflowProperties workflowProperties =
+            new com.bablsoft.accessflow.workflow.internal.config.WorkflowProperties(
+                    null, null, null, null, null, Duration.ofMinutes(20));
 
     DefaultQueryLifecycleService service;
 
@@ -142,7 +147,14 @@ class DefaultQueryLifecycleServiceTest {
                 queryCostEstimateService,
                 dataBudgetStatusService,
                 dataBudgetUsageService,
-                tableAccessScopeService);
+                tableAccessScopeService,
+                distributedLockService,
+                workflowProperties);
+        // The claim is free by default: run the critical section on the calling thread.
+        when(distributedLockService.runLocked(anyString(), any(), any())).thenAnswer(inv -> {
+            inv.<Runnable>getArgument(2).run();
+            return true;
+        });
         when(dataBudgetStatusService.statusFor(any(), any()))
                 .thenAnswer(inv -> com.bablsoft.accessflow.core.api.DataBudgetStatus.none(inv.getArgument(0)));
 
@@ -718,6 +730,106 @@ class DefaultQueryLifecycleServiceTest {
         verify(queryExecutor, never()).execute(any());
     }
 
+    // ── execute (claim) ───────────────────────────────────────────────────────
+
+    @Test
+    void executeClaimsTheQueryByIdForTheConfiguredTtl() {
+        when(queryRequestLookupService.findById(queryId))
+                .thenReturn(Optional.of(snapshot(QueryStatus.APPROVED, QueryType.UPDATE)));
+        when(queryExecutor.execute(any())).thenReturn(
+                new UpdateExecutionResult(1L, Duration.ofMillis(5)));
+
+        service.execute(new ExecuteQueryCommand(queryId, submitterId, organizationId, false));
+
+        verify(distributedLockService).runLocked(eq("queryExecution:" + queryId),
+                eq(Duration.ofMinutes(20)), any());
+    }
+
+    @Test
+    void executeThrowsInProgressAndRunsNothingWhenAnotherExecutionHoldsTheClaim() {
+        when(queryRequestLookupService.findById(queryId))
+                .thenReturn(Optional.of(snapshot(QueryStatus.APPROVED, QueryType.UPDATE)));
+        org.mockito.Mockito.doReturn(false).when(distributedLockService)
+                .runLocked(anyString(), any(), any());
+
+        assertThatThrownBy(() -> service.execute(
+                new ExecuteQueryCommand(queryId, submitterId, organizationId, false)))
+                .isInstanceOf(com.bablsoft.accessflow.workflow.api.QueryExecutionInProgressException.class);
+
+        verify(queryExecutor, never()).execute(any());
+        verify(queryRequestStateService, never()).recordExecutionOutcome(any());
+        verify(auditLogService, never()).record(any());
+    }
+
+    @Test
+    void executeRefusesWhenTheQueryLeftApprovedBeforeTheClaimWasTaken() {
+        // The caller's own check saw APPROVED; by the time the claim is held another call has
+        // already executed the query.
+        when(queryRequestLookupService.findById(queryId))
+                .thenReturn(Optional.of(snapshot(QueryStatus.APPROVED, QueryType.UPDATE)))
+                .thenReturn(Optional.of(snapshot(QueryStatus.EXECUTED, QueryType.UPDATE)));
+
+        assertThatThrownBy(() -> service.execute(
+                new ExecuteQueryCommand(queryId, submitterId, organizationId, false)))
+                .isInstanceOf(QueryNotExecutableException.class)
+                .hasMessageContaining("EXECUTED");
+
+        verify(queryExecutor, never()).execute(any());
+        verify(queryRequestStateService, never()).recordExecutionOutcome(any());
+    }
+
+    @Test
+    void overlappingExecutesRunTheStatementOnce() throws Exception {
+        var status = new java.util.concurrent.atomic.AtomicReference<>(QueryStatus.APPROVED);
+        when(queryRequestLookupService.findById(queryId))
+                .thenAnswer(inv -> Optional.of(snapshot(status.get(), QueryType.UPDATE)));
+        org.mockito.Mockito.doAnswer(inv -> {
+            status.set(inv.<RecordExecutionCommand>getArgument(0).outcome());
+            return null;
+        }).when(queryRequestStateService).recordExecutionOutcome(any());
+        // A real mutual exclusion in place of the Redis-backed lock.
+        var held = java.util.concurrent.ConcurrentHashMap.<String>newKeySet();
+        org.mockito.Mockito.doAnswer(inv -> {
+            String name = inv.getArgument(0);
+            if (!held.add(name)) {
+                return false;
+            }
+            try {
+                inv.<Runnable>getArgument(2).run();
+                return true;
+            } finally {
+                held.remove(name);
+            }
+        }).when(distributedLockService).runLocked(anyString(), any(), any());
+        var insideExecutor = new java.util.concurrent.CountDownLatch(1);
+        var releaseExecutor = new java.util.concurrent.CountDownLatch(1);
+        when(queryExecutor.execute(any())).thenAnswer(inv -> {
+            insideExecutor.countDown();
+            releaseExecutor.await();
+            return new UpdateExecutionResult(1L, Duration.ofMillis(5));
+        });
+        var command = new ExecuteQueryCommand(queryId, submitterId, organizationId, false);
+
+        try (var pool = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+            var first = pool.submit(() -> service.execute(command));
+            assertThat(insideExecutor.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+
+            // While the first run is inside the customer database, a second call is refused.
+            assertThatThrownBy(() -> service.execute(command))
+                    .isInstanceOf(com.bablsoft.accessflow.workflow.api.QueryExecutionInProgressException.class);
+
+            releaseExecutor.countDown();
+            assertThat(first.get(5, java.util.concurrent.TimeUnit.SECONDS).status())
+                    .isEqualTo(QueryStatus.EXECUTED);
+        }
+
+        // And a retry after the first run finished is refused on status.
+        assertThatThrownBy(() -> service.execute(command))
+                .isInstanceOf(QueryNotExecutableException.class);
+        verify(queryExecutor, org.mockito.Mockito.times(1)).execute(any());
+        verify(queryRequestStateService, org.mockito.Mockito.times(1)).recordExecutionOutcome(any());
+    }
+
     @Test
     void executeThrowsNotFoundWhenQueryMissing() {
         when(queryRequestLookupService.findById(queryId)).thenReturn(Optional.empty());
@@ -1088,6 +1200,33 @@ class DefaultQueryLifecycleServiceTest {
 
         verify(queryExecutor, never()).execute(any());
         verify(eventPublisher, never()).publishEvent(any(QueryExecutedEvent.class));
+    }
+
+    @Test
+    void executeScheduledSkipsQuietlyWhenAnotherExecutionHoldsTheClaim() {
+        var dueAt = java.time.Instant.now().minusSeconds(2);
+        when(queryRequestLookupService.findById(queryId))
+                .thenReturn(Optional.of(snapshot(QueryStatus.APPROVED, QueryType.SELECT, dueAt)));
+        org.mockito.Mockito.doReturn(false).when(distributedLockService)
+                .runLocked(anyString(), any(), any());
+
+        service.executeScheduled(queryId);
+
+        verify(queryExecutor, never()).execute(any());
+        verify(queryRequestStateService, never()).recordExecutionOutcome(any());
+    }
+
+    @Test
+    void executeScheduledSkipsQuietlyWhenTheQueryLeftApprovedBeforeTheClaimWasTaken() {
+        var dueAt = java.time.Instant.now().minusSeconds(2);
+        when(queryRequestLookupService.findById(queryId))
+                .thenReturn(Optional.of(snapshot(QueryStatus.APPROVED, QueryType.SELECT, dueAt)))
+                .thenReturn(Optional.of(snapshot(QueryStatus.CANCELLED, QueryType.SELECT, dueAt)));
+
+        service.executeScheduled(queryId);
+
+        verify(queryExecutor, never()).execute(any());
+        verify(queryRequestStateService, never()).recordExecutionOutcome(any());
     }
 
     @Test

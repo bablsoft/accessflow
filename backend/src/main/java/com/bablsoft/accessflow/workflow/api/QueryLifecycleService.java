@@ -36,6 +36,7 @@ public interface QueryLifecycleService {
      *
      * @throws com.bablsoft.accessflow.core.api.QueryRequestNotFoundException if no query exists.
      * @throws QueryNotExecutableException if the query is not in {@code APPROVED}.
+     * @throws QueryExecutionInProgressException if another call is executing the query right now.
      */
     ExecutionOutcome execute(ExecuteQueryCommand command);
 

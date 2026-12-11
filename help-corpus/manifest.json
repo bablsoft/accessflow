@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "corpusVersion": "53267a2a3e98",
-  "generatedAt": "2026-12-11T10:48:33.512Z",
-  "sourceCommit": "a3954570d24c99e91a1feea0ddabe5d661af4238",
+  "corpusVersion": "7ecbada6ad7b",
+  "generatedAt": "2026-12-11T12:00:29.945Z",
+  "sourceCommit": "f531fef362a2ca624442b54698a4e8a4fd9e2ccb",
   "chunkCount": 625,
-  "sha256": "53267a2a3e989d86de0281b27e34dfb96c8f5510b7704a5c92e07dd3187838c0",
+  "sha256": "7ecbada6ad7ba5ee35a1e7b8e449fb285908ee6b122a4ef8476d6cd9d2b8300a",
   "quickReferenceSha256": "2006608499b52b5406bba8db3000bdeeb47e71681f35947748099318a1cd9139",
   "sources": [
     {
@@ -421,7 +421,7 @@
       "url": "https://github.com/bablsoft/accessflow/blob/main/docs/09-deployment.md",
       "section": "Deployment",
       "chunks": 97,
-      "sha256": "7920468d5ecaa5481d74f274e324425877545a358527c8e81a028cb947b0cc8b"
+      "sha256": "b6c0e5591508d71d8e50101b6712d329c680638de218f37f473c1f18449f0bb6"
     },
     {
       "path": "frontend/src/components/common/Sidebar.tsx",

@@ -12,7 +12,8 @@ public record WorkflowProperties(@NotNull Duration timeoutPollInterval,
                                  @NotNull Duration scheduledRunPollInterval,
                                  @NotNull Duration recurringRunPollInterval,
                                  @NotNull Duration recurrenceMinInterval,
-                                 @NotNull Duration escalationPollInterval) {
+                                 @NotNull Duration escalationPollInterval,
+                                 @NotNull Duration executionLockTtl) {
 
     public WorkflowProperties {
         if (timeoutPollInterval == null) {
@@ -29,6 +30,9 @@ public record WorkflowProperties(@NotNull Duration timeoutPollInterval,
         }
         if (escalationPollInterval == null) {
             escalationPollInterval = Duration.ofMinutes(5);
+        }
+        if (executionLockTtl == null) {
+            executionLockTtl = Duration.ofHours(1);
         }
     }
 }
