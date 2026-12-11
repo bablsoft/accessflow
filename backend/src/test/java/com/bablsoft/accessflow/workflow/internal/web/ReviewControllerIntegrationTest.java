@@ -107,6 +107,46 @@ class ReviewControllerIntegrationTest {
     }
 
     @Test
+    void listPendingSerializesReviewProgressAndOmitsItWhenAbsent() {
+        var approverId = UUID.randomUUID();
+        var progress = new ReviewService.ReviewProgressSummary(1, 1, 2, 2, 1, List.of(
+                new ReviewService.ApproverRef(approverId, "ann@example.com", "Ann", "REVIEWER",
+                        null)));
+        var withProgress = new ReviewService.PendingReview(UUID.randomUUID(), UUID.randomUUID(),
+                "Production", UUID.randomUUID(), "alice@example.com", "SELECT 1",
+                com.bablsoft.accessflow.core.api.QueryType.SELECT, null, null, null, null, null,
+                null, 1, java.time.Instant.parse("2025-01-15T10:00:00Z"), null, null, null, 0,
+                null, progress);
+        var without = new ReviewService.PendingReview(UUID.randomUUID(), UUID.randomUUID(),
+                "Staging", UUID.randomUUID(), "bob@example.com", "SELECT 2",
+                com.bablsoft.accessflow.core.api.QueryType.SELECT, null, null, null, null, null,
+                null, 1, java.time.Instant.parse("2025-01-15T10:00:00Z"));
+        when(reviewService.listPendingForReviewer(any(), any()))
+                .thenReturn(new com.bablsoft.accessflow.core.api.PageResponse<>(
+                        List.of(withProgress, without), 0, 20, 2, 1));
+
+        var response = mvc.get().uri("/api/v1/reviews/pending")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + reviewerToken)
+                .exchange();
+
+        assertThat(response).hasStatus(200);
+        var json = assertThat(response).bodyJson();
+        json.extractingPath("$.content[0].review_progress.current_stage").isEqualTo(1);
+        json.extractingPath("$.content[0].review_progress.stage_position").isEqualTo(1);
+        json.extractingPath("$.content[0].review_progress.total_stages").isEqualTo(2);
+        json.extractingPath("$.content[0].review_progress.required_approvals").isEqualTo(2);
+        json.extractingPath("$.content[0].review_progress.approvals_granted").isEqualTo(1);
+        json.extractingPath("$.content[0].review_progress.approvers[0].id")
+                .isEqualTo(approverId.toString());
+        json.extractingPath("$.content[0].review_progress.approvers[0].display_name")
+                .isEqualTo("Ann");
+        json.extractingPath("$.content[0].review_progress.approvers[0].role")
+                .isEqualTo("REVIEWER");
+        json.doesNotHavePath("$.content[0].review_progress.approvers[0].on_behalf_of");
+        json.doesNotHavePath("$.content[1].review_progress");
+    }
+
+    @Test
     void listPendingReturns403ForAnalyst() {
         var response = mvc.get().uri("/api/v1/reviews/pending")
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + analystToken)

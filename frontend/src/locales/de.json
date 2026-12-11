@@ -952,6 +952,8 @@
     "col_type": "Typ",
     "col_risk": "Risiko",
     "col_approval_likelihood": "Genehmigungsprognose",
+    "col_progress": "Genehmigungen",
+    "progress_approved_by": "Genehmigt von {{names}}",
     "col_datasource": "Datenquelle",
     "col_submitter": "Einreicher",
     "col_created": "Erstellt",

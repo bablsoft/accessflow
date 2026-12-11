@@ -3,6 +3,7 @@ import { QueryTypePill } from '@/components/common/QueryTypePill';
 import { RiskPill } from '@/components/common/RiskPill';
 import { SqlBlock } from '@/components/common/SqlBlock';
 import { ApprovalPredictionBadge } from '@/components/review/ApprovalPredictionBadge';
+import { ReviewProgressCell } from '@/components/review/ReviewProgressCell';
 import { timeAgo } from '@/utils/dateFormat';
 import type { PendingReviewItem } from '@/types/api';
 import { ReviewPreview } from './ReviewPreview';
@@ -39,6 +40,12 @@ export function QueryReviewPreview({ item, onApprove, onReject }: QueryReviewPre
           { label: t('reviews.col_submitter'), value: item.submitted_by.email },
           { label: t('reviews.col_datasource'), value: <span className="mono">{item.datasource.name}</span> },
           { label: t('reviews.col_created'), value: timeAgo(item.created_at) },
+          ...(item.review_progress != null
+            ? [{
+                label: t('reviews.col_progress'),
+                value: <ReviewProgressCell progress={item.review_progress} />,
+              }]
+            : []),
           ...(blocking > 0
             ? [{
                 label: t('reviews.preview.sql_review'),

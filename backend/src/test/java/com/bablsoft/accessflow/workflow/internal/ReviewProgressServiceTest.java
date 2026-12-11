@@ -229,4 +229,62 @@ class ReviewProgressServiceTest {
                 "Plan", 24, null, null, decisions, null, null, null, null, null, null, now, now,
                 onBehalfOf, null);
     }
+
+    // ---------------------------------------------------------------- queue rows (#1363)
+
+    private com.bablsoft.accessflow.core.api.ReviewDecisionSnapshot decision(
+            UUID reviewer, int stage, DecisionType type) {
+        return new com.bablsoft.accessflow.core.api.ReviewDecisionSnapshot(UUID.randomUUID(),
+                queryId, reviewer, type, null, stage, Instant.now());
+    }
+
+    @Test
+    void forQueueCountsApprovalsAtTheCurrentStageInDecisionOrder() {
+        var plan = plan(2, List.of(new ApproverRule(null, "REVIEWER", 1)));
+        var first = decision(alice, 1, DecisionType.APPROVED);
+
+        var progress = ReviewProgressService.forQueue(plan,
+                List.of(first, decision(bob, 1, DecisionType.REQUESTED_CHANGES)), 2).orElseThrow();
+
+        assertThat(progress.currentStage()).isEqualTo(1);
+        assertThat(progress.stagePosition()).isEqualTo(1);
+        assertThat(progress.totalStages()).isEqualTo(1);
+        assertThat(progress.requiredApprovals()).isEqualTo(2);
+        assertThat(progress.approvals()).containsExactly(first);
+    }
+
+    @Test
+    void forQueueReportsOnlyTheStageTheQueryIsWaitingOn() {
+        var plan = plan(1, List.of(new ApproverRule(alice, null, 1),
+                new ApproverRule(bob, null, 4), new ApproverRule(null, "ADMIN", 4)));
+
+        var progress = ReviewProgressService.forQueue(plan,
+                List.of(decision(alice, 1, DecisionType.APPROVED)), 1).orElseThrow();
+
+        // Stage numbers may have gaps: stage 4 is the plan's second stage.
+        assertThat(progress.currentStage()).isEqualTo(4);
+        assertThat(progress.stagePosition()).isEqualTo(2);
+        assertThat(progress.totalStages()).isEqualTo(2);
+        assertThat(progress.approvals()).isEmpty();
+    }
+
+    @Test
+    void forQueueTakesTheRequiredCountItIsGiven() {
+        var plan = plan(1, List.of(new ApproverRule(null, "REVIEWER", 1)));
+
+        var progress = ReviewProgressService.forQueue(plan,
+                List.of(decision(alice, 1, DecisionType.APPROVED)), 3).orElseThrow();
+
+        // With the plan's own minimum of 1 the stage would read as satisfied.
+        assertThat(progress.requiredApprovals()).isEqualTo(3);
+        assertThat(progress.approvals()).hasSize(1);
+    }
+
+    @Test
+    void forQueueIsEmptyWithoutApproverRules() {
+        assertThat(ReviewProgressService.forQueue(null, List.of(), 1)).isEmpty();
+        assertThat(ReviewProgressService.forQueue(plan(1, List.of()), List.of(), 1)).isEmpty();
+        assertThat(ReviewProgressService.forQueue(new ReviewPlanSnapshot(UUID.randomUUID(),
+                organizationId, true, true, 1, false, 1, null, List.of()), List.of(), 1)).isEmpty();
+    }
 }
