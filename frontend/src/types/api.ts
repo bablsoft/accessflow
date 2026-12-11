@@ -4294,6 +4294,10 @@ export interface ApiConnectorVariableSummary {
 export interface ApiReviewDecision {
   id: string;
   reviewer_id: string;
+  /** Who decided (#1360); absent when the user no longer resolves. */
+  reviewer?: ReviewerRef | null;
+  /** The delegator whose authority the reviewer acted under (#622); absent otherwise. */
+  on_behalf_of?: ReviewerRef | null;
   decision: 'APPROVED' | 'REJECTED' | 'REQUESTED_CHANGES';
   comment: string | null;
   stage: number;
@@ -4339,6 +4343,8 @@ export interface ApiRequest {
   throttle_count?: number;
   /** The call's attributed cost in micro-units (#973); null when the connector has no price. */
   cost_micros?: number | null;
+  /** Approval progress (#1360); present only on the detail of a request in review. */
+  review_progress?: ReviewProgress | null;
   created_at: string;
   decisions: ApiReviewDecision[];
 }

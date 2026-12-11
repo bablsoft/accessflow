@@ -17,6 +17,7 @@ import java.util.UUID;
  * {@code responseTruncated} instead means the upstream response exceeded the storage ceiling, so even
  * the stored/downloadable body is incomplete. {@code submittedByEmail} is resolved for the
  * list/detail; {@code traceId}/{@code spanId} are the W3C trace-context ids.
+ * {@code reviewProgress} (#1360) is set on the detail view while the request is in review.
  */
 public record ApiRequestView(
         UUID id,
@@ -62,7 +63,31 @@ public record ApiRequestView(
         Instant throttledUntil,
         int throttleCount,
         /** The charge recorded when the request executed (#971); null when not charged. */
-        Long costMicros) {
+        Long costMicros,
+        /** Approval progress (#1360); null unless this is the detail view of a request in review. */
+        ApiReviewProgressView reviewProgress) {
+
+    /** Backward-compatible constructor without the #1360 review progress. */
+    public ApiRequestView(UUID id, UUID connectorId, String connectorName, UUID submittedBy,
+                          String submittedByEmail, String operationId, String verb, String requestPath,
+                          boolean write, QueryStatus status, SubmissionReason submissionReason,
+                          String justification, UUID aiAnalysisId, RiskLevel aiRiskLevel,
+                          Integer aiRiskScore, String aiSummary, ApiBodyType bodyType,
+                          Map<String, String> variableOverrides, Instant scheduledFor, String traceId,
+                          String spanId, Integer responseStatusCode, Integer responseDurationMs,
+                          Long responseBytes, boolean responseTruncated, String responseSnapshot,
+                          boolean responseSnapshotPreviewTruncated, String responseContentType,
+                          String errorMessage, Instant createdAt, List<ApiReviewDecisionView> decisions,
+                          UUID onBehalfOfUserId, String onBehalfOfEmail, Instant throttledUntil,
+                          int throttleCount, Long costMicros) {
+        this(id, connectorId, connectorName, submittedBy, submittedByEmail, operationId, verb,
+                requestPath, write, status, submissionReason, justification, aiAnalysisId, aiRiskLevel,
+                aiRiskScore, aiSummary, bodyType, variableOverrides, scheduledFor, traceId, spanId,
+                responseStatusCode, responseDurationMs, responseBytes, responseTruncated,
+                responseSnapshot, responseSnapshotPreviewTruncated, responseContentType, errorMessage,
+                createdAt, decisions, onBehalfOfUserId, onBehalfOfEmail, throttledUntil, throttleCount,
+                costMicros, null);
+    }
 
     /** Backward-compatible constructor without the #874 on-behalf-of principal. */
     public ApiRequestView(UUID id, UUID connectorId, String connectorName, UUID submittedBy,

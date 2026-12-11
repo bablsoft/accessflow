@@ -1,7 +1,12 @@
 import type { TimelineApprover, TimelineStage } from '@/components/review/ApprovalTimeline';
-import type { QueryDetail, ReviewDecisionDetail, ReviewProgress } from '@/types/api';
+import type { QueryDetail } from '@/types/api';
 import { fmtDate, fmtNum } from '@/utils/dateFormat';
-import { reviewDecisionTypeLabel, roleLabel } from '@/utils/enumLabels';
+import {
+  decidedApprover,
+  decisionWho,
+  pendingApprovers,
+  pendingWho,
+} from '@/utils/reviewApprovers';
 import { userDisplay } from '@/utils/userDisplay';
 import type { TFunction } from 'i18next';
 
@@ -163,87 +168,4 @@ export function buildTimelineStages(
     });
   }
   return out;
-}
-
-/**
- * Who a decision is attributed to. A decision taken under an out-of-office delegation (#622) names
- * both parties, so the timeline never implies the delegator acted themselves.
- */
-function decisionWho(decision: ReviewDecisionDetail, t: Translate): string {
-  const actor = userDisplay(decision.reviewer.display_name, decision.reviewer.email);
-  if (!decision.on_behalf_of) return actor;
-  const delegator = userDisplay(
-    decision.on_behalf_of.display_name,
-    decision.on_behalf_of.email,
-  );
-  return t('queries.detail.timeline_on_behalf_of', { actor, delegator });
-}
-
-/** A recorded decision as an approver row: who decided, their role, and the decision (#1312). */
-function decidedApprover(decision: ReviewDecisionDetail, t: Translate): TimelineApprover {
-  return {
-    key: decision.id,
-    name: decisionWho(decision, t),
-    role: decision.reviewer.role ? roleLabel(t, decision.reviewer.role) : null,
-    status: reviewDecisionTypeLabel(t, decision.decision),
-    tone:
-      decision.decision === 'APPROVED'
-        ? 'approved'
-        : decision.decision === 'REJECTED'
-        ? 'rejected'
-        : 'changes',
-  };
-}
-
-/** "1 of 2 approvals", prefixed with the stage position when the plan has several stages. */
-function pendingWho(progress: ReviewProgress | null | undefined, t: Translate): string {
-  if (progress == null || progress.stages.length === 0) {
-    return t('queries.detail.timeline_awaiting_reviewer');
-  }
-  const index = progress.stages.findIndex((s) => s.stage === progress.current_stage);
-  const granted = index >= 0 ? progress.stages[index]!.approvals_granted : 0;
-  const counts = { granted, required: progress.required_approvals };
-  return progress.stages.length > 1 && index >= 0
-    ? t('queries.detail.timeline_stage_progress', {
-        ...counts,
-        stage: index + 1,
-        total: progress.stages.length,
-      })
-    : t('queries.detail.timeline_approvals_progress', counts);
-}
-
-/**
- * The plan rules still waiting, at rule level: a named approver, or "Any <role>" for a role rule —
- * a role is never expanded into its members. Later stages are listed too, marked as not yet open.
- */
-function pendingApprovers(
-  progress: ReviewProgress | null | undefined,
-  t: Translate,
-): TimelineApprover[] {
-  if (progress == null) return [];
-  // Ordinal position, matching the "Stage X of Y" summary — plan stage numbers may have gaps.
-  const ordinal = new Map(progress.stages.map((stage, i) => [stage.stage, i + 1]));
-  return progress.stages
-    .filter((stage) => stage.state !== 'COMPLETED')
-    .flatMap((stage) =>
-      stage.pending_approvers
-        .filter((pending) => pending.user != null || !!pending.role)
-        .map((pending, i): TimelineApprover => {
-          const user = pending.user;
-          return {
-            key: `pending-${stage.stage}-${i}`,
-            name: user
-              ? userDisplay(user.display_name, user.email)
-              : t('queries.detail.timeline_any_role', { role: roleLabel(t, pending.role ?? '') }),
-            role: user?.role ? roleLabel(t, user.role) : null,
-            status:
-              stage.state === 'CURRENT'
-                ? t('queries.detail.timeline_approver_pending')
-                : t('queries.detail.timeline_approver_upcoming', {
-                    stage: ordinal.get(stage.stage),
-                  }),
-            tone: 'pending',
-          };
-        }),
-    );
 }

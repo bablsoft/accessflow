@@ -3,6 +3,9 @@ package com.bablsoft.accessflow.apigov.internal.web;
 import com.bablsoft.accessflow.apigov.api.ApiBodyType;
 import com.bablsoft.accessflow.apigov.api.ApiRequestView;
 import com.bablsoft.accessflow.apigov.api.ApiReviewDecisionView;
+import com.bablsoft.accessflow.apigov.api.ApiReviewProgressView;
+import com.bablsoft.accessflow.apigov.api.ApiReviewerRef;
+import com.bablsoft.accessflow.core.api.DecisionType;
 import com.bablsoft.accessflow.core.api.QueryStatus;
 import com.bablsoft.accessflow.core.api.RiskLevel;
 import com.bablsoft.accessflow.core.api.SubmissionReason;
@@ -43,13 +46,15 @@ public record ApiRequestResponse(
         String responseContentType,
         String errorMessage,
         Instant createdAt,
-        List<ApiReviewDecisionView> decisions,
+        List<ReviewDecision> decisions,
         /** The human an API-key submitter acted for (#874); null for a human submission. */
         UUID onBehalfOfUserId,
         String onBehalfOfEmail,
         Instant throttledUntil,
         int throttleCount,
-        Long costMicros) {
+        Long costMicros,
+        /** Approval progress (#1360); present only on the detail of a request in review. */
+        ReviewProgress reviewProgress) {
 
     static ApiRequestResponse from(ApiRequestView v) {
         return new ApiRequestResponse(v.id(), v.connectorId(), v.connectorName(), v.submittedBy(),
@@ -59,7 +64,55 @@ public record ApiRequestResponse(
                 v.spanId(),
                 v.responseStatusCode(), v.responseDurationMs(), v.responseBytes(), v.responseTruncated(),
                 v.responseSnapshot(), v.responseSnapshotPreviewTruncated(), v.responseContentType(),
-                v.errorMessage(), v.createdAt(), v.decisions(), v.onBehalfOfUserId(), v.onBehalfOfEmail(),
-                v.throttledUntil(), v.throttleCount(), v.costMicros());
+                v.errorMessage(), v.createdAt(),
+                v.decisions().stream().map(ReviewDecision::from).toList(),
+                v.onBehalfOfUserId(), v.onBehalfOfEmail(),
+                v.throttledUntil(), v.throttleCount(), v.costMicros(),
+                ReviewProgress.from(v.reviewProgress()));
+    }
+
+    /** {@code role} is the user's role now — the decision row stores none (#1360). */
+    public record ReviewerRef(UUID id, String email, String displayName, String role) {
+
+        static ReviewerRef from(ApiReviewerRef src) {
+            return src == null ? null
+                    : new ReviewerRef(src.id(), src.email(), src.displayName(), src.roleName());
+        }
+    }
+
+    public record ReviewDecision(UUID id, UUID reviewerId, ReviewerRef reviewer,
+                                 ReviewerRef onBehalfOf, DecisionType decision, String comment,
+                                 int stage, Instant decidedAt) {
+
+        static ReviewDecision from(ApiReviewDecisionView src) {
+            return new ReviewDecision(src.id(), src.reviewerId(), ReviewerRef.from(src.reviewer()),
+                    ReviewerRef.from(src.onBehalfOf()), src.decision(), src.comment(), src.stage(),
+                    src.decidedAt());
+        }
+    }
+
+    public record ReviewProgress(int currentStage, int requiredApprovals, List<StageDetail> stages) {
+
+        static ReviewProgress from(ApiReviewProgressView src) {
+            return src == null ? null : new ReviewProgress(src.currentStage(),
+                    src.requiredApprovals(), src.stages().stream().map(StageDetail::from).toList());
+        }
+
+        public record StageDetail(int stage, int approvalsGranted,
+                                  ApiReviewProgressView.StageState state,
+                                  List<PendingApproverDetail> pendingApprovers) {
+
+            static StageDetail from(ApiReviewProgressView.Stage src) {
+                return new StageDetail(src.stage(), src.approvalsGranted(), src.state(),
+                        src.pendingApprovers().stream().map(PendingApproverDetail::from).toList());
+            }
+        }
+
+        public record PendingApproverDetail(ReviewerRef user, String role) {
+
+            static PendingApproverDetail from(ApiReviewProgressView.PendingApprover src) {
+                return new PendingApproverDetail(ReviewerRef.from(src.user()), src.role());
+            }
+        }
     }
 }

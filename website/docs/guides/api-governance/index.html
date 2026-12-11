@@ -67,7 +67,7 @@
       "inLanguage": "en",
       "articleSection": "Guides",
       "datePublished": "2026-09-01",
-      "dateModified": "2026-12-01",
+      "dateModified": "2026-12-11",
       "url": "https://accessflow.io/docs/guides/api-governance/",
       "mainEntityOfPage": "https://accessflow.io/docs/guides/api-governance/",
       "image": "https://accessflow.io/og-image.png",
@@ -283,7 +283,7 @@
           </nav>
           <span class="eyebrow">Guides</span>
           <h1>Govern an outbound API call.</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-12-01">1 December 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-12-11">11 December 2026</time></p>
         </header>
 
 <section class="docs-section">
@@ -495,6 +495,17 @@
             <a href="#guide-api-replay">replay it</a> as a new request that is reviewed again, and
             <a href="#guide-api-compare">compare its response with the previous run</a>.
             Everyone's own requests are listed under <strong>API Requests</strong>.
+          </p>
+          <p>
+            While a request waits for approval, its page shows who has decided and who has not:
+            each reviewer by name and role with their decision, a <em>Pending</em> line for every
+            named approver the connector's review plan is still waiting on, and a count such as
+            <em>1 of 2 approvals</em>. When the plan asks for a role rather than a person, the line
+            reads <em>Any Reviewer</em> and stays until the request has all the approvals it needs.
+            A connector with no review plan shows the count alone, because anyone allowed to review
+            API requests may decide. Reload the page to see a decision made since you opened it.
+            The <strong>Review decisions</strong> table keeps each reviewer's name after the review
+            is over.
           </p>
         </section>
 

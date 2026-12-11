@@ -88,6 +88,8 @@ class ApiRequestReplayIntegrationTest {
         jdbcTemplate.update("delete from audit_log where organization_id = ?", org.getId());
         jdbcTemplate.update("delete from ai_analyses where api_request_id in "
                 + "(select id from api_requests where organization_id = ?)", org.getId());
+        jdbcTemplate.update("delete from api_review_decisions where api_request_id in "
+                + "(select id from api_requests where organization_id = ?)", org.getId());
         jdbcTemplate.update("delete from api_requests where organization_id = ?", org.getId());
         permissionRepository.deleteAll(permissionRepository.findByConnectorId(connector.getId()));
         connectorRepository.deleteById(connector.getId());
@@ -177,6 +179,47 @@ class ApiRequestReplayIntegrationTest {
         assertThat(result).hasStatus(404);
         assertThat(result).bodyJson().extractingPath("$.error").asString()
                 .isEqualTo("API_REQUEST_NOT_FOUND");
+    }
+
+    @Test
+    void detailNamesTheReviewerAndReportsApprovalProgress() {
+        var source = saveSource(QueryStatus.PENDING_REVIEW);
+        source.setRequiredApprovals(2);
+        requestRepository.save(source);
+        jdbcTemplate.update("insert into api_review_decisions (id, api_request_id, reviewer_id, "
+                        + "decision, stage) values (?, ?, ?, 'APPROVED'::decision, 1)",
+                UUID.randomUUID(), source.getId(), admin.getId());
+
+        var result = mvc.get().uri("/api/v1/api-requests/{id}", source.getId())
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + analystToken)
+                .exchange();
+
+        assertThat(result).hasStatus(200);
+        assertThat(result).bodyJson().extractingPath("$.decisions[0].reviewer_id").asString()
+                .isEqualTo(admin.getId().toString());
+        assertThat(result).bodyJson().extractingPath("$.decisions[0].reviewer.email").asString()
+                .isEqualTo(admin.getEmail());
+        assertThat(result).bodyJson().extractingPath("$.decisions[0].reviewer.role").asString()
+                .isEqualTo("ADMIN");
+        assertThat(result).bodyJson().doesNotHavePath("$.decisions[0].on_behalf_of");
+        assertThat(result).bodyJson().extractingPath("$.review_progress.required_approvals").asNumber()
+                .isEqualTo(2);
+        assertThat(result).bodyJson().extractingPath("$.review_progress.stages[0].approvals_granted")
+                .asNumber().isEqualTo(1);
+        assertThat(result).bodyJson().extractingPath("$.review_progress.stages[0].state").asString()
+                .isEqualTo("CURRENT");
+    }
+
+    @Test
+    void detailOmitsApprovalProgressOutsideReview() {
+        var source = saveSource(QueryStatus.EXECUTED);
+
+        var result = mvc.get().uri("/api/v1/api-requests/{id}", source.getId())
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + analystToken)
+                .exchange();
+
+        assertThat(result).hasStatus(200);
+        assertThat(result).bodyJson().doesNotHavePath("$.review_progress");
     }
 
     // ── Fixtures ──────────────────────────────────────────────────────────────

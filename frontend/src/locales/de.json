@@ -5268,6 +5268,7 @@
       "submissionReason": "Einreichungsgrund",
       "aiSummary": "KI-Zusammenfassung",
       "error": "Fehler",
+      "reviewer": "Prüfer",
       "decision": "Entscheidung",
       "stage": "Stufe",
       "comment": "Kommentar",

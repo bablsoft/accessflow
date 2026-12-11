@@ -5268,6 +5268,7 @@
       "submissionReason": "Motivo del envío",
       "aiSummary": "Resumen de IA",
       "error": "Error",
+      "reviewer": "Revisor",
       "decision": "Decisión",
       "stage": "Etapa",
       "comment": "Comentario",

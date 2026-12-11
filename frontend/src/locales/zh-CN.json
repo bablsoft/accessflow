@@ -5268,6 +5268,7 @@
       "submissionReason": "提交原因",
       "aiSummary": "AI 摘要",
       "error": "错误",
+      "reviewer": "审核人",
       "decision": "决定",
       "stage": "阶段",
       "comment": "评论",
