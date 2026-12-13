@@ -103,7 +103,7 @@ Sourced comparison pages live at `website/compare/` — every claim about anothe
 **Channels:** Company account @AccessFlowIO on X (created Sept 2026). Founder personal account **TBD**.
 
 ## Proof Points
-**Metrics:** 18 governed engines; 3 governed surfaces (DB, API, deploy); 18 deterministic SQL rules; 12 MCP tools; releases every ~2 weeks (v2.7.0 on 2026-10-01; milestones 2.8–2.10 scheduled through 2026-11-10). No adoption numbers yet — do not invent any.
+**Metrics:** 18 governed engines; 3 governed surfaces (DB, API, deploy); 18 deterministic SQL rules; 13 MCP tools; releases every ~2 weeks (v2.7.0 on 2026-10-01; milestones 2.8–2.10 scheduled through 2026-11-10). No adoption numbers yet — do not invent any.
 **Customers:** **TBD** — none public.
 **Testimonials:** **TBD** — none yet.
 **Value themes:**

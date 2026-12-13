@@ -14,6 +14,7 @@ import com.bablsoft.accessflow.core.api.QueryType;
 import com.bablsoft.accessflow.mcp.internal.tools.dto.McpDatasourceSummary;
 import com.bablsoft.accessflow.mcp.internal.tools.dto.McpPage;
 import com.bablsoft.accessflow.mcp.internal.tools.dto.McpQueryDetail;
+import com.bablsoft.accessflow.mcp.internal.tools.dto.McpQueryExecution;
 import com.bablsoft.accessflow.mcp.internal.tools.dto.McpQueryResult;
 import com.bablsoft.accessflow.mcp.internal.tools.dto.McpQuerySubmission;
 import com.bablsoft.accessflow.mcp.internal.tools.dto.McpQuerySummary;
@@ -203,6 +204,20 @@ public class McpToolService {
         queryLifecycleService.cancel(new QueryLifecycleService.CancelQueryCommand(
                 queryId, claims.userId(), claims.organizationId()));
         return new McpQuerySubmission(queryId, QueryStatus.CANCELLED.name());
+    }
+
+    @Tool(name = "execute_query",
+            description = "Execute a query that is APPROVED. Approval does not run a query by "
+                    + "itself: call this once get_query_status reports APPROVED, then "
+                    + "get_query_result for a SELECT. Only the original submitter (or an admin) "
+                    + "can execute. Returns the resulting status — EXECUTED, or FAILED when the "
+                    + "database refused the statement.")
+    public McpQueryExecution executeQuery(
+            @ToolParam(description = "Query request UUID.") UUID queryId) {
+        var claims = currentUser.requireClaims();
+        var outcome = queryLifecycleService.execute(new QueryLifecycleService.ExecuteQueryCommand(
+                queryId, claims.userId(), claims.organizationId(), currentUser.isAdmin()));
+        return McpQueryExecution.from(outcome);
     }
 
     private static PageRequest pageRequest(Integer page, Integer size) {

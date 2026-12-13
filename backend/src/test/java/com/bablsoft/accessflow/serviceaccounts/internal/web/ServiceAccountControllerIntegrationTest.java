@@ -230,7 +230,7 @@ class ServiceAccountControllerIntegrationTest {
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken).exchange();
         assertThat(catalog).hasStatus(200);
         assertThat(catalog).bodyJson().extractingPath("$.tools").asArray()
-                .hasSize(12).contains("list_datasources", "submit_query", "validate_sql");
+                .hasSize(13).contains("list_datasources", "submit_query", "validate_sql");
         assertThat(mvc.get().uri(BASE + "/mcp-tools")
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + analystToken).exchange()).hasStatus(403);
     }
