@@ -939,10 +939,10 @@
       "tab_deployments": "Deployments · {{count}}",
       "tab_rollbacks": "Rollbacks · {{count}}"
     },
-    "tab_mine": "Assigned to you · {{count}}",
-    "tab_all": "All pending · {{count}}",
     "empty_title": "All caught up",
     "empty_description": "No queries are waiting on you right now.",
+    "empty_page_title": "Nothing to decide on this page",
+    "empty_page_description": "Requests you can act on may be on another page.",
     "on_approve": "Approved · forwarded to execution",
     "on_reject": "Rejected · submitter notified",
     "reject_modal_title": "Reject query",

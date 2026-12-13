@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import {
   acceptInvitationViaApi,
   apiBase,
@@ -17,6 +17,7 @@ import {
   type CreatedReviewPlan,
 } from '../helpers/datasources';
 import { login } from '../helpers/login';
+import { findRowAcrossPages } from '../helpers/ui';
 
 const ADMIN_EMAIL = 'e2e@accessflow.test';
 const ADMIN_PASSWORD = 'E2ePassword!123';
@@ -28,14 +29,6 @@ const APPROVER_PASSWORD = 'Approver-Pwd!123';
  * copy deterministic: the queue shows the unscored dash, the detail card the cold-start notice.
  */
 const COLD_START_NOTICE = 'Not enough review history yet.';
-
-/** Opens the "All pending" tab, which is not capped the way the default "Assigned to you" is. */
-async function openAllPendingTab(page: Page): Promise<void> {
-  await page.goto('/reviews');
-  // Since #772 the Queries tab's sub-filter is an AntD Segmented control: its radio inputs are
-  // visually hidden, so click the visible option label rather than the radio role.
-  await page.locator('.ant-segmented-item', { hasText: /All pending/ }).click();
-}
 
 // Provisioning an approver via Mailcrab → invitation accept costs 1–2s, and each test drives two
 // browser contexts. The default 30s budget is too tight for the whole chain.
@@ -86,8 +79,7 @@ test.describe.serial('approval-outcome prediction (AF-645)', () => {
   });
 
   // Cancel both queries rather than leaving them PENDING_REVIEW. Deleting the datasource only
-  // soft-deletes it, so its queries would otherwise sit in every later reviewer's queue — and the
-  // "Assigned to you" tab caps at eight rows, so leftovers eat the budget of the specs that follow.
+  // soft-deletes it, so its queries would otherwise sit in every later reviewer's queue.
   test.afterAll(async ({ request }) => {
     for (const [queryId, token] of submittedQueries) {
       await cancelQueryViaApi(request, token, queryId).catch(() => {
@@ -132,9 +124,7 @@ test.describe.serial('approval-outcome prediction (AF-645)', () => {
     expect(prediction.probability ?? null).toBeNull();
 
     await login(page, approverEmail, APPROVER_PASSWORD);
-    // "All pending" rather than the default tab, which slices to the first eight rows — with other
-    // specs' queries in the queue this one is not guaranteed to survive the cut.
-    await openAllPendingTab(page);
+    await page.goto('/reviews');
 
     await expect(
       page.getByRole('columnheader', { name: 'Approval likelihood' }),
@@ -142,10 +132,9 @@ test.describe.serial('approval-outcome prediction (AF-645)', () => {
 
     // The queue renders the full UUID in the row, so this stays specific even when other specs
     // leave queries sitting in PENDING_REVIEW.
-    await expect(page.getByText(submitted.id, { exact: true })).toBeVisible({
-      timeout: 15_000,
-    });
     const row = page.getByRole('row').filter({ hasText: submitted.id });
+    // The queue is paginated (#1364), so the row may sit past page 1 on a busy stack.
+    await findRowAcrossPages(page, row);
     await expect(row.getByTestId('approval-likelihood-empty')).toBeVisible();
 
     // Detail card. Navigate directly rather than clicking through the row — the row's own click
@@ -207,12 +196,14 @@ test.describe.serial('approval-outcome prediction (AF-645)', () => {
     ).toHaveCount(0);
     await expect(page.getByText(COLD_START_NOTICE)).toHaveCount(0);
 
-    // The queue never lists your own request either, so the column cannot leak it there. Assert on
-    // the uncapped "All pending" tab, so an absent row means "excluded" rather than "past the cut".
-    await openAllPendingTab(page);
-    await expect(
-      page.getByRole('columnheader', { name: 'Approval likelihood' }),
-    ).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByText(submitted.id, { exact: true })).toHaveCount(0);
+    // The queue never lists your own request either, so the column cannot leak it there. The UI
+    // shows one page at a time, so ask the endpoint for the whole queue: an absent row then means
+    // "excluded" rather than "on a later page".
+    const queueRes = await request.get(`${apiBase()}/api/v1/reviews/pending?size=100`, {
+      headers: { Authorization: `Bearer ${approverAccessToken}` },
+    });
+    expect(queueRes.ok()).toBe(true);
+    const queue = (await queueRes.json()) as { content: Array<{ id: string }> };
+    expect(queue.content.map((item) => item.id)).not.toContain(submitted.id);
   });
 });

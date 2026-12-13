@@ -53,7 +53,7 @@ function pendingPage(): PendingReviewsPage {
       },
     ],
     page: 0,
-    size: 50,
+    size: 20,
     total_elements: 1,
     total_pages: 1,
   };
@@ -509,5 +509,204 @@ describe('QueryReviewsTab — triage', () => {
     render(wrap(<QueryReviewsTab />));
     await screen.findByText('aaaaaaaa');
     expect(screen.queryByText('Recently decided')).toBeNull();
+  });
+});
+
+describe('QueryReviewsTab — pagination (#1364)', () => {
+  function rows(count: number, pageIndex: number, total: number): PendingReviewsPage {
+    const first = pendingPage().content[0]!;
+    return {
+      content: Array.from({ length: count }, (_, i) => ({
+        ...first,
+        id: `${String(pageIndex)}${String(i).padStart(7, '0')}-bbbb-cccc-dddd-eeeeeeeeeeee`,
+      })),
+      page: pageIndex,
+      size: 20,
+      total_elements: total,
+      total_pages: Math.ceil(total / 20),
+    };
+  }
+
+  function requestedPages(): (number | undefined)[] {
+    return listPendingReviewsMock.mock.calls.map(
+      (call) => (call[0] as { page?: number }).page,
+    );
+  }
+
+  async function goToPage(label: string) {
+    // The handler sits on the control inside the pager's <li>, not on the <li> itself.
+    const item = await screen.findByTitle(label);
+    await act(async () => {
+      fireEvent.click(item.querySelector('a, button') ?? item);
+    });
+  }
+
+  beforeEach(() => {
+    listPendingReviewsMock.mockReset();
+    approveQueryMock.mockReset();
+    useAuthStore.setState({
+      user: {
+        id: 'u-reviewer',
+        email: 'reviewer@example.com',
+        display_name: 'Rev',
+        role: 'REVIEWER',
+        role_id: null,
+        permissions: ['QUERY_SUBMIT_SELECT', 'QUERY_REVIEW'],
+        auth_provider: 'LOCAL',
+        totp_enabled: false,
+        platform_admin: false,
+        preferred_language: 'en',
+      },
+      accessToken: 'token',
+    });
+  });
+
+  it('lists every row of the page, not just the first eight', async () => {
+    listPendingReviewsMock.mockResolvedValue(rows(12, 0, 12));
+    render(wrap(<QueryReviewsTab />));
+    await screen.findByText('00000011');
+    expect(screen.getAllByRole('button', { name: /Approve/ })).toHaveLength(12);
+  });
+
+  it('no longer offers the Assigned to you / All pending switch', async () => {
+    listPendingReviewsMock.mockResolvedValue(rows(12, 0, 12));
+    render(wrap(<QueryReviewsTab />));
+    await screen.findByText('00000000');
+    expect(screen.queryByText(/Assigned to you/)).toBeNull();
+    expect(screen.queryByText(/All pending/)).toBeNull();
+  });
+
+  it('asks the server for one ordered page and pages by its total', async () => {
+    listPendingReviewsMock.mockImplementation(({ page }: { page: number }) =>
+      Promise.resolve(page === 0 ? rows(20, 0, 45) : rows(20, page, 45)),
+    );
+    render(wrap(<QueryReviewsTab />));
+    await screen.findByText('00000000');
+    expect(listPendingReviewsMock).toHaveBeenCalledWith({
+      page: 0,
+      size: 20,
+      sort: 'createdAt,desc',
+    });
+    // 45 rows at 20 a page: three pages, from the server's total rather than the rows in hand.
+    expect(screen.getByTitle('3')).toBeTruthy();
+    expect(screen.queryByTitle('4')).toBeNull();
+
+    await goToPage('2');
+    await screen.findByText('10000000');
+    expect(listPendingReviewsMock).toHaveBeenLastCalledWith({
+      page: 1,
+      size: 20,
+      sort: 'createdAt,desc',
+    });
+  });
+
+  it('drops the bulk selection when the page changes', async () => {
+    listPendingReviewsMock.mockImplementation(({ page }: { page: number }) =>
+      Promise.resolve(rows(20, page, 45)),
+    );
+    render(wrap(<QueryReviewsTab />));
+    await screen.findByText('00000000');
+    await act(async () => {
+      fireEvent.click(screen.getAllByRole('checkbox')[1]!);
+    });
+    expect(screen.getByRole('toolbar')).toBeTruthy();
+
+    await goToPage('2');
+    await screen.findByText('10000000');
+    expect(screen.queryByRole('toolbar')).toBeNull();
+  });
+
+  it('falls back to the last page when the current one is past the end', async () => {
+    // Page 2 held the queue's last row; by the time it is asked for, the queue has shrunk.
+    listPendingReviewsMock.mockImplementation(({ page }: { page: number }) =>
+      Promise.resolve(page === 0 ? rows(20, 0, 21) : { ...rows(0, page, 20), total_pages: 1 }),
+    );
+    render(wrap(<QueryReviewsTab />));
+    await screen.findByText('00000000');
+    await goToPage('2');
+    await waitFor(() => expect(requestedPages()).toEqual([0, 1, 0]));
+    expect(await screen.findByText('00000000')).toBeTruthy();
+    expect(screen.queryByText('All caught up')).toBeNull();
+  });
+
+  it('keeps the pager when a page comes back empty but others remain', async () => {
+    // The server filters each page after loading it, so page 1 can be empty with rows on page 2.
+    listPendingReviewsMock.mockImplementation(({ page }: { page: number }) =>
+      Promise.resolve(page === 0 ? rows(0, 0, 45) : rows(5, page, 45)),
+    );
+    render(wrap(<QueryReviewsTab />));
+    expect(await screen.findByText('Nothing to decide on this page')).toBeTruthy();
+    expect(screen.queryByText('All caught up')).toBeNull();
+
+    await goToPage('2');
+    expect(await screen.findByText('10000000')).toBeTruthy();
+  });
+
+  it('keeps the pager while the last row of a later page is being decided', async () => {
+    listPendingReviewsMock.mockImplementation(({ page }: { page: number }) =>
+      Promise.resolve(page === 0 ? rows(20, 0, 21) : rows(1, page, 21)),
+    );
+    approveQueryMock.mockReturnValue(new Promise<void>(() => undefined));
+    render(wrap(<QueryReviewsTab />));
+    await screen.findByText('00000000');
+    await goToPage('2');
+    await screen.findByText('10000000');
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Approve/ }));
+    });
+    await waitFor(() => expect(screen.queryByText('10000000')).toBeNull());
+    expect(screen.queryByText('All caught up')).toBeNull();
+    expect(screen.getByTitle('1')).toBeTruthy();
+  });
+
+  it('hides the previous page\'s rows while the next page loads', async () => {
+    let release: (page: PendingReviewsPage) => void = () => undefined;
+    listPendingReviewsMock.mockImplementation(({ page }: { page: number }) =>
+      page === 0
+        ? Promise.resolve(rows(20, 0, 45))
+        : new Promise<PendingReviewsPage>((resolve) => { release = resolve; }),
+    );
+    render(wrap(<QueryReviewsTab />));
+    await screen.findByText('00000000');
+    await goToPage('2');
+    // Page 1's rows would otherwise stay clickable under page 2's cache key.
+    await waitFor(() => expect(screen.queryByText('00000000')).toBeNull());
+    expect(screen.queryAllByRole('button', { name: /Approve/ })).toHaveLength(0);
+    expect(screen.getByTitle('3')).toBeTruthy();
+
+    await act(async () => { release(rows(20, 1, 45)); });
+    expect(await screen.findByText('10000000')).toBeTruthy();
+  });
+
+  it('drops a ticked row from the bulk selection once it leaves the page', async () => {
+    let calls = 0;
+    listPendingReviewsMock.mockImplementation(() => {
+      calls += 1;
+      const page = rows(3, 0, 3);
+      // The refetch after the first load no longer carries the first row.
+      return Promise.resolve(calls === 1 ? page : { ...page, content: page.content.slice(1) });
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <App>
+            <QueryReviewsTab />
+          </App>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    await screen.findByText('00000000');
+    await act(async () => {
+      fireEvent.click(screen.getAllByRole('checkbox')[1]!);
+    });
+    expect(screen.getByRole('toolbar')).toBeTruthy();
+
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ['reviews'] });
+    });
+    await waitFor(() => expect(screen.queryByText('00000000')).toBeNull());
+    expect(screen.queryByRole('toolbar')).toBeNull();
   });
 });

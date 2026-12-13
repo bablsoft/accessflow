@@ -911,13 +911,6 @@ async function ensureReviewerSession(page: Page) {
 
 async function prepReviewsQueue(page: Page) {
   await gotoAndSettle(page, '/reviews');
-  // Pick the "All pending" view (an AntD Segmented control since #772 — its radio inputs are
-  // visually hidden, so click the option label) to see queries regardless of assignment.
-  const allPending = page.locator('.ant-segmented-item', { hasText: /All pending/i });
-  if (await allPending.count()) {
-    await allPending.first().click();
-    await page.waitForTimeout(500);
-  }
   await page.waitForTimeout(800);
 }
 

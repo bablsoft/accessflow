@@ -939,10 +939,10 @@
       "tab_deployments": "部署 · {{count}}",
       "tab_rollbacks": "回滚 · {{count}}"
     },
-    "tab_mine": "分配给您 · {{count}}",
-    "tab_all": "全部待处理 · {{count}}",
     "empty_title": "全部已处理",
     "empty_description": "目前没有查询在等待您。",
+    "empty_page_title": "此页没有需要您决定的内容",
+    "empty_page_description": "您可以处理的请求可能在其他页面。",
     "on_approve": "已批准 · 已转发到执行",
     "on_reject": "已拒绝 · 已通知提交者",
     "reject_modal_title": "拒绝查询",

@@ -15,7 +15,7 @@ import {
   type CreatedReviewPlan,
 } from '../helpers/datasources';
 import { login } from '../helpers/login';
-import { muteRealtime } from '../helpers/ui';
+import { findRowAcrossPages, muteRealtime } from '../helpers/ui';
 
 const ADMIN_EMAIL = 'e2e@accessflow.test';
 const ADMIN_PASSWORD = 'E2ePassword!123';
@@ -125,10 +125,8 @@ test.describe.serial('reviews reject + request-changes (AF-269)', () => {
       await login(approverPage, approverAEmail, APPROVER_PASSWORD);
       await approverPage.goto('/reviews');
 
-      await expect(
-        approverPage.getByText(submitted.id, { exact: true }),
-      ).toBeVisible({ timeout: 15_000 });
       const reviewRow = approverPage.getByRole('row').filter({ hasText: submitted.id });
+      await findRowAcrossPages(approverPage, reviewRow);
       await reviewRow.getByRole('button', { name: 'Reject' }).click();
 
       // Modal opens with the textarea + a disabled Reject confirm.

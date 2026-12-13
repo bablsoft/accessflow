@@ -1,9 +1,9 @@
-import { App, Button, Segmented, Skeleton, Space, Tooltip } from 'antd';
+import { App, Button, Skeleton, Space, Tooltip } from 'antd';
 import type { TableColumnsType } from 'antd';
 import { CheckOutlined, CloseOutlined, EditOutlined } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import { useMemo, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { DataTable, StatusTag } from '@/components/layout';
 import { EmptyState } from '@/components/common/EmptyState';
@@ -46,6 +46,10 @@ import type {
 
 type BulkAction = ReviewDecisionType | null;
 
+const PAGE_SIZE = 20;
+// The endpoint applies no order of its own, and paging an unordered result repeats or skips rows.
+const QUEUE_SORT = 'createdAt,desc';
+
 /**
  * The Queries tab of the unified review hub (#772) — formerly the whole `/reviews` page. The
  * header (title, push-approvals toggle, refresh) now lives in `ReviewHubPage`.
@@ -53,7 +57,7 @@ type BulkAction = ReviewDecisionType | null;
 export function QueryReviewsTab() {
   const { t } = useTranslation();
   const user = useAuthStore((s) => s.user);
-  const [tab, setTab] = useState('mine');
+  const [page, setPage] = useState(0);
   const [rejectTargetId, setRejectTargetId] = useState<string | null>(null);
   const [selectedRowKeys, setSelectedRowKeys] = useState<string[]>([]);
   const [bulkAction, setBulkAction] = useState<BulkAction>(null);
@@ -66,17 +70,38 @@ export function QueryReviewsTab() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
-  const filters: PendingReviewsFilters = { size: 50 };
-  const { data, isLoading } = useQuery({
+  const filters: PendingReviewsFilters = { page, size: PAGE_SIZE, sort: QUEUE_SORT };
+  const { data, isLoading, isPlaceholderData } = useQuery({
     queryKey: reviewKeys.pendingFor(filters),
     queryFn: () => listPendingReviews(filters),
+    placeholderData: keepPreviousData,
   });
 
-  const all = data?.content ?? [];
+  // Deciding the last row of the last page leaves this page past the end: fall back to the new
+  // last page rather than report an empty queue.
+  if (data && !isPlaceholderData && page > 0 && page >= data.total_pages) {
+    setPage(Math.max(0, data.total_pages - 1));
+  }
+
+  // While the next page loads `data` is still the previous page (kept so the pager keeps its
+  // total); those rows belong to another page, so they are not shown or acted on.
+  const all = isPlaceholderData ? [] : (data?.content ?? []);
   // Defense-in-depth: backend already excludes the caller's own queries (self-approval is 403),
   // but we filter client-side too so a stale cache never offers an action that will fail.
-  const reviewable = all.filter((q) => q.submitted_by.id !== user?.id);
-  const list = tab === 'mine' ? reviewable.slice(0, 8) : reviewable;
+  const list = all.filter((q) => q.submitted_by.id !== user?.id);
+  // The server filters each page after loading it, so a page can come back empty while others
+  // still hold rows. Only a queue with no further page is "all caught up"; otherwise the table
+  // stays, pager included, so the reviewer can move on.
+  const queueEmpty = list.length === 0 && !isPlaceholderData && (data?.total_pages ?? 0) <= 1;
+  // A bulk decision only ever acts on rows in view: a refetch or a page change can move a ticked
+  // row off this page, and it must not ride along unseen.
+  const selected = selectedRowKeys.filter((id) => list.some((q) => q.id === id));
+
+  const changePage = (next: number) => {
+    setPage(next - 1);
+    setSelectedRowKeys([]);
+    setRowStatuses({});
+  };
 
   const invalidateAfterDecision = (queryId: string) => {
     void queryClient.invalidateQueries({ queryKey: reviewKeys.all });
@@ -101,13 +126,15 @@ export function QueryReviewsTab() {
         content: previous.content.filter((q) => q.id !== id),
       });
     }
-    return { previous, id };
+    // The key travels with the snapshot: by the time a refusal arrives the reviewer may be on
+    // another page, and the snapshot belongs to this one.
+    return { previous, id, key: queueKey };
   };
   const rollback = (
     err: unknown,
-    context: { previous?: PendingReviewsPage; id: string } | undefined,
+    context: { previous?: PendingReviewsPage; id: string; key: typeof queueKey } | undefined,
   ) => {
-    if (context?.previous) queryClient.setQueryData(queueKey, context.previous);
+    if (context?.previous) queryClient.setQueryData(context.key, context.previous);
     if (context) setActiveId(context.id);
     showApiError(message, err, reviewErrorMessage);
   };
@@ -144,7 +171,7 @@ export function QueryReviewsTab() {
 
   const bulk = useMutation({
     mutationFn: ({ decision, comment }: { decision: ReviewDecisionType; comment: string }) =>
-      bulkDecideReviews({ queryIds: selectedRowKeys, decision, comment: comment || undefined }),
+      bulkDecideReviews({ queryIds: selected, decision, comment: comment || undefined }),
     onSuccess: (response) => {
       const failures: Record<string, BulkReviewRowStatus> = {};
       let success = 0;
@@ -357,29 +384,19 @@ export function QueryReviewsTab() {
 
   return (
     <div className="u-flex u-col u-flex-1 u-min-h-0">
-      {/* A segmented sub-filter rather than a second tab strip under the hub's tabs. */}
       <div className="af-triage-toolbar">
-        <Segmented
-          size="small"
-          value={tab}
-          onChange={(value) => setTab(String(value))}
-          options={[
-            { value: 'mine', label: t('reviews.tab_mine', { count: Math.min(8, reviewable.length) }) },
-            { value: 'all', label: t('reviews.tab_all', { count: reviewable.length }) },
-          ]}
-        />
         <span className="af-triage-toolbar-spacer" />
         <TriageShortcuts open={helpOpen} onOpenChange={setHelpOpen} />
       </div>
       <div className={`af-triage${list.length > 0 ? ' af-triage--split' : ''}`}>
       <div className="af-triage-list">
-        {selectedRowKeys.length > 0 && (
+        {selected.length > 0 && (
           <div
             role="toolbar"
-            aria-label={t('reviews.bulk.action_bar_count', { count: selectedRowKeys.length })}
+            aria-label={t('reviews.bulk.action_bar_count', { count: selected.length })}
             className="af-box u-mb-3 u-flex u-items-center u-gap-3 u-py-2 u-px-4" style={{ position: 'sticky', top: 0, zIndex: 10 }}
           >
-            <strong>{t('reviews.bulk.action_bar_count', { count: selectedRowKeys.length })}</strong>
+            <strong>{t('reviews.bulk.action_bar_count', { count: selected.length })}</strong>
             <div className="u-flex-1" />
             <Button
               size="small"
@@ -411,7 +428,7 @@ export function QueryReviewsTab() {
         )}
         {isLoading ? (
           <Skeleton active paragraph={{ rows: 6 }} />
-        ) : list.length === 0 ? (
+        ) : queueEmpty ? (
           <EmptyState
             title={t('reviews.empty_title')}
             description={t('reviews.empty_description')}
@@ -421,13 +438,22 @@ export function QueryReviewsTab() {
             rowKey="id"
             dataSource={list}
             columns={columns}
-            pagination={false}
+            loading={isPlaceholderData}
+            emptyTitle={t('reviews.empty_page_title')}
+            emptyDescription={t('reviews.empty_page_description')}
+            pagination={{
+              current: page + 1,
+              pageSize: PAGE_SIZE,
+              total: data?.total_elements ?? 0,
+              showSizeChanger: false,
+              onChange: changePage,
+            }}
             size="middle"
             scroll={{ x: 'max-content' }}
             onRow={onRowClick}
             rowClassName={(item) => (item.id === active?.id ? 'af-triage-row-active' : '')}
             rowSelection={{
-              selectedRowKeys,
+              selectedRowKeys: selected,
               onChange: (keys) => setSelectedRowKeys(keys as string[]),
             }}
           />
@@ -455,7 +481,7 @@ export function QueryReviewsTab() {
       <BulkDecisionModal
         open={bulkAction !== null}
         decision={bulkAction ?? 'APPROVED'}
-        selectedCount={selectedRowKeys.length}
+        selectedCount={selected.length}
         loading={bulk.isPending}
         onCancel={() => setBulkAction(null)}
         onConfirm={(comment) => {
