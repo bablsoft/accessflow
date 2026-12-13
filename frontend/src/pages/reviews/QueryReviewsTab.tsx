@@ -71,7 +71,7 @@ export function QueryReviewsTab() {
   const queryClient = useQueryClient();
 
   const filters: PendingReviewsFilters = { page, size: PAGE_SIZE, sort: QUEUE_SORT };
-  const { data, isLoading, isFetching, isPlaceholderData } = useQuery({
+  const { data, isLoading, isPlaceholderData } = useQuery({
     queryKey: reviewKeys.pendingFor(filters),
     queryFn: () => listPendingReviews(filters),
     placeholderData: keepPreviousData,
@@ -83,14 +83,20 @@ export function QueryReviewsTab() {
     setPage(Math.max(0, data.total_pages - 1));
   }
 
-  const all = data?.content ?? [];
+  // While the next page loads `data` is still the previous page (kept so the pager keeps its
+  // total); those rows belong to another page, so they are not shown or acted on.
+  const all = isPlaceholderData ? [] : (data?.content ?? []);
   // Defense-in-depth: backend already excludes the caller's own queries (self-approval is 403),
   // but we filter client-side too so a stale cache never offers an action that will fail.
   const list = all.filter((q) => q.submitted_by.id !== user?.id);
-  // An emptied page that is not the first is about to be replaced, so it is still loading.
-  const loading = isLoading || (list.length === 0 && page > 0 && isFetching);
+  // The server filters each page after loading it, so a page can come back empty while others
+  // still hold rows. Only a queue with no further page is "all caught up"; otherwise the table
+  // stays, pager included, so the reviewer can move on.
+  const queueEmpty = list.length === 0 && !isPlaceholderData && (data?.total_pages ?? 0) <= 1;
+  // A bulk decision only ever acts on rows in view: a refetch or a page change can move a ticked
+  // row off this page, and it must not ride along unseen.
+  const selected = selectedRowKeys.filter((id) => list.some((q) => q.id === id));
 
-  // A selection never outlives its page: a bulk decision must only act on rows still in view.
   const changePage = (next: number) => {
     setPage(next - 1);
     setSelectedRowKeys([]);
@@ -120,13 +126,15 @@ export function QueryReviewsTab() {
         content: previous.content.filter((q) => q.id !== id),
       });
     }
-    return { previous, id };
+    // The key travels with the snapshot: by the time a refusal arrives the reviewer may be on
+    // another page, and the snapshot belongs to this one.
+    return { previous, id, key: queueKey };
   };
   const rollback = (
     err: unknown,
-    context: { previous?: PendingReviewsPage; id: string } | undefined,
+    context: { previous?: PendingReviewsPage; id: string; key: typeof queueKey } | undefined,
   ) => {
-    if (context?.previous) queryClient.setQueryData(queueKey, context.previous);
+    if (context?.previous) queryClient.setQueryData(context.key, context.previous);
     if (context) setActiveId(context.id);
     showApiError(message, err, reviewErrorMessage);
   };
@@ -163,7 +171,7 @@ export function QueryReviewsTab() {
 
   const bulk = useMutation({
     mutationFn: ({ decision, comment }: { decision: ReviewDecisionType; comment: string }) =>
-      bulkDecideReviews({ queryIds: selectedRowKeys, decision, comment: comment || undefined }),
+      bulkDecideReviews({ queryIds: selected, decision, comment: comment || undefined }),
     onSuccess: (response) => {
       const failures: Record<string, BulkReviewRowStatus> = {};
       let success = 0;
@@ -382,13 +390,13 @@ export function QueryReviewsTab() {
       </div>
       <div className={`af-triage${list.length > 0 ? ' af-triage--split' : ''}`}>
       <div className="af-triage-list">
-        {selectedRowKeys.length > 0 && (
+        {selected.length > 0 && (
           <div
             role="toolbar"
-            aria-label={t('reviews.bulk.action_bar_count', { count: selectedRowKeys.length })}
+            aria-label={t('reviews.bulk.action_bar_count', { count: selected.length })}
             className="af-box u-mb-3 u-flex u-items-center u-gap-3 u-py-2 u-px-4" style={{ position: 'sticky', top: 0, zIndex: 10 }}
           >
-            <strong>{t('reviews.bulk.action_bar_count', { count: selectedRowKeys.length })}</strong>
+            <strong>{t('reviews.bulk.action_bar_count', { count: selected.length })}</strong>
             <div className="u-flex-1" />
             <Button
               size="small"
@@ -418,9 +426,9 @@ export function QueryReviewsTab() {
             </Button>
           </div>
         )}
-        {loading ? (
+        {isLoading ? (
           <Skeleton active paragraph={{ rows: 6 }} />
-        ) : list.length === 0 ? (
+        ) : queueEmpty ? (
           <EmptyState
             title={t('reviews.empty_title')}
             description={t('reviews.empty_description')}
@@ -430,6 +438,9 @@ export function QueryReviewsTab() {
             rowKey="id"
             dataSource={list}
             columns={columns}
+            loading={isPlaceholderData}
+            emptyTitle={t('reviews.empty_page_title')}
+            emptyDescription={t('reviews.empty_page_description')}
             pagination={{
               current: page + 1,
               pageSize: PAGE_SIZE,
@@ -442,7 +453,7 @@ export function QueryReviewsTab() {
             onRow={onRowClick}
             rowClassName={(item) => (item.id === active?.id ? 'af-triage-row-active' : '')}
             rowSelection={{
-              selectedRowKeys,
+              selectedRowKeys: selected,
               onChange: (keys) => setSelectedRowKeys(keys as string[]),
             }}
           />
@@ -470,7 +481,7 @@ export function QueryReviewsTab() {
       <BulkDecisionModal
         open={bulkAction !== null}
         decision={bulkAction ?? 'APPROVED'}
-        selectedCount={selectedRowKeys.length}
+        selectedCount={selected.length}
         loading={bulk.isPending}
         onCancel={() => setBulkAction(null)}
         onConfirm={(comment) => {

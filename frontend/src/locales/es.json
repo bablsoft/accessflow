@@ -941,6 +941,8 @@
     },
     "empty_title": "Todo al día",
     "empty_description": "No hay consultas esperándote ahora mismo.",
+    "empty_page_title": "No hay nada que decidir en esta página",
+    "empty_page_description": "Las solicitudes sobre las que puedes decidir pueden estar en otra página.",
     "on_approve": "Aprobada · reenviada a ejecución",
     "on_reject": "Rechazada · autor notificado",
     "reject_modal_title": "Rechazar consulta",

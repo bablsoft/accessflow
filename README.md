@@ -49,7 +49,7 @@ A glance at the day-to-day flows engineers and approvers actually use.
 
 ![Review queue](https://raw.githubusercontent.com/bablsoft/accessflow/main/website/images/docs/reviews-queue-light.webp)
 
-*Approve or reject pending writes from one place — the queue is scoped to queries assigned to you, with risk score, query type, and submitter at a glance. A user can never approve their own query.*
+*Approve or reject pending writes from one place — the queue lists only the queries you are eligible to decide, with risk score, query type, and submitter at a glance. A user can never approve their own query.*
 
 ![Query history](https://raw.githubusercontent.com/bablsoft/accessflow/main/website/images/docs/queries-list-light.webp)
 

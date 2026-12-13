@@ -941,6 +941,8 @@
     },
     "empty_title": "Tout est à jour",
     "empty_description": "Aucune requête ne t'attend pour le moment.",
+    "empty_page_title": "Rien à décider sur cette page",
+    "empty_page_description": "Les demandes sur lesquelles tu peux statuer se trouvent peut-être sur une autre page.",
     "on_approve": "Approuvée · transmise à l'exécution",
     "on_reject": "Rejetée · auteur notifié",
     "reject_modal_title": "Rejeter la requête",
