@@ -15,12 +15,14 @@ import com.bablsoft.accessflow.core.events.QueryStatusChangedEvent;
 import com.bablsoft.accessflow.core.internal.persistence.entity.DatasourceEntity;
 import com.bablsoft.accessflow.core.internal.persistence.entity.OrganizationEntity;
 import com.bablsoft.accessflow.core.internal.persistence.entity.QueryRequestEntity;
+import com.bablsoft.accessflow.core.internal.persistence.entity.ReviewDelegationEntity;
 import com.bablsoft.accessflow.core.internal.persistence.entity.ReviewPlanApproverEntity;
 import com.bablsoft.accessflow.core.internal.persistence.entity.ReviewPlanEntity;
 import com.bablsoft.accessflow.core.internal.persistence.entity.UserEntity;
 import com.bablsoft.accessflow.core.internal.persistence.repo.DatasourceRepository;
 import com.bablsoft.accessflow.core.internal.persistence.repo.OrganizationRepository;
 import com.bablsoft.accessflow.core.internal.persistence.repo.QueryRequestRepository;
+import com.bablsoft.accessflow.core.internal.persistence.repo.ReviewDelegationRepository;
 import com.bablsoft.accessflow.core.internal.persistence.repo.ReviewPlanApproverRepository;
 import com.bablsoft.accessflow.core.internal.persistence.repo.ReviewPlanRepository;
 import com.bablsoft.accessflow.core.internal.persistence.repo.UserRepository;
@@ -45,6 +47,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
@@ -66,6 +69,7 @@ class RealtimeWebSocketIntegrationTest {
     @Autowired ReviewPlanRepository reviewPlanRepository;
     @Autowired ReviewPlanApproverRepository reviewPlanApproverRepository;
     @Autowired QueryRequestRepository queryRequestRepository;
+    @Autowired ReviewDelegationRepository reviewDelegationRepository;
     @Autowired CredentialEncryptionService encryptionService;
     @Autowired ObjectMapper objectMapper;
     @Autowired PlatformTransactionManager transactionManager;
@@ -79,6 +83,7 @@ class RealtimeWebSocketIntegrationTest {
             session.close(CloseStatus.NORMAL);
         }
         // Order matters: child rows before parents to satisfy FK constraints.
+        reviewDelegationRepository.deleteAll();
         queryRequestRepository.deleteAll();
         datasourceRepository.deleteAll();
         reviewPlanApproverRepository.deleteAll();
@@ -180,6 +185,105 @@ class RealtimeWebSocketIntegrationTest {
         assertThat(data.get("decision").asString()).isEqualTo("APPROVED");
         assertThat(data.get("reviewer").asString()).isEqualTo(reviewer.getEmail());
         assertThat(data.get("comment").asString()).isEqualTo("looks good");
+    }
+
+    @Test
+    void aReadAllViewerOutsideThePlanGetsBareTriggersForAWatchedQuery() throws Exception {
+        var org = persistOrganization();
+        var submitter = persistUser(org, "submitter-" + UUID.randomUUID() + "@example.com",
+                UserRoleType.ANALYST);
+        var decider = persistUser(org, "decider-" + UUID.randomUUID() + "@example.com",
+                UserRoleType.REVIEWER);
+        // Holds QUERY_VIEW_ALL through the system role, but the datasource has no plan naming them.
+        var viewer = persistUser(org, "viewer-" + UUID.randomUUID() + "@example.com",
+                UserRoleType.REVIEWER);
+        var query = persistQueryRequest(persistDatasource(org, null), submitter);
+        session = openSession(jwtService.generateAccessToken(toUserView(viewer)));
+        watch(query.getId());
+
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            eventPublisher.publishEvent(new ReviewDecisionMadeEvent(query.getId(),
+                    submitter.getId(), decider.getId(), DecisionType.APPROVED, "private note"));
+            eventPublisher.publishEvent(new QueryStatusChangedEvent(query.getId(),
+                    submitter.getId(), QueryStatus.APPROVED, QueryStatus.EXECUTED));
+        });
+
+        var seen = new java.util.HashMap<String, JsonNode>();
+        while (seen.size() < 2) {
+            var raw = received.poll(5, TimeUnit.SECONDS);
+            assertThat(raw).as("both triggers should arrive within 5 s").isNotNull();
+            var envelope = objectMapper.readTree(raw);
+            seen.put(envelope.get("event").asString(), envelope.get("data"));
+        }
+        var decision = seen.get("review.decision_made");
+        assertThat(decision.get("query_id").asString()).isEqualTo(query.getId().toString());
+        assertThat(decision.get("decision").asString()).isEqualTo("APPROVED");
+        assertThat(decision.has("comment")).isFalse();
+        assertThat(decision.has("reviewer")).isFalse();
+        assertThat(seen.get("query.status_changed").get("new_status").asString())
+                .isEqualTo("EXECUTED");
+    }
+
+    @Test
+    void aWatchOnAQueryTheUserCannotReadDeliversNothing() throws Exception {
+        var org = persistOrganization();
+        var submitter = persistUser(org, "submitter-" + UUID.randomUUID() + "@example.com",
+                UserRoleType.ANALYST);
+        var outsider = persistUser(org, "outsider-" + UUID.randomUUID() + "@example.com",
+                UserRoleType.ANALYST);
+        var query = persistQueryRequest(persistDatasource(org, null), submitter);
+        session = openSession(jwtService.generateAccessToken(toUserView(outsider)));
+        watch(query.getId());
+
+        new TransactionTemplate(transactionManager).executeWithoutResult(status ->
+                eventPublisher.publishEvent(new QueryStatusChangedEvent(query.getId(),
+                        submitter.getId(), QueryStatus.APPROVED, QueryStatus.EXECUTED)));
+
+        assertThat(received.poll(2, TimeUnit.SECONDS)).isNull();
+    }
+
+    @Test
+    void aDelegateCoveringAPlanReviewerGetsTheBareDecisionTrigger() throws Exception {
+        var org = persistOrganization();
+        var submitter = persistUser(org, "submitter-" + UUID.randomUUID() + "@example.com",
+                UserRoleType.ANALYST);
+        var reviewer = persistUser(org, "reviewer-" + UUID.randomUUID() + "@example.com",
+                UserRoleType.REVIEWER);
+        var delegate = persistUser(org, "delegate-" + UUID.randomUUID() + "@example.com",
+                UserRoleType.ANALYST);
+        var plan = persistReviewPlan(org);
+        persistReviewPlanApprover(plan, reviewer, 1);
+        var query = persistQueryRequest(persistDatasource(org, plan), submitter);
+        var delegation = new ReviewDelegationEntity();
+        delegation.setId(UUID.randomUUID());
+        delegation.setOrganizationId(org.getId());
+        delegation.setDelegatorId(reviewer.getId());
+        delegation.setDelegateId(delegate.getId());
+        delegation.setStartsAt(Instant.now().minus(1, ChronoUnit.DAYS));
+        delegation.setEndsAt(Instant.now().plus(1, ChronoUnit.DAYS));
+        delegation.setCreatedBy(reviewer.getId());
+        reviewDelegationRepository.save(delegation);
+        session = openSession(jwtService.generateAccessToken(toUserView(delegate)));
+        TimeUnit.MILLISECONDS.sleep(200);
+
+        new TransactionTemplate(transactionManager).executeWithoutResult(status ->
+                eventPublisher.publishEvent(new ReviewDecisionMadeEvent(query.getId(),
+                        submitter.getId(), reviewer.getId(), DecisionType.APPROVED, "private note")));
+
+        var envelope = pollForEvent("review.decision_made", 5);
+        assertThat(envelope).as("review.decision_made should arrive within 5 s").isNotNull();
+        assertThat(envelope.get("data").get("query_id").asString())
+                .isEqualTo(query.getId().toString());
+        assertThat(envelope.get("data").has("comment")).isFalse();
+        assertThat(envelope.get("data").has("reviewer")).isFalse();
+    }
+
+    private void watch(UUID queryId) throws Exception {
+        TimeUnit.MILLISECONDS.sleep(200);
+        session.sendMessage(new TextMessage(
+                "{\"type\":\"query.watch\",\"query_id\":\"" + queryId + "\"}"));
+        // The frame is handled asynchronously; give the registry a moment before publishing.
+        TimeUnit.MILLISECONDS.sleep(300);
     }
 
     private WebSocketSession openSession(String token) throws Exception {

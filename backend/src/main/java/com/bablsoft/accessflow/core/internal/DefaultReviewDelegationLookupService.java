@@ -12,8 +12,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
+import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -63,6 +66,22 @@ public class DefaultReviewDelegationLookupService implements ReviewDelegationLoo
                 .toList();
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public Set<UUID> findActiveDelegateIds(UUID organizationId, Collection<UUID> delegatorIds,
+                                           DelegationScopeKind resourceKind, UUID resourceId) {
+        if (delegatorIds == null || delegatorIds.isEmpty()) {
+            return Set.of();
+        }
+        var delegates = new LinkedHashSet<UUID>();
+        for (var row : delegationRepository.findActiveForDelegators(organizationId, delegatorIds,
+                clock.instant())) {
+            if (coversResource(row, resourceKind, resourceId)) {
+                delegates.add(row.getDelegateId());
+            }
+        }
+        return delegates;
+    }
 
     /**
      * A scoped delegation matches only its own resource; an unrestricted one matches everything.

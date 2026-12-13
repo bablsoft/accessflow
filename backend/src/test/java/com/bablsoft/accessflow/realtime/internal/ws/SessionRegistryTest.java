@@ -51,6 +51,31 @@ class SessionRegistryTest {
     }
 
     @Test
+    void sendToSessionDeliversToThatSessionOnly() throws Exception {
+        var target = openSession();
+        var sibling = openSession();
+        registry.register(userId, target);
+        registry.register(userId, sibling);
+
+        registry.sendToSession(userId, target, "{}");
+
+        verify(target).sendMessage(any(TextMessage.class));
+        verify(sibling, never()).sendMessage(any(TextMessage.class));
+    }
+
+    @Test
+    void sendToSessionDropsAClosedSession() throws Exception {
+        var closed = mock(WebSocketSession.class);
+        when(closed.isOpen()).thenReturn(false);
+        registry.register(userId, closed);
+
+        registry.sendToSession(userId, closed, "{}");
+
+        verify(closed, never()).sendMessage(any(TextMessage.class));
+        assertThat(registry.sessionCount(userId)).isZero();
+    }
+
+    @Test
     void sendToUserSilentlyDropsClosedSessions() throws Exception {
         var open = openSession();
         var closed = mock(WebSocketSession.class);

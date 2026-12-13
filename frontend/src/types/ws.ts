@@ -185,6 +185,11 @@ export type CollabOutboundFrame =
   | { type: 'collab.sync'; query_id: string; update: string }
   | { type: 'collab.awareness'; query_id: string; update: string };
 
+/** Frames an open query detail page sends so it receives that query's refetch triggers (#1366). */
+export type QueryWatchOutboundFrame =
+  | { type: 'query.watch'; query_id: string }
+  | { type: 'query.unwatch'; query_id: string };
+
 export const WS_EVENT_NAMES: ReadonlyArray<WsEventName> = [
   'query.status_changed',
   'review.new_request',

@@ -177,6 +177,8 @@ describe('websocketManager', () => {
 
     expect(spy).toHaveBeenCalledWith({ queryKey: ['queries', 'detail', 'q1'] });
     expect(spy).toHaveBeenCalledWith({ queryKey: ['queries', 'list'] });
+    // A reviewer's queue changes when a query enters or leaves review without a decision.
+    expect(spy).toHaveBeenCalledWith({ queryKey: ['reviews', 'pending'] });
   });
 
   it('default invalidation fires for notification.created', () => {

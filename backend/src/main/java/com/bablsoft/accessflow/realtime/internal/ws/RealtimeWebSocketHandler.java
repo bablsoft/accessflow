@@ -8,6 +8,8 @@ import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.handler.TextWebSocketHandler;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 @Component
 @RequiredArgsConstructor
@@ -16,6 +18,8 @@ class RealtimeWebSocketHandler extends TextWebSocketHandler {
 
     private final SessionRegistry sessionRegistry;
     private final CollaborationCoordinator collaborationCoordinator;
+    private final QueryWatchCoordinator queryWatchCoordinator;
+    private final ObjectMapper objectMapper;
 
     @Override
     public void afterConnectionEstablished(WebSocketSession session) {
@@ -39,9 +43,23 @@ class RealtimeWebSocketHandler extends TextWebSocketHandler {
         if (claims == null) {
             return;
         }
-        // The only inbound traffic is the collaboration protocol (join/leave/sync/awareness);
-        // domain events flow server -> client. The coordinator never throws.
-        collaborationCoordinator.handle(session, claims, message.getPayload());
+        // Inbound traffic is the collaboration protocol and the per-query watch frames; domain
+        // events flow server -> client. Neither coordinator throws.
+        JsonNode frame;
+        try {
+            frame = objectMapper.readTree(message.getPayload());
+        } catch (RuntimeException ex) {
+            log.warn("Dropping unparseable frame from session {}: {}", session.getId(),
+                    ex.getMessage());
+            return;
+        }
+        var typeNode = frame.get("type");
+        var type = typeNode != null && typeNode.isString() ? typeNode.stringValue() : "";
+        if (QueryWatchCoordinator.handles(type)) {
+            queryWatchCoordinator.handle(session, claims, type, frame);
+        } else {
+            collaborationCoordinator.handle(session, claims, frame);
+        }
     }
 
     @Override
@@ -51,5 +69,6 @@ class RealtimeWebSocketHandler extends TextWebSocketHandler {
             sessionRegistry.unregister(claims.userId(), session);
         }
         collaborationCoordinator.onSessionClosed(session);
+        queryWatchCoordinator.onSessionClosed(session);
     }
 }

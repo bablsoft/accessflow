@@ -1192,6 +1192,8 @@ The connection itself is owned by `<RealtimeBridge />`, mounted inside `AppLayou
 
 Detail and list views (`QueryDetailPage`, the review-hub tab bodies, etc.) **do not poll** — they rely on these WS-driven invalidations, with the manager's exponential backoff covering transient disconnects. A reload restores state if the WS is permanently unreachable. The one exception is the `usePendingReviewCounts` badge/tab-count hook (#772), which keeps a 30 s `refetchInterval` as a backstop for dropped frames.
 
+`QueryDetailPage` calls `useQueryWatch(id)` (#1366), which holds a per-query watch open while the page is mounted (`websocketManager.watchQuery` → a `query.watch` frame, `query.unwatch` on unmount). When the server admits the watch — the reader may open `GET /queries/{id}` — it sends that query's decision and status triggers to this session even though the reader is neither the submitter nor a plan reviewer. Watches are counted per mounted caller, survive `disconnect()` (the bridge disconnects and reconnects on every access-token refresh) and are re-sent each time the socket opens; the server never answers a watch, so there is nothing to await. Any new page that shows a single query to readers outside its plan should call the hook too.
+
 For event-specific side effects (e.g. a toast on a new review request), subscribe inside a component:
 
 ```typescript
@@ -1212,7 +1214,7 @@ useEffect(() =>
 
 | Event                  | Invalidates                                                                |
 | ---------------------- | -------------------------------------------------------------------------- |
-| `query.status_changed` | `['queries','detail',query_id]` and `['queries','list']`                    |
+| `query.status_changed` | `['queries','detail',query_id]`, `['queries','list']` and `['reviews','pending']` (#1366) |
 | `query.executed`       | `['queries','detail',query_id]` and `['queries','list']`                    |
 | `ai.analysis_complete` | `['queries','detail',query_id]`                                             |
 | `query.estimate_complete` | `['queries','detail',query_id]`                                          |

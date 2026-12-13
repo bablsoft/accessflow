@@ -20,6 +20,7 @@ import org.springframework.data.domain.PageRequest;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -167,6 +168,32 @@ class ReviewDelegationRepositoryIntegrationTest {
 
         assertThat(delegationRepository.countOpenForDelegator(organization.getId(),
                 delegator.getId(), NOW)).isEqualTo(1);
+    }
+
+    @Test
+    void findActiveForDelegatorsAppliesWindowRevocationAndActiveFlags() {
+        save(open());
+        var revoked = open();
+        revoked.setRevokedAt(NOW.minus(1, ChronoUnit.HOURS));
+        save(revoked);
+        var expired = open();
+        expired.setStartsAt(NOW.minus(8, ChronoUnit.DAYS));
+        expired.setEndsAt(NOW.minus(1, ChronoUnit.DAYS));
+        save(expired);
+        var delegators = List.of(delegator.getId(), UUID.randomUUID());
+
+        assertThat(delegationRepository.findActiveForDelegators(organization.getId(), delegators,
+                NOW)).extracting(ReviewDelegationEntity::getDelegateId)
+                .containsExactly(delegate.getId());
+        assertThat(delegationRepository.findActiveForDelegators(organization.getId(),
+                List.of(delegate.getId()), NOW)).isEmpty();
+        assertThat(delegationRepository.findActiveForDelegators(UUID.randomUUID(), delegators,
+                NOW)).isEmpty();
+
+        delegate.setActive(false);
+        userRepository.save(delegate);
+        assertThat(delegationRepository.findActiveForDelegators(organization.getId(), delegators,
+                NOW)).isEmpty();
     }
 
     private ReviewDelegationEntity open() {

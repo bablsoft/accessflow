@@ -8787,13 +8787,13 @@ not a 404 — the endpoint is idempotent.
 **Endpoint:** `ws://host/ws`  
 **Auth:** Pass JWT as query param `?token=<JWT>` on connect.
 
-Clients subscribe to real-time updates for their own queries and (for reviewers) new review requests.
+Clients receive real-time updates for their own queries and (for reviewers) the queries in their review queue. A query detail page additionally *watches* the query it shows — see [Query watch](#query-watch-1366) — so a reader who is neither the submitter nor a reviewer still sees it change.
 
 | Event | Description | Payload Fields |
 |-------|-------------|----------------|
-| `query.status_changed` | Query request changes status | `query_id`, `old_status`, `new_status` |
+| `query.status_changed` | Query request changes status. Sent to the submitter on every transition, and to every session watching the query. A transition into or out of `PENDING_REVIEW` also goes to every active reviewer the review plan names at any stage and to the delegates covering them (#1366), so a review queue drops a query that was cancelled, timed out or resolved by a ticket | `query_id`, `old_status`, `new_status` |
 | `review.new_request` | A query needs the recipient's approval — sent to the lowest-stage reviewers when it enters review, and to the next stage's reviewers each time a stage completes (#1365) | `query_id`, `risk_level`, `submitter`, `datasource` |
-| `review.decision_made` | A reviewer recorded a decision on a query — sent on **every** decision, not only the final one, to the submitter and to every active reviewer the review plan names at any stage (#1312). Plan reviewers receive a bare refetch trigger; `reviewer` and `comment` are sent to the submitter only, because being named by a plan is not the right to read the query | `query_id`, `decision`; submitter only: `reviewer`, `comment` |
+| `review.decision_made` | A reviewer recorded a decision on a query — sent on **every** decision, not only the final one, to the submitter, to every active reviewer the review plan names at any stage (#1312), to the delegates covering those reviewers on the query's datasource, and to every session watching the query (#1366). Everyone but the submitter receives a bare refetch trigger; `reviewer` and `comment` are sent to the submitter only, because being named by a plan or covering a reviewer is not the right to read the query | `query_id`, `decision`; submitter only: `reviewer`, `comment` |
 | `query.executed` | Execution completed | `query_id`, `rows_affected`, `duration_ms` |
 | `ai.analysis_complete` | AI analysis finished | `query_id`, `risk_level`, `risk_score` |
 | `query.estimate_complete` | The automatic pre-flight cost estimate finished (AF-624) — detail views refetch to render the cost-estimate panel | `query_id`, `supported` |
@@ -8835,6 +8835,33 @@ never a silent mutation of the query under review.
 
 > Rooms are per-node (in-memory), matching the existing realtime fan-out model — see
 > [docs/05-backend.md → "Real-time collaboration relay"](05-backend.md).
+
+### Query watch (#1366)
+
+A page showing one query tells the server so, and receives that query's `review.decision_made` and
+`query.status_changed` triggers for as long as it stays open. This is how a holder of
+`QUERY_VIEW_ALL` who is neither the submitter nor named by the review plan sees a decision land
+without a reload — and why a decision is never broadcast to every such holder.
+
+**Inbound client frames** (JSON, keyed by `type`):
+
+| Frame | Fields | Meaning |
+|-------|--------|---------|
+| `query.watch` | `query_id` | Start receiving this query's triggers on this session. |
+| `query.unwatch` | `query_id` | Stop. Closing the socket ends every watch it held. |
+
+- A watch is admitted under the same rule as `GET /queries/{id}`: same organization, and the
+  submitter or a `QUERY_VIEW_ALL` holder. The permissions are those of the access token the socket
+  was opened with, and are not re-read afterwards; each push only re-checks that the user is
+  still active.
+- **There is no reply frame.** A refused watch, a watch on an unknown query and an admitted one
+  are indistinguishable to the client, so the socket reveals no more about a query's existence
+  than the REST endpoint does.
+- A watcher receives the same bare payloads as a plan reviewer — never `reviewer` or `comment`.
+  A user already reached by id (the submitter, a plan reviewer, a delegate) gets one copy, not two.
+- A session may hold at most 50 watches; further `query.watch` frames are ignored.
+- Watches are per-node and in-memory, and are not restored by the server after a reconnect: the
+  client re-sends `query.watch` for each open page when the socket reopens.
 
 ### WebSocket Message Format
 
