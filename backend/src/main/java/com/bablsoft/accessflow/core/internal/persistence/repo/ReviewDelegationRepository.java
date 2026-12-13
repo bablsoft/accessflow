@@ -8,6 +8,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -50,6 +51,28 @@ public interface ReviewDelegationRepository extends JpaRepository<ReviewDelegati
     List<ReviewDelegationEntity> findActiveForDelegate(@Param("orgId") UUID organizationId,
                                                        @Param("delegateId") UUID delegateId,
                                                        @Param("at") Instant at);
+
+    /**
+     * The reverse of {@link #findActiveForDelegate}: delegations currently open on any of the given
+     * delegators, under the same window, revocation and active-flag rules.
+     */
+    @Query("""
+            select d from ReviewDelegationEntity d
+              join UserEntity delegator on delegator.id = d.delegatorId
+              join UserEntity delegate on delegate.id = d.delegateId
+            where d.organizationId = :orgId
+              and d.delegatorId in :delegatorIds
+              and d.revokedAt is null
+              and d.startsAt <= :at
+              and d.endsAt > :at
+              and delegator.active = true
+              and delegate.active = true
+            order by d.createdAt asc, d.id asc
+            """)
+    List<ReviewDelegationEntity> findActiveForDelegators(
+            @Param("orgId") UUID organizationId,
+            @Param("delegatorIds") Collection<UUID> delegatorIds,
+            @Param("at") Instant at);
 
 
     /** Cap check: how many delegations this user currently has open. */

@@ -65,7 +65,16 @@ public class CollaborationCoordinator {
     /** Routes one inbound client text frame. Never throws — a bad frame is logged and dropped. */
     public void handle(WebSocketSession session, JwtClaims claims, String payload) {
         try {
-            var node = objectMapper.readTree(payload);
+            handle(session, claims, objectMapper.readTree(payload));
+        } catch (RuntimeException ex) {
+            log.warn("Failed to handle collaboration frame from session {}: {}", session.getId(),
+                    ex.getMessage());
+        }
+    }
+
+    /** Same as {@link #handle(WebSocketSession, JwtClaims, String)} for an already-parsed frame. */
+    public void handle(WebSocketSession session, JwtClaims claims, JsonNode node) {
+        try {
             var type = text(node, "type");
             switch (type) {
                 case "collab.join" -> onJoin(session, claims, queryId(node));

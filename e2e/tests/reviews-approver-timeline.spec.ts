@@ -130,4 +130,44 @@ test.describe.serial('approver identity in the approval timeline (AF-1312)', () 
       `Approved by ${approverAEmail}`,
     );
   });
+
+  test('a read-all viewer outside the plan sees the approval land without a reload (AF-1366)', async ({
+    page,
+    request,
+  }) => {
+    if (!datasource) throw new Error('datasource not created in beforeAll');
+    // REVIEWER holds QUERY_VIEW_ALL, but neither submitted this query nor is named by the
+    // plan — the open detail page's per-query watch is the only thing that can reach them.
+    const viewerEmail = `af1366-viewer-${randomUUID()}@e2e.local`;
+    await inviteUserViaApi(request, adminToken, viewerEmail, 'AF-1366 Viewer', 'REVIEWER');
+    const invite = await waitForInviteToken(request, viewerEmail);
+    await acceptInvitationViaApi(request, invite, APPROVER_PASSWORD, 'AF-1366 Viewer');
+
+    const query = await submitQueryViaApi(
+      request,
+      adminToken,
+      datasource.id,
+      'SELECT 1',
+      'AF-1366 read-all viewer',
+    );
+    await waitForQueryStatus(request, adminToken, query.id, 'PENDING_REVIEW');
+
+    await login(page, viewerEmail, APPROVER_PASSWORD);
+    await page.goto(`/queries/${query.id}`);
+    await expect(page.getByText('0 of 2 approvals')).toBeVisible({ timeout: 15_000 });
+    // The watch frame is sent once the socket opens; wait for that before deciding.
+    await page.waitForFunction(
+      () =>
+        (
+          window as unknown as { __websocketManager?: { getStatus: () => string } }
+        ).__websocketManager?.getStatus() === 'open',
+    );
+
+    await approveQueryViaApi(request, approverAToken, query.id);
+
+    await expect(page.getByText('1 of 2 approvals')).toBeVisible({ timeout: 15_000 });
+    await expect(
+      page.locator('.af-timeline-approvers li').filter({ hasText: approverAEmail }),
+    ).toContainText('(Reviewer) — Approved');
+  });
 });

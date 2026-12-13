@@ -8,9 +8,11 @@ import com.bablsoft.accessflow.attestation.events.AttestationCampaignOpenedEvent
 import com.bablsoft.accessflow.core.api.AiAnalysisLookupService;
 import com.bablsoft.accessflow.core.api.ApproverRule;
 import com.bablsoft.accessflow.core.api.DatasourceAdminService;
+import com.bablsoft.accessflow.core.api.DelegationScopeKind;
 import com.bablsoft.accessflow.core.api.QueryRequestLookupService;
 import com.bablsoft.accessflow.core.api.QueryRequestSnapshot;
 import com.bablsoft.accessflow.core.api.QueryStatus;
+import com.bablsoft.accessflow.core.api.ReviewDelegationLookupService;
 import com.bablsoft.accessflow.core.api.ReviewPlanLookupService;
 import com.bablsoft.accessflow.core.api.UserQueryService;
 import com.bablsoft.accessflow.core.api.UserRoleType;
@@ -26,6 +28,7 @@ import com.bablsoft.accessflow.core.events.QueryStatusChangedEvent;
 import com.bablsoft.accessflow.deploygov.events.DeploymentStatusChangedEvent;
 import com.bablsoft.accessflow.notifications.api.UserNotificationLookupService;
 import com.bablsoft.accessflow.notifications.events.UserNotificationCreatedEvent;
+import com.bablsoft.accessflow.realtime.internal.ws.QueryWatchRegistry;
 import com.bablsoft.accessflow.realtime.internal.ws.SessionRegistry;
 import com.bablsoft.accessflow.requestgroups.events.RequestGroupItemExecutedEvent;
 import com.bablsoft.accessflow.requestgroups.events.RequestGroupStatusChangedEvent;
@@ -42,6 +45,7 @@ import tools.jackson.databind.node.ObjectNode;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -68,6 +72,8 @@ class RealtimeEventDispatcher {
     private final UserNotificationLookupService userNotificationLookupService;
     private final AccessRequestLookupService accessRequestLookupService;
     private final AttestationCampaignLookupService attestationCampaignLookupService;
+    private final ReviewDelegationLookupService reviewDelegationLookupService;
+    private final QueryWatchRegistry queryWatchRegistry;
     private final Clock clock;
 
     @Autowired
@@ -80,11 +86,14 @@ class RealtimeEventDispatcher {
                             AiAnalysisLookupService aiAnalysisLookupService,
                             UserNotificationLookupService userNotificationLookupService,
                             AccessRequestLookupService accessRequestLookupService,
-                            AttestationCampaignLookupService attestationCampaignLookupService) {
+                            AttestationCampaignLookupService attestationCampaignLookupService,
+                            ReviewDelegationLookupService reviewDelegationLookupService,
+                            QueryWatchRegistry queryWatchRegistry) {
         this(sessionRegistry, objectMapper, queryRequestLookupService, reviewPlanLookupService,
                 userQueryService, datasourceAdminService, aiAnalysisLookupService,
                 userNotificationLookupService, accessRequestLookupService,
-                attestationCampaignLookupService, Clock.systemUTC());
+                attestationCampaignLookupService, reviewDelegationLookupService, queryWatchRegistry,
+                Clock.systemUTC());
     }
 
     // Package-private constructor for tests that need a fixed clock.
@@ -98,6 +107,8 @@ class RealtimeEventDispatcher {
                             UserNotificationLookupService userNotificationLookupService,
                             AccessRequestLookupService accessRequestLookupService,
                             AttestationCampaignLookupService attestationCampaignLookupService,
+                            ReviewDelegationLookupService reviewDelegationLookupService,
+                            QueryWatchRegistry queryWatchRegistry,
                             Clock clock) {
         this.sessionRegistry = sessionRegistry;
         this.objectMapper = objectMapper;
@@ -109,6 +120,8 @@ class RealtimeEventDispatcher {
         this.userNotificationLookupService = userNotificationLookupService;
         this.accessRequestLookupService = accessRequestLookupService;
         this.attestationCampaignLookupService = attestationCampaignLookupService;
+        this.reviewDelegationLookupService = reviewDelegationLookupService;
+        this.queryWatchRegistry = queryWatchRegistry;
         this.clock = clock;
     }
 
@@ -119,7 +132,25 @@ class RealtimeEventDispatcher {
             data.put("query_id", event.queryRequestId().toString());
             data.put("old_status", event.oldStatus().name());
             data.put("new_status", event.newStatus().name());
-            sendTo(event.submitterId(), "query.status_changed", data);
+            var envelope = serialize("query.status_changed", data);
+            sessionRegistry.sendToUser(event.submitterId(), envelope);
+            Set<UUID> pushed = new HashSet<>();
+            pushed.add(event.submitterId());
+            // A review queue changes only when a query enters or leaves PENDING_REVIEW, so only
+            // those transitions go to everyone who may hold it in a queue (#1366). Every other
+            // transition reaches non-submitters through an open detail page's watch alone.
+            if (event.oldStatus() == QueryStatus.PENDING_REVIEW
+                    || event.newStatus() == QueryStatus.PENDING_REVIEW) {
+                queryRequestLookupService.findById(event.queryRequestId())
+                        .map(this::queueAudience)
+                        .orElseGet(Set::of)
+                        .forEach(userId -> {
+                            if (pushed.add(userId)) {
+                                sessionRegistry.sendToUser(userId, envelope);
+                            }
+                        });
+            }
+            sendToWatchers(event.queryRequestId(), envelope, pushed);
         });
     }
 
@@ -366,15 +397,17 @@ class RealtimeEventDispatcher {
             ObjectNode data = objectMapper.createObjectNode();
             data.put("query_id", event.queryRequestId().toString());
             data.put("decision", event.decision().name());
-            // Every reviewer the plan names at any stage gets this bare refetch trigger (#1312):
-            // an open detail page shows each approval as it lands, whichever stage it belongs to.
-            // Being named by a plan does not imply the right to read the query, so who decided and the
-            // comment go to the submitter only.
+            // Everyone who may hold the query in a review queue — every reviewer the plan names at
+            // any stage (#1312) and the delegates covering them (#1366) — plus every open detail
+            // page watching it gets this bare refetch trigger. Being named by a plan does not imply
+            // the right to read the query, so who decided and the comment go to the submitter only.
             var trigger = serialize("review.decision_made", data.deepCopy());
-            queryRequestLookupService.findById(event.queryRequestId())
-                    .map(snapshot -> planReviewers(snapshot, false))
-                    .orElseGet(Set::of)
-                    .forEach(userId -> sessionRegistry.sendToUser(userId, trigger));
+            Set<UUID> pushed = new HashSet<>(queryRequestLookupService.findById(event.queryRequestId())
+                    .map(this::queueAudience)
+                    .orElseGet(Set::of));
+            pushed.forEach(userId -> sessionRegistry.sendToUser(userId, trigger));
+            pushed.add(event.submitterId());
+            sendToWatchers(event.queryRequestId(), trigger, pushed);
             if (reviewerEmail != null) {
                 data.put("reviewer", reviewerEmail);
             } else {
@@ -491,6 +524,28 @@ class RealtimeEventDispatcher {
         envelope.put("timestamp", Instant.now(clock).toString());
         envelope.set("data", data);
         return envelope.toString();
+    }
+
+    /**
+     * Everyone who may hold the query in a review queue: the reviewers the plan names at any stage
+     * and the active delegates covering them on this datasource. Never the submitter.
+     */
+    private Set<UUID> queueAudience(QueryRequestSnapshot snapshot) {
+        var audience = planReviewers(snapshot, false);
+        audience.addAll(reviewDelegationLookupService.findActiveDelegateIds(
+                snapshot.organizationId(), Set.copyOf(audience), DelegationScopeKind.DATASOURCE,
+                snapshot.datasourceId()));
+        audience.remove(snapshot.submittedByUserId());
+        return audience;
+    }
+
+    /** Pushes to the sessions watching the query, skipping users already reached by id. */
+    private void sendToWatchers(UUID queryId, String payload, Set<UUID> alreadyPushed) {
+        for (var watcher : queryWatchRegistry.watchers(queryId)) {
+            if (!alreadyPushed.contains(watcher.userId())) {
+                sessionRegistry.sendToSession(watcher.userId(), watcher.session(), payload);
+            }
+        }
     }
 
     /** Active, non-submitter users the plan names — at its lowest stage only, or at every one. */

@@ -200,6 +200,23 @@ describe('QueryDetailPage — AI failure surface (AF-249)', () => {
     expect(screen.getAllByText(/provider unavailable/).length).toBeGreaterThan(0);
   });
 
+  it('watches the query over the WebSocket while the page is open (#1366)', async () => {
+    const { websocketManager } = await import('@/realtime/websocketManager');
+    const release = vi.fn();
+    const watchSpy = vi.spyOn(websocketManager, 'watchQuery').mockReturnValue(release);
+    setUser('ADMIN');
+    getQueryMock.mockResolvedValue(failedQuery());
+
+    const { unmount } = render(wrap(<QueryDetailPage />));
+    await screen.findAllByText('AI analysis failed');
+
+    expect(watchSpy.mock.calls[0]?.[0]).toBe('q-1');
+    expect(release).not.toHaveBeenCalled();
+    unmount();
+    expect(release).toHaveBeenCalledTimes(1);
+    watchSpy.mockRestore();
+  });
+
   it('renders the failure variant of the AI accordion with reason', async () => {
     setUser('REVIEWER');
     getQueryMock.mockResolvedValue(failedQuery());

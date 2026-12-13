@@ -40,6 +40,7 @@ import { OptimizationCard } from '@/components/editor/OptimizationCard';
 import { QueryCollaboration } from '@/components/editor/QueryCollaboration';
 import { QueryResultsTable } from '@/components/queries/QueryResultsTable';
 import { useAuthStore } from '@/store/authStore';
+import { useQueryWatch } from '@/hooks/useQueryWatch';
 import {
   bytesScannedCapOutcomeLabel,
   bytesScannedCapSourceLabel,
@@ -100,6 +101,9 @@ export function QueryDetailPage() {
   const [replayOpen, setReplayOpen] = useState(false);
   const [replayTarget, setReplayTarget] = useState<string | undefined>(undefined);
   const queryClient = useQueryClient();
+  // #1366: a reader who is neither the submitter nor a plan reviewer gets this query's decision
+  // and status triggers only while watching it.
+  useQueryWatch(id);
 
   const { data: query, isLoading } = useQuery({
     queryKey: queryKeys.detail(id ?? ''),

@@ -15,6 +15,8 @@ import com.bablsoft.accessflow.core.api.QueryRequestLookupService;
 import com.bablsoft.accessflow.core.api.QueryRequestSnapshot;
 import com.bablsoft.accessflow.core.api.QueryStatus;
 import com.bablsoft.accessflow.core.api.QueryType;
+import com.bablsoft.accessflow.core.api.DelegationScopeKind;
+import com.bablsoft.accessflow.core.api.ReviewDelegationLookupService;
 import com.bablsoft.accessflow.core.api.ReviewPlanLookupService;
 import com.bablsoft.accessflow.core.api.ReviewPlanSnapshot;
 import com.bablsoft.accessflow.core.api.RiskLevel;
@@ -37,6 +39,8 @@ import com.bablsoft.accessflow.notifications.api.NotificationEventType;
 import com.bablsoft.accessflow.notifications.api.UserNotificationLookupService;
 import com.bablsoft.accessflow.notifications.api.UserNotificationView;
 import com.bablsoft.accessflow.notifications.events.UserNotificationCreatedEvent;
+import com.bablsoft.accessflow.realtime.internal.ws.QueryWatchRegistry;
+import com.bablsoft.accessflow.realtime.internal.ws.QueryWatchRegistry.Watcher;
 import com.bablsoft.accessflow.realtime.internal.ws.SessionRegistry;
 import com.bablsoft.accessflow.workflow.events.QueryExecutedEvent;
 import com.bablsoft.accessflow.workflow.events.ReviewDecisionMadeEvent;
@@ -46,6 +50,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.web.socket.WebSocketSession;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -54,9 +59,14 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -74,6 +84,8 @@ class RealtimeEventDispatcherTest {
     @Mock UserNotificationLookupService userNotificationLookupService;
     @Mock AccessRequestLookupService accessRequestLookupService;
     @Mock AttestationCampaignLookupService attestationCampaignLookupService;
+    @Mock ReviewDelegationLookupService reviewDelegationLookupService;
+    @Mock QueryWatchRegistry queryWatchRegistry;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final Clock clock = Clock.fixed(Instant.parse("2026-05-07T10:00:00Z"),
@@ -92,7 +104,8 @@ class RealtimeEventDispatcherTest {
         dispatcher = new RealtimeEventDispatcher(sessionRegistry, objectMapper,
                 queryRequestLookupService, reviewPlanLookupService, userQueryService,
                 datasourceAdminService, aiAnalysisLookupService, userNotificationLookupService,
-                accessRequestLookupService, attestationCampaignLookupService, clock);
+                accessRequestLookupService, attestationCampaignLookupService,
+                reviewDelegationLookupService, queryWatchRegistry, clock);
     }
 
     @Test
@@ -355,6 +368,81 @@ class RealtimeEventDispatcherTest {
     }
 
     @Test
+    void onReviewDecisionMadeReachesDelegatesAndWatchersWithTheBareTrigger() throws Exception {
+        var delegate = UUID.randomUUID();
+        var watcher = UUID.randomUUID();
+        var watcherSession = mock(WebSocketSession.class);
+        var reviewerTab = mock(WebSocketSession.class);
+        var submitterTab = mock(WebSocketSession.class);
+        stubPlanWithReviewer();
+        when(reviewDelegationLookupService.findActiveDelegateIds(organizationId, Set.of(reviewerId),
+                DelegationScopeKind.DATASOURCE, datasourceId))
+                .thenReturn(Set.of(delegate, submitterId));
+        when(queryWatchRegistry.watchers(queryId)).thenReturn(List.of(
+                new Watcher(watcher, watcherSession),
+                new Watcher(reviewerId, reviewerTab),
+                new Watcher(submitterId, submitterTab)));
+
+        dispatcher.onReviewDecisionMade(new ReviewDecisionMadeEvent(queryId, submitterId,
+                reviewerId, DecisionType.REJECTED, "private note"));
+
+        var delegateData = captureEnvelope(delegate).get("data");
+        assertThat(delegateData.get("decision").asString()).isEqualTo("REJECTED");
+        assertThat(delegateData.has("comment")).isFalse();
+        assertThat(delegateData.has("reviewer")).isFalse();
+        var captor = ArgumentCaptor.forClass(String.class);
+        verify(sessionRegistry).sendToSession(eq(watcher), eq(watcherSession), captor.capture());
+        var watcherData = objectMapper.readTree(captor.getValue()).get("data");
+        assertThat(watcherData.get("query_id").asString()).isEqualTo(queryId.toString());
+        assertThat(watcherData.has("comment")).isFalse();
+        assertThat(watcherData.has("reviewer")).isFalse();
+        // Already reached by user id: no second copy through their watch, and the submitter —
+        // even when named as someone's delegate — gets the one full payload.
+        verify(sessionRegistry, never()).sendToSession(eq(reviewerId), any(), anyString());
+        verify(sessionRegistry, never()).sendToSession(eq(submitterId), any(), anyString());
+        assertThat(captureEnvelope(submitterId).get("data").get("comment").asString())
+                .isEqualTo("private note");
+    }
+
+    @Test
+    void onQueryStatusChangedReachesTheQueueAudienceOnlyAroundPendingReview() throws Exception {
+        var delegate = UUID.randomUUID();
+        stubPlanWithReviewer();
+        when(reviewDelegationLookupService.findActiveDelegateIds(organizationId, Set.of(reviewerId),
+                DelegationScopeKind.DATASOURCE, datasourceId)).thenReturn(Set.of(delegate));
+
+        dispatcher.onQueryStatusChanged(new QueryStatusChangedEvent(queryId, submitterId,
+                QueryStatus.PENDING_REVIEW, QueryStatus.CANCELLED));
+
+        for (var recipient : List.of(submitterId, reviewerId, delegate)) {
+            var data = captureEnvelope(recipient).get("data");
+            assertThat(data.get("old_status").asString()).isEqualTo("PENDING_REVIEW");
+            assertThat(data.get("new_status").asString()).isEqualTo("CANCELLED");
+            assertThat(data.size()).isEqualTo(3);
+        }
+    }
+
+    @Test
+    void onQueryStatusChangedAwayFromReviewGoesToTheSubmitterAndWatchersOnly() throws Exception {
+        var watcher = UUID.randomUUID();
+        var watcherSession = mock(WebSocketSession.class);
+        var submitterTab = mock(WebSocketSession.class);
+        when(queryWatchRegistry.watchers(queryId)).thenReturn(List.of(
+                new Watcher(watcher, watcherSession), new Watcher(submitterId, submitterTab)));
+
+        dispatcher.onQueryStatusChanged(new QueryStatusChangedEvent(queryId, submitterId,
+                QueryStatus.APPROVED, QueryStatus.EXECUTED));
+
+        captureEnvelope(submitterId);
+        var captor = ArgumentCaptor.forClass(String.class);
+        verify(sessionRegistry).sendToSession(eq(watcher), eq(watcherSession), captor.capture());
+        assertThat(objectMapper.readTree(captor.getValue()).get("data").get("new_status").asString())
+                .isEqualTo("EXECUTED");
+        verify(sessionRegistry, never()).sendToSession(eq(submitterId), any(), anyString());
+        verifyNoInteractions(queryRequestLookupService, reviewDelegationLookupService);
+    }
+
+    @Test
     void onReviewDecisionMadeRendersNullCommentAsJsonNull() throws Exception {
         var event = new ReviewDecisionMadeEvent(queryId, submitterId, reviewerId,
                 DecisionType.REQUESTED_CHANGES, null);
@@ -542,6 +630,14 @@ class RealtimeEventDispatcherTest {
         verify(sessionRegistry).sendToUser(org.mockito.ArgumentMatchers.eq(userId),
                 captor.capture());
         return objectMapper.readTree(captor.getValue());
+    }
+
+    private void stubPlanWithReviewer() {
+        when(queryRequestLookupService.findById(queryId)).thenReturn(Optional.of(snapshot()));
+        when(reviewPlanLookupService.findForDatasource(datasourceId))
+                .thenReturn(Optional.of(planWithUserApprovers(reviewerId)));
+        when(userQueryService.findById(reviewerId))
+                .thenReturn(Optional.of(activeUser(reviewerId, "rev@example.com")));
     }
 
     private QueryRequestSnapshot snapshot() {

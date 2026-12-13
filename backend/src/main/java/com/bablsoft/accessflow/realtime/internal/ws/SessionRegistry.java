@@ -63,6 +63,11 @@ public class SessionRegistry {
         return sessions == null ? 0 : sessions.size();
     }
 
+    /** Sends {@code payload} to one session of {@code userId}, under the same failure handling. */
+    public void sendToSession(UUID userId, WebSocketSession session, String payload) {
+        sendOne(userId, session, payload);
+    }
+
     private void sendOne(UUID userId, WebSocketSession session, String payload) {
         if (!session.isOpen()) {
             unregister(userId, session);

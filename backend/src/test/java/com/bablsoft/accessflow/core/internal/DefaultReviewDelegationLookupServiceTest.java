@@ -148,4 +148,43 @@ class DefaultReviewDelegationLookupServiceTest {
                 .singleElement()
                 .satisfies(identity -> assertThat(identity.delegatorRoleName()).isEqualTo("ADMIN"));
     }
+
+    @Test
+    void findActiveDelegateIdsReturnsDelegatesCoveringTheResource() {
+        var otherDelegate = UUID.randomUUID();
+        var unrestricted = delegation(null, null);
+        var scopedHere = delegation(DelegationScopeKind.DATASOURCE, datasourceId);
+        scopedHere.setDelegateId(otherDelegate);
+        var scopedElsewhere = delegation(DelegationScopeKind.DATASOURCE, UUID.randomUUID());
+        scopedElsewhere.setDelegateId(UUID.randomUUID());
+        var otherKind = delegation(DelegationScopeKind.API_CONNECTOR, datasourceId);
+        otherKind.setDelegateId(UUID.randomUUID());
+        when(delegationRepository.findActiveForDelegators(orgId, List.of(delegatorId), NOW))
+                .thenReturn(List.of(unrestricted, scopedHere, scopedElsewhere, otherKind));
+
+        var delegates = service.findActiveDelegateIds(orgId, List.of(delegatorId),
+                DelegationScopeKind.DATASOURCE, datasourceId);
+
+        assertThat(delegates).containsExactly(delegateId, otherDelegate);
+        verify(userRepository, never()).findAllById(any());
+    }
+
+    @Test
+    void findActiveDelegateIdsCollapsesADelegateCoveringSeveralDelegators() {
+        when(delegationRepository.findActiveForDelegators(orgId, List.of(delegatorId), NOW))
+                .thenReturn(List.of(delegation(null, null), delegation(null, null)));
+
+        assertThat(service.findActiveDelegateIds(orgId, List.of(delegatorId),
+                DelegationScopeKind.DATASOURCE, datasourceId)).containsExactly(delegateId);
+    }
+
+    @Test
+    void findActiveDelegateIdsSkipsTheQueryWhenThereAreNoDelegators() {
+        assertThat(service.findActiveDelegateIds(orgId, List.of(),
+                DelegationScopeKind.DATASOURCE, datasourceId)).isEmpty();
+        assertThat(service.findActiveDelegateIds(orgId, null,
+                DelegationScopeKind.DATASOURCE, datasourceId)).isEmpty();
+
+        verify(delegationRepository, never()).findActiveForDelegators(any(), any(), any());
+    }
 }

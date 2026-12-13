@@ -1,6 +1,8 @@
 package com.bablsoft.accessflow.core.api;
 
+import java.util.Collection;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -35,4 +37,17 @@ public interface ReviewDelegationLookupService {
      */
     List<DelegatedIdentity> findActiveForDelegate(UUID organizationId, UUID actingUserId,
                                                   DelegationScopeKind resourceKind, UUID resourceId);
+
+    /**
+     * The reverse direction: active users currently covering any of {@code delegatorIds} under a
+     * delegation that is unrestricted or scoped to exactly the given resource. Same window,
+     * revocation and active-flag rules as {@link #findActiveForDelegate}, and equally
+     * non-transitive.
+     *
+     * <p>For audience resolution only (who should be told a queue changed). It says nothing about
+     * whether a delegate may decide — that is {@link #findActiveForDelegate} plus the caller's own
+     * permission gate.
+     */
+    Set<UUID> findActiveDelegateIds(UUID organizationId, Collection<UUID> delegatorIds,
+                                    DelegationScopeKind resourceKind, UUID resourceId);
 }

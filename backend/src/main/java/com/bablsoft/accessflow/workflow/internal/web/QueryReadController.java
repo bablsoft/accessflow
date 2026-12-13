@@ -19,6 +19,7 @@ import com.bablsoft.accessflow.sqlreview.api.SqlReviewFindingRenderer;
 import com.bablsoft.accessflow.sqlreview.api.SqlReviewFindingService;
 import com.bablsoft.accessflow.workflow.api.QueryCsvExportService;
 import com.bablsoft.accessflow.workflow.api.QueryLifecycleService;
+import com.bablsoft.accessflow.workflow.api.QueryReadAccessService;
 import com.bablsoft.accessflow.workflow.api.QueryLifecycleService.CancelQueryCommand;
 import com.bablsoft.accessflow.workflow.api.QueryLifecycleService.ExecuteQueryCommand;
 import com.bablsoft.accessflow.workflow.api.QueryLifecycleService.ReanalyzeQueryCommand;
@@ -69,6 +70,7 @@ class QueryReadController {
 
     private final QueryRequestLookupService queryRequestLookupService;
     private final QueryLifecycleService queryLifecycleService;
+    private final QueryReadAccessService queryReadAccessService;
     private final QueryResultPersistenceService queryResultPersistenceService;
     private final QueryCsvExportService queryCsvExportService;
     private final RoutingDecisionService routingDecisionService;
@@ -196,8 +198,8 @@ class QueryReadController {
                 .orElseThrow(() -> new QueryRequestNotFoundException(id));
         // Per docs/07-security.md, QUERY_VIEW_ALL holders (system REVIEWER/ADMIN) may read
         // any query; everyone else only their own rows.
-        if (!caller.has(Permission.QUERY_VIEW_ALL)
-                && !detail.submittedByUserId().equals(caller.userId())) {
+        if (!queryReadAccessService.isReadableBy(detail.submittedByUserId(), caller.userId(),
+                caller.permissions())) {
             throw new QueryRequestNotFoundException(id);
         }
         var matchedPolicy = routingDecisionService.findMatchedPolicy(id).orElse(null);
@@ -287,8 +289,8 @@ class QueryReadController {
                 .orElseThrow(() -> new QueryRequestNotFoundException(id));
         // Same read gate as GET /{id}: QUERY_VIEW_ALL holders read any series, everyone else
         // only their own (404, not 403, so ids cannot be probed).
-        if (!caller.has(Permission.QUERY_VIEW_ALL)
-                && !detail.submittedByUserId().equals(caller.userId())) {
+        if (!queryReadAccessService.isReadableBy(detail.submittedByUserId(), caller.userId(),
+                caller.permissions())) {
             throw new QueryRequestNotFoundException(id);
         }
         var page = queryRequestLookupService.findOccurrences(id, caller.organizationId(),
@@ -387,8 +389,8 @@ class QueryReadController {
         var caller = (JwtClaims) authentication.getPrincipal();
         var current = queryRequestLookupService.findDetailById(id, caller.organizationId())
                 .orElseThrow(() -> new QueryRequestNotFoundException(id));
-        if (!caller.has(Permission.QUERY_VIEW_ALL)
-                && !current.submittedByUserId().equals(caller.userId())) {
+        if (!queryReadAccessService.isReadableBy(current.submittedByUserId(), caller.userId(),
+                caller.permissions())) {
             throw new QueryRequestNotFoundException(id);
         }
         if (current.previousRunId() == null) {

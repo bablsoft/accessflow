@@ -3,6 +3,7 @@ import { getWsUrl } from '@/config/runtimeConfig';
 import {
   WS_EVENT_NAMES,
   type CollabOutboundFrame,
+  type QueryWatchOutboundFrame,
   type WsEnvelope,
   type WsEventName,
   type WsEventPayloadMap,
@@ -29,6 +30,8 @@ class WebSocketManager {
   private readonly subscribers = new Map<WsEventName, Set<AnyHandler>>();
   // Query ids whose collaboration room we have joined, so we can re-join after a reconnect.
   private readonly joinedRooms = new Set<string>();
+  // Query ids with an open detail page, counted per mounted watcher, replayed after a reconnect.
+  private readonly watchedQueries = new Map<string, number>();
   private status: ConnectionStatus = 'idle';
   private readonly statusListeners = new Set<() => void>();
 
@@ -65,6 +68,7 @@ class WebSocketManager {
     this.currentToken = null;
     this.reconnectAttempts = 0;
     this.joinedRooms.clear();
+    this.watchedQueries.clear();
     if (this.reconnectTimer != null) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
@@ -99,7 +103,32 @@ class WebSocketManager {
     return this.rawSend(frame);
   }
 
-  private rawSend(frame: CollabOutboundFrame): boolean {
+  /**
+   * Asks the server for this query's `review.decision_made` / `query.status_changed` triggers
+   * while a page showing it is open. The server admits the watch under the same rule as
+   * `GET /queries/{id}` and never answers. Returns the function that ends the watch.
+   */
+  watchQuery(queryId: string): () => void {
+    const count = this.watchedQueries.get(queryId) ?? 0;
+    this.watchedQueries.set(queryId, count + 1);
+    if (count === 0) this.rawSend({ type: 'query.watch', query_id: queryId });
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      const current = this.watchedQueries.get(queryId);
+      // Cleared by disconnect(): the server dropped the watch with the socket.
+      if (current == null) return;
+      if (current > 1) {
+        this.watchedQueries.set(queryId, current - 1);
+        return;
+      }
+      this.watchedQueries.delete(queryId);
+      this.rawSend({ type: 'query.unwatch', query_id: queryId });
+    };
+  }
+
+  private rawSend(frame: CollabOutboundFrame | QueryWatchOutboundFrame): boolean {
     if (!this.socket || this.socket.readyState !== WebSocket.OPEN) return false;
     try {
       this.socket.send(JSON.stringify(frame));
@@ -128,6 +157,9 @@ class WebSocketManager {
       // Re-join any active collaboration rooms; peers re-sync state on the fresh join.
       for (const queryId of this.joinedRooms) {
         this.rawSend({ type: 'collab.join', query_id: queryId });
+      }
+      for (const queryId of this.watchedQueries.keys()) {
+        this.rawSend({ type: 'query.watch', query_id: queryId });
       }
     };
     ws.onmessage = (event: MessageEvent) => this.handleMessage(event.data);
@@ -208,6 +240,12 @@ class WebSocketManager {
     const queryId = (envelope.data as { query_id?: string }).query_id;
     switch (envelope.event) {
       case 'query.status_changed':
+        // A query entering or leaving review changes the queue even when no decision was made
+        // (cancel, timeout, ticket resolution), and reviewers receive those transitions (#1366).
+        this.queryClient.invalidateQueries({ queryKey: ['reviews', 'pending'] });
+        if (queryId) this.queryClient.invalidateQueries({ queryKey: ['queries', 'detail', queryId] });
+        this.queryClient.invalidateQueries({ queryKey: ['queries', 'list'] });
+        break;
       case 'query.executed':
         if (queryId) this.queryClient.invalidateQueries({ queryKey: ['queries', 'detail', queryId] });
         this.queryClient.invalidateQueries({ queryKey: ['queries', 'list'] });
