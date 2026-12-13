@@ -15,6 +15,7 @@ import {
   type CreatedDatasource,
 } from '../helpers/datasources';
 import { login } from '../helpers/login';
+import { findRowAcrossPages } from '../helpers/ui';
 
 const ADMIN_EMAIL = 'e2e@accessflow.test';
 const ADMIN_PASSWORD = 'E2ePassword!123';
@@ -115,6 +116,7 @@ test.describe.serial('approver identity in the approval timeline (AF-1312)', () 
 
     // The row renders the full UUID, which keeps the locator off the first test's query.
     const row = page.getByRole('row').filter({ hasText: query.id });
+    await findRowAcrossPages(page, row);
     await expect(row.getByTestId('review-progress')).toHaveText('0 of 2 approvals', {
       timeout: 15_000,
     });

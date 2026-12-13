@@ -939,8 +939,6 @@
       "tab_deployments": "部署 · {{count}}",
       "tab_rollbacks": "回滚 · {{count}}"
     },
-    "tab_mine": "分配给您 · {{count}}",
-    "tab_all": "全部待处理 · {{count}}",
     "empty_title": "全部已处理",
     "empty_description": "目前没有查询在等待您。",
     "on_approve": "已批准 · 已转发到执行",

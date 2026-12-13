@@ -939,8 +939,6 @@
       "tab_deployments": "Déploiements · {{count}}",
       "tab_rollbacks": "Rollbacks · {{count}}"
     },
-    "tab_mine": "Qui te sont assignées · {{count}}",
-    "tab_all": "Toutes en attente · {{count}}",
     "empty_title": "Tout est à jour",
     "empty_description": "Aucune requête ne t'attend pour le moment.",
     "on_approve": "Approuvée · transmise à l'exécution",

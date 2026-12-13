@@ -1,9 +1,9 @@
-import { App, Button, Segmented, Skeleton, Space, Tooltip } from 'antd';
+import { App, Button, Skeleton, Space, Tooltip } from 'antd';
 import type { TableColumnsType } from 'antd';
 import { CheckOutlined, CloseOutlined, EditOutlined } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import { useMemo, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { DataTable, StatusTag } from '@/components/layout';
 import { EmptyState } from '@/components/common/EmptyState';
@@ -46,6 +46,10 @@ import type {
 
 type BulkAction = ReviewDecisionType | null;
 
+const PAGE_SIZE = 20;
+// The endpoint applies no order of its own, and paging an unordered result repeats or skips rows.
+const QUEUE_SORT = 'createdAt,desc';
+
 /**
  * The Queries tab of the unified review hub (#772) — formerly the whole `/reviews` page. The
  * header (title, push-approvals toggle, refresh) now lives in `ReviewHubPage`.
@@ -53,7 +57,7 @@ type BulkAction = ReviewDecisionType | null;
 export function QueryReviewsTab() {
   const { t } = useTranslation();
   const user = useAuthStore((s) => s.user);
-  const [tab, setTab] = useState('mine');
+  const [page, setPage] = useState(0);
   const [rejectTargetId, setRejectTargetId] = useState<string | null>(null);
   const [selectedRowKeys, setSelectedRowKeys] = useState<string[]>([]);
   const [bulkAction, setBulkAction] = useState<BulkAction>(null);
@@ -66,17 +70,32 @@ export function QueryReviewsTab() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
-  const filters: PendingReviewsFilters = { size: 50 };
-  const { data, isLoading } = useQuery({
+  const filters: PendingReviewsFilters = { page, size: PAGE_SIZE, sort: QUEUE_SORT };
+  const { data, isLoading, isFetching, isPlaceholderData } = useQuery({
     queryKey: reviewKeys.pendingFor(filters),
     queryFn: () => listPendingReviews(filters),
+    placeholderData: keepPreviousData,
   });
+
+  // Deciding the last row of the last page leaves this page past the end: fall back to the new
+  // last page rather than report an empty queue.
+  if (data && !isPlaceholderData && page > 0 && page >= data.total_pages) {
+    setPage(Math.max(0, data.total_pages - 1));
+  }
 
   const all = data?.content ?? [];
   // Defense-in-depth: backend already excludes the caller's own queries (self-approval is 403),
   // but we filter client-side too so a stale cache never offers an action that will fail.
-  const reviewable = all.filter((q) => q.submitted_by.id !== user?.id);
-  const list = tab === 'mine' ? reviewable.slice(0, 8) : reviewable;
+  const list = all.filter((q) => q.submitted_by.id !== user?.id);
+  // An emptied page that is not the first is about to be replaced, so it is still loading.
+  const loading = isLoading || (list.length === 0 && page > 0 && isFetching);
+
+  // A selection never outlives its page: a bulk decision must only act on rows still in view.
+  const changePage = (next: number) => {
+    setPage(next - 1);
+    setSelectedRowKeys([]);
+    setRowStatuses({});
+  };
 
   const invalidateAfterDecision = (queryId: string) => {
     void queryClient.invalidateQueries({ queryKey: reviewKeys.all });
@@ -357,17 +376,7 @@ export function QueryReviewsTab() {
 
   return (
     <div className="u-flex u-col u-flex-1 u-min-h-0">
-      {/* A segmented sub-filter rather than a second tab strip under the hub's tabs. */}
       <div className="af-triage-toolbar">
-        <Segmented
-          size="small"
-          value={tab}
-          onChange={(value) => setTab(String(value))}
-          options={[
-            { value: 'mine', label: t('reviews.tab_mine', { count: Math.min(8, reviewable.length) }) },
-            { value: 'all', label: t('reviews.tab_all', { count: reviewable.length }) },
-          ]}
-        />
         <span className="af-triage-toolbar-spacer" />
         <TriageShortcuts open={helpOpen} onOpenChange={setHelpOpen} />
       </div>
@@ -409,7 +418,7 @@ export function QueryReviewsTab() {
             </Button>
           </div>
         )}
-        {isLoading ? (
+        {loading ? (
           <Skeleton active paragraph={{ rows: 6 }} />
         ) : list.length === 0 ? (
           <EmptyState
@@ -421,7 +430,13 @@ export function QueryReviewsTab() {
             rowKey="id"
             dataSource={list}
             columns={columns}
-            pagination={false}
+            pagination={{
+              current: page + 1,
+              pageSize: PAGE_SIZE,
+              total: data?.total_elements ?? 0,
+              showSizeChanger: false,
+              onChange: changePage,
+            }}
             size="middle"
             scroll={{ x: 'max-content' }}
             onRow={onRowClick}

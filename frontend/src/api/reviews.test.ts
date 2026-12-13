@@ -61,6 +61,14 @@ describe('api/reviews', () => {
     expect(result.total_elements).toBe(1);
   });
 
+  it('listPendingReviews forwards the sort expression', async () => {
+    get.mockResolvedValueOnce({ data: pendingFixture });
+    await reviewsApi.listPendingReviews({ page: 0, size: 20, sort: 'createdAt,desc' });
+    expect(get).toHaveBeenCalledWith('/api/v1/reviews/pending', {
+      params: { page: 0, size: 20, sort: 'createdAt,desc' },
+    });
+  });
+
   it('approveQuery POSTs /api/v1/reviews/{id}/approve with comment when provided', async () => {
     post.mockResolvedValueOnce({ data: decisionFixture });
     const result = await reviewsApi.approveQuery('q-1', 'looks good');

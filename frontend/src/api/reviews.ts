@@ -11,6 +11,8 @@ const BASE = '/api/v1/reviews';
 export interface PendingReviewsFilters {
   page?: number;
   size?: number;
+  /** Spring sort expression, e.g. `createdAt,desc`. */
+  sort?: string;
 }
 
 export const reviewKeys = {
@@ -23,9 +25,10 @@ export const reviewKeys = {
 export async function listPendingReviews(
   filters: PendingReviewsFilters = {},
 ): Promise<PendingReviewsPage> {
-  const params: Record<string, number> = {};
+  const params: Record<string, number | string> = {};
   if (typeof filters.page === 'number') params.page = filters.page;
   if (typeof filters.size === 'number') params.size = filters.size;
+  if (filters.sort) params.sort = filters.sort;
   const { data } = await apiClient.get<PendingReviewsPage>(`${BASE}/pending`, { params });
   return data;
 }

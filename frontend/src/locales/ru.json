@@ -939,8 +939,6 @@
       "tab_deployments": "Развертывания · {{count}}",
       "tab_rollbacks": "Откаты · {{count}}"
     },
-    "tab_mine": "Назначены вам · {{count}}",
-    "tab_all": "Все ожидающие · {{count}}",
     "empty_title": "Всё в порядке",
     "empty_description": "Сейчас вас никакие запросы не ждут.",
     "on_approve": "Одобрено · отправлено на выполнение",

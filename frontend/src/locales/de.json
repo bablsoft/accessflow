@@ -939,8 +939,6 @@
       "tab_deployments": "Deployments · {{count}}",
       "tab_rollbacks": "Rollbacks · {{count}}"
     },
-    "tab_mine": "Dir zugewiesen · {{count}}",
-    "tab_all": "Alle ausstehend · {{count}}",
     "empty_title": "Alles erledigt",
     "empty_description": "Aktuell warten keine Abfragen auf dich.",
     "on_approve": "Genehmigt · zur Ausführung weitergeleitet",

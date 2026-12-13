@@ -2684,7 +2684,7 @@ All `/reviews/*` endpoints require `REVIEWER` or `ADMIN` role. The submitter of 
 
 ### GET /reviews/pending — Query Parameters
 
-Standard pagination (`page`, `size`). Result is filtered to queries the caller can act on at the current stage; queries the reviewer can see but cannot yet act on (e.g. they're a stage-2 approver and stage 1 is still pending) are omitted.
+Standard pagination (`page`, `size`) plus an optional `sort` (e.g. `sort=createdAt,desc`). Without `sort` the order is unspecified, so a client that pages must send one. `total_elements` is an upper bound: the current-stage check runs after each page is loaded, so a page may hold fewer rows than `size`. Result is filtered to queries the caller can act on at the current stage; queries the reviewer can see but cannot yet act on (e.g. they're a stage-2 approver and stage 1 is still pending) are omitted.
 
 **Response 200:**
 

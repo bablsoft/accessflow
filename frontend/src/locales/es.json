@@ -939,8 +939,6 @@
       "tab_deployments": "Despliegues · {{count}}",
       "tab_rollbacks": "Rollbacks · {{count}}"
     },
-    "tab_mine": "Asignadas a ti · {{count}}",
-    "tab_all": "Todas las pendientes · {{count}}",
     "empty_title": "Todo al día",
     "empty_description": "No hay consultas esperándote ahora mismo.",
     "on_approve": "Aprobada · reenviada a ejecución",
