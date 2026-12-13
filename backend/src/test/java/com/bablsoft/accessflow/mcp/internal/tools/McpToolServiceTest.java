@@ -22,6 +22,7 @@ import com.bablsoft.accessflow.core.api.SslMode;
 import com.bablsoft.accessflow.core.api.UserRoleType;
 import com.bablsoft.accessflow.security.api.JwtClaims;
 import com.bablsoft.accessflow.workflow.api.QueryLifecycleService;
+import com.bablsoft.accessflow.workflow.api.QueryNotExecutableException;
 import com.bablsoft.accessflow.workflow.api.QuerySubmissionService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -230,6 +231,63 @@ class McpToolServiceTest {
         var result = tools.cancelQuery(queryId);
         verify(queryLifecycleService).cancel(any(QueryLifecycleService.CancelQueryCommand.class));
         assertThat(result.status()).isEqualTo("CANCELLED");
+    }
+
+    @Test
+    void execute_query_delegates_to_lifecycle_service_as_the_caller() {
+        var queryId = UUID.randomUUID();
+        when(queryLifecycleService.execute(any(QueryLifecycleService.ExecuteQueryCommand.class)))
+                .thenReturn(new QueryLifecycleService.ExecutionOutcome(
+                        queryId, QueryStatus.EXECUTED, 3L, 42));
+
+        var result = tools.executeQuery(queryId);
+
+        var captor = ArgumentCaptor.forClass(QueryLifecycleService.ExecuteQueryCommand.class);
+        verify(queryLifecycleService).execute(captor.capture());
+        assertThat(captor.getValue()).isEqualTo(
+                new QueryLifecycleService.ExecuteQueryCommand(queryId, userId, orgId, false));
+        assertThat(result.queryRequestId()).isEqualTo(queryId);
+        assertThat(result.status()).isEqualTo("EXECUTED");
+        assertThat(result.rowsAffected()).isEqualTo(3L);
+        assertThat(result.durationMs()).isEqualTo(42);
+    }
+
+    @Test
+    void execute_query_passes_the_admin_flag_for_an_admin_caller() {
+        authenticateAs(UserRoleType.ADMIN);
+        var queryId = UUID.randomUUID();
+        when(queryLifecycleService.execute(any(QueryLifecycleService.ExecuteQueryCommand.class)))
+                .thenReturn(new QueryLifecycleService.ExecutionOutcome(
+                        queryId, QueryStatus.EXECUTED, null, 7));
+
+        tools.executeQuery(queryId);
+
+        verify(queryLifecycleService).execute(
+                new QueryLifecycleService.ExecuteQueryCommand(queryId, userId, orgId, true));
+    }
+
+    @Test
+    void execute_query_returns_a_failed_execution_as_a_normal_result() {
+        var queryId = UUID.randomUUID();
+        when(queryLifecycleService.execute(any(QueryLifecycleService.ExecuteQueryCommand.class)))
+                .thenReturn(new QueryLifecycleService.ExecutionOutcome(
+                        queryId, QueryStatus.FAILED, null, 5));
+
+        var result = tools.executeQuery(queryId);
+
+        assertThat(result.status()).isEqualTo("FAILED");
+        assertThat(result.rowsAffected()).isNull();
+    }
+
+    @Test
+    void execute_query_propagates_the_not_executable_guard() {
+        var queryId = UUID.randomUUID();
+        when(queryLifecycleService.execute(any(QueryLifecycleService.ExecuteQueryCommand.class)))
+                .thenThrow(new QueryNotExecutableException(queryId, QueryStatus.PENDING_REVIEW));
+
+        assertThatThrownBy(() -> tools.executeQuery(queryId))
+                .isInstanceOf(QueryNotExecutableException.class)
+                .hasMessageContaining("PENDING_REVIEW");
     }
 
     @Test

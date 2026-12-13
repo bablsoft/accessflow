@@ -58,6 +58,7 @@ export const MCP_TOOLS = [
   'validate_sql',
   'get_column_samples',
   'get_audit_log',
+  'execute_query',
 ];
 
 export const ROLES = [
