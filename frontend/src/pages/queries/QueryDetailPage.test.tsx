@@ -207,14 +207,17 @@ describe('QueryDetailPage — AI failure surface (AF-249)', () => {
     setUser('ADMIN');
     getQueryMock.mockResolvedValue(failedQuery());
 
-    const { unmount } = render(wrap(<QueryDetailPage />));
-    await screen.findAllByText('AI analysis failed');
+    try {
+      const { unmount } = render(wrap(<QueryDetailPage />));
+      await screen.findAllByText('AI analysis failed');
 
-    expect(watchSpy.mock.calls[0]?.[0]).toBe('q-1');
-    expect(release).not.toHaveBeenCalled();
-    unmount();
-    expect(release).toHaveBeenCalledTimes(1);
-    watchSpy.mockRestore();
+      expect(watchSpy.mock.calls[0]?.[0]).toBe('q-1');
+      expect(release).not.toHaveBeenCalled();
+      unmount();
+      expect(release).toHaveBeenCalledTimes(1);
+    } finally {
+      watchSpy.mockRestore();
+    }
   });
 
   it('renders the failure variant of the AI accordion with reason', async () => {

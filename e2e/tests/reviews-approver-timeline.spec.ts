@@ -155,7 +155,9 @@ test.describe.serial('approver identity in the approval timeline (AF-1312)', () 
     await login(page, viewerEmail, APPROVER_PASSWORD);
     await page.goto(`/queries/${query.id}`);
     await expect(page.getByText('0 of 2 approvals')).toBeVisible({ timeout: 15_000 });
-    // The watch frame is sent once the socket opens; wait for that before deciding.
+    // The watch frame is sent once the socket opens; wait for that before deciding. The
+    // protocol has no ack, so this proves the frame left, not that the server registered it —
+    // the approval's own HTTP round trip is what orders the two.
     await page.waitForFunction(
       () =>
         (

@@ -378,10 +378,19 @@ class RealtimeEventDispatcherTest {
         when(reviewDelegationLookupService.findActiveDelegateIds(organizationId, Set.of(reviewerId),
                 DelegationScopeKind.DATASOURCE, datasourceId))
                 .thenReturn(Set.of(delegate, submitterId));
+        var deactivated = UUID.randomUUID();
+        var deactivatedSession = mock(WebSocketSession.class);
         when(queryWatchRegistry.watchers(queryId)).thenReturn(List.of(
                 new Watcher(watcher, watcherSession),
                 new Watcher(reviewerId, reviewerTab),
-                new Watcher(submitterId, submitterTab)));
+                new Watcher(submitterId, submitterTab),
+                new Watcher(deactivated, deactivatedSession)));
+        when(userQueryService.findById(watcher))
+                .thenReturn(Optional.of(activeUser(watcher, "viewer@example.com")));
+        when(userQueryService.findById(deactivated)).thenReturn(Optional.of(
+                new UserView(deactivated, "gone@example.com", "Gone", UserRoleType.REVIEWER,
+                        organizationId, false, AuthProviderType.LOCAL, null, Instant.now(), null,
+                        false, Instant.now())));
 
         dispatcher.onReviewDecisionMade(new ReviewDecisionMadeEvent(queryId, submitterId,
                 reviewerId, DecisionType.REJECTED, "private note"));
@@ -400,8 +409,22 @@ class RealtimeEventDispatcherTest {
         // even when named as someone's delegate — gets the one full payload.
         verify(sessionRegistry, never()).sendToSession(eq(reviewerId), any(), anyString());
         verify(sessionRegistry, never()).sendToSession(eq(submitterId), any(), anyString());
+        // Deactivated since they started watching.
+        verify(sessionRegistry, never()).sendToSession(eq(deactivated), any(), anyString());
         assertThat(captureEnvelope(submitterId).get("data").get("comment").asString())
                 .isEqualTo("private note");
+    }
+
+    @Test
+    void onReviewDecisionMadeStillReachesTheSubmitterWhenTheAudienceLookupFails() throws Exception {
+        when(queryRequestLookupService.findById(queryId))
+                .thenThrow(new IllegalStateException("db down"));
+
+        dispatcher.onReviewDecisionMade(new ReviewDecisionMadeEvent(queryId, submitterId,
+                reviewerId, DecisionType.APPROVED, "note"));
+
+        assertThat(captureEnvelope(submitterId).get("data").get("comment").asString())
+                .isEqualTo("note");
     }
 
     @Test
@@ -429,6 +452,8 @@ class RealtimeEventDispatcherTest {
         var submitterTab = mock(WebSocketSession.class);
         when(queryWatchRegistry.watchers(queryId)).thenReturn(List.of(
                 new Watcher(watcher, watcherSession), new Watcher(submitterId, submitterTab)));
+        when(userQueryService.findById(watcher))
+                .thenReturn(Optional.of(activeUser(watcher, "viewer@example.com")));
 
         dispatcher.onQueryStatusChanged(new QueryStatusChangedEvent(queryId, submitterId,
                 QueryStatus.APPROVED, QueryStatus.EXECUTED));

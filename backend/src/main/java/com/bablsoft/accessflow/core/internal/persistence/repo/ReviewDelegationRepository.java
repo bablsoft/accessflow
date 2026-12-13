@@ -74,7 +74,6 @@ public interface ReviewDelegationRepository extends JpaRepository<ReviewDelegati
             @Param("delegatorIds") Collection<UUID> delegatorIds,
             @Param("at") Instant at);
 
-
     /** Cap check: how many delegations this user currently has open. */
     @Query("""
             select count(d) from ReviewDelegationEntity d

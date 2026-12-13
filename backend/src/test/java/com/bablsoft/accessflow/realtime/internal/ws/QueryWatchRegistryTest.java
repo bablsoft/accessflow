@@ -89,9 +89,26 @@ class QueryWatchRegistryTest {
         assertThat(registry.watch(queryId, userId, session)).isTrue();
     }
 
+    @Test
+    void aWatchOnASessionThatClosedMeanwhileIsNotKept() {
+        var closed = mock(WebSocketSession.class);
+        when(closed.getId()).thenReturn("gone");
+        when(closed.isOpen()).thenReturn(false);
+
+        assertThat(registry.watch(queryId, userId, closed)).isFalse();
+
+        assertThat(registry.watchers(queryId)).isEmpty();
+        // Nothing lingers for that session: a fresh, open session with the same id starts at zero.
+        var reopened = session("gone");
+        for (int i = 0; i < QueryWatchRegistry.MAX_WATCHES_PER_SESSION; i++) {
+            assertThat(registry.watch(UUID.randomUUID(), userId, reopened)).isTrue();
+        }
+    }
+
     private static WebSocketSession session(String id) {
         var session = mock(WebSocketSession.class);
         when(session.getId()).thenReturn(id);
+        when(session.isOpen()).thenReturn(true);
         return session;
     }
 }

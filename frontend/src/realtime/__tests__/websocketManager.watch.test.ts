@@ -75,23 +75,25 @@ describe('websocketManager query watch (#1366)', () => {
 
   it('holds a watch made while connecting and sends it on open', () => {
     websocketManager.connect('tok');
-    websocketManager.watchQuery('q-1');
+    const release = websocketManager.watchQuery('q-1');
     expect(sock(0).sent).toHaveLength(0);
 
     sock(0).triggerOpen();
 
     expect(sentFrames(sock(0))).toEqual([{ type: 'query.watch', query_id: 'q-1' }]);
+    release();
   });
 
   it('replays active watches after a reconnect', () => {
     websocketManager.connect('t1');
     sock(0).triggerOpen();
-    websocketManager.watchQuery('q-1');
+    const release = websocketManager.watchQuery('q-1');
 
     websocketManager.connect('t2');
     sock(1).triggerOpen();
 
     expect(sentFrames(sock(1))).toEqual([{ type: 'query.watch', query_id: 'q-1' }]);
+    release();
   });
 
   it('counts watchers so the watch ends only with the last one', () => {
@@ -109,7 +111,22 @@ describe('websocketManager query watch (#1366)', () => {
     expect(sentFrames(sock(0))).toContainEqual({ type: 'query.unwatch', query_id: 'q-1' });
   });
 
-  it('forgets watches on disconnect and ignores a late release', () => {
+  it('keeps a watch across the disconnect/connect a token refresh causes', () => {
+    websocketManager.connect('t1');
+    sock(0).triggerOpen();
+    const release = websocketManager.watchQuery('q-1');
+
+    // RealtimeBridge's effect cleanup, then its re-run with the rotated token.
+    websocketManager.disconnect();
+    websocketManager.connect('t2');
+    sock(1).triggerOpen();
+
+    expect(sentFrames(sock(1))).toEqual([{ type: 'query.watch', query_id: 'q-1' }]);
+    release();
+    expect(sentFrames(sock(1))).toContainEqual({ type: 'query.unwatch', query_id: 'q-1' });
+  });
+
+  it('does not replay a watch released while disconnected', () => {
     websocketManager.connect('t1');
     sock(0).triggerOpen();
     const release = websocketManager.watchQuery('q-1');

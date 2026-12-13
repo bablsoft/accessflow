@@ -39,6 +39,7 @@ class QueryWatchCoordinatorTest {
     void setUp() {
         coordinator = new QueryWatchCoordinator(registry, queryReadAccessService);
         lenient().when(session.getId()).thenReturn("s1");
+        lenient().when(session.isOpen()).thenReturn(true);
     }
 
     @Test

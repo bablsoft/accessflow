@@ -31,7 +31,7 @@ public class QueryWatchRegistry {
     private final ConcurrentMap<UUID, Map<String, Watcher>> watchersByQuery = new ConcurrentHashMap<>();
     private final ConcurrentMap<String, Set<UUID>> queriesBySession = new ConcurrentHashMap<>();
 
-    /** Registers the watch; {@code false} when the session is already at its cap. */
+    /** Registers the watch; {@code false} when the session is at its cap or already closed. */
     public boolean watch(UUID queryId, UUID userId, WebSocketSession session) {
         var watched = queriesBySession.computeIfAbsent(session.getId(),
                 id -> ConcurrentHashMap.newKeySet());
@@ -46,15 +46,24 @@ public class QueryWatchRegistry {
             result.put(session.getId(), new Watcher(userId, session));
             return result;
         });
+        // The socket may have closed — and removeSession run — between the two maps; a watch
+        // registered after that would never be evicted.
+        if (!session.isOpen()) {
+            removeSession(session);
+            removeWatcher(queryId, session.getId());
+            return false;
+        }
         return true;
     }
 
     public void unwatch(UUID queryId, WebSocketSession session) {
         var watched = queriesBySession.get(session.getId());
         if (watched != null) {
-            watched.remove(queryId);
-            if (watched.isEmpty()) {
-                queriesBySession.remove(session.getId(), watched);
+            synchronized (watched) {
+                watched.remove(queryId);
+                if (watched.isEmpty()) {
+                    queriesBySession.remove(session.getId(), watched);
+                }
             }
         }
         removeWatcher(queryId, session.getId());

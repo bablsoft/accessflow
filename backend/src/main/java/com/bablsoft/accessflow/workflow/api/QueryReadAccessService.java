@@ -6,7 +6,7 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * The one definition of who may read a query request: its submitter, or anyone holding
+ * Who may read a query request — the rule every read path composes: its submitter, or anyone holding
  * {@link Permission#QUERY_VIEW_ALL}, inside the query's organization. Being named by the review
  * plan, or covering a reviewer under a delegation, confers nothing here.
  */

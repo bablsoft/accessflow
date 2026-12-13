@@ -68,7 +68,9 @@ class WebSocketManager {
     this.currentToken = null;
     this.reconnectAttempts = 0;
     this.joinedRooms.clear();
-    this.watchedQueries.clear();
+    // watchedQueries is deliberately kept: RealtimeBridge disconnects and reconnects on every
+    // access-token refresh, and a page that is still mounted must be watching again on the new
+    // socket. Each watch is released by its own page on unmount.
     if (this.reconnectTimer != null) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
@@ -106,7 +108,8 @@ class WebSocketManager {
   /**
    * Asks the server for this query's `review.decision_made` / `query.status_changed` triggers
    * while a page showing it is open. The server admits the watch under the same rule as
-   * `GET /queries/{id}` and never answers. Returns the function that ends the watch.
+   * `GET /queries/{id}` and never answers. The watch outlives the socket: it is re-sent on every
+   * open, including the reconnect that follows a token refresh. Returns the function that ends it.
    */
   watchQuery(queryId: string): () => void {
     const count = this.watchedQueries.get(queryId) ?? 0;
@@ -116,9 +119,7 @@ class WebSocketManager {
     return () => {
       if (released) return;
       released = true;
-      const current = this.watchedQueries.get(queryId);
-      // Cleared by disconnect(): the server dropped the watch with the socket.
-      if (current == null) return;
+      const current = this.watchedQueries.get(queryId) ?? 0;
       if (current > 1) {
         this.watchedQueries.set(queryId, current - 1);
         return;

@@ -8852,7 +8852,8 @@ without a reload — and why a decision is never broadcast to every such holder.
 
 - A watch is admitted under the same rule as `GET /queries/{id}`: same organization, and the
   submitter or a `QUERY_VIEW_ALL` holder. The permissions are those of the access token the socket
-  was opened with.
+  was opened with, and are not re-read afterwards; each push only re-checks that the user is
+  still active.
 - **There is no reply frame.** A refused watch, a watch on an unknown query and an admitted one
   are indistinguishable to the client, so the socket reveals no more about a query's existence
   than the REST endpoint does.

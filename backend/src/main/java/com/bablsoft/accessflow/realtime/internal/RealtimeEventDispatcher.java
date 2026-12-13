@@ -45,9 +45,11 @@ import tools.jackson.databind.node.ObjectNode;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -402,12 +404,6 @@ class RealtimeEventDispatcher {
             // page watching it gets this bare refetch trigger. Being named by a plan does not imply
             // the right to read the query, so who decided and the comment go to the submitter only.
             var trigger = serialize("review.decision_made", data.deepCopy());
-            Set<UUID> pushed = new HashSet<>(queryRequestLookupService.findById(event.queryRequestId())
-                    .map(this::queueAudience)
-                    .orElseGet(Set::of));
-            pushed.forEach(userId -> sessionRegistry.sendToUser(userId, trigger));
-            pushed.add(event.submitterId());
-            sendToWatchers(event.queryRequestId(), trigger, pushed);
             if (reviewerEmail != null) {
                 data.put("reviewer", reviewerEmail);
             } else {
@@ -418,7 +414,14 @@ class RealtimeEventDispatcher {
             } else {
                 data.putNull("comment");
             }
+            // Submitter first: a failing audience lookup below must not cost them their push.
             sendTo(event.submitterId(), "review.decision_made", data);
+            Set<UUID> pushed = new HashSet<>(queryRequestLookupService.findById(event.queryRequestId())
+                    .map(this::queueAudience)
+                    .orElseGet(Set::of));
+            pushed.forEach(userId -> sessionRegistry.sendToUser(userId, trigger));
+            pushed.add(event.submitterId());
+            sendToWatchers(event.queryRequestId(), trigger, pushed);
         });
     }
 
@@ -539,10 +542,20 @@ class RealtimeEventDispatcher {
         return audience;
     }
 
-    /** Pushes to the sessions watching the query, skipping users already reached by id. */
+    /**
+     * Pushes to the sessions watching the query, skipping users already reached by id and users
+     * who are no longer active.
+     */
     private void sendToWatchers(UUID queryId, String payload, Set<UUID> alreadyPushed) {
+        Map<UUID, Boolean> active = new HashMap<>();
         for (var watcher : queryWatchRegistry.watchers(queryId)) {
-            if (!alreadyPushed.contains(watcher.userId())) {
+            if (alreadyPushed.contains(watcher.userId())) {
+                continue;
+            }
+            // The watch was admitted once, at watch time; a user deactivated since then must not
+            // keep receiving triggers for as long as their socket stays open.
+            if (active.computeIfAbsent(watcher.userId(), id -> userQueryService.findById(id)
+                    .map(UserView::active).orElse(false))) {
                 sessionRegistry.sendToSession(watcher.userId(), watcher.session(), payload);
             }
         }
