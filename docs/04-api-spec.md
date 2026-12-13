@@ -8732,6 +8732,7 @@ no role is required — every authenticated user can read and manage their own i
 `event_type` is any backend `NotificationEventType` value — the query events
 (`QUERY_SUBMITTED` \| `QUERY_APPROVED` \| `QUERY_REJECTED` \| `QUERY_ESCALATED` \|
 `QUERY_EXECUTED` \| `REVIEW_TIMEOUT` \| `REVIEW_ESCALATED` \| `REVIEW_NUDGE` \|
+`REVIEW_STAGE_ADVANCED` \|
 `AI_HIGH_RISK` \| `BREAK_GLASS_EXECUTED` \| `SENSITIVE_RESULT_EXPORTED`), the access
 events (`ACCESS_REQUEST_*`, `ACCESS_GRANT_*`, `GRANT_STALE`), `ANOMALY_DETECTED`,
 `WEEKLY_DIGEST`, `ATTESTATION_CAMPAIGN_OPENED`, `ERASURE_APPROVED`, the API-request
@@ -8791,12 +8792,12 @@ Clients subscribe to real-time updates for their own queries and (for reviewers)
 | Event | Description | Payload Fields |
 |-------|-------------|----------------|
 | `query.status_changed` | Query request changes status | `query_id`, `old_status`, `new_status` |
-| `review.new_request` | New query needs reviewer's approval | `query_id`, `risk_level`, `submitter`, `datasource` |
+| `review.new_request` | A query needs the recipient's approval — sent to the lowest-stage reviewers when it enters review, and to the next stage's reviewers each time a stage completes (#1365) | `query_id`, `risk_level`, `submitter`, `datasource` |
 | `review.decision_made` | A reviewer recorded a decision on a query — sent on **every** decision, not only the final one, to the submitter and to every active reviewer the review plan names at any stage (#1312). Plan reviewers receive a bare refetch trigger; `reviewer` and `comment` are sent to the submitter only, because being named by a plan is not the right to read the query | `query_id`, `decision`; submitter only: `reviewer`, `comment` |
 | `query.executed` | Execution completed | `query_id`, `rows_affected`, `duration_ms` |
 | `ai.analysis_complete` | AI analysis finished | `query_id`, `risk_level`, `risk_score` |
 | `query.estimate_complete` | The automatic pre-flight cost estimate finished (AF-624) — detail views refetch to render the cost-estimate panel | `query_id`, `supported` |
-| `query.prediction_complete` | The advisory approval-outcome prediction finished (AF-645) — pushed to the review plan's **first-stage** approvers only (the same set `review.new_request` targets), so the review queue and detail view refetch. The submitter is deliberately excluded: `GET /queries/{id}` withholds the block from them, so a refetch trigger would fetch nothing. `probability` is `null` on the skipped / failed sentinel rows | `query_id`, `probability` |
+| `query.prediction_complete` | The advisory approval-outcome prediction finished (AF-645) — pushed to the review plan's **first-stage** approvers only (the set `review.new_request` targets at submission), so the review queue and detail view refetch. The submitter is deliberately excluded: `GET /queries/{id}` withholds the block from them, so a refetch trigger would fetch nothing. `probability` is `null` on the skipped / failed sentinel rows | `query_id`, `probability` |
 | `notification.created` | A new in-app notification was persisted for the caller | `notification_id`, `event_type`, `query_id`, `created_at` |
 | `access_request.created` | New JIT access request needs a reviewer's decision | `access_request_id`, `requester_id` |
 | `access_request.status_changed` | Access request changed status (approved/rejected/expired/revoked/cancelled) — pushed to the requester | `access_request_id`, `old_status`, `new_status` |

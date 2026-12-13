@@ -1,5 +1,6 @@
 package com.bablsoft.accessflow.notifications.internal;
 
+import com.bablsoft.accessflow.core.events.QueryReviewStageAdvancedEvent;
 import com.bablsoft.accessflow.core.api.QueryType;
 import com.bablsoft.accessflow.core.events.QueryReadyForReviewEvent;
 import com.bablsoft.accessflow.notifications.api.NotificationEventType;
@@ -111,5 +112,31 @@ class WebPushNotificationListenerTest {
         listener.onQueryReadyForReview(new QueryReadyForReviewEvent(queryId));
 
         verifyNoInteractions(webPushSender);
+    }
+
+    @Test
+    void stageAdvancePushesToTheNextStageReviewers() {
+        var recipient = new RecipientView(reviewerId, "rev@acme.test", "Rev");
+        when(contextBuilder.buildStageAdvanced(queryId, 1))
+                .thenReturn(Optional.of(context(List.of(recipient))));
+        var sub = new PushSubscriptionEntity();
+        sub.setUserId(reviewerId);
+        when(subscriptionRepository.findByUserIdIn(List.of(reviewerId))).thenReturn(List.of(sub));
+
+        listener.onReviewStageAdvanced(new QueryReviewStageAdvancedEvent(queryId, 1));
+
+        var captor = ArgumentCaptor.forClass(WebPushMessage.class);
+        verify(webPushSender).sendAll(eq(List.of(sub)), captor.capture());
+        assertThat(captor.getValue().url())
+                .isEqualTo("https://app.acme.test/reviews/" + queryId + "/decide");
+    }
+
+    @Test
+    void stageAdvanceSkipsWhenTheRequestIsNoLongerPending() {
+        when(contextBuilder.buildStageAdvanced(queryId, 1)).thenReturn(Optional.empty());
+
+        listener.onReviewStageAdvanced(new QueryReviewStageAdvancedEvent(queryId, 1));
+
+        verifyNoInteractions(subscriptionRepository, webPushSender);
     }
 }

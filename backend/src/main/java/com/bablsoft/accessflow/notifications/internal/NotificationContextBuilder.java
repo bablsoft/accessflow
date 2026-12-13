@@ -18,6 +18,7 @@ import com.bablsoft.accessflow.core.api.QueryRequestLookupService;
 import com.bablsoft.accessflow.core.api.QueryRequestSnapshot;
 import com.bablsoft.accessflow.core.api.Permission;
 import com.bablsoft.accessflow.core.api.QueryRequestStateService;
+import com.bablsoft.accessflow.core.api.QueryStatus;
 import com.bablsoft.accessflow.core.api.ReviewPlanLookupService;
 import com.bablsoft.accessflow.core.api.ReviewPlanSnapshot;
 import com.bablsoft.accessflow.core.api.ReviewStages;
@@ -84,7 +85,18 @@ class NotificationContextBuilder {
                                         UUID reviewerUserId, String reviewerComment,
                                         Integer approvalTimeoutHours) {
         return buildQueryBacked(eventType, queryRequestId, reviewerUserId, reviewerComment,
-                approvalTimeoutHours, null, null, null);
+                approvalTimeoutHours, null, null, null, null);
+    }
+
+    /**
+     * Builds the context for a completed review stage (#1365), addressed to the approvers of the
+     * stage that follows {@code completedStage}. Empty when the request has left
+     * {@code PENDING_REVIEW} by the time this runs — delivery is asynchronous, and a rejection that
+     * landed in between means nobody is being waited on any more.
+     */
+    Optional<NotificationContext> buildStageAdvanced(UUID queryRequestId, int completedStage) {
+        return buildQueryBacked(NotificationEventType.REVIEW_STAGE_ADVANCED, queryRequestId, null,
+                null, null, null, null, null, completedStage);
     }
 
     /**
@@ -97,16 +109,20 @@ class NotificationContextBuilder {
                                                              executionStatus,
                                                      Long rowsAffected, Long durationMs) {
         return buildQueryBacked(NotificationEventType.QUERY_EXECUTED, queryRequestId, null, null,
-                null, executionStatus, rowsAffected, durationMs);
+                null, executionStatus, rowsAffected, durationMs, null);
     }
 
     private Optional<NotificationContext> buildQueryBacked(
             NotificationEventType eventType, UUID queryRequestId, UUID reviewerUserId,
             String reviewerComment, Integer approvalTimeoutHours,
             com.bablsoft.accessflow.core.api.QueryStatus executionStatus, Long rowsAffected,
-            Long durationMs) {
+            Long durationMs, Integer completedStage) {
         var snapshot = queryRequestLookupService.findById(queryRequestId).orElse(null);
         if (snapshot == null) {
+            return Optional.empty();
+        }
+        if (eventType == NotificationEventType.REVIEW_STAGE_ADVANCED
+                && snapshot.status() != QueryStatus.PENDING_REVIEW) {
             return Optional.empty();
         }
         var datasource = datasourceAdminService.getForAdmin(
@@ -117,7 +133,7 @@ class NotificationContextBuilder {
                 : null;
         var ai = aiAnalysisLookupService.findByQueryRequestId(queryRequestId).orElse(null);
         var plan = reviewPlanLookupService.findForDatasource(snapshot.datasourceId()).orElse(null);
-        var recipients = resolveRecipients(eventType, snapshot, plan, submitter);
+        var recipients = resolveRecipients(eventType, snapshot, plan, submitter, completedStage);
         var locale = localizationConfigService.getOrDefault(snapshot.organizationId())
                 .defaultLanguage();
         return Optional.of(new NotificationContext(
@@ -155,7 +171,8 @@ class NotificationContextBuilder {
     private List<RecipientView> resolveRecipients(NotificationEventType eventType,
                                                   QueryRequestSnapshot snapshot,
                                                   ReviewPlanSnapshot plan,
-                                                  UserView submitter) {
+                                                  UserView submitter,
+                                                  Integer completedStage) {
         return switch (eventType) {
             // QUERY_ESCALATED targets the same reviewer set as QUERY_SUBMITTED — a routing policy
             // raised the approval bar, but the people who must act are still the plan's reviewers.
@@ -173,6 +190,8 @@ class NotificationContextBuilder {
             // A nudge reminds exactly the people currently on the hook — the stage the request is
             // blocked on, not the plan's first stage — and deliberately does not copy admins.
             case REVIEW_NUDGE -> reviewersForCurrentStage(plan, snapshot);
+            // #1365: a stage just completed — the stage above it is now the one being waited on.
+            case REVIEW_STAGE_ADVANCED -> reviewersForNextStage(plan, snapshot, completedStage);
             // AI_HIGH_RISK and BREAK_GLASS_EXECUTED both fan out to every active org admin (AF-385).
             case AI_HIGH_RISK, BREAK_GLASS_EXECUTED -> userQueryService
                     .findByOrganizationAndRole(snapshot.organizationId(), UserRoleType.ADMIN)
@@ -962,6 +981,46 @@ class NotificationContextBuilder {
         var decisions = queryRequestStateService.listDecisions(snapshot.id());
         return reviewersAtStage(plan, snapshot,
                 ReviewStages.current(plan, decisions, plan.minApprovalsRequired()));
+    }
+
+    /**
+     * Reviewers of the stage that follows {@code completedStage} (#1365). The stage comes from the
+     * event rather than from {@link ReviewStages#current}: this class only knows the plan's own
+     * minimum, and a routing policy that raised it would make the two disagree about which stage
+     * is current. Leaves out the human a service account submitted for, and anyone who has
+     * already decided at that next stage (delivery is asynchronous, so a fast approver may have).
+     * A decision at an earlier stage excludes nobody: a reviewer named at two stages still owes
+     * the later vote, and the request is waiting on them.
+     */
+    private List<RecipientView> reviewersForNextStage(ReviewPlanSnapshot plan,
+                                                      QueryRequestSnapshot snapshot,
+                                                      Integer completedStage) {
+        if (completedStage == null || plan == null || plan.approvers() == null) {
+            return List.of();
+        }
+        var nextStage = plan.approvers().stream()
+                .mapToInt(ApproverRule::stage)
+                .filter(stage -> stage > completedStage)
+                .min();
+        if (nextStage.isEmpty()) {
+            return List.of();
+        }
+        var excluded = new LinkedHashSet<UUID>();
+        if (snapshot.onBehalfOfUserId() != null) {
+            excluded.add(snapshot.onBehalfOfUserId());
+        }
+        for (var decision : queryRequestStateService.listDecisions(snapshot.id())) {
+            if (decision.stage() != nextStage.getAsInt()) {
+                continue;
+            }
+            excluded.add(decision.reviewerId());
+            if (decision.onBehalfOfUserId() != null) {
+                excluded.add(decision.onBehalfOfUserId());
+            }
+        }
+        return reviewersAtStage(plan, snapshot, nextStage.getAsInt()).stream()
+                .filter(recipient -> !excluded.contains(recipient.userId()))
+                .toList();
     }
 
     private List<RecipientView> reviewersAtStage(ReviewPlanSnapshot plan,

@@ -1,5 +1,6 @@
 package com.bablsoft.accessflow.realtime.internal;
 
+import com.bablsoft.accessflow.core.events.QueryReviewStageAdvancedEvent;
 import com.bablsoft.accessflow.access.api.AccessRequestLookupService;
 import com.bablsoft.accessflow.attestation.api.AttestationCampaignLookupService;
 import com.bablsoft.accessflow.core.api.AiAnalysisLookupService;
@@ -568,5 +569,80 @@ class RealtimeEventDispatcherTest {
                 "localhost", 5432, "db", "user", SslMode.DISABLE, 5, 1000,
                 false, true, null, true, null, false, null, null, null,
                 null, null, true, Instant.now());
+    }
+
+    // ------------------------------------------------------------- #1365 stage hand-over push
+
+    @Test
+    void onReviewStageAdvancedPushesNewRequestToTheNextStageOnly() throws Exception {
+        var stageTwo = UUID.randomUUID();
+        var stageThree = UUID.randomUUID();
+        when(queryRequestLookupService.findById(queryId)).thenReturn(Optional.of(snapshot()));
+        when(reviewPlanLookupService.findForDatasource(datasourceId)).thenReturn(Optional.of(
+                new ReviewPlanSnapshot(UUID.randomUUID(), organizationId, true, true, 1, false, 2,
+                        List.of(new ApproverRule(reviewerId, null, 1),
+                                new ApproverRule(stageTwo, null, 2),
+                                new ApproverRule(submitterId, null, 2),
+                                new ApproverRule(stageThree, null, 3)),
+                        List.of())));
+        when(userQueryService.findById(stageTwo))
+                .thenReturn(Optional.of(activeUser(stageTwo, "two@example.com")));
+        when(userQueryService.findById(submitterId))
+                .thenReturn(Optional.of(activeUser(submitterId, "sub@example.com")));
+        when(datasourceAdminService.getForAdmin(datasourceId, organizationId))
+                .thenReturn(datasourceView("orders-prod"));
+        when(aiAnalysisLookupService.findByQueryRequestId(queryId)).thenReturn(Optional.empty());
+
+        dispatcher.onReviewStageAdvanced(new QueryReviewStageAdvancedEvent(queryId, 1));
+
+        var envelope = captureEnvelope(stageTwo);
+        assertThat(envelope.get("event").asString()).isEqualTo("review.new_request");
+        assertThat(envelope.get("data").get("query_id").asString()).isEqualTo(queryId.toString());
+        assertThat(envelope.get("data").get("datasource").asString()).isEqualTo("orders-prod");
+        for (var other : List.of(reviewerId, stageThree, submitterId)) {
+            verify(sessionRegistry, never()).sendToUser(org.mockito.ArgumentMatchers.eq(other),
+                    org.mockito.ArgumentMatchers.anyString());
+        }
+    }
+
+    @Test
+    void onReviewStageAdvancedSkipsARequestThatLeftReviewOrHasNoLaterStage() {
+        when(queryRequestLookupService.findById(queryId)).thenReturn(Optional.of(
+                new QueryRequestSnapshot(queryId, datasourceId, organizationId, submitterId,
+                        "SELECT 1", QueryType.SELECT, false, QueryStatus.REJECTED, null,
+                        null, null, false)));
+        dispatcher.onReviewStageAdvanced(new QueryReviewStageAdvancedEvent(queryId, 1));
+
+        when(queryRequestLookupService.findById(queryId)).thenReturn(Optional.of(snapshot()));
+        when(reviewPlanLookupService.findForDatasource(datasourceId))
+                .thenReturn(Optional.of(planWithUserApprovers(reviewerId)));
+        dispatcher.onReviewStageAdvanced(new QueryReviewStageAdvancedEvent(queryId, 1));
+
+        when(queryRequestLookupService.findById(queryId)).thenReturn(Optional.empty());
+        dispatcher.onReviewStageAdvanced(new QueryReviewStageAdvancedEvent(queryId, 1));
+
+        verify(sessionRegistry, never()).sendToUser(org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.anyString());
+    }
+
+    @Test
+    void onReviewStageAdvancedNeverPushesToTheHumanAServiceAccountSubmittedFor() {
+        var principal = UUID.randomUUID();
+        when(queryRequestLookupService.findById(queryId)).thenReturn(Optional.of(
+                new QueryRequestSnapshot(queryId, datasourceId, organizationId, submitterId,
+                        "SELECT 1", QueryType.SELECT, false, QueryStatus.PENDING_REVIEW, null,
+                        null, null, false, null, null, null, null, principal)));
+        when(reviewPlanLookupService.findForDatasource(datasourceId)).thenReturn(Optional.of(
+                new ReviewPlanSnapshot(UUID.randomUUID(), organizationId, true, true, 1, false, 2,
+                        List.of(new ApproverRule(reviewerId, null, 1),
+                                new ApproverRule(principal, null, 2)),
+                        List.of())));
+        when(userQueryService.findById(principal))
+                .thenReturn(Optional.of(activeUser(principal, "human@example.com")));
+
+        dispatcher.onReviewStageAdvanced(new QueryReviewStageAdvancedEvent(queryId, 1));
+
+        verify(sessionRegistry, never()).sendToUser(org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.anyString());
     }
 }

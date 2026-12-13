@@ -1,6 +1,7 @@
 package com.bablsoft.accessflow.notifications.internal;
 
 import com.bablsoft.accessflow.core.events.QueryReadyForReviewEvent;
+import com.bablsoft.accessflow.core.events.QueryReviewStageAdvancedEvent;
 import com.bablsoft.accessflow.notifications.api.NotificationEventType;
 import com.bablsoft.accessflow.notifications.internal.config.NotificationsProperties;
 import com.bablsoft.accessflow.notifications.internal.persistence.repo.PushSubscriptionRepository;
@@ -13,6 +14,9 @@ import org.springframework.modulith.events.ApplicationModuleListener;
 import org.springframework.stereotype.Component;
 
 import java.util.Locale;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.function.Supplier;
 
 /**
  * Delivers a one-tap Web Push to every eligible reviewer when a query becomes ready for review
@@ -38,10 +42,20 @@ class WebPushNotificationListener {
 
     @ApplicationModuleListener
     void onQueryReadyForReview(QueryReadyForReviewEvent event) {
+        push(event.queryRequestId(), () -> contextBuilder
+                .build(NotificationEventType.QUERY_SUBMITTED, event.queryRequestId(), null, null, null));
+    }
+
+    /** #1365: the next stage's approvers get the same review-request push when a stage completes. */
+    @ApplicationModuleListener
+    void onReviewStageAdvanced(QueryReviewStageAdvancedEvent event) {
+        push(event.queryRequestId(), () -> contextBuilder
+                .buildStageAdvanced(event.queryRequestId(), event.completedStage()));
+    }
+
+    private void push(UUID queryRequestId, Supplier<Optional<NotificationContext>> contextSupplier) {
         try {
-            var context = contextBuilder
-                    .build(NotificationEventType.QUERY_SUBMITTED, event.queryRequestId(), null, null, null)
-                    .orElse(null);
+            var context = contextSupplier.get().orElse(null);
             if (context == null || context.recipients().isEmpty()) {
                 return;
             }
@@ -52,7 +66,7 @@ class WebPushNotificationListener {
             }
             webPushSender.sendAll(subscriptions, toMessage(context));
         } catch (RuntimeException ex) {
-            log.error("Web Push fan-out failed for query {}", event.queryRequestId(), ex);
+            log.error("Web Push fan-out failed for query {}", queryRequestId, ex);
         }
     }
 

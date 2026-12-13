@@ -4,6 +4,7 @@ import com.bablsoft.accessflow.attestation.events.AttestationCampaignOpenedEvent
 import com.bablsoft.accessflow.core.api.RiskLevel;
 import com.bablsoft.accessflow.core.events.QueryReviewEscalatedEvent;
 import com.bablsoft.accessflow.core.events.QueryReviewNudgedEvent;
+import com.bablsoft.accessflow.core.events.QueryReviewStageAdvancedEvent;
 import com.bablsoft.accessflow.core.events.AiAnalysisCompletedEvent;
 import com.bablsoft.accessflow.access.events.GrantStaleEvent;
 import com.bablsoft.accessflow.compliance.events.SensitiveResultExportedEvent;
@@ -63,6 +64,16 @@ class NotificationListener {
     void onReviewNudged(QueryReviewNudgedEvent event) {
         safeDispatch(NotificationEventType.REVIEW_NUDGE, event.queryRequestId(),
                 null, null, null);
+    }
+
+    @ApplicationModuleListener
+    void onReviewStageAdvanced(QueryReviewStageAdvancedEvent event) {
+        try {
+            dispatcher.dispatchStageAdvanced(event.queryRequestId(), event.completedStage());
+        } catch (RuntimeException ex) {
+            log.error("Notification dispatch failed for event {} on query {}",
+                    NotificationEventType.REVIEW_STAGE_ADVANCED, event.queryRequestId(), ex);
+        }
     }
 
     @ApplicationModuleListener

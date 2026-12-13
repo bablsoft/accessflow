@@ -128,6 +128,35 @@ describe('NotificationBell', () => {
     expect(navigateMock).not.toHaveBeenCalledWith('/queries/q-99');
   });
 
+  it('renders a REVIEW_STAGE_ADVANCED row and routes it to the review queue (#1365)', async () => {
+    fetchUnreadCountMock.mockResolvedValue({ count: 1 });
+    markNotificationReadMock.mockResolvedValue(undefined);
+    listNotificationsMock.mockResolvedValue(
+      page([
+        {
+          id: 'n-stage',
+          event_type: 'REVIEW_STAGE_ADVANCED',
+          query_request_id: 'q-42',
+          api_request_id: null,
+          deployment_request_id: null,
+          payload: { datasource: 'orders-prod', submitter: 'alice@acme.com' },
+          read: false,
+          created_at: new Date().toISOString(),
+          read_at: null,
+        },
+      ]),
+    );
+
+    render(wrap(<NotificationBell />));
+    fireEvent.click(screen.getByLabelText('Notifications'));
+    const text = await screen.findByText('A query on orders-prod has reached your review stage');
+    const row = text.closest('.ant-list-item');
+    if (!row) throw new Error('list row not found');
+    fireEvent.click(row);
+
+    await waitFor(() => expect(navigateMock).toHaveBeenCalledWith('/reviews?tab=queries'));
+  });
+
   it.each([
     ['REVIEW_ESCALATED' as const, null, '/reviews?tab=queries'],
     ['REVIEW_ESCALATED' as const, 'api-77', '/reviews?tab=api'],

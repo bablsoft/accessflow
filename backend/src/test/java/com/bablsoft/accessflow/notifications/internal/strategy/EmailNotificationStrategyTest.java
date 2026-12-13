@@ -108,6 +108,22 @@ class EmailNotificationStrategyTest {
         verify(sender, times(2)).send(any(MimeMessage.class));
     }
 
+    /** #1365: all three email switches — the review-request template under its own subject. */
+    @Test
+    void deliverStageAdvanceReusesTheReviewRequestTemplateWithItsOwnSubject() {
+        var ctx = ctx(NotificationEventType.REVIEW_STAGE_ADVANCED, List.of(
+                new RecipientView(UUID.randomUUID(), "two@example.com", "Two")));
+
+        strategy.deliver(ctx, channel());
+
+        verify(templateEngine).process(eq("email/query-ready-for-review"), any());
+        var args = ArgumentCaptor.forClass(Object[].class);
+        verify(messageSource).getMessage(
+                eq("notification.email.subject.review_stage_advanced"), args.capture(),
+                any(Locale.class));
+        assertThat(args.getValue()).containsExactly(ctx.datasourceName());
+    }
+
     /** #985: a deployment review reminder never renders the query-shaped template. */
     @Test
     void deliverSkipsADeploymentReviewReminder() {

@@ -814,4 +814,38 @@ class NotificationDispatcherTest {
                 URI.create("https://app.example.test/queries/x"),
                 List.of(), Instant.now(), "en", null);
     }
+
+    @Test
+    void dispatchStageAdvancedRoutesViaPlanChannelsAndRecordsTheInboxRow() {
+        var approver = UUID.randomUUID();
+        when(contextBuilder.buildStageAdvanced(queryRequestId, 1))
+                .thenReturn(Optional.of(sampleContextWithRecipients(
+                        NotificationEventType.REVIEW_STAGE_ADVANCED,
+                        List.of(new RecipientView(approver, "two@x", "Two")))));
+        var emailCh = channel(NotificationChannelType.EMAIL);
+        when(contextBuilder.lookupPlanChannelIds(datasourceId))
+                .thenReturn(List.of(emailCh.getId()));
+        when(channelRepository.findAllByOrganizationIdAndIdInAndActiveTrue(eq(orgId), anyCollection()))
+                .thenReturn(List.of(emailCh));
+
+        dispatcher.dispatchStageAdvanced(queryRequestId, 1);
+
+        // The plan's channels, like the first review request — never the org-wide list.
+        verify(emailStrategy).deliver(any(), eq(emailCh));
+        verify(channelRepository, never()).findAllByOrganizationIdAndActiveTrue(any());
+        verify(userNotificationService).recordForUsers(
+                eq(NotificationEventType.REVIEW_STAGE_ADVANCED), eq(Set.of(approver)), eq(orgId),
+                eq(queryRequestId), isNull(), isNull(), isNull(), any());
+    }
+
+    @Test
+    void dispatchStageAdvancedShortCircuitsWhenThereIsNoContext() {
+        when(contextBuilder.buildStageAdvanced(queryRequestId, 1)).thenReturn(Optional.empty());
+
+        dispatcher.dispatchStageAdvanced(queryRequestId, 1);
+
+        verify(emailStrategy, never()).deliver(any(), any());
+        verify(userNotificationService, never()).recordForUsers(any(), any(), any(), any(), any(),
+                any(), any(), any());
+    }
 }

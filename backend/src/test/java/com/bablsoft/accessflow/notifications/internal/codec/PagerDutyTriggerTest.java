@@ -52,6 +52,8 @@ class PagerDutyTriggerTest {
         assertThat(PagerDutyTrigger.forEvent(NotificationEventType.TEST)).isEmpty();
         // A reminder is not an incident: REVIEW_NUDGE deliberately has no trigger (#622).
         assertThat(PagerDutyTrigger.forEvent(NotificationEventType.REVIEW_NUDGE)).isEmpty();
+        // #1365: a stage hand-over is routine progress, not an incident.
+        assertThat(PagerDutyTrigger.forEvent(NotificationEventType.REVIEW_STAGE_ADVANCED)).isEmpty();
         // #695: routine deployment lifecycle progress is not an incident.
         assertThat(PagerDutyTrigger.forEvent(NotificationEventType.DEPLOYMENT_SUBMITTED)).isEmpty();
         assertThat(PagerDutyTrigger.forEvent(NotificationEventType.DEPLOYMENT_APPROVED)).isEmpty();

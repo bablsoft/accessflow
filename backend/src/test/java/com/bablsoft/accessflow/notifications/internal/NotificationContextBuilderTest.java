@@ -1316,4 +1316,88 @@ class NotificationContextBuilderTest {
                 UUID.randomUUID(), "dev@example.test", GrantResourceKind.DATASOURCE,
                 UUID.randomUUID(), "analytics", 10L, GrantUsageRecommendation.STALE))).isEmpty();
     }
+
+    // ------------------------------------------------------------ #1365 stage hand-over recipients
+
+    @Test
+    void stageAdvanceTargetsTheStageAfterTheCompletedOne() {
+        var stageOne = UUID.randomUUID();
+        var stageTwo = UUID.randomUUID();
+        var stageThree = UUID.randomUUID();
+        when(reviewPlanLookup.findForDatasource(datasourceId)).thenReturn(Optional.of(plan(
+                List.of(new ApproverRule(stageOne, null, 1), new ApproverRule(stageTwo, null, 2),
+                        new ApproverRule(stageThree, null, 3)),
+                List.of())));
+        when(userQuery.findById(stageTwo)).thenReturn(Optional.of(user(stageTwo,
+                "two@example.com", UserRoleType.REVIEWER)));
+        when(queryRequestStateService.listDecisions(queryId)).thenReturn(List.of(
+                new ReviewDecisionSnapshot(UUID.randomUUID(), queryId, stageOne,
+                        DecisionType.APPROVED, null, 1, Instant.now())));
+
+        var ctx = builder.buildStageAdvanced(queryId, 1).orElseThrow();
+
+        assertThat(ctx.eventType()).isEqualTo(NotificationEventType.REVIEW_STAGE_ADVANCED);
+        assertThat(ctx.recipients()).extracting(RecipientView::email)
+                .containsExactly("two@example.com");
+    }
+
+    @Test
+    void stageAdvanceLeavesOutSubmitterPrincipalAndThoseWhoAlreadyDecidedAtTheNextStage() {
+        var decided = UUID.randomUUID();
+        var bothStages = UUID.randomUUID();
+        var delegator = UUID.randomUUID();
+        var principal = UUID.randomUUID();
+        var fresh = UUID.randomUUID();
+        when(queryRequestLookup.findById(queryId)).thenReturn(Optional.of(new QueryRequestSnapshot(
+                queryId, datasourceId, orgId, submitterId, "SELECT 1", QueryType.SELECT, false,
+                QueryStatus.PENDING_REVIEW, null, null, null, false, null, null, null, null,
+                principal)));
+        when(reviewPlanLookup.findForDatasource(datasourceId)).thenReturn(Optional.of(plan(
+                List.of(new ApproverRule(bothStages, null, 1),
+                        new ApproverRule(bothStages, null, 2),
+                        new ApproverRule(decided, null, 2),
+                        new ApproverRule(delegator, null, 2),
+                        new ApproverRule(principal, null, 2),
+                        new ApproverRule(submitterId, null, 2),
+                        new ApproverRule(fresh, null, 2)),
+                List.of())));
+        for (var id : List.of(bothStages, decided, delegator, principal, fresh)) {
+            when(userQuery.findById(id)).thenReturn(Optional.of(user(id, id + "@example.com",
+                    UserRoleType.REVIEWER)));
+        }
+        // "bothStages" approved stage 1 and still owes the stage-2 vote. By the time this runs,
+        // "decided" has already voted at stage 2 and a delegate has voted there for "delegator".
+        when(queryRequestStateService.listDecisions(queryId)).thenReturn(List.of(
+                new ReviewDecisionSnapshot(UUID.randomUUID(), queryId, bothStages,
+                        DecisionType.APPROVED, null, 1, Instant.now()),
+                new ReviewDecisionSnapshot(UUID.randomUUID(), queryId, decided,
+                        DecisionType.REQUESTED_CHANGES, null, 2, Instant.now()),
+                new ReviewDecisionSnapshot(UUID.randomUUID(), queryId, UUID.randomUUID(),
+                        DecisionType.APPROVED, null, 2, Instant.now(), delegator,
+                        UUID.randomUUID())));
+
+        var ctx = builder.buildStageAdvanced(queryId, 1).orElseThrow();
+
+        assertThat(ctx.recipients()).extracting(RecipientView::userId)
+                .containsExactlyInAnyOrder(bothStages, fresh);
+    }
+
+    @Test
+    void stageAdvanceIsSkippedOnceTheRequestLeftReview() {
+        when(queryRequestLookup.findById(queryId)).thenReturn(Optional.of(new QueryRequestSnapshot(
+                queryId, datasourceId, orgId, submitterId, "SELECT 1", QueryType.SELECT, false,
+                QueryStatus.REJECTED, null, null, null, false)));
+
+        assertThat(builder.buildStageAdvanced(queryId, 1)).isEmpty();
+    }
+
+    @Test
+    void stageAdvanceHasNoRecipientsWithoutAPlanOrALaterStage() {
+        when(reviewPlanLookup.findForDatasource(datasourceId)).thenReturn(Optional.empty());
+        assertThat(builder.buildStageAdvanced(queryId, 1).orElseThrow().recipients()).isEmpty();
+
+        when(reviewPlanLookup.findForDatasource(datasourceId)).thenReturn(Optional.of(plan(
+                List.of(new ApproverRule(UUID.randomUUID(), null, 1)), List.of())));
+        assertThat(builder.buildStageAdvanced(queryId, 1).orElseThrow().recipients()).isEmpty();
+    }
 }

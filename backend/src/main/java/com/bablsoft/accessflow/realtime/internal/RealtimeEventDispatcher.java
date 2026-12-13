@@ -10,6 +10,7 @@ import com.bablsoft.accessflow.core.api.ApproverRule;
 import com.bablsoft.accessflow.core.api.DatasourceAdminService;
 import com.bablsoft.accessflow.core.api.QueryRequestLookupService;
 import com.bablsoft.accessflow.core.api.QueryRequestSnapshot;
+import com.bablsoft.accessflow.core.api.QueryStatus;
 import com.bablsoft.accessflow.core.api.ReviewPlanLookupService;
 import com.bablsoft.accessflow.core.api.UserQueryService;
 import com.bablsoft.accessflow.core.api.UserRoleType;
@@ -20,6 +21,7 @@ import com.bablsoft.accessflow.core.events.QueryEstimateCompletedEvent;
 import com.bablsoft.accessflow.core.events.QueryEstimateFailedEvent;
 import com.bablsoft.accessflow.core.events.AnomalyDetectedEvent;
 import com.bablsoft.accessflow.core.events.QueryReadyForReviewEvent;
+import com.bablsoft.accessflow.core.events.QueryReviewStageAdvancedEvent;
 import com.bablsoft.accessflow.core.events.QueryStatusChangedEvent;
 import com.bablsoft.accessflow.deploygov.events.DeploymentStatusChangedEvent;
 import com.bablsoft.accessflow.notifications.api.UserNotificationLookupService;
@@ -41,6 +43,7 @@ import tools.jackson.databind.node.ObjectNode;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
@@ -279,34 +282,57 @@ class RealtimeEventDispatcher {
             if (snapshot == null) {
                 return;
             }
-            var datasourceName = lookupDatasourceName(snapshot);
-            var submitterEmail = userQueryService.findById(snapshot.submittedByUserId())
-                    .map(UserView::email)
-                    .orElse(null);
-            var ai = aiAnalysisLookupService.findByQueryRequestId(event.queryRequestId())
-                    .orElse(null);
-            ObjectNode data = objectMapper.createObjectNode();
-            data.put("query_id", event.queryRequestId().toString());
-            if (ai != null) {
-                data.put("risk_level", ai.riskLevel().name());
-            } else {
-                data.putNull("risk_level");
+            pushNewReviewRequest(snapshot, planReviewers(snapshot, true));
+        });
+    }
+
+    /**
+     * #1365: a completed stage puts the request in front of the next stage's reviewers, so they get
+     * the same {@code review.new_request} the first stage got at submission. Only a refetch trigger:
+     * the review queue itself decides who may act.
+     */
+    @ApplicationModuleListener
+    void onReviewStageAdvanced(QueryReviewStageAdvancedEvent event) {
+        safe("review.new_request", event.queryRequestId(), () -> {
+            var snapshot = queryRequestLookupService.findById(event.queryRequestId()).orElse(null);
+            if (snapshot == null || snapshot.status() != QueryStatus.PENDING_REVIEW) {
+                return;
             }
-            if (submitterEmail != null) {
-                data.put("submitter", submitterEmail);
-            } else {
-                data.putNull("submitter");
-            }
-            if (datasourceName != null) {
-                data.put("datasource", datasourceName);
-            } else {
-                data.putNull("datasource");
-            }
-            var envelope = serialize("review.new_request", data);
-            for (var reviewerId : planReviewers(snapshot, true)) {
-                sessionRegistry.sendToUser(reviewerId, envelope);
+            var reviewers = nextStageReviewers(snapshot, event.completedStage());
+            if (!reviewers.isEmpty()) {
+                pushNewReviewRequest(snapshot, reviewers);
             }
         });
+    }
+
+    private void pushNewReviewRequest(QueryRequestSnapshot snapshot, Set<UUID> reviewers) {
+        var datasourceName = lookupDatasourceName(snapshot);
+        var submitterEmail = userQueryService.findById(snapshot.submittedByUserId())
+                .map(UserView::email)
+                .orElse(null);
+        var ai = aiAnalysisLookupService.findByQueryRequestId(snapshot.id())
+                .orElse(null);
+        ObjectNode data = objectMapper.createObjectNode();
+        data.put("query_id", snapshot.id().toString());
+        if (ai != null) {
+            data.put("risk_level", ai.riskLevel().name());
+        } else {
+            data.putNull("risk_level");
+        }
+        if (submitterEmail != null) {
+            data.put("submitter", submitterEmail);
+        } else {
+            data.putNull("submitter");
+        }
+        if (datasourceName != null) {
+            data.put("datasource", datasourceName);
+        } else {
+            data.putNull("datasource");
+        }
+        var envelope = serialize("review.new_request", data);
+        for (var reviewerId : reviewers) {
+            sessionRegistry.sendToUser(reviewerId, envelope);
+        }
     }
 
     @ApplicationModuleListener
@@ -341,9 +367,8 @@ class RealtimeEventDispatcher {
             data.put("query_id", event.queryRequestId().toString());
             data.put("decision", event.decision().name());
             // Every reviewer the plan names at any stage gets this bare refetch trigger (#1312):
-            // an open detail page shows each approval as it lands, and a stage advance — which
-            // publishes no event of its own — still reaches the next stage's reviewers. Being
-            // named by a plan does not imply the right to read the query, so who decided and the
+            // an open detail page shows each approval as it lands, whichever stage it belongs to.
+            // Being named by a plan does not imply the right to read the query, so who decided and the
             // comment go to the submitter only.
             var trigger = serialize("review.decision_made", data.deepCopy());
             queryRequestLookupService.findById(event.queryRequestId())
@@ -470,19 +495,44 @@ class RealtimeEventDispatcher {
 
     /** Active, non-submitter users the plan names — at its lowest stage only, or at every one. */
     private Set<UUID> planReviewers(QueryRequestSnapshot snapshot, boolean lowestStageOnly) {
-        var plan = reviewPlanLookupService.findForDatasource(snapshot.datasourceId()).orElse(null);
-        if (plan == null || plan.approvers() == null || plan.approvers().isEmpty()) {
+        var approvers = planApprovers(snapshot);
+        if (!lowestStageOnly) {
+            return reviewersOf(snapshot, approvers);
+        }
+        var lowestStage = approvers.stream().mapToInt(ApproverRule::stage).min().orElse(0);
+        return reviewersOf(snapshot,
+                approvers.stream().filter(rule -> rule.stage() == lowestStage).toList());
+    }
+
+    /**
+     * Active users the plan names at the stage that follows {@code completedStage}, minus the
+     * submitter and the human a service account submitted for — neither may ever decide.
+     */
+    private Set<UUID> nextStageReviewers(QueryRequestSnapshot snapshot, int completedStage) {
+        var approvers = planApprovers(snapshot);
+        var nextStage = approvers.stream()
+                .mapToInt(ApproverRule::stage)
+                .filter(stage -> stage > completedStage)
+                .min();
+        if (nextStage.isEmpty()) {
             return Set.of();
         }
-        var lowestStage = plan.approvers().stream()
-                .mapToInt(ApproverRule::stage)
-                .min()
-                .orElse(0);
+        var reviewers = reviewersOf(snapshot,
+                approvers.stream().filter(rule -> rule.stage() == nextStage.getAsInt()).toList());
+        if (snapshot.onBehalfOfUserId() != null) {
+            reviewers.remove(snapshot.onBehalfOfUserId());
+        }
+        return reviewers;
+    }
+
+    private List<ApproverRule> planApprovers(QueryRequestSnapshot snapshot) {
+        var plan = reviewPlanLookupService.findForDatasource(snapshot.datasourceId()).orElse(null);
+        return plan == null || plan.approvers() == null ? List.of() : plan.approvers();
+    }
+
+    private Set<UUID> reviewersOf(QueryRequestSnapshot snapshot, List<ApproverRule> rules) {
         Set<UUID> reviewers = new LinkedHashSet<>();
-        for (ApproverRule rule : plan.approvers()) {
-            if (lowestStageOnly && rule.stage() != lowestStage) {
-                continue;
-            }
+        for (ApproverRule rule : rules) {
             if (rule.userId() != null) {
                 userQueryService.findById(rule.userId())
                         .filter(UserView::active)

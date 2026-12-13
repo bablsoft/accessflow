@@ -136,6 +136,18 @@ class SlackNotificationStrategyTest {
     }
 
     @Test
+    void deliverViaBotOffersActionButtonsOnAStageHandOver() throws Exception {
+        var orgId = UUID.randomUUID();
+        when(appConfigService.findActiveByOrg(orgId))
+                .thenReturn(Optional.of(new DecryptedSlackApp(orgId, "A1", "xoxb-token", "sign", "C-default")));
+        when(factory.buildBlocks(any(), eq(true))).thenReturn(List.of());
+
+        strategy.deliver(ctx(NotificationEventType.REVIEW_STAGE_ADVANCED, orgId), channel(orgId));
+
+        verify(factory).buildBlocks(any(), eq(true));
+    }
+
+    @Test
     void deliverViaBotOmitsActionButtonsForNonSubmittedEvents() throws Exception {
         var orgId = UUID.randomUUID();
         when(appConfigService.findActiveByOrg(orgId))
