@@ -772,7 +772,10 @@ class DefaultDeploymentRequestServiceTest {
         when(userQueryService.findByIds(Set.of(alice, bob))).thenReturn(List.of(
                 reviewer(alice, "alice@example.com", "Alice"), reviewer(bob, "bob@example.com", "Bob")));
 
-        var decisions = service.get(entity.getId(), ORG, SUBMITTER, Set.of()).decisions();
+        var view = service.get(entity.getId(), ORG, SUBMITTER, Set.of());
+        var decisions = view.decisions();
+        // #1030: the link table is not populated yet.
+        assertThat(view.linkedQueries()).isEmpty();
 
         assertThat(decisions).extracting(d -> d.reviewerDisplayName())
                 .containsExactly("Alice", "Bob", "Alice");

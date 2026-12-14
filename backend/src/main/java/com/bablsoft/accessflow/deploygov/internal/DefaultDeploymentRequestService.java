@@ -487,7 +487,9 @@ public class DefaultDeploymentRequestService implements DeploymentRequestService
                 entity.getVerificationFinishedAt(),
                 entity.getVerificationDetail(),
                 readVerificationSnapshot(entity),
-                reviewProgress);
+                reviewProgress,
+                // #1030: the link table exists but nothing populates it yet.
+                List.of());
     }
 
     /** Fail-soft on read: an unreadable snapshot hides the card; the job already failed it closed. */

@@ -14,6 +14,7 @@ import com.bablsoft.accessflow.deploygov.internal.persistence.entity.DeploymentP
 import com.bablsoft.accessflow.deploygov.internal.persistence.entity.DeploymentPipelineGroupPermissionEntity;
 import com.bablsoft.accessflow.deploygov.internal.persistence.entity.DeploymentPipelineUserPermissionEntity;
 import com.bablsoft.accessflow.deploygov.internal.persistence.entity.DeploymentRequestEntity;
+import com.bablsoft.accessflow.deploygov.internal.persistence.entity.DeploymentRequestQueryEntity;
 import com.bablsoft.accessflow.deploygov.internal.persistence.entity.DeploymentReviewDecisionEntity;
 import com.bablsoft.accessflow.deploygov.api.DeploymentRollbackReviewStatus;
 import com.bablsoft.accessflow.deploygov.internal.persistence.entity.DeploymentRollbackReviewEntity;
@@ -24,6 +25,7 @@ import com.bablsoft.accessflow.deploygov.internal.persistence.repo.DeploymentFre
 import com.bablsoft.accessflow.deploygov.internal.persistence.repo.DeploymentPipelineGroupPermissionRepository;
 import com.bablsoft.accessflow.deploygov.internal.persistence.repo.DeploymentPipelineRepository;
 import com.bablsoft.accessflow.deploygov.internal.persistence.repo.DeploymentPipelineUserPermissionRepository;
+import com.bablsoft.accessflow.deploygov.internal.persistence.repo.DeploymentRequestQueryRepository;
 import com.bablsoft.accessflow.deploygov.internal.persistence.repo.DeploymentRequestRepository;
 import com.bablsoft.accessflow.deploygov.internal.persistence.repo.DeploymentReviewDecisionRepository;
 import com.bablsoft.accessflow.deploygov.internal.persistence.repo.DeploymentRollbackReviewRepository;
@@ -89,6 +91,8 @@ class DeploygovPersistenceIntegrationTest {
     private DeploymentEnvironmentVersionRepository environmentVersionRepository;
     @Autowired
     private DeploymentVerificationRepository verificationRepository;
+    @Autowired
+    private DeploymentRequestQueryRepository requestQueryRepository;
     @Autowired
     private DeploymentVerificationConfigCodec verificationCodec;
     @Autowired
@@ -597,6 +601,72 @@ class DeploygovPersistenceIntegrationTest {
         jdbcTemplate.update("DELETE FROM deployment_requests WHERE id = ?", request.getId());
         assertThat(verificationRepository.findByDeploymentRequestIdOrderBySampledAtAsc(request.getId()))
                 .isEmpty();
+    }
+
+    @Test
+    void persistsLinkedQueriesInSequenceOrderEnforcesUniquenessAndCascadesWithTheRequest() {
+        var pipeline = newPipeline();
+        var environment = newEnvironment(pipeline.getId(), "production");
+        var request = requestRepository.saveAndFlush(
+                newRequest(pipeline.getId(), environment.getId(), "3.1.0", "run-links"));
+        var other = requestRepository.saveAndFlush(
+                newRequest(pipeline.getId(), environment.getId(), "3.1.1", "run-links-2"));
+        var firstQuery = UUID.randomUUID();
+        var secondQuery = UUID.randomUUID();
+
+        // Saved out of order: the finders, not insertion order, decide the sequence.
+        var second = requestQueryRepository.saveAndFlush(link(request, secondQuery, 2,
+                Instant.parse("2026-12-01T10:00:00Z")));
+        var first = requestQueryRepository.saveAndFlush(link(request, firstQuery, 1,
+                Instant.parse("2026-12-01T10:00:00Z")));
+        var later = requestQueryRepository.saveAndFlush(link(other, firstQuery, 1,
+                Instant.parse("2026-12-02T10:00:00Z")));
+
+        var reloaded = requestQueryRepository
+                .findByDeploymentRequestIdOrderBySequenceOrderAsc(request.getId());
+        assertThat(reloaded).extracting(DeploymentRequestQueryEntity::getId)
+                .containsExactly(first.getId(), second.getId());
+        assertThat(reloaded.getFirst().getQueryRequestId()).isEqualTo(firstQuery);
+        assertThat(reloaded.getFirst().getOrganizationId()).isEqualTo(request.getOrganizationId());
+        assertThat(reloaded.getFirst().getSequenceOrder()).isEqualTo(1);
+        assertThat(reloaded.getFirst().getCreatedAt()).isEqualTo(Instant.parse("2026-12-01T10:00:00Z"));
+        assertThat(requestQueryRepository.findQueryRequestIdsByDeploymentRequestId(request.getId()))
+                .containsExactly(firstQuery, secondQuery);
+        assertThat(requestQueryRepository.countByDeploymentRequestId(request.getId())).isEqualTo(2);
+        assertThat(requestQueryRepository.countByDeploymentRequestId(UUID.randomUUID())).isZero();
+        // The same query may ship in several deployment requests; newest link first.
+        assertThat(requestQueryRepository.findByQueryRequestIdOrderByCreatedAtDesc(firstQuery))
+                .extracting(DeploymentRequestQueryEntity::getId)
+                .containsExactly(later.getId(), first.getId());
+
+        var duplicatePair = link(request, firstQuery, 3, Instant.now());
+        assertThatThrownBy(() -> requestQueryRepository.saveAndFlush(duplicatePair))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("uq_deployment_request_queries_pair");
+        var duplicateSequence = link(request, UUID.randomUUID(), 2, Instant.now());
+        assertThatThrownBy(() -> requestQueryRepository.saveAndFlush(duplicateSequence))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("uq_deployment_request_queries_seq");
+
+        jdbcTemplate.update("DELETE FROM deployment_requests WHERE id = ?", request.getId());
+        assertThat(requestQueryRepository
+                .findByDeploymentRequestIdOrderBySequenceOrderAsc(request.getId())).isEmpty();
+        assertThat(requestQueryRepository.findByQueryRequestIdOrderByCreatedAtDesc(firstQuery))
+                .extracting(DeploymentRequestQueryEntity::getId).containsExactly(later.getId());
+        jdbcTemplate.update("DELETE FROM deployment_requests WHERE id = ?", other.getId());
+    }
+
+    private static DeploymentRequestQueryEntity link(DeploymentRequestEntity request,
+                                                     UUID queryRequestId, int sequenceOrder,
+                                                     Instant createdAt) {
+        var link = new DeploymentRequestQueryEntity();
+        link.setId(UUID.randomUUID());
+        link.setDeploymentRequestId(request.getId());
+        link.setQueryRequestId(queryRequestId);
+        link.setOrganizationId(request.getOrganizationId());
+        link.setSequenceOrder(sequenceOrder);
+        link.setCreatedAt(createdAt);
+        return link;
     }
 
     private static DeploymentVerificationEntity sample(DeploymentRequestEntity request, String checkName,

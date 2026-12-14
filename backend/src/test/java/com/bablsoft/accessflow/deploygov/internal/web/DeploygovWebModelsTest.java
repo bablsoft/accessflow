@@ -3,12 +3,14 @@ package com.bablsoft.accessflow.deploygov.internal.web;
 import com.bablsoft.accessflow.core.api.DecisionType;
 import com.bablsoft.accessflow.core.api.PageResponse;
 import com.bablsoft.accessflow.core.api.QueryStatus;
+import com.bablsoft.accessflow.core.api.QueryType;
 import com.bablsoft.accessflow.core.api.RiskLevel;
 import com.bablsoft.accessflow.core.api.SubmissionReason;
 import com.bablsoft.accessflow.deploygov.api.DeploymentVerificationSnapshotView;
 import com.bablsoft.accessflow.deploygov.api.DeploymentEnvironmentView;
 import com.bablsoft.accessflow.deploygov.api.DeploymentFreezeWindowView;
 import com.bablsoft.accessflow.deploygov.api.DeploymentGateView;
+import com.bablsoft.accessflow.deploygov.api.DeploymentLinkedQueryView;
 import com.bablsoft.accessflow.deploygov.api.DeploymentVerificationSampleView;
 import com.bablsoft.accessflow.deploygov.api.VerificationCheckKind;
 import com.bablsoft.accessflow.deploygov.api.VerificationStatus;
@@ -31,12 +33,14 @@ import tools.jackson.databind.PropertyNamingStrategies;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalTime;
+import java.util.ArrayList;
 import java.util.Map;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class DeploygovWebModelsTest {
 
@@ -626,6 +630,71 @@ class DeploygovWebModelsTest {
         var plain = mapper.readTree(
                 mapper.writeValueAsString(DeploymentRequestResponse.from(unverified)));
         assertThat(plain.has("verification_snapshot")).isFalse();
+    }
+
+    @Test
+    void deploymentRequestWireShapeCarriesLinkedQueriesAsAnEmptyArrayNeverNull() {
+        var mapper = JsonMapper.builder()
+                .propertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE)
+                .changeDefaultPropertyInclusion(incl -> incl.withValueInclusion(
+                        JsonInclude.Include.NON_NULL))
+                .build();
+        var legacy = new DeploymentRequestView(UUID.randomUUID(), UUID.randomUUID(), "p",
+                PipelineProvider.GENERIC, UUID.randomUUID(), "prod", UUID.randomUUID(), null,
+                "1.0.0", null, null, null, null, null, QueryStatus.APPROVED,
+                SubmissionReason.USER_SUBMITTED, null, null, null, null, null, 1, null, null, null,
+                null, Instant.now(), null);
+        var explicitNull = linkedQueriesView(null);
+
+        for (var view : List.of(legacy, explicitNull)) {
+            assertThat(view.linkedQueries()).isEmpty();
+            var json = mapper.readTree(
+                    mapper.writeValueAsString(DeploymentRequestResponse.from(view)));
+            assertThat(json.get("linked_queries").isArray()).isTrue();
+            assertThat(json.get("linked_queries").isEmpty()).isTrue();
+        }
+    }
+
+    @Test
+    void deploymentRequestResponseMapsLinkedQueriesInOrder() {
+        var mapper = JsonMapper.builder()
+                .propertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE)
+                .build();
+        var queryId = UUID.randomUUID();
+        var datasourceId = UUID.randomUUID();
+        var source = new ArrayList<>(List.of(
+                new DeploymentLinkedQueryView(queryId, 1, QueryStatus.APPROVED, QueryType.DDL,
+                        datasourceId, "orders-prod"),
+                new DeploymentLinkedQueryView(UUID.randomUUID(), 2, QueryStatus.PENDING_REVIEW,
+                        QueryType.UPDATE, datasourceId, null)));
+        var view = linkedQueriesView(source);
+        source.clear();
+
+        // The view owns a defensive, immutable copy.
+        assertThat(view.linkedQueries()).hasSize(2);
+        assertThatThrownBy(() -> view.linkedQueries().clear())
+                .isInstanceOf(UnsupportedOperationException.class);
+
+        var response = DeploymentRequestResponse.from(view);
+        assertThat(response.linkedQueries()).hasSize(2);
+        assertThat(response.linkedQueries().getFirst()).usingRecursiveComparison()
+                .isEqualTo(view.linkedQueries().getFirst());
+        var first = mapper.readTree(mapper.writeValueAsString(response)).get("linked_queries").get(0);
+        assertThat(first.get("query_request_id").asString()).isEqualTo(queryId.toString());
+        assertThat(first.get("sequence_order").asInt()).isEqualTo(1);
+        assertThat(first.get("status").asString()).isEqualTo("APPROVED");
+        assertThat(first.get("query_type").asString()).isEqualTo("DDL");
+        assertThat(first.get("datasource_id").asString()).isEqualTo(datasourceId.toString());
+        assertThat(first.get("datasource_name").asString()).isEqualTo("orders-prod");
+    }
+
+    private static DeploymentRequestView linkedQueriesView(List<DeploymentLinkedQueryView> linked) {
+        return new DeploymentRequestView(UUID.randomUUID(), UUID.randomUUID(), "p",
+                PipelineProvider.GENERIC, UUID.randomUUID(), "prod", UUID.randomUUID(), null,
+                "1.0.0", null, null, null, null, null, QueryStatus.APPROVED,
+                SubmissionReason.USER_SUBMITTED, null, null, null, null, null, 1, null, null, null,
+                null, Instant.now(), null, null, null, false, null, VerificationStatus.PENDING,
+                null, null, null, null, null, linked);
     }
 
     @Test

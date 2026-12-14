@@ -61,7 +61,9 @@ public record DeploymentRequestResponse(
         /** The config the window was opened with (#1027); null (omitted) when never verified. */
         VerificationSnapshot verificationSnapshot,
         /** Approval progress (#1361); null (omitted) unless this is the detail of a request in review. */
-        ReviewProgress reviewProgress) {
+        ReviewProgress reviewProgress,
+        /** The governed queries this deployment ships (#1030), in trigger order; never null. */
+        List<DeploymentLinkedQueryResponse> linkedQueries) {
 
     public record ReviewProgress(int currentStage, int requiredApprovals, List<StageDetail> stages) {
 
@@ -128,6 +130,7 @@ public record DeploymentRequestResponse(
                 view.verificationStatus(), view.verificationStartedAt(),
                 view.verificationFinishedAt(), view.verificationDetail(),
                 VerificationSnapshot.from(view.verificationSnapshot()),
-                ReviewProgress.from(view.reviewProgress()));
+                ReviewProgress.from(view.reviewProgress()),
+                view.linkedQueries().stream().map(DeploymentLinkedQueryResponse::from).toList());
     }
 }

@@ -3218,6 +3218,32 @@ unique** `uq_deployment_requests_trigger_idem` on `(pipeline_id, environment_id,
 external_run_id) WHERE external_run_id IS NOT NULL` — a CI job retrying the same run never creates
 a second request.
 
+### deployment_request_queries
+
+The governed query requests a deployment request ships (V209, #1030, epic #1029): one row per
+linked query, in the order the trigger listed them. Written once at trigger time and never updated,
+so there is no optimistic-lock column. Nothing writes or reads the table yet — #1030 lands the
+storage only.
+
+| Column | Type | Notes |
+|--------|------|-------|
+| `id` | UUID PK | |
+| `deployment_request_id` | UUID NOT NULL, FK → `deployment_requests` `ON DELETE CASCADE` | |
+| `query_request_id` | UUID NOT NULL | Bare UUID, no FK (the V149 cross-module convention) — the link survives the deletion of the query it names. |
+| `organization_id` | UUID NOT NULL | Bare UUID. |
+| `sequence_order` | INTEGER NOT NULL | Position in the trigger's list. |
+| `created_at` | TIMESTAMPTZ NOT NULL DEFAULT `CURRENT_TIMESTAMP` | |
+
+Constraints: `uq_deployment_request_queries_pair` `UNIQUE (deployment_request_id,
+query_request_id)` — a query is linked to a deployment request at most once — and
+`uq_deployment_request_queries_seq` `UNIQUE (deployment_request_id, sequence_order)`. Index
+`idx_deployment_request_queries_query` on `(query_request_id)` backs the "ships in" lookup from the
+query side; the pair constraint already indexes the deployment side.
+
+**The query's status is never stored here**, and neither is its SQL: readers resolve both live
+through `core.api.QueryRequestLookupService`. A denormalised status would go stale the moment the
+query moved on, and a gate reading it would lie.
+
 ### deployment_verifications
 
 Post-deployment verification samples (V207, #1023, epic #1022): one row per check per sample.

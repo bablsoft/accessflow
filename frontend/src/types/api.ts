@@ -5727,6 +5727,16 @@ export interface DeploymentEnvironmentMetricsBreakdown {
   environments: DeploymentEnvironmentMetrics[];
 }
 
+/** A governed query request a deployment ships (#1030); status and type are read live. */
+export interface DeploymentLinkedQuery {
+  query_request_id: string;
+  sequence_order: number;
+  status: QueryStatus;
+  query_type: QueryType;
+  datasource_id: string;
+  datasource_name: string | null;
+}
+
 export interface DeploymentRequest {
   id: string;
   pipeline_id: string;
@@ -5784,6 +5794,8 @@ export interface DeploymentRequest {
   verification_detail?: string | null;
   /** The config the window was opened with (#1027); absent when never verified. */
   verification_snapshot?: DeploymentVerificationSnapshot | null;
+  /** The governed queries this deployment ships (#1030), in trigger order. Never null; always [] for now. */
+  linked_queries: DeploymentLinkedQuery[];
 }
 
 export type DeploymentRequestPage = PageEnvelope<DeploymentRequest>;
