@@ -1,17 +1,73 @@
+import { useCallback, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { timeAgo } from '@/utils/dateFormat';
+import { fmtDate, timeAgo } from '@/utils/dateFormat';
 import { riskColor } from '@/utils/riskColors';
 import type { RiskLevel } from '@/types/api';
 
 export type TimelineApproverTone = 'approved' | 'rejected' | 'changes' | 'pending';
 
-/** One approver row under a stage: "Name (Role) — Status". */
+/**
+ * One approver row under a stage: "Name (Role) — Status". A decided row also carries when the
+ * decision was made and the comment left with it (#1367); a pending row has neither.
+ */
 export interface TimelineApprover {
   key: string;
   name: string;
   role?: string | null;
   status: string;
   tone: TimelineApproverTone;
+  time?: string | null;
+  comment?: string | null;
+}
+
+/**
+ * A reviewer's comment under their row. It is clamped to three lines by CSS; the toggle appears
+ * only when the text really overflows that clamp at the current width, so it never does nothing.
+ */
+function ApproverComment({ comment }: { comment: string }) {
+  const { t } = useTranslation();
+  const [expanded, setExpanded] = useState(false);
+  const [overflowing, setOverflowing] = useState(false);
+  const measured = useCallback((el: HTMLDivElement | null) => {
+    if (!el) return undefined;
+    const measure = () => {
+      // Expanded text never overflows; keep the last clamped answer so "Show less" stays.
+      if (el.classList.contains('is-clamped')) {
+        setOverflowing(el.scrollHeight > el.clientHeight + 1);
+      }
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  const textId = useId();
+  return (
+    <div className="af-timeline-approver-comment u-fg-muted">
+      <div
+        id={textId}
+        ref={measured}
+        className={
+          expanded
+            ? 'af-timeline-approver-comment-text'
+            : 'af-timeline-approver-comment-text is-clamped'
+        }
+      >
+        {`"${comment}"`}
+      </div>
+      {(overflowing || expanded) && (
+        <button
+          type="button"
+          className="af-timeline-approver-comment-toggle u-text-xs"
+          aria-expanded={expanded}
+          aria-controls={textId}
+          onClick={() => setExpanded((v) => !v)}
+        >
+          {expanded ? t('timeline.comment_show_less') : t('timeline.comment_show_more')}
+        </button>
+      )}
+    </div>
+  );
 }
 
 const APPROVER_TONE_COLOR: Record<TimelineApproverTone, string> = {
@@ -127,6 +183,15 @@ export function ApprovalTimeline({ stages }: { stages: TimelineStage[] }) {
                       <span className="u-fw-600" style={{ color: APPROVER_TONE_COLOR[a.tone] }}>
                         {a.status}
                       </span>
+                      {a.time && (
+                        <span className="muted">
+                          {' · '}
+                          <time dateTime={a.time} title={fmtDate(a.time)} className="u-nowrap">
+                            {timeAgo(a.time)}
+                          </time>
+                        </span>
+                      )}
+                      {a.comment && <ApproverComment comment={a.comment} />}
                     </li>
                   ))}
                 </ul>

@@ -1022,7 +1022,9 @@
     }
   },
   "timeline": {
-    "title": "Հաստատման ժամանակացույց"
+    "title": "Հաստատման ժամանակացույց",
+    "comment_show_more": "Ցույց տալ ավելին",
+    "comment_show_less": "Ցույց տալ ավելի քիչ"
   },
   "datasources": {
     "list": {

@@ -67,7 +67,7 @@
       "inLanguage": "en",
       "articleSection": "Workflows",
       "datePublished": "2026-08-03",
-      "dateModified": "2026-12-13",
+      "dateModified": "2026-12-14",
       "url": "https://accessflow.io/docs/workflows/",
       "mainEntityOfPage": "https://accessflow.io/docs/workflows/",
       "image": "https://accessflow.io/og-image.png",
@@ -271,7 +271,7 @@
           </nav>
           <span class="eyebrow">Documentation</span>
           <h1>End-user workflows.</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-12-13">13 December 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-12-14">14 December 2026</time></p>
         </header>
 
 <section id="end-user" class="docs-section">
@@ -441,6 +441,15 @@
             it means one more approval from that role would count, not that nobody in the role has
             voted. The timeline updates as each decision is made, so a query that needs several
             approvals never looks untouched after the first one.
+          </p>
+          <p>
+            Each approver line that carries a decision also says when it was made — hover the time
+            for the exact date and hour — and shows the comment the reviewer left with it, whether
+            they approved or asked for changes. A long comment is shortened to three lines with a
+            <em>Show more</em> button. When a query is rejected, the rejection's comment is quoted on
+            the <em>Rejected</em> step itself rather than on a line of its own. Deployment and
+            grouped-request pages show decisions the same way, and so does an API request while it
+            is in review.
           </p>
 
           <h3 id="flow-schedule">Scheduling a query</h3>

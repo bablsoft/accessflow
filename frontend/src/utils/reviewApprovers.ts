@@ -22,6 +22,8 @@ export interface ApproverDecision {
   reviewer_id?: string;
   on_behalf_of?: ReviewerRef | null;
   decision: ReviewDecisionType;
+  comment?: string | null;
+  decided_at?: string | null;
 }
 
 /**
@@ -41,7 +43,10 @@ export function decisionWho(decision: ApproverDecision, t: Translate): string {
   return t('queries.detail.timeline_on_behalf_of', { actor, delegator });
 }
 
-/** A recorded decision as an approver row: who decided, their role, and the decision (#1312). */
+/**
+ * A recorded decision as an approver row: who decided, their role and the decision (#1312), plus
+ * when it was made and the comment left with it (#1367). A blank comment is no comment.
+ */
 export function decidedApprover(decision: ApproverDecision, t: Translate): TimelineApprover {
   return {
     key: decision.id,
@@ -54,7 +59,17 @@ export function decidedApprover(decision: ApproverDecision, t: Translate): Timel
         : decision.decision === 'REJECTED'
         ? 'rejected'
         : 'changes',
+    time: decision.decided_at ?? null,
+    comment: decision.comment?.trim() ? decision.comment : null,
   };
+}
+
+/**
+ * Drops one row's comment — for the rejection whose comment the stage already shows as its own
+ * detail line, so the same words are not printed twice.
+ */
+export function withoutComment(approvers: TimelineApprover[], key: string): TimelineApprover[] {
+  return approvers.map((a) => (a.key === key ? { ...a, comment: null } : a));
 }
 
 /** "1 of 2 approvals", prefixed with the stage position when the plan has several stages. */

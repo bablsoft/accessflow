@@ -245,9 +245,10 @@ describe('DeploymentDetailPage', () => {
   });
 
   describe('approver rows (#1361)', () => {
+    // "Name (Role) — Status" only: a decided row also carries its time and comment (#1367).
     const approverRows = (container: HTMLElement) =>
       Array.from(container.querySelectorAll('.af-timeline-approvers li')).map(
-        (li) => li.textContent,
+        (li) => (li.textContent ?? '').split(' · ')[0],
       );
 
     it('names decided and awaited approvers while the request is in review', async () => {
@@ -287,6 +288,10 @@ describe('DeploymentDetailPage', () => {
         'Carol (Admin) — Pending',
         'Any Reviewer — Pending',
       ]);
+      // The timeline row carries the decision's time and comment (#1367).
+      const decided = container.querySelector('.af-timeline-approvers li') as HTMLElement;
+      expect(decided.querySelector('time')).not.toBeNull();
+      expect(decided).toHaveTextContent('"Looks safe"');
       // The decisions table carries the reviewer's role too.
       const table = screen.getByText('Looks safe').closest('table') as HTMLElement;
       expect(table).toHaveTextContent('Rita Reviewer(Reviewer)');

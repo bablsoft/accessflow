@@ -1022,7 +1022,9 @@
     }
   },
   "timeline": {
-    "title": "Genehmigungs-Zeitleiste"
+    "title": "Genehmigungs-Zeitleiste",
+    "comment_show_more": "Mehr anzeigen",
+    "comment_show_less": "Weniger anzeigen"
   },
   "datasources": {
     "list": {
