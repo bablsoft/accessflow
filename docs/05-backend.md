@@ -2726,8 +2726,10 @@ Returns `null` for null / blank / comment-only input — those rows skip the loo
 **Linking on execution.** `DefaultQueryLifecycleService.executeClaimed` performs the lookup inside the success branch, before calling `recordExecutionOutcome`:
 
 1. `canonicalSql = sqlCanonicalizer.canonicalize(query.sqlText())`.
-2. `previousRunId = queryRequestLookupService.findPreviousRunId(submitterId, datasourceId, canonicalSql, currentQueryId).orElse(null)` — backed by a JPA query against the partial index `idx_query_requests_diff_lookup` (see [docs/03-data-model.md](03-data-model.md#query_requests)).
+2. `previousRunId = queryRequestLookupService.findPreviousRunId(submitterId, datasourceId, canonicalSql, currentQueryId).orElse(null)` — backed by a JPA query against the partial index `idx_query_requests_diff_lookup`, which indexes `md5(canonical_sql)` (V208, #1382); the query compares the hash and the full text (see [docs/03-data-model.md](03-data-model.md#query_requests)).
 3. Both values are passed through `RecordExecutionCommand` so `recordExecutionOutcome` writes them in the **same transaction** that flips the status to `EXECUTED`. The status change and the link are therefore atomic — readers never see one without the other.
+
+**Outcome after the statement has run (#1382).** Linking is best-effort: if `canonicalize` or `findPreviousRunId` throws, the run is recorded with no link (WARN). If the `EXECUTED` write fails while carrying a link, it is retried once without it. Once `queryExecutor.execute` has returned (and a SELECT's result is stored), the change may already be committed on the target. If the `EXECUTED` write still cannot be recorded, the query is recorded `FAILED` as a last resort, so it is terminal and no scheduled or recurring run executes it again. Its `error_message` says the statement executed on the target (`error.query_outcome_not_recorded`), and the `QUERY_FAILED` audit row carries `executed_on_target: true`. If even that write fails, the error is re-raised. A failure before that point, including storing a SELECT result, records `FAILED` as before.
 
 Failure-path executions (`recordExecutionOutcome` with `outcome = FAILED`) carry `canonicalSql = null` and `previousRunId = null`. Failed runs never become future "previous run" candidates because the partial index requires `status = 'EXECUTED'`.
 

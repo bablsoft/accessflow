@@ -175,6 +175,7 @@ public interface QueryRequestRepository
              where q.status = :status
                and q.submittedBy.id = :submitterId
                and q.datasource.id = :datasourceId
+               and function('md5', q.canonicalSql) = function('md5', :canonicalSql)
                and q.canonicalSql = :canonicalSql
                and q.id <> :excludeId
              order by q.executionCompletedAt desc
