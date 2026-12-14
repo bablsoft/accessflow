@@ -3069,7 +3069,7 @@ math's time axis. **V177** (#877, epic #870) adds `deployment_environments.datas
 makes `sort_order` a real, unique promotion ladder. **V207** (#1023, epic #1022) adds the
 post-deployment verification storage: `deployment_environments.verification`, the
 `deployment_requests.verification_*` columns, the `deployment_verifications` samples table and the
-`verification_status` / `verification_check_kind` enums. **V209** (#1030, epic #1029) adds the
+`verification_status` / `verification_check_kind` enums. **V210** (#1030, epic #1029) adds the
 `deployment_request_queries` link table.
 
 The feature narrative — lifecycle, gate contract, freeze-window semantics, CI wrappers — is
@@ -3223,7 +3223,7 @@ a second request.
 
 ### deployment_request_queries
 
-The governed query requests a deployment request ships (V209, #1030, epic #1029): one row per
+The governed query requests a deployment request ships (V210, #1030, epic #1029): one row per
 linked query, in the order the trigger listed them. Written once at trigger time and never updated,
 so there is no optimistic-lock column. Nothing writes or reads the table yet — #1030 lands the
 storage only.
