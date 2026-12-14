@@ -160,9 +160,13 @@ class DeploymentRequestController {
                 caller.roleName(), caller.permissions());
     }
 
-    /** The query-list visibility rule (#1031): own queries, or every query for a reviewer/admin. */
+    /**
+     * The one query-read rule (#1031) — own queries, or every query for a {@code QUERY_VIEW_ALL}
+     * holder — mirrored from {@code workflow.api.QueryReadAccessService}, which deploygov cannot
+     * import ({@code workflow → deploygov} already exists).
+     */
     private static boolean canViewAllQueries(JwtClaims caller) {
-        return caller.has(Permission.QUERY_REVIEW) || caller.has(Permission.QUERY_ADMIN);
+        return caller.has(Permission.QUERY_VIEW_ALL);
     }
 
     private static boolean isAdmin(JwtClaims caller) {

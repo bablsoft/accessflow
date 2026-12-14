@@ -3227,7 +3227,8 @@ The governed query requests a deployment request ships (V210, #1030, epic #1029)
 linked query, in the order the trigger listed them. Written once at trigger time and never updated,
 so there is no optimistic-lock column. The trigger writes it (#1031) after validating every id
 against the caller, the organization, the environment's bound datasource, the query type and its
-status; the detail read joins it to the live query.
+status, in the same transaction as the request row. Single-request reads look each linked query up
+live.
 
 | Column | Type | Notes |
 |--------|------|-------|

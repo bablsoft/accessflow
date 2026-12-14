@@ -222,13 +222,13 @@ does not read it** — its conditions are the typed set in §3, and every deploy
 machine-triggered anyway, so a CI-origin leaf would match everything.
 
 **Linked query requests (#1031, epic #1029).** An optional, ordered `query_request_ids` (at most
-50, distinct) names the governed query requests the deployment ships — typically the migration
+50, distinct, no `null` element) names the governed query requests the deployment ships — typically the migration
 queries a CI job submitted through `/queries` beforehand. The links are written once, at trigger
 time, and are **immutable**. After the trigger grant (so a caller without one cannot probe query
 ids), every id is checked in list order and the first failure is reported:
 
 - the query exists, is in the caller's organization and is **visible to the caller** — they
-  submitted it, or they hold `QUERY_REVIEW` / `QUERY_ADMIN`; otherwise
+  submitted it, or they hold `QUERY_VIEW_ALL` (the query-read rule); otherwise
   `404 DEPLOYMENT_LINKED_QUERY_NOT_FOUND`, the same body for an unknown and a hidden id;
 - it is a write or DDL (`INSERT`, `UPDATE`, `DELETE`, `DDL` — never `SELECT` or `OTHER`);
 - it is not `CANCELLED`, `REJECTED`, `TIMED_OUT` or `FAILED`;
@@ -240,9 +240,9 @@ CI run compares its ids with the stored links **as sets** (order ignored): the s
 `200` replay, a different one is `409 DEPLOYMENT_LINKED_QUERIES_REPLAY_MISMATCH`. A replay never
 re-validates — the queries may have progressed since. A break-glass deploy may carry links, but
 nothing force-approves the linked queries; each keeps its own review. The submission audit row
-records `linked_query_count` and `linked_query_ids`. Every single-request response carries
-`linked_queries`, read live from each query (a deleted query keeps its entry with no status); the
-list always returns `[]`.
+records `linked_query_count` and `linked_query_ids`. The trigger, detail, `confirm-execution` and
+`outcome` responses carry `linked_queries`, read live from each query (a deleted query keeps its
+entry with no status); the list always returns `[]`, and the gate read does not carry it.
 
 **Visibility of the resulting request** is a predicate, not a role: the submitter, an effective
 `can_trigger` holder, `DEPLOYMENT_REVIEW`, or `QUERY_ADMIN`. Everything else reads `404`. A

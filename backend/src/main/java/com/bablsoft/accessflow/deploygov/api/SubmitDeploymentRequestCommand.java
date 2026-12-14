@@ -19,8 +19,8 @@ import java.util.UUID;
  * trigger without a per-pipeline grant; the controller computes it from the caller's permissions.
  *
  * <p>{@code queryRequestIds} (#1031) are the governed query requests the deployment ships, in
- * order; {@code canViewAllQueries} says the caller may see every query in the organization
- * ({@code QUERY_REVIEW} or {@code QUERY_ADMIN}), not only their own.
+ * order; {@code canViewAllQueries} says the caller may read every query in the organization
+ * ({@code QUERY_VIEW_ALL}, the query-read rule), not only their own.
  */
 public record SubmitDeploymentRequestCommand(
         UUID pipelineId,

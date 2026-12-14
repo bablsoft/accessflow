@@ -249,7 +249,7 @@ class DefaultDeploymentRequestServiceTest {
 
         assertThatThrownBy(() -> service.submit(command("run-1")))
                 .isInstanceOf(DeploymentRequestPermissionException.class);
-        verify(requestInserter, never()).insert(any());
+        verify(requestInserter, never()).insert(any(), any());
     }
 
     @Test
@@ -326,7 +326,7 @@ class DefaultDeploymentRequestServiceTest {
         assertThat(result.replay()).isTrue();
         assertThat(result.request().id()).isEqualTo(existing.getId());
         assertThat(result.request().status()).isEqualTo(QueryStatus.PENDING_REVIEW);
-        verify(requestInserter, never()).insert(any());
+        verify(requestInserter, never()).insert(any(), any());
         verify(eventPublisher, never()).publishEvent(any(DeploymentSubmittedEvent.class));
         // The grant is checked before the replay lookup, so a repeat cannot probe for existing runs.
         verify(permissionResolver).resolve(pipeline.getId(), SUBMITTER);
@@ -353,7 +353,7 @@ class DefaultDeploymentRequestServiceTest {
                 .thenReturn(Optional.of(winner));
         org.mockito.Mockito.doThrow(
                         new DataIntegrityViolationException("uq_deployment_requests_trigger_idem"))
-                .when(requestInserter).insert(any());
+                .when(requestInserter).insert(any(), any());
 
         var result = service.submit(command("run-1"));
 
@@ -367,7 +367,7 @@ class DefaultDeploymentRequestServiceTest {
         when(requestRepository.findByPipelineIdAndEnvironmentIdAndVersionAndExternalRunId(
                 any(), any(), any(), any())).thenReturn(Optional.empty());
         org.mockito.Mockito.doThrow(new DataIntegrityViolationException("something else"))
-                .when(requestInserter).insert(any());
+                .when(requestInserter).insert(any(), any());
 
         assertThatThrownBy(() -> service.submit(command("run-1")))
                 .isInstanceOf(DataIntegrityViolationException.class);
@@ -391,7 +391,7 @@ class DefaultDeploymentRequestServiceTest {
 
         assertThatThrownBy(() -> service.submit(breakGlassCommand("run-1", true)))
                 .isInstanceOf(DeploymentBreakGlassNotAllowedException.class);
-        verify(requestInserter, never()).insert(any());
+        verify(requestInserter, never()).insert(any(), any());
     }
 
     @Test
@@ -401,7 +401,7 @@ class DefaultDeploymentRequestServiceTest {
 
         assertThatThrownBy(() -> service.submit(breakGlassCommand("run-1", false)))
                 .isInstanceOf(DeploymentBreakGlassNotAllowedException.class);
-        verify(requestInserter, never()).insert(any());
+        verify(requestInserter, never()).insert(any(), any());
     }
 
     @Test
@@ -411,7 +411,7 @@ class DefaultDeploymentRequestServiceTest {
 
         assertThatThrownBy(() -> service.submit(breakGlassCommand("run-1", false)))
                 .isInstanceOf(DeploymentBreakGlassNotAllowedException.class);
-        verify(requestInserter, never()).insert(any());
+        verify(requestInserter, never()).insert(any(), any());
     }
 
     @Test
@@ -490,7 +490,7 @@ class DefaultDeploymentRequestServiceTest {
 
         assertThat(result.replay()).isTrue();
         assertThat(result.request().id()).isEqualTo(existing.getId());
-        verify(requestInserter, never()).insert(any());
+        verify(requestInserter, never()).insert(any(), any());
         verify(stateService, never()).apply(any(), any());
         verify(eventPublisher, never()).publishEvent(any(Object.class));
         verify(auditWriter, never()).record(any(), any(), any(), any(), any(), any(), any());
@@ -1001,7 +1001,7 @@ class DefaultDeploymentRequestServiceTest {
 
     private DeploymentRequestEntity captureSaved() {
         var captor = org.mockito.ArgumentCaptor.forClass(DeploymentRequestEntity.class);
-        verify(requestInserter).insert(captor.capture());
+        verify(requestInserter).insert(captor.capture(), any());
         return captor.getValue();
     }
 
@@ -1179,7 +1179,7 @@ class DefaultDeploymentRequestServiceTest {
         service.submit(command("run-1"));
 
         verifyNoInteractions(queryRequestLookupService);
-        verify(linkedQueryRepository, never()).saveAll(any());
+        assertThat(captureLinks()).isEmpty();
         var metadataCaptor = org.mockito.ArgumentCaptor.forClass(Map.class);
         verify(auditWriter).record(eq(AuditAction.DEPLOYMENT_SUBMITTED), any(), any(), any(),
                 any(), metadataCaptor.capture(), any());
@@ -1315,6 +1315,7 @@ class DefaultDeploymentRequestServiceTest {
         verify(queryRequestLookupService, never()).findById(a);
         verify(queryRequestLookupService, never()).findById(b);
         verify(linkedQueryRepository, never()).saveAll(any());
+        verify(linkedQueryRepository, never()).saveAllAndFlush(any());
     }
 
     @Test
@@ -1344,6 +1345,7 @@ class DefaultDeploymentRequestServiceTest {
         assertThat(result.replay()).isTrue();
         assertThat(result.request().id()).isEqualTo(winner.getId());
         verify(linkedQueryRepository, never()).saveAll(any());
+        verify(linkedQueryRepository, never()).saveAllAndFlush(any());
     }
 
     @Test
@@ -1357,6 +1359,7 @@ class DefaultDeploymentRequestServiceTest {
         assertThatThrownBy(() -> service.submit(linkedCommand("run-1", false, query.id())))
                 .isInstanceOf(DeploymentLinkedQueriesReplayMismatchException.class);
         verify(linkedQueryRepository, never()).saveAll(any());
+        verify(linkedQueryRepository, never()).saveAllAndFlush(any());
     }
 
     @Test
@@ -1457,7 +1460,7 @@ class DefaultDeploymentRequestServiceTest {
                 .thenReturn(Optional.of(winner));
         org.mockito.Mockito.doThrow(
                         new DataIntegrityViolationException("uq_deployment_requests_trigger_idem"))
-                .when(requestInserter).insert(any());
+                .when(requestInserter).insert(any(), any());
         return winner;
     }
 
@@ -1465,7 +1468,7 @@ class DefaultDeploymentRequestServiceTest {
         assertThatThrownBy(() -> service.submit(command))
                 .isInstanceOfSatisfying(DeploymentLinkedQueryNotFoundException.class,
                         ex -> assertThat(ex.getQueryRequestId()).isEqualTo(queryRequestId));
-        verify(requestInserter, never()).insert(any());
+        verify(requestInserter, never()).insert(any(), any());
     }
 
     private void assertInvalid(UUID queryRequestId,
@@ -1475,13 +1478,13 @@ class DefaultDeploymentRequestServiceTest {
                     assertThat(ex.getQueryRequestId()).isEqualTo(queryRequestId);
                     assertThat(ex.getReason()).isEqualTo(reason);
                 });
-        verify(requestInserter, never()).insert(any());
+        verify(requestInserter, never()).insert(any(), any());
     }
 
     @SuppressWarnings("unchecked")
     private List<DeploymentRequestQueryEntity> captureLinks() {
         var captor = org.mockito.ArgumentCaptor.forClass(List.class);
-        verify(linkedQueryRepository).saveAll(captor.capture());
+        verify(requestInserter).insert(any(), captor.capture());
         return captor.getValue();
     }
 

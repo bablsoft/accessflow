@@ -82,6 +82,27 @@ class DeploygovExceptionHandlerTest {
         assertThat(pd.getDetail()).contains(id.toString());
     }
 
+    /** #1031: a hidden id and an unknown id produce the same body, bar the echoed id and clock. */
+    @Test
+    void linkedQueryNotFoundBodiesDifferOnlyInTheEchoedId() {
+        var messageSource = mock(MessageSource.class);
+        when(messageSource.getMessage(eq("error.deployment_linked_query_not_found"), any(), any()))
+                .thenAnswer(inv -> "Linked query request " + ((Object[]) inv.getArgument(1))[0]
+                        + " was not found");
+        var withMessages = new DeploygovExceptionHandler(messageSource);
+        var hidden = UUID.randomUUID();
+        var unknown = UUID.randomUUID();
+
+        var a = withMessages.handleLinkedQueryNotFound(new DeploymentLinkedQueryNotFoundException(hidden));
+        var b = withMessages.handleLinkedQueryNotFound(new DeploymentLinkedQueryNotFoundException(unknown));
+
+        assertThat(a.getStatus()).isEqualTo(b.getStatus());
+        assertThat(a.getDetail().replace(hidden.toString(), "<id>"))
+                .isEqualTo(b.getDetail().replace(unknown.toString(), "<id>"));
+        assertThat(a.getProperties().keySet()).isEqualTo(b.getProperties().keySet());
+        assertThat(a.getProperties().get("error")).isEqualTo(b.getProperties().get("error"));
+    }
+
     @Test
     void linkedQueryInvalidIs422WithASnakeCaseReasonPerCase() {
         var id = UUID.randomUUID();

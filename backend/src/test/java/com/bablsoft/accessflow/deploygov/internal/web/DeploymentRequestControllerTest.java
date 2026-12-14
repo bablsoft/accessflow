@@ -148,19 +148,20 @@ class DeploymentRequestControllerTest {
 
     /** #1031: the query-list visibility rule rides on the command for the link check. */
     @Test
-    void submitPassesQueryWideVisibilityOnlyToReviewersAndAdmins() {
+    void submitPassesQueryWideVisibilityOnlyToQueryViewAllHolders() {
         when(requestService.submit(any()))
                 .thenReturn(new DeploymentRequestSubmissionResult(view(), false));
         var audit = new RequestAuditContext(null, null);
 
         controller.submit(submitBody(), auth(Set.of()), audit);
+        // Reviewing is not reading: QUERY_REVIEW alone must not unlock someone else's query.
         controller.submit(submitBody(), auth(Set.of(Permission.QUERY_REVIEW)), audit);
-        controller.submit(submitBody(), auth(Set.of(Permission.QUERY_ADMIN)), audit);
+        controller.submit(submitBody(), auth(Set.of(Permission.QUERY_VIEW_ALL)), audit);
 
         var captor = ArgumentCaptor.forClass(SubmitDeploymentRequestCommand.class);
         verify(requestService, org.mockito.Mockito.times(3)).submit(captor.capture());
         assertThat(captor.getAllValues()).extracting(SubmitDeploymentRequestCommand::canViewAllQueries)
-                .containsExactly(false, true, true);
+                .containsExactly(false, false, true);
     }
 
     @Test

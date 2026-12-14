@@ -159,7 +159,7 @@ public class DefaultDeploymentRequestService implements DeploymentRequestService
         try {
             // Inserted on its own transaction boundary: a unique-index violation aborts only that
             // one, leaving this transaction usable for the recovery re-read below.
-            requestInserter.insert(entity);
+            requestInserter.insert(entity, linkedQueries(entity, command));
         } catch (DataIntegrityViolationException ex) {
             // A concurrent trigger of the same CI run won the partial unique index. Return its row.
             var winner = findReplay(pipeline.getId(), environment.getId(), command);
@@ -168,7 +168,6 @@ public class DefaultDeploymentRequestService implements DeploymentRequestService
             }
             return replayResult(winner, command);
         }
-        persistLinkedQueries(entity, command);
 
         if (breakGlass) {
             return breakGlassApprove(pipeline, environment, entity, command);
@@ -249,12 +248,10 @@ public class DefaultDeploymentRequestService implements DeploymentRequestService
                 || command.submitterUserId().equals(query.submittedByUserId());
     }
 
-    private void persistLinkedQueries(DeploymentRequestEntity entity,
-                                      SubmitDeploymentRequestCommand command) {
+    /** One link row per id, committed with the request row by {@link DeploymentRequestInserter}. */
+    private static List<DeploymentRequestQueryEntity> linkedQueries(
+            DeploymentRequestEntity entity, SubmitDeploymentRequestCommand command) {
         var ids = command.queryRequestIds();
-        if (ids.isEmpty()) {
-            return;
-        }
         var links = new ArrayList<DeploymentRequestQueryEntity>(ids.size());
         for (int i = 0; i < ids.size(); i++) {
             var link = new DeploymentRequestQueryEntity();
@@ -266,7 +263,7 @@ public class DefaultDeploymentRequestService implements DeploymentRequestService
             link.setSequenceOrder(i);
             links.add(link);
         }
-        linkedQueryRepository.saveAll(links);
+        return links;
     }
 
     /**
