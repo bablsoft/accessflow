@@ -55,6 +55,7 @@ class DefaultQueryRequestStateServicePostgresIntegrationTest {
 
     private UUID queryRequestId;
     private UUID reviewerId;
+    private UUID organizationId;
     private UserEntity submitter;
     private DatasourceEntity datasource;
 
@@ -66,6 +67,7 @@ class DefaultQueryRequestStateServicePostgresIntegrationTest {
         organization.setName("Primary");
         organization.setSlug("primary-" + UUID.randomUUID());
         organizationRepository.save(organization);
+        organizationId = organization.getId();
 
         submitter = new UserEntity();
         submitter.setId(UUID.randomUUID());
@@ -176,6 +178,35 @@ class DefaultQueryRequestStateServicePostgresIntegrationTest {
         assertThat(thrown).isNotNull();
     }
 
+    /** #1368: a role change after the decision must not rewrite the role it was given under. */
+    @Test
+    void aDecisionKeepsTheRoleTheReviewerHeldEvenAfterTheirRoleChanges() {
+        stateService.recordApprovalAndAdvance(new RecordApprovalCommand(
+                queryRequestId, reviewerId, 1, 1, true, "ok"));
+
+        var reviewer = userRepository.findById(reviewerId).orElseThrow();
+        reviewer.setRole(UserRoleType.ANALYST);
+        userRepository.save(reviewer);
+
+        assertThat(stateService.listDecisions(queryRequestId).get(0).reviewerRoleName())
+                .isEqualTo("REVIEWER");
+        assertThat(lookupService.findDetailById(queryRequestId, organizationId).orElseThrow()
+                .reviewDecisions().get(0).reviewer().roleName()).isEqualTo("REVIEWER");
+    }
+
+    /** #1368: no backfill — a decision older than the column shows the reviewer's role today. */
+    @Test
+    void aDecisionRecordedBeforeRolesWereStoredFallsBackToTheCurrentRole() {
+        stateService.recordApprovalAndAdvance(new RecordApprovalCommand(
+                queryRequestId, reviewerId, 1, 1, true, "ok"));
+        jdbcTemplate.update("UPDATE review_decisions SET reviewer_role_name = NULL"
+                + " WHERE query_request_id = ?", queryRequestId);
+
+        assertThat(stateService.listDecisions(queryRequestId).get(0).reviewerRoleName()).isNull();
+        assertThat(lookupService.findDetailById(queryRequestId, organizationId).orElseThrow()
+                .reviewDecisions().get(0).reviewer().roleName()).isEqualTo("REVIEWER");
+    }
+
     @Test
     void recordRejectionPersistsAndTransitionsToRejected() {
         var result = stateService.recordRejection(queryRequestId, reviewerId, 1, "no");
@@ -235,7 +266,7 @@ class DefaultQueryRequestStateServicePostgresIntegrationTest {
     }
 
     // #1382: the diff-lookup index held the full canonical SQL in a btree (2704-byte rows), so a
-    // long statement's EXECUTED write failed after it had run. V208 indexes canonical_sql_hash.
+    // long statement's EXECUTED write failed after it had run. V209 indexes canonical_sql_hash.
     @Test
     void recordExecutionOutcomeStoresALongCanonicalSql() {
         markApproved(queryRequestId);
@@ -248,7 +279,7 @@ class DefaultQueryRequestStateServicePostgresIntegrationTest {
         assertThat(loaded.getCanonicalSql()).isEqualTo(canonical);
     }
 
-    // The Java hash must equal V208's backfill expression, or backfilled rows never link.
+    // The Java hash must equal V209's backfill expression, or backfilled rows never link.
     @Test
     void canonicalSqlHashMatchesTheMigrationBackfillExpression() {
         markApproved(queryRequestId);

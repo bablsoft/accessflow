@@ -109,6 +109,19 @@ describe('buildDeploymentTimelineStages', () => {
     expect(review?.approvers).toEqual([]);
   });
 
+  it('carries each comment on its row, but not the rejection the stage already quotes (#1367)', () => {
+    const stages = buildDeploymentTimelineStages(
+      makeRequest({
+        status: 'REJECTED',
+        decisions: [decision('1', 'APPROVED', 'ship it'), decision('2', 'REJECTED', 'too risky')],
+      }),
+      t,
+    );
+    const review = stages[stages.length - 1];
+    expect(review?.detail).toBe('"too risky"');
+    expect(review?.approvers?.map((a) => a.comment)).toEqual(['ship it', null]);
+  });
+
   it('names the reviewer of the last rejection', () => {
     const stages = buildDeploymentTimelineStages(
       makeRequest({
@@ -201,6 +214,8 @@ describe('buildDeploymentTimelineStages', () => {
           role: 'enums.role.REVIEWER:defaultValue=REVIEWER',
           status: 'enums.decision_type.APPROVED',
           tone: 'approved',
+          time: '2026-08-20T11:00:00Z',
+          comment: null,
         },
         {
           key: 'pending-1-0',

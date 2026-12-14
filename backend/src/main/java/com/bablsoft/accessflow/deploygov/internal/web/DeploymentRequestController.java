@@ -99,7 +99,8 @@ class DeploymentRequestController {
 
     @GetMapping("/{id}")
     @Operation(summary = "Get a deployment request with its AI analysis and review decisions",
-            description = "Each decision names its reviewer with their current role. While the "
+            description = "Each decision names its reviewer with the role held when "
+                    + "deciding (the current role for a decision older than the stored role). While the "
                     + "request is PENDING_REVIEW, review_progress reports the approvals collected "
                     + "and the approver rules still awaited.")
     @ApiResponse(responseCode = "200", description = "Deployment request")

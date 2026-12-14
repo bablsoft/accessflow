@@ -782,6 +782,28 @@ class DefaultDeploymentRequestServiceTest {
         verify(userQueryService, times(1)).findByIds(any());
     }
 
+    /** #1368: the role stored with the decision wins over the role the reviewer holds today. */
+    @Test
+    void getPrefersTheRoleStoredOnTheDecision() {
+        var entity = existing(QueryStatus.APPROVED);
+        when(requestRepository.findByIdAndOrganizationId(entity.getId(), ORG))
+                .thenReturn(Optional.of(entity));
+        var alice = UUID.randomUUID();
+        var recorded = decision(entity.getId(), alice, DecisionType.APPROVED);
+        recorded.setReviewerRoleName("ADMIN");
+        when(decisionRepository.findByDeploymentRequestIdOrderByStageAscDecidedAtAsc(entity.getId()))
+                .thenReturn(List.of(recorded));
+        when(userQueryService.findByIds(Set.of(alice))).thenReturn(List.of(
+                new UserView(alice, "alice@example.com", "Alice", null, UUID.randomUUID(),
+                        "Release Manager", ORG, true, AuthProviderType.LOCAL, null, null, "en",
+                        false, false, null, null, null)));
+
+        var decisions = service.get(entity.getId(), ORG, SUBMITTER, Set.of()).decisions();
+
+        assertThat(decisions.get(0).reviewer()).isEqualTo(new DeploymentReviewerRef(alice,
+                "alice@example.com", "Alice", "ADMIN"));
+    }
+
     @Test
     void getCarriesEachReviewersCurrentRole() {
         var entity = existing(QueryStatus.APPROVED);

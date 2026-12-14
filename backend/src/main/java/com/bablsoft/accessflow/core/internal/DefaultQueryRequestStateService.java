@@ -310,6 +310,8 @@ class DefaultQueryRequestStateService implements QueryRequestStateService {
         // #622: the acting reviewer stays in reviewer_id; these name the borrowed authority.
         entity.setOnBehalfOfUserId(onBehalfOfUserId);
         entity.setDelegationId(delegationId);
+        // #1368: frozen here, so a later role change cannot rewrite who approved as what.
+        entity.setReviewerRoleName(reviewer.roleName());
         return reviewDecisionRepository.save(entity);
     }
 
@@ -342,6 +344,7 @@ class DefaultQueryRequestStateService implements QueryRequestStateService {
                 entity.getStage(),
                 entity.getDecidedAt(),
                 entity.getOnBehalfOfUserId(),
-                entity.getDelegationId());
+                entity.getDelegationId(),
+                entity.getReviewerRoleName());
     }
 }

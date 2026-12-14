@@ -55,6 +55,13 @@ public class ApiReviewDecisionEntity {
     @Column(name = "delegation_id")
     private UUID delegationId;
 
+    /**
+     * The reviewer's role name when the decision was recorded (#1368). Null on a row written before
+     * the column existed; readers then fall back to the reviewer's current role.
+     */
+    @Column(name = "reviewer_role_name", length = 100)
+    private String reviewerRoleName;
+
     @Column(name = "decided_at", nullable = false)
     private Instant decidedAt = Instant.now();
 }

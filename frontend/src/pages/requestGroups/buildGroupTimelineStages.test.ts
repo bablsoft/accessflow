@@ -155,6 +155,23 @@ describe('buildGroupTimelineStages', () => {
     expect(stage?.approvers?.map((a) => a.tone)).toEqual(['approved', 'rejected']);
   });
 
+  it('carries each comment and time on its row, but not the rejection the step quotes (#1367)', () => {
+    const [stage] = buildGroupTimelineStages(
+      makeGroup({
+        status: 'REJECTED',
+        decisions: [
+          decision('a', 'APPROVED', { comment: 'fine' }),
+          decision('b', 'REJECTED', { comment: 'no' }),
+        ],
+      }),
+      t,
+    );
+
+    expect(stage?.detail).toBe('"no"');
+    expect(stage?.approvers?.map((a) => a.comment)).toEqual(['fine', null]);
+    expect(stage?.approvers?.[0]?.time).toBe('2026-08-20T11:00:00Z');
+  });
+
   it('attributes a delegated decision to both parties', () => {
     const [stage] = buildGroupTimelineStages(
       makeGroup({

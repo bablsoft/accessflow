@@ -900,6 +900,18 @@
       "timeline_any_role": "Ցանկացած {{role}}",
       "timeline_approver_pending": "Սպասվում է",
       "timeline_approver_upcoming": "Սպասում է {{stage}}-րդ փուլին",
+      "timeline_submitted_label": "Ներկայացվել է",
+      "timeline_ai_label": "AI վերլուծություն",
+      "timeline_ai_failed_label": "AI վերլուծությունը ձախողվեց",
+      "timeline_ai_pending_who": "սպասվում է",
+      "timeline_ai_analyzing": "վերլուծվում է…",
+      "timeline_ai_failed_detail": "ձախողվեց",
+      "timeline_ai_risk": "{{level}} · միավոր {{score}}",
+      "timeline_execute_label": "Կատարում",
+      "timeline_execution_failed_label": "Կատարումը ձախողվեց",
+      "timeline_cancelled_label": "Չեղարկված",
+      "timeline_execute_who": "պրոքսի → {{datasource}}",
+      "timeline_execute_detail": "{{rows}} տող · {{duration}} ms",
       "escalated_title": "Սրացվել է — որոշում դեռ չկա",
       "escalated_body": "Ստուգման պլանի {{hours}}-ժամյա սրացման պատուհանում ոչ ոք որոշում չի կայացրել, ուստի {{when}} այն ուղարկվել է սպասվող ստուգողներին և Ձեր ադմիններին։ Այն ոչ հաստատվել է, ոչ մերժվել, և սրացումը չի փոխում, թե ով կարող է որոշել։",
       "export": "Արտահանել",
@@ -1022,7 +1034,9 @@
     }
   },
   "timeline": {
-    "title": "Հաստատման ժամանակացույց"
+    "title": "Հաստատման ժամանակացույց",
+    "comment_show_more": "Ցույց տալ ավելին",
+    "comment_show_less": "Ցույց տալ ավելի քիչ"
   },
   "datasources": {
     "list": {

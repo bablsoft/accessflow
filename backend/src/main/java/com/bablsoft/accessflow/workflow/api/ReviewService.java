@@ -162,7 +162,8 @@ public interface ReviewService {
     }
 
     /**
-     * A reviewer who approved. {@code roleName} is the user's current role; {@code onBehalfOf} is
+     * A reviewer who approved. {@code roleName} is the role held when approving (#1368),
+     * else the current role for an approval recorded before roles were stored; {@code onBehalfOf} is
      * the delegator whose authority was borrowed (#622), null for an approval in their own right.
      */
     record ApproverRef(UUID id, String email, String displayName, String roleName,

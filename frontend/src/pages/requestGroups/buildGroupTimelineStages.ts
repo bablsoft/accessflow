@@ -6,6 +6,7 @@ import {
   decisionWho,
   pendingApprovers,
   pendingWho,
+  withoutComment,
 } from '@/utils/reviewApprovers';
 
 const REVIEW_PASSED_STATUSES = [
@@ -40,6 +41,7 @@ export function buildGroupTimelineStages(group: RequestGroup, t: TFunction): Tim
     detail = lastReject?.comment ? `"${lastReject.comment}"` : null;
     // A lone rejection is already the step's own line; the list only adds other decisions.
     if (decisions.length === 1 && lastReject) approvers = [];
+    else if (lastReject?.comment) approvers = withoutComment(approvers, lastReject.id);
   } else if (inReview) {
     who = pendingWho(group.review_progress, t);
     approvers = [...approvers, ...pendingApprovers(group.review_progress, t)];

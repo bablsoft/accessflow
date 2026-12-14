@@ -73,7 +73,8 @@ class RequestGroupController {
     @GetMapping("/{id}")
     @Operation(summary = "Get a request group with its ordered members and review timeline",
             description = "Returns the group with every recorded review decision (reviewer name and "
-                    + "current role) and, while PENDING_REVIEW, review_progress: the approvals "
+                    + "the role held when deciding — the current role for an older decision) and, "
+                    + "while PENDING_REVIEW, review_progress: the approvals "
                     + "granted and the approvers still awaited. Readable by the submitter, a "
                     + "QUERY_ADMIN holder, anyone who already decided on the group and, while it "
                     + "is pending review, its eligible reviewers.")

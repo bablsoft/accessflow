@@ -830,6 +830,20 @@ union-over-members eligibility, and never broader than what the delegator could 
 delegator's own delegations, so A→B→C confers nothing on C. Enforcing that by construction rather
 than on write matters: a creation-time check is defeated by creating the two rows in the other order.
 
+### Reviewer role at decision time
+
+`review_decisions`, `api_review_decisions`, `group_review_decisions` and
+`deployment_review_decisions` each carry a nullable `reviewer_role_name VARCHAR(100)` (Flyway `V208`,
+#1368), sized like `roles.name`. It is written once, when the decision row is inserted, and never
+updated: a query decision takes the role on the reviewer's user row, the other three take the role
+the caller was authenticated with. It is always the acting reviewer's **own** role — for a decision
+cast under a delegation it is not the delegator's role, and it is not a record of which approver
+rule made the reviewer eligible. Readers show it in
+place of the reviewer's current role, so a later role change or role rename cannot rewrite who
+approved as what. There is no backfill: `NULL` marks a decision recorded before V208, for which
+readers fall back to the reviewer's current role. The delegator named by `on_behalf_of_user_id` has
+no stored role and is always shown with their current one.
+
 ### Decision provenance
 
 `review_decisions`, `api_review_decisions` and `group_review_decisions` each gain nullable
@@ -1194,8 +1208,8 @@ The central entity. Represents a single SQL submission through the platform.
 | `recurrence_halted_reason` | TEXT nullable (`V132`) — set only when the series was halted fail-closed (submitter's permission removed/expired/insufficient, SQL no longer re-parses, datasource deactivated); accompanied by a `RECURRING_SERIES_HALTED` audit row. NULL for active, completed, or cancelled series. |
 | `recurring_parent_id` | UUID nullable, FK → `query_requests(id)` (`V132`) — set on **occurrence** rows: points at the recurring-series parent. Occurrence rows are created directly in `APPROVED` with `submission_reason = 'RECURRING'` and executed immediately (`"trigger": "recurring"` audit metadata). Partial index `idx_query_requests_recurring_parent ON query_requests(recurring_parent_id, created_at DESC) WHERE recurring_parent_id IS NOT NULL` backs `GET /queries/{id}/occurrences`. |
 | `previous_run_id` | UUID nullable, FK → `query_requests(id)`. Set on a successful execution (AF-361) when an earlier `EXECUTED` row exists for the same `(submitted_by, datasource_id, canonical_sql)`. Used by `GET /queries/{id}/diff` to compute the rows-affected / execution-ms / row-count deltas surfaced on `QueryDetailPage`. Rows that executed before the feature shipped have `canonical_sql = NULL` and never match — diff is unavailable for those queries. |
-| `canonical_sql` | TEXT nullable — populated on each successful execution with the output of `SqlCanonicalizer.canonicalize(sql_text)` (strip comments, collapse whitespace, upper-case). Lookup key for `previous_run_id`. A partial index `idx_query_requests_diff_lookup ON query_requests(submitted_by, datasource_id, canonical_sql_hash, execution_completed_at DESC) WHERE status = 'EXECUTED' AND canonical_sql IS NOT NULL` keeps the per-execution lookup a single indexed scan. It indexes a hash of the text (`V208`, #1382): a btree row holds at most 2704 bytes, so indexing the full text (`V47`) failed the `EXECUTED` write of any long statement. The lookup matches on the hash and on the full text, so a hash collision never links the wrong run. |
-| `canonical_sql_hash` | CHAR(64) nullable (`V208`, #1382) — lowercase SHA-256 hex of the UTF-8 bytes of `canonical_sql`, computed in Java by `recordExecutionOutcome` whenever `canonical_sql` is set (NULL otherwise). The fixed-width key of `idx_query_requests_diff_lookup`. `V208` backfilled existing rows with `encode(sha256(convert_to(canonical_sql, 'UTF8')), 'hex')`, which yields the same value. SHA-256 rather than `md5()`, which PostgreSQL refuses on FIPS-mode servers. |
+| `canonical_sql` | TEXT nullable — populated on each successful execution with the output of `SqlCanonicalizer.canonicalize(sql_text)` (strip comments, collapse whitespace, upper-case). Lookup key for `previous_run_id`. A partial index `idx_query_requests_diff_lookup ON query_requests(submitted_by, datasource_id, canonical_sql_hash, execution_completed_at DESC) WHERE status = 'EXECUTED' AND canonical_sql IS NOT NULL` keeps the per-execution lookup a single indexed scan. It indexes a hash of the text (`V209`, #1382): a btree row holds at most 2704 bytes, so indexing the full text (`V47`) failed the `EXECUTED` write of any long statement. The lookup matches on the hash and on the full text, so a hash collision never links the wrong run. |
+| `canonical_sql_hash` | CHAR(64) nullable (`V209`, #1382) — lowercase SHA-256 hex of the UTF-8 bytes of `canonical_sql`, computed in Java by `recordExecutionOutcome` whenever `canonical_sql` is set (NULL otherwise). The fixed-width key of `idx_query_requests_diff_lookup`. `V209` backfilled existing rows with `encode(sha256(convert_to(canonical_sql, 'UTF8')), 'hex')`, which yields the same value. SHA-256 rather than `md5()`, which PostgreSQL refuses on FIPS-mode servers. |
 | `submitted_ip` | VARCHAR(45) nullable (AF-446, Flyway `V88`) — source IP captured at submission (`X-Forwarded-For` first hop, else remote address). Read by the `source_ip` routing condition (routing runs asynchronously, after submission). |
 | `submitted_user_agent` | TEXT nullable (AF-446, `V88`) — the submission `User-Agent` header. Read by the `user_agent` routing condition. |
 | `cicd_origin` | BOOLEAN NOT NULL DEFAULT FALSE (AF-446, `V88`) — true when the query was submitted via an API key or with the `X-AccessFlow-CI` header. Read by the `cicd_origin` routing condition. |
@@ -1768,6 +1782,7 @@ Records a reviewer's decision on a query request.
 | `decision` | ENUM: `APPROVED` \| `REJECTED` \| `REQUESTED_CHANGES` |
 | `comment` | TEXT nullable |
 | `stage` | INTEGER — which stage of multi-stage plan this decision belongs to |
+| `reviewer_role_name` | VARCHAR(100) nullable — the reviewer's role name when the decision was recorded (Flyway V208, #1368). See [Reviewer role at decision time](#reviewer-role-at-decision-time) |
 | `decided_at` | TIMESTAMPTZ |
 
 A unique index on `(query_request_id, reviewer_id, stage)` (Flyway V11) enforces single-decision-per-stage at the database level — a reviewer cannot record two decisions for the same query at the same stage. The service layer translates a duplicate insert attempt into an idempotent replay, returning the existing decision unchanged.
@@ -3014,7 +3029,9 @@ an increment.
 
 Per-stage reviewer decisions on an API request (mirror of `review_decisions`). `decision` reuses the
 shared `decision` enum; unique `(api_request_id, reviewer_id, stage)` backstops idempotency. FK
-`api_request_id` → `api_requests` `ON DELETE CASCADE`.
+`api_request_id` → `api_requests` `ON DELETE CASCADE`. Nullable `reviewer_role_name` (V208, #1368)
+records the role the reviewer held when deciding — see
+[Reviewer role at decision time](#reviewer-role-at-decision-time).
 
 ## api_routing_policies (AF-500)
 
@@ -3227,7 +3244,9 @@ Per-stage reviewer decisions (mirror of `api_review_decisions`): `decision` reus
 `deployment_request_id` → `deployment_requests` `ON DELETE CASCADE`. Populated by the review flow
 (#692): the unique key backstops the idempotent per-reviewer decision, and — unlike
 `api_review_decisions` — there are no delegation columns, so review delegation (#622) does not
-apply to deployments. **V153** (#692) widens `break_glass_events` with `deployment_request_id` +
+apply to deployments. Nullable `reviewer_role_name` (V208, #1368) records the role the reviewer
+held when deciding — see [Reviewer role at decision time](#reviewer-role-at-decision-time).
+**V153** (#692) widens `break_glass_events` with `deployment_request_id` +
 `pipeline_id` for the deployment break-glass retro-review — see
 [break_glass_events](#break_glass_events).
 
@@ -3921,6 +3940,7 @@ idempotency.
 | `decision` | `decision` | `APPROVED` \| `REJECTED` \| `REQUESTED_CHANGES`. |
 | `stage` | INTEGER | Which stage of the aggregated approval chain. |
 | `comment` | TEXT | Nullable. |
+| `reviewer_role_name` | VARCHAR(100) | Nullable. The reviewer's role name when deciding (V208, #1368) — see [Reviewer role at decision time](#reviewer-role-at-decision-time). |
 | `decided_at` | TIMESTAMPTZ | |
 
 **Extension (V106).** `ai_analyses.request_group_item_id` (nullable UUID) is added, mirroring the

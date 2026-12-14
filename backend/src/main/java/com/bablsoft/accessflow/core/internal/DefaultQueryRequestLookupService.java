@@ -403,7 +403,10 @@ class DefaultQueryRequestLookupService implements QueryRequestLookupService {
                         reviewer.getId(),
                         reviewer.getEmail(),
                         reviewer.getDisplayName(),
-                        reviewer.roleName()),
+                        // #1368: the role held when deciding; rows older than the column fall
+                        // back to the reviewer's role today.
+                        entity.getReviewerRoleName() != null
+                                ? entity.getReviewerRoleName() : reviewer.roleName()),
                 entity.getDecision(),
                 entity.getComment(),
                 entity.getStage(),

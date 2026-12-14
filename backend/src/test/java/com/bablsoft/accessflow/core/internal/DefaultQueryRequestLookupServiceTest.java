@@ -512,6 +512,27 @@ class DefaultQueryRequestLookupServiceTest {
         assertThat(second.stage()).isEqualTo(2);
     }
 
+    /** #1368: the role stored with the decision wins over the role the reviewer holds today. */
+    @Test
+    void findDetailByIdPrefersTheRoleStoredOnTheDecision() {
+        var orgId = UUID.randomUUID();
+        var queryId = UUID.randomUUID();
+        var entity = entityWith(queryId, UUID.randomUUID(), orgId, UUID.randomUUID(),
+                "alice@example.com", QueryStatus.APPROVED);
+        when(queryRequestRepository.findById(queryId)).thenReturn(Optional.of(entity));
+        var reviewer = newReviewer("demoted@example.com", "Demoted");
+        var decision = newDecision(entity, reviewer, DecisionType.APPROVED, "ok", 1,
+                Instant.parse("2025-01-15T10:30:00Z"));
+        decision.setReviewerRoleName("ADMIN");
+        when(reviewDecisionRepository.findAllByQueryRequest_IdOrderByDecidedAtAsc(queryId))
+                .thenReturn(List.of(decision));
+
+        var detail = service.findDetailById(queryId, orgId).orElseThrow();
+
+        assertThat(reviewer.roleName()).isEqualTo("REVIEWER");
+        assertThat(detail.reviewDecisions().get(0).reviewer().roleName()).isEqualTo("ADMIN");
+    }
+
     private static UserEntity newReviewer(String email, String displayName) {
         var user = new UserEntity();
         user.setId(UUID.randomUUID());

@@ -7,7 +7,7 @@ import java.util.HexFormat;
 
 /**
  * SHA-256 hex of a canonical SQL text, the fixed-width key of {@code idx_query_requests_diff_lookup}
- * (#1382). Must equal V208's backfill, {@code encode(sha256(convert_to(canonical_sql, 'UTF8')),
+ * (#1382). Must equal V209's backfill, {@code encode(sha256(convert_to(canonical_sql, 'UTF8')),
  * 'hex')}.
  */
 final class CanonicalSqlHash {

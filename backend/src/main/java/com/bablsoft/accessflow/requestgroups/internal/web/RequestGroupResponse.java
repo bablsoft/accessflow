@@ -55,7 +55,7 @@ record RequestGroupResponse(
                 ReviewProgress.from(v.reviewProgress()));
     }
 
-    /** {@code role} is the user's role now — the decision row stores none (#1362). */
+    /** {@code role} is the role held when deciding (#1368), else the user's role now (#1362). */
     record ReviewerRef(UUID id, String email, String displayName, String role) {
 
         static ReviewerRef from(GroupReviewerRef src) {

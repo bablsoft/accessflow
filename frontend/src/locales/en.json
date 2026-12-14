@@ -900,6 +900,18 @@
       "timeline_any_role": "Any {{role}}",
       "timeline_approver_pending": "Pending",
       "timeline_approver_upcoming": "Awaiting stage {{stage}}",
+      "timeline_submitted_label": "Submitted",
+      "timeline_ai_label": "AI analysis",
+      "timeline_ai_failed_label": "AI analysis failed",
+      "timeline_ai_pending_who": "pending",
+      "timeline_ai_analyzing": "analyzing…",
+      "timeline_ai_failed_detail": "failed",
+      "timeline_ai_risk": "{{level}} · score {{score}}",
+      "timeline_execute_label": "Execute",
+      "timeline_execution_failed_label": "Execution failed",
+      "timeline_cancelled_label": "Cancelled",
+      "timeline_execute_who": "proxy → {{datasource}}",
+      "timeline_execute_detail": "{{rows}} rows · {{duration}}ms",
       "escalated_title": "Escalated — still awaiting a decision",
       "escalated_body": "Nobody decided within the review plan's {{hours}}-hour escalation window, so {{when}} this was raised to the reviewers it is waiting on and your admins. It has not been approved or rejected, and escalating does not change who may decide.",
       "export": "Export",
@@ -1022,7 +1034,9 @@
     }
   },
   "timeline": {
-    "title": "Approval timeline"
+    "title": "Approval timeline",
+    "comment_show_more": "Show more",
+    "comment_show_less": "Show less"
   },
   "datasources": {
     "list": {

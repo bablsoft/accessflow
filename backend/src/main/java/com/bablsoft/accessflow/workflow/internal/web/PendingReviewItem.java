@@ -87,7 +87,8 @@ public record PendingReviewItem(
         }
     }
 
-    @Schema(description = "A reviewer who approved. `role` is the user's current role; "
+    @Schema(description = "A reviewer who approved. `role` is the role held when approving (the "
+            + "current role for an approval older than the stored role); "
             + "`on_behalf_of` names the delegator for an approval given under a delegation.")
     public record ApproverItem(UUID id, String email, String displayName, String role,
                                ApproverItem onBehalfOf) {

@@ -87,11 +87,19 @@ test.describe.serial('approver identity in the approval timeline (AF-1312)', () 
 
     // First of two approvals: the query stays in review, but the timeline must
     // show it at once — pushed over the WebSocket, no reload.
-    await approveQueryViaApi(request, approverAToken, query.id);
+    const approvalComment = `AF-1367 scoped read, fine by me ${randomUUID()}`;
+    await approveQueryViaApi(request, approverAToken, query.id, approvalComment);
 
     await expect(page.getByText('1 of 2 approvals')).toBeVisible({ timeout: 15_000 });
     await expect(rowA).toContainText(`(Reviewer) — Approved`);
     await expect(rowB).toContainText(`(Reviewer) — Pending`);
+    // The decided row says when and carries the approval's comment (AF-1367): a relative time
+    // with the exact one on hover. The pending row has neither.
+    await expect(rowA.locator('time')).toHaveText('just now');
+    await expect(rowA.locator('time')).toHaveAttribute('title', /\d{4}/);
+    await expect(rowA.getByText(`"${approvalComment}"`)).toBeVisible();
+    await expect(rowB.locator('time')).toHaveCount(0);
+    await expect(rowB.locator('.af-timeline-approver-comment')).toHaveCount(0);
     await expect(
       page.getByRole('heading', { level: 1 }).getByText('Pending review'),
     ).toBeVisible();

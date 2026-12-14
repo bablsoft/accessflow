@@ -494,6 +494,39 @@ class DefaultQueryRequestStateServiceTest {
         query.setDatasource(datasource);
     }
 
+    /** #1368: the role is frozen on the row, so a later role change cannot rewrite it. */
+    @Test
+    void recordApprovalStoresTheRoleTheReviewerHoldsWhenDeciding() {
+        reviewer.setRole(com.bablsoft.accessflow.core.api.UserRoleType.ADMIN);
+        query.setStatus(QueryStatus.PENDING_REVIEW);
+        when(queryRequestRepository.findByIdForUpdate(queryId)).thenReturn(Optional.of(query));
+        when(reviewDecisionRepository.findAllByQueryRequest_IdAndStage(queryId, 1))
+                .thenReturn(List.of())
+                .thenReturn(List.of(approvedAt(1)));
+        when(userRepository.findById(reviewerId)).thenReturn(Optional.of(reviewer));
+        when(reviewDecisionRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        service.recordApprovalAndAdvance(new RecordApprovalCommand(
+                queryId, reviewerId, 1, 1, true, "ok"));
+
+        var captor = ArgumentCaptor.forClass(ReviewDecisionEntity.class);
+        verify(reviewDecisionRepository).save(captor.capture());
+        assertThat(captor.getValue().getReviewerRoleName()).isEqualTo("ADMIN");
+    }
+
+    @Test
+    void listDecisionsCarriesTheStoredRoleAndNullForAnOlderRow() {
+        var recorded = approvedAt(1);
+        recorded.setReviewerRoleName("ADMIN");
+        when(reviewDecisionRepository.findAllByQueryRequest_IdOrderByDecidedAtAsc(queryId))
+                .thenReturn(List.of(recorded, approvedAt(1)));
+
+        var decisions = service.listDecisions(queryId);
+
+        assertThat(decisions.get(0).reviewerRoleName()).isEqualTo("ADMIN");
+        assertThat(decisions.get(1).reviewerRoleName()).isNull();
+    }
+
     @Test
     void listDecisionsMapsEntities() {
         when(reviewDecisionRepository.findAllByQueryRequest_IdOrderByDecidedAtAsc(queryId))

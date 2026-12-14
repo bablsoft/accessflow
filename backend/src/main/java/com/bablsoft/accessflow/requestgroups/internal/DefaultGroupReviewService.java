@@ -238,6 +238,8 @@ public class DefaultGroupReviewService implements GroupReviewService {
         entity.setId(UUID.randomUUID());
         entity.setRequestGroupId(group.getId());
         entity.setReviewerId(context.userId());
+        // #1368: the acting reviewer's own role, frozen against later role changes.
+        entity.setReviewerRoleName(context.roleName());
         entity.setDecision(decision);
         entity.setStage(group.getCurrentReviewStage());
         entity.setComment(comment);

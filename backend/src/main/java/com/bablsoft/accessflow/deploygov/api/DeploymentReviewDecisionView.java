@@ -9,7 +9,7 @@ import java.util.UUID;
  * One reviewer's decision on a deployment request. Populated by the review flow (#692).
  * {@code reviewerEmail} / {@code reviewerDisplayName} / {@code reviewer} are null when the
  * reviewer's user row no longer exists. {@code reviewer} (#1361) repeats the identity and adds
- * the reviewer's current role.
+ * the role the reviewer held when deciding (#1368) — their current role for an older decision.
  */
 public record DeploymentReviewDecisionView(
         UUID id, UUID reviewerId, String reviewerEmail, String reviewerDisplayName,

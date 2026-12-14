@@ -900,6 +900,18 @@
       "timeline_any_role": "Beliebige Person mit Rolle {{role}}",
       "timeline_approver_pending": "Ausstehend",
       "timeline_approver_upcoming": "Wartet auf Stufe {{stage}}",
+      "timeline_submitted_label": "Eingereicht",
+      "timeline_ai_label": "KI-Analyse",
+      "timeline_ai_failed_label": "KI-Analyse fehlgeschlagen",
+      "timeline_ai_pending_who": "ausstehend",
+      "timeline_ai_analyzing": "wird analysiert…",
+      "timeline_ai_failed_detail": "fehlgeschlagen",
+      "timeline_ai_risk": "{{level}} · Risikowert {{score}}",
+      "timeline_execute_label": "Ausführung",
+      "timeline_execution_failed_label": "Ausführung fehlgeschlagen",
+      "timeline_cancelled_label": "Abgebrochen",
+      "timeline_execute_who": "Proxy → {{datasource}}",
+      "timeline_execute_detail": "{{rows}} Zeilen · {{duration}} ms",
       "escalated_title": "Eskaliert — noch keine Entscheidung",
       "escalated_body": "Innerhalb des {{hours}}-Stunden-Eskalationsfensters des Prüfplans hat niemand entschieden, daher wurde dies {{when}} an die zuständigen Prüfer und Ihre Administratoren eskaliert. Es wurde weder genehmigt noch abgelehnt, und die Eskalation ändert nicht, wer entscheiden darf.",
       "export": "Exportieren",
@@ -1022,7 +1034,9 @@
     }
   },
   "timeline": {
-    "title": "Genehmigungs-Zeitleiste"
+    "title": "Genehmigungs-Zeitleiste",
+    "comment_show_more": "Mehr anzeigen",
+    "comment_show_less": "Weniger anzeigen"
   },
   "datasources": {
     "list": {

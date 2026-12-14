@@ -83,7 +83,7 @@ public class DefaultApiReviewService implements ApiReviewService {
             return new DecisionOutcome(existing.get().getId(), existing.get().getDecision(),
                     request.getStatus(), true);
         }
-        var decision = record(apiRequestId, context.userId(), DecisionType.APPROVED, comment,
+        var decision = record(apiRequestId, context, DecisionType.APPROVED, comment,
                 candidate);
         long approvals = decisionRepository.countByApiRequestIdAndStageAndDecision(
                 apiRequestId, STAGE, DecisionType.APPROVED);
@@ -107,7 +107,7 @@ public class DefaultApiReviewService implements ApiReviewService {
             return new DecisionOutcome(existing.get().getId(), existing.get().getDecision(),
                     request.getStatus(), true);
         }
-        var decision = record(apiRequestId, context.userId(), DecisionType.REJECTED, comment,
+        var decision = record(apiRequestId, context, DecisionType.REJECTED, comment,
                 candidate);
         stateService.apply(request, QueryStatus.REJECTED);
         eventPublisher.publishEvent(new ApiRequestDecidedEvent(apiRequestId, QueryStatus.REJECTED, null));
@@ -274,12 +274,15 @@ public class DefaultApiReviewService implements ApiReviewService {
         return context.permissions() != null && context.permissions().contains(permission);
     }
 
-    private ApiReviewDecisionEntity record(UUID apiRequestId, UUID reviewerId, DecisionType decision,
-                                           String comment, ReviewCandidate candidate) {
+    private ApiReviewDecisionEntity record(UUID apiRequestId, ReviewerContext context,
+                                           DecisionType decision, String comment,
+                                           ReviewCandidate candidate) {
         var entity = new ApiReviewDecisionEntity();
         entity.setId(UUID.randomUUID());
         entity.setApiRequestId(apiRequestId);
-        entity.setReviewerId(reviewerId);
+        entity.setReviewerId(context.userId());
+        // #1368: the acting reviewer's own role, frozen against later role changes.
+        entity.setReviewerRoleName(context.roleName());
         entity.setDecision(decision);
         entity.setComment(comment);
         entity.setStage(STAGE);

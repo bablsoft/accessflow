@@ -98,6 +98,28 @@ class DefaultGroupReviewServiceTest {
                 .isInstanceOf(SelfApprovalNotAllowedException.class);
     }
 
+    /** #1368: the acting reviewer's own role is frozen on the row. */
+    @Test
+    void aDecisionStoresTheRoleTheReviewerActedUnder() {
+        when(groupRepository.findByIdAndOrganizationId(group.getId(), orgId))
+                .thenReturn(Optional.of(group));
+        when(decisionRepository.findByRequestGroupIdAndReviewerIdAndStage(group.getId(), reviewerId, 1))
+                .thenReturn(Optional.empty());
+        var saved = new java.util.concurrent.atomic.AtomicReference<GroupReviewDecisionEntity>();
+        when(decisionRepository.save(any())).thenAnswer(inv -> {
+            GroupReviewDecisionEntity d = inv.getArgument(0);
+            d.setId(UUID.randomUUID());
+            saved.set(d);
+            return d;
+        });
+        when(decisionRepository.countByRequestGroupIdAndStageAndDecision(
+                group.getId(), 1, DecisionType.APPROVED)).thenReturn(1L);
+
+        service.approve(group.getId(), adminContext(), "lgtm");
+
+        assertThat(saved.get().getReviewerRoleName()).isEqualTo("ADMIN");
+    }
+
     @Test
     void approveAdvancesToApprovedWhenThresholdMet() {
         when(groupRepository.findByIdAndOrganizationId(group.getId(), orgId))

@@ -2726,7 +2726,7 @@ Returns `null` for null / blank / comment-only input — those rows skip the loo
 **Linking on execution.** `DefaultQueryLifecycleService.executeClaimed` performs the lookup inside the success branch, before calling `recordExecutionOutcome`:
 
 1. `canonicalSql = sqlCanonicalizer.canonicalize(query.sqlText())`.
-2. `previousRunId = queryRequestLookupService.findPreviousRunId(submitterId, datasourceId, canonicalSql, currentQueryId).orElse(null)` — backed by a JPA query against the partial index `idx_query_requests_diff_lookup`, which indexes `canonical_sql_hash`, a SHA-256 of the text (V208, #1382); the query compares the hash and the full text (see [docs/03-data-model.md](03-data-model.md#query_requests)).
+2. `previousRunId = queryRequestLookupService.findPreviousRunId(submitterId, datasourceId, canonicalSql, currentQueryId).orElse(null)` — backed by a JPA query against the partial index `idx_query_requests_diff_lookup`, which indexes `canonical_sql_hash`, a SHA-256 of the text (V209, #1382); the query compares the hash and the full text (see [docs/03-data-model.md](03-data-model.md#query_requests)).
 3. Both values are passed through `RecordExecutionCommand` so `recordExecutionOutcome` writes them (and derives `canonical_sql_hash`) in the **same transaction** that flips the status to `EXECUTED`. The status change and the link are therefore atomic — readers never see one without the other.
 
 **Outcome after the statement has run (#1382).** Linking is best-effort: if `canonicalize` or `findPreviousRunId` throws, the run is recorded with no link (WARN). If the `EXECUTED` write fails while carrying a link, it is retried once without it. Once `queryExecutor.execute` has returned (and a SELECT's result is stored), the change may already be committed on the target. If the `EXECUTED` write still cannot be recorded, the query is recorded `FAILED` as a last resort, so it is terminal and no scheduled or recurring run executes it again. Its `error_message` says the statement executed on the target (`error.query_outcome_not_recorded`), and the `QUERY_FAILED` audit row carries `executed_on_target: true`. If even that write fails, its error is re-raised; no further, unmarked `FAILED` is attempted. A failure before that point, including storing a SELECT result, records `FAILED` as before. The fallback wraps only the `EXECUTED` write: a failure after it is saved (in practice a `QueryExecutedEvent` listener; the audit write and the data-budget charge swallow their own errors) is not reported as an unrecorded outcome, and the plain `FAILED` write that follows is refused by the state machine with `IllegalQueryStatusTransitionException`. The retry and the last-resort `FAILED` cover normal, scheduled and recurring runs, where `recordExecutionOutcome` commits in its own transaction. A break-glass run executes inside `DefaultBreakGlassService.breakGlassExecute`'s transaction, so a failed outcome write surfaces at a later flush or at commit and leaves that transaction rollback-only; break-glass relies on the index fix alone.
@@ -4861,7 +4861,7 @@ API requests have a counterpart, `apigov.internal.ApiReviewProgressService` (#13
 
 Deployments have the same counterpart, `deploygov.internal.DeploymentReviewProgressService` (#1361), feeding `review_progress` on `GET /deployment-requests/{id}` — single-stage, resolved against the environment's review plan (else the pipeline's), and with no realtime push. See [docs/18-deployment-governance.md](18-deployment-governance.md) §4.
 
-Request groups have it too, `requestgroups.internal.GroupReviewProgressService` (#1362), feeding `review_progress` on `GET /request-groups/{id}` — single-stage, built from the approver rules of every member's review plan (`GroupReviewPlanResolver.memberPlans`, rules of any `stage`), and with no realtime push. The same read returns the group's `decisions` with each reviewer's current role.
+Request groups have it too, `requestgroups.internal.GroupReviewProgressService` (#1362), feeding `review_progress` on `GET /request-groups/{id}` — single-stage, built from the approver rules of every member's review plan (`GroupReviewPlanResolver.memberPlans`, rules of any `stage`), and with no realtime push. The same read returns the group's `decisions` with the role each reviewer held when deciding (#1368; the current role for an older decision).
 
 `QueryExecutedEvent` fires from `DefaultQueryLifecycleService.execute(...)` on both the success and failure branches.
 
@@ -5520,7 +5520,8 @@ group (idempotent on `(group, reviewer, stage)`); **the submitter can never appr
 
 **Review timeline (#1362).** `RequestGroupService.getDetail` — the read behind
 `GET /request-groups/{id}` — returns those decision rows with the reviewer (and any delegator)
-resolved to a name and current role, and, while the group is `PENDING_REVIEW`, the
+resolved to a name and a role — the reviewer's role when deciding (#1368, the current role for an
+older decision), the delegator's current role — and, while the group is `PENDING_REVIEW`, the
 `review_progress` block built by the package-private `GroupReviewProgressService`: approvals
 granted against `required_approvals`, plus the approver rules still waiting, at rule level (a role
 is never expanded into its members; datasource reviewer assignments are eligible but are not rules,
