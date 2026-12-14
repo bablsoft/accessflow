@@ -9557,7 +9557,7 @@ submitter for every downstream rule, including "a submitter can never approve th
 
 | Method | Path | Description |
 |--------|------|-------------|
-| `POST` | `/deployment-requests` | Trigger a governed deployment (`202`). Requires an active **`can_trigger`** grant on the pipeline — the most-permissive union of the caller's direct grant and every unexpired group grant; `QUERY_ADMIN` holders bypass the grant. **Idempotent**: when `externalRunId` is supplied, a repeat of the same `(pipelineId, environment, version, externalRunId)` returns the **existing** request with **`200 OK`** and creates nothing (a replayed CI job must not queue a second approval). The grant is checked *before* the replay lookup, so a repeat cannot be used to probe for existing runs. `403 DEPLOYMENT_REQUEST_PERMISSION_DENIED`, `404 DEPLOYMENT_PIPELINE_NOT_FOUND` / `DEPLOYMENT_ENVIRONMENT_NOT_FOUND`. |
+| `POST` | `/deployment-requests` | Trigger a governed deployment (`202`). Requires an active **`can_trigger`** grant on the pipeline — the most-permissive union of the caller's direct grant and every unexpired group grant; `QUERY_ADMIN` holders bypass the grant. **Idempotent**: when `externalRunId` is supplied, a repeat of the same `(pipelineId, environment, version, externalRunId)` returns the **existing** request with **`200 OK`** and creates nothing (a replayed CI job must not queue a second approval). The grant is checked *before* the replay lookup, so a repeat cannot be used to probe for existing runs. Optional **`queryRequestIds`** (#1031, ordered, ≤ 50, distinct; omitted, `null` and `[]` all mean "no links") names the governed query requests the deployment ships — see *Linked query requests on the trigger* below. `400` (Bean Validation: over 50 ids or a repeated id), `403 DEPLOYMENT_REQUEST_PERMISSION_DENIED`, `404 DEPLOYMENT_PIPELINE_NOT_FOUND` / `DEPLOYMENT_ENVIRONMENT_NOT_FOUND` / `DEPLOYMENT_LINKED_QUERY_NOT_FOUND`, `409 DEPLOYMENT_LINKED_QUERIES_REPLAY_MISMATCH`, `422 DEPLOYMENT_LINKED_QUERY_INVALID`. |
 | `GET` | `/deployment-requests` | List requests. Paginated (`page`, `size`). Optional filters: `status`, `pipeline_id`, `environment` (environment **name**, case-insensitive), `version` (exact), `submitted_by` (honoured only for callers who may see the whole org — a **`DEPLOYMENT_REVIEW`** or **`QUERY_ADMIN`** holder; everyone else is hard-scoped to their own submissions, matching the detail endpoint's visibility rule), `from`, `to` (ISO-8601 instants; `from` inclusive, `to` exclusive). |
 | `GET` | `/deployment-requests/{id}` | Get one request with its AI analysis summary and review decisions. Visible to the **submitter**, and to any holder of **`DEPLOYMENT_REVIEW`** or **`QUERY_ADMIN`** in the organization; everyone else gets `404` (never `403` — the endpoint is not an existence oracle). The response also carries **`canReview`** and, while the request is `PENDING_REVIEW`, **`review_progress`** (#1361) — see below. |
 | `GET` | `/deployment-requests/{id}/verification-samples` | The request's post-deployment verification samples (#1025), oldest first (`sampled_at` ascending) — one entry per check per tick. Not paginated: a window is bounded by `window / sample_interval × checks`. Same visibility as the detail read (submitter, `DEPLOYMENT_REVIEW`, `QUERY_ADMIN`); anyone else — and an id in another organization — gets `404 DEPLOYMENT_REQUEST_NOT_FOUND`, never `403`. An unverified request returns `[]`. See [Post-deployment verification](#post-deployment-verification-1025). |
@@ -9612,20 +9612,21 @@ exists. Like the flat fields it is on the gate response's `decisions[]` as well.
 ]
 ```
 
-**`linked_queries` (#1030).** Every deployment request response — the list, the detail, the
-trigger, `confirm-execution` and `outcome` — carries `linked_queries`, the governed query requests
-the deployment ships, in the trigger's order. It is **always an empty array** for now, never `null`
-and never omitted: #1030 adds the field and its storage (`deployment_request_queries`), and the
-trigger starts populating it in a later part of epic #1029. Each element will have this shape, with
-`status`, `query_type` and the datasource read live from the query at response time — never from a
-stored copy. `datasource_name` is **omitted** when it cannot be resolved (null fields are never sent
-as `null`):
+**`linked_queries` (#1030, #1031).** Every deployment request response carries `linked_queries`, the
+governed query requests the deployment ships, in the trigger's order — never `null` and never
+omitted. It is populated on every single-request response (the trigger, the detail, the gate,
+`confirm-execution` and `outcome`) and is **always an empty array on the list**, like `decisions`.
+`sequence_order` is the 0-based position in the trigger's `queryRequestIds`. `status`, `query_type`
+and the datasource are read live from the query at response time — never from a stored copy. A
+linked query deleted since the trigger keeps its element with `status`, `query_type` and the
+datasource **omitted**, so a reviewer sees the hole; `datasource_name` is likewise omitted when it
+cannot be resolved (null fields are never sent as `null`):
 
 ```json
 "linked_queries": [
   {
     "query_request_id": "…",
-    "sequence_order": 1,
+    "sequence_order": 0,
     "status": "APPROVED",
     "query_type": "DDL",
     "datasource_id": "…",
@@ -9713,6 +9714,29 @@ starts the lead-time clock of the deployment metrics, #984), `justification`, `s
 instant passes, and the submitter may still cancel until then), `breakGlass` (boolean, default
 `false` — see below; mutually exclusive with `scheduledFor`, the combination is a `400`
 validation error).
+
+**Linked query requests on the trigger (#1031, epic #1029).** `queryRequestIds` names, in order,
+the governed query requests the deployment ships. The links are written once, at trigger time, and
+are **immutable**: there is no endpoint that edits them. Every id is checked after the trigger grant
+and in list order; the first failing id is reported, with the id in the problem `detail`:
+
+| Check | Refusal |
+|---|---|
+| The query exists, belongs to the caller's organization, and the caller may see it — they submitted it, or they hold `QUERY_REVIEW` or `QUERY_ADMIN` | `404 DEPLOYMENT_LINKED_QUERY_NOT_FOUND`. A query the caller may not see is indistinguishable from one that does not exist — never `403`. |
+| `query_type` is `INSERT`, `UPDATE`, `DELETE` or `DDL` (`SELECT` and `OTHER` are refused) | `422 DEPLOYMENT_LINKED_QUERY_INVALID`, `reason: "query_type"` |
+| `status` is not `CANCELLED`, `REJECTED`, `TIMED_OUT` or `FAILED` (pending, approved and executed queries are accepted) | `422`, `reason: "status"` |
+| The target environment binds a datasource (`datasourceId`, #877) | `422`, `reason: "environment_unbound"` — an unbound environment refuses every link |
+| The query's datasource **is** the environment's datasource — a production deploy can never ship a query aimed at staging | `422`, `reason: "datasource_mismatch"` |
+
+**Replay.** A repeated trigger of the same CI run (see the idempotency rule above) compares its
+`queryRequestIds` with the stored links **as sets** — order is ignored. The same set returns the
+existing request with `200`; a different set is `409 DEPLOYMENT_LINKED_QUERIES_REPLAY_MISMATCH` (a
+different set of changes is a different run id). A replay does **not** re-validate the queries: they
+may legitimately have progressed since the first trigger.
+
+A break-glass deploy may carry links. Nothing force-approves the linked queries — each query keeps
+its own review. The `DEPLOYMENT_SUBMITTED` / `DEPLOYMENT_BREAK_GLASS_EXECUTED` audit rows carry
+`linked_query_count` and `linked_query_ids`.
 
 **Break-glass / emergency deploys (#692, AF-385 mirror).** `breakGlass: true` is a distinct
 submission mode for emergencies. It requires **both** an active **`can_break_glass`** grant on

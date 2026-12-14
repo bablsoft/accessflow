@@ -84,9 +84,8 @@ template it was cloned from. The `deploygov.api` package imports only JDK + proj
 by `ApiPackageDependencyTest`.
 
 `deployment_request_queries` (#1030, epic #1029) links a deployment request to the governed query
-requests it ships, by bare `query_request_id`. It is storage only so far: nothing writes it, and
-every response's `linked_queries` is an empty array until a later part of the epic has the trigger populate it. The
-table stores no query status — later parts read it live, so the gate can never act on a stale copy.
+requests it ships, by bare `query_request_id`. The trigger writes it (#1031, §2); the table stores
+no query status — readers resolve it live, so the gate can never act on a stale copy.
 
 Schema and column detail live in
 [03-data-model.md → Deployment governance](03-data-model.md); the endpoint reference is
@@ -221,6 +220,29 @@ object, `justification`, `scheduled_for` and `break_glass` are optional. The wra
 `X-AccessFlow-CI: true` for consistency with the query-side CI Actions, but **deployment routing
 does not read it** — its conditions are the typed set in §3, and every deployment request is
 machine-triggered anyway, so a CI-origin leaf would match everything.
+
+**Linked query requests (#1031, epic #1029).** An optional, ordered `query_request_ids` (at most
+50, distinct) names the governed query requests the deployment ships — typically the migration
+queries a CI job submitted through `/queries` beforehand. The links are written once, at trigger
+time, and are **immutable**. After the trigger grant (so a caller without one cannot probe query
+ids), every id is checked in list order and the first failure is reported:
+
+- the query exists, is in the caller's organization and is **visible to the caller** — they
+  submitted it, or they hold `QUERY_REVIEW` / `QUERY_ADMIN`; otherwise
+  `404 DEPLOYMENT_LINKED_QUERY_NOT_FOUND`, the same body for an unknown and a hidden id;
+- it is a write or DDL (`INSERT`, `UPDATE`, `DELETE`, `DDL` — never `SELECT` or `OTHER`);
+- it is not `CANCELLED`, `REJECTED`, `TIMED_OUT` or `FAILED`;
+- the target environment **binds a datasource** (`datasource_id`, #877) and the query targets
+  **that** datasource — a production deploy can never ship a query aimed at staging.
+
+The last three answer `422 DEPLOYMENT_LINKED_QUERY_INVALID` with a `reason`. A replay of the same
+CI run compares its ids with the stored links **as sets** (order ignored): the same set is the usual
+`200` replay, a different one is `409 DEPLOYMENT_LINKED_QUERIES_REPLAY_MISMATCH`. A replay never
+re-validates — the queries may have progressed since. A break-glass deploy may carry links, but
+nothing force-approves the linked queries; each keeps its own review. The submission audit row
+records `linked_query_count` and `linked_query_ids`. Every single-request response carries
+`linked_queries`, read live from each query (a deleted query keeps its entry with no status); the
+list always returns `[]`.
 
 **Visibility of the resulting request** is a predicate, not a role: the submitter, an effective
 `can_trigger` holder, `DEPLOYMENT_REVIEW`, or `QUERY_ADMIN`. Everything else reads `404`. A

@@ -5,6 +5,7 @@ import com.bablsoft.accessflow.core.api.SubmissionReason;
 import java.time.Instant;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -16,6 +17,10 @@ import java.util.UUID;
  *
  * <p>{@code admin} tells the service the caller holds administrative request oversight and may
  * trigger without a per-pipeline grant; the controller computes it from the caller's permissions.
+ *
+ * <p>{@code queryRequestIds} (#1031) are the governed query requests the deployment ships, in
+ * order; {@code canViewAllQueries} says the caller may see every query in the organization
+ * ({@code QUERY_REVIEW} or {@code QUERY_ADMIN}), not only their own.
  */
 public record SubmitDeploymentRequestCommand(
         UUID pipelineId,
@@ -34,7 +39,22 @@ public record SubmitDeploymentRequestCommand(
         SubmissionReason submissionReason,
         String submittedIp,
         /** The human an API-key caller acts for (#874); null for a human submission. */
-        UUID onBehalfOfUserId) {
+        UUID onBehalfOfUserId,
+        List<UUID> queryRequestIds,
+        boolean canViewAllQueries) {
+
+    /** Backward-compatible constructor without the #1031 linked query requests. */
+    public SubmitDeploymentRequestCommand(UUID pipelineId, String environment, UUID organizationId,
+                                          UUID submitterUserId, boolean admin, String version,
+                                          String commitSha, String artifactRef, String runUrl,
+                                          String externalRunId, Map<String, Object> metadata,
+                                          String justification, Instant scheduledFor,
+                                          SubmissionReason submissionReason, String submittedIp,
+                                          UUID onBehalfOfUserId) {
+        this(pipelineId, environment, organizationId, submitterUserId, admin, version, commitSha,
+                artifactRef, runUrl, externalRunId, metadata, justification, scheduledFor,
+                submissionReason, submittedIp, onBehalfOfUserId, List.of(), false);
+    }
 
     /** Backward-compatible constructor without the #874 on-behalf-of principal. */
     public SubmitDeploymentRequestCommand(UUID pipelineId, String environment, UUID organizationId,
@@ -45,7 +65,7 @@ public record SubmitDeploymentRequestCommand(
                                           SubmissionReason submissionReason, String submittedIp) {
         this(pipelineId, environment, organizationId, submitterUserId, admin, version, commitSha,
                 artifactRef, runUrl, externalRunId, metadata, justification, scheduledFor,
-                submissionReason, submittedIp, null);
+                submissionReason, submittedIp, null, List.of(), false);
     }
 
     public SubmitDeploymentRequestCommand {
@@ -54,5 +74,6 @@ public record SubmitDeploymentRequestCommand(
         metadata = metadata == null
                 ? Map.of()
                 : Collections.unmodifiableMap(new LinkedHashMap<>(metadata));
+        queryRequestIds = queryRequestIds == null ? List.of() : List.copyOf(queryRequestIds);
     }
 }

@@ -6,6 +6,9 @@ import com.bablsoft.accessflow.deploygov.api.DeploymentEnvironmentSortOrderConfl
 import com.bablsoft.accessflow.deploygov.api.DeploymentFreezeWindowNotFoundException;
 import com.bablsoft.accessflow.deploygov.api.DeploymentGateQueryInvalidException;
 import com.bablsoft.accessflow.deploygov.api.DeploymentNotReleasableException;
+import com.bablsoft.accessflow.deploygov.api.DeploymentLinkedQueriesReplayMismatchException;
+import com.bablsoft.accessflow.deploygov.api.DeploymentLinkedQueryInvalidException;
+import com.bablsoft.accessflow.deploygov.api.DeploymentLinkedQueryNotFoundException;
 import com.bablsoft.accessflow.deploygov.api.DeploymentOutcomeConflictException;
 import com.bablsoft.accessflow.deploygov.api.DeploymentPermissionNotFoundException;
 import com.bablsoft.accessflow.deploygov.api.DeploymentPipelineNotFoundException;
@@ -35,6 +38,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 import java.time.Instant;
+import java.util.Locale;
 
 // Higher precedence than the security module's GlobalExceptionHandler catch-all.
 @RestControllerAdvice
@@ -46,6 +50,10 @@ class DeploygovExceptionHandler {
 
     private String msg(String key) {
         return messageSource.getMessage(key, null, LocaleContextHolder.getLocale());
+    }
+
+    private String msg(String key, Object... args) {
+        return messageSource.getMessage(key, args, LocaleContextHolder.getLocale());
     }
 
     @ExceptionHandler(DeploymentPipelineNotFoundException.class)
@@ -192,6 +200,33 @@ class DeploygovExceptionHandler {
             pd.setProperty("currentStatus", ex.getCurrentStatus().name());
         }
         return pd;
+    }
+
+    @ExceptionHandler(DeploymentLinkedQueryNotFoundException.class)
+    ProblemDetail handleLinkedQueryNotFound(DeploymentLinkedQueryNotFoundException ex) {
+        // One body for unknown, foreign-org and not-visible ids: never confirm that an id exists.
+        return problem(HttpStatus.NOT_FOUND,
+                msg("error.deployment_linked_query_not_found", ex.getQueryRequestId()),
+                "DEPLOYMENT_LINKED_QUERY_NOT_FOUND");
+    }
+
+    @ExceptionHandler(DeploymentLinkedQueryInvalidException.class)
+    ProblemDetail handleLinkedQueryInvalid(DeploymentLinkedQueryInvalidException ex) {
+        var reason = ex.getReason().name().toLowerCase(Locale.ROOT);
+        var pd = problem(HttpStatus.UNPROCESSABLE_CONTENT,
+                msg("error.deployment_linked_query_invalid." + reason, ex.getQueryRequestId()),
+                "DEPLOYMENT_LINKED_QUERY_INVALID");
+        pd.setProperty("reason", reason);
+        pd.setProperty("queryRequestId", ex.getQueryRequestId().toString());
+        return pd;
+    }
+
+    @ExceptionHandler(DeploymentLinkedQueriesReplayMismatchException.class)
+    ProblemDetail handleLinkedQueriesReplayMismatch(
+            DeploymentLinkedQueriesReplayMismatchException ex) {
+        return problem(HttpStatus.CONFLICT,
+                msg("error.deployment_linked_queries_replay_mismatch"),
+                "DEPLOYMENT_LINKED_QUERIES_REPLAY_MISMATCH");
     }
 
     @ExceptionHandler(DeploymentOutcomeConflictException.class)

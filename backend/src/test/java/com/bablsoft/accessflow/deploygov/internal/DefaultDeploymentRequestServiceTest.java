@@ -4,6 +4,16 @@ import com.bablsoft.accessflow.audit.api.AuditAction;
 import com.bablsoft.accessflow.audit.api.AuditResourceType;
 import com.bablsoft.accessflow.core.api.AiAnalysisLookupService;
 import com.bablsoft.accessflow.core.api.AuthProviderType;
+import com.bablsoft.accessflow.core.api.DatasourceLookupService;
+import com.bablsoft.accessflow.core.api.DatasourceRef;
+import com.bablsoft.accessflow.core.api.QueryRequestLookupService;
+import com.bablsoft.accessflow.core.api.QueryRequestSnapshot;
+import com.bablsoft.accessflow.core.api.QueryType;
+import com.bablsoft.accessflow.deploygov.api.DeploymentLinkedQueriesReplayMismatchException;
+import com.bablsoft.accessflow.deploygov.api.DeploymentLinkedQueryInvalidException;
+import com.bablsoft.accessflow.deploygov.api.DeploymentLinkedQueryNotFoundException;
+import com.bablsoft.accessflow.deploygov.internal.persistence.entity.DeploymentRequestQueryEntity;
+import com.bablsoft.accessflow.deploygov.internal.persistence.repo.DeploymentRequestQueryRepository;
 import com.bablsoft.accessflow.core.api.AiAnalysisSummaryView;
 import com.bablsoft.accessflow.core.api.DecisionType;
 import com.bablsoft.accessflow.core.api.PageRequest;
@@ -102,6 +112,9 @@ class DefaultDeploymentRequestServiceTest {
     private ApplicationEventPublisher eventPublisher;
     private DeploymentVerificationRepository verificationRepository;
     private DeploymentReviewProgressService reviewProgressService;
+    private DeploymentRequestQueryRepository linkedQueryRepository;
+    private QueryRequestLookupService queryRequestLookupService;
+    private DatasourceLookupService datasourceLookupService;
     private DefaultDeploymentRequestService service;
 
     private DeploymentPipelineEntity pipeline;
@@ -124,6 +137,9 @@ class DefaultDeploymentRequestServiceTest {
         eventPublisher = mock(ApplicationEventPublisher.class);
         verificationRepository = mock(DeploymentVerificationRepository.class);
         reviewProgressService = mock(DeploymentReviewProgressService.class);
+        linkedQueryRepository = mock(DeploymentRequestQueryRepository.class);
+        queryRequestLookupService = mock(QueryRequestLookupService.class);
+        datasourceLookupService = mock(DatasourceLookupService.class);
         service = new DefaultDeploymentRequestService(requestRepository, requestInserter,
                 pipelineRepository, environmentRepository, decisionRepository, ticketRepository,
                 permissionResolver,
@@ -131,7 +147,8 @@ class DefaultDeploymentRequestServiceTest {
                 userQueryService, eventPublisher, JsonMapper.builder().build(), CLOCK,
                 verificationRepository,
                 new DeploymentVerificationConfigCodec(JsonMapper.builder().build()),
-                reviewProgressService);
+                reviewProgressService, linkedQueryRepository, queryRequestLookupService,
+                datasourceLookupService);
 
         pipeline = pipeline();
         environment = environment();
@@ -1123,5 +1140,379 @@ class DefaultDeploymentRequestServiceTest {
     private static UserView user() {
         return new UserView(SUBMITTER, "ci@example.com", "CI Runner", UserRoleType.ANALYST, ORG,
                 true, AuthProviderType.LOCAL, null, null, "en", false, Instant.now());
+    }
+
+    // ---- linked query requests (#1031) ------------------------------------------------------
+
+    private static final UUID PROD_DATASOURCE = UUID.randomUUID();
+
+    @Test
+    void linkedQueriesArePersistedInTriggerOrderAndAudited() {
+        environment.setDatasourceId(PROD_DATASOURCE);
+        var first = linkable(QueryType.DDL, QueryStatus.APPROVED);
+        var second = linkable(QueryType.UPDATE, QueryStatus.PENDING_REVIEW);
+
+        service.submit(linkedCommand("run-1", false, second.id(), first.id()));
+
+        var saved = captureSaved();
+        var links = captureLinks();
+        assertThat(links).extracting(DeploymentRequestQueryEntity::getQueryRequestId)
+                .containsExactly(second.id(), first.id());
+        assertThat(links).extracting(DeploymentRequestQueryEntity::getSequenceOrder)
+                .containsExactly(0, 1);
+        assertThat(links).allSatisfy(link -> {
+            assertThat(link.getDeploymentRequestId()).isEqualTo(saved.getId());
+            assertThat(link.getOrganizationId()).isEqualTo(ORG);
+            assertThat(link.getId()).isNotNull();
+        });
+        var metadataCaptor = org.mockito.ArgumentCaptor.forClass(Map.class);
+        verify(auditWriter).record(eq(AuditAction.DEPLOYMENT_SUBMITTED), any(), any(), any(),
+                any(), metadataCaptor.capture(), any());
+        assertThat(metadataCaptor.getValue())
+                .containsEntry("linked_query_count", 2)
+                .containsEntry("linked_query_ids",
+                        List.of(second.id().toString(), first.id().toString()));
+    }
+
+    @Test
+    void noLinksTouchesNeitherTheQueryLookupNorTheLinkTable() {
+        service.submit(command("run-1"));
+
+        verifyNoInteractions(queryRequestLookupService);
+        verify(linkedQueryRepository, never()).saveAll(any());
+        var metadataCaptor = org.mockito.ArgumentCaptor.forClass(Map.class);
+        verify(auditWriter).record(eq(AuditAction.DEPLOYMENT_SUBMITTED), any(), any(), any(),
+                any(), metadataCaptor.capture(), any());
+        assertThat(metadataCaptor.getValue()).containsEntry("linked_query_count", 0);
+    }
+
+    @Test
+    void anUnknownLinkedQueryIsNotFound() {
+        environment.setDatasourceId(PROD_DATASOURCE);
+        var unknown = UUID.randomUUID();
+        when(queryRequestLookupService.findById(unknown)).thenReturn(Optional.empty());
+
+        assertNotFound(linkedCommand("run-1", false, unknown), unknown);
+    }
+
+    @Test
+    void aLinkedQueryOfAnotherOrganizationIsNotFound() {
+        environment.setDatasourceId(PROD_DATASOURCE);
+        var foreign = snapshot(UUID.randomUUID(), UUID.randomUUID(), SUBMITTER, QueryType.DDL,
+                QueryStatus.APPROVED, PROD_DATASOURCE);
+
+        // Even a caller who may see every query in their own organization.
+        assertNotFound(linkedCommand("run-1", true, foreign.id()), foreign.id());
+    }
+
+    @Test
+    void someoneElsesLinkedQueryIsNotFoundWithoutQueryWideVisibility() {
+        environment.setDatasourceId(PROD_DATASOURCE);
+        var others = snapshot(UUID.randomUUID(), ORG, UUID.randomUUID(), QueryType.DDL,
+                QueryStatus.APPROVED, PROD_DATASOURCE);
+
+        assertNotFound(linkedCommand("run-1", false, others.id()), others.id());
+    }
+
+    @Test
+    void someoneElsesLinkedQueryIsAcceptedWithQueryWideVisibility() {
+        environment.setDatasourceId(PROD_DATASOURCE);
+        var others = snapshot(UUID.randomUUID(), ORG, UUID.randomUUID(), QueryType.DDL,
+                QueryStatus.APPROVED, PROD_DATASOURCE);
+
+        service.submit(linkedCommand("run-1", true, others.id()));
+
+        assertThat(captureLinks()).extracting(DeploymentRequestQueryEntity::getQueryRequestId)
+                .containsExactly(others.id());
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(value = QueryType.class,
+            names = {"SELECT", "OTHER"})
+    void aReadOrOtherLinkedQueryIsRefused(QueryType type) {
+        environment.setDatasourceId(PROD_DATASOURCE);
+        var query = linkable(type, QueryStatus.APPROVED);
+
+        assertInvalid(query.id(), DeploymentLinkedQueryInvalidException.Reason.QUERY_TYPE);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(value = QueryType.class,
+            names = {"INSERT", "UPDATE", "DELETE", "DDL"})
+    void everyWriteAndDdlTypeIsLinkable(QueryType type) {
+        environment.setDatasourceId(PROD_DATASOURCE);
+        var query = linkable(type, QueryStatus.EXECUTED);
+
+        service.submit(linkedCommand("run-1", false, query.id()));
+
+        assertThat(captureLinks()).hasSize(1);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(value = QueryStatus.class,
+            names = {"CANCELLED", "REJECTED", "TIMED_OUT", "FAILED"})
+    void aTerminalUnrunnableLinkedQueryIsRefused(QueryStatus status) {
+        environment.setDatasourceId(PROD_DATASOURCE);
+        var query = linkable(QueryType.DDL, status);
+
+        assertInvalid(query.id(), DeploymentLinkedQueryInvalidException.Reason.STATUS);
+    }
+
+    @Test
+    void aLinkedQueryOnAnotherDatasourceIsRefused() {
+        environment.setDatasourceId(PROD_DATASOURCE);
+        var staging = snapshot(UUID.randomUUID(), ORG, SUBMITTER, QueryType.DDL,
+                QueryStatus.APPROVED, UUID.randomUUID());
+
+        assertInvalid(staging.id(), DeploymentLinkedQueryInvalidException.Reason.DATASOURCE_MISMATCH);
+    }
+
+    @Test
+    void anUnboundEnvironmentRefusesEveryLink() {
+        var query = linkable(QueryType.DDL, QueryStatus.APPROVED);
+
+        assertInvalid(query.id(), DeploymentLinkedQueryInvalidException.Reason.ENVIRONMENT_UNBOUND);
+    }
+
+    @Test
+    void theFirstFailingLinkInListOrderIsReported() {
+        environment.setDatasourceId(PROD_DATASOURCE);
+        var ok = linkable(QueryType.DDL, QueryStatus.APPROVED);
+        var badStatus = linkable(QueryType.DDL, QueryStatus.REJECTED);
+        var unknown = UUID.randomUUID();
+
+        assertThatThrownBy(() -> service.submit(
+                linkedCommand("run-1", false, ok.id(), badStatus.id(), unknown)))
+                .isInstanceOfSatisfying(DeploymentLinkedQueryInvalidException.class,
+                        ex -> assertThat(ex.getQueryRequestId()).isEqualTo(badStatus.id()));
+    }
+
+    @Test
+    void linkValidationRunsAfterThePermissionCheck() {
+        when(permissionResolver.resolve(pipeline.getId(), SUBMITTER)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.submit(linkedCommand("run-1", false, UUID.randomUUID())))
+                .isInstanceOf(DeploymentRequestPermissionException.class);
+        verifyNoInteractions(queryRequestLookupService);
+    }
+
+    @Test
+    void aReplayWithTheSameSetInAnotherOrderReturnsTheExistingRequestWithoutRevalidating() {
+        var a = UUID.randomUUID();
+        var b = UUID.randomUUID();
+        var existing = existing(QueryStatus.PENDING_REVIEW);
+        when(requestRepository.findByPipelineIdAndEnvironmentIdAndVersionAndExternalRunId(
+                pipeline.getId(), environment.getId(), "2.4.1", "run-1"))
+                .thenReturn(Optional.of(existing));
+        when(linkedQueryRepository.findQueryRequestIdsByDeploymentRequestId(existing.getId()))
+                .thenReturn(List.of(a, b));
+
+        var result = service.submit(linkedCommand("run-1", false, b, a));
+
+        assertThat(result.replay()).isTrue();
+        assertThat(result.request().id()).isEqualTo(existing.getId());
+        // The queries may have progressed since the first trigger: never re-validated.
+        verify(queryRequestLookupService, never()).findById(a);
+        verify(queryRequestLookupService, never()).findById(b);
+        verify(linkedQueryRepository, never()).saveAll(any());
+    }
+
+    @Test
+    void aReplayWithADifferentSetIsAConflict() {
+        var existing = existing(QueryStatus.PENDING_REVIEW);
+        when(requestRepository.findByPipelineIdAndEnvironmentIdAndVersionAndExternalRunId(
+                pipeline.getId(), environment.getId(), "2.4.1", "run-1"))
+                .thenReturn(Optional.of(existing));
+        when(linkedQueryRepository.findQueryRequestIdsByDeploymentRequestId(existing.getId()))
+                .thenReturn(List.of(UUID.randomUUID()));
+
+        assertThatThrownBy(() -> service.submit(command("run-1")))
+                .isInstanceOfSatisfying(DeploymentLinkedQueriesReplayMismatchException.class,
+                        ex -> assertThat(ex.getDeploymentRequestId()).isEqualTo(existing.getId()));
+    }
+
+    @Test
+    void theRaceWinnerIsReturnedWhenItsLinksMatch() {
+        environment.setDatasourceId(PROD_DATASOURCE);
+        var query = linkable(QueryType.DDL, QueryStatus.APPROVED);
+        var winner = loseTheRace();
+        when(linkedQueryRepository.findQueryRequestIdsByDeploymentRequestId(winner.getId()))
+                .thenReturn(List.of(query.id()));
+
+        var result = service.submit(linkedCommand("run-1", false, query.id()));
+
+        assertThat(result.replay()).isTrue();
+        assertThat(result.request().id()).isEqualTo(winner.getId());
+        verify(linkedQueryRepository, never()).saveAll(any());
+    }
+
+    @Test
+    void theRaceWinnerWithDifferentLinksIsAConflict() {
+        environment.setDatasourceId(PROD_DATASOURCE);
+        var query = linkable(QueryType.DDL, QueryStatus.APPROVED);
+        var winner = loseTheRace();
+        when(linkedQueryRepository.findQueryRequestIdsByDeploymentRequestId(winner.getId()))
+                .thenReturn(List.of());
+
+        assertThatThrownBy(() -> service.submit(linkedCommand("run-1", false, query.id())))
+                .isInstanceOf(DeploymentLinkedQueriesReplayMismatchException.class);
+        verify(linkedQueryRepository, never()).saveAll(any());
+    }
+
+    @Test
+    void aBreakGlassDeployCarriesItsLinksWithoutTouchingTheQueries() {
+        grantBreakGlass();
+        environment.setAllowBreakGlass(true);
+        environment.setDatasourceId(PROD_DATASOURCE);
+        var query = linkable(QueryType.DDL, QueryStatus.PENDING_REVIEW);
+        var command = new SubmitDeploymentRequestCommand(pipeline.getId(), "production", ORG,
+                SUBMITTER, false, "2.4.1", null, null, null, "run-bg", Map.of(), "outage", null,
+                SubmissionReason.EMERGENCY_ACCESS, "10.0.0.1", null, List.of(query.id()), false);
+
+        service.submit(command);
+
+        assertThat(captureLinks()).extracting(DeploymentRequestQueryEntity::getQueryRequestId)
+                .containsExactly(query.id());
+        assertThat(captureAuditMetadata()).containsEntry("linked_query_count", 1);
+    }
+
+    @Test
+    void theDetailViewReadsEveryLinkLiveAndKeepsADeletedQueryAsAHole() {
+        var existing = existing(QueryStatus.PENDING_REVIEW);
+        when(requestRepository.findByIdAndOrganizationId(existing.getId(), ORG))
+                .thenReturn(Optional.of(existing));
+        var live = snapshot(UUID.randomUUID(), ORG, SUBMITTER, QueryType.DDL,
+                QueryStatus.EXECUTED, PROD_DATASOURCE);
+        var sameDatasource = snapshot(UUID.randomUUID(), ORG, SUBMITTER, QueryType.UPDATE,
+                QueryStatus.APPROVED, PROD_DATASOURCE);
+        var deleted = UUID.randomUUID();
+        when(queryRequestLookupService.findById(deleted)).thenReturn(Optional.empty());
+        when(datasourceLookupService.findRef(PROD_DATASOURCE))
+                .thenReturn(Optional.of(new DatasourceRef(PROD_DATASOURCE, "orders-prod")));
+        when(linkedQueryRepository.findByDeploymentRequestIdOrderBySequenceOrderAsc(existing.getId()))
+                .thenReturn(List.of(link(existing.getId(), live.id(), 0),
+                        link(existing.getId(), deleted, 1),
+                        link(existing.getId(), sameDatasource.id(), 2)));
+
+        var view = service.get(existing.getId(), ORG, SUBMITTER, Set.of());
+
+        assertThat(view.linkedQueries()).hasSize(3);
+        var first = view.linkedQueries().get(0);
+        assertThat(first.queryRequestId()).isEqualTo(live.id());
+        assertThat(first.status()).isEqualTo(QueryStatus.EXECUTED);
+        assertThat(first.queryType()).isEqualTo(QueryType.DDL);
+        assertThat(first.datasourceId()).isEqualTo(PROD_DATASOURCE);
+        assertThat(first.datasourceName()).isEqualTo("orders-prod");
+        var hole = view.linkedQueries().get(1);
+        assertThat(hole.queryRequestId()).isEqualTo(deleted);
+        assertThat(hole.sequenceOrder()).isEqualTo(1);
+        assertThat(hole.status()).isNull();
+        assertThat(hole.queryType()).isNull();
+        assertThat(hole.datasourceId()).isNull();
+        assertThat(hole.datasourceName()).isNull();
+        assertThat(view.linkedQueries().get(2).datasourceName()).isEqualTo("orders-prod");
+        // One name lookup per distinct datasource.
+        verify(datasourceLookupService, times(1)).findRef(PROD_DATASOURCE);
+    }
+
+    @Test
+    void anUnresolvableDatasourceNameIsLeftNull() {
+        var existing = existing(QueryStatus.PENDING_REVIEW);
+        when(requestRepository.findByIdAndOrganizationId(existing.getId(), ORG))
+                .thenReturn(Optional.of(existing));
+        var query = snapshot(UUID.randomUUID(), ORG, SUBMITTER, QueryType.DDL,
+                QueryStatus.APPROVED, PROD_DATASOURCE);
+        when(datasourceLookupService.findRef(PROD_DATASOURCE)).thenReturn(Optional.empty());
+        when(linkedQueryRepository.findByDeploymentRequestIdOrderBySequenceOrderAsc(existing.getId()))
+                .thenReturn(List.of(link(existing.getId(), query.id(), 0)));
+
+        var view = service.get(existing.getId(), ORG, SUBMITTER, Set.of());
+
+        assertThat(view.linkedQueries()).singleElement().satisfies(linked -> {
+            assertThat(linked.datasourceId()).isEqualTo(PROD_DATASOURCE);
+            assertThat(linked.datasourceName()).isNull();
+        });
+    }
+
+    @Test
+    void theListNeverLoadsLinks() {
+        var existing = existing(QueryStatus.PENDING_REVIEW);
+        when(requestRepository.findAll(any(Specification.class),
+                any(org.springframework.data.domain.Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(existing)));
+
+        var page = service.list(new DeploymentRequestListFilter(ORG, null, null, null, null, null,
+                null, null), new PageRequest(0, 20, List.of()));
+
+        assertThat(page.content()).singleElement()
+                .satisfies(view -> assertThat(view.linkedQueries()).isEmpty());
+        verifyNoInteractions(linkedQueryRepository);
+    }
+
+    private DeploymentRequestEntity loseTheRace() {
+        var winner = existing(QueryStatus.PENDING_AI);
+        when(requestRepository.findByPipelineIdAndEnvironmentIdAndVersionAndExternalRunId(
+                pipeline.getId(), environment.getId(), "2.4.1", "run-1"))
+                .thenReturn(Optional.empty())
+                .thenReturn(Optional.of(winner));
+        org.mockito.Mockito.doThrow(
+                        new DataIntegrityViolationException("uq_deployment_requests_trigger_idem"))
+                .when(requestInserter).insert(any());
+        return winner;
+    }
+
+    private void assertNotFound(SubmitDeploymentRequestCommand command, UUID queryRequestId) {
+        assertThatThrownBy(() -> service.submit(command))
+                .isInstanceOfSatisfying(DeploymentLinkedQueryNotFoundException.class,
+                        ex -> assertThat(ex.getQueryRequestId()).isEqualTo(queryRequestId));
+        verify(requestInserter, never()).insert(any());
+    }
+
+    private void assertInvalid(UUID queryRequestId,
+                               DeploymentLinkedQueryInvalidException.Reason reason) {
+        assertThatThrownBy(() -> service.submit(linkedCommand("run-1", false, queryRequestId)))
+                .isInstanceOfSatisfying(DeploymentLinkedQueryInvalidException.class, ex -> {
+                    assertThat(ex.getQueryRequestId()).isEqualTo(queryRequestId);
+                    assertThat(ex.getReason()).isEqualTo(reason);
+                });
+        verify(requestInserter, never()).insert(any());
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<DeploymentRequestQueryEntity> captureLinks() {
+        var captor = org.mockito.ArgumentCaptor.forClass(List.class);
+        verify(linkedQueryRepository).saveAll(captor.capture());
+        return captor.getValue();
+    }
+
+    private SubmitDeploymentRequestCommand linkedCommand(String externalRunId,
+                                                         boolean canViewAllQueries,
+                                                         UUID... queryRequestIds) {
+        return new SubmitDeploymentRequestCommand(pipeline.getId(), "production", ORG, SUBMITTER,
+                false, "2.4.1", "abc123", null, null, externalRunId, Map.of(), null, null, null,
+                "10.0.0.1", null, List.of(queryRequestIds), canViewAllQueries);
+    }
+
+    private QueryRequestSnapshot linkable(QueryType type, QueryStatus status) {
+        return snapshot(UUID.randomUUID(), ORG, SUBMITTER, type, status, PROD_DATASOURCE);
+    }
+
+    private QueryRequestSnapshot snapshot(UUID id, UUID organizationId, UUID submittedBy,
+                                          QueryType type, QueryStatus status, UUID datasourceId) {
+        var snapshot = new QueryRequestSnapshot(id, datasourceId, organizationId, submittedBy,
+                "ALTER TABLE t ADD c INT", type, false, status, null, null, null, true);
+        lenient().when(queryRequestLookupService.findById(id)).thenReturn(Optional.of(snapshot));
+        return snapshot;
+    }
+
+    private static DeploymentRequestQueryEntity link(UUID requestId, UUID queryRequestId,
+                                                     int sequenceOrder) {
+        var link = new DeploymentRequestQueryEntity();
+        link.setId(UUID.randomUUID());
+        link.setDeploymentRequestId(requestId);
+        link.setQueryRequestId(queryRequestId);
+        link.setOrganizationId(ORG);
+        link.setSequenceOrder(sequenceOrder);
+        return link;
     }
 }

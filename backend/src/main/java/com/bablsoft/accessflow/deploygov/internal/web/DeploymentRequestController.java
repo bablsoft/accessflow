@@ -62,13 +62,19 @@ class DeploymentRequestController {
             + "existing request is returned and nothing was created")
     @ApiResponse(responseCode = "400", description = "Validation error")
     @ApiResponse(responseCode = "403", description = "Caller holds no trigger permission on the pipeline")
-    @ApiResponse(responseCode = "404", description = "Pipeline or environment not found")
+    @ApiResponse(responseCode = "404", description = "Pipeline, environment or a linked query "
+            + "request not found (or not visible to the caller)")
+    @ApiResponse(responseCode = "409", description = "A replay of the same CI run named a "
+            + "different set of linked query requests")
+    @ApiResponse(responseCode = "422", description = "A linked query request cannot be shipped "
+            + "by this deployment (type, status or datasource)")
     ResponseEntity<DeploymentRequestResponse> submit(
             @Valid @RequestBody SubmitDeploymentRequestRequest body,
             Authentication authentication, RequestAuditContext auditContext) {
         var caller = claims(authentication);
         var result = requestService.submit(body.toCommand(caller.organizationId(), caller.userId(),
-                isAdmin(caller), auditContext.ipAddress(), onBehalfOfPrincipalService.current().orElse(null)));
+                isAdmin(caller), auditContext.ipAddress(), onBehalfOfPrincipalService.current().orElse(null),
+                canViewAllQueries(caller)));
         return ResponseEntity.status(result.replay() ? HttpStatus.OK : HttpStatus.ACCEPTED)
                 .body(DeploymentRequestResponse.from(result.request()));
     }
@@ -152,6 +158,11 @@ class DeploymentRequestController {
     private static DeploymentReviewService.ReviewerContext reviewer(JwtClaims caller) {
         return new DeploymentReviewService.ReviewerContext(caller.userId(), caller.organizationId(),
                 caller.roleName(), caller.permissions());
+    }
+
+    /** The query-list visibility rule (#1031): own queries, or every query for a reviewer/admin. */
+    private static boolean canViewAllQueries(JwtClaims caller) {
+        return caller.has(Permission.QUERY_REVIEW) || caller.has(Permission.QUERY_ADMIN);
     }
 
     private static boolean isAdmin(JwtClaims caller) {

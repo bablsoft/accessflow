@@ -3225,8 +3225,9 @@ a second request.
 
 The governed query requests a deployment request ships (V210, #1030, epic #1029): one row per
 linked query, in the order the trigger listed them. Written once at trigger time and never updated,
-so there is no optimistic-lock column. Nothing writes or reads the table yet — #1030 lands the
-storage only.
+so there is no optimistic-lock column. The trigger writes it (#1031) after validating every id
+against the caller, the organization, the environment's bound datasource, the query type and its
+status; the detail read joins it to the live query.
 
 | Column | Type | Notes |
 |--------|------|-------|
@@ -3234,7 +3235,7 @@ storage only.
 | `deployment_request_id` | UUID NOT NULL, FK → `deployment_requests` `ON DELETE CASCADE` | |
 | `query_request_id` | UUID NOT NULL | Bare UUID, no FK (the V149 cross-module convention) — the link survives the deletion of the query it names. |
 | `organization_id` | UUID NOT NULL | Bare UUID. |
-| `sequence_order` | INTEGER NOT NULL | Position in the trigger's list. |
+| `sequence_order` | INTEGER NOT NULL | 0-based position in the trigger's `queryRequestIds`. |
 | `created_at` | TIMESTAMPTZ NOT NULL DEFAULT `CURRENT_TIMESTAMP` | |
 
 Constraints: `uq_deployment_request_queries_pair` `UNIQUE (deployment_request_id,
