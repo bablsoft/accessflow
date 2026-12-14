@@ -10,6 +10,7 @@ import com.bablsoft.accessflow.core.api.QueryRequestStateService;
 import com.bablsoft.accessflow.core.api.QueryStatus;
 import com.bablsoft.accessflow.core.api.QueryType;
 import com.bablsoft.accessflow.core.api.RecordApprovalCommand;
+import com.bablsoft.accessflow.core.api.RecordExecutionCommand;
 import com.bablsoft.accessflow.core.api.SslMode;
 import com.bablsoft.accessflow.core.api.UserRoleType;
 import com.bablsoft.accessflow.core.internal.persistence.entity.DatasourceEntity;
@@ -30,6 +31,9 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.context.ImportTestcontainers;
 import org.springframework.jdbc.core.JdbcTemplate;
 
+import java.time.Instant;
+import java.util.HexFormat;
+import java.util.Random;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -52,6 +56,8 @@ class DefaultQueryRequestStateServicePostgresIntegrationTest {
     private UUID queryRequestId;
     private UUID reviewerId;
     private UUID organizationId;
+    private UserEntity submitter;
+    private DatasourceEntity datasource;
 
     @BeforeEach
     void setUp() {
@@ -63,7 +69,7 @@ class DefaultQueryRequestStateServicePostgresIntegrationTest {
         organizationRepository.save(organization);
         organizationId = organization.getId();
 
-        var submitter = new UserEntity();
+        submitter = new UserEntity();
         submitter.setId(UUID.randomUUID());
         submitter.setEmail("submitter-" + UUID.randomUUID() + "@example.com");
         submitter.setDisplayName("Submitter");
@@ -87,6 +93,7 @@ class DefaultQueryRequestStateServicePostgresIntegrationTest {
         reviewerId = reviewer.getId();
 
         var ds = new DatasourceEntity();
+        datasource = ds;
         ds.setId(UUID.randomUUID());
         ds.setOrganization(organization);
         ds.setName("DS-" + UUID.randomUUID());
@@ -256,5 +263,94 @@ class DefaultQueryRequestStateServicePostgresIntegrationTest {
 
         var loaded = queryRequestRepository.findById(queryRequestId).orElseThrow();
         assertThat(loaded.getStatus()).isEqualTo(QueryStatus.PENDING_REVIEW);
+    }
+
+    // #1382: the diff-lookup index held the full canonical SQL in a btree (2704-byte rows), so a
+    // long statement's EXECUTED write failed after it had run. V209 indexes canonical_sql_hash.
+    @Test
+    void recordExecutionOutcomeStoresALongCanonicalSql() {
+        markApproved(queryRequestId);
+        var canonical = incompressibleText(5000);
+
+        stateService.recordExecutionOutcome(executed(queryRequestId, canonical));
+
+        var loaded = queryRequestRepository.findById(queryRequestId).orElseThrow();
+        assertThat(loaded.getStatus()).isEqualTo(QueryStatus.EXECUTED);
+        assertThat(loaded.getCanonicalSql()).isEqualTo(canonical);
+    }
+
+    // The Java hash must equal V209's backfill expression, or backfilled rows never link.
+    @Test
+    void canonicalSqlHashMatchesTheMigrationBackfillExpression() {
+        markApproved(queryRequestId);
+        var canonical = "SELECT * FROM \u00fcbersicht WHERE note = '\u65e5\u672c'";
+
+        stateService.recordExecutionOutcome(executed(queryRequestId, canonical));
+
+        var hashes = jdbcTemplate.queryForMap("""
+                SELECT canonical_sql_hash AS stored,
+                       encode(sha256(convert_to(canonical_sql, 'UTF8')), 'hex') AS backfill
+                  FROM query_requests WHERE id = ?
+                """, queryRequestId);
+        assertThat(hashes.get("stored")).isNotNull().isEqualTo(hashes.get("backfill"));
+    }
+
+    @Test
+    void findPreviousRunIdLinksALongCanonicalSql() {
+        var canonical = incompressibleText(5000);
+        markApproved(queryRequestId);
+        stateService.recordExecutionOutcome(executed(queryRequestId, canonical));
+        var secondRunId = newQuery(QueryStatus.APPROVED);
+
+        var previous = lookupService.findPreviousRunId(submitter.getId(), datasource.getId(),
+                canonical, secondRunId);
+
+        assertThat(previous).contains(queryRequestId);
+        assertThat(lookupService.findPreviousRunId(submitter.getId(), datasource.getId(),
+                canonical.substring(1), secondRunId)).isEmpty();
+    }
+
+    // A row whose hash matches but whose text differs (a forged collision) must never link.
+    @Test
+    void findPreviousRunIdIgnoresAHashMatchWithDifferentText() {
+        markApproved(queryRequestId);
+        stateService.recordExecutionOutcome(executed(queryRequestId, "SELECT 2"));
+        jdbcTemplate.update("UPDATE query_requests SET canonical_sql_hash = ? WHERE id = ?",
+                CanonicalSqlHash.of("SELECT 1"), queryRequestId);
+        var secondRunId = newQuery(QueryStatus.APPROVED);
+
+        assertThat(lookupService.findPreviousRunId(submitter.getId(), datasource.getId(),
+                "SELECT 1", secondRunId)).isEmpty();
+    }
+
+    private void markApproved(UUID id) {
+        var query = queryRequestRepository.findById(id).orElseThrow();
+        query.setStatus(QueryStatus.APPROVED);
+        queryRequestRepository.save(query);
+    }
+
+    private UUID newQuery(QueryStatus status) {
+        var query = new QueryRequestEntity();
+        query.setId(UUID.randomUUID());
+        query.setDatasource(datasource);
+        query.setSubmittedBy(submitter);
+        query.setSqlText("SELECT 1");
+        query.setQueryType(QueryType.SELECT);
+        query.setStatus(status);
+        queryRequestRepository.save(query);
+        return query.getId();
+    }
+
+    private static RecordExecutionCommand executed(UUID id, String canonicalSql) {
+        var now = Instant.now();
+        return new RecordExecutionCommand(id, QueryStatus.EXECUTED, 1L, 5, null, now, now,
+                canonicalSql, null);
+    }
+
+    // Random hex barely compresses, so the index sees close to the full length.
+    private static String incompressibleText(int length) {
+        var bytes = new byte[(length + 1) / 2];
+        new Random(1382).nextBytes(bytes);
+        return HexFormat.of().withUpperCase().formatHex(bytes).substring(0, length);
     }
 }

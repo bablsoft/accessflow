@@ -308,6 +308,8 @@ class DefaultQueryRequestStateServiceTest {
         assertThat(query.getExecutionStartedAt()).isEqualTo(startedAt);
         assertThat(query.getExecutionCompletedAt()).isEqualTo(completedAt);
         assertThat(query.getCanonicalSql()).isEqualTo("SELECT 1");
+        assertThat(query.getCanonicalSqlHash()).isEqualTo(
+                "e004ebd5b5532a4b85984a62f8ad48a81aa3460c1ca07701f386135d72cdecf5");
         assertThat(query.getPreviousRunId()).isEqualTo(priorRun);
         verify(queryRequestRepository).save(query);
     }
@@ -325,6 +327,7 @@ class DefaultQueryRequestStateServiceTest {
         assertThat(query.getRowsAffected()).isNull();
         assertThat(query.getErrorMessage()).isEqualTo("connection refused");
         assertThat(query.getCanonicalSql()).isNull();
+        assertThat(query.getCanonicalSqlHash()).isNull();
         assertThat(query.getPreviousRunId()).isNull();
     }
 

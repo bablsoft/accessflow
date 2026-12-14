@@ -687,7 +687,9 @@ class DefaultQueryRequestLookupServiceTest {
         var excludeId = UUID.randomUUID();
         var match = UUID.randomUUID();
         when(queryRequestRepository.findPreviousExecutedRunIds(eq(QueryStatus.EXECUTED),
-                eq(submitterId), eq(datasourceId), eq("SELECT 1"), eq(excludeId), any()))
+                eq(submitterId), eq(datasourceId),
+                eq("e004ebd5b5532a4b85984a62f8ad48a81aa3460c1ca07701f386135d72cdecf5"),
+                eq("SELECT 1"), eq(excludeId), any()))
                 .thenReturn(List.of(match));
 
         var result = service.findPreviousRunId(submitterId, datasourceId, "SELECT 1", excludeId);
@@ -697,7 +699,8 @@ class DefaultQueryRequestLookupServiceTest {
 
     @Test
     void findPreviousRunIdReturnsEmptyWhenRepositoryFindsNothing() {
-        when(queryRequestRepository.findPreviousExecutedRunIds(any(), any(), any(), any(), any(), any()))
+        when(queryRequestRepository.findPreviousExecutedRunIds(any(), any(), any(), any(), any(), any(),
+                any()))
                 .thenReturn(List.of());
 
         assertThat(service.findPreviousRunId(UUID.randomUUID(), UUID.randomUUID(), "SELECT 1",
