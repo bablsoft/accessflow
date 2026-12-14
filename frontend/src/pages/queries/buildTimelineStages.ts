@@ -1,6 +1,7 @@
 import type { TimelineApprover, TimelineStage } from '@/components/review/ApprovalTimeline';
 import type { QueryDetail } from '@/types/api';
 import { fmtDate, fmtNum } from '@/utils/dateFormat';
+import { riskLevelLabel } from '@/utils/enumLabels';
 import {
   decidedApprover,
   decisionWho,
@@ -19,7 +20,7 @@ export function buildTimelineStages(
 ): TimelineStage[] {
   const out: TimelineStage[] = [
     {
-      label: 'Submitted',
+      label: t('queries.detail.timeline_submitted_label'),
       who: userDisplay(query.submitted_by.display_name, query.submitted_by.email),
       time: query.created_at,
       done: true,
@@ -39,10 +40,12 @@ export function buildTimelineStages(
     });
   } else {
     out.push({
-      label: aiFailed ? 'AI analysis failed' : 'AI analysis',
+      label: aiFailed
+        ? t('queries.detail.timeline_ai_failed_label')
+        : t('queries.detail.timeline_ai_label'),
       who: query.ai_analysis
         ? `${query.ai_analysis.ai_provider.toLowerCase()} / ${query.ai_analysis.ai_model}`
-        : 'pending',
+        : t('queries.detail.timeline_ai_pending_who'),
       time: query.ai_analysis ? query.created_at : null,
       done:
         !aiFailed &&
@@ -52,10 +55,13 @@ export function buildTimelineStages(
       active: query.status === 'PENDING_AI',
       failed: aiFailed,
       detail: aiFailed
-        ? query.ai_analysis?.error_message ?? 'failed'
+        ? query.ai_analysis?.error_message ?? t('queries.detail.timeline_ai_failed_detail')
         : query.ai_analysis
-        ? `${query.ai_analysis.risk_level} · score ${query.ai_analysis.risk_score}`
-        : 'analyzing…',
+        ? t('queries.detail.timeline_ai_risk', {
+            level: riskLevelLabel(t, query.ai_analysis.risk_level),
+            score: query.ai_analysis.risk_score,
+          })
+        : t('queries.detail.timeline_ai_analyzing'),
       riskLevel: aiFailed ? null : query.ai_analysis?.risk_level ?? null,
     });
   }
@@ -150,18 +156,24 @@ export function buildTimelineStages(
     out.push({
       label:
         query.status === 'FAILED'
-          ? 'Execution failed'
+          ? t('queries.detail.timeline_execution_failed_label')
           : query.status === 'CANCELLED'
-          ? 'Cancelled'
-          : 'Execute',
-      who: query.status === 'EXECUTED' ? `proxy → ${query.datasource.name}` : '—',
+          ? t('queries.detail.timeline_cancelled_label')
+          : t('queries.detail.timeline_execute_label'),
+      who:
+        query.status === 'EXECUTED'
+          ? t('queries.detail.timeline_execute_who', { datasource: query.datasource.name })
+          : '—',
       time: query.status === 'EXECUTED' ? query.updated_at : null,
       done: query.status === 'EXECUTED',
       failed: query.status === 'FAILED',
       cancelled: query.status === 'CANCELLED',
       detail:
         query.status === 'EXECUTED' && query.duration_ms != null
-          ? `${fmtNum(query.rows_affected)} rows · ${query.duration_ms}ms`
+          ? t('queries.detail.timeline_execute_detail', {
+              rows: fmtNum(query.rows_affected),
+              duration: query.duration_ms,
+            })
           : query.status === 'FAILED'
           ? query.error_message ?? null
           : null,

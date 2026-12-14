@@ -2,6 +2,7 @@ import type { TFunction } from 'i18next';
 import { describe, expect, it } from 'vitest';
 import { buildTimelineStages } from './buildTimelineStages';
 import type {
+  AiAnalysisDetail,
   QueryDetail,
   QueryStatus,
   ReviewDecisionDetail,
@@ -156,7 +157,7 @@ describe('buildTimelineStages — Scheduled run stage', () => {
     const labels = stages.map((s) => s.label);
     const reviewIdx = labels.indexOf('queries.detail.timeline_review_label');
     const scheduledIdx = labels.indexOf('queries.detail.timeline_scheduled_label');
-    const executeIdx = labels.indexOf('Execute');
+    const executeIdx = labels.indexOf('queries.detail.timeline_execute_label');
     expect(scheduledIdx).toBeGreaterThan(-1);
     expect(scheduledIdx).toBeGreaterThan(reviewIdx);
     expect(scheduledIdx).toBeLessThan(executeIdx);
@@ -237,7 +238,7 @@ describe('buildTimelineStages — execution failure detail (AF-408)', () => {
         'ERROR: invalid input value for enum query_status: "PENDING"',
     });
     const stages = buildTimelineStages(q, false, t);
-    const exec = stages.find((s) => s.label === 'Execution failed');
+    const exec = stages.find((s) => s.label === 'queries.detail.timeline_execution_failed_label');
     expect(exec).toBeDefined();
     expect(exec!.failed).toBe(true);
     expect(exec!.detail).toBe(
@@ -248,7 +249,7 @@ describe('buildTimelineStages — execution failure detail (AF-408)', () => {
   it('leaves the Execution failed stage detail null when no error_message', () => {
     const q = makeQuery({ status: 'FAILED', error_message: null });
     const stages = buildTimelineStages(q, false, t);
-    const exec = stages.find((s) => s.label === 'Execution failed');
+    const exec = stages.find((s) => s.label === 'queries.detail.timeline_execution_failed_label');
     expect(exec!.detail).toBeNull();
   });
 });
@@ -265,9 +266,10 @@ describe('buildTimelineStages — AI skipped path', () => {
   it('renders the regular AI stage when aiSkipped=false and ai_analysis is null', () => {
     const q = makeQuery({ status: 'PENDING_AI' });
     const stages = buildTimelineStages(q, false, t);
-    const ai = stages.find((s) => s.label === 'AI analysis');
+    const ai = stages.find((s) => s.label === 'queries.detail.timeline_ai_label');
     expect(ai).toBeDefined();
-    expect(ai!.who).toBe('pending');
+    expect(ai!.who).toBe('queries.detail.timeline_ai_pending_who');
+    expect(ai!.detail).toBe('queries.detail.timeline_ai_analyzing');
     expect(ai!.active).toBe(true);
   });
 });
@@ -280,10 +282,10 @@ describe('buildTimelineStages — execute stage', () => {
       rows_affected: 7,
     });
     const stages = buildTimelineStages(q, false, t);
-    const exec = stages.find((s) => s.label === 'Execute');
+    const exec = stages.find((s) => s.label === 'queries.detail.timeline_execute_label');
     expect(exec!.done).toBe(true);
-    expect(exec!.detail).toContain('rows');
-    expect(exec!.detail).toContain('42ms');
+    expect(exec!.who).toBe('queries.detail.timeline_execute_who:datasource=Prod PG');
+    expect(exec!.detail).toBe('queries.detail.timeline_execute_detail:rows=7,duration=42');
   });
 });
 
@@ -300,7 +302,7 @@ describe('buildTimelineStages — recurring series stage (#627)', () => {
       recurrence_next_run_at: '2026-08-11T18:00:00Z',
     });
     const stages = buildTimelineStages(q, false, t);
-    expect(stages.find((s) => s.label === 'Execute')).toBeUndefined();
+    expect(stages.find((s) => s.label === 'queries.detail.timeline_execute_label')).toBeUndefined();
     const recurring = stages.find(
       (s) => s.label === 'queries.detail.timeline_recurring_label',
     );
@@ -602,5 +604,77 @@ describe('buildTimelineStages — incremental approvals while in review (#1312)'
         }),
       ).who,
     ).toBe('queries.detail.timeline_approvals_progress:granted=0,required=2');
+  });
+});
+
+describe('buildTimelineStages — every label is a locale key (#1369)', () => {
+  const analysis = (overrides: Partial<AiAnalysisDetail>): AiAnalysisDetail => ({
+    id: 'ai-1',
+    risk_level: 'LOW',
+    risk_score: 0,
+    summary: '',
+    issues: [],
+    optimizations: [],
+    missing_indexes_detected: false,
+    affects_row_estimate: null,
+    ai_provider: 'OPENAI',
+    ai_model: 'gpt-4o',
+    prompt_tokens: 0,
+    completion_tokens: 0,
+    failed: false,
+    error_message: null,
+    ...overrides,
+  });
+
+  it('labels the first stage through the submitted key', () => {
+    const stages = buildTimelineStages(makeQuery({ status: 'PENDING_AI' }), false, t);
+    expect(stages[0]!.label).toBe('queries.detail.timeline_submitted_label');
+  });
+
+  it('renders the risk line from the translated risk level and the score', () => {
+    const q = makeQuery({
+      status: 'PENDING_REVIEW',
+      ai_analysis: analysis({
+        ai_provider: 'ANTHROPIC',
+        ai_model: 'claude',
+        risk_level: 'HIGH',
+        risk_score: 72,
+      }),
+    });
+    const ai = buildTimelineStages(q, false, t).find(
+      (s) => s.label === 'queries.detail.timeline_ai_label',
+    );
+    expect(ai!.who).toBe('anthropic / claude');
+    expect(ai!.detail).toBe(
+      'queries.detail.timeline_ai_risk:level=enums.risk_level.HIGH,score=72',
+    );
+    expect(ai!.riskLevel).toBe('HIGH');
+  });
+
+  it('labels a failed analysis and falls back to the failed key without an error message', () => {
+    const failed = (errorMessage: string | null) =>
+      makeQuery({
+        status: 'PENDING_REVIEW',
+        ai_analysis: analysis({ failed: true, error_message: errorMessage }),
+      });
+    const withoutMessage = buildTimelineStages(failed(null), false, t).find(
+      (s) => s.label === 'queries.detail.timeline_ai_failed_label',
+    );
+    expect(withoutMessage!.failed).toBe(true);
+    expect(withoutMessage!.detail).toBe('queries.detail.timeline_ai_failed_detail');
+    expect(withoutMessage!.riskLevel).toBeNull();
+
+    const withMessage = buildTimelineStages(failed('provider unavailable'), false, t).find(
+      (s) => s.label === 'queries.detail.timeline_ai_failed_label',
+    );
+    expect(withMessage!.detail).toBe('provider unavailable');
+  });
+
+  it('labels the last stage Cancelled on a cancelled query', () => {
+    const stages = buildTimelineStages(makeQuery({ status: 'CANCELLED' }), false, t);
+    const last = stages[stages.length - 1]!;
+    expect(last.label).toBe('queries.detail.timeline_cancelled_label');
+    expect(last.cancelled).toBe(true);
+    expect(last.who).toBe('—');
   });
 });
