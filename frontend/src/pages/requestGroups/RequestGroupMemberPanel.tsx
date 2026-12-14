@@ -8,7 +8,7 @@ import { RiskPill } from '@/components/common/RiskPill';
 import { RequestGroupItemStatusPill } from '@/components/common/RequestGroupItemStatusPill';
 import { IssueCard } from '@/components/editor/IssueCard';
 import { OptimizationCard } from '@/components/editor/OptimizationCard';
-import { targetKindLabel } from '@/utils/enumLabels';
+import { aiProviderLabel, targetKindLabel } from '@/utils/enumLabels';
 import type { RequestGroupItem } from '@/types/api';
 
 export function RequestGroupMemberPanel({ item }: { item: RequestGroupItem }) {
@@ -89,7 +89,7 @@ export function RequestGroupMemberPanel({ item }: { item: RequestGroupItem }) {
                     <RiskPill level={analysis.risk_level} score={analysis.risk_score} failed={aiFailed} />
                     {!aiFailed && (
                       <span className="mono muted u-ml-auto u-text-2xs">
-                        {analysis.ai_provider.toLowerCase()} · {analysis.ai_model}
+                        {aiProviderLabel(t, analysis.ai_provider)} · {analysis.ai_model}
                       </span>
                     )}
                   </>

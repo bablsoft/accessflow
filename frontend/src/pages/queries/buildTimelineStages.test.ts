@@ -644,7 +644,7 @@ describe('buildTimelineStages — every label is a locale key (#1369)', () => {
     const ai = buildTimelineStages(q, false, t).find(
       (s) => s.label === 'queries.detail.timeline_ai_label',
     );
-    expect(ai!.who).toBe('anthropic / claude');
+    expect(ai!.who).toBe('enums.ai_provider.ANTHROPIC / claude');
     expect(ai!.detail).toBe(
       'queries.detail.timeline_ai_risk:level=enums.risk_level.HIGH,score=72',
     );

@@ -1436,7 +1436,7 @@ export interface AiAnalysisDetail {
   optimizations: OptimizationSuggestion[];
   missing_indexes_detected: boolean;
   affects_row_estimate: number | null;
-  ai_provider: string;
+  ai_provider: AiProvider;
   ai_model: string;
   prompt_tokens: number;
   completion_tokens: number;

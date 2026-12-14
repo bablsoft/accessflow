@@ -1,7 +1,7 @@
 import type { TimelineApprover, TimelineStage } from '@/components/review/ApprovalTimeline';
 import type { QueryDetail } from '@/types/api';
 import { fmtDate, fmtNum } from '@/utils/dateFormat';
-import { riskLevelLabel } from '@/utils/enumLabels';
+import { aiProviderLabel, riskLevelLabel } from '@/utils/enumLabels';
 import {
   decidedApprover,
   decisionWho,
@@ -44,7 +44,7 @@ export function buildTimelineStages(
         ? t('queries.detail.timeline_ai_failed_label')
         : t('queries.detail.timeline_ai_label'),
       who: query.ai_analysis
-        ? `${query.ai_analysis.ai_provider.toLowerCase()} / ${query.ai_analysis.ai_model}`
+        ? `${aiProviderLabel(t, query.ai_analysis.ai_provider)} / ${query.ai_analysis.ai_model}`
         : t('queries.detail.timeline_ai_pending_who'),
       time: query.ai_analysis ? query.created_at : null,
       done:

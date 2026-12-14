@@ -42,6 +42,7 @@ import { QueryResultsTable } from '@/components/queries/QueryResultsTable';
 import { useAuthStore } from '@/store/authStore';
 import { useQueryWatch } from '@/hooks/useQueryWatch';
 import {
+  aiProviderLabel,
   bytesScannedCapOutcomeLabel,
   bytesScannedCapSourceLabel,
   channelTypeLabel,
@@ -692,7 +693,7 @@ export function QueryDetailPage() {
                   />
                   {!aiFailed && (
                     <span className="mono muted u-ml-auto u-text-2xs">
-                      {query.ai_analysis.ai_provider.toLowerCase()} · {query.ai_analysis.ai_model}
+                      {aiProviderLabel(t, query.ai_analysis.ai_provider)} · {query.ai_analysis.ai_model}
                     </span>
                   )}
                 </>
