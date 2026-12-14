@@ -14,7 +14,8 @@ import java.util.UUID;
 /**
  * Detail view of a governed deployment request. The {@code ai*} fields are null until the analysis
  * completes, and stay null when the pipeline has AI analysis disabled. {@code decisions} is empty
- * until the review flow (#692) records any.
+ * until the review flow (#692) records any. {@code linkedQueries} (#1030) is empty until
+ * the trigger populates it (#1031).
  */
 public record DeploymentRequestView(
         UUID id,
@@ -60,7 +61,37 @@ public record DeploymentRequestView(
         /** The config snapshot the window was opened with (#1027); null when never verified. */
         DeploymentVerificationSnapshotView verificationSnapshot,
         /** Approval progress (#1361); only on the detail read of a request in review, else null. */
-        DeploymentReviewProgressView reviewProgress) {
+        DeploymentReviewProgressView reviewProgress,
+        /** The governed queries this deployment ships (#1030), in trigger order; never null. */
+        List<DeploymentLinkedQueryView> linkedQueries) {
+
+    /** Backward-compatible constructor without the #1030 linked queries. */
+    public DeploymentRequestView(UUID id, UUID pipelineId, String pipelineName, PipelineProvider provider,
+                                 UUID environmentId, String environmentName, UUID submittedBy,
+                                 String submittedByEmail, String version, String commitSha,
+                                 String artifactRef, String runUrl, String externalRunId,
+                                 Map<String, Object> metadata, QueryStatus status,
+                                 SubmissionReason submissionReason, String justification,
+                                 UUID aiAnalysisId, RiskLevel aiRiskLevel, Integer aiRiskScore,
+                                 String aiSummary, int requiredApprovals, Instant scheduledFor,
+                                 DeploymentOutcome outcome, Instant outcomeReportedAt,
+                                 String outcomeDetail, Instant createdAt,
+                                 List<DeploymentReviewDecisionView> decisions, UUID onBehalfOfUserId,
+                                 String onBehalfOfEmail, boolean changeTicketRequired,
+                                 DeploymentTicketView changeTicket,
+                                 VerificationStatus verificationStatus,
+                                 Instant verificationStartedAt, Instant verificationFinishedAt,
+                                 String verificationDetail,
+                                 DeploymentVerificationSnapshotView verificationSnapshot,
+                                 DeploymentReviewProgressView reviewProgress) {
+        this(id, pipelineId, pipelineName, provider, environmentId, environmentName, submittedBy,
+                submittedByEmail, version, commitSha, artifactRef, runUrl, externalRunId, metadata,
+                status, submissionReason, justification, aiAnalysisId, aiRiskLevel, aiRiskScore,
+                aiSummary, requiredApprovals, scheduledFor, outcome, outcomeReportedAt, outcomeDetail,
+                createdAt, decisions, onBehalfOfUserId, onBehalfOfEmail, changeTicketRequired,
+                changeTicket, verificationStatus, verificationStartedAt, verificationFinishedAt,
+                verificationDetail, verificationSnapshot, reviewProgress, List.of());
+    }
 
     /** Backward-compatible constructor without the #1361 review progress. */
     public DeploymentRequestView(UUID id, UUID pipelineId, String pipelineName, PipelineProvider provider,
@@ -141,6 +172,7 @@ public record DeploymentRequestView(
                 ? Map.of()
                 : Collections.unmodifiableMap(new LinkedHashMap<>(metadata));
         decisions = decisions == null ? List.of() : List.copyOf(decisions);
+        linkedQueries = linkedQueries == null ? List.of() : List.copyOf(linkedQueries);
         verificationStatus = verificationStatus == null ? VerificationStatus.PENDING : verificationStatus;
     }
 }

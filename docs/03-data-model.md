@@ -3059,7 +3059,8 @@ the `deploygov` module: gate CI/CD deployments behind AccessFlow approval workfl
 and — from **V154** (#693) — `deployment_rollback_review_status` (`PENDING_REVIEW`/`REVIEWED`).
 The shared `query_status` / `submission_reason` / `decision` / `api_routing_action` types are reused
 verbatim, exactly as the apigov tables do. Cross-module references (`organization_id`,
-`review_plan_id`, `ai_config_id`, `submitted_by`, `user_id`, `created_by`) are bare UUIDs (no FK);
+`review_plan_id`, `ai_config_id`, `submitted_by`, `user_id`, `created_by`, `query_request_id`) are
+bare UUIDs (no FK);
 the group-permission table keeps the real FKs of its V111 template. **V151** seeds the
 `DEPLOYMENT_PIPELINE_MANAGE` (ADMIN) and `DEPLOYMENT_REVIEW` (ADMIN + REVIEWER) permissions.
 **V156** (#741) adds free-form environment `tags` and the `deployment_environment_versions`
@@ -3068,7 +3069,8 @@ math's time axis. **V177** (#877, epic #870) adds `deployment_environments.datas
 makes `sort_order` a real, unique promotion ladder. **V207** (#1023, epic #1022) adds the
 post-deployment verification storage: `deployment_environments.verification`, the
 `deployment_requests.verification_*` columns, the `deployment_verifications` samples table and the
-`verification_status` / `verification_check_kind` enums.
+`verification_status` / `verification_check_kind` enums. **V210** (#1030, epic #1029) adds the
+`deployment_request_queries` link table.
 
 The feature narrative — lifecycle, gate contract, freeze-window semantics, CI wrappers — is
 [18-deployment-governance.md](18-deployment-governance.md).
@@ -3218,6 +3220,32 @@ verification_status = 'RUNNING'` (V207) backing the verification sampling scan, 
 unique** `uq_deployment_requests_trigger_idem` on `(pipeline_id, environment_id, version,
 external_run_id) WHERE external_run_id IS NOT NULL` — a CI job retrying the same run never creates
 a second request.
+
+### deployment_request_queries
+
+The governed query requests a deployment request ships (V210, #1030, epic #1029): one row per
+linked query, in the order the trigger listed them. Written once at trigger time and never updated,
+so there is no optimistic-lock column. Nothing writes or reads the table yet — #1030 lands the
+storage only.
+
+| Column | Type | Notes |
+|--------|------|-------|
+| `id` | UUID PK | |
+| `deployment_request_id` | UUID NOT NULL, FK → `deployment_requests` `ON DELETE CASCADE` | |
+| `query_request_id` | UUID NOT NULL | Bare UUID, no FK (the V149 cross-module convention) — the link survives the deletion of the query it names. |
+| `organization_id` | UUID NOT NULL | Bare UUID. |
+| `sequence_order` | INTEGER NOT NULL | Position in the trigger's list. |
+| `created_at` | TIMESTAMPTZ NOT NULL DEFAULT `CURRENT_TIMESTAMP` | |
+
+Constraints: `uq_deployment_request_queries_pair` `UNIQUE (deployment_request_id,
+query_request_id)` — a query is linked to a deployment request at most once — and
+`uq_deployment_request_queries_seq` `UNIQUE (deployment_request_id, sequence_order)`. Index
+`idx_deployment_request_queries_query` on `(query_request_id)` backs the "ships in" lookup from the
+query side; the pair constraint already indexes the deployment side.
+
+**The query's status is never stored here**, and neither is its SQL: readers resolve both live
+through `core.api.QueryRequestLookupService`. A denormalised status would go stale the moment the
+query moved on, and a gate reading it would lie.
 
 ### deployment_verifications
 

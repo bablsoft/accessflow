@@ -62,6 +62,7 @@ com.bablsoft.accessflow.deploygov/
     │                                # DeploymentRoutingPolicyEntity,
     │                                # DeploymentEnvironmentVersionEntity (#741),
     │                                # DeploymentTicketEntity (#990),
+    │                                # DeploymentRequestQueryEntity (#1030),
     │                                # the two grant entities + repos
     │                                # DeploymentMetricsRepositoryImpl (native SQL, #984)
     ├── config/      # DeploygovProperties (accessflow.deploygov.*), DeploygovConfiguration (#985)
@@ -81,6 +82,11 @@ deploygov row survives the deletion of the aggregate it names. The one exception
 `deployment_pipeline_group_permissions`, which keeps the real foreign keys of the V111 group-grant
 template it was cloned from. The `deploygov.api` package imports only JDK + project types, enforced
 by `ApiPackageDependencyTest`.
+
+`deployment_request_queries` (#1030, epic #1029) links a deployment request to the governed query
+requests it ships, by bare `query_request_id`. It is storage only so far: nothing writes it, and
+every response's `linked_queries` is an empty array until a later part of the epic has the trigger populate it. The
+table stores no query status — later parts read it live, so the gate can never act on a stale copy.
 
 Schema and column detail live in
 [03-data-model.md → Deployment governance](03-data-model.md); the endpoint reference is

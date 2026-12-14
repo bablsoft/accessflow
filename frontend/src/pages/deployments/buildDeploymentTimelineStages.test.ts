@@ -58,6 +58,7 @@ function makeRequest(overrides: Partial<DeploymentRequest>): DeploymentRequest {
     outcome_reported_at: null,
     outcome_detail: null,
     verification_status: 'PENDING',
+    linked_queries: [],
     created_at: '2026-08-20T10:00:00Z',
     decisions: [],
     can_review: false,
