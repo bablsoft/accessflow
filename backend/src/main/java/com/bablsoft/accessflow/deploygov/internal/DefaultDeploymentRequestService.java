@@ -488,7 +488,7 @@ public class DefaultDeploymentRequestService implements DeploymentRequestService
                 entity.getVerificationDetail(),
                 readVerificationSnapshot(entity),
                 reviewProgress,
-                // #1030: the link table exists but nothing populates it yet.
+                // #1030: the link table exists; the trigger populates it in #1031.
                 List.of());
     }
 

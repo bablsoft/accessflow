@@ -14,7 +14,8 @@ import java.util.UUID;
 /**
  * Detail view of a governed deployment request. The {@code ai*} fields are null until the analysis
  * completes, and stay null when the pipeline has AI analysis disabled. {@code decisions} is empty
- * until the review flow (#692) records any. {@code linkedQueries} (#1030) is always empty for now.
+ * until the review flow (#692) records any. {@code linkedQueries} (#1030) is empty until
+ * the trigger populates it (#1031).
  */
 public record DeploymentRequestView(
         UUID id,

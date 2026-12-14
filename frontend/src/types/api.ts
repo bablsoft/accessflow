@@ -5734,7 +5734,8 @@ export interface DeploymentLinkedQuery {
   status: QueryStatus;
   query_type: QueryType;
   datasource_id: string;
-  datasource_name: string | null;
+  /** Omitted on the wire when null, so it arrives as `undefined`. */
+  datasource_name?: string | null;
 }
 
 export interface DeploymentRequest {

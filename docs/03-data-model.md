@@ -3058,7 +3058,8 @@ the `deploygov` module: gate CI/CD deployments behind AccessFlow approval workfl
 and — from **V154** (#693) — `deployment_rollback_review_status` (`PENDING_REVIEW`/`REVIEWED`).
 The shared `query_status` / `submission_reason` / `decision` / `api_routing_action` types are reused
 verbatim, exactly as the apigov tables do. Cross-module references (`organization_id`,
-`review_plan_id`, `ai_config_id`, `submitted_by`, `user_id`, `created_by`) are bare UUIDs (no FK);
+`review_plan_id`, `ai_config_id`, `submitted_by`, `user_id`, `created_by`, `query_request_id`) are
+bare UUIDs (no FK);
 the group-permission table keeps the real FKs of its V111 template. **V151** seeds the
 `DEPLOYMENT_PIPELINE_MANAGE` (ADMIN) and `DEPLOYMENT_REVIEW` (ADMIN + REVIEWER) permissions.
 **V156** (#741) adds free-form environment `tags` and the `deployment_environment_versions`
@@ -3067,7 +3068,8 @@ math's time axis. **V177** (#877, epic #870) adds `deployment_environments.datas
 makes `sort_order` a real, unique promotion ladder. **V207** (#1023, epic #1022) adds the
 post-deployment verification storage: `deployment_environments.verification`, the
 `deployment_requests.verification_*` columns, the `deployment_verifications` samples table and the
-`verification_status` / `verification_check_kind` enums.
+`verification_status` / `verification_check_kind` enums. **V209** (#1030, epic #1029) adds the
+`deployment_request_queries` link table.
 
 The feature narrative — lifecycle, gate contract, freeze-window semantics, CI wrappers — is
 [18-deployment-governance.md](18-deployment-governance.md).

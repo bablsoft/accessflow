@@ -85,7 +85,7 @@ by `ApiPackageDependencyTest`.
 
 `deployment_request_queries` (#1030, epic #1029) links a deployment request to the governed query
 requests it ships, by bare `query_request_id`. It is storage only so far: nothing writes it, and
-every response's `linked_queries` is an empty array until the trigger learns to name queries. The
+every response's `linked_queries` is an empty array until a later part of the epic has the trigger populate it. The
 table stores no query status — later parts read it live, so the gate can never act on a stale copy.
 
 Schema and column detail live in

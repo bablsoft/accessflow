@@ -9612,14 +9612,16 @@ exists. Like the flat fields it is on the gate response's `decisions[]` as well.
 ]
 ```
 
-**`linked_queries` (#1030).** Every deployment request response — list, detail and trigger — carries
-`linked_queries`, the governed query requests the deployment ships, in the trigger's order. It is
-**always an empty array** for now, never `null` and never omitted: #1030 adds the field and its
-storage (`deployment_request_queries`), and the trigger starts populating it in a later part of
-epic #1029. Each element will have this shape, with `status`, `query_type` and the datasource read
-live from the query at response time — never from a stored copy:
+**`linked_queries` (#1030).** Every deployment request response — the list, the detail, the
+trigger, `confirm-execution` and `outcome` — carries `linked_queries`, the governed query requests
+the deployment ships, in the trigger's order. It is **always an empty array** for now, never `null`
+and never omitted: #1030 adds the field and its storage (`deployment_request_queries`), and the
+trigger starts populating it in a later part of epic #1029. Each element will have this shape, with
+`status`, `query_type` and the datasource read live from the query at response time — never from a
+stored copy. `datasource_name` is **omitted** when it cannot be resolved (null fields are never sent
+as `null`):
 
-```jsonc
+```json
 "linked_queries": [
   {
     "query_request_id": "…",
