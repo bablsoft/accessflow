@@ -456,13 +456,12 @@ class DefaultQueryLifecycleService implements QueryLifecycleService {
                     effectiveSql = update.effectiveSql();
                 }
             }
-            var canonicalSql = sqlCanonicalizer.canonicalize(query.sqlText());
-            var previousRunId = queryRequestLookupService.findPreviousRunId(
-                    query.submittedByUserId(), query.datasourceId(),
-                    canonicalSql, query.id()).orElse(null);
-            queryRequestStateService.recordExecutionOutcome(new RecordExecutionCommand(
-                    query.id(), QueryStatus.EXECUTED, rowsAffected, durationMs, null,
-                    startedAt, completedAt, canonicalSql, previousRunId));
+            try {
+                recordExecuted(query, rowsAffected, durationMs, startedAt, completedAt,
+                        resolveRunLink(query));
+            } catch (RuntimeException ex) {
+                throw new OutcomeNotRecordedException(ex);
+            }
             var successMetadata = new HashMap<String, Object>();
             successMetadata.put("rows_affected", rowsAffected);
             successMetadata.put("duration_ms", durationMs);
@@ -522,8 +521,27 @@ class DefaultQueryLifecycleService implements QueryLifecycleService {
                 throw ex;
             }
             return recordFailure(query, actorUserId, trigger, startedAt, ex);
+        } catch (OutcomeNotRecordedException ex) {
+            // #1382: the target already ran the statement. FAILED keeps the query terminal so it
+            // is never run again, and says the statement executed. A sibling catch, so a failure
+            // of this write propagates instead of being recorded again as a plain FAILED.
+            log.error("Query {} executed on the target, but recording its outcome failed",
+                    query.id(), ex.getCause());
+            return recordFailure(query, actorUserId, trigger, startedAt, ex.getCause(), true);
         } catch (RuntimeException ex) {
             return recordFailure(query, actorUserId, trigger, startedAt, ex);
+        }
+    }
+
+    /** #1382: carries a failed EXECUTED write past {@code executeClaimed}'s generic catch. */
+    private static final class OutcomeNotRecordedException extends RuntimeException {
+        OutcomeNotRecordedException(RuntimeException cause) {
+            super(cause);
+        }
+
+        @Override
+        public synchronized RuntimeException getCause() {
+            return (RuntimeException) super.getCause();
         }
     }
 
@@ -575,6 +593,47 @@ class DefaultQueryLifecycleService implements QueryLifecycleService {
         recordAudit(AuditAction.QUERY_BYTES_SCANNED_CAP_ENFORCED, query.id(), null,
                 query.organizationId(), metadata);
         throw new BytesScannedCapExceededException(message, cap, estimated, check.outcome());
+    }
+
+    /** #1382: linking is best-effort; a failed lookup only costs the repeated-run diff. */
+    private RunLink resolveRunLink(QueryRequestSnapshot query) {
+        try {
+            var canonicalSql = sqlCanonicalizer.canonicalize(query.sqlText());
+            var previousRunId = queryRequestLookupService.findPreviousRunId(
+                    query.submittedByUserId(), query.datasourceId(),
+                    canonicalSql, query.id()).orElse(null);
+            return new RunLink(canonicalSql, previousRunId);
+        } catch (RuntimeException ex) {
+            log.warn("Repeated-run lookup failed for query {}; recording it unlinked",
+                    query.id(), ex);
+            return RunLink.NONE;
+        }
+    }
+
+    /**
+     * #1382: the statement has already run, so this outcome must never become FAILED. A write that
+     * fails while carrying the run link is retried once without it.
+     */
+    private void recordExecuted(QueryRequestSnapshot query, Long rowsAffected, int durationMs,
+                                Instant startedAt, Instant completedAt, RunLink link) {
+        try {
+            queryRequestStateService.recordExecutionOutcome(new RecordExecutionCommand(
+                    query.id(), QueryStatus.EXECUTED, rowsAffected, durationMs, null,
+                    startedAt, completedAt, link.canonicalSql(), link.previousRunId()));
+        } catch (RuntimeException ex) {
+            if (link.equals(RunLink.NONE)) {
+                throw ex;
+            }
+            log.warn("Recording EXECUTED with its run link failed for query {}; retrying unlinked",
+                    query.id(), ex);
+            queryRequestStateService.recordExecutionOutcome(new RecordExecutionCommand(
+                    query.id(), QueryStatus.EXECUTED, rowsAffected, durationMs, null,
+                    startedAt, completedAt, null, null));
+        }
+    }
+
+    private record RunLink(String canonicalSql, UUID previousRunId) {
+        static final RunLink NONE = new RunLink(null, null);
     }
 
     /** A budget that applies to this read, and whether the result must be capped to it. */
@@ -663,17 +722,29 @@ class DefaultQueryLifecycleService implements QueryLifecycleService {
 
     private ExecutionOutcome recordFailure(QueryRequestSnapshot query, UUID actorUserId,
                                            String trigger, Instant startedAt, RuntimeException ex) {
+        return recordFailure(query, actorUserId, trigger, startedAt, ex, false);
+    }
+
+    private ExecutionOutcome recordFailure(QueryRequestSnapshot query, UUID actorUserId,
+                                           String trigger, Instant startedAt, RuntimeException ex,
+                                           boolean executedOnTarget) {
         var completedAt = Instant.now();
         var durationMs = (int) java.time.Duration.between(startedAt, completedAt).toMillis();
         log.warn("Query execution failed for {}: {}", query.id(), ex.getMessage(), ex);
         // Prefer the verbatim driver message (the cause) over the generic localized summary so
         // the submitter/reviewer can see the actual database error on the detail page.
-        var failureMessage = resolveFailureDetail(ex);
+        var failureMessage = executedOnTarget
+                ? messageSource.getMessage("error.query_outcome_not_recorded",
+                        new Object[]{resolveFailureDetail(ex)}, LocaleContextHolder.getLocale())
+                : resolveFailureDetail(ex);
         queryRequestStateService.recordExecutionOutcome(new RecordExecutionCommand(
                 query.id(), QueryStatus.FAILED, null, durationMs, failureMessage,
                 startedAt, completedAt, null, null));
         var failureMetadata = new HashMap<String, Object>();
         failureMetadata.put("error", failureMessage);
+        if (executedOnTarget) {
+            failureMetadata.put("executed_on_target", true);
+        }
         // AF-383 (UBA): datasource_id + query_type let the error-rate feature be computed per
         // (user, datasource) from audit_log alone.
         failureMetadata.put("datasource_id", query.datasourceId().toString());

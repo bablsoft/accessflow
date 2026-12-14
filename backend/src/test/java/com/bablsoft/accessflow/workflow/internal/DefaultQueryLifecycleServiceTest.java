@@ -66,7 +66,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -318,6 +321,167 @@ class DefaultQueryLifecycleServiceTest {
         verify(queryRequestStateService).recordExecutionOutcome(execCaptor.capture());
         assertThat(execCaptor.getValue().canonicalSql()).isEqualTo("SELECT 1");
         assertThat(execCaptor.getValue().previousRunId()).isEqualTo(prior);
+    }
+
+    // #1382
+    @Test
+    void executeRetriesTheOutcomeWriteWithoutTheRunLink() {
+        var prior = UUID.randomUUID();
+        when(queryRequestLookupService.findById(queryId))
+                .thenReturn(Optional.of(snapshot(QueryStatus.APPROVED, QueryType.SELECT)));
+        when(queryExecutor.execute(any())).thenReturn(new SelectExecutionResult(
+                List.of(new ResultColumn("id", 4, "int4")),
+                List.of(List.of(1)),
+                1L, false, Duration.ofMillis(7)));
+        when(queryRequestLookupService.findPreviousRunId(submitterId, datasourceId,
+                "SELECT 1", queryId)).thenReturn(Optional.of(prior));
+        doThrow(new org.springframework.dao.DataIntegrityViolationException("index row size"))
+                .doNothing().when(queryRequestStateService).recordExecutionOutcome(any());
+
+        service.execute(new ExecuteQueryCommand(queryId, submitterId, organizationId, false));
+
+        var execCaptor = ArgumentCaptor.forClass(RecordExecutionCommand.class);
+        verify(queryRequestStateService, times(2)).recordExecutionOutcome(execCaptor.capture());
+        assertThat(execCaptor.getAllValues().get(0).canonicalSql()).isEqualTo("SELECT 1");
+        assertThat(execCaptor.getAllValues().get(0).previousRunId()).isEqualTo(prior);
+        assertThat(execCaptor.getAllValues().get(1).outcome()).isEqualTo(QueryStatus.EXECUTED);
+        assertThat(execCaptor.getAllValues().get(1).canonicalSql()).isNull();
+        assertThat(execCaptor.getAllValues().get(1).previousRunId()).isNull();
+        var auditCaptor = ArgumentCaptor.forClass(AuditEntry.class);
+        verify(auditLogService, times(1)).record(auditCaptor.capture());
+        assertThat(auditCaptor.getValue().action()).isEqualTo(AuditAction.QUERY_EXECUTED);
+    }
+
+    @Test
+    void executeRecordsFailedAsExecutedOnTargetWhenTheOutcomeCannotBeWritten() {
+        var prior = UUID.randomUUID();
+        var down = new org.springframework.dao.DataAccessResourceFailureException("db down");
+        when(queryRequestLookupService.findById(queryId))
+                .thenReturn(Optional.of(snapshot(QueryStatus.APPROVED, QueryType.SELECT)));
+        when(queryExecutor.execute(any())).thenReturn(new SelectExecutionResult(
+                List.of(new ResultColumn("id", 4, "int4")),
+                List.of(List.of(1)),
+                1L, false, Duration.ofMillis(7)));
+        when(queryRequestLookupService.findPreviousRunId(submitterId, datasourceId,
+                "SELECT 1", queryId)).thenReturn(Optional.of(prior));
+        when(messageSource.getMessage(eq("error.query_outcome_not_recorded"), any(), any()))
+                .thenReturn("executed but not recorded: db down");
+        doThrow(down).doThrow(down).doNothing()
+                .when(queryRequestStateService).recordExecutionOutcome(any());
+
+        var outcome = service.execute(
+                new ExecuteQueryCommand(queryId, submitterId, organizationId, false));
+
+        assertThat(outcome.status()).isEqualTo(QueryStatus.FAILED);
+        var execCaptor = ArgumentCaptor.forClass(RecordExecutionCommand.class);
+        verify(queryRequestStateService, times(3)).recordExecutionOutcome(execCaptor.capture());
+        var commands = execCaptor.getAllValues();
+        assertThat(commands.get(0).outcome()).isEqualTo(QueryStatus.EXECUTED);
+        assertThat(commands.get(1).outcome()).isEqualTo(QueryStatus.EXECUTED);
+        assertThat(commands.get(2).outcome()).isEqualTo(QueryStatus.FAILED);
+        assertThat(commands.get(2).errorMessage()).isEqualTo("executed but not recorded: db down");
+        var auditCaptor = ArgumentCaptor.forClass(AuditEntry.class);
+        verify(auditLogService).record(auditCaptor.capture());
+        assertThat(auditCaptor.getValue().action()).isEqualTo(AuditAction.QUERY_FAILED);
+        assertThat(auditCaptor.getValue().metadata()).containsEntry("executed_on_target", true);
+    }
+
+    @Test
+    void executePropagatesWhenNoOutcomeCanBeRecorded() {
+        when(queryRequestLookupService.findById(queryId))
+                .thenReturn(Optional.of(snapshot(QueryStatus.APPROVED, QueryType.SELECT)));
+        when(queryExecutor.execute(any())).thenReturn(new SelectExecutionResult(
+                List.of(new ResultColumn("id", 4, "int4")),
+                List.of(List.of(1)),
+                1L, false, Duration.ofMillis(7)));
+        when(messageSource.getMessage(eq("error.query_outcome_not_recorded"), any(), any()))
+                .thenReturn("executed but not recorded");
+        doThrow(new org.springframework.dao.DataAccessResourceFailureException("db down"))
+                .when(queryRequestStateService).recordExecutionOutcome(any());
+
+        assertThatThrownBy(() -> service.execute(new ExecuteQueryCommand(queryId, submitterId,
+                organizationId, false)))
+                .isInstanceOf(org.springframework.dao.DataAccessResourceFailureException.class);
+
+        // Linked EXECUTED, unlinked EXECUTED, marked FAILED, and never a fourth, plain FAILED.
+        var execCaptor = ArgumentCaptor.forClass(RecordExecutionCommand.class);
+        verify(queryRequestStateService, times(3)).recordExecutionOutcome(execCaptor.capture());
+        assertThat(execCaptor.getAllValues().get(2).outcome()).isEqualTo(QueryStatus.FAILED);
+        assertThat(execCaptor.getAllValues().get(2).errorMessage())
+                .isEqualTo("executed but not recorded");
+        verify(auditLogService, never()).record(any());
+    }
+
+    @Test
+    void executeRecordsUnlinkedWhenTheRunLookupFails() {
+        when(queryRequestLookupService.findById(queryId))
+                .thenReturn(Optional.of(snapshot(QueryStatus.APPROVED, QueryType.SELECT)));
+        when(queryExecutor.execute(any())).thenReturn(new SelectExecutionResult(
+                List.of(new ResultColumn("id", 4, "int4")),
+                List.of(List.of(1)),
+                1L, false, Duration.ofMillis(7)));
+        when(queryRequestLookupService.findPreviousRunId(submitterId, datasourceId,
+                "SELECT 1", queryId))
+                .thenThrow(new org.springframework.dao.QueryTimeoutException("slow"));
+
+        service.execute(new ExecuteQueryCommand(queryId, submitterId, organizationId, false));
+
+        var execCaptor = ArgumentCaptor.forClass(RecordExecutionCommand.class);
+        verify(queryRequestStateService, times(1)).recordExecutionOutcome(execCaptor.capture());
+        assertThat(execCaptor.getValue().outcome()).isEqualTo(QueryStatus.EXECUTED);
+        assertThat(execCaptor.getValue().canonicalSql()).isNull();
+        assertThat(execCaptor.getValue().previousRunId()).isNull();
+    }
+
+    @Test
+    void executeDoesNotRetryAnUnlinkedOutcomeWrite() {
+        when(queryRequestLookupService.findById(queryId))
+                .thenReturn(Optional.of(snapshot(QueryStatus.APPROVED, QueryType.SELECT)));
+        when(queryExecutor.execute(any())).thenReturn(new SelectExecutionResult(
+                List.of(new ResultColumn("id", 4, "int4")),
+                List.of(List.of(1)),
+                1L, false, Duration.ofMillis(7)));
+        when(sqlCanonicalizer.canonicalize(anyString())).thenReturn(null);
+        when(messageSource.getMessage(eq("error.query_outcome_not_recorded"), any(), any()))
+                .thenReturn("executed but not recorded");
+        doThrow(new org.springframework.dao.DataAccessResourceFailureException("db down"))
+                .doNothing().when(queryRequestStateService).recordExecutionOutcome(any());
+
+        service.execute(new ExecuteQueryCommand(queryId, submitterId, organizationId, false));
+
+        var execCaptor = ArgumentCaptor.forClass(RecordExecutionCommand.class);
+        verify(queryRequestStateService, times(2)).recordExecutionOutcome(execCaptor.capture());
+        assertThat(execCaptor.getAllValues().get(0).outcome()).isEqualTo(QueryStatus.EXECUTED);
+        assertThat(execCaptor.getAllValues().get(1).outcome()).isEqualTo(QueryStatus.FAILED);
+    }
+
+    // #1382: a failure after EXECUTED is saved is not an unrecorded outcome.
+    @Test
+    void executeDoesNotReportAnUnrecordedOutcomeWhenAFailureFollowsTheExecutedWrite() {
+        when(queryRequestLookupService.findById(queryId))
+                .thenReturn(Optional.of(snapshot(QueryStatus.APPROVED, QueryType.SELECT)));
+        when(queryExecutor.execute(any())).thenReturn(new SelectExecutionResult(
+                List.of(new ResultColumn("id", 4, "int4")),
+                List.of(List.of(1)),
+                1L, false, Duration.ofMillis(7)));
+        doThrow(new IllegalStateException("listener failed"))
+                .when(eventPublisher).publishEvent(any(QueryExecutedEvent.class));
+        var refused = new com.bablsoft.accessflow.core.api.IllegalQueryStatusTransitionException(
+                queryId, QueryStatus.EXECUTED, QueryStatus.APPROVED);
+        doNothing().doThrow(refused)
+                .when(queryRequestStateService).recordExecutionOutcome(any());
+
+        assertThatThrownBy(() -> service.execute(new ExecuteQueryCommand(queryId, submitterId,
+                organizationId, false)))
+                .isSameAs(refused);
+
+        var execCaptor = ArgumentCaptor.forClass(RecordExecutionCommand.class);
+        verify(queryRequestStateService, times(2)).recordExecutionOutcome(execCaptor.capture());
+        assertThat(execCaptor.getAllValues().get(0).outcome()).isEqualTo(QueryStatus.EXECUTED);
+        assertThat(execCaptor.getAllValues().get(1).outcome()).isEqualTo(QueryStatus.FAILED);
+        assertThat(execCaptor.getAllValues().get(1).errorMessage()).isEqualTo("listener failed");
+        verify(messageSource, never())
+                .getMessage(eq("error.query_outcome_not_recorded"), any(), any());
     }
 
     @Test
