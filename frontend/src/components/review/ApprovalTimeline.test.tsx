@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { render } from '@testing-library/react';
+import { fireEvent, render } from '@testing-library/react';
+import { fmtDate } from '@/utils/dateFormat';
 import { ApprovalTimeline, type TimelineStage } from './ApprovalTimeline';
 
 function dotStyleAt(container: HTMLElement, index: number): string {
@@ -39,6 +40,78 @@ describe('ApprovalTimeline', () => {
     expect(getByText('Approved').getAttribute('style')).toContain('--risk-low');
     expect(getByText('Pending').getAttribute('style')).toContain('--fg-muted');
     expect(queryByText('()')).toBeNull();
+  });
+
+  it('shows the decision time, with the exact time on hover, on a decided row only (#1367)', () => {
+    const decidedAt = '2026-05-01T10:00:00Z';
+    const { container } = render(
+      <ApprovalTimeline
+        stages={[
+          {
+            label: 'Human review',
+            who: '1 of 2 approvals',
+            approvers: [
+              { key: 'a', name: 'Alice', status: 'Approved', tone: 'approved', time: decidedAt },
+              { key: 'b', name: 'Any Admin', status: 'Pending', tone: 'pending' },
+            ],
+          },
+        ]}
+      />,
+    );
+    const times = container.querySelectorAll('.af-timeline-approvers time');
+    expect(times).toHaveLength(1);
+    expect(times[0]).toHaveAttribute('datetime', decidedAt);
+    expect(times[0]).toHaveAttribute('title', fmtDate(decidedAt));
+    expect(times[0]!.textContent).not.toBe('');
+  });
+
+  it('shows a short comment in full, with no toggle, and nothing on a row without one', () => {
+    const { container, getByText, queryByRole } = render(
+      <ApprovalTimeline
+        stages={[
+          {
+            label: 'Human review',
+            who: 'Approvals: 2',
+            approvers: [
+              { key: 'a', name: 'Alice', status: 'Approved', tone: 'approved', comment: 'LGTM' },
+              { key: 'b', name: 'Bob', status: 'Approved', tone: 'approved', comment: null },
+            ],
+          },
+        ]}
+      />,
+    );
+    expect(getByText('"LGTM"')).toBeInTheDocument();
+    expect(container.querySelectorAll('.af-timeline-approver-comment')).toHaveLength(1);
+    expect(queryByRole('button')).toBeNull();
+  });
+
+  it.each([
+    ['long', 'word '.repeat(60).trim()],
+    ['many-line', 'a\nb\nc\nd\ne'],
+  ])('clamps a %s comment behind a toggle that reveals the full text', (_kind, comment) => {
+    const { getByRole, container } = render(
+      <ApprovalTimeline
+        stages={[
+          {
+            label: 'Human review',
+            who: '—',
+            approvers: [{ key: 'a', name: 'Alice', status: 'Rejected', tone: 'rejected', comment }],
+          },
+        ]}
+      />,
+    );
+    const text = container.querySelector<HTMLElement>('.af-timeline-approver-comment > div')!;
+    // The full text is always in the DOM — the clamp is visual only.
+    expect(text.textContent).toBe(`"${comment}"`);
+    expect(text).toHaveClass('is-clamped');
+    const toggle = getByRole('button');
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    const collapsedLabel = toggle.textContent;
+
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(toggle.textContent).not.toBe(collapsedLabel);
+    expect(text).not.toHaveClass('is-clamped');
   });
 
   it('renders no approver list for a stage without approvers', () => {

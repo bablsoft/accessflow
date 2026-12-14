@@ -7,6 +7,7 @@ import {
   decisionWho,
   pendingApprovers,
   pendingWho,
+  withoutComment,
 } from '@/utils/reviewApprovers';
 import {
   deploymentOutcomeLabel,
@@ -105,6 +106,7 @@ export function buildDeploymentTimelineStages(
     reviewDetail = lastReject?.comment ? `"${lastReject.comment}"` : null;
     // A lone rejection is already the stage's own line; the list only adds other decisions.
     if (request.decisions.length === 1 && lastReject) approvers = [];
+    else if (lastReject?.comment) approvers = withoutComment(approvers, lastReject.id);
   } else if (reviewDone && request.decisions.length === 0) {
     reviewWho =
       request.submission_reason === 'EMERGENCY_ACCESS'

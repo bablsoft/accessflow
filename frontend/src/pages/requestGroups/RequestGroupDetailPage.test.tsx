@@ -213,9 +213,10 @@ describe('RequestGroupDetailPage', () => {
   });
 
   describe('review timeline (#1362)', () => {
+    // "Name (Role) — Status" only: a decided row also carries its time and comment (#1367).
     const approverRows = (container: HTMLElement) =>
       Array.from(container.querySelectorAll('.af-timeline-approvers li')).map(
-        (li) => li.textContent,
+        (li) => (li.textContent ?? '').split(' · ')[0],
       );
 
     it('names decided and awaited approvers while the group is in review', async () => {

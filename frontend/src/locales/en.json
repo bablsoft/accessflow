@@ -1022,7 +1022,9 @@
     }
   },
   "timeline": {
-    "title": "Approval timeline"
+    "title": "Approval timeline",
+    "comment_show_more": "Show more",
+    "comment_show_less": "Show less"
   },
   "datasources": {
     "list": {

@@ -1,17 +1,62 @@
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { timeAgo } from '@/utils/dateFormat';
+import { fmtDate, timeAgo } from '@/utils/dateFormat';
 import { riskColor } from '@/utils/riskColors';
 import type { RiskLevel } from '@/types/api';
 
 export type TimelineApproverTone = 'approved' | 'rejected' | 'changes' | 'pending';
 
-/** One approver row under a stage: "Name (Role) — Status". */
+/**
+ * One approver row under a stage: "Name (Role) — Status". A decided row also carries when the
+ * decision was made and the comment left with it (#1367); a pending row has neither.
+ */
 export interface TimelineApprover {
   key: string;
   name: string;
   role?: string | null;
   status: string;
   tone: TimelineApproverTone;
+  time?: string | null;
+  comment?: string | null;
+}
+
+/** Comments past this length (or line count) are clamped behind a "Show more" toggle. */
+const COMMENT_CLAMP_CHARS = 160;
+// Keep in step with the line clamp on `.af-timeline-approver-comment-text.is-clamped`.
+const COMMENT_CLAMP_LINES = 3;
+
+function isLongComment(comment: string): boolean {
+  return comment.length > COMMENT_CLAMP_CHARS || comment.split('\n').length > COMMENT_CLAMP_LINES;
+}
+
+function ApproverComment({ comment }: { comment: string }) {
+  const { t } = useTranslation();
+  const [expanded, setExpanded] = useState(false);
+  const long = isLongComment(comment);
+  const clamped = long && !expanded;
+  return (
+    <div className="af-timeline-approver-comment u-fg-muted">
+      <div
+        className={
+          clamped
+            ? 'af-timeline-approver-comment-text is-clamped'
+            : 'af-timeline-approver-comment-text'
+        }
+      >
+        {`"${comment}"`}
+      </div>
+      {long && (
+        <button
+          type="button"
+          className="af-timeline-approver-comment-toggle u-text-xs"
+          aria-expanded={expanded}
+          onClick={() => setExpanded((v) => !v)}
+        >
+          {expanded ? t('timeline.comment_show_less') : t('timeline.comment_show_more')}
+        </button>
+      )}
+    </div>
+  );
 }
 
 const APPROVER_TONE_COLOR: Record<TimelineApproverTone, string> = {
@@ -127,6 +172,15 @@ export function ApprovalTimeline({ stages }: { stages: TimelineStage[] }) {
                       <span className="u-fw-600" style={{ color: APPROVER_TONE_COLOR[a.tone] }}>
                         {a.status}
                       </span>
+                      {a.time && (
+                        <span className="muted">
+                          {' · '}
+                          <time dateTime={a.time} title={fmtDate(a.time)} className="u-nowrap">
+                            {timeAgo(a.time)}
+                          </time>
+                        </span>
+                      )}
+                      {a.comment && <ApproverComment comment={a.comment} />}
                     </li>
                   ))}
                 </ul>

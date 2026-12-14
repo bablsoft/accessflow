@@ -123,6 +123,29 @@ label[for] {
   line-height: 1;
 }
 
+/* Approval timeline — a reviewer's comment under their row (#1367). */
+.af-timeline-approver-comment-text {
+  font-style: italic;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.af-timeline-approver-comment-text.is-clamped {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+}
+
+.af-timeline-approver-comment-toggle {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  cursor: pointer;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

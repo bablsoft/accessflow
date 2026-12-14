@@ -1022,7 +1022,9 @@
     }
   },
   "timeline": {
-    "title": "Chronologie d'approbation"
+    "title": "Chronologie d'approbation",
+    "comment_show_more": "Afficher plus",
+    "comment_show_less": "Afficher moins"
   },
   "datasources": {
     "list": {

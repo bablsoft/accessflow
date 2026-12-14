@@ -8,6 +8,7 @@ import {
   pendingWho,
   queueApproverNames,
   queueProgressLabel,
+  withoutComment,
 } from './reviewApprovers';
 
 // Echoes the key plus its interpolation, so tests assert the shape without pinning English copy.
@@ -55,6 +56,8 @@ describe('decidedApprover', () => {
       role: 'enums.role.REVIEWER:defaultValue=REVIEWER',
       status: expect.stringContaining('APPROVED'),
       tone: 'approved',
+      time: null,
+      comment: null,
     });
     expect(decidedApprover({ id: 'd2', reviewer: bob, decision: 'REJECTED' }, t).tone).toBe(
       'rejected',
@@ -62,6 +65,24 @@ describe('decidedApprover', () => {
     expect(
       decidedApprover({ id: 'd3', reviewer: bob, decision: 'REQUESTED_CHANGES' }, t).tone,
     ).toBe('changes');
+  });
+
+  it('carries the decision time and comment, treating a blank comment as none (#1367)', () => {
+    const row = decidedApprover(
+      {
+        id: 'd',
+        reviewer: bob,
+        decision: 'APPROVED',
+        decided_at: '2026-05-01T10:00:00Z',
+        comment: 'looks fine',
+      },
+      t,
+    );
+    expect(row.time).toBe('2026-05-01T10:00:00Z');
+    expect(row.comment).toBe('looks fine');
+    expect(
+      decidedApprover({ id: 'd', reviewer: bob, decision: 'APPROVED', comment: '   ' }, t).comment,
+    ).toBeNull();
   });
 
   it('leaves the role empty when the reviewer has none or does not resolve', () => {
@@ -207,5 +228,15 @@ describe('queueApproverNames (#1363)', () => {
 
   it('is empty when nobody has approved yet', () => {
     expect(queueApproverNames(queueProgress({ approvals_granted: 0, approvers: [] }), t)).toEqual([]);
+  });
+});
+
+describe('withoutComment', () => {
+  it('drops the comment of the named row only', () => {
+    const rows = [
+      decidedApprover({ id: 'a', reviewer: bob, decision: 'APPROVED', comment: 'ok' }, t),
+      decidedApprover({ id: 'b', reviewer: carol, decision: 'REJECTED', comment: 'no' }, t),
+    ];
+    expect(withoutComment(rows, 'b').map((r) => r.comment)).toEqual(['ok', null]);
   });
 });
