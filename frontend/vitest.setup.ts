@@ -1,9 +1,10 @@
 import '@testing-library/jest-dom/vitest';
 import './src/i18n';
 
-// jsdom does not implement window.matchMedia, which Ant Design's responsive
-// observers (used by Steps, Grid, etc.) call during render.
-if (typeof window !== 'undefined' && !window.matchMedia) {
+// Always stub window.matchMedia to "no query matches" (the desktop layout).
+// jsdom 31.2+ ships a real one that evaluates against its 1024px viewport, so
+// leaving it in place would render every responsive page in its tablet layout.
+if (typeof window !== 'undefined') {
   Object.defineProperty(window, 'matchMedia', {
     writable: true,
     configurable: true,
