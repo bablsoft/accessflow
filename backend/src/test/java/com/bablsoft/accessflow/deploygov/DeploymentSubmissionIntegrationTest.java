@@ -5,9 +5,17 @@ import com.bablsoft.accessflow.core.api.AuthProviderType;
 import com.bablsoft.accessflow.core.api.PageRequest;
 import com.bablsoft.accessflow.core.api.QueryStatus;
 import com.bablsoft.accessflow.core.api.UserRoleType;
+import com.bablsoft.accessflow.core.api.CredentialEncryptionService;
+import com.bablsoft.accessflow.core.api.DbType;
+import com.bablsoft.accessflow.core.api.QueryType;
+import com.bablsoft.accessflow.core.api.SslMode;
+import com.bablsoft.accessflow.core.internal.persistence.entity.DatasourceEntity;
 import com.bablsoft.accessflow.core.internal.persistence.entity.OrganizationEntity;
+import com.bablsoft.accessflow.core.internal.persistence.entity.QueryRequestEntity;
 import com.bablsoft.accessflow.core.internal.persistence.entity.UserEntity;
+import com.bablsoft.accessflow.core.internal.persistence.repo.DatasourceRepository;
 import com.bablsoft.accessflow.core.internal.persistence.repo.OrganizationRepository;
+import com.bablsoft.accessflow.core.internal.persistence.repo.QueryRequestRepository;
 import com.bablsoft.accessflow.core.internal.persistence.repo.UserRepository;
 import com.bablsoft.accessflow.deploygov.api.CreateDeploymentEnvironmentCommand;
 import com.bablsoft.accessflow.deploygov.api.CreateDeploymentPipelineCommand;
@@ -16,6 +24,8 @@ import com.bablsoft.accessflow.deploygov.api.DeploymentFreezeWindowCommand;
 import com.bablsoft.accessflow.deploygov.api.DeploymentFreezeWindowService;
 import com.bablsoft.accessflow.deploygov.api.DeploymentPermissionService;
 import com.bablsoft.accessflow.deploygov.api.DeploymentPipelineAdminService;
+import com.bablsoft.accessflow.deploygov.api.DeploymentLinkedQueryNotFoundException;
+import com.bablsoft.accessflow.deploygov.api.DeploymentLinkedQueryView;
 import com.bablsoft.accessflow.deploygov.api.DeploymentRequestListFilter;
 import com.bablsoft.accessflow.deploygov.api.DeploymentRequestPermissionException;
 import com.bablsoft.accessflow.deploygov.api.DeploymentRequestService;
@@ -31,6 +41,7 @@ import com.bablsoft.accessflow.deploygov.internal.persistence.repo.DeploymentFre
 import com.bablsoft.accessflow.deploygov.internal.persistence.repo.DeploymentEnvironmentRepository;
 import com.bablsoft.accessflow.deploygov.internal.persistence.repo.DeploymentPipelineRepository;
 import com.bablsoft.accessflow.deploygov.internal.persistence.repo.DeploymentPipelineUserPermissionRepository;
+import com.bablsoft.accessflow.deploygov.internal.persistence.repo.DeploymentRequestQueryRepository;
 import com.bablsoft.accessflow.deploygov.internal.persistence.repo.DeploymentRequestRepository;
 import com.bablsoft.accessflow.deploygov.internal.persistence.repo.DeploymentRoutingPolicyRepository;
 import org.awaitility.Awaitility;
@@ -74,12 +85,25 @@ class DeploymentSubmissionIntegrationTest {
     @Autowired DeploymentPipelineRepository pipelineRepository;
     @Autowired UserRepository userRepository;
     @Autowired OrganizationRepository organizationRepository;
+    @Autowired DatasourceRepository datasourceRepository;
+    @Autowired QueryRequestRepository queryRequestRepository;
+    @Autowired DeploymentRequestQueryRepository linkedQueryRepository;
+    @Autowired CredentialEncryptionService encryptionService;
+
+    private final List<UUID> seededQueryIds = new java.util.ArrayList<>();
+    private final List<UUID> seededDatasourceIds = new java.util.ArrayList<>();
 
     // Rows are committed into the shared Testcontainers DB; clear them children-first so a later
     // integration test's userRepository.deleteAll() does not trip an FK.
     @AfterEach
     void cleanup() {
         requestRepository.deleteAll();
+        // #1031 rows: the links cascade with their request; the seeded queries and datasources are
+        // removed by id so another test class's rows in the shared DB are left alone.
+        queryRequestRepository.deleteAllById(seededQueryIds);
+        datasourceRepository.deleteAllById(seededDatasourceIds);
+        seededQueryIds.clear();
+        seededDatasourceIds.clear();
         routingPolicyRepository.deleteAll();
         userPermissionRepository.deleteAll();
         freezeWindowRepository.deleteAll();
@@ -223,6 +247,123 @@ class DeploymentSubmissionIntegrationTest {
                 fixture.orgId(), null, "second", DeploymentRoutingConditions.NONE,
                 DeploymentRoutingAction.AUTO_APPROVE, null, 42, true)))
                 .isInstanceOf(DeploymentRoutingPolicyPriorityConflictException.class);
+    }
+
+    // ---- linked query requests (#1031) ------------------------------------------------------
+
+    @Test
+    void aTriggerLinksApprovedDdlQueriesOnTheBoundDatasourceInOrder() {
+        var fixture = fixture();
+        var submitter = userRepository.findById(fixture.userId()).orElseThrow();
+        var datasource = bindProductionToANewDatasource(fixture);
+        var first = saveQuery(datasource, submitter, QueryType.DDL, QueryStatus.APPROVED);
+        var second = saveQuery(datasource, submitter, QueryType.DDL, QueryStatus.APPROVED);
+
+        var result = requestService.submit(linkedCommand(fixture, "run-linked",
+                List.of(second.getId(), first.getId())));
+
+        assertThat(result.replay()).isFalse();
+        assertThat(result.request().linkedQueries())
+                .extracting(DeploymentLinkedQueryView::queryRequestId,
+                        DeploymentLinkedQueryView::sequenceOrder,
+                        DeploymentLinkedQueryView::status,
+                        DeploymentLinkedQueryView::queryType,
+                        DeploymentLinkedQueryView::datasourceId,
+                        DeploymentLinkedQueryView::datasourceName)
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple(second.getId(), 0,
+                                QueryStatus.APPROVED, QueryType.DDL, datasource.getId(),
+                                datasource.getName()),
+                        org.assertj.core.groups.Tuple.tuple(first.getId(), 1,
+                                QueryStatus.APPROVED, QueryType.DDL, datasource.getId(),
+                                datasource.getName()));
+        assertThat(linkedQueryRepository.findQueryRequestIdsByDeploymentRequestId(
+                result.request().id())).containsExactly(second.getId(), first.getId());
+
+        // The same CI run replayed with the same set in another order is the existing request.
+        var replay = requestService.submit(linkedCommand(fixture, "run-linked",
+                List.of(first.getId(), second.getId())));
+        assertThat(replay.replay()).isTrue();
+        assertThat(replay.request().id()).isEqualTo(result.request().id());
+
+        // The list never loads links; the detail does.
+        var detail = requestService.get(result.request().id(), fixture.orgId(), fixture.userId(),
+                Set.of());
+        assertThat(detail.linkedQueries()).hasSize(2);
+    }
+
+    @Test
+    void aQueryTheCallerCannotSeeIsIndistinguishableFromAnUnknownOne() {
+        var fixture = fixture();
+        var datasource = bindProductionToANewDatasource(fixture);
+        var someoneElse = saveUser(organizationRepository.findById(fixture.orgId()).orElseThrow());
+        var hidden = saveQuery(datasource, someoneElse, QueryType.DDL, QueryStatus.APPROVED);
+        var unknown = UUID.randomUUID();
+
+        var hiddenError = catchNotFound(() -> requestService.submit(
+                linkedCommand(fixture, "run-hidden", List.of(hidden.getId()))));
+        var unknownError = catchNotFound(() -> requestService.submit(
+                linkedCommand(fixture, "run-unknown", List.of(unknown))));
+
+        // Same exception, same message shape — the 404 body differs only in the echoed id.
+        assertThat(hiddenError.getMessage().replace(hidden.getId().toString(), "<id>"))
+                .isEqualTo(unknownError.getMessage().replace(unknown.toString(), "<id>"));
+        assertThat(requestRepository.findAll()).isEmpty();
+    }
+
+    private static DeploymentLinkedQueryNotFoundException catchNotFound(Runnable call) {
+        var thrown = org.assertj.core.api.Assertions.catchThrowable(call::run);
+        assertThat(thrown).isInstanceOf(DeploymentLinkedQueryNotFoundException.class);
+        return (DeploymentLinkedQueryNotFoundException) thrown;
+    }
+
+    private DatasourceEntity bindProductionToANewDatasource(Fixture fixture) {
+        var ds = new DatasourceEntity();
+        ds.setId(UUID.randomUUID());
+        ds.setOrganization(organizationRepository.findById(fixture.orgId()).orElseThrow());
+        ds.setName("orders-prod-" + UUID.randomUUID());
+        ds.setDbType(DbType.POSTGRESQL);
+        ds.setHost("nope.invalid");
+        ds.setPort(65000);
+        ds.setDatabaseName("db");
+        ds.setUsername("u");
+        ds.setPasswordEncrypted(encryptionService.encrypt("p"));
+        ds.setSslMode(SslMode.DISABLE);
+        ds.setConnectionPoolSize(5);
+        ds.setMaxRowsPerQuery(1000);
+        ds.setRequireReviewReads(false);
+        ds.setRequireReviewWrites(true);
+        ds.setAiAnalysisEnabled(false);
+        ds.setActive(true);
+        var saved = datasourceRepository.save(ds);
+        seededDatasourceIds.add(saved.getId());
+        var environment = environmentRepository
+                .findByPipelineIdAndNameIgnoreCase(fixture.pipelineId(), "production").orElseThrow();
+        environment.setDatasourceId(saved.getId());
+        environmentRepository.save(environment);
+        return saved;
+    }
+
+    private QueryRequestEntity saveQuery(DatasourceEntity datasource, UserEntity submitter,
+                                         QueryType type, QueryStatus status) {
+        var query = new QueryRequestEntity();
+        query.setId(UUID.randomUUID());
+        query.setDatasource(datasource);
+        query.setSubmittedBy(submitter);
+        query.setSqlText("ALTER TABLE orders ADD COLUMN note TEXT");
+        query.setQueryType(type);
+        query.setStatus(status);
+        var saved = queryRequestRepository.save(query);
+        seededQueryIds.add(saved.getId());
+        return saved;
+    }
+
+    private SubmitDeploymentRequestCommand linkedCommand(Fixture fixture, String externalRunId,
+                                                         List<UUID> queryRequestIds) {
+        return new SubmitDeploymentRequestCommand(fixture.pipelineId(), "production",
+                fixture.orgId(), fixture.userId(), false, "2.4.1", "abc123", null, null,
+                externalRunId, Map.of(), null, null, null, "10.0.0.1", null, queryRequestIds,
+                false);
     }
 
     private void awaitStatus(UUID requestId, QueryStatus expected) {

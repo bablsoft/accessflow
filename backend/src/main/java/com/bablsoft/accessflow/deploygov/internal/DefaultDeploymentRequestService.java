@@ -3,15 +3,24 @@ package com.bablsoft.accessflow.deploygov.internal;
 import com.bablsoft.accessflow.audit.api.AuditAction;
 import com.bablsoft.accessflow.audit.api.AuditResourceType;
 import com.bablsoft.accessflow.core.api.AiAnalysisLookupService;
+import com.bablsoft.accessflow.core.api.DatasourceLookupService;
+import com.bablsoft.accessflow.core.api.DatasourceRef;
 import com.bablsoft.accessflow.core.api.PageRequest;
 import com.bablsoft.accessflow.core.api.PageResponse;
 import com.bablsoft.accessflow.core.api.Permission;
+import com.bablsoft.accessflow.core.api.QueryRequestLookupService;
+import com.bablsoft.accessflow.core.api.QueryRequestSnapshot;
 import com.bablsoft.accessflow.core.api.QueryStatus;
+import com.bablsoft.accessflow.core.api.QueryType;
 import com.bablsoft.accessflow.core.api.SubmissionReason;
 import com.bablsoft.accessflow.core.api.UserQueryService;
 import com.bablsoft.accessflow.core.api.UserView;
 import com.bablsoft.accessflow.deploygov.api.DeploymentBreakGlassNotAllowedException;
 import com.bablsoft.accessflow.deploygov.api.DeploymentEnvironmentNotFoundException;
+import com.bablsoft.accessflow.deploygov.api.DeploymentLinkedQueriesReplayMismatchException;
+import com.bablsoft.accessflow.deploygov.api.DeploymentLinkedQueryInvalidException;
+import com.bablsoft.accessflow.deploygov.api.DeploymentLinkedQueryNotFoundException;
+import com.bablsoft.accessflow.deploygov.api.DeploymentLinkedQueryView;
 import com.bablsoft.accessflow.deploygov.api.DeploymentPipelineNotFoundException;
 import com.bablsoft.accessflow.deploygov.api.DeploymentRequestListFilter;
 import com.bablsoft.accessflow.deploygov.api.DeploymentRequestNotFoundException;
@@ -34,10 +43,12 @@ import com.bablsoft.accessflow.deploygov.events.DeploymentSubmittedEvent;
 import com.bablsoft.accessflow.deploygov.internal.persistence.entity.DeploymentEnvironmentEntity;
 import com.bablsoft.accessflow.deploygov.internal.persistence.entity.DeploymentPipelineEntity;
 import com.bablsoft.accessflow.deploygov.internal.persistence.entity.DeploymentRequestEntity;
+import com.bablsoft.accessflow.deploygov.internal.persistence.entity.DeploymentRequestQueryEntity;
 import com.bablsoft.accessflow.deploygov.internal.persistence.entity.DeploymentReviewDecisionEntity;
 import com.bablsoft.accessflow.deploygov.internal.persistence.entity.DeploymentTicketEntity;
 import com.bablsoft.accessflow.deploygov.internal.persistence.repo.DeploymentEnvironmentRepository;
 import com.bablsoft.accessflow.deploygov.internal.persistence.repo.DeploymentPipelineRepository;
+import com.bablsoft.accessflow.deploygov.internal.persistence.repo.DeploymentRequestQueryRepository;
 import com.bablsoft.accessflow.deploygov.internal.persistence.repo.DeploymentRequestRepository;
 import com.bablsoft.accessflow.deploygov.internal.persistence.repo.DeploymentReviewDecisionRepository;
 import com.bablsoft.accessflow.deploygov.internal.persistence.repo.DeploymentTicketRepository;
@@ -55,9 +66,12 @@ import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.Clock;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
@@ -77,6 +91,14 @@ public class DefaultDeploymentRequestService implements DeploymentRequestService
     /** The non-terminal statuses that count as an in-flight ("open") deployment request (#926). */
     private static final Set<QueryStatus> OPEN_STATUSES =
             Set.of(QueryStatus.PENDING_AI, QueryStatus.PENDING_REVIEW, QueryStatus.APPROVED);
+
+    /** The query types a deployment may ship (#1031): writes and DDL, never reads or OTHER. */
+    private static final Set<QueryType> LINKABLE_QUERY_TYPES =
+            Set.of(QueryType.INSERT, QueryType.UPDATE, QueryType.DELETE, QueryType.DDL);
+
+    /** A query in one of these statuses can never run, so it can never be shipped (#1031). */
+    private static final Set<QueryStatus> UNLINKABLE_QUERY_STATUSES = Set.of(QueryStatus.CANCELLED,
+            QueryStatus.REJECTED, QueryStatus.TIMED_OUT, QueryStatus.FAILED);
 
     private static final TypeReference<Map<String, Object>> METADATA_TYPE = new TypeReference<>() {
     };
@@ -99,6 +121,9 @@ public class DefaultDeploymentRequestService implements DeploymentRequestService
     private final DeploymentVerificationRepository verificationRepository;
     private final DeploymentVerificationConfigCodec verificationConfigCodec;
     private final DeploymentReviewProgressService reviewProgressService;
+    private final DeploymentRequestQueryRepository linkedQueryRepository;
+    private final QueryRequestLookupService queryRequestLookupService;
+    private final DatasourceLookupService datasourceLookupService;
 
     @Override
     @Transactional
@@ -122,23 +147,26 @@ public class DefaultDeploymentRequestService implements DeploymentRequestService
         } else {
             enforceTriggerPermission(pipeline, command);
         }
+        // A replay is resolved before the linked queries are validated: they may legitimately have
+        // progressed since the first trigger (#1031). Its link set must match, order-insensitively.
         var replay = findReplay(pipeline.getId(), environment.getId(), command);
         if (replay != null) {
-            return new DeploymentRequestSubmissionResult(toDetailView(replay), true);
+            return replayResult(replay, command);
         }
+        validateLinkedQueries(environment, command);
 
         var entity = newRequest(pipeline, environment, command);
         try {
             // Inserted on its own transaction boundary: a unique-index violation aborts only that
             // one, leaving this transaction usable for the recovery re-read below.
-            requestInserter.insert(entity);
+            requestInserter.insert(entity, linkedQueries(entity, command));
         } catch (DataIntegrityViolationException ex) {
             // A concurrent trigger of the same CI run won the partial unique index. Return its row.
             var winner = findReplay(pipeline.getId(), environment.getId(), command);
             if (winner == null) {
                 throw ex;
             }
-            return new DeploymentRequestSubmissionResult(toDetailView(winner), true);
+            return replayResult(winner, command);
         }
 
         if (breakGlass) {
@@ -147,7 +175,7 @@ public class DefaultDeploymentRequestService implements DeploymentRequestService
 
         auditWriter.record(AuditAction.DEPLOYMENT_SUBMITTED, AuditResourceType.DEPLOYMENT_REQUEST,
                 entity.getId(), command.organizationId(), command.submitterUserId(),
-                baseMetadata(pipeline, environment, entity), command.submittedIp());
+                baseMetadata(pipeline, environment, entity, command), command.submittedIp());
 
         var freeze = freezeWindowEvaluator
                 .evaluate(command.organizationId(), pipeline.getId(), environment.getId())
@@ -155,7 +183,7 @@ public class DefaultDeploymentRequestService implements DeploymentRequestService
         if (freeze != null && freeze.behavior() == FreezeBehavior.REJECT) {
             // HOLD deliberately does NOT block submission — it gates releasability at the gate (#693).
             stateService.apply(entity, QueryStatus.REJECTED);
-            var metadata = baseMetadata(pipeline, environment, entity);
+            var metadata = baseMetadata(pipeline, environment, entity, command);
             metadata.put("trigger", "freeze");
             metadata.put("freeze_window_id", freeze.windowId().toString());
             // System decision: no actor, no caller ip.
@@ -169,6 +197,73 @@ public class DefaultDeploymentRequestService implements DeploymentRequestService
 
         eventPublisher.publishEvent(new DeploymentSubmittedEvent(entity.getId()));
         return new DeploymentRequestSubmissionResult(toDetailView(entity), false);
+    }
+
+    private DeploymentRequestSubmissionResult replayResult(DeploymentRequestEntity replay,
+                                                           SubmitDeploymentRequestCommand command) {
+        var stored = Set.copyOf(
+                linkedQueryRepository.findQueryRequestIdsByDeploymentRequestId(replay.getId()));
+        if (!stored.equals(Set.copyOf(command.queryRequestIds()))) {
+            // Links are immutable after the trigger: a different set is a different run.
+            throw new DeploymentLinkedQueriesReplayMismatchException(replay.getId());
+        }
+        return new DeploymentRequestSubmissionResult(toDetailView(replay), true);
+    }
+
+    /**
+     * Refuses the first linked query (in list order) that this deployment cannot ship (#1031). A
+     * query that is missing, in another organization or not visible to the caller is one and the
+     * same 404, so the trigger can never be used to probe for query ids.
+     */
+    private void validateLinkedQueries(DeploymentEnvironmentEntity environment,
+                                       SubmitDeploymentRequestCommand command) {
+        for (var queryRequestId : command.queryRequestIds()) {
+            var query = queryRequestLookupService.findById(queryRequestId)
+                    .filter(q -> command.organizationId().equals(q.organizationId()))
+                    .filter(q -> isVisible(q, command))
+                    .orElseThrow(() -> new DeploymentLinkedQueryNotFoundException(queryRequestId));
+            if (!LINKABLE_QUERY_TYPES.contains(query.queryType())) {
+                throw new DeploymentLinkedQueryInvalidException(queryRequestId,
+                        DeploymentLinkedQueryInvalidException.Reason.QUERY_TYPE);
+            }
+            if (UNLINKABLE_QUERY_STATUSES.contains(query.status())) {
+                throw new DeploymentLinkedQueryInvalidException(queryRequestId,
+                        DeploymentLinkedQueryInvalidException.Reason.STATUS);
+            }
+            if (environment.getDatasourceId() == null) {
+                throw new DeploymentLinkedQueryInvalidException(queryRequestId,
+                        DeploymentLinkedQueryInvalidException.Reason.ENVIRONMENT_UNBOUND);
+            }
+            if (!environment.getDatasourceId().equals(query.datasourceId())) {
+                // A production deploy can never ship a query aimed at another environment.
+                throw new DeploymentLinkedQueryInvalidException(queryRequestId,
+                        DeploymentLinkedQueryInvalidException.Reason.DATASOURCE_MISMATCH);
+            }
+        }
+    }
+
+    private static boolean isVisible(QueryRequestSnapshot query,
+                                     SubmitDeploymentRequestCommand command) {
+        return command.canViewAllQueries()
+                || command.submitterUserId().equals(query.submittedByUserId());
+    }
+
+    /** One link row per id, committed with the request row by {@link DeploymentRequestInserter}. */
+    private static List<DeploymentRequestQueryEntity> linkedQueries(
+            DeploymentRequestEntity entity, SubmitDeploymentRequestCommand command) {
+        var ids = command.queryRequestIds();
+        var links = new ArrayList<DeploymentRequestQueryEntity>(ids.size());
+        for (int i = 0; i < ids.size(); i++) {
+            var link = new DeploymentRequestQueryEntity();
+            link.setId(UUID.randomUUID());
+            link.setDeploymentRequestId(entity.getId());
+            link.setQueryRequestId(ids.get(i));
+            link.setOrganizationId(command.organizationId());
+            // The list position, 0-based — the request-group item convention.
+            link.setSequenceOrder(i);
+            links.add(link);
+        }
+        return links;
     }
 
     /**
@@ -200,7 +295,7 @@ public class DefaultDeploymentRequestService implements DeploymentRequestService
                 .orElse(null);
         stateService.apply(entity, QueryStatus.APPROVED);
 
-        var metadata = baseMetadata(pipeline, environment, entity);
+        var metadata = baseMetadata(pipeline, environment, entity, command);
         if (bypassed != null) {
             metadata.put("bypassed_freeze_window_id", bypassed.windowId().toString());
             metadata.put("bypassed_freeze_behavior", bypassed.behavior().name());
@@ -218,11 +313,15 @@ public class DefaultDeploymentRequestService implements DeploymentRequestService
 
     private static LinkedHashMap<String, Object> baseMetadata(DeploymentPipelineEntity pipeline,
                                                               DeploymentEnvironmentEntity environment,
-                                                              DeploymentRequestEntity entity) {
+                                                              DeploymentRequestEntity entity,
+                                                              SubmitDeploymentRequestCommand command) {
         var metadata = new LinkedHashMap<String, Object>();
         metadata.put("pipeline_id", pipeline.getId().toString());
         metadata.put("environment", environment.getName());
         metadata.put("version", entity.getVersion());
+        metadata.put("linked_query_count", command.queryRequestIds().size());
+        metadata.put("linked_query_ids",
+                command.queryRequestIds().stream().map(UUID::toString).toList());
         return metadata;
     }
 
@@ -374,7 +473,7 @@ public class DefaultDeploymentRequestService implements DeploymentRequestService
                         .collect(Collectors.groupingBy(DeploymentTicketEntity::getDeploymentRequestId));
         var content = page.getContent().stream()
                 .map(e -> toView(e, List.of(), DefaultDeploymentTicketService.representative(
-                        ticketsByRequest.getOrDefault(e.getId(), List.of())), null))
+                        ticketsByRequest.getOrDefault(e.getId(), List.of())), null, List.of()))
                 .toList();
         return new PageResponse<>(content, page.getNumber(), page.getSize() <= 0 ? 1 : page.getSize(),
                 page.getTotalElements(), page.getTotalPages());
@@ -401,7 +500,35 @@ public class DefaultDeploymentRequestService implements DeploymentRequestService
         // Unlike the gate, loaded whatever the environment flag: a linked ticket is worth showing.
         var changeTicket = DefaultDeploymentTicketService.representative(
                 ticketRepository.findAllByDeploymentRequestId(entity.getId()));
-        return toView(entity, decisionViews(rows), changeTicket, progress);
+        return toView(entity, decisionViews(rows), changeTicket, progress,
+                linkedQueryViews(entity.getId()));
+    }
+
+    /**
+     * The request's linked queries in trigger order, each read live (#1031). A query deleted since
+     * the trigger keeps its row with null status, type and datasource, so a reviewer sees the hole.
+     */
+    private List<DeploymentLinkedQueryView> linkedQueryViews(UUID requestId) {
+        var links = linkedQueryRepository.findByDeploymentRequestIdOrderBySequenceOrderAsc(requestId);
+        if (links.isEmpty()) {
+            return List.of();
+        }
+        // One name lookup per distinct datasource; an unresolvable one is cached as empty.
+        var datasourceNames = new HashMap<UUID, Optional<String>>();
+        var views = new ArrayList<DeploymentLinkedQueryView>(links.size());
+        for (var link : links) {
+            var query = queryRequestLookupService.findById(link.getQueryRequestId()).orElse(null);
+            UUID datasourceId = query != null ? query.datasourceId() : null;
+            String datasourceName = datasourceId == null ? null
+                    : datasourceNames.computeIfAbsent(datasourceId, id -> datasourceLookupService
+                            .findRef(id).map(DatasourceRef::name)).orElse(null);
+            views.add(new DeploymentLinkedQueryView(link.getQueryRequestId(),
+                    link.getSequenceOrder(),
+                    query != null ? query.status() : null,
+                    query != null ? query.queryType() : null,
+                    datasourceId, datasourceName));
+        }
+        return List.copyOf(views);
     }
 
     /**
@@ -441,7 +568,8 @@ public class DefaultDeploymentRequestService implements DeploymentRequestService
     private DeploymentRequestView toView(DeploymentRequestEntity entity,
                                          List<DeploymentReviewDecisionView> decisions,
                                          DeploymentTicketView changeTicket,
-                                         DeploymentReviewProgressView reviewProgress) {
+                                         DeploymentReviewProgressView reviewProgress,
+                                         List<DeploymentLinkedQueryView> linkedQueries) {
         var pipeline = pipelineRepository.findById(entity.getPipelineId()).orElse(null);
         var environment = environmentRepository.findById(entity.getEnvironmentId()).orElse(null);
         var analysis = entity.getAiAnalysisId() == null ? null
@@ -488,8 +616,7 @@ public class DefaultDeploymentRequestService implements DeploymentRequestService
                 entity.getVerificationDetail(),
                 readVerificationSnapshot(entity),
                 reviewProgress,
-                // #1030: the link table exists; the trigger populates it in #1031.
-                List.of());
+                linkedQueries);
     }
 
     /** Fail-soft on read: an unreadable snapshot hides the card; the job already failed it closed. */

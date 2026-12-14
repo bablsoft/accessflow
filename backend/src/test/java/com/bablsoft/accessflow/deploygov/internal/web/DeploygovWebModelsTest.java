@@ -213,7 +213,7 @@ class DeploygovWebModelsTest {
         var scheduledFor = Instant.parse("2026-09-01T00:00:00Z");
         var request = new SubmitDeploymentRequestRequest(pipelineId, "production", "2.4.1", "abc123",
                 "ghcr.io/app:2.4.1", "https://ci/run/1", "run-1", Map.of("changelog", "fix"),
-                "ship it", scheduledFor, null);
+                "ship it", scheduledFor, null, null);
 
         var command = request.toCommand(orgId, userId, true, "10.0.0.1");
 
@@ -238,7 +238,7 @@ class DeploygovWebModelsTest {
     @Test
     void submitDeploymentRequestDefaultsMetadataToAnEmptyMap() {
         var command = new SubmitDeploymentRequestRequest(UUID.randomUUID(), "production", "2.4.1",
-                null, null, null, null, null, null, null, null)
+                null, null, null, null, null, null, null, null, null)
                 .toCommand(UUID.randomUUID(), UUID.randomUUID(), false, null);
 
         assertThat(command.metadata()).isEmpty();
@@ -247,7 +247,7 @@ class DeploygovWebModelsTest {
     @Test
     void submitRequestBreakGlassMapsToEmergencyAccess() {
         var command = new SubmitDeploymentRequestRequest(UUID.randomUUID(), "production", "2.4.1",
-                null, null, null, null, null, null, null, true)
+                null, null, null, null, null, null, null, true, null)
                 .toCommand(UUID.randomUUID(), UUID.randomUUID(), false, null);
 
         assertThat(command.submissionReason()).isEqualTo(SubmissionReason.EMERGENCY_ACCESS);
@@ -256,7 +256,7 @@ class DeploygovWebModelsTest {
     @Test
     void submitRequestBreakGlassFalseCarriesNoSubmissionReason() {
         var command = new SubmitDeploymentRequestRequest(UUID.randomUUID(), "production", "2.4.1",
-                null, null, null, null, null, null, null, false)
+                null, null, null, null, null, null, null, false, null)
                 .toCommand(UUID.randomUUID(), UUID.randomUUID(), false, null);
 
         assertThat(command.submissionReason()).isNull();
@@ -268,16 +268,16 @@ class DeploygovWebModelsTest {
         var pipelineId = UUID.randomUUID();
 
         assertThat(new SubmitDeploymentRequestRequest(pipelineId, "production", "2.4.1", null,
-                null, null, null, null, null, scheduledFor, true).isBreakGlassUnscheduled())
+                null, null, null, null, null, scheduledFor, true, null).isBreakGlassUnscheduled())
                 .isFalse();
         assertThat(new SubmitDeploymentRequestRequest(pipelineId, "production", "2.4.1", null,
-                null, null, null, null, null, scheduledFor, null).isBreakGlassUnscheduled())
+                null, null, null, null, null, scheduledFor, null, null).isBreakGlassUnscheduled())
                 .isTrue();
         assertThat(new SubmitDeploymentRequestRequest(pipelineId, "production", "2.4.1", null,
-                null, null, null, null, null, scheduledFor, false).isBreakGlassUnscheduled())
+                null, null, null, null, null, scheduledFor, false, null).isBreakGlassUnscheduled())
                 .isTrue();
         assertThat(new SubmitDeploymentRequestRequest(pipelineId, "production", "2.4.1", null,
-                null, null, null, null, null, null, true).isBreakGlassUnscheduled())
+                null, null, null, null, null, null, true, null).isBreakGlassUnscheduled())
                 .isTrue();
     }
 
@@ -497,7 +497,7 @@ class DeploygovWebModelsTest {
         metadata.put("changelog", null);
 
         var command = new SubmitDeploymentRequestRequest(UUID.randomUUID(), "production", "2.4.1",
-                null, null, null, null, metadata, null, null, null)
+                null, null, null, null, metadata, null, null, null, null)
                 .toCommand(UUID.randomUUID(), UUID.randomUUID(), false, null);
 
         assertThat(command.metadata()).containsEntry("changelog", null);

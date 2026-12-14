@@ -146,6 +146,40 @@ class DeploymentRequestControllerTest {
         assertThat(captor.getValue().admin()).isTrue();
     }
 
+    /** #1031: the query-list visibility rule rides on the command for the link check. */
+    @Test
+    void submitPassesQueryWideVisibilityOnlyToQueryViewAllHolders() {
+        when(requestService.submit(any()))
+                .thenReturn(new DeploymentRequestSubmissionResult(view(), false));
+        var audit = new RequestAuditContext(null, null);
+
+        controller.submit(submitBody(), auth(Set.of()), audit);
+        // Reviewing is not reading: QUERY_REVIEW alone must not unlock someone else's query.
+        controller.submit(submitBody(), auth(Set.of(Permission.QUERY_REVIEW)), audit);
+        controller.submit(submitBody(), auth(Set.of(Permission.QUERY_VIEW_ALL)), audit);
+
+        var captor = ArgumentCaptor.forClass(SubmitDeploymentRequestCommand.class);
+        verify(requestService, org.mockito.Mockito.times(3)).submit(captor.capture());
+        assertThat(captor.getAllValues()).extracting(SubmitDeploymentRequestCommand::canViewAllQueries)
+                .containsExactly(false, false, true);
+    }
+
+    @Test
+    void submitForwardsTheLinkedQueryIdsInOrder() {
+        when(requestService.submit(any()))
+                .thenReturn(new DeploymentRequestSubmissionResult(view(), false));
+        var a = UUID.randomUUID();
+        var b = UUID.randomUUID();
+        var body = new SubmitDeploymentRequestRequest(UUID.randomUUID(), "production", "2.4.1",
+                null, null, null, "run-1", null, null, null, null, List.of(b, a));
+
+        controller.submit(body, auth(false), new RequestAuditContext(null, null));
+
+        var captor = ArgumentCaptor.forClass(SubmitDeploymentRequestCommand.class);
+        verify(requestService).submit(captor.capture());
+        assertThat(captor.getValue().queryRequestIds()).containsExactly(b, a);
+    }
+
     @Test
     void listHardScopesANonAdminToTheirOwnSubmissions() {
         when(requestService.list(any(), any()))
@@ -396,7 +430,7 @@ class DeploymentRequestControllerTest {
 
     private SubmitDeploymentRequestRequest submitBody() {
         return new SubmitDeploymentRequestRequest(pipelineId, "production", "2.4.1", "abc123",
-                null, null, "run-1", Map.of("changelog", "fix"), "ship it", null, null);
+                null, null, "run-1", Map.of("changelog", "fix"), "ship it", null, null, null);
     }
 
     private DeploymentRequestView view() {

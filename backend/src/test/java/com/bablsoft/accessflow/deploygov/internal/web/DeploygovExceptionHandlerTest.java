@@ -3,6 +3,9 @@ package com.bablsoft.accessflow.deploygov.internal.web;
 import com.bablsoft.accessflow.deploygov.api.DeploymentBreakGlassNotAllowedException;
 import com.bablsoft.accessflow.deploygov.api.DeploymentEnvironmentNotFoundException;
 import com.bablsoft.accessflow.deploygov.api.DeploymentEnvironmentSortOrderConflictException;
+import com.bablsoft.accessflow.deploygov.api.DeploymentLinkedQueriesReplayMismatchException;
+import com.bablsoft.accessflow.deploygov.api.DeploymentLinkedQueryInvalidException;
+import com.bablsoft.accessflow.deploygov.api.DeploymentLinkedQueryNotFoundException;
 import com.bablsoft.accessflow.deploygov.api.DeploymentFreezeWindowNotFoundException;
 import com.bablsoft.accessflow.deploygov.api.DeploymentGateQueryInvalidException;
 import com.bablsoft.accessflow.deploygov.api.InvalidDeploymentMetricsPeriodException;
@@ -35,6 +38,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -60,6 +64,71 @@ class DeploygovExceptionHandlerTest {
                 .containsEntry("error", "DEPLOYMENT_ENVIRONMENT_SORT_ORDER_CONFLICT")
                 .containsEntry("sortOrder", 4);
         assertThat(pd.getDetail()).isEqualTo("error.deployment_environment_sort_order_conflict");
+    }
+
+    @Test
+    void linkedQueryNotFoundIs404WithTheIdInTheDetail() {
+        var id = UUID.randomUUID();
+        var messageSource = mock(MessageSource.class);
+        when(messageSource.getMessage(eq("error.deployment_linked_query_not_found"),
+                eq(new Object[]{id}), any())).thenReturn("Linked query request " + id + " was not found");
+        var pd = new DeploygovExceptionHandler(messageSource)
+                .handleLinkedQueryNotFound(new DeploymentLinkedQueryNotFoundException(id));
+
+        assertThat(pd.getStatus()).isEqualTo(HttpStatus.NOT_FOUND.value());
+        assertThat(pd.getProperties())
+                .containsEntry("error", "DEPLOYMENT_LINKED_QUERY_NOT_FOUND")
+                .doesNotContainKey("reason");
+        assertThat(pd.getDetail()).contains(id.toString());
+    }
+
+    /** #1031: a hidden id and an unknown id produce the same body, bar the echoed id and clock. */
+    @Test
+    void linkedQueryNotFoundBodiesDifferOnlyInTheEchoedId() {
+        var messageSource = mock(MessageSource.class);
+        when(messageSource.getMessage(eq("error.deployment_linked_query_not_found"), any(), any()))
+                .thenAnswer(inv -> "Linked query request " + ((Object[]) inv.getArgument(1))[0]
+                        + " was not found");
+        var withMessages = new DeploygovExceptionHandler(messageSource);
+        var hidden = UUID.randomUUID();
+        var unknown = UUID.randomUUID();
+
+        var a = withMessages.handleLinkedQueryNotFound(new DeploymentLinkedQueryNotFoundException(hidden));
+        var b = withMessages.handleLinkedQueryNotFound(new DeploymentLinkedQueryNotFoundException(unknown));
+
+        assertThat(a.getStatus()).isEqualTo(b.getStatus());
+        assertThat(a.getDetail().replace(hidden.toString(), "<id>"))
+                .isEqualTo(b.getDetail().replace(unknown.toString(), "<id>"));
+        assertThat(a.getProperties().keySet()).isEqualTo(b.getProperties().keySet());
+        assertThat(a.getProperties().get("error")).isEqualTo(b.getProperties().get("error"));
+    }
+
+    @Test
+    void linkedQueryInvalidIs422WithASnakeCaseReasonPerCase() {
+        var id = UUID.randomUUID();
+        for (var reason : DeploymentLinkedQueryInvalidException.Reason.values()) {
+            var pd = handler.handleLinkedQueryInvalid(
+                    new DeploymentLinkedQueryInvalidException(id, reason));
+
+            var key = reason.name().toLowerCase(java.util.Locale.ROOT);
+            assertThat(pd.getStatus()).isEqualTo(HttpStatus.UNPROCESSABLE_CONTENT.value());
+            assertThat(pd.getProperties())
+                    .containsEntry("error", "DEPLOYMENT_LINKED_QUERY_INVALID")
+                    .containsEntry("reason", key)
+                    .containsEntry("queryRequestId", id.toString());
+            assertThat(pd.getDetail()).isEqualTo("error.deployment_linked_query_invalid." + key);
+        }
+    }
+
+    @Test
+    void linkedQueriesReplayMismatchIs409() {
+        var pd = handler.handleLinkedQueriesReplayMismatch(
+                new DeploymentLinkedQueriesReplayMismatchException(UUID.randomUUID()));
+
+        assertThat(pd.getStatus()).isEqualTo(HttpStatus.CONFLICT.value());
+        assertThat(pd.getProperties())
+                .containsEntry("error", "DEPLOYMENT_LINKED_QUERIES_REPLAY_MISMATCH");
+        assertThat(pd.getDetail()).isEqualTo("error.deployment_linked_queries_replay_mismatch");
     }
 
     @Test
