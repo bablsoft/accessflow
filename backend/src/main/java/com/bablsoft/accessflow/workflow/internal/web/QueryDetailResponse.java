@@ -438,7 +438,11 @@ public record QueryDetailResponse(
         }
     }
 
-    /** {@code role} is the user's current role name (#1312), not the role held when deciding. */
+    /**
+     * {@code role} on a decision's reviewer is the role held when deciding (#1368), falling back to
+     * the current role for a decision recorded before roles were stored. Everywhere else — a
+     * delegator, a pending approver — it is the user's current role name (#1312).
+     */
     public record ReviewerRef(
             UUID id,
             String email,

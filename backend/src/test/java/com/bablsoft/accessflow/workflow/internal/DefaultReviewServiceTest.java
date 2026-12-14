@@ -968,6 +968,25 @@ class DefaultReviewServiceTest {
         });
     }
 
+    /** #1368: the queue shows the role the approver held when approving, not today's. */
+    @Test
+    void listPendingShowsTheRoleStoredWithTheApproval() {
+        var ann = UUID.randomUUID();
+        givenQueuePage(view(QueryStatus.PENDING_REVIEW, submitterId));
+        givenSingleStagePlanWithMinApprovals(2);
+        var approval = new ReviewDecisionSnapshot(UUID.randomUUID(), queryId, ann,
+                DecisionType.APPROVED, "ok", 1, Instant.now(), null, null, "ADMIN");
+        when(queryRequestStateService.listDecisionsByQueryIds(List.of(queryId)))
+                .thenReturn(Map.of(queryId, List.of(approval)));
+        when(userQueryService.findByIds(List.of(ann))).thenReturn(List.of(user(ann, "Ann")));
+
+        var page = service.listPendingForReviewer(reviewerContext(UserRoleType.REVIEWER),
+                PageRequest.of(0, 20));
+
+        assertThat(page.content().get(0).reviewProgress().approvers()).singleElement()
+                .satisfies(approver -> assertThat(approver.roleName()).isEqualTo("ADMIN"));
+    }
+
     @Test
     void listPendingProgressNamesTheDelegatorOfADelegatedApproval() {
         var delegate = UUID.randomUUID();

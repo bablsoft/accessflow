@@ -765,6 +765,31 @@ class DefaultRequestGroupServiceCrudTest {
         assertThat(view.decisions().get(1).onBehalfOf()).isNull();
     }
 
+    /** #1368: the stored role wins for the reviewer; a delegator still shows today's role. */
+    @Test
+    void getDetailShowsTheRoleStoredOnTheDecision() {
+        var group = pendingGroup();
+        var reviewer = UUID.randomUUID();
+        var delegator = UUID.randomUUID();
+        var recorded = new GroupReviewDecisionEntity();
+        recorded.setId(UUID.randomUUID());
+        recorded.setReviewerId(reviewer);
+        recorded.setOnBehalfOfUserId(delegator);
+        recorded.setReviewerRoleName("ADMIN");
+        recorded.setDecision(com.bablsoft.accessflow.core.api.DecisionType.APPROVED);
+        when(decisionRepository.findByRequestGroupIdOrderByStageAscDecidedAtAsc(group.getId()))
+                .thenReturn(List.of(recorded));
+        when(userQueryService.findByIds(java.util.Set.of(reviewer, delegator))).thenReturn(List.of(
+                namedUser(reviewer, "Rae", "ANALYST"), namedUser(delegator, "Del", "REVIEWER")));
+
+        var view = service.getDetail(group.getId(), caller(userId), false);
+
+        var only = view.decisions().get(0);
+        assertThat(only.reviewer().displayName()).isEqualTo("Rae");
+        assertThat(only.reviewer().roleName()).isEqualTo("ADMIN");
+        assertThat(only.onBehalfOf().roleName()).isEqualTo("REVIEWER");
+    }
+
     @Test
     void getDetailWithoutDecisionsSkipsTheUserLookup() {
         var group = pendingGroup();

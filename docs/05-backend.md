@@ -4859,7 +4859,7 @@ API requests have a counterpart, `apigov.internal.ApiReviewProgressService` (#13
 
 Deployments have the same counterpart, `deploygov.internal.DeploymentReviewProgressService` (#1361), feeding `review_progress` on `GET /deployment-requests/{id}` — single-stage, resolved against the environment's review plan (else the pipeline's), and with no realtime push. See [docs/18-deployment-governance.md](18-deployment-governance.md) §4.
 
-Request groups have it too, `requestgroups.internal.GroupReviewProgressService` (#1362), feeding `review_progress` on `GET /request-groups/{id}` — single-stage, built from the approver rules of every member's review plan (`GroupReviewPlanResolver.memberPlans`, rules of any `stage`), and with no realtime push. The same read returns the group's `decisions` with each reviewer's current role.
+Request groups have it too, `requestgroups.internal.GroupReviewProgressService` (#1362), feeding `review_progress` on `GET /request-groups/{id}` — single-stage, built from the approver rules of every member's review plan (`GroupReviewPlanResolver.memberPlans`, rules of any `stage`), and with no realtime push. The same read returns the group's `decisions` with the role each reviewer held when deciding (#1368; the current role for an older decision).
 
 `QueryExecutedEvent` fires from `DefaultQueryLifecycleService.execute(...)` on both the success and failure branches.
 
@@ -5518,7 +5518,8 @@ group (idempotent on `(group, reviewer, stage)`); **the submitter can never appr
 
 **Review timeline (#1362).** `RequestGroupService.getDetail` — the read behind
 `GET /request-groups/{id}` — returns those decision rows with the reviewer (and any delegator)
-resolved to a name and current role, and, while the group is `PENDING_REVIEW`, the
+resolved to a name and a role — the reviewer's role when deciding (#1368, the current role for an
+older decision), the delegator's current role — and, while the group is `PENDING_REVIEW`, the
 `review_progress` block built by the package-private `GroupReviewProgressService`: approvals
 granted against `required_approvals`, plus the approver rules still waiting, at rule level (a role
 is never expanded into its members; datasource reviewer assignments are eligible but are not rules,

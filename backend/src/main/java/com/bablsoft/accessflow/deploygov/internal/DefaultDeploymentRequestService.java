@@ -405,7 +405,8 @@ public class DefaultDeploymentRequestService implements DeploymentRequestService
     }
 
     /**
-     * The request's decisions with each reviewer's email, display name and current role — one
+     * The request's decisions with each reviewer's email, display name and the role they held
+     * when deciding (their current role for a decision older than #1368) — one
      * user query for all of them; a reviewer whose user row is gone keeps only the id. Shared
      * with the gate.
      */
@@ -428,7 +429,10 @@ public class DefaultDeploymentRequestService implements DeploymentRequestService
                             reviewer != null ? reviewer.displayName() : null,
                             d.getDecision(), d.getComment(), d.getStage(), d.getDecidedAt(),
                             reviewer != null ? new DeploymentReviewerRef(reviewer.id(),
-                                    reviewer.email(), reviewer.displayName(), reviewer.roleName())
+                                    reviewer.email(), reviewer.displayName(),
+                                    // #1368: the role held when deciding, else today's.
+                                    d.getReviewerRoleName() != null
+                                            ? d.getReviewerRoleName() : reviewer.roleName())
                                     : null);
                 })
                 .toList();

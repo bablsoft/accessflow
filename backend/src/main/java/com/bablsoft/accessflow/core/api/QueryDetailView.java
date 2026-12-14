@@ -268,8 +268,10 @@ public record QueryDetailView(
     }
 
     /**
-     * {@code roleName} is the user's role <em>now</em> — a system role name or a custom role's
-     * name. {@code review_decisions} records no role, so this is not the role held when deciding.
+     * {@code roleName} is a system role name or a custom role's name. On a decision's reviewer it
+     * is the role held when deciding (#1368), falling back to the role held now for a decision
+     * recorded before roles were stored; on a delegator or a pending approver it is the user's
+     * role <em>now</em>.
      */
     public record ReviewerRef(
             UUID id,

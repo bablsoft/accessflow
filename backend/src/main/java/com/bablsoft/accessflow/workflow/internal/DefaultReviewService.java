@@ -500,9 +500,10 @@ class DefaultReviewService implements ReviewService {
             Map<UUID, com.bablsoft.accessflow.core.api.UserView> users) {
         var approvers = progress.approvals().stream()
                 .map(approval -> approverRef(users.get(approval.reviewerId()),
+                        approval.reviewerRoleName(),
                         approval.onBehalfOfUserId() == null
                                 ? null
-                                : approverRef(users.get(approval.onBehalfOfUserId()), null)))
+                                : approverRef(users.get(approval.onBehalfOfUserId()), null, null)))
                 .filter(Objects::nonNull)
                 .toList();
         return new ReviewProgressSummary(progress.currentStage(), progress.stagePosition(),
@@ -510,10 +511,11 @@ class DefaultReviewService implements ReviewService {
                 approvers);
     }
 
+    /** {@code decidedAsRole} is the role stored with the decision (#1368); null → current role. */
     private static ApproverRef approverRef(com.bablsoft.accessflow.core.api.UserView user,
-                                           ApproverRef onBehalfOf) {
+                                           String decidedAsRole, ApproverRef onBehalfOf) {
         return user == null ? null : new ApproverRef(user.id(), user.email(), user.displayName(),
-                user.roleName(), onBehalfOf);
+                decidedAsRole != null ? decidedAsRole : user.roleName(), onBehalfOf);
     }
 
     private PendingReview toPendingReview(PendingReviewView view,

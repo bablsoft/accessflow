@@ -378,10 +378,22 @@ public class DefaultApiRequestService implements ApiRequestService {
         }
         return decisions.stream()
                 .map(d -> new ApiReviewDecisionView(d.getId(), d.getReviewerId(),
-                        users.get(d.getReviewerId()),
+                        decidedAs(users.get(d.getReviewerId()), d.getReviewerRoleName()),
                         d.getOnBehalfOfUserId() == null ? null : users.get(d.getOnBehalfOfUserId()),
                         d.getDecision(), d.getComment(), d.getStage(), d.getDecidedAt()))
                 .toList();
+    }
+
+    /**
+     * The reviewer with the role stored on the decision (#1368) in place of the one they hold
+     * today; a decision recorded before roles were stored keeps the current role.
+     */
+    private static ApiReviewerRef decidedAs(ApiReviewerRef reviewer, String decidedAsRole) {
+        if (reviewer == null || decidedAsRole == null) {
+            return reviewer;
+        }
+        return new ApiReviewerRef(reviewer.id(), reviewer.email(), reviewer.displayName(),
+                decidedAsRole);
     }
 
     @Override

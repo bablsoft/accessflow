@@ -282,8 +282,9 @@ resolved review plan, which the request payload does not carry, so a client gati
 plan excludes and turn every click into a `403`. The flag never widens anything — it answers the
 guard's own question without throwing, and the decision endpoints re-run the guard regardless.
 
-The detail read also says **who** (#1361). Every decision names its reviewer with their current
-role, and while the request is `PENDING_REVIEW` the response carries `review_progress`: approvals
+The detail read also says **who** (#1361). Every decision names its reviewer with the role
+they held when deciding (stored on the decision row since #1368; their current role for an older
+decision), and while the request is `PENDING_REVIEW` the response carries `review_progress`: approvals
 granted against `required_approvals`, plus the resolved plan's stage-1 approver rules still
 awaited — a named user, or a role that is never expanded into its members.
 `DeploymentReviewProgressService` builds it, resolving the plan exactly as the review service does

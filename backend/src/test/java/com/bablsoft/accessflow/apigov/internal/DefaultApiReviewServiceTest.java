@@ -118,6 +118,25 @@ class DefaultApiReviewServiceTest {
         assertThat(saved.get().getDelegationId()).isNull();
     }
 
+    /** #1368: the acting reviewer's own role is frozen on the row. */
+    @Test
+    void aDecisionStoresTheRoleTheReviewerActedUnder() {
+        when(requestRepository.findByIdAndOrganizationId(requestId, orgId)).thenReturn(Optional.of(pending()));
+        when(decisionRepository.findByApiRequestIdAndReviewerIdAndStage(requestId, reviewerId, 1))
+                .thenReturn(Optional.empty());
+        var saved = new java.util.concurrent.atomic.AtomicReference<ApiReviewDecisionEntity>();
+        when(decisionRepository.save(any())).thenAnswer(i -> {
+            var d = (ApiReviewDecisionEntity) i.getArgument(0);
+            d.setId(UUID.randomUUID());
+            saved.set(d);
+            return d;
+        });
+
+        service.reject(requestId, reviewer(), "no");
+
+        assertThat(saved.get().getReviewerRoleName()).isEqualTo("REVIEWER");
+    }
+
     /** #874: the human the agent acted for is a submitter identity for the ban. */
     @Test
     void theHumanTheSubmitterActedForCannotApprove() {

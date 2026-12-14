@@ -5,6 +5,7 @@ import com.bablsoft.accessflow.core.api.AuthProviderType;
 import com.bablsoft.accessflow.core.api.CredentialEncryptionService;
 import com.bablsoft.accessflow.core.api.DbType;
 import com.bablsoft.accessflow.core.api.DecisionType;
+import com.bablsoft.accessflow.core.api.QueryRequestLookupService;
 import com.bablsoft.accessflow.core.api.QueryRequestStateService;
 import com.bablsoft.accessflow.core.api.QueryStatus;
 import com.bablsoft.accessflow.core.api.QueryType;
@@ -38,6 +39,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class DefaultQueryRequestStateServicePostgresIntegrationTest {
 
     @Autowired QueryRequestStateService stateService;
+    @Autowired QueryRequestLookupService lookupService;
     @Autowired OrganizationRepository organizationRepository;
     @Autowired UserRepository userRepository;
     @Autowired DatasourceRepository datasourceRepository;
@@ -49,6 +51,7 @@ class DefaultQueryRequestStateServicePostgresIntegrationTest {
 
     private UUID queryRequestId;
     private UUID reviewerId;
+    private UUID organizationId;
 
     @BeforeEach
     void setUp() {
@@ -58,6 +61,7 @@ class DefaultQueryRequestStateServicePostgresIntegrationTest {
         organization.setName("Primary");
         organization.setSlug("primary-" + UUID.randomUUID());
         organizationRepository.save(organization);
+        organizationId = organization.getId();
 
         var submitter = new UserEntity();
         submitter.setId(UUID.randomUUID());
@@ -165,6 +169,35 @@ class DefaultQueryRequestStateServicePostgresIntegrationTest {
             thrown = t;
         }
         assertThat(thrown).isNotNull();
+    }
+
+    /** #1368: a role change after the decision must not rewrite the role it was given under. */
+    @Test
+    void aDecisionKeepsTheRoleTheReviewerHeldEvenAfterTheirRoleChanges() {
+        stateService.recordApprovalAndAdvance(new RecordApprovalCommand(
+                queryRequestId, reviewerId, 1, 1, true, "ok"));
+
+        var reviewer = userRepository.findById(reviewerId).orElseThrow();
+        reviewer.setRole(UserRoleType.ANALYST);
+        userRepository.save(reviewer);
+
+        assertThat(stateService.listDecisions(queryRequestId).get(0).reviewerRoleName())
+                .isEqualTo("REVIEWER");
+        assertThat(lookupService.findDetailById(queryRequestId, organizationId).orElseThrow()
+                .reviewDecisions().get(0).reviewer().roleName()).isEqualTo("REVIEWER");
+    }
+
+    /** #1368: no backfill — a decision older than the column shows the reviewer's role today. */
+    @Test
+    void aDecisionRecordedBeforeRolesWereStoredFallsBackToTheCurrentRole() {
+        stateService.recordApprovalAndAdvance(new RecordApprovalCommand(
+                queryRequestId, reviewerId, 1, 1, true, "ok"));
+        jdbcTemplate.update("UPDATE review_decisions SET reviewer_role_name = NULL"
+                + " WHERE query_request_id = ?", queryRequestId);
+
+        assertThat(stateService.listDecisions(queryRequestId).get(0).reviewerRoleName()).isNull();
+        assertThat(lookupService.findDetailById(queryRequestId, organizationId).orElseThrow()
+                .reviewDecisions().get(0).reviewer().roleName()).isEqualTo("REVIEWER");
     }
 
     @Test
