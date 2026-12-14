@@ -124,6 +124,22 @@ class DefaultDeploymentReviewServiceTest {
                         List.of(rules), List.of())));
     }
 
+    /** #1368: the role the decision was authorised under is frozen on the row. */
+    @Test
+    void aDecisionStoresTheRoleTheReviewerActedUnder() {
+        when(requestRepository.findByIdAndOrganizationId(requestId, orgId))
+                .thenReturn(Optional.of(pending()));
+        givenNoExistingDecisionAndSavable();
+        when(decisionRepository.countByDeploymentRequestIdAndStageAndDecision(requestId, 1,
+                DecisionType.APPROVED)).thenReturn(1L);
+
+        service.approve(requestId, reviewer(), "ok");
+
+        var captor = org.mockito.ArgumentCaptor.forClass(DeploymentReviewDecisionEntity.class);
+        verify(decisionRepository).save(captor.capture());
+        assertThat(captor.getValue().getReviewerRoleName()).isEqualTo("REVIEWER");
+    }
+
     @Test
     void approveBelowThresholdStaysPendingReview() {
         var request = pending();

@@ -2126,7 +2126,7 @@ Each subsequent row contains the same fields as `QueryListItemView`. `ai_risk_le
 }
 ```
 
-`review_decisions[].reviewer.role` (and `on_behalf_of.role`) is the user's **current** role name — a system role (`ADMIN`, `REVIEWER`, …) or a custom role's name (#1312). `review_decisions` stores no role, so it is not necessarily the role held when the decision was made.
+`review_decisions[].reviewer.role` is the role the reviewer held **when deciding** — a system role (`ADMIN`, `REVIEWER`, …) or a custom role's name. It is stored with the decision in `review_decisions.reviewer_role_name` (#1368), so a later role change does not alter it. A decision recorded before that column existed has no stored role and shows the reviewer's current role instead. `on_behalf_of.role` is always the delegator's **current** role (#1312).
 
 `review_progress` (#1312) is present only while the query is `PENDING_REVIEW` and its datasource's review plan has approver rules; in every other status the key is **omitted** (null fields are never sent as `null`). It is what the detail page's *Human review* timeline step renders, and it is the same for every caller who may read the query:
 
@@ -2739,8 +2739,9 @@ datasource's review plan has no approver rules.
   when stage numbers have gaps, and "Stage X of Y" should be built from the position.
 - `approvals_granted` counts `APPROVED` decisions at the current stage only. Approvals that
   completed an earlier stage are not included, and neither is a `REQUESTED_CHANGES` decision.
-- `approvers` are the reviewers behind those approvals, in decision order. `role` is the user's
-  **current** role, as on `review_decisions[].reviewer`. An approval given under an out-of-office
+- `approvers` are the reviewers behind those approvals, in decision order. `role` is the role held
+  when approving (the current role for an approval older than #1368), as on
+  `review_decisions[].reviewer`; a delegator's `role` is their current one. An approval given under an out-of-office
   delegation (#622) carries `on_behalf_of` — the delegator, in the same shape. A reviewer whose
   account no longer resolves is counted in `approvals_granted` but left out of the list; a
   delegator who no longer resolves leaves the approver listed without `on_behalf_of`.
@@ -9186,7 +9187,7 @@ Each entry of `decisions` names who decided (#1360), and a request in review rep
 }
 ```
 
-- `decisions[].reviewer` is the human who acted; `on_behalf_of` is the delegator whose authority they borrowed (#622) and is **omitted** for a decision cast in the reviewer's own right. `role` is the user's **current** role name — a system role or a custom role's name; `api_review_decisions` stores no role. `reviewer_id` is always present; `reviewer` is omitted only when the user no longer resolves. `decisions` is empty on the list endpoint.
+- `decisions[].reviewer` is the human who acted; `on_behalf_of` is the delegator whose authority they borrowed (#622) and is **omitted** for a decision cast in the reviewer's own right. The reviewer's `role` is the role held when deciding — a system role or a custom role's name — stored in `api_review_decisions.reviewer_role_name` (#1368); a decision older than that column shows the reviewer's current role, and `on_behalf_of.role` is always the delegator's current role. `reviewer_id` is always present; `reviewer` is omitted only when the user no longer resolves. `decisions` is empty on the list endpoint.
 - `review_progress` is present only on this detail endpoint and only while the request is `PENDING_REVIEW`; otherwise the key is **omitted**. It has the shape of the query detail's `review_progress` ([`GET /queries/{id}`](#get-queriesid--response)), and because API review is single-stage, `stages` always holds exactly one entry (`stage: 1`, `current_stage: 1`).
 - `required_approvals` is the count fixed when the request was routed to review: a routing policy's `REQUIRE_APPROVALS` count, or for `ESCALATE` the plan's minimum plus the policy's delta; with no matching policy the connector review plan's minimum; 1 when there is no plan. `stages[0].state` is `CURRENT`, or `COMPLETED` in the narrow window where the approvals are in but the status has not moved yet.
 - `pending_approvers` is **rule-level**, taken from the stage-1 approver rules of the connector's review plan: a rule naming a user yields that `user`; a role rule yields the `role` name only — a role is never expanded into its members, and it stays listed until `required_approvals` is reached, at which point the stage is `COMPLETED` and the whole list — named users included — is empty. A named user is omitted when inactive, when they are the submitter (or the human the request was submitted on behalf of), or when their vote is already used — their own or one cast under their delegated authority, of any decision type. A rule carrying both a user and a role lists both, as two entries, so the role stays listed after its named user drops out.
@@ -9340,7 +9341,7 @@ The detail response names who decided and who the group is still waiting on (#13
 }
 ```
 
-- `decisions` lists every recorded decision in the order it was made, in every status — it is how a finished group still shows who approved or rejected it. `reviewer` is the human who acted; `on_behalf_of` is the delegator whose authority they borrowed (#622) and is **omitted** for a decision cast in the reviewer's own right. `role` is the user's **current** role name — a system role or a custom role's name; `group_review_decisions` stores no role. `reviewer_id` is always present; `reviewer` is omitted only when the user no longer resolves. `decisions` is empty on the list endpoint and on the create / update / submit / execute / cancel responses.
+- `decisions` lists every recorded decision in the order it was made, in every status — it is how a finished group still shows who approved or rejected it. `reviewer` is the human who acted; `on_behalf_of` is the delegator whose authority they borrowed (#622) and is **omitted** for a decision cast in the reviewer's own right. The reviewer's `role` is the role held when deciding — a system role or a custom role's name — stored in `group_review_decisions.reviewer_role_name` (#1368); a decision older than that column shows the reviewer's current role, and `on_behalf_of.role` is always the delegator's current role. `reviewer_id` is always present; `reviewer` is omitted only when the user no longer resolves. `decisions` is empty on the list endpoint and on the create / update / submit / execute / cancel responses.
 - `review_progress` is present only on this endpoint and only while the group is `PENDING_REVIEW`; otherwise the key is **omitted**. It has the shape of the query detail's `review_progress` ([`GET /queries/{id}`](#get-queriesid--response)), and because a group is reviewed in a single stage, `stages` always holds exactly one entry.
 - `required_approvals` is the count fixed when the group was routed to review: the **maximum** `min_approvals_required` across those of its members' review plans that require human approval, at least 1. `stages[0].state` is `CURRENT`, or `COMPLETED` in the narrow window where the approvals are in but the status has not moved yet.
 - `pending_approvers` is **rule-level**, taken from the approver rules of **every member's review plan** — the union the group is reviewed against — in member order, each plan counted once. Rules count whatever their `stage`, because the group's single stage pools them all. A rule naming a user yields that `user`; a role rule yields the `role` name only — a role is never expanded into its members, and it stays listed until `required_approvals` is reached, at which point the stage is `COMPLETED` and the whole list is empty. A named user is omitted when inactive, when they are the submitter (or the human the group was submitted on behalf of), or when their vote is already used — their own or one cast under their delegated authority, of any decision type. A rule carrying both a user and a role lists both, as two entries. A user or role named by more than one plan is listed once.
@@ -9587,8 +9588,10 @@ falls back to the id. A deactivated reviewer keeps their name. The users of one 
 a single query.
 
 Each entry also carries a nested **`reviewer`** object (#1361) — `id`, `email`, `display_name` and
-`role` — the shape a query's and an API request's decision use. `role` is the reviewer's **current**
-role name (a system role or a custom role's name); `deployment_review_decisions` stores no role.
+`role` — the shape a query's and an API request's decision use. `role` is the role the reviewer held
+**when deciding** (a system role or a custom role's name), stored in
+`deployment_review_decisions.reviewer_role_name` (#1368); a decision older than that column shows the
+reviewer's current role.
 `reviewer` is additive too: the flat fields stay, and it is omitted when the user row no longer
 exists. Like the flat fields it is on the gate response's `decisions[]` as well. There is no
 `on_behalf_of` — review delegation does not extend to deployments.

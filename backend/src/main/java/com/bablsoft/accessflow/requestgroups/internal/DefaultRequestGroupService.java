@@ -520,10 +520,22 @@ public class DefaultRequestGroupService implements RequestGroupService {
         }
         return decisions.stream()
                 .map(d -> new GroupReviewDecisionView(d.getId(), d.getReviewerId(),
-                        refs.get(d.getReviewerId()),
+                        decidedAs(refs.get(d.getReviewerId()), d.getReviewerRoleName()),
                         d.getOnBehalfOfUserId() == null ? null : refs.get(d.getOnBehalfOfUserId()),
                         d.getDecision(), d.getComment(), d.getStage(), d.getDecidedAt()))
                 .toList();
+    }
+
+    /**
+     * The reviewer with the role stored on the decision (#1368) in place of the one they hold
+     * today; a decision recorded before roles were stored keeps the current role.
+     */
+    private static GroupReviewerRef decidedAs(GroupReviewerRef reviewer, String decidedAsRole) {
+        if (reviewer == null || decidedAsRole == null) {
+            return reviewer;
+        }
+        return new GroupReviewerRef(reviewer.id(), reviewer.email(), reviewer.displayName(),
+                decidedAsRole);
     }
 
     private void audit(AuditAction action, RequestGroupEntity group, UUID actorId,

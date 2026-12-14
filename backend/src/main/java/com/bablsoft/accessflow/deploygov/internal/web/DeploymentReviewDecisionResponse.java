@@ -10,7 +10,10 @@ import java.util.UUID;
 public record DeploymentReviewDecisionResponse(
         UUID id, UUID reviewerId, String reviewerEmail, String reviewerDisplayName,
         DecisionType decision, String comment, int stage, Instant decidedAt,
-        /** The reviewer with their current role (#1361); null (omitted) when the user is gone. */
+        /**
+         * The reviewer (#1361) with the role held when deciding (#1368; the current role for an
+         * older decision); null (omitted) when the user is gone.
+         */
         ReviewerRef reviewer) {
 
     /** {@code role} is the user's role now — the decision row stores none (#1361). */

@@ -830,6 +830,18 @@ union-over-members eligibility, and never broader than what the delegator could 
 delegator's own delegations, so A→B→C confers nothing on C. Enforcing that by construction rather
 than on write matters: a creation-time check is defeated by creating the two rows in the other order.
 
+### Reviewer role at decision time
+
+`review_decisions`, `api_review_decisions`, `group_review_decisions` and
+`deployment_review_decisions` each carry a nullable `reviewer_role_name VARCHAR(100)` (Flyway `V208`,
+#1368), sized like `roles.name`. It is written once, when the decision row is inserted, and never
+updated: a query decision takes the role on the reviewer's user row, the other three take the role
+the caller was authenticated with — the one the eligibility check had just used. Readers show it in
+place of the reviewer's current role, so a later role change or role rename cannot rewrite who
+approved as what. There is no backfill: `NULL` marks a decision recorded before V208, for which
+readers fall back to the reviewer's current role. The delegator named by `on_behalf_of_user_id` has
+no stored role and is always shown with their current one.
+
 ### Decision provenance
 
 `review_decisions`, `api_review_decisions` and `group_review_decisions` each gain nullable
@@ -1767,6 +1779,7 @@ Records a reviewer's decision on a query request.
 | `decision` | ENUM: `APPROVED` \| `REJECTED` \| `REQUESTED_CHANGES` |
 | `comment` | TEXT nullable |
 | `stage` | INTEGER — which stage of multi-stage plan this decision belongs to |
+| `reviewer_role_name` | VARCHAR(100) nullable — the reviewer's role name when the decision was recorded (Flyway V208, #1368). See [Reviewer role at decision time](#reviewer-role-at-decision-time) |
 | `decided_at` | TIMESTAMPTZ |
 
 A unique index on `(query_request_id, reviewer_id, stage)` (Flyway V11) enforces single-decision-per-stage at the database level — a reviewer cannot record two decisions for the same query at the same stage. The service layer translates a duplicate insert attempt into an idempotent replay, returning the existing decision unchanged.
@@ -3013,7 +3026,9 @@ an increment.
 
 Per-stage reviewer decisions on an API request (mirror of `review_decisions`). `decision` reuses the
 shared `decision` enum; unique `(api_request_id, reviewer_id, stage)` backstops idempotency. FK
-`api_request_id` → `api_requests` `ON DELETE CASCADE`.
+`api_request_id` → `api_requests` `ON DELETE CASCADE`. Nullable `reviewer_role_name` (V208, #1368)
+records the role the reviewer held when deciding — see
+[Reviewer role at decision time](#reviewer-role-at-decision-time).
 
 ## api_routing_policies (AF-500)
 
@@ -3226,7 +3241,8 @@ Per-stage reviewer decisions (mirror of `api_review_decisions`): `decision` reus
 `deployment_request_id` → `deployment_requests` `ON DELETE CASCADE`. Populated by the review flow
 (#692): the unique key backstops the idempotent per-reviewer decision, and — unlike
 `api_review_decisions` — there are no delegation columns, so review delegation (#622) does not
-apply to deployments. **V153** (#692) widens `break_glass_events` with `deployment_request_id` +
+apply to deployments. Nullable `reviewer_role_name` (V208, #1368) records the role the reviewer held
+when deciding — see [Reviewer role at decision time](#reviewer-role-at-decision-time). **V153** (#692) widens `break_glass_events` with `deployment_request_id` +
 `pipeline_id` for the deployment break-glass retro-review — see
 [break_glass_events](#break_glass_events).
 
@@ -3920,6 +3936,7 @@ idempotency.
 | `decision` | `decision` | `APPROVED` \| `REJECTED` \| `REQUESTED_CHANGES`. |
 | `stage` | INTEGER | Which stage of the aggregated approval chain. |
 | `comment` | TEXT | Nullable. |
+| `reviewer_role_name` | VARCHAR(100) | Nullable. The reviewer's role name when deciding (V208, #1368) — see [Reviewer role at decision time](#reviewer-role-at-decision-time). |
 | `decided_at` | TIMESTAMPTZ | |
 
 **Extension (V106).** `ai_analyses.request_group_item_id` (nullable UUID) is added, mirroring the

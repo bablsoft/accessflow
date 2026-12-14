@@ -87,7 +87,7 @@ public class DefaultDeploymentReviewService implements DeploymentReviewService {
             return new DecisionOutcome(existing.get().getId(), existing.get().getDecision(),
                     request.getStatus(), true);
         }
-        var decision = record(deploymentRequestId, context.userId(), DecisionType.APPROVED, comment);
+        var decision = record(deploymentRequestId, context, DecisionType.APPROVED, comment);
         long approvals = decisionRepository.countByDeploymentRequestIdAndStageAndDecision(
                 deploymentRequestId, STAGE, DecisionType.APPROVED);
         QueryStatus resulting = request.getStatus();
@@ -111,7 +111,7 @@ public class DefaultDeploymentReviewService implements DeploymentReviewService {
             return new DecisionOutcome(existing.get().getId(), existing.get().getDecision(),
                     request.getStatus(), true);
         }
-        var decision = record(deploymentRequestId, context.userId(), DecisionType.REJECTED, comment);
+        var decision = record(deploymentRequestId, context, DecisionType.REJECTED, comment);
         stateService.apply(request, QueryStatus.REJECTED);
         eventPublisher.publishEvent(new DeploymentDecidedEvent(deploymentRequestId,
                 QueryStatus.REJECTED, null));
@@ -235,12 +235,14 @@ public class DefaultDeploymentReviewService implements DeploymentReviewService {
         return context.permissions() != null && context.permissions().contains(permission);
     }
 
-    private DeploymentReviewDecisionEntity record(UUID deploymentRequestId, UUID reviewerId,
+    private DeploymentReviewDecisionEntity record(UUID deploymentRequestId, ReviewerContext context,
                                                   DecisionType decision, String comment) {
         var entity = new DeploymentReviewDecisionEntity();
         entity.setId(UUID.randomUUID());
         entity.setDeploymentRequestId(deploymentRequestId);
-        entity.setReviewerId(reviewerId);
+        entity.setReviewerId(context.userId());
+        // #1368: the role this decision was authorised under, frozen against later role changes.
+        entity.setReviewerRoleName(context.roleName());
         entity.setDecision(decision);
         entity.setComment(comment);
         entity.setStage(STAGE);

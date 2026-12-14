@@ -217,7 +217,8 @@ admin-granted expiring rows (excluded once past `expires_at`).
    (`budgetExhausted`, `minBudgetUsedPercent` — [§10](#10-rate-limits-quotas--call-budgets-epic-970)).
    `ApiReviewService` records per-stage decisions;
    **the submitter can never self-approve**; decisions are idempotent.
-   The request detail names each decision's reviewer (name, email, current role, and the delegator
+   The request detail names each decision's reviewer (name, email, the role held when deciding —
+   stored with the decision since #1368, the current role for an older one — and the delegator
    for a delegated decision) and, while `PENDING_REVIEW`, carries `review_progress` (#1360):
    approvals granted against `api_requests.required_approvals`, plus the plan's stage-1 approver
    rules still awaited — a named user, or a role that is never expanded into its members.

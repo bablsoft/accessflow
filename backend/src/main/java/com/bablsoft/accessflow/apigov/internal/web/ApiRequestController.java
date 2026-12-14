@@ -89,7 +89,8 @@ class ApiRequestController {
 
     @GetMapping("/{id}")
     @Operation(summary = "Get an API request with its response snapshot and review decisions",
-            description = "Each decision names its reviewer (name, email, current role). While the "
+            description = "Each decision names its reviewer (name, email, and the role held when "
+                    + "deciding — the current role for a decision older than the stored role). While the "
                     + "request is PENDING_REVIEW the response also carries review_progress: approvals "
                     + "granted against the number required, and the approver rules still awaited.")
     @ApiResponse(responseCode = "200", description = "Request")

@@ -325,6 +325,31 @@ class DefaultApiRequestServiceTest {
         assertThat(view.reviewProgress()).isSameAs(progress);
     }
 
+    /** #1368: the stored role wins for the reviewer; a delegator still shows today's role. */
+    @Test
+    void detailShowsTheRoleStoredOnTheDecision() {
+        var e = persisted(QueryStatus.APPROVED);
+        var reviewer = UUID.randomUUID();
+        var delegator = UUID.randomUUID();
+        var recorded = decision(e.getId(), reviewer, delegator);
+        recorded.setReviewerRoleName("ADMIN");
+        when(requestRepository.findByIdAndOrganizationId(e.getId(), orgId)).thenReturn(Optional.of(e));
+        when(connectorRepository.findById(connectorId)).thenReturn(Optional.of(connector()));
+        when(decisionRepository.findByApiRequestIdOrderByStageAscDecidedAtAsc(e.getId()))
+                .thenReturn(List.of(recorded));
+        when(userQueryService.findByIds(java.util.Set.of(reviewer, delegator)))
+                .thenReturn(List.of(namedUser(reviewer, "Bob", "ANALYST"),
+                        namedUser(delegator, "Carol", "Data Steward")));
+        when(reviewProgressService.forRequest(e, List.of(recorded))).thenReturn(Optional.empty());
+
+        var view = service.get(e.getId(), orgId, userId, SystemRolePermissions.of(UserRoleType.ANALYST));
+
+        var only = view.decisions().get(0);
+        assertThat(only.reviewer().displayName()).isEqualTo("Bob");
+        assertThat(only.reviewer().roleName()).isEqualTo("ADMIN");
+        assertThat(only.onBehalfOf().roleName()).isEqualTo("Data Steward");
+    }
+
     @Test
     void listViewSkipsDecisionsAndReviewProgress() {
         var e = persisted(QueryStatus.PENDING_REVIEW);
