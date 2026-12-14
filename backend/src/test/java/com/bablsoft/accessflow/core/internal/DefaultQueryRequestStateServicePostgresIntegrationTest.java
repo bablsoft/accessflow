@@ -192,7 +192,8 @@ class DefaultQueryRequestStateServicePostgresIntegrationTest {
     void aDecisionRecordedBeforeRolesWereStoredFallsBackToTheCurrentRole() {
         stateService.recordApprovalAndAdvance(new RecordApprovalCommand(
                 queryRequestId, reviewerId, 1, 1, true, "ok"));
-        jdbcTemplate.update("UPDATE review_decisions SET reviewer_role_name = NULL");
+        jdbcTemplate.update("UPDATE review_decisions SET reviewer_role_name = NULL"
+                + " WHERE query_request_id = ?", queryRequestId);
 
         assertThat(stateService.listDecisions(queryRequestId).get(0).reviewerRoleName()).isNull();
         assertThat(lookupService.findDetailById(queryRequestId, organizationId).orElseThrow()

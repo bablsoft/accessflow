@@ -1488,7 +1488,10 @@ export interface ApprovalPredictionDetail {
   created_at: string;
 }
 
-/** A reviewer with their current role name (#1312) — not the role held when they decided. */
+/**
+ * A reviewer and their role name (#1312). On a decision's reviewer it is the role held when
+ * deciding (#1368; the current role for an older decision); elsewhere it is the current role.
+ */
 export interface ReviewerRef extends UserRef {
   role?: string | null;
 }
@@ -5625,7 +5628,10 @@ export interface DeploymentDecision {
   /** Omitted when the reviewer's user row no longer exists — fall back to `reviewer_id`. */
   reviewer_email?: string | null;
   reviewer_display_name?: string | null;
-  /** The reviewer with their current role (#1361); omitted when the user row is gone. */
+  /**
+   * The reviewer (#1361) with the role held when deciding (#1368; the current role for an older
+   * decision); omitted when the user row is gone.
+   */
   reviewer?: ReviewerRef | null;
   decision: ReviewDecisionType;
   comment: string | null;

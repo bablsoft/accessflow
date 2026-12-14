@@ -124,7 +124,7 @@ class DefaultDeploymentReviewServiceTest {
                         List.of(rules), List.of())));
     }
 
-    /** #1368: the role the decision was authorised under is frozen on the row. */
+    /** #1368: the acting reviewer's own role is frozen on the row. */
     @Test
     void aDecisionStoresTheRoleTheReviewerActedUnder() {
         when(requestRepository.findByIdAndOrganizationId(requestId, orgId))

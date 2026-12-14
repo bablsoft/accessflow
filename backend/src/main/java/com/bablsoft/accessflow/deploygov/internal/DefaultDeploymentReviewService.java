@@ -241,7 +241,7 @@ public class DefaultDeploymentReviewService implements DeploymentReviewService {
         entity.setId(UUID.randomUUID());
         entity.setDeploymentRequestId(deploymentRequestId);
         entity.setReviewerId(context.userId());
-        // #1368: the role this decision was authorised under, frozen against later role changes.
+        // #1368: the acting reviewer's own role, frozen against later role changes.
         entity.setReviewerRoleName(context.roleName());
         entity.setDecision(decision);
         entity.setComment(comment);

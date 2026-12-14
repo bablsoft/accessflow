@@ -2741,8 +2741,8 @@ datasource's review plan has no approver rules.
   completed an earlier stage are not included, and neither is a `REQUESTED_CHANGES` decision.
 - `approvers` are the reviewers behind those approvals, in decision order. `role` is the role held
   when approving (the current role for an approval older than #1368), as on
-  `review_decisions[].reviewer`; a delegator's `role` is their current one. An approval given under an out-of-office
-  delegation (#622) carries `on_behalf_of` — the delegator, in the same shape. A reviewer whose
+  `review_decisions[].reviewer`; a delegator's `role` is their current one. An approval given
+  under an out-of-office delegation (#622) carries `on_behalf_of` — the delegator, in the same shape. A reviewer whose
   account no longer resolves is counted in `approvals_granted` but left out of the list; a
   delegator who no longer resolves leaves the approver listed without `on_behalf_of`.
 - Display data only: it never decides who may review. The detail endpoint's `review_progress` is
