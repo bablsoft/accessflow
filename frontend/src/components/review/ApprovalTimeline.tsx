@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fmtDate, timeAgo } from '@/utils/dateFormat';
 import { riskColor } from '@/utils/riskColors';
@@ -20,36 +20,47 @@ export interface TimelineApprover {
   comment?: string | null;
 }
 
-/** Comments past this length (or line count) are clamped behind a "Show more" toggle. */
-const COMMENT_CLAMP_CHARS = 160;
-// Keep in step with the line clamp on `.af-timeline-approver-comment-text.is-clamped`.
-const COMMENT_CLAMP_LINES = 3;
-
-function isLongComment(comment: string): boolean {
-  return comment.length > COMMENT_CLAMP_CHARS || comment.split('\n').length > COMMENT_CLAMP_LINES;
-}
-
+/**
+ * A reviewer's comment under their row. It is clamped to three lines by CSS; the toggle appears
+ * only when the text really overflows that clamp at the current width, so it never does nothing.
+ */
 function ApproverComment({ comment }: { comment: string }) {
   const { t } = useTranslation();
   const [expanded, setExpanded] = useState(false);
-  const long = isLongComment(comment);
-  const clamped = long && !expanded;
+  const [overflowing, setOverflowing] = useState(false);
+  const measured = useCallback((el: HTMLDivElement | null) => {
+    if (!el) return undefined;
+    const measure = () => {
+      // Expanded text never overflows; keep the last clamped answer so "Show less" stays.
+      if (el.classList.contains('is-clamped')) {
+        setOverflowing(el.scrollHeight > el.clientHeight + 1);
+      }
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  const textId = useId();
   return (
     <div className="af-timeline-approver-comment u-fg-muted">
       <div
+        id={textId}
+        ref={measured}
         className={
-          clamped
-            ? 'af-timeline-approver-comment-text is-clamped'
-            : 'af-timeline-approver-comment-text'
+          expanded
+            ? 'af-timeline-approver-comment-text'
+            : 'af-timeline-approver-comment-text is-clamped'
         }
       >
         {`"${comment}"`}
       </div>
-      {long && (
+      {(overflowing || expanded) && (
         <button
           type="button"
           className="af-timeline-approver-comment-toggle u-text-xs"
           aria-expanded={expanded}
+          aria-controls={textId}
           onClick={() => setExpanded((v) => !v)}
         >
           {expanded ? t('timeline.comment_show_less') : t('timeline.comment_show_more')}

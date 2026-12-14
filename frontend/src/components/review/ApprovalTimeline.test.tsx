@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { fireEvent, render } from '@testing-library/react';
 import { fmtDate } from '@/utils/dateFormat';
 import { ApprovalTimeline, type TimelineStage } from './ApprovalTimeline';
@@ -65,53 +65,81 @@ describe('ApprovalTimeline', () => {
     expect(times[0]!.textContent).not.toBe('');
   });
 
-  it('shows a short comment in full, with no toggle, and nothing on a row without one', () => {
-    const { container, getByText, queryByRole } = render(
-      <ApprovalTimeline
-        stages={[
-          {
-            label: 'Human review',
-            who: 'Approvals: 2',
-            approvers: [
-              { key: 'a', name: 'Alice', status: 'Approved', tone: 'approved', comment: 'LGTM' },
-              { key: 'b', name: 'Bob', status: 'Approved', tone: 'approved', comment: null },
-            ],
-          },
-        ]}
-      />,
-    );
-    expect(getByText('"LGTM"')).toBeInTheDocument();
-    expect(container.querySelectorAll('.af-timeline-approver-comment')).toHaveLength(1);
-    expect(queryByRole('button')).toBeNull();
-  });
+  describe('approver comments (#1367)', () => {
+    // jsdom lays nothing out, so the clamp's overflow is stubbed: `overflows` decides whether the
+    // clamped text is taller than its three-line box.
+    let overflows = false;
+    const original = {
+      scrollHeight: Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollHeight'),
+      clientHeight: Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight'),
+    };
 
-  it.each([
-    ['long', 'word '.repeat(60).trim()],
-    ['many-line', 'a\nb\nc\nd\ne'],
-  ])('clamps a %s comment behind a toggle that reveals the full text', (_kind, comment) => {
-    const { getByRole, container } = render(
-      <ApprovalTimeline
-        stages={[
-          {
-            label: 'Human review',
-            who: '—',
-            approvers: [{ key: 'a', name: 'Alice', status: 'Rejected', tone: 'rejected', comment }],
-          },
-        ]}
-      />,
-    );
-    const text = container.querySelector<HTMLElement>('.af-timeline-approver-comment > div')!;
-    // The full text is always in the DOM — the clamp is visual only.
-    expect(text.textContent).toBe(`"${comment}"`);
-    expect(text).toHaveClass('is-clamped');
-    const toggle = getByRole('button');
-    expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    const collapsedLabel = toggle.textContent;
+    beforeEach(() => {
+      overflows = false;
+      Object.defineProperty(HTMLElement.prototype, 'scrollHeight', {
+        configurable: true,
+        get: () => (overflows ? 120 : 54),
+      });
+      Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+        configurable: true,
+        get: () => 54,
+      });
+    });
 
-    fireEvent.click(toggle);
-    expect(toggle).toHaveAttribute('aria-expanded', 'true');
-    expect(toggle.textContent).not.toBe(collapsedLabel);
-    expect(text).not.toHaveClass('is-clamped');
+    afterEach(() => {
+      for (const [name, descriptor] of Object.entries(original)) {
+        if (descriptor) Object.defineProperty(HTMLElement.prototype, name, descriptor);
+        else Reflect.deleteProperty(HTMLElement.prototype, name);
+      }
+    });
+
+    const withComments = (...comments: (string | null)[]): TimelineStage[] => [
+      {
+        label: 'Human review',
+        who: 'Approvals: 2',
+        approvers: comments.map((comment, i) => ({
+          key: `a${i}`,
+          name: `Reviewer ${i}`,
+          status: 'Approved',
+          tone: 'approved' as const,
+          comment,
+        })),
+      },
+    ];
+
+    it('shows a comment that fits with no toggle, and nothing on a row without one', () => {
+      const { container, getByText, queryByRole } = render(
+        <ApprovalTimeline stages={withComments('LGTM', null)} />,
+      );
+      expect(getByText('"LGTM"')).toBeInTheDocument();
+      expect(container.querySelectorAll('.af-timeline-approver-comment')).toHaveLength(1);
+      expect(queryByRole('button')).toBeNull();
+    });
+
+    it('offers a toggle only when the clamped text overflows, and reveals the full text', () => {
+      overflows = true;
+      const comment = 'word '.repeat(60).trim();
+      const { getByRole, container } = render(
+        <ApprovalTimeline stages={withComments(comment)} />,
+      );
+      const text = container.querySelector<HTMLElement>('.af-timeline-approver-comment-text')!;
+      // The full text is always in the DOM — the clamp is visual only.
+      expect(text.textContent).toBe(`"${comment}"`);
+      expect(text).toHaveClass('is-clamped');
+      const toggle = getByRole('button');
+      expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      expect(toggle).toHaveAttribute('aria-controls', text.id);
+      const collapsedLabel = toggle.textContent;
+
+      fireEvent.click(toggle);
+      expect(text).not.toHaveClass('is-clamped');
+      expect(getByRole('button')).toHaveAttribute('aria-expanded', 'true');
+      expect(getByRole('button').textContent).not.toBe(collapsedLabel);
+
+      fireEvent.click(getByRole('button'));
+      expect(text).toHaveClass('is-clamped');
+      expect(getByRole('button')).toHaveAttribute('aria-expanded', 'false');
+    });
   });
 
   it('renders no approver list for a stage without approvers', () => {
