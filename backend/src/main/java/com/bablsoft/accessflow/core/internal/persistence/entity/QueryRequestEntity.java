@@ -20,7 +20,9 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 import org.hibernate.annotations.JdbcType;
+import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.dialect.type.PostgreSQLEnumJdbcType;
+import org.hibernate.type.SqlTypes;
 
 import java.time.Instant;
 import java.util.UUID;
@@ -126,6 +128,11 @@ public class QueryRequestEntity {
 
     @Column(name = "canonical_sql", columnDefinition = "text")
     private String canonicalSql;
+
+    // #1382: SHA-256 hex of canonicalSql, the diff-lookup index key; a fixed-width char(64) in DDL.
+    @JdbcTypeCode(SqlTypes.CHAR)
+    @Column(name = "canonical_sql_hash", length = 64, columnDefinition = "char(64)")
+    private String canonicalSqlHash;
 
     // Client context captured at submission (the only point an HTTP request exists); read back when
     // routing policies evaluate asynchronously after AI completion. See AF-446.

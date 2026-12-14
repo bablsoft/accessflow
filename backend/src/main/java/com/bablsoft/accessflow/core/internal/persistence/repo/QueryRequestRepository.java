@@ -175,7 +175,7 @@ public interface QueryRequestRepository
              where q.status = :status
                and q.submittedBy.id = :submitterId
                and q.datasource.id = :datasourceId
-               and function('md5', q.canonicalSql) = function('md5', :canonicalSql)
+               and q.canonicalSqlHash = :canonicalSqlHash
                and q.canonicalSql = :canonicalSql
                and q.id <> :excludeId
              order by q.executionCompletedAt desc
@@ -183,6 +183,7 @@ public interface QueryRequestRepository
     List<UUID> findPreviousExecutedRunIds(@Param("status") QueryStatus status,
                                           @Param("submitterId") UUID submitterId,
                                           @Param("datasourceId") UUID datasourceId,
+                                          @Param("canonicalSqlHash") String canonicalSqlHash,
                                           @Param("canonicalSql") String canonicalSql,
                                           @Param("excludeId") UUID excludeId,
                                           Pageable pageable);

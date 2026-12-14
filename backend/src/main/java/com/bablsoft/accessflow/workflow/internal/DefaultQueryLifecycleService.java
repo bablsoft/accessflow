@@ -340,9 +340,6 @@ class DefaultQueryLifecycleService implements QueryLifecycleService {
                                             String trigger, boolean surfaceClientErrors,
                                             AuditAction successAction) {
         var startedAt = Instant.now();
-        // #1382: set once the statement has run on the target (and a SELECT result is stored).
-        // From then on a failure must not record FAILED: the change may already be committed.
-        var executed = false;
         try {
             // #941: re-checked here, not only when the query left PENDING_AI — scheduled, recurring
             // and break-glass runs execute later or without that decision, and the cap may have
@@ -459,9 +456,12 @@ class DefaultQueryLifecycleService implements QueryLifecycleService {
                     effectiveSql = update.effectiveSql();
                 }
             }
-            executed = true;
-            recordExecuted(query, rowsAffected, durationMs, startedAt, completedAt,
-                    resolveRunLink(query));
+            try {
+                recordExecuted(query, rowsAffected, durationMs, startedAt, completedAt,
+                        resolveRunLink(query));
+            } catch (RuntimeException ex) {
+                throw new OutcomeNotRecordedException(ex);
+            }
             var successMetadata = new HashMap<String, Object>();
             successMetadata.put("rows_affected", rowsAffected);
             successMetadata.put("duration_ms", durationMs);
@@ -521,15 +521,27 @@ class DefaultQueryLifecycleService implements QueryLifecycleService {
                 throw ex;
             }
             return recordFailure(query, actorUserId, trigger, startedAt, ex);
+        } catch (OutcomeNotRecordedException ex) {
+            // #1382: the target already ran the statement. FAILED keeps the query terminal so it
+            // is never run again, and says the statement executed. A sibling catch, so a failure
+            // of this write propagates instead of being recorded again as a plain FAILED.
+            log.error("Query {} executed on the target, but recording its outcome failed",
+                    query.id(), ex.getCause());
+            return recordFailure(query, actorUserId, trigger, startedAt, ex.getCause(), true);
         } catch (RuntimeException ex) {
-            if (executed) {
-                // #1382: the target already ran the statement. FAILED is still recorded so the
-                // query is terminal and is never run again, but it says the statement executed.
-                log.error("Query {} executed on the target, but recording its outcome failed",
-                        query.id(), ex);
-                return recordFailure(query, actorUserId, trigger, startedAt, ex, true);
-            }
             return recordFailure(query, actorUserId, trigger, startedAt, ex);
+        }
+    }
+
+    /** #1382: carries a failed EXECUTED write past {@code executeClaimed}'s generic catch. */
+    private static final class OutcomeNotRecordedException extends RuntimeException {
+        OutcomeNotRecordedException(RuntimeException cause) {
+            super(cause);
+        }
+
+        @Override
+        public synchronized RuntimeException getCause() {
+            return (RuntimeException) super.getCause();
         }
     }
 

@@ -204,6 +204,7 @@ class DefaultQueryRequestStateService implements QueryRequestStateService {
         entity.setExecutionStartedAt(command.startedAt());
         entity.setExecutionCompletedAt(command.completedAt());
         entity.setCanonicalSql(command.canonicalSql());
+        entity.setCanonicalSqlHash(CanonicalSqlHash.of(command.canonicalSql()));
         entity.setPreviousRunId(command.previousRunId());
         queryRequestRepository.save(entity);
         publishStatusChanged(entity, previous, command.outcome());

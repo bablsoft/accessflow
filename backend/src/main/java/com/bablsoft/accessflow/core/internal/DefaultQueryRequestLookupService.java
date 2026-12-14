@@ -254,7 +254,8 @@ class DefaultQueryRequestLookupService implements QueryRequestLookupService {
             return Optional.empty();
         }
         var matches = queryRequestRepository.findPreviousExecutedRunIds(
-                QueryStatus.EXECUTED, submitterId, datasourceId, canonicalSql, excludeQueryId,
+                QueryStatus.EXECUTED, submitterId, datasourceId,
+                CanonicalSqlHash.of(canonicalSql), canonicalSql, excludeQueryId,
                 org.springframework.data.domain.PageRequest.of(0, 1));
         return matches.isEmpty() ? Optional.empty() : Optional.of(matches.get(0));
     }

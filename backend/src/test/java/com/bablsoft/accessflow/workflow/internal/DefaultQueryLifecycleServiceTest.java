@@ -66,6 +66,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -402,6 +403,12 @@ class DefaultQueryLifecycleServiceTest {
                 organizationId, false)))
                 .isInstanceOf(org.springframework.dao.DataAccessResourceFailureException.class);
 
+        // Linked EXECUTED, unlinked EXECUTED, marked FAILED, and never a fourth, plain FAILED.
+        var execCaptor = ArgumentCaptor.forClass(RecordExecutionCommand.class);
+        verify(queryRequestStateService, times(3)).recordExecutionOutcome(execCaptor.capture());
+        assertThat(execCaptor.getAllValues().get(2).outcome()).isEqualTo(QueryStatus.FAILED);
+        assertThat(execCaptor.getAllValues().get(2).errorMessage())
+                .isEqualTo("executed but not recorded");
         verify(auditLogService, never()).record(any());
     }
 
@@ -446,6 +453,35 @@ class DefaultQueryLifecycleServiceTest {
         verify(queryRequestStateService, times(2)).recordExecutionOutcome(execCaptor.capture());
         assertThat(execCaptor.getAllValues().get(0).outcome()).isEqualTo(QueryStatus.EXECUTED);
         assertThat(execCaptor.getAllValues().get(1).outcome()).isEqualTo(QueryStatus.FAILED);
+    }
+
+    // #1382: a failure after EXECUTED is saved is not an unrecorded outcome.
+    @Test
+    void executeDoesNotReportAnUnrecordedOutcomeWhenAFailureFollowsTheExecutedWrite() {
+        when(queryRequestLookupService.findById(queryId))
+                .thenReturn(Optional.of(snapshot(QueryStatus.APPROVED, QueryType.SELECT)));
+        when(queryExecutor.execute(any())).thenReturn(new SelectExecutionResult(
+                List.of(new ResultColumn("id", 4, "int4")),
+                List.of(List.of(1)),
+                1L, false, Duration.ofMillis(7)));
+        doThrow(new IllegalStateException("listener failed"))
+                .when(eventPublisher).publishEvent(any(QueryExecutedEvent.class));
+        var refused = new com.bablsoft.accessflow.core.api.IllegalQueryStatusTransitionException(
+                queryId, QueryStatus.EXECUTED, QueryStatus.APPROVED);
+        doNothing().doThrow(refused)
+                .when(queryRequestStateService).recordExecutionOutcome(any());
+
+        assertThatThrownBy(() -> service.execute(new ExecuteQueryCommand(queryId, submitterId,
+                organizationId, false)))
+                .isSameAs(refused);
+
+        var execCaptor = ArgumentCaptor.forClass(RecordExecutionCommand.class);
+        verify(queryRequestStateService, times(2)).recordExecutionOutcome(execCaptor.capture());
+        assertThat(execCaptor.getAllValues().get(0).outcome()).isEqualTo(QueryStatus.EXECUTED);
+        assertThat(execCaptor.getAllValues().get(1).outcome()).isEqualTo(QueryStatus.FAILED);
+        assertThat(execCaptor.getAllValues().get(1).errorMessage()).isEqualTo("listener failed");
+        verify(messageSource, never())
+                .getMessage(eq("error.query_outcome_not_recorded"), any(), any());
     }
 
     @Test
