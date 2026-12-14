@@ -1034,7 +1034,9 @@
     }
   },
   "timeline": {
-    "title": "Хронология утверждения"
+    "title": "Хронология утверждения",
+    "comment_show_more": "Показать больше",
+    "comment_show_less": "Показать меньше"
   },
   "datasources": {
     "list": {

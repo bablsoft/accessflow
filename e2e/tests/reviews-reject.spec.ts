@@ -243,9 +243,16 @@ test.describe.serial('reviews reject + request-changes (AF-269)', () => {
         // Scoped to the banner: the reviewer's timeline row carries the same words (#1312).
         submitterPage.getByRole('alert').getByText('Changes requested'),
       ).toBeVisible({ timeout: 15_000 });
+      // The comment shows twice: in the banner, and on the reviewer's timeline row (#1367).
       await expect(
-        submitterPage.getByText(new RegExp(reviewerComment)),
+        submitterPage.getByRole('alert').getByText(new RegExp(reviewerComment)),
       ).toBeVisible({ timeout: 5_000 });
+      const decidedRow = submitterPage
+        .locator('.af-timeline-approvers li')
+        .filter({ hasText: 'Changes requested' });
+      await expect(decidedRow.getByText(`"${reviewerComment}"`)).toBeVisible();
+      // The row also says when the decision was made, with the exact time on hover.
+      await expect(decidedRow.locator('time')).toHaveAttribute('title', /\d{4}/);
     } finally {
       await submitterCtx.close();
     }

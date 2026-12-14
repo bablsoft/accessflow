@@ -258,11 +258,9 @@ describe('ApiRequestDetailPage', () => {
       const rows = Array.from(container.querySelectorAll('.af-timeline-approvers li')).map(
         (li) => li.textContent,
       );
-      expect(rows).toEqual([
-        'Bob (Reviewer) — Approved',
-        'Carol (Admin) — Pending',
-        'Any Reviewer — Pending',
-      ]);
+      // The decided row also carries when it was decided and the comment left with it (#1367).
+      expect(rows[0]).toMatch(/^Bob \(Reviewer\) — Approved · .+"looks fine"$/);
+      expect(rows.slice(1)).toEqual(['Carol (Admin) — Pending', 'Any Reviewer — Pending']);
       // The decisions table names the reviewer too.
       const table = screen.getByText('looks fine').closest('table') as HTMLElement;
       expect(within(table).getByText('Bob')).toBeInTheDocument();

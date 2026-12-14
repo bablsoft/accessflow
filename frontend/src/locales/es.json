@@ -1034,7 +1034,9 @@
     }
   },
   "timeline": {
-    "title": "Cronología de aprobación"
+    "title": "Cronología de aprobación",
+    "comment_show_more": "Mostrar más",
+    "comment_show_less": "Mostrar menos"
   },
   "datasources": {
     "list": {

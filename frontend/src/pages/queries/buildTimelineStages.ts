@@ -7,6 +7,7 @@ import {
   decisionWho,
   pendingApprovers,
   pendingWho,
+  withoutComment,
 } from '@/utils/reviewApprovers';
 import { userDisplay } from '@/utils/userDisplay';
 import type { TFunction } from 'i18next';
@@ -84,6 +85,7 @@ export function buildTimelineStages(
       rejectionDetail = lastReject?.comment ? `"${lastReject.comment}"` : null;
       // A lone rejection is already the stage's own line; the list only adds other decisions.
       if (decisions.length === 1 && lastReject) approvers = [];
+      else if (lastReject?.comment) approvers = withoutComment(approvers, lastReject.id);
     } else if (query.status === 'PENDING_REVIEW') {
       reviewerWho = pendingWho(query.review_progress, t);
       approvers = [...decided, ...pendingApprovers(query.review_progress, t)];

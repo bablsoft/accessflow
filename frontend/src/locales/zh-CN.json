@@ -1034,7 +1034,9 @@
     }
   },
   "timeline": {
-    "title": "审批时间线"
+    "title": "审批时间线",
+    "comment_show_more": "展开",
+    "comment_show_less": "收起"
   },
   "datasources": {
     "list": {

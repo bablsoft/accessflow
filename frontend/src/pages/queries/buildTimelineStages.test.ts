@@ -462,6 +462,8 @@ describe('buildTimelineStages — incremental approvals while in review (#1312)'
         role: 'enums.role.REVIEWER:defaultValue=REVIEWER',
         status: 'enums.decision_type.APPROVED',
         tone: 'approved',
+        time: '2026-05-01T10:00:00Z',
+        comment: null,
       },
       {
         key: 'pending-1-0',
@@ -538,6 +540,28 @@ describe('buildTimelineStages — incremental approvals while in review (#1312)'
       t,
     ).find((s) => s.label === 'queries.detail.timeline_rejected_label')!;
     expect(rejected.approvers!.map((a) => a.tone)).toEqual(['approved', 'rejected']);
+  });
+
+  it('carries each comment on its row, but not the rejection the stage already quotes (#1367)', () => {
+    const alice = reviewer('r1', 'Alice', 'alice@example.com');
+    const bob = reviewer('r2', 'Bob', 'bob@example.com');
+    const rejected = buildTimelineStages(
+      makeQuery({
+        status: 'REJECTED',
+        review_decisions: [
+          { ...decision(alice, 'APPROVED'), comment: 'fine by me' },
+          { ...decision(bob, 'REJECTED'), comment: 'too broad' },
+        ],
+      }),
+      false,
+      t,
+    ).find((s) => s.label === 'queries.detail.timeline_rejected_label')!;
+    expect(rejected.detail).toBe('"too broad"');
+    expect(rejected.approvers!.map((a) => a.comment)).toEqual(['fine by me', null]);
+    expect(rejected.approvers!.map((a) => a.time)).toEqual([
+      '2026-05-01T10:00:00Z',
+      '2026-05-01T10:00:00Z',
+    ]);
   });
 
   it('keeps a lone approval on a query rejected without a rejection row', () => {
