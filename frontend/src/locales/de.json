@@ -906,7 +906,7 @@
       "timeline_ai_pending_who": "ausstehend",
       "timeline_ai_analyzing": "wird analysiert…",
       "timeline_ai_failed_detail": "fehlgeschlagen",
-      "timeline_ai_risk": "{{level}} · Score {{score}}",
+      "timeline_ai_risk": "{{level}} · Risikowert {{score}}",
       "timeline_execute_label": "Ausführung",
       "timeline_execution_failed_label": "Ausführung fehlgeschlagen",
       "timeline_cancelled_label": "Abgebrochen",
