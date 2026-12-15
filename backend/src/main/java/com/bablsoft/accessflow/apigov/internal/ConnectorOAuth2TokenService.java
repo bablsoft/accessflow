@@ -11,6 +11,8 @@ import com.bablsoft.accessflow.audit.api.AuditEntry;
 import com.bablsoft.accessflow.audit.api.AuditLogService;
 import com.bablsoft.accessflow.audit.api.AuditResourceType;
 import com.bablsoft.accessflow.core.api.CredentialEncryptionService;
+import com.bablsoft.accessflow.core.api.SecretResolutionException;
+import com.bablsoft.accessflow.core.api.SecretResolutionService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -63,6 +65,7 @@ public class ConnectorOAuth2TokenService {
     private final ApigovOAuth2Properties properties;
     private final ApplicationEventPublisher eventPublisher;
     private final MessageSource messageSource;
+    private final SecretResolutionService secretResolutionService;
 
     public ConnectorOAuth2TokenService(StringRedisTemplate redisTemplate,
                                        CredentialEncryptionService encryptionService,
@@ -70,7 +73,8 @@ public class ConnectorOAuth2TokenService {
                                        AuditLogService auditLogService,
                                        ApigovOAuth2Properties properties,
                                        ApplicationEventPublisher eventPublisher,
-                                       MessageSource messageSource) {
+                                       MessageSource messageSource,
+                                       SecretResolutionService secretResolutionService) {
         this.redisTemplate = redisTemplate;
         this.encryptionService = encryptionService;
         this.restClient = restClient;
@@ -78,6 +82,7 @@ public class ConnectorOAuth2TokenService {
         this.properties = properties;
         this.eventPublisher = eventPublisher;
         this.messageSource = messageSource;
+        this.secretResolutionService = secretResolutionService;
     }
 
     /** Returns a usable bearer access token for the connector, from cache or a fresh grant. */
@@ -151,7 +156,7 @@ public class ConnectorOAuth2TokenService {
             case CLIENT_CREDENTIALS -> form.put("grant_type", "client_credentials");
             case REFRESH_TOKEN -> {
                 form.put("grant_type", "refresh_token");
-                form.put("refresh_token", requireSecret(connector.getOauth2RefreshTokenEncrypted(),
+                form.put("refresh_token", requireSecret(connector, connector.getOauth2RefreshTokenEncrypted(),
                         "error.apigov.oauth2_refresh_token_missing"));
             }
             case PASSWORD -> {
@@ -160,7 +165,7 @@ public class ConnectorOAuth2TokenService {
                     throw fail("error.apigov.oauth2_username_missing");
                 }
                 form.put("username", connector.getOauth2Username());
-                form.put("password", requireSecret(connector.getOauth2PasswordEncrypted(),
+                form.put("password", requireSecret(connector, connector.getOauth2PasswordEncrypted(),
                         "error.apigov.oauth2_password_missing"));
             }
         }
@@ -172,7 +177,7 @@ public class ConnectorOAuth2TokenService {
         }
 
         var clientId = connector.getOauth2ClientId();
-        var clientSecret = decryptOrNull(connector.getOauth2ClientSecretEncrypted());
+        var clientSecret = resolveOrNull(connector, connector.getOauth2ClientSecretEncrypted());
         var basicHeader = clientAuth == Oauth2ClientAuth.CLIENT_SECRET_BASIC
                 ? basicAuth(clientId, clientSecret) : null;
         if (clientAuth == Oauth2ClientAuth.CLIENT_SECRET_POST) {
@@ -243,19 +248,27 @@ public class ConnectorOAuth2TokenService {
         }
     }
 
-    private String requireSecret(String encrypted, String missingKey) {
-        var value = decryptOrNull(encrypted);
+    private String requireSecret(ApiConnectorEntity connector, String stored, String missingKey) {
+        var value = resolveOrNull(connector, stored);
         if (value == null || value.isBlank()) {
             throw fail(missingKey);
         }
         return value;
     }
 
-    private String decryptOrNull(String encrypted) {
-        if (encrypted == null || encrypted.isBlank()) {
+    /** Ciphertext is decrypted; a secret reference (#1018) is fetched from its store on every call. */
+    private String resolveOrNull(ApiConnectorEntity connector, String stored) {
+        if (stored == null || stored.isBlank()) {
             return null;
         }
-        return encryptionService.decrypt(encrypted);
+        try {
+            return secretResolutionService.resolveForApiConnector(stored, connector.getId(),
+                    connector.getOrganizationId());
+        } catch (SecretResolutionException ex) {
+            throw new ApiExecutionException(messageSource.getMessage(
+                    "apigov.execution.secret_resolution_failed", new Object[]{ex.provider()},
+                    LocaleContextHolder.getLocale()));
+        }
     }
 
     private static String basicAuth(String clientId, String clientSecret) {

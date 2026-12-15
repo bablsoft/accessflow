@@ -9,6 +9,8 @@ import com.bablsoft.accessflow.apigov.internal.persistence.entity.ApiConnectorEn
 import com.bablsoft.accessflow.audit.api.AuditAction;
 import com.bablsoft.accessflow.audit.api.AuditEntry;
 import com.bablsoft.accessflow.core.api.CredentialEncryptionService;
+import com.bablsoft.accessflow.core.api.SecretResolutionException;
+import com.bablsoft.accessflow.core.api.SecretResolutionService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -33,6 +35,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.content;
@@ -54,6 +57,7 @@ class ConnectorOAuth2TokenServiceTest {
     @Mock private com.bablsoft.accessflow.audit.api.AuditLogService auditLogService;
     @Mock private ApplicationEventPublisher eventPublisher;
     @Mock private MessageSource messageSource;
+    @Mock private SecretResolutionService secretResolutionService;
 
     private MockRestServiceServer server;
     private ConnectorOAuth2TokenService service;
@@ -69,8 +73,11 @@ class ConnectorOAuth2TokenServiceTest {
         var props = new ApigovOAuth2Properties(Duration.ofSeconds(30), Duration.ofSeconds(10),
                 Duration.ofSeconds(60), 3);
         service = new ConnectorOAuth2TokenService(redisTemplate, encryptionService, restClient,
-                auditLogService, props, eventPublisher, messageSource);
+                auditLogService, props, eventPublisher, messageSource, secretResolutionService);
         lenient().when(redisTemplate.opsForValue()).thenReturn(valueOps);
+        // Ciphertext resolves through the encryption service, as the real resolver does.
+        lenient().when(secretResolutionService.resolveForApiConnector(anyString(), any(), any()))
+                .thenAnswer(i -> encryptionService.decrypt(i.getArgument(0)));
         lenient().when(messageSource.getMessage(anyString(), any(), any())).thenAnswer(i -> i.getArgument(0));
     }
 
@@ -129,6 +136,42 @@ class ConnectorOAuth2TokenServiceTest {
 
         assertThat(service.accessToken(c)).isEqualTo("tok");
         server.verify();
+    }
+
+    @Test
+    void referencedClientSecretIsResolvedOnEveryFetch() {
+        var c = connector(Oauth2GrantType.CLIENT_CREDENTIALS, Oauth2ClientAuth.CLIENT_SECRET_POST);
+        c.setOauth2ClientSecretEncrypted("vault:secret/idp#client_secret");
+        when(secretResolutionService.resolveForApiConnector("vault:secret/idp#client_secret", connectorId, orgId))
+                .thenReturn("from-vault");
+        when(encryptionService.encrypt(anyString())).thenReturn("ENC-TOK");
+        for (int i = 0; i < 2; i++) {
+            server.expect(requestTo(TOKEN_URI))
+                    .andExpect(content().string(org.hamcrest.Matchers.containsString("client_secret=from-vault")))
+                    .andRespond(withSuccess("{\"access_token\":\"tok\",\"expires_in\":120}",
+                            MediaType.APPLICATION_JSON));
+        }
+
+        service.fetchFresh(c);
+        service.fetchFresh(c);
+
+        server.verify();
+        verify(secretResolutionService, times(2))
+                .resolveForApiConnector("vault:secret/idp#client_secret", connectorId, orgId);
+    }
+
+    @Test
+    void secretStoreFailureFailsTheTokenFetch() {
+        var c = connector(Oauth2GrantType.CLIENT_CREDENTIALS, Oauth2ClientAuth.CLIENT_SECRET_BASIC);
+        c.setOauth2ClientSecretEncrypted("vault:secret/idp#client_secret");
+        when(secretResolutionService.resolveForApiConnector("vault:secret/idp#client_secret", connectorId, orgId))
+                .thenThrow(new SecretResolutionException("vault", "vault:secret/idp#client_secret", "boom"));
+
+        assertThatThrownBy(() -> service.fetchFresh(c))
+                .isInstanceOf(ApiExecutionException.class)
+                .hasMessage("apigov.execution.secret_resolution_failed");
+        verify(messageSource).getMessage(eq("apigov.execution.secret_resolution_failed"),
+                eq(new Object[]{"vault"}), any());
     }
 
     @Test

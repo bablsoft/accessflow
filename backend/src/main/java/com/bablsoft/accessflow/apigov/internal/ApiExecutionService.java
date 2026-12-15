@@ -32,6 +32,8 @@ import com.bablsoft.accessflow.apigov.internal.client.ApiConnectorTlsMaterialExc
 import com.bablsoft.accessflow.audit.api.AuditResourceType;
 import com.bablsoft.accessflow.core.api.CredentialEncryptionService;
 import com.bablsoft.accessflow.core.api.QueryStatus;
+import com.bablsoft.accessflow.core.api.SecretResolutionException;
+import com.bablsoft.accessflow.core.api.SecretResolutionService;
 import com.bablsoft.accessflow.core.api.SubmissionReason;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
@@ -94,6 +96,7 @@ public class ApiExecutionService implements ApiInlineExecutionService {
     private final ApiConnectorUsageService usageService;
     private final ApiConnectorSslContextProvider sslContextProvider;
     private final MessageSource messageSource;
+    private final SecretResolutionService secretResolutionService;
 
     /** What started an execution — selects who writes the outcome audit row and its trigger. */
     public enum ExecutionTrigger {
@@ -421,7 +424,25 @@ public class ApiExecutionService implements ApiInlineExecutionService {
         if (enc == null || enc.isBlank()) {
             return Map.of();
         }
-        return readMap(encryptionService.decrypt(enc));
+        var credentials = new LinkedHashMap<>(readMap(encryptionService.decrypt(enc)));
+        // A value may be a secret-store reference (#1018): resolved on every call, never cached.
+        for (var entry : credentials.entrySet()) {
+            if (secretResolutionService.isReference(entry.getValue())) {
+                entry.setValue(resolveSecret(connector, entry.getValue()));
+            }
+        }
+        return credentials;
+    }
+
+    private String resolveSecret(ApiConnectorEntity connector, String reference) {
+        try {
+            return secretResolutionService.resolveForApiConnector(reference, connector.getId(),
+                    connector.getOrganizationId());
+        } catch (SecretResolutionException ex) {
+            throw new ApiExecutionException(messageSource.getMessage(
+                    "apigov.execution.secret_resolution_failed", new Object[]{ex.provider()},
+                    LocaleContextHolder.getLocale()));
+        }
     }
 
     /**

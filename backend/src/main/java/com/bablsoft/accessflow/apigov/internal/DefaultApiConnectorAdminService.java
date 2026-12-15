@@ -36,6 +36,8 @@ import com.bablsoft.accessflow.core.api.PageRequest;
 import com.bablsoft.accessflow.core.api.PageResponse;
 import com.bablsoft.accessflow.core.api.ReviewPlanLookupService;
 import com.bablsoft.accessflow.core.api.ReviewPlanNotFoundException;
+import com.bablsoft.accessflow.core.api.SecretResolutionException;
+import com.bablsoft.accessflow.core.api.SecretResolutionService;
 import com.bablsoft.accessflow.core.api.UserGroupService;
 import com.bablsoft.accessflow.core.api.UserGroupView;
 import com.bablsoft.accessflow.core.api.UserNotFoundException;
@@ -70,6 +72,7 @@ public class DefaultApiConnectorAdminService implements ApiConnectorAdminService
     private final EffectiveApiConnectorPermissionResolver permissionResolver;
     private final UserGroupService userGroupService;
     private final CredentialEncryptionService encryptionService;
+    private final SecretResolutionService secretResolutionService;
     private final UserQueryService userQueryService;
     private final ReviewPlanLookupService reviewPlanLookupService;
     private final ApiConnectorProber prober;
@@ -144,12 +147,12 @@ public class DefaultApiConnectorAdminService implements ApiConnectorAdminService
         }
         entity.setOauth2TokenUri(command.oauth2TokenUri());
         entity.setOauth2ClientId(command.oauth2ClientId());
-        entity.setOauth2ClientSecretEncrypted(encryptSecret(command.oauth2ClientSecret()));
+        entity.setOauth2ClientSecretEncrypted(storeSecret(command.oauth2ClientSecret()));
         entity.setOauth2Scopes(command.oauth2Scopes());
         entity.setOauth2Audience(command.oauth2Audience());
-        entity.setOauth2RefreshTokenEncrypted(encryptSecret(command.oauth2RefreshToken()));
+        entity.setOauth2RefreshTokenEncrypted(storeSecret(command.oauth2RefreshToken()));
         entity.setOauth2Username(command.oauth2Username());
-        entity.setOauth2PasswordEncrypted(encryptSecret(command.oauth2Password()));
+        entity.setOauth2PasswordEncrypted(storeSecret(command.oauth2Password()));
         entity.setOauth2GrantType(command.oauth2GrantType() != null
                 ? command.oauth2GrantType() : Oauth2GrantType.CLIENT_CREDENTIALS);
         entity.setOauth2ClientAuth(command.oauth2ClientAuth() != null
@@ -213,7 +216,7 @@ public class DefaultApiConnectorAdminService implements ApiConnectorAdminService
             entity.setOauth2ClientId(command.oauth2ClientId());
         }
         if (command.oauth2ClientSecret() != null) {
-            entity.setOauth2ClientSecretEncrypted(encryptSecret(command.oauth2ClientSecret()));
+            entity.setOauth2ClientSecretEncrypted(storeSecret(command.oauth2ClientSecret()));
         }
         if (command.oauth2Scopes() != null) {
             entity.setOauth2Scopes(command.oauth2Scopes());
@@ -222,13 +225,13 @@ public class DefaultApiConnectorAdminService implements ApiConnectorAdminService
             entity.setOauth2Audience(command.oauth2Audience());
         }
         if (command.oauth2RefreshToken() != null) {
-            entity.setOauth2RefreshTokenEncrypted(encryptSecret(command.oauth2RefreshToken()));
+            entity.setOauth2RefreshTokenEncrypted(storeSecret(command.oauth2RefreshToken()));
         }
         if (command.oauth2Username() != null) {
             entity.setOauth2Username(command.oauth2Username());
         }
         if (command.oauth2Password() != null) {
-            entity.setOauth2PasswordEncrypted(encryptSecret(command.oauth2Password()));
+            entity.setOauth2PasswordEncrypted(storeSecret(command.oauth2Password()));
         }
         if (command.oauth2GrantType() != null) {
             entity.setOauth2GrantType(command.oauth2GrantType());
@@ -326,6 +329,12 @@ public class DefaultApiConnectorAdminService implements ApiConnectorAdminService
                         "apigov.test.oauth2_failed", new Object[]{ex.getMessage()},
                         LocaleContextHolder.getLocale()));
             }
+        }
+        var unresolvable = firstUnresolvableCredentialProvider(entity);
+        if (unresolvable != null) {
+            return new ApiConnectionTestResult(false, messageSource.getMessage(
+                    "apigov.test.secret_resolution_failed", new Object[]{unresolvable},
+                    LocaleContextHolder.getLocale()));
         }
         try {
             return prober.probe(entity.getProtocol(), entity.getBaseUrl(), entity.getTimeoutMs(),
@@ -511,7 +520,7 @@ public class DefaultApiConnectorAdminService implements ApiConnectorAdminService
     /**
      * Sets or clears the mTLS pair (#1017). Both blank clears; otherwise both are required and must
      * parse and match, so a bad certificate is a 422 now rather than a failed call later. The key is
-     * stored encrypted; the certificate PEM is stored as given.
+     * stored encrypted, or as a secret reference (#1018); the certificate PEM is stored as given.
      */
     private void applyMtlsMaterial(ApiConnectorEntity entity, String certPem, String keyPem) {
         boolean certBlank = certPem == null || certPem.isBlank();
@@ -524,9 +533,42 @@ public class DefaultApiConnectorAdminService implements ApiConnectorAdminService
         if (certBlank || keyBlank) {
             throw new IllegalApiConnectorMtlsMaterialException(PemMaterial.INCOMPLETE_PAIR);
         }
+        var key = keyPem.trim();
+        if (secretResolutionService.isReference(key)) {
+            // A referenced key cannot be parsed here; the certificate still can. The key/certificate
+            // match is checked when the key is first resolved, and fails closed there (#1018).
+            secretResolutionService.validateReference(key);
+            PemMaterial.describe(certPem);
+            entity.setMtlsClientCertPem(certPem.trim());
+            entity.setMtlsClientKeyEncrypted(key);
+            return;
+        }
         PemMaterial.parse(certPem, keyPem);
         entity.setMtlsClientCertPem(certPem.trim());
-        entity.setMtlsClientKeyEncrypted(encryptionService.encrypt(keyPem.trim()));
+        entity.setMtlsClientKeyEncrypted(encryptionService.encrypt(key));
+    }
+
+    /**
+     * The probe never sends the static credentials, so test connection resolves each referenced
+     * credential-map value itself (#1018) — a wrong path fails here, not on the first real call.
+     * Returns the provider of the first value that does not resolve, or {@code null}.
+     */
+    private String firstUnresolvableCredentialProvider(ApiConnectorEntity entity) {
+        var stored = entity.getAuthCredentialsEncrypted();
+        if (entity.getAuthMethod() == ApiAuthMethod.NONE || stored == null || stored.isBlank()) {
+            return null;
+        }
+        for (var value : readJson(encryptionService.decrypt(stored)).values()) {
+            if (!secretResolutionService.isReference(value)) {
+                continue;
+            }
+            try {
+                secretResolutionService.resolveForApiConnector(value, entity.getId(), entity.getOrganizationId());
+            } catch (SecretResolutionException ex) {
+                return ex.provider();
+            }
+        }
+        return null;
     }
 
     /** A stored certificate that no longer parses leaves the description empty; reads never fail. */
@@ -554,8 +596,19 @@ public class DefaultApiConnectorAdminService implements ApiConnectorAdminService
         return encrypted != null && !encrypted.isBlank();
     }
 
-    private String encryptSecret(String raw) {
-        return raw == null || raw.isBlank() ? null : encryptionService.encrypt(raw);
+    /**
+     * The datasource storage rule (AF-448, #1018): a secret reference is validated and stored as
+     * given, anything else is AES-256-GCM ciphertext. Blank clears.
+     */
+    private String storeSecret(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        if (secretResolutionService.isReference(raw)) {
+            secretResolutionService.validateReference(raw);
+            return raw;
+        }
+        return encryptionService.encrypt(raw);
     }
 
     private ApiConnectorPermissionView toPermissionView(ApiConnectorUserPermissionEntity e) {
@@ -596,6 +649,12 @@ public class DefaultApiConnectorAdminService implements ApiConnectorAdminService
     private String encryptCredentials(ApiAuthMethod method, Map<String, String> credentials) {
         if (method == null || method == ApiAuthMethod.NONE || credentials == null || credentials.isEmpty()) {
             return null;
+        }
+        // The map stays one encrypted blob; each value may itself be a reference (#1018).
+        for (var value : credentials.values()) {
+            if (secretResolutionService.isReference(value)) {
+                secretResolutionService.validateReference(value);
+            }
         }
         return encryptionService.encrypt(writeJson(credentials));
     }

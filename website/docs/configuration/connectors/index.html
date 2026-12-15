@@ -428,6 +428,20 @@
             button probes reachability (and, for OAuth2 connectors, exercises the token fetch).
           </p>
           <p>
+            <strong>Secrets from your vault.</strong> When an external secrets manager is enabled, any
+            connector authentication secret (not yet the shared secret of a signing variable) can be a
+            <em>secret reference</em> instead of the value —
+            <code>vault:&lt;mount&gt;/&lt;path&gt;#&lt;field&gt;</code>,
+            <code>aws:&lt;name-or-arn&gt;[#jsonField]</code>, or <code>azure:&lt;secret-name&gt;</code>.
+            AccessFlow stores only the reference and fetches the secret each time it needs it: an API
+            key or token on every call, an OAuth 2.0 secret whenever it requests a new access token,
+            and the mTLS key when it rebuilds the TLS connection settings (every 15 minutes by
+            default). <em>Test connection</em> fetches them too, so a wrong path shows up there. Every
+            fetch is recorded in the audit log against the connector. Like the other
+            secret fields, references go in through the connector REST API, except for the OAuth 2.0
+            fields on the settings screen.
+          </p>
+          <p>
             <strong>Limit calls and track cost.</strong> Once a connector exists, its
             <em>Limits &amp; budget</em> tab takes five optional numbers: <em>calls per minute</em>,
             <em>calls per day</em>, a <em>per-user share</em> (the percentage of each limit one person

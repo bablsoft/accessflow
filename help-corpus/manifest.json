@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "corpusVersion": "48e869f25364",
-  "generatedAt": "2026-12-15T08:06:29.406Z",
-  "sourceCommit": "16f4002b38af3ecab5e85ecbd9748f4fe568d793",
+  "corpusVersion": "0b45fe18018b",
+  "generatedAt": "2026-12-15T08:50:12.374Z",
+  "sourceCommit": "781192b7d7785c8aca64a6f29365e9be00bbffc3",
   "chunkCount": 629,
-  "sha256": "48e869f253649a777a4b7327c77f7d049699c6f03e6ba369b3e669c48fdf2b8d",
+  "sha256": "0b45fe18018b24db65e79454a026bd55ba090f036305e1cf26778671a6cc4ee2",
   "quickReferenceSha256": "2006608499b52b5406bba8db3000bdeeb47e71681f35947748099318a1cd9139",
   "sources": [
     {
@@ -197,7 +197,7 @@
       "url": "https://accessflow.io/docs/configuration/connectors/",
       "section": "Reference",
       "chunks": 14,
-      "sha256": "4a3744e7a4327f1458c3dfe26bb254208e24bf2dd77b492d51d9a83d229952c0"
+      "sha256": "633d4cf8be28796b44964f99a6cb96f7c25e55024795d39597846832ad55b3d5"
     },
     {
       "path": "website/docs/configuration/datasources/index.html",
@@ -245,7 +245,7 @@
       "url": "https://accessflow.io/docs/guides/api-governance/",
       "section": "Guides",
       "chunks": 9,
-      "sha256": "ae7af0b5f629f514f067ec4939aa9330cb225a7d730133419e176e6cd21680ed"
+      "sha256": "0567238ab89614f73c3f537a472a8d27199634a8a664ac82e34d22c02f15603d"
     },
     {
       "path": "website/docs/guides/datasource/index.html",
@@ -341,7 +341,7 @@
       "url": "https://accessflow.io/docs/install/",
       "section": "Documentation",
       "chunks": 13,
-      "sha256": "7aefda2ddf3a4b131d1d72e401cf74c5343e28ec98de0172af01b0af00fd1ccb"
+      "sha256": "c54c71b26fa5260f71af763183bdfeda98cb4c2c49ef0fe6382a15ced95c3063"
     },
     {
       "path": "website/docs/integrations/index.html",
@@ -405,7 +405,7 @@
       "url": "https://accessflow.io/security/",
       "section": "Security",
       "chunks": 10,
-      "sha256": "d17008c53c7464f2c31f993cfb10794df30af6b0976bd6f1ff10df4c30efbd31"
+      "sha256": "c54cc8e8e8e2b1eead8fec4284e3af626a6f53f809d0bf668590a8783f5e259b"
     },
     {
       "path": "website/use-cases/index.html",

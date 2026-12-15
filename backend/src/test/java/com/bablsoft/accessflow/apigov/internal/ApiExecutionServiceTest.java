@@ -20,6 +20,8 @@ import com.bablsoft.accessflow.apigov.internal.persistence.repo.ApiConnectorRepo
 import com.bablsoft.accessflow.apigov.internal.persistence.repo.ApiRequestRepository;
 import com.bablsoft.accessflow.core.api.CredentialEncryptionService;
 import com.bablsoft.accessflow.core.api.QueryStatus;
+import com.bablsoft.accessflow.core.api.SecretResolutionException;
+import com.bablsoft.accessflow.core.api.SecretResolutionService;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorLimitKind;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorQuotaExceededException;
 import com.bablsoft.accessflow.apigov.events.ApiRequestDecidedEvent;
@@ -75,6 +77,7 @@ class ApiExecutionServiceTest {
     @Mock private com.bablsoft.accessflow.apigov.api.ApiConnectorUsageService usageService;
     @Mock private ApiConnectorSslContextProvider sslContextProvider;
     @Mock private MessageSource messageSource;
+    @Mock private SecretResolutionService secretResolutionService;
 
     private final Clock clock = Clock.fixed(Instant.parse("2026-11-09T10:00:00Z"), ZoneOffset.UTC);
 
@@ -91,7 +94,10 @@ class ApiExecutionServiceTest {
                 maskingResolutionService, stateService,
                 eventPublisher, JsonMapper.builder().build(), variableResolutionService,
                 new ApigovRequestProperties(5_242_880L, 8_000_000L, 65_536L, 8192, 500, 0, null),
-                rateLimiter, auditLogService, clock, usageService, sslContextProvider, messageSource);
+                rateLimiter, auditLogService, clock, usageService, sslContextProvider, messageSource,
+                secretResolutionService);
+        lenient().when(secretResolutionService.isReference(any()))
+                .thenAnswer(i -> i.getArgument(0) instanceof String v && v.startsWith("vault:"));
         lenient().when(rateLimiter.tryAcquire(any(), any())).thenReturn(ApiConnectorRateLimiter.ALLOWED);
         lenient().when(maskingResolutionService.resolveApplicable(any(), any(), any()))
                 .thenReturn(java.util.List.of());
@@ -266,6 +272,55 @@ class ApiExecutionServiceTest {
 
         verify(encryptionService).decrypt("ENC");
         verify(stateService).apply(entity, QueryStatus.EXECUTED);
+    }
+
+    @Test
+    void referencedCredentialIsResolvedOnEveryExecution() {
+        var c = connector();
+        c.setOrganizationId(UUID.randomUUID());
+        c.setAuthMethod(ApiAuthMethod.BEARER_TOKEN);
+        c.setAuthCredentialsEncrypted("ENC");
+        when(connectorRepository.findById(connectorId)).thenReturn(Optional.of(c));
+        when(encryptionService.decrypt("ENC")).thenReturn("{\"token\":\"vault:secret/api#token\"}");
+        when(secretResolutionService.resolveForApiConnector("vault:secret/api#token", connectorId,
+                c.getOrganizationId())).thenReturn("from-vault");
+        when(authApplier.authHeaders(any(), any(), anyInt())).thenReturn(java.util.Map.of());
+        when(executor.execute(any(ApiCallRequest.class))).thenReturn(new ApiCallResult(204, 5, 0, false, "", null));
+        when(permissionResolver.resolve(connectorId, userId)).thenReturn(Optional.empty());
+        when(responseMasker.mask(any(), any(), any())).thenReturn("");
+
+        for (int i = 0; i < 2; i++) {
+            var entity = approved();
+            when(stateService.require(requestId)).thenReturn(entity);
+            service.execute(requestId);
+        }
+
+        verify(authApplier, times(2)).authHeaders(ApiAuthMethod.BEARER_TOKEN,
+                java.util.Map.of("token", "from-vault"), 5000);
+        verify(secretResolutionService, times(2)).resolveForApiConnector("vault:secret/api#token",
+                connectorId, c.getOrganizationId());
+    }
+
+    @Test
+    void unresolvableCredentialReferenceFailsTheRequest() {
+        var entity = approved();
+        var c = connector();
+        c.setAuthMethod(ApiAuthMethod.BEARER_TOKEN);
+        c.setAuthCredentialsEncrypted("ENC");
+        when(stateService.require(requestId)).thenReturn(entity);
+        when(connectorRepository.findById(connectorId)).thenReturn(Optional.of(c));
+        lenient().when(permissionResolver.resolve(connectorId, userId)).thenReturn(Optional.empty());
+        when(encryptionService.decrypt("ENC")).thenReturn("{\"token\":\"vault:secret/api#token\"}");
+        when(secretResolutionService.resolveForApiConnector(any(), any(), any()))
+                .thenThrow(new SecretResolutionException("vault", "vault:secret/api#token", "boom"));
+        when(messageSource.getMessage(org.mockito.ArgumentMatchers.eq("apigov.execution.secret_resolution_failed"),
+                any(), any(java.util.Locale.class))).thenReturn("secret unresolved");
+
+        var result = service.execute(requestId);
+
+        assertThat(result.getErrorMessage()).isEqualTo("secret unresolved");
+        verify(stateService).apply(entity, QueryStatus.FAILED);
+        verify(executor, never()).execute(any(ApiCallRequest.class));
     }
 
     @Test

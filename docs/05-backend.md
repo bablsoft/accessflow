@@ -269,6 +269,22 @@ datasource(s) via `DatasourceLookupService.findByCredentialReference(...)`. Stor
 throw `SecretResolutionException` (HTTP 502 on admin paths; `PoolInitializationException`
 semantics on the execution path).
 
+**API connector secrets (#1018).** The `apigov` connector secrets use the same seam. On write,
+`DefaultApiConnectorAdminService.storeSecret(...)` applies the `storeCredential` rule to
+`oauth2_client_secret_encrypted`, `oauth2_refresh_token_encrypted`, `oauth2_password_encrypted`
+and `mtls_client_key_encrypted`; the `auth_credentials_encrypted` map stays one encrypted JSON blob
+whose values are each validated when they are references. At use time
+`SecretResolutionService.resolveForApiConnector(stored, connectorId, organizationId)` is called by
+`ApiExecutionService` (each referenced map value, after decrypting the blob),
+`ConnectorOAuth2TokenService` (the three OAuth2 secrets) and `ApiConnectorSslContextProvider` (the
+mTLS key) — on every call, nothing cached in `apigov` beyond the OAuth2 access token in Redis and the
+mTLS `SSLContext` for its TTL. The events carry `apiConnectorId` (datasource id null), and the audit
+listener records `API_CONNECTOR_SECRET_RESOLVED` / `API_CONNECTOR_SECRET_RESOLUTION_FAILED` on the
+connector without the datasource-column fallback. A store failure is an `ApiExecutionException`
+(`FAILED` request) on the execution path. Test connection resolves every referenced `credentials`
+value (failing without probing when one does not resolve), the OAuth2 secrets through its live token
+fetch, and the mTLS key; the health job resolves only the mTLS key.
+
 Eviction events (in `core/events/`, published by `DatasourceAdminServiceImpl`):
 
 - `DatasourceConfigChangedEvent(UUID datasourceId)` — fired from `update(...)` when any of `host`, `port`, `databaseName`, `username`, `passwordEncrypted`, `sslMode`, `connectionPoolSize`, or the read-replica endpoint list changed. Eviction closes the primary and every replica pool (and purges the SELECT result cache).

@@ -353,6 +353,15 @@
             connector set to mTLS without a certificate refuses to call rather than calling
             without one.
           </div>
+          <div class="docs-callout info">
+            <strong>Keep connector secrets in your vault.</strong> Any connector authentication secret —
+            an API key, a bearer token, a Basic password, the OAuth 2.0 client secret, refresh token or
+            password, or the mTLS private key — can be a secret reference such as
+            <code>vault:secret/billing#token</code> instead of the value itself. AccessFlow stores only
+            the reference, fetches the secret from HashiCorp Vault, AWS Secrets Manager or Azure Key
+            Vault each time it is needed, and logs every fetch against the connector. If the store
+            cannot be reached, the call fails rather than going out without its credential.
+          </div>
           <p>
             <strong>Default headers</strong> are merged into every governed call, which is a tidy
             place for a version header or a tenant id. <strong>Timeout</strong> and <strong>Max
