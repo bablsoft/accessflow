@@ -1072,6 +1072,11 @@ class NotificationContextBuilderTest {
                 NotificationEventType.API_CONNECTOR_BUDGET_EXCEEDED, connectorId, "12.5 / 10").orElseThrow();
         assertThat(budget.reviewerComment()).isEqualTo("12.5 / 10");
         assertThat(budget.reviewUrl().toString()).endsWith("/api-connectors/" + connectorId + "/settings");
+
+        var stale = builder.buildApiConnector(
+                NotificationEventType.API_CONNECTOR_SECRET_STALE, connectorId, "2026-03-01").orElseThrow();
+        assertThat(stale.reviewerComment()).isEqualTo("2026-03-01");
+        assertThat(stale.reviewUrl().toString()).endsWith("/api-connectors/" + connectorId + "/settings");
     }
 
     @Test

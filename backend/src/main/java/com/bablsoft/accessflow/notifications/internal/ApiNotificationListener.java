@@ -1,6 +1,7 @@
 package com.bablsoft.accessflow.notifications.internal;
 
 import com.bablsoft.accessflow.apigov.events.ApiConnectorBudgetExceededEvent;
+import com.bablsoft.accessflow.apigov.events.ApiConnectorSecretStaleEvent;
 import com.bablsoft.accessflow.apigov.events.ApiConnectorTokenFailureEvent;
 import com.bablsoft.accessflow.apigov.events.ApiConnectorUnhealthyEvent;
 import com.bablsoft.accessflow.apigov.events.ApiReviewEscalatedEvent;
@@ -15,6 +16,9 @@ import org.springframework.modulith.events.ApplicationModuleListener;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 
 /**
  * Fans out API-governance notifications (AF-500): a ready-for-review request alerts reviewers/admins;
@@ -74,6 +78,17 @@ class ApiNotificationListener {
     void onConnectorBudgetExceeded(ApiConnectorBudgetExceededEvent event) {
         dispatcher.dispatchApiConnector(NotificationEventType.API_CONNECTOR_BUDGET_EXCEEDED,
                 event.connectorId(), units(event.spendMicros()) + " / " + units(event.budgetMicros()));
+    }
+
+    @ApplicationModuleListener
+    void onConnectorSecretStale(ApiConnectorSecretStaleEvent event) {
+        dispatcher.dispatchApiConnector(NotificationEventType.API_CONNECTOR_SECRET_STALE,
+                event.connectorId(), rotatedOn(event.credentialsRotatedAt()));
+    }
+
+    /** The UTC calendar date the secrets were last rotated — a date is enough for a 90-day warning. */
+    static String rotatedOn(Instant rotatedAt) {
+        return rotatedAt == null ? null : LocalDate.ofInstant(rotatedAt, ZoneOffset.UTC).toString();
     }
 
     /** Micros of the connector's unlabelled accounting unit, rendered as a plain decimal. */

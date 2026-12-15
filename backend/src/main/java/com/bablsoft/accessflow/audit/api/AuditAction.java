@@ -208,6 +208,11 @@ public enum AuditAction {
     EFFECTIVE_PERMISSION_VIEWED,
     API_CONNECTOR_CREATED,
     API_CONNECTOR_UPDATED,
+    /**
+     * An admin rotated a connector's secrets (#1019). Metadata: {@code name} and
+     * {@code rotated_fields} — the secret field names, never values.
+     */
+    API_CONNECTOR_CREDENTIALS_ROTATED,
     API_CONNECTOR_DELETED,
     API_CONNECTOR_OAUTH2_TOKEN_REFRESHED,
     API_CONNECTOR_UNHEALTHY,

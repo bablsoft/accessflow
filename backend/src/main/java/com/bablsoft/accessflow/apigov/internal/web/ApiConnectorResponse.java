@@ -53,7 +53,9 @@ public record ApiConnectorResponse(
         boolean mtlsConfigured,
         String mtlsCertSubject,
         String mtlsCertFingerprintSha256,
-        Instant mtlsCertNotAfter) {
+        Instant mtlsCertNotAfter,
+        Instant credentialsRotatedAt,
+        boolean credentialsStale) {
 
     static ApiConnectorResponse from(ApiConnectorView v) {
         return new ApiConnectorResponse(v.id(), v.name(), v.protocol(), v.baseUrl(), v.defaultHeaders(),
@@ -67,6 +69,7 @@ public record ApiConnectorResponse(
                 v.healthCheckIntervalMinutes(), v.lastProbeStatus(), v.lastProbeAt(), v.createdAt(),
                 v.callsPerMinute(), v.callsPerDay(), v.perUserSharePercent(), v.costPerCallMicros(),
                 v.monthlyBudgetMicros(), v.mtlsConfigured(), v.mtlsCertSubject(),
-                v.mtlsCertFingerprintSha256(), v.mtlsCertNotAfter());
+                v.mtlsCertFingerprintSha256(), v.mtlsCertNotAfter(), v.credentialsRotatedAt(),
+                v.credentialsStale());
     }
 }

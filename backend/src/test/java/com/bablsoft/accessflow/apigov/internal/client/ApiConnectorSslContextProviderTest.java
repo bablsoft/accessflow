@@ -90,7 +90,7 @@ class ApiConnectorSslContextProviderTest {
         }
     };
     private final ApiConnectorSslContextProvider provider = new ApiConnectorSslContextProvider(secrets,
-            new ApigovCredentialProperties(Duration.ofMinutes(15)), clock);
+            new ApigovCredentialProperties(Duration.ofMinutes(15), null, null), clock);
 
     private final Logger logger = (Logger) LoggerFactory.getLogger(ApiConnectorSslContextProvider.class);
     private final ListAppender<ILoggingEvent> appender = new ListAppender<>();
@@ -305,10 +305,10 @@ class ApiConnectorSslContextProviderTest {
 
     @Test
     void propertiesDefaultTtl() {
-        assertThat(new ApigovCredentialProperties(null).mtlsContextTtl()).isEqualTo(Duration.ofMinutes(15));
-        assertThat(new ApigovCredentialProperties(Duration.ZERO).mtlsContextTtl())
+        assertThat(new ApigovCredentialProperties(null, null, null).mtlsContextTtl()).isEqualTo(Duration.ofMinutes(15));
+        assertThat(new ApigovCredentialProperties(Duration.ZERO, null, null).mtlsContextTtl())
                 .isEqualTo(Duration.ofMinutes(15));
-        assertThat(new ApigovCredentialProperties(Duration.ofSeconds(-1)).mtlsContextTtl())
+        assertThat(new ApigovCredentialProperties(Duration.ofSeconds(-1), null, null).mtlsContextTtl())
                 .isEqualTo(Duration.ofMinutes(15));
     }
 

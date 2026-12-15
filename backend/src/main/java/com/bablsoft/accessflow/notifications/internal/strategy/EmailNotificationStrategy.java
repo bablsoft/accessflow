@@ -312,6 +312,7 @@ public class EmailNotificationStrategy implements NotificationChannelStrategy {
             case API_CONNECTOR_DRIFT -> "email/api-connector-drift";
             case API_CONNECTOR_UNHEALTHY -> "email/api-connector-unhealthy";
             case API_CONNECTOR_BUDGET_EXCEEDED -> "email/api-connector-budget-exceeded";
+            case API_CONNECTOR_SECRET_STALE -> "email/api-connector-secret-stale";
             // #695: deployment governance — unlike API requests, deployment events do email.
             case DEPLOYMENT_SUBMITTED -> "email/deployment-pending-review";
             case DEPLOYMENT_APPROVED -> "email/deployment-approved";
@@ -405,6 +406,7 @@ public class EmailNotificationStrategy implements NotificationChannelStrategy {
             case API_CONNECTOR_DRIFT -> "notification.email.subject.api_connector_drift";
             case API_CONNECTOR_UNHEALTHY -> "notification.email.subject.api_connector_unhealthy";
             case API_CONNECTOR_BUDGET_EXCEEDED -> "notification.email.subject.api_connector_budget_exceeded";
+            case API_CONNECTOR_SECRET_STALE -> "notification.email.subject.api_connector_secret_stale";
             case DEPLOYMENT_SUBMITTED -> "notification.email.subject.deployment_submitted";
             case DEPLOYMENT_APPROVED -> "notification.email.subject.deployment_approved";
             case DEPLOYMENT_REJECTED -> "notification.email.subject.deployment_rejected";

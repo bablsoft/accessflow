@@ -36,6 +36,15 @@ class ApiConnectorTextTest {
     }
 
     @Test
+    void secretStaleLabelsTheRotationDate() {
+        var fields = ApiConnectorText.fields(
+                ApiConnectorNotificationTest.connectorCtx(NotificationEventType.API_CONNECTOR_SECRET_STALE));
+
+        assertThat(fields).containsExactly(Map.entry("Connector", "Stripe"),
+                Map.entry("Credentials last rotated", "2026-03-01"));
+    }
+
+    @Test
     void tokenFailureCarriesNoDetailLine() {
         var fields = ApiConnectorText.fields(
                 ApiConnectorNotificationTest.connectorCtx(NotificationEventType.API_CONNECTOR_OAUTH2_TOKEN_FAILED));

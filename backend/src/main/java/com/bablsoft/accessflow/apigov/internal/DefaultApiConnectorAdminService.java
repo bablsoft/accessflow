@@ -2,11 +2,13 @@ package com.bablsoft.accessflow.apigov.internal;
 
 import com.bablsoft.accessflow.apigov.api.ApiConnectionTestResult;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorAdminService;
+import com.bablsoft.accessflow.apigov.api.ApiConnectorCredentialRotationView;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorGroupPermissionView;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorHealthStatus;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorNotFoundException;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorPermissionNotFoundException;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorPermissionView;
+import com.bablsoft.accessflow.apigov.api.ApiConnectorRotationEmptyException;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorView;
 import com.bablsoft.accessflow.apigov.api.ApiAuthMethod;
 import com.bablsoft.accessflow.apigov.api.ApiExecutionException;
@@ -17,6 +19,7 @@ import com.bablsoft.accessflow.apigov.api.GrantApiConnectorPermissionCommand;
 import com.bablsoft.accessflow.apigov.api.IllegalApiConnectorMtlsMaterialException;
 import com.bablsoft.accessflow.apigov.api.Oauth2ClientAuth;
 import com.bablsoft.accessflow.apigov.api.Oauth2GrantType;
+import com.bablsoft.accessflow.apigov.api.RotateApiConnectorCredentialsCommand;
 import com.bablsoft.accessflow.apigov.api.UpdateApiConnectorCommand;
 import com.bablsoft.accessflow.apigov.api.UpdateApiConnectorGroupPermissionCommand;
 import com.bablsoft.accessflow.apigov.api.UpdateApiConnectorPermissionCommand;
@@ -53,6 +56,9 @@ import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
+import java.time.Clock;
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -80,6 +86,8 @@ public class DefaultApiConnectorAdminService implements ApiConnectorAdminService
     private final ConnectorOAuth2TokenService oauth2TokenService;
     private final MessageSource messageSource;
     private final ObjectMapper objectMapper;
+    private final ApiConnectorCredentialAgeService credentialAgeService;
+    private final Clock clock;
 
     @Override
     @Transactional(readOnly = true)
@@ -157,6 +165,9 @@ public class DefaultApiConnectorAdminService implements ApiConnectorAdminService
                 ? command.oauth2GrantType() : Oauth2GrantType.CLIENT_CREDENTIALS);
         entity.setOauth2ClientAuth(command.oauth2ClientAuth() != null
                 ? command.oauth2ClientAuth() : Oauth2ClientAuth.CLIENT_SECRET_BASIC);
+        if (anySecretStored(entity)) {
+            entity.setCredentialsRotatedAt(clock.instant());
+        }
         requireReviewPlanInOrganization(command.reviewPlanId(), command.organizationId());
         entity.setReviewPlanId(command.reviewPlanId());
         entity.setAiAnalysisEnabled(command.aiAnalysisEnabled() == null || command.aiAnalysisEnabled());
@@ -289,6 +300,11 @@ public class DefaultApiConnectorAdminService implements ApiConnectorAdminService
             entity.setMonthlyBudgetMicros(positiveOrNull(command.monthlyBudgetMicros()));
         }
         var saved = connectorRepository.save(entity);
+        if (command.credentials() != null || command.oauth2ClientSecret() != null
+                || command.oauth2RefreshToken() != null || command.oauth2Password() != null
+                || command.mtlsClientKey() != null) {
+            markRotated(saved, clock.instant());
+        }
         if (clearHealthCheck) {
             // Probe columns are not updatable through the entity; reset them with a targeted UPDATE.
             connectorRepository.resetProbeState(saved.getId());
@@ -309,6 +325,43 @@ public class DefaultApiConnectorAdminService implements ApiConnectorAdminService
         connectorRepository.delete(entity);
         oauth2TokenService.evict(id);
         sslContextProvider.evict(id);
+    }
+
+    @Override
+    @Transactional
+    public ApiConnectorCredentialRotationView rotateCredentials(UUID id, UUID organizationId,
+                                                                RotateApiConnectorCredentialsCommand command) {
+        var entity = require(id, organizationId);
+        var rotated = new ArrayList<String>();
+        if (command.credentials() != null && !command.credentials().isEmpty()) {
+            entity.setAuthCredentialsEncrypted(encryptCredentials(entity.getAuthMethod(), command.credentials()));
+            rotated.add("credentials");
+        }
+        if (notBlank(command.oauth2ClientSecret())) {
+            entity.setOauth2ClientSecretEncrypted(storeSecret(command.oauth2ClientSecret()));
+            rotated.add("oauth2_client_secret");
+        }
+        if (notBlank(command.oauth2RefreshToken())) {
+            entity.setOauth2RefreshTokenEncrypted(storeSecret(command.oauth2RefreshToken()));
+            rotated.add("oauth2_refresh_token");
+        }
+        if (notBlank(command.oauth2Password())) {
+            entity.setOauth2PasswordEncrypted(storeSecret(command.oauth2Password()));
+            rotated.add("oauth2_password");
+        }
+        if (notBlank(command.mtlsClientCertPem()) || notBlank(command.mtlsClientKey())) {
+            // A half pair is refused by applyMtlsMaterial (422 API_CONNECTOR_MTLS_INVALID).
+            applyMtlsMaterial(entity, command.mtlsClientCertPem(), command.mtlsClientKey());
+            rotated.add("mtls_client_key");
+        }
+        if (rotated.isEmpty()) {
+            throw new ApiConnectorRotationEmptyException();
+        }
+        var saved = connectorRepository.save(entity);
+        markRotated(saved, clock.instant());
+        oauth2TokenService.evict(saved.getId());
+        sslContextProvider.evict(saved.getId());
+        return new ApiConnectorCredentialRotationView(toView(saved), List.copyOf(rotated));
     }
 
     /**
@@ -514,7 +567,8 @@ public class DefaultApiConnectorAdminService implements ApiConnectorAdminService
                 configured(e.getMtlsClientCertPem()) && configured(e.getMtlsClientKeyEncrypted()),
                 certificate == null ? null : certificate.subject(),
                 certificate == null ? null : certificate.fingerprintSha256(),
-                certificate == null ? null : certificate.notAfter());
+                certificate == null ? null : certificate.notAfter(),
+                e.getCredentialsRotatedAt(), credentialAgeService.isStale(e, clock.instant()));
     }
 
     /**
@@ -581,6 +635,26 @@ public class DefaultApiConnectorAdminService implements ApiConnectorAdminService
         } catch (IllegalApiConnectorMtlsMaterialException ex) {
             return null;
         }
+    }
+
+    /**
+     * Moves the credential-age stamp through the targeted UPDATE (the columns are not updatable through
+     * the entity) and mirrors it on the in-memory row so the returned view is current.
+     */
+    private void markRotated(ApiConnectorEntity entity, Instant at) {
+        connectorRepository.markCredentialsRotated(entity.getId(), at);
+        entity.setCredentialsRotatedAt(at);
+        entity.setSecretStaleNotifiedAt(null);
+    }
+
+    private static boolean anySecretStored(ApiConnectorEntity e) {
+        return configured(e.getAuthCredentialsEncrypted()) || configured(e.getOauth2ClientSecretEncrypted())
+                || configured(e.getOauth2RefreshTokenEncrypted()) || configured(e.getOauth2PasswordEncrypted())
+                || configured(e.getMtlsClientKeyEncrypted());
+    }
+
+    private static boolean notBlank(String value) {
+        return value != null && !value.isBlank();
     }
 
     /** A limit of {@code 0} or less (or none) is stored as NULL = unlimited (#971). */

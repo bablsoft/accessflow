@@ -17,6 +17,8 @@ import com.bablsoft.accessflow.apigov.api.Oauth2ClientAuth;
 import com.bablsoft.accessflow.apigov.api.Oauth2GrantType;
 import com.bablsoft.accessflow.apigov.api.UpdateApiConnectorCommand;
 import com.bablsoft.accessflow.apigov.api.UpdateApiConnectorPermissionCommand;
+import com.bablsoft.accessflow.apigov.api.ApiConnectorRotationEmptyException;
+import com.bablsoft.accessflow.apigov.api.RotateApiConnectorCredentialsCommand;
 import com.bablsoft.accessflow.apigov.internal.client.ApiConnectorProber;
 import com.bablsoft.accessflow.apigov.internal.client.ApiConnectorSslContextProvider;
 import com.bablsoft.accessflow.apigov.internal.EffectiveApiConnectorPermissionResolver.ResolvedApiConnectorPermission;
@@ -46,7 +48,9 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -79,6 +83,10 @@ class DefaultApiConnectorAdminServiceTest {
     @Mock private ApiConnectorSslContextProvider sslContextProvider;
     @Mock private MessageSource messageSource;
     @Mock private SecretResolutionService secretResolutionService;
+    @Mock private ApiConnectorCredentialAgeService credentialAgeService;
+
+    private static final Instant NOW = Instant.parse("2026-12-15T10:00:00Z");
+    private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
 
     private DefaultApiConnectorAdminService service;
 
@@ -90,7 +98,8 @@ class DefaultApiConnectorAdminServiceTest {
         service = new DefaultApiConnectorAdminService(connectorRepository, schemaRepository,
                 permissionRepository, groupPermissionRepository, permissionResolver, userGroupService,
                 encryptionService, secretResolutionService, userQueryService, reviewPlanLookupService, prober,
-                sslContextProvider, oauth2TokenService, messageSource, JsonMapper.builder().build());
+                sslContextProvider, oauth2TokenService, messageSource, JsonMapper.builder().build(),
+                credentialAgeService, clock);
         lenient().when(secretResolutionService.isReference(any()))
                 .thenAnswer(i -> i.getArgument(0) instanceof String v && v.startsWith("vault:"));
         lenient().when(schemaRepository.findFirstByConnectorIdOrderByCreatedAtDesc(any()))
@@ -1214,5 +1223,152 @@ class DefaultApiConnectorAdminServiceTest {
                 null, null, null, null, null, null, null, null, null, null,
                 null, null, null, null, null, null, null, null, null, null, null,
                 callsPerMinute, callsPerDay, share, cost, budget, null, null);
+    }
+
+    // --- Credential age and rotation (#1019) ---
+
+    @Test
+    void createStampsRotationWhenASecretIsSupplied() {
+        when(connectorRepository.existsByOrganizationIdAndName(orgId, "Stripe")).thenReturn(false);
+        when(encryptionService.encrypt(any())).thenReturn("ENC");
+        when(connectorRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+
+        var view = service.create(createCommand());
+
+        assertThat(view.credentialsRotatedAt()).isEqualTo(NOW);
+        var captor = org.mockito.ArgumentCaptor.forClass(ApiConnectorEntity.class);
+        verify(connectorRepository).save(captor.capture());
+        assertThat(captor.getValue().getCredentialsRotatedAt()).isEqualTo(NOW);
+    }
+
+    @Test
+    void createWithoutSecretsLeavesRotationUnset() {
+        when(connectorRepository.existsByOrganizationIdAndName(orgId, "Bank")).thenReturn(false);
+        when(connectorRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+
+        var view = service.create(mtlsCreate(null, null));
+
+        assertThat(view.credentialsRotatedAt()).isNull();
+    }
+
+    @Test
+    void viewDerivesStaleFlagAgainstTheInjectedClock() {
+        var entity = persistedConnector();
+        entity.setCredentialsRotatedAt(NOW.minusSeconds(86_400L * 200));
+        when(connectorRepository.findByIdAndOrganizationId(entity.getId(), orgId)).thenReturn(Optional.of(entity));
+        when(credentialAgeService.isStale(entity, NOW)).thenReturn(true);
+
+        var view = service.getForAdmin(entity.getId(), orgId);
+
+        assertThat(view.credentialsStale()).isTrue();
+        assertThat(view.credentialsRotatedAt()).isEqualTo(entity.getCredentialsRotatedAt());
+    }
+
+    @Test
+    void updateWithASecretFieldStampsAndClearsTheStaleMarker() {
+        var entity = persistedConnector();
+        entity.setSecretStaleNotifiedAt(NOW.minusSeconds(60));
+        when(connectorRepository.findByIdAndOrganizationId(entity.getId(), orgId)).thenReturn(Optional.of(entity));
+        when(encryptionService.encrypt("new-secret")).thenReturn("ENC2");
+        when(connectorRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+
+        var cmd = new UpdateApiConnectorCommand(null, null, null, null, null, null, null, null,
+                null, null, "new-secret", null, null, null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+        var view = service.update(entity.getId(), orgId, cmd);
+
+        verify(connectorRepository).markCredentialsRotated(entity.getId(), NOW);
+        assertThat(view.credentialsRotatedAt()).isEqualTo(NOW);
+        assertThat(entity.getSecretStaleNotifiedAt()).isNull();
+    }
+
+    @Test
+    void updateWithoutSecretFieldsDoesNotStamp() {
+        var entity = persistedConnector();
+        when(connectorRepository.findByIdAndOrganizationId(entity.getId(), orgId)).thenReturn(Optional.of(entity));
+        when(connectorRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+
+        var cmd = new UpdateApiConnectorCommand(null, null, null, null, null, null, null, null,
+                "https://idp/new", null, null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+        service.update(entity.getId(), orgId, cmd);
+
+        verify(connectorRepository, never()).markCredentialsRotated(any(), any());
+    }
+
+    @Test
+    void rotateReplacesSuppliedSecretsStampsAndEvictsBothCaches() {
+        var entity = persistedConnector();
+        entity.setAuthMethod(ApiAuthMethod.OAUTH2_CLIENT_CREDENTIALS);
+        entity.setOauth2RefreshTokenEncrypted("KEEP");
+        entity.setSecretStaleNotifiedAt(NOW.minusSeconds(60));
+        when(connectorRepository.findByIdAndOrganizationId(entity.getId(), orgId)).thenReturn(Optional.of(entity));
+        when(encryptionService.encrypt(any())).thenAnswer(i -> "ENC(" + i.getArgument(0) + ")");
+        when(connectorRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+
+        var result = service.rotateCredentials(entity.getId(), orgId, new RotateApiConnectorCredentialsCommand(
+                Map.of("token", "t2"), "s2", "  ", "vault:secret/idp#password", null, null));
+
+        assertThat(result.rotatedFields())
+                .containsExactly("credentials", "oauth2_client_secret", "oauth2_password");
+        assertThat(entity.getOauth2ClientSecretEncrypted()).isEqualTo("ENC(s2)");
+        assertThat(entity.getOauth2PasswordEncrypted()).isEqualTo("vault:secret/idp#password");
+        assertThat(entity.getOauth2RefreshTokenEncrypted()).isEqualTo("KEEP");
+        assertThat(entity.getAuthCredentialsEncrypted()).startsWith("ENC(");
+        assertThat(result.connector().credentialsRotatedAt()).isEqualTo(NOW);
+        assertThat(entity.getSecretStaleNotifiedAt()).isNull();
+        verify(connectorRepository).markCredentialsRotated(entity.getId(), NOW);
+        verify(oauth2TokenService).evict(entity.getId());
+        verify(sslContextProvider).evict(entity.getId());
+    }
+
+    @Test
+    void rotateRefreshTokenAndMtlsPair() {
+        var entity = persistedConnector();
+        entity.setAuthMethod(ApiAuthMethod.MTLS);
+        var client = TestCertificates.leaf("rotated", TestCertificates.ec(), TestCertificates.ca("ca"), null);
+        when(connectorRepository.findByIdAndOrganizationId(entity.getId(), orgId)).thenReturn(Optional.of(entity));
+        when(encryptionService.encrypt(any())).thenReturn("ENC");
+        when(connectorRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+
+        var result = service.rotateCredentials(entity.getId(), orgId, new RotateApiConnectorCredentialsCommand(
+                null, null, "rt", null, client.certPem(), client.pkcs8KeyPem()));
+
+        assertThat(result.rotatedFields()).containsExactly("oauth2_refresh_token", "mtls_client_key");
+        assertThat(result.connector().mtlsCertSubject()).isEqualTo("CN=rotated");
+    }
+
+    @Test
+    void rotateRejectsAHalfMtlsPair() {
+        var entity = persistedConnector();
+        when(connectorRepository.findByIdAndOrganizationId(entity.getId(), orgId)).thenReturn(Optional.of(entity));
+
+        assertThatThrownBy(() -> service.rotateCredentials(entity.getId(), orgId,
+                new RotateApiConnectorCredentialsCommand(null, null, null, null, null, "KEY")))
+                .isInstanceOf(IllegalApiConnectorMtlsMaterialException.class);
+        verify(connectorRepository, never()).markCredentialsRotated(any(), any());
+    }
+
+    @Test
+    void rotateWithNoSecretFieldIsRejected() {
+        var entity = persistedConnector();
+        when(connectorRepository.findByIdAndOrganizationId(entity.getId(), orgId)).thenReturn(Optional.of(entity));
+
+        assertThatThrownBy(() -> service.rotateCredentials(entity.getId(), orgId,
+                new RotateApiConnectorCredentialsCommand(Map.of(), " ", null, "", null, " ")))
+                .isInstanceOf(ApiConnectorRotationEmptyException.class);
+        verify(connectorRepository, never()).save(any());
+        verify(connectorRepository, never()).markCredentialsRotated(any(), any());
+        verify(oauth2TokenService, never()).evict(any());
+    }
+
+    @Test
+    void rotateUnknownConnectorIsNotFound() {
+        var id = UUID.randomUUID();
+        when(connectorRepository.findByIdAndOrganizationId(id, orgId)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.rotateCredentials(id, orgId,
+                new RotateApiConnectorCredentialsCommand(null, "s", null, null, null, null)))
+                .isInstanceOf(ApiConnectorNotFoundException.class);
     }
 }

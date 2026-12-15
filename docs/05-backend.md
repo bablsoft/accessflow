@@ -2771,6 +2771,7 @@ This makes horizontal scaling safe: when the AccessFlow backend runs as multiple
 | `ApiReviewEscalationJob` | apigov | `apiReviewEscalationJob` | `accessflow.apigov.escalation-poll-interval` | `PT5M` |
 | `ApiSchemaRefreshJob` | apigov | `apiSchemaRefreshJob` | `accessflow.apigov.schema-refresh-poll-interval` | `PT15M` |
 | `ApiConnectorHealthJob` | apigov | `apiConnectorHealthJob` | `accessflow.apigov.health-poll-interval` | `PT1M` |
+| `ApiConnectorSecretAgeJob` | apigov | `apiConnectorSecretAgeJob` | `accessflow.apigov.secret-age-check-interval` | `PT24H` |
 | `GroupReviewEscalationJob` | requestgroups | `groupReviewEscalationJob` | `accessflow.requestgroups.escalation-poll-interval` | `PT5M` |
 | `DeploymentReviewEscalationJob` | deploygov | `deploymentReviewEscalationJob` | `accessflow.deploygov.escalation-poll-interval` | `PT5M` |
 | `ScheduledQueryRunJob` | workflow | `scheduledQueryRunJob` | `accessflow.workflow.scheduled-run-poll-interval` | `PT1M` |
@@ -5526,6 +5527,32 @@ the scheduled health probe. An `MTLS` connector without usable material **fails 
 `ApiExecutionService` throws `ApiExecutionException` (the request ends `FAILED`), and the test and
 health probe report failure. `ApiConnectorAuthApplier` adds no header for `MTLS`. Out of scope: the
 OAuth2 token endpoint (`apigovOAuth2RestClient`) and the gRPC TCP probe stay certificate-less.
+
+### Credential age and rotation (#1019, epic #1016)
+
+`api_connectors.credentials_rotated_at` (V212) is a stamp, not a history: it is set on create when any
+secret is supplied, on update when a secret field (`credentials`, an OAuth2 secret, `mtls_client_key`)
+is sent, and by `POST /api-connectors/{id}/rotate-credentials`. Like the probe columns it is mapped
+`updatable = false` and moved only by `ApiConnectorRepository.markCredentialsRotated`, a targeted
+`UPDATE` that also clears `secret_stale_notified_at` — the row has no `@Version`, so a whole-row save
+must never write a stale stamp back.
+
+`ApiConnectorCredentialAgeService.isStale` is the one predicate behind both the read view's
+`credentials_stale` and the job: `auth_method <> NONE`, `credentials_rotated_at` older than
+`accessflow.apigov.secret-max-age` (`P90D`), and at least one secret AccessFlow itself stores (a
+non-reference value). The reference check runs only after the age check passes, because it decrypts
+the `credentials` blob; a blob that does not decrypt counts as a local secret, so the warning errs on
+the side of firing.
+
+`ApiConnectorSecretAgeJob` (`accessflow.apigov.secret-age-check-interval`, `PT24H`, lock
+`apiConnectorSecretAgeJob`) selects active, non-`NONE`, over-age connectors with no
+`secret_stale_notified_at`, re-checks the predicate per row and calls
+`markSecretStaleNotified` — `… WHERE secret_stale_notified_at IS NULL`, so only one replica wins — before
+publishing `apigov.events.ApiConnectorSecretStaleEvent`. Notifications fan it out to every active org
+admin as `API_CONNECTOR_SECRET_STALE`, with no PagerDuty trigger and no ticket. Rotate is secrets-only
+(blank fields are ignored; clearing stays on `PUT`), reuses the create/update storage rules (encryption
+or a validated secret reference, the mTLS pair check), evicts the cached OAuth2 token and the mTLS
+`SSLContext`, and is audited `API_CONNECTOR_CREDENTIALS_ROTATED` with the rotated field names only.
 
 ## Request chaining & grouping (AF-501)
 
