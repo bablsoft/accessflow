@@ -87,6 +87,15 @@ vi.mock('@/api/reviews', () => ({
   reviewKeys: { all: ['reviews'] as const },
 }));
 
+const { listDeploymentRequestsMock } = vi.hoisted(() => ({
+  listDeploymentRequestsMock: vi.fn(() => Promise.resolve({ content: [] as unknown[] })),
+}));
+
+vi.mock('@/api/deploymentRequests', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/api/deploymentRequests')>();
+  return { ...actual, listDeploymentRequests: listDeploymentRequestsMock };
+});
+
 vi.mock('@/components/queries/QueryResultsTable', () => ({
   QueryResultsTable: ({ defaultView }: { defaultView?: string }) => (
     <div data-testid="results-table-stub" data-view={defaultView} />
@@ -1450,5 +1459,35 @@ describe('QueryDetailPage — notice placement', () => {
     const row = await screen.findByTestId('decision-hook-alert');
     expect(row).toHaveClass('qd-notice');
     expect(row).toHaveTextContent('pii');
+  });
+});
+
+describe('QueryDetailPage — ships in deployment (#1035)', () => {
+  beforeEach(() => {
+    getQueryMock.mockReset();
+    useAuthStore.setState({ user: null, accessToken: null });
+  });
+
+  it('names the deployments that ship the query', async () => {
+    setUser('REVIEWER');
+    getQueryMock.mockResolvedValue(pendingReviewQuery());
+    listDeploymentRequestsMock.mockResolvedValueOnce({
+      content: [
+        {
+          id: 'd-1',
+          pipeline_name: 'payments-api',
+          environment_name: 'production',
+          version: '2.4.1',
+          status: 'APPROVED',
+        },
+      ],
+    });
+
+    render(wrap(<QueryDetailPage />));
+
+    expect(await screen.findByTestId('ships-in-deployment')).toHaveTextContent(
+      'payments-api · production · 2.4.1',
+    );
+    expect(listDeploymentRequestsMock).toHaveBeenCalledWith({ query_request_id: 'q-1', size: 20 });
   });
 });

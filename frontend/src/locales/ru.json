@@ -939,7 +939,10 @@
       "decision_hook_title": "Хук решений «{{name}}»: {{outcome}}",
       "decision_hook_body": "Причина: {{reason}}",
       "decision_hook_failed_body": "Хук завершился ошибкой ({{failure}}), поэтому запрос отправлен на ручную проверку.",
-      "handling_title": "Как был обработан этот запрос"
+      "handling_title": "Как был обработан этот запрос",
+      "ships_in_title_one": "Входит в {{count}} развёртывание",
+      "ships_in_title_other": "Входит в развёртывания: {{count}}",
+      "ships_in_line": "{{pipeline}} · {{environment}} · {{version}}"
     }
   },
   "reviews": {
@@ -6375,6 +6378,19 @@
       "evaluated_at": "Оценено {{date}}",
       "gate_note": "Вычислено той же функцией, на которой блокируется CI-шлюз развёртывания.",
       "version_placeholder": "напр. 1.4.0"
+    },
+    "linked": {
+      "title": "Связанные изменения",
+      "readyCount": "Готово {{ready}} из {{total}}",
+      "pendingNote": "Ещё не готовы: {{ids}}. Шлюз остаётся закрытым, пока каждый связанный запрос не будет одобрен или выполнен.",
+      "blockedNote": "Никогда не станут готовыми: {{ids}} — отклонены, отменены, просрочены, завершились ошибкой или удалены. Это развёртывание не может быть выпущено, пока включает их.",
+      "columnSequence": "#",
+      "columnType": "Тип",
+      "columnDatasource": "Источник данных",
+      "columnStatus": "Статус",
+      "columnQuery": "Запрос",
+      "open": "Открыть {{id}}",
+      "missing": "Больше не существует"
     }
   },
   "help_chat": {

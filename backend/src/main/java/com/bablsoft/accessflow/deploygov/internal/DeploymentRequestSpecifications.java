@@ -3,6 +3,7 @@ package com.bablsoft.accessflow.deploygov.internal;
 import com.bablsoft.accessflow.core.api.QueryStatus;
 import com.bablsoft.accessflow.deploygov.api.DeploymentRequestListFilter;
 import com.bablsoft.accessflow.deploygov.internal.persistence.entity.DeploymentRequestEntity;
+import com.bablsoft.accessflow.deploygov.internal.persistence.entity.DeploymentRequestQueryEntity;
 import jakarta.persistence.criteria.Predicate;
 import org.springframework.data.jpa.domain.Specification;
 
@@ -52,6 +53,16 @@ final class DeploymentRequestSpecifications {
             }
             if (filter.to() != null) {
                 predicates.add(cb.lessThan(root.get("createdAt"), filter.to()));
+            }
+            if (filter.queryRequestId() != null) {
+                // "Ships in" from the query side (#1035): an EXISTS over the link table, served by
+                // idx_deployment_request_queries_query.
+                var links = cq.subquery(Integer.class);
+                var link = links.from(DeploymentRequestQueryEntity.class);
+                links.select(cb.literal(1)).where(
+                        cb.equal(link.get("deploymentRequestId"), root.get("id")),
+                        cb.equal(link.get("queryRequestId"), filter.queryRequestId()));
+                predicates.add(cb.exists(links));
             }
             return cb.and(predicates.toArray(new Predicate[0]));
         };

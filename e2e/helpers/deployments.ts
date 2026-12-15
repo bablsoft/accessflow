@@ -142,6 +142,8 @@ export async function triggerDeploymentViaApi(
     justification?: string;
     /** Authenticate with this raw API key instead of the bearer token. */
     apiKey?: string;
+    /** Governed query requests the deployment ships, in order (#1031). */
+    queryRequestIds?: string[];
   },
 ): Promise<TriggeredDeployment> {
   const res = await request.post(`${apiBase()}/api/v1/deployment-requests`, {
@@ -153,6 +155,9 @@ export async function triggerDeploymentViaApi(
       ...(options.externalRunId === undefined ? {} : { external_run_id: options.externalRunId }),
       ...(options.commitSha === undefined ? {} : { commit_sha: options.commitSha }),
       ...(options.justification === undefined ? {} : { justification: options.justification }),
+      ...(options.queryRequestIds === undefined
+        ? {}
+        : { query_request_ids: options.queryRequestIds }),
     },
   });
   // 202 on first create, 200 on an idempotent replay of the same external run id.
@@ -194,6 +199,8 @@ export interface DeploymentGateResult {
   change_ticket_required: boolean;
   /** The backend omits nulls, so an unlinked ticket arrives absent. */
   change_ticket?: { external_key: string; decision?: string | null } | null;
+  /** Every linked query is APPROVED or EXECUTED (#1032). */
+  linked_queries_ready?: boolean;
 }
 
 /** Reads the fail-closed deployment gate for a request. */
@@ -235,10 +242,16 @@ export async function confirmDeploymentExecutionViaApi(
   token: string,
   requestId: string,
   apiKey?: string,
+  options: { executeLinkedQueries?: boolean } = {},
 ): Promise<{ status: string }> {
   const res = await request.post(
     `${apiBase()}/api/v1/deployment-requests/${requestId}/confirm-execution`,
-    { headers: authHeaders(token, apiKey) },
+    {
+      headers: authHeaders(token, apiKey),
+      ...(options.executeLinkedQueries === undefined
+        ? {}
+        : { data: { execute_linked_queries: options.executeLinkedQueries } }),
+    },
   );
   if (!res.ok()) {
     throw new Error(`Confirm deployment execution failed: ${res.status()} ${await res.text()}`);

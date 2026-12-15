@@ -17,6 +17,8 @@ export const deploymentKeys = {
   detail: (id: string) => ['deployments', 'detail', id] as const,
   gate: (id: string) => ['deployments', 'detail', id, 'gate'] as const,
   verification: (id: string) => ['deployments', 'detail', id, 'verification'] as const,
+  /** The deployments that ship one query request (#1035) — invalidated from the query page. */
+  forQuery: (queryId: string) => ['deployments', 'for-query', queryId] as const,
 };
 
 export async function listDeploymentRequests(
@@ -30,6 +32,7 @@ export async function listDeploymentRequests(
   if (filters.submitted_by) params.submitted_by = filters.submitted_by;
   if (filters.from) params.from = filters.from;
   if (filters.to) params.to = filters.to;
+  if (filters.query_request_id) params.query_request_id = filters.query_request_id;
   if (typeof filters.page === 'number') params.page = filters.page;
   if (typeof filters.size === 'number') params.size = filters.size;
   const { data } = await apiClient.get<DeploymentRequestPage>(BASE, { params });

@@ -42,6 +42,7 @@ describe('api/deploymentRequests', () => {
       'd-1',
       'verification',
     ]);
+    expect(deploymentKeys.forQuery('q-1')).toEqual(['deployments', 'for-query', 'q-1']);
   });
 
   it('lists deployment requests with every filter', async () => {
@@ -54,6 +55,7 @@ describe('api/deploymentRequests', () => {
       submitted_by: 'u-1',
       from: '2026-08-01T00:00:00Z',
       to: '2026-08-31T00:00:00Z',
+      query_request_id: 'q-1',
       page: 1,
       size: 50,
     });
@@ -66,6 +68,7 @@ describe('api/deploymentRequests', () => {
         submitted_by: 'u-1',
         from: '2026-08-01T00:00:00Z',
         to: '2026-08-31T00:00:00Z',
+        query_request_id: 'q-1',
         page: 1,
         size: 50,
       },
