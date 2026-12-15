@@ -508,7 +508,7 @@ public class DefaultDeploymentRequestService implements DeploymentRequestService
      * The request's linked queries in trigger order, each read live (#1031). A query deleted since
      * the trigger keeps its row with null status, type and datasource, so a reviewer sees the hole.
      */
-    private List<DeploymentLinkedQueryView> linkedQueryViews(UUID requestId) {
+    List<DeploymentLinkedQueryView> linkedQueryViews(UUID requestId) {
         var links = linkedQueryRepository.findByDeploymentRequestIdOrderBySequenceOrderAsc(requestId);
         if (links.isEmpty()) {
             return List.of();

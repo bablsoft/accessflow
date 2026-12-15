@@ -5964,7 +5964,10 @@ swallowed so one poisoned row cannot abort the batch. The warning shots before t
 `GET /api/v1/deployment-gate`. Releasability is one **pure, fail-closed function**
 (`DefaultDeploymentGateService.releasable`):
 `status == APPROVED && !frozen && (scheduled_for == null || scheduled_for <= now)
-&& (!change_ticket_required || ticket_approved)`. The fourth conjunct (#993) is read from the
+&& (!change_ticket_required || ticket_approved) && linked_queries_ready`. `linked_queries_ready`
+(#1032) holds when every linked query request is `APPROVED` or `EXECUTED` (vacuously with none),
+read live through `core.api.QueryRequestLookupService`; break-glass never skips it. The ticket
+conjunct (#993) is read from the
 environment's `change_ticket_required` flag and the request's `deployment_tickets` rows only — at
 least one `decision = APPROVED`, none `REJECTED`; no row or only unresolved rows is not releasable —
 and never from a channel's configuration. `frozen` means
@@ -5981,7 +5984,21 @@ under-permissioned poll reads exactly like an unknown tuple and the CI wrappers 
 `APPROVED → EXECUTED` through the state service, gated on the same releasable function
 (`409 DEPLOYMENT_NOT_RELEASABLE` on an approved-but-gated request), idempotent on a repeat, and
 audited as `DEPLOYMENT_EXECUTED` with `trigger=pipeline` (plus `change_ticket_required` and
-`change_ticket_key`, or `change_ticket_bypassed=break_glass`, on a flagged environment). The mutating endpoints use an **actor**
+`change_ticket_key`, or `change_ticket_bypassed=break_glass`, on a flagged environment). Since
+#1032 `confirmExecution` is **not** transactional: the checks run first, the writes go through the
+package-private `DeploymentExecutionRecorder` (each its own short transaction under
+`findByIdForUpdate`), and with `execute_linked_queries=true` the still-`APPROVED` links run in
+between, in `sequence_order`, under a `scheduling.api.DistributedLockService` lock
+`deploymentConfirm:<id>` (`accessflow.deploygov.confirm-lock-ttl`; not acquired →
+`409 DEPLOYMENT_CONFIRMATION_IN_PROGRESS`). Each link executes through
+`core.api.LinkedQueryExecutionService`, implemented in `workflow` by
+`DefaultLinkedQueryExecutionService` over `DefaultQueryLifecycleService.executeLinked` → the same
+`doExecute` a scheduled run uses (submitter as actor, `trigger=linked_query`, per-query execution
+claim, failures recorded as `FAILED` rather than thrown) — `deploygov` never imports `workflow`,
+whose `DeploymentBreakGlassReviewListener` already depends on `deploygov.events`. The first link
+that does not end `EXECUTED` moves the deployment `APPROVED → FAILED` with a null-actor
+`DEPLOYMENT_LINKED_QUERY_FAILED` row (`trigger=linked_query`) and `409
+DEPLOYMENT_LINKED_QUERY_FAILED`; later links are left untouched and nothing is rolled back. The mutating endpoints use an **actor**
 rule (submitter ∨ `can_trigger` holder ∨ `QUERY_ADMIN`) with a `403` — unlike the gate read,
 acting on a request is a permission matter, not an existence probe.
 
@@ -6026,7 +6043,7 @@ It is not `@Transactional` itself; like `DeploymentRequestStateService.apply` it
 the caller's transaction, so the projection commits atomically with the status change it mirrors.
 Two hooks:
 
-- `apply(entity, EXECUTED)` calls `recordExecution` (inside `confirmExecution`'s transaction):
+- `apply(entity, EXECUTED)` calls `recordExecution` (inside `DeploymentExecutionRecorder.markExecuted`'s transaction):
   shift current → previous, install the request's `version`/id as current with
   `deployed_at = clock.instant()`, clear `last_outcome`; upsert the row when absent. Hooking the
   `apply` chokepoint covers any future EXECUTED writer, and the same-status no-op means a

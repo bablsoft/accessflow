@@ -66,7 +66,7 @@ class JdkVerificationHttpFetcherTest {
     /** The test target is loopback, so the policy's resolver maps it to a public address. */
     private static JdkVerificationHttpFetcher fetcher(List<String> allowedHosts) {
         var properties = new DeploygovProperties(null, null, null, null, Duration.ofMillis(800),
-                allowedHosts);
+                allowedHosts, null);
         var policy = new VerificationTargetPolicy(properties,
                 host -> new InetAddress[] {InetAddress.getByName("203.0.113.10")});
         return new JdkVerificationHttpFetcher(policy, properties);
@@ -141,7 +141,8 @@ class JdkVerificationHttpFetcherTest {
 
     @Test
     void aSlowDnsLookupCountsAgainstTheTimeout() {
-        var properties = new DeploygovProperties(null, null, null, null, Duration.ofMillis(300), List.of());
+        var properties = new DeploygovProperties(null, null, null, null, Duration.ofMillis(300), List.of(),
+                null);
         var policy = new VerificationTargetPolicy(properties, host -> {
             try {
                 Thread.sleep(2_000);

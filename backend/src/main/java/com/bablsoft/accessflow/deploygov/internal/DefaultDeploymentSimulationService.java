@@ -113,9 +113,12 @@ class DefaultDeploymentSimulationService implements DeploymentSimulationService 
         steps.add(scheduleStep(input.scheduledFor(), at));
         // The gate's own function, not a copy: a HOLD window and a REJECT window both count as
         // frozen at release time, which is why `freeze != null` rather than a behaviour check.
+        // A hypothetical request ships no linked query requests (#1032), so that conjunct holds.
+        steps.add(linkedQueriesStep());
         // A hypothetical request has no linked change ticket yet, so the ticket conjunct is unmet.
         boolean releasable = DefaultDeploymentGateService.releasable(decision.nextStatus(),
-                freeze != null, input.scheduledFor(), at, environment.changeTicketRequired(), false);
+                freeze != null, input.scheduledFor(), at, environment.changeTicketRequired(), false,
+                true);
         steps.add(gateStep(releasable, decision.nextStatus(), freeze != null, input.scheduledFor(),
                 environment.changeTicketRequired()));
         steps.add(breakGlassStep(permission, environment));
@@ -333,7 +336,17 @@ class DefaultDeploymentSimulationService implements DeploymentSimulationService 
                 details);
     }
 
-    // ── 8. The gate ───────────────────────────────────────────────────────────
+    // ── 8. Linked query requests ──────────────────────────────────────────────
+
+    private static DecisionTraceStep linkedQueriesStep() {
+        var details = new LinkedHashMap<String, Object>();
+        details.put("linked_query_count", 0);
+        details.put("linked_queries_ready", true);
+        return DecisionTraceStep.of(DeploymentDecisionStepKind.LINKED_QUERIES, StepOutcome.SKIP,
+                "deploygov.simulation.linked_queries.none", details);
+    }
+
+    // ── 9. The gate ───────────────────────────────────────────────────────────
 
     private static DecisionTraceStep gateStep(boolean releasable, QueryStatus status, boolean frozen,
                                               Instant scheduledFor, boolean changeTicketRequired) {
@@ -350,7 +363,7 @@ class DefaultDeploymentSimulationService implements DeploymentSimulationService 
                 details);
     }
 
-    // ── 9. Break-glass ────────────────────────────────────────────────────────
+    // ── 10. Break-glass ───────────────────────────────────────────────────────
 
     /** Gated twice, with no admin bypass: the grant <em>and</em> the environment's opt-in. */
     private static DecisionTraceStep breakGlassStep(EffectiveDeploymentPermission permission,

@@ -4026,6 +4026,7 @@
       "ENVIRONMENT_POLICY": "Umgebungsrichtlinie",
       "ELIGIBLE_REVIEWERS": "Berechtigte Prüfer",
       "SCHEDULED_RELEASE": "Geplante Freigabe",
+      "LINKED_QUERIES": "Verknüpfte Abfragen",
       "GATE_RELEASABILITY": "Gate-Freigabefähigkeit",
       "BREAK_GLASS": "Break-Glass"
     },
@@ -5934,6 +5935,7 @@
       "bannerFrozen": "Durch ein Freeze-Fenster zurückgehalten — das Gate bleibt geschlossen, bis das Fenster endet.",
       "bannerFrozenReason": "Durch ein Freeze-Fenster zurückgehalten: {{reason}}",
       "bannerScheduled": "Geplant — das Gate öffnet am {{when}}.",
+      "bannerWaitingLinkedQueries": "Genehmigt — wartet auf die verknüpften Abfragen. Das Gate öffnet sich, sobald jede verknüpfte Abfrage genehmigt oder ausgeführt ist.",
       "bannerWaitingTicket": "Genehmigt — wartet auf das Change-Ticket. Das Gate öffnet sich, sobald das verknüpfte ServiceNow- oder Jira-Ticket genehmigt ist.",
       "bannerTicketRejected": "Genehmigt, aber das Change-Ticket wurde abgelehnt — das Gate bleibt geschlossen.",
       "cancel": "Deployment abbrechen",

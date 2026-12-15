@@ -29,15 +29,24 @@ import com.bablsoft.accessflow.deploygov.internal.persistence.repo.DeploymentReq
 import com.bablsoft.accessflow.deploygov.internal.persistence.repo.DeploymentReviewDecisionRepository;
 import com.bablsoft.accessflow.deploygov.internal.persistence.repo.DeploymentTicketRepository;
 import com.bablsoft.accessflow.core.api.AiAnalysisLookupService;
+import com.bablsoft.accessflow.core.api.LinkedQueryExecutionService;
+import com.bablsoft.accessflow.core.api.QueryType;
+import com.bablsoft.accessflow.deploygov.api.DeploymentConfirmationInProgressException;
+import com.bablsoft.accessflow.deploygov.api.DeploymentLinkedQueryFailedException;
+import com.bablsoft.accessflow.deploygov.api.DeploymentLinkedQueryView;
+import com.bablsoft.accessflow.deploygov.internal.config.DeploygovProperties;
+import com.bablsoft.accessflow.scheduling.api.DistributedLockService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.context.ApplicationEventPublisher;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -48,6 +57,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -70,6 +83,9 @@ class DefaultDeploymentGateServiceTest {
     private DeploygovAuditWriter auditWriter;
     private AiAnalysisLookupService aiAnalysisLookupService;
     private ApplicationEventPublisher eventPublisher;
+    private LinkedQueryExecutionService linkedQueryExecutionService;
+    private DistributedLockService distributedLockService;
+    private final Map<UUID, DeploymentRequestEntity> rows = new HashMap<>();
     private DefaultDeploymentGateService service;
 
     @BeforeEach
@@ -86,10 +102,26 @@ class DefaultDeploymentGateServiceTest {
         auditWriter = mock(DeploygovAuditWriter.class);
         aiAnalysisLookupService = mock(AiAnalysisLookupService.class);
         eventPublisher = mock(ApplicationEventPublisher.class);
+        linkedQueryExecutionService = mock(LinkedQueryExecutionService.class);
+        distributedLockService = mock(DistributedLockService.class);
+        // The recorder is real, so the audit and state assertions below see its writes.
+        var recorder = new DeploymentExecutionRecorder(requestRepository, stateService,
+                requestService, auditWriter);
         service = new DefaultDeploymentGateService(requestRepository, pipelineRepository,
                 environmentRepository, decisionRepository, ticketRepository, permissionResolver,
-                freezeWindowEvaluator, stateService, requestService, auditWriter,
-                aiAnalysisLookupService, eventPublisher, Clock.fixed(NOW, ZoneOffset.UTC));
+                freezeWindowEvaluator, stateService, requestService, aiAnalysisLookupService,
+                eventPublisher, recorder, linkedQueryExecutionService, distributedLockService,
+                new DeploygovProperties(null, null, null, null, null, null, null),
+                Clock.fixed(NOW, ZoneOffset.UTC));
+        when(requestRepository.findByIdForUpdate(any())).thenAnswer(invocation ->
+                Optional.ofNullable(rows.get(invocation.<UUID>getArgument(0))));
+        when(requestRepository.findById(any())).thenAnswer(invocation ->
+                Optional.ofNullable(rows.get(invocation.<UUID>getArgument(0))));
+        when(requestService.linkedQueryViews(any())).thenReturn(List.of());
+        when(distributedLockService.runLocked(any(), any(), any())).thenAnswer(invocation -> {
+            invocation.<Runnable>getArgument(2).run();
+            return true;
+        });
         // Any environment the evaluation looks up defaults to an unflagged one.
         when(environmentRepository.findById(any())).thenAnswer(invocation ->
                 Optional.of(environment(UUID.randomUUID())));
@@ -113,16 +145,16 @@ class DefaultDeploymentGateServiceTest {
     void releasableRequiresASatisfiedTicketOnlyWhenTheEnvironmentRequiresOne() {
         // Flag off: the satisfied argument is irrelevant.
         assertThat(DefaultDeploymentGateService.releasable(QueryStatus.APPROVED, false, null, NOW,
-                false, false)).isTrue();
+                false, false, true)).isTrue();
         assertThat(DefaultDeploymentGateService.releasable(QueryStatus.APPROVED, false, null, NOW,
-                true, false)).isFalse();
+                true, false, true)).isFalse();
         assertThat(DefaultDeploymentGateService.releasable(QueryStatus.APPROVED, false, null, NOW,
-                true, true)).isTrue();
+                true, true, true)).isTrue();
         // A satisfied ticket never overrides another conjunct.
         assertThat(DefaultDeploymentGateService.releasable(QueryStatus.APPROVED, true, null, NOW,
-                true, true)).isFalse();
+                true, true, true)).isFalse();
         assertThat(DefaultDeploymentGateService.releasable(QueryStatus.PENDING_REVIEW, false, null,
-                NOW, true, true)).isFalse();
+                NOW, true, true, true)).isFalse();
     }
 
     @Test
@@ -137,9 +169,38 @@ class DefaultDeploymentGateServiceTest {
         assertThat(DefaultDeploymentGateService.ticketApproved(tickets("REJECTED"))).isFalse();
     }
 
+    @Test
+    void releasableRequiresTheLinkedQueriesToBeReady() {
+        assertThat(DefaultDeploymentGateService.releasable(QueryStatus.APPROVED, false, null, NOW,
+                false, false, true)).isTrue();
+        assertThat(DefaultDeploymentGateService.releasable(QueryStatus.APPROVED, false, null, NOW,
+                false, false, false)).isFalse();
+        // Ready links never override another conjunct.
+        assertThat(DefaultDeploymentGateService.releasable(QueryStatus.APPROVED, true, null, NOW,
+                false, false, true)).isFalse();
+        assertThat(DefaultDeploymentGateService.releasable(QueryStatus.APPROVED, false, null, NOW,
+                true, false, true)).isFalse();
+        assertThat(DefaultDeploymentGateService.releasable(QueryStatus.PENDING_REVIEW, false, null,
+                NOW, false, false, true)).isFalse();
+    }
+
+    @Test
+    void linkedQueriesAreReadyOnlyWhenEachIsApprovedOrExecuted() {
+        assertThat(DefaultDeploymentGateService.linkedQueriesReady(List.of())).isTrue();
+        assertThat(DefaultDeploymentGateService.linkedQueriesReady(List.of(
+                link(0, QueryStatus.APPROVED), link(1, QueryStatus.EXECUTED)))).isTrue();
+        assertThat(DefaultDeploymentGateService.linkedQueriesReady(List.of(
+                link(0, QueryStatus.APPROVED), link(1, QueryStatus.PENDING_REVIEW)))).isFalse();
+        assertThat(DefaultDeploymentGateService.linkedQueriesReady(List.of(
+                link(0, QueryStatus.FAILED)))).isFalse();
+        // A deleted query keeps its link with a null status: never ready.
+        assertThat(DefaultDeploymentGateService.linkedQueriesReady(List.of(link(0, null))))
+                .isFalse();
+    }
+
     private static boolean releasable(QueryStatus status, boolean frozen, Instant scheduledFor) {
         return DefaultDeploymentGateService.releasable(status, frozen, scheduledFor, NOW, false,
-                false);
+                false, true);
     }
 
     // --- gate by tuple -----------------------------------------------------------------------
@@ -506,7 +567,8 @@ class DefaultDeploymentGateServiceTest {
         when(ticketRepository.findAllByDeploymentRequestId(request.getId()))
                 .thenReturn(List.of(ticket("APPROVED", "CHG-1", NOW)));
 
-        service.confirmExecution(request.getId(), ORG, request.getSubmittedBy(), Set.of(), null);
+        service.confirmExecution(request.getId(), ORG, request.getSubmittedBy(), Set.of(), false,
+                null);
 
         assertThat(executedMetadata(request))
                 .containsEntry("trigger", "pipeline")
@@ -521,7 +583,8 @@ class DefaultDeploymentGateServiceTest {
         request.setSubmissionReason(SubmissionReason.EMERGENCY_ACCESS);
         requireTicket(request);
 
-        service.confirmExecution(request.getId(), ORG, request.getSubmittedBy(), Set.of(), null);
+        service.confirmExecution(request.getId(), ORG, request.getSubmittedBy(), Set.of(), false,
+                null);
 
         assertThat(executedMetadata(request))
                 .containsEntry("change_ticket_required", true)
@@ -537,7 +600,7 @@ class DefaultDeploymentGateServiceTest {
                 .thenReturn(List.of(ticket(null, "CHG-1", NOW)));
 
         assertThatThrownBy(() -> service.confirmExecution(request.getId(), ORG,
-                request.getSubmittedBy(), Set.of(), null))
+                request.getSubmittedBy(), Set.of(), false, null))
                 .isInstanceOf(DeploymentNotReleasableException.class);
         verify(stateService, never()).apply(any(), any());
     }
@@ -609,7 +672,8 @@ class DefaultDeploymentGateServiceTest {
                 .thenReturn(Optional.of(request));
         stubNoFreeze(request);
 
-        service.confirmExecution(request.getId(), ORG, request.getSubmittedBy(), Set.of(), "1.2.3.4");
+        service.confirmExecution(request.getId(), ORG, request.getSubmittedBy(), Set.of(), false,
+                "1.2.3.4");
 
         verify(stateService).apply(request, QueryStatus.EXECUTED);
         var metadata = ArgumentCaptor.forClass(Map.class);
@@ -627,7 +691,8 @@ class DefaultDeploymentGateServiceTest {
         when(requestRepository.findByIdAndOrganizationId(request.getId(), ORG))
                 .thenReturn(Optional.of(request));
 
-        service.confirmExecution(request.getId(), ORG, request.getSubmittedBy(), Set.of(), null);
+        service.confirmExecution(request.getId(), ORG, request.getSubmittedBy(), Set.of(), false,
+                null);
 
         verify(stateService, never()).apply(any(), any());
         verify(auditWriter, never()).record(any(), any(), any(), any(), any(), any(), any());
@@ -641,7 +706,7 @@ class DefaultDeploymentGateServiceTest {
                 .thenReturn(Optional.of(request));
 
         assertThatThrownBy(() -> service.confirmExecution(request.getId(), ORG,
-                request.getSubmittedBy(), Set.of(), null))
+                request.getSubmittedBy(), Set.of(), false, null))
                 .isInstanceOf(IllegalDeploymentRequestStateException.class);
         verify(stateService, never()).apply(any(), any());
     }
@@ -654,7 +719,7 @@ class DefaultDeploymentGateServiceTest {
         stubFreeze(request, FreezeBehavior.HOLD, "freeze");
 
         assertThatThrownBy(() -> service.confirmExecution(request.getId(), ORG,
-                request.getSubmittedBy(), Set.of(), null))
+                request.getSubmittedBy(), Set.of(), false, null))
                 .isInstanceOf(DeploymentNotReleasableException.class);
         verify(stateService, never()).apply(any(), any());
     }
@@ -668,7 +733,7 @@ class DefaultDeploymentGateServiceTest {
                 .thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.confirmExecution(request.getId(), ORG, UUID.randomUUID(),
-                Set.of(), null))
+                Set.of(), false, null))
                 .isInstanceOf(DeploymentRequestPermissionException.class);
     }
 
@@ -678,8 +743,247 @@ class DefaultDeploymentGateServiceTest {
         when(requestRepository.findByIdAndOrganizationId(id, ORG)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.confirmExecution(id, ORG, UUID.randomUUID(), Set.of(),
-                null))
+                false, null))
                 .isInstanceOf(DeploymentRequestNotFoundException.class);
+    }
+
+    // --- linked query requests (#1032) ---------------------------------------------------------
+
+    @Test
+    void gateIsHeldByAPendingReviewLinkAndListsTheLinks() {
+        var request = approvedById();
+        var links = List.of(link(0, QueryStatus.EXECUTED), link(1, QueryStatus.PENDING_REVIEW));
+        when(requestService.linkedQueryViews(request.getId())).thenReturn(links);
+
+        var view = service.gateByRequestId(request.getId(), ORG, request.getSubmittedBy(),
+                Set.of());
+
+        assertThat(view.releasable()).isFalse();
+        assertThat(view.linkedQueriesReady()).isFalse();
+        assertThat(view.linkedQueries()).containsExactlyElementsOf(links);
+    }
+
+    @Test
+    void gateOpensWhenEveryLinkIsApprovedOrExecuted() {
+        var request = approvedById();
+        when(requestService.linkedQueryViews(request.getId())).thenReturn(
+                List.of(link(0, QueryStatus.EXECUTED), link(1, QueryStatus.APPROVED)));
+
+        var view = service.gateByRequestId(request.getId(), ORG, request.getSubmittedBy(),
+                Set.of());
+
+        assertThat(view.releasable()).isTrue();
+        assertThat(view.linkedQueriesReady()).isTrue();
+    }
+
+    @Test
+    void gateFailsClosedWhenTheLinkLookupThrows() {
+        var request = approvedById();
+        when(requestService.linkedQueryViews(request.getId()))
+                .thenThrow(new IllegalStateException("lookup down"));
+
+        var view = service.gateByRequestId(request.getId(), ORG, request.getSubmittedBy(),
+                Set.of());
+
+        assertThat(view.releasable()).isFalse();
+        assertThat(view.linkedQueriesReady()).isFalse();
+        assertThat(view.linkedQueries()).isEmpty();
+    }
+
+    @Test
+    void breakGlassDoesNotSkipTheLinkedQueryConjunct() {
+        var request = approvedById();
+        request.setSubmissionReason(SubmissionReason.EMERGENCY_ACCESS);
+        when(requestService.linkedQueryViews(request.getId()))
+                .thenReturn(List.of(link(0, QueryStatus.PENDING_REVIEW)));
+
+        assertThat(service.gateByRequestId(request.getId(), ORG, request.getSubmittedBy(),
+                Set.of()).releasable()).isFalse();
+    }
+
+    @Test
+    void confirmWithoutTheFlagNeverExecutesApprovedLinks() {
+        var request = approvedById();
+        when(requestService.linkedQueryViews(request.getId()))
+                .thenReturn(List.of(link(0, QueryStatus.APPROVED)));
+
+        service.confirmExecution(request.getId(), ORG, request.getSubmittedBy(), Set.of(), false,
+                null);
+
+        verify(stateService).apply(request, QueryStatus.EXECUTED);
+        verify(linkedQueryExecutionService, never()).executeLinked(any(), any());
+        verify(distributedLockService, never()).runLocked(any(), any(), any());
+        assertThat(executedMetadata(request)).doesNotContainKey("linked_queries_executed");
+    }
+
+    @Test
+    void confirmWithTheFlagRunsTheApprovedLinksInOrderAndSkipsExecutedOnes() {
+        var request = approvedById();
+        var done = link(0, QueryStatus.EXECUTED);
+        var first = link(1, QueryStatus.APPROVED);
+        var second = link(2, QueryStatus.APPROVED);
+        when(requestService.linkedQueryViews(request.getId()))
+                .thenReturn(List.of(done, first, second));
+        when(linkedQueryExecutionService.executeLinked(any(), eq("linked_query")))
+                .thenReturn(QueryStatus.EXECUTED);
+
+        service.confirmExecution(request.getId(), ORG, request.getSubmittedBy(), Set.of(), true,
+                null);
+
+        var order = inOrder(linkedQueryExecutionService, stateService);
+        order.verify(linkedQueryExecutionService).executeLinked(first.queryRequestId(),
+                "linked_query");
+        order.verify(linkedQueryExecutionService).executeLinked(second.queryRequestId(),
+                "linked_query");
+        order.verify(stateService).apply(request, QueryStatus.EXECUTED);
+        verify(linkedQueryExecutionService, never()).executeLinked(eq(done.queryRequestId()),
+                any());
+        verify(distributedLockService).runLocked(eq("deploymentConfirm:" + request.getId()),
+                eq(Duration.ofMinutes(30)), any());
+        assertThat(executedMetadata(request)).containsEntry("linked_queries_executed", 2);
+    }
+
+    @Test
+    void confirmWithTheFlagStopsAtTheFirstFailedLinkAndFailsTheDeployment() {
+        var request = approvedById();
+        var first = link(0, QueryStatus.APPROVED);
+        var second = link(1, QueryStatus.APPROVED);
+        when(requestService.linkedQueryViews(request.getId())).thenReturn(List.of(first, second));
+        when(linkedQueryExecutionService.executeLinked(first.queryRequestId(), "linked_query"))
+                .thenReturn(QueryStatus.FAILED);
+
+        assertThatThrownBy(() -> service.confirmExecution(request.getId(), ORG,
+                request.getSubmittedBy(), Set.of(), true, null))
+                .isInstanceOfSatisfying(DeploymentLinkedQueryFailedException.class, ex -> {
+                    assertThat(ex.getQueryRequestId()).isEqualTo(first.queryRequestId());
+                    assertThat(ex.getSequenceOrder()).isZero();
+                    assertThat(ex.getQueryStatus()).isEqualTo(QueryStatus.FAILED);
+                });
+
+        verify(stateService).apply(request, QueryStatus.FAILED);
+        verify(stateService, never()).apply(request, QueryStatus.EXECUTED);
+        verify(linkedQueryExecutionService, never()).executeLinked(eq(second.queryRequestId()),
+                any());
+        var metadata = linkedFailureMetadata(request);
+        assertThat(metadata).containsEntry("trigger", "linked_query")
+                .containsEntry("query_request_id", first.queryRequestId().toString())
+                .containsEntry("sequence_order", 0)
+                .containsEntry("query_status", "FAILED");
+    }
+
+    @Test
+    void confirmWithTheFlagTreatsAThrowingLinkAsAFailure() {
+        var request = approvedById();
+        var first = link(0, QueryStatus.APPROVED);
+        when(requestService.linkedQueryViews(request.getId())).thenReturn(List.of(first));
+        when(linkedQueryExecutionService.executeLinked(any(), any()))
+                .thenThrow(new IllegalStateException("gone"));
+
+        assertThatThrownBy(() -> service.confirmExecution(request.getId(), ORG,
+                request.getSubmittedBy(), Set.of(), true, null))
+                .isInstanceOfSatisfying(DeploymentLinkedQueryFailedException.class,
+                        ex -> assertThat(ex.getQueryStatus()).isNull());
+
+        verify(stateService).apply(request, QueryStatus.FAILED);
+        assertThat(linkedFailureMetadata(request)).doesNotContainKey("query_status");
+    }
+
+    @Test
+    void confirmWithTheFlagHoldsTheReleaseWhenALinkDidNotRun() {
+        var request = approvedById();
+        var first = link(0, QueryStatus.APPROVED);
+        when(requestService.linkedQueryViews(request.getId())).thenReturn(List.of(first));
+        when(linkedQueryExecutionService.executeLinked(any(), any()))
+                .thenReturn(QueryStatus.APPROVED);
+
+        // Deferred, recurring or claimed by another execution: retryable, never a terminal FAILED.
+        assertThatThrownBy(() -> service.confirmExecution(request.getId(), ORG,
+                request.getSubmittedBy(), Set.of(), true, null))
+                .isInstanceOf(DeploymentNotReleasableException.class);
+        verify(stateService, never()).apply(any(), any());
+        verify(auditWriter, never()).record(any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void confirmWithTheFlagDoesNotClaimFailedWhenAnotherWriterMovedTheRow() {
+        var request = approvedById();
+        var first = link(0, QueryStatus.APPROVED);
+        when(requestService.linkedQueryViews(request.getId())).thenReturn(List.of(first));
+        when(linkedQueryExecutionService.executeLinked(any(), any())).thenAnswer(invocation -> {
+            // A plain confirmation recorded EXECUTED while this link ran.
+            request.setStatus(QueryStatus.EXECUTED);
+            return QueryStatus.FAILED;
+        });
+
+        assertThatThrownBy(() -> service.confirmExecution(request.getId(), ORG,
+                request.getSubmittedBy(), Set.of(), true, null))
+                .isInstanceOf(IllegalDeploymentRequestStateException.class);
+        verify(stateService, never()).apply(any(), any());
+        verify(auditWriter, never()).record(eq(AuditAction.DEPLOYMENT_LINKED_QUERY_FAILED), any(),
+                any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void confirmWithTheFlagStopsWhenAFreezeOpensBetweenLinks() {
+        var request = approvedById();
+        var first = link(0, QueryStatus.APPROVED);
+        var second = link(1, QueryStatus.APPROVED);
+        when(requestService.linkedQueryViews(request.getId())).thenReturn(List.of(first, second));
+        when(linkedQueryExecutionService.executeLinked(first.queryRequestId(), "linked_query"))
+                .thenAnswer(invocation -> {
+                    stubFreeze(request, FreezeBehavior.HOLD, "incident");
+                    return QueryStatus.EXECUTED;
+                });
+
+        assertThatThrownBy(() -> service.confirmExecution(request.getId(), ORG,
+                request.getSubmittedBy(), Set.of(), true, null))
+                .isInstanceOf(DeploymentNotReleasableException.class);
+        verify(linkedQueryExecutionService, never()).executeLinked(eq(second.queryRequestId()),
+                any());
+        verify(stateService, never()).apply(any(), any());
+    }
+
+    @Test
+    void confirmWithTheFlagAnswersInProgressWhenTheLockIsHeld() {
+        var request = approvedById();
+        doReturn(false).when(distributedLockService).runLocked(any(), any(), any());
+
+        assertThatThrownBy(() -> service.confirmExecution(request.getId(), ORG,
+                request.getSubmittedBy(), Set.of(), true, null))
+                .isInstanceOf(DeploymentConfirmationInProgressException.class);
+        verify(stateService, never()).apply(any(), any());
+    }
+
+    @Test
+    void confirmWithTheFlagReturnsTheRowAnEarlierConfirmationExecuted() {
+        var request = approvedById();
+        // The holder of the lock finished between our pre-check and our turn.
+        doAnswer(invocation -> {
+            request.setStatus(QueryStatus.EXECUTED);
+            invocation.<Runnable>getArgument(2).run();
+            return true;
+        }).when(distributedLockService).runLocked(any(), any(), any());
+
+        service.confirmExecution(request.getId(), ORG, request.getSubmittedBy(), Set.of(), true,
+                null);
+
+        verify(linkedQueryExecutionService, never()).executeLinked(any(), any());
+        verify(stateService, never()).apply(any(), any());
+        verify(requestService).detailView(request);
+    }
+
+    @Test
+    void confirmWithTheFlagIsIdempotentOnAnExecutedRequest() {
+        var request = request(QueryStatus.EXECUTED);
+        when(requestRepository.findByIdAndOrganizationId(request.getId(), ORG))
+                .thenReturn(Optional.of(request));
+
+        service.confirmExecution(request.getId(), ORG, request.getSubmittedBy(), Set.of(), true,
+                null);
+
+        verify(distributedLockService, never()).runLocked(any(), any(), any());
+        verify(linkedQueryExecutionService, never()).executeLinked(any(), any());
+        verify(requestService).detailView(request);
     }
 
     // --- markReleasable ----------------------------------------------------------------------
@@ -777,6 +1081,7 @@ class DefaultDeploymentGateServiceTest {
         entity.setVersion("2.4.1");
         entity.setStatus(status);
         entity.setRequiredApprovals(2);
+        rows.put(entity.getId(), entity);
         return entity;
     }
 
@@ -805,6 +1110,20 @@ class DefaultDeploymentGateServiceTest {
         ticket.setDecision(decision);
         ticket.setCreatedAt(createdAt);
         return ticket;
+    }
+
+    private static DeploymentLinkedQueryView link(int sequenceOrder, QueryStatus status) {
+        return new DeploymentLinkedQueryView(UUID.randomUUID(), sequenceOrder, status,
+                QueryType.DDL, UUID.randomUUID(), "orders");
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> linkedFailureMetadata(DeploymentRequestEntity request) {
+        var metadata = ArgumentCaptor.forClass(Map.class);
+        verify(auditWriter).record(eq(AuditAction.DEPLOYMENT_LINKED_QUERY_FAILED),
+                eq(AuditResourceType.DEPLOYMENT_REQUEST), eq(request.getId()), eq(ORG),
+                isNull(), metadata.capture(), isNull());
+        return metadata.getValue();
     }
 
     private static List<DeploymentTicketEntity> tickets(String... decisions) {

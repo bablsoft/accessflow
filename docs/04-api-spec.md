@@ -5964,6 +5964,7 @@ There is no `risk_score`, for the same reason as the API endpoint: deployment ro
       "details": { "submitter_excluded": true, "plan_approvers": [ { "user_id": "4d2b…", "role": null, "stage": 1 } ] }
     },
     { "step": "SCHEDULED_RELEASE", "outcome": "DENY", "reason": "The scheduled moment has not passed", "details": { "scheduled_for": "2026-09-12T02:00:00Z", "evaluated_at": "2026-09-11T18:30:00Z" } },
+    { "step": "LINKED_QUERIES", "outcome": "SKIP", "reason": "This simulation ships no linked query requests, so none holds the gate", "details": { "linked_query_count": 0, "linked_queries_ready": true } },
     { "step": "GATE_RELEASABILITY", "outcome": "DENY", "reason": "The gate would not release this deployment", "details": { "releasable": false, "status": "PENDING_REVIEW", "frozen": true, "scheduled_for": "2026-09-12T02:00:00Z" } },
     { "step": "BREAK_GLASS", "outcome": "DENY", "reason": "The environment does not allow break-glass deploys", "details": { "can_break_glass": true, "environment_allows_break_glass": false } }
   ],
@@ -5971,7 +5972,7 @@ There is no `risk_score`, for the same reason as the API endpoint: deployment ro
 }
 ```
 
-**`steps` is always all nine, in this fixed order**, with the same omit-`resulting_status`-on-refusal
+**`steps` is always all ten, in this fixed order**, with the same omit-`resulting_status`-on-refusal
 rule as the other two endpoints.
 
 | Step | Keys | Present when |
@@ -5985,6 +5986,7 @@ rule as the other two endpoints.
 | | `effective_min_approvals` | only when the deployment would go to review — the auto-approved and routing-decided paths resolve no count |
 | `ELIGIBLE_REVIEWERS` | `submitter_excluded`, `reviewers[]` or `plan_approvers[]` | when the request would reach review |
 | `SCHEDULED_RELEASE` | `scheduled_for`, `evaluated_at` | always (`scheduled_for` omitted when none was supplied) |
+| `LINKED_QUERIES` | `linked_query_count`, `linked_queries_ready` | always — `SKIP`, `0` and `true`: a hypothetical request ships no linked query requests (#1032) |
 | `GATE_RELEASABILITY` | `releasable`, `status`, `frozen`, `scheduled_for`, `change_ticket_required` | always |
 | `BREAK_GLASS` | `can_break_glass`, `environment_allows_break_glass` | always |
 
@@ -9631,7 +9633,8 @@ exists. Like the flat fields it is on the gate response's `decisions[]` as well.
 governed query requests the deployment ships, in the trigger's order — never `null` and never
 omitted. It is populated on the trigger, the detail, `confirm-execution` and `outcome` responses and
 is **always an empty array on the list**, like `decisions`. The gate read (`GET /deployment-gate`)
-has its own response shape and does not carry it.
+has its own response shape and carries the same array beside `linked_queries_ready` (#1032) — see
+[Deployment gate & outcome reporting](#deployment-gate--outcome-reporting-693).
 `sequence_order` is the 0-based position in the trigger's `queryRequestIds`. `status`, `query_type`
 and the datasource are read live from the query at response time — never from a stored copy. A
 linked query deleted since the trigger keeps its element with `status`, `query_type` and the
@@ -9804,7 +9807,7 @@ caller for every rule below.
 | Method | Path | Description |
 |--------|------|-------------|
 | `GET` | `/deployment-gate` | Poll releasability. Query params (snake_case): either `request_id=<uuid>` **or** all three of `pipeline=<name>`, `version=<v>`, `environment=<env name>` (any other combination is a `400`). Tuple resolution is case-insensitive on the pipeline and environment names and picks the **newest** request for the tuple. `404 DEPLOYMENT_PIPELINE_NOT_FOUND` / `DEPLOYMENT_ENVIRONMENT_NOT_FOUND` / `DEPLOYMENT_REQUEST_NOT_FOUND` for an unknown pipeline, environment, tuple or id — and also when the request exists but the caller may not see it (never `403`; the CI wrappers treat any `404` as **not releasable**). Visibility: the submitter, a `can_trigger` grant holder on the pipeline, or a `DEPLOYMENT_REVIEW` / `QUERY_ADMIN` holder. |
-| `POST` | `/deployment-requests/{id}/confirm-execution` | The pipeline acknowledges it proceeded once the gate answered `releasable: true`; transitions `APPROVED → EXECUTED` (`200`, the full request body; audit action `DEPLOYMENT_EXECUTED`, metadata `trigger=pipeline`; on a `change_ticket_required` environment also `change_ticket_required=true` and either `change_ticket_key` or, for break-glass, `change_ticket_bypassed=break_glass` — #993). Only the submitter, a `can_trigger` holder on the pipeline, or `QUERY_ADMIN` may confirm (`403 DEPLOYMENT_REQUEST_PERMISSION_DENIED`); only from `APPROVED` (`409 DEPLOYMENT_REQUEST_INVALID_STATE`) **and** currently releasable (`409 DEPLOYMENT_NOT_RELEASABLE`). Idempotent: confirming an already-`EXECUTED` request returns `200` and changes nothing. |
+| `POST` | `/deployment-requests/{id}/confirm-execution` | The pipeline acknowledges it proceeded once the gate answered `releasable: true`; transitions `APPROVED → EXECUTED` (`200`, the full request body; audit action `DEPLOYMENT_EXECUTED`, metadata `trigger=pipeline`; on a `change_ticket_required` environment also `change_ticket_required=true` and either `change_ticket_key` or, for break-glass, `change_ticket_bypassed=break_glass` — #993). Only the submitter, a `can_trigger` holder on the pipeline, or `QUERY_ADMIN` may confirm (`403 DEPLOYMENT_REQUEST_PERMISSION_DENIED`); only from `APPROVED` (`409 DEPLOYMENT_REQUEST_INVALID_STATE`) **and** currently releasable (`409 DEPLOYMENT_NOT_RELEASABLE`). Idempotent: confirming an already-`EXECUTED` request returns `200` and changes nothing. Optional body `{ "execute_linked_queries": true }` (#1032; an absent body, `null` or `false` keep the behaviour above) runs the request's still-`APPROVED` [linked queries](#linked-query-requests-on-confirm-execution-1032) in `sequence_order` before the transition — see below; the audit row then also carries `linked_queries_executed` (count). `409 DEPLOYMENT_LINKED_QUERY_FAILED` when a linked query did not execute (the request is now `FAILED`), `409 DEPLOYMENT_CONFIRMATION_IN_PROGRESS` while another confirmation with `execute_linked_queries` holds the request. |
 | `POST` | `/deployment-requests/{id}/outcome` | Report what happened after execution. Body `{ "outcome": "SUCCEEDED" \| "FAILED" \| "ROLLED_BACK", "detail": "…" }` (`detail` optional, ≤4000). Same actor rule as confirm-execution. Only after `EXECUTED` (`409 DEPLOYMENT_REQUEST_INVALID_STATE`). **Idempotent**: repeating the same `outcome` returns `200` and changes nothing; a different `outcome` is `409 DEPLOYMENT_OUTCOME_CONFLICT`. A `FAILED` outcome also flips the request `EXECUTED → FAILED`. **One carve-out (#1025):** a `ROLLED_BACK` report over a stored `SUCCEEDED` is accepted (`200`) when — and only when — the request's `verification_status` is `FAILED`; it runs the normal rollback path (version-tracker revert, rollback follow-up review on a `require_review` environment) and its audit row carries `superseded: "SUCCEEDED"`. Every other differing second report stays `409` — including a `ROLLED_BACK` sent while the verification is still `RUNNING`. Audit action `DEPLOYMENT_OUTCOME_REPORTED`. |
 
 **Gate response:**
@@ -9829,9 +9832,21 @@ caller for every rule below.
     "decision": "APPROVED"
   },
   "verification_status": "FAILED",
-  "verification_detail": "health: 3/3 failed samples"
+  "verification_detail": "health: 3/3 failed samples",
+  "linked_queries_ready": false,
+  "linked_queries": [
+    { "query_request_id": "…", "sequence_order": 0, "status": "EXECUTED", "query_type": "DDL", "datasource_id": "…", "datasource_name": "orders-prod" },
+    { "query_request_id": "…", "sequence_order": 1, "status": "PENDING_REVIEW", "query_type": "DDL", "datasource_id": "…", "datasource_name": "orders-prod" }
+  ]
 }
 ```
+
+`linked_queries_ready` and `linked_queries` (#1032) are additive. `linked_queries` is the request's
+linked query requests in trigger order, read live — the shape of the request body's
+response body's [`linked_queries`](#deployment-requests-691) (an empty array when the deployment ships none).
+`linked_queries_ready` is `true` when **every** linked query is `APPROVED` or `EXECUTED` — vacuously
+`true` with no links — and `false` as soon as one is in any other state or has been deleted. It
+reads `false` on the fail-closed error path, which makes no claim.
 
 `verification_status` / `verification_detail` (#1025) are additive (`verification_detail` is
 omitted while unset, like every null) and report the
@@ -9849,7 +9864,11 @@ flag is off, or for a break-glass request (nulls are not serialised). `decision`
 
 **Releasability is one pure, fail-closed function**:
 `releasable = status == APPROVED && !frozen && (scheduled_for == null || scheduled_for <= now)
-&& (!change_ticket_required || ticket_approved)`.
+&& (!change_ticket_required || ticket_approved) && linked_queries_ready`.
+`linked_queries_ready` (#1032) is evaluated inside the same fail-closed wrapper: a failed query
+lookup answers `releasable: false`. Unlike the freeze and ticket conjuncts, **break-glass requests
+do not skip it** — an emergency deployment still waits for its linked queries, which need their own
+break-glass to bypass review.
 `ticket_approved` (#993) holds when **at least one** linked change ticket has
 `decision = APPROVED` and **none** has `decision = REJECTED`; it is computed from the
 `deployment_tickets` rows only, never from a channel's configuration. No linked ticket, only
@@ -9867,6 +9886,61 @@ they already bypassed it at submission. **Any lookup or evaluation error answers
 releasable later (a `HOLD` window closing, a `scheduled_for` instant passing) are additionally
 announced **once** by the `ScheduledDeploymentReleaseJob` (see
 [05-backend.md](./05-backend.md)), so push-style integrations don't need tight polling.
+
+#### Linked query requests on confirm-execution (#1032)
+
+Approving a deployment never executes the query requests it links. The gate only waits until each
+one is `APPROVED` or `EXECUTED`; who runs an `APPROVED` link is the pipeline's choice:
+
+- **The pipeline runs them itself** with `POST /queries/{id}/execute` — which only the query's
+  submitter or an admin may call, so the pipeline's key must be the one that submitted them — and
+  then confirms with no body. The run-query action submits *new* SQL and cannot run an existing
+  linked query. Without `execute_linked_queries`, `confirm-execution` executes nothing: a
+  still-`APPROVED` link stays `APPROVED`, and the deployment is confirmed regardless.
+- **AccessFlow runs them at confirmation.** With `{ "execute_linked_queries": true }`, after the
+  usual actor, state and releasability checks, each link is taken in `sequence_order`: an `EXECUTED`
+  one is skipped, an `APPROVED` one is executed through the normal query execution path — as its
+  submitter, with every proxy guard, results, the query's own `QUERY_EXECUTED` audit row (metadata
+  `trigger=linked_query`) and notifications. Only when every link is `EXECUTED` does the deployment
+  move `APPROVED → EXECUTED`.
+
+Releasability is re-checked before every link and before the transition, so a freeze window that
+opens mid-run stops the remaining links with `409 DEPLOYMENT_NOT_RELEASABLE` and the request stays
+`APPROVED`. A link that is `APPROVED` but **does not run** — its own `scheduled_for` is still in the
+future, it is a recurring series, or another execution of it is in progress — answers the same
+retryable `409 DEPLOYMENT_NOT_RELEASABLE`; nothing changes.
+
+**No rollback, first failure stops.** When a link's execution ends in any other state than
+`EXECUTED` (it failed, it changed state since the gate check, or the attempt threw), the deployment moves
+`APPROVED → FAILED`, a system audit row `DEPLOYMENT_LINKED_QUERY_FAILED` is written (null actor,
+metadata `trigger=linked_query`, `query_request_id`, `sequence_order`, `query_status`, `pipeline_id`,
+`version`), the remaining links are left exactly as they are, and the call answers below.
+`queryStatus` is omitted when the attempt threw and no status could be read. If another
+confirmation (one without the flag) moved the request out of `APPROVED` while the link ran, nothing
+is written and the answer is `409 DEPLOYMENT_REQUEST_INVALID_STATE` instead.
+
+```json
+{
+  "type": "about:blank",
+  "title": "Conflict",
+  "status": 409,
+  "error": "DEPLOYMENT_LINKED_QUERY_FAILED",
+  "detail": "Linked query request … (position 1) did not execute: FAILED. The deployment is now FAILED; later linked queries were not run",
+  "queryRequestId": "…",
+  "sequenceOrder": 1,
+  "queryStatus": "FAILED",
+  "timestamp": "…"
+}
+```
+
+Statements that already ran are **not** undone. Confirmations that execute links are serialized
+per deployment request across replicas: a second one arriving while the first runs is
+`409 DEPLOYMENT_CONFIRMATION_IN_PROGRESS`. Retry it: once the first finished, the retry is the usual
+idempotent `200` if it succeeded, or `409 DEPLOYMENT_REQUEST_INVALID_STATE` if a link failed and the
+request is now `FAILED`. A confirmation without the flag takes no lock. The lock's ceiling is
+`accessflow.deploygov.confirm-lock-ttl` (default `PT30M`): it covers the whole linked sequence and
+only expires the lock — it never stops a run — so size it above the slowest full set of
+migrations.
 
 **Rollback follow-up reviews.** A `ROLLED_BACK` outcome on an environment with
 `require_review = true` opens a follow-up review record that approvers must acknowledge —
@@ -10706,7 +10780,9 @@ The following codes are returned in addition to the per-endpoint codes documente
 | `DEPLOYMENT_ROUTING_POLICY_PRIORITY_CONFLICT` | 409 | Another deployment routing policy in the organization already uses that `priority` (#691). |
 | `DEPLOYMENT_ROUTING_POLICY_INVALID` | 400 | Routing-policy conditions or `requiredApprovals` are invalid — unknown timezone, day number outside 1–7, equal start/end times, or an approval count that does not match the action (#691). |
 | `DEPLOYMENT_GATE_QUERY_INVALID` | 400 | The gate takes either `request_id` alone, or all three of `pipeline`, `version` and `environment` (#693). |
-| `DEPLOYMENT_NOT_RELEASABLE` | 409 | Confirm-execution on an `APPROVED` request that is not currently releasable — an active freeze window or a `scheduled_for` still in the future (`currentStatus`) (#693). |
+| `DEPLOYMENT_NOT_RELEASABLE` | 409 | Confirm-execution on an `APPROVED` request that is not currently releasable — an active freeze window, a `scheduled_for` still in the future, an unapproved change ticket (#993) or a linked query that is not yet `APPROVED`/`EXECUTED` (#1032) (`currentStatus`) (#693). |
+| `DEPLOYMENT_LINKED_QUERY_FAILED` | 409 | Confirm-execution with `execute_linked_queries` stopped at a linked query whose execution did not end `EXECUTED`; the deployment is now `FAILED` and later links are untouched (`queryRequestId`, `sequenceOrder`, and `queryStatus` unless no status could be read) (#1032). |
+| `DEPLOYMENT_CONFIRMATION_IN_PROGRESS` | 409 | Another confirm-execution with `execute_linked_queries` is still running for this deployment request — retry (#1032). |
 | `DEPLOYMENT_OUTCOME_CONFLICT` | 409 | A different outcome has already been reported for this deployment request (#693). |
 | `DEPLOYMENT_LINKED_QUERY_NOT_FOUND` | 404 | A `query_request_ids` entry on the trigger does not exist, is in another organization, or is not visible to the caller — the three are indistinguishable (#1031). |
 | `DEPLOYMENT_LINKED_QUERY_INVALID` | 422 | A linked query cannot be shipped by this deployment (#1031): `reason` is `query_type`, `status`, `environment_unbound` or `datasource_mismatch`; `queryRequestId` property. |

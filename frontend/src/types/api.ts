@@ -5028,6 +5028,7 @@ export type DeploymentDecisionStepKind =
   | 'ENVIRONMENT_POLICY'
   | 'ELIGIBLE_REVIEWERS'
   | 'SCHEDULED_RELEASE'
+  | 'LINKED_QUERIES'
   | 'GATE_RELEASABILITY'
   | 'BREAK_GLASS';
 
@@ -5895,6 +5896,10 @@ export interface DeploymentGateStatus {
   /** Post-deployment verification state (#1025); never feeds `releasable`. */
   verification_status?: VerificationStatus;
   verification_detail?: string | null;
+  /** Every linked query request is APPROVED or EXECUTED (#1032) — one of the gate's conjuncts. */
+  linked_queries_ready?: boolean;
+  /** The request's linked query requests in trigger order, read live (#1032). */
+  linked_queries?: DeploymentLinkedQuery[];
 }
 
 // ─── Deployment version inventory & drift (#742 API, #743 UI) ───

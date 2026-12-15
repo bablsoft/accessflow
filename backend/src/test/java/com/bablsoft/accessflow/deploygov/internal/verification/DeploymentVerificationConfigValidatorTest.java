@@ -30,7 +30,7 @@ class DeploymentVerificationConfigValidatorTest {
     }
 
     private static DeploymentVerificationConfigValidator validator(List<String> allowedHosts) {
-        var properties = new DeploygovProperties(null, null, null, null, null, allowedHosts);
+        var properties = new DeploygovProperties(null, null, null, null, null, allowedHosts, null);
         return new DeploymentVerificationConfigValidator(
                 new VerificationTargetPolicy(properties, DeploymentVerificationConfigValidatorTest::resolve));
     }

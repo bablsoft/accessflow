@@ -13,9 +13,9 @@ import com.bablsoft.accessflow.core.api.StepOutcome;
  *
  * <p>Only {@link #ROUTING_POLICIES} and {@link #ENVIRONMENT_POLICY} are decided on the live
  * asynchronous path. The rest happen elsewhere — the first three in the synchronous trigger,
- * {@link #ELIGIBLE_REVIEWERS} in notification fan-out, {@link #SCHEDULED_RELEASE} and
- * {@link #GATE_RELEASABILITY} when the pipeline polls the gate, and {@link #BREAK_GLASS} in a
- * separate submission mode — and are reconstructed by the simulator so one trace covers the whole
+ * {@link #ELIGIBLE_REVIEWERS} in notification fan-out, {@link #SCHEDULED_RELEASE},
+ * {@link #LINKED_QUERIES} and {@link #GATE_RELEASABILITY} when the pipeline polls the gate, and
+ * {@link #BREAK_GLASS} in a separate submission mode — and are reconstructed by the simulator so one trace covers the whole
  * journey. That is the point on this kind especially: a release is blocked by the <em>gate</em>, not
  * by the decision, and the two are several hours and several screens apart.
  */
@@ -41,6 +41,13 @@ public enum DeploymentDecisionStepKind implements DecisionStepKind {
 
     /** Whether a deferred release moment has passed. */
     SCHEDULED_RELEASE,
+
+    /**
+     * The linked query requests the deployment ships (#1032) — each must be {@code APPROVED} or
+     * {@code EXECUTED} before the gate opens. A hypothetical request ships none, so the simulator
+     * reports it {@link StepOutcome#SKIP}.
+     */
+    LINKED_QUERIES,
 
     /** The gate's own verdict — the same pure function the CI job blocks on. */
     GATE_RELEASABILITY,

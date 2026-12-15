@@ -9,6 +9,8 @@ import com.bablsoft.accessflow.deploygov.api.DeploymentLinkedQueryNotFoundExcept
 import com.bablsoft.accessflow.deploygov.api.DeploymentFreezeWindowNotFoundException;
 import com.bablsoft.accessflow.deploygov.api.DeploymentGateQueryInvalidException;
 import com.bablsoft.accessflow.deploygov.api.InvalidDeploymentMetricsPeriodException;
+import com.bablsoft.accessflow.deploygov.api.DeploymentConfirmationInProgressException;
+import com.bablsoft.accessflow.deploygov.api.DeploymentLinkedQueryFailedException;
 import com.bablsoft.accessflow.deploygov.api.DeploymentNotReleasableException;
 import com.bablsoft.accessflow.deploygov.api.DeploymentOutcome;
 import com.bablsoft.accessflow.deploygov.api.DeploymentOutcomeConflictException;
@@ -31,9 +33,12 @@ import com.bablsoft.accessflow.deploygov.api.IllegalDeploymentVerificationConfig
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.MessageSource;
+import org.springframework.context.i18n.LocaleContextHolder;
+import org.springframework.context.support.ResourceBundleMessageSource;
 import com.bablsoft.accessflow.core.api.QueryStatus;
 import org.springframework.http.HttpStatus;
 
+import java.util.Locale;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -344,6 +349,58 @@ class DeploygovExceptionHandlerTest {
         assertThat(pd.getStatus()).isEqualTo(HttpStatus.CONFLICT.value());
         assertThat(pd.getProperties()).containsEntry("error", "DEPLOYMENT_NOT_RELEASABLE");
         assertThat(pd.getProperties()).containsEntry("currentStatus", "APPROVED");
+    }
+
+    @Test
+    void linkedQueryFailedIs409AndCarriesTheFailingLink() {
+        var queryId = UUID.randomUUID();
+        var pd = handler.handleLinkedQueryFailed(new DeploymentLinkedQueryFailedException(
+                UUID.randomUUID(), queryId, 2, QueryStatus.FAILED));
+
+        assertThat(pd.getStatus()).isEqualTo(HttpStatus.CONFLICT.value());
+        assertThat(pd.getProperties()).containsEntry("error", "DEPLOYMENT_LINKED_QUERY_FAILED")
+                .containsEntry("queryRequestId", queryId.toString())
+                .containsEntry("sequenceOrder", 2)
+                .containsEntry("queryStatus", "FAILED");
+    }
+
+    @Test
+    void linkedQueryFailedDetailRendersTheLinkFromTheRealBundle() {
+        var bundle = new ResourceBundleMessageSource();
+        bundle.setBasename("i18n/messages");
+        bundle.setDefaultEncoding("UTF-8");
+        bundle.setFallbackToSystemLocale(false);
+        var queryId = UUID.randomUUID();
+        LocaleContextHolder.setLocale(Locale.ENGLISH);
+        try {
+            var pd = new DeploygovExceptionHandler(bundle).handleLinkedQueryFailed(
+                    new DeploymentLinkedQueryFailedException(UUID.randomUUID(), queryId, 1, null));
+            assertThat(pd.getDetail()).contains(queryId.toString()).contains("position 1")
+                    .contains("UNKNOWN");
+            assertThat(new DeploygovExceptionHandler(bundle).handleConfirmationInProgress(
+                    new DeploymentConfirmationInProgressException(UUID.randomUUID())).getDetail())
+                    .doesNotContain("''");
+        } finally {
+            LocaleContextHolder.resetLocaleContext();
+        }
+    }
+
+    @Test
+    void linkedQueryFailedWithAnUnknownStatusOmitsIt() {
+        var pd = handler.handleLinkedQueryFailed(new DeploymentLinkedQueryFailedException(
+                UUID.randomUUID(), UUID.randomUUID(), 0, null));
+
+        assertThat(pd.getProperties()).doesNotContainKey("queryStatus");
+    }
+
+    @Test
+    void confirmationInProgressIs409() {
+        var pd = handler.handleConfirmationInProgress(
+                new DeploymentConfirmationInProgressException(UUID.randomUUID()));
+
+        assertThat(pd.getStatus()).isEqualTo(HttpStatus.CONFLICT.value());
+        assertThat(pd.getProperties())
+                .containsEntry("error", "DEPLOYMENT_CONFIRMATION_IN_PROGRESS");
     }
 
     @Test

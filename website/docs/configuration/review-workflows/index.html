@@ -67,7 +67,7 @@
       "inLanguage": "en",
       "articleSection": "Configuration",
       "datePublished": "2026-08-03",
-      "dateModified": "2026-12-11",
+      "dateModified": "2026-12-15",
       "url": "https://accessflow.io/docs/configuration/review-workflows/",
       "mainEntityOfPage": "https://accessflow.io/docs/configuration/review-workflows/",
       "image": "https://accessflow.io/og-image.png",
@@ -278,7 +278,7 @@
           </nav>
           <span class="eyebrow">Documentation</span>
           <h1>Review workflows.</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-12-11">11 December 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-12-15">15 December 2026</time></p>
         </header>
 
 <section class="docs-section">
@@ -1164,6 +1164,21 @@ APPROVED → FAILED (execution error)</pre>
             they may reach. The deployment page shows a <em>Verification</em> stage and every sample,
             and each CI wrapper can wait for the verdict — see
             <a href="/docs/guides/deployment-approval/">the deployment approval guide</a>.
+          </p>
+          <p>
+            <strong>Ship the migrations with the release.</strong> A CI job can name the linked
+            queries a release carries — database changes it submitted for review beforehand — when it
+            starts the deployment. Approving the deployment never approves those queries: each is
+            reviewed on its own, and the gate stays closed until every one of them is approved or
+            has already run, even for an emergency deployment. When the pipeline confirms the
+            release it can send <code>execute_linked_queries</code> to have AccessFlow run the
+            approved ones, in the order it named them, as the person who submitted each. If one of
+            them fails, the deployment is marked failed, the ones after it are left alone, and
+            nothing that already ran is undone. The CI integrations below do not send it yet; call
+            the API directly. <code>ACCESSFLOW_DEPLOYGOV_CONFIRM_LOCK_TTL</code> is how long one
+            such confirmation keeps others of the same deployment waiting (default
+            <code>PT30M</code>); it does not stop a slow run, so set it above your slowest set of
+            migrations.
           </p>
           <p>
             <strong>Wire up CI.</strong> See
