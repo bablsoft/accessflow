@@ -241,6 +241,13 @@ are cleared — the same JIT-replaces-JIT semantics as datasource grants). Group
 considered or touched. `EffectiveApiConnectorPermissionResolver` treats JIT rows exactly like
 admin-granted expiring rows (excluded once past `expires_at`).
 
+**Recertification (#1328).** Standing user grants are attestable: a `CONNECTOR` (one connector) or
+`ORGANIZATION_CONNECTORS` (every active connector) attestation campaign snapshots them into items
+reviewed by the connector review plan's approvers (org admins when there is no plan), and a `REVOKE`
+decision deletes the grant through `revokePermission`. Group grants are not attested — the same rule
+as datasource attestation. See [docs/05-backend.md → Access recertification
+campaigns](05-backend.md#access-recertification-campaigns-af-384) and §9 *Grant impact*.
+
 ## 4. Governed-call pipeline
 
 `api_requests` mirrors `query_requests` and reuses the `query_status` lifecycle
@@ -756,8 +763,14 @@ Pending JIT access requests that name the operation (`access_grant_request.allow
 §3) are **not** scanned: a request is not a grant yet. Its operations are checked against the
 catalog when it is submitted, not when it is approved, so a request approved after an accept removed
 the operation still materialises a grant that names it — the next refresh does not report it,
-because the removal was already accepted. Showing removed operations on attestation worklists
-(AF-384) is a deferred follow-up.
+because the removal was already accepted.
+
+After the accept, a standing user grant that still names the operation is surfaced by access
+recertification (#1328): a `CONNECTOR` or `ORGANIZATION_CONNECTORS` attestation campaign freezes, on
+each connector item, the `allowed_operations` ids missing from the governed catalog at campaign open,
+and shows them as a *removed operations* badge on the reviewer worklist and as a column in the
+evidence CSV. A reviewer revokes the grant or leaves it; nothing prunes the ids automatically. See
+[docs/05-backend.md → Access recertification campaigns](05-backend.md#access-recertification-campaigns-af-384).
 
 ### Scheduled health (#894)
 
@@ -829,8 +842,8 @@ outbound fetches*.
 Auto-accepting "safe" revisions (additions only) — every promotion is human-initiated; per-connector
 alert thresholds and notification routing; probing through the connector's auth; diffs below the
 `ApiOperation` record (parameter-level changes need shapes the OpenAPI, GraphQL and WSDL parsers do
-not emit); flagging API request templates (none exist); and showing removed operations on
-attestation worklists.
+not emit); and flagging API request templates (none exist). Removed operations on attestation
+worklists shipped separately in #1328.
 
 ---
 

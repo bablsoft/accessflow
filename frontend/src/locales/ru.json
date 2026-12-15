@@ -328,6 +328,7 @@
     "attestation_description_max": "Описание не должно превышать 2000 символов",
     "attestation_scope_required": "Область обязательна",
     "attestation_datasource_required": "Для кампаний с областью «источник данных» требуется источник данных",
+    "attestation_connector_required": "Для кампании уровня коннектора требуется API-коннектор",
     "attestation_scheduled_open_required": "Время запланированного открытия обязательно",
     "attestation_due_required": "Срок обязателен",
     "attestation_due_after_open": "Срок должен быть позже запланированного открытия",
@@ -3619,7 +3620,9 @@
     },
     "attestation_campaign_scope": {
       "ORGANIZATION": "Организация",
-      "DATASOURCE": "Источник данных"
+      "DATASOURCE": "Источник данных",
+      "CONNECTOR": "API-коннектор",
+      "ORGANIZATION_CONNECTORS": "Все API-коннекторы"
     },
     "attestation_item_decision": {
       "PENDING": "Ожидает",
@@ -4702,11 +4705,13 @@
       "label_description": "Описание",
       "label_scope": "Область",
       "label_datasource": "Источник данных",
+      "label_connector": "API-коннектор",
       "label_pending_default": "Действие по умолчанию для ожидающих",
       "pending_default_help": "Как разрешаются нерешённые элементы при закрытии кампании.",
       "label_scheduled_open_at": "Запланированное открытие",
       "label_due_at": "Срок",
-      "datasource_placeholder": "Выберите источник данных"
+      "datasource_placeholder": "Выберите источник данных",
+      "connector_placeholder": "Выберите API-коннектор"
     },
     "detail": {
       "subtitle": "Сведения о кампании",
@@ -4730,6 +4735,7 @@
       "items_title": "Элементы",
       "items_empty": "В этой кампании пока нет элементов.",
       "col_subject": "Субъект",
+      "col_resource": "Ресурс",
       "col_capabilities": "Права",
       "col_usage": "Использование",
       "col_decision": "Решение",
@@ -4737,7 +4743,8 @@
       "cap_read": "Чтение",
       "cap_write": "Запись",
       "cap_ddl": "DDL",
-      "cap_break_glass": "Экстренный доступ"
+      "cap_break_glass": "Экстренный доступ",
+      "cap_override_variables": "Переопределение переменных"
     },
     "worklist": {
       "title": "Проверки аттестации",
@@ -4749,7 +4756,7 @@
       "back_to_first_page": "К первой странице",
       "load_error": "Не удалось загрузить рабочий список",
       "col_subject": "Субъект",
-      "col_datasource": "Источник данных",
+      "col_resource": "Ресурс",
       "col_capabilities": "Права",
       "col_usage": "Использование",
       "col_decision": "Решение",
@@ -4799,6 +4806,17 @@
       "source_group": "группа {{name}}",
       "source_datasource_cap": "лимит источника данных",
       "source_global_ceiling": "потолок развёртывания"
+    },
+    "resource": {
+      "connector_tag": "API"
+    },
+    "operations": {
+      "all": "Все операции",
+      "allowed_one": "{{count}} операция",
+      "allowed_other": "{{count}} операций",
+      "removed_badge_one": "{{count}} удалённая операция",
+      "removed_badge_other": "{{count}} удалённых операций",
+      "removed_tooltip": "Их больше нет в управляемом каталоге коннектора, поэтому это право никогда не сможет их вызвать: {{operations}}"
     }
   },
   "over_provisioned": {

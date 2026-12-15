@@ -1,6 +1,12 @@
 package com.bablsoft.accessflow.attestation.internal;
 
 import com.bablsoft.accessflow.access.api.GrantUsageService;
+import com.bablsoft.accessflow.apigov.api.ApiConnectorAdminService;
+import com.bablsoft.accessflow.apigov.api.ApiConnectorLookupService;
+import com.bablsoft.accessflow.apigov.api.ApiConnectorPermissionView;
+import com.bablsoft.accessflow.apigov.api.ApiConnectorRef;
+import com.bablsoft.accessflow.apigov.api.ApiOperation;
+import com.bablsoft.accessflow.apigov.api.ApiSchemaService;
 import com.bablsoft.accessflow.attestation.api.AttestationCampaignScope;
 import com.bablsoft.accessflow.attestation.api.AttestationCampaignStatus;
 import com.bablsoft.accessflow.attestation.api.AttestationItemCloseReason;
@@ -33,7 +39,9 @@ import tools.jackson.databind.node.ObjectNode;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -45,6 +53,9 @@ class DefaultAttestationLifecycleService implements AttestationLifecycleService 
     private final AttestationItemStateService itemStateService;
     private final DatasourceAdminService datasourceAdminService;
     private final DatasourceLookupService datasourceLookupService;
+    private final ApiConnectorAdminService apiConnectorAdminService;
+    private final ApiConnectorLookupService apiConnectorLookupService;
+    private final ApiSchemaService apiSchemaService;
     private final GrantUsageService grantUsageService;
     private final AttestationRowLimitResolver rowLimitResolver;
     private final AuditLogService auditLogService;
@@ -123,6 +134,12 @@ class DefaultAttestationLifecycleService implements AttestationLifecycleService 
     }
 
     private int snapshotGrants(AttestationCampaignEntity campaign) {
+        return campaign.getScope().coversConnectors()
+                ? snapshotConnectorGrants(campaign)
+                : snapshotDatasourceGrants(campaign);
+    }
+
+    private int snapshotDatasourceGrants(AttestationCampaignEntity campaign) {
         int inserted = 0;
         for (DatasourceSnapshotSource source : sources(campaign)) {
             var permissions = datasourceAdminService.listPermissions(
@@ -185,6 +202,121 @@ class DefaultAttestationLifecycleService implements AttestationLifecycleService 
         item.setDecision(AttestationItemDecision.PENDING);
         applyUsageEvidence(item, campaign.getOrganizationId(), view);
         return item;
+    }
+
+    /**
+     * Snapshots the standing user grants of one connector ({@code CONNECTOR}) or of every active
+     * connector ({@code ORGANIZATION_CONNECTORS}) — #1328. Group grants are not attested, matching
+     * datasource attestation. The governed catalog is read once per connector so each item can freeze
+     * the operations its grant names but the catalog no longer has.
+     */
+    private int snapshotConnectorGrants(AttestationCampaignEntity campaign) {
+        int inserted = 0;
+        var organizationId = campaign.getOrganizationId();
+        for (ConnectorSnapshotSource source : connectorSources(campaign)) {
+            var permissions = apiConnectorAdminService.listPermissions(source.connectorId(),
+                    organizationId);
+            if (permissions.isEmpty()) {
+                continue;
+            }
+            var catalog = apiSchemaService.listOperations(source.connectorId(), organizationId)
+                    .stream()
+                    .map(ApiOperation::operationId)
+                    .collect(Collectors.toSet());
+            for (ApiConnectorPermissionView view : permissions) {
+                if (itemRepository.existsByCampaignIdAndPermissionId(campaign.getId(), view.id())) {
+                    continue;
+                }
+                itemRepository.save(toConnectorItem(campaign, source.connectorName(), view,
+                        removedOperations(view.allowedOperations(), catalog)));
+                inserted++;
+            }
+        }
+        return inserted;
+    }
+
+    private List<ConnectorSnapshotSource> connectorSources(AttestationCampaignEntity campaign) {
+        if (campaign.getScope() == AttestationCampaignScope.CONNECTOR) {
+            var name = apiConnectorLookupService.findRef(campaign.getConnectorId())
+                    .map(ApiConnectorRef::name)
+                    .orElse(campaign.getConnectorId().toString());
+            return List.of(new ConnectorSnapshotSource(campaign.getConnectorId(), name));
+        }
+        return apiConnectorLookupService.findActiveRefsByOrganization(campaign.getOrganizationId())
+                .stream()
+                .map(ref -> new ConnectorSnapshotSource(ref.id(), ref.name()))
+                .toList();
+    }
+
+    /**
+     * The operation ids a grant allows that the governed catalog no longer contains. An empty
+     * allow-list means "every operation" and can never name a removed one; an empty catalog (no schema
+     * yet) is not checked at all, because submission validates operation ids only against a non-empty
+     * catalog — flagging every named operation there would be wrong.
+     */
+    static List<String> removedOperations(List<String> allowedOperations, Set<String> catalog) {
+        if (allowedOperations == null || allowedOperations.isEmpty() || catalog.isEmpty()) {
+            return List.of();
+        }
+        return allowedOperations.stream().filter(op -> !catalog.contains(op)).distinct().toList();
+    }
+
+    private AttestationItemEntity toConnectorItem(AttestationCampaignEntity campaign,
+                                                  String connectorName,
+                                                  ApiConnectorPermissionView view,
+                                                  List<String> removed) {
+        var item = new AttestationItemEntity();
+        item.setId(UUID.randomUUID());
+        item.setCampaignId(campaign.getId());
+        item.setOrganizationId(campaign.getOrganizationId());
+        item.setPermissionId(view.id());
+        item.setConnectorId(view.connectorId());
+        item.setConnectorName(connectorName);
+        item.setSubjectUserId(view.userId());
+        item.setSubjectUserEmail(view.userEmail());
+        item.setSubjectUserDisplayName(view.userDisplayName());
+        item.setCanRead(view.canRead());
+        item.setCanWrite(view.canWrite());
+        item.setCanBreakGlass(view.canBreakGlass());
+        item.setCanOverrideVariables(view.canOverrideVariables());
+        var allowed = view.allowedOperations() == null ? List.<String>of() : view.allowedOperations();
+        item.setAllowedOperations(allowed.toArray(String[]::new));
+        item.setRemovedOperations(removed.toArray(String[]::new));
+        item.setPermissionExpiresAt(view.expiresAt());
+        item.setPermissionCreatedAt(view.createdAt());
+        item.setPermissionSnapshot(toConnectorSnapshotJson(view, allowed, removed));
+        item.setDecision(AttestationItemDecision.PENDING);
+        grantUsageService
+                .findFor(campaign.getOrganizationId(), GrantResourceKind.API_CONNECTOR,
+                        view.connectorId(), view.userId())
+                .ifPresent(usage -> {
+                    item.setUsageLastUsedAt(usage.lastUsedAt());
+                    item.setUsageCount(usage.usageCount());
+                    item.setUsageGrantedTargetCount(usage.grantedTargetCount());
+                    item.setUsageUsedTargetCount(usage.usedTargetCount());
+                    item.setUsageRecommendation(usage.recommendation());
+                });
+        return item;
+    }
+
+    private String toConnectorSnapshotJson(ApiConnectorPermissionView view, List<String> allowed,
+                                           List<String> removed) {
+        ObjectNode node = objectMapper.createObjectNode();
+        node.put("permission_id", view.id().toString());
+        node.put("connector_id", view.connectorId().toString());
+        node.put("user_id", view.userId().toString());
+        node.put("user_email", view.userEmail());
+        node.put("user_display_name", view.userDisplayName());
+        node.put("can_read", view.canRead());
+        node.put("can_write", view.canWrite());
+        node.put("can_break_glass", view.canBreakGlass());
+        node.put("can_override_variables", view.canOverrideVariables());
+        putStringArray(node, "allowed_operations", allowed);
+        putStringArray(node, "restricted_response_fields", view.restrictedResponseFields());
+        putStringArray(node, "removed_operations", removed);
+        node.put("expires_at", view.expiresAt() != null ? view.expiresAt().toString() : null);
+        node.put("created_at", view.createdAt() != null ? view.createdAt().toString() : null);
+        return node.toString();
     }
 
     /**
@@ -286,6 +418,9 @@ class DefaultAttestationLifecycleService implements AttestationLifecycleService 
         if (campaign.getDatasourceId() != null) {
             metadata.put("datasource_id", campaign.getDatasourceId().toString());
         }
+        if (campaign.getConnectorId() != null) {
+            metadata.put("connector_id", campaign.getConnectorId().toString());
+        }
         return metadata;
     }
 
@@ -297,5 +432,8 @@ class DefaultAttestationLifecycleService implements AttestationLifecycleService 
     }
 
     private record DatasourceSnapshotSource(UUID datasourceId, String datasourceName) {
+    }
+
+    private record ConnectorSnapshotSource(UUID connectorId, String connectorName) {
     }
 }

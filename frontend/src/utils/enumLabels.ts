@@ -542,6 +542,8 @@ export const attestationCampaignStatusLabel = (
 export const ATTESTATION_CAMPAIGN_SCOPES: readonly AttestationCampaignScope[] = [
   'ORGANIZATION',
   'DATASOURCE',
+  'ORGANIZATION_CONNECTORS',
+  'CONNECTOR',
 ] as const;
 
 export const attestationCampaignScopeLabel = (

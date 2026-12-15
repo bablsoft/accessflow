@@ -115,7 +115,7 @@ export async function grantApiConnectorPermissionViaApi(
   token: string,
   connectorId: string,
   userId: string,
-  options: { canRead?: boolean; canWrite?: boolean },
+  options: { canRead?: boolean; canWrite?: boolean; allowedOperations?: string[] },
 ): Promise<void> {
   const res = await request.post(`${apiBase()}/api/v1/api-connectors/${connectorId}/permissions`, {
     headers: { Authorization: `Bearer ${token}` },
@@ -126,11 +126,33 @@ export async function grantApiConnectorPermissionViaApi(
       can_read: options.canRead ?? false,
       can_write: options.canWrite ?? false,
       can_break_glass: false,
+      ...(options.allowedOperations === undefined
+        ? {}
+        : { allowed_operations: options.allowedOperations }),
     },
   });
   if (!res.ok()) {
     throw new Error(`Grant API connector permission failed: ${res.status()} ${await res.text()}`);
   }
+}
+
+/** Lists a connector's direct user grants as the backend serializes them (#1328). */
+export async function listApiConnectorPermissionsViaApi(
+  request: APIRequestContext,
+  token: string,
+  connectorId: string,
+): Promise<Array<{ id: string; user_id: string; allowed_operations: string[] | null }>> {
+  const res = await request.get(`${apiBase()}/api/v1/api-connectors/${connectorId}/permissions`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok()) {
+    throw new Error(`List API connector permissions failed: ${res.status()} ${await res.text()}`);
+  }
+  return (await res.json()) as Array<{
+    id: string;
+    user_id: string;
+    allowed_operations: string[] | null;
+  }>;
 }
 
 export interface SubmittedApiRequest {

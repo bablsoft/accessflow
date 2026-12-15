@@ -1,5 +1,12 @@
 package com.bablsoft.accessflow.attestation.internal;
 
+import com.bablsoft.accessflow.apigov.api.ApiConnectorAdminService;
+import com.bablsoft.accessflow.apigov.api.ApiConnectorLookupService;
+import com.bablsoft.accessflow.apigov.api.ApiConnectorNotFoundException;
+import com.bablsoft.accessflow.apigov.api.ApiConnectorRef;
+import com.bablsoft.accessflow.apigov.api.ApiConnectorView;
+import com.bablsoft.accessflow.apigov.api.ApiProtocol;
+
 import com.bablsoft.accessflow.attestation.api.AttestationCampaignNotFoundException;
 import com.bablsoft.accessflow.attestation.api.AttestationCampaignScope;
 import com.bablsoft.accessflow.attestation.api.AttestationCampaignStatus;
@@ -40,6 +47,8 @@ class DefaultAttestationCampaignAdminServiceTest {
     @Mock AttestationLifecycleService lifecycleService;
     @Mock DatasourceAdminService datasourceAdminService;
     @Mock AttestationSubjectResolver subjectResolver;
+    @Mock ApiConnectorAdminService apiConnectorAdminService;
+    @Mock ApiConnectorLookupService apiConnectorLookupService;
     @InjectMocks DefaultAttestationCampaignAdminService service;
 
     private final UUID orgId = UUID.randomUUID();
@@ -177,5 +186,58 @@ class DefaultAttestationCampaignAdminServiceTest {
                 .thenReturn(Optional.of(scheduledOrgCampaign()));
         service.openNow(campaignId, orgId);
         verify(lifecycleService).openCampaign(campaignId);
+    }
+
+    @Test
+    void createsConnectorCampaignAfterValidatingTheConnectorInTheOrganization() {
+        var connectorId = UUID.randomUUID();
+        var connector = org.mockito.Mockito.mock(ApiConnectorView.class);
+        when(connector.name()).thenReturn("Billing API");
+        when(apiConnectorAdminService.getForAdmin(connectorId, orgId)).thenReturn(connector);
+        var cmd = new CreateAttestationCampaignCommand(orgId, creator, "Billing review", null,
+                AttestationCampaignScope.CONNECTOR, null, AttestationPendingDefault.KEEP, open, due,
+                connectorId);
+
+        var view = service.create(cmd);
+
+        assertThat(view.connectorId()).isEqualTo(connectorId);
+        assertThat(view.connectorName()).isEqualTo("Billing API");
+        assertThat(view.datasourceId()).isNull();
+        var saved = org.mockito.ArgumentCaptor.forClass(AttestationCampaignEntity.class);
+        verify(campaignRepository).save(saved.capture());
+        assertThat(saved.getValue().getConnectorId()).isEqualTo(connectorId);
+    }
+
+    @Test
+    void createConnectorCampaignPropagatesAForeignConnectorAsNotFound() {
+        var connectorId = UUID.randomUUID();
+        when(apiConnectorAdminService.getForAdmin(connectorId, orgId))
+                .thenThrow(new ApiConnectorNotFoundException(connectorId));
+        var cmd = new CreateAttestationCampaignCommand(orgId, creator, "Billing review", null,
+                AttestationCampaignScope.CONNECTOR, null, AttestationPendingDefault.KEEP, open, due,
+                connectorId);
+
+        assertThatThrownBy(() -> service.create(cmd))
+                .isInstanceOf(ApiConnectorNotFoundException.class);
+        verify(campaignRepository, org.mockito.Mockito.never()).save(any());
+    }
+
+    @Test
+    void getResolvesTheConnectorNameAndFallsBackToTheIdWhenItIsGone() {
+        var connectorId = UUID.randomUUID();
+        var campaign = scheduledOrgCampaign();
+        campaign.setScope(AttestationCampaignScope.CONNECTOR);
+        campaign.setConnectorId(connectorId);
+        when(campaignRepository.findByIdAndOrganizationId(campaignId, orgId))
+                .thenReturn(Optional.of(campaign));
+        when(apiConnectorLookupService.findRef(connectorId)).thenReturn(Optional.of(
+                new ApiConnectorRef(connectorId, "Billing API", ApiProtocol.REST, null)));
+
+        assertThat(service.get(campaignId, orgId).connectorName()).isEqualTo("Billing API");
+
+        when(apiConnectorLookupService.findRef(connectorId)).thenReturn(Optional.empty());
+        assertThat(service.get(campaignId, orgId).connectorName())
+                .isEqualTo(connectorId.toString());
+        verify(apiConnectorAdminService, org.mockito.Mockito.never()).getForAdmin(any(), any());
     }
 }

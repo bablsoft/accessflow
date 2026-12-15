@@ -11,11 +11,21 @@ import type {
   DatasourcePage,
 } from '@/types/api';
 
-const { listCampaignsMock, createCampaignMock, listDatasourcesMock } = vi.hoisted(() => ({
-  listCampaignsMock: vi.fn(),
-  createCampaignMock: vi.fn(),
-  listDatasourcesMock: vi.fn(),
-}));
+const { listCampaignsMock, createCampaignMock, listDatasourcesMock, listApiConnectorsMock } =
+  vi.hoisted(() => ({
+    listCampaignsMock: vi.fn(),
+    createCampaignMock: vi.fn(),
+    listDatasourcesMock: vi.fn(),
+    listApiConnectorsMock: vi.fn(),
+  }));
+
+vi.mock('@/api/apiConnectors', async () => {
+  const actual = await vi.importActual<typeof import('@/api/apiConnectors')>('@/api/apiConnectors');
+  return {
+    ...actual,
+    listApiConnectors: listApiConnectorsMock,
+  };
+});
 
 vi.mock('@/api/attestation', async () => {
   const actual = await vi.importActual<typeof import('@/api/attestation')>('@/api/attestation');
@@ -118,6 +128,14 @@ describe('CampaignListPage', () => {
     createCampaignMock.mockReset();
     listDatasourcesMock.mockReset();
     listDatasourcesMock.mockResolvedValue(datasourcesPage());
+    listApiConnectorsMock.mockReset();
+    listApiConnectorsMock.mockResolvedValue({
+      content: [{ id: 'conn-1', name: 'Billing API' }],
+      page: 0,
+      size: 100,
+      total_elements: 1,
+      total_pages: 1,
+    });
   });
 
   it('renders the page title and a campaign row', async () => {
@@ -198,5 +216,66 @@ describe('CampaignListPage', () => {
       ).toBeInTheDocument();
     });
     expect(createCampaignMock).not.toHaveBeenCalled();
+  });
+
+  it('shows the connector name on a connector campaign row', async () => {
+    listCampaignsMock.mockResolvedValue(
+      pageOf([
+        campaign({ scope: 'CONNECTOR', connector_id: 'conn-1', connector_name: 'Billing API' }),
+      ]),
+    );
+
+    render(wrap(<CampaignListPage />));
+
+    expect(await screen.findByText('Billing API')).toBeInTheDocument();
+    expect(screen.getByText('API connector')).toBeInTheDocument();
+  });
+
+  it('requires a connector when the scope is CONNECTOR and lists the connectors', async () => {
+    listCampaignsMock.mockResolvedValue(pageOf([]));
+
+    render(wrap(<CampaignListPage />));
+
+    await waitFor(() => expect(listCampaignsMock).toHaveBeenCalled());
+
+    fireEvent.click(screen.getByRole('button', { name: /Create campaign/i }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText('Name'), {
+      target: { value: 'Connector campaign' },
+    });
+
+    fireEvent.mouseDown(within(dialog).getByLabelText('Scope'));
+    await waitFor(() => {
+      const opts = document.querySelectorAll('.ant-select-item-option-content');
+      expect([...opts].some((o) => o.textContent === 'API connector')).toBe(true);
+    });
+    const connectorScope = [...document.querySelectorAll('.ant-select-item-option-content')].find(
+      (o) => o.textContent === 'API connector',
+    );
+    fireEvent.click(connectorScope!);
+
+    await screen.findByText('Select an API connector');
+    await waitFor(() => expect(listApiConnectorsMock).toHaveBeenCalledWith({ size: 100 }));
+
+    fireEvent.click(within(dialog).getByRole('button', { name: /Create campaign/i }));
+
+    await waitFor(() => {
+      expect(
+        screen.getByText('An API connector is required for connector-scoped campaigns'),
+      ).toBeInTheDocument();
+    });
+    expect(createCampaignMock).not.toHaveBeenCalled();
+  });
+
+  it('does not load connectors for a datasource-scoped form', async () => {
+    listCampaignsMock.mockResolvedValue(pageOf([]));
+
+    render(wrap(<CampaignListPage />));
+
+    await waitFor(() => expect(listCampaignsMock).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole('button', { name: /Create campaign/i }));
+    await screen.findByRole('dialog');
+
+    expect(listApiConnectorsMock).not.toHaveBeenCalled();
   });
 });

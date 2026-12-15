@@ -1,5 +1,8 @@
 package com.bablsoft.accessflow.attestation.internal;
 
+import com.bablsoft.accessflow.apigov.api.ApiConnectorAdminService;
+import com.bablsoft.accessflow.apigov.api.ApiConnectorNotFoundException;
+import com.bablsoft.accessflow.apigov.api.ApiConnectorPermissionNotFoundException;
 import com.bablsoft.accessflow.attestation.api.AttestationItemCloseReason;
 import com.bablsoft.accessflow.attestation.api.AttestationItemDecision;
 import com.bablsoft.accessflow.attestation.api.AttestationItemNotFoundException;
@@ -23,6 +26,7 @@ class DefaultAttestationItemStateService implements AttestationItemStateService 
 
     private final AttestationItemRepository itemRepository;
     private final DatasourceAdminService datasourceAdminService;
+    private final ApiConnectorAdminService apiConnectorAdminService;
 
     @Override
     @Transactional
@@ -50,6 +54,10 @@ class DefaultAttestationItemStateService implements AttestationItemStateService 
     }
 
     private void revokeUnderlyingPermission(AttestationItemEntity item) {
+        if (item.getConnectorId() != null) {
+            revokeConnectorPermission(item);
+            return;
+        }
         try {
             datasourceAdminService.revokePermission(item.getDatasourceId(),
                     item.getOrganizationId(), item.getPermissionId());
@@ -57,6 +65,18 @@ class DefaultAttestationItemStateService implements AttestationItemStateService 
             // The grant was already revoked out-of-band (admin, JIT expiry, a prior partial run).
             // The intent — that access no longer exists — is met; record the REVOKED decision anyway.
             log.warn("Permission {} for attestation item {} already absent during revoke",
+                    item.getPermissionId(), item.getId());
+        }
+    }
+
+    private void revokeConnectorPermission(AttestationItemEntity item) {
+        try {
+            apiConnectorAdminService.revokePermission(item.getConnectorId(),
+                    item.getOrganizationId(), item.getPermissionId());
+        } catch (ApiConnectorPermissionNotFoundException | ApiConnectorNotFoundException ex) {
+            // Already revoked out-of-band, or the connector was deleted (its grants cascade with it).
+            // Either way the access no longer exists, so the REVOKED decision stands.
+            log.warn("Connector permission {} for attestation item {} already absent during revoke",
                     item.getPermissionId(), item.getId());
         }
     }

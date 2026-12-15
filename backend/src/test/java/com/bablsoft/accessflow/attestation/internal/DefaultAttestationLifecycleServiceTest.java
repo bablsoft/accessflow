@@ -2,6 +2,13 @@ package com.bablsoft.accessflow.attestation.internal;
 
 import com.bablsoft.accessflow.access.api.GrantUsageRecommendation;
 import com.bablsoft.accessflow.access.api.GrantUsageView;
+import com.bablsoft.accessflow.apigov.api.ApiConnectorAdminService;
+import com.bablsoft.accessflow.apigov.api.ApiConnectorLookupService;
+import com.bablsoft.accessflow.apigov.api.ApiConnectorPermissionView;
+import com.bablsoft.accessflow.apigov.api.ApiConnectorRef;
+import com.bablsoft.accessflow.apigov.api.ApiOperation;
+import com.bablsoft.accessflow.apigov.api.ApiProtocol;
+import com.bablsoft.accessflow.apigov.api.ApiSchemaService;
 import com.bablsoft.accessflow.attestation.api.AttestationCampaignScope;
 import com.bablsoft.accessflow.attestation.api.AttestationCampaignStatus;
 import com.bablsoft.accessflow.attestation.api.AttestationItemCloseReason;
@@ -35,6 +42,7 @@ import tools.jackson.databind.ObjectMapper;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -58,12 +66,16 @@ class DefaultAttestationLifecycleServiceTest {
     @Mock com.bablsoft.accessflow.audit.api.AuditLogService auditLogService;
     @Mock ApplicationEventPublisher eventPublisher;
     @Mock DatasourceUserPermissionLookupService permissionLookupService;
+    @Mock ApiConnectorAdminService apiConnectorAdminService;
+    @Mock ApiConnectorLookupService apiConnectorLookupService;
+    @Mock ApiSchemaService apiSchemaService;
 
     DefaultAttestationLifecycleService service;
 
     private final UUID campaignId = UUID.randomUUID();
     private final UUID orgId = UUID.randomUUID();
     private final UUID datasourceId = UUID.randomUUID();
+    private final UUID connectorId = UUID.randomUUID();
 
     @BeforeEach
     void setUp() {
@@ -80,6 +92,7 @@ class DefaultAttestationLifecycleServiceTest {
         };
         service = new DefaultAttestationLifecycleService(campaignRepository, itemRepository,
                 itemStateService, datasourceAdminService, datasourceLookupService,
+                apiConnectorAdminService, apiConnectorLookupService, apiSchemaService,
                 grantUsageService, new AttestationRowLimitResolver(permissionLookupService,
                         rowCapResolver),
                 auditLogService, eventPublisher, new ObjectMapper());
@@ -366,6 +379,176 @@ class DefaultAttestationLifecycleServiceTest {
         var c = scheduledDatasourceCampaign();
         when(campaignRepository.findByIdForUpdate(campaignId)).thenReturn(Optional.of(c));
         assertThat(service.closeCampaign(campaignId)).isFalse();
+    }
+
+    private AttestationCampaignEntity scheduledConnectorCampaign() {
+        var c = scheduledDatasourceCampaign();
+        c.setScope(AttestationCampaignScope.CONNECTOR);
+        c.setDatasourceId(null);
+        c.setConnectorId(connectorId);
+        return c;
+    }
+
+    private ApiConnectorPermissionView connectorPermission(UUID userId, List<String> allowedOps) {
+        return new ApiConnectorPermissionView(UUID.randomUUID(), connectorId, userId,
+                userId + "@example.com", "User", true, true, false, true, null, allowedOps,
+                List.of("$.ssn"), Instant.parse("2026-01-01T00:00:00Z"));
+    }
+
+    private static ApiOperation op(String id) {
+        return new ApiOperation(id, "GET", "/" + id, null, false, null, null);
+    }
+
+    @Test
+    void openConnectorCampaignSnapshotsConnectorGrantsAndFlagsRemovedOperations() {
+        var userId = UUID.randomUUID();
+        when(campaignRepository.findByIdForUpdate(campaignId))
+                .thenReturn(Optional.of(scheduledConnectorCampaign()));
+        when(apiConnectorLookupService.findRef(connectorId))
+                .thenReturn(Optional.of(new ApiConnectorRef(connectorId, "Billing API",
+                        ApiProtocol.REST, null)));
+        when(apiConnectorAdminService.listPermissions(connectorId, orgId))
+                .thenReturn(List.of(connectorPermission(userId,
+                        List.of("getInvoice", "deleteInvoice", "legacyExport"))));
+        when(apiSchemaService.listOperations(connectorId, orgId))
+                .thenReturn(List.of(op("getInvoice"), op("deleteInvoice"), op("listInvoices")));
+        when(itemRepository.existsByCampaignIdAndPermissionId(any(), any())).thenReturn(false);
+        when(grantUsageService.findFor(orgId, GrantResourceKind.API_CONNECTOR, connectorId, userId))
+                .thenReturn(Optional.empty());
+
+        assertThat(service.openCampaign(campaignId)).isTrue();
+
+        var captor = ArgumentCaptor.forClass(AttestationItemEntity.class);
+        verify(itemRepository).save(captor.capture());
+        var item = captor.getValue();
+        assertThat(item.getConnectorId()).isEqualTo(connectorId);
+        assertThat(item.getConnectorName()).isEqualTo("Billing API");
+        assertThat(item.getDatasourceId()).isNull();
+        assertThat(item.getDatasourceName()).isNull();
+        assertThat(item.isCanRead()).isTrue();
+        assertThat(item.isCanWrite()).isTrue();
+        assertThat(item.isCanDdl()).isFalse();
+        assertThat(item.isCanOverrideVariables()).isTrue();
+        assertThat(item.getAllowedOperations())
+                .containsExactly("getInvoice", "deleteInvoice", "legacyExport");
+        assertThat(item.getRemovedOperations()).containsExactly("legacyExport");
+        assertThat(item.getEffectiveRowLimit()).isNull();
+        assertThat(item.getRowLimitSource()).isNull();
+        assertThat(item.getPermissionSnapshot())
+                .contains("\"connector_id\":\"" + connectorId + "\"")
+                .contains("\"removed_operations\":[\"legacyExport\"]")
+                .contains("\"restricted_response_fields\":[\"$.ssn\"]");
+        verify(datasourceAdminService, never()).listPermissions(any(), any());
+        var audit = ArgumentCaptor.forClass(AuditEntry.class);
+        verify(auditLogService).record(audit.capture());
+        assertThat(audit.getValue().metadata()).containsEntry("connector_id", connectorId.toString());
+    }
+
+    @Test
+    void openConnectorCampaignFallsBackToTheIdWhenTheConnectorIsGone() {
+        when(campaignRepository.findByIdForUpdate(campaignId))
+                .thenReturn(Optional.of(scheduledConnectorCampaign()));
+        when(apiConnectorLookupService.findRef(connectorId)).thenReturn(Optional.empty());
+        when(apiConnectorAdminService.listPermissions(connectorId, orgId))
+                .thenReturn(List.of(connectorPermission(UUID.randomUUID(), null)));
+        when(apiSchemaService.listOperations(connectorId, orgId)).thenReturn(List.of());
+        when(itemRepository.existsByCampaignIdAndPermissionId(any(), any())).thenReturn(false);
+
+        service.openCampaign(campaignId);
+
+        var captor = ArgumentCaptor.forClass(AttestationItemEntity.class);
+        verify(itemRepository).save(captor.capture());
+        assertThat(captor.getValue().getConnectorName()).isEqualTo(connectorId.toString());
+        assertThat(captor.getValue().getAllowedOperations()).isEmpty();
+        assertThat(captor.getValue().getRemovedOperations()).isEmpty();
+    }
+
+    @Test
+    void openConnectorCampaignStampsConnectorUsageEvidence() {
+        var userId = UUID.randomUUID();
+        var lastUsed = Instant.parse("2026-03-01T00:00:00Z");
+        when(campaignRepository.findByIdForUpdate(campaignId))
+                .thenReturn(Optional.of(scheduledConnectorCampaign()));
+        when(apiConnectorLookupService.findRef(connectorId))
+                .thenReturn(Optional.of(new ApiConnectorRef(connectorId, "Billing API",
+                        ApiProtocol.REST, null)));
+        when(apiConnectorAdminService.listPermissions(connectorId, orgId))
+                .thenReturn(List.of(connectorPermission(userId, List.of())));
+        when(apiSchemaService.listOperations(connectorId, orgId)).thenReturn(List.of(op("a")));
+        when(itemRepository.existsByCampaignIdAndPermissionId(any(), any())).thenReturn(false);
+        when(grantUsageService.findFor(orgId, GrantResourceKind.API_CONNECTOR, connectorId, userId))
+                .thenReturn(Optional.of(new GrantUsageView(UUID.randomUUID(), orgId,
+                        GrantResourceKind.API_CONNECTOR, connectorId, "Billing API",
+                        UUID.randomUUID(), userId, "u@example.com", "User",
+                        Instant.parse("2025-01-01T00:00:00Z"), null, 3, List.of("a"), 1, 7,
+                        lastUsed, lastUsed, Instant.parse("2026-01-01T00:00:00Z"),
+                        GrantUsageRecommendation.OVER_SCOPED)));
+
+        service.openCampaign(campaignId);
+
+        var captor = ArgumentCaptor.forClass(AttestationItemEntity.class);
+        verify(itemRepository).save(captor.capture());
+        assertThat(captor.getValue().getUsageLastUsedAt()).isEqualTo(lastUsed);
+        assertThat(captor.getValue().getUsageCount()).isEqualTo(7);
+        assertThat(captor.getValue().getUsageRecommendation())
+                .isEqualTo(GrantUsageRecommendation.OVER_SCOPED);
+    }
+
+    @Test
+    void openOrganizationConnectorsCampaignIteratesEveryActiveConnectorAndSkipsEmptyOnes() {
+        var c = scheduledDatasourceCampaign();
+        c.setScope(AttestationCampaignScope.ORGANIZATION_CONNECTORS);
+        c.setDatasourceId(null);
+        var emptyConnector = UUID.randomUUID();
+        when(campaignRepository.findByIdForUpdate(campaignId)).thenReturn(Optional.of(c));
+        when(apiConnectorLookupService.findActiveRefsByOrganization(orgId)).thenReturn(List.of(
+                new ApiConnectorRef(connectorId, "Billing API", ApiProtocol.REST, null),
+                new ApiConnectorRef(emptyConnector, "Empty", ApiProtocol.GRAPHQL, null)));
+        when(apiConnectorAdminService.listPermissions(connectorId, orgId)).thenReturn(List.of(
+                connectorPermission(UUID.randomUUID(), List.of("a")),
+                connectorPermission(UUID.randomUUID(), List.of("b"))));
+        when(apiConnectorAdminService.listPermissions(emptyConnector, orgId)).thenReturn(List.of());
+        when(apiSchemaService.listOperations(connectorId, orgId)).thenReturn(List.of(op("a")));
+        when(itemRepository.existsByCampaignIdAndPermissionId(any(), any())).thenReturn(false);
+
+        service.openCampaign(campaignId);
+
+        var captor = ArgumentCaptor.forClass(AttestationItemEntity.class);
+        verify(itemRepository, times(2)).save(captor.capture());
+        assertThat(captor.getAllValues()).extracting(AttestationItemEntity::getConnectorName)
+                .containsOnly("Billing API");
+        assertThat(captor.getAllValues().get(1).getRemovedOperations()).containsExactly("b");
+        assertThat(c.getTotalItems()).isEqualTo(2);
+        verify(apiSchemaService, never()).listOperations(emptyConnector, orgId);
+        verify(datasourceLookupService, never()).findActiveRefsByOrganization(any());
+    }
+
+    @Test
+    void openConnectorCampaignSkipsAlreadySnapshottedPermission() {
+        when(campaignRepository.findByIdForUpdate(campaignId))
+                .thenReturn(Optional.of(scheduledConnectorCampaign()));
+        when(apiConnectorLookupService.findRef(connectorId)).thenReturn(Optional.empty());
+        when(apiConnectorAdminService.listPermissions(connectorId, orgId))
+                .thenReturn(List.of(connectorPermission(UUID.randomUUID(), List.of())));
+        when(itemRepository.existsByCampaignIdAndPermissionId(any(), any())).thenReturn(true);
+
+        service.openCampaign(campaignId);
+
+        verify(itemRepository, never()).save(any());
+    }
+
+    @Test
+    void removedOperationsIsEmptyForAnEmptyAllowListOrAnEmptyCatalog() {
+        assertThat(DefaultAttestationLifecycleService.removedOperations(List.of(), Set.of("a")))
+                .isEmpty();
+        assertThat(DefaultAttestationLifecycleService.removedOperations(null, Set.of("a")))
+                .isEmpty();
+        assertThat(DefaultAttestationLifecycleService.removedOperations(List.of("a", "x"),
+                Set.of())).isEmpty();
+        assertThat(DefaultAttestationLifecycleService.removedOperations(List.of("a", "x", "x", "y"),
+                Set.of("a"))).containsExactly("x", "y");
+        assertThat(DefaultAttestationLifecycleService.removedOperations(List.of("a"),
+                Set.of("a", "b"))).isEmpty();
     }
 
     @Test
