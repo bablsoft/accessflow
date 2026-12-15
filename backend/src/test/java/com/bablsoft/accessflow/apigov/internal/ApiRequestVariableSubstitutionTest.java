@@ -22,7 +22,7 @@ class ApiRequestVariableSubstitutionTest {
                                           List<ApiFormField> formFields) {
         return new ApiCallRequest(ApiProtocol.REST, "https://api.example.com", "POST", "/v1/pay",
                 headers, query, bodyType, body, "application/json", formFields, null, 30_000,
-                1_000_000L, "createPayment");
+                1_000_000L, "createPayment", null);
     }
 
     private static ResolvedApiVariables resolved(Map<String, String> values) {
@@ -126,7 +126,7 @@ class ApiRequestVariableSubstitutionTest {
         @Test
         void substitutesThePath() {
             var req = new ApiCallRequest(ApiProtocol.REST, "https://x", "GET", "/v1/{{tenant}}/items",
-                    Map.of(), Map.of(), ApiBodyType.NONE, null, null, List.of(), null, 1, 1L, null);
+                    Map.of(), Map.of(), ApiBodyType.NONE, null, null, List.of(), null, 1, 1L, null, null);
 
             assertThat(ApiRequestVariableSubstitution.apply(req, resolved(Map.of("tenant", "acme")))
                     .path()).isEqualTo("/v1/acme/items");
@@ -157,7 +157,7 @@ class ApiRequestVariableSubstitutionTest {
         @Test
         void doesNotSubstituteTheBaseUrl() {
             var req = new ApiCallRequest(ApiProtocol.REST, "https://{{host}}/api", "GET", "/x",
-                    Map.of(), Map.of(), ApiBodyType.NONE, null, null, List.of(), null, 1, 1L, null);
+                    Map.of(), Map.of(), ApiBodyType.NONE, null, null, List.of(), null, 1, 1L, null, null);
 
             assertThat(ApiRequestVariableSubstitution.apply(req, resolved(Map.of("host", "evil.test")))
                     .baseUrl()).isEqualTo("https://{{host}}/api");

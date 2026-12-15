@@ -1,5 +1,7 @@
 package com.bablsoft.accessflow.apigov.internal;
 
+import org.springframework.context.MessageSource;
+import com.bablsoft.accessflow.apigov.internal.client.ApiConnectorSslContextProvider;
 import com.bablsoft.accessflow.apigov.api.ApiConnectionTestResult;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorHealthStatus;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorNotFoundException;
@@ -37,6 +39,7 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
@@ -55,6 +58,8 @@ class DefaultApiConnectorHealthServiceTest {
     @Mock private AuditLogService auditLogService;
     @Mock private ApplicationEventPublisher eventPublisher;
     @Mock private PlatformTransactionManager transactionManager;
+    @Mock private ApiConnectorSslContextProvider sslContextProvider;
+    @Mock private MessageSource messageSource;
 
     private DefaultApiConnectorHealthService service;
     private final UUID orgId = UUID.randomUUID();
@@ -63,7 +68,8 @@ class DefaultApiConnectorHealthServiceTest {
     void setUp() {
         var properties = new ApigovRequestProperties(1L, 1L, 1L, 1, 1, 3, null);
         service = new DefaultApiConnectorHealthService(connectorRepository, healthCheckRepository, prober,
-                auditLogService, eventPublisher, properties, Clock.fixed(NOW, ZoneOffset.UTC), transactionManager);
+                auditLogService, eventPublisher, properties, Clock.fixed(NOW, ZoneOffset.UTC), transactionManager,
+                sslContextProvider, messageSource);
     }
 
     private ApiConnectorEntity connector(ApiConnectorHealthStatus status, int failures) {
@@ -82,8 +88,36 @@ class DefaultApiConnectorHealthServiceTest {
     }
 
     private void probeReturns(boolean success, String message) {
-        when(prober.probe(ApiProtocol.REST, "https://api.example.test", 2000))
+        when(prober.probe(ApiProtocol.REST, "https://api.example.test", 2000, null))
                 .thenReturn(new ApiConnectionTestResult(success, message));
+    }
+
+    @Test
+    void probePresentsConnectorSslContext() throws Exception {
+        var c = connector(ApiConnectorHealthStatus.HEALTHY, 0);
+        var context = javax.net.ssl.SSLContext.getInstance("TLS");
+        when(sslContextProvider.forConnector(c)).thenReturn(context);
+        when(prober.probe(ApiProtocol.REST, "https://api.example.test", 2000, context))
+                .thenReturn(new ApiConnectionTestResult(true, "HTTP 200"));
+
+        service.probe(c.getId());
+
+        assertThat(savedCheck().isSuccess()).isTrue();
+    }
+
+    @Test
+    void mtlsWithoutMaterialIsAFailedProbe() {
+        var c = connector(ApiConnectorHealthStatus.HEALTHY, 0);
+        when(sslContextProvider.forConnector(c)).thenThrow(
+                new com.bablsoft.accessflow.apigov.internal.client.ApiConnectorTlsMaterialException("missing"));
+        when(messageSource.getMessage(eq("apigov.test.mtls_failed"), any(), any())).thenReturn("no cert");
+
+        service.probe(c.getId());
+
+        var check = savedCheck();
+        assertThat(check.isSuccess()).isFalse();
+        assertThat(check.getMessage()).isEqualTo("no cert");
+        verify(prober, never()).probe(any(), any(), org.mockito.ArgumentMatchers.anyInt(), any());
     }
 
     private ApiConnectorHealthCheckEntity savedCheck() {
@@ -317,7 +351,7 @@ class DefaultApiConnectorHealthServiceTest {
         service.probe(c.getId());
 
         var other = connector(ApiConnectorHealthStatus.HEALTHY, 0);
-        when(prober.probe(ApiProtocol.REST, "https://api.example.test", 2000))
+        when(prober.probe(ApiProtocol.REST, "https://api.example.test", 2000, null))
                 .thenReturn(new ApiConnectionTestResult(true, "HTTP 200"));
         when(connectorRepository.findByIdForUpdate(other.getId())).thenReturn(Optional.empty());
 

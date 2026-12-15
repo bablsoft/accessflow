@@ -25,6 +25,7 @@ import com.bablsoft.accessflow.apigov.api.ApiSchemaRevisionAlreadyAcceptedExcept
 import com.bablsoft.accessflow.apigov.api.ApiSchemaRevisionNotFoundException;
 import com.bablsoft.accessflow.apigov.api.ApiSchemaParseException;
 import com.bablsoft.accessflow.apigov.api.DuplicateApiConnectorNameException;
+import com.bablsoft.accessflow.apigov.api.IllegalApiConnectorMtlsMaterialException;
 import com.bablsoft.accessflow.apigov.api.IllegalApiConnectorVariableException;
 import com.bablsoft.accessflow.apigov.api.IllegalApiRequestStateException;
 import com.bablsoft.accessflow.apigov.api.IllegalApiUsageRangeException;
@@ -263,6 +264,18 @@ class ApiGovExceptionHandler {
         // Message resolved at the throw site via MessageSource — see
         // DefaultApiConnectorVariableAdminService. It names variables only, never values or secrets.
         return problem(HttpStatus.UNPROCESSABLE_CONTENT, ex.getMessage(), "ILLEGAL_API_CONNECTOR_VARIABLE");
+    }
+
+    @ExceptionHandler(IllegalApiConnectorMtlsMaterialException.class)
+    ProblemDetail handleIllegalMtlsMaterial(IllegalApiConnectorMtlsMaterialException ex) {
+        var reason = messageSource.getMessage("apigov.mtls.reason." + ex.reason(), null, ex.reason(),
+                LocaleContextHolder.getLocale());
+        var pd = problem(HttpStatus.UNPROCESSABLE_CONTENT,
+                messageSource.getMessage("error.api_connector_mtls_invalid", new Object[] {reason},
+                        LocaleContextHolder.getLocale()),
+                "API_CONNECTOR_MTLS_INVALID");
+        pd.setProperty("reason", ex.reason());
+        return pd;
     }
 
     private static ProblemDetail problem(HttpStatus status, String detail, String error) {

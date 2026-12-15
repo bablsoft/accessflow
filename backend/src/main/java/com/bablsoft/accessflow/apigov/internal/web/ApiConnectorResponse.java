@@ -49,7 +49,11 @@ public record ApiConnectorResponse(
         Integer callsPerDay,
         Integer perUserSharePercent,
         Long costPerCallMicros,
-        Long monthlyBudgetMicros) {
+        Long monthlyBudgetMicros,
+        boolean mtlsConfigured,
+        String mtlsCertSubject,
+        String mtlsCertFingerprintSha256,
+        Instant mtlsCertNotAfter) {
 
     static ApiConnectorResponse from(ApiConnectorView v) {
         return new ApiConnectorResponse(v.id(), v.name(), v.protocol(), v.baseUrl(), v.defaultHeaders(),
@@ -62,6 +66,7 @@ public record ApiConnectorResponse(
                 v.requireReviewWrites(), v.maxResponseBytes(), v.active(), v.schemaPresent(),
                 v.healthCheckIntervalMinutes(), v.lastProbeStatus(), v.lastProbeAt(), v.createdAt(),
                 v.callsPerMinute(), v.callsPerDay(), v.perUserSharePercent(), v.costPerCallMicros(),
-                v.monthlyBudgetMicros());
+                v.monthlyBudgetMicros(), v.mtlsConfigured(), v.mtlsCertSubject(),
+                v.mtlsCertFingerprintSha256(), v.mtlsCertNotAfter());
     }
 }

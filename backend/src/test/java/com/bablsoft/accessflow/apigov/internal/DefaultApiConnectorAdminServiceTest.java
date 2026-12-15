@@ -1,5 +1,8 @@
 package com.bablsoft.accessflow.apigov.internal;
 
+import com.bablsoft.accessflow.apigov.internal.client.TestCertificates;
+import com.bablsoft.accessflow.apigov.internal.client.ApiConnectorTlsMaterialException;
+import com.bablsoft.accessflow.apigov.api.IllegalApiConnectorMtlsMaterialException;
 import com.bablsoft.accessflow.apigov.api.ApiAuthMethod;
 import com.bablsoft.accessflow.apigov.api.ApiConnectionTestResult;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorHealthStatus;
@@ -15,6 +18,7 @@ import com.bablsoft.accessflow.apigov.api.Oauth2GrantType;
 import com.bablsoft.accessflow.apigov.api.UpdateApiConnectorCommand;
 import com.bablsoft.accessflow.apigov.api.UpdateApiConnectorPermissionCommand;
 import com.bablsoft.accessflow.apigov.internal.client.ApiConnectorProber;
+import com.bablsoft.accessflow.apigov.internal.client.ApiConnectorSslContextProvider;
 import com.bablsoft.accessflow.apigov.internal.EffectiveApiConnectorPermissionResolver.ResolvedApiConnectorPermission;
 import com.bablsoft.accessflow.apigov.internal.persistence.entity.ApiConnectorEntity;
 import com.bablsoft.accessflow.apigov.internal.persistence.entity.ApiConnectorUserPermissionEntity;
@@ -70,6 +74,7 @@ class DefaultApiConnectorAdminServiceTest {
     @Mock private ReviewPlanLookupService reviewPlanLookupService;
     @Mock private ApiConnectorProber prober;
     @Mock private ConnectorOAuth2TokenService oauth2TokenService;
+    @Mock private ApiConnectorSslContextProvider sslContextProvider;
     @Mock private MessageSource messageSource;
 
     private DefaultApiConnectorAdminService service;
@@ -81,7 +86,7 @@ class DefaultApiConnectorAdminServiceTest {
     void setUp() {
         service = new DefaultApiConnectorAdminService(connectorRepository, schemaRepository,
                 permissionRepository, groupPermissionRepository, permissionResolver, userGroupService,
-                encryptionService, userQueryService, reviewPlanLookupService, prober, oauth2TokenService,
+                encryptionService, userQueryService, reviewPlanLookupService, prober, sslContextProvider, oauth2TokenService,
                 messageSource, JsonMapper.builder().build());
         lenient().when(schemaRepository.findFirstByConnectorIdOrderByCreatedAtDesc(any()))
                 .thenReturn(Optional.empty());
@@ -92,7 +97,7 @@ class DefaultApiConnectorAdminServiceTest {
                 Map.of("X-Env", "test"), null, 5000, true, ApiAuthMethod.BEARER_TOKEN,
                 Map.of("token", "sk_live_secret"),
                 null, null, null, null, null, null, null, null, null, null,
-                null, true, null, false, false, true, 2048L, null, null, null, null, null, null);
+                null, true, null, false, false, true, 2048L, null, null, null, null, null, null, null, null);
     }
 
     @Test
@@ -124,7 +129,7 @@ class DefaultApiConnectorAdminServiceTest {
         var cmd = new CreateApiConnectorCommand(orgId, "Open", ApiProtocol.REST, "https://x", null, null,
                 null, null, ApiAuthMethod.NONE, null,
                 null, null, null, null, null, null, null, null, null, null,
-                null, null, null, null, null, null, null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
         when(connectorRepository.existsByOrganizationIdAndName(orgId, "Open")).thenReturn(false);
         when(connectorRepository.save(any())).thenAnswer(i -> i.getArgument(0));
 
@@ -234,7 +239,7 @@ class DefaultApiConnectorAdminServiceTest {
 
         var view = service.update(entity.getId(), orgId, new UpdateApiConnectorCommand("Renamed",
                 null, null, null, null, null, null, null, null, null, null, null, null,
-                null, null, null, null, null, null, null, null, null, null, null, null, null, false, null, null, null, null, null, null, null));
+                null, null, null, null, null, null, null, null, null, null, null, null, null, false, null, null, null, null, null, null, null, null, null));
 
         assertThat(view.name()).isEqualTo("Renamed");
         assertThat(view.active()).isFalse();
@@ -362,6 +367,7 @@ class DefaultApiConnectorAdminServiceTest {
 
         verify(connectorRepository).delete(entity);
         verify(oauth2TokenService).evict(entity.getId());
+        verify(sslContextProvider).evict(entity.getId());
     }
 
     @Test
@@ -370,7 +376,7 @@ class DefaultApiConnectorAdminServiceTest {
                 null, null, null, null, ApiAuthMethod.OAUTH2_CLIENT_CREDENTIALS, null,
                 "https://idp/token", "client-1", "secret-1", "read write", "aud-1", null, null, null,
                 Oauth2GrantType.CLIENT_CREDENTIALS, Oauth2ClientAuth.CLIENT_SECRET_POST,
-                null, true, null, false, false, true, 2048L, null, null, null, null, null, null);
+                null, true, null, false, false, true, 2048L, null, null, null, null, null, null, null, null);
         when(connectorRepository.existsByOrganizationIdAndName(orgId, "Okta API")).thenReturn(false);
         when(encryptionService.encrypt("secret-1")).thenReturn("ENC-SECRET");
         when(connectorRepository.save(any())).thenAnswer(i -> i.getArgument(0));
@@ -399,7 +405,7 @@ class DefaultApiConnectorAdminServiceTest {
 
         var cmd = new UpdateApiConnectorCommand(null, null, null, null, null, null, null, null,
                 null, null, "new-secret", null, null, null, null, null, null, null,
-                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
         service.update(entity.getId(), orgId, cmd);
 
         verify(encryptionService).encrypt("new-secret");
@@ -415,7 +421,7 @@ class DefaultApiConnectorAdminServiceTest {
 
         var cmd = new UpdateApiConnectorCommand(null, null, null, null, null, null, null, null,
                 "https://idp/new", null, null, null, null, null, null, null, null, null,
-                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
         service.update(entity.getId(), orgId, cmd);
 
         assertThat(entity.getOauth2ClientSecretEncrypted()).isEqualTo("EXISTING");
@@ -429,7 +435,7 @@ class DefaultApiConnectorAdminServiceTest {
         entity.setAuthMethod(ApiAuthMethod.OAUTH2_CLIENT_CREDENTIALS);
         when(connectorRepository.findByIdAndOrganizationId(entity.getId(), orgId)).thenReturn(Optional.of(entity));
         when(oauth2TokenService.fetchFresh(entity)).thenReturn("tok");
-        when(prober.probe(any(), any(), anyInt())).thenReturn(new ApiConnectionTestResult(true, "HTTP 200"));
+        when(prober.probe(any(), any(), anyInt(), any())).thenReturn(new ApiConnectionTestResult(true, "HTTP 200"));
 
         var result = service.test(entity.getId(), orgId);
 
@@ -450,14 +456,156 @@ class DefaultApiConnectorAdminServiceTest {
 
         assertThat(result.success()).isFalse();
         assertThat(result.message()).contains("bad token");
-        verify(prober, never()).probe(any(), any(), anyInt());
+        verify(prober, never()).probe(any(), any(), anyInt(), any());
+    }
+
+    private static UpdateApiConnectorCommand mtlsUpdate(String cert, String key) {
+        return new UpdateApiConnectorCommand(null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null,
+                cert, key);
+    }
+
+    private CreateApiConnectorCommand mtlsCreate(String cert, String key) {
+        return new CreateApiConnectorCommand(orgId, "Bank", ApiProtocol.REST, "https://bank",
+                null, null, null, null, ApiAuthMethod.MTLS, null,
+                null, null, null, null, null, null, null, null, null, null,
+                null, true, null, false, false, true, 2048L, null, null, null, null, null, null, cert, key);
+    }
+
+    @Test
+    void createValidatesEncryptsAndDescribesMtlsMaterial() {
+        var client = TestCertificates.leaf("bank-client", TestCertificates.rsa(), TestCertificates.ca("bank-ca"), null);
+        when(connectorRepository.existsByOrganizationIdAndName(orgId, "Bank")).thenReturn(false);
+        when(encryptionService.encrypt(client.pkcs8KeyPem().trim())).thenReturn("ENC-KEY");
+        when(connectorRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+
+        var view = service.create(mtlsCreate(client.certPem(), client.pkcs8KeyPem()));
+
+        assertThat(view.mtlsConfigured()).isTrue();
+        assertThat(view.mtlsCertSubject()).isEqualTo("CN=bank-client");
+        assertThat(view.mtlsCertFingerprintSha256()).hasSize(64);
+        assertThat(view.mtlsCertNotAfter()).isEqualTo(TestCertificates.NOT_AFTER);
+        var captor = org.mockito.ArgumentCaptor.forClass(ApiConnectorEntity.class);
+        verify(connectorRepository).save(captor.capture());
+        assertThat(captor.getValue().getMtlsClientKeyEncrypted()).isEqualTo("ENC-KEY");
+        assertThat(captor.getValue().getMtlsClientCertPem()).isEqualTo(client.certPem().trim());
+    }
+
+    @Test
+    void createRejectsInvalidMtlsMaterial() {
+        when(connectorRepository.existsByOrganizationIdAndName(orgId, "Bank")).thenReturn(false);
+        var client = TestCertificates.leaf("c", TestCertificates.rsa(), TestCertificates.ca("ca"), null);
+
+        assertThatThrownBy(() -> service.create(mtlsCreate("garbage", client.pkcs8KeyPem())))
+                .isInstanceOf(IllegalApiConnectorMtlsMaterialException.class);
+        assertThatThrownBy(() -> service.create(mtlsCreate(client.certPem(), null)))
+                .isInstanceOf(IllegalApiConnectorMtlsMaterialException.class)
+                .satisfies(ex -> assertThat(((IllegalApiConnectorMtlsMaterialException) ex).reason())
+                        .isEqualTo("incomplete_pair"));
+        verify(connectorRepository, never()).save(any());
+        verify(encryptionService, never()).encrypt(any());
+    }
+
+    @Test
+    void createWithoutMtlsMaterialLeavesItUnconfigured() {
+        when(connectorRepository.existsByOrganizationIdAndName(orgId, "Bank")).thenReturn(false);
+        when(connectorRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+
+        var view = service.create(mtlsCreate(null, null));
+
+        assertThat(view.mtlsConfigured()).isFalse();
+        assertThat(view.mtlsCertSubject()).isNull();
+        assertThat(view.mtlsCertNotAfter()).isNull();
+    }
+
+    @Test
+    void updateReplacesMtlsMaterialAndEvictsBothCaches() {
+        var entity = persistedConnector();
+        var client = TestCertificates.leaf("rotated", TestCertificates.ec(), TestCertificates.ca("ca"), null);
+        when(connectorRepository.findByIdAndOrganizationId(entity.getId(), orgId)).thenReturn(Optional.of(entity));
+        when(encryptionService.encrypt(any())).thenReturn("ENC-NEW");
+        when(connectorRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+
+        var view = service.update(entity.getId(), orgId, mtlsUpdate(client.certPem(), client.pkcs8KeyPem()));
+
+        assertThat(entity.getMtlsClientKeyEncrypted()).isEqualTo("ENC-NEW");
+        assertThat(view.mtlsCertSubject()).isEqualTo("CN=rotated");
+        verify(oauth2TokenService).evict(entity.getId());
+        verify(sslContextProvider).evict(entity.getId());
+    }
+
+    @Test
+    void updateClearsMtlsMaterialWhenBothBlank() {
+        var entity = persistedConnector();
+        entity.setMtlsClientCertPem("CERT");
+        entity.setMtlsClientKeyEncrypted("KEY");
+        when(connectorRepository.findByIdAndOrganizationId(entity.getId(), orgId)).thenReturn(Optional.of(entity));
+        when(connectorRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+
+        var view = service.update(entity.getId(), orgId, mtlsUpdate("", ""));
+
+        assertThat(entity.getMtlsClientCertPem()).isNull();
+        assertThat(entity.getMtlsClientKeyEncrypted()).isNull();
+        assertThat(view.mtlsConfigured()).isFalse();
+    }
+
+    @Test
+    void updateRejectsLoneMtlsField() {
+        var entity = persistedConnector();
+        when(connectorRepository.findByIdAndOrganizationId(entity.getId(), orgId)).thenReturn(Optional.of(entity));
+
+        assertThatThrownBy(() -> service.update(entity.getId(), orgId, mtlsUpdate(null, "key")))
+                .isInstanceOf(IllegalApiConnectorMtlsMaterialException.class);
+        verify(connectorRepository, never()).save(any());
+    }
+
+    @Test
+    void viewToleratesUnparseableStoredCertificate() {
+        var entity = persistedConnector();
+        entity.setMtlsClientCertPem("corrupt");
+        entity.setMtlsClientKeyEncrypted("KEY");
+        when(connectorRepository.findByIdAndOrganizationId(entity.getId(), orgId)).thenReturn(Optional.of(entity));
+
+        var view = service.getForAdmin(entity.getId(), orgId);
+
+        assertThat(view.mtlsConfigured()).isTrue();
+        assertThat(view.mtlsCertSubject()).isNull();
+        assertThat(view.mtlsCertFingerprintSha256()).isNull();
+    }
+
+    @Test
+    void testPassesSslContextToProber() throws Exception {
+        var entity = persistedConnector();
+        var context = javax.net.ssl.SSLContext.getInstance("TLS");
+        when(connectorRepository.findByIdAndOrganizationId(entity.getId(), orgId)).thenReturn(Optional.of(entity));
+        when(sslContextProvider.forConnector(entity)).thenReturn(context);
+        when(prober.probe(ApiProtocol.REST, entity.getBaseUrl(), entity.getTimeoutMs(), context))
+                .thenReturn(new ApiConnectionTestResult(true, "HTTP 200"));
+
+        assertThat(service.test(entity.getId(), orgId).success()).isTrue();
+    }
+
+    @Test
+    void testFailsClosedWhenMtlsMaterialMissing() {
+        var entity = persistedConnector();
+        entity.setAuthMethod(ApiAuthMethod.MTLS);
+        when(connectorRepository.findByIdAndOrganizationId(entity.getId(), orgId)).thenReturn(Optional.of(entity));
+        when(sslContextProvider.forConnector(entity)).thenThrow(new ApiConnectorTlsMaterialException("missing"));
+        when(messageSource.getMessage(eq("apigov.test.mtls_failed"), any(), any())).thenReturn("no cert");
+
+        var result = service.test(entity.getId(), orgId);
+
+        assertThat(result.success()).isFalse();
+        assertThat(result.message()).isEqualTo("no cert");
+        verify(prober, never()).probe(any(), any(), anyInt(), any());
     }
 
     @Test
     void testDelegatesToProber() {
         var entity = persistedConnector();
         when(connectorRepository.findByIdAndOrganizationId(entity.getId(), orgId)).thenReturn(Optional.of(entity));
-        when(prober.probe(ApiProtocol.REST, entity.getBaseUrl(), entity.getTimeoutMs()))
+        when(prober.probe(ApiProtocol.REST, entity.getBaseUrl(), entity.getTimeoutMs(), null))
                 .thenReturn(new ApiConnectionTestResult(true, "HTTP 200"));
 
         var result = service.test(entity.getId(), orgId);
@@ -748,13 +896,13 @@ class DefaultApiConnectorAdminServiceTest {
         return new CreateApiConnectorCommand(orgId, "Stripe", ApiProtocol.REST, "https://api.stripe.com",
                 null, null, null, null, ApiAuthMethod.NONE, null,
                 null, null, null, null, null, null, null, null, null, null,
-                reviewPlanId, true, null, false, false, true, 2048L, null, null, null, null, null, null);
+                reviewPlanId, true, null, false, false, true, 2048L, null, null, null, null, null, null, null, null);
     }
 
     private static UpdateApiConnectorCommand updateReviewPlanCommand(UUID reviewPlanId, Boolean clearReviewPlan) {
         return new UpdateApiConnectorCommand(null, null, null, null, null, null, null, null,
                 null, null, null, null, null, null, null, null, null, null,
-                reviewPlanId, clearReviewPlan, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+                reviewPlanId, clearReviewPlan, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
     }
 
     private static ReviewPlanSnapshot planSnapshot(UUID planId, UUID organizationId) {
@@ -783,7 +931,7 @@ class DefaultApiConnectorAdminServiceTest {
         var cmd = new CreateApiConnectorCommand(orgId, "Monitored", ApiProtocol.REST, "https://x", null, null,
                 null, null, ApiAuthMethod.NONE, null,
                 null, null, null, null, null, null, null, null, null, null,
-                null, null, null, null, null, null, null, 5, null, null, null, null, null);
+                null, null, null, null, null, null, null, 5, null, null, null, null, null, null, null);
         when(connectorRepository.existsByOrganizationIdAndName(orgId, "Monitored")).thenReturn(false);
         when(connectorRepository.save(any())).thenAnswer(i -> i.getArgument(0));
 
@@ -830,7 +978,7 @@ class DefaultApiConnectorAdminServiceTest {
     private static UpdateApiConnectorCommand healthCommand(Integer interval, Boolean clear) {
         return new UpdateApiConnectorCommand(null, null, null, null, null, null, null, null,
                 null, null, null, null, null, null, null, null, null, null,
-                null, null, null, null, null, null, null, null, null, interval, clear, null, null, null, null, null);
+                null, null, null, null, null, null, null, null, null, interval, clear, null, null, null, null, null, null, null);
     }
 
     @Test
@@ -906,7 +1054,7 @@ class DefaultApiConnectorAdminServiceTest {
                 null, null, ApiAuthMethod.NONE, null,
                 null, null, null, null, null, null, null, null, null, null,
                 null, null, null, null, null, null, null, null,
-                callsPerMinute, callsPerDay, share, cost, budget);
+                callsPerMinute, callsPerDay, share, cost, budget, null, null);
     }
 
     private static UpdateApiConnectorCommand limitsUpdateCommand(Integer callsPerMinute, Integer callsPerDay,
@@ -914,6 +1062,6 @@ class DefaultApiConnectorAdminServiceTest {
         return new UpdateApiConnectorCommand(null, null, null, null, null, null, null, null,
                 null, null, null, null, null, null, null, null, null, null,
                 null, null, null, null, null, null, null, null, null, null, null,
-                callsPerMinute, callsPerDay, share, cost, budget);
+                callsPerMinute, callsPerDay, share, cost, budget, null, null);
     }
 }

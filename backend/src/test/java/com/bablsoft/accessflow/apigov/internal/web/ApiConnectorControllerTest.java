@@ -79,7 +79,7 @@ class ApiConnectorControllerTest {
                 null, true, null, false, false,
                 true, 2048L, true, false,
                 15, com.bablsoft.accessflow.apigov.api.ApiConnectorHealthStatus.UNHEALTHY, Instant.now(),
-                Instant.now(), 60, 1_000, 25, 1_500L, 9_000_000L);
+                Instant.now(), 60, 1_000, 25, 1_500L, 9_000_000L, false, null, null, null);
     }
 
     @Test
@@ -131,12 +131,50 @@ class ApiConnectorControllerTest {
     }
 
     @Test
+    void responseCarriesMtlsDescriptionButNeverTheKey() {
+        var notAfter = Instant.parse("2030-01-01T00:00:00Z");
+        var base = view();
+        var mtlsView = new ApiConnectorView(base.id(), base.organizationId(), base.name(), base.protocol(),
+                base.baseUrl(), base.defaultHeaders(), base.traceHeaderMapping(), base.timeoutMs(), base.tlsVerify(),
+                ApiAuthMethod.MTLS, false, null, null, null, null, null, base.oauth2GrantType(),
+                base.oauth2ClientAuth(), false, false, false, null, true, null, false, false, true, 2048L, true,
+                false, null, base.lastProbeStatus(), null, base.createdAt(), null, null, null, null, null,
+                true, "CN=client", "ab".repeat(32), notAfter);
+        when(service.getForAdmin(connectorId, orgId)).thenReturn(mtlsView);
+
+        var response = controller.get(connectorId, auth(UserRoleType.ADMIN));
+        var json = tools.jackson.databind.json.JsonMapper.builder().build().writeValueAsString(response);
+
+        assertThat(response.mtlsConfigured()).isTrue();
+        assertThat(response.mtlsCertSubject()).isEqualTo("CN=client");
+        assertThat(response.mtlsCertFingerprintSha256()).isEqualTo("ab".repeat(32));
+        assertThat(response.mtlsCertNotAfter()).isEqualTo(notAfter);
+        assertThat(json).contains("mtlsCertSubject").doesNotContain("mtlsClientKey").doesNotContain("KeyEncrypted");
+    }
+
+    @Test
+    void createForwardsMtlsMaterialToService() {
+        when(service.create(any())).thenReturn(view());
+        var body = new CreateApiConnectorRequest("Bank", ApiProtocol.REST, "https://bank",
+                Map.of(), null, 5000, true, ApiAuthMethod.MTLS, null,
+                null, null, null, null, null, null, null, null, null, null,
+                null, true, null, false, false, true, 2048L, null, null, null, null, null, null, "CERT", "KEY");
+
+        controller.create(body, auth(UserRoleType.ADMIN), auditContext);
+
+        var captor = org.mockito.ArgumentCaptor.forClass(com.bablsoft.accessflow.apigov.api.CreateApiConnectorCommand.class);
+        verify(service).create(captor.capture());
+        assertThat(captor.getValue().mtlsClientCertPem()).isEqualTo("CERT");
+        assertThat(captor.getValue().mtlsClientKey()).isEqualTo("KEY");
+    }
+
+    @Test
     void createReturnsResponseAndAudits() {
         when(service.create(any())).thenReturn(view());
         var body = new CreateApiConnectorRequest("Stripe", ApiProtocol.REST, "https://api.stripe.com",
                 Map.of(), null, 5000, true, ApiAuthMethod.BEARER_TOKEN, Map.of("token", "x"),
                 null, null, null, null, null, null, null, null, null, null,
-                null, true, null, false, false, true, 2048L, null, null, null, null, null, null);
+                null, true, null, false, false, true, 2048L, null, null, null, null, null, null, null, null);
 
         var response = controller.create(body, auth(UserRoleType.ADMIN), auditContext);
 
@@ -149,7 +187,7 @@ class ApiConnectorControllerTest {
         when(service.update(eq(connectorId), eq(orgId), any())).thenReturn(view());
         var body = new UpdateApiConnectorRequest("Stripe",
                 null, null, null, null, null, null, null, null, null, null, null, null,
-                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
 
         controller.update(connectorId, body, auth(UserRoleType.ADMIN), auditContext);
 
@@ -309,19 +347,19 @@ class ApiConnectorControllerTest {
             var create = new CreateApiConnectorRequest("Stripe", ApiProtocol.REST, "https://api.stripe.com",
                     Map.of(), null, 5000, true, ApiAuthMethod.NONE, null,
                     null, null, null, null, null, null, null, null, null, null,
-                    null, true, null, false, false, true, 2048L, 0, null, null, null, null, null);
+                    null, true, null, false, false, true, 2048L, 0, null, null, null, null, null, null, null);
             assertThat(validator.validate(create))
                     .anyMatch(v -> v.getPropertyPath().toString().equals("healthCheckIntervalMinutes"));
 
             var update = new UpdateApiConnectorRequest(null,
                     null, null, null, null, null, null, null, null, null, null, null, null,
-                    null, null, null, null, null, null, null, null, null, null, null, null, null, null, 0, null, null, null, null, null, null);
+                    null, null, null, null, null, null, null, null, null, null, null, null, null, null, 0, null, null, null, null, null, null, null, null);
             assertThat(validator.validate(update))
                     .anyMatch(v -> v.getPropertyPath().toString().equals("healthCheckIntervalMinutes"));
 
             var valid = new UpdateApiConnectorRequest(null,
                     null, null, null, null, null, null, null, null, null, null, null, null,
-                    null, null, null, null, null, null, null, null, null, null, null, null, null, null, 1, null, null, null, null, null, null);
+                    null, null, null, null, null, null, null, null, null, null, null, null, null, null, 1, null, null, null, null, null, null, null, null);
             assertThat(validator.validate(valid)).isEmpty();
         }
     }

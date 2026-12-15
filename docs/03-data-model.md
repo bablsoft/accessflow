@@ -2717,11 +2717,13 @@ plus the outbound-OAuth2 enums (#506) `oauth2_grant_type`
 | `default_headers` | JSONB | Object merged into every outbound call. Default `{}`. |
 | `trace_header_mapping` | JSONB | Admin-renamable header keys that carry the W3C trace context (#517, AF-517). Default `{"traceparent":"traceparent","tracestate":"tracestate"}`. |
 | `timeout_ms` | INTEGER | Per-call timeout. Default 30000. |
-| `tls_verify` | BOOLEAN | Default true. |
+| `tls_verify` | BOOLEAN | Default true. Honoured by `ApiConnectorSslContextProvider` (#1017): `false` makes execution, test connection and the health probe trust any server certificate and skip hostname verification, with one `WARN` per context build. |
 | `auth_method` | `api_auth_method` | Default `NONE`. |
 | `auth_credentials_encrypted` | TEXT | AES-256-GCM ciphertext of the auth secret map (API_KEY/BEARER/BASIC/CUSTOM_HEADER). `@JsonIgnore`; never serialized. |
 | `oauth2_token_uri` / `oauth2_client_id` / `oauth2_scopes` / `oauth2_audience` / `oauth2_username` | TEXT | Outbound OAuth2 non-secret config (#506), nullable, returnable in GET. |
 | `oauth2_client_secret_encrypted` / `oauth2_refresh_token_encrypted` / `oauth2_password_encrypted` | TEXT | AES-256-GCM ciphertext of the outbound OAuth2 secrets. `@JsonIgnore`; never serialized (read views expose `oauth2_*_configured` booleans). |
+| `mtls_client_cert_pem` | TEXT | Nullable (#1017, Flyway V211). PEM client certificate — the leaf first, then any chain. Not secret, but never returned raw: the read view exposes `mtls_cert_subject`, `mtls_cert_fingerprint_sha256` and `mtls_cert_not_after`, derived at read time. |
+| `mtls_client_key_encrypted` | TEXT | Nullable (#1017, Flyway V211). AES-256-GCM ciphertext of the PEM private key (PKCS#8 RSA/EC or PKCS#1 RSA) matching the certificate. `@JsonIgnore`; never serialized (the read view exposes `mtls_configured`). Set and cleared together with `mtls_client_cert_pem`. |
 | `oauth2_grant_type` | `oauth2_grant_type` | Default `CLIENT_CREDENTIALS`. |
 | `oauth2_client_auth` | `oauth2_client_auth` | Default `CLIENT_SECRET_BASIC`. |
 | `review_plan_id` / `ai_config_id` | UUID | Bare UUIDs into core. |

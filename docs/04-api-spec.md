@@ -8955,6 +8955,21 @@ stored value unchanged. The read view returns the non-secret config plus the boo
 `oauth2_client_secret_configured`, `oauth2_refresh_token_configured`, `oauth2_password_configured` — the
 secrets themselves are never returned.
 
+**Client-certificate auth (mTLS, #1017).** When `auth_method = MTLS`, the create/update requests also
+accept (no new endpoints) `mtls_client_cert_pem` (≤65536; PEM, the leaf certificate first followed by
+any chain) and `mtls_client_key` (≤16384, **write-only**; a PEM PKCS#8 RSA or EC key, or a PKCS#1
+`RSA PRIVATE KEY`). The two are supplied together: one without the other, an unparseable certificate,
+an unsupported key (SEC1 `EC PRIVATE KEY`, encrypted PKCS#8) or a key that does not match the leaf
+certificate is `422 API_CONNECTOR_MTLS_INVALID` with a `reason`. On update, omitting both leaves the
+stored material unchanged and sending both as empty strings clears it. The read view returns
+`mtls_configured` and, when a certificate is stored, `mtls_cert_subject`,
+`mtls_cert_fingerprint_sha256` (lowercase hex over the leaf's DER) and `mtls_cert_not_after` — the key
+is never returned. An `MTLS` connector without material **fails closed**: execution marks the request
+`FAILED` and test connection reports failure; nothing is sent without the certificate. mTLS applies to
+the upstream HTTP call only (REST / SOAP / GraphQL) — not the OAuth2 token endpoint and not the gRPC
+TCP probe. `tls_verify = false` is honoured for every connector: the server certificate and hostname
+are not verified.
+
 **Connector health (#891, #894).** The connector read view also returns
 `health_check_interval_minutes` (`null` = not monitored), `last_probe_status`
 (`UNKNOWN`/`HEALTHY`/`UNHEALTHY`, `UNKNOWN` until a probe has run) and `last_probe_at`. Create and

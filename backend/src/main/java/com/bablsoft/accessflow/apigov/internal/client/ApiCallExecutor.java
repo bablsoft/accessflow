@@ -27,7 +27,9 @@ import java.util.Set;
  * {@link ApiBodyType} (raw / form-data multipart / x-www-form-urlencoded / binary) and query
  * parameters are appended to the URL. The response body is read into memory and capped at
  * {@code maxResponseBytes} (the surplus is dropped and {@code truncated} is set); the cut is backed
- * off to a complete UTF-8 boundary so a truncated body is never left with a split character.
+ * off to a complete UTF-8 boundary so a truncated body is never left with a split character. The
+ * request's {@code SSLContext} (mTLS / {@code tls_verify=false}, #1017) is applied to the per-call
+ * client; only the context is cached, never the client.
  */
 @Component
 public class ApiCallExecutor {
@@ -55,8 +57,11 @@ public class ApiCallExecutor {
         builder.method(method, body.publisher());
 
         long start = System.nanoTime();
-        try (var client = HttpClient.newBuilder()
-                .connectTimeout(Duration.ofMillis(request.timeoutMs())).build()) {
+        var clientBuilder = HttpClient.newBuilder().connectTimeout(Duration.ofMillis(request.timeoutMs()));
+        if (request.sslContext() != null) {
+            clientBuilder.sslContext(request.sslContext());
+        }
+        try (var client = clientBuilder.build()) {
             HttpResponse<byte[]> response = client.send(builder.build(), HttpResponse.BodyHandlers.ofByteArray());
             int durationMs = (int) Math.min(Integer.MAX_VALUE, (System.nanoTime() - start) / 1_000_000);
             byte[] raw = response.body() != null ? response.body() : new byte[0];

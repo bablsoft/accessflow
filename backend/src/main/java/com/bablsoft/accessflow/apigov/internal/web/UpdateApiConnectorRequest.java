@@ -64,7 +64,11 @@ public record UpdateApiConnectorRequest(
         @Min(value = 0, message = "{validation.api_connector.cost_per_call_micros.min}")
         Long costPerCallMicros,
         @Min(value = 0, message = "{validation.api_connector.monthly_budget_micros.min}")
-        Long monthlyBudgetMicros) {
+        Long monthlyBudgetMicros,
+        @Size(max = 65536, message = "{validation.api_connector.mtls_client_cert_pem.size}")
+        String mtlsClientCertPem,
+        @Size(max = 16384, message = "{validation.api_connector.mtls_client_key.size}")
+        String mtlsClientKey) {
 
     UpdateApiConnectorCommand toCommand() {
         return new UpdateApiConnectorCommand(name, baseUrl, defaultHeaders, traceHeaderMapping, timeoutMs,
@@ -73,6 +77,7 @@ public record UpdateApiConnectorRequest(
                 oauth2GrantType, oauth2ClientAuth, reviewPlanId, clearReviewPlan, aiAnalysisEnabled,
                 aiConfigId, textToApiEnabled, requireReviewReads, requireReviewWrites, maxResponseBytes,
                 active, healthCheckIntervalMinutes, clearHealthCheck,
-                callsPerMinute, callsPerDay, perUserSharePercent, costPerCallMicros, monthlyBudgetMicros);
+                callsPerMinute, callsPerDay, perUserSharePercent, costPerCallMicros, monthlyBudgetMicros,
+                mtlsClientCertPem, mtlsClientKey);
     }
 }

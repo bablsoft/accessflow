@@ -10,7 +10,9 @@ import java.util.UUID;
  * {@code client-key}); the implementation serializes and AES-256-GCM encrypts it. Never persisted in
  * the clear, never echoed back. {@code healthCheckIntervalMinutes} opts the connector into the
  * scheduled health probe (#894); null leaves it unmonitored. The rate-limit and budget fields
- * (#971) store no limit when null or {@code <= 0}.
+ * (#971) store no limit when null or {@code <= 0}. {@code mtlsClientCertPem} / {@code mtlsClientKey}
+ * (#1017) are the PEM client certificate (leaf then chain) and private key for {@code MTLS}; both or
+ * neither, the key is encrypted and never echoed back.
  */
 public record CreateApiConnectorCommand(
         UUID organizationId,
@@ -45,5 +47,7 @@ public record CreateApiConnectorCommand(
         Integer callsPerDay,
         Integer perUserSharePercent,
         Long costPerCallMicros,
-        Long monthlyBudgetMicros) {
+        Long monthlyBudgetMicros,
+        String mtlsClientCertPem,
+        String mtlsClientKey) {
 }

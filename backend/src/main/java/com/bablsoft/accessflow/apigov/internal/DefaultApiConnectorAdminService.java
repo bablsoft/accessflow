@@ -14,12 +14,16 @@ import com.bablsoft.accessflow.apigov.api.CreateApiConnectorCommand;
 import com.bablsoft.accessflow.apigov.api.DuplicateApiConnectorNameException;
 import com.bablsoft.accessflow.apigov.api.GrantApiConnectorGroupPermissionCommand;
 import com.bablsoft.accessflow.apigov.api.GrantApiConnectorPermissionCommand;
+import com.bablsoft.accessflow.apigov.api.IllegalApiConnectorMtlsMaterialException;
 import com.bablsoft.accessflow.apigov.api.Oauth2ClientAuth;
 import com.bablsoft.accessflow.apigov.api.Oauth2GrantType;
 import com.bablsoft.accessflow.apigov.api.UpdateApiConnectorCommand;
 import com.bablsoft.accessflow.apigov.api.UpdateApiConnectorGroupPermissionCommand;
 import com.bablsoft.accessflow.apigov.api.UpdateApiConnectorPermissionCommand;
 import com.bablsoft.accessflow.apigov.internal.client.ApiConnectorProber;
+import com.bablsoft.accessflow.apigov.internal.client.ApiConnectorSslContextProvider;
+import com.bablsoft.accessflow.apigov.internal.client.ApiConnectorTlsMaterialException;
+import com.bablsoft.accessflow.apigov.internal.client.PemMaterial;
 import com.bablsoft.accessflow.apigov.internal.persistence.entity.ApiConnectorEntity;
 import com.bablsoft.accessflow.apigov.internal.persistence.entity.ApiConnectorGroupPermissionEntity;
 import com.bablsoft.accessflow.apigov.internal.persistence.entity.ApiConnectorUserPermissionEntity;
@@ -69,6 +73,7 @@ public class DefaultApiConnectorAdminService implements ApiConnectorAdminService
     private final UserQueryService userQueryService;
     private final ReviewPlanLookupService reviewPlanLookupService;
     private final ApiConnectorProber prober;
+    private final ApiConnectorSslContextProvider sslContextProvider;
     private final ConnectorOAuth2TokenService oauth2TokenService;
     private final MessageSource messageSource;
     private final ObjectMapper objectMapper;
@@ -134,6 +139,9 @@ public class DefaultApiConnectorAdminService implements ApiConnectorAdminService
         entity.setTlsVerify(command.tlsVerify() == null || command.tlsVerify());
         entity.setAuthMethod(command.authMethod() != null ? command.authMethod() : ApiAuthMethod.NONE);
         entity.setAuthCredentialsEncrypted(encryptCredentials(command.authMethod(), command.credentials()));
+        if (command.mtlsClientCertPem() != null || command.mtlsClientKey() != null) {
+            applyMtlsMaterial(entity, command.mtlsClientCertPem(), command.mtlsClientKey());
+        }
         entity.setOauth2TokenUri(command.oauth2TokenUri());
         entity.setOauth2ClientId(command.oauth2ClientId());
         entity.setOauth2ClientSecretEncrypted(encryptSecret(command.oauth2ClientSecret()));
@@ -194,6 +202,9 @@ public class DefaultApiConnectorAdminService implements ApiConnectorAdminService
         }
         if (command.credentials() != null) {
             entity.setAuthCredentialsEncrypted(encryptCredentials(entity.getAuthMethod(), command.credentials()));
+        }
+        if (command.mtlsClientCertPem() != null || command.mtlsClientKey() != null) {
+            applyMtlsMaterial(entity, command.mtlsClientCertPem(), command.mtlsClientKey());
         }
         if (command.oauth2TokenUri() != null) {
             entity.setOauth2TokenUri(command.oauth2TokenUri());
@@ -282,8 +293,9 @@ public class DefaultApiConnectorAdminService implements ApiConnectorAdminService
             saved.setLastProbeAt(null);
             saved.setConsecutiveProbeFailures(0);
         }
-        // Any cached token may now be stale (token endpoint / creds / grant changed) — drop it.
+        // Any cached token / TLS context may now be stale (endpoint, creds, certificate changed) — drop it.
         oauth2TokenService.evict(saved.getId());
+        sslContextProvider.evict(saved.getId());
         return toView(saved);
     }
 
@@ -293,12 +305,14 @@ public class DefaultApiConnectorAdminService implements ApiConnectorAdminService
         var entity = require(id, organizationId);
         connectorRepository.delete(entity);
         oauth2TokenService.evict(id);
+        sslContextProvider.evict(id);
     }
 
     /**
      * Ad-hoc admin probe. Unlike the scheduled probe (#894) it also exercises the OAuth2 token fetch,
      * and it never writes health history or touches the failure streak — a manual success must not
-     * mask a real outage.
+     * mask a real outage. An {@code MTLS} connector without usable client material fails here rather
+     * than probing without its certificate (#1017).
      */
     @Override
     @Transactional(readOnly = true)
@@ -313,7 +327,13 @@ public class DefaultApiConnectorAdminService implements ApiConnectorAdminService
                         LocaleContextHolder.getLocale()));
             }
         }
-        return prober.probe(entity.getProtocol(), entity.getBaseUrl(), entity.getTimeoutMs());
+        try {
+            return prober.probe(entity.getProtocol(), entity.getBaseUrl(), entity.getTimeoutMs(),
+                    sslContextProvider.forConnector(entity));
+        } catch (ApiConnectorTlsMaterialException ex) {
+            return new ApiConnectionTestResult(false, messageSource.getMessage(
+                    "apigov.test.mtls_failed", null, LocaleContextHolder.getLocale()));
+        }
     }
 
     @Override
@@ -468,6 +488,7 @@ public class DefaultApiConnectorAdminService implements ApiConnectorAdminService
         boolean hasCredentials = e.getAuthMethod() != ApiAuthMethod.NONE
                 && e.getAuthCredentialsEncrypted() != null && !e.getAuthCredentialsEncrypted().isBlank();
         boolean schemaPresent = schemaRepository.findFirstByConnectorIdOrderByCreatedAtDesc(e.getId()).isPresent();
+        var certificate = describeCertificate(e.getMtlsClientCertPem());
         return new ApiConnectorView(
                 e.getId(), e.getOrganizationId(), e.getName(), e.getProtocol(), e.getBaseUrl(),
                 readJson(e.getDefaultHeaders()), readJson(e.getTraceHeaderMapping()),
@@ -480,7 +501,44 @@ public class DefaultApiConnectorAdminService implements ApiConnectorAdminService
                 e.getMaxResponseBytes(), e.isActive(), schemaPresent, e.getHealthCheckIntervalMinutes(),
                 e.getLastProbeStatus(), e.getLastProbeAt(), e.getCreatedAt(), e.getCallsPerMinute(),
                 e.getCallsPerDay(), e.getPerUserSharePercent(), e.getCostPerCallMicros(),
-                e.getMonthlyBudgetMicros());
+                e.getMonthlyBudgetMicros(),
+                configured(e.getMtlsClientCertPem()) && configured(e.getMtlsClientKeyEncrypted()),
+                certificate == null ? null : certificate.subject(),
+                certificate == null ? null : certificate.fingerprintSha256(),
+                certificate == null ? null : certificate.notAfter());
+    }
+
+    /**
+     * Sets or clears the mTLS pair (#1017). Both blank clears; otherwise both are required and must
+     * parse and match, so a bad certificate is a 422 now rather than a failed call later. The key is
+     * stored encrypted; the certificate PEM is stored as given.
+     */
+    private void applyMtlsMaterial(ApiConnectorEntity entity, String certPem, String keyPem) {
+        boolean certBlank = certPem == null || certPem.isBlank();
+        boolean keyBlank = keyPem == null || keyPem.isBlank();
+        if (certBlank && keyBlank) {
+            entity.setMtlsClientCertPem(null);
+            entity.setMtlsClientKeyEncrypted(null);
+            return;
+        }
+        if (certBlank || keyBlank) {
+            throw new IllegalApiConnectorMtlsMaterialException(PemMaterial.INCOMPLETE_PAIR);
+        }
+        PemMaterial.parse(certPem, keyPem);
+        entity.setMtlsClientCertPem(certPem.trim());
+        entity.setMtlsClientKeyEncrypted(encryptionService.encrypt(keyPem.trim()));
+    }
+
+    /** A stored certificate that no longer parses leaves the description empty; reads never fail. */
+    private static PemMaterial.Description describeCertificate(String certPem) {
+        if (certPem == null || certPem.isBlank()) {
+            return null;
+        }
+        try {
+            return PemMaterial.describe(certPem);
+        } catch (IllegalApiConnectorMtlsMaterialException ex) {
+            return null;
+        }
     }
 
     /** A limit of {@code 0} or less (or none) is stored as NULL = unlimited (#971). */

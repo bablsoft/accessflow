@@ -67,7 +67,7 @@
       "inLanguage": "en",
       "articleSection": "Configuration",
       "datePublished": "2026-08-03",
-      "dateModified": "2026-12-03",
+      "dateModified": "2026-12-15",
       "url": "https://accessflow.io/docs/configuration/connectors/",
       "mainEntityOfPage": "https://accessflow.io/docs/configuration/connectors/",
       "image": "https://accessflow.io/og-image.png",
@@ -272,7 +272,7 @@
           </nav>
           <span class="eyebrow">Documentation</span>
           <h1>Connectors.</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-12-03">3 December 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-12-15">15 December 2026</time></p>
         </header>
 
 <section class="docs-section">
@@ -392,12 +392,12 @@
           <p>
             <strong>Configure it (admin).</strong> Create a connector with a base URL, protocol, and an
             auth method — <em>None</em>, <em>API key</em>, <em>Bearer token</em>, <em>Basic</em>,
-            <em>OAuth2 client-credentials</em>, or <em>Custom header</em>. Secrets are
-            AES-256-GCM encrypted at rest and never returned. Two caveats worth knowing before you
-            pick one: <em>mTLS</em> is offered in the form but is not yet wired at execution time —
-            the call goes out without a client certificate — and only <em>OAuth2
+            <em>OAuth2 client-credentials</em>, <em>Custom header</em>, or <em>mTLS</em> (a client
+            certificate and private key). Secrets are AES-256-GCM encrypted at rest and never
+            returned. One caveat worth knowing before you pick one: only <em>OAuth2
             client-credentials</em> has secret fields in the settings screen today, so the other
-            secret-bearing methods take their credential through the connector REST API. For <em>OAuth2 client-credentials</em>,
+            secret-bearing methods, mTLS included, take their credential through the connector REST
+            API. For <em>OAuth2 client-credentials</em>,
             AccessFlow fetches, caches, and refreshes the upstream access token itself — configure the
             token endpoint, client ID/secret, scopes, audience, grant type (client-credentials,
             refresh-token, or resource-owner password), and client-auth method (Basic header or POST

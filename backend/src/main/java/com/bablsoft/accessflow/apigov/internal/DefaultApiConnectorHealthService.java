@@ -1,5 +1,6 @@
 package com.bablsoft.accessflow.apigov.internal;
 
+import com.bablsoft.accessflow.apigov.api.ApiConnectionTestResult;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorHealthCheckView;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorHealthService;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorHealthStatus;
@@ -7,6 +8,8 @@ import com.bablsoft.accessflow.apigov.api.ApiConnectorHealthView;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorNotFoundException;
 import com.bablsoft.accessflow.apigov.events.ApiConnectorUnhealthyEvent;
 import com.bablsoft.accessflow.apigov.internal.client.ApiConnectorProber;
+import com.bablsoft.accessflow.apigov.internal.client.ApiConnectorSslContextProvider;
+import com.bablsoft.accessflow.apigov.internal.client.ApiConnectorTlsMaterialException;
 import com.bablsoft.accessflow.apigov.internal.config.ApigovRequestProperties;
 import com.bablsoft.accessflow.apigov.internal.persistence.entity.ApiConnectorEntity;
 import com.bablsoft.accessflow.apigov.internal.persistence.entity.ApiConnectorHealthCheckEntity;
@@ -18,6 +21,8 @@ import com.bablsoft.accessflow.audit.api.AuditLogService;
 import com.bablsoft.accessflow.audit.api.AuditResourceType;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.context.MessageSource;
+import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
@@ -49,13 +54,17 @@ public class DefaultApiConnectorHealthService implements ApiConnectorHealthServi
     private final ApigovRequestProperties properties;
     private final Clock clock;
     private final TransactionTemplate transactionTemplate;
+    private final ApiConnectorSslContextProvider sslContextProvider;
+    private final MessageSource messageSource;
 
     public DefaultApiConnectorHealthService(ApiConnectorRepository connectorRepository,
                                             ApiConnectorHealthCheckRepository healthCheckRepository,
                                             ApiConnectorProber prober, AuditLogService auditLogService,
                                             ApplicationEventPublisher eventPublisher,
                                             ApigovRequestProperties properties, Clock clock,
-                                            PlatformTransactionManager transactionManager) {
+                                            PlatformTransactionManager transactionManager,
+                                            ApiConnectorSslContextProvider sslContextProvider,
+                                            MessageSource messageSource) {
         this.connectorRepository = connectorRepository;
         this.healthCheckRepository = healthCheckRepository;
         this.prober = prober;
@@ -64,6 +73,8 @@ public class DefaultApiConnectorHealthService implements ApiConnectorHealthServi
         this.properties = properties;
         this.clock = clock;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
+        this.sslContextProvider = sslContextProvider;
+        this.messageSource = messageSource;
     }
 
     /**
@@ -81,12 +92,23 @@ public class DefaultApiConnectorHealthService implements ApiConnectorHealthServi
             return;
         }
         var started = clock.instant();
-        var result = prober.probe(connector.getProtocol(), connector.getBaseUrl(), connector.getTimeoutMs());
+        var result = probeOutbound(connector);
         var checkedAt = clock.instant();
         var message = truncate(result.message());
         var duration = Duration.between(started, checkedAt);
         transactionTemplate.executeWithoutResult(status ->
                 recordOutcome(connectorId, result.success(), message, checkedAt, duration));
+    }
+
+    /** Presents the connector's TLS context; an mTLS connector without material is a failed probe. */
+    private ApiConnectionTestResult probeOutbound(ApiConnectorEntity connector) {
+        try {
+            return prober.probe(connector.getProtocol(), connector.getBaseUrl(), connector.getTimeoutMs(),
+                    sslContextProvider.forConnector(connector));
+        } catch (ApiConnectorTlsMaterialException ex) {
+            return new ApiConnectionTestResult(false, messageSource.getMessage("apigov.test.mtls_failed", null,
+                    LocaleContextHolder.getLocale()));
+        }
     }
 
     private void recordOutcome(UUID connectorId, boolean success, String message, Instant checkedAt,

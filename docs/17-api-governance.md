@@ -71,6 +71,17 @@ auth secret is supplied as a `credentials` map, serialized and **AES-256-GCM enc
 `core.api.CredentialEncryptionService`, stored in `auth_credentials_encrypted`, `@JsonIgnore`, and
 **never returned** — read views expose only `auth_method` + a `has_credentials` flag.
 
+`MTLS` connectors (#1017) carry a PEM client certificate (leaf then chain) and a PEM private key
+(PKCS#8 RSA/EC or PKCS#1 RSA) in two dedicated columns — the certificate as given, the key
+AES-256-GCM encrypted and never returned. The read view exposes `mtls_configured`,
+`mtls_cert_subject`, `mtls_cert_fingerprint_sha256` and `mtls_cert_not_after`.
+`ApiConnectorSslContextProvider` builds one `SSLContext` per connector, cached per JVM and validated
+by a SHA-256 over the certificate, the stored key and `tls_verify` (bounded by
+`ACCESSFLOW_APIGOV_MTLS_CONTEXT_TTL`), and both the executor and the prober (test connection and the
+scheduled health probe) present it. An `MTLS` connector without material fails closed. The OAuth2
+token endpoint and the gRPC TCP probe stay certificate-less. `tls_verify = false` is now honoured for
+every connector.
+
 Governance config per connector: `review_plan_id`, `ai_analysis_enabled` + `ai_config_id`,
 `text_to_api_enabled`, `require_review_reads` / `require_review_writes` (map safe vs mutating methods
 to review), and `max_response_bytes` (per-connector response-size cap, default 10 MiB; the effective

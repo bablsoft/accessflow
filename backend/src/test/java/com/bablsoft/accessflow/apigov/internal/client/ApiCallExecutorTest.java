@@ -28,7 +28,32 @@ class ApiCallExecutorTest {
                                           ApiBodyType bodyType, String body, String contentType,
                                           List<ApiFormField> formFields, long maxBytes) {
         return new ApiCallRequest(protocol, baseUrl, verb, path, headers, query, bodyType, body,
-                contentType, formFields, null, 2000, maxBytes, null);
+                contentType, formFields, null, 2000, maxBytes, null, null);
+    }
+
+    @Test
+    void presentsClientCertificateFromSslContext() throws Exception {
+        var ca = TestCertificates.ca("executor-ca");
+        var client = TestCertificates.leaf("executor-client", TestCertificates.rsa(), ca, null);
+        var server = TestCertificates.mtlsServer(ca);
+        try {
+            var base = TestCertificates.localhostUrl(server);
+            var withCert = new ApiCallRequest(ApiProtocol.REST, base, "GET", "/", Map.of(), Map.of(),
+                    ApiBodyType.NONE, null, null, List.of(), null, 5000, 1_000_000, null,
+                    TestCertificates.clientContext(client, ca));
+
+            var result = executor.execute(withCert);
+
+            assertThat(result.statusCode()).isEqualTo(200);
+            assertThat(result.body()).isEqualTo("CN=executor-client");
+
+            var withoutCert = new ApiCallRequest(ApiProtocol.REST, base, "GET", "/", Map.of(), Map.of(),
+                    ApiBodyType.NONE, null, null, List.of(), null, 5000, 1_000_000, null,
+                    TestCertificates.trustOnlyContext(ca));
+            assertThatThrownBy(() -> executor.execute(withoutCert)).isInstanceOf(ApiExecutionException.class);
+        } finally {
+            server.stop(0);
+        }
     }
 
     @Test

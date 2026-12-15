@@ -27,6 +27,8 @@ import com.bablsoft.accessflow.apigov.internal.persistence.repo.ApiRequestReposi
 import com.bablsoft.accessflow.audit.api.AuditAction;
 import com.bablsoft.accessflow.audit.api.AuditEntry;
 import com.bablsoft.accessflow.audit.api.AuditLogService;
+import com.bablsoft.accessflow.apigov.internal.client.ApiConnectorSslContextProvider;
+import com.bablsoft.accessflow.apigov.internal.client.ApiConnectorTlsMaterialException;
 import com.bablsoft.accessflow.audit.api.AuditResourceType;
 import com.bablsoft.accessflow.core.api.CredentialEncryptionService;
 import com.bablsoft.accessflow.core.api.QueryStatus;
@@ -35,11 +37,14 @@ import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.context.MessageSource;
+import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
+import javax.net.ssl.SSLContext;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -87,6 +92,8 @@ public class ApiExecutionService implements ApiInlineExecutionService {
     private final AuditLogService auditLogService;
     private final Clock clock;
     private final ApiConnectorUsageService usageService;
+    private final ApiConnectorSslContextProvider sslContextProvider;
+    private final MessageSource messageSource;
 
     /** What started an execution — selects who writes the outcome audit row and its trigger. */
     public enum ExecutionTrigger {
@@ -338,12 +345,13 @@ public class ApiExecutionService implements ApiInlineExecutionService {
     private ApiCallResult executeCall(ApiConnectorEntity connector, ApiRequestEntity request,
                                       Map<String, String> headers) {
         var responseCap = Math.min(connector.getMaxResponseBytes(), requestProperties.maxResponseBytes());
+        var sslContext = sslContext(connector);
         var raw = new ApiCallRequest(connector.getProtocol(), connector.getBaseUrl(),
                 request.getVerb(), request.getRequestPath(), headers, readMap(request.getQueryParams()),
                 request.getBodyType() == null ? ApiBodyType.RAW : request.getBodyType(),
                 request.getRequestBody(), request.getRequestContentType(), readFormFields(request.getFormFields()),
                 request.getBinaryFilename(), connector.getTimeoutMs(), responseCap,
-                request.getOperationId());
+                request.getOperationId(), sslContext);
 
         // AF-613. Variables resolve here rather than earlier because `headers` is already final at
         // this point — connector defaults, per-request headers, trace headers and the auth header the
@@ -366,6 +374,20 @@ public class ApiExecutionService implements ApiInlineExecutionService {
             // every resolved value before it can escape — the resolver cannot tell a harmless
             // signature from a CONSTANT holding a shared secret, so all of them are redacted.
             throw new ApiExecutionException(redact(ex.getMessage(), resolved));
+        }
+    }
+
+    /**
+     * Fails closed (#1017): an {@code MTLS} connector without usable client material never reaches the
+     * upstream — the call fails rather than going out without the certificate.
+     */
+    private SSLContext sslContext(ApiConnectorEntity connector) {
+        try {
+            return sslContextProvider.forConnector(connector);
+        } catch (ApiConnectorTlsMaterialException ex) {
+            log.warn("API connector {} TLS context unavailable: {}", connector.getId(), ex.getMessage());
+            throw new ApiExecutionException(messageSource.getMessage("apigov.execution.mtls_material_missing",
+                    null, LocaleContextHolder.getLocale()));
         }
     }
 
