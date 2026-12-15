@@ -831,6 +831,18 @@ describe('NotificationBell', () => {
       'API connector Stripe reached its monthly budget (12.5 / 10)',
       '/api-connectors/c-1/settings',
     ],
+    [
+      'API_CONNECTOR_SECRET_STALE' as const,
+      { datasource: 'Stripe', connector_id: 'c-1', detail: '2026-01-02' },
+      'API connector Stripe has credentials that are due for rotation (last rotated 2026-01-02)',
+      '/api-connectors/c-1/settings',
+    ],
+    [
+      'API_CONNECTOR_SECRET_STALE' as const,
+      { datasource: 'Stripe', connector_id: 'c-1' },
+      'API connector Stripe has credentials that are due for rotation (last rotated —)',
+      '/api-connectors/c-1/settings',
+    ],
   ])(
     'renders %s with a label and opens the connector settings (#895)',
     async (eventType, payload, expected, expectedRoute) => {

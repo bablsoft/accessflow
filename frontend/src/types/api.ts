@@ -2906,7 +2906,8 @@ export type UserNotificationEventType =
   | 'API_CONNECTOR_OAUTH2_TOKEN_FAILED'
   | 'API_CONNECTOR_DRIFT'
   | 'API_CONNECTOR_UNHEALTHY'
-  | 'API_CONNECTOR_BUDGET_EXCEEDED';
+  | 'API_CONNECTOR_BUDGET_EXCEEDED'
+  | 'API_CONNECTOR_SECRET_STALE';
 
 export interface UserNotificationPayload {
   query_id?: string;
@@ -3910,6 +3911,14 @@ export interface ApiConnector {
   per_user_share_percent?: number | null;
   cost_per_call_micros?: number | null;
   monthly_budget_micros?: number | null;
+  /** mTLS client material (#1017) — only the certificate summary is ever returned. */
+  mtls_configured: boolean;
+  mtls_cert_subject?: string | null;
+  mtls_cert_fingerprint_sha256?: string | null;
+  mtls_cert_not_after?: string | null;
+  /** Credential age (#1019): when the stored secrets last changed, and whether they are past the max age. */
+  credentials_rotated_at?: string | null;
+  credentials_stale: boolean;
   created_at: string;
 }
 
@@ -3956,6 +3965,19 @@ export interface CreateApiConnectorInput {
   per_user_share_percent?: number;
   cost_per_call_micros?: number;
   monthly_budget_micros?: number;
+  /** PEM certificate + key (or a secret reference) for MTLS; send both or neither — blank clears. */
+  mtls_client_cert_pem?: string;
+  mtls_client_key?: string;
+}
+
+/** POST /api-connectors/{id}/rotate-credentials (#1019) — secret fields only; omitted = unchanged. */
+export interface RotateApiConnectorCredentialsInput {
+  credentials?: Record<string, string>;
+  oauth2_client_secret?: string;
+  oauth2_refresh_token?: string;
+  oauth2_password?: string;
+  mtls_client_cert_pem?: string;
+  mtls_client_key?: string;
 }
 
 /** GET /api-connectors/{id}/usage (#973) — one UTC day of connector usage. */

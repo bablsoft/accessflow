@@ -3157,7 +3157,8 @@
       "API_CONNECTOR_DRIFT_one": "{{count}} schema drift finding on API connector {{connector}}",
       "API_CONNECTOR_DRIFT_other": "{{count}} schema drift findings on API connector {{connector}}",
       "API_CONNECTOR_UNHEALTHY": "API connector {{connector}} is unhealthy",
-      "API_CONNECTOR_BUDGET_EXCEEDED": "API connector {{connector}} reached its monthly budget ({{detail}})"
+      "API_CONNECTOR_BUDGET_EXCEEDED": "API connector {{connector}} reached its monthly budget ({{detail}})",
+      "API_CONNECTOR_SECRET_STALE": "API connector {{connector}} has credentials that are due for rotation (last rotated {{date}})"
     }
   },
   "profile": {
@@ -4915,7 +4916,44 @@
       "reviewPlanLoading": "Loading plans…",
       "reviewPlanHint": "Without a plan, requests routed to review need a single approval",
       "health": "Health",
-      "limits": "Limits"
+      "limits": "Limits",
+      "credentialFields": {
+        "sectionTitle": "Credentials",
+        "headerName": "Header name",
+        "headerNameDefault": "Default: {{value}}",
+        "apiKey": "API key",
+        "token": "Bearer token",
+        "username": "Username",
+        "password": "Password",
+        "headerValue": "Header value",
+        "required": "Enter a value.",
+        "secretRequired": "Enter the secret too — it is saved together with the header name or username.",
+        "mtlsSummary": "Client certificate",
+        "mtlsSubject": "Subject",
+        "mtlsFingerprint": "SHA-256 fingerprint",
+        "mtlsNotAfter": "Expires",
+        "mtlsExpired": "Expired",
+        "mtlsExpiringSoon": "Expires soon",
+        "mtlsCert": "Client certificate (PEM)",
+        "mtlsKey": "Private key (PEM)",
+        "mtlsKeyHint": "An unencrypted PKCS#8 or RSA key, or a secret reference. Provide the certificate and key together.",
+        "mtlsPairRequired": "Provide both the certificate and the key, or neither.",
+        "mtlsCertInvalid": "Paste a PEM certificate (it starts with -----BEGIN).",
+        "mtlsKeyInvalid": "Paste a PEM private key or a secret reference.",
+        "lastRotated": "Last rotated: {{date}}",
+        "neverRotated": "never",
+        "rotate": "Rotate credentials",
+        "rotateTitle": "Rotate credentials",
+        "rotateIntro": "The new values replace the stored secrets immediately and reset the credential age.",
+        "rotateSubmit": "Rotate",
+        "rotateEmpty": "Enter at least one new secret.",
+        "rotated": "Credentials rotated",
+        "stale": "Stale",
+        "staleTooltip": "Credentials last rotated {{date}} ({{days}} days ago). Rotate them on the connector settings page.",
+        "staleTooltipUnknown": "These credentials are older than the configured maximum age.",
+        "plainRequired": "Re-enter this too: the credential is replaced as a whole.",
+        "mtlsCertPlaceholder": "-----BEGIN CERTIFICATE-----"
+      }
     },
     "settings": {
       "title": "Connector settings",

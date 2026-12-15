@@ -3157,7 +3157,8 @@
       "API_CONNECTOR_DRIFT_one": "{{count}} constat de dérive de schéma sur le connecteur API {{connector}}",
       "API_CONNECTOR_DRIFT_other": "{{count}} constats de dérive de schéma sur le connecteur API {{connector}}",
       "API_CONNECTOR_UNHEALTHY": "Le connecteur API {{connector}} est défaillant",
-      "API_CONNECTOR_BUDGET_EXCEEDED": "Le connecteur API {{connector}} a atteint son budget mensuel ({{detail}})"
+      "API_CONNECTOR_BUDGET_EXCEEDED": "Le connecteur API {{connector}} a atteint son budget mensuel ({{detail}})",
+      "API_CONNECTOR_SECRET_STALE": "Les identifiants du connecteur API {{connector}} doivent être renouvelés (dernière rotation le {{date}})"
     }
   },
   "profile": {
@@ -4915,7 +4916,44 @@
       "reviewPlanLoading": "Chargement des plans…",
       "reviewPlanHint": "Sans plan, les demandes envoyées en revue nécessitent une seule approbation",
       "health": "Santé",
-      "limits": "Limites"
+      "limits": "Limites",
+      "credentialFields": {
+        "sectionTitle": "Identifiants",
+        "headerName": "Nom de l'en-tête",
+        "headerNameDefault": "Par défaut : {{value}}",
+        "apiKey": "Clé d'API",
+        "token": "Jeton Bearer",
+        "username": "Nom d'utilisateur",
+        "password": "Mot de passe",
+        "headerValue": "Valeur de l'en-tête",
+        "required": "Saisissez une valeur.",
+        "secretRequired": "Saisissez aussi le secret — il est enregistré avec le nom de l'en-tête ou le nom d'utilisateur.",
+        "mtlsSummary": "Certificat client",
+        "mtlsSubject": "Sujet",
+        "mtlsFingerprint": "Empreinte SHA-256",
+        "mtlsNotAfter": "Expire le",
+        "mtlsExpired": "Expiré",
+        "mtlsExpiringSoon": "Expire bientôt",
+        "mtlsCert": "Certificat client (PEM)",
+        "mtlsKey": "Clé privée (PEM)",
+        "mtlsKeyHint": "Une clé PKCS#8 ou RSA non chiffrée, ou une référence de secret. Fournissez le certificat et la clé ensemble.",
+        "mtlsPairRequired": "Fournissez le certificat et la clé, ou aucun des deux.",
+        "mtlsCertInvalid": "Collez un certificat PEM (il commence par -----BEGIN).",
+        "mtlsKeyInvalid": "Collez une clé privée PEM ou une référence de secret.",
+        "lastRotated": "Dernière rotation : {{date}}",
+        "neverRotated": "jamais",
+        "rotate": "Renouveler les identifiants",
+        "rotateTitle": "Renouveler les identifiants",
+        "rotateIntro": "Les nouvelles valeurs remplacent immédiatement les secrets enregistrés et réinitialisent leur âge.",
+        "rotateSubmit": "Renouveler",
+        "rotateEmpty": "Saisissez au moins un nouveau secret.",
+        "rotated": "Identifiants renouvelés",
+        "stale": "Périmés",
+        "staleTooltip": "Dernière rotation des identifiants le {{date}} (il y a {{days}} jours). Renouvelez-les sur la page de paramètres du connecteur.",
+        "staleTooltipUnknown": "Ces identifiants dépassent l'âge maximal configuré.",
+        "plainRequired": "Saisissez-le aussi : l'identifiant est remplacé dans son ensemble.",
+        "mtlsCertPlaceholder": "-----BEGIN CERTIFICATE-----"
+      }
     },
     "settings": {
       "title": "Connector settings",

@@ -3157,7 +3157,8 @@
       "API_CONNECTOR_DRIFT_one": "{{count}} սխեմայի շեղում {{connector}} API միակցիչում",
       "API_CONNECTOR_DRIFT_other": "{{count}} սխեմայի շեղում {{connector}} API միակցիչում",
       "API_CONNECTOR_UNHEALTHY": "{{connector}} API միակցիչն անսարք է",
-      "API_CONNECTOR_BUDGET_EXCEEDED": "{{connector}} API միակցիչը հասել է ամսական բյուջեին ({{detail}})"
+      "API_CONNECTOR_BUDGET_EXCEEDED": "{{connector}} API միակցիչը հասել է ամսական բյուջեին ({{detail}})",
+      "API_CONNECTOR_SECRET_STALE": "{{connector}} API միակցիչի մուտքի տվյալները պետք է ռոտացնել (վերջին ռոտացիա՝ {{date}})"
     }
   },
   "profile": {
@@ -4915,7 +4916,44 @@
       "reviewPlanLoading": "Բեռնվում են պլանները…",
       "reviewPlanHint": "Առանց պլանի՝ վերանայման ուղարկված հարցումները պահանջում են մեկ հաստատում",
       "health": "Վիճակ",
-      "limits": "Սահմանաչափեր"
+      "limits": "Սահմանաչափեր",
+      "credentialFields": {
+        "sectionTitle": "Մուտքի տվյալներ",
+        "headerName": "Վերնագրի անուն",
+        "headerNameDefault": "Լռելյայն՝ {{value}}",
+        "apiKey": "API բանալի",
+        "token": "Bearer տոկեն",
+        "username": "Օգտանուն",
+        "password": "Գաղտնաբառ",
+        "headerValue": "Վերնագրի արժեք",
+        "required": "Մուտքագրեք արժեք։",
+        "secretRequired": "Մուտքագրեք նաև գաղտնիքը․ այն պահվում է վերնագրի անվան կամ օգտանվան հետ միասին։",
+        "mtlsSummary": "Հաճախորդի վկայագիր",
+        "mtlsSubject": "Սուբյեկտ",
+        "mtlsFingerprint": "SHA-256 մատնահետք",
+        "mtlsNotAfter": "Ժամկետը լրանում է",
+        "mtlsExpired": "Ժամկետն անցել է",
+        "mtlsExpiringSoon": "Ժամկետը շուտով լրանում է",
+        "mtlsCert": "Հաճախորդի վկայագիր (PEM)",
+        "mtlsKey": "Փակ բանալի (PEM)",
+        "mtlsKeyHint": "Չգաղտնագրված PKCS#8 կամ RSA բանալի, կամ գաղտնիքի հղում։ Նշեք վկայագիրն ու բանալին միասին։",
+        "mtlsPairRequired": "Նշեք և՛ վկայագիրը, և՛ բանալին, կամ ոչ մեկը։",
+        "mtlsCertInvalid": "Տեղադրեք PEM վկայագիր (սկսվում է -----BEGIN-ով)։",
+        "mtlsKeyInvalid": "Տեղադրեք PEM փակ բանալի կամ գաղտնիքի հղում։",
+        "lastRotated": "Վերջին ռոտացիա՝ {{date}}",
+        "neverRotated": "երբեք",
+        "rotate": "Ռոտացնել մուտքի տվյալները",
+        "rotateTitle": "Մուտքի տվյալների ռոտացիա",
+        "rotateIntro": "Նոր արժեքներն անմիջապես փոխարինում են պահված գաղտնիքները և զրոյացնում դրանց տարիքը։",
+        "rotateSubmit": "Ռոտացնել",
+        "rotateEmpty": "Մուտքագրեք առնվազն մեկ նոր գաղտնիք։",
+        "rotated": "Մուտքի տվյալները ռոտացված են",
+        "stale": "Հնացած",
+        "staleTooltip": "Մուտքի տվյալների վերջին ռոտացիան՝ {{date}} ({{days}} օր առաջ)։ Ռոտացրեք դրանք միակցիչի կարգավորումների էջում։",
+        "staleTooltipUnknown": "Այս մուտքի տվյալները գերազանցում են սահմանված առավելագույն տարիքը։",
+        "plainRequired": "Մուտքագրեք նաև սա․ մուտքի տվյալները փոխարինվում են ամբողջությամբ։",
+        "mtlsCertPlaceholder": "-----BEGIN CERTIFICATE-----"
+      }
     },
     "settings": {
       "title": "Connector settings",

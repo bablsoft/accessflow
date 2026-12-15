@@ -352,6 +352,12 @@ function renderMessage(
         connector: datasource,
         detail: payload.detail ?? '—',
       });
+    // #1019 — `detail` is the UTC date the connector's secrets were last rotated.
+    case 'API_CONNECTOR_SECRET_STALE':
+      return t('notifications.events.API_CONNECTOR_SECRET_STALE', {
+        connector: datasource,
+        date: payload.detail ?? '—',
+      });
     default:
       return t('notifications.events.fallback');
   }
@@ -449,7 +455,8 @@ export function routeForNotification(item: UserNotification): string | null {
     item.event_type === 'API_CONNECTOR_OAUTH2_TOKEN_FAILED' ||
     item.event_type === 'API_CONNECTOR_DRIFT' ||
     item.event_type === 'API_CONNECTOR_UNHEALTHY' ||
-    item.event_type === 'API_CONNECTOR_BUDGET_EXCEEDED'
+    item.event_type === 'API_CONNECTOR_BUDGET_EXCEEDED' ||
+    item.event_type === 'API_CONNECTOR_SECRET_STALE'
   ) {
     const connectorId = item.payload.connector_id;
     if (!connectorId) return '/api-connectors';

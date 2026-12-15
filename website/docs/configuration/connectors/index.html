@@ -393,11 +393,17 @@
             <strong>Configure it (admin).</strong> Create a connector with a base URL, protocol, and an
             auth method — <em>None</em>, <em>API key</em>, <em>Bearer token</em>, <em>Basic</em>,
             <em>OAuth2 client-credentials</em>, <em>Custom header</em>, or <em>mTLS</em> (a client
-            certificate and private key). Secrets are AES-256-GCM encrypted at rest and never
-            returned. One caveat worth knowing before you pick one: only <em>OAuth2
-            client-credentials</em> has secret fields in the settings screen today, so the other
-            secret-bearing methods, mTLS included, take their credential through the connector REST
-            API. For <em>OAuth2 client-credentials</em>,
+            certificate and private key). Each method shows its own fields: a header name and key, a
+            token, a username and password, a header name and value, or, for mTLS, a PEM certificate
+            and key pasted as a pair. Secrets are AES-256-GCM encrypted at rest and never returned.
+            A stored secret shows only as <em>Configured</em>, and leaving its field blank keeps it.
+            A key or password is saved together with its header name or username, so changing one
+            means filling in all of that credential's fields again.
+            For mTLS the settings screen shows the certificate's subject, fingerprint and expiry
+            date, and warns when it expires within 30 days. The settings screen also shows when the
+            secrets were last rotated. <em>Rotate credentials</em> replaces them in one step, and
+            secrets older than the configured maximum age (90 days by default) get a <em>Stale</em>
+            tag. Secrets held only as secret references never go stale. For <em>OAuth2 client-credentials</em>,
             AccessFlow fetches, caches, and refreshes the upstream access token itself — configure the
             token endpoint, client ID/secret, scopes, audience, grant type (client-credentials,
             refresh-token, or resource-owner password), and client-auth method (Basic header or POST
@@ -437,9 +443,9 @@
             key or token on every call, an OAuth 2.0 secret whenever it requests a new access token,
             and the mTLS key when it rebuilds the TLS connection settings (every 15 minutes by
             default). <em>Test connection</em> fetches them too, so a wrong path shows up there. Every
-            fetch is recorded in the audit log against the connector. Like the other
-            secret fields, references go in through the connector REST API, except for the OAuth 2.0
-            fields on the settings screen.
+            fetch is recorded in the audit log against the connector. You type references into the
+            same secret fields as plain values. Each field shows the reference format for the stores
+            that are enabled, and refuses a reference to a store that is not.
           </p>
           <p>
             <strong>Limit calls and track cost.</strong> Once a connector exists, its

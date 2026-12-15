@@ -33,6 +33,10 @@ import {
   enumOptions,
 } from '@/utils/enumLabels';
 import { Oauth2ConnectorFields } from '@/components/apigov/Oauth2ConnectorFields';
+import { ConnectorCredentialFields } from '@/components/apigov/ConnectorCredentialFields';
+import { CredentialsStaleTag } from '@/components/apigov/CredentialsStaleTag';
+import { RotateCredentialsModal } from '@/components/apigov/RotateCredentialsModal';
+import { buildCredentialsPayload, buildMtlsPayload } from '@/utils/connectorCredentials';
 import { KeyValueEditor } from '@/components/apigov/KeyValueEditor';
 import { ApiConnectorMaskingTab } from '@/components/apigov/ApiConnectorMaskingTab';
 import { ApiConnectorClassificationTab } from '@/components/apigov/ApiConnectorClassificationTab';
@@ -103,6 +107,7 @@ export default function ApiConnectorSettingsPage() {
         subtitle={connectorQuery.data?.base_url}
         actions={
           <Space>
+            {connectorQuery.data && <CredentialsStaleTag connector={connectorQuery.data} />}
             <ApiConnectorHealthBadge connectorId={id} />
             <Button onClick={() => navigate('/api-connectors')}>{t('common.back')}</Button>
           </Space>
@@ -153,6 +158,7 @@ function ConfigTab({ connectorId }: { connectorId: string }) {
   });
   const [headers, setHeaders] = useState<KeyValuePair[]>([]);
   const [traceMapping, setTraceMapping] = useState<KeyValuePair[]>([]);
+  const [rotateOpen, setRotateOpen] = useState(false);
   useEffect(() => {
     if (connectorQuery.data) {
       setHeaders(recordToPairs(connectorQuery.data.default_headers));
@@ -181,147 +187,176 @@ function ConfigTab({ connectorId }: { connectorId: string }) {
   if (!connectorQuery.data) return null;
   const c = connectorQuery.data;
   return (
-    <Form
-      form={form}
-      onValuesChange={markDirty}
-      layout="vertical"
-      style={{ maxWidth: 560 }}
-      initialValues={{
-        name: c.name,
-        base_url: c.base_url,
-        timeout_ms: c.timeout_ms,
-        max_response_bytes: c.max_response_bytes,
-        auth_method: c.auth_method,
-        oauth2_token_uri: c.oauth2_token_uri ?? undefined,
-        oauth2_client_id: c.oauth2_client_id ?? undefined,
-        oauth2_scopes: c.oauth2_scopes ?? undefined,
-        oauth2_audience: c.oauth2_audience ?? undefined,
-        oauth2_username: c.oauth2_username ?? undefined,
-        oauth2_grant_type: c.oauth2_grant_type,
-        oauth2_client_auth: c.oauth2_client_auth,
-        ai_analysis_enabled: c.ai_analysis_enabled,
-        ai_config_id: c.ai_config_id ?? null,
-        review_plan_id: c.review_plan_id ?? null,
-        text_to_api_enabled: c.text_to_api_enabled,
-        require_review_reads: c.require_review_reads,
-        require_review_writes: c.require_review_writes,
-        health_check_interval_minutes: c.health_check_interval_minutes ?? null,
-        active: c.active,
-      }}
-      onFinish={(values) =>
-        mutation.mutate({
-          ...values,
-          default_headers: pairsToRecord(headers),
-          trace_header_mapping: pairsToRecord(traceMapping),
-          // review_plan_id: null means "unchanged" on the update endpoint, so an
-          // explicit clear rides the dedicated flag (same as datasource clear_ai_config).
-          clear_review_plan: values.review_plan_id == null,
-          // Same "null = unchanged" rule: an emptied interval turns monitoring off explicitly.
-          clear_health_check: values.health_check_interval_minutes == null,
-        })
-      }
-    >
-      <UnsavedChangesGuard when={dirty} />
-      <Form.Item name="name" label={t('apiGov.connectors.name')} rules={[{ required: true, min: 3, max: 255 }]}>
-        <Input />
-      </Form.Item>
-      <Form.Item name="base_url" label={t('apiGov.connectors.baseUrl')} rules={[{ required: true, max: 2048 }]}>
-        <Input />
-      </Form.Item>
-      <Form.Item name="auth_method" label={t('apiGov.connectors.authMethod')}>
-        <Select options={enumOptions(API_AUTH_METHODS, apiAuthMethodLabel, t)} />
-      </Form.Item>
-      {authMethod === 'OAUTH2_CLIENT_CREDENTIALS' && (
-        <Oauth2ConnectorFields
-          grantType={grantType ?? c.oauth2_grant_type}
-          clientSecretConfigured={c.oauth2_client_secret_configured}
-          refreshTokenConfigured={c.oauth2_refresh_token_configured}
-          passwordConfigured={c.oauth2_password_configured}
-        />
-      )}
-      <Form.Item label={t('apiGov.settings.defaultHeaders')} extra={t('apiGov.settings.defaultHeadersHint')}>
-        <KeyValueEditor pairs={headers} onChange={setHeaders} />
-      </Form.Item>
-      <Form.Item label={t('apiGov.settings.traceHeaderMapping')} extra={t('apiGov.settings.traceHeaderMappingHint')}>
-        <KeyValueEditor pairs={traceMapping} onChange={setTraceMapping} />
-      </Form.Item>
-      <Form.Item name="timeout_ms" label={t('apiGov.connectors.timeoutMs')} rules={[{ type: 'number', min: 1 }]}>
-        <InputNumber className="u-w-full" />
-      </Form.Item>
-      <Form.Item name="max_response_bytes" label={t('apiGov.connectors.maxResponseBytes')} rules={[{ type: 'number', min: 1 }]}>
-        <InputNumber className="u-w-full" />
-      </Form.Item>
-      <Form.Item name="ai_analysis_enabled" label={t('apiGov.connectors.aiAnalysis')} valuePropName="checked">
-        <Switch />
-      </Form.Item>
-      <Form.Item name="text_to_api_enabled" label={t('apiGov.connectors.textToApi')} valuePropName="checked">
-        <Switch />
-      </Form.Item>
-      <Form.Item
-        name="ai_config_id"
-        label={t('apiGov.connectors.aiConfig')}
-        dependencies={['ai_analysis_enabled', 'text_to_api_enabled']}
-        rules={[{ required: aiRequired, message: t('apiGov.connectors.aiConfigRequired') }]}
-        extra={
-          <a href="/admin/ai-configs/new" target="_blank" rel="noopener noreferrer">
-            {t('apiGov.connectors.addAiConfig')}
-          </a>
+    <>
+      <RotateCredentialsModal connector={c} open={rotateOpen} onClose={() => setRotateOpen(false)} />
+      <Form
+        form={form}
+        onValuesChange={markDirty}
+        layout="vertical"
+        style={{ maxWidth: 560 }}
+        initialValues={{
+          name: c.name,
+          base_url: c.base_url,
+          timeout_ms: c.timeout_ms,
+          max_response_bytes: c.max_response_bytes,
+          auth_method: c.auth_method,
+          oauth2_token_uri: c.oauth2_token_uri ?? undefined,
+          oauth2_client_id: c.oauth2_client_id ?? undefined,
+          oauth2_scopes: c.oauth2_scopes ?? undefined,
+          oauth2_audience: c.oauth2_audience ?? undefined,
+          oauth2_username: c.oauth2_username ?? undefined,
+          oauth2_grant_type: c.oauth2_grant_type,
+          oauth2_client_auth: c.oauth2_client_auth,
+          ai_analysis_enabled: c.ai_analysis_enabled,
+          ai_config_id: c.ai_config_id ?? null,
+          review_plan_id: c.review_plan_id ?? null,
+          text_to_api_enabled: c.text_to_api_enabled,
+          require_review_reads: c.require_review_reads,
+          require_review_writes: c.require_review_writes,
+          health_check_interval_minutes: c.health_check_interval_minutes ?? null,
+          active: c.active,
+        }}
+        onFinish={({ credentials, mtls_client_cert_pem, mtls_client_key, ...values }) =>
+          mutation.mutate({
+            ...values,
+            // Blank secrets are omitted: the server would otherwise replace (or clear) the stored ones.
+            credentials: buildCredentialsPayload(values.auth_method, credentials),
+            ...(values.auth_method === 'MTLS'
+              ? buildMtlsPayload(mtls_client_cert_pem, mtls_client_key)
+              : {}),
+            default_headers: pairsToRecord(headers),
+            trace_header_mapping: pairsToRecord(traceMapping),
+            // review_plan_id: null means "unchanged" on the update endpoint, so an
+            // explicit clear rides the dedicated flag (same as datasource clear_ai_config).
+            clear_review_plan: values.review_plan_id == null,
+            // Same "null = unchanged" rule: an emptied interval turns monitoring off explicitly.
+            clear_health_check: values.health_check_interval_minutes == null,
+          })
         }
       >
-        <Select
-          allowClear
-          disabled={!aiRequired}
-          placeholder={t('apiGov.connectors.aiConfigPlaceholder')}
-          options={(aiConfigsQuery.data ?? []).map((cfg) => ({
-            value: cfg.id,
-            label: `${cfg.name} · ${aiProviderLabel(t, cfg.provider)}`,
-          }))}
-        />
-      </Form.Item>
-      <Form.Item
-        name="review_plan_id"
-        label={t('apiGov.connectors.reviewPlan')}
-        extra={t('apiGov.connectors.reviewPlanHint')}
-      >
-        <Select
-          allowClear
-          loading={reviewPlansQuery.isLoading}
-          placeholder={
-            reviewPlansQuery.isLoading
-              ? t('apiGov.connectors.reviewPlanLoading')
-              : t('apiGov.connectors.reviewPlanPlaceholder')
+        <UnsavedChangesGuard when={dirty} />
+        <Form.Item name="name" label={t('apiGov.connectors.name')} rules={[{ required: true, min: 3, max: 255 }]}>
+          <Input />
+        </Form.Item>
+        <Form.Item name="base_url" label={t('apiGov.connectors.baseUrl')} rules={[{ required: true, max: 2048 }]}>
+          <Input />
+        </Form.Item>
+        <Form.Item name="auth_method" label={t('apiGov.connectors.authMethod')}>
+          <Select options={enumOptions(API_AUTH_METHODS, apiAuthMethodLabel, t)} />
+        </Form.Item>
+        {authMethod === 'OAUTH2_CLIENT_CREDENTIALS' && (
+          <Oauth2ConnectorFields
+            grantType={grantType ?? c.oauth2_grant_type}
+            clientSecretConfigured={c.oauth2_client_secret_configured}
+            refreshTokenConfigured={c.oauth2_refresh_token_configured}
+            passwordConfigured={c.oauth2_password_configured}
+          />
+        )}
+        <ConnectorCredentialFields
+        authMethod={authMethod}
+        // The stored map belongs to the stored method: after a switch there is nothing to keep.
+        configured={authMethod === c.auth_method ? c.has_credentials : undefined}
+        connector={c}
+      />
+        {c.auth_method !== 'NONE' && (
+          <Form.Item label={t('apiGov.connectors.credentialFields.sectionTitle')}>
+            <Space wrap>
+              <Typography.Text type="secondary" data-testid="credentials-rotated-at">
+                {t('apiGov.connectors.credentialFields.lastRotated', {
+                  date: c.credentials_rotated_at
+                    ? fmtDate(c.credentials_rotated_at)
+                    : t('apiGov.connectors.credentialFields.neverRotated'),
+                })}
+              </Typography.Text>
+              <CredentialsStaleTag connector={c} />
+              <Button onClick={() => setRotateOpen(true)}>{t('apiGov.connectors.credentialFields.rotate')}</Button>
+            </Space>
+          </Form.Item>
+        )}
+        <Form.Item label={t('apiGov.settings.defaultHeaders')} extra={t('apiGov.settings.defaultHeadersHint')}>
+          <KeyValueEditor pairs={headers} onChange={setHeaders} />
+        </Form.Item>
+        <Form.Item label={t('apiGov.settings.traceHeaderMapping')} extra={t('apiGov.settings.traceHeaderMappingHint')}>
+          <KeyValueEditor pairs={traceMapping} onChange={setTraceMapping} />
+        </Form.Item>
+        <Form.Item name="timeout_ms" label={t('apiGov.connectors.timeoutMs')} rules={[{ type: 'number', min: 1 }]}>
+          <InputNumber className="u-w-full" />
+        </Form.Item>
+        <Form.Item name="max_response_bytes" label={t('apiGov.connectors.maxResponseBytes')} rules={[{ type: 'number', min: 1 }]}>
+          <InputNumber className="u-w-full" />
+        </Form.Item>
+        <Form.Item name="ai_analysis_enabled" label={t('apiGov.connectors.aiAnalysis')} valuePropName="checked">
+          <Switch />
+        </Form.Item>
+        <Form.Item name="text_to_api_enabled" label={t('apiGov.connectors.textToApi')} valuePropName="checked">
+          <Switch />
+        </Form.Item>
+        <Form.Item
+          name="ai_config_id"
+          label={t('apiGov.connectors.aiConfig')}
+          dependencies={['ai_analysis_enabled', 'text_to_api_enabled']}
+          rules={[{ required: aiRequired, message: t('apiGov.connectors.aiConfigRequired') }]}
+          extra={
+            <a href="/admin/ai-configs/new" target="_blank" rel="noopener noreferrer">
+              {t('apiGov.connectors.addAiConfig')}
+            </a>
           }
-          options={(reviewPlansQuery.data ?? []).map((plan) => ({
-            value: plan.id,
-            label: plan.name,
-          }))}
-        />
-      </Form.Item>
-      <Form.Item name="require_review_reads" label={t('apiGov.connectors.requireReviewReads')} valuePropName="checked">
-        <Switch />
-      </Form.Item>
-      <Form.Item name="require_review_writes" label={t('apiGov.connectors.requireReviewWrites')} valuePropName="checked">
-        <Switch />
-      </Form.Item>
-      <Form.Item
-        name="health_check_interval_minutes"
-        label={t('apiGov.settings.healthCheckInterval')}
-        extra={t('apiGov.settings.healthCheckIntervalHint')}
-        rules={[{ type: 'number', min: 1, message: t('apiGov.settings.intervalMin') }]}
-      >
-        <InputNumber
-          className="u-w-full"
-          precision={0}
-          placeholder={t('apiGov.settings.notMonitoredPlaceholder')}
-        />
-      </Form.Item>
-      <Form.Item name="active" label={t('apiGov.connectors.active')} valuePropName="checked">
-        <Switch />
-      </Form.Item>
-      <Button type="primary" htmlType="submit" loading={mutation.isPending}>
-        {t('common.save')}
-      </Button>
-    </Form>
+        >
+          <Select
+            allowClear
+            disabled={!aiRequired}
+            placeholder={t('apiGov.connectors.aiConfigPlaceholder')}
+            options={(aiConfigsQuery.data ?? []).map((cfg) => ({
+              value: cfg.id,
+              label: `${cfg.name} · ${aiProviderLabel(t, cfg.provider)}`,
+            }))}
+          />
+        </Form.Item>
+        <Form.Item
+          name="review_plan_id"
+          label={t('apiGov.connectors.reviewPlan')}
+          extra={t('apiGov.connectors.reviewPlanHint')}
+        >
+          <Select
+            allowClear
+            loading={reviewPlansQuery.isLoading}
+            placeholder={
+              reviewPlansQuery.isLoading
+                ? t('apiGov.connectors.reviewPlanLoading')
+                : t('apiGov.connectors.reviewPlanPlaceholder')
+            }
+            options={(reviewPlansQuery.data ?? []).map((plan) => ({
+              value: plan.id,
+              label: plan.name,
+            }))}
+          />
+        </Form.Item>
+        <Form.Item name="require_review_reads" label={t('apiGov.connectors.requireReviewReads')} valuePropName="checked">
+          <Switch />
+        </Form.Item>
+        <Form.Item name="require_review_writes" label={t('apiGov.connectors.requireReviewWrites')} valuePropName="checked">
+          <Switch />
+        </Form.Item>
+        <Form.Item
+          name="health_check_interval_minutes"
+          label={t('apiGov.settings.healthCheckInterval')}
+          extra={t('apiGov.settings.healthCheckIntervalHint')}
+          rules={[{ type: 'number', min: 1, message: t('apiGov.settings.intervalMin') }]}
+        >
+          <InputNumber
+            className="u-w-full"
+            precision={0}
+            placeholder={t('apiGov.settings.notMonitoredPlaceholder')}
+          />
+        </Form.Item>
+        <Form.Item name="active" label={t('apiGov.connectors.active')} valuePropName="checked">
+          <Switch />
+        </Form.Item>
+        <Button type="primary" htmlType="submit" loading={mutation.isPending}>
+          {t('common.save')}
+        </Button>
+      </Form>
+    </>
   );
 }
 

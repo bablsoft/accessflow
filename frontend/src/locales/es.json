@@ -3157,7 +3157,8 @@
       "API_CONNECTOR_DRIFT_one": "{{count}} hallazgo de desviación de esquema en el conector de API {{connector}}",
       "API_CONNECTOR_DRIFT_other": "{{count}} hallazgos de desviación de esquema en el conector de API {{connector}}",
       "API_CONNECTOR_UNHEALTHY": "El conector de API {{connector}} está en mal estado",
-      "API_CONNECTOR_BUDGET_EXCEEDED": "El conector de API {{connector}} alcanzó su presupuesto mensual ({{detail}})"
+      "API_CONNECTOR_BUDGET_EXCEEDED": "El conector de API {{connector}} alcanzó su presupuesto mensual ({{detail}})",
+      "API_CONNECTOR_SECRET_STALE": "Las credenciales del conector de API {{connector}} deben rotarse (última rotación: {{date}})"
     }
   },
   "profile": {
@@ -4915,7 +4916,44 @@
       "reviewPlanLoading": "Cargando planes…",
       "reviewPlanHint": "Sin plan, las solicitudes enviadas a revisión requieren una sola aprobación",
       "health": "Estado",
-      "limits": "Límites"
+      "limits": "Límites",
+      "credentialFields": {
+        "sectionTitle": "Credenciales",
+        "headerName": "Nombre del encabezado",
+        "headerNameDefault": "Predeterminado: {{value}}",
+        "apiKey": "Clave de API",
+        "token": "Token Bearer",
+        "username": "Usuario",
+        "password": "Contraseña",
+        "headerValue": "Valor del encabezado",
+        "required": "Introduce un valor.",
+        "secretRequired": "Introduce también el secreto: se guarda junto con el nombre del encabezado o el usuario.",
+        "mtlsSummary": "Certificado de cliente",
+        "mtlsSubject": "Sujeto",
+        "mtlsFingerprint": "Huella SHA-256",
+        "mtlsNotAfter": "Caduca",
+        "mtlsExpired": "Caducado",
+        "mtlsExpiringSoon": "Caduca pronto",
+        "mtlsCert": "Certificado de cliente (PEM)",
+        "mtlsKey": "Clave privada (PEM)",
+        "mtlsKeyHint": "Una clave PKCS#8 o RSA sin cifrar, o una referencia a un secreto. Indica el certificado y la clave juntos.",
+        "mtlsPairRequired": "Indica el certificado y la clave, o ninguno de los dos.",
+        "mtlsCertInvalid": "Pega un certificado PEM (empieza por -----BEGIN).",
+        "mtlsKeyInvalid": "Pega una clave privada PEM o una referencia a un secreto.",
+        "lastRotated": "Última rotación: {{date}}",
+        "neverRotated": "nunca",
+        "rotate": "Rotar credenciales",
+        "rotateTitle": "Rotar credenciales",
+        "rotateIntro": "Los nuevos valores sustituyen de inmediato a los secretos guardados y reinician su antigüedad.",
+        "rotateSubmit": "Rotar",
+        "rotateEmpty": "Introduce al menos un secreto nuevo.",
+        "rotated": "Credenciales rotadas",
+        "stale": "Caducadas",
+        "staleTooltip": "Última rotación de las credenciales: {{date}} (hace {{days}} días). Rótalas en la página de ajustes del conector.",
+        "staleTooltipUnknown": "Estas credenciales superan la antigüedad máxima configurada.",
+        "plainRequired": "Vuelve a introducirlo también: la credencial se sustituye por completo.",
+        "mtlsCertPlaceholder": "-----BEGIN CERTIFICATE-----"
+      }
     },
     "settings": {
       "title": "Connector settings",

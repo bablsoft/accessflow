@@ -334,24 +334,28 @@
             which is much of the point: people get to make governed calls without ever holding the
             token themselves.
           </p>
-          <div class="docs-callout warn">
-            <strong>Only OAuth 2.0 client credentials can be entered in the form today.</strong>
-            Picking <strong>OAuth2 Client Credentials</strong> reveals the fields you would expect —
-            token endpoint, grant type, client authentication, client id and secret, scopes,
-            audience. The other secret-bearing methods (API key, bearer token, basic, custom header)
-            are supported by the engine but the settings screen does not render an input for their
-            secret, so it has to be supplied through the connector REST API. Choose OAuth 2.0 where
-            your API offers it.
+          <div class="docs-callout info">
+            <strong>Each auth method has its own credential fields.</strong> <strong>API Key</strong> asks for a
+            header name and the key, <strong>Bearer Token</strong> for the token,
+            <strong>Basic</strong> for a username and password, and <strong>Custom Header</strong>
+            for a header name and value. If you leave the header name blank, API Key sends
+            <code>X-API-Key</code> and Custom Header sends <code>X-Auth</code>. <strong>OAuth2 Client Credentials</strong>
+            asks for the token endpoint, grant type, client authentication, client ID and secret,
+            scopes and audience. After you save, a secret shows only as <em>Configured</em>. Leave its
+            field blank to keep it. A key or password is saved together with its header name or
+            username, and AccessFlow does not show those back. To change one, fill in every field
+            of that credential again. The form will not save until you do.
           </div>
           <div class="docs-callout info">
-            <strong>mTLS presents a client certificate.</strong> Supply the PEM certificate and its
-            private key through the connector REST API. The key must be unencrypted PKCS#8 or an RSA
-            key; convert an <code>EC PRIVATE KEY</code> with
-            <code>openssl pkcs8 -topk8 -nocrypt</code> first. AccessFlow checks that the two match,
-            keeps the key encrypted and returns only the certificate's subject, fingerprint and expiry
-            in the connector's API response; the settings screen does not show them yet. A
-            connector set to mTLS without a certificate refuses to call rather than calling
-            without one.
+            <strong>mTLS presents a client certificate.</strong> Pick <strong>mTLS</strong> and
+            paste the PEM certificate and its private key into the two boxes. You must fill both or
+            neither. The key must be unencrypted PKCS#8 or an RSA key; convert an
+            <code>EC PRIVATE KEY</code> with <code>openssl pkcs8 -topk8 -nocrypt</code> first.
+            AccessFlow checks that the two match and keeps the key encrypted. After saving, the
+            settings screen shows the certificate's subject, SHA-256 fingerprint and expiry date. The
+            expiry is marked <em>Expires soon</em> within 30 days and <em>Expired</em> once it has
+            passed. A connector set to mTLS without a certificate refuses to call rather than
+            calling without one.
           </div>
           <div class="docs-callout info">
             <strong>Keep connector secrets in your vault.</strong> Any connector authentication secret —
@@ -360,7 +364,20 @@
             <code>vault:secret/billing#token</code> instead of the value itself. AccessFlow stores only
             the reference, fetches the secret from HashiCorp Vault, AWS Secrets Manager or Azure Key
             Vault each time it is needed, and logs every fetch against the connector. If the store
-            cannot be reached, the call fails rather than going out without its credential.
+            cannot be reached, the call fails rather than going out without its credential. When a
+            store is enabled, each secret field shows the reference format under it. A reference to a
+            store that is not enabled is refused before you can save.
+          </div>
+          <div class="docs-callout info">
+            <strong>Rotate secrets before they go stale.</strong> The connector's settings screen shows
+            when its secrets last changed. <strong>Rotate credentials</strong> opens a short form with
+            the credential fields for the connector's auth method. For a key or password, that
+            includes the header name or username that goes with it. Fill in every field: the new
+            values replace the old ones at once. Secrets older than 90 days (the default; operators change it with
+            <code>ACCESSFLOW_APIGOV_SECRET_MAX_AGE</code>) get a <em>Stale</em> tag in the connector
+            list and on its settings screen, and admins get one notification. A connector whose secrets
+            are all secret references (Vault, AWS or Azure) never goes stale, because AccessFlow
+            does not store their values.
           </div>
           <p>
             <strong>Default headers</strong> are merged into every governed call, which is a tidy

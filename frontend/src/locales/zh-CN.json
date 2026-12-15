@@ -3157,7 +3157,8 @@
       "API_CONNECTOR_DRIFT_one": "API 连接器 {{connector}} 上有 {{count}} 项架构漂移发现",
       "API_CONNECTOR_DRIFT_other": "API 连接器 {{connector}} 上有 {{count}} 项架构漂移发现",
       "API_CONNECTOR_UNHEALTHY": "API 连接器 {{connector}} 不健康",
-      "API_CONNECTOR_BUDGET_EXCEEDED": "API 连接器 {{connector}} 已达到月度预算（{{detail}}）"
+      "API_CONNECTOR_BUDGET_EXCEEDED": "API 连接器 {{connector}} 已达到月度预算（{{detail}}）",
+      "API_CONNECTOR_SECRET_STALE": "API 连接器 {{connector}} 的凭据需要轮换（上次轮换：{{date}}）"
     }
   },
   "profile": {
@@ -4915,7 +4916,44 @@
       "reviewPlanLoading": "正在加载计划…",
       "reviewPlanHint": "未关联计划时，进入审核的请求只需一次批准",
       "health": "健康状态",
-      "limits": "限额"
+      "limits": "限额",
+      "credentialFields": {
+        "sectionTitle": "凭据",
+        "headerName": "请求头名称",
+        "headerNameDefault": "默认值：{{value}}",
+        "apiKey": "API 密钥",
+        "token": "Bearer 令牌",
+        "username": "用户名",
+        "password": "密码",
+        "headerValue": "请求头值",
+        "required": "请输入值。",
+        "secretRequired": "请同时输入密钥——它会与请求头名称或用户名一起保存。",
+        "mtlsSummary": "客户端证书",
+        "mtlsSubject": "主题",
+        "mtlsFingerprint": "SHA-256 指纹",
+        "mtlsNotAfter": "到期时间",
+        "mtlsExpired": "已过期",
+        "mtlsExpiringSoon": "即将到期",
+        "mtlsCert": "客户端证书（PEM）",
+        "mtlsKey": "私钥（PEM）",
+        "mtlsKeyHint": "未加密的 PKCS#8 或 RSA 私钥，或密钥引用。证书和私钥需同时提供。",
+        "mtlsPairRequired": "请同时提供证书和私钥，或都不提供。",
+        "mtlsCertInvalid": "请粘贴 PEM 证书（以 -----BEGIN 开头）。",
+        "mtlsKeyInvalid": "请粘贴 PEM 私钥或密钥引用。",
+        "lastRotated": "上次轮换：{{date}}",
+        "neverRotated": "从未",
+        "rotate": "轮换凭据",
+        "rotateTitle": "轮换凭据",
+        "rotateIntro": "新值会立即替换已保存的密钥并重置凭据时长。",
+        "rotateSubmit": "轮换",
+        "rotateEmpty": "请至少输入一个新密钥。",
+        "rotated": "凭据已轮换",
+        "stale": "已过期",
+        "staleTooltip": "凭据上次轮换于 {{date}}（{{days}} 天前）。请在连接器设置页面轮换。",
+        "staleTooltipUnknown": "这些凭据已超过配置的最长使用期限。",
+        "plainRequired": "请同时重新输入此项：凭据会被整体替换。",
+        "mtlsCertPlaceholder": "-----BEGIN CERTIFICATE-----"
+      }
     },
     "settings": {
       "title": "Connector settings",
