@@ -28,6 +28,8 @@ import com.bablsoft.accessflow.apigov.internal.persistence.repo.ApiConnectorUser
 import com.bablsoft.accessflow.apigov.internal.persistence.repo.ApiSchemaRepository;
 import com.bablsoft.accessflow.core.api.AuthProviderType;
 import com.bablsoft.accessflow.core.api.CredentialEncryptionService;
+import com.bablsoft.accessflow.core.api.SecretProviderDisabledException;
+import com.bablsoft.accessflow.core.api.SecretResolutionService;
 import com.bablsoft.accessflow.core.api.ReviewPlanLookupService;
 import com.bablsoft.accessflow.core.api.ReviewPlanNotFoundException;
 import com.bablsoft.accessflow.core.api.ReviewPlanSnapshot;
@@ -76,6 +78,7 @@ class DefaultApiConnectorAdminServiceTest {
     @Mock private ConnectorOAuth2TokenService oauth2TokenService;
     @Mock private ApiConnectorSslContextProvider sslContextProvider;
     @Mock private MessageSource messageSource;
+    @Mock private SecretResolutionService secretResolutionService;
 
     private DefaultApiConnectorAdminService service;
 
@@ -86,8 +89,10 @@ class DefaultApiConnectorAdminServiceTest {
     void setUp() {
         service = new DefaultApiConnectorAdminService(connectorRepository, schemaRepository,
                 permissionRepository, groupPermissionRepository, permissionResolver, userGroupService,
-                encryptionService, userQueryService, reviewPlanLookupService, prober, sslContextProvider, oauth2TokenService,
-                messageSource, JsonMapper.builder().build());
+                encryptionService, secretResolutionService, userQueryService, reviewPlanLookupService, prober,
+                sslContextProvider, oauth2TokenService, messageSource, JsonMapper.builder().build());
+        lenient().when(secretResolutionService.isReference(any()))
+                .thenAnswer(i -> i.getArgument(0) instanceof String v && v.startsWith("vault:"));
         lenient().when(schemaRepository.findFirstByConnectorIdOrderByCreatedAtDesc(any()))
                 .thenReturn(Optional.empty());
     }
@@ -396,6 +401,69 @@ class DefaultApiConnectorAdminServiceTest {
     }
 
     @Test
+    void createStoresReferencedOauth2SecretsVerbatim() {
+        var cmd = new CreateApiConnectorCommand(orgId, "Okta API", ApiProtocol.REST, "https://api",
+                null, null, null, null, ApiAuthMethod.OAUTH2_CLIENT_CREDENTIALS, null,
+                "https://idp/token", "client-1", "vault:secret/idp#client_secret", null, null,
+                "vault:secret/idp#refresh", "svc", "plain-pw",
+                Oauth2GrantType.CLIENT_CREDENTIALS, Oauth2ClientAuth.CLIENT_SECRET_POST,
+                null, true, null, false, false, true, 2048L, null, null, null, null, null, null, null, null);
+        when(connectorRepository.existsByOrganizationIdAndName(orgId, "Okta API")).thenReturn(false);
+        when(encryptionService.encrypt("plain-pw")).thenReturn("ENC-PW");
+        when(connectorRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+
+        var view = service.create(cmd);
+
+        assertThat(view.oauth2ClientSecretConfigured()).isTrue();
+        assertThat(view.oauth2RefreshTokenConfigured()).isTrue();
+        assertThat(view.oauth2PasswordConfigured()).isTrue();
+        var captor = org.mockito.ArgumentCaptor.forClass(ApiConnectorEntity.class);
+        verify(connectorRepository).save(captor.capture());
+        assertThat(captor.getValue().getOauth2ClientSecretEncrypted()).isEqualTo("vault:secret/idp#client_secret");
+        assertThat(captor.getValue().getOauth2RefreshTokenEncrypted()).isEqualTo("vault:secret/idp#refresh");
+        assertThat(captor.getValue().getOauth2PasswordEncrypted()).isEqualTo("ENC-PW");
+        verify(secretResolutionService).validateReference("vault:secret/idp#client_secret");
+        verify(secretResolutionService).validateReference("vault:secret/idp#refresh");
+        verify(secretResolutionService, never()).validateReference("plain-pw");
+    }
+
+    @Test
+    void createRejectsAReferenceToADisabledProvider() {
+        var cmd = new CreateApiConnectorCommand(orgId, "Okta API", ApiProtocol.REST, "https://api",
+                null, null, null, null, ApiAuthMethod.OAUTH2_CLIENT_CREDENTIALS, null,
+                "https://idp/token", "client-1", "vault:secret/idp#client_secret", null, null, null, null, null,
+                Oauth2GrantType.CLIENT_CREDENTIALS, Oauth2ClientAuth.CLIENT_SECRET_POST,
+                null, true, null, false, false, true, 2048L, null, null, null, null, null, null, null, null);
+        when(connectorRepository.existsByOrganizationIdAndName(orgId, "Okta API")).thenReturn(false);
+        org.mockito.Mockito.doThrow(new SecretProviderDisabledException("vault"))
+                .when(secretResolutionService).validateReference("vault:secret/idp#client_secret");
+
+        assertThatThrownBy(() -> service.create(cmd)).isInstanceOf(SecretProviderDisabledException.class);
+        verify(connectorRepository, never()).save(any());
+    }
+
+    @Test
+    void createValidatesOnlyTheReferencedCredentialValues() {
+        var cmd = new CreateApiConnectorCommand(orgId, "Basic", ApiProtocol.REST, "https://x",
+                null, null, null, null, ApiAuthMethod.BASIC,
+                Map.of("username", "svc", "password", "vault:secret/x#password"),
+                null, null, null, null, null, null, null, null, null, null,
+                null, true, null, false, false, true, 2048L, null, null, null, null, null, null, null, null);
+        when(connectorRepository.existsByOrganizationIdAndName(orgId, "Basic")).thenReturn(false);
+        when(encryptionService.encrypt(any())).thenReturn("ENC-MAP");
+        when(connectorRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+
+        var view = service.create(cmd);
+
+        assertThat(view.hasCredentials()).isTrue();
+        verify(secretResolutionService).validateReference("vault:secret/x#password");
+        verify(secretResolutionService, never()).validateReference("svc");
+        var json = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(encryptionService).encrypt(json.capture());
+        assertThat(json.getValue()).contains("\"password\":\"vault:secret/x#password\"");
+    }
+
+    @Test
     void updateReEncryptsOauth2SecretAndEvictsToken() {
         var entity = persistedConnector();
         entity.setAuthMethod(ApiAuthMethod.OAUTH2_CLIENT_CREDENTIALS);
@@ -490,6 +558,32 @@ class DefaultApiConnectorAdminServiceTest {
         verify(connectorRepository).save(captor.capture());
         assertThat(captor.getValue().getMtlsClientKeyEncrypted()).isEqualTo("ENC-KEY");
         assertThat(captor.getValue().getMtlsClientCertPem()).isEqualTo(client.certPem().trim());
+    }
+
+    @Test
+    void createStoresReferencedMtlsKeyVerbatimAfterCheckingTheCertificate() {
+        var client = TestCertificates.leaf("bank-client", TestCertificates.rsa(), TestCertificates.ca("bank-ca"), null);
+        when(connectorRepository.existsByOrganizationIdAndName(orgId, "Bank")).thenReturn(false);
+        when(connectorRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+
+        var view = service.create(mtlsCreate(client.certPem(), " vault:secret/bank#key "));
+
+        assertThat(view.mtlsConfigured()).isTrue();
+        assertThat(view.mtlsCertSubject()).isEqualTo("CN=bank-client");
+        verify(secretResolutionService).validateReference("vault:secret/bank#key");
+        verify(encryptionService, never()).encrypt(any());
+        var captor = org.mockito.ArgumentCaptor.forClass(ApiConnectorEntity.class);
+        verify(connectorRepository).save(captor.capture());
+        assertThat(captor.getValue().getMtlsClientKeyEncrypted()).isEqualTo("vault:secret/bank#key");
+    }
+
+    @Test
+    void createRejectsAnUnparseableCertificateBesideAReferencedKey() {
+        when(connectorRepository.existsByOrganizationIdAndName(orgId, "Bank")).thenReturn(false);
+
+        assertThatThrownBy(() -> service.create(mtlsCreate("garbage", "vault:secret/bank#key")))
+                .isInstanceOf(IllegalApiConnectorMtlsMaterialException.class);
+        verify(connectorRepository, never()).save(any());
     }
 
     @Test

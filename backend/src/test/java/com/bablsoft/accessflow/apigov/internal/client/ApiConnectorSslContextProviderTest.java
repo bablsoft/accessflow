@@ -8,6 +8,8 @@ import com.bablsoft.accessflow.apigov.api.ApiAuthMethod;
 import com.bablsoft.accessflow.apigov.internal.config.ApigovCredentialProperties;
 import com.bablsoft.accessflow.apigov.internal.persistence.entity.ApiConnectorEntity;
 import com.bablsoft.accessflow.core.api.CredentialEncryptionService;
+import com.bablsoft.accessflow.core.api.SecretResolutionException;
+import com.bablsoft.accessflow.core.api.SecretResolutionService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -20,7 +22,11 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -42,7 +48,48 @@ class ApiConnectorSslContextProviderTest {
             return ciphertext.substring("enc:".length());
         }
     };
-    private final ApiConnectorSslContextProvider provider = new ApiConnectorSslContextProvider(encryption,
+    private final Map<String, String> secretStore = new HashMap<>();
+    private final AtomicInteger storeFetches = new AtomicInteger();
+    /** Ciphertext decrypts through {@link #encryption}; {@code vault:} values come from {@link #secretStore}. */
+    private final SecretResolutionService secrets = new SecretResolutionService() {
+        @Override
+        public String resolve(String stored) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public String resolve(String stored, UUID datasourceId, UUID organizationId) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public String resolveForApiConnector(String stored, UUID apiConnectorId, UUID organizationId) {
+            if (!isReference(stored)) {
+                return encryption.decrypt(stored);
+            }
+            storeFetches.incrementAndGet();
+            var value = secretStore.get(stored);
+            if (value == null) {
+                throw new SecretResolutionException("vault", stored, "resolution failed");
+            }
+            return value;
+        }
+
+        @Override
+        public boolean isReference(String value) {
+            return value != null && value.startsWith("vault:");
+        }
+
+        @Override
+        public void validateReference(String value) {
+        }
+
+        @Override
+        public List<String> enabledProviders() {
+            return List.of("vault");
+        }
+    };
+    private final ApiConnectorSslContextProvider provider = new ApiConnectorSslContextProvider(secrets,
             new ApigovCredentialProperties(Duration.ofMinutes(15)), clock);
 
     private final Logger logger = (Logger) LoggerFactory.getLogger(ApiConnectorSslContextProvider.class);
@@ -205,6 +252,43 @@ class ApiConnectorSslContextProviderTest {
         assertThatThrownBy(() -> provider.forConnector(connector))
                 .isInstanceOf(ApiConnectorTlsMaterialException.class)
                 .hasMessageNotContaining("not-ciphertext");
+    }
+
+    @Test
+    void referencedKeyIsResolvedFromTheStoreAndCachedForTheTtl() {
+        secretStore.put("vault:secret/mtls#key", leaf.pkcs8KeyPem());
+        var connector = mtls(true);
+        connector.setMtlsClientKeyEncrypted("vault:secret/mtls#key");
+
+        var first = provider.forConnector(connector);
+        assertThat(provider.forConnector(connector)).isSameAs(first);
+        assertThat(storeFetches).hasValue(1);
+
+        clock.advance(Duration.ofMinutes(16));
+        assertThat(provider.forConnector(connector)).isNotSameAs(first);
+        assertThat(storeFetches).hasValue(2);
+    }
+
+    @Test
+    void unresolvableReferencedKeyFailsClosed() {
+        var connector = mtls(true);
+        connector.setMtlsClientKeyEncrypted("vault:secret/missing#key");
+
+        assertThatThrownBy(() -> provider.forConnector(connector))
+                .isInstanceOf(ApiConnectorTlsMaterialException.class)
+                .hasMessageNotContaining("vault:");
+    }
+
+    @Test
+    void referencedKeyThatDoesNotMatchTheCertificateFailsClosed() {
+        var otherKey = TestCertificates.rsa();
+        secretStore.put("vault:secret/mtls#key", TestCertificates.pem("PRIVATE KEY", otherKey.getPrivate().getEncoded()));
+        var connector = mtls(true);
+        connector.setMtlsClientKeyEncrypted("vault:secret/mtls#key");
+
+        assertThatThrownBy(() -> provider.forConnector(connector))
+                .isInstanceOf(ApiConnectorTlsMaterialException.class)
+                .hasMessageContaining("key_mismatch");
     }
 
     @Test

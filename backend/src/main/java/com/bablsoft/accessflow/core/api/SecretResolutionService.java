@@ -4,7 +4,7 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Resolves a stored datasource credential to plaintext at credential-use time (AF-448). A stored
+ * Resolves a stored datasource or API connector credential to plaintext at credential-use time (AF-448). A stored
  * value is either local AES-256-GCM ciphertext (decrypted via {@link CredentialEncryptionService})
  * or an external secret reference — {@code vault:<mount>/<path>#<field>},
  * {@code aws:<name-or-arn>[#jsonField]}, {@code azure:<secret-name>} — fetched from the
@@ -29,11 +29,19 @@ public interface SecretResolutionService {
      */
     String resolve(String storedCredential, UUID datasourceId, UUID organizationId);
 
+    /**
+     * Resolve an API connector secret (#1018). Audit rows are attributed to the connector, never
+     * through the datasource-column fallback that the context-less {@link #resolve(String)} uses.
+     *
+     * @throws SecretResolutionException when the reference cannot be resolved through its store
+     */
+    String resolveForApiConnector(String storedCredential, UUID apiConnectorId, UUID organizationId);
+
     /** Whether the value is shaped like a secret reference ({@code vault:}/{@code aws:}/{@code azure:} prefix). */
     boolean isReference(String value);
 
     /**
-     * Validate a reference at datasource write time: syntax per provider and provider enabled.
+     * Validate a reference at datasource or connector write time: syntax per provider and provider enabled.
      *
      * @throws InvalidSecretReferenceException  when the reference is malformed
      * @throws SecretProviderDisabledException when the provider is not enabled in this deployment

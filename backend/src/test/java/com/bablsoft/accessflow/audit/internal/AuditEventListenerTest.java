@@ -38,6 +38,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class AuditEventListenerTest {
@@ -414,6 +415,43 @@ class AuditEventListenerTest {
                 "vault", "vault:secret/gone#password", null, null));
 
         verify(auditLogService, never()).record(any());
+    }
+
+    @Test
+    void connectorSecretResolveIsRecordedOnTheConnector() {
+        var connectorId = UUID.randomUUID();
+        var captor = ArgumentCaptor.forClass(AuditEntry.class);
+        when(auditLogService.record(captor.capture())).thenReturn(UUID.randomUUID());
+
+        listener.onSecretReferenceResolved(new SecretReferenceResolvedEvent(
+                "vault", "vault:secret/api#token", null, organizationId, connectorId));
+
+        var entry = captor.getValue();
+        assertThat(entry.action()).isEqualTo(AuditAction.API_CONNECTOR_SECRET_RESOLVED);
+        assertThat(entry.resourceType()).isEqualTo(AuditResourceType.API_CONNECTOR);
+        assertThat(entry.resourceId()).isEqualTo(connectorId);
+        assertThat(entry.organizationId()).isEqualTo(organizationId);
+        assertThat(entry.metadata()).containsEntry("provider", "vault")
+                .containsEntry("reference", "vault:secret/api#token")
+                .doesNotContainKey("error");
+        verifyNoInteractions(datasourceLookupService);
+    }
+
+    @Test
+    void connectorSecretResolutionFailureIsRecordedOnTheConnector() {
+        var connectorId = UUID.randomUUID();
+        var captor = ArgumentCaptor.forClass(AuditEntry.class);
+        when(auditLogService.record(captor.capture())).thenReturn(UUID.randomUUID());
+
+        listener.onSecretReferenceResolutionFailed(new SecretReferenceResolutionFailedEvent(
+                "aws", "aws:api-token", null, organizationId, "store unreachable", connectorId));
+
+        var entry = captor.getValue();
+        assertThat(entry.action()).isEqualTo(AuditAction.API_CONNECTOR_SECRET_RESOLUTION_FAILED);
+        assertThat(entry.resourceType()).isEqualTo(AuditResourceType.API_CONNECTOR);
+        assertThat(entry.resourceId()).isEqualTo(connectorId);
+        assertThat(entry.metadata()).containsEntry("error", "store unreachable");
+        verifyNoInteractions(datasourceLookupService);
     }
 
     @Test

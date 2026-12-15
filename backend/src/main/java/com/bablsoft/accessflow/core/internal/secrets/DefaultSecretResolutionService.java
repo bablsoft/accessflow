@@ -59,32 +59,41 @@ class DefaultSecretResolutionService implements SecretResolutionService {
 
     @Override
     public String resolve(String storedCredential, UUID datasourceId, UUID organizationId) {
+        return resolve(storedCredential, datasourceId, null, organizationId);
+    }
+
+    @Override
+    public String resolveForApiConnector(String storedCredential, UUID apiConnectorId,
+                                         UUID organizationId) {
+        return resolve(storedCredential, null, apiConnectorId, organizationId);
+    }
+
+    private String resolve(String storedCredential, UUID datasourceId, UUID apiConnectorId,
+                           UUID organizationId) {
         if (!isReference(storedCredential)) {
             return encryptionService.decrypt(storedCredential);
         }
+        var owner = new Owner(datasourceId, apiConnectorId, organizationId);
         String provider = storedCredential.substring(0, storedCredential.indexOf(':'));
         SecretReference reference;
         try {
             reference = SecretReference.parse(storedCredential);
         } catch (InvalidSecretReferenceException ex) {
             // Only reachable when the stored value drifted after write-time validation.
-            throw failure(provider, storedCredential, datasourceId, organizationId,
-                    "malformed reference", ex);
+            throw failure(provider, storedCredential, owner, "malformed reference", ex);
         }
         SecretStore store = stores.get(provider);
         if (store == null) {
-            throw failure(provider, storedCredential, datasourceId, organizationId,
-                    "provider not enabled", null);
+            throw failure(provider, storedCredential, owner, "provider not enabled", null);
         }
         String value;
         try {
             value = store.fetch(reference);
         } catch (SecretStoreFetchException ex) {
-            throw failure(provider, storedCredential, datasourceId, organizationId,
-                    ex.getMessage(), ex);
+            throw failure(provider, storedCredential, owner, ex.getMessage(), ex);
         }
         eventPublisher.publishEvent(new SecretReferenceResolvedEvent(
-                provider, storedCredential, datasourceId, organizationId));
+                provider, storedCredential, datasourceId, organizationId, apiConnectorId));
         return value;
     }
 
@@ -106,17 +115,20 @@ class DefaultSecretResolutionService implements SecretResolutionService {
         return PROVIDER_ORDER.stream().filter(stores::containsKey).toList();
     }
 
-    private SecretResolutionException failure(String provider, String reference,
-                                              UUID datasourceId, UUID organizationId,
+    private SecretResolutionException failure(String provider, String reference, Owner owner,
                                               String error, Throwable cause) {
         log.error("Secret reference resolution failed (provider={}, reference={}): {}",
                 provider, reference, error, cause);
         eventPublisher.publishEvent(new SecretReferenceResolutionFailedEvent(
-                provider, reference, datasourceId, organizationId, error));
+                provider, reference, owner.datasourceId(), owner.organizationId(), error,
+                owner.apiConnectorId()));
         String message = messageSource.getMessage("error.secret_resolution_failed",
                 new Object[]{provider}, LocaleContextHolder.getLocale());
         return cause == null
                 ? new SecretResolutionException(provider, reference, message)
                 : new SecretResolutionException(provider, reference, message, cause);
+    }
+
+    private record Owner(UUID datasourceId, UUID apiConnectorId, UUID organizationId) {
     }
 }

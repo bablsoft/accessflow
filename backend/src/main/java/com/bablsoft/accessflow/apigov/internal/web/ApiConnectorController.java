@@ -8,6 +8,7 @@ import com.bablsoft.accessflow.apigov.api.ApiConnectorVariableLookupService;
 import com.bablsoft.accessflow.audit.api.AuditAction;
 import com.bablsoft.accessflow.audit.api.AuditResourceType;
 import com.bablsoft.accessflow.audit.api.RequestAuditContext;
+import com.bablsoft.accessflow.core.api.SecretResolutionService;
 import com.bablsoft.accessflow.security.api.JwtClaims;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -46,6 +47,7 @@ class ApiConnectorController {
     private final ApiConnectorVariableLookupService variableLookupService;
     private final ApiGovAuditWriter auditWriter;
     private final ApiConnectorUsageService usageService;
+    private final SecretResolutionService secretResolutionService;
 
     @GetMapping
     @Operation(summary = "List API connectors (admins see all; others see granted connectors)")
@@ -57,6 +59,15 @@ class ApiConnectorController {
                 ? service.listForAdmin(caller.organizationId(), pageRequest)
                 : service.listForUser(caller.organizationId(), caller.userId(), pageRequest);
         return ApiConnectorPageResponse.from(page);
+    }
+
+    @GetMapping("/secret-providers")
+    @PreAuthorize("hasAuthority('PERM_API_CONNECTOR_MANAGE')")
+    @Operation(summary = "List the external secret-store providers enabled in this deployment")
+    @ApiResponse(responseCode = "200", description = "Enabled providers, in stable order")
+    @ApiResponse(responseCode = "403", description = "Caller lacks API_CONNECTOR_MANAGE")
+    ApiConnectorSecretProvidersResponse listSecretProviders() {
+        return new ApiConnectorSecretProvidersResponse(secretResolutionService.enabledProviders());
     }
 
     @GetMapping("/{id}")

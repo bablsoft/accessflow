@@ -27,6 +27,7 @@ import org.springframework.modulith.events.ApplicationModuleListener;
 import org.springframework.stereotype.Component;
 
 import java.util.HashMap;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -345,6 +346,12 @@ class AuditEventListener {
     @EventListener
     void onSecretReferenceResolved(SecretReferenceResolvedEvent event) {
         try {
+            if (event.apiConnectorId() != null) {
+                recordConnectorSecretResolution(AuditAction.API_CONNECTOR_SECRET_RESOLVED,
+                        event.provider(), event.reference(), event.apiConnectorId(),
+                        event.organizationId(), null);
+                return;
+            }
             recordSecretResolution(AuditAction.DATASOURCE_SECRET_RESOLVED,
                     event.provider(), event.reference(), event.datasourceId(),
                     event.organizationId(), null);
@@ -356,6 +363,12 @@ class AuditEventListener {
     @EventListener
     void onSecretReferenceResolutionFailed(SecretReferenceResolutionFailedEvent event) {
         try {
+            if (event.apiConnectorId() != null) {
+                recordConnectorSecretResolution(AuditAction.API_CONNECTOR_SECRET_RESOLUTION_FAILED,
+                        event.provider(), event.reference(), event.apiConnectorId(),
+                        event.organizationId(), event.error());
+                return;
+            }
             recordSecretResolution(AuditAction.DATASOURCE_SECRET_RESOLUTION_FAILED,
                     event.provider(), event.reference(), event.datasourceId(),
                     event.organizationId(), event.error());
@@ -366,6 +379,16 @@ class AuditEventListener {
     }
 
     /**
+     * An API connector resolve (#1018) always carries its connector, so it is recorded on that
+     * connector directly — never through the datasource-column fallback below.
+     */
+    private void recordConnectorSecretResolution(AuditAction action, String provider, String reference,
+                                                 UUID apiConnectorId, UUID organizationId, String error) {
+        auditLogService.record(new AuditEntry(action, AuditResourceType.API_CONNECTOR, apiConnectorId,
+                organizationId, null, secretMetadata(provider, reference, error), null, null));
+    }
+
+    /**
      * Records one audit row per owning datasource. Engine-lane resolves carry no datasource
      * context ({@code datasourceId}/{@code organizationId} null) — those are attributed by
      * matching the reference against the stored credential columns. The metadata carries the
@@ -373,12 +396,7 @@ class AuditEventListener {
      */
     private void recordSecretResolution(AuditAction action, String provider, String reference,
                                         UUID datasourceId, UUID organizationId, String error) {
-        var metadata = new HashMap<String, Object>();
-        metadata.put("provider", provider);
-        metadata.put("reference", reference);
-        if (error != null) {
-            metadata.put("error", error);
-        }
+        var metadata = secretMetadata(provider, reference, error);
         if (datasourceId != null && organizationId != null) {
             auditLogService.record(new AuditEntry(action, AuditResourceType.DATASOURCE,
                     datasourceId, organizationId, null, metadata, null, null));
@@ -393,6 +411,16 @@ class AuditEventListener {
             auditLogService.record(new AuditEntry(action, AuditResourceType.DATASOURCE,
                     owner.id(), owner.organizationId(), null, metadata, null, null));
         }
+    }
+
+    private static Map<String, Object> secretMetadata(String provider, String reference, String error) {
+        var metadata = new HashMap<String, Object>();
+        metadata.put("provider", provider);
+        metadata.put("reference", reference);
+        if (error != null) {
+            metadata.put("error", error);
+        }
+        return metadata;
     }
 
     private void recordSafely(AuditAction action, UUID queryRequestId,

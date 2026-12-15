@@ -132,6 +132,48 @@ class DefaultSecretResolutionServiceTest {
     }
 
     @Test
+    void connectorResolvePublishesEventWithConnectorIdAndNoDatasource() {
+        var connectorId = UUID.randomUUID();
+        when(vaultStore.fetch(any())).thenReturn("api-token");
+
+        assertThat(service.resolveForApiConnector("vault:secret/api#token", connectorId, ORG_ID))
+                .isEqualTo("api-token");
+
+        verify(eventPublisher).publishEvent(new SecretReferenceResolvedEvent(
+                "vault", "vault:secret/api#token", null, ORG_ID, connectorId));
+    }
+
+    @Test
+    void connectorResolveFailurePublishesEventWithConnectorId() {
+        var connectorId = UUID.randomUUID();
+        when(vaultStore.fetch(any())).thenThrow(new SecretStoreFetchException("boom"));
+
+        assertThatThrownBy(() -> service.resolveForApiConnector("vault:secret/api#token", connectorId, ORG_ID))
+                .isInstanceOf(SecretResolutionException.class)
+                .hasMessage("resolution failed: vault");
+
+        verify(eventPublisher).publishEvent(new SecretReferenceResolutionFailedEvent(
+                "vault", "vault:secret/api#token", null, ORG_ID, "boom", connectorId));
+    }
+
+    @Test
+    void connectorResolveOfCiphertextDecryptsWithoutEvents() {
+        when(encryptionService.decrypt("ciphertext")).thenReturn("plaintext");
+
+        assertThat(service.resolveForApiConnector("ciphertext", UUID.randomUUID(), ORG_ID))
+                .isEqualTo("plaintext");
+
+        verifyNoInteractions(eventPublisher);
+    }
+
+    @Test
+    void legacyConstructorsLeaveTheConnectorIdNull() {
+        assertThat(new SecretReferenceResolvedEvent("vault", "r", DS_ID, ORG_ID).apiConnectorId()).isNull();
+        assertThat(new SecretReferenceResolutionFailedEvent("vault", "r", DS_ID, ORG_ID, "e").apiConnectorId())
+                .isNull();
+    }
+
+    @Test
     void isReferenceDelegatesToPrefixDetection() {
         assertThat(service.isReference("vault:secret/db#password")).isTrue();
         assertThat(service.isReference("plain-password")).isFalse();

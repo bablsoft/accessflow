@@ -4,7 +4,7 @@ import com.bablsoft.accessflow.apigov.api.ApiAuthMethod;
 import com.bablsoft.accessflow.apigov.api.IllegalApiConnectorMtlsMaterialException;
 import com.bablsoft.accessflow.apigov.internal.config.ApigovCredentialProperties;
 import com.bablsoft.accessflow.apigov.internal.persistence.entity.ApiConnectorEntity;
-import com.bablsoft.accessflow.core.api.CredentialEncryptionService;
+import com.bablsoft.accessflow.core.api.SecretResolutionService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -37,8 +37,10 @@ import java.util.concurrent.ConcurrentHashMap;
  *
  * <p>Contexts are cached per JVM, keyed by connector id and validated by a SHA-256 over the certificate
  * PEM, the stored key value and {@code tls_verify}, so an edit is picked up on the next call on every
- * replica. The TTL bounds reuse while those stay unchanged. The plaintext key only ever exists inside
- * the in-memory {@link KeyStore} handed to the {@link KeyManagerFactory}.
+ * replica. The TTL bounds reuse while those stay unchanged — for a key stored as a secret reference
+ * (#1018) the validator covers the reference string, so the TTL is what picks up a rotation in the store
+ * behind an unchanged reference. The plaintext key only ever exists inside the in-memory
+ * {@link KeyStore} handed to the {@link KeyManagerFactory}.
  */
 @Component
 public class ApiConnectorSslContextProvider {
@@ -46,15 +48,15 @@ public class ApiConnectorSslContextProvider {
     private static final Logger log = LoggerFactory.getLogger(ApiConnectorSslContextProvider.class);
     private static final String KEY_ALIAS = "client";
 
-    private final CredentialEncryptionService encryptionService;
+    private final SecretResolutionService secretResolutionService;
     private final ApigovCredentialProperties properties;
     private final Clock clock;
     private final ConcurrentHashMap<UUID, Entry> cache = new ConcurrentHashMap<>();
     private final SecureRandom random = new SecureRandom();
 
-    public ApiConnectorSslContextProvider(CredentialEncryptionService encryptionService,
+    public ApiConnectorSslContextProvider(SecretResolutionService secretResolutionService,
                                           ApigovCredentialProperties properties, Clock clock) {
-        this.encryptionService = encryptionService;
+        this.secretResolutionService = secretResolutionService;
         this.properties = properties;
         this.clock = clock;
     }
@@ -95,7 +97,7 @@ public class ApiConnectorSslContextProvider {
 
     private SSLContext build(ApiConnectorEntity connector, String certPem, String storedKey) {
         try {
-            KeyManager[] keyManagers = certPem == null ? null : keyManagers(certPem, storedKey);
+            KeyManager[] keyManagers = certPem == null ? null : keyManagers(connector, certPem, storedKey);
             TrustManager[] trustManagers = null;
             if (!connector.isTlsVerify()) {
                 log.warn("API connector {} has tls_verify=false: server certificates and hostnames are not "
@@ -111,15 +113,18 @@ public class ApiConnectorSslContextProvider {
         }
     }
 
-    private KeyManager[] keyManagers(String certPem, String storedKey) throws GeneralSecurityException,
-            IOException {
+    private KeyManager[] keyManagers(ApiConnectorEntity connector, String certPem, String storedKey)
+            throws GeneralSecurityException, IOException {
         String keyPem;
         try {
-            keyPem = encryptionService.decrypt(storedKey);
+            // Ciphertext is decrypted; a secret reference (#1018) is fetched from its store.
+            keyPem = secretResolutionService.resolveForApiConnector(storedKey, connector.getId(),
+                    connector.getOrganizationId());
         } catch (RuntimeException ex) {
-            // A key that no longer decrypts (ENCRYPTION_KEY drift, a corrupt row) must still fail closed
-            // through the one exception every caller handles; the cause is dropped so nothing leaks.
-            throw new ApiConnectorTlsMaterialException("Stored mTLS key could not be decrypted");
+            // A key that no longer decrypts (ENCRYPTION_KEY drift, a corrupt row) or whose store failed
+            // must still fail closed through the one exception every caller handles; the cause is
+            // dropped so nothing leaks.
+            throw new ApiConnectorTlsMaterialException("Stored mTLS key could not be decrypted or resolved");
         }
         PemMaterial material;
         try {

@@ -8918,6 +8918,7 @@ camelCase.
 | Method | Path | Description |
 |--------|------|-------------|
 | `GET` | `/api-connectors` | List connectors. Admins see all org connectors; other roles see only connectors they hold an active permission on. Paginated. |
+| `GET` | `/api-connectors/secret-providers` | **Admin** (`API_CONNECTOR_MANAGE`). External secret-store providers enabled in this deployment (#1018) — see the response section below. A literal path, never routed as `/{id}`. |
 | `GET` | `/api-connectors/{id}` | Get one connector (admin: any; others: must be granted). Secrets never returned — only `auth_method` + `has_credentials`. |
 | `POST` | `/api-connectors` | **Admin.** Create a connector (`201`). Auth secret (if any) is AES-256-GCM encrypted at rest. |
 | `PUT` | `/api-connectors/{id}` | **Admin.** Update a connector. Omitting `credentials` leaves the stored secret unchanged. |
@@ -8981,6 +8982,35 @@ off is `clear_health_check: true`. That flag wins over any `health_check_interva
 same request, and it also resets `last_probe_status` to `UNKNOWN`, `last_probe_at` to `null` and the
 failure streak to `0`. `last_probe_status`, `last_probe_at` and the failure streak are written only by
 the scheduled probe — a connector update never changes them.
+
+**Secret-store references (#1018).** Every write-only connector secret — each value of the
+`credentials` map, `oauth2_client_secret`, `oauth2_refresh_token`, `oauth2_password` and
+`mtls_client_key` — may be a secret reference with the datasource grammar (AF-448):
+`vault:<mount>/<path>#<field>`, `aws:<name-or-arn>[#jsonField]` or `azure:<secret-name>`. A value
+with one of those lowercase prefixes is validated on create/update and stored **as the reference**
+(a malformed one is `400 INVALID_SECRET_REFERENCE`, a provider not enabled in the deployment
+`400 SECRET_PROVIDER_DISABLED`); any other value is AES-256-GCM ciphertext as before. The
+`credentials` map stays one encrypted blob whose values may each be references. A reference is
+resolved through its store on **every** execution, OAuth2 token fetch, test connection and mTLS
+context build — never cached by the connector (the OAuth2 access token is still cached in Redis,
+and the mTLS `SSLContext` for its TTL). A store failure marks the request `FAILED` with
+`The connector secret could not be resolved from the <provider> secret store` (the secret value
+never appears) and is audited as `API_CONNECTOR_SECRET_RESOLUTION_FAILED`; a success as
+`API_CONNECTOR_SECRET_RESOLVED`. For a referenced `mtls_client_key` only the certificate is parsed
+at write time — the key/certificate match is checked when the key is first resolved, and a
+mismatch fails closed like any other unusable mTLS material.
+
+### GET /api-connectors/secret-providers — Response 200
+
+External secret-store providers enabled in this deployment (#1018), stable order `vault`, `aws`,
+`azure`; empty array when none is configured. Requires `PERM_API_CONNECTOR_MANAGE`. The connector
+form uses it to decide which secret-reference hints to show on the secret fields.
+
+```json
+{
+  "providers": ["vault", "aws"]
+}
+```
 
 **Rate limits and budgets (#971, epic #970).** Create, update and the read view carry five optional
 fields: `calls_per_minute`, `calls_per_day`, `per_user_share_percent`, `cost_per_call_micros` and

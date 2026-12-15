@@ -44,6 +44,7 @@ class ApiConnectorControllerTest {
     private AuditLogService auditLogService;
     private ApiConnectorController controller;
     private com.bablsoft.accessflow.apigov.api.ApiConnectorUsageService usageService;
+    private com.bablsoft.accessflow.core.api.SecretResolutionService secretResolutionService;
 
     private final UUID orgId = UUID.randomUUID();
     private final UUID userId = UUID.randomUUID();
@@ -59,8 +60,16 @@ class ApiConnectorControllerTest {
         variableLookupService =
                 mock(com.bablsoft.accessflow.apigov.api.ApiConnectorVariableLookupService.class);
         usageService = mock(com.bablsoft.accessflow.apigov.api.ApiConnectorUsageService.class);
+        secretResolutionService = mock(com.bablsoft.accessflow.core.api.SecretResolutionService.class);
         controller = new ApiConnectorController(service, healthService, variableLookupService,
-                new ApiGovAuditWriter(auditLogService), usageService);
+                new ApiGovAuditWriter(auditLogService), usageService, secretResolutionService);
+    }
+
+    @Test
+    void listSecretProvidersReturnsTheEnabledProviders() {
+        when(secretResolutionService.enabledProviders()).thenReturn(List.of("vault", "aws"));
+
+        assertThat(controller.listSecretProviders().providers()).containsExactly("vault", "aws");
     }
 
     private Authentication auth(UserRoleType role) {

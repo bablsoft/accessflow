@@ -394,7 +394,11 @@
             auth method — <em>None</em>, <em>API key</em>, <em>Bearer token</em>, <em>Basic</em>,
             <em>OAuth2 client-credentials</em>, <em>Custom header</em>, or <em>mTLS</em> (a client
             certificate and private key). Secrets are AES-256-GCM encrypted at rest and never
-            returned. One caveat worth knowing before you pick one: only <em>OAuth2
+            returned. When an external secrets manager is enabled, any connector secret can instead be a
+            <em>secret reference</em> — <code>vault:&lt;mount&gt;/&lt;path&gt;#&lt;field&gt;</code>,
+            <code>aws:&lt;name-or-arn&gt;[#jsonField]</code>, or <code>azure:&lt;secret-name&gt;</code> —
+            stored as-is and fetched from the store on every call, with each fetch recorded in the
+            audit log against the connector. One caveat worth knowing before you pick one: only <em>OAuth2
             client-credentials</em> has secret fields in the settings screen today, so the other
             secret-bearing methods, mTLS included, take their credential through the connector REST
             API. For <em>OAuth2 client-credentials</em>,
