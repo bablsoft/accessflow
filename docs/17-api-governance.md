@@ -145,15 +145,25 @@ lists the providers enabled in the deployment.
   `400 SECRET_PROVIDER_DISABLED`) and stored as given; anything else is AES-256-GCM ciphertext.
   The credential map stays one encrypted blob whose values may each be references.
 - **Resolution.** References are fetched through
-  `SecretResolutionService.resolveForApiConnector` on every execution, OAuth2 token fetch, test
-  connection and mTLS context build. `apigov` caches no resolved secret; the OAuth2 access token
+  `SecretResolutionService.resolveForApiConnector`: `credentials` values on every execution and on
+  test connection, the OAuth2 secrets on every token fetch (including test connection), and the mTLS
+  key on every `SSLContext` build (execution, test connection, health probe). The health probe never
+  reads the `credentials` map or fetches a token, so only test connection catches a bad reference
+  there before a real call does. `apigov` caches no resolved secret; the OAuth2 access token
   (the product of the secret) stays in Redis, and the mTLS `SSLContext` is reused for its TTL, which
   is what picks up a rotation behind an unchanged reference.
-- **Failure.** A store failure marks the request `FAILED` with a message naming the provider —
-  never the value — and fails test connection and the scheduled health probe.
+- **Failure.** A store failure marks the request `FAILED` — never with the value — and fails test
+  connection. A `credentials` or OAuth2 failure names the provider; an mTLS key failure reports
+  unusable mTLS material and also fails the scheduled health probe.
+- **Scope.** The connector-variable `secret` (an HMAC signing key) is still local ciphertext only; a
+  reference typed there is used as the literal key.
 - **Audit.** Each resolve writes `API_CONNECTOR_SECRET_RESOLVED` or
   `API_CONNECTOR_SECRET_RESOLUTION_FAILED` against the connector, with the provider and the
   reference (a store path) as metadata.
+  Because nothing is cached, a connector whose credential is a reference writes one row per
+  referenced value per call (and per OAuth2 token fetch / mTLS context build) — a deliberate cost
+  of the audit trail. OAuth2 and mTLS secrets are resolved far less often, because the token and
+  the TLS context they produce are reused.
 - **mTLS.** For a referenced key only the certificate is parsed at write time; the key/certificate
   match is checked when the key is first resolved and fails closed like any other unusable material.
 

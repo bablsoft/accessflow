@@ -32,11 +32,12 @@ import com.bablsoft.accessflow.apigov.internal.persistence.repo.ApiConnectorRepo
 import com.bablsoft.accessflow.apigov.internal.persistence.repo.ApiConnectorUserPermissionRepository;
 import com.bablsoft.accessflow.apigov.internal.persistence.repo.ApiSchemaRepository;
 import com.bablsoft.accessflow.core.api.CredentialEncryptionService;
-import com.bablsoft.accessflow.core.api.SecretResolutionService;
 import com.bablsoft.accessflow.core.api.PageRequest;
 import com.bablsoft.accessflow.core.api.PageResponse;
 import com.bablsoft.accessflow.core.api.ReviewPlanLookupService;
 import com.bablsoft.accessflow.core.api.ReviewPlanNotFoundException;
+import com.bablsoft.accessflow.core.api.SecretResolutionException;
+import com.bablsoft.accessflow.core.api.SecretResolutionService;
 import com.bablsoft.accessflow.core.api.UserGroupService;
 import com.bablsoft.accessflow.core.api.UserGroupView;
 import com.bablsoft.accessflow.core.api.UserNotFoundException;
@@ -329,6 +330,12 @@ public class DefaultApiConnectorAdminService implements ApiConnectorAdminService
                         LocaleContextHolder.getLocale()));
             }
         }
+        var unresolvable = firstUnresolvableCredentialProvider(entity);
+        if (unresolvable != null) {
+            return new ApiConnectionTestResult(false, messageSource.getMessage(
+                    "apigov.test.secret_resolution_failed", new Object[]{unresolvable},
+                    LocaleContextHolder.getLocale()));
+        }
         try {
             return prober.probe(entity.getProtocol(), entity.getBaseUrl(), entity.getTimeoutMs(),
                     sslContextProvider.forConnector(entity));
@@ -539,6 +546,29 @@ public class DefaultApiConnectorAdminService implements ApiConnectorAdminService
         PemMaterial.parse(certPem, keyPem);
         entity.setMtlsClientCertPem(certPem.trim());
         entity.setMtlsClientKeyEncrypted(encryptionService.encrypt(key));
+    }
+
+    /**
+     * The probe never sends the static credentials, so test connection resolves each referenced
+     * credential-map value itself (#1018) — a wrong path fails here, not on the first real call.
+     * Returns the provider of the first value that does not resolve, or {@code null}.
+     */
+    private String firstUnresolvableCredentialProvider(ApiConnectorEntity entity) {
+        var stored = entity.getAuthCredentialsEncrypted();
+        if (entity.getAuthMethod() == ApiAuthMethod.NONE || stored == null || stored.isBlank()) {
+            return null;
+        }
+        for (var value : readJson(encryptionService.decrypt(stored)).values()) {
+            if (!secretResolutionService.isReference(value)) {
+                continue;
+            }
+            try {
+                secretResolutionService.resolveForApiConnector(value, entity.getId(), entity.getOrganizationId());
+            } catch (SecretResolutionException ex) {
+                return ex.provider();
+            }
+        }
+        return null;
     }
 
     /** A stored certificate that no longer parses leaves the description empty; reads never fail. */

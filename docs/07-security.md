@@ -1595,8 +1595,8 @@ Semantics and guarantees:
 - **API connectors (#1018).** The same grammar, validation and storage rule apply to every
   write-only API connector secret: each `credentials` value, `oauth2_client_secret`,
   `oauth2_refresh_token`, `oauth2_password` and `mtls_client_key`. A connector reference is resolved
-  on every execution, OAuth2 token fetch, test connection and mTLS context build — never cached by
-  the connector — and audited on the connector as `API_CONNECTOR_SECRET_RESOLVED` /
+  where the secret is used — `credentials` values on every execution, OAuth2 secrets on every token
+  fetch, the mTLS key on every TLS context build — never cached by the connector, and audited on the connector as `API_CONNECTOR_SECRET_RESOLVED` /
   `API_CONNECTOR_SECRET_RESOLUTION_FAILED`. A store failure fails the request closed; the value
   never appears in the error. For a referenced mTLS key the key/certificate match is checked at
   first use, and a rotated key is picked up when the cached TLS context expires

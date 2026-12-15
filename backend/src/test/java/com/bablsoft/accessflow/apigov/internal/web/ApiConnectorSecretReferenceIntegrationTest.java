@@ -161,6 +161,18 @@ class ApiConnectorSecretReferenceIntegrationTest {
                 .bodyJson().extractingPath("$.error").isEqualTo("SECRET_PROVIDER_DISABLED");
     }
 
+    @Test
+    void malformedReferenceIsRejectedAtWriteTime() {
+        assertThat(mvc.post().uri("/api/v1/api-connectors")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token(admin))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"name":"Ledger","protocol":"REST","base_url":"https://ledger.test",
+                         "auth_method":"BEARER_TOKEN","credentials":{"token":"vault:secret/ledger"}}"""))
+                .hasStatus(400)
+                .bodyJson().extractingPath("$.error").isEqualTo("INVALID_SECRET_REFERENCE");
+    }
+
     private UserEntity saveUser(String email, UserRoleType role) {
         var entity = new UserEntity();
         entity.setId(UUID.randomUUID());

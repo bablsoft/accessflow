@@ -464,6 +464,28 @@ class DefaultApiConnectorAdminServiceTest {
     }
 
     @Test
+    void updateStoresReferencedSecretsVerbatim() {
+        var entity = persistedConnector();
+        entity.setAuthMethod(ApiAuthMethod.OAUTH2_CLIENT_CREDENTIALS);
+        when(connectorRepository.findByIdAndOrganizationId(entity.getId(), orgId)).thenReturn(Optional.of(entity));
+        when(connectorRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+
+        var cmd = new UpdateApiConnectorCommand(null, null, null, null, null, null, null, null,
+                null, null, "vault:secret/idp#client_secret", null, null, "vault:secret/idp#refresh", null,
+                "vault:secret/idp#password", null, null,
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+        service.update(entity.getId(), orgId, cmd);
+
+        assertThat(entity.getOauth2ClientSecretEncrypted()).isEqualTo("vault:secret/idp#client_secret");
+        assertThat(entity.getOauth2RefreshTokenEncrypted()).isEqualTo("vault:secret/idp#refresh");
+        assertThat(entity.getOauth2PasswordEncrypted()).isEqualTo("vault:secret/idp#password");
+        verify(secretResolutionService).validateReference("vault:secret/idp#client_secret");
+        verify(secretResolutionService).validateReference("vault:secret/idp#refresh");
+        verify(secretResolutionService).validateReference("vault:secret/idp#password");
+        verify(encryptionService, never()).encrypt(any());
+    }
+
+    @Test
     void updateReEncryptsOauth2SecretAndEvictsToken() {
         var entity = persistedConnector();
         entity.setAuthMethod(ApiAuthMethod.OAUTH2_CLIENT_CREDENTIALS);
@@ -509,6 +531,41 @@ class DefaultApiConnectorAdminServiceTest {
 
         assertThat(result.success()).isTrue();
         verify(oauth2TokenService).fetchFresh(entity);
+    }
+
+    @Test
+    void testResolvesReferencedCredentialValuesBeforeProbing() {
+        var entity = persistedConnector();
+        entity.setAuthMethod(ApiAuthMethod.BASIC);
+        entity.setAuthCredentialsEncrypted("ENC");
+        when(connectorRepository.findByIdAndOrganizationId(entity.getId(), orgId)).thenReturn(Optional.of(entity));
+        when(encryptionService.decrypt("ENC"))
+                .thenReturn("{\"username\":\"svc\",\"password\":\"vault:secret/x#password\"}");
+        when(secretResolutionService.resolveForApiConnector("vault:secret/x#password", entity.getId(),
+                entity.getOrganizationId())).thenReturn("pw");
+        when(prober.probe(any(), any(), anyInt(), any())).thenReturn(new ApiConnectionTestResult(true, "HTTP 200"));
+
+        assertThat(service.test(entity.getId(), orgId).success()).isTrue();
+        verify(secretResolutionService, never()).resolveForApiConnector(eq("svc"), any(), any());
+    }
+
+    @Test
+    void testFailsWithoutProbingWhenACredentialReferenceDoesNotResolve() {
+        var entity = persistedConnector();
+        entity.setAuthMethod(ApiAuthMethod.BEARER_TOKEN);
+        entity.setAuthCredentialsEncrypted("ENC");
+        when(connectorRepository.findByIdAndOrganizationId(entity.getId(), orgId)).thenReturn(Optional.of(entity));
+        when(encryptionService.decrypt("ENC")).thenReturn("{\"token\":\"vault:secret/x#token\"}");
+        when(secretResolutionService.resolveForApiConnector(any(), any(), any())).thenThrow(
+                new com.bablsoft.accessflow.core.api.SecretResolutionException("vault", "vault:secret/x#token", "x"));
+        when(messageSource.getMessage(eq("apigov.test.secret_resolution_failed"), any(), any()))
+                .thenReturn("unresolved");
+
+        var result = service.test(entity.getId(), orgId);
+
+        assertThat(result.success()).isFalse();
+        assertThat(result.message()).isEqualTo("unresolved");
+        verify(prober, never()).probe(any(), any(), anyInt(), any());
     }
 
     @Test

@@ -281,7 +281,9 @@ mTLS key) — on every call, nothing cached in `apigov` beyond the OAuth2 access
 mTLS `SSLContext` for its TTL. The events carry `apiConnectorId` (datasource id null), and the audit
 listener records `API_CONNECTOR_SECRET_RESOLVED` / `API_CONNECTOR_SECRET_RESOLUTION_FAILED` on the
 connector without the datasource-column fallback. A store failure is an `ApiExecutionException`
-(`FAILED` request) on the execution path and a failed probe on test connection and the health job.
+(`FAILED` request) on the execution path. Test connection resolves every referenced `credentials`
+value (failing without probing when one does not resolve), the OAuth2 secrets through its live token
+fetch, and the mTLS key; the health job resolves only the mTLS key.
 
 Eviction events (in `core/events/`, published by `DatasourceAdminServiceImpl`):
 

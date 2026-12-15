@@ -8920,7 +8920,7 @@ camelCase.
 | `GET` | `/api-connectors` | List connectors. Admins see all org connectors; other roles see only connectors they hold an active permission on. Paginated. |
 | `GET` | `/api-connectors/secret-providers` | **Admin** (`API_CONNECTOR_MANAGE`). External secret-store providers enabled in this deployment (#1018) — see the response section below. A literal path, never routed as `/{id}`. |
 | `GET` | `/api-connectors/{id}` | Get one connector (admin: any; others: must be granted). Secrets never returned — only `auth_method` + `has_credentials`. |
-| `POST` | `/api-connectors` | **Admin.** Create a connector (`201`). Auth secret (if any) is AES-256-GCM encrypted at rest. |
+| `POST` | `/api-connectors` | **Admin.** Create a connector (`201`). Auth secret (if any) is AES-256-GCM encrypted at rest, or stored as a secret reference (#1018). |
 | `PUT` | `/api-connectors/{id}` | **Admin.** Update a connector. Omitting `credentials` leaves the stored secret unchanged. |
 | `DELETE` | `/api-connectors/{id}` | **Admin.** Delete a connector (`204`), cascading its schemas and permissions. |
 | `POST` | `/api-connectors/{id}/test` | **Admin.** Probe connectivity to the base URL (HTTP for REST/SOAP/GraphQL, TCP for gRPC). For `OAUTH2_CLIENT_CREDENTIALS` connectors it also performs a live token fetch and reports a misconfiguration. Ad hoc only — it never writes health history or touches the scheduled failure streak (#894). |
@@ -8990,21 +8990,31 @@ the scheduled probe — a connector update never changes them.
 with one of those lowercase prefixes is validated on create/update and stored **as the reference**
 (a malformed one is `400 INVALID_SECRET_REFERENCE`, a provider not enabled in the deployment
 `400 SECRET_PROVIDER_DISABLED`); any other value is AES-256-GCM ciphertext as before. The
-`credentials` map stays one encrypted blob whose values may each be references. A reference is
-resolved through its store on **every** execution, OAuth2 token fetch, test connection and mTLS
-context build — never cached by the connector (the OAuth2 access token is still cached in Redis,
-and the mTLS `SSLContext` for its TTL). A store failure marks the request `FAILED` with
-`The connector secret could not be resolved from the <provider> secret store` (the secret value
-never appears) and is audited as `API_CONNECTOR_SECRET_RESOLUTION_FAILED`; a success as
-`API_CONNECTOR_SECRET_RESOLVED`. For a referenced `mtls_client_key` only the certificate is parsed
-at write time — the key/certificate match is checked when the key is first resolved, and a
-mismatch fails closed like any other unusable mTLS material.
+`credentials` map stays one encrypted blob whose values may each be references.
+
+- **When a reference is resolved.** `credentials` values on every execution and on test connection;
+  the OAuth2 secrets on every token fetch (execution on a cache miss or after an upstream `401`, and
+  test connection); `mtls_client_key` whenever the mTLS `SSLContext` is built (execution, test
+  connection, the scheduled health probe), which is then reused for
+  `ACCESSFLOW_APIGOV_MTLS_CONTEXT_TTL`. Nothing resolved is cached by the connector; the OAuth2 access
+  token stays cached in Redis. Test connection reports an unresolvable `credentials` reference as a
+  failed result naming the provider, without probing. The scheduled health probe resolves only the
+  mTLS key.
+- **Failure.** A `credentials` or OAuth2 reference that cannot be resolved marks the request `FAILED`
+  with `The connector secret could not be resolved from the <provider> secret store; the call was not
+  sent`; an unresolvable mTLS key surfaces as the existing unusable-mTLS-material message. The secret
+  value never appears.
+- **Audit.** Each resolve writes `API_CONNECTOR_SECRET_RESOLVED` or
+  `API_CONNECTOR_SECRET_RESOLUTION_FAILED` on the connector.
+- **mTLS write path.** For a referenced `mtls_client_key` only the certificate is parsed at write
+  time — the key/certificate match is checked when the key is first resolved, and a mismatch fails
+  closed like any other unusable mTLS material.
 
 ### GET /api-connectors/secret-providers — Response 200
 
 External secret-store providers enabled in this deployment (#1018), stable order `vault`, `aws`,
-`azure`; empty array when none is configured. Requires `PERM_API_CONNECTOR_MANAGE`. The connector
-form uses it to decide which secret-reference hints to show on the secret fields.
+`azure`; empty array when none is configured. Requires `PERM_API_CONNECTOR_MANAGE`. Intended for the
+connector form's secret-reference hints (#1020); no UI consumes it yet.
 
 ```json
 {

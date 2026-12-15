@@ -394,11 +394,7 @@
             auth method — <em>None</em>, <em>API key</em>, <em>Bearer token</em>, <em>Basic</em>,
             <em>OAuth2 client-credentials</em>, <em>Custom header</em>, or <em>mTLS</em> (a client
             certificate and private key). Secrets are AES-256-GCM encrypted at rest and never
-            returned. When an external secrets manager is enabled, any connector secret can instead be a
-            <em>secret reference</em> — <code>vault:&lt;mount&gt;/&lt;path&gt;#&lt;field&gt;</code>,
-            <code>aws:&lt;name-or-arn&gt;[#jsonField]</code>, or <code>azure:&lt;secret-name&gt;</code> —
-            stored as-is and fetched from the store on every call, with each fetch recorded in the
-            audit log against the connector. One caveat worth knowing before you pick one: only <em>OAuth2
+            returned. One caveat worth knowing before you pick one: only <em>OAuth2
             client-credentials</em> has secret fields in the settings screen today, so the other
             secret-bearing methods, mTLS included, take their credential through the connector REST
             API. For <em>OAuth2 client-credentials</em>,
@@ -430,6 +426,20 @@
             the full response is stored and downloadable up to this cap, with only a bounded preview
             shown inline). A <em>Test connection</em>
             button probes reachability (and, for OAuth2 connectors, exercises the token fetch).
+          </p>
+          <p>
+            <strong>Secrets from your vault.</strong> When an external secrets manager is enabled, any
+            connector authentication secret (not yet the shared secret of a signing variable) can be a
+            <em>secret reference</em> instead of the value —
+            <code>vault:&lt;mount&gt;/&lt;path&gt;#&lt;field&gt;</code>,
+            <code>aws:&lt;name-or-arn&gt;[#jsonField]</code>, or <code>azure:&lt;secret-name&gt;</code>.
+            AccessFlow stores only the reference and fetches the secret each time it needs it: an API
+            key or token on every call, an OAuth 2.0 secret whenever it requests a new access token,
+            and the mTLS key when it rebuilds the TLS connection settings (every 15 minutes by
+            default). <em>Test connection</em> fetches them too, so a wrong path shows up there. Every
+            fetch is recorded in the audit log against the connector. Like the other
+            secret fields, references go in through the connector REST API, except for the OAuth 2.0
+            fields on the settings screen.
           </p>
           <p>
             <strong>Limit calls and track cost.</strong> Once a connector exists, its
