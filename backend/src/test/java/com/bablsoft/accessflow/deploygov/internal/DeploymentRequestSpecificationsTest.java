@@ -2,6 +2,7 @@ package com.bablsoft.accessflow.deploygov.internal;
 
 import com.bablsoft.accessflow.core.api.QueryStatus;
 import com.bablsoft.accessflow.deploygov.api.DeploymentRequestListFilter;
+import com.bablsoft.accessflow.deploygov.internal.persistence.entity.DeploymentRequestQueryEntity;
 import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.CriteriaQuery;
 import jakarta.persistence.criteria.Expression;
@@ -9,6 +10,7 @@ import jakarta.persistence.criteria.Order;
 import jakarta.persistence.criteria.Path;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
+import jakarta.persistence.criteria.Subquery;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -90,7 +92,7 @@ class DeploymentRequestSpecificationsTest {
         var orgId = UUID.randomUUID();
 
         DeploymentRequestSpecifications.forFilter(
-                new DeploymentRequestListFilter(orgId, null, null, null, null, null, null, null),
+                new DeploymentRequestListFilter(orgId, null, null, null, null, null, null, null, null),
                 List.of()).toPredicate(root, cq, cb);
 
         verify(cq).orderBy(order);
@@ -116,7 +118,7 @@ class DeploymentRequestSpecificationsTest {
 
         DeploymentRequestSpecifications.forFilter(
                 new DeploymentRequestListFilter(orgId, userId, pipelineId, "production", " 2.4.1 ",
-                        QueryStatus.PENDING_REVIEW, from, to),
+                        QueryStatus.PENDING_REVIEW, from, to, null),
                 List.of(environmentId)).toPredicate(root, cq, cb);
 
         verify(cb).equal(orgIdPath, orgId);
@@ -135,7 +137,7 @@ class DeploymentRequestSpecificationsTest {
 
         var result = DeploymentRequestSpecifications.forFilter(
                 new DeploymentRequestListFilter(orgId, null, null, "does-not-exist", null, null,
-                        null, null), List.of()).toPredicate(root, cq, cb);
+                        null, null, null), List.of()).toPredicate(root, cq, cb);
 
         assertThat(result).isSameAs(disjunction);
         verify(cb, never()).equal(eq(orgIdPath), any(Object.class));
@@ -146,7 +148,7 @@ class DeploymentRequestSpecificationsTest {
         var orgId = UUID.randomUUID();
 
         DeploymentRequestSpecifications.forFilter(
-                new DeploymentRequestListFilter(orgId, null, null, "  ", "  ", null, null, null),
+                new DeploymentRequestListFilter(orgId, null, null, "  ", "  ", null, null, null, null),
                 List.of()).toPredicate(root, cq, cb);
 
         verify(cb, never()).disjunction();
@@ -160,11 +162,52 @@ class DeploymentRequestSpecificationsTest {
         var from = Instant.parse("2026-03-01T00:00:00Z");
 
         DeploymentRequestSpecifications.forFilter(
-                new DeploymentRequestListFilter(orgId, null, null, null, null, null, from, null),
+                new DeploymentRequestListFilter(orgId, null, null, null, null, null, from, null, null),
                 List.of()).toPredicate(root, cq, cb);
 
         verify(cb).greaterThanOrEqualTo(createdAtPath, from);
         verify(cb, never()).lessThan(any(Expression.class), any(Instant.class));
+    }
+
+    @Test
+    void aQueryRequestIdAddsAnExistsOverTheLinkTable() {
+        var orgId = UUID.randomUUID();
+        var queryRequestId = UUID.randomUUID();
+        var subquery = mock(Subquery.class);
+        var link = mock(Root.class);
+        var linkRequestIdPath = mock(Path.class);
+        var linkQueryIdPath = mock(Path.class);
+        var idPath = mock(Path.class);
+        var one = mock(Expression.class);
+        var exists = mock(Predicate.class);
+        when(cq.subquery(Integer.class)).thenReturn(subquery);
+        when(subquery.from(DeploymentRequestQueryEntity.class)).thenReturn(link);
+        when(link.get("deploymentRequestId")).thenReturn(linkRequestIdPath);
+        when(link.get("queryRequestId")).thenReturn(linkQueryIdPath);
+        when(root.get("id")).thenReturn(idPath);
+        when(cb.literal(1)).thenReturn(one);
+        when(subquery.select(one)).thenReturn(subquery);
+        when(cb.exists(subquery)).thenReturn(exists);
+        // Path-to-path equality binds the (Expression, Expression) overload, which setUp leaves unstubbed.
+        when(cb.equal(linkRequestIdPath, idPath)).thenReturn(predicate);
+
+        DeploymentRequestSpecifications.forFilter(
+                new DeploymentRequestListFilter(orgId, null, null, null, null, null, null, null,
+                        queryRequestId), List.of()).toPredicate(root, cq, cb);
+
+        verify(cb).equal(linkRequestIdPath, idPath);
+        verify(cb).equal(linkQueryIdPath, queryRequestId);
+        verify(subquery).where(predicate, predicate);
+        verify(cb).exists(subquery);
+    }
+
+    @Test
+    void noQueryRequestIdBuildsNoSubquery() {
+        DeploymentRequestSpecifications.forFilter(
+                new DeploymentRequestListFilter(UUID.randomUUID(), null, null, null, null, null,
+                        null, null, null), List.of()).toPredicate(root, cq, cb);
+
+        verify(cq, never()).subquery(any(Class.class));
     }
 
     // ------------------------------------------------- forPendingReview (#692)

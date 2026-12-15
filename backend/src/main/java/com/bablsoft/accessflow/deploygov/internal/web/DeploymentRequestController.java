@@ -80,7 +80,8 @@ class DeploymentRequestController {
     }
 
     @GetMapping
-    @Operation(summary = "List deployment requests visible to the caller")
+    @Operation(summary = "List deployment requests visible to the caller",
+            description = "query_request_id keeps the requests that link that query request")
     @ApiResponse(responseCode = "200", description = "Page of deployment requests")
     DeploymentRequestPageResponse list(
             @RequestParam(name = "status", required = false) QueryStatus status,
@@ -90,6 +91,7 @@ class DeploymentRequestController {
             @RequestParam(name = "submitted_by", required = false) UUID submittedBy,
             @RequestParam(name = "from", required = false) Instant from,
             @RequestParam(name = "to", required = false) Instant to,
+            @RequestParam(name = "query_request_id", required = false) UUID queryRequestId,
             Authentication authentication, Pageable pageable) {
         var caller = claims(authentication);
         // submitted_by is honoured only for callers who may see the whole organization — the same
@@ -98,7 +100,7 @@ class DeploymentRequestController {
         var submitter = requestService.canViewAll(caller.permissions())
                 ? submittedBy : caller.userId();
         var filter = new DeploymentRequestListFilter(caller.organizationId(), submitter, pipelineId,
-                environment, version, status, from, to);
+                environment, version, status, from, to, queryRequestId);
         return DeploymentRequestPageResponse.from(
                 requestService.list(filter, SpringPageableAdapter.toPageRequest(pageable)));
     }

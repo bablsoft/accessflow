@@ -2,11 +2,19 @@ import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import {
   acceptInvitationViaApi,
+  approveQueryViaApi,
   createApiKeyViaApi,
+  createPostgresDatasource,
+  createReviewPlanViaApi,
+  deleteDatasource,
+  deleteReviewPlanViaApi,
+  grantPermissionViaApi,
   inviteUserViaApi,
   loginViaApi,
   revokeApiKeyViaApi,
+  submitQueryViaApi,
   waitForInviteToken,
+  waitForQueryStatus,
 } from '../helpers/datasources';
 import { getCurrentUserIdViaApi } from '../helpers/apiConnectors';
 import {
@@ -41,7 +49,10 @@ test.describe.serial('deployment governance review flow (#696)', () => {
   let submitterToken = '';
   let submitterApiKey = '';
   let submitterApiKeyId = '';
+  let submitterId = '';
   let pipeline: CreatedDeploymentPipeline | null = null;
+  let linkedDatasourceId = '';
+  let linkedReviewPlanId = '';
 
   test.beforeAll(async ({ request }) => {
     adminAccessToken = await loginViaApi(request, ADMIN_EMAIL, ADMIN_PASSWORD);
@@ -74,7 +85,7 @@ test.describe.serial('deployment governance review flow (#696)', () => {
     const token = await waitForInviteToken(request, submitterEmail);
     await acceptInvitationViaApi(request, token, SUBMITTER_PASSWORD, 'AF-696 Submitter');
     submitterToken = await loginViaApi(request, submitterEmail, SUBMITTER_PASSWORD);
-    const submitterId = await getCurrentUserIdViaApi(request, submitterToken);
+    submitterId = await getCurrentUserIdViaApi(request, submitterToken);
     await grantDeploymentPermissionViaApi(request, adminAccessToken, pipeline.id, submitterId, {
       canTrigger: true,
     });
@@ -86,6 +97,17 @@ test.describe.serial('deployment governance review flow (#696)', () => {
   });
 
   test.afterAll(async ({ request }) => {
+    if (linkedDatasourceId) {
+      try {
+        await deleteDatasource(request, adminAccessToken, linkedDatasourceId);
+      } catch (err) {
+        // eslint-disable-next-line no-console
+        console.warn(`linked datasource cleanup skipped: ${String(err)}`);
+      }
+    }
+    if (linkedReviewPlanId) {
+      await deleteReviewPlanViaApi(request, adminAccessToken, linkedReviewPlanId);
+    }
     // A non-expiring key on the shared seeded org would outlive the run.
     if (submitterApiKeyId && submitterToken) {
       await revokeApiKeyViaApi(request, submitterToken, submitterApiKeyId);
@@ -301,6 +323,74 @@ test.describe.serial('deployment governance review flow (#696)', () => {
     }
 
     await waitForDeploymentStatus(request, adminAccessToken, triggered.id, 'APPROVED');
+  });
+
+  // Linked deployment changes (#1035): a deployment that ships an approved DDL query shows it in a
+  // Linked changes panel, and the query page names the deployment back.
+  test('a deployment shows its linked query and the query page names the deployment', async ({
+    page,
+    request,
+  }) => {
+    if (!pipeline) throw new Error('pipeline not created in beforeAll');
+
+    // The admin approves the linked query, so the plan names ADMIN as the stage-1 approver.
+    const plan = await createReviewPlanViaApi(request, adminAccessToken, {
+      name: `AF-1035 linked ${Date.now()}`,
+    });
+    linkedReviewPlanId = plan.id;
+    const datasource = await createPostgresDatasource(request, adminAccessToken, {
+      name: `Postgres E2E AF1035 ${Date.now()}`,
+      reviewPlanId: plan.id,
+    });
+    linkedDatasourceId = datasource.id;
+    await grantPermissionViaApi(request, adminAccessToken, datasource.id, submitterId, {
+      canDdl: true,
+    });
+    // Links must target the environment's bound datasource (#1031).
+    await createDeploymentEnvironmentViaApi(request, adminAccessToken, pipeline.id, {
+      name: 'linked',
+      requiredApprovals: 1,
+      datasourceId: datasource.id,
+    });
+
+    const query = await submitQueryViaApi(
+      request,
+      submitterToken,
+      datasource.id,
+      `CREATE TABLE IF NOT EXISTS e2e_linked_${Date.now()} (id INT)`,
+      'AF-1035 linked change',
+    );
+    await waitForQueryStatus(request, submitterToken, query.id, 'PENDING_REVIEW');
+    await approveQueryViaApi(request, adminAccessToken, query.id);
+    await waitForQueryStatus(request, submitterToken, query.id, 'APPROVED');
+
+    const version = `3.0.0-${Date.now()}`;
+    const triggered = await triggerDeploymentViaApi(request, submitterToken, {
+      pipelineId: pipeline.id,
+      environment: 'linked',
+      version,
+      externalRunId: `run-linked-${Date.now()}`,
+      queryRequestIds: [query.id],
+    });
+    await waitForDeploymentStatus(request, adminAccessToken, triggered.id, 'PENDING_REVIEW');
+    // An approved link is ready, so only the review still holds the gate.
+    const gate = await getDeploymentGateViaApi(request, adminAccessToken, triggered.id);
+    expect(gate.linked_queries_ready).toBe(true);
+
+    await login(page, ADMIN_EMAIL, ADMIN_PASSWORD);
+    await page.goto(`/deployments/${triggered.id}`);
+    await expect(page.getByText('Linked changes')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText('1 of 1 ready')).toBeVisible();
+    const linkedRow = page.getByRole('row').filter({ hasText: datasource.name });
+    await expect(linkedRow.getByText('Approved')).toBeVisible();
+
+    await linkedRow.getByRole('link', { name: `Open ${query.id.slice(0, 8)}` }).click();
+    await page.waitForURL(`**/queries/${query.id}`, { timeout: 15_000 });
+    const callout = page.getByRole('alert').filter({ hasText: 'Ships in 1 deployment' });
+    await expect(callout).toBeVisible({ timeout: 15_000 });
+    await expect(
+      callout.getByRole('link', { name: `${pipeline.name} · linked · ${version}` }),
+    ).toHaveAttribute('href', `/deployments/${triggered.id}`);
   });
 
   test('the submitter sees their own deployment in /deployments and cannot review it', async ({

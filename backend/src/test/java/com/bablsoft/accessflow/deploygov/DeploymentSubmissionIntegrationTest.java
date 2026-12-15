@@ -211,16 +211,16 @@ class DeploymentSubmissionIntegrationTest {
 
         var matching = requestService.list(new DeploymentRequestListFilter(fixture.orgId(),
                 fixture.userId(), fixture.pipelineId(), "PRODUCTION", "2.4.1",
-                QueryStatus.PENDING_REVIEW, null, null), PageRequest.of(0, 20));
+                QueryStatus.PENDING_REVIEW, null, null, null), PageRequest.of(0, 20));
         assertThat(matching.content()).extracting(v -> v.id())
                 .containsExactly(submitted.request().id());
 
         var wrongEnvironment = requestService.list(new DeploymentRequestListFilter(fixture.orgId(),
-                null, null, "staging", null, null, null, null), PageRequest.of(0, 20));
+                null, null, "staging", null, null, null, null, null), PageRequest.of(0, 20));
         assertThat(wrongEnvironment.content()).isEmpty();
 
         var wrongVersion = requestService.list(new DeploymentRequestListFilter(fixture.orgId(),
-                null, null, null, "9.9.9", null, null, null), PageRequest.of(0, 20));
+                null, null, null, "9.9.9", null, null, null, null), PageRequest.of(0, 20));
         assertThat(wrongVersion.content()).isEmpty();
     }
 
@@ -250,6 +250,27 @@ class DeploymentSubmissionIntegrationTest {
     }
 
     // ---- linked query requests (#1031) ------------------------------------------------------
+
+    @Test
+    void listFiltersOnALinkedQueryRequest() {
+        var fixture = fixture();
+        var submitter = userRepository.findById(fixture.userId()).orElseThrow();
+        var datasource = bindProductionToANewDatasource(fixture);
+        var linked = saveQuery(datasource, submitter, QueryType.DDL, QueryStatus.APPROVED);
+        var unlinked = saveQuery(datasource, submitter, QueryType.DDL, QueryStatus.APPROVED);
+        var carrier = requestService.submit(linkedCommand(fixture, "run-ships-in",
+                List.of(linked.getId())));
+        requestService.submit(command(fixture, "run-no-links"));
+
+        var shipsIn = requestService.list(new DeploymentRequestListFilter(fixture.orgId(), null,
+                null, null, null, null, null, null, linked.getId()), PageRequest.of(0, 20));
+        assertThat(shipsIn.content()).extracting(v -> v.id())
+                .containsExactly(carrier.request().id());
+
+        var none = requestService.list(new DeploymentRequestListFilter(fixture.orgId(), null,
+                null, null, null, null, null, null, unlinked.getId()), PageRequest.of(0, 20));
+        assertThat(none.content()).isEmpty();
+    }
 
     @Test
     void aTriggerLinksApprovedDdlQueriesOnTheBoundDatasourceInOrder() {

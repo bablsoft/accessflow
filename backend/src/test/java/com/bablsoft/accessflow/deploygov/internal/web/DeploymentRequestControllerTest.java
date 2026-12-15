@@ -186,7 +186,7 @@ class DeploymentRequestControllerTest {
                 .thenReturn(new PageResponse<>(List.of(view()), 0, 20, 1, 1));
 
         var page = controller.list(QueryStatus.APPROVED, pipelineId, "production", "2.4.1",
-                UUID.randomUUID(), null, null, auth(false), Pageable.ofSize(20));
+                UUID.randomUUID(), null, null, null, auth(false), Pageable.ofSize(20));
 
         assertThat(page.content()).hasSize(1);
         var captor = ArgumentCaptor.forClass(DeploymentRequestListFilter.class);
@@ -207,7 +207,8 @@ class DeploymentRequestControllerTest {
         when(requestService.list(any(), any()))
                 .thenReturn(new PageResponse<>(List.of(), 0, 20, 0, 0));
 
-        controller.list(null, null, null, null, other, from, to, auth(true), Pageable.ofSize(20));
+        controller.list(null, null, null, null, other, from, to, null, auth(true),
+                Pageable.ofSize(20));
 
         var captor = ArgumentCaptor.forClass(DeploymentRequestListFilter.class);
         verify(requestService).list(captor.capture(), any());
@@ -221,11 +222,27 @@ class DeploymentRequestControllerTest {
         when(requestService.list(any(), any()))
                 .thenReturn(new PageResponse<>(List.of(), 0, 20, 0, 0));
 
-        controller.list(null, null, null, null, null, null, null, auth(true), Pageable.ofSize(20));
+        controller.list(null, null, null, null, null, null, null, null, auth(true),
+                Pageable.ofSize(20));
 
         var captor = ArgumentCaptor.forClass(DeploymentRequestListFilter.class);
         verify(requestService).list(captor.capture(), any());
         assertThat(captor.getValue().submittedByUserId()).isNull();
+    }
+
+    @Test
+    void listPassesTheQueryRequestIdThroughAndStillScopesANonReviewer() {
+        var queryRequestId = UUID.randomUUID();
+        when(requestService.list(any(), any()))
+                .thenReturn(new PageResponse<>(List.of(), 0, 20, 0, 0));
+
+        controller.list(null, null, null, null, null, null, null, queryRequestId, auth(false),
+                Pageable.ofSize(20));
+
+        var captor = ArgumentCaptor.forClass(DeploymentRequestListFilter.class);
+        verify(requestService).list(captor.capture(), any());
+        assertThat(captor.getValue().queryRequestId()).isEqualTo(queryRequestId);
+        assertThat(captor.getValue().submittedByUserId()).isEqualTo(userId);
     }
 
     @Test
@@ -234,7 +251,7 @@ class DeploymentRequestControllerTest {
         when(requestService.list(any(), any()))
                 .thenReturn(new PageResponse<>(List.of(), 0, 20, 0, 0));
 
-        controller.list(null, null, null, null, other, null, null,
+        controller.list(null, null, null, null, other, null, null, null,
                 auth(Set.of(Permission.DEPLOYMENT_REVIEW)), Pageable.ofSize(20));
 
         // A reviewer can read any request by id, so the list must not hide those same requests.
@@ -393,7 +410,7 @@ class DeploymentRequestControllerTest {
         when(requestService.submit(any()))
                 .thenReturn(new DeploymentRequestSubmissionResult(view(), false));
 
-        var listed = controller.list(null, null, null, null, null, null, null, auth(false),
+        var listed = controller.list(null, null, null, null, null, null, null, null, auth(false),
                 Pageable.ofSize(20));
         var submitted = controller.submit(submitBody(), auth(false),
                 new RequestAuditContext(null, null));

@@ -422,6 +422,42 @@ describe('DeploymentDetailPage', () => {
     expect(screen.queryByText(/Held by a freeze window/)).not.toBeInTheDocument();
   });
 
+  it('lists the linked changes the deployment ships', async () => {
+    getDeploymentRequestMock.mockResolvedValue({
+      ...baseRequest,
+      linked_queries: [
+        {
+          query_request_id: 'aaaaaaaa-0000-0000-0000-000000000001',
+          sequence_order: 0,
+          status: 'PENDING_REVIEW',
+          query_type: 'DDL',
+          datasource_id: 'ds-1',
+          datasource_name: 'orders-db',
+        },
+      ],
+    });
+    getDeploymentGateMock.mockResolvedValue({ ...releasableGate, releasable: false });
+
+    render(wrap(<DeploymentDetailPage />));
+
+    expect(await screen.findByText('Linked changes')).toBeInTheDocument();
+    expect(screen.getByText('0 of 1 ready')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open aaaaaaaa' })).toHaveAttribute(
+      'href',
+      '/queries/aaaaaaaa-0000-0000-0000-000000000001',
+    );
+  });
+
+  it('renders no linked-changes card for a deployment without links', async () => {
+    getDeploymentRequestMock.mockResolvedValue(baseRequest);
+    getDeploymentGateMock.mockResolvedValue(releasableGate);
+
+    render(wrap(<DeploymentDetailPage />));
+
+    await screen.findAllByText('Checkout Service');
+    expect(screen.queryByText('Linked changes')).toBeNull();
+  });
+
   it('hides the change-ticket card when the environment does not require one', async () => {
     getDeploymentRequestMock.mockResolvedValue(baseRequest);
     getDeploymentGateMock.mockResolvedValue(releasableGate);

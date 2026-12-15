@@ -1170,7 +1170,11 @@ APPROVED → FAILED (execution error)</pre>
             queries a release carries — database changes it submitted for review beforehand — when it
             starts the deployment. Approving the deployment never approves those queries: each is
             reviewed on its own, and the gate stays closed until every one of them is approved or
-            has already run, even for an emergency deployment. When the pipeline confirms the
+            has already run, even for an emergency deployment. The deployment page lists them under
+            <em>Linked changes</em> with each one's current status, and calls out any that can no
+            longer be approved. Each query's page names the deployments that ship it — those its
+            reader can see: their own, or every one for a deployment reviewer or query admin. When
+            the pipeline confirms the
             release it can send <code>execute_linked_queries</code> to have AccessFlow run the
             approved ones, in the order it named them, as the person who submitted each. If one of
             them fails, the deployment is marked failed, the ones after it are left alone, and

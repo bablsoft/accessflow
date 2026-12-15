@@ -528,7 +528,7 @@ class DefaultDeploymentRequestServiceTest {
                 .thenReturn(new PageImpl<>(List.of(existing(QueryStatus.APPROVED))));
 
         var page = service.list(new DeploymentRequestListFilter(ORG, null, null, " production ",
-                null, null, null, null), new PageRequest(0, 20, List.of()));
+                null, null, null, null, null), new PageRequest(0, 20, List.of()));
 
         verify(environmentRepository).findIdsByOrganizationIdAndNameIgnoreCase(ORG, "production");
         assertThat(page.content()).hasSize(1);
@@ -540,7 +540,7 @@ class DefaultDeploymentRequestServiceTest {
                 .thenReturn(new PageImpl<>(List.of()));
 
         var page = service.list(new DeploymentRequestListFilter(ORG, SUBMITTER, null, null, null,
-                QueryStatus.APPROVED, null, null), new PageRequest(0, 20, List.of()));
+                QueryStatus.APPROVED, null, null, null), new PageRequest(0, 20, List.of()));
 
         verify(environmentRepository, never()).findIdsByOrganizationIdAndNameIgnoreCase(any(), any());
         assertThat(page.content()).isEmpty();
@@ -559,7 +559,7 @@ class DefaultDeploymentRequestServiceTest {
                         ticket(first.getId(), "CHG002", "APPROVED", NOW.minusSeconds(120))));
 
         var page = service.list(new DeploymentRequestListFilter(ORG, null, null, null, null, null,
-                null, null), new PageRequest(0, 20, List.of()));
+                null, null, null), new PageRequest(0, 20, List.of()));
 
         verify(ticketRepository).findAllByDeploymentRequestIdIn(any());
         verify(ticketRepository, never()).findAllByDeploymentRequestId(any());
@@ -575,7 +575,7 @@ class DefaultDeploymentRequestServiceTest {
         when(requestRepository.findAll(any(Specification.class), any(org.springframework.data.domain.Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of()));
 
-        service.list(new DeploymentRequestListFilter(ORG, null, null, null, null, null, null, null),
+        service.list(new DeploymentRequestListFilter(ORG, null, null, null, null, null, null, null, null),
                 new PageRequest(0, 20, List.of()));
 
         verify(ticketRepository, never()).findAllByDeploymentRequestIdIn(any());
@@ -1445,7 +1445,7 @@ class DefaultDeploymentRequestServiceTest {
                 .thenReturn(new PageImpl<>(List.of(existing)));
 
         var page = service.list(new DeploymentRequestListFilter(ORG, null, null, null, null, null,
-                null, null), new PageRequest(0, 20, List.of()));
+                null, null, null), new PageRequest(0, 20, List.of()));
 
         assertThat(page.content()).singleElement()
                 .satisfies(view -> assertThat(view.linkedQueries()).isEmpty());

@@ -473,6 +473,15 @@ an emergency deployment still waits for its linked queries, and a query needs it
 bypass review. The gate response carries `linked_queries_ready` and `linked_queries`, so a waiting
 job can log which query it waits for.
 
+**Seeing the links in the UI (#1035).** The deployment page lists the links in a *Linked changes*
+card — sequence, query type, datasource, live status and a link to each query, under an "N of M
+ready" count. Below the count it names the links that are not ready yet, and separately the ones
+that never can be (rejected, cancelled, timed out, failed or deleted): a deployment that ships one
+of those cannot release. A deployment without links gets no card. Each query's page carries a *Ships in deployment* callout naming the deployment
+requests that link it, read through `GET /deployment-requests?query_request_id=` and so limited by
+the list's own visibility: a viewer sees only the deployments they could open. Both are display
+only; neither feeds the gate.
+
 **`frozen` means any active window, `HOLD` or `REJECT`.** A `REJECT` window normally auto-rejects
 at submission, but a request approved *before* the window opened must not sail through mid-freeze.
 Break-glass requests skip the freeze check entirely — they already bypassed it, audibly, at
