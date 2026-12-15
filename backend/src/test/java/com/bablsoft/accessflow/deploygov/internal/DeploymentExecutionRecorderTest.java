@@ -3,7 +3,9 @@ package com.bablsoft.accessflow.deploygov.internal;
 import com.bablsoft.accessflow.audit.api.AuditAction;
 import com.bablsoft.accessflow.audit.api.AuditResourceType;
 import com.bablsoft.accessflow.core.api.QueryStatus;
+import com.bablsoft.accessflow.core.api.SubmissionReason;
 import com.bablsoft.accessflow.deploygov.api.DeploymentRequestNotFoundException;
+import com.bablsoft.accessflow.deploygov.api.DeploymentTicketView;
 import com.bablsoft.accessflow.deploygov.api.IllegalDeploymentRequestStateException;
 import com.bablsoft.accessflow.deploygov.internal.persistence.entity.DeploymentRequestEntity;
 import com.bablsoft.accessflow.deploygov.internal.persistence.repo.DeploymentRequestRepository;
@@ -79,6 +81,36 @@ class DeploymentExecutionRecorderTest {
                 .containsEntry("environment", "production")
                 .containsEntry("version", "2.4.1")
                 .containsEntry("linked_queries_executed", 3);
+    }
+
+    @Test
+    void markExecutedAuditsTheApprovedChangeTicketKey() {
+        var request = locked(QueryStatus.APPROVED);
+        var ticket = new DeploymentTicketView(UUID.randomUUID(), ORG, request.getId(),
+                UUID.randomUUID(), "SERVICENOW", "DEPLOYMENT_SUBMITTED", "sys-1", "CHG0012345",
+                null, "Implement", null, "APPROVED", null, null, null);
+        var evaluation = new DefaultDeploymentGateService.GateEvaluation(true, false, null, true,
+                ticket, "production", true, List.of());
+
+        recorder.markExecuted(request.getId(), evaluation, null, request.getSubmittedBy(), null);
+
+        assertThat(executedMetadata(request)).containsEntry("change_ticket_required", true)
+                .containsEntry("change_ticket_key", "CHG0012345")
+                .doesNotContainKey("change_ticket_bypassed");
+    }
+
+    @Test
+    void markExecutedAuditsTheBreakGlassTicketBypass() {
+        var request = locked(QueryStatus.APPROVED);
+        request.setSubmissionReason(SubmissionReason.EMERGENCY_ACCESS);
+        var evaluation = new DefaultDeploymentGateService.GateEvaluation(true, false, null, true,
+                null, "production", true, List.of());
+
+        recorder.markExecuted(request.getId(), evaluation, null, request.getSubmittedBy(), null);
+
+        assertThat(executedMetadata(request)).containsEntry("change_ticket_required", true)
+                .containsEntry("change_ticket_bypassed", "break_glass")
+                .doesNotContainKey("change_ticket_key");
     }
 
     @Test
