@@ -503,7 +503,9 @@ submitter or an admin may, so the pipeline's key must be the submitter; the run-
 *new* SQL and cannot run an existing link — and confirm with no body. Without the flag,
 `confirm-execution` executes nothing and confirms regardless. Or it confirms
 with `{ "execute_linked_queries": true }`, and AccessFlow runs every still-`APPROVED` link in
-`sequence_order` before the transition, skipping those already `EXECUTED`:
+`sequence_order` before the transition, skipping those already `EXECUTED`. (Either way, the
+links are usually created by the run-query CI action with `execute: "false"`, which submits a
+query and stops at `APPROVED` — see [§9](#9-ci-wrappers--service-account-setup), #1034.)
 
 - **Through the query's own execution path.** `deploygov` cannot depend on `workflow` (the arrow
   already points the other way), so it calls `core.api.LinkedQueryExecutionService`, which
@@ -781,6 +783,37 @@ panel for each pipeline. The wrappers are exercised offline by a fake-curl harne
 the `Retry-After` handling are covered without a backend); the GitLab and Azure inline bodies are
 extracted from their YAML (`extract-template-scripts.py`) and run — and shellchecked — through the
 same double by `ci-templates-test.sh`.
+
+**Linked query requests (#1034).** Every gate wrapper can ship governed query requests with the
+deployment ([§2](#2-triggering-a-deployment-from-ci) has the rules a link must pass):
+
+| Wrapper | Ids (comma-separated UUIDs, execution order) | Run them at confirmation |
+|---|---|---|
+| GitHub action | `query-request-ids` (output `linked-queries-ready`) | `execute-linked-queries: "true"` |
+| GitLab gate job | `AF_QUERY_REQUEST_IDS` | `AF_EXECUTE_LINKED_QUERIES: "true"` |
+| Azure template | `queryRequestIds` | `executeLinkedQueries: true` |
+| curl walkthrough | `query_request_ids` | `{"execute_linked_queries": true}` |
+
+Whitespace and empty entries are dropped, and the field is omitted when no ids are left. While the
+gate holds on `linked_queries_ready: false`, the wrappers log the ids still pending. The flag is off
+by default, so an unchanged pipeline confirms bodiless exactly as before. With it, a
+`409 DEPLOYMENT_LINKED_QUERY_FAILED` fails the job with the problem detail (the deployment is
+already `FAILED`), and `409 DEPLOYMENT_CONFIRMATION_IN_PROGRESS` is retried like
+`DEPLOYMENT_NOT_RELEASABLE`. With the flag the wrappers also fail closed when the request is
+`EXECUTED` but a linked query is not: a confirmation without the flag (another actor, an older
+pipeline) moves the request to `EXECUTED` and runs nothing, and releasing then would deploy against
+an unmigrated schema.
+
+To produce the ids, the `run-query` action takes `execute: "false"` (GitLab: `AF_EXECUTE`, plus an
+`AF_QUERY_ID` dotenv, renamed per job with `AF_QUERY_ID_NAME` to link several): it waits for `APPROVED` and exits 0 without calling `/execute`.
+`ci-templates/examples/github-migrations-workflow.yml` is the full recipe. A matrix submits every
+`.sql` file under `db/migrations/`, and the ids are collected back in path order through per-file
+artifacts, because matrix outputs overwrite each other and order becomes `sequence_order`. The gate
+then runs them at confirmation. Keep a directory under the 50-link cap. The simplest setup uses one
+key to submit the queries and trigger the deployment, since a link must be visible to the
+triggering key: submitted by it, or the key holds `QUERY_VIEW_ALL`. A "re-run all jobs" submits
+fresh queries under the same run id, which the trigger refuses with
+`409 DEPLOYMENT_LINKED_QUERIES_REPLAY_MISMATCH`.
 
 **Waiting for verification (#1028).** The outcome wrappers take an opt-in fifth beat: after a
 `SUCCEEDED` report, keep polling `GET /deployment-gate?request_id=` until `verification_status` is

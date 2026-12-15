@@ -1,0 +1,131 @@
+# Example consumer workflow: ship database migrations with a governed deployment (#1034).
+#
+# Each migration under db/migrations/ is submitted as its own AccessFlow query request and
+# reviewed there; run-query with execute: "false" stops at APPROVED without running it. The ids
+# are then linked to the deployment request in file-name order: the gate holds until every
+# migration is APPROVED, and execute-linked-queries makes AccessFlow run them, in that order, when
+# the deployment is confirmed — before your deploy step starts. A migration that does not end
+# EXECUTED fails the deployment (and the job); statements that already ran stay applied.
+#
+# Requirements:
+#   - The triggering key must see every linked query. The simplest setup — used here — is one API
+#     key (ACCESSFLOW_API_KEY, a service-account af_ key) for both submitting and triggering;
+#     otherwise the triggering key needs QUERY_VIEW_ALL.
+#   - At most 50 migrations per deployment (the trigger answers 400 beyond that).
+#   - DATASOURCE_ID is the datasource bound to the target environment — every linked query must
+#     target it, and must be a write or DDL statement (never a SELECT).
+#   - "Re-run failed jobs" is safe. "Re-run all jobs" submits fresh query requests under the same
+#     run id, which the deployment trigger refuses (409 DEPLOYMENT_LINKED_QUERIES_REPLAY_MISMATCH).
+name: Deploy with governed migrations
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to deploy"
+        required: true
+
+env:
+  ACCESSFLOW_URL: https://accessflow.example.com
+  DATASOURCE_ID: 9b2f6c1e-4d7a-4f8e-a1c3-5e6d7f8a9b0c # the environment's bound datasource
+  PIPELINE_ID: 3fa85f64-5717-4562-b3fc-2c963f66afa6 # deployment pipeline UUID
+
+jobs:
+  list:
+    runs-on: ubuntu-latest
+    outputs:
+      files: ${{ steps.list.outputs.files }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: list
+        # Every .sql file under db/migrations/ (subdirectories included). Execution order is set by
+        # the deploy job, which sorts the collected ids by path.
+        run: echo "files=$(find db/migrations -name '*.sql' | LC_ALL=C sort | jq -R . | jq -sc .)" >>"$GITHUB_OUTPUT"
+
+  submit:
+    needs: list
+    if: needs.list.outputs.files != '[]'
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        file: ${{ fromJson(needs.list.outputs.files) }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: read
+        env:
+          FILE: ${{ matrix.file }}
+        run: |
+          {
+            echo "sql<<ACCESSFLOW_SQL_EOF"
+            cat "$FILE"
+            echo
+            echo "ACCESSFLOW_SQL_EOF"
+          } >>"$GITHUB_OUTPUT"
+      - id: query
+        uses: bablsoft/accessflow/.github/actions/run-query@main
+        with:
+          endpoint: ${{ env.ACCESSFLOW_URL }}
+          api-key: ${{ secrets.ACCESSFLOW_API_KEY }}
+          datasource-id: ${{ env.DATASOURCE_ID }}
+          sql: ${{ steps.read.outputs.sql }}
+          justification: "Migration ${{ matrix.file }} for ${{ inputs.version }}"
+          execute: "false" # stop at APPROVED — the deployment runs it
+          timeout-seconds: "3600" # how long a reviewer has to approve this migration
+      # Matrix jobs overwrite each other's outputs, so each id travels as a small artifact
+      # keyed by file name; the collect job sorts them back into order.
+      - env:
+          FILE: ${{ matrix.file }}
+          QUERY_ID: ${{ steps.query.outputs.query-id }}
+        run: |
+          mkdir -p ids
+          printf '%s\t%s\n' "$FILE" "$QUERY_ID" >ids/entry.tsv
+          echo "ARTIFACT_NAME=migration-$(printf '%s' "$FILE" | tr -c 'A-Za-z0-9._-' '_')" >>"$GITHUB_ENV"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.ARTIFACT_NAME }}
+          path: ids/entry.tsv
+
+  deploy:
+    needs: [list, submit]
+    # Runs with no migrations too (submit skipped), but never after a failed or cancelled one.
+    if: ${{ !failure() && !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        if: needs.list.outputs.files != '[]'
+        with:
+          pattern: migration-*
+          path: ids
+          merge-multiple: false
+      - id: ids
+        run: |
+          ids=""
+          if [ -d ids ]; then
+            ids="$(cat ids/*/entry.tsv | LC_ALL=C sort -t "$(printf '\t')" -k1,1 | cut -f2 | paste -sd, -)"
+          fi
+          echo "query-request-ids=$ids" >>"$GITHUB_OUTPUT"
+
+      - name: Wait for AccessFlow deployment approval (and run the migrations)
+        id: gate
+        uses: bablsoft/accessflow/.github/actions/deployment-gate@main
+        with:
+          accessflow-url: ${{ env.ACCESSFLOW_URL }}
+          api-key: ${{ secrets.ACCESSFLOW_API_KEY }}
+          pipeline-id: ${{ env.PIPELINE_ID }}
+          version: ${{ inputs.version }}
+          environment: production
+          commit-sha: ${{ github.sha }}
+          query-request-ids: ${{ steps.ids.outputs.query-request-ids }}
+          execute-linked-queries: "true"
+
+      - name: Deploy
+        run: echo "deploying ${{ inputs.version }} (request ${{ steps.gate.outputs.request-id }})…"
+
+      - name: Report deployment outcome
+        if: always()
+        uses: bablsoft/accessflow/.github/actions/deployment-outcome@main
+        with:
+          accessflow-url: ${{ env.ACCESSFLOW_URL }}
+          api-key: ${{ secrets.ACCESSFLOW_API_KEY }}
+          request-id: ${{ steps.gate.outputs.request-id }}
+          job-status: ${{ job.status }}

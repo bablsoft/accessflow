@@ -14,19 +14,22 @@ Located under [`.github/actions/`](../.github/actions/) so they can be reference
 | Action | Reference | Purpose |
 |---|---|---|
 | Provision datasource | `bablsoft/accessflow/.github/actions/provision-datasource@<ref>` | Idempotently create/update a datasource (by name) |
-| Run query | `bablsoft/accessflow/.github/actions/run-query@<ref>` | Submit a query and wait for a terminal status |
+| Run query | `bablsoft/accessflow/.github/actions/run-query@<ref>` | Submit a query and wait for a terminal status (or, with `execute: "false"`, for approval) |
 | Deployment gate | `bablsoft/accessflow/.github/actions/deployment-gate@<ref>` | Gate a deployment on AccessFlow approval (AF-694) |
 | Deployment outcome | `bablsoft/accessflow/.github/actions/deployment-outcome@<ref>` | Report the post-deploy outcome (`if: always()`) |
 
-See [`examples/github-workflow.yml`](examples/github-workflow.yml) and
-[`examples/github-deployment-workflow.yml`](examples/github-deployment-workflow.yml).
+See [`examples/github-workflow.yml`](examples/github-workflow.yml),
+[`examples/github-deployment-workflow.yml`](examples/github-deployment-workflow.yml) and
+[`examples/github-migrations-workflow.yml`](examples/github-migrations-workflow.yml).
 
 ## GitLab CI templates
 
 [`gitlab/accessflow.gitlab-ci.yml`](gitlab/accessflow.gitlab-ci.yml) exposes two `extends`-able
 hidden jobs — `.accessflow_provision_datasource` and `.accessflow_run_query` — that mirror the
 GitHub Actions. `include:` the file and extend a job, setting the `AF_*` variables
-(`AF_RETRY_TIMEOUT`, default `2m`, bounds the provision job's 429 retries).
+(`AF_RETRY_TIMEOUT`, default `2m`, bounds the provision job's 429 retries). The run-query job
+publishes the query id as a dotenv artifact (`AF_QUERY_ID`, renamed with `AF_QUERY_ID_NAME`), and `AF_EXECUTE: "false"` stops it at `APPROVED`
+without executing — see [Linked query requests](#linked-query-requests-1034).
 
 See [`examples/gitlab-pipeline.yml`](examples/gitlab-pipeline.yml). The deployment-gate hidden
 jobs live in a separate file — see the next section.
@@ -65,11 +68,13 @@ the fixed interval is the fallback when the header is missing). The `provision-d
 | `justification` | no | — | Submission justification |
 | `scheduled-for` | no | — | ISO-8601 deferral (mutually exclusive with break-glass) |
 | `break-glass` | no | `false` | Emergency bypass — needs a `can_break_glass` grant **and** `allow_break_glass` on the environment; no admin bypass |
+| `query-request-ids` | no | — | Comma-separated UUIDs of governed query requests the deployment ships, in execution order (whitespace tolerated) — sent as `query_request_ids` |
+| `execute-linked-queries` | no | `false` | `true` sends `{"execute_linked_queries": true}` on confirm, so AccessFlow runs the still-`APPROVED` linked queries in order |
 | `wait-timeout` | no | `30m` | Wall-clock budget (`90`, `45s`, `30m`, `2h`) |
 | `poll-interval` | no | `15s` | Delay between gate polls |
 
 Outputs: `request-id`, `status` (last observed; `EXECUTED` on success), `ai-risk-level` (when
-AI analysis ran). The submission passes `external_run_id=${{ github.run_id }}`, so re-running
+AI analysis ran), `linked-queries-ready` (the last gate poll's `linked_queries_ready`). The submission passes `external_run_id=${{ github.run_id }}`, so re-running
 the workflow re-attaches to the same request instead of duplicating it.
 
 ### GitHub Action inputs — `deployment-outcome`
@@ -112,7 +117,8 @@ rolls back, report `ROLLED_BACK`, which is accepted after a failed verification.
 exposes `.accessflow_deployment_gate` and `.accessflow_deployment_outcome`. Variables mirror
 the action inputs (`ACCESSFLOW_ENDPOINT`, `ACCESSFLOW_API_KEY`, `AF_PIPELINE_ID`, `AF_VERSION`,
 `AF_ENVIRONMENT`, `AF_WAIT_TIMEOUT`, `AF_POLL_INTERVAL`, `AF_RETRY_TIMEOUT` / `AF_WAIT_FOR_VERIFICATION` (default `"false"`) / `AF_VERIFICATION_TIMEOUT` (default `"30m"`) on the outcome job, optional `AF_ARTIFACT_REF` /
-`AF_JUSTIFICATION` / `AF_SCHEDULED_FOR` / `AF_METADATA_FILE` / `AF_BREAK_GLASS` / `AF_DETAIL`;
+`AF_JUSTIFICATION` / `AF_SCHEDULED_FOR` / `AF_METADATA_FILE` / `AF_BREAK_GLASS` / `AF_DETAIL`,
+and `AF_QUERY_REQUEST_IDS` / `AF_EXECUTE_LINKED_QUERIES` (default `"false"`) on the gate job;
 `commit_sha` and `run_url` come from `$CI_COMMIT_SHA` / `$CI_PIPELINE_URL` automatically);
 `external_run_id` is `$CI_PIPELINE_ID`.
 The gate job publishes `AF_REQUEST_ID` as a dotenv artifact; GitLab has no job-status input, so
@@ -127,11 +133,46 @@ pre-validate a consumer pipeline with GitLab's own CI Lint (`/-/ci/lint`).
 (`accessflowUrl`, `apiKeyVariable` — the *name* of the secret variable, default
 `accessflow-api-key` — `pipelineId`, `version`, `environment`, `commitSha` — default
 `$(Build.SourceVersion)` — `artifactRef`, `justification`, `scheduledFor`, `metadataFile`,
-`breakGlass`, `waitTimeout`, `pollInterval`, `retryTimeout`, `reportOutcome`, `waitForVerification` — default
+`breakGlass`, `queryRequestIds`, `executeLinkedQueries` — a boolean, default `false` —
+`waitTimeout`, `pollInterval`, `retryTimeout`, `reportOutcome`, `waitForVerification` — default
 `false` — and `verificationTimeout` — default `30m`), plus `deploySteps` (a
 `stepList` run between the gate and the outcome step, so the `condition: always()` outcome
 report sees your deployment's job status). `external_run_id` is `$(Build.BuildId)`. See
 [`examples/azure-deployment-pipeline.yml`](examples/azure-deployment-pipeline.yml).
+
+### Linked query requests (#1034)
+
+A deployment can carry the governed query requests it ships — typically its database migrations —
+so they are reviewed as queries and run by the deployment rather than out of band. Every wrapper
+takes the ids (comma-separated UUIDs in execution order; whitespace tolerated, empty entries
+dropped) and an opt-in flag:
+
+| | Ids | Run them at confirmation |
+|---|---|---|
+| GitHub | `query-request-ids` | `execute-linked-queries: "true"` |
+| GitLab | `AF_QUERY_REQUEST_IDS` | `AF_EXECUTE_LINKED_QUERIES: "true"` |
+| Azure | `queryRequestIds` | `executeLinkedQueries: true` |
+| curl | `query_request_ids` (§1) | `{"execute_linked_queries": true}` (§3) |
+
+The gate holds until every linked query is `APPROVED` or `EXECUTED`, and the wrappers log the ids
+still pending. With the flag, AccessFlow runs the still-`APPROVED` ones in order when the deployment
+is confirmed; one that does not end `EXECUTED` answers `409 DEPLOYMENT_LINKED_QUERY_FAILED` — the
+deployment is now `FAILED`, nothing is rolled back — and the job fails with the problem detail.
+`409 DEPLOYMENT_CONFIRMATION_IN_PROGRESS` (another confirmation is running them) is retried. With
+the flag, a request that turns out to be `EXECUTED` while a linked query is not — someone confirmed
+it without the flag, so the migrations never ran — also fails the job rather than releasing.
+
+To submit the queries without running them, use `run-query` with `execute: "false"` (GitLab:
+`AF_EXECUTE: "false"`): it waits for `APPROVED`, exits 0 with `status=APPROVED`, and its
+`query-id` output (GitLab: the `AF_QUERY_ID` dotenv — give each job its own `AF_QUERY_ID_NAME`,
+e.g. `MIGRATION_1_ID`, so several ids reach one gate job as `"$MIGRATION_1_ID,$MIGRATION_2_ID"`)
+is what you link. Every query must be a write
+or DDL statement on the environment's bound datasource and visible to the triggering key — the
+simplest setup uses one key for both (otherwise the triggering key needs `QUERY_VIEW_ALL`). A
+deployment links at most 50 queries.
+[`examples/github-migrations-workflow.yml`](examples/github-migrations-workflow.yml) is the full
+recipe: a matrix over every `.sql` file under `db/migrations/`, the ids collected back in path
+order, then the gate with both inputs set.
 
 ### Service-account key & secrets
 
@@ -169,7 +210,8 @@ up to two minutes per wait).
   can recognise the CI origin instead of failing closed. Pair with an `AUTO_APPROVE` routing
   policy (or appropriate review plan) for unattended execution.
 - `run-query` fails the job on any non-`EXECUTED` terminal status (`REJECTED` / `FAILED` /
-  `TIMED_OUT` / `CANCELLED`) or on timeout.
+  `TIMED_OUT` / `CANCELLED`) or on timeout. With `execute: "false"` (`AF_EXECUTE: "false"`) it
+  succeeds at `APPROVED` instead and never calls `/execute`.
 - The deployment wrappers also send `X-AccessFlow-CI: true` for consistency, but deployment
   routing uses its own typed conditions — pair the gate with an `AUTO_APPROVE` *deployment*
   routing policy or a review plan on the pipeline/environment.

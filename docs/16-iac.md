@@ -255,7 +255,8 @@ Located in [`.github/actions/`](../.github/actions/) and
 
 `provision-datasource` is idempotent (look up by name → create or update). `run-query` submits with
 an `X-AccessFlow-CI: true` header (so context-aware routing policies recognise the CI origin) and
-waits for a terminal status, failing the step on anything other than `EXECUTED`. Pair with an
+waits for a terminal status, failing the step on anything other than `EXECUTED` (with
+`execute: "false"` it succeeds at `APPROVED` instead, without executing — see below). Pair with an
 `AUTO_APPROVE` routing policy for unattended execution. Both retry a rate-limited call (HTTP 429,
 honouring `Retry-After`) — see the deployment-gate section below for the budgets.
 
@@ -301,6 +302,41 @@ trigger authorisation is the per-pipeline `can_trigger` grant (admins bypass it)
 `DEPLOYMENT_PIPELINE_MANAGE`; break-glass additionally needs a `can_break_glass` grant with **no**
 admin bypass. Note the pipeline is identified by **UUID**: a trigger-only key cannot list
 pipelines to resolve a name.
+
+**Shipping migrations with a deployment (#1034).** The gate wrappers take the governed query
+requests a deployment ships — `query-request-ids` (comma-separated UUIDs, in execution order) and
+`execute-linked-queries: "true"` on the GitHub action; `AF_QUERY_REQUEST_IDS` /
+`AF_EXECUTE_LINKED_QUERIES` on GitLab; `queryRequestIds` / `executeLinkedQueries` on Azure. The gate
+holds until every linked query is `APPROVED` or `EXECUTED`, and with the flag AccessFlow runs them, in order, at
+confirmation; a linked query that fails fails the deployment and the job. Produce the ids with
+`run-query` and `execute: "false"`, which stops at `APPROVED` without executing:
+
+```yaml
+- id: read
+  run: |
+    { echo "sql<<SQL_EOF"; cat db/migrations/V42__add_orders_index.sql; echo; echo "SQL_EOF"; } >>"$GITHUB_OUTPUT"
+- id: migration
+  uses: bablsoft/accessflow/.github/actions/run-query@v1
+  with:
+    endpoint: https://accessflow.example.com
+    api-key: ${{ secrets.ACCESSFLOW_API_KEY }}
+    datasource-id: ${{ vars.PROD_DATASOURCE_ID }}   # the environment's bound datasource
+    sql: ${{ steps.read.outputs.sql }}
+    execute: "false"
+    timeout-seconds: "3600"   # how long a reviewer has to approve it
+- id: gate
+  uses: bablsoft/accessflow/.github/actions/deployment-gate@v1
+  with:
+    # … as above …
+    query-request-ids: ${{ steps.migration.outputs.query-id }}
+    execute-linked-queries: "true"
+```
+
+[`ci-templates/examples/github-migrations-workflow.yml`](../ci-templates/examples/github-migrations-workflow.yml)
+is the full recipe for a directory of migrations (at most 50 links per deployment). The rules a
+link must pass are in [18-deployment-governance.md](18-deployment-governance.md) §2 — visible to the
+triggering key, a write or DDL query on the environment's bound datasource — and the wrapper
+behaviour in §9.
 
 **Waiting for post-deployment verification (#1028, epic #1022).** When an environment verifies
 releases after they ship, the outcome action can stay on the job until the verdict is in: set

@@ -54,6 +54,20 @@ inputs:
       the pipeline AND allow_break_glass on the environment — admins get no bypass.
     required: false
     default: "false"
+  query-request-ids:
+    description: >-
+      Comma-separated UUIDs of governed query requests (e.g. migrations) this deployment ships, in
+      execution order (whitespace tolerated, at most 50). The gate holds until every one is
+      APPROVED or EXECUTED. They must be visible to the API key's identity and target the
+      environment's bound datasource — see docs/18-deployment-governance.md.
+    required: false
+  execute-linked-queries:
+    description: >-
+      "true" asks AccessFlow to run the still-APPROVED linked queries, in order, when the
+      deployment is confirmed. A linked query that does not end EXECUTED fails the deployment
+      (and this step); nothing is rolled back.
+    required: false
+    default: "false"
   wait-timeout:
     description: "How long to wait for a releasable gate before giving up (e.g. 90, 45s, 30m, 2h)."
     required: false
@@ -73,6 +87,9 @@ outputs:
   ai-risk-level:
     description: "AI risk level, when analysis ran (LOW / MEDIUM / HIGH / CRITICAL)."
     value: ${{ steps.gate.outputs.ai-risk-level }}
+  linked-queries-ready:
+    description: "The last gate poll's linked_queries_ready (true when no queries are linked)."
+    value: ${{ steps.gate.outputs.linked-queries-ready }}
 
 runs:
   using: composite
@@ -88,6 +105,8 @@ runs:
         AF_COMMIT_SHA: ${{ inputs.commit-sha }}
         AF_ARTIFACT_REF: ${{ inputs.artifact-ref }}
         AF_METADATA_FILE: ${{ inputs.metadata-file }}
+        AF_QUERY_REQUEST_IDS: ${{ inputs.query-request-ids }}
+        AF_EXECUTE_LINKED_QUERIES: ${{ inputs.execute-linked-queries }}
         AF_JUSTIFICATION: ${{ inputs.justification }}
         AF_SCHEDULED_FOR: ${{ inputs.scheduled-for }}
         AF_BREAK_GLASS: ${{ inputs.break-glass }}

@@ -9930,7 +9930,9 @@ announced **once** by the `ScheduledDeploymentReleaseJob` (see
 #### Linked query requests on confirm-execution (#1032)
 
 Approving a deployment never executes the query requests it links. The gate only waits until each
-one is `APPROVED` or `EXECUTED`; who runs an `APPROVED` link is the pipeline's choice:
+one is `APPROVED` or `EXECUTED`; who runs an `APPROVED` link is the pipeline's choice (either way,
+the run-query CI action with `execute: "false"` is how a pipeline submits the queries and stops at
+`APPROVED`, ready to link — #1034):
 
 - **The pipeline runs them itself** with `POST /queries/{id}/execute` — which only the query's
   submitter or an admin may call, so the pipeline's key must be the one that submitted them — and

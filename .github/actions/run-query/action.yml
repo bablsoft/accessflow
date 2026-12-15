@@ -3,7 +3,9 @@ description: >-
   Submit a SQL query to AccessFlow and wait for it to reach a terminal state (EXECUTED / REJECTED /
   FAILED / TIMED_OUT / CANCELLED). Fails the step on any non-EXECUTED terminal status. The query
   still flows through the full review/approval pipeline — pair with an auto-approve routing policy
-  (or CI-origin context) for unattended runs.
+  (or CI-origin context) for unattended runs. With execute: "false" the step stops at APPROVED
+  without running the query, so a deployment can ship and run it (pass the query-id output to the
+  deployment-gate action's query-request-ids).
 author: AccessFlow
 branding:
   icon: play
@@ -32,6 +34,12 @@ inputs:
       server's Retry-After header.
     required: false
     default: "300"
+  execute:
+    description: >-
+      "false" stops at APPROVED (status output APPROVED, exit 0) without calling /execute — the
+      query is left for a deployment to run via deployment-gate's execute-linked-queries.
+    required: false
+    default: "true"
   poll-interval-seconds:
     description: "Seconds between status polls."
     required: false
@@ -42,7 +50,7 @@ outputs:
     description: "The submitted query's UUID."
     value: ${{ steps.run.outputs.query-id }}
   status:
-    description: "The terminal query status."
+    description: "The terminal query status (APPROVED when execute is \"false\")."
     value: ${{ steps.run.outputs.status }}
 
 runs:
@@ -58,4 +66,5 @@ runs:
         AF_JUSTIFICATION: ${{ inputs.justification }}
         AF_TIMEOUT_SECONDS: ${{ inputs.timeout-seconds }}
         AF_POLL_INTERVAL_SECONDS: ${{ inputs.poll-interval-seconds }}
+        AF_EXECUTE: ${{ inputs.execute }}
       run: ${{ github.action_path }}/run-query.sh
