@@ -235,6 +235,9 @@ class PagerDutyPayloadFactory {
             // #973: never pages (no trigger) — spelled out for the same reason as drift.
             case API_CONNECTOR_BUDGET_EXCEEDED ->
                     "AccessFlow: API connector " + datasource + " reached its monthly budget";
+            // #1019: never pages (no trigger) — an old secret is a warning, not an incident.
+            case API_CONNECTOR_SECRET_STALE ->
+                    "AccessFlow: API connector " + datasource + " has stale credentials";
             default -> "AccessFlow: " + ctx.eventType().name() + " for a query on " + datasource;
         };
     }

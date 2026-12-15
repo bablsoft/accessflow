@@ -90,6 +90,20 @@ class ApiNotificationListenerTest {
     }
 
     @Test
+    void secretStaleNotifiesWithTheRotationDate() {
+        var connectorId = UUID.randomUUID();
+        listener.onConnectorSecretStale(new com.bablsoft.accessflow.apigov.events.ApiConnectorSecretStaleEvent(
+                connectorId, UUID.randomUUID(), java.time.Instant.parse("2026-03-01T23:30:00Z")));
+        verify(dispatcher).dispatchApiConnector(NotificationEventType.API_CONNECTOR_SECRET_STALE,
+                connectorId, "2026-03-01");
+    }
+
+    @Test
+    void rotatedOnIsNullWithoutAStamp() {
+        org.assertj.core.api.Assertions.assertThat(ApiNotificationListener.rotatedOn(null)).isNull();
+    }
+
+    @Test
     void unitsRenderMicrosAsAPlainDecimal() {
         org.assertj.core.api.Assertions.assertThat(ApiNotificationListener.units(0)).isEqualTo("0");
         org.assertj.core.api.Assertions.assertThat(ApiNotificationListener.units(1)).isEqualTo("0.000001");

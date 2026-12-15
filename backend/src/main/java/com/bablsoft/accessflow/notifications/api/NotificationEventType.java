@@ -51,6 +51,8 @@ public enum NotificationEventType {
     API_CONNECTOR_UNHEALTHY,
     /** Month-to-date spend first reached a connector's monthly budget (#973) — org admins, once a month, never pages. */
     API_CONNECTOR_BUDGET_EXCEEDED,
+    /** A connector's stored secrets passed the configured max age (#1019) — org admins, once per episode, never pages. */
+    API_CONNECTOR_SECRET_STALE,
 
     ERASURE_APPROVED,
 

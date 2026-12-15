@@ -493,6 +493,11 @@ accessflow:
     # mTLS client certificates on API connectors (#1017). The per-connector SSLContext is cached per
     # JVM, revalidated against the stored material on every call and rebuilt at the latest after this TTL.
     mtls-context-ttl: ${ACCESSFLOW_APIGOV_MTLS_CONTEXT_TTL:PT15M}
+    # Credential age (#1019). ApiConnectorSecretAgeJob ticks on secret-age-check-interval and warns
+    # org admins once per episode when a connector's stored (non-reference) secrets are older than
+    # secret-max-age; the read view's credentials_stale flag uses the same age.
+    secret-age-check-interval: ${ACCESSFLOW_APIGOV_SECRET_AGE_CHECK_INTERVAL:PT24H}
+    secret-max-age: ${ACCESSFLOW_APIGOV_SECRET_MAX_AGE:P90D}
     # Scheduled connector health (#894). health-poll-interval is only the tick of
     # ApiConnectorHealthJob — each connector's own health_check_interval_minutes (NULL = not
     # monitored) decides when it is probed. health-failure-threshold consecutive failed probes flip a

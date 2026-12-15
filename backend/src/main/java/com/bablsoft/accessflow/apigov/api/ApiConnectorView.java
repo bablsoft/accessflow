@@ -8,7 +8,8 @@ import java.util.UUID;
  * Read view of an API connector. Never carries the auth secret — only {@code authMethod} and a
  * {@code hasCredentials} flag indicating whether secret material is stored. A null rate-limit or
  * budget field (#971) means unlimited. The mTLS fields (#1017) describe the stored client certificate;
- * the private key is never carried.
+ * the private key is never carried. {@code credentialsRotatedAt} / {@code credentialsStale} (#1019)
+ * report the secrets' age against {@code accessflow.apigov.secret-max-age}.
  */
 public record ApiConnectorView(
         UUID id,
@@ -53,5 +54,7 @@ public record ApiConnectorView(
         boolean mtlsConfigured,
         String mtlsCertSubject,
         String mtlsCertFingerprintSha256,
-        Instant mtlsCertNotAfter) {
+        Instant mtlsCertNotAfter,
+        Instant credentialsRotatedAt,
+        boolean credentialsStale) {
 }
