@@ -29,10 +29,12 @@ public interface DeploymentAnalyzer {
     /**
      * Input to {@link #analyzeDeployment}. {@code provider} is the CI/CD provider label
      * (GITHUB_ACTIONS/GITLAB_CI/…); {@code metadataContext} is a free-form rendered release context
-     * and may be {@code null}.
+     * and may be {@code null}. {@code linkedChangesContext} is the caller's pre-rendered, size-capped
+     * text of the database changes the release ships (#1033); {@code null} or blank means none.
      */
     record DeploymentAnalysisInput(
             UUID organizationId, UUID aiConfigId, String provider, String environment, String version,
-            String commitSha, String artifactRef, String metadataContext, String language) {
+            String commitSha, String artifactRef, String metadataContext,
+            String linkedChangesContext, String language) {
     }
 }

@@ -263,6 +263,36 @@ level and score. **The listener lives in `deploygov`, not in `ai`.** `deploygov`
 `ai.api`; the reverse would make the module graph cyclic, so an `@ApplicationModuleListener` for
 `deploygov.events` inside `ai` is not an option.
 
+**Linked queries in the analysis (#1033).** When the request carries linked query requests, the
+analyzer also sees them, in a prompt section labelled *Linked database changes* placed between the
+release metadata and the risk guidance. For each link, in `sequence_order`, the listener reads the
+query live and renders one block (`<seq>` is the 0-based `sequence_order`; the summary line appears
+only when the query has a successful analysis):
+
+```
+#<seq> [<query_type>] status=<status> datasource=<name> prior_ai_risk=<LEVEL>/<score>
+<the query's own AI summary>
+<the SQL>
+```
+
+Each statement is capped at **8 000** characters and the whole section at **24 000** — a budget
+separate from the 16 000-character metadata slice, so a long changelog cannot crowd the SQL out. The
+per-statement cap stops one migration from taking the whole budget, but it does not guarantee every
+link a place: roughly three maximum-size statements fill the section, rendering stops there, and the
+last block may be cut mid-SQL. Both caps truncate with the same `… (truncated)` marker, which does
+not say how many links were left out. A
+query with no analysis renders `prior_ai_risk=(none)`, a failed one `(analysis failed)`, a
+datasource whose name cannot be resolved `datasource=(unknown)`, and a deleted query
+`#<seq> (query no longer exists)`. A request with no links renders `(none)`.
+
+`prior_ai_risk` is **context, not authority**: the prompt labels it as an earlier analysis of the
+individual statement, and the deployment's own verdict is still the model's. The guidance treats a
+linked query already rated `HIGH` / `CRITICAL`, a `DDL` link against a production-like
+environment, and a deployment that ships no linked query although its metadata mentions migrations
+as elevated risk. A lookup failure while rendering never fails the analysis — the section becomes
+`(linked changes could not be loaded)` and the deployment is scored on everything else. `ai` never
+learns what a link is: the section is assembled in `deploygov` through `core.api` and passed as text.
+
 **AI failure fails safe.** A provider outage, a malformed response, or a disabled analyzer never
 blocks a deployment and never decides one: `DeploymentAnalysisFailedEvent` forces human review, and
 a failed analysis **never reaches the routing engine** — so an outage can neither auto-approve nor
