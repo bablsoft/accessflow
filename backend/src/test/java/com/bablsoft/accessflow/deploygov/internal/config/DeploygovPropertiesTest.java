@@ -22,7 +22,8 @@ class DeploygovPropertiesTest {
                 "accessflow.deploygov.escalation-poll-interval", "PT10M",
                 "accessflow.deploygov.verification-check", "PT1M",
                 "accessflow.deploygov.verification-request-timeout", "PT5S",
-                "accessflow.deploygov.verification-allowed-hosts", "svc.internal,prom.internal"));
+                "accessflow.deploygov.verification-allowed-hosts", "svc.internal,prom.internal",
+                "accessflow.deploygov.confirm-lock-ttl", "PT45M"));
 
         var properties = new Binder(source)
                 .bind("accessflow.deploygov", DeploygovProperties.class).get();
@@ -34,6 +35,7 @@ class DeploygovPropertiesTest {
         assertThat(properties.verificationRequestTimeout()).isEqualTo(Duration.ofSeconds(5));
         assertThat(properties.verificationAllowedHosts())
                 .containsExactly("svc.internal", "prom.internal");
+        assertThat(properties.confirmLockTtl()).isEqualTo(Duration.ofMinutes(45));
     }
 
     @Test
@@ -54,7 +56,7 @@ class DeploygovPropertiesTest {
 
     @Test
     void compactConstructorDefaultsEveryNull() {
-        var properties = new DeploygovProperties(null, null, null, null, null, null);
+        var properties = new DeploygovProperties(null, null, null, null, null, null, null);
 
         assertThat(properties.timeoutCheck()).isEqualTo(Duration.ofMinutes(5));
         assertThat(properties.releaseCheck()).isEqualTo(Duration.ofMinutes(1));
@@ -62,12 +64,23 @@ class DeploygovPropertiesTest {
         assertThat(properties.verificationCheck()).isEqualTo(Duration.ofSeconds(30));
         assertThat(properties.verificationRequestTimeout()).isEqualTo(Duration.ofSeconds(10));
         assertThat(properties.verificationAllowedHosts()).isEmpty();
+        assertThat(properties.confirmLockTtl()).isEqualTo(Duration.ofMinutes(30));
+    }
+
+    @Test
+    void aNonPositiveConfirmLockTtlFallsBackToTheDefault() {
+        for (var ttl : new Duration[] {Duration.ZERO, Duration.ofSeconds(-1)}) {
+            var properties = new DeploygovProperties(null, null, null, null, null, null, ttl);
+            assertThat(properties.confirmLockTtl()).isEqualTo(Duration.ofMinutes(30));
+        }
+        assertThat(new DeploygovProperties(null, null, null, null, null, null, Duration.ofMinutes(5))
+                .confirmLockTtl()).isEqualTo(Duration.ofMinutes(5));
     }
 
     @Test
     void allowedHostsAreDefensivelyCopied() {
         var hosts = new ArrayList<>(List.of("svc.internal"));
-        var properties = new DeploygovProperties(null, null, null, null, null, hosts);
+        var properties = new DeploygovProperties(null, null, null, null, null, hosts, null);
         hosts.add("other.internal");
 
         assertThat(properties.verificationAllowedHosts()).containsExactly("svc.internal");
@@ -89,7 +102,7 @@ class DeploygovPropertiesTest {
     @Test
     void aNonPositiveVerificationRequestTimeoutFallsBackToTheDefault() {
         for (var timeout : new Duration[] {Duration.ZERO, Duration.ofSeconds(-1)}) {
-            var properties = new DeploygovProperties(null, null, null, null, timeout, null);
+            var properties = new DeploygovProperties(null, null, null, null, timeout, null, null);
             assertThat(properties.verificationRequestTimeout()).isEqualTo(Duration.ofSeconds(10));
         }
     }

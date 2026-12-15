@@ -94,7 +94,7 @@ Deployments follow the same machinery with a machine at both ends instead of a b
 3. Routing policies may auto-approve, auto-reject or change the required approval count; otherwise the environment's policy decides and status becomes `PENDING_REVIEW`.
 4. Reviewers approve in the UI. The submitter — including the API key's owning user, and the human named in `X-AccessFlow-On-Behalf-Of` when the pipeline acts for someone — can never approve their own deployment.
 5. The job polls `GET /api/v1/deployment-gate` until `releasable: true`. The gate is **fail-closed**: anything other than an `APPROVED`, unfrozen, due request answers `false`.
-6. The job calls `confirm-execution` (re-checked against freeze windows at that instant, status becomes `EXECUTED`), runs the deploy, then reports `SUCCEEDED` / `FAILED` / `ROLLED_BACK` back to AccessFlow. A rollback opens a mandatory follow-up review.
+6. The job calls `confirm-execution` (re-checked against freeze windows at that instant, status becomes `EXECUTED`; with `execute_linked_queries` AccessFlow first runs the deployment's approved linked query requests in order, re-checking releasability before each, and the first failure fails the deployment — #1032), runs the deploy, then reports `SUCCEEDED` / `FAILED` / `ROLLED_BACK` back to AccessFlow. A rollback opens a mandatory follow-up review.
 
 ---
 

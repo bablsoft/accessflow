@@ -32,6 +32,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -146,14 +147,39 @@ class DeploymentGateControllerTest {
 
     @Test
     void confirmExecutionDelegatesWithTheAuditIp() {
-        when(gateService.confirmExecution(requestId, orgId, userId, Set.of(), "10.0.0.1"))
+        when(gateService.confirmExecution(requestId, orgId, userId, Set.of(), false, "10.0.0.1"))
                 .thenReturn(requestView());
 
-        var response = controller.confirmExecution(requestId, auth(),
+        var response = controller.confirmExecution(requestId, null, auth(),
                 new RequestAuditContext("10.0.0.1", "curl"));
 
         assertThat(response.id()).isEqualTo(requestId);
-        verify(gateService).confirmExecution(requestId, orgId, userId, Set.of(), "10.0.0.1");
+        verify(gateService).confirmExecution(requestId, orgId, userId, Set.of(), false, "10.0.0.1");
+    }
+
+    @Test
+    void confirmExecutionPassesTheLinkedQueryFlag() {
+        when(gateService.confirmExecution(requestId, orgId, userId, Set.of(), true, null))
+                .thenReturn(requestView());
+
+        controller.confirmExecution(requestId, new ConfirmDeploymentExecutionRequest(true), auth(),
+                new RequestAuditContext(null, null));
+
+        verify(gateService).confirmExecution(requestId, orgId, userId, Set.of(), true, null);
+    }
+
+    @Test
+    void confirmExecutionTreatsAnOmittedOrFalseFlagAsOff() {
+        when(gateService.confirmExecution(requestId, orgId, userId, Set.of(), false, null))
+                .thenReturn(requestView());
+
+        controller.confirmExecution(requestId, new ConfirmDeploymentExecutionRequest(null), auth(),
+                new RequestAuditContext(null, null));
+        controller.confirmExecution(requestId, new ConfirmDeploymentExecutionRequest(false),
+                auth(), new RequestAuditContext(null, null));
+
+        verify(gateService, times(2)).confirmExecution(requestId, orgId, userId, Set.of(), false,
+                null);
     }
 
     @Test
@@ -186,7 +212,7 @@ class DeploymentGateControllerTest {
                                         DeploymentTicketView ticket) {
         return new DeploymentGateView(requestId, QueryStatus.APPROVED, releasable, 2, 2, List.of(),
                 false, null, Instant.parse("2026-08-24T12:00:00Z"), RiskLevel.LOW, ticketRequired,
-                ticket, VerificationStatus.RUNNING, null);
+                ticket, VerificationStatus.RUNNING, null, true, List.of());
     }
 
     private DeploymentRequestView requestView() {

@@ -408,6 +408,20 @@ describe('DeploymentDetailPage', () => {
     expect(await screen.findByText(/waiting for the change ticket/)).toBeInTheDocument();
   });
 
+  it('says the gate waits for linked queries instead of blaming a freeze window', async () => {
+    getDeploymentRequestMock.mockResolvedValue(baseRequest);
+    getDeploymentGateMock.mockResolvedValue({
+      ...releasableGate,
+      releasable: false,
+      linked_queries_ready: false,
+    });
+
+    render(wrap(<DeploymentDetailPage />));
+
+    expect(await screen.findByText(/waiting for its linked queries/)).toBeInTheDocument();
+    expect(screen.queryByText(/Held by a freeze window/)).not.toBeInTheDocument();
+  });
+
   it('hides the change-ticket card when the environment does not require one', async () => {
     getDeploymentRequestMock.mockResolvedValue(baseRequest);
     getDeploymentGateMock.mockResolvedValue(releasableGate);

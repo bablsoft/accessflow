@@ -4026,6 +4026,7 @@
       "ENVIRONMENT_POLICY": "Politique d'environnement",
       "ELIGIBLE_REVIEWERS": "Réviseurs éligibles",
       "SCHEDULED_RELEASE": "Publication planifiée",
+      "LINKED_QUERIES": "Requêtes liées",
       "GATE_RELEASABILITY": "Publiabilité à la barrière",
       "BREAK_GLASS": "Accès d'urgence"
     },
@@ -5934,6 +5935,7 @@
       "bannerFrozen": "Retenu par une fenêtre de gel — la porte reste fermée jusqu'à la fin de la fenêtre.",
       "bannerFrozenReason": "Retenu par une fenêtre de gel : {{reason}}",
       "bannerScheduled": "Planifié — la porte s'ouvre le {{when}}.",
+      "bannerWaitingLinkedQueries": "Approuvé — en attente de ses requêtes liées. La barrière s'ouvre dès que chaque requête liée est approuvée ou exécutée.",
       "bannerWaitingTicket": "Approuvé — en attente du ticket de changement. La barrière s'ouvre dès que le ticket ServiceNow ou Jira lié est approuvé.",
       "bannerTicketRejected": "Approuvé, mais le ticket de changement a été rejeté — la barrière reste fermée.",
       "cancel": "Annuler le déploiement",

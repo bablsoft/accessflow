@@ -1354,6 +1354,102 @@ class DefaultQueryLifecycleServiceTest {
         assertThat(auditCaptor.getValue().metadata()).containsEntry("trigger", "scheduled");
     }
 
+    // ── linked execution (#1032) ──────────────────────────────────────────────
+
+    @Test
+    void executeLinkedRunsAnApprovedQueryAsItsSubmitterWithTheTrigger() {
+        when(queryRequestLookupService.findById(queryId))
+                .thenReturn(Optional.of(snapshot(QueryStatus.APPROVED, QueryType.SELECT)));
+        when(permissionLookupService.findFor(submitterId, datasourceId))
+                .thenReturn(Optional.empty());
+        when(queryParser.parse(anyString(), any()))
+                .thenReturn(new SqlParseResult(QueryType.SELECT, "SELECT 1"));
+        when(queryExecutor.execute(any())).thenReturn(new SelectExecutionResult(
+                List.of(new ResultColumn("c", 4, "int4")), List.of(List.of(1)), 1L, false,
+                Duration.ofMillis(5)));
+
+        assertThat(service.executeLinked(queryId, "linked_query")).isEqualTo(QueryStatus.EXECUTED);
+
+        var auditCaptor = ArgumentCaptor.forClass(AuditEntry.class);
+        verify(auditLogService).record(auditCaptor.capture());
+        assertThat(auditCaptor.getValue().action()).isEqualTo(AuditAction.QUERY_EXECUTED);
+        assertThat(auditCaptor.getValue().actorId()).isEqualTo(submitterId);
+        assertThat(auditCaptor.getValue().metadata()).containsEntry("trigger", "linked_query");
+    }
+
+    @Test
+    void executeLinkedReportsAFailedExecutionInsteadOfThrowing() {
+        when(queryRequestLookupService.findById(queryId))
+                .thenReturn(Optional.of(snapshot(QueryStatus.APPROVED, QueryType.SELECT)));
+        when(permissionLookupService.findFor(submitterId, datasourceId))
+                .thenReturn(Optional.empty());
+        when(queryParser.parse(anyString(), any()))
+                .thenReturn(new SqlParseResult(QueryType.SELECT, "SELECT 1"));
+        when(queryExecutor.execute(any())).thenThrow(new IllegalStateException("db down"));
+
+        assertThat(service.executeLinked(queryId, "linked_query")).isEqualTo(QueryStatus.FAILED);
+    }
+
+    @Test
+    void executeLinkedLeavesANonApprovedQueryUntouched() {
+        when(queryRequestLookupService.findById(queryId))
+                .thenReturn(Optional.of(snapshot(QueryStatus.EXECUTED, QueryType.SELECT)));
+
+        assertThat(service.executeLinked(queryId, "linked_query")).isEqualTo(QueryStatus.EXECUTED);
+        verify(queryExecutor, never()).execute(any());
+        verify(distributedLockService, never()).runLocked(anyString(), any(), any());
+    }
+
+    @Test
+    void executeLinkedRefusesADeferredQuery() {
+        when(queryRequestLookupService.findById(queryId)).thenReturn(Optional.of(snapshot(
+                QueryStatus.APPROVED, QueryType.SELECT, java.time.Instant.now().plusSeconds(3600))));
+
+        assertThat(service.executeLinked(queryId, "linked_query")).isEqualTo(QueryStatus.APPROVED);
+        verify(queryExecutor, never()).execute(any());
+    }
+
+    @Test
+    void executeLinkedRefusesARecurringSeries() {
+        when(queryRequestLookupService.findById(queryId)).thenReturn(Optional.of(recurringParent(
+                QueryStatus.APPROVED, "PT1H", null, null)));
+
+        assertThat(service.executeLinked(queryId, "linked_query")).isEqualTo(QueryStatus.APPROVED);
+        verify(queryExecutor, never()).execute(any());
+    }
+
+    @Test
+    void executeLinkedRereadsTheStatusWhenAnotherExecutionHoldsTheClaim() {
+        when(queryRequestLookupService.findById(queryId))
+                .thenReturn(Optional.of(snapshot(QueryStatus.APPROVED, QueryType.SELECT)))
+                .thenReturn(Optional.of(snapshot(QueryStatus.EXECUTED, QueryType.SELECT)));
+        org.mockito.Mockito.doReturn(false).when(distributedLockService)
+                .runLocked(anyString(), any(), any());
+
+        assertThat(service.executeLinked(queryId, "linked_query")).isEqualTo(QueryStatus.EXECUTED);
+        verify(queryExecutor, never()).execute(any());
+    }
+
+    @Test
+    void executeLinkedThrowsNotFoundForAMissingQuery() {
+        when(queryRequestLookupService.findById(queryId)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.executeLinked(queryId, "linked_query"))
+                .isInstanceOf(QueryRequestNotFoundException.class);
+    }
+
+    @Test
+    void executeLinkedThrowsNotFoundWhenTheQueryVanishesAfterALostClaim() {
+        when(queryRequestLookupService.findById(queryId))
+                .thenReturn(Optional.of(snapshot(QueryStatus.APPROVED, QueryType.SELECT)))
+                .thenReturn(Optional.empty());
+        org.mockito.Mockito.doReturn(false).when(distributedLockService)
+                .runLocked(anyString(), any(), any());
+
+        assertThatThrownBy(() -> service.executeLinked(queryId, "linked_query"))
+                .isInstanceOf(QueryRequestNotFoundException.class);
+    }
+
     @Test
     void executeScheduledSkipsWhenStatusIsNotApproved() {
         var dueAt = java.time.Instant.now().minusSeconds(2);
