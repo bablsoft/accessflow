@@ -121,12 +121,16 @@ class AdminDeploymentSimulationControllerIntegrationTest {
                 .exchange();
 
         assertThat(result).hasStatus(200);
-        assertThat(result).bodyJson().extractingPath("$.steps.length()").asNumber().isEqualTo(9);
+        assertThat(result).bodyJson().extractingPath("$.steps.length()").asNumber().isEqualTo(10);
         assertThat(result).bodyJson().extractingPath("$.steps[0].step").asString()
                 .isEqualTo("PIPELINE_GATES");
         assertThat(result).bodyJson().extractingPath("$.steps[7].step").asString()
-                .isEqualTo("GATE_RELEASABILITY");
+                .isEqualTo("LINKED_QUERIES");
+        assertThat(result).bodyJson().extractingPath("$.steps[7].outcome").asString()
+                .isEqualTo("SKIP");
         assertThat(result).bodyJson().extractingPath("$.steps[8].step").asString()
+                .isEqualTo("GATE_RELEASABILITY");
+        assertThat(result).bodyJson().extractingPath("$.steps[9].step").asString()
                 .isEqualTo("BREAK_GLASS");
         assertThat(result).bodyJson().extractingPath("$.resulting_status").asString()
                 .isEqualTo("PENDING_REVIEW");
@@ -210,7 +214,7 @@ class AdminDeploymentSimulationControllerIntegrationTest {
                 .exchange();
 
         assertThat(result).hasStatus(200);
-        assertThat(result).bodyJson().extractingPath("$.steps.length()").asNumber().isEqualTo(9);
+        assertThat(result).bodyJson().extractingPath("$.steps.length()").asNumber().isEqualTo(10);
         assertThat(result).bodyJson().extractingPath("$.steps[1].step").asString()
                 .isEqualTo("TRIGGER_PERMISSION");
         assertThat(result).bodyJson().extractingPath("$.steps[1].outcome").asString()

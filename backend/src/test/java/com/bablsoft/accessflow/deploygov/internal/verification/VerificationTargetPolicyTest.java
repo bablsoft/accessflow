@@ -41,7 +41,7 @@ class VerificationTargetPolicyTest {
     }
 
     private static VerificationTargetPolicy policy(List<String> allowedHosts) {
-        var properties = new DeploygovProperties(null, null, null, null, null, allowedHosts);
+        var properties = new DeploygovProperties(null, null, null, null, null, allowedHosts, null);
         return new VerificationTargetPolicy(properties, VerificationTargetPolicyTest::resolve);
     }
 
@@ -121,7 +121,7 @@ class VerificationTargetPolicyTest {
     @Test
     void refusesAnEmptyResolution() {
         var policy = new VerificationTargetPolicy(
-                new DeploygovProperties(null, null, null, null, null, null), host -> new InetAddress[0]);
+                new DeploygovProperties(null, null, null, null, null, null, null), host -> new InetAddress[0]);
         assertThat(policy.check(URI.create("https://svc.example.com")))
                 .contains(VerificationTargetPolicy.HOST_UNRESOLVABLE);
     }
@@ -149,7 +149,7 @@ class VerificationTargetPolicyTest {
 
     @Test
     void publicConstructorUsesTheRealResolver() {
-        var policy = new VerificationTargetPolicy(new DeploygovProperties(null, null, null, null, null, null));
+        var policy = new VerificationTargetPolicy(new DeploygovProperties(null, null, null, null, null, null, null));
 
         assertThat(policy.check(URI.create("http://127.0.0.1/healthz")))
                 .contains(VerificationTargetPolicy.RESTRICTED_ADDRESS);

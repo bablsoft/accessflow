@@ -349,6 +349,8 @@ export default function DeploymentDetailPage() {
                     ? t('deploygov.detail.bannerTicketRejected')
                     : gate.change_ticket_required && gate.change_ticket?.decision !== 'APPROVED'
                     ? t('deploygov.detail.bannerWaitingTicket')
+                    : gate.linked_queries_ready === false
+                    ? t('deploygov.detail.bannerWaitingLinkedQueries')
                     : gate.scheduled_for
                     ? t('deploygov.detail.bannerScheduled', { when: fmtDate(gate.scheduled_for) })
                     : t('deploygov.detail.bannerFrozen')

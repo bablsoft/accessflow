@@ -169,7 +169,7 @@ class DeploymentGateFlowIntegrationTest {
 
         // The pipeline confirms it proceeded.
         var executed = gateService.confirmExecution(requestId, fixture.orgId(), fixture.userId(),
-                Set.of(), "10.0.0.1");
+                Set.of(), false, "10.0.0.1");
         assertThat(executed.status()).isEqualTo(QueryStatus.EXECUTED);
         assertThat(gateService.gateByRequestId(requestId, fixture.orgId(), fixture.userId(),
                 Set.of()).releasable()).isFalse();
@@ -281,9 +281,9 @@ class DeploymentGateFlowIntegrationTest {
 
         // v1 deploys, then v2 promotes on top of it.
         var v1 = saveRequest(fixture, QueryStatus.APPROVED, "1.0.0");
-        gateService.confirmExecution(v1.getId(), fixture.orgId(), fixture.userId(), Set.of(), null);
+        gateService.confirmExecution(v1.getId(), fixture.orgId(), fixture.userId(), Set.of(), false, null);
         var v2 = saveRequest(fixture, QueryStatus.APPROVED, "2.0.0");
-        gateService.confirmExecution(v2.getId(), fixture.orgId(), fixture.userId(), Set.of(), null);
+        gateService.confirmExecution(v2.getId(), fixture.orgId(), fixture.userId(), Set.of(), false, null);
 
         var promoted = environmentVersionRepository.findByEnvironmentId(fixture.environmentId())
                 .orElseThrow();
@@ -323,7 +323,7 @@ class DeploymentGateFlowIntegrationTest {
                 """, fixture.environmentId());
         var request = saveRequest(fixture, QueryStatus.APPROVED);
         gateService.confirmExecution(request.getId(), fixture.orgId(), fixture.userId(), Set.of(),
-                null);
+                false, null);
         var reported = outcomeService.reportOutcome(request.getId(), DeploymentOutcome.SUCCEEDED,
                 "green", fixture.orgId(), fixture.userId(), Set.of(), null);
         assertThat(reported.verificationStatus()).isEqualTo(VerificationStatus.RUNNING);

@@ -290,7 +290,7 @@ class DeploygovWebModelsTest {
                 new DeploymentReviewerRef(reviewerId, "bob@example.com", "Bob", "REVIEWER"));
         var view = new DeploymentGateView(UUID.randomUUID(), QueryStatus.APPROVED, true, 1, 1,
                 List.of(decision), false, null, null, RiskLevel.LOW, false, null,
-                VerificationStatus.PENDING, null);
+                VerificationStatus.PENDING, null, true, List.of());
 
         var mapped = DeploymentGateResponse.from(view).decisions().getFirst();
 
@@ -518,12 +518,15 @@ class DeploygovWebModelsTest {
     @Test
     void gateResponseNestsApprovalsAndMapsDecisions() {
         var requestId = UUID.randomUUID();
+        var linkedId = UUID.randomUUID();
         var decision = new DeploymentReviewDecisionView(UUID.randomUUID(), UUID.randomUUID(),
                 null, null, DecisionType.APPROVED, "lgtm", 1, Instant.parse("2026-08-24T11:00:00Z"));
         var view = new DeploymentGateView(requestId, QueryStatus.APPROVED, true, 2, 1,
                 List.of(decision), true, "change freeze",
                 Instant.parse("2026-08-24T12:00:00Z"), RiskLevel.LOW, false, null,
-                VerificationStatus.FAILED, "health: 3/3 failed samples");
+                VerificationStatus.FAILED, "health: 3/3 failed samples", false,
+                List.of(new DeploymentLinkedQueryView(linkedId, 0, QueryStatus.PENDING_REVIEW,
+                        QueryType.DDL, null, null)));
 
         var response = DeploymentGateResponse.from(view);
 
@@ -543,14 +546,21 @@ class DeploygovWebModelsTest {
         assertThat(response.changeTicket()).isNull();
         assertThat(response.verificationStatus()).isEqualTo(VerificationStatus.FAILED);
         assertThat(response.verificationDetail()).isEqualTo("health: 3/3 failed samples");
+        assertThat(response.linkedQueriesReady()).isFalse();
+        assertThat(response.linkedQueries()).singleElement().satisfies(link -> {
+            assertThat(link.queryRequestId()).isEqualTo(linkedId);
+            assertThat(link.status()).isEqualTo(QueryStatus.PENDING_REVIEW);
+        });
     }
 
     @Test
     void gateViewDefendsItsDecisionsList() {
         var view = new DeploymentGateView(UUID.randomUUID(), QueryStatus.APPROVED, false, 1, 0,
-                null, false, null, null, null, false, null, VerificationStatus.PENDING, null);
+                null, false, null, null, null, false, null, VerificationStatus.PENDING, null, true,
+                null);
 
         assertThat(view.decisions()).isEmpty();
+        assertThat(view.linkedQueries()).isEmpty();
     }
 
     @Test

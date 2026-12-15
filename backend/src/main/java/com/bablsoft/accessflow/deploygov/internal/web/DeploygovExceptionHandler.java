@@ -7,6 +7,8 @@ import com.bablsoft.accessflow.deploygov.api.DeploymentFreezeWindowNotFoundExcep
 import com.bablsoft.accessflow.deploygov.api.DeploymentGateQueryInvalidException;
 import com.bablsoft.accessflow.deploygov.api.DeploymentNotReleasableException;
 import com.bablsoft.accessflow.deploygov.api.DeploymentLinkedQueriesReplayMismatchException;
+import com.bablsoft.accessflow.deploygov.api.DeploymentConfirmationInProgressException;
+import com.bablsoft.accessflow.deploygov.api.DeploymentLinkedQueryFailedException;
 import com.bablsoft.accessflow.deploygov.api.DeploymentLinkedQueryInvalidException;
 import com.bablsoft.accessflow.deploygov.api.DeploymentLinkedQueryNotFoundException;
 import com.bablsoft.accessflow.deploygov.api.DeploymentOutcomeConflictException;
@@ -200,6 +202,27 @@ class DeploygovExceptionHandler {
             pd.setProperty("currentStatus", ex.getCurrentStatus().name());
         }
         return pd;
+    }
+
+    @ExceptionHandler(DeploymentLinkedQueryFailedException.class)
+    ProblemDetail handleLinkedQueryFailed(DeploymentLinkedQueryFailedException ex) {
+        var status = ex.getQueryStatus() == null ? "UNKNOWN" : ex.getQueryStatus().name();
+        var pd = problem(HttpStatus.CONFLICT,
+                msg("error.deployment_linked_query_failed", ex.getQueryRequestId(),
+                        ex.getSequenceOrder(), status),
+                "DEPLOYMENT_LINKED_QUERY_FAILED");
+        pd.setProperty("queryRequestId", ex.getQueryRequestId().toString());
+        pd.setProperty("sequenceOrder", ex.getSequenceOrder());
+        if (ex.getQueryStatus() != null) {
+            pd.setProperty("queryStatus", ex.getQueryStatus().name());
+        }
+        return pd;
+    }
+
+    @ExceptionHandler(DeploymentConfirmationInProgressException.class)
+    ProblemDetail handleConfirmationInProgress(DeploymentConfirmationInProgressException ex) {
+        return problem(HttpStatus.CONFLICT, msg("error.deployment_confirmation_in_progress"),
+                "DEPLOYMENT_CONFIRMATION_IN_PROGRESS");
     }
 
     @ExceptionHandler(DeploymentLinkedQueryNotFoundException.class)

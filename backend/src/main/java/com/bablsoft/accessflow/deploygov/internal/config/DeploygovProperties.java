@@ -17,6 +17,9 @@ import java.util.List;
  *       negative falls back to the default ({@code HttpClient} refuses a non-positive timeout).</li>
  *   <li>{@code verificationAllowedHosts} — pins the hosts verification checks may reach (exact or
  *       subdomain match); empty = no pin (loopback, link-local and metadata stay denied).</li>
+ *   <li>{@code confirmLockTtl} — ceiling of the per-request lock a confirm-execution that runs its
+ *       linked query requests holds (#1032). It covers the whole linked sequence, not one link,
+ *       and only expires the lock — it never stops a run.</li>
  * </ul>
  *
  * <p>The jobs read their cadence keys directly through their {@code @Scheduled} placeholders; the
@@ -29,7 +32,8 @@ import java.util.List;
 public record DeploygovProperties(Duration timeoutCheck, Duration releaseCheck,
                                   Duration escalationPollInterval, Duration verificationCheck,
                                   Duration verificationRequestTimeout,
-                                  List<String> verificationAllowedHosts) {
+                                  List<String> verificationAllowedHosts,
+                                  Duration confirmLockTtl) {
 
     public DeploygovProperties {
         if (timeoutCheck == null) {
@@ -47,6 +51,9 @@ public record DeploygovProperties(Duration timeoutCheck, Duration releaseCheck,
         if (verificationRequestTimeout == null || verificationRequestTimeout.isZero()
                 || verificationRequestTimeout.isNegative()) {
             verificationRequestTimeout = Duration.ofSeconds(10);
+        }
+        if (confirmLockTtl == null || confirmLockTtl.isZero() || confirmLockTtl.isNegative()) {
+            confirmLockTtl = Duration.ofMinutes(30);
         }
         verificationAllowedHosts = verificationAllowedHosts == null
                 ? List.of() : List.copyOf(verificationAllowedHosts);

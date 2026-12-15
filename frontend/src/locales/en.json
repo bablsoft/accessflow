@@ -4064,6 +4064,7 @@
       "ENVIRONMENT_POLICY": "Environment policy",
       "ELIGIBLE_REVIEWERS": "Eligible reviewers",
       "SCHEDULED_RELEASE": "Scheduled release",
+      "LINKED_QUERIES": "Linked queries",
       "GATE_RELEASABILITY": "Gate releasability",
       "BREAK_GLASS": "Break-glass"
     },
@@ -5934,6 +5935,7 @@
       "bannerFrozen": "Held by a freeze window — the gate stays closed until the window ends.",
       "bannerFrozenReason": "Held by a freeze window: {{reason}}",
       "bannerScheduled": "Scheduled — the gate opens at {{when}}.",
+      "bannerWaitingLinkedQueries": "Approved — waiting for its linked queries. The gate opens once every linked query is approved or has run.",
       "bannerWaitingTicket": "Approved — waiting for the change ticket. The gate opens once the linked ServiceNow or Jira ticket is approved.",
       "bannerTicketRejected": "Approved, but the change ticket was rejected — the gate stays closed.",
       "cancel": "Cancel deployment",

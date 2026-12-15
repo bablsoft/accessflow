@@ -4026,6 +4026,7 @@
       "ENVIRONMENT_POLICY": "Política del entorno",
       "ELIGIBLE_REVIEWERS": "Revisores elegibles",
       "SCHEDULED_RELEASE": "Publicación programada",
+      "LINKED_QUERIES": "Consultas vinculadas",
       "GATE_RELEASABILITY": "Publicabilidad en la compuerta",
       "BREAK_GLASS": "Acceso de emergencia"
     },
@@ -5934,6 +5935,7 @@
       "bannerFrozen": "Retenido por una ventana de congelación: la puerta permanece cerrada hasta que termine la ventana.",
       "bannerFrozenReason": "Retenido por una ventana de congelación: {{reason}}",
       "bannerScheduled": "Programado: la puerta se abre el {{when}}.",
+      "bannerWaitingLinkedQueries": "Aprobado — esperando sus consultas vinculadas. La compuerta se abre cuando cada consulta vinculada está aprobada o ya se ejecutó.",
       "bannerWaitingTicket": "Aprobado — esperando el ticket de cambio. La compuerta se abre cuando se aprueba el ticket vinculado de ServiceNow o Jira.",
       "bannerTicketRejected": "Aprobado, pero el ticket de cambio fue rechazado — la compuerta permanece cerrada.",
       "cancel": "Cancelar despliegue",

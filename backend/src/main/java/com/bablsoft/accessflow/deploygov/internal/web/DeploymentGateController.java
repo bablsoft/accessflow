@@ -75,19 +75,27 @@ class DeploymentGateController {
     }
 
     @PostMapping("/deployment-requests/{id}/confirm-execution")
-    @Operation(summary = "Pipeline confirms it proceeded once the gate answered releasable")
+    @Operation(summary = "Pipeline confirms it proceeded once the gate answered releasable",
+            description = "Optional body {\"execute_linked_queries\": true} first runs the "
+                    + "request's still-APPROVED linked query requests in sequence order; the first "
+                    + "one that does not execute fails the deployment (#1032).")
     @ApiResponse(responseCode = "200", description = "Request is EXECUTED (idempotent)")
     @ApiResponse(responseCode = "403", description = "Caller may not act on this request")
     @ApiResponse(responseCode = "404", description = "Deployment request not found")
     @ApiResponse(responseCode = "409",
-            description = "Not APPROVED, or approved but not currently releasable")
+            description = "Not APPROVED, approved but not currently releasable, a linked query "
+                    + "did not execute (the request is now FAILED), or another linked-query "
+                    + "confirmation of the request is running")
     DeploymentRequestResponse confirmExecution(@PathVariable UUID id,
+                                               @RequestBody(required = false)
+                                               ConfirmDeploymentExecutionRequest body,
                                                Authentication authentication,
                                                RequestAuditContext auditContext) {
         var caller = claims(authentication);
+        boolean executeLinkedQueries = body != null && body.executeLinkedQueriesRequested();
         return DeploymentRequestResponse.from(gateService.confirmExecution(id,
                 caller.organizationId(), caller.userId(), caller.permissions(),
-                auditContext.ipAddress()));
+                executeLinkedQueries, auditContext.ipAddress()));
     }
 
     @PostMapping("/deployment-requests/{id}/outcome")

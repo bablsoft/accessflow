@@ -275,6 +275,11 @@ public enum AuditAction {
 
     DEPLOYMENT_BREAK_GLASS_EXECUTED,
     DEPLOYMENT_EXECUTED,
+    /**
+     * #1032: a confirm-execution with {@code execute_linked_queries} stopped at a linked query that
+     * did not execute and failed the deployment (system row, {@code trigger=linked_query}).
+     */
+    DEPLOYMENT_LINKED_QUERY_FAILED,
     DEPLOYMENT_OUTCOME_REPORTED,
     DEPLOYMENT_ROLLBACK_REVIEWED,
     /** #695: the remaining deployment lifecycle transitions (epic AF-682). */

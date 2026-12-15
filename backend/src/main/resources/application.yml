@@ -548,6 +548,10 @@ accessflow:
     # subdomain match), enforced at save time and before every sample. Empty = no pin: private
     # ranges are allowed; loopback, link-local and cloud metadata endpoints are always denied.
     verification-allowed-hosts: ${ACCESSFLOW_DEPLOYGOV_VERIFICATION_ALLOWED_HOSTS:}
+    # Ceiling of the per-request cluster lock a confirm-execution with execute_linked_queries holds
+    # while it runs the linked query requests (#1032). It covers the whole linked sequence and only
+    # expires the lock — it never stops a run — so set it above the slowest full set of migrations.
+    confirm-lock-ttl: ${ACCESSFLOW_DEPLOYGOV_CONFIRM_LOCK_TTL:PT30M}
   sqlreview:
     # How long an organization's custom SQL review rules (#1009) are cached before they are re-read.
     # An edit evicts the cache at once on the replica that made it; this bounds how long the other

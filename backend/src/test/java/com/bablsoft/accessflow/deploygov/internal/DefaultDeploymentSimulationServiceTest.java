@@ -525,6 +525,22 @@ class DefaultDeploymentSimulationServiceTest {
     }
 
     @Test
+    void aHypotheticalRequestShipsNoLinkedQueriesSoThatStepIsSkipped() {
+        when(decisionEvaluator.evaluate(any())).thenReturn(new DeploymentDecision(
+                DeploymentDecisionKind.ENVIRONMENT_APPROVED, QueryStatus.APPROVED, null, null,
+                decision(QueryStatus.APPROVED).trace()));
+
+        var result = service.simulate(organizationId, input(null, null));
+
+        var linked = step(result.steps(), DeploymentDecisionStepKind.LINKED_QUERIES);
+        assertThat(linked.outcome()).isEqualTo(StepOutcome.SKIP);
+        assertThat(linked.reasonKey()).isEqualTo("deploygov.simulation.linked_queries.none");
+        assertThat(linked.details()).containsEntry("linked_query_count", 0)
+                .containsEntry("linked_queries_ready", true);
+        assertThat(result.releasable()).isTrue();
+    }
+
+    @Test
     void aChangeTicketEnvironmentNeverSimulatesReleasable() {
         // A hypothetical request has no linked ticket, so the #993 conjunct is unmet.
         var flagged = new DeploymentEnvironmentView(environmentId, pipelineId, "production", 1,

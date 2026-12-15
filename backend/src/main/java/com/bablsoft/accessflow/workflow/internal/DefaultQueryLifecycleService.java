@@ -204,6 +204,35 @@ class DefaultQueryLifecycleService implements QueryLifecycleService {
         doExecute(query, query.submittedByUserId(), "scheduled", false, AuditAction.QUERY_EXECUTED);
     }
 
+    /**
+     * A linked query run for {@code LinkedQueryExecutionService} (#1032): like a scheduled run, as
+     * the submitter and non-interactive, so a failure is recorded as {@code FAILED} rather than
+     * thrown. Returns the status the query is in afterwards; a query that may not run now is left
+     * untouched.
+     */
+    QueryStatus executeLinked(UUID queryRequestId, String trigger) {
+        var query = queryRequestLookupService.findById(queryRequestId)
+                .orElseThrow(() -> new QueryRequestNotFoundException(queryRequestId));
+        if (query.status() != QueryStatus.APPROVED) {
+            return query.status();
+        }
+        // A recurring series must stay APPROVED, and a deferred query keeps its own moment.
+        if (query.recurrenceRule() != null || query.recurringParentId() != null
+                || (query.scheduledFor() != null && query.scheduledFor().isAfter(clock.instant()))) {
+            log.warn("Linked query {} is APPROVED but not runnable now — not executing", query.id());
+            return query.status();
+        }
+        var outcome = doExecute(query, query.submittedByUserId(), trigger, false,
+                AuditAction.QUERY_EXECUTED);
+        if (outcome != null) {
+            return outcome.status();
+        }
+        // Another execution held the claim, or the status moved under it: report what is there now.
+        return queryRequestLookupService.findById(queryRequestId)
+                .map(QueryRequestSnapshot::status)
+                .orElseThrow(() -> new QueryRequestNotFoundException(queryRequestId));
+    }
+
     @Override
     public void executeRecurringOccurrence(UUID parentQueryRequestId) {
         var parent = queryRequestLookupService.findById(parentQueryRequestId)

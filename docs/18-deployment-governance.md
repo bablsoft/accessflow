@@ -242,7 +242,9 @@ re-validates — the queries may have progressed since. A break-glass deploy may
 nothing force-approves the linked queries; each keeps its own review. The submission audit row
 records `linked_query_count` and `linked_query_ids`. The trigger, detail, `confirm-execution` and
 `outcome` responses carry `linked_queries`, read live from each query (a deleted query keeps its
-entry with no status); the list always returns `[]`, and the gate read does not carry it.
+entry with no status); the list always returns `[]`. The gate read carries the same array beside
+`linked_queries_ready` (#1032), and the gate waits for the links — see
+[§5](#5-the-deployment-gate).
 
 **Visibility of the resulting request** is a predicate, not a role: the submitter, an effective
 `can_trigger` holder, `DEPLOYMENT_REVIEW`, or `QUERY_ADMIN`. Everything else reads `404`. A
@@ -386,15 +388,17 @@ construction**. Ask it either by `request_id`, or by the full tuple `pipeline` +
 Releasability is one pure function whose default return is *not* releasable:
 
 ```java
-if (status != QueryStatus.APPROVED || frozen || (ticketRequired && !ticketSatisfied)) {
+if (status != QueryStatus.APPROVED || frozen || (ticketRequired && !ticketSatisfied)
+        || !linkedQueriesReady) {
     return false;
 }
 return scheduledFor == null || !scheduledFor.isAfter(now);
 ```
 
-Four conjuncts, all required: the status is **exactly `APPROVED`**, **no freeze window is
-active**, **`scheduled_for` is null or already passed**, and — on an environment with
-`change_ticket_required = true` — **an approved change ticket is linked** (#993). Everything else answers
+Five conjuncts, all required: the status is **exactly `APPROVED`**, **no freeze window is
+active**, **`scheduled_for` is null or already passed**, **every linked query request is `APPROVED`
+or `EXECUTED`** (#1032), and — on an environment with `change_ticket_required = true` — **an
+approved change ticket is linked** (#993). Everything else answers
 `releasable: false` — a `PENDING_REVIEW` request, a rejected one, an unknown pipeline / version /
 environment tuple, a caller who may not see the request, and **any internal error**: the freeze
 evaluation is wrapped so that a thrown exception is logged and degrades to *not releasable*, never
@@ -430,6 +434,15 @@ releasable — break-glass included. A [decision trace](#11-decision-trace-af-96
 a hypothetical request has no ticket yet. How tickets open, sync and decide — and what they
 cannot do — is [section 7](#7-change-tickets-epic-989).
 
+**The linked-query conjunct (#1032).** Approving a deployment approves the deployment, never the
+queries it links: each keeps its own review. `linked_queries_ready` is true when every linked query
+is `APPROVED` or `EXECUTED` — vacuously true with no links — and false as soon as one is in review,
+rejected, failed or deleted. The statuses are read live from the queries inside the same
+fail-closed wrapper, so a failed lookup answers *not releasable*. **Break-glass does not skip it**:
+an emergency deployment still waits for its linked queries, and a query needs its own break-glass to
+bypass review. The gate response carries `linked_queries_ready` and `linked_queries`, so a waiting
+job can log which query it waits for.
+
 **`frozen` means any active window, `HOLD` or `REJECT`.** A `REJECT` window normally auto-rejects
 at submission, but a request approved *before* the window opened must not sail through mid-freeze.
 Break-glass requests skip the freeze check entirely — they already bypassed it, audibly, at
@@ -453,6 +466,39 @@ that instant** — a freeze window that opened during the poll loop still stops 
 `409 DEPLOYMENT_NOT_RELEASABLE` — then moves `APPROVED → EXECUTED` and audits `DEPLOYMENT_EXECUTED`
 with `trigger = pipeline`. A redelivered confirmation on an already-`EXECUTED` request is
 idempotent, not a conflict.
+
+**Running the linked queries at confirmation (#1032).** Who executes an `APPROVED` linked query is
+the pipeline's choice. It can run them itself with `POST /queries/{id}/execute` — only the query's
+submitter or an admin may, so the pipeline's key must be the submitter; the run-query action submits
+*new* SQL and cannot run an existing link — and confirm with no body. Without the flag,
+`confirm-execution` executes nothing and confirms regardless. Or it confirms
+with `{ "execute_linked_queries": true }`, and AccessFlow runs every still-`APPROVED` link in
+`sequence_order` before the transition, skipping those already `EXECUTED`:
+
+- **Through the query's own execution path.** `deploygov` cannot depend on `workflow` (the arrow
+  already points the other way), so it calls `core.api.LinkedQueryExecutionService`, which
+  `workflow` implements over the same code a scheduled run uses: as the query's submitter, with
+  every proxy guard, results, the query's `QUERY_EXECUTED` audit row (`trigger = linked_query`) and
+  its notifications. An `APPROVED` link that does not run — a recurring series, a `scheduled_for`
+  still in the future, or another execution of it in progress — is never run early and never
+  fails the deployment: the call answers a retryable `409 DEPLOYMENT_NOT_RELEASABLE` and nothing
+  changes. Releasability is also re-checked before every link and before the final transition, so
+  a freeze window opening mid-run stops the remaining links the same way.
+- **Outside any transaction on the deployment row.** Each query commits its own outcome; a
+  customer-database round-trip never holds the deployment row lock. Confirmations that run links
+  are serialized per request across replicas by a cluster lock
+  (`accessflow.deploygov.confirm-lock-ttl`, default `PT30M`); a second one meanwhile answers
+  `409 DEPLOYMENT_CONFIRMATION_IN_PROGRESS`; once the first finished, a retry is the idempotent
+  `200` — or `409 DEPLOYMENT_REQUEST_INVALID_STATE` when a link failed it. The TTL covers the whole
+  sequence and only expires the lock; it never stops a run. A confirmation without the flag takes
+  no lock: if one lands mid-run and moves the request to `EXECUTED`, a later failing link is not
+  reported as a deployment failure (`409 DEPLOYMENT_REQUEST_INVALID_STATE`).
+- **No rollback; the first failure stops.** A link that ends in any state but `EXECUTED` moves the
+  deployment `APPROVED → FAILED`, writes a system `DEPLOYMENT_LINKED_QUERY_FAILED` row (null actor,
+  `trigger = linked_query`, `query_request_id`, `sequence_order`, `query_status`), leaves every
+  later link exactly as it was, and answers `409 DEPLOYMENT_LINKED_QUERY_FAILED`. Statements that
+  already ran stay applied.
+- On success the `DEPLOYMENT_EXECUTED` row also records `linked_queries_executed`.
 
 **`ScheduledDeploymentReleaseJob`** (`accessflow.deploygov.release-check`, default `PT1M`) is
 **notify-only**: it announces a request that has become releasable exactly once, latched by
@@ -543,7 +589,7 @@ callback still stamps the ticket but decides nothing. Leaving sync **off** is ho
 requires *both* an AccessFlow approval and a ticket approval: the ticket's state still syncs and
 still satisfies the gate, but only an AccessFlow reviewer decides.
 
-**The gate (#993).** On a flagged environment the gate's fourth conjunct holds only when at least
+**The gate (#993).** On a flagged environment the gate's change-ticket conjunct holds only when at least
 one linked ticket is `APPROVED` and none is `REJECTED`, read from `deployment_tickets` rows only —
 see [section 5](#5-the-deployment-gate) for the full function. No ticket row yet, unresolved
 tickets, or a failed lookup all answer *not releasable*, so a flagged environment that no channel
@@ -914,6 +960,7 @@ freeze, and `DefaultDeploymentGateService.releasable` for the gate:
 | `ENVIRONMENT_POLICY` | `require_review`, the environment's approval override, the resolved plan |
 | `ELIGIBLE_REVIEWERS` | the plan's approver rules, else the `DEPLOYMENT_REVIEW` holders, minus the submitter. **No delegation** — #622 does not extend to deployments |
 | `SCHEDULED_RELEASE` | whether a deferred release moment has passed |
+| `LINKED_QUERIES` | always `SKIP`: a hypothetical request ships no linked query requests (#1032) |
 | `GATE_RELEASABILITY` | the gate's own verdict — see below |
 | `BREAK_GLASS` | the `can_break_glass` grant **and** the environment's opt-in, with no admin bypass |
 
@@ -929,12 +976,13 @@ trigger through and withholds releasability at the second. An unevaluable window
 an active `HOLD` — fail-closed — and is reported as such rather than as "no freeze".
 
 **The gate stage calls the real function.** `releasable(status, frozen, scheduled_for, at,
-change_ticket_required, ticket_approved)` is the same package-private static that
+change_ticket_required, ticket_approved, linked_queries_ready)` is the same package-private static that
 [`GET /deployment-gate`](#5-the-deployment-gate) blocks on, not a reimplementation, so the response's
 top-level `releasable` is what the CI job would actually see. It is `false` for anything short of an
 approved, unfrozen, due release — the common case in a trace, and not an error. A hypothetical request
 has no linked change ticket, so on a `change_ticket_required` environment it is always `false`; the
-step's `change_ticket_required` detail says why.
+step's `change_ticket_required` detail says why. It has no linked query requests either, so that
+conjunct holds and the `LINKED_QUERIES` step is reported as skipped.
 
 **Read-only, structurally.** No `deployment_requests` row, no event, no notification, no AI call, and
 no audit row of its own beyond the `ACCESS_SIMULATION_RUN` one the endpoint writes against the
@@ -955,7 +1003,8 @@ is the [AF-859 access explainer](05-backend.md#access-explainer-af-859).
 Every transition lands in the INSERT-only `audit_log`: `DEPLOYMENT_SUBMITTED`,
 `DEPLOYMENT_APPROVED`, `DEPLOYMENT_REJECTED`, `DEPLOYMENT_TIMED_OUT`, `DEPLOYMENT_CANCELLED`,
 `DEPLOYMENT_REVIEW_ESCALATED`, `DEPLOYMENT_REVIEW_NUDGED`,
-`DEPLOYMENT_EXECUTED`, `DEPLOYMENT_OUTCOME_REPORTED`, `DEPLOYMENT_VERIFICATION_FAILED` (#1026),
+`DEPLOYMENT_EXECUTED`, `DEPLOYMENT_LINKED_QUERY_FAILED` (#1032), `DEPLOYMENT_OUTCOME_REPORTED`,
+`DEPLOYMENT_VERIFICATION_FAILED` (#1026),
 `DEPLOYMENT_BREAK_GLASS_EXECUTED`, `DEPLOYMENT_BREAK_GLASS_REVIEWED` and
 `DEPLOYMENT_ROLLBACK_REVIEWED`, over the resource types
 `deployment_request` and `deployment_rollback_review`. Change tickets add `TICKET_CREATED` and
@@ -965,7 +1014,8 @@ plus `change_ticket_key` — or `change_ticket_bypassed = break_glass` (#993). R
 verdict, before quorum**, so the record shows who decided what and when, not merely the outcome.
 System-attributed rows carry a **null actor** plus a `trigger` key naming the mechanism —
 `routing` (with `policy_id`), `environment_policy`, `freeze` (with `freeze_window_id`), `timeout`,
-`escalation` / `nudge` (#985), `verification` (a breached post-deployment verification, with
+`escalation` / `nudge` (#985), `linked_query` (a linked query that did not execute at
+confirmation, with `query_request_id`, `sequence_order` and `query_status` — #1032), `verification` (a breached post-deployment verification, with
 `pipeline_id`, `version`, `check` — absent when the config snapshot was unreadable — and `detail`;
 #1026),
 `ticket` (a synced change-ticket resolution, with `ticket_system`, `external_key`, `channel_id`,

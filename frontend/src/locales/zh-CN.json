@@ -4026,6 +4026,7 @@
       "ENVIRONMENT_POLICY": "环境策略",
       "ELIGIBLE_REVIEWERS": "合格审查人",
       "SCHEDULED_RELEASE": "计划发布",
+      "LINKED_QUERIES": "关联查询",
       "GATE_RELEASABILITY": "关卡可发布性",
       "BREAK_GLASS": "紧急访问"
     },
@@ -5934,6 +5935,7 @@
       "bannerFrozen": "被冻结窗口暂缓——窗口结束前闸门保持关闭。",
       "bannerFrozenReason": "被冻结窗口暂缓：{{reason}}",
       "bannerScheduled": "已计划——闸门将于 {{when}} 打开。",
+      "bannerWaitingLinkedQueries": "已批准 — 正在等待关联查询。每个关联查询获批或已执行后闸门即开启。",
       "bannerWaitingTicket": "已批准 — 正在等待变更工单。关联的 ServiceNow 或 Jira 工单获批后闸门即开启。",
       "bannerTicketRejected": "已批准，但变更工单被拒绝 — 闸门保持关闭。",
       "cancel": "取消部署",

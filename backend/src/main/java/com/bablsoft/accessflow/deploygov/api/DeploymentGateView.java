@@ -15,7 +15,10 @@ import java.util.UUID;
  * {@code changeTicketRequired} mirrors the environment flag (#993); {@code changeTicket} is the
  * linked ticket the gate judged by — rejected first, else approved, else the newest — or null.
  * {@code verificationStatus}/{@code verificationDetail} report the post-deployment verification
- * (#1025); they never feed {@code releasable}.
+ * (#1025); they never feed {@code releasable}. {@code linkedQueries} are the request's linked query
+ * requests in trigger order, read live; {@code linkedQueriesReady} is true when every one is
+ * {@code APPROVED} or {@code EXECUTED} (vacuously with none) and is one of the gate's conjuncts
+ * (#1032).
  */
 public record DeploymentGateView(
         UUID requestId,
@@ -31,9 +34,12 @@ public record DeploymentGateView(
         boolean changeTicketRequired,
         DeploymentTicketView changeTicket,
         VerificationStatus verificationStatus,
-        String verificationDetail) {
+        String verificationDetail,
+        boolean linkedQueriesReady,
+        List<DeploymentLinkedQueryView> linkedQueries) {
 
     public DeploymentGateView {
         decisions = decisions == null ? List.of() : List.copyOf(decisions);
+        linkedQueries = linkedQueries == null ? List.of() : List.copyOf(linkedQueries);
     }
 }
