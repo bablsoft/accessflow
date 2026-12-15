@@ -4,7 +4,6 @@ import com.bablsoft.accessflow.access.api.GrantUsageService;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorAdminService;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorLookupService;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorPermissionView;
-import com.bablsoft.accessflow.apigov.api.ApiConnectorRef;
 import com.bablsoft.accessflow.apigov.api.ApiOperation;
 import com.bablsoft.accessflow.apigov.api.ApiSchemaService;
 import com.bablsoft.accessflow.attestation.api.AttestationCampaignScope;
@@ -237,10 +236,17 @@ class DefaultAttestationLifecycleService implements AttestationLifecycleService 
 
     private List<ConnectorSnapshotSource> connectorSources(AttestationCampaignEntity campaign) {
         if (campaign.getScope() == AttestationCampaignScope.CONNECTOR) {
-            var name = apiConnectorLookupService.findRef(campaign.getConnectorId())
-                    .map(ApiConnectorRef::name)
-                    .orElse(campaign.getConnectorId().toString());
-            return List.of(new ConnectorSnapshotSource(campaign.getConnectorId(), name));
+            // A connector deleted after the campaign was scheduled has no grants left (they cascade),
+            // so the campaign opens with zero items. Calling apigov's admin reads for it would throw
+            // inside their transaction and leave the campaign unable to open on every tick.
+            return apiConnectorLookupService.findRef(campaign.getConnectorId())
+                    .map(ref -> List.of(new ConnectorSnapshotSource(ref.id(), ref.name())))
+                    .orElseGet(() -> {
+                        log.warn("Connector {} of attestation campaign {} no longer exists; "
+                                + "opening with no connector items",
+                                campaign.getConnectorId(), campaign.getId());
+                        return List.of();
+                    });
         }
         return apiConnectorLookupService.findActiveRefsByOrganization(campaign.getOrganizationId())
                 .stream()

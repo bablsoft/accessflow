@@ -243,7 +243,7 @@ admin-granted expiring rows (excluded once past `expires_at`).
 
 **Recertification (#1328).** Standing user grants are attestable: a `CONNECTOR` (one connector) or
 `ORGANIZATION_CONNECTORS` (every active connector) attestation campaign snapshots them into items
-reviewed by the connector review plan's approvers (org admins when there is no plan), and a `REVOKE`
+reviewed by the connector review plan's approvers (org admins when there is no plan or the plan names no approvers), and a `REVOKE`
 decision deletes the grant through `revokePermission`. Group grants are not attested — the same rule
 as datasource attestation. See [docs/05-backend.md → Access recertification
 campaigns](05-backend.md#access-recertification-campaigns-af-384) and §9 *Grant impact*.

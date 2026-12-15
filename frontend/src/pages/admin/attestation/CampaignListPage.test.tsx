@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App } from 'antd';
 import type { ReactNode } from 'react';
 import '@/i18n';
+import dayjs from 'dayjs';
 import type {
   AttestationCampaign,
   AttestationCampaignPage,
@@ -44,7 +45,7 @@ vi.mock('@/api/datasources', async () => {
   };
 });
 
-const { default: CampaignListPage } = await import('./CampaignListPage');
+const { default: CampaignListPage, toCreateCampaignRequest } = await import('./CampaignListPage');
 
 function campaign(overrides: Partial<AttestationCampaign> = {}): AttestationCampaign {
   return {
@@ -265,9 +266,10 @@ describe('CampaignListPage', () => {
       ).toBeInTheDocument();
     });
     expect(createCampaignMock).not.toHaveBeenCalled();
+
   });
 
-  it('does not load connectors for a datasource-scoped form', async () => {
+  it('does not load connectors while the scope is not CONNECTOR', async () => {
     listCampaignsMock.mockResolvedValue(pageOf([]));
 
     render(wrap(<CampaignListPage />));
@@ -277,5 +279,44 @@ describe('CampaignListPage', () => {
     await screen.findByRole('dialog');
 
     expect(listApiConnectorsMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('toCreateCampaignRequest', () => {
+  const base = {
+    name: '  API review  ',
+    description: '   ',
+    pending_default: 'KEEP' as const,
+    scheduled_open_at: dayjs('2026-07-01T00:00:00Z'),
+    due_at: dayjs('2026-07-08T00:00:00Z'),
+    datasource_id: 'ds-1',
+    connector_id: 'conn-1',
+  };
+
+  it('sends only the connector for a CONNECTOR campaign', () => {
+    expect(toCreateCampaignRequest({ ...base, scope: 'CONNECTOR' })).toEqual({
+      name: 'API review',
+      description: null,
+      scope: 'CONNECTOR',
+      datasource_id: null,
+      connector_id: 'conn-1',
+      pending_default: 'KEEP',
+      scheduled_open_at: '2026-07-01T00:00:00.000Z',
+      due_at: '2026-07-08T00:00:00.000Z',
+    });
+  });
+
+  it('sends only the datasource for a DATASOURCE campaign', () => {
+    const body = toCreateCampaignRequest({ ...base, scope: 'DATASOURCE' });
+    expect(body.datasource_id).toBe('ds-1');
+    expect(body.connector_id).toBeNull();
+  });
+
+  it('sends neither target for the organization-wide scopes', () => {
+    for (const scope of ['ORGANIZATION', 'ORGANIZATION_CONNECTORS'] as const) {
+      const body = toCreateCampaignRequest({ ...base, scope });
+      expect(body.datasource_id).toBeNull();
+      expect(body.connector_id).toBeNull();
+    }
   });
 });

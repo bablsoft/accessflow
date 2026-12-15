@@ -823,8 +823,9 @@ APPROVED → FAILED (execution error)</pre>
           <p>
             <strong>What it is.</strong> Recurring attestation campaigns that make someone periodically
             re-confirm who still needs standing datasource or API connector access — the review control
-            SOC 2 and ISO 27001 auditors ask for. An admin schedules a campaign for the whole
-            organization, one datasource, one API connector, or every API connector;
+            SOC 2 and ISO 27001 auditors ask for. An admin schedules a campaign for every datasource,
+            one datasource, every API connector, or one API connector — datasource and connector
+            access are reviewed in separate campaigns, so covering both takes one of each;
             when it opens it <strong>snapshots</strong> the current standing grants into one item per
             grant and notifies the eligible reviewers (multi-channel, plus an
             <code>attestation.campaign_opened</code> WebSocket event). Reviewers work a
@@ -846,11 +847,11 @@ APPROVED → FAILED (execution error)</pre>
             <strong>API connector access.</strong> A connector campaign covers each person's own
             access to the connector (access given through a group is not part of it, the same as for
             datasources). It is reviewed by the approvers of the connector's review plan, or by org
-            admins when the connector has none. If someone's access still lists an operation that the
+            admins when the connector has no review plan or its plan names no approvers. If someone's access still lists an operation that the
             API no longer offers — because an admin accepted a new version of its schema — the item
             carries a <strong>removed operations</strong> badge naming them. That access can never be
-            used for those operations again, so the reviewer can revoke it with the full picture;
-            nothing is removed automatically.
+            used for those operations again, and the badge tells the reviewer so before they decide.
+            Nothing is removed automatically.
           </p>
           <p>
             <strong>Configure it.</strong> Manage campaigns from <code>/admin/attestation</code> and

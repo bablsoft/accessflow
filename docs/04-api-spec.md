@@ -3424,8 +3424,9 @@ Reviewer eligibility derives from the item's datasource reviewers (`datasource_r
 via `ReviewerEligibilityService`), falling back to active org admins when a datasource has none. For
 an API connector item (#1328) it derives from the approver rules of the connector's review plan — any
 stage, matched by user id or role name — falling back to org admins (`REVIEW_OVERRIDE`) when the
-connector has no plan or the plan has no approver rules. The campaign-opened notification reaches the
-same people.
+connector has no plan or the plan has no approver rules. The campaign-opened notification goes to
+those approvers plus every active org admin — as for datasource items, an admin may be notified about
+an item they are not eligible to review.
 **Self-review is unconditionally blocked**: a reviewer can never attest their own grant (enforced at
 the service layer). `POST /items/bulk` request body: `{ "item_ids": [...], "decision": "CERTIFIED",
 "comment": "…" }` (max 100 ids); the response carries a `results` array with a per-row `status`

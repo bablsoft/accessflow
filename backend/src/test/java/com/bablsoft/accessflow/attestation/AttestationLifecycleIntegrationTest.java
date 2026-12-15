@@ -217,6 +217,59 @@ class AttestationLifecycleIntegrationTest {
         assertThat(csv).contains("removed_operations").contains("getInvoice;legacyExport");
     }
 
+    /**
+     * A connector grant gone out-of-band, and a connector deleted mid-campaign, must not stop a
+     * REVOKE-default close: apigov's revoke throws inside its own transaction, so the attestation
+     * side checks for the grant first instead of catching that throw.
+     */
+    @Test
+    void revokeDefaultCloseSurvivesAnAbsentGrantAndADeletedConnector() {
+        var goneGrantConnector = connectorWithCatalog("getInvoice");
+        var deletedConnector = connectorWithCatalog("getInvoice");
+        var grant = apiConnectorAdminService.grantPermission(goneGrantConnector, organization.getId(),
+                admin.getId(), new GrantApiConnectorPermissionCommand(subjectA.getId(), true, false,
+                        false, false, null, List.of(), List.of()));
+        apiConnectorAdminService.grantPermission(deletedConnector, organization.getId(),
+                admin.getId(), new GrantApiConnectorPermissionCommand(subjectB.getId(), true, false,
+                        false, false, null, List.of(), List.of()));
+        var now = Instant.now();
+        var campaign = adminService.create(new CreateAttestationCampaignCommand(
+                organization.getId(), admin.getId(), "All APIs", null,
+                AttestationCampaignScope.ORGANIZATION_CONNECTORS, null,
+                AttestationPendingDefault.REVOKE, now, now.plus(7, ChronoUnit.DAYS), null));
+        assertThat(adminService.openNow(campaign.id(), organization.getId()).totalItems())
+                .isEqualTo(2);
+
+        apiConnectorAdminService.revokePermission(goneGrantConnector, organization.getId(),
+                grant.id());
+        jdbcTemplate.update("DELETE FROM api_connectors WHERE id = ?", deletedConnector);
+
+        assertThat(lifecycleService.closeCampaign(campaign.id())).isTrue();
+        var closed = adminService.get(campaign.id(), organization.getId());
+        assertThat(closed.status()).isEqualTo(AttestationCampaignStatus.CLOSED);
+        assertThat(closed.revokedItems()).isEqualTo(2);
+    }
+
+    @Test
+    void connectorCampaignOpensEmptyWhenItsConnectorWasDeleted() {
+        var connectorId = connectorWithCatalog("getInvoice");
+        apiConnectorAdminService.grantPermission(connectorId, organization.getId(), admin.getId(),
+                new GrantApiConnectorPermissionCommand(subjectA.getId(), true, false, false, false,
+                        null, List.of(), List.of()));
+        var now = Instant.now();
+        var campaign = adminService.create(new CreateAttestationCampaignCommand(
+                organization.getId(), admin.getId(), "Gone", null,
+                AttestationCampaignScope.CONNECTOR, null, AttestationPendingDefault.KEEP, now,
+                now.plus(7, ChronoUnit.DAYS), connectorId));
+        jdbcTemplate.update("DELETE FROM api_connectors WHERE id = ?", connectorId);
+
+        assertThat(lifecycleService.openCampaign(campaign.id())).isTrue();
+        var opened = adminService.get(campaign.id(), organization.getId());
+        assertThat(opened.status()).isEqualTo(AttestationCampaignStatus.OPEN);
+        assertThat(opened.totalItems()).isZero();
+        assertThat(opened.connectorName()).isEqualTo(connectorId.toString());
+    }
+
     @Test
     void attestationItemRejectsARowNamingBothOrNeitherTarget() {
         var campaign = adminService.create(new CreateAttestationCampaignCommand(

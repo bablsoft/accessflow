@@ -444,11 +444,33 @@ class DefaultAttestationLifecycleServiceTest {
         assertThat(audit.getValue().metadata()).containsEntry("connector_id", connectorId.toString());
     }
 
+    /**
+     * A connector deleted before its campaign opens took its grants with it. The campaign must open
+     * empty without touching apigov's admin reads, which throw inside their own transaction and would
+     * leave the campaign unable to open on every tick.
+     */
     @Test
-    void openConnectorCampaignFallsBackToTheIdWhenTheConnectorIsGone() {
+    void openConnectorCampaignOpensEmptyWhenTheConnectorIsGone() {
+        var campaign = scheduledConnectorCampaign();
+        when(campaignRepository.findByIdForUpdate(campaignId)).thenReturn(Optional.of(campaign));
+        when(apiConnectorLookupService.findRef(connectorId)).thenReturn(Optional.empty());
+
+        assertThat(service.openCampaign(campaignId)).isTrue();
+
+        assertThat(campaign.getStatus()).isEqualTo(AttestationCampaignStatus.OPEN);
+        assertThat(campaign.getTotalItems()).isZero();
+        verify(apiConnectorAdminService, never()).listPermissions(any(), any());
+        verify(apiSchemaService, never()).listOperations(any(), any());
+        verify(itemRepository, never()).save(any());
+    }
+
+    @Test
+    void openConnectorCampaignSnapshotsAGrantWithoutAnAllowList() {
         when(campaignRepository.findByIdForUpdate(campaignId))
                 .thenReturn(Optional.of(scheduledConnectorCampaign()));
-        when(apiConnectorLookupService.findRef(connectorId)).thenReturn(Optional.empty());
+        when(apiConnectorLookupService.findRef(connectorId))
+                .thenReturn(Optional.of(new ApiConnectorRef(connectorId, "Billing API",
+                        ApiProtocol.REST, null)));
         when(apiConnectorAdminService.listPermissions(connectorId, orgId))
                 .thenReturn(List.of(connectorPermission(UUID.randomUUID(), null)));
         when(apiSchemaService.listOperations(connectorId, orgId)).thenReturn(List.of());
@@ -458,7 +480,6 @@ class DefaultAttestationLifecycleServiceTest {
 
         var captor = ArgumentCaptor.forClass(AttestationItemEntity.class);
         verify(itemRepository).save(captor.capture());
-        assertThat(captor.getValue().getConnectorName()).isEqualTo(connectorId.toString());
         assertThat(captor.getValue().getAllowedOperations()).isEmpty();
         assertThat(captor.getValue().getRemovedOperations()).isEmpty();
     }
@@ -527,7 +548,9 @@ class DefaultAttestationLifecycleServiceTest {
     void openConnectorCampaignSkipsAlreadySnapshottedPermission() {
         when(campaignRepository.findByIdForUpdate(campaignId))
                 .thenReturn(Optional.of(scheduledConnectorCampaign()));
-        when(apiConnectorLookupService.findRef(connectorId)).thenReturn(Optional.empty());
+        when(apiConnectorLookupService.findRef(connectorId))
+                .thenReturn(Optional.of(new ApiConnectorRef(connectorId, "Billing API",
+                        ApiProtocol.REST, null)));
         when(apiConnectorAdminService.listPermissions(connectorId, orgId))
                 .thenReturn(List.of(connectorPermission(UUID.randomUUID(), List.of())));
         when(itemRepository.existsByCampaignIdAndPermissionId(any(), any())).thenReturn(true);

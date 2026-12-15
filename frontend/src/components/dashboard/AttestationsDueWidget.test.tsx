@@ -89,6 +89,21 @@ describe('AttestationsDueWidget', () => {
     expect(container.querySelector('.af-activity-pills')).toBeNull();
   });
 
+  it('names the API connector for a connector item (#1328)', async () => {
+    listWorklist.mockResolvedValue(
+      page([
+        item({
+          datasource_id: null,
+          datasource_name: null,
+          connector_id: 'conn-1',
+          connector_name: 'Billing API',
+        }),
+      ]),
+    );
+    renderWidget();
+    expect(await screen.findByText('Billing API')).toBeInTheDocument();
+  });
+
   it('shows the compact empty state when the worklist is empty', async () => {
     listWorklist.mockResolvedValue(page([]));
     renderWidget();

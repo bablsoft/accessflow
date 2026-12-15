@@ -62,7 +62,7 @@ class AttestationCampaignAdminController {
     @ApiResponse(responseCode = "201", description = "Campaign created")
     @ApiResponse(responseCode = "400", description = "Validation error or inconsistent scope")
     @ApiResponse(responseCode = "403", description = "Caller is not an admin")
-    @ApiResponse(responseCode = "404", description = "Datasource not found (DATASOURCE scope)")
+    @ApiResponse(responseCode = "404", description = "Datasource (DATASOURCE scope) or API connector (CONNECTOR scope) not found")
     AttestationCampaignResponse create(@Valid @RequestBody CreateAttestationCampaignRequest body,
                                        Authentication authentication) {
         var caller = currentClaims(authentication);
