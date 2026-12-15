@@ -45,7 +45,7 @@ public class ApiConnectorCredentialAgeService {
      * Stale = an auth method, secrets last set before {@code now - secretMaxAge}, and at least one
      * secret AccessFlow itself stores. A connector whose secrets are all references is never stale —
      * the store owns their rotation. The reference check runs only once the age check has passed,
-     * because it decrypts the credentials blob.
+     * because it decrypts the credentials blob — so a read decrypts only for an over-age connector.
      */
     public boolean isStale(ApiConnectorEntity connector, Instant now) {
         var rotatedAt = connector.getCredentialsRotatedAt();
@@ -67,7 +67,7 @@ public class ApiConnectorCredentialAgeService {
                 || !isStale(connector, now)) {
             return false;
         }
-        if (connectorRepository.markSecretStaleNotified(connectorId, now) != 1) {
+        if (connectorRepository.markSecretStaleNotified(connectorId, connector.getCredentialsRotatedAt(), now) != 1) {
             return false;
         }
         eventPublisher.publishEvent(new ApiConnectorSecretStaleEvent(connector.getId(),

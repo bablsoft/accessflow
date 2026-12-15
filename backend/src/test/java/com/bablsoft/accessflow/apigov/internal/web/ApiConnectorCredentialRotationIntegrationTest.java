@@ -21,6 +21,8 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.context.WebApplicationContext;
 
 import java.sql.Timestamp;
@@ -49,6 +51,7 @@ class ApiConnectorCredentialRotationIntegrationTest {
     @Autowired ApiConnectorSecretAgeJob secretAgeJob;
     @Autowired JwtService jwtService;
     @Autowired JdbcTemplate jdbcTemplate;
+    @Autowired PlatformTransactionManager transactionManager;
 
     private MockMvcTester mvc;
     private OrganizationEntity organization;
@@ -119,6 +122,12 @@ class ApiConnectorCredentialRotationIntegrationTest {
         assertThat(rotated).hasStatusOk().bodyJson().extractingPath("$.credentials_stale").isEqualTo(false);
         assertThat(notifiedAt(id)).isNull();
         assertThat(rotatedAt(id)).isAfter(aged.plus(Duration.ofDays(199)));
+
+        // The job's guard is bound to the episode it evaluated: a stale rotated_at no longer matches.
+        Integer marked = new TransactionTemplate(transactionManager).execute(status ->
+                connectorRepository.markSecretStaleNotified(id, aged, Instant.now()));
+        assertThat(marked).isZero();
+        assertThat(notifiedAt(id)).isNull();
 
         var metadata = jdbcTemplate.queryForObject(
                 "select metadata::text from audit_log where resource_id = ? and action = 'API_CONNECTOR_CREDENTIALS_ROTATED'",

@@ -5531,8 +5531,9 @@ OAuth2 token endpoint (`apigovOAuth2RestClient`) and the gRPC TCP probe stay cer
 ### Credential age and rotation (#1019, epic #1016)
 
 `api_connectors.credentials_rotated_at` (V212) is a stamp, not a history: it is set on create when any
-secret is supplied, on update when a secret field (`credentials`, an OAuth2 secret, `mtls_client_key`)
-is sent, and by `POST /api-connectors/{id}/rotate-credentials`. Like the probe columns it is mapped
+secret is supplied, on update when a non-blank secret (`credentials` on a connector with an auth method,
+an OAuth2 secret, `mtls_client_key`) is sent — clearing a secret does not restamp, so the others never
+look fresher than they are — and by `POST /api-connectors/{id}/rotate-credentials`. Like the probe columns it is mapped
 `updatable = false` and moved only by `ApiConnectorRepository.markCredentialsRotated`, a targeted
 `UPDATE` that also clears `secret_stale_notified_at` — the row has no `@Version`, so a whole-row save
 must never write a stale stamp back.
@@ -5547,7 +5548,8 @@ the side of firing.
 `ApiConnectorSecretAgeJob` (`accessflow.apigov.secret-age-check-interval`, `PT24H`, lock
 `apiConnectorSecretAgeJob`) selects active, non-`NONE`, over-age connectors with no
 `secret_stale_notified_at`, re-checks the predicate per row and calls
-`markSecretStaleNotified` — `… WHERE secret_stale_notified_at IS NULL`, so only one replica wins — before
+`markSecretStaleNotified` — `… WHERE secret_stale_notified_at IS NULL AND credentials_rotated_at = :evaluated`,
+so only one replica wins and a rotation that commits mid-check is never marked as warned — before
 publishing `apigov.events.ApiConnectorSecretStaleEvent`. Notifications fan it out to every active org
 admin as `API_CONNECTOR_SECRET_STALE`, with no PagerDuty trigger and no ticket. Rotate is secrets-only
 (blank fields are ignored; clearing stays on `PUT`), reuses the create/update storage rules (encryption

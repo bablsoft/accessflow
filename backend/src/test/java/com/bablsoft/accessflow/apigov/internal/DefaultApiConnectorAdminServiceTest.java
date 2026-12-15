@@ -1334,7 +1334,8 @@ class DefaultApiConnectorAdminServiceTest {
         var result = service.rotateCredentials(entity.getId(), orgId, new RotateApiConnectorCredentialsCommand(
                 null, null, "rt", null, client.certPem(), client.pkcs8KeyPem()));
 
-        assertThat(result.rotatedFields()).containsExactly("oauth2_refresh_token", "mtls_client_key");
+        assertThat(result.rotatedFields())
+                .containsExactly("oauth2_refresh_token", "mtls_client_cert_pem", "mtls_client_key");
         assertThat(result.connector().mtlsCertSubject()).isEqualTo("CN=rotated");
     }
 
@@ -1370,5 +1371,35 @@ class DefaultApiConnectorAdminServiceTest {
         assertThatThrownBy(() -> service.rotateCredentials(id, orgId,
                 new RotateApiConnectorCredentialsCommand(null, "s", null, null, null, null)))
                 .isInstanceOf(ApiConnectorNotFoundException.class);
+    }
+
+    @Test
+    void updateClearingASecretDoesNotRestampTheAge() {
+        var entity = persistedConnector();
+        entity.setAuthMethod(ApiAuthMethod.OAUTH2_CLIENT_CREDENTIALS);
+        entity.setOauth2RefreshTokenEncrypted("OLD");
+        when(connectorRepository.findByIdAndOrganizationId(entity.getId(), orgId)).thenReturn(Optional.of(entity));
+        when(connectorRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+
+        var cmd = new UpdateApiConnectorCommand(null, null, null, null, null, null, null, null,
+                null, null, null, null, null, "", null, null, null, null,
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+        service.update(entity.getId(), orgId, cmd);
+
+        assertThat(entity.getOauth2RefreshTokenEncrypted()).isNull();
+        verify(connectorRepository, never()).markCredentialsRotated(any(), any());
+    }
+
+    @Test
+    void rotateIgnoresCredentialsOnANoneConnector() {
+        var entity = persistedConnector();
+        entity.setAuthCredentialsEncrypted("LEFTOVER");
+        when(connectorRepository.findByIdAndOrganizationId(entity.getId(), orgId)).thenReturn(Optional.of(entity));
+
+        assertThatThrownBy(() -> service.rotateCredentials(entity.getId(), orgId,
+                new RotateApiConnectorCredentialsCommand(Map.of("token", "t"), null, null, null, null, null)))
+                .isInstanceOf(ApiConnectorRotationEmptyException.class);
+        assertThat(entity.getAuthCredentialsEncrypted()).isEqualTo("LEFTOVER");
+        verify(connectorRepository, never()).markCredentialsRotated(any(), any());
     }
 }

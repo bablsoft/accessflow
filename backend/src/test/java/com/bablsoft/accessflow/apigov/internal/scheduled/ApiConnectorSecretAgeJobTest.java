@@ -57,7 +57,7 @@ class ApiConnectorSecretAgeJobTest {
 
     @BeforeEach
     void setUp() {
-        properties = new ApigovCredentialProperties(null, null, MAX_AGE);
+        properties = new ApigovCredentialProperties(null, MAX_AGE);
         var ageService = new ApiConnectorCredentialAgeService(connectorRepository, encryptionService,
                 secretResolutionService, properties, eventPublisher, JsonMapper.builder().build());
         job = new ApiConnectorSecretAgeJob(connectorRepository, ageService, properties,
@@ -76,12 +76,13 @@ class ApiConnectorSecretAgeJobTest {
         });
         when(connectorRepository.findById(any())).thenAnswer(i -> table.stream()
                 .filter(c -> c.getId().equals(i.getArgument(0))).findFirst());
-        when(connectorRepository.markSecretStaleNotified(any(), any())).thenAnswer(i -> {
+        when(connectorRepository.markSecretStaleNotified(any(), any(), any())).thenAnswer(i -> {
             var row = table.stream().filter(c -> c.getId().equals(i.getArgument(0))).findFirst().orElseThrow();
-            if (row.getSecretStaleNotifiedAt() != null) {
+            if (row.getSecretStaleNotifiedAt() != null
+                    || !row.getCredentialsRotatedAt().equals(i.getArgument(1))) {
                 return 0;
             }
-            row.setSecretStaleNotifiedAt(i.getArgument(1));
+            row.setSecretStaleNotifiedAt(i.getArgument(2));
             return 1;
         });
     }

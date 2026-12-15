@@ -300,9 +300,10 @@ public class DefaultApiConnectorAdminService implements ApiConnectorAdminService
             entity.setMonthlyBudgetMicros(positiveOrNull(command.monthlyBudgetMicros()));
         }
         var saved = connectorRepository.save(entity);
-        if (command.credentials() != null || command.oauth2ClientSecret() != null
-                || command.oauth2RefreshToken() != null || command.oauth2Password() != null
-                || command.mtlsClientKey() != null) {
+        // Only a supplied secret restamps the age — clearing one must not make the others look fresh.
+        if (suppliesCredentials(saved.getAuthMethod(), command.credentials())
+                || notBlank(command.oauth2ClientSecret()) || notBlank(command.oauth2RefreshToken())
+                || notBlank(command.oauth2Password()) || notBlank(command.mtlsClientKey())) {
             markRotated(saved, clock.instant());
         }
         if (clearHealthCheck) {
@@ -333,7 +334,7 @@ public class DefaultApiConnectorAdminService implements ApiConnectorAdminService
                                                                 RotateApiConnectorCredentialsCommand command) {
         var entity = require(id, organizationId);
         var rotated = new ArrayList<String>();
-        if (command.credentials() != null && !command.credentials().isEmpty()) {
+        if (suppliesCredentials(entity.getAuthMethod(), command.credentials())) {
             entity.setAuthCredentialsEncrypted(encryptCredentials(entity.getAuthMethod(), command.credentials()));
             rotated.add("credentials");
         }
@@ -352,6 +353,7 @@ public class DefaultApiConnectorAdminService implements ApiConnectorAdminService
         if (notBlank(command.mtlsClientCertPem()) || notBlank(command.mtlsClientKey())) {
             // A half pair is refused by applyMtlsMaterial (422 API_CONNECTOR_MTLS_INVALID).
             applyMtlsMaterial(entity, command.mtlsClientCertPem(), command.mtlsClientKey());
+            rotated.add("mtls_client_cert_pem");
             rotated.add("mtls_client_key");
         }
         if (rotated.isEmpty()) {
@@ -651,6 +653,11 @@ public class DefaultApiConnectorAdminService implements ApiConnectorAdminService
         return configured(e.getAuthCredentialsEncrypted()) || configured(e.getOauth2ClientSecretEncrypted())
                 || configured(e.getOauth2RefreshTokenEncrypted()) || configured(e.getOauth2PasswordEncrypted())
                 || configured(e.getMtlsClientKeyEncrypted());
+    }
+
+    /** A credentials map only stores something on a connector with an auth method (see encryptCredentials). */
+    private static boolean suppliesCredentials(ApiAuthMethod method, Map<String, String> credentials) {
+        return method != null && method != ApiAuthMethod.NONE && credentials != null && !credentials.isEmpty();
     }
 
     private static boolean notBlank(String value) {

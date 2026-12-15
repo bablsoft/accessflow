@@ -43,7 +43,7 @@ class ApiConnectorCredentialAgeServiceTest {
     @BeforeEach
     void setUp() {
         service = new ApiConnectorCredentialAgeService(connectorRepository, encryptionService,
-                secretResolutionService, new ApigovCredentialProperties(null, null, Duration.ofDays(90)),
+                secretResolutionService, new ApigovCredentialProperties(null, Duration.ofDays(90)),
                 eventPublisher, JsonMapper.builder().build());
         lenient().when(secretResolutionService.isReference(any()))
                 .thenAnswer(i -> i.getArgument(0) instanceof String v && v.startsWith("vault:"));
@@ -139,7 +139,7 @@ class ApiConnectorCredentialAgeServiceTest {
         var entity = connector(ApiAuthMethod.BEARER_TOKEN, OLD);
         entity.setMtlsClientKeyEncrypted("ENC-KEY");
         when(connectorRepository.findById(entity.getId())).thenReturn(Optional.of(entity));
-        when(connectorRepository.markSecretStaleNotified(entity.getId(), NOW)).thenReturn(1);
+        when(connectorRepository.markSecretStaleNotified(entity.getId(), OLD, NOW)).thenReturn(1);
 
         assertThat(service.notifyIfStale(entity.getId(), NOW)).isTrue();
 
@@ -152,7 +152,7 @@ class ApiConnectorCredentialAgeServiceTest {
         var entity = connector(ApiAuthMethod.BEARER_TOKEN, OLD);
         entity.setOauth2PasswordEncrypted("ENC");
         when(connectorRepository.findById(entity.getId())).thenReturn(Optional.of(entity));
-        when(connectorRepository.markSecretStaleNotified(entity.getId(), NOW)).thenReturn(0);
+        when(connectorRepository.markSecretStaleNotified(entity.getId(), OLD, NOW)).thenReturn(0);
 
         assertThat(service.notifyIfStale(entity.getId(), NOW)).isFalse();
         verify(eventPublisher, never()).publishEvent(any());
@@ -177,7 +177,7 @@ class ApiConnectorCredentialAgeServiceTest {
         assertThat(service.notifyIfStale(inactive.getId(), NOW)).isFalse();
         assertThat(service.notifyIfStale(notified.getId(), NOW)).isFalse();
         assertThat(service.notifyIfStale(fresh.getId(), NOW)).isFalse();
-        verify(connectorRepository, never()).markSecretStaleNotified(any(), any());
+        verify(connectorRepository, never()).markSecretStaleNotified(any(), any(), any());
         verify(eventPublisher, never()).publishEvent(any());
     }
 }

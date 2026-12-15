@@ -100,14 +100,17 @@ public interface ApiConnectorRepository extends JpaRepository<ApiConnectorEntity
 
     /**
      * The once-per-episode stale-warning guard (#1019): returns 1 for the one caller that stamped the
-     * marker, 0 when it was already set, so replicas racing the same tick notify once.
+     * marker, 0 when it was already set, so replicas racing the same tick notify once. It also matches
+     * the {@code credentials_rotated_at} the caller evaluated, so a rotation that commits between the
+     * read and this UPDATE (which clears the marker) is never marked as already warned.
      */
     @Modifying(flushAutomatically = true)
     @Query("""
             update ApiConnectorEntity c set c.secretStaleNotifiedAt = :at
-            where c.id = :id and c.secretStaleNotifiedAt is null
+            where c.id = :id and c.secretStaleNotifiedAt is null and c.credentialsRotatedAt = :rotatedAt
             """)
-    int markSecretStaleNotified(@Param("id") UUID id, @Param("at") Instant at);
+    int markSecretStaleNotified(@Param("id") UUID id, @Param("rotatedAt") Instant rotatedAt,
+                                @Param("at") Instant at);
 
     /** Active connectors with an auth method whose secrets passed the max age and were not yet warned. */
     default List<UUID> findSecretAgeCandidateIds(Instant threshold) {
