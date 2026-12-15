@@ -15,6 +15,7 @@ import java.security.cert.X509Certificate;
 import java.security.spec.PKCS8EncodedKeySpec;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
@@ -117,7 +118,9 @@ public final class PemMaterial {
         byte[] pkcs8;
         try {
             if (trimmed.contains(PKCS1_BEGIN)) {
-                pkcs8 = wrapPkcs1InPkcs8(decodeBody(trimmed, PKCS1_BEGIN, PKCS1_END));
+                var pkcs1 = decodeBody(trimmed, PKCS1_BEGIN, PKCS1_END);
+                pkcs8 = wrapPkcs1InPkcs8(pkcs1);
+                Arrays.fill(pkcs1, (byte) 0);
             } else if (trimmed.contains(PKCS8_BEGIN)) {
                 pkcs8 = decodeBody(trimmed, PKCS8_BEGIN, PKCS8_END);
             } else {
@@ -126,12 +129,16 @@ public final class PemMaterial {
         } catch (IllegalArgumentException ex) {
             throw new IllegalApiConnectorMtlsMaterialException(KEY_UNPARSEABLE);
         }
-        for (var algorithm : List.of("RSA", "EC")) {
-            try {
-                return KeyFactory.getInstance(algorithm).generatePrivate(new PKCS8EncodedKeySpec(pkcs8));
-            } catch (GeneralSecurityException | RuntimeException ex) {
-                // try the next algorithm
+        try {
+            for (var algorithm : List.of("RSA", "EC")) {
+                try {
+                    return KeyFactory.getInstance(algorithm).generatePrivate(new PKCS8EncodedKeySpec(pkcs8));
+                } catch (GeneralSecurityException | RuntimeException ex) {
+                    // try the next algorithm
+                }
             }
+        } finally {
+            Arrays.fill(pkcs8, (byte) 0);
         }
         throw new IllegalApiConnectorMtlsMaterialException(KEY_UNPARSEABLE);
     }

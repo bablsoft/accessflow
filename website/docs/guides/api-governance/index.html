@@ -345,8 +345,11 @@
           </div>
           <div class="docs-callout info">
             <strong>mTLS presents a client certificate.</strong> Supply the PEM certificate and its
-            private key through the connector REST API; AccessFlow checks that they match, keeps the
-            key encrypted and shows only the certificate's subject, fingerprint and expiry. A
+            private key through the connector REST API. The key must be unencrypted PKCS#8 or an RSA
+            key; convert an <code>EC PRIVATE KEY</code> with
+            <code>openssl pkcs8 -topk8 -nocrypt</code> first. AccessFlow checks that the two match,
+            keeps the key encrypted and returns only the certificate's subject, fingerprint and expiry
+            in the connector's API response; the settings screen does not show them yet. A
             connector set to mTLS without a certificate refuses to call rather than calling
             without one.
           </div>

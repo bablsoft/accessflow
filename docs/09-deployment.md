@@ -1992,4 +1992,15 @@ single `version` input as build-arg, version-bump target, and tag name.
 3. For Kubernetes: `helm upgrade accessflow accessflow/accessflow --values my-values.yaml`
 4. Rolling update strategy ensures zero downtime (multiple replicas + PDB).
 
+### Upgrade notes
+
+- **API connector TLS (#1017).** Two stored connector settings that used to be ignored now take
+  effect. Before upgrading, review your API connectors:
+  - A connector with `tls_verify = false` stops verifying the upstream server certificate and
+    hostname. Set it back to `true` unless you mean that.
+  - A connector with `auth_method = MTLS` used to call without a client certificate. It now refuses
+    to call until a certificate and key are supplied (`mtls_client_cert_pem` / `mtls_client_key` on
+    `PUT /api/v1/api-connectors/{id}`). Until then its requests end `FAILED` and a monitored connector
+    turns `UNHEALTHY`.
+
 > **Never** run `spring.jpa.hibernate.ddl-auto=create-drop` in production. Flyway is the sole schema manager.

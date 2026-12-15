@@ -198,6 +198,28 @@ class ApiConnectorSslContextProviderTest {
     }
 
     @Test
+    void undecryptableStoredKeyFailsClosed() {
+        var connector = mtls(true);
+        connector.setMtlsClientKeyEncrypted("not-ciphertext");
+
+        assertThatThrownBy(() -> provider.forConnector(connector))
+                .isInstanceOf(ApiConnectorTlsMaterialException.class)
+                .hasMessageNotContaining("not-ciphertext");
+    }
+
+    @Test
+    void expiredEntriesOfOtherConnectorsAreDropped() {
+        var stale = mtls(true);
+        var first = provider.forConnector(stale);
+        clock.advance(Duration.ofMinutes(16));
+
+        provider.forConnector(mtls(true));
+        clock.advance(Duration.ofMinutes(-16));
+
+        assertThat(provider.forConnector(stale)).isNotSameAs(first);
+    }
+
+    @Test
     void propertiesDefaultTtl() {
         assertThat(new ApigovCredentialProperties(null).mtlsContextTtl()).isEqualTo(Duration.ofMinutes(15));
         assertThat(new ApigovCredentialProperties(Duration.ZERO).mtlsContextTtl())

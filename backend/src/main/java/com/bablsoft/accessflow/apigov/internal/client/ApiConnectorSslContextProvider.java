@@ -82,6 +82,9 @@ public class ApiConnectorSslContextProvider {
             return cached.context();
         }
         var context = build(connector, certPem, storedKey);
+        // Expired entries still hold a PrivateKey; drop them rather than wait for an access that may
+        // never come (a connector deleted on another replica).
+        cache.values().removeIf(entry -> !now.isBefore(entry.expiresAt()));
         cache.put(connector.getId(), new Entry(validator, now.plus(properties.mtlsContextTtl()), context));
         return context;
     }
@@ -110,9 +113,17 @@ public class ApiConnectorSslContextProvider {
 
     private KeyManager[] keyManagers(String certPem, String storedKey) throws GeneralSecurityException,
             IOException {
+        String keyPem;
+        try {
+            keyPem = encryptionService.decrypt(storedKey);
+        } catch (RuntimeException ex) {
+            // A key that no longer decrypts (ENCRYPTION_KEY drift, a corrupt row) must still fail closed
+            // through the one exception every caller handles; the cause is dropped so nothing leaks.
+            throw new ApiConnectorTlsMaterialException("Stored mTLS key could not be decrypted");
+        }
         PemMaterial material;
         try {
-            material = PemMaterial.parse(certPem, encryptionService.decrypt(storedKey));
+            material = PemMaterial.parse(certPem, keyPem);
         } catch (IllegalApiConnectorMtlsMaterialException ex) {
             throw new ApiConnectorTlsMaterialException("Stored mTLS material is invalid: " + ex.reason());
         }

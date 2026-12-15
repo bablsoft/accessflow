@@ -79,8 +79,8 @@ AES-256-GCM encrypted and never returned. The read view exposes `mtls_configured
 by a SHA-256 over the certificate, the stored key and `tls_verify` (bounded by
 `ACCESSFLOW_APIGOV_MTLS_CONTEXT_TTL`), and both the executor and the prober (test connection and the
 scheduled health probe) present it. An `MTLS` connector without material fails closed. The OAuth2
-token endpoint and the gRPC TCP probe stay certificate-less. `tls_verify = false` is now honoured for
-every connector.
+token endpoint and the gRPC TCP probe stay certificate-less. `tls_verify = false` is honoured for
+every HTTP connector.
 
 Governance config per connector: `review_plan_id`, `ai_analysis_enabled` + `ai_config_id`,
 `text_to_api_enabled`, `require_review_reads` / `require_review_writes` (map safe vs mutating methods
