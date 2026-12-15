@@ -142,7 +142,8 @@ public record NotificationContext(
         return eventType == NotificationEventType.API_CONNECTOR_OAUTH2_TOKEN_FAILED
                 || eventType == NotificationEventType.API_CONNECTOR_DRIFT
                 || eventType == NotificationEventType.API_CONNECTOR_UNHEALTHY
-                || eventType == NotificationEventType.API_CONNECTOR_BUDGET_EXCEEDED;
+                || eventType == NotificationEventType.API_CONNECTOR_BUDGET_EXCEEDED
+                || eventType == NotificationEventType.API_CONNECTOR_SECRET_STALE;
     }
 
     /**

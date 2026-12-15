@@ -160,6 +160,15 @@ class PagerDutyNotificationStrategyTest {
     }
 
     @Test
+    void connectorSecretStaleNeverPagesEvenWithEveryTriggerEnabled() {
+        stubConfig(EnumSet.allOf(PagerDutyTrigger.class));
+        strategy.deliver(ctx(NotificationEventType.API_CONNECTOR_SECRET_STALE), channel);
+
+        assertThat(requests).isEmpty();
+        assertThat(taskScheduler.scheduled).isEmpty();
+    }
+
+    @Test
     void connectorDriftNeverPagesEvenWithEveryTriggerEnabled() {
         stubConfig(EnumSet.allOf(PagerDutyTrigger.class));
         strategy.deliver(ctx(NotificationEventType.API_CONNECTOR_DRIFT), channel);

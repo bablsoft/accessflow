@@ -28,6 +28,14 @@ public interface ApiConnectorAdminService {
 
     void delete(UUID id, UUID organizationId);
 
+    /**
+     * Replaces only the supplied secret fields (#1019), stamps {@code credentials_rotated_at}, re-arms
+     * the stale warning and drops the cached OAuth2 token and mTLS context. Throws
+     * {@link ApiConnectorRotationEmptyException} when no secret field is supplied.
+     */
+    ApiConnectorCredentialRotationView rotateCredentials(UUID id, UUID organizationId,
+                                                         RotateApiConnectorCredentialsCommand command);
+
     ApiConnectionTestResult test(UUID id, UUID organizationId);
 
     List<ApiConnectorPermissionView> listPermissions(UUID connectorId, UUID organizationId);

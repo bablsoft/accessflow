@@ -26,6 +26,7 @@ import com.bablsoft.accessflow.apigov.api.ApiSchemaRevisionNotFoundException;
 import com.bablsoft.accessflow.apigov.api.ApiSchemaParseException;
 import com.bablsoft.accessflow.apigov.api.DuplicateApiConnectorNameException;
 import com.bablsoft.accessflow.apigov.api.IllegalApiConnectorMtlsMaterialException;
+import com.bablsoft.accessflow.apigov.api.ApiConnectorRotationEmptyException;
 import com.bablsoft.accessflow.apigov.api.IllegalApiConnectorVariableException;
 import com.bablsoft.accessflow.apigov.api.IllegalApiRequestStateException;
 import com.bablsoft.accessflow.apigov.api.IllegalApiUsageRangeException;
@@ -276,6 +277,12 @@ class ApiGovExceptionHandler {
                 "API_CONNECTOR_MTLS_INVALID");
         pd.setProperty("reason", ex.reason());
         return pd;
+    }
+
+    @ExceptionHandler(ApiConnectorRotationEmptyException.class)
+    ProblemDetail handleRotationEmpty(ApiConnectorRotationEmptyException ex) {
+        return problem(HttpStatus.UNPROCESSABLE_CONTENT, msg("error.api_connector_rotation_empty"),
+                "API_CONNECTOR_ROTATION_EMPTY");
     }
 
     private static ProblemDetail problem(HttpStatus status, String detail, String error) {
