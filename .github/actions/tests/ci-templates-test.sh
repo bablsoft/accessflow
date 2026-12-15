@@ -131,6 +131,28 @@ run "$scripts/gitlab-run-query.sh"
 assert_eq "exit code" 1 "$run_rc"
 assert_log_contains "Query q-3 ended: REJECTED"
 
+scenario "gitlab-query-execute-false-stops-at-approved"
+resp 1 202 '{"id":"q-9","status":"PENDING_AI"}'
+resp 2 200 '{"id":"q-9","status":"APPROVED"}'
+AF_EXECUTE="false" run "$scripts/gitlab-run-query.sh"
+assert_eq "exit code" 0 "$run_rc"
+assert_eq "execute calls" 0 "$(calls 'execute')"
+assert_log_contains "Query q-9 approved — not executing"
+assert_eq "dotenv artifact" "AF_QUERY_ID=q-9" "$(cat "$MOCK_DIR/accessflow-query.env")"
+
+scenario "gitlab-query-id-name-renames-the-dotenv-variable"
+resp 1 202 '{"id":"q-12","status":"PENDING_AI"}'
+resp 2 200 '{"id":"q-12","status":"APPROVED"}'
+AF_EXECUTE="false" AF_QUERY_ID_NAME="MIGRATION_1_ID" run "$scripts/gitlab-run-query.sh"
+assert_eq "exit code" 0 "$run_rc"
+assert_eq "dotenv artifact" "MIGRATION_1_ID=q-12" "$(cat "$MOCK_DIR/accessflow-query.env")"
+
+scenario "gitlab-query-invalid-id-name-fails"
+resp 1 202 '{"id":"q-13","status":"PENDING_AI"}'
+AF_QUERY_ID_NAME="bad-name" run "$scripts/gitlab-run-query.sh"
+assert_eq "exit code" 1 "$run_rc"
+assert_log_contains "invalid AF_QUERY_ID_NAME bad-name"
+
 scenario "gitlab-query-429-past-the-timeout-fails"
 resp default 429 '{"title":"Too Many Requests","detail":"limit is 1 per minute"}'
 hdr 1 'Retry-After: 1'
@@ -199,6 +221,47 @@ resp 2 200 '{"request_id":"req-4","status":"REJECTED","releasable":false}'
 run "$scripts/gitlab-deployment-gate.sh"
 assert_eq "exit code" 1 "$run_rc"
 assert_log_contains "ended: REJECTED"
+
+scenario "gitlab-gate-sends-linked-ids-and-execute-flag"
+resp 1 202 '{"id":"req-l1","status":"PENDING_AI"}'
+resp 2 200 '{"request_id":"req-l1","status":"APPROVED","releasable":false,"linked_queries_ready":false,"linked_queries":[{"query_request_id":"id-a","status":"APPROVED"},{"query_request_id":"id-b","status":"PENDING_REVIEW"}]}'
+resp 3 200 '{"request_id":"req-l1","status":"APPROVED","releasable":true,"linked_queries_ready":true}'
+resp 4 409 '{"title":"Conflict","error":"DEPLOYMENT_CONFIRMATION_IN_PROGRESS"}'
+resp 5 200 '{"request_id":"req-l1","status":"APPROVED","releasable":true,"linked_queries_ready":true}'
+resp 6 200 '{"id":"req-l1","status":"EXECUTED"}'
+AF_QUERY_REQUEST_IDS=" id-a, id-b ,," AF_EXECUTE_LINKED_QUERIES="true" run "$scripts/gitlab-deployment-gate.sh"
+assert_eq "exit code" 0 "$run_rc"
+assert_body_field 1 '.query_request_ids | join(",")' "id-a,id-b"
+assert_log_contains "linked_queries_pending=id-b=PENDING_REVIEW"
+assert_log_contains "another confirmation is running the linked queries"
+assert_eq "confirm-execution calls" 2 "$(confirm_calls)"
+assert_body_field 4 '.execute_linked_queries' "true"
+assert_body_field 6 '.execute_linked_queries' "true"
+
+scenario "gitlab-gate-without-linked-ids-confirms-bodiless"
+resp 1 202 '{"id":"req-l2","status":"PENDING_AI"}'
+resp 2 200 '{"request_id":"req-l2","status":"APPROVED","releasable":true}'
+resp 3 200 '{"id":"req-l2","status":"EXECUTED"}'
+run "$scripts/gitlab-deployment-gate.sh"
+assert_eq "exit code" 0 "$run_rc"
+assert_body_field 1 '.query_request_ids // "absent"' "absent"
+assert_eq "confirm body" absent "$([ -f "$MOCK_DIR/bodies/3" ] && echo present || echo absent)"
+
+scenario "gitlab-gate-executed-without-running-links-fails-closed"
+resp 1 200 '{"id":"req-l6","status":"EXECUTED"}'
+resp 2 200 '{"request_id":"req-l6","status":"EXECUTED","releasable":false,"linked_queries":[{"query_request_id":"id-a","status":"APPROVED"}]}'
+AF_QUERY_REQUEST_IDS="id-a" AF_EXECUTE_LINKED_QUERIES="true" run "$scripts/gitlab-deployment-gate.sh"
+assert_eq "exit code" 1 "$run_rc"
+assert_log_contains "linked queries did not run (id-a=APPROVED)"
+
+scenario "gitlab-gate-linked-query-failed-fails"
+resp 1 202 '{"id":"req-l3","status":"PENDING_AI"}'
+resp 2 200 '{"request_id":"req-l3","status":"APPROVED","releasable":true}'
+resp 3 409 '{"title":"Conflict","error":"DEPLOYMENT_LINKED_QUERY_FAILED","detail":"Linked query request id-a (position 0) did not execute: FAILED"}'
+AF_QUERY_REQUEST_IDS="id-a" AF_EXECUTE_LINKED_QUERIES="true" run "$scripts/gitlab-deployment-gate.sh"
+assert_eq "exit code" 1 "$run_rc"
+assert_eq "confirm-execution calls" 1 "$(confirm_calls)"
+assert_log_contains "deployment request req-l3 is now FAILED: Linked query request id-a (position 0) did not execute: FAILED"
 
 export AF_REQUEST_ID="req-1"
 
@@ -312,6 +375,45 @@ run "$scripts/azure-deployment-gate.sh"
 assert_eq "exit code" 1 "$run_rc"
 assert_log_contains "##vso[task.logissue type=error]"
 assert_log_contains "fail closed"
+
+scenario "azure-gate-sends-linked-ids-and-execute-flag-true"
+resp 1 202 '{"id":"req-l4","status":"PENDING_AI"}'
+resp 2 200 '{"request_id":"req-l4","status":"APPROVED","releasable":false,"linked_queries_ready":false,"linked_queries":[{"query_request_id":"id-a"}]}'
+resp 3 200 '{"request_id":"req-l4","status":"APPROVED","releasable":true,"linked_queries_ready":true}'
+resp 4 200 '{"id":"req-l4","status":"EXECUTED"}'
+# Azure renders a boolean parameter as True.
+AF_QUERY_REQUEST_IDS="id-a" AF_EXECUTE_LINKED_QUERIES="True" run "$scripts/azure-deployment-gate.sh"
+assert_eq "exit code" 0 "$run_rc"
+assert_body_field 1 '.query_request_ids | join(",")' "id-a"
+assert_log_contains "linked_queries_pending=id-a=deleted"
+assert_body_field 4 '.execute_linked_queries' "true"
+
+scenario "azure-gate-execute-false-confirms-bodiless"
+resp 1 202 '{"id":"req-l9","status":"PENDING_AI"}'
+resp 2 200 '{"request_id":"req-l9","status":"APPROVED","releasable":true}'
+resp 3 200 '{"id":"req-l9","status":"EXECUTED","linked_queries":[{"query_request_id":"id-a","status":"APPROVED"}]}'
+AF_QUERY_REQUEST_IDS="id-a" AF_EXECUTE_LINKED_QUERIES="False" run "$scripts/azure-deployment-gate.sh"
+# Without the flag a still-APPROVED link is the pipeline's to run — the confirm succeeds.
+assert_eq "exit code" 0 "$run_rc"
+assert_eq "confirm body" absent "$([ -f "$MOCK_DIR/bodies/3" ] && echo present || echo absent)"
+
+scenario "azure-gate-confirmation-in-progress-then-executed-without-links-fails"
+resp 1 202 '{"id":"req-l10","status":"PENDING_AI"}'
+resp 2 200 '{"request_id":"req-l10","status":"APPROVED","releasable":true}'
+resp 3 409 '{"title":"Conflict","error":"DEPLOYMENT_CONFIRMATION_IN_PROGRESS"}'
+resp 4 200 '{"request_id":"req-l10","status":"EXECUTED","linked_queries":[{"query_request_id":"id-a"}]}'
+AF_QUERY_REQUEST_IDS="id-a" AF_EXECUTE_LINKED_QUERIES="True" run "$scripts/azure-deployment-gate.sh"
+assert_eq "exit code" 1 "$run_rc"
+assert_log_contains "another confirmation is running the linked queries"
+assert_log_contains "linked queries did not run (id-a=deleted)"
+
+scenario "azure-gate-linked-query-failed-fails"
+resp 1 202 '{"id":"req-l5","status":"PENDING_AI"}'
+resp 2 200 '{"request_id":"req-l5","status":"APPROVED","releasable":true}'
+resp 3 409 '{"title":"Conflict","error":"DEPLOYMENT_LINKED_QUERY_FAILED","detail":"Linked query request id-a (position 0) did not execute: FAILED"}'
+AF_QUERY_REQUEST_IDS="id-a" AF_EXECUTE_LINKED_QUERIES="True" run "$scripts/azure-deployment-gate.sh"
+assert_eq "exit code" 1 "$run_rc"
+assert_log_contains "##vso[task.logissue type=error]a linked query did not execute — deployment request req-l5 is now FAILED"
 
 scenario "azure-outcome-429-then-200-maps-job-status"
 resp 1 429 '{"title":"Too Many Requests"}'

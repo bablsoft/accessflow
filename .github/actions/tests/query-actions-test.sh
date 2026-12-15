@@ -226,4 +226,22 @@ assert_eq "exit code" 1 "$run_rc"
 assert_log_contains "returned HTTP 429"
 assert_log_contains "limit is 1 per minute"
 
+scenario "query-execute-false-stops-at-approved"
+resp 1 202 '{"id":"q-10","status":"PENDING_AI"}'
+resp 2 200 '{"id":"q-10","status":"PENDING_REVIEW"}'
+resp 3 200 '{"id":"q-10","status":"APPROVED"}'
+AF_EXECUTE="false" run "$query_script"
+assert_eq "exit code" 0 "$run_rc"
+assert_eq "execute calls" 0 "$(calls 'execute')"
+assert_output "query-id=q-10"
+assert_output "status=APPROVED"
+assert_log_contains "not executing (execute=false)"
+
+scenario "query-execute-false-rejected-still-fails"
+resp 1 202 '{"id":"q-11","status":"PENDING_AI"}'
+resp 2 200 '{"id":"q-11","status":"REJECTED"}'
+AF_EXECUTE="false" run "$query_script"
+assert_eq "exit code" 1 "$run_rc"
+assert_output "status=REJECTED"
+
 report "query action script"

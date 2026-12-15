@@ -208,6 +208,96 @@ assert_log_contains "Deployment request submission failed (HTTP 429)"
 assert_log_contains "limit is 1 per minute"
 assert_eq "confirm-execution calls" 0 "$(confirm_calls)"
 
+# --- linked query requests (#1034): ids on submit, execute_linked_queries on confirm.
+body_file() { [ -f "$MOCK_DIR/bodies/$1" ] && echo present || echo absent; }
+
+scenario "linked-ids-are-sent"
+resp 1 202 '{"id":"req-l1","status":"PENDING_AI"}'
+resp 2 200 '{"request_id":"req-l1","status":"APPROVED","releasable":false,"linked_queries_ready":false,"linked_queries":[{"query_request_id":"id-a","sequence_order":0,"status":"APPROVED"},{"query_request_id":"id-b","sequence_order":1,"status":"PENDING_REVIEW"},{"query_request_id":"id-c","sequence_order":2}]}'
+resp 3 200 '{"request_id":"req-l1","status":"APPROVED","releasable":true,"linked_queries_ready":true}'
+resp 4 200 '{"id":"req-l1","status":"EXECUTED"}'
+AF_QUERY_REQUEST_IDS=" id-a , id-b,,
+ id-c" run "$gate_script"
+assert_eq "exit code" 0 "$run_rc"
+assert_body_field 1 '.query_request_ids | length' 3
+assert_body_field 1 '.query_request_ids[0]' "id-a"
+assert_body_field 1 '.query_request_ids[1]' "id-b"
+assert_body_field 1 '.query_request_ids[2]' "id-c"
+assert_log_contains "linked_queries_ready=false (waiting on id-b=PENDING_REVIEW, id-c=deleted)"
+assert_output "linked-queries-ready=true"
+# Without execute-linked-queries the confirm stays bodiless.
+assert_eq "confirm body" absent "$(body_file 4)"
+
+scenario "no-linked-ids-omits-field"
+resp 1 202 '{"id":"req-l2","status":"PENDING_AI"}'
+resp 2 200 '{"request_id":"req-l2","status":"APPROVED","releasable":true,"linked_queries_ready":true,"linked_queries":[]}'
+resp 3 200 '{"id":"req-l2","status":"EXECUTED"}'
+AF_QUERY_REQUEST_IDS=" , " run "$gate_script"
+assert_eq "exit code" 0 "$run_rc"
+assert_body_field 1 '.query_request_ids // "absent"' "absent"
+assert_eq "confirm body" absent "$(body_file 3)"
+
+scenario "execute-linked-sent-on-confirm"
+resp 1 202 '{"id":"req-l3","status":"PENDING_AI"}'
+resp 2 200 '{"request_id":"req-l3","status":"APPROVED","releasable":true,"linked_queries_ready":true}'
+resp 3 200 '{"id":"req-l3","status":"EXECUTED"}'
+AF_QUERY_REQUEST_IDS="id-a" AF_EXECUTE_LINKED_QUERIES="true" run "$gate_script"
+assert_eq "exit code" 0 "$run_rc"
+assert_eq "confirm-execution calls" 1 "$(confirm_calls)"
+assert_body_field 3 '.execute_linked_queries' "true"
+assert_output "status=EXECUTED"
+
+scenario "linked-query-failed-409-fails-job"
+resp 1 202 '{"id":"req-l4","status":"PENDING_AI"}'
+resp 2 200 '{"request_id":"req-l4","status":"APPROVED","releasable":true,"linked_queries_ready":true}'
+resp 3 409 '{"title":"Conflict","error":"DEPLOYMENT_LINKED_QUERY_FAILED","detail":"Linked query request id-b (position 1) did not execute: FAILED","queryRequestId":"id-b","sequenceOrder":1,"queryStatus":"FAILED"}'
+AF_QUERY_REQUEST_IDS="id-a,id-b" AF_EXECUTE_LINKED_QUERIES="true" run "$gate_script"
+assert_eq "exit code" 1 "$run_rc"
+assert_eq "confirm-execution calls" 1 "$(confirm_calls)"
+assert_eq "outcome calls" 0 "$(calls 'POST .*/outcome$')"
+assert_log_contains "deployment request req-l4 is now FAILED"
+assert_log_contains "Conflict: Linked query request id-b (position 1) did not execute: FAILED"
+assert_output "status=FAILED"
+
+scenario "execute-linked-executed-without-running-links-fails-closed"
+# Someone confirmed without the flag: the request is EXECUTED but a migration never ran.
+resp 1 200 '{"id":"req-l6","status":"EXECUTED"}'
+resp 2 200 '{"request_id":"req-l6","status":"EXECUTED","releasable":false,"linked_queries_ready":true,"linked_queries":[{"query_request_id":"id-a","status":"EXECUTED"},{"query_request_id":"id-b","status":"APPROVED"}]}'
+AF_QUERY_REQUEST_IDS="id-a,id-b" AF_EXECUTE_LINKED_QUERIES="true" run "$gate_script"
+assert_eq "exit code" 1 "$run_rc"
+assert_eq "confirm-execution calls" 0 "$(confirm_calls)"
+assert_log_contains "linked queries did not run (id-b=APPROVED)"
+
+scenario "execute-linked-idempotent-200-without-running-links-fails-closed"
+resp 1 202 '{"id":"req-l7","status":"PENDING_AI"}'
+resp 2 200 '{"request_id":"req-l7","status":"APPROVED","releasable":true,"linked_queries_ready":true}'
+resp 3 200 '{"id":"req-l7","status":"EXECUTED","linked_queries":[{"query_request_id":"id-a","status":"APPROVED"}]}'
+AF_QUERY_REQUEST_IDS="id-a" AF_EXECUTE_LINKED_QUERIES="true" run "$gate_script"
+assert_eq "exit code" 1 "$run_rc"
+assert_log_contains "linked queries did not run (id-a=APPROVED)"
+
+scenario "execute-linked-concurrent-confirm-rechecks-links"
+resp 1 202 '{"id":"req-l8","status":"PENDING_AI"}'
+resp 2 200 '{"request_id":"req-l8","status":"APPROVED","releasable":true,"linked_queries_ready":true}'
+resp 3 409 '{"title":"Conflict","error":"DEPLOYMENT_REQUEST_INVALID_STATE","currentStatus":"EXECUTED"}'
+resp 4 200 '{"request_id":"req-l8","status":"EXECUTED","releasable":false,"linked_queries_ready":true,"linked_queries":[{"query_request_id":"id-a","status":"EXECUTED"}]}'
+AF_QUERY_REQUEST_IDS="id-a" AF_EXECUTE_LINKED_QUERIES="true" run "$gate_script"
+assert_eq "exit code" 0 "$run_rc"
+assert_log_contains "confirmed concurrently, re-polling to check the linked queries"
+assert_output "status=EXECUTED"
+
+scenario "confirmation-in-progress-409-repolls"
+resp 1 202 '{"id":"req-l5","status":"PENDING_AI"}'
+resp 2 200 '{"request_id":"req-l5","status":"APPROVED","releasable":true,"linked_queries_ready":true}'
+resp 3 409 '{"title":"Conflict","error":"DEPLOYMENT_CONFIRMATION_IN_PROGRESS"}'
+resp 4 200 '{"request_id":"req-l5","status":"APPROVED","releasable":true,"linked_queries_ready":true}'
+resp 5 200 '{"id":"req-l5","status":"EXECUTED"}'
+AF_EXECUTE_LINKED_QUERIES="true" run "$gate_script"
+assert_eq "exit code" 0 "$run_rc"
+assert_eq "confirm-execution calls" 2 "$(confirm_calls)"
+assert_log_contains "another confirmation is running the linked queries"
+assert_output "status=EXECUTED"
+
 export AF_REQUEST_ID="req-1"
 
 scenario "outcome-success-maps-job-status"

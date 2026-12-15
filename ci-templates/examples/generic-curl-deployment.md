@@ -33,7 +33,8 @@ request_id=$(curl -fsS -X POST \
         "external_run_id": "'"$BUILD_ID"'",
         "run_url": "'"$BUILD_URL"'",
         "commit_sha": "'"$COMMIT_SHA"'",
-        "metadata": {"changelog": "…"}
+        "metadata": {"changelog": "…"},
+        "query_request_ids": ["8c1d…", "f02a…"]
       }' \
   "$ACCESSFLOW_URL/api/v1/deployment-requests" | jq -r '.id')
 ```
@@ -46,7 +47,14 @@ idempotent, so a retried submit can never open a second review.
 `pipeline_id` is the deployment pipeline's UUID (AccessFlow admin page or Terraform output) —
 the trigger API does not resolve names. Optional fields: `artifact_ref`, `justification`,
 `scheduled_for` (ISO-8601 deferral), `break_glass: true` (emergency bypass — requires a
-`can_break_glass` grant and an environment with `allow_break_glass`; no admin bypass).
+`can_break_glass` grant and an environment with `allow_break_glass`; no admin bypass),
+`query_request_ids` — an ordered array (≤ 50, distinct) of governed query requests the deployment
+ships, typically its migrations (#1031). Each must be visible to the calling key, be a write or DDL
+query on the environment's bound datasource, and not be cancelled, rejected, timed out or failed;
+otherwise the submit answers `404 DEPLOYMENT_LINKED_QUERY_NOT_FOUND` or
+`422 DEPLOYMENT_LINKED_QUERY_INVALID`. A replayed submit must send the same set (any order), or it
+answers `409 DEPLOYMENT_LINKED_QUERIES_REPLAY_MISMATCH`. Submit the queries first — for example with
+the run-query action and `execute: "false"`, which stops at `APPROVED` — and pass their ids here.
 
 ## 2. Poll the deployment gate
 
@@ -71,8 +79,11 @@ Loop (e.g. every 15 s, up to 30 min):
 - HTTP 404 → **fail the pipeline** (unknown or invisible request — the gate never answers
   "releasable" for something it cannot see).
 - HTTP 429 → rate limited; wait `Retry-After` seconds and poll again.
-- Anything else (`PENDING_AI`, `PENDING_REVIEW`, approved-but-frozen, approved-but-scheduled) →
-  keep polling; `frozen` / `freeze_reason` / `scheduled_for` explain the wait.
+- Anything else (`PENDING_AI`, `PENDING_REVIEW`, approved-but-frozen, approved-but-scheduled,
+  approved-but-waiting-on-linked-queries) → keep polling; `frozen` / `freeze_reason` /
+  `scheduled_for` explain the wait, and so does `linked_queries_ready: false` — `linked_queries[]`
+  lists each linked query's `query_request_id` and live `status` (a deleted one has no `status`).
+  The gate holds until every linked query is `APPROVED` or `EXECUTED`.
 
 ## 3. Confirm execution
 
@@ -88,11 +99,31 @@ resp=$(curl -sS -X POST -w $'\n%{http_code}' \
 code="${resp##*$'\n'}"; body="${resp%$'\n'*}"
 ```
 
+To have AccessFlow run the deployment's still-`APPROVED` linked queries, in order, as part of the
+confirmation, send a body (and the `Content-Type` header) — otherwise none is needed and nothing is
+executed:
+
+```bash
+resp=$(curl -sS -X POST -w $'\n%{http_code}' \
+  -H "Authorization: ApiKey $ACCESSFLOW_API_KEY" \
+  -H "X-AccessFlow-CI: true" \
+  -H "Content-Type: application/json" \
+  -d '{"execute_linked_queries": true}' \
+  "$ACCESSFLOW_URL/api/v1/deployment-requests/$request_id/confirm-execution")
+```
+
 - `200` → confirmed, run your deployment.
 - `409` with `error: "DEPLOYMENT_NOT_RELEASABLE"` → the gate closed again between your poll and
-  the confirm (e.g. a freeze window opened) — go back to step 2.
+  the confirm (e.g. a freeze window opened) — go back to step 2. With `execute_linked_queries`, the
+  same answer means an approved linked query cannot run yet (its own `scheduled_for` is in the
+  future, or it is a recurring series); nothing changed, so poll and retry the same way.
 - `409` with `error: "DEPLOYMENT_REQUEST_INVALID_STATE"` and `currentStatus: "EXECUTED"` (that
   key is camelCase) → a concurrent run confirmed first — treat as success.
+- `409` with `error: "DEPLOYMENT_LINKED_QUERY_FAILED"` → a linked query did not end `EXECUTED`;
+  the deployment is now `FAILED`, later linked queries were not run and nothing was rolled back
+  (`detail`, `queryRequestId`, `sequenceOrder`, `queryStatus` say which) — **fail the pipeline**.
+- `409` with `error: "DEPLOYMENT_CONFIRMATION_IN_PROGRESS"` → another confirmation is running the
+  linked queries — go back to step 2; the gate shows how it ended.
 - `429` → rate limited; wait `Retry-After` seconds and go back to step 2 (a re-poll is cheap and
   the confirm is idempotent-safe: a confirm that did land shows up as `EXECUTED`).
 - Anything else → fail the pipeline.

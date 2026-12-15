@@ -20,6 +20,15 @@
 #       # Set AF_AI_ANALYSIS_ENABLED: "false" unless you also pass AF_AI_CONFIG_ID — the API
 #       # rejects an AI-enabled datasource with no AI config (HTTP 422).
 #
+# .accessflow_run_query publishes the query id as a dotenv artifact (variable AF_QUERY_ID, renamed
+# with AF_QUERY_ID_NAME). With AF_EXECUTE: "false" it stops at APPROVED without executing, so a
+# deployment can ship the query (#1034). To link several, give each job its own AF_QUERY_ID_NAME
+# and list them in the gate job's AF_QUERY_REQUEST_IDS, e.g.
+#   migrate_1: { extends: .accessflow_run_query, variables: { AF_EXECUTE: "false", AF_QUERY_ID_NAME: MIGRATION_1_ID, AF_SQL: … } }
+#   migrate_2: { extends: .accessflow_run_query, variables: { AF_EXECUTE: "false", AF_QUERY_ID_NAME: MIGRATION_2_ID, AF_SQL: … } }
+#   gate: { extends: .accessflow_deployment_gate, needs: [migrate_1, migrate_2],
+#           variables: { AF_QUERY_REQUEST_IDS: "$MIGRATION_1_ID,$MIGRATION_2_ID", AF_EXECUTE_LINKED_QUERIES: "true", … } }
+#
 # Set ACCESSFLOW_API_KEY (and any secrets like AF_PASSWORD) as masked, protected CI/CD variables.
 
 .accessflow_base:
@@ -83,6 +92,14 @@
   variables:
     AF_TIMEOUT_SECONDS: "300"
     AF_POLL_INTERVAL_SECONDS: "5"
+    # "false" stops at APPROVED without executing — a deployment runs it as a linked query (#1034).
+    AF_EXECUTE: "true"
+    # Name of the dotenv variable carrying the query id. Give each job its own name to link
+    # several queries to one deployment (dotenv variables of the same name overwrite each other).
+    AF_QUERY_ID_NAME: "AF_QUERY_ID"
+  artifacts:
+    reports:
+      dotenv: accessflow-query.env   # $AF_QUERY_ID_NAME=<id> for a downstream job (e.g. the gate)
   script:
     - |
       bash -euo pipefail -c '
@@ -110,6 +127,8 @@
                 done; }
         qid=$(req POST "$base/queries" "$body" | jq -r ".id")
         [ -n "$qid" ] && [ "$qid" != "null" ] || { echo "submission failed"; exit 1; }
+        case "${AF_QUERY_ID_NAME:-AF_QUERY_ID}" in ""|[0-9]*|*[!A-Za-z0-9_]*) echo "invalid AF_QUERY_ID_NAME ${AF_QUERY_ID_NAME:-}"; exit 1;; esac
+        echo "${AF_QUERY_ID_NAME:-AF_QUERY_ID}=$qid" >accessflow-query.env
         echo "Submitted query $qid"
         triggered=0
         while [ "$(date +%s)" -lt "$end" ]; do
@@ -117,6 +136,7 @@
           case "$st" in
             EXECUTED) echo "Query $qid executed"; exit 0 ;;
             APPROVED)
+              case "${AF_EXECUTE:-true}" in false|False|FALSE) echo "Query $qid approved — not executing (AF_EXECUTE=false)"; exit 0 ;; esac
               # Approval authorizes; execution is a separate step. Trigger it once for immediate
               # (non-scheduled) queries, then read the synchronous result.
               if [ "$triggered" = "0" ]; then

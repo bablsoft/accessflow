@@ -37,6 +37,12 @@
 # succeeds; FAILED, a gate 404, a non-retryable error or verificationTimeout elapsing fails it.
 # Nothing rolls back automatically. pollInterval paces that wait too; set verificationTimeout
 # longer than the environment's verification window.
+#
+# queryRequestIds (comma-separated UUIDs, whitespace tolerated) links governed query requests to
+# the deployment (#1034): the gate holds until every one is APPROVED or EXECUTED, logging the ids
+# still pending. executeLinkedQueries: true asks AccessFlow to run the still-APPROVED ones, in
+# order, at confirmation; a 409 DEPLOYMENT_LINKED_QUERY_FAILED (the request is now FAILED, nothing
+# rolled back) fails the gate step.
 
 parameters:
   - name: accessflowUrl
@@ -66,6 +72,12 @@ parameters:
     type: string
     default: ""
   - name: breakGlass
+    type: boolean
+    default: false
+  - name: queryRequestIds
+    type: string
+    default: ""
+  - name: executeLinkedQueries
     type: boolean
     default: false
   - name: waitTimeout
@@ -112,7 +124,18 @@ steps:
       if [ -n "${AF_METADATA_FILE:-}" ]; then
         body=$(jq --slurpfile m "$AF_METADATA_FILE" '. + {metadata: $m[0]}' <<<"$body")
       fi
+      # Linked query requests: UUIDs hold no whitespace, so strip it all and drop empty entries.
+      qids=$(printf '%s' "${AF_QUERY_REQUEST_IDS:-}" | tr -d '[:space:]')
+      if [ -n "$qids" ]; then
+        body=$(jq --arg s "$qids" '($s | split(",") | map(select(length > 0))) as $ids | if ($ids | length) > 0 then . + {query_request_ids: $ids} else . end' <<<"$body")
+      fi
+      # Azure renders a boolean parameter as True/False.
+      cargs=()
+      case "${AF_EXECUTE_LINKED_QUERIES:-false}" in True|true|TRUE) cargs=(-H "Content-Type: application/json" -d '{"execute_linked_queries":true}') ;; esac
       int=$(secs "$AF_POLL_INTERVAL"); end=$(( $(date +%s) + $(secs "$AF_WAIT_TIMEOUT") ))
+      # With executeLinkedQueries, EXECUTED is success only when every linked query ran too: a
+      # confirmation without the flag leaves them APPROVED. Fail closed.
+      unran() { if [ "${#cargs[@]}" -eq 0 ]; then return 0; fi; jq -r '[.linked_queries[]? | select(.status != "EXECUTED") | .query_request_id + "=" + (.status // "deleted")] | join(",")' <<<"$1"; }
       # Response headers land in $hf; ra prints an integer Retry-After (empty when absent) and
       # delay turns it into the next sleep, capped at the deadline, falling back to the interval.
       hf=$(mktemp); trap "rm -f $hf" EXIT
@@ -140,23 +163,35 @@ steps:
         st=$(jq -r '.status' <<<"$gate"); rel=$(jq -r '.releasable' <<<"$gate")
         case "$st" in
           REJECTED|TIMED_OUT|CANCELLED|FAILED) echo "##vso[task.logissue type=error]deployment request $rid ended: $st"; exit 1 ;;
-          EXECUTED) echo "Deployment request $rid already confirmed"; exit 0 ;;
+          EXECUTED)
+            u=$(unran "$gate"); if [ -n "$u" ]; then echo "##vso[task.logissue type=error]deployment request $rid is EXECUTED but its linked queries did not run ($u) — confirmed without execute_linked_queries; fail closed"; exit 1; fi
+            echo "Deployment request $rid already confirmed"; exit 0 ;;
         esac
         if [ "$rel" = "true" ]; then
-          cr=$(curl -sS -X POST -D "$hf" -w $'\n%{http_code}' "${hdr[@]}" "$base/deployment-requests/$rid/confirm-execution") || { echo "  confirm unreachable, retrying..."; sleep "$int"; continue; }
+          cr=$(curl -sS -X POST -D "$hf" -w $'\n%{http_code}' "${hdr[@]}" ${cargs[@]+"${cargs[@]}"} "$base/deployment-requests/$rid/confirm-execution") || { echo "  confirm unreachable, retrying..."; sleep "$int"; continue; }
           cc="${cr##*$'\n'}"; cb="${cr%$'\n'*}"
-          if [ "$cc" = "200" ]; then echo "Deployment request $rid confirmed — gate open"; exit 0; fi
+          if [ "$cc" = "200" ]; then
+            u=$(unran "$cb"); if [ -n "$u" ]; then echo "##vso[task.logissue type=error]deployment request $rid is EXECUTED but its linked queries did not run ($u) — confirmed without execute_linked_queries; fail closed"; exit 1; fi
+            echo "Deployment request $rid confirmed — gate open"; exit 0
+          fi
           if [ "$cc" = "409" ]; then
             # currentStatus is a ProblemDetail map property — camelCase on the wire.
-            if [ "$(jq -r '.error // empty' <<<"$cb")" = "DEPLOYMENT_NOT_RELEASABLE" ]; then echo "  releasability changed, re-polling..."; sleep "$int"; continue; fi
-            if [ "$(jq -r '.currentStatus // empty' <<<"$cb")" = "EXECUTED" ]; then echo "Deployment request $rid confirmed concurrently"; exit 0; fi
+            err=$(jq -r '.error // empty' <<<"$cb")
+            if [ "$err" = "DEPLOYMENT_NOT_RELEASABLE" ]; then echo "  releasability changed, re-polling..."; sleep "$int"; continue; fi
+            if [ "$err" = "DEPLOYMENT_CONFIRMATION_IN_PROGRESS" ]; then echo "  another confirmation is running the linked queries, re-polling..."; sleep "$int"; continue; fi
+            if [ "$err" = "DEPLOYMENT_LINKED_QUERY_FAILED" ]; then echo "##vso[task.logissue type=error]a linked query did not execute — deployment request $rid is now FAILED: $(jq -r '.detail // empty' <<<"$cb")"; exit 1; fi
+            if [ "$(jq -r '.currentStatus // empty' <<<"$cb")" = "EXECUTED" ]; then
+              if [ "${#cargs[@]}" -gt 0 ]; then echo "  confirmed concurrently, re-polling to check the linked queries..."; sleep "$int"; continue; fi
+              echo "Deployment request $rid confirmed concurrently"; exit 0
+            fi
           fi
           if [ "$cc" -ge 500 ]; then echo "  confirm HTTP $cc, retrying..."; sleep "$int"; continue; fi
           if [ "$cc" = "429" ]; then d=$(delay); echo "  confirm rate limited (HTTP 429), retrying in ${d}s..."; sleep "$d"; continue; fi
           echo "##vso[task.logissue type=error]confirm-execution failed HTTP $cc: $cb"; exit 1
         fi
         tk=$(jq -r 'if .change_ticket_required == true then (if .change_ticket then .change_ticket.external_key + (if .change_ticket.decision then " " + .change_ticket.decision else "" end) else "none linked yet" end) else empty end' <<<"$gate")
-        echo "  status=$st releasable=false${tk:+ change_ticket=$tk}, waiting ${int}s..."; sleep "$int"
+        lq=$(jq -r 'if .linked_queries_ready == false then ([.linked_queries[]? | select(.status != "APPROVED" and .status != "EXECUTED") | .query_request_id + "=" + (.status // "deleted")] | join(",")) else empty end' <<<"$gate")
+        echo "  status=$st releasable=false${tk:+ change_ticket=$tk}${lq:+ linked_queries_pending=$lq}, waiting ${int}s..."; sleep "$int"
       done
       echo "##vso[task.logissue type=error]timed out after $AF_WAIT_TIMEOUT waiting for deployment request $rid"; exit 1
     displayName: "AccessFlow deployment gate"
@@ -172,6 +207,8 @@ steps:
       AF_SCHEDULED_FOR: ${{ parameters.scheduledFor }}
       AF_METADATA_FILE: ${{ parameters.metadataFile }}
       AF_BREAK_GLASS: ${{ parameters.breakGlass }}
+      AF_QUERY_REQUEST_IDS: ${{ parameters.queryRequestIds }}
+      AF_EXECUTE_LINKED_QUERIES: ${{ parameters.executeLinkedQueries }}
       AF_WAIT_TIMEOUT: ${{ parameters.waitTimeout }}
       AF_POLL_INTERVAL: ${{ parameters.pollInterval }}
       AF_RUN_ID: $(Build.BuildId)

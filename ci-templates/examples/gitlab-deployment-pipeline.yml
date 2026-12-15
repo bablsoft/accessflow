@@ -17,6 +17,10 @@ gate_production:
     AF_VERSION: "$CI_COMMIT_SHORT_SHA"
     AF_ENVIRONMENT: "production"
     AF_WAIT_TIMEOUT: "30m"
+    # Optional (#1034): ship governed queries (e.g. migrations) with the deployment — the ids come
+    # from .accessflow_run_query jobs (AF_EXECUTE: "false", one AF_QUERY_ID_NAME each) in needs:.
+    # AF_QUERY_REQUEST_IDS: "$MIGRATION_1_ID,$MIGRATION_2_ID"
+    # AF_EXECUTE_LINKED_QUERIES: "true"
     AF_POLL_INTERVAL: "15s"
 
 deploy_production:

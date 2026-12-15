@@ -95,6 +95,15 @@ while [ "$SECONDS" -lt "$deadline" ]; do
       exit 0
       ;;
     APPROVED)
+      case "${AF_EXECUTE:-true}" in
+        false | False | FALSE)
+          # execute=false (#1034): the query is approved and left for a deployment to run as a
+          # linked query request, so stop here without calling /execute.
+          echo "status=$status" >>"$out"
+          echo "Query $query_id approved — not executing (execute=false)."
+          exit 0
+          ;;
+      esac
       # Approval authorizes the query; execution is a separate, deliberate step. Trigger it once
       # (a scheduled query — scheduled_for set — runs itself, so only execute immediate ones).
       scheduled_for="$(jq -r '.scheduled_for // empty' <<<"$detail")"
