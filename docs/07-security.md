@@ -1607,8 +1607,18 @@ posture as the query proxy:
   `auth_method` + a `has_credentials` boolean — the secret is never returned. It is decrypted only
   inside `ApiExecutionService` at call time and passed straight to the outbound HTTP client.
 - **Supported auth methods** (`api_auth_method`): `NONE`, `API_KEY`, `BEARER_TOKEN`, `BASIC`,
-  `OAUTH2_CLIENT_CREDENTIALS`, `CUSTOM_HEADER`, `MTLS` (registration/schema supported; client-cert
-  execution wiring is a documented follow-up).
+  `OAUTH2_CLIENT_CREDENTIALS`, `CUSTOM_HEADER`, `MTLS`.
+- **mTLS client certificates (#1017).** An `MTLS` connector stores its PEM certificate chain in
+  `mtls_client_cert_pem` (returned only as subject / SHA-256 fingerprint / `not_after`) and its private
+  key AES-256-GCM encrypted in `mtls_client_key_encrypted` (`@JsonIgnore`, never returned). The pair is
+  parsed and the key matched against the leaf on write (422 `API_CONNECTOR_MTLS_INVALID`).
+  `ApiConnectorSslContextProvider` is the only place a connector `SSLContext` is built; the plaintext
+  key exists only inside the in-memory `KeyStore` handed to the `KeyManagerFactory` and is never logged,
+  audited or held on the entity. A connector with no usable material **fails closed** — execution
+  marks the request `FAILED`, test connection and the health probe report failure; nothing is sent
+  without the certificate. mTLS covers the upstream HTTP call only, not the OAuth2 token endpoint or
+  the gRPC TCP probe. `tls_verify = false` is honoured for every HTTP connector (no certificate or hostname
+  verification, one `WARN` per context build).
 - **Outbound OAuth2 token sourcing (#506).** For `OAUTH2_CLIENT_CREDENTIALS` connectors, AccessFlow
   fetches/caches/refreshes the upstream access token itself (grant types `CLIENT_CREDENTIALS` /
   `REFRESH_TOKEN` / `PASSWORD`; client auth `CLIENT_SECRET_BASIC` / `CLIENT_SECRET_POST`). The client

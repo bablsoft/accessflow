@@ -6,6 +6,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
+import javax.net.ssl.SSLContext;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -16,17 +17,20 @@ import java.time.Duration;
  * Lightweight "test connection" probe. For HTTP-shaped protocols (REST / SOAP / GraphQL) it issues a
  * best-effort request to the base URL and treats any HTTP response (even 4xx/5xx) as
  * reachable — the goal is to confirm DNS + TCP + TLS, not endpoint correctness. For gRPC it opens a
- * TCP connection to host:port. No connector auth is injected here.
+ * TCP connection to host:port. No header auth is injected here; the connector's {@code SSLContext}
+ * (mTLS client certificate / {@code tls_verify=false}, #1017) is applied to the HTTP probe — the gRPC
+ * TCP probe stays certificate-less.
  */
 @Component
 public class ApiConnectorProber {
 
     private static final Logger log = LoggerFactory.getLogger(ApiConnectorProber.class);
 
-    public ApiConnectionTestResult probe(ApiProtocol protocol, String baseUrl, int timeoutMs) {
+    public ApiConnectionTestResult probe(ApiProtocol protocol, String baseUrl, int timeoutMs,
+                                         SSLContext sslContext) {
         try {
             return switch (protocol) {
-                case REST, SOAP, GRAPHQL -> probeHttp(baseUrl, timeoutMs);
+                case REST, SOAP, GRAPHQL -> probeHttp(baseUrl, timeoutMs, sslContext);
                 case GRPC -> probeTcp(baseUrl, timeoutMs);
             };
         } catch (RuntimeException ex) {
@@ -35,11 +39,14 @@ public class ApiConnectorProber {
         }
     }
 
-    private ApiConnectionTestResult probeHttp(String baseUrl, int timeoutMs) {
-        try (var client = HttpClient.newBuilder()
+    private ApiConnectionTestResult probeHttp(String baseUrl, int timeoutMs, SSLContext sslContext) {
+        var builder = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofMillis(timeoutMs))
-                .followRedirects(HttpClient.Redirect.NORMAL)
-                .build()) {
+                .followRedirects(HttpClient.Redirect.NORMAL);
+        if (sslContext != null) {
+            builder.sslContext(sslContext);
+        }
+        try (var client = builder.build()) {
             var request = HttpRequest.newBuilder(URI.create(baseUrl))
                     .timeout(Duration.ofMillis(timeoutMs))
                     .GET()

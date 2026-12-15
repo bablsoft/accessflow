@@ -5482,6 +5482,35 @@ The admin `POST /api-connectors/{id}/test` stays separate. It keeps its OAuth2 t
 never writes history or touches the streak — a manual success must not mask a real outage. The
 read side is `GET /api-connectors/{id}/health` (admin-only).
 
+### mTLS client certificates (#1017, epic #1016)
+
+An `MTLS` connector stores its PEM certificate chain (leaf first) in `mtls_client_cert_pem` and its
+private key encrypted in `mtls_client_key_encrypted` (V211). `client/PemMaterial` parses both on
+write — the chain through `CertificateFactory`, the key as PKCS#8 (RSA, then EC) or PKCS#1 RSA wrapped
+into PKCS#8 (the `RsaKeyLoader` DER shape, copied because `security.internal` is module-private) —
+and proves the key matches the leaf by signing and verifying a fixed challenge. SEC1
+`EC PRIVATE KEY` and encrypted PKCS#8 keys are refused with a reason; every refusal is
+`422 API_CONNECTOR_MTLS_INVALID`. The read view derives subject, SHA-256 fingerprint and `not_after`
+from the stored certificate at read time.
+
+`client/ApiConnectorSslContextProvider` is the **only** place a connector `SSLContext` is built. It
+returns `null` (the JDK default) unless the connector is `MTLS` or has `tls_verify = false`. Contexts
+are cached per JVM in a `ConcurrentHashMap` keyed by connector id and validated by a SHA-256 over the
+certificate PEM, the stored key value and `tls_verify`, so an edit is picked up on the next call on
+every replica with no invalidation bus; `accessflow.apigov.mtls-context-ttl` (default `PT15M`) bounds
+reuse while those stay unchanged. Connector update and delete also `evict` the entry. The key is
+decrypted only into an in-memory PKCS12 `KeyStore` under a random, zeroed-after-use password.
+`tls_verify = false` installs a trust-all `X509ExtendedTrustManager` — the extended type matters,
+because the JDK wraps a plain `X509TrustManager` in one that still verifies the hostname — and logs
+one `WARN` per build, never per call.
+
+The context rides on `ApiCallRequest.sslContext` into `ApiCallExecutor` (applied to the per-call
+`HttpClient`; the client is never cached) and into `ApiConnectorProber.probe` for the admin test and
+the scheduled health probe. An `MTLS` connector without usable material **fails closed**:
+`ApiExecutionService` throws `ApiExecutionException` (the request ends `FAILED`), and the test and
+health probe report failure. `ApiConnectorAuthApplier` adds no header for `MTLS`. Out of scope: the
+OAuth2 token endpoint (`apigovOAuth2RestClient`) and the gRPC TCP probe stay certificate-less.
+
 ## Request chaining & grouping (AF-501)
 
 The **`requestgroups/` module** (`com.bablsoft.accessflow.requestgroups`, migration **V106**) lets a

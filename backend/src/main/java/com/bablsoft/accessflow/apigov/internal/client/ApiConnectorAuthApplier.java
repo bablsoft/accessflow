@@ -1,8 +1,6 @@
 package com.bablsoft.accessflow.apigov.internal.client;
 
 import com.bablsoft.accessflow.apigov.api.ApiAuthMethod;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 import java.nio.charset.StandardCharsets;
@@ -15,13 +13,11 @@ import java.util.Map;
  * decrypted credential map, for the static header-based methods (API key, bearer, basic, custom
  * header). OAuth2 ({@code OAUTH2_CLIENT_CREDENTIALS}) is handled separately by
  * {@code ConnectorOAuth2TokenService} in the execution service, which sources/caches/refreshes the
- * token. mTLS (client-certificate) auth is not yet wired into execution and is treated as no auth
- * headers (documented limitation).
+ * token. mTLS (client-certificate) auth adds no headers: the certificate is presented at the TLS layer
+ * through the connector's {@code SSLContext} from {@link ApiConnectorSslContextProvider} (#1017).
  */
 @Component
 public class ApiConnectorAuthApplier {
-
-    private static final Logger log = LoggerFactory.getLogger(ApiConnectorAuthApplier.class);
 
     public Map<String, String> authHeaders(ApiAuthMethod method, Map<String, String> credentials,
                                            int timeoutMs) {
@@ -42,8 +38,7 @@ public class ApiConnectorAuthApplier {
             }
             case CUSTOM_HEADER -> headers.put(credentials.getOrDefault("header-name", "X-Auth"),
                     credentials.getOrDefault("header-value", ""));
-            case MTLS -> log.warn("mTLS execution auth is not yet wired; sending without client cert");
-            default -> { /* NONE + OAUTH2_CLIENT_CREDENTIALS handled elsewhere */ }
+            default -> { /* NONE, OAUTH2_CLIENT_CREDENTIALS and MTLS are handled elsewhere */ }
         }
         return headers;
     }

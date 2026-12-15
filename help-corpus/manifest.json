@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "corpusVersion": "29d0e438f2a1",
-  "generatedAt": "2026-12-15T07:08:39.683Z",
-  "sourceCommit": "360ce40036f7040c64576d32ccad3142174a7603",
-  "chunkCount": 628,
-  "sha256": "29d0e438f2a16fcecbd6462fcba1b3f1b6bb205a4f6e7e869dbd57055c46fc93",
+  "corpusVersion": "48e869f25364",
+  "generatedAt": "2026-12-15T08:06:29.406Z",
+  "sourceCommit": "16f4002b38af3ecab5e85ecbd9748f4fe568d793",
+  "chunkCount": 629,
+  "sha256": "48e869f253649a777a4b7327c77f7d049699c6f03e6ba369b3e669c48fdf2b8d",
   "quickReferenceSha256": "2006608499b52b5406bba8db3000bdeeb47e71681f35947748099318a1cd9139",
   "sources": [
     {
@@ -197,7 +197,7 @@
       "url": "https://accessflow.io/docs/configuration/connectors/",
       "section": "Reference",
       "chunks": 14,
-      "sha256": "30c2438fbd535b85f3f4e21ee1cb1744b625c5f40479010952362f87c64f5a3d"
+      "sha256": "4a3744e7a4327f1458c3dfe26bb254208e24bf2dd77b492d51d9a83d229952c0"
     },
     {
       "path": "website/docs/configuration/datasources/index.html",
@@ -245,7 +245,7 @@
       "url": "https://accessflow.io/docs/guides/api-governance/",
       "section": "Guides",
       "chunks": 9,
-      "sha256": "3b7df087158041b1d5591300c2c7b7650847ba1047a0d30c986572f8b41de01e"
+      "sha256": "ae7af0b5f629f514f067ec4939aa9330cb225a7d730133419e176e6cd21680ed"
     },
     {
       "path": "website/docs/guides/datasource/index.html",
@@ -420,8 +420,8 @@
       "title": "Deploying and configuring AccessFlow",
       "url": "https://github.com/bablsoft/accessflow/blob/main/docs/09-deployment.md",
       "section": "Deployment",
-      "chunks": 97,
-      "sha256": "0f5f1406c1537f1ff2222f3f377411e7e5a92437412dff0c3fea96413f6aa8a2"
+      "chunks": 98,
+      "sha256": "3351f04c7ade9407b216aabfc706b6ed162087fe986cb2f24ec0a7e5e3273516"
     },
     {
       "path": "frontend/src/components/common/Sidebar.tsx",

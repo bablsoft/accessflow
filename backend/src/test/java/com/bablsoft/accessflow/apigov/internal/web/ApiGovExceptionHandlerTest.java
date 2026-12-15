@@ -1,5 +1,6 @@
 package com.bablsoft.accessflow.apigov.internal.web;
 
+import com.bablsoft.accessflow.apigov.api.IllegalApiConnectorMtlsMaterialException;
 import com.bablsoft.accessflow.apigov.api.ApiConnectionTestException;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorLimitKind;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorNotFoundException;
@@ -58,6 +59,16 @@ class ApiGovExceptionHandlerTest {
                 .containsEntry("retryAfterSeconds", 20L)
                 .containsEntry("throttledUntil", "2026-11-09T10:00:20Z")
                 .containsEntry("queuedForRetry", true);
+    }
+
+    @Test
+    void illegalMtlsMaterialIs422WithReason() {
+        var pd = handler.handleIllegalMtlsMaterial(new IllegalApiConnectorMtlsMaterialException("key_mismatch"));
+        assertThat(pd.getStatus()).isEqualTo(HttpStatus.UNPROCESSABLE_CONTENT.value());
+        assertThat(pd.getDetail()).isEqualTo("error.api_connector_mtls_invalid");
+        assertThat(pd.getProperties())
+                .containsEntry("error", "API_CONNECTOR_MTLS_INVALID")
+                .containsEntry("reason", "key_mismatch");
     }
 
     @Test

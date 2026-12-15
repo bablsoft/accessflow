@@ -490,6 +490,9 @@ accessflow:
     oauth2-token-request-timeout: ${ACCESSFLOW_APIGOV_OAUTH2_TOKEN_REQUEST_TIMEOUT:PT10S}
     oauth2-token-fallback-ttl: ${ACCESSFLOW_APIGOV_OAUTH2_TOKEN_FALLBACK_TTL:PT60S}
     oauth2-token-failure-alert-threshold: ${ACCESSFLOW_APIGOV_OAUTH2_TOKEN_FAILURE_ALERT_THRESHOLD:3}
+    # mTLS client certificates on API connectors (#1017). The per-connector SSLContext is cached per
+    # JVM, revalidated against the stored material on every call and rebuilt at the latest after this TTL.
+    mtls-context-ttl: ${ACCESSFLOW_APIGOV_MTLS_CONTEXT_TTL:PT15M}
     # Scheduled connector health (#894). health-poll-interval is only the tick of
     # ApiConnectorHealthJob — each connector's own health_check_interval_minutes (NULL = not
     # monitored) decides when it is probed. health-failure-threshold consecutive failed probes flip a

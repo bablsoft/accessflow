@@ -13,6 +13,8 @@ import java.util.UUID;
  * {@code healthCheckIntervalMinutes} / {@code clearHealthCheck} follow the same shape (#894);
  * clearing also forgets the probe status and failure streak. The rate-limit and budget fields
  * (#971) are null to leave the stored value unchanged and {@code 0} to clear it (no clear flag).
+ * The mTLS pair ({@code mtlsClientCertPem} / {@code mtlsClientKey}, #1017) is null to leave the stored
+ * material unchanged, both blank to clear it, and otherwise must be supplied together.
  */
 public record UpdateApiConnectorCommand(
         String name,
@@ -48,5 +50,7 @@ public record UpdateApiConnectorCommand(
         Integer callsPerDay,
         Integer perUserSharePercent,
         Long costPerCallMicros,
-        Long monthlyBudgetMicros) {
+        Long monthlyBudgetMicros,
+        String mtlsClientCertPem,
+        String mtlsClientKey) {
 }

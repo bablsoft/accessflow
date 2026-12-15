@@ -96,7 +96,7 @@ class ApiConnectorLimitsRequestValidationTest {
                 Map.of(), null, 5000, true, ApiAuthMethod.NONE, null,
                 null, null, null, null, null, null, null, null, null, null,
                 null, true, null, false, false, true, 2048L, null,
-                callsPerMinute, callsPerDay, share, cost, budget);
+                callsPerMinute, callsPerDay, share, cost, budget, null, null);
     }
 
     private static UpdateApiConnectorRequest update(Integer callsPerMinute, Integer callsPerDay, Integer share,
@@ -104,6 +104,6 @@ class ApiConnectorLimitsRequestValidationTest {
         return new UpdateApiConnectorRequest(null,
                 null, null, null, null, null, null, null, null, null, null, null, null,
                 null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null,
-                callsPerMinute, callsPerDay, share, cost, budget);
+                callsPerMinute, callsPerDay, share, cost, budget, null, null);
     }
 }

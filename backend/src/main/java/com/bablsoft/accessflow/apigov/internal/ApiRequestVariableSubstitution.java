@@ -112,7 +112,7 @@ final class ApiRequestVariableSubstitution {
         return new ApiCallRequest(request.protocol(), request.baseUrl(), request.verb(),
                 substitute(request.path(), resolved), headers, queryParams, request.bodyType(), body,
                 request.contentType(), formFields, request.binaryFilename(), request.timeoutMs(),
-                request.maxResponseBytes(), request.operationId());
+                request.maxResponseBytes(), request.operationId(), request.sslContext());
     }
 
     /**

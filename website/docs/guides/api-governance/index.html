@@ -67,7 +67,7 @@
       "inLanguage": "en",
       "articleSection": "Guides",
       "datePublished": "2026-09-01",
-      "dateModified": "2026-12-11",
+      "dateModified": "2026-12-15",
       "url": "https://accessflow.io/docs/guides/api-governance/",
       "mainEntityOfPage": "https://accessflow.io/docs/guides/api-governance/",
       "image": "https://accessflow.io/og-image.png",
@@ -283,7 +283,7 @@
           </nav>
           <span class="eyebrow">Guides</span>
           <h1>Govern an outbound API call.</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-12-11">11 December 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-12-15">15 December 2026</time></p>
         </header>
 
 <section class="docs-section">
@@ -343,10 +343,15 @@
             secret, so it has to be supplied through the connector REST API. Choose OAuth 2.0 where
             your API offers it.
           </div>
-          <div class="docs-callout warn">
-            <strong>mTLS is selectable but not yet wired.</strong> Choosing it does not attach a
-            client certificate — the call goes out without one and a warning is logged. Do not rely
-            on it as an authentication method.
+          <div class="docs-callout info">
+            <strong>mTLS presents a client certificate.</strong> Supply the PEM certificate and its
+            private key through the connector REST API. The key must be unencrypted PKCS#8 or an RSA
+            key; convert an <code>EC PRIVATE KEY</code> with
+            <code>openssl pkcs8 -topk8 -nocrypt</code> first. AccessFlow checks that the two match,
+            keeps the key encrypted and returns only the certificate's subject, fingerprint and expiry
+            in the connector's API response; the settings screen does not show them yet. A
+            connector set to mTLS without a certificate refuses to call rather than calling
+            without one.
           </div>
           <p>
             <strong>Default headers</strong> are merged into every governed call, which is a tidy

@@ -1,5 +1,7 @@
 package com.bablsoft.accessflow.apigov.internal;
 
+import org.springframework.context.MessageSource;
+import com.bablsoft.accessflow.apigov.internal.client.ApiConnectorSslContextProvider;
 import com.bablsoft.accessflow.apigov.api.ApiAuthMethod;
 import com.bablsoft.accessflow.apigov.api.ApiExecutionException;
 import com.bablsoft.accessflow.apigov.api.ApiProtocol;
@@ -71,6 +73,8 @@ class ApiExecutionServiceTest {
     @Mock private ApiConnectorRateLimiter rateLimiter;
     @Mock private AuditLogService auditLogService;
     @Mock private com.bablsoft.accessflow.apigov.api.ApiConnectorUsageService usageService;
+    @Mock private ApiConnectorSslContextProvider sslContextProvider;
+    @Mock private MessageSource messageSource;
 
     private final Clock clock = Clock.fixed(Instant.parse("2026-11-09T10:00:00Z"), ZoneOffset.UTC);
 
@@ -87,7 +91,7 @@ class ApiExecutionServiceTest {
                 maskingResolutionService, stateService,
                 eventPublisher, JsonMapper.builder().build(), variableResolutionService,
                 new ApigovRequestProperties(5_242_880L, 8_000_000L, 65_536L, 8192, 500, 0, null),
-                rateLimiter, auditLogService, clock, usageService);
+                rateLimiter, auditLogService, clock, usageService, sslContextProvider, messageSource);
         lenient().when(rateLimiter.tryAcquire(any(), any())).thenReturn(ApiConnectorRateLimiter.ALLOWED);
         lenient().when(maskingResolutionService.resolveApplicable(any(), any(), any()))
                 .thenReturn(java.util.List.of());
@@ -194,6 +198,45 @@ class ApiExecutionServiceTest {
 
         assertThat(result.getErrorMessage()).isEqualTo("boom");
         verify(stateService).apply(entity, QueryStatus.FAILED);
+    }
+
+    @Test
+    void mtlsConnectorWithoutMaterialFailsClosed() {
+        var entity = approved();
+        var c = connector();
+        c.setAuthMethod(com.bablsoft.accessflow.apigov.api.ApiAuthMethod.MTLS);
+        when(stateService.require(requestId)).thenReturn(entity);
+        when(connectorRepository.findById(connectorId)).thenReturn(Optional.of(c));
+        lenient().when(authApplier.authHeaders(any(), any(), anyInt())).thenReturn(java.util.Map.of());
+        lenient().when(permissionResolver.resolve(connectorId, userId)).thenReturn(Optional.empty());
+        when(sslContextProvider.forConnector(c))
+                .thenThrow(new com.bablsoft.accessflow.apigov.internal.client.ApiConnectorTlsMaterialException("x"));
+        when(messageSource.getMessage(any(String.class), any(), any(java.util.Locale.class)))
+                .thenReturn("mtls missing");
+
+        var result = service.execute(requestId);
+
+        assertThat(result.getErrorMessage()).isEqualTo("mtls missing");
+        verify(stateService).apply(entity, QueryStatus.FAILED);
+        verify(executor, never()).execute(any(ApiCallRequest.class));
+    }
+
+    @Test
+    void executePassesConnectorSslContextToExecutor() throws Exception {
+        var entity = approved();
+        var c = connector();
+        var context = javax.net.ssl.SSLContext.getInstance("TLS");
+        when(stateService.require(requestId)).thenReturn(entity);
+        when(connectorRepository.findById(connectorId)).thenReturn(Optional.of(c));
+        when(authApplier.authHeaders(any(), any(), anyInt())).thenReturn(java.util.Map.of());
+        lenient().when(permissionResolver.resolve(connectorId, userId)).thenReturn(Optional.empty());
+        when(sslContextProvider.forConnector(c)).thenReturn(context);
+        var captor = org.mockito.ArgumentCaptor.forClass(ApiCallRequest.class);
+        when(executor.execute(captor.capture())).thenReturn(new ApiCallResult(200, 1, 2, false, "{}", null));
+
+        service.execute(requestId);
+
+        assertThat(captor.getValue().sslContext()).isSameAs(context);
     }
 
     @Test

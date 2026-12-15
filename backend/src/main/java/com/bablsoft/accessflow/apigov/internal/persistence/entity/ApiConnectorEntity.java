@@ -71,6 +71,13 @@ public class ApiConnectorEntity {
     @Column(name = "auth_credentials_encrypted", columnDefinition = "text")
     private String authCredentialsEncrypted;
 
+    @Column(name = "mtls_client_cert_pem", columnDefinition = "text")
+    private String mtlsClientCertPem;
+
+    @JsonIgnore
+    @Column(name = "mtls_client_key_encrypted", columnDefinition = "text")
+    private String mtlsClientKeyEncrypted;
+
     @Column(name = "oauth2_token_uri", columnDefinition = "text")
     private String oauth2TokenUri;
 

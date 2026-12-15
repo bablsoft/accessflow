@@ -1436,6 +1436,7 @@ Tuning for approval-outcome prediction: a per-organization logistic model retrai
 | `ACCESSFLOW_APIGOV_OAUTH2_TOKEN_REQUEST_TIMEOUT` | Optional | `PT10S` | ISO-8601 duration (#506). Connect/read timeout for the `apigovOAuth2RestClient` that posts to a connector's OAuth2 token endpoint. |
 | `ACCESSFLOW_APIGOV_OAUTH2_TOKEN_FALLBACK_TTL` | Optional | `PT60S` | ISO-8601 duration (#506). Cache TTL used when a token response omits `expires_in`. |
 | `ACCESSFLOW_APIGOV_OAUTH2_TOKEN_FAILURE_ALERT_THRESHOLD` | Optional | `3` | Consecutive token-fetch failures for a connector before an `API_CONNECTOR_OAUTH2_TOKEN_FAILED` admin alert fires (#506). |
+| `ACCESSFLOW_APIGOV_MTLS_CONTEXT_TTL` | Optional | `PT15M` | Longest an API connector's cached mTLS `SSLContext` (#1017) is reused before it is rebuilt from the stored certificate and key. The cache is per replica and revalidated against the stored certificate, key and `tls_verify` on every call, so an edit takes effect on the next call on every replica; the TTL bounds reuse while the stored values are unchanged. |
 | `ACCESSFLOW_APIGOV_HEALTH_POLL_INTERVAL` | Optional | `PT1M` | ISO-8601 duration. Tick of `ApiConnectorHealthJob` (#894), which probes API connectors that opted into scheduled health. The tick only checks which connectors are due — each connector's own `healthCheckIntervalMinutes` sets how often it is probed. The probe only checks reachability — any HTTP response, even a `5xx`, counts as up (a TCP connect for gRPC) — and never fetches an OAuth2 token. ShedLock-guarded. |
 | `ACCESSFLOW_APIGOV_HEALTH_FAILURE_THRESHOLD` | Optional | `3` | Consecutive failed scheduled probes before a connector is marked `UNHEALTHY` (#894). The flip is audited once (`API_CONNECTOR_UNHEALTHY`) and notifies org admins once as `API_CONNECTOR_UNHEALTHY` (#895; pages PagerDuty only on the opt-in `CONNECTOR_DOWN` trigger); later failing probes do not repeat it, and recovery is audited but not notified. |
 | `ACCESSFLOW_APIGOV_HEALTH_HISTORY_RETENTION` | Optional | `P7D` | ISO-8601 duration. How long scheduled-probe history rows (`api_connector_health_checks`) are kept; older rows are deleted at the end of each health tick (#894). |
@@ -1991,5 +1992,16 @@ single `version` input as build-arg, version-bump target, and tag name.
 2. Flyway runs automatically on startup and applies any new migration scripts.
 3. For Kubernetes: `helm upgrade accessflow accessflow/accessflow --values my-values.yaml`
 4. Rolling update strategy ensures zero downtime (multiple replicas + PDB).
+
+### Upgrade notes
+
+- **API connector TLS (#1017).** Two stored connector settings that used to be ignored now take
+  effect. Before upgrading, review your API connectors:
+  - A connector with `tls_verify = false` stops verifying the upstream server certificate and
+    hostname. Set it back to `true` unless you mean that.
+  - A connector with `auth_method = MTLS` used to call without a client certificate. It now refuses
+    to call until a certificate and key are supplied (`mtls_client_cert_pem` / `mtls_client_key` on
+    `PUT /api/v1/api-connectors/{id}`). Until then its requests end `FAILED` and a monitored connector
+    turns `UNHEALTHY`.
 
 > **Never** run `spring.jpa.hibernate.ddl-auto=create-drop` in production. Flyway is the sole schema manager.

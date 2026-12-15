@@ -125,6 +125,7 @@ class ApiConnectorController {
             + "secrets are write-only and never returned)")
     @ApiResponse(responseCode = "201", description = "Connector created")
     @ApiResponse(responseCode = "409", description = "A connector with this name already exists")
+    @ApiResponse(responseCode = "422", description = "Invalid mTLS client certificate or key (API_CONNECTOR_MTLS_INVALID)")
     ApiConnectorResponse create(@Valid @RequestBody CreateApiConnectorRequest body,
                                 Authentication authentication, RequestAuditContext auditContext) {
         var caller = claims(authentication);
@@ -143,6 +144,7 @@ class ApiConnectorController {
     @ApiResponse(responseCode = "200", description = "Connector updated")
     @ApiResponse(responseCode = "404", description = "Connector not found")
     @ApiResponse(responseCode = "409", description = "A connector with this name already exists")
+    @ApiResponse(responseCode = "422", description = "Invalid mTLS client certificate or key (API_CONNECTOR_MTLS_INVALID)")
     ApiConnectorResponse update(@PathVariable UUID id, @Valid @RequestBody UpdateApiConnectorRequest body,
                                 Authentication authentication, RequestAuditContext auditContext) {
         var caller = claims(authentication);
