@@ -9,7 +9,7 @@ import com.bablsoft.accessflow.attestation.api.AttestationReviewService.ItemDeci
 import com.bablsoft.accessflow.attestation.internal.persistence.entity.AttestationItemEntity;
 import com.bablsoft.accessflow.attestation.internal.persistence.repo.AttestationItemRepository;
 import com.bablsoft.accessflow.core.api.DatasourceAdminService;
-import com.bablsoft.accessflow.core.api.DatasourcePermissionNotFoundException;
+import com.bablsoft.accessflow.core.api.DatasourceUserPermissionLookupService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -25,6 +25,7 @@ class DefaultAttestationItemStateService implements AttestationItemStateService 
 
     private final AttestationItemRepository itemRepository;
     private final DatasourceAdminService datasourceAdminService;
+    private final DatasourceUserPermissionLookupService datasourceUserPermissionLookupService;
     private final ApiConnectorAdminService apiConnectorAdminService;
     private final ApiConnectorPermissionLookupService apiConnectorPermissionLookupService;
 
@@ -58,15 +59,29 @@ class DefaultAttestationItemStateService implements AttestationItemStateService 
             revokeConnectorPermission(item);
             return;
         }
-        try {
-            datasourceAdminService.revokePermission(item.getDatasourceId(),
-                    item.getOrganizationId(), item.getPermissionId());
-        } catch (DatasourcePermissionNotFoundException ex) {
-            // The grant was already revoked out-of-band (admin, JIT expiry, a prior partial run).
-            // The intent — that access no longer exists — is met; record the REVOKED decision anyway.
+        revokeDatasourcePermission(item);
+    }
+
+    /**
+     * Checks for the attested grant before revoking it, rather than catching core's not-found
+     * exception: {@code revokePermission} is transactional and joins this transaction, so an
+     * exception thrown inside it marks the whole transaction rollback-only even when caught here —
+     * the decision (and, in {@code closeCampaign}, every other auto-default) would then fail to
+     * commit. A grant revoked out-of-band, replaced by a new row, or gone with its deleted
+     * datasource means the attested access no longer exists, so the REVOKED decision stands.
+     */
+    private void revokeDatasourcePermission(AttestationItemEntity item) {
+        boolean live = datasourceUserPermissionLookupService
+                .findDirectFor(item.getSubjectUserId(), item.getDatasourceId())
+                .filter(p -> p.id().equals(item.getPermissionId()))
+                .isPresent();
+        if (!live) {
             log.warn("Permission {} for attestation item {} already absent during revoke",
                     item.getPermissionId(), item.getId());
+            return;
         }
+        datasourceAdminService.revokePermission(item.getDatasourceId(), item.getOrganizationId(),
+                item.getPermissionId());
     }
 
     /**
