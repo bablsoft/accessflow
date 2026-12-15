@@ -32,6 +32,8 @@ build/
 # Secrets / keys
 *.pem
 *.key
+# Test-only self-signed mTLS client key used by the e2e suite (#1020) — committed on purpose.
+!e2e/fixtures/mtls/client.key
 .env
 .env.local
 frontend/.claude/

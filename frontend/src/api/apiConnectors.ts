@@ -17,6 +17,8 @@ import type {
   CreateApiConnectorInput,
   GrantApiConnectorGroupPermissionInput,
   GrantApiConnectorPermissionInput,
+  RotateApiConnectorCredentialsInput,
+  SecretProvidersResponse,
   UpdateApiConnectorInput,
   UpdateApiConnectorGroupPermissionInput,
   UpdateApiConnectorPermissionInput,
@@ -35,6 +37,7 @@ export const apiConnectorKeys = {
   lists: () => ['api-connectors', 'list'] as const,
   list: (filters: ApiConnectorListFilters) => ['api-connectors', 'list', filters] as const,
   details: () => ['api-connectors', 'detail'] as const,
+  secretProviders: () => ['api-connectors', 'secret-providers'] as const,
   detail: (id: string) => ['api-connectors', 'detail', id] as const,
   schemas: (id: string) => ['api-connectors', 'detail', id, 'schemas'] as const,
   operations: (id: string) => ['api-connectors', 'detail', id, 'operations'] as const,
@@ -76,6 +79,19 @@ export async function updateApiConnector(
   input: UpdateApiConnectorInput,
 ): Promise<ApiConnector> {
   const { data } = await apiClient.put<ApiConnector>(`${BASE}/${id}`, input);
+  return data;
+}
+
+export async function getApiConnectorSecretProviders(): Promise<SecretProvidersResponse> {
+  const { data } = await apiClient.get<SecretProvidersResponse>(`${BASE}/secret-providers`);
+  return data;
+}
+
+export async function rotateApiConnectorCredentials(
+  id: string,
+  input: RotateApiConnectorCredentialsInput,
+): Promise<ApiConnector> {
+  const { data } = await apiClient.post<ApiConnector>(`${BASE}/${id}/rotate-credentials`, input);
   return data;
 }
 

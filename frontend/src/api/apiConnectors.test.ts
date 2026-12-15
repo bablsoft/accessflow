@@ -116,6 +116,21 @@ describe('api/apiConnectors', () => {
     expect(r.success).toBe(true);
   });
 
+  it('lists the secret providers and rotates credentials', async () => {
+    get.mockResolvedValue({ data: { providers: ['vault'] } });
+    const providers = await api.getApiConnectorSecretProviders();
+    expect(get).toHaveBeenCalledWith('/api/v1/api-connectors/secret-providers');
+    expect(providers.providers).toEqual(['vault']);
+
+    post.mockResolvedValue({ data: { id: 'c-1' } });
+    const rotated = await api.rotateApiConnectorCredentials('c-1', { credentials: { token: 't' } });
+    expect(post).toHaveBeenCalledWith('/api/v1/api-connectors/c-1/rotate-credentials', {
+      credentials: { token: 't' },
+    });
+    expect(rotated.id).toBe('c-1');
+    expect(apiConnectorKeys.secretProviders()).toEqual(['api-connectors', 'secret-providers']);
+  });
+
   it('lists and uploads and deletes schemas', async () => {
     get.mockResolvedValue({ data: [] });
     await api.listApiSchemas('c-1');

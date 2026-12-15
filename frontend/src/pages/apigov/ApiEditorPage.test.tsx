@@ -68,6 +68,8 @@ const baseConnector: ApiConnector = {
   max_response_bytes: 10485760,
   active: true,
   schema_present: false,
+  mtls_configured: false,
+  credentials_stale: false,
   created_at: '2026-05-01T00:00:00Z',
 };
 

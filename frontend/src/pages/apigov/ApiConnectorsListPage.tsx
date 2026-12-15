@@ -25,6 +25,9 @@ import {
   enumOptions,
 } from '@/utils/enumLabels';
 import { Oauth2ConnectorFields } from '@/components/apigov/Oauth2ConnectorFields';
+import { ConnectorCredentialFields } from '@/components/apigov/ConnectorCredentialFields';
+import { CredentialsStaleTag } from '@/components/apigov/CredentialsStaleTag';
+import { buildCredentialsPayload, buildMtlsPayload } from '@/utils/connectorCredentials';
 import { KeyValueEditor } from '@/components/apigov/KeyValueEditor';
 import { ApiConnectorLimitsBadge } from '@/components/apigov/ApiConnectorLimitsBadge';
 import { pairsToRecord, type KeyValuePair } from '@/utils/apiRequestComposition';
@@ -118,7 +121,12 @@ export default function ApiConnectorsListPage() {
     {
       title: t('apiGov.connectors.authMethod'),
       dataIndex: 'auth_method',
-      render: (a: ApiAuthMethod) => apiAuthMethodLabel(t, a),
+      render: (a: ApiAuthMethod, row: ApiConnector) => (
+        <span className="u-flex u-gap-2 u-items-center">
+          {apiAuthMethodLabel(t, a)}
+          <CredentialsStaleTag connector={row} />
+        </span>
+      ),
     },
     {
       title: t('apiGov.connectors.schema'),
@@ -231,9 +239,17 @@ export default function ApiConnectorsListPage() {
             ai_config_id: null,
             review_plan_id: null,
           }}
-          onFinish={(values) =>
-            createMutation.mutate({ ...values, default_headers: pairsToRecord(headers) })
-          }
+          onFinish={(values) => {
+            const { credentials, mtls_client_cert_pem, mtls_client_key, ...rest } = values;
+            createMutation.mutate({
+              ...rest,
+              default_headers: pairsToRecord(headers),
+              credentials: buildCredentialsPayload(values.auth_method, credentials),
+              ...(values.auth_method === 'MTLS'
+                ? buildMtlsPayload(mtls_client_cert_pem, mtls_client_key)
+                : {}),
+            });
+          }}
         >
           <Form.Item
             name="name"
@@ -268,6 +284,7 @@ export default function ApiConnectorsListPage() {
           {authMethod === 'OAUTH2_CLIENT_CREDENTIALS' && (
             <Oauth2ConnectorFields grantType={grantType} />
           )}
+          <ConnectorCredentialFields authMethod={authMethod} />
           <Form.Item label={t('apiGov.settings.defaultHeaders')} extra={t('apiGov.settings.defaultHeadersHint')}>
             <KeyValueEditor pairs={headers} onChange={setHeaders} />
           </Form.Item>

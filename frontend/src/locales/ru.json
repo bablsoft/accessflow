@@ -3158,7 +3158,8 @@
       "API_CONNECTOR_DRIFT_one": "{{count}} расхождение схемы в API-коннекторе {{connector}}",
       "API_CONNECTOR_DRIFT_other": "Расхождений схемы в API-коннекторе {{connector}}: {{count}}",
       "API_CONNECTOR_UNHEALTHY": "API-коннектор {{connector}} неисправен",
-      "API_CONNECTOR_BUDGET_EXCEEDED": "API-коннектор {{connector}} достиг месячного бюджета ({{detail}})"
+      "API_CONNECTOR_BUDGET_EXCEEDED": "API-коннектор {{connector}} достиг месячного бюджета ({{detail}})",
+      "API_CONNECTOR_SECRET_STALE": "Учётные данные API-коннектора {{connector}} пора обновить (последняя ротация: {{date}})"
     }
   },
   "profile": {
@@ -4933,7 +4934,44 @@
       "reviewPlanLoading": "Загрузка планов…",
       "reviewPlanHint": "Без плана запросам, направленным на проверку, требуется одно одобрение",
       "health": "Состояние",
-      "limits": "Лимиты"
+      "limits": "Лимиты",
+      "credentialFields": {
+        "sectionTitle": "Учётные данные",
+        "headerName": "Имя заголовка",
+        "headerNameDefault": "По умолчанию: {{value}}",
+        "apiKey": "API-ключ",
+        "token": "Bearer-токен",
+        "username": "Имя пользователя",
+        "password": "Пароль",
+        "headerValue": "Значение заголовка",
+        "required": "Введите значение.",
+        "secretRequired": "Введите и секрет — он сохраняется вместе с именем заголовка или пользователя.",
+        "mtlsSummary": "Клиентский сертификат",
+        "mtlsSubject": "Субъект",
+        "mtlsFingerprint": "Отпечаток SHA-256",
+        "mtlsNotAfter": "Истекает",
+        "mtlsExpired": "Истёк",
+        "mtlsExpiringSoon": "Скоро истекает",
+        "mtlsCert": "Клиентский сертификат (PEM)",
+        "mtlsKey": "Закрытый ключ (PEM)",
+        "mtlsKeyHint": "Незашифрованный ключ PKCS#8 или RSA либо ссылка на секрет. Укажите сертификат и ключ вместе.",
+        "mtlsPairRequired": "Укажите и сертификат, и ключ — или ни то, ни другое.",
+        "mtlsCertInvalid": "Вставьте сертификат PEM (начинается с -----BEGIN).",
+        "mtlsKeyInvalid": "Вставьте закрытый ключ PEM или ссылку на секрет.",
+        "lastRotated": "Последняя ротация: {{date}}",
+        "neverRotated": "никогда",
+        "rotate": "Ротировать учётные данные",
+        "rotateTitle": "Ротация учётных данных",
+        "rotateIntro": "Новые значения сразу заменят сохранённые секреты и сбросят их возраст.",
+        "rotateSubmit": "Ротировать",
+        "rotateEmpty": "Введите хотя бы один новый секрет.",
+        "rotated": "Учётные данные обновлены",
+        "stale": "Устарели",
+        "staleTooltip": "Последняя ротация учётных данных: {{date}} (дней назад: {{days}}). Обновите их на странице настроек коннектора.",
+        "staleTooltipUnknown": "Эти учётные данные старше заданного максимального срока.",
+        "plainRequired": "Введите и это поле: учётные данные заменяются целиком.",
+        "mtlsCertPlaceholder": "-----BEGIN CERTIFICATE-----"
+      }
     },
     "settings": {
       "title": "Connector settings",

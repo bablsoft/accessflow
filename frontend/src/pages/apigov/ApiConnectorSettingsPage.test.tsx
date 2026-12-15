@@ -15,6 +15,7 @@ const uploadApiSchema = vi.fn();
 const previewApiSchemaFilter = vi.fn();
 const updateApiSchemaFilter = vi.fn();
 const updateApiSchemaRefreshPolicy = vi.fn();
+const rotateApiConnectorCredentials = vi.fn();
 
 vi.mock('@/api/apiConnectors', () => ({
   getApiConnector: (...args: unknown[]) => getApiConnector(...args),
@@ -26,6 +27,7 @@ vi.mock('@/api/apiConnectors', () => ({
   updateApiSchemaFilter: (...args: unknown[]) => updateApiSchemaFilter(...args),
   updateApiSchemaRefreshPolicy: (...args: unknown[]) => updateApiSchemaRefreshPolicy(...args),
   deleteApiSchema: vi.fn(),
+  rotateApiConnectorCredentials: (...args: unknown[]) => rotateApiConnectorCredentials(...args),
   apiConnectorKeys: {
     health: (id: string) => ['api-connectors', 'detail', id, 'health'] as const,
     all: ['api-connectors'] as const,
@@ -87,6 +89,10 @@ vi.mock('@/components/apigov/ApiConnectorSimulateTab', () => ({
   ),
 }));
 
+vi.mock('@/hooks/useApiConnectorSecretProviders', () => ({
+  useApiConnectorSecretProviders: () => [],
+}));
+
 const ApiConnectorSettingsPage = (await import('./ApiConnectorSettingsPage')).default;
 
 const baseConnector: ApiConnector = {
@@ -119,6 +125,8 @@ const baseConnector: ApiConnector = {
   max_response_bytes: 10485760,
   active: true,
   schema_present: false,
+  mtls_configured: false,
+  credentials_stale: false,
   created_at: '2026-05-01T00:00:00Z',
 };
 
@@ -692,3 +700,136 @@ describe('ApiConnectorSettingsPage — drift tab and health (#896)', () => {
   }, 30_000);
 });
 
+
+describe('ApiConnectorSettingsPage — credentials (#1020)', () => {
+  const apiKeyConnector: ApiConnector = {
+    ...baseConnector,
+    auth_method: 'API_KEY',
+    has_credentials: true,
+    credentials_rotated_at: '2026-03-01T10:00:00Z',
+  };
+
+  beforeEach(() => {
+    getApiConnector.mockReset();
+    updateApiConnector.mockReset();
+    rotateApiConnectorCredentials.mockReset();
+    listReviewPlans.mockReset();
+    listReviewPlans.mockResolvedValue([]);
+    listApiSchemas.mockReset();
+    listApiSchemas.mockResolvedValue([]);
+  });
+
+  it('shows the stored credential as configured and omits blank secrets on save', async () => {
+    getApiConnector.mockResolvedValue(apiKeyConnector);
+    updateApiConnector.mockResolvedValue(apiKeyConnector);
+    render(wrap(<ApiConnectorSettingsPage />));
+
+    expect(await screen.findByLabelText('API key')).toBeInTheDocument();
+    expect(screen.getByText('Configured')).toBeInTheDocument();
+    expect(screen.getByTestId('credentials-rotated-at')).toHaveTextContent(/^Last rotated: /);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(updateApiConnector).toHaveBeenCalled());
+    const payload = updateApiConnector.mock.calls[0]?.[1] as Record<string, unknown>;
+    expect(payload.credentials).toBeUndefined();
+    expect(payload).not.toHaveProperty('mtls_client_key');
+  });
+
+  it('sends the whole credential map when a new key is typed', async () => {
+    getApiConnector.mockResolvedValue(apiKeyConnector);
+    updateApiConnector.mockResolvedValue(apiKeyConnector);
+    render(wrap(<ApiConnectorSettingsPage />));
+
+    fireEvent.change(await screen.findByLabelText('Header name'), { target: { value: 'X-Key' } });
+    fireEvent.change(screen.getByLabelText('API key'), { target: { value: 'k2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() =>
+      expect(updateApiConnector).toHaveBeenCalledWith(
+        'conn-1',
+        expect.objectContaining({ credentials: { 'header-name': 'X-Key', 'api-key': 'k2' } }),
+      ),
+    );
+  });
+
+  it('does not claim a stored secret after switching the auth method', async () => {
+    getApiConnector.mockResolvedValue({ ...apiKeyConnector, auth_method: 'BEARER_TOKEN' });
+    render(wrap(<ApiConnectorSettingsPage />));
+    await screen.findByLabelText('Bearer token');
+    expect(screen.getByText('Configured')).toBeInTheDocument();
+    fireEvent.mouseDown(screen.getByLabelText('Auth method'));
+    fireEvent.click(await screen.findByTitle('Basic'));
+    await screen.findByLabelText('Password');
+    expect(screen.queryByText('Configured')).not.toBeInTheDocument();
+    expect(screen.queryByText('Leave blank to keep the stored value')).not.toBeInTheDocument();
+  });
+
+  it('shows the stale tag in the header for stale credentials', async () => {
+    getApiConnector.mockResolvedValue({ ...apiKeyConnector, credentials_stale: true });
+    render(wrap(<ApiConnectorSettingsPage />));
+    await screen.findByLabelText('API key');
+    expect(screen.getAllByText('Stale')).toHaveLength(2);
+  });
+
+  it('shows the mTLS certificate summary and sends a new pair', async () => {
+    const mtls: ApiConnector = {
+      ...baseConnector,
+      auth_method: 'MTLS',
+      mtls_configured: true,
+      mtls_cert_subject: 'CN=accessflow-e2e',
+      mtls_cert_fingerprint_sha256: '01:02',
+      mtls_cert_not_after: '2099-01-01T00:00:00Z',
+    };
+    getApiConnector.mockResolvedValue(mtls);
+    updateApiConnector.mockResolvedValue(mtls);
+    render(wrap(<ApiConnectorSettingsPage />));
+
+    expect(await screen.findByText('CN=accessflow-e2e')).toBeInTheDocument();
+    const cert = '-----BEGIN CERTIFICATE-----\nA\n-----END CERTIFICATE-----';
+    const key = '-----BEGIN PRIVATE KEY-----\nB\n-----END PRIVATE KEY-----';
+    fireEvent.change(screen.getByLabelText('Client certificate (PEM)'), { target: { value: cert } });
+    fireEvent.change(screen.getByLabelText('Private key (PEM)'), { target: { value: key } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() =>
+      expect(updateApiConnector).toHaveBeenCalledWith(
+        'conn-1',
+        expect.objectContaining({ mtls_client_cert_pem: cert, mtls_client_key: key }),
+      ),
+    );
+  });
+
+  it('rotates the credentials and refetches the connector', async () => {
+    getApiConnector.mockResolvedValue({ ...apiKeyConnector, auth_method: 'BEARER_TOKEN' });
+    rotateApiConnectorCredentials.mockResolvedValue(apiKeyConnector);
+    render(wrap(<ApiConnectorSettingsPage />));
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Rotate credentials' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText('Bearer token'), { target: { value: 'new' } });
+    const callsBefore = getApiConnector.mock.calls.length;
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Rotate' }));
+
+    await waitFor(() =>
+      expect(rotateApiConnectorCredentials).toHaveBeenCalledWith('conn-1', {
+        credentials: { token: 'new' },
+      }),
+    );
+    await waitFor(() => expect(getApiConnector.mock.calls.length).toBeGreaterThan(callsBefore));
+  });
+
+  it('hides the rotate action for a connector without auth', async () => {
+    getApiConnector.mockResolvedValue(baseConnector);
+    render(wrap(<ApiConnectorSettingsPage />));
+    await screen.findByLabelText('Auth method');
+    expect(screen.queryByRole('button', { name: 'Rotate credentials' })).not.toBeInTheDocument();
+  });
+
+  it('says never when the credentials were never rotated', async () => {
+    getApiConnector.mockResolvedValue({ ...apiKeyConnector, credentials_rotated_at: null });
+    render(wrap(<ApiConnectorSettingsPage />));
+    expect(await screen.findByTestId('credentials-rotated-at')).toHaveTextContent(
+      'Last rotated: never',
+    );
+  });
+});

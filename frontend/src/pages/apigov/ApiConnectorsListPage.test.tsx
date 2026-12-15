@@ -37,6 +37,10 @@ vi.mock('@/api/reviewPlans', () => ({
   reviewPlanKeys: { all: ['reviewPlans'] as const, lists: () => ['reviewPlans', 'list'] as const },
 }));
 
+vi.mock('@/hooks/useApiConnectorSecretProviders', () => ({
+  useApiConnectorSecretProviders: () => [],
+}));
+
 const ApiConnectorsListPage = (await import('./ApiConnectorsListPage')).default;
 
 function wrap(node: ReactNode) {
@@ -176,5 +180,118 @@ describe('ApiConnectorsListPage — health column (#896)', () => {
     expect(screen.getByText('No rate limit')).toBeInTheDocument();
     expect(screen.getAllByTestId('connector-limits-badge')).toHaveLength(2);
     expect(screen.getByRole('columnheader', { name: 'Limits' })).toBeInTheDocument();
+  });
+});
+
+describe('ApiConnectorsListPage — credentials (#1020)', () => {
+  beforeEach(() => {
+    listApiConnectors.mockReset();
+    createApiConnector.mockReset();
+    listReviewPlans.mockReset();
+    listReviewPlans.mockResolvedValue([]);
+  });
+
+  function page(content: unknown[]) {
+    return { content, page: 0, size: 100, total_elements: content.length, total_pages: 1 };
+  }
+
+  async function openCreate(method: string) {
+    render(wrap(<ApiConnectorsListPage />));
+    fireEvent.click(screen.getByRole('button', { name: /New connector/i }));
+    fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Petstore' } });
+    fireEvent.change(screen.getByLabelText('Base URL'), {
+      target: { value: 'https://petstore.example.com' },
+    });
+    fireEvent.click(screen.getByRole('switch', { name: 'AI analysis' }));
+    fireEvent.mouseDown(screen.getByLabelText('Auth method'));
+    fireEvent.click(await screen.findByTitle(method));
+  }
+
+  it('creates an API key connector with its credential map', async () => {
+    listApiConnectors.mockResolvedValue(page([]));
+    createApiConnector.mockResolvedValue({ id: 'conn-1' });
+    await openCreate('API Key');
+
+    fireEvent.change(await screen.findByLabelText('Header name'), { target: { value: 'X-Key' } });
+    fireEvent.change(screen.getByLabelText('API key'), { target: { value: 'secret-1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() =>
+      expect(createApiConnector).toHaveBeenCalledWith(
+        expect.objectContaining({
+          auth_method: 'API_KEY',
+          credentials: { 'header-name': 'X-Key', 'api-key': 'secret-1' },
+        }),
+        expect.anything(),
+      ),
+    );
+    const payload = createApiConnector.mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(payload).not.toHaveProperty('mtls_client_cert_pem');
+  });
+
+  it('refuses a secret reference when no secret store is enabled', async () => {
+    listApiConnectors.mockResolvedValue(page([]));
+    await openCreate('Bearer Token');
+
+    fireEvent.change(await screen.findByLabelText('Bearer token', { selector: 'input' }), {
+      target: { value: 'vault:secret/app#token' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(
+      await screen.findByText('The vault secret store is not enabled in this deployment.'),
+    ).toBeInTheDocument();
+    expect(createApiConnector).not.toHaveBeenCalled();
+  });
+
+  it('creates an mTLS connector with the certificate and key', async () => {
+    listApiConnectors.mockResolvedValue(page([]));
+    createApiConnector.mockResolvedValue({ id: 'conn-1' });
+    await openCreate('mTLS');
+
+    const cert = '-----BEGIN CERTIFICATE-----\nA\n-----END CERTIFICATE-----';
+    const key = '-----BEGIN PRIVATE KEY-----\nB\n-----END PRIVATE KEY-----';
+    fireEvent.change(await screen.findByLabelText('Client certificate (PEM)'), {
+      target: { value: cert },
+    });
+    fireEvent.change(screen.getByLabelText('Private key (PEM)'), { target: { value: key } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() =>
+      expect(createApiConnector).toHaveBeenCalledWith(
+        expect.objectContaining({
+          auth_method: 'MTLS',
+          mtls_client_cert_pem: cert,
+          mtls_client_key: key,
+        }),
+        expect.anything(),
+      ),
+    );
+  });
+
+  it('flags stale credentials in the auth column only for stale rows', async () => {
+    const base = {
+      protocol: 'REST',
+      base_url: 'https://x.example.com',
+      auth_method: 'API_KEY',
+      schema_present: false,
+      active: true,
+      created_at: '2026-05-01T00:00:00Z',
+    };
+    listApiConnectors.mockResolvedValue(
+      page([
+        {
+          ...base,
+          id: 'a',
+          name: 'Old',
+          credentials_stale: true,
+          credentials_rotated_at: '2026-01-01T00:00:00Z',
+        },
+        { ...base, id: 'b', name: 'Fresh', credentials_stale: false },
+      ]),
+    );
+    render(wrap(<ApiConnectorsListPage />));
+    await screen.findByText('Fresh');
+    expect(screen.getAllByText('Stale')).toHaveLength(1);
   });
 });

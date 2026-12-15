@@ -3158,7 +3158,8 @@
       "API_CONNECTOR_DRIFT_one": "{{count}} Schema-Abweichung beim API-Konnektor {{connector}}",
       "API_CONNECTOR_DRIFT_other": "{{count}} Schema-Abweichungen beim API-Konnektor {{connector}}",
       "API_CONNECTOR_UNHEALTHY": "API-Konnektor {{connector}} ist fehlerhaft",
-      "API_CONNECTOR_BUDGET_EXCEEDED": "API-Konnektor {{connector}} hat sein Monatsbudget erreicht ({{detail}})"
+      "API_CONNECTOR_BUDGET_EXCEEDED": "API-Konnektor {{connector}} hat sein Monatsbudget erreicht ({{detail}})",
+      "API_CONNECTOR_SECRET_STALE": "Die Anmeldedaten des API-Konnektors {{connector}} müssen rotiert werden (zuletzt rotiert am {{date}})"
     }
   },
   "profile": {
@@ -4933,7 +4934,44 @@
       "reviewPlanLoading": "Pläne werden geladen…",
       "reviewPlanHint": "Ohne Plan benötigen zur Prüfung geleitete Anfragen eine einzige Genehmigung",
       "health": "Zustand",
-      "limits": "Limits"
+      "limits": "Limits",
+      "credentialFields": {
+        "sectionTitle": "Anmeldedaten",
+        "headerName": "Header-Name",
+        "headerNameDefault": "Standard: {{value}}",
+        "apiKey": "API-Schlüssel",
+        "token": "Bearer-Token",
+        "username": "Benutzername",
+        "password": "Passwort",
+        "headerValue": "Header-Wert",
+        "required": "Geben Sie einen Wert ein.",
+        "secretRequired": "Geben Sie auch das Geheimnis ein – es wird zusammen mit dem Header-Namen bzw. Benutzernamen gespeichert.",
+        "mtlsSummary": "Client-Zertifikat",
+        "mtlsSubject": "Antragsteller",
+        "mtlsFingerprint": "SHA-256-Fingerabdruck",
+        "mtlsNotAfter": "Läuft ab",
+        "mtlsExpired": "Abgelaufen",
+        "mtlsExpiringSoon": "Läuft bald ab",
+        "mtlsCert": "Client-Zertifikat (PEM)",
+        "mtlsKey": "Privater Schlüssel (PEM)",
+        "mtlsKeyHint": "Ein unverschlüsselter PKCS#8- oder RSA-Schlüssel oder eine Geheimnisreferenz. Zertifikat und Schlüssel gemeinsam angeben.",
+        "mtlsPairRequired": "Geben Sie Zertifikat und Schlüssel gemeinsam an oder keines von beiden.",
+        "mtlsCertInvalid": "Fügen Sie ein PEM-Zertifikat ein (beginnt mit -----BEGIN).",
+        "mtlsKeyInvalid": "Fügen Sie einen privaten PEM-Schlüssel oder eine Geheimnisreferenz ein.",
+        "lastRotated": "Zuletzt rotiert: {{date}}",
+        "neverRotated": "nie",
+        "rotate": "Anmeldedaten rotieren",
+        "rotateTitle": "Anmeldedaten rotieren",
+        "rotateIntro": "Die neuen Werte ersetzen die gespeicherten Geheimnisse sofort und setzen das Alter der Anmeldedaten zurück.",
+        "rotateSubmit": "Rotieren",
+        "rotateEmpty": "Geben Sie mindestens ein neues Geheimnis ein.",
+        "rotated": "Anmeldedaten rotiert",
+        "stale": "Veraltet",
+        "staleTooltip": "Anmeldedaten zuletzt rotiert am {{date}} (vor {{days}} Tagen). Rotieren Sie sie auf der Einstellungsseite des Konnektors.",
+        "staleTooltipUnknown": "Diese Anmeldedaten sind älter als das konfigurierte Höchstalter.",
+        "plainRequired": "Geben Sie dies ebenfalls erneut ein: Die Anmeldedaten werden als Ganzes ersetzt.",
+        "mtlsCertPlaceholder": "-----BEGIN CERTIFICATE-----"
+      }
     },
     "settings": {
       "title": "Connector settings",
