@@ -6,13 +6,15 @@ import com.bablsoft.accessflow.attestation.api.AttestationItemNotFoundException;
 import com.bablsoft.accessflow.attestation.internal.persistence.entity.AttestationItemEntity;
 import com.bablsoft.accessflow.attestation.internal.persistence.repo.AttestationItemRepository;
 import com.bablsoft.accessflow.core.api.DatasourceAdminService;
-import com.bablsoft.accessflow.core.api.DatasourcePermissionNotFoundException;
+import com.bablsoft.accessflow.core.api.DatasourceUserPermissionLookupService;
+import com.bablsoft.accessflow.core.api.DatasourceUserPermissionView;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -28,6 +30,7 @@ class DefaultAttestationItemStateServiceTest {
 
     @Mock AttestationItemRepository itemRepository;
     @Mock DatasourceAdminService datasourceAdminService;
+    @Mock DatasourceUserPermissionLookupService datasourceUserPermissionLookupService;
     @InjectMocks DefaultAttestationItemStateService service;
 
     private final UUID itemId = UUID.randomUUID();
@@ -35,6 +38,7 @@ class DefaultAttestationItemStateServiceTest {
     private final UUID orgId = UUID.randomUUID();
     private final UUID permissionId = UUID.randomUUID();
     private final UUID reviewerId = UUID.randomUUID();
+    private final UUID subjectId = UUID.randomUUID();
 
     private AttestationItemEntity pendingItem() {
         var item = new AttestationItemEntity();
@@ -42,8 +46,15 @@ class DefaultAttestationItemStateServiceTest {
         item.setOrganizationId(orgId);
         item.setDatasourceId(datasourceId);
         item.setPermissionId(permissionId);
+        item.setSubjectUserId(subjectId);
         item.setDecision(AttestationItemDecision.PENDING);
         return item;
+    }
+
+    private DatasourceUserPermissionView directGrant(UUID id) {
+        return new DatasourceUserPermissionView(id, subjectId, datasourceId, true, false, false,
+                false, List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
+                null, null);
     }
 
     @Test
@@ -77,9 +88,11 @@ class DefaultAttestationItemStateServiceTest {
     }
 
     @Test
-    void revokeRevokesPermissionAndMarksItemRevoked() {
+    void revokeRevokesLivePermissionAndMarksItemRevoked() {
         var item = pendingItem();
         when(itemRepository.findByIdForUpdate(itemId)).thenReturn(Optional.of(item));
+        when(datasourceUserPermissionLookupService.findDirectFor(subjectId, datasourceId))
+                .thenReturn(Optional.of(directGrant(permissionId)));
 
         var outcome = service.revoke(itemId, reviewerId, "gone",
                 AttestationItemCloseReason.AUTO_DEFAULT_REVOKE);
@@ -91,17 +104,34 @@ class DefaultAttestationItemStateServiceTest {
     }
 
     @Test
-    void revokeToleratesAlreadyAbsentPermission() {
+    void revokeSkipsAbsentPermissionWithoutCallingRevoke() {
         var item = pendingItem();
         when(itemRepository.findByIdForUpdate(itemId)).thenReturn(Optional.of(item));
-        org.mockito.Mockito.doThrow(new DatasourcePermissionNotFoundException(permissionId))
-                .when(datasourceAdminService).revokePermission(datasourceId, orgId, permissionId);
+        when(datasourceUserPermissionLookupService.findDirectFor(subjectId, datasourceId))
+                .thenReturn(Optional.empty());
 
         var outcome = service.revoke(itemId, reviewerId, "gone",
                 AttestationItemCloseReason.REVIEWER);
 
         assertThat(outcome.decision()).isEqualTo(AttestationItemDecision.REVOKED);
         assertThat(item.getDecision()).isEqualTo(AttestationItemDecision.REVOKED);
+        verify(datasourceAdminService, never()).revokePermission(any(), any(), any());
+        verify(itemRepository).save(item);
+    }
+
+    @Test
+    void revokeLeavesAReplacementGrantAlone() {
+        var item = pendingItem();
+        when(itemRepository.findByIdForUpdate(itemId)).thenReturn(Optional.of(item));
+        when(datasourceUserPermissionLookupService.findDirectFor(subjectId, datasourceId))
+                .thenReturn(Optional.of(directGrant(UUID.randomUUID())));
+
+        var outcome = service.revoke(itemId, reviewerId, "gone",
+                AttestationItemCloseReason.REVIEWER);
+
+        assertThat(outcome.decision()).isEqualTo(AttestationItemDecision.REVOKED);
+        assertThat(item.getDecision()).isEqualTo(AttestationItemDecision.REVOKED);
+        verify(datasourceAdminService, never()).revokePermission(any(), any(), any());
         verify(itemRepository).save(item);
     }
 

@@ -293,4 +293,33 @@ class AttestationLifecycleIntegrationTest {
         var view = adminService.get(campaign.id(), organization.getId());
         assertThat(view.revokedItems()).isEqualTo(2);
     }
+
+    @Test
+    void closeWithRevokeDefaultSucceedsWhenAGrantWasDeletedMidCampaign() {
+        var now = Instant.now();
+        var campaign = adminService.create(new CreateAttestationCampaignCommand(
+                organization.getId(), admin.getId(), "Out-of-band revoke", null,
+                AttestationCampaignScope.DATASOURCE, datasource.getId(),
+                AttestationPendingDefault.REVOKE, now, now.plus(7, ChronoUnit.DAYS)));
+        adminService.openNow(campaign.id(), organization.getId());
+
+        // An admin revokes subject A's grant out-of-band while the campaign is open
+        var grantA = permissionRepository.findByUser_IdAndDatasource_Id(subjectA.getId(),
+                datasource.getId()).orElseThrow();
+        datasourceAdminService.revokePermission(datasource.getId(), organization.getId(),
+                grantA.getId());
+
+        // The close must still commit: the absent grant must not poison the shared transaction
+        assertThat(lifecycleService.closeCampaign(campaign.id())).isTrue();
+
+        var view = adminService.get(campaign.id(), organization.getId());
+        assertThat(view.status()).isEqualTo(AttestationCampaignStatus.CLOSED);
+        assertThat(view.revokedItems()).isEqualTo(2);
+        assertThat(adminService.listItems(campaign.id(), organization.getId(),
+                PageRequest.of(0, 50)).content())
+                .extracting(AttestationItemView::decision)
+                .containsOnly(AttestationItemDecision.REVOKED);
+        assertThat(permissionRepository.findByUser_IdAndDatasource_Id(subjectB.getId(),
+                datasource.getId())).isEmpty();
+    }
 }
