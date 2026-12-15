@@ -3361,10 +3361,12 @@ Paginated queue of access requests the caller can currently act on, self-request
 ## Attestation / Recertification Endpoints (AF-384)
 
 Recurring access-recertification campaigns. A campaign snapshots the current standing
-`datasource_user_permissions` grants into per-grant **items** at open time; reviewers certify or
+`datasource_user_permissions` grants — or, for the connector scopes (#1328), the standing
+`api_connector_user_permissions` grants — into per-grant **items** at open time; reviewers certify or
 revoke each item; at the due date a scheduled job closes the campaign and applies the per-campaign
 default (`KEEP` / `REVOKE`) to anything still `PENDING`. A `REVOKE` decision routes through the
-existing permission-revoke service (hard-deletes the grant). Item snapshots are denormalized so the
+existing permission-revoke service of the grant's kind (hard-deletes the grant; an already-absent
+grant, or a deleted connector, is tolerated). Item snapshots are denormalized so the
 evidence record survives even after the underlying permission is revoked or deleted.
 
 ### Campaign management *(ADMIN)* — base `/admin/attestation-campaigns`
@@ -3393,10 +3395,21 @@ evidence record survives even after the underlying permission is revoked or dele
 }
 ```
 
-`scope` is `ORGANIZATION` (snapshots every active datasource's grants; `datasource_id` must be
-omitted) or `DATASOURCE` (`datasource_id` required). `pending_default` defaults to `KEEP`. Bean
+`scope` is one of:
+
+| `scope` | Snapshots | Target field |
+|---------|-----------|--------------|
+| `ORGANIZATION` | every active datasource's user grants | neither |
+| `DATASOURCE` | one datasource's user grants | `datasource_id` required |
+| `ORGANIZATION_CONNECTORS` | every active API connector's user grants (#1328) | neither |
+| `CONNECTOR` | one API connector's user grants (#1328) | `connector_id` required |
+
+`ORGANIZATION` stays datasource-only. Group grants (`datasource_group_permissions`,
+`api_connector_group_permissions`) are not attested. `pending_default` defaults to `KEEP`. Bean
 Validation: `name` 3–100 chars, `description` ≤ 2000, `due_at` after `scheduled_open_at`,
-`datasource_id` required iff `scope=DATASOURCE`.
+`datasource_id` required iff `scope=DATASOURCE`, `connector_id` required iff `scope=CONNECTOR`. A
+`connector_id` from another organization is `404 API_CONNECTOR_NOT_FOUND`. Campaign responses carry
+`connector_id` / `connector_name` next to `datasource_id` / `datasource_name`.
 
 ### Reviewer worklist *(REVIEWER / ADMIN)* — base `/reviews/attestations`
 
@@ -3408,7 +3421,12 @@ Validation: `name` 3–100 chars, `description` ≤ 2000, `due_at` after `schedu
 | `POST` | `/reviews/attestations/items/bulk` | Apply one decision (`CERTIFIED`/`REVOKED`) to many items; per-row independent outcomes |
 
 Reviewer eligibility derives from the item's datasource reviewers (`datasource_reviewers`, resolved
-via `ReviewerEligibilityService`), falling back to active org admins when a datasource has none.
+via `ReviewerEligibilityService`), falling back to active org admins when a datasource has none. For
+an API connector item (#1328) it derives from the approver rules of the connector's review plan — any
+stage, matched by user id or role name — falling back to org admins (`REVIEW_OVERRIDE`) when the
+connector has no plan or the plan has no approver rules. The campaign-opened notification goes to
+those approvers plus every active org admin — as for datasource items, an admin may be notified about
+an item they are not eligible to review.
 **Self-review is unconditionally blocked**: a reviewer can never attest their own grant (enforced at
 the service layer). `POST /items/bulk` request body: `{ "item_ids": [...], "decision": "CERTIFIED",
 "comment": "…" }` (max 100 ids); the response carries a `results` array with a per-row `status`
@@ -3435,12 +3453,23 @@ sets none" when `null`. The evidence CSV adds the same three
 columns (`row_limit_override`, `effective_row_limit`, `row_limit_source`) after
 `permission_expires_at`, empty for `null`.
 
+An item attests either a datasource grant (`datasource_id` / `datasource_name` set) or an API
+connector grant (`connector_id` / `connector_name` set), never both (#1328). Connector items also
+carry `can_override_variables`, `allowed_operations` (the grant's operation allow-list at open; `[]` =
+every operation) and `removed_operations` — the operations the grant allows that the connector's
+governed catalog no longer had when the campaign opened, so the grant can never call them. It is
+frozen at open, and `[]` when nothing was removed or the connector had no schema (an empty catalog
+validates no operation id). Both lists are `[]` on datasource items; the row-limit fields and
+`can_ddl` are `null` / `false` on connector items. The evidence CSV appends `connector_name`,
+`can_override_variables`, `allowed_operations` and `removed_operations` after `decision_comment`
+(lists `;`-joined, cells empty on datasource rows); `datasource_name` is empty on connector rows.
+
 ### Attestation Error Codes
 
 | Status | `error` code | Cause |
 |--------|--------------|-------|
 | 400 | `VALIDATION_ERROR` | Bean Validation failure (name length, missing dates, non-terminal bulk decision) |
-| 400 | `ATTESTATION_INVALID_SCOPE` | Scope and `datasource_id` selection are inconsistent |
+| 400 | `ATTESTATION_INVALID_SCOPE` | Scope and `datasource_id` / `connector_id` selection are inconsistent |
 | 403 | `ATTESTATION_REVIEWER_NOT_ELIGIBLE` | Caller is the subject of the grant, or not an eligible reviewer |
 | 404 | `ATTESTATION_CAMPAIGN_NOT_FOUND` | Campaign does not exist or belongs to another org |
 | 404 | `ATTESTATION_ITEM_NOT_FOUND` | Item does not exist or belongs to another org |
@@ -8741,7 +8770,8 @@ events (`ACCESS_REQUEST_*`, `ACCESS_GRANT_*`, `GRANT_STALE`), `ANOMALY_DETECTED`
 `WEEKLY_DIGEST`, `ATTESTATION_CAMPAIGN_OPENED`, `ERASURE_APPROVED`, the API-request
 events (`API_REQUEST_*`, `API_CONNECTOR_OAUTH2_TOKEN_FAILED` — AF-500), the connector
 events (`API_CONNECTOR_DRIFT` \| `API_CONNECTOR_UNHEALTHY` — #895 \|
-`API_CONNECTOR_BUDGET_EXCEEDED` — #973), and the
+`API_CONNECTOR_BUDGET_EXCEEDED` — #973 \|
+`API_CONNECTOR_SECRET_STALE` — #1019), and the
 deployment events (`DEPLOYMENT_SUBMITTED` \| `DEPLOYMENT_APPROVED` \|
 `DEPLOYMENT_REJECTED` \| `DEPLOYMENT_OUTCOME_FAILED` \|
 `DEPLOYMENT_BREAK_GLASS_EXECUTED` — #695 \| `DEPLOYMENT_VERIFICATION_FAILED` — #1026), and the schema-change events
@@ -8924,6 +8954,7 @@ camelCase.
 | `PUT` | `/api-connectors/{id}` | **Admin.** Update a connector. Omitting `credentials` leaves the stored secret unchanged. |
 | `DELETE` | `/api-connectors/{id}` | **Admin.** Delete a connector (`204`), cascading its schemas and permissions. |
 | `POST` | `/api-connectors/{id}/test` | **Admin.** Probe connectivity to the base URL (HTTP for REST/SOAP/GraphQL, TCP for gRPC). For `OAUTH2_CLIENT_CREDENTIALS` connectors it also performs a live token fetch and reports a misconfiguration. Ad hoc only — it never writes health history or touches the scheduled failure streak (#894). |
+| `POST` | `/api-connectors/{id}/rotate-credentials` | **Admin** (`API_CONNECTOR_MANAGE`, #1019). Replace a connector's secrets without touching anything else. Body: any of `credentials` (replaces the whole map, as on `PUT`), `oauth2_client_secret`, `oauth2_refresh_token`, `oauth2_password`, and the `mtls_client_cert_pem` + `mtls_client_key` pair — same size limits as `PUT`. Every secret value may be a secret reference (#1018); the certificate may not (it is parsed at write time). `credentials` is ignored on an `auth_method = NONE` connector. Blank or omitted fields are ignored (clearing a secret stays on `PUT`). `200` with the updated connector. Stamps `credentials_rotated_at`, re-arms the stale warning, and drops the cached OAuth2 token and mTLS context. `422 API_CONNECTOR_ROTATION_EMPTY` when no secret field is supplied; `422 API_CONNECTOR_MTLS_INVALID` for a half or non-matching mTLS pair; `400 INVALID_SECRET_REFERENCE` / `400 SECRET_PROVIDER_DISABLED` for a bad reference, as on `PUT`; `404 API_CONNECTOR_NOT_FOUND`. Audited `API_CONNECTOR_CREDENTIALS_ROTATED` with `rotated_fields` — field names, never values. |
 | `GET` | `/api-connectors/{id}/health` | **Admin** (`API_CONNECTOR_MANAGE` — probe messages can name internal hosts). Scheduled health of the connector (#894): `{ status, last_probe_at, consecutive_failures, health_check_interval_minutes, recent_checks[] }`, where `recent_checks` holds the 20 newest scheduled probes, newest first, each `{ checked_at, success, message, duration_ms }`. `404 API_CONNECTOR_NOT_FOUND` for a connector outside the caller's organization. |
 | `GET` | `/api-connectors/{id}/usage` | Usage and spend of a connector (#973). Query: optional `from` / `to` — ISO dates, UTC, inclusive; default the current UTC month up to today; at most **92** days, and `from` must not be after `to`, otherwise **`422 API_USAGE_RANGE_INVALID`** (problem property `maxDays`). Response `{ connector_id, month_start, month_to_date_spend_micros, monthly_budget_micros, budget_used_percent, cost_per_call_micros, days[] }`, each day `{ date, calls, failed_calls, throttled_calls, spend_micros }` — **every** date in the range, zeros included. `calls` counts every attempted upstream call (executed and failed), `failed_calls` is a subset of it (no HTTP response — a transport, auth or configuration failure; an upstream `4xx` / `5xx` counts as executed), and `throttled_calls` counts rate-limit deferrals — one per refused attempt, so a request re-throttled on retry counts each time — and is not in `calls`. Same visibility as `GET /api-connectors/{id}`: an admin (`QUERY_ADMIN`, as for `GET /api-connectors/{id}`) reads the whole connector; a granted user reads only **their own** daily rows; an ungranted user gets `404 API_CONNECTOR_NOT_FOUND`, never a 403. `month_to_date_spend_micros` and `budget_used_percent` (floored, may exceed 100; `null` when the connector has no budget or no price) are connector-wide for every caller, because the budget is. Spend is micros of one unlabelled accounting unit. Read-only: a budget never blocks an execution. |
 
@@ -8982,6 +9013,18 @@ off is `clear_health_check: true`. That flag wins over any `health_check_interva
 same request, and it also resets `last_probe_status` to `UNKNOWN`, `last_probe_at` to `null` and the
 failure streak to `0`. `last_probe_status`, `last_probe_at` and the failure streak are written only by
 the scheduled probe — a connector update never changes them.
+
+**Credential age and rotation (#1019).** The read view also returns `credentials_rotated_at`
+(when the connector's secrets were last set — on create when any secret is supplied, on `PUT` when a
+non-blank secret is sent, on `POST /api-connectors/{id}/rotate-credentials`; `null` for a connector created without secrets; connectors that
+existed before V212 with an auth method were backfilled from `created_at`, whether or not they hold a
+secret) and
+`credentials_stale`, computed at read time: `true` when the auth method is not `NONE`, the connector
+holds at least one secret stored by AccessFlow (not a secret reference), and `credentials_rotated_at`
+is older than `ACCESSFLOW_APIGOV_SECRET_MAX_AGE` (default 90 days). A connector whose secrets are all
+references is never stale — the secret store owns their rotation. The scheduled
+`ApiConnectorSecretAgeJob` sends one `API_CONNECTOR_SECRET_STALE` notification per stale episode; the
+next secret change re-arms it.
 
 **Secret-store references (#1018).** Every write-only connector secret — each value of the
 `credentials` map, `oauth2_client_secret`, `oauth2_refresh_token`, `oauth2_password` and

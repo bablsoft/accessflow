@@ -46,7 +46,8 @@ class ApiConnectorNotificationTest {
             "email/api-connector-token-failed",
             "email/api-connector-drift",
             "email/api-connector-unhealthy",
-            "email/api-connector-budget-exceeded");
+            "email/api-connector-budget-exceeded",
+            "email/api-connector-secret-stale");
 
     private final JsonMapper json = JsonMapper.builder().build();
 
@@ -56,6 +57,7 @@ class ApiConnectorNotificationTest {
             case API_CONNECTOR_DRIFT -> "4";
             case API_CONNECTOR_UNHEALTHY -> "Connection refused";
             case API_CONNECTOR_BUDGET_EXCEEDED -> "12.5 / 10";
+            case API_CONNECTOR_SECRET_STALE -> "2026-03-01";
             default -> null;
         };
         return new NotificationContext(
@@ -169,6 +171,7 @@ class ApiConnectorNotificationTest {
         assertThat(PagerDutyTrigger.forEvent(NotificationEventType.API_CONNECTOR_DRIFT)).isEmpty();
         assertThat(PagerDutyTrigger.forEvent(NotificationEventType.API_CONNECTOR_OAUTH2_TOKEN_FAILED)).isEmpty();
         assertThat(PagerDutyTrigger.forEvent(NotificationEventType.API_CONNECTOR_BUDGET_EXCEEDED)).isEmpty();
+        assertThat(PagerDutyTrigger.forEvent(NotificationEventType.API_CONNECTOR_SECRET_STALE)).isEmpty();
     }
 
     @Test
@@ -182,6 +185,19 @@ class ApiConnectorNotificationTest {
                 .contains("reached its monthly budget");
         assertThat(engine.process("email/api-connector-budget-exceeded", templateContext(Locale.ENGLISH, null)))
                 .doesNotContain("Month-to-date spend / budget:");
+    }
+
+    @Test
+    void secretStaleTemplateShowsTheRotationDateAndNeverASecret() {
+        assertThat(EmailNotificationStrategy.templateName(NotificationEventType.API_CONNECTOR_SECRET_STALE))
+                .isEqualTo("email/api-connector-secret-stale");
+        var engine = buildEngine();
+        var html = engine.process("email/api-connector-secret-stale", templateContext(Locale.ENGLISH, "2026-03-01"));
+        assertThat(html).contains("Stripe").contains("Credentials last rotated:").contains("2026-03-01")
+                .contains("due for rotation").doesNotContainIgnoringCase("password")
+                .doesNotContainIgnoringCase("token");
+        assertThat(engine.process("email/api-connector-secret-stale", templateContext(Locale.ENGLISH, null)))
+                .doesNotContain("Credentials last rotated:");
     }
 
     @ParameterizedTest
@@ -239,6 +255,9 @@ class ApiConnectorNotificationTest {
         assertThat(messages.getMessage("notification.email.subject.api_connector_budget_exceeded",
                 new Object[]{"Stripe"}, loc))
                 .contains("Stripe").doesNotContain("{");
+        assertThat(messages.getMessage("notification.email.subject.api_connector_secret_stale",
+                new Object[]{"Stripe"}, loc))
+                .contains("Stripe").doesNotContain("{");
     }
 
     private static void assertDetail(NotificationEventType type, String rendered) {
@@ -248,6 +267,8 @@ class ApiConnectorNotificationTest {
                     .contains("Connection refused");
             case API_CONNECTOR_BUDGET_EXCEEDED -> assertThat(rendered)
                     .contains("Month-to-date spend / budget").contains("12.5 / 10");
+            case API_CONNECTOR_SECRET_STALE -> assertThat(rendered)
+                    .contains("Credentials last rotated").contains("2026-03-01");
             default -> assertThat(rendered).doesNotContain("Drift findings").doesNotContain("Last error");
         }
     }

@@ -160,6 +160,15 @@ public class ApiConnectorEntity {
     @Column(name = "budget_exceeded_notified_month", updatable = false)
     private LocalDate budgetExceededNotifiedMonth;
 
+    // Credential age (#1019): both moved only by targeted UPDATEs (ApiConnectorRepository
+    // .markCredentialsRotated / markSecretStaleNotified) so a whole-row save never writes back a stale
+    // stamp or re-arms an already-sent warning. credentials_rotated_at stays insertable for create.
+    @Column(name = "credentials_rotated_at", updatable = false)
+    private Instant credentialsRotatedAt;
+
+    @Column(name = "secret_stale_notified_at", updatable = false)
+    private Instant secretStaleNotifiedAt;
+
     @Column(name = "is_active", nullable = false)
     private boolean active = true;
 

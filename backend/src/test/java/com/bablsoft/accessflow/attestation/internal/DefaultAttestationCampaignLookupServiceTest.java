@@ -1,5 +1,12 @@
 package com.bablsoft.accessflow.attestation.internal;
 
+import com.bablsoft.accessflow.apigov.api.ApiConnectorLookupService;
+import com.bablsoft.accessflow.apigov.api.ApiConnectorRef;
+import com.bablsoft.accessflow.apigov.api.ApiProtocol;
+import com.bablsoft.accessflow.core.api.ApproverRule;
+import com.bablsoft.accessflow.core.api.ReviewPlanLookupService;
+import com.bablsoft.accessflow.core.api.ReviewPlanSnapshot;
+
 import com.bablsoft.accessflow.attestation.internal.persistence.entity.AttestationCampaignEntity;
 import com.bablsoft.accessflow.attestation.internal.persistence.repo.AttestationCampaignRepository;
 import com.bablsoft.accessflow.attestation.internal.persistence.repo.AttestationItemRepository;
@@ -30,6 +37,8 @@ class DefaultAttestationCampaignLookupServiceTest {
     @Mock AttestationItemRepository itemRepository;
     @Mock ReviewerEligibilityService reviewerEligibilityService;
     @Mock UserQueryService userQueryService;
+    @Mock ApiConnectorLookupService apiConnectorLookupService;
+    @Mock ReviewPlanLookupService reviewPlanLookupService;
     @InjectMocks DefaultAttestationCampaignLookupService service;
 
     private final UUID campaignId = UUID.randomUUID();
@@ -88,5 +97,39 @@ class DefaultAttestationCampaignLookupServiceTest {
     void recipientsEmptyWhenCampaignMissing() {
         when(campaignRepository.findById(campaignId)).thenReturn(Optional.empty());
         assertThat(service.findRecipientUserIds(campaignId)).isEmpty();
+    }
+
+    @Test
+    void recipientsIncludeConnectorPlanApproversByUserAndActiveRoleHolders() {
+        var connectorId = UUID.randomUUID();
+        var bareConnector = UUID.randomUUID();
+        var planId = UUID.randomUUID();
+        var approverId = UUID.randomUUID();
+        var roleHolderId = UUID.randomUUID();
+        var adminId = UUID.randomUUID();
+        var adminUser = admin(adminId);
+        var roleHolder = admin(roleHolderId);
+        var inactive = mock(UserView.class);
+        when(inactive.active()).thenReturn(false);
+        when(campaignRepository.findById(campaignId)).thenReturn(Optional.of(campaign()));
+        when(itemRepository.findDistinctDatasourceIdsByCampaignId(campaignId)).thenReturn(List.of());
+        when(itemRepository.findDistinctConnectorIdsByCampaignId(campaignId))
+                .thenReturn(List.of(connectorId, bareConnector));
+        when(apiConnectorLookupService.findRef(connectorId)).thenReturn(Optional.of(
+                new ApiConnectorRef(connectorId, "Billing", ApiProtocol.REST, planId)));
+        when(apiConnectorLookupService.findRef(bareConnector)).thenReturn(Optional.of(
+                new ApiConnectorRef(bareConnector, "Bare", ApiProtocol.REST, null)));
+        when(reviewPlanLookupService.findById(planId)).thenReturn(Optional.of(new ReviewPlanSnapshot(
+                planId, orgId, false, true, 1, false, 1,
+                List.of(new ApproverRule(approverId, null, 1), new ApproverRule(null, "API_LEAD", 1)),
+                List.of())));
+        when(userQueryService.findByOrganizationAndRoleName(orgId, "API_LEAD"))
+                .thenReturn(List.of(roleHolder, inactive));
+        when(userQueryService.findByOrganizationAndRole(orgId, UserRoleType.ADMIN))
+                .thenReturn(List.of(adminUser));
+
+        var recipients = service.findRecipientUserIds(campaignId);
+
+        assertThat(recipients).containsExactlyInAnyOrder(approverId, roleHolderId, adminId);
     }
 }

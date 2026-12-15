@@ -33,6 +33,7 @@ final class ApiConnectorText {
             case API_CONNECTOR_DRIFT -> "Drift findings";
             case API_CONNECTOR_UNHEALTHY -> "Last error";
             case API_CONNECTOR_BUDGET_EXCEEDED -> "Month-to-date spend / budget";
+            case API_CONNECTOR_SECRET_STALE -> "Credentials last rotated";
             default -> "Detail";
         };
     }

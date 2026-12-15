@@ -88,7 +88,7 @@ class ApiConnectorControllerTest {
                 null, true, null, false, false,
                 true, 2048L, true, false,
                 15, com.bablsoft.accessflow.apigov.api.ApiConnectorHealthStatus.UNHEALTHY, Instant.now(),
-                Instant.now(), 60, 1_000, 25, 1_500L, 9_000_000L, false, null, null, null);
+                Instant.now(), 60, 1_000, 25, 1_500L, 9_000_000L, false, null, null, null, null, false);
     }
 
     @Test
@@ -148,7 +148,7 @@ class ApiConnectorControllerTest {
                 ApiAuthMethod.MTLS, false, null, null, null, null, null, base.oauth2GrantType(),
                 base.oauth2ClientAuth(), false, false, false, null, true, null, false, false, true, 2048L, true,
                 false, null, base.lastProbeStatus(), null, base.createdAt(), null, null, null, null, null,
-                true, "CN=client", "ab".repeat(32), notAfter);
+                true, "CN=client", "ab".repeat(32), notAfter, null, false);
         when(service.getForAdmin(connectorId, orgId)).thenReturn(mtlsView);
 
         var response = controller.get(connectorId, auth(UserRoleType.ADMIN));
@@ -201,6 +201,64 @@ class ApiConnectorControllerTest {
         controller.update(connectorId, body, auth(UserRoleType.ADMIN), auditContext);
 
         verify(auditLogService).record(auditEntry(AuditAction.API_CONNECTOR_UPDATED));
+    }
+
+    @Test
+    void rotateCredentialsForwardsSecretsAndAuditsFieldNamesOnly() {
+        when(service.rotateCredentials(eq(connectorId), eq(orgId), any())).thenReturn(
+                new com.bablsoft.accessflow.apigov.api.ApiConnectorCredentialRotationView(view(),
+                        List.of("credentials", "oauth2_client_secret")));
+        var body = new RotateApiConnectorCredentialsRequest(Map.of("token", "sk_new"), "cs_new", null, null,
+                null, null);
+
+        var response = controller.rotateCredentials(connectorId, body, auth(UserRoleType.ADMIN), auditContext);
+
+        assertThat(response.id()).isEqualTo(connectorId);
+        var command = org.mockito.ArgumentCaptor.forClass(
+                com.bablsoft.accessflow.apigov.api.RotateApiConnectorCredentialsCommand.class);
+        verify(service).rotateCredentials(eq(connectorId), eq(orgId), command.capture());
+        assertThat(command.getValue().credentials()).containsEntry("token", "sk_new");
+        assertThat(command.getValue().oauth2ClientSecret()).isEqualTo("cs_new");
+        var entry = org.mockito.ArgumentCaptor.forClass(AuditEntry.class);
+        verify(auditLogService).record(entry.capture());
+        assertThat(entry.getValue().action()).isEqualTo(AuditAction.API_CONNECTOR_CREDENTIALS_ROTATED);
+        assertThat(entry.getValue().resourceId()).isEqualTo(connectorId);
+        assertThat(entry.getValue().metadata())
+                .containsEntry("rotated_fields", List.of("credentials", "oauth2_client_secret"))
+                .containsEntry("name", "Stripe");
+        assertThat(entry.getValue().metadata().toString()).doesNotContain("sk_new").doesNotContain("cs_new");
+    }
+
+    @Test
+    void rotateRequestEnforcesTheUpdateSizeLimits() {
+        try (var factory = Validation.buildDefaultValidatorFactory()) {
+            var validator = factory.getValidator();
+            var tooLong = new RotateApiConnectorCredentialsRequest(null, "x".repeat(1025), "x".repeat(4097),
+                    "x".repeat(1025), "x".repeat(65537), "x".repeat(16385));
+            var ok = new RotateApiConnectorCredentialsRequest(null, "x".repeat(1024), "x".repeat(4096),
+                    "x".repeat(1024), "x".repeat(65536), "x".repeat(16384));
+
+            assertThat(validator.validate(tooLong)).hasSize(5);
+            assertThat(validator.validate(ok)).isEmpty();
+        }
+    }
+
+    @Test
+    void responseCarriesCredentialAge() {
+        var base = view();
+        var rotatedAt = Instant.parse("2026-01-01T00:00:00Z");
+        var aged = new ApiConnectorView(base.id(), base.organizationId(), base.name(), base.protocol(),
+                base.baseUrl(), base.defaultHeaders(), base.traceHeaderMapping(), base.timeoutMs(), base.tlsVerify(),
+                base.authMethod(), true, null, null, null, null, null, base.oauth2GrantType(),
+                base.oauth2ClientAuth(), false, false, false, null, true, null, false, false, true, 2048L, true,
+                false, null, base.lastProbeStatus(), null, base.createdAt(), null, null, null, null, null,
+                false, null, null, null, rotatedAt, true);
+        when(service.getForAdmin(connectorId, orgId)).thenReturn(aged);
+
+        var response = controller.get(connectorId, auth(UserRoleType.ADMIN));
+
+        assertThat(response.credentialsRotatedAt()).isEqualTo(rotatedAt);
+        assertThat(response.credentialsStale()).isTrue();
     }
 
     @Test

@@ -328,6 +328,7 @@
     "attestation_description_max": "Նկարագրությունը պետք է լինի առավելագույնը 2000 նիշ",
     "attestation_scope_required": "Շրջանակը պարտադիր է",
     "attestation_datasource_required": "Տվյալների աղբյուրով արշավների համար անհրաժեշտ է տվյալների աղբյուր",
+    "attestation_connector_required": "Կոնեկտորի շրջանակի արշավների համար պահանջվում է API կոնեկտոր",
     "attestation_scheduled_open_required": "Պլանավորված բացման ժամը պարտադիր է",
     "attestation_due_required": "Վերջնաժամկետը պարտադիր է",
     "attestation_due_after_open": "Վերջնաժամկետը պետք է լինի պլանավորված բացումից հետո",
@@ -3619,7 +3620,9 @@
     },
     "attestation_campaign_scope": {
       "ORGANIZATION": "Կազմակերպություն",
-      "DATASOURCE": "Տվյալների աղբյուր"
+      "DATASOURCE": "Տվյալների աղբյուր",
+      "CONNECTOR": "API կոնեկտոր",
+      "ORGANIZATION_CONNECTORS": "Բոլոր API կոնեկտորները"
     },
     "attestation_item_decision": {
       "PENDING": "Սպասման մեջ",
@@ -4702,11 +4705,13 @@
       "label_description": "Նկարագրություն",
       "label_scope": "Շրջանակ",
       "label_datasource": "Տվյալների աղբյուր",
+      "label_connector": "API կոնեկտոր",
       "label_pending_default": "Սպասվող տարրերի լռելյայն վարքը",
       "pending_default_help": "Ինչպես են լուծվում չորոշված տարրերը արշավի փակման ժամանակ։",
       "label_scheduled_open_at": "Պլանավորված բացում",
       "label_due_at": "Վերջնաժամկետ",
-      "datasource_placeholder": "Ընտրեք տվյալների աղբյուր"
+      "datasource_placeholder": "Ընտրեք տվյալների աղբյուր",
+      "connector_placeholder": "Ընտրեք API կոնեկտոր"
     },
     "detail": {
       "subtitle": "Արշավի մանրամասներ",
@@ -4730,6 +4735,7 @@
       "items_title": "Տարրեր",
       "items_empty": "Այս արշավը դեռ տարրեր չունի։",
       "col_subject": "Սուբյեկտ",
+      "col_resource": "Ռեսուրս",
       "col_capabilities": "Հնարավորություններ",
       "col_usage": "Օգտագործում",
       "col_decision": "Որոշում",
@@ -4737,7 +4743,8 @@
       "cap_read": "Կարդալ",
       "cap_write": "Գրել",
       "cap_ddl": "DDL",
-      "cap_break_glass": "Արտակարգ մուտք"
+      "cap_break_glass": "Արտակարգ մուտք",
+      "cap_override_variables": "Փոփոխականների վերասահմանում"
     },
     "worklist": {
       "title": "Հաստատման ստուգումներ",
@@ -4749,7 +4756,7 @@
       "back_to_first_page": "Վերադառնալ առաջին էջ",
       "load_error": "Չհաջողվեց բեռնել աշխատանքային ցուցակը",
       "col_subject": "Սուբյեկտ",
-      "col_datasource": "Տվյալների աղբյուր",
+      "col_resource": "Ռեսուրս",
       "col_capabilities": "Հնարավորություններ",
       "col_usage": "Օգտագործում",
       "col_decision": "Որոշում",
@@ -4799,6 +4806,17 @@
       "source_group": "խումբ {{name}}",
       "source_datasource_cap": "տվյալների աղբյուրի սահմանաչափ",
       "source_global_ceiling": "տեղակայման շեմ"
+    },
+    "resource": {
+      "connector_tag": "API"
+    },
+    "operations": {
+      "all": "Բոլոր գործողությունները",
+      "allowed_one": "{{count}} գործողություն",
+      "allowed_other": "{{count}} գործողություն",
+      "removed_badge_one": "{{count}} հեռացված գործողություն",
+      "removed_badge_other": "{{count}} հեռացված գործողություն",
+      "removed_tooltip": "Այլևս չկան կոնեկտորի կառավարվող կատալոգում, ուստի այս թույլտվությունը երբեք չի կարող դրանք կանչել՝ {{operations}}"
     }
   },
   "over_provisioned": {

@@ -178,6 +178,28 @@ class ApiConnectorController {
                 id, caller, new HashMap<>(), auditContext);
     }
 
+    @PostMapping("/{id}/rotate-credentials")
+    @PreAuthorize("hasAuthority('PERM_API_CONNECTOR_MANAGE')")
+    @Operation(summary = "Rotate a connector's secrets (#1019)",
+            description = "Replaces only the supplied secret fields (blank or omitted fields are left "
+                    + "unchanged), stamps credentials_rotated_at, re-arms the stale-secret warning and "
+                    + "drops the cached OAuth2 token and mTLS context. Secrets are write-only.")
+    @ApiResponse(responseCode = "200", description = "Credentials rotated; the updated connector")
+    @ApiResponse(responseCode = "404", description = "Connector not found")
+    @ApiResponse(responseCode = "422", description = "No secret field supplied (API_CONNECTOR_ROTATION_EMPTY) "
+            + "or invalid mTLS client certificate or key (API_CONNECTOR_MTLS_INVALID)")
+    ApiConnectorResponse rotateCredentials(@PathVariable UUID id,
+                                           @Valid @RequestBody RotateApiConnectorCredentialsRequest body,
+                                           Authentication authentication, RequestAuditContext auditContext) {
+        var caller = claims(authentication);
+        var result = service.rotateCredentials(id, caller.organizationId(), body.toCommand());
+        var auditMetadata = metadata("name", result.connector().name());
+        auditMetadata.put("rotated_fields", result.rotatedFields());
+        auditWriter.record(AuditAction.API_CONNECTOR_CREDENTIALS_ROTATED, AuditResourceType.API_CONNECTOR,
+                id, caller, auditMetadata, auditContext);
+        return ApiConnectorResponse.from(result.connector());
+    }
+
     @PostMapping("/{id}/test")
     @PreAuthorize("hasAuthority('PERM_API_CONNECTOR_MANAGE')")
     @Operation(summary = "Probe connectivity to the connector's base URL "

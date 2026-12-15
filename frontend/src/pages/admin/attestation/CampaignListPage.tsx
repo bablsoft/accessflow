@@ -16,6 +16,7 @@ import {
   type CampaignListFilters,
 } from '@/api/attestation';
 import { listDatasources } from '@/api/datasources';
+import { apiConnectorKeys, listApiConnectors } from '@/api/apiConnectors';
 import { adminErrorMessage } from '@/utils/apiErrors';
 import { showApiError } from '@/utils/showApiError';
 import { fmtDate } from '@/utils/dateFormat';
@@ -39,14 +40,32 @@ import type {
 
 const PAGE_SIZE = 20;
 
-interface CampaignFormValues {
+export interface CampaignFormValues {
   name: string;
   description?: string;
   scope: AttestationCampaignScope;
   datasource_id?: string;
+  connector_id?: string;
   pending_default: AttestationPendingDefault;
   scheduled_open_at: Dayjs;
   due_at: Dayjs;
+}
+
+/**
+ * Maps the create form onto the request body. Only the target field of the chosen scope is sent;
+ * the other is null, so a scope switch never leaks a stale datasource or connector id (#1328).
+ */
+export function toCreateCampaignRequest(values: CampaignFormValues): CreateAttestationCampaignRequest {
+  return {
+    name: values.name.trim(),
+    description: values.description?.trim() || null,
+    scope: values.scope,
+    datasource_id: values.scope === 'DATASOURCE' ? (values.datasource_id ?? null) : null,
+    connector_id: values.scope === 'CONNECTOR' ? (values.connector_id ?? null) : null,
+    pending_default: values.pending_default,
+    scheduled_open_at: values.scheduled_open_at.toISOString(),
+    due_at: values.due_at.toISOString(),
+  };
 }
 
 export default function CampaignListPage() {
@@ -151,9 +170,9 @@ export default function CampaignListPage() {
                 render: (name: string, c) => (
                   <div>
                     <div className="u-text-sm u-fw-500">{name}</div>
-                    {c.datasource_name && (
+                    {(c.datasource_name ?? c.connector_name) && (
                       <div className="mono muted u-text-2xs">
-                        {c.datasource_name}
+                        {c.datasource_name ?? c.connector_name}
                       </div>
                     )}
                   </div>
@@ -246,6 +265,12 @@ function CreateCampaignModal({
     enabled: open,
   });
 
+  const connectorsQuery = useQuery({
+    queryKey: apiConnectorKeys.list({ size: 100 }),
+    queryFn: () => listApiConnectors({ size: 100 }),
+    enabled: open && scope === 'CONNECTOR',
+  });
+
   useEffect(() => {
     if (open) {
       form.resetFields();
@@ -255,6 +280,11 @@ function CreateCampaignModal({
   const datasourceOptions = (datasourcesQuery.data?.content ?? []).map((d) => ({
     value: d.id,
     label: d.name,
+  }));
+
+  const connectorOptions = (connectorsQuery.data?.content ?? []).map((c) => ({
+    value: c.id,
+    label: c.name,
   }));
 
   return (
@@ -272,17 +302,7 @@ function CreateCampaignModal({
         form={form}
         layout="vertical"
         initialValues={{ scope: 'ORGANIZATION', pending_default: 'KEEP' }}
-        onFinish={(values) =>
-          onSubmit({
-            name: values.name.trim(),
-            description: values.description?.trim() || null,
-            scope: values.scope,
-            datasource_id: values.scope === 'DATASOURCE' ? values.datasource_id : null,
-            pending_default: values.pending_default,
-            scheduled_open_at: values.scheduled_open_at.toISOString(),
-            due_at: values.due_at.toISOString(),
-          })
-        }
+        onFinish={(values) => onSubmit(toCreateCampaignRequest(values))}
       >
         <Form.Item
           name="name"
@@ -318,6 +338,20 @@ function CreateCampaignModal({
               placeholder={t('attestation.create.datasource_placeholder')}
               loading={datasourcesQuery.isLoading}
               options={datasourceOptions}
+              showSearch={{ optionFilterProp: 'label' }}
+            />
+          </Form.Item>
+        )}
+        {scope === 'CONNECTOR' && (
+          <Form.Item
+            name="connector_id"
+            label={t('attestation.create.label_connector')}
+            rules={[{ required: true, message: t('validation.attestation_connector_required') }]}
+          >
+            <Select
+              placeholder={t('attestation.create.connector_placeholder')}
+              loading={connectorsQuery.isLoading}
+              options={connectorOptions}
               showSearch={{ optionFilterProp: 'label' }}
             />
           </Form.Item>

@@ -48,6 +48,10 @@ public class AttestationCampaignEntity {
     @Column(name = "datasource_id")
     private UUID datasourceId;
 
+    // Non-null only for a CONNECTOR-scoped campaign (#1328); app-enforced like datasource_id.
+    @Column(name = "connector_id")
+    private UUID connectorId;
+
     @Enumerated(EnumType.STRING)
     @JdbcType(PostgreSQLEnumJdbcType.class)
     @Column(nullable = false, columnDefinition = "attestation_campaign_status")

@@ -1,5 +1,9 @@
 package com.bablsoft.accessflow.attestation.internal;
 
+import com.bablsoft.accessflow.apigov.api.ApiConnectorAdminService;
+import com.bablsoft.accessflow.apigov.api.ApiConnectorPermissionLookupService;
+import com.bablsoft.accessflow.apigov.api.ApiConnectorPermissionLookupService.ApiConnectorDirectPermissionView;
+
 import com.bablsoft.accessflow.attestation.api.AttestationItemCloseReason;
 import com.bablsoft.accessflow.attestation.api.AttestationItemDecision;
 import com.bablsoft.accessflow.attestation.api.AttestationItemNotFoundException;
@@ -31,14 +35,17 @@ class DefaultAttestationItemStateServiceTest {
     @Mock AttestationItemRepository itemRepository;
     @Mock DatasourceAdminService datasourceAdminService;
     @Mock DatasourceUserPermissionLookupService datasourceUserPermissionLookupService;
+    @Mock ApiConnectorAdminService apiConnectorAdminService;
+    @Mock ApiConnectorPermissionLookupService apiConnectorPermissionLookupService;
     @InjectMocks DefaultAttestationItemStateService service;
 
     private final UUID itemId = UUID.randomUUID();
     private final UUID datasourceId = UUID.randomUUID();
+    private final UUID connectorId = UUID.randomUUID();
+    private final UUID subjectId = UUID.randomUUID();
     private final UUID orgId = UUID.randomUUID();
     private final UUID permissionId = UUID.randomUUID();
     private final UUID reviewerId = UUID.randomUUID();
-    private final UUID subjectId = UUID.randomUUID();
 
     private AttestationItemEntity pendingItem() {
         var item = new AttestationItemEntity();
@@ -141,5 +148,66 @@ class DefaultAttestationItemStateServiceTest {
         assertThatThrownBy(() -> service.certify(itemId, reviewerId, null,
                 AttestationItemCloseReason.REVIEWER))
                 .isInstanceOf(AttestationItemNotFoundException.class);
+    }
+
+    private AttestationItemEntity pendingConnectorItem() {
+        var item = pendingItem();
+        item.setDatasourceId(null);
+        item.setConnectorId(connectorId);
+        item.setSubjectUserId(subjectId);
+        return item;
+    }
+
+    private void liveGrant(UUID id) {
+        when(apiConnectorPermissionLookupService.findDirectFor(connectorId, subjectId))
+                .thenReturn(Optional.of(new ApiConnectorDirectPermissionView(id, connectorId,
+                        subjectId, null)));
+    }
+
+    @Test
+    void revokeOfAConnectorItemRevokesTheConnectorGrant() {
+        var item = pendingConnectorItem();
+        when(itemRepository.findByIdForUpdate(itemId)).thenReturn(Optional.of(item));
+        liveGrant(permissionId);
+
+        var outcome = service.revoke(itemId, reviewerId, "gone",
+                AttestationItemCloseReason.REVIEWER);
+
+        assertThat(outcome.decision()).isEqualTo(AttestationItemDecision.REVOKED);
+        verify(apiConnectorAdminService).revokePermission(connectorId, orgId, permissionId);
+        verify(datasourceAdminService, never()).revokePermission(any(), any(), any());
+        verify(itemRepository).save(item);
+    }
+
+    /**
+     * An absent grant must be detected before calling apigov, never by catching its exception: the
+     * callee is transactional, so a thrown not-found would mark this transaction rollback-only.
+     */
+    @Test
+    void revokeOfAConnectorItemSkipsTheCallWhenTheGrantIsAlreadyGone() {
+        var item = pendingConnectorItem();
+        when(itemRepository.findByIdForUpdate(itemId)).thenReturn(Optional.of(item));
+        when(apiConnectorPermissionLookupService.findDirectFor(connectorId, subjectId))
+                .thenReturn(Optional.empty());
+
+        var outcome = service.revoke(itemId, reviewerId, null, AttestationItemCloseReason.REVIEWER);
+
+        assertThat(outcome.decision()).isEqualTo(AttestationItemDecision.REVOKED);
+        assertThat(item.getDecision()).isEqualTo(AttestationItemDecision.REVOKED);
+        verify(apiConnectorAdminService, never()).revokePermission(any(), any(), any());
+    }
+
+    @Test
+    void revokeOfAConnectorItemLeavesAReplacementGrantAlone() {
+        var item = pendingConnectorItem();
+        when(itemRepository.findByIdForUpdate(itemId)).thenReturn(Optional.of(item));
+        liveGrant(UUID.randomUUID());
+
+        var outcome = service.revoke(itemId, reviewerId, null,
+                AttestationItemCloseReason.AUTO_DEFAULT_REVOKE);
+
+        assertThat(outcome.decision()).isEqualTo(AttestationItemDecision.REVOKED);
+        verify(apiConnectorAdminService, never()).revokePermission(any(), any(), any());
+        verify(itemRepository).save(item);
     }
 }

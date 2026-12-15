@@ -2771,6 +2771,7 @@ This makes horizontal scaling safe: when the AccessFlow backend runs as multiple
 | `ApiReviewEscalationJob` | apigov | `apiReviewEscalationJob` | `accessflow.apigov.escalation-poll-interval` | `PT5M` |
 | `ApiSchemaRefreshJob` | apigov | `apiSchemaRefreshJob` | `accessflow.apigov.schema-refresh-poll-interval` | `PT15M` |
 | `ApiConnectorHealthJob` | apigov | `apiConnectorHealthJob` | `accessflow.apigov.health-poll-interval` | `PT1M` |
+| `ApiConnectorSecretAgeJob` | apigov | `apiConnectorSecretAgeJob` | `accessflow.apigov.secret-age-check-interval` | `PT24H` |
 | `GroupReviewEscalationJob` | requestgroups | `groupReviewEscalationJob` | `accessflow.requestgroups.escalation-poll-interval` | `PT5M` |
 | `DeploymentReviewEscalationJob` | deploygov | `deploymentReviewEscalationJob` | `accessflow.deploygov.escalation-poll-interval` | `PT5M` |
 | `ScheduledQueryRunJob` | workflow | `scheduledQueryRunJob` | `accessflow.workflow.scheduled-run-poll-interval` | `PT1M` |
@@ -2987,26 +2988,47 @@ The `attestation` module adds recurring **access-recertification campaigns** so 
 periodically attest "these users still need this access" — the access-governance control SOX / SOC2 /
 ISO 27001 auditors require. It depends only on other modules' exposed interfaces — `core.api`,
 `audit.api`, `access.api` (usage evidence), `security.api`, `serviceaccounts.api` (subject
-resolution) and `proxy.api` (the row-cap clamp, #1084).
+resolution), `proxy.api` (the row-cap clamp, #1084) and `apigov.api` (API connector grants, #1328 —
+`apigov` never imports `attestation`, so the edge closes no cycle).
 
 **Open (snapshot).** `AttestationLifecycleService.openCampaign` (idempotent, row-locked, one
 transaction) flips `SCHEDULED → OPEN` and snapshots the current standing grants into
 `attestation_item` rows: a `DATASOURCE`-scoped campaign reads
 `DatasourceAdminService.listPermissions(datasourceId, orgId)`; an `ORGANIZATION`-scoped one iterates
-every active datasource (`DatasourceLookupService.findActiveRefsByOrganization`). Each item
+every active datasource (`DatasourceLookupService.findActiveRefsByOrganization`). The two connector
+scopes (#1328) read `ApiConnectorAdminService.listPermissions(connectorId, orgId)` instead — one
+connector for `CONNECTOR`, every active one (`ApiConnectorLookupService.findActiveRefsByOrganization`)
+for `ORGANIZATION_CONNECTORS`; `ORGANIZATION` stays datasource-only so scheduled org-wide campaigns
+keep their item count across the upgrade. Group grants are not attested for either kind. Each item
 denormalizes the grant (subject, capabilities, expiry) plus a full `permission_snapshot` JSONB so the
 evidence survives even after the grant is revoked/deleted. A `UNIQUE(campaign_id, permission_id)`
 constraint backstops a re-run. It then publishes `AttestationCampaignOpenedEvent`, consumed by the
 `notifications` module (`ATTESTATION_CAMPAIGN_OPENED` multi-channel fan-out to eligible reviewers +
 admins) and the `realtime` module (`attestation.campaign_opened` WebSocket event).
 
+**Removed operations (#1328).** For each connector the open reads the governed catalog once
+(`ApiSchemaService.listOperations` — the newest schema's import-filtered operations, i.e. what an
+admin last accepted, docs/17 §9) and freezes on each item the ids its `allowed_operations` names but
+the catalog lacks. Such a grant can never exercise them: `DefaultApiRequestService.validateAgainstSchema`
+rejects any operation outside a non-empty catalog. Two cases never flag: an empty allow-list means
+every operation, and an empty catalog (no schema yet) is not validated on submission either. The list
+is frozen with the snapshot, like the usage evidence — a later accept does not rewrite an open
+campaign — and appears as a badge on the worklist and as a CSV column. Connector items take usage
+evidence under `GrantResourceKind.API_CONNECTOR`; they carry no row-limit evidence.
+
 **Review.** `AttestationReviewService` mirrors the query review queue: reviewers `certify`/`revoke`
 each item, with bulk support (per-row independent, non-transactional). Eligibility derives from the
 item's datasource reviewers via `ReviewerEligibilityService.findEligibleReviewerIds`, falling back to
-active org admins when a datasource has none. **Self-review is unconditionally blocked** at the
+active org admins when a datasource has none. A connector item (#1328) is attested by the approvers of
+the connector's review plan — any stage, user id or case-insensitive role name, the plan resolved once
+per connector per page — falling back to `REVIEW_OVERRIDE` holders when the connector has no plan or
+the plan has no approver rules; `findRecipientUserIds` notifies the same people (role rules expanded to
+active role holders) plus admins. **Self-review is unconditionally blocked** at the
 service layer — a reviewer can never attest their own grant. A `REVOKE` decision routes through
-`DatasourceAdminService.revokePermission` (hard-delete), tolerating an already-absent permission
-(an out-of-band admin/JIT revoke is treated as a successful `REVOKED` — the intent is met).
+`DatasourceAdminService.revokePermission` (hard-delete) — or `ApiConnectorAdminService.revokePermission`
+for a connector item — tolerating an already-absent permission (an out-of-band admin/JIT revoke is
+treated as a successful `REVOKED` — the intent is met), and for a connector item a deleted connector
+too (its grants cascade with it).
 
 **Close.** `AttestationCampaignCloseJob` closes `OPEN` campaigns past `due_at`:
 `AttestationLifecycleService.closeCampaign` (idempotent) sweeps every still-`PENDING` item per the
@@ -5526,6 +5548,34 @@ the scheduled health probe. An `MTLS` connector without usable material **fails 
 `ApiExecutionService` throws `ApiExecutionException` (the request ends `FAILED`), and the test and
 health probe report failure. `ApiConnectorAuthApplier` adds no header for `MTLS`. Out of scope: the
 OAuth2 token endpoint (`apigovOAuth2RestClient`) and the gRPC TCP probe stay certificate-less.
+
+### Credential age and rotation (#1019, epic #1016)
+
+`api_connectors.credentials_rotated_at` (V212) is a stamp, not a history: it is set on create when any
+secret is supplied, on update when a non-blank secret (`credentials` on a connector with an auth method,
+an OAuth2 secret, `mtls_client_key`) is sent — clearing a secret does not restamp, so the others never
+look fresher than they are — and by `POST /api-connectors/{id}/rotate-credentials`. Like the probe columns it is mapped
+`updatable = false` and moved only by `ApiConnectorRepository.markCredentialsRotated`, a targeted
+`UPDATE` that also clears `secret_stale_notified_at` — the row has no `@Version`, so a whole-row save
+must never write a stale stamp back.
+
+`ApiConnectorCredentialAgeService.isStale` is the one predicate behind both the read view's
+`credentials_stale` and the job: `auth_method <> NONE`, `credentials_rotated_at` older than
+`accessflow.apigov.secret-max-age` (`P90D`), and at least one secret AccessFlow itself stores (a
+non-reference value). The reference check runs only after the age check passes, because it decrypts
+the `credentials` blob; a blob that does not decrypt counts as a local secret, so the warning errs on
+the side of firing.
+
+`ApiConnectorSecretAgeJob` (`accessflow.apigov.secret-age-check-interval`, `PT24H`, lock
+`apiConnectorSecretAgeJob`) selects active, non-`NONE`, over-age connectors with no
+`secret_stale_notified_at`, re-checks the predicate per row and calls
+`markSecretStaleNotified` — `… WHERE secret_stale_notified_at IS NULL AND credentials_rotated_at = :evaluated`,
+so only one replica wins and a rotation that commits mid-check is never marked as warned — before
+publishing `apigov.events.ApiConnectorSecretStaleEvent`. Notifications fan it out to every active org
+admin as `API_CONNECTOR_SECRET_STALE`, with no PagerDuty trigger and no ticket. Rotate is secrets-only
+(blank fields are ignored; clearing stays on `PUT`), reuses the create/update storage rules (encryption
+or a validated secret reference, the mTLS pair check), evicts the cached OAuth2 token and the mTLS
+`SSLContext`, and is audited `API_CONNECTOR_CREDENTIALS_ROTATED` with the rotated field names only.
 
 ## Request chaining & grouping (AF-501)
 

@@ -1,5 +1,7 @@
 package com.bablsoft.accessflow.attestation.internal;
 
+import com.bablsoft.accessflow.apigov.api.ApiConnectorAdminService;
+import com.bablsoft.accessflow.apigov.api.ApiConnectorPermissionLookupService;
 import com.bablsoft.accessflow.attestation.api.AttestationItemCloseReason;
 import com.bablsoft.accessflow.attestation.api.AttestationItemDecision;
 import com.bablsoft.accessflow.attestation.api.AttestationItemNotFoundException;
@@ -24,6 +26,8 @@ class DefaultAttestationItemStateService implements AttestationItemStateService 
     private final AttestationItemRepository itemRepository;
     private final DatasourceAdminService datasourceAdminService;
     private final DatasourceUserPermissionLookupService datasourceUserPermissionLookupService;
+    private final ApiConnectorAdminService apiConnectorAdminService;
+    private final ApiConnectorPermissionLookupService apiConnectorPermissionLookupService;
 
     @Override
     @Transactional
@@ -50,6 +54,14 @@ class DefaultAttestationItemStateService implements AttestationItemStateService 
         return new ItemDecisionOutcome(itemId, AttestationItemDecision.REVOKED, false);
     }
 
+    private void revokeUnderlyingPermission(AttestationItemEntity item) {
+        if (item.getConnectorId() != null) {
+            revokeConnectorPermission(item);
+            return;
+        }
+        revokeDatasourcePermission(item);
+    }
+
     /**
      * Checks for the attested grant before revoking it, rather than catching core's not-found
      * exception: {@code revokePermission} is transactional and joins this transaction, so an
@@ -58,7 +70,7 @@ class DefaultAttestationItemStateService implements AttestationItemStateService 
      * commit. A grant revoked out-of-band, replaced by a new row, or gone with its deleted
      * datasource means the attested access no longer exists, so the REVOKED decision stands.
      */
-    private void revokeUnderlyingPermission(AttestationItemEntity item) {
+    private void revokeDatasourcePermission(AttestationItemEntity item) {
         boolean live = datasourceUserPermissionLookupService
                 .findDirectFor(item.getSubjectUserId(), item.getDatasourceId())
                 .filter(p -> p.id().equals(item.getPermissionId()))
@@ -69,6 +81,28 @@ class DefaultAttestationItemStateService implements AttestationItemStateService 
             return;
         }
         datasourceAdminService.revokePermission(item.getDatasourceId(), item.getOrganizationId(),
+                item.getPermissionId());
+    }
+
+    /**
+     * Checks for the attested grant before revoking it, rather than catching apigov's not-found
+     * exceptions: {@code revokePermission} is transactional and joins this transaction, so an
+     * exception thrown inside it marks the whole transaction rollback-only even when caught here —
+     * the decision (and, in {@code closeCampaign}, every other auto-default) would then fail to
+     * commit. A grant revoked out-of-band, or gone with its deleted connector (grants cascade), means
+     * the access no longer exists, so the REVOKED decision stands.
+     */
+    private void revokeConnectorPermission(AttestationItemEntity item) {
+        boolean live = apiConnectorPermissionLookupService
+                .findDirectFor(item.getConnectorId(), item.getSubjectUserId())
+                .filter(p -> p.id().equals(item.getPermissionId()))
+                .isPresent();
+        if (!live) {
+            log.warn("Connector permission {} for attestation item {} already absent during revoke",
+                    item.getPermissionId(), item.getId());
+            return;
+        }
+        apiConnectorAdminService.revokePermission(item.getConnectorId(), item.getOrganizationId(),
                 item.getPermissionId());
     }
 

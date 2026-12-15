@@ -1,5 +1,8 @@
 package com.bablsoft.accessflow.attestation.internal;
 
+import com.bablsoft.accessflow.apigov.api.ApiConnectorAdminService;
+import com.bablsoft.accessflow.apigov.api.ApiConnectorLookupService;
+import com.bablsoft.accessflow.apigov.api.ApiConnectorRef;
 import com.bablsoft.accessflow.attestation.api.AttestationCampaignAdminService;
 import com.bablsoft.accessflow.attestation.api.AttestationCampaignNotFoundException;
 import com.bablsoft.accessflow.attestation.api.AttestationCampaignStatus;
@@ -30,6 +33,8 @@ class DefaultAttestationCampaignAdminService implements AttestationCampaignAdmin
     private final AttestationItemRepository itemRepository;
     private final AttestationLifecycleService lifecycleService;
     private final DatasourceAdminService datasourceAdminService;
+    private final ApiConnectorAdminService apiConnectorAdminService;
+    private final ApiConnectorLookupService apiConnectorLookupService;
     private final AttestationSubjectResolver subjectResolver;
 
     @Override
@@ -76,6 +81,12 @@ class DefaultAttestationCampaignAdminService implements AttestationCampaignAdmin
                     command.organizationId());
             datasourceName = ds.name();
         }
+        String connectorName = null;
+        if (command.scope() == AttestationCampaignScope.CONNECTOR) {
+            // Validates the connector belongs to the caller's organization (404 otherwise).
+            connectorName = apiConnectorAdminService.getForAdmin(command.connectorId(),
+                    command.organizationId()).name();
+        }
         var entity = new AttestationCampaignEntity();
         entity.setId(UUID.randomUUID());
         entity.setOrganizationId(command.organizationId());
@@ -83,13 +94,14 @@ class DefaultAttestationCampaignAdminService implements AttestationCampaignAdmin
         entity.setDescription(command.description());
         entity.setScope(command.scope());
         entity.setDatasourceId(command.datasourceId());
+        entity.setConnectorId(command.connectorId());
         entity.setStatus(AttestationCampaignStatus.SCHEDULED);
         entity.setPendingDefault(command.pendingDefault());
         entity.setScheduledOpenAt(command.scheduledOpenAt());
         entity.setDueAt(command.dueAt());
         entity.setCreatedBy(command.createdBy());
         campaignRepository.save(entity);
-        return AttestationViewMapper.toCampaignView(entity, datasourceName, 0, 0, 0);
+        return AttestationViewMapper.toCampaignView(entity, datasourceName, connectorName, 0, 0, 0);
     }
 
     @Override
@@ -133,7 +145,13 @@ class DefaultAttestationCampaignAdminService implements AttestationCampaignAdmin
                 ? datasourceAdminService.getForAdmin(entity.getDatasourceId(),
                         entity.getOrganizationId()).name()
                 : null;
-        return AttestationViewMapper.toCampaignView(entity, datasourceName, pending, certified,
-                revoked);
+        // Resolved without an org-scoped admin read so a deleted connector still renders (by id).
+        String connectorName = entity.getConnectorId() != null
+                ? apiConnectorLookupService.findRef(entity.getConnectorId())
+                        .map(ApiConnectorRef::name)
+                        .orElse(entity.getConnectorId().toString())
+                : null;
+        return AttestationViewMapper.toCampaignView(entity, datasourceName, connectorName, pending,
+                certified, revoked);
     }
 }
