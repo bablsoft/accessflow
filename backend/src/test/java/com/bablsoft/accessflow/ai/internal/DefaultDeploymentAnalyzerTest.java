@@ -20,6 +20,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -76,7 +77,7 @@ class DefaultDeploymentAnalyzerTest {
         when(strategy.analyze(any(), any(), any(), any(), any())).thenReturn(result());
 
         analyzer.analyzeDeployment(new DeploymentAnalyzer.DeploymentAnalysisInput(orgId, aiConfigId,
-                "GENERIC", "staging", "1.0.0", null, "  ", null, null));
+                "GENERIC", "staging", "1.0.0", null, "  ", null, null, null));
 
         var prompt = ArgumentCaptor.forClass(String.class);
         verify(strategy).analyze(prompt.capture(), eq(DbType.CUSTOM), eq(null), eq(null),
@@ -89,9 +90,46 @@ class DefaultDeploymentAnalyzerTest {
         when(strategy.analyze(any(), any(), any(), any(), any())).thenReturn(result());
 
         analyzer.analyzeDeployment(new DeploymentAnalyzer.DeploymentAnalysisInput(orgId, aiConfigId,
-                null, null, null, null, null, null, null));
+                null, null, null, null, null, null, null, null));
 
         verify(strategy).analyze(any(), eq(DbType.CUSTOM), eq(null), eq(null), eq(aiConfigId));
+    }
+
+    @Test
+    void linkedChangesRideInTheirOwnSectionAndNeverAsSchemaContext() {
+        when(strategy.analyze(any(), any(), any(), any(), any())).thenReturn(result());
+        var linked = "#0 [DDL] status=APPROVED datasource=orders prior_ai_risk=HIGH/72\n"
+                + "adds a column\nALTER TABLE orders ADD COLUMN note text";
+
+        analyzer.analyzeDeployment(inputWithLinks(linked));
+
+        var prompt = ArgumentCaptor.forClass(String.class);
+        verify(strategy).analyze(prompt.capture(), eq(DbType.CUSTOM), eq(null), eq("en"),
+                eq(aiConfigId));
+        assertThat(prompt.getValue())
+                .contains("Linked database changes (each is a governed AccessFlow query request; "
+                        + "prior_ai_risk is\nan earlier per-statement analysis, not a verdict on "
+                        + "this deployment):\n" + linked + "\n")
+                .contains("a DDL linked change")
+                .doesNotContain("(none)");
+        assertThat(prompt.getValue().indexOf("changelog"))
+                .isLessThan(prompt.getValue().indexOf(linked));
+        assertThat(prompt.getValue().indexOf(linked))
+                .isLessThan(prompt.getValue().indexOf("Treat schema or data migrations"));
+    }
+
+    @Test
+    void nullOrBlankLinkedChangesRenderAsNone() {
+        when(strategy.analyze(any(), any(), any(), any(), any())).thenReturn(result());
+
+        analyzer.analyzeDeployment(inputWithLinks(null));
+        analyzer.analyzeDeployment(inputWithLinks("   "));
+
+        var prompt = ArgumentCaptor.forClass(String.class);
+        verify(strategy, times(2)).analyze(prompt.capture(), eq(DbType.CUSTOM),
+                eq(null), eq("en"), eq(aiConfigId));
+        assertThat(prompt.getAllValues()).allSatisfy(p -> assertThat(p)
+                .contains("not a verdict on this deployment):\n(none)\n"));
     }
 
     @Test
@@ -105,7 +143,13 @@ class DefaultDeploymentAnalyzerTest {
 
     private DeploymentAnalyzer.DeploymentAnalysisInput input(String metadataContext) {
         return new DeploymentAnalyzer.DeploymentAnalysisInput(orgId, aiConfigId, "GITHUB_ACTIONS",
-                "production", "2.4.1", "abc123", "ghcr.io/app:2.4.1", metadataContext, "en");
+                "production", "2.4.1", "abc123", "ghcr.io/app:2.4.1", metadataContext, null, "en");
+    }
+
+    private DeploymentAnalyzer.DeploymentAnalysisInput inputWithLinks(String linkedChangesContext) {
+        return new DeploymentAnalyzer.DeploymentAnalysisInput(orgId, aiConfigId, "GITHUB_ACTIONS",
+                "production", "2.4.1", "abc123", "ghcr.io/app:2.4.1", "changelog",
+                linkedChangesContext, "en");
     }
 
     private static AiAnalysisResult result() {

@@ -33,15 +33,22 @@ class DefaultDeploymentAnalyzer implements DeploymentAnalyzer {
                 Artifact reference: %s
                 Release metadata (changelog, commit list, diff summary):
                 %s
+                Linked database changes (each is a governed AccessFlow query request; prior_ai_risk is
+                an earlier per-statement analysis, not a verdict on this deployment):
+                %s
                 Treat schema or data migrations, changes to authentication, authorization, payment or
                 secret handling, deletion of production resources, large or unreviewed diffs, and
-                deployments straight to a production-like environment as elevated risk."""
+                deployments straight to a production-like environment as elevated risk. Also treat as
+                elevated risk a linked change already rated HIGH or CRITICAL, a DDL linked change
+                against a production-like environment, and a deployment that ships no linked change
+                although its metadata mentions migrations."""
                 .formatted(safe(input.provider()), safe(input.environment()), safe(input.version()),
                         blankToNone(input.commitSha()), blankToNone(input.artifactRef()),
-                        blankToNone(input.metadataContext()));
-        // The metadata is already inside `framed`; passing it again as the schema context would
-        // duplicate the largest part of the prompt and bill the org's token budget twice. A
-        // deployment has no schema, so that slot stays empty.
+                        blankToNone(input.metadataContext()),
+                        blankToNone(input.linkedChangesContext()));
+        // The metadata and linked SQL are already inside `framed`; passing them again as the schema
+        // context would duplicate the largest part of the prompt and bill the org's token budget
+        // twice. A deployment has no schema, so that slot stays empty.
         return strategy.analyze(framed, DbType.CUSTOM, null, input.language(), input.aiConfigId());
     }
 
