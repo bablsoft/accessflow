@@ -328,6 +328,7 @@
     "attestation_description_max": "Die Beschreibung darf höchstens 2000 Zeichen lang sein",
     "attestation_scope_required": "Geltungsbereich ist erforderlich",
     "attestation_datasource_required": "Für datenquellenbezogene Kampagnen ist eine Datenquelle erforderlich",
+    "attestation_connector_required": "Für Connector-bezogene Kampagnen ist ein API-Connector erforderlich",
     "attestation_scheduled_open_required": "Geplante Öffnungszeit ist erforderlich",
     "attestation_due_required": "Fälligkeitszeit ist erforderlich",
     "attestation_due_after_open": "Die Fälligkeitszeit muss nach der geplanten Öffnungszeit liegen",
@@ -3620,7 +3621,9 @@
     },
     "attestation_campaign_scope": {
       "ORGANIZATION": "Organisation",
-      "DATASOURCE": "Datenquelle"
+      "DATASOURCE": "Datenquelle",
+      "CONNECTOR": "API-Connector",
+      "ORGANIZATION_CONNECTORS": "Alle API-Connectors"
     },
     "attestation_item_decision": {
       "PENDING": "Ausstehend",
@@ -4703,11 +4706,13 @@
       "label_description": "Beschreibung",
       "label_scope": "Geltungsbereich",
       "label_datasource": "Datenquelle",
+      "label_connector": "API-Connector",
       "label_pending_default": "Standard für offene Einträge",
       "pending_default_help": "Wie unentschiedene Einträge beim Abschluss aufgelöst werden.",
       "label_scheduled_open_at": "Geplante Öffnung",
       "label_due_at": "Fällig",
-      "datasource_placeholder": "Datenquelle auswählen"
+      "datasource_placeholder": "Datenquelle auswählen",
+      "connector_placeholder": "API-Connector auswählen"
     },
     "detail": {
       "subtitle": "Kampagnendetails",
@@ -4731,6 +4736,7 @@
       "items_title": "Einträge",
       "items_empty": "Diese Kampagne hat noch keine Einträge.",
       "col_subject": "Betroffener",
+      "col_resource": "Ressource",
       "col_capabilities": "Berechtigungen",
       "col_usage": "Nutzung",
       "col_decision": "Entscheidung",
@@ -4738,7 +4744,8 @@
       "cap_read": "Lesen",
       "cap_write": "Schreiben",
       "cap_ddl": "DDL",
-      "cap_break_glass": "Notfallzugriff"
+      "cap_break_glass": "Notfallzugriff",
+      "cap_override_variables": "Variablen überschreiben"
     },
     "worklist": {
       "title": "Attestierungs-Reviews",
@@ -4750,7 +4757,7 @@
       "back_to_first_page": "Zurück zur ersten Seite",
       "load_error": "Arbeitsliste konnte nicht geladen werden",
       "col_subject": "Betroffener",
-      "col_datasource": "Datenquelle",
+      "col_resource": "Ressource",
       "col_capabilities": "Berechtigungen",
       "col_usage": "Nutzung",
       "col_decision": "Entscheidung",
@@ -4800,6 +4807,17 @@
       "source_group": "Gruppe {{name}}",
       "source_datasource_cap": "Datenquellenlimit",
       "source_global_ceiling": "Obergrenze der Installation"
+    },
+    "resource": {
+      "connector_tag": "API"
+    },
+    "operations": {
+      "all": "Alle Operationen",
+      "allowed_one": "{{count}} Operation",
+      "allowed_other": "{{count}} Operationen",
+      "removed_badge_one": "{{count}} entfernte Operation",
+      "removed_badge_other": "{{count}} entfernte Operationen",
+      "removed_tooltip": "Nicht mehr im verwalteten Katalog des Connectors, daher kann diese Berechtigung sie nie aufrufen: {{operations}}"
     }
   },
   "over_provisioned": {

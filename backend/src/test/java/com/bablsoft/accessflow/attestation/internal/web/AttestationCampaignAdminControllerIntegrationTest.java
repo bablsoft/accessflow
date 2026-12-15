@@ -172,6 +172,89 @@ class AttestationCampaignAdminControllerIntegrationTest {
     }
 
     @Test
+    void createConnectorCampaignPassesTheConnectorThroughAndReturnsIt() {
+        var id = UUID.randomUUID();
+        var connectorId = UUID.randomUUID();
+        when(adminService.create(any())).thenReturn(new AttestationCampaignView(id,
+                organization.getId(), "API review", null, AttestationCampaignScope.CONNECTOR, null,
+                null, AttestationCampaignStatus.SCHEDULED, AttestationPendingDefault.KEEP,
+                Instant.parse("2026-07-01T00:00:00Z"), Instant.parse("2026-07-08T00:00:00Z"), null,
+                null, 0, 0, 0, 0, admin.getId(), Instant.parse("2026-06-20T00:00:00Z"), connectorId,
+                "Billing API"));
+        var res = mvc.post().uri("/api/v1/admin/attestation-campaigns")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"name":"API review","scope":"CONNECTOR",
+                         "connector_id":"%s","pending_default":"KEEP",
+                         "scheduled_open_at":"2026-07-01T00:00:00Z","due_at":"2026-07-08T00:00:00Z"}
+                        """.formatted(connectorId))
+                .exchange();
+        assertThat(res).hasStatus(201);
+        assertThat(res).bodyJson().extractingPath("$.connector_id").asString()
+                .isEqualTo(connectorId.toString());
+        assertThat(res).bodyJson().extractingPath("$.connector_name").asString()
+                .isEqualTo("Billing API");
+        var command = org.mockito.ArgumentCaptor.forClass(
+                com.bablsoft.accessflow.attestation.api.CreateAttestationCampaignCommand.class);
+        org.mockito.Mockito.verify(adminService).create(command.capture());
+        assertThat(command.getValue().connectorId()).isEqualTo(connectorId);
+    }
+
+    @Test
+    void createReturns400WhenConnectorScopeMissingConnector() {
+        var res = mvc.post().uri("/api/v1/admin/attestation-campaigns")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"name":"API review","scope":"CONNECTOR",
+                         "scheduled_open_at":"2026-07-01T00:00:00Z","due_at":"2026-07-08T00:00:00Z"}
+                        """)
+                .exchange();
+        assertThat(res).hasStatus(400);
+    }
+
+    @Test
+    void createReturns400WhenAConnectorIsSentForAnotherScope() {
+        var res = mvc.post().uri("/api/v1/admin/attestation-campaigns")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"name":"API review","scope":"ORGANIZATION_CONNECTORS",
+                         "connector_id":"%s",
+                         "scheduled_open_at":"2026-07-01T00:00:00Z","due_at":"2026-07-08T00:00:00Z"}
+                        """.formatted(UUID.randomUUID()))
+                .exchange();
+        assertThat(res).hasStatus(400);
+    }
+
+    @Test
+    void listItemsSerialisesConnectorFields() {
+        var id = UUID.randomUUID();
+        var base = itemView();
+        var connectorItem = new AttestationItemView(base.id(), base.campaignId(),
+                base.organizationId(), base.permissionId(), null, null, base.subjectUserId(),
+                base.subjectUserEmail(), base.subjectUserDisplayName(), true, false, false, false,
+                null, null, null, null, null, null, null, null, null, null,
+                AttestationItemDecision.PENDING, null, null, null, null, base.createdAt(), null, null,
+                null, UUID.randomUUID(), "Billing API", true, List.of("getInvoice", "legacyExport"),
+                List.of("legacyExport"));
+        when(adminService.listItems(eq(id), any(), any()))
+                .thenReturn(new PageResponse<>(List.of(connectorItem), 0, 20, 1, 1));
+        var res = mvc.get().uri("/api/v1/admin/attestation-campaigns/{id}/items", id)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken).exchange();
+        assertThat(res).hasStatus(200);
+        assertThat(res).bodyJson().extractingPath("$.content[0].connector_name").asString()
+                .isEqualTo("Billing API");
+        assertThat(res).bodyJson().extractingPath("$.content[0].can_override_variables")
+                .asBoolean().isTrue();
+        assertThat(res).bodyJson().extractingPath("$.content[0].removed_operations[0]").asString()
+                .isEqualTo("legacyExport");
+        assertThat(res).bodyJson().extractingPath("$.content[0].allowed_operations").asArray()
+                .hasSize(2);
+    }
+
+    @Test
     void getReturns200() {
         var id = UUID.randomUUID();
         when(adminService.get(eq(id), any())).thenReturn(campaignView(id, AttestationCampaignStatus.OPEN));

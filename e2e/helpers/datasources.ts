@@ -1235,11 +1235,17 @@ export interface AttestationItemSummary {
   row_limit_override: number | null;
   effective_row_limit: number | null;
   row_limit_source: string | null;
+  // #1328 connector items
+  connector_id: string | null;
+  connector_name: string | null;
+  allowed_operations: string[];
+  removed_operations: string[];
 }
 
 // POST /api/v1/admin/attestation-campaigns — creates a SCHEDULED campaign.
 // Requires an ADMIN token. Defaults to an ORGANIZATION scope; pass scope
-// 'DATASOURCE' together with datasourceId to scope it to one datasource. The
+// 'DATASOURCE' together with datasourceId to scope it to one datasource, or
+// 'CONNECTOR' together with connectorId to scope it to one API connector (#1328). The
 // scheduled-open / due timestamps default to now-ish / +14d so a freshly
 // created campaign can be opened immediately.
 export async function createAttestationCampaignViaApi(
@@ -1247,8 +1253,9 @@ export async function createAttestationCampaignViaApi(
   adminAccessToken: string,
   opts: {
     name: string;
-    scope?: 'ORGANIZATION' | 'DATASOURCE';
+    scope?: 'ORGANIZATION' | 'DATASOURCE' | 'CONNECTOR' | 'ORGANIZATION_CONNECTORS';
     datasourceId?: string;
+    connectorId?: string;
     pendingDefault?: 'KEEP' | 'REVOKE';
     scheduledOpenAt?: string;
     dueAt?: string;
@@ -1261,6 +1268,7 @@ export async function createAttestationCampaignViaApi(
     description: opts.description ?? 'created by helpers/datasources.ts for e2e',
     scope: opts.scope ?? 'ORGANIZATION',
     datasource_id: opts.scope === 'DATASOURCE' ? (opts.datasourceId ?? null) : null,
+    connector_id: opts.scope === 'CONNECTOR' ? (opts.connectorId ?? null) : null,
     pending_default: opts.pendingDefault ?? 'KEEP',
     scheduled_open_at: opts.scheduledOpenAt ?? new Date(now + 60_000).toISOString(),
     due_at: opts.dueAt ?? new Date(now + 14 * 86_400_000).toISOString(),

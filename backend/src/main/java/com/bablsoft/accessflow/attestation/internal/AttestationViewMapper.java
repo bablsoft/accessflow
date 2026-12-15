@@ -6,6 +6,8 @@ import com.bablsoft.accessflow.attestation.api.AttestationItemView;
 import com.bablsoft.accessflow.attestation.internal.persistence.entity.AttestationCampaignEntity;
 import com.bablsoft.accessflow.attestation.internal.persistence.entity.AttestationItemEntity;
 
+import java.util.List;
+
 /** Maps attestation entities to their {@code api/} read models. */
 final class AttestationViewMapper {
 
@@ -45,11 +47,26 @@ final class AttestationViewMapper {
                 e.getCreatedAt(),
                 null,
                 null,
-                null);
+                null,
+                e.getConnectorId(),
+                e.getConnectorName(),
+                e.isCanOverrideVariables(),
+                toList(e.getAllowedOperations()),
+                toList(e.getRemovedOperations()));
+    }
+
+    private static List<String> toList(String[] values) {
+        return values == null ? List.of() : List.of(values);
     }
 
     static AttestationCampaignView toCampaignView(AttestationCampaignEntity e, String datasourceName,
                                                   int pending, int certified, int revoked) {
+        return toCampaignView(e, datasourceName, null, pending, certified, revoked);
+    }
+
+    static AttestationCampaignView toCampaignView(AttestationCampaignEntity e, String datasourceName,
+                                                  String connectorName, int pending, int certified,
+                                                  int revoked) {
         return new AttestationCampaignView(
                 e.getId(),
                 e.getOrganizationId(),
@@ -69,7 +86,9 @@ final class AttestationViewMapper {
                 certified,
                 revoked,
                 e.getCreatedBy(),
-                e.getCreatedAt());
+                e.getCreatedAt(),
+                e.getConnectorId(),
+                connectorName);
     }
 
     static AttestationCampaignSummary toSummary(AttestationCampaignEntity e) {

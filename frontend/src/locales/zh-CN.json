@@ -328,6 +328,7 @@
     "attestation_description_max": "描述最多 2000 个字符",
     "attestation_scope_required": "范围为必填项",
     "attestation_datasource_required": "数据源范围的活动需要指定数据源",
+    "attestation_connector_required": "连接器范围的活动需要指定 API 连接器",
     "attestation_scheduled_open_required": "计划开放时间为必填项",
     "attestation_due_required": "截止时间为必填项",
     "attestation_due_after_open": "截止时间必须晚于计划开放时间",
@@ -3620,7 +3621,9 @@
     },
     "attestation_campaign_scope": {
       "ORGANIZATION": "组织",
-      "DATASOURCE": "数据源"
+      "DATASOURCE": "数据源",
+      "CONNECTOR": "API 连接器",
+      "ORGANIZATION_CONNECTORS": "所有 API 连接器"
     },
     "attestation_item_decision": {
       "PENDING": "待定",
@@ -4703,11 +4706,13 @@
       "label_description": "描述",
       "label_scope": "范围",
       "label_datasource": "数据源",
+      "label_connector": "API 连接器",
       "label_pending_default": "待定项默认处理",
       "pending_default_help": "活动关闭时如何处理未决定的条目。",
       "label_scheduled_open_at": "计划开放时间",
       "label_due_at": "截止时间",
-      "datasource_placeholder": "选择数据源"
+      "datasource_placeholder": "选择数据源",
+      "connector_placeholder": "选择 API 连接器"
     },
     "detail": {
       "subtitle": "活动详情",
@@ -4731,6 +4736,7 @@
       "items_title": "条目",
       "items_empty": "此活动暂无条目。",
       "col_subject": "对象",
+      "col_resource": "资源",
       "col_capabilities": "权限",
       "col_usage": "使用情况",
       "col_decision": "决定",
@@ -4738,7 +4744,8 @@
       "cap_read": "读取",
       "cap_write": "写入",
       "cap_ddl": "DDL",
-      "cap_break_glass": "紧急访问"
+      "cap_break_glass": "紧急访问",
+      "cap_override_variables": "覆盖变量"
     },
     "worklist": {
       "title": "认证审核",
@@ -4750,7 +4757,7 @@
       "back_to_first_page": "返回第一页",
       "load_error": "无法加载工作列表",
       "col_subject": "对象",
-      "col_datasource": "数据源",
+      "col_resource": "资源",
       "col_capabilities": "权限",
       "col_usage": "使用情况",
       "col_decision": "决定",
@@ -4800,6 +4807,17 @@
       "source_group": "组 {{name}}",
       "source_datasource_cap": "数据源限制",
       "source_global_ceiling": "部署上限"
+    },
+    "resource": {
+      "connector_tag": "API"
+    },
+    "operations": {
+      "all": "所有操作",
+      "allowed_one": "{{count}} 个操作",
+      "allowed_other": "{{count}} 个操作",
+      "removed_badge_one": "{{count}} 个已移除的操作",
+      "removed_badge_other": "{{count}} 个已移除的操作",
+      "removed_tooltip": "这些操作已不在连接器的受治理目录中，因此此授权永远无法调用它们：{{operations}}"
     }
   },
   "over_provisioned": {

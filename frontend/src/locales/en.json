@@ -328,6 +328,7 @@
     "attestation_description_max": "Description must be at most 2000 characters",
     "attestation_scope_required": "Scope is required",
     "attestation_datasource_required": "A datasource is required for datasource-scoped campaigns",
+    "attestation_connector_required": "An API connector is required for connector-scoped campaigns",
     "attestation_scheduled_open_required": "Scheduled open time is required",
     "attestation_due_required": "Due time is required",
     "attestation_due_after_open": "Due time must be after the scheduled open time",
@@ -3669,7 +3670,9 @@
     },
     "attestation_campaign_scope": {
       "ORGANIZATION": "Organization",
-      "DATASOURCE": "Datasource"
+      "DATASOURCE": "Datasource",
+      "CONNECTOR": "API connector",
+      "ORGANIZATION_CONNECTORS": "All API connectors"
     },
     "attestation_item_decision": {
       "PENDING": "Pending",
@@ -4703,11 +4706,13 @@
       "label_description": "Description",
       "label_scope": "Scope",
       "label_datasource": "Datasource",
+      "label_connector": "API connector",
       "label_pending_default": "Pending default",
       "pending_default_help": "How undecided items are resolved when the campaign closes.",
       "label_scheduled_open_at": "Scheduled open",
       "label_due_at": "Due",
-      "datasource_placeholder": "Select a datasource"
+      "datasource_placeholder": "Select a datasource",
+      "connector_placeholder": "Select an API connector"
     },
     "detail": {
       "subtitle": "Campaign detail",
@@ -4731,6 +4736,7 @@
       "items_title": "Items",
       "items_empty": "This campaign has no items yet.",
       "col_subject": "Subject",
+      "col_resource": "Resource",
       "col_capabilities": "Capabilities",
       "col_usage": "Usage",
       "col_decision": "Decision",
@@ -4738,7 +4744,8 @@
       "cap_read": "Read",
       "cap_write": "Write",
       "cap_ddl": "DDL",
-      "cap_break_glass": "Break-glass"
+      "cap_break_glass": "Break-glass",
+      "cap_override_variables": "Override variables"
     },
     "worklist": {
       "title": "Attestation reviews",
@@ -4750,7 +4757,7 @@
       "back_to_first_page": "Back to first page",
       "load_error": "Could not load worklist",
       "col_subject": "Subject",
-      "col_datasource": "Datasource",
+      "col_resource": "Resource",
       "col_capabilities": "Capabilities",
       "col_usage": "Usage",
       "col_decision": "Decision",
@@ -4800,6 +4807,17 @@
       "source_group": "group {{name}}",
       "source_datasource_cap": "datasource cap",
       "source_global_ceiling": "deployment ceiling"
+    },
+    "resource": {
+      "connector_tag": "API"
+    },
+    "operations": {
+      "all": "All operations",
+      "allowed_one": "{{count}} operation",
+      "allowed_other": "{{count}} operations",
+      "removed_badge_one": "{{count}} removed operation",
+      "removed_badge_other": "{{count}} removed operations",
+      "removed_tooltip": "No longer in the connector's governed catalog, so this grant can never call them: {{operations}}"
     }
   },
   "over_provisioned": {

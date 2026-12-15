@@ -2539,9 +2539,11 @@ revoked_at IS NULL` — authentication is a hash lookup on every SCIM request.
 
 A recurring access-recertification campaign (AF-384, Flyway V99). Owned by the `attestation` module.
 A campaign snapshots the organization's (or a single datasource's) standing
-`datasource_user_permissions` grants into `attestation_item` rows at open time; reviewers certify or
-revoke each; at the due date `AttestationCampaignCloseJob` applies `pending_default` to anything still
-`PENDING`. `organization_id` / `datasource_id` / `created_by` are bare UUIDs (no FK), like
+`datasource_user_permissions` grants — or, for the two connector scopes (#1328), the standing
+`api_connector_user_permissions` grants of one or every active API connector — into `attestation_item`
+rows at open time; reviewers certify or revoke each; at the due date `AttestationCampaignCloseJob`
+applies `pending_default` to anything still `PENDING`. `organization_id` / `datasource_id` /
+`connector_id` / `created_by` are bare UUIDs (no FK), like
 `break_glass_events` / `query_snapshots`, so a campaign survives the deletion of its source rows.
 
 | Column | Type / Notes |
@@ -2550,8 +2552,9 @@ revoke each; at the due date `AttestationCampaignCloseJob` applies `pending_defa
 | `organization_id` | UUID NOT NULL (bare) |
 | `name` | TEXT NOT NULL |
 | `description` | TEXT nullable |
-| `scope` | ENUM `attestation_campaign_scope`: `ORGANIZATION` \| `DATASOURCE` |
+| `scope` | ENUM `attestation_campaign_scope`: `ORGANIZATION` \| `DATASOURCE` \| `CONNECTOR` \| `ORGANIZATION_CONNECTORS` (the last two added by V213, #1328). `ORGANIZATION` stays datasource-only, so a campaign scheduled before V213 keeps its scope |
 | `datasource_id` | UUID nullable (bare) — NOT NULL iff `scope=DATASOURCE` (app-enforced) |
+| `connector_id` | UUID nullable (bare, V214, #1328) — NOT NULL iff `scope=CONNECTOR` (app-enforced) |
 | `status` | ENUM `attestation_campaign_status`: `SCHEDULED` \| `OPEN` \| `CLOSED` \| `CANCELLED`; DEFAULT `SCHEDULED` |
 | `pending_default` | ENUM `attestation_pending_default`: `KEEP` \| `REVOKE`; DEFAULT `KEEP` |
 | `scheduled_open_at` | TIMESTAMPTZ NOT NULL |
@@ -2568,8 +2571,8 @@ State machine: `SCHEDULED → OPEN → CLOSED`; `SCHEDULED → CANCELLED`.
 
 ## attestation_item
 
-One access grant under review — a frozen snapshot of a `datasource_user_permissions` row at campaign
-open (AF-384, Flyway V99). The denormalized permission columns + `permission_snapshot` JSONB preserve
+One access grant under review — a frozen snapshot of a `datasource_user_permissions` row, or (#1328,
+Flyway V214) of an `api_connector_user_permissions` row, at campaign open (AF-384, Flyway V99). The denormalized permission columns + `permission_snapshot` JSONB preserve
 the exact grant shape for evidence even after the permission is revoked or deleted. `permission_id` is
 a **bare** reference (no FK) used only as the revoke target.
 
@@ -2579,12 +2582,16 @@ a **bare** reference (no FK) used only as the revoke target.
 | `campaign_id` | UUID NOT NULL FK → `attestation_campaign(id)` ON DELETE CASCADE (the only real FK) |
 | `organization_id` | UUID NOT NULL (bare) |
 | `permission_id` | UUID NOT NULL (bare) — the snapshotted grant; tolerated as already-gone on revoke |
-| `datasource_id` / `datasource_name` | UUID / TEXT NOT NULL — denormalized |
+| `datasource_id` / `datasource_name` | UUID / TEXT nullable since V214 — denormalized; set on a datasource item |
+| `connector_id` / `connector_name` | UUID / TEXT nullable (V214, #1328) — denormalized; set on an API connector item |
 | `subject_user_id` / `subject_user_email` | UUID / TEXT NOT NULL — the grant holder |
 | `subject_user_display_name` | TEXT nullable |
-| `can_read` / `can_write` / `can_ddl` / `can_break_glass` | BOOLEAN NOT NULL DEFAULT false |
+| `can_read` / `can_write` / `can_ddl` / `can_break_glass` | BOOLEAN NOT NULL DEFAULT false (`can_ddl` is always false on a connector item) |
+| `can_override_variables` | BOOLEAN NOT NULL DEFAULT false (V214) — connector items only |
+| `allowed_operations` | TEXT[] nullable (V214) — the connector grant's operation allow-list at open; empty = every operation; null on datasource items |
+| `removed_operations` | TEXT[] nullable (V214) — the subset of `allowed_operations` missing from the connector's governed catalog at open; frozen with the snapshot; empty when nothing was removed or the catalog was empty; null on datasource items |
 | `permission_expires_at` / `permission_created_at` | TIMESTAMPTZ nullable |
-| `permission_snapshot` | JSONB NOT NULL — full serialized `DatasourcePermissionView` |
+| `permission_snapshot` | JSONB NOT NULL — full serialized `DatasourcePermissionView`, or for a connector item the `ApiConnectorPermissionView` plus `removed_operations` |
 | `usage_last_used_at` | TIMESTAMPTZ nullable (#625, Flyway V136) — last observed use at campaign open |
 | `usage_count` | BIGINT nullable (#625) — observed uses within the grant's observation window |
 | `usage_granted_target_count` | INT nullable (#625) — allow-listed tables; null also means *unrestricted* |
@@ -2601,7 +2608,9 @@ a **bare** reference (no FK) used only as the revoke target.
 | `version` | BIGINT — optimistic lock |
 | `created_at` / `updated_at` | TIMESTAMPTZ DEFAULT now() |
 
-Constraints: `UNIQUE(campaign_id, permission_id)` (open-idempotency backstop); indexes
+Constraints: `UNIQUE(campaign_id, permission_id)` (open-idempotency backstop);
+`chk_attestation_item_target` — `num_nonnulls(datasource_id, connector_id) = 1` (V214), so every
+item attests exactly one kind of grant; indexes
 `(campaign_id, decision)` (worklist + close sweep), `(organization_id, subject_user_id)`, and
 `(campaign_id, usage_last_used_at NULLS FIRST)` — the staleness-first reviewer worklist ordering
 (#625). Item state machine: `PENDING → CERTIFIED` \| `PENDING → REVOKED` (terminal; idempotent
@@ -2622,7 +2631,15 @@ gets: a direct `5000` on a datasource capped at `1000`, or a direct `500` beside
 carries `effective_row_limit` and `row_limit_source` next to `row_limit_override`. Like the usage
 columns, `effective_row_limit` and `row_limit_source` are frozen at open and never backfilled —
 null on items snapshotted before V198. `row_limit_override` is the exception: it was already frozen
-inside `permission_snapshot`, so V198 lifted it from there.
+inside `permission_snapshot`, so V198 lifted it from there. All three are null on a connector item.
+
+`removed_operations` (#1328) flags a connector grant that names an operation the upstream API no
+longer has. After an admin accepts a schema revision, the governed catalog is the newest
+`api_schemas` row's filtered `parsed_operations` (docs/17 §9), and submission rejects any operation
+id outside a non-empty catalog — so a grant naming a removed id can never exercise it. The rule at
+open: an empty `allowed_operations` (= every operation) never names a removed one, and an empty
+catalog (no schema yet) is not checked at all, because submission does not validate operation ids
+there either. Like the usage columns, it is frozen at open and never recomputed.
 
 ---
 

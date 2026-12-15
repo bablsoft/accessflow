@@ -17,7 +17,17 @@ public record CreateAttestationCampaignCommand(
         UUID datasourceId,
         AttestationPendingDefault pendingDefault,
         Instant scheduledOpenAt,
-        Instant dueAt) {
+        Instant dueAt,
+        UUID connectorId) {
+
+    /** Shape without a connector target (#1328). */
+    public CreateAttestationCampaignCommand(UUID organizationId, UUID createdBy, String name,
+                                            String description, AttestationCampaignScope scope,
+                                            UUID datasourceId, AttestationPendingDefault pendingDefault,
+                                            Instant scheduledOpenAt, Instant dueAt) {
+        this(organizationId, createdBy, name, description, scope, datasourceId, pendingDefault,
+                scheduledOpenAt, dueAt, null);
+    }
 
     public CreateAttestationCampaignCommand {
         if (organizationId == null) {
@@ -41,13 +51,39 @@ public record CreateAttestationCampaignCommand(
         if (!dueAt.isAfter(scheduledOpenAt)) {
             throw new IllegalArgumentException("dueAt must be after scheduledOpenAt");
         }
-        if (scope == AttestationCampaignScope.DATASOURCE && datasourceId == null) {
-            throw new IllegalAttestationScopeException(
-                    "datasourceId is required for a DATASOURCE-scoped campaign");
-        }
-        if (scope == AttestationCampaignScope.ORGANIZATION && datasourceId != null) {
-            throw new IllegalAttestationScopeException(
-                    "datasourceId must be null for an ORGANIZATION-scoped campaign");
+        validateTarget(scope, datasourceId, connectorId);
+    }
+
+    private static void validateTarget(AttestationCampaignScope scope, UUID datasourceId,
+                                       UUID connectorId) {
+        switch (scope) {
+            case DATASOURCE -> {
+                if (datasourceId == null) {
+                    throw new IllegalAttestationScopeException(
+                            "datasourceId is required for a DATASOURCE-scoped campaign");
+                }
+                if (connectorId != null) {
+                    throw new IllegalAttestationScopeException(
+                            "connectorId must be null for a DATASOURCE-scoped campaign");
+                }
+            }
+            case CONNECTOR -> {
+                if (connectorId == null) {
+                    throw new IllegalAttestationScopeException(
+                            "connectorId is required for a CONNECTOR-scoped campaign");
+                }
+                if (datasourceId != null) {
+                    throw new IllegalAttestationScopeException(
+                            "datasourceId must be null for a CONNECTOR-scoped campaign");
+                }
+            }
+            case ORGANIZATION, ORGANIZATION_CONNECTORS -> {
+                if (datasourceId != null || connectorId != null) {
+                    throw new IllegalAttestationScopeException(
+                            "datasourceId and connectorId must be null for an " + scope
+                                    + "-scoped campaign");
+                }
+            }
         }
     }
 }

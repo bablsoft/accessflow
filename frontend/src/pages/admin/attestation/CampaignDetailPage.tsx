@@ -39,6 +39,7 @@ import {
 } from '@/utils/statusColors';
 import type { AttestationItem, AttestationItemDecision } from '@/types/api';
 import { downloadBlob } from '@/utils/downloadBlob';
+import { AttestationResourceCell } from '@/components/attestation/AttestationResourceCell';
 import { AttestationCapabilities } from '@/components/attestation/AttestationCapabilities';
 import { AttestationUsageCell } from '@/components/attestation/AttestationUsageCell';
 import { PrincipalTypeTag } from '@/components/common/PrincipalTypeTag';
@@ -197,6 +198,7 @@ export default function CampaignDetailPage() {
         <Stat label={t('attestation.detail.section_scope')}>
           {attestationCampaignScopeLabel(t, campaign.scope)}
           {campaign.datasource_name ? ` · ${campaign.datasource_name}` : ''}
+          {campaign.connector_name ? ` · ${campaign.connector_name}` : ''}
         </Stat>
         <Stat label={t('attestation.detail.section_due')}>{fmtDate(campaign.due_at)}</Stat>
         <Stat label={t('attestation.detail.section_total')}>{campaign.total_items}</Stat>
@@ -245,6 +247,11 @@ export default function CampaignDetailPage() {
                     </div>
                   </div>
                 ),
+              },
+              {
+                title: t('attestation.detail.col_resource'),
+                key: 'resource',
+                render: (_v, item) => <AttestationResourceCell item={item} />,
               },
               {
                 title: t('attestation.detail.col_capabilities'),

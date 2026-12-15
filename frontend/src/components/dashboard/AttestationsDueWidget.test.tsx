@@ -22,6 +22,8 @@ function item(overrides: Partial<AttestationItem> = {}): AttestationItem {
     permission_id: 'p-1',
     datasource_id: 'ds-1',
     datasource_name: 'Prod',
+    connector_id: null,
+    connector_name: null,
     subject_user_id: 'u-2',
     subject_user_email: 'subject@x.io',
     subject_user_display_name: 'Subject',
@@ -29,6 +31,9 @@ function item(overrides: Partial<AttestationItem> = {}): AttestationItem {
     can_write: false,
     can_ddl: false,
     can_break_glass: false,
+    can_override_variables: false,
+    allowed_operations: [],
+    removed_operations: [],
     permission_expires_at: '2026-09-01T00:00:00Z',
     permission_created_at: '2026-01-01T00:00:00Z',
     row_limit_override: null,
@@ -82,6 +87,21 @@ describe('AttestationsDueWidget', () => {
     const { container } = renderWidget();
     expect(await screen.findByText('subject@x.io')).toBeInTheDocument();
     expect(container.querySelector('.af-activity-pills')).toBeNull();
+  });
+
+  it('names the API connector for a connector item (#1328)', async () => {
+    listWorklist.mockResolvedValue(
+      page([
+        item({
+          datasource_id: null,
+          datasource_name: null,
+          connector_id: 'conn-1',
+          connector_name: 'Billing API',
+        }),
+      ]),
+    );
+    renderWidget();
+    expect(await screen.findByText('Billing API')).toBeInTheDocument();
   });
 
   it('shows the compact empty state when the worklist is empty', async () => {

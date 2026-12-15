@@ -13,6 +13,7 @@ class CreateAttestationCampaignCommandTest {
     private final UUID org = UUID.randomUUID();
     private final UUID creator = UUID.randomUUID();
     private final UUID datasource = UUID.randomUUID();
+    private final UUID connector = UUID.randomUUID();
     private final Instant open = Instant.parse("2026-07-01T00:00:00Z");
     private final Instant due = Instant.parse("2026-07-08T00:00:00Z");
 
@@ -85,6 +86,54 @@ class CreateAttestationCampaignCommandTest {
     void rejectsOrganizationScopeWithDatasource() {
         assertThatThrownBy(() -> new CreateAttestationCampaignCommand(org, creator, "n", null,
                 AttestationCampaignScope.ORGANIZATION, datasource, null, open, due))
+                .isInstanceOf(IllegalAttestationScopeException.class);
+    }
+
+    @Test
+    void buildsConnectorScopedCampaign() {
+        var cmd = new CreateAttestationCampaignCommand(org, creator, "API review", null,
+                AttestationCampaignScope.CONNECTOR, null, null, open, due, connector);
+        assertThat(cmd.connectorId()).isEqualTo(connector);
+        assertThat(cmd.datasourceId()).isNull();
+    }
+
+    @Test
+    void buildsOrganizationConnectorsCampaignWithoutATarget() {
+        var cmd = new CreateAttestationCampaignCommand(org, creator, "All APIs", null,
+                AttestationCampaignScope.ORGANIZATION_CONNECTORS, null, null, open, due, null);
+        assertThat(cmd.scope().coversConnectors()).isTrue();
+        assertThat(AttestationCampaignScope.ORGANIZATION.coversConnectors()).isFalse();
+        assertThat(AttestationCampaignScope.DATASOURCE.coversConnectors()).isFalse();
+    }
+
+    @Test
+    void rejectsConnectorScopeWithoutConnector() {
+        assertThatThrownBy(() -> new CreateAttestationCampaignCommand(org, creator, "n", null,
+                AttestationCampaignScope.CONNECTOR, null, null, open, due, null))
+                .isInstanceOf(IllegalAttestationScopeException.class);
+    }
+
+    @Test
+    void rejectsConnectorScopeWithDatasource() {
+        assertThatThrownBy(() -> new CreateAttestationCampaignCommand(org, creator, "n", null,
+                AttestationCampaignScope.CONNECTOR, datasource, null, open, due, connector))
+                .isInstanceOf(IllegalAttestationScopeException.class);
+    }
+
+    @Test
+    void rejectsDatasourceScopeWithConnector() {
+        assertThatThrownBy(() -> new CreateAttestationCampaignCommand(org, creator, "n", null,
+                AttestationCampaignScope.DATASOURCE, datasource, null, open, due, connector))
+                .isInstanceOf(IllegalAttestationScopeException.class);
+    }
+
+    @Test
+    void rejectsOrganizationScopesWithAConnector() {
+        assertThatThrownBy(() -> new CreateAttestationCampaignCommand(org, creator, "n", null,
+                AttestationCampaignScope.ORGANIZATION, null, null, open, due, connector))
+                .isInstanceOf(IllegalAttestationScopeException.class);
+        assertThatThrownBy(() -> new CreateAttestationCampaignCommand(org, creator, "n", null,
+                AttestationCampaignScope.ORGANIZATION_CONNECTORS, datasource, null, open, due, null))
                 .isInstanceOf(IllegalAttestationScopeException.class);
     }
 }

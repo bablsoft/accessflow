@@ -328,6 +328,7 @@
     "attestation_description_max": "La description doit comporter au plus 2000 caractères",
     "attestation_scope_required": "La portée est requise",
     "attestation_datasource_required": "Une source de données est requise pour les campagnes par source de données",
+    "attestation_connector_required": "Un connecteur d'API est requis pour les campagnes limitées à un connecteur",
     "attestation_scheduled_open_required": "L’heure d’ouverture planifiée est requise",
     "attestation_due_required": "L’heure d’échéance est requise",
     "attestation_due_after_open": "L’heure d’échéance doit être postérieure à l’ouverture planifiée",
@@ -3620,7 +3621,9 @@
     },
     "attestation_campaign_scope": {
       "ORGANIZATION": "Organisation",
-      "DATASOURCE": "Source de données"
+      "DATASOURCE": "Source de données",
+      "CONNECTOR": "Connecteur d'API",
+      "ORGANIZATION_CONNECTORS": "Tous les connecteurs d'API"
     },
     "attestation_item_decision": {
       "PENDING": "En attente",
@@ -4703,11 +4706,13 @@
       "label_description": "Description",
       "label_scope": "Portée",
       "label_datasource": "Source de données",
+      "label_connector": "Connecteur d'API",
       "label_pending_default": "Valeur par défaut des éléments en attente",
       "pending_default_help": "Comment les éléments non décidés sont résolus à la clôture de la campagne.",
       "label_scheduled_open_at": "Ouverture planifiée",
       "label_due_at": "Échéance",
-      "datasource_placeholder": "Sélectionner une source de données"
+      "datasource_placeholder": "Sélectionner une source de données",
+      "connector_placeholder": "Sélectionnez un connecteur d'API"
     },
     "detail": {
       "subtitle": "Détail de la campagne",
@@ -4731,6 +4736,7 @@
       "items_title": "Éléments",
       "items_empty": "Cette campagne n’a pas encore d’éléments.",
       "col_subject": "Sujet",
+      "col_resource": "Ressource",
       "col_capabilities": "Capacités",
       "col_usage": "Utilisation",
       "col_decision": "Décision",
@@ -4738,7 +4744,8 @@
       "cap_read": "Lecture",
       "cap_write": "Écriture",
       "cap_ddl": "DDL",
-      "cap_break_glass": "Accès d’urgence"
+      "cap_break_glass": "Accès d’urgence",
+      "cap_override_variables": "Remplacer les variables"
     },
     "worklist": {
       "title": "Revues d’attestation",
@@ -4750,7 +4757,7 @@
       "back_to_first_page": "Revenir à la première page",
       "load_error": "Impossible de charger la liste de travail",
       "col_subject": "Sujet",
-      "col_datasource": "Source de données",
+      "col_resource": "Ressource",
       "col_capabilities": "Capacités",
       "col_usage": "Utilisation",
       "col_decision": "Décision",
@@ -4800,6 +4807,17 @@
       "source_group": "groupe {{name}}",
       "source_datasource_cap": "limite de la source de données",
       "source_global_ceiling": "plafond du déploiement"
+    },
+    "resource": {
+      "connector_tag": "API"
+    },
+    "operations": {
+      "all": "Toutes les opérations",
+      "allowed_one": "{{count}} opération",
+      "allowed_other": "{{count}} opérations",
+      "removed_badge_one": "{{count}} opération supprimée",
+      "removed_badge_other": "{{count}} opérations supprimées",
+      "removed_tooltip": "Elles ne figurent plus dans le catalogue gouverné du connecteur ; cette autorisation ne pourra donc jamais les appeler : {{operations}}"
     }
   },
   "over_provisioned": {

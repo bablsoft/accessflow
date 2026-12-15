@@ -822,8 +822,10 @@ APPROVED → FAILED (execution error)</pre>
 <h2 id="cfg-attestation">Access recertification campaigns</h2>
           <p>
             <strong>What it is.</strong> Recurring attestation campaigns that make someone periodically
-            re-confirm who still needs standing datasource access — the review control SOC 2 and
-            ISO 27001 auditors ask for. An admin schedules an org- or datasource-scoped campaign;
+            re-confirm who still needs standing datasource or API connector access — the review control
+            SOC 2 and ISO 27001 auditors ask for. An admin schedules a campaign for every datasource,
+            one datasource, every API connector, or one API connector — datasource and connector
+            access are reviewed in separate campaigns, so covering both takes one of each;
             when it opens it <strong>snapshots</strong> the current standing grants into one item per
             grant and notifies the eligible reviewers (multi-channel, plus an
             <code>attestation.campaign_opened</code> WebSocket event). Reviewers work a
@@ -842,14 +844,25 @@ APPROVED → FAILED (execution error)</pre>
             that isn't in force.
           </p>
           <p>
+            <strong>API connector access.</strong> A connector campaign covers each person's own
+            access to the connector (access given through a group is not part of it, the same as for
+            datasources). It is reviewed by the approvers of the connector's review plan, or by org
+            admins when the connector has no review plan or its plan names no approvers. If someone's access still lists an operation that the
+            API no longer offers — because an admin accepted a new version of its schema — the item
+            carries a <strong>removed operations</strong> badge naming them. That access can never be
+            used for those operations again, and the badge tells the reviewer so before they decide.
+            Nothing is removed automatically.
+          </p>
+          <p>
             <strong>Configure it.</strong> Manage campaigns from <code>/admin/attestation</code> and
             certify items from the reviewer worklist at <code>/reviews/attestations</code>. Two
             clustered-safe jobs run the lifecycle: one opens <code>SCHEDULED</code> campaigns at their
             <code>scheduled_open_at</code>, the other closes <code>OPEN</code> campaigns at their
             <code>due_at</code> and applies each campaign's pending-default (<code>KEEP</code> or
             <code>REVOKE</code>) to anything a reviewer never got to. A completed campaign exports as a
-            CSV <strong>evidence</strong> file (who reviewed what, decisions, timestamps, and the
-            configured and applied row limit), and every
+            CSV <strong>evidence</strong> file (who reviewed what, decisions, timestamps, the
+            configured and applied row limit, and for connector access its operations and any removed
+            ones), and every
             transition — <code>ATTESTATION_CAMPAIGN_OPENED/CLOSED</code>,
             <code>ATTESTATION_ITEM_CERTIFIED/REVOKED</code> — lands in the tamper-evident
             <a href="/docs/configuration/audit-compliance/#cfg-audit-log">audit log</a>.

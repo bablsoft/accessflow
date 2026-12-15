@@ -120,4 +120,33 @@ class DefaultAttestationEvidenceExportServiceTest {
         assertThatThrownBy(() -> service(50_000).export(campaignId, orgId))
                 .isInstanceOf(AttestationCampaignNotFoundException.class);
     }
+
+    @Test
+    void exportCarriesConnectorColumnsAndRemovedOperations() {
+        when(campaignRepository.findByIdAndOrganizationId(campaignId, orgId))
+                .thenReturn(Optional.of(campaign()));
+        var connectorItem = item("carol@example.com");
+        connectorItem.setDatasourceName(null);
+        connectorItem.setConnectorId(UUID.randomUUID());
+        connectorItem.setConnectorName("Billing API");
+        connectorItem.setCanOverrideVariables(true);
+        connectorItem.setAllowedOperations(new String[] {"getInvoice", "legacyExport"});
+        connectorItem.setRemovedOperations(new String[] {"legacyExport"});
+        when(itemRepository.findByCampaignIdOrderByCreatedAtAsc(campaignId))
+                .thenReturn(List.of(connectorItem, item("dave@example.com")));
+
+        var lines = new String(service(50_000).export(campaignId, orgId).content(),
+                StandardCharsets.UTF_8).split("\r\n");
+
+        var header = List.of(lines[0].split(",", -1));
+        var carol = List.of(lines[1].split(",", -1));
+        var dave = List.of(lines[2].split(",", -1));
+        int connector = header.indexOf("connector_name");
+        assertThat(header.subList(connector, connector + 4)).containsExactly("connector_name",
+                "can_override_variables", "allowed_operations", "removed_operations");
+        assertThat(carol.subList(connector, connector + 4))
+                .containsExactly("Billing API", "true", "getInvoice;legacyExport", "legacyExport");
+        assertThat(carol.get(header.indexOf("datasource_name"))).isEmpty();
+        assertThat(dave.subList(connector, connector + 4)).containsExactly("", "", "", "");
+    }
 }

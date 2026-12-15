@@ -25,6 +25,8 @@ public record CreateAttestationCampaignRequest(
 
         UUID datasourceId,
 
+        UUID connectorId,
+
         AttestationPendingDefault pendingDefault,
 
         @NotNull(message = "{validation.attestation.scheduled_open.required}")
@@ -48,8 +50,18 @@ public record CreateAttestationCampaignRequest(
                 : datasourceId == null;
     }
 
+    @AssertTrue(message = "{validation.attestation.connector_scope}")
+    public boolean isConnectorScopeConsistent() {
+        if (scope == null) {
+            return true;
+        }
+        return scope == AttestationCampaignScope.CONNECTOR
+                ? connectorId != null
+                : connectorId == null;
+    }
+
     public CreateAttestationCampaignCommand toCommand(UUID organizationId, UUID createdBy) {
         return new CreateAttestationCampaignCommand(organizationId, createdBy, name, description,
-                scope, datasourceId, pendingDefault, scheduledOpenAt, dueAt);
+                scope, datasourceId, pendingDefault, scheduledOpenAt, dueAt, connectorId);
     }
 }

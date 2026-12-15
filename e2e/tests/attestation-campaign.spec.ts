@@ -23,6 +23,14 @@ import {
   type CreatedDatasource,
 } from '../helpers/datasources';
 import { login } from '../helpers/login';
+import {
+  createApiConnectorViaApi,
+  deleteApiConnectorViaApi,
+  grantApiConnectorPermissionViaApi,
+  listApiConnectorPermissionsViaApi,
+  uploadApiSchemaViaApi,
+  type CreatedApiConnector,
+} from '../helpers/apiConnectors';
 
 const ADMIN_EMAIL = 'e2e@accessflow.test';
 const ADMIN_PASSWORD = 'E2ePassword!123';
@@ -178,5 +186,122 @@ test.describe.serial('attestation campaigns (AF-384)', () => {
     expect(body).toContain(revokeEmail);
     expect(body).toContain('row_limit_override,effective_row_limit,row_limit_source');
     expect(body).toContain('5000,1000,datasource_cap');
+  });
+});
+
+// #1328 — API connector grants are attestable, and an item whose grant still names an operation the
+// governed catalog no longer has carries a "removed operations" badge.
+test.describe.serial('connector attestation campaigns (#1328)', () => {
+  const OPENAPI_DOC = JSON.stringify({
+    openapi: '3.0.0',
+    info: { title: 'Billing', version: '1.0.0' },
+    paths: {
+      '/invoices': {
+        get: {
+          operationId: 'listInvoices',
+          responses: { '200': { description: 'ok' } },
+        },
+      },
+    },
+  });
+
+  let adminToken = '';
+  let connector: CreatedApiConnector | null = null;
+  let campaign: CreatedAttestationCampaign | null = null;
+  let subjectEmail = '';
+  let subjectId = '';
+
+  test.beforeAll(async ({ request }) => {
+    adminToken = await loginViaApi(request, ADMIN_EMAIL, ADMIN_PASSWORD);
+    connector = await createApiConnectorViaApi(request, adminToken, {
+      name: `AF-1328 Connector ${Date.now()}`,
+      aiAnalysisEnabled: false,
+    });
+    await uploadApiSchemaViaApi(request, adminToken, connector.id, { rawContent: OPENAPI_DOC });
+
+    subjectEmail = `af1328-subject-${randomUUID()}@e2e.local`;
+    await inviteUserViaApi(request, adminToken, subjectEmail, 'AF-1328 Subject', 'ANALYST');
+    const token = await waitForInviteToken(request, subjectEmail);
+    await acceptInvitationViaApi(request, token, ANALYST_PASSWORD, 'AF-1328 Subject');
+    subjectId = (await findUserByEmailViaApi(request, adminToken, subjectEmail)).id;
+
+    // legacyExport is not in the uploaded catalog, so the grant can never call it.
+    await grantApiConnectorPermissionViaApi(request, adminToken, connector.id, subjectId, {
+      canRead: true,
+      allowedOperations: ['listInvoices', 'legacyExport'],
+    });
+
+    campaign = await createAttestationCampaignViaApi(request, adminToken, {
+      name: `AF-1328 Campaign ${Date.now()}`,
+      scope: 'CONNECTOR',
+      connectorId: connector.id,
+      pendingDefault: 'KEEP',
+    });
+    await openAttestationCampaignViaApi(request, adminToken, campaign.id);
+  });
+
+  test.afterAll(async ({ request }) => {
+    if (connector) await deleteApiConnectorViaApi(request, adminToken, connector.id);
+  });
+
+  test('snapshots the connector grant with its removed operation', async ({ request }) => {
+    if (!campaign || !connector) throw new Error('setup did not complete');
+    const items = await listAttestationItemsViaApi(request, adminToken, campaign.id);
+    expect(items).toHaveLength(1);
+    expect(items[0]?.connector_id).toBe(connector.id);
+    expect(items[0]?.allowed_operations).toEqual(['listInvoices', 'legacyExport']);
+    expect(items[0]?.removed_operations).toEqual(['legacyExport']);
+  });
+
+  test('admin reviewer sees the badge and revokes the connector grant via the UI', async ({
+    browser,
+    request,
+  }) => {
+    if (!connector) throw new Error('setup did not complete');
+    const ctx = await browser.newContext();
+    try {
+      const page = await ctx.newPage();
+      await login(page, ADMIN_EMAIL, ADMIN_PASSWORD);
+      await page.goto('/reviews/attestations');
+
+      const row = page.getByRole('row', { name: new RegExp(subjectEmail) });
+      await expect(row).toBeVisible({ timeout: 15_000 });
+      await expect(row.getByText(connector.name)).toBeVisible();
+      await expect(row.getByTestId('attestation-removed-operations')).toHaveText(
+        '1 removed operation',
+      );
+
+      await row.getByRole('button', { name: 'Revoke' }).click();
+      const modal = page.getByRole('dialog');
+      await expect(modal.getByText('Revoke access')).toBeVisible({ timeout: 5_000 });
+      await modal
+        .getByPlaceholder(/Reason for revoking this access/)
+        .fill('grant names an operation the API removed');
+      await modal.getByRole('button', { name: /^Revoke$/ }).click();
+      await expect(page.getByText('Access revoked')).toBeVisible({ timeout: 10_000 });
+    } finally {
+      await ctx.close();
+    }
+
+    await expect
+      .poll(
+        async () => {
+          const perms = await listApiConnectorPermissionsViaApi(request, adminToken, connector!.id);
+          return perms.some((p) => p.user_id === subjectId);
+        },
+        { timeout: 10_000 },
+      )
+      .toBe(false);
+  });
+
+  test('evidence export carries the connector and removed-operation columns', async ({
+    request,
+  }) => {
+    if (!campaign) throw new Error('setup did not complete');
+    const { body } = await exportAttestationEvidenceCsvViaApi(request, adminToken, campaign.id);
+    expect(body).toContain(
+      'connector_name,can_override_variables,allowed_operations,removed_operations',
+    );
+    expect(body).toContain('listInvoices;legacyExport,legacyExport');
   });
 });

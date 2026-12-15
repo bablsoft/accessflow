@@ -1,5 +1,7 @@
 package com.bablsoft.accessflow.attestation.internal;
 
+import com.bablsoft.accessflow.apigov.api.ApiConnectorLookupService;
+import com.bablsoft.accessflow.apigov.api.ApiConnectorRef;
 import com.bablsoft.accessflow.core.api.Permission;
 import com.bablsoft.accessflow.attestation.api.AttestationCampaignNotFoundException;
 import com.bablsoft.accessflow.attestation.api.AttestationCampaignStatus;
@@ -15,6 +17,8 @@ import com.bablsoft.accessflow.attestation.internal.persistence.repo.Attestation
 import com.bablsoft.accessflow.attestation.internal.persistence.repo.AttestationItemRepository;
 import com.bablsoft.accessflow.core.api.PageRequest;
 import com.bablsoft.accessflow.core.api.PageResponse;
+import com.bablsoft.accessflow.core.api.ReviewPlanLookupService;
+import com.bablsoft.accessflow.core.api.ReviewPlanSnapshot;
 import com.bablsoft.accessflow.core.api.ReviewerEligibilityService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -26,7 +30,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 @Service
@@ -42,6 +49,8 @@ class DefaultAttestationReviewService implements AttestationReviewService {
     private final AttestationCampaignRepository campaignRepository;
     private final AttestationItemStateService itemStateService;
     private final ReviewerEligibilityService reviewerEligibilityService;
+    private final ApiConnectorLookupService apiConnectorLookupService;
+    private final ReviewPlanLookupService reviewPlanLookupService;
     private final MessageSource messageSource;
     private final AttestationSubjectResolver subjectResolver;
 
@@ -55,8 +64,9 @@ class DefaultAttestationReviewService implements AttestationReviewService {
         var pageable = withDefaultSort(AttestationPageAdapter.toSpringPageable(pageRequest));
         var page = itemRepository.findItemsByCampaignStatusAndDecision(context.organizationId(),
                 AttestationCampaignStatus.OPEN, AttestationItemDecision.PENDING, pageable);
+        var connectorPlans = new HashMap<UUID, Optional<ReviewPlanSnapshot>>();
         var visible = subjectResolver.enrich(context.organizationId(), page.getContent().stream()
-                .filter(item -> isEligible(context, item))
+                .filter(item -> isEligible(context, item, connectorPlans))
                 .map(AttestationViewMapper::toItemView)
                 .toList());
         return new PageResponse<>(visible, page.getNumber(), page.getSize(),
@@ -153,16 +163,47 @@ class DefaultAttestationReviewService implements AttestationReviewService {
         if (item.getSubjectUserId().equals(context.userId())) {
             throw new AttestationReviewerNotEligibleException(context.userId(), itemId);
         }
-        if (!isEligibleForDatasource(context, item.getDatasourceId())) {
+        if (!isEligibleForTarget(context, item, new HashMap<>())) {
             throw new AttestationReviewerNotEligibleException(context.userId(), itemId);
         }
     }
 
-    private boolean isEligible(ReviewerContext context, AttestationItemEntity item) {
+    private boolean isEligible(ReviewerContext context, AttestationItemEntity item,
+                               Map<UUID, Optional<ReviewPlanSnapshot>> connectorPlans) {
         if (item.getSubjectUserId().equals(context.userId())) {
             return false;
         }
+        return isEligibleForTarget(context, item, connectorPlans);
+    }
+
+    private boolean isEligibleForTarget(ReviewerContext context, AttestationItemEntity item,
+                                        Map<UUID, Optional<ReviewPlanSnapshot>> connectorPlans) {
+        if (item.getConnectorId() != null) {
+            var plan = connectorPlans.computeIfAbsent(item.getConnectorId(), this::connectorPlan);
+            return isEligibleForConnector(context, plan.orElse(null));
+        }
         return isEligibleForDatasource(context, item.getDatasourceId());
+    }
+
+    private Optional<ReviewPlanSnapshot> connectorPlan(UUID connectorId) {
+        return apiConnectorLookupService.findRef(connectorId)
+                .map(ApiConnectorRef::reviewPlanId)
+                .flatMap(reviewPlanLookupService::findById);
+    }
+
+    /**
+     * A connector grant is attested by the approvers of the connector's review plan — any stage, by
+     * user id or by role name (#1328). A connector with no plan, or a plan without approver rules,
+     * falls back to org admins ({@code REVIEW_OVERRIDE}), mirroring a datasource without scoped
+     * reviewers.
+     */
+    private static boolean isEligibleForConnector(ReviewerContext context, ReviewPlanSnapshot plan) {
+        if (plan == null || plan.approvers() == null || plan.approvers().isEmpty()) {
+            return has(context, Permission.REVIEW_OVERRIDE);
+        }
+        return plan.approvers().stream().anyMatch(rule ->
+                (rule.userId() != null && rule.userId().equals(context.userId()))
+                        || (rule.role() != null && rule.role().equalsIgnoreCase(context.roleName())));
     }
 
     private boolean isEligibleForDatasource(ReviewerContext context, UUID datasourceId) {

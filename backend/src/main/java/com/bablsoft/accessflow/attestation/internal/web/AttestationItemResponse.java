@@ -8,6 +8,7 @@ import com.bablsoft.accessflow.core.api.PrincipalType;
 import com.fasterxml.jackson.annotation.JsonInclude;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -18,6 +19,10 @@ import java.util.UUID;
  * campaign open, and the worklist must be able to tell that apart from "never used" — an omitted key
  * makes the two indistinguishable, and the wrong reading nudges a reviewer toward revoking a grant
  * nothing is known about.
+ *
+ * <p>An item names either a datasource ({@code datasourceId}) or an API connector ({@code connectorId})
+ * grant, never both (#1328); {@code removedOperations} lists connector operations the grant still
+ * allows but the governed catalog had dropped when the campaign opened.
  */
 @JsonInclude(JsonInclude.Include.ALWAYS)
 public record AttestationItemResponse(
@@ -51,7 +56,12 @@ public record AttestationItemResponse(
         Instant createdAt,
         PrincipalType subjectPrincipalType,
         String subjectOwnerEmail,
-        String subjectOwnerDisplayName) {
+        String subjectOwnerDisplayName,
+        UUID connectorId,
+        String connectorName,
+        boolean canOverrideVariables,
+        List<String> allowedOperations,
+        List<String> removedOperations) {
 
     public static AttestationItemResponse from(AttestationItemView v) {
         return new AttestationItemResponse(v.id(), v.campaignId(), v.permissionId(),
@@ -62,6 +72,7 @@ public record AttestationItemResponse(
                 v.usageCount(), v.usageGrantedTargetCount(), v.usageUsedTargetCount(),
                 v.usageRecommendation(), v.decision(), v.closeReason(), v.decidedBy(), v.decidedAt(),
                 v.decisionComment(), v.createdAt(), v.subjectPrincipalType(), v.subjectOwnerEmail(),
-                v.subjectOwnerDisplayName());
+                v.subjectOwnerDisplayName(), v.connectorId(), v.connectorName(),
+                v.canOverrideVariables(), v.allowedOperations(), v.removedOperations());
     }
 }

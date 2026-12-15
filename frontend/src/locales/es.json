@@ -328,6 +328,7 @@
     "attestation_description_max": "La descripción debe tener como máximo 2000 caracteres",
     "attestation_scope_required": "El alcance es obligatorio",
     "attestation_datasource_required": "Se requiere una fuente de datos para las campañas con alcance de fuente de datos",
+    "attestation_connector_required": "Se requiere un conector de API para las campañas de ámbito de conector",
     "attestation_scheduled_open_required": "La hora de apertura programada es obligatoria",
     "attestation_due_required": "La hora de vencimiento es obligatoria",
     "attestation_due_after_open": "La hora de vencimiento debe ser posterior a la apertura programada",
@@ -3620,7 +3621,9 @@
     },
     "attestation_campaign_scope": {
       "ORGANIZATION": "Organización",
-      "DATASOURCE": "Fuente de datos"
+      "DATASOURCE": "Fuente de datos",
+      "CONNECTOR": "Conector de API",
+      "ORGANIZATION_CONNECTORS": "Todos los conectores de API"
     },
     "attestation_item_decision": {
       "PENDING": "Pendiente",
@@ -4703,11 +4706,13 @@
       "label_description": "Descripción",
       "label_scope": "Alcance",
       "label_datasource": "Fuente de datos",
+      "label_connector": "Conector de API",
       "label_pending_default": "Valor por defecto para pendientes",
       "pending_default_help": "Cómo se resuelven los elementos sin decidir al cerrar la campaña.",
       "label_scheduled_open_at": "Apertura programada",
       "label_due_at": "Vence",
-      "datasource_placeholder": "Seleccione una fuente de datos"
+      "datasource_placeholder": "Seleccione una fuente de datos",
+      "connector_placeholder": "Selecciona un conector de API"
     },
     "detail": {
       "subtitle": "Detalle de la campaña",
@@ -4731,6 +4736,7 @@
       "items_title": "Elementos",
       "items_empty": "Esta campaña aún no tiene elementos.",
       "col_subject": "Sujeto",
+      "col_resource": "Recurso",
       "col_capabilities": "Capacidades",
       "col_usage": "Uso",
       "col_decision": "Decisión",
@@ -4738,7 +4744,8 @@
       "cap_read": "Lectura",
       "cap_write": "Escritura",
       "cap_ddl": "DDL",
-      "cap_break_glass": "Acceso de emergencia"
+      "cap_break_glass": "Acceso de emergencia",
+      "cap_override_variables": "Sobrescribir variables"
     },
     "worklist": {
       "title": "Revisiones de atestación",
@@ -4750,7 +4757,7 @@
       "back_to_first_page": "Volver a la primera página",
       "load_error": "No se pudo cargar la lista de trabajo",
       "col_subject": "Sujeto",
-      "col_datasource": "Fuente de datos",
+      "col_resource": "Recurso",
       "col_capabilities": "Capacidades",
       "col_usage": "Uso",
       "col_decision": "Decisión",
@@ -4800,6 +4807,17 @@
       "source_group": "grupo {{name}}",
       "source_datasource_cap": "límite del origen de datos",
       "source_global_ceiling": "tope de la instalación"
+    },
+    "resource": {
+      "connector_tag": "API"
+    },
+    "operations": {
+      "all": "Todas las operaciones",
+      "allowed_one": "{{count}} operación",
+      "allowed_other": "{{count}} operaciones",
+      "removed_badge_one": "{{count}} operación eliminada",
+      "removed_badge_other": "{{count}} operaciones eliminadas",
+      "removed_tooltip": "Ya no están en el catálogo gobernado del conector, así que este permiso nunca podrá llamarlas: {{operations}}"
     }
   },
   "over_provisioned": {
