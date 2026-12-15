@@ -939,7 +939,10 @@
       "decision_hook_title": "Entscheidungs-Hook „{{name}}“: {{outcome}}",
       "decision_hook_body": "Grund: {{reason}}",
       "decision_hook_failed_body": "Der Hook ist fehlgeschlagen ({{failure}}), daher ging diese Abfrage in die manuelle Prüfung.",
-      "handling_title": "So wurde diese Anfrage behandelt"
+      "handling_title": "So wurde diese Anfrage behandelt",
+      "ships_in_title_one": "Wird in {{count}} Deployment ausgeliefert",
+      "ships_in_title_other": "Wird in {{count}} Deployments ausgeliefert",
+      "ships_in_line": "{{pipeline}} · {{environment}} · {{version}}"
     }
   },
   "reviews": {
@@ -6375,6 +6378,19 @@
       "evaluated_at": "Ausgewertet am {{date}}",
       "gate_note": "Berechnet von derselben Funktion, auf die das CI-Deployment-Gate wartet.",
       "version_placeholder": "z. B. 1.4.0"
+    },
+    "linked": {
+      "title": "Verknüpfte Änderungen",
+      "readyCount": "{{ready}} von {{total}} bereit",
+      "pendingNote": "Noch nicht bereit: {{ids}}. Das Gate bleibt geschlossen, bis jede verknüpfte Abfrage genehmigt oder ausgeführt ist.",
+      "blockedNote": "Kann nie bereit werden: {{ids}} — abgelehnt, abgebrochen, abgelaufen, fehlgeschlagen oder gelöscht. Dieses Deployment kann nicht freigegeben werden, solange es sie enthält.",
+      "columnSequence": "#",
+      "columnType": "Typ",
+      "columnDatasource": "Datenquelle",
+      "columnStatus": "Status",
+      "columnQuery": "Abfrage",
+      "open": "{{id}} öffnen",
+      "missing": "Existiert nicht mehr"
     }
   },
   "help_chat": {

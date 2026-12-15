@@ -939,7 +939,10 @@
       "decision_hook_title": "决策钩子“{{name}}”：{{outcome}}",
       "decision_hook_body": "原因：{{reason}}",
       "decision_hook_failed_body": "钩子失败（{{failure}}），因此该查询已转入人工审核。",
-      "handling_title": "此请求的处理方式"
+      "handling_title": "此请求的处理方式",
+      "ships_in_title_one": "随 {{count}} 个部署发布",
+      "ships_in_title_other": "随 {{count}} 个部署发布",
+      "ships_in_line": "{{pipeline}} · {{environment}} · {{version}}"
     }
   },
   "reviews": {
@@ -6375,6 +6378,19 @@
       "evaluated_at": "评估时间 {{date}}",
       "gate_note": "与 CI 部署关卡所依据的函数相同。",
       "version_placeholder": "例如 1.4.0"
+    },
+    "linked": {
+      "title": "关联变更",
+      "readyCount": "{{total}} 个中 {{ready}} 个就绪",
+      "pendingNote": "尚未就绪：{{ids}}。在每个关联查询获批或执行之前，闸门保持关闭。",
+      "blockedNote": "永远无法就绪：{{ids}} — 已拒绝、已取消、已超时、已失败或已删除。只要本部署包含它们，就无法发布。",
+      "columnSequence": "#",
+      "columnType": "类型",
+      "columnDatasource": "数据源",
+      "columnStatus": "状态",
+      "columnQuery": "查询",
+      "open": "打开 {{id}}",
+      "missing": "已不存在"
     }
   },
   "help_chat": {

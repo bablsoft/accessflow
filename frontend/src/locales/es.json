@@ -939,7 +939,10 @@
       "decision_hook_title": "Hook de decisión «{{name}}»: {{outcome}}",
       "decision_hook_body": "Motivo: {{reason}}",
       "decision_hook_failed_body": "El hook falló ({{failure}}), por lo que esta consulta pasó a revisión humana.",
-      "handling_title": "Cómo se gestionó esta solicitud"
+      "handling_title": "Cómo se gestionó esta solicitud",
+      "ships_in_title_one": "Se despliega en {{count}} despliegue",
+      "ships_in_title_other": "Se despliega en {{count}} despliegues",
+      "ships_in_line": "{{pipeline}} · {{environment}} · {{version}}"
     }
   },
   "reviews": {
@@ -6375,6 +6378,19 @@
       "evaluated_at": "Evaluado el {{date}}",
       "gate_note": "Calculado por la misma función en la que se bloquea la compuerta de despliegue de CI.",
       "version_placeholder": "p. ej. 1.4.0"
+    },
+    "linked": {
+      "title": "Cambios vinculados",
+      "readyCount": "{{ready}} de {{total}} listas",
+      "pendingNote": "Aún no listas: {{ids}}. La compuerta sigue cerrada hasta que cada consulta vinculada esté aprobada o se haya ejecutado.",
+      "blockedNote": "Nunca podrán estar listas: {{ids}} — rechazadas, canceladas, caducadas, fallidas o eliminadas. Este despliegue no puede liberarse mientras las incluya.",
+      "columnSequence": "#",
+      "columnType": "Tipo",
+      "columnDatasource": "Origen de datos",
+      "columnStatus": "Estado",
+      "columnQuery": "Consulta",
+      "open": "Abrir {{id}}",
+      "missing": "Ya no existe"
     }
   },
   "help_chat": {

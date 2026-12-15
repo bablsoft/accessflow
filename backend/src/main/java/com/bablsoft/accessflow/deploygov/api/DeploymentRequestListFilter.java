@@ -8,7 +8,8 @@ import java.util.UUID;
 /**
  * AND-combined filter for {@link DeploymentRequestService#list}. Every field but
  * {@code organizationId} is optional. {@code environment} is matched on the environment name
- * (case-insensitive); {@code from} is inclusive and {@code to} exclusive.
+ * (case-insensitive); {@code from} is inclusive and {@code to} exclusive. {@code queryRequestId}
+ * keeps only the requests that link that query request (#1035).
  */
 public record DeploymentRequestListFilter(
         UUID organizationId,
@@ -18,5 +19,6 @@ public record DeploymentRequestListFilter(
         String version,
         QueryStatus status,
         Instant from,
-        Instant to) {
+        Instant to,
+        UUID queryRequestId) {
 }

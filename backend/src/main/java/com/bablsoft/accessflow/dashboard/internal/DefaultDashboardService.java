@@ -119,7 +119,7 @@ class DefaultDashboardService implements DashboardService {
         // organization-wide feed a DEPLOYMENT_REVIEW holder could also list.
         List<DeploymentRequestView> recentDeployments = deploymentRequestService.list(
                 new DeploymentRequestListFilter(organizationId, userId, null, null, null, null,
-                        null, null),
+                        null, null, null),
                 PageRequest.of(0, RECENT_LIMIT)).content();
         // One aggregate, like the query and API status counts above — not a paged read per status.
         long openDeployments = deploymentRequestService.countOpenForSubmitter(organizationId, userId);

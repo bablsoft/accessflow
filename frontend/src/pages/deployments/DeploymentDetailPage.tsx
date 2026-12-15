@@ -30,6 +30,7 @@ import {
 } from '@/api/deploymentReviews';
 import { DriftChip } from '@/components/deployments/versionMatrixCells';
 import { ChangeTicketLink } from '@/components/deployments/ChangeTicketLink';
+import { LinkedChangesPanel } from '@/components/deployments/LinkedChangesPanel';
 import { useAuthStore } from '@/store/authStore';
 import {
   channelTypeLabel,
@@ -604,6 +605,11 @@ export default function DeploymentDetailPage() {
                     />
                   </div>
                 </DetailCard>
+
+                <LinkedChangesPanel
+                  links={request.linked_queries}
+                  gated={request.status === 'PENDING_REVIEW' || request.status === 'APPROVED'}
+                />
 
                 {verificationSampled && (
                   <DetailCard

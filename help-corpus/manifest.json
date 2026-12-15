@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "corpusVersion": "e5e5388ad5e4",
-  "generatedAt": "2026-12-15T10:02:45.899Z",
-  "sourceCommit": "ae6effad6405a777a17b9bd29e63adccf75ed9a2",
+  "corpusVersion": "b82d64811155",
+  "generatedAt": "2026-12-15T10:37:02.208Z",
+  "sourceCommit": "343cb3d27f00d70481f614cb8c1a306f57805867",
   "chunkCount": 630,
-  "sha256": "e5e5388ad5e403c94cc4cdf814eafb13bdf91653b25c24ae8e7ca962f361e44b",
+  "sha256": "b82d64811155cbe7f76d70f0812ed41e3ffc430266349fc48b831ea63692d744",
   "quickReferenceSha256": "2006608499b52b5406bba8db3000bdeeb47e71681f35947748099318a1cd9139",
   "sources": [
     {
@@ -221,7 +221,7 @@
       "url": "https://accessflow.io/docs/configuration/review-workflows/",
       "section": "Reference",
       "chunks": 29,
-      "sha256": "1b2f8f3ac1d99c616db974d27b16ea12ce708ad61f24500aa5b3d567ec0ce977"
+      "sha256": "565f3efa51ced19900241796e59d819c3e454049056060abcff5735ce3781cc9"
     },
     {
       "path": "website/docs/configuration/users-roles/index.html",
@@ -429,7 +429,7 @@
       "url": "https://accessflow.io/docs/",
       "section": "Navigation",
       "chunks": 9,
-      "sha256": "1c9b5b80a66a2141a7d8dd476c59226263f0a089a7065167a96176ab4579985e"
+      "sha256": "a22b72202c12406a5a4253c73d1796cdabf6caff0a2e8ce76fdbc15b5230a10c"
     }
   ]
 }

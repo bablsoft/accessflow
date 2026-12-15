@@ -939,7 +939,10 @@
       "decision_hook_title": "Hook de décision « {{name}} » : {{outcome}}",
       "decision_hook_body": "Motif : {{reason}}",
       "decision_hook_failed_body": "Le hook a échoué ({{failure}}), cette requête est donc partie en revue humaine.",
-      "handling_title": "Traitement de cette demande"
+      "handling_title": "Traitement de cette demande",
+      "ships_in_title_one": "Livrée dans {{count}} déploiement",
+      "ships_in_title_other": "Livrée dans {{count}} déploiements",
+      "ships_in_line": "{{pipeline}} · {{environment}} · {{version}}"
     }
   },
   "reviews": {
@@ -6375,6 +6378,19 @@
       "evaluated_at": "Évalué le {{date}}",
       "gate_note": "Calculé par la même fonction que celle sur laquelle bloque la barrière de déploiement CI.",
       "version_placeholder": "ex. 1.4.0"
+    },
+    "linked": {
+      "title": "Changements liés",
+      "readyCount": "{{ready}} sur {{total}} prêtes",
+      "pendingNote": "Pas encore prêtes : {{ids}}. La porte reste fermée tant que chaque requête liée n’est pas approuvée ou exécutée.",
+      "blockedNote": "Ne pourront jamais être prêtes : {{ids}} — rejetées, annulées, expirées, en échec ou supprimées. Ce déploiement ne peut pas être libéré tant qu’il les embarque.",
+      "columnSequence": "#",
+      "columnType": "Type",
+      "columnDatasource": "Source de données",
+      "columnStatus": "Statut",
+      "columnQuery": "Requête",
+      "open": "Ouvrir {{id}}",
+      "missing": "N’existe plus"
     }
   },
   "help_chat": {

@@ -5728,13 +5728,16 @@ export interface DeploymentEnvironmentMetricsBreakdown {
   environments: DeploymentEnvironmentMetrics[];
 }
 
-/** A governed query request a deployment ships (#1030); status and type are read live. */
+/**
+ * A governed query request a deployment ships (#1030); status and type are read live. A query that
+ * no longer exists keeps its link with the live fields omitted on the wire.
+ */
 export interface DeploymentLinkedQuery {
   query_request_id: string;
   sequence_order: number;
-  status: QueryStatus;
-  query_type: QueryType;
-  datasource_id: string;
+  status?: QueryStatus | null;
+  query_type?: QueryType | null;
+  datasource_id?: string | null;
   /** Omitted on the wire when null, so it arrives as `undefined`. */
   datasource_name?: string | null;
 }
@@ -5796,7 +5799,10 @@ export interface DeploymentRequest {
   verification_detail?: string | null;
   /** The config the window was opened with (#1027); absent when never verified. */
   verification_snapshot?: DeploymentVerificationSnapshot | null;
-  /** The governed queries this deployment ships (#1030), in trigger order. Never null; always [] for now. */
+  /**
+   * The governed queries this deployment ships (#1030), in trigger order. Never null; populated on
+   * the detail endpoint, always [] on the list endpoint.
+   */
   linked_queries: DeploymentLinkedQuery[];
 }
 
@@ -5827,6 +5833,8 @@ export interface DeploymentRequestListFilters {
   submitted_by?: string;
   from?: string;
   to?: string;
+  /** Only the requests that link this query request (#1035). */
+  query_request_id?: string;
   page?: number;
   size?: number;
 }

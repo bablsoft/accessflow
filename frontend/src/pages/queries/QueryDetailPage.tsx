@@ -34,6 +34,7 @@ import { ApprovalTimeline, type TimelineStage } from '@/components/review/Approv
 import { CostEstimatePanel } from '@/components/review/CostEstimatePanel';
 import { ApprovalPredictionPanel } from '@/components/review/ApprovalPredictionPanel';
 import { SqlReviewFindingList } from '@/components/review/SqlReviewFindingList';
+import { ShipsInDeploymentCallout } from '@/components/queries/ShipsInDeploymentCallout';
 import { countBlockingFindings } from '@/utils/sqlReview';
 import { IssueCard } from '@/components/editor/IssueCard';
 import { OptimizationCard } from '@/components/editor/OptimizationCard';
@@ -789,6 +790,9 @@ export function QueryDetailPage() {
               </div>
             </DetailCard>
           )}
+
+          {/* Where this query ships (#1035) — after "what is it", before the decision aids. */}
+          <ShipsInDeploymentCallout queryId={query.id} />
 
           {/* Reviewers deciding someone else's query only: the prediction is a triage aid for
               whoever decides, and showing a submitter how their peers are likely to vote on their
