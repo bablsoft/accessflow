@@ -1,5 +1,8 @@
 package com.bablsoft.accessflow.attestation;
 
+import com.bablsoft.accessflow.apigov.api.ApiConnectorAdminService;
+import com.bablsoft.accessflow.apigov.api.ApiOperation;
+import com.bablsoft.accessflow.apigov.api.GrantApiConnectorPermissionCommand;
 import com.bablsoft.accessflow.core.api.SystemRolePermissions;
 import com.bablsoft.accessflow.TestcontainersConfig;
 import com.bablsoft.accessflow.attestation.api.AttestationCampaignAdminService;
@@ -34,7 +37,9 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.context.ImportTestcontainers;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import tools.jackson.databind.ObjectMapper;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
@@ -43,6 +48,7 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @SpringBootTest
 @ImportTestcontainers(TestcontainersConfig.class)
@@ -59,6 +65,8 @@ class AttestationLifecycleIntegrationTest {
     @Autowired AttestationReviewService reviewService;
     @Autowired AttestationEvidenceExportService evidenceExportService;
     @Autowired JdbcTemplate jdbcTemplate;
+    @Autowired ApiConnectorAdminService apiConnectorAdminService;
+    @Autowired ObjectMapper objectMapper;
 
     private OrganizationEntity organization;
     private UserEntity admin;
@@ -105,6 +113,9 @@ class AttestationLifecycleIntegrationTest {
     @AfterEach
     void cleanup() {
         if (organization != null) {
+            // Connector grants and schemas cascade with their connector.
+            jdbcTemplate.update("DELETE FROM api_connectors WHERE organization_id = ?",
+                    organization.getId());
             // Group grants reference users through created_by, so they go before deleteAll.
             jdbcTemplate.update("DELETE FROM datasource_group_permissions WHERE organization_id = ?",
                     organization.getId());
@@ -138,6 +149,142 @@ class AttestationLifecycleIntegrationTest {
         datasourceAdminService.grantPermission(datasource.getId(), organization.getId(),
                 admin.getId(), new CreatePermissionCommand(subject.getId(), true, false, false,
                         false, null, null, List.of("public"), null, null, null, null, null, List.of(), null, null));
+    }
+
+    private UUID connectorWithCatalog(String... operationIds) {
+        var connectorId = UUID.randomUUID();
+        jdbcTemplate.update("INSERT INTO api_connectors (id, organization_id, name, protocol, base_url) "
+                + "VALUES (?, ?, ?, 'REST'::api_protocol, 'https://api.example.com')",
+                connectorId, organization.getId(), "Billing-" + connectorId);
+        var ops = java.util.Arrays.stream(operationIds)
+                .map(id -> new ApiOperation(id, "GET", "/" + id, null, false, null, null))
+                .toList();
+        jdbcTemplate.update("INSERT INTO api_schemas (id, connector_id, schema_type, parsed_operations, "
+                + "created_at) VALUES (?, ?, 'OPENAPI'::api_schema_type, ?::jsonb, now())",
+                UUID.randomUUID(), connectorId, objectMapper.writeValueAsString(ops));
+        return connectorId;
+    }
+
+    @Test
+    void connectorCampaignFlagsRemovedOperationsAndRevokesTheConnectorGrant() {
+        var connectorId = connectorWithCatalog("getInvoice", "listInvoices");
+        apiConnectorAdminService.grantPermission(connectorId, organization.getId(), admin.getId(),
+                new GrantApiConnectorPermissionCommand(subjectA.getId(), true, false, false, true,
+                        null, List.of("getInvoice", "legacyExport"), List.of()));
+        apiConnectorAdminService.grantPermission(connectorId, organization.getId(), admin.getId(),
+                new GrantApiConnectorPermissionCommand(subjectB.getId(), true, true, false, false,
+                        null, List.of(), List.of()));
+        var now = Instant.now();
+        var campaign = adminService.create(new CreateAttestationCampaignCommand(
+                organization.getId(), admin.getId(), "API review", null,
+                AttestationCampaignScope.CONNECTOR, null, AttestationPendingDefault.KEEP, now,
+                now.plus(7, ChronoUnit.DAYS), connectorId));
+        assertThat(campaign.connectorId()).isEqualTo(connectorId);
+
+        var opened = adminService.openNow(campaign.id(), organization.getId());
+        assertThat(opened.totalItems()).isEqualTo(2);
+        assertThat(opened.connectorName()).startsWith("Billing-");
+
+        var items = adminService.listItems(campaign.id(), organization.getId(),
+                PageRequest.of(0, 50)).content();
+        var itemA = items.stream().filter(i -> i.subjectUserId().equals(subjectA.getId()))
+                .findFirst().orElseThrow();
+        var itemB = items.stream().filter(i -> i.subjectUserId().equals(subjectB.getId()))
+                .findFirst().orElseThrow();
+        assertThat(itemA.isConnectorItem()).isTrue();
+        assertThat(itemA.datasourceId()).isNull();
+        assertThat(itemA.canOverrideVariables()).isTrue();
+        assertThat(itemA.allowedOperations()).containsExactly("getInvoice", "legacyExport");
+        assertThat(itemA.removedOperations()).containsExactly("legacyExport");
+        // An empty allow-list means every operation, so it can never name a removed one.
+        assertThat(itemB.removedOperations()).isEmpty();
+
+        // No plan on the connector → org admins attest it.
+        var reviewer = new ReviewerContext(admin.getId(), organization.getId(), "ADMIN",
+                SystemRolePermissions.of(UserRoleType.ADMIN));
+        var worklist = reviewService.listPendingForReviewer(reviewer, PageRequest.of(0, 50))
+                .content();
+        assertThat(worklist).extracting(AttestationItemView::id)
+                .contains(itemA.id(), itemB.id());
+        reviewService.revoke(itemA.id(), reviewer, "uses a removed operation");
+        reviewService.certify(itemB.id(), reviewer, "still needed");
+
+        assertThat(apiConnectorAdminService.listPermissions(connectorId, organization.getId()))
+                .extracting(p -> p.userId()).containsExactly(subjectB.getId());
+
+        var csv = new String(evidenceExportService.export(campaign.id(), organization.getId())
+                .content(), StandardCharsets.UTF_8);
+        assertThat(csv).contains("removed_operations").contains("getInvoice;legacyExport");
+    }
+
+    /**
+     * A connector grant gone out-of-band, and a connector deleted mid-campaign, must not stop a
+     * REVOKE-default close: apigov's revoke throws inside its own transaction, so the attestation
+     * side checks for the grant first instead of catching that throw.
+     */
+    @Test
+    void revokeDefaultCloseSurvivesAnAbsentGrantAndADeletedConnector() {
+        var goneGrantConnector = connectorWithCatalog("getInvoice");
+        var deletedConnector = connectorWithCatalog("getInvoice");
+        var grant = apiConnectorAdminService.grantPermission(goneGrantConnector, organization.getId(),
+                admin.getId(), new GrantApiConnectorPermissionCommand(subjectA.getId(), true, false,
+                        false, false, null, List.of(), List.of()));
+        apiConnectorAdminService.grantPermission(deletedConnector, organization.getId(),
+                admin.getId(), new GrantApiConnectorPermissionCommand(subjectB.getId(), true, false,
+                        false, false, null, List.of(), List.of()));
+        var now = Instant.now();
+        var campaign = adminService.create(new CreateAttestationCampaignCommand(
+                organization.getId(), admin.getId(), "All APIs", null,
+                AttestationCampaignScope.ORGANIZATION_CONNECTORS, null,
+                AttestationPendingDefault.REVOKE, now, now.plus(7, ChronoUnit.DAYS), null));
+        assertThat(adminService.openNow(campaign.id(), organization.getId()).totalItems())
+                .isEqualTo(2);
+
+        apiConnectorAdminService.revokePermission(goneGrantConnector, organization.getId(),
+                grant.id());
+        jdbcTemplate.update("DELETE FROM api_connectors WHERE id = ?", deletedConnector);
+
+        assertThat(lifecycleService.closeCampaign(campaign.id())).isTrue();
+        var closed = adminService.get(campaign.id(), organization.getId());
+        assertThat(closed.status()).isEqualTo(AttestationCampaignStatus.CLOSED);
+        assertThat(closed.revokedItems()).isEqualTo(2);
+    }
+
+    @Test
+    void connectorCampaignOpensEmptyWhenItsConnectorWasDeleted() {
+        var connectorId = connectorWithCatalog("getInvoice");
+        apiConnectorAdminService.grantPermission(connectorId, organization.getId(), admin.getId(),
+                new GrantApiConnectorPermissionCommand(subjectA.getId(), true, false, false, false,
+                        null, List.of(), List.of()));
+        var now = Instant.now();
+        var campaign = adminService.create(new CreateAttestationCampaignCommand(
+                organization.getId(), admin.getId(), "Gone", null,
+                AttestationCampaignScope.CONNECTOR, null, AttestationPendingDefault.KEEP, now,
+                now.plus(7, ChronoUnit.DAYS), connectorId));
+        jdbcTemplate.update("DELETE FROM api_connectors WHERE id = ?", connectorId);
+
+        assertThat(lifecycleService.openCampaign(campaign.id())).isTrue();
+        var opened = adminService.get(campaign.id(), organization.getId());
+        assertThat(opened.status()).isEqualTo(AttestationCampaignStatus.OPEN);
+        assertThat(opened.totalItems()).isZero();
+        assertThat(opened.connectorName()).isEqualTo(connectorId.toString());
+    }
+
+    @Test
+    void attestationItemRejectsARowNamingBothOrNeitherTarget() {
+        var campaign = adminService.create(new CreateAttestationCampaignCommand(
+                organization.getId(), admin.getId(), "Constraint", null,
+                AttestationCampaignScope.ORGANIZATION, null, AttestationPendingDefault.KEEP,
+                Instant.now(), Instant.now().plus(1, ChronoUnit.DAYS)));
+        var insert = "INSERT INTO attestation_item (id, campaign_id, organization_id, permission_id, "
+                + "datasource_id, connector_id, subject_user_id, subject_user_email, "
+                + "permission_snapshot) VALUES (?, ?, ?, ?, ?, ?, ?, 'x@example.com', '{}'::jsonb)";
+        assertThatThrownBy(() -> jdbcTemplate.update(insert, UUID.randomUUID(), campaign.id(),
+                organization.getId(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+                subjectA.getId())).isInstanceOf(DataIntegrityViolationException.class);
+        assertThatThrownBy(() -> jdbcTemplate.update(insert, UUID.randomUUID(), campaign.id(),
+                organization.getId(), UUID.randomUUID(), null, null, subjectA.getId()))
+                .isInstanceOf(DataIntegrityViolationException.class);
     }
 
     @Test

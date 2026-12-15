@@ -44,7 +44,7 @@ export function AttestationsDueWidget() {
           primary: (
             <>
               <span className="u-fw-500">{it.subject_user_email}</span>{' '}
-              <span className="muted">{it.datasource_name ?? '—'}</span>
+              <span className="muted">{it.datasource_name ?? it.connector_name ?? '—'}</span>
             </>
           ),
           meta:

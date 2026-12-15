@@ -41,11 +41,18 @@ public class AttestationItemEntity {
     @Column(name = "permission_id", nullable = false)
     private UUID permissionId;
 
-    @Column(name = "datasource_id", nullable = false)
+    // Exactly one of datasource_id / connector_id is set (chk_attestation_item_target, #1328).
+    @Column(name = "datasource_id")
     private UUID datasourceId;
 
-    @Column(name = "datasource_name", nullable = false, columnDefinition = "text")
+    @Column(name = "datasource_name", columnDefinition = "text")
     private String datasourceName;
+
+    @Column(name = "connector_id")
+    private UUID connectorId;
+
+    @Column(name = "connector_name", columnDefinition = "text")
+    private String connectorName;
 
     @Column(name = "subject_user_id", nullable = false)
     private UUID subjectUserId;
@@ -67,6 +74,19 @@ public class AttestationItemEntity {
 
     @Column(name = "can_break_glass", nullable = false)
     private boolean canBreakGlass = false;
+
+    @Column(name = "can_override_variables", nullable = false)
+    private boolean canOverrideVariables = false;
+
+    // Connector items only (#1328): the grant's operation allow-list (empty = every operation) and the
+    // subset of it missing from the governed catalog at campaign open. Null on datasource items.
+    @JdbcTypeCode(SqlTypes.ARRAY)
+    @Column(name = "allowed_operations", columnDefinition = "text[]")
+    private String[] allowedOperations;
+
+    @JdbcTypeCode(SqlTypes.ARRAY)
+    @Column(name = "removed_operations", columnDefinition = "text[]")
+    private String[] removedOperations;
 
     @Column(name = "permission_expires_at")
     private Instant permissionExpiresAt;

@@ -3721,7 +3721,13 @@ export interface MyAnomalyFilters {
 
 export type AttestationCampaignStatus = 'SCHEDULED' | 'OPEN' | 'CLOSED' | 'CANCELLED';
 
-export type AttestationCampaignScope = 'ORGANIZATION' | 'DATASOURCE';
+export type AttestationCampaignScope =
+  | 'ORGANIZATION'
+  | 'DATASOURCE'
+  /** One API connector's user grants (#1328). */
+  | 'CONNECTOR'
+  /** Every active API connector's user grants (#1328). */
+  | 'ORGANIZATION_CONNECTORS';
 
 export type AttestationItemDecision = 'PENDING' | 'CERTIFIED' | 'REVOKED';
 
@@ -3736,6 +3742,9 @@ export interface AttestationCampaign {
   scope: AttestationCampaignScope;
   datasource_id: string | null;
   datasource_name: string | null;
+  /** Set only on a CONNECTOR campaign (#1328). */
+  connector_id?: string | null;
+  connector_name?: string | null;
   status: AttestationCampaignStatus;
   pending_default: AttestationPendingDefault;
   scheduled_open_at: string;
@@ -3756,8 +3765,11 @@ export interface AttestationItem {
   id: string;
   campaign_id: string;
   permission_id: string;
-  datasource_id: string;
+  /** An item attests a datasource grant or an API connector grant, never both (#1328). */
+  datasource_id: string | null;
   datasource_name: string | null;
+  connector_id: string | null;
+  connector_name: string | null;
   subject_user_id: string;
   subject_user_email: string;
   subject_user_display_name: string;
@@ -3770,6 +3782,16 @@ export interface AttestationItem {
   can_write: boolean;
   can_ddl: boolean;
   can_break_glass: boolean;
+  /** Connector items only; always false on datasource items. */
+  can_override_variables: boolean;
+  /** The connector grant's operation allow-list at campaign open; empty = every operation. */
+  allowed_operations: string[];
+  /**
+   * Operations the connector grant still allows that the governed catalog no longer had when the
+   * campaign opened (#1328). Frozen with the snapshot; empty when nothing was removed or the
+   * connector had no schema.
+   */
+  removed_operations: string[];
   permission_expires_at: string | null;
   permission_created_at: string;
   /**
@@ -3807,6 +3829,7 @@ export interface CreateAttestationCampaignRequest {
   description?: string | null;
   scope: AttestationCampaignScope;
   datasource_id?: string | null;
+  connector_id?: string | null;
   pending_default?: AttestationPendingDefault | null;
   scheduled_open_at: string;
   due_at: string;

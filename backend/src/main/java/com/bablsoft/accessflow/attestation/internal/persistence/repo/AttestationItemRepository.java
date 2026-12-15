@@ -57,6 +57,11 @@ public interface AttestationItemRepository
             @Param("itemDecision") AttestationItemDecision itemDecision,
             Pageable pageable);
 
-    @Query("select distinct i.datasourceId from AttestationItemEntity i where i.campaignId = :id")
+    @Query("select distinct i.datasourceId from AttestationItemEntity i "
+            + "where i.campaignId = :id and i.datasourceId is not null")
     List<UUID> findDistinctDatasourceIdsByCampaignId(@Param("id") UUID campaignId);
+
+    @Query("select distinct i.connectorId from AttestationItemEntity i "
+            + "where i.campaignId = :id and i.connectorId is not null")
+    List<UUID> findDistinctConnectorIdsByCampaignId(@Param("id") UUID campaignId);
 }

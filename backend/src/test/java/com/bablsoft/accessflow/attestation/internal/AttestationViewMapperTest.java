@@ -87,6 +87,45 @@ class AttestationViewMapperTest {
     }
 
     @Test
+    void mapsConnectorItem() {
+        var e = new AttestationItemEntity();
+        e.setId(UUID.randomUUID());
+        e.setConnectorId(UUID.randomUUID());
+        e.setConnectorName("Billing API");
+        e.setCanOverrideVariables(true);
+        e.setAllowedOperations(new String[] {"getInvoice", "legacyExport"});
+        e.setRemovedOperations(new String[] {"legacyExport"});
+        e.setDecision(AttestationItemDecision.PENDING);
+
+        var v = AttestationViewMapper.toItemView(e);
+
+        assertThat(v.isConnectorItem()).isTrue();
+        assertThat(v.connectorName()).isEqualTo("Billing API");
+        assertThat(v.canOverrideVariables()).isTrue();
+        assertThat(v.allowedOperations()).containsExactly("getInvoice", "legacyExport");
+        assertThat(v.removedOperations()).containsExactly("legacyExport");
+        assertThat(v.datasourceId()).isNull();
+        // withSubject keeps the connector fields.
+        var enriched = v.withSubject(null, "owner@example.com", "Owner");
+        assertThat(enriched.removedOperations()).containsExactly("legacyExport");
+        assertThat(enriched.connectorId()).isEqualTo(e.getConnectorId());
+    }
+
+    @Test
+    void mapsDatasourceItemWithEmptyOperationLists() {
+        var e = new AttestationItemEntity();
+        e.setId(UUID.randomUUID());
+        e.setDatasourceId(UUID.randomUUID());
+        e.setDecision(AttestationItemDecision.PENDING);
+
+        var v = AttestationViewMapper.toItemView(e);
+
+        assertThat(v.isConnectorItem()).isFalse();
+        assertThat(v.allowedOperations()).isEmpty();
+        assertThat(v.removedOperations()).isEmpty();
+    }
+
+    @Test
     void mapsSummary() {
         var e = new AttestationCampaignEntity();
         e.setId(UUID.randomUUID());

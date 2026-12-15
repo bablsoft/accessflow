@@ -36,6 +36,8 @@ function item(overrides: Partial<AttestationItem> = {}): AttestationItem {
     permission_id: 'perm-1',
     datasource_id: 'ds-1',
     datasource_name: 'Prod Postgres',
+    connector_id: null,
+    connector_name: null,
     subject_user_id: 'u-1',
     subject_user_email: 'analyst@example.com',
     subject_user_display_name: 'Analyst One',
@@ -43,6 +45,9 @@ function item(overrides: Partial<AttestationItem> = {}): AttestationItem {
     can_write: false,
     can_ddl: false,
     can_break_glass: false,
+    can_override_variables: false,
+    allowed_operations: [],
+    removed_operations: [],
     permission_expires_at: null,
     permission_created_at: '2026-06-01T00:00:00Z',
     row_limit_override: null,
@@ -124,6 +129,32 @@ describe('AttestationWorklistPage', () => {
     const owners = screen.getAllByTestId('subject-owner').map((el) => el.textContent);
     expect(owners).toEqual(['Owned by Alice', 'No owner assigned']);
     expect(screen.queryByText('SERVICE_ACCOUNT')).not.toBeInTheDocument();
+  });
+
+  it('shows a connector item with its resource tag and removed-operations badge (#1328)', async () => {
+    listWorklistMock.mockResolvedValue(
+      pageOf([
+        item({
+          datasource_id: null,
+          datasource_name: null,
+          connector_id: 'conn-1',
+          connector_name: 'Billing API',
+          can_override_variables: true,
+          allowed_operations: ['getInvoice', 'legacyExport'],
+          removed_operations: ['legacyExport'],
+        }),
+      ]),
+    );
+
+    render(wrap(<AttestationWorklistPage />));
+
+    expect(await screen.findByText('Billing API')).toBeInTheDocument();
+    expect(screen.getByText('API')).toBeInTheDocument();
+    expect(screen.getByText('Override variables')).toBeInTheDocument();
+    expect(screen.getByTestId('attestation-allowed-operations')).toHaveTextContent('2 operations');
+    expect(screen.getByTestId('attestation-removed-operations')).toHaveTextContent(
+      '1 removed operation',
+    );
   });
 
   it('shows an empty state when there is nothing to review', async () => {

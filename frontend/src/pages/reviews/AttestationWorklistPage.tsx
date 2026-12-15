@@ -27,6 +27,7 @@ import { showApiError } from '@/utils/showApiError';
 import { attestationItemDecisionLabel } from '@/utils/enumLabels';
 import { attestationItemDecisionColor } from '@/utils/statusColors';
 import type { AttestationBulkRowStatus, AttestationItem } from '@/types/api';
+import { AttestationResourceCell } from '@/components/attestation/AttestationResourceCell';
 import { AttestationCapabilities } from '@/components/attestation/AttestationCapabilities';
 import { AttestationUsageCell } from '@/components/attestation/AttestationUsageCell';
 import { PrincipalTypeTag } from '@/components/common/PrincipalTypeTag';
@@ -154,13 +155,9 @@ export default function AttestationWorklistPage() {
         ),
       },
       {
-        title: t('attestation.worklist.col_datasource'),
-        key: 'datasource',
-        render: (_: unknown, item: AttestationItem) => (
-          <span className="mono u-text-xs">
-            {item.datasource_name ?? '—'}
-          </span>
-        ),
+        title: t('attestation.worklist.col_resource'),
+        key: 'resource',
+        render: (_: unknown, item: AttestationItem) => <AttestationResourceCell item={item} />,
       },
       {
         title: t('attestation.worklist.col_capabilities'),

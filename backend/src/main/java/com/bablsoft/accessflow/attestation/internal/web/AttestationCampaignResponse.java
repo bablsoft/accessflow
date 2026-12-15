@@ -26,13 +26,15 @@ public record AttestationCampaignResponse(
         int certifiedItems,
         int revokedItems,
         UUID createdBy,
-        Instant createdAt) {
+        Instant createdAt,
+        UUID connectorId,
+        String connectorName) {
 
     public static AttestationCampaignResponse from(AttestationCampaignView v) {
         return new AttestationCampaignResponse(v.id(), v.name(), v.description(), v.scope(),
                 v.datasourceId(), v.datasourceName(), v.status(), v.pendingDefault(),
                 v.scheduledOpenAt(), v.dueAt(), v.openedAt(), v.closedAt(), v.totalItems(),
                 v.pendingItems(), v.certifiedItems(), v.revokedItems(), v.createdBy(),
-                v.createdAt());
+                v.createdAt(), v.connectorId(), v.connectorName());
     }
 }
