@@ -5743,15 +5743,20 @@ The split mirrors AF-500 exactly and is **load-bearing for the module graph**:
   completed / skipped / failed.
 - **Linked database changes (#1033).** `DeploymentAnalysisInput.linkedChangesContext` carries the
   request's linked queries pre-rendered by the listener — one block per link in `sequence_order`
-  (`#<seq> [<queryType>] status=… datasource=<name> prior_ai_risk=<LEVEL>/<score>`, the summary,
-  then the SQL), read through `core.api.QueryRequestLookupService.findById`,
+  (`#<seq> [<query_type>] status=<status> datasource=<name> prior_ai_risk=<LEVEL>/<score>` with
+  the 0-based `sequence_order`, the summary only when the query has a successful analysis, then the
+  SQL), read through `core.api.QueryRequestLookupService.findById`,
   `AiAnalysisLookupService.findByQueryRequestId` and `DatasourceLookupService.findRef` (one name
   lookup per distinct datasource). Caps are listener constants: `MAX_LINKED_SQL_CHARS = 8_000` per
   statement and `MAX_LINKED_CHANGES_CONTEXT_CHARS = 24_000` for the section, separate from
-  `MAX_METADATA_CONTEXT_CHARS = 16_000`, all truncating with `"\n… (truncated)"`. Placeholders:
+  `MAX_METADATA_CONTEXT_CHARS = 16_000`, all truncating with `"\n… (truncated)"`; rendering stops once the section is full, so trailing
+  links can be dropped with no per-link marker. Placeholders:
   `prior_ai_risk=(none)` / `(analysis failed)`, `datasource=(unknown)`, `#<seq> (query no longer
   exists)`; no links → `null`. A `RuntimeException` anywhere in the render degrades to
-  `(linked changes could not be loaded)` with a `WARN` — never a failed analysis.
+  `(linked changes could not be loaded)` with a `WARN` — never a failed analysis. The render runs in
+  its own read-only `REQUIRES_NEW` `TransactionTemplate` and the catch sits outside it: the core
+  lookups are `@Transactional` and would otherwise join the listener's transaction, so a throwing
+  one would mark it rollback-only and the commit would fail after the AI call was already billed.
   `DefaultDeploymentAnalyzer` frames it as its own `%s` section (`(none)` when null/blank) labelled
   so prior verdicts read as per-statement context, not a verdict on the deployment. The schema
   context argument stays `null`: the SQL is already inside the framed prompt, and passing it twice

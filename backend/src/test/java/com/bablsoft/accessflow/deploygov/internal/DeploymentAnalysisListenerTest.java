@@ -35,6 +35,9 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.redis.RedisConnectionFailureException;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.TransactionStatus;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.util.ArrayList;
@@ -66,6 +69,8 @@ class DeploymentAnalysisListenerTest {
     private DeploymentAnalyzer deploymentAnalyzer;
     private AiAnalysisPersistenceService persistenceService;
     private ApplicationEventPublisher eventPublisher;
+    private PlatformTransactionManager transactionManager;
+    private TransactionStatus innerTransaction;
     private DeploymentAnalysisListener listener;
 
     private DeploymentPipelineEntity pipeline;
@@ -83,10 +88,14 @@ class DeploymentAnalysisListenerTest {
         deploymentAnalyzer = mock(DeploymentAnalyzer.class);
         persistenceService = mock(AiAnalysisPersistenceService.class);
         eventPublisher = mock(ApplicationEventPublisher.class);
+        transactionManager = mock(PlatformTransactionManager.class);
+        innerTransaction = mock(TransactionStatus.class);
+        lenient().when(transactionManager.getTransaction(any())).thenReturn(innerTransaction);
         listener = new DeploymentAnalysisListener(requestRepository, pipelineRepository,
                 environmentRepository, linkedQueryRepository, queryRequestLookupService,
                 aiAnalysisLookupService, datasourceLookupService, deploymentAnalyzer,
-                persistenceService, eventPublisher, JsonMapper.builder().build());
+                persistenceService, eventPublisher, JsonMapper.builder().build(),
+                transactionManager);
 
         pipeline = pipeline(true, UUID.randomUUID());
         environment = environment();
@@ -115,6 +124,7 @@ class DeploymentAnalysisListenerTest {
         verify(eventPublisher).publishEvent(any(DeploymentAnalysisSkippedEvent.class));
         verify(deploymentAnalyzer, never()).analyzeDeployment(any());
         verify(linkedQueryRepository, never()).findByDeploymentRequestIdOrderBySequenceOrderAsc(any());
+        verify(transactionManager, never()).getTransaction(any());
     }
 
     @Test
@@ -307,6 +317,28 @@ class DeploymentAnalysisListenerTest {
     }
 
     @Test
+    void aSuccessfulAnalysisWithoutASummaryOmitsTheSummaryLine() {
+        var request = stubRequest("{}");
+        var nullSummary = query(null, QueryType.DDL, "CREATE INDEX i ON t (c)");
+        var blankSummary = query(null, QueryType.DDL, "DROP INDEX i");
+        stubLinks(request, nullSummary, blankSummary);
+        when(aiAnalysisLookupService.findByQueryRequestId(nullSummary.id()))
+                .thenReturn(Optional.of(analysis(nullSummary.id(), RiskLevel.LOW, 5, null, false)));
+        when(aiAnalysisLookupService.findByQueryRequestId(blankSummary.id()))
+                .thenReturn(Optional.of(analysis(blankSummary.id(), RiskLevel.MEDIUM, 40, "  ", false)));
+        when(deploymentAnalyzer.analyzeDeployment(any())).thenReturn(result());
+
+        listener.onSubmitted(new DeploymentSubmittedEvent(request.getId()));
+
+        assertThat(capturedInput().linkedChangesContext()).isEqualTo("""
+                #0 [DDL] status=APPROVED datasource=(unknown) prior_ai_risk=LOW/5
+                CREATE INDEX i ON t (c)
+
+                #1 [DDL] status=APPROVED datasource=(unknown) prior_ai_risk=MEDIUM/40
+                DROP INDEX i""");
+    }
+
+    @Test
     void anOversizedStatementIsCappedOnItsOwn() {
         var request = stubRequest("{}");
         var big = query(null, QueryType.DDL,
@@ -358,6 +390,24 @@ class DeploymentAnalysisListenerTest {
         assertThat(capturedInput().linkedChangesContext())
                 .isEqualTo(DeploymentAnalysisListener.LINKED_CHANGES_UNAVAILABLE);
         verify(eventPublisher).publishEvent(any(DeploymentAnalysisCompletedEvent.class));
+        // The failure is confined to the render's own transaction, never the listener's.
+        verify(transactionManager).rollback(innerTransaction);
+        verify(transactionManager, never()).commit(any());
+    }
+
+    @Test
+    void linkedChangesAreReadInTheirOwnReadOnlyTransaction() {
+        var request = stubRequest("{}");
+        when(deploymentAnalyzer.analyzeDeployment(any())).thenReturn(result());
+
+        listener.onSubmitted(new DeploymentSubmittedEvent(request.getId()));
+
+        var definition = ArgumentCaptor.forClass(TransactionDefinition.class);
+        verify(transactionManager).getTransaction(definition.capture());
+        assertThat(definition.getValue().getPropagationBehavior())
+                .isEqualTo(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        assertThat(definition.getValue().isReadOnly()).isTrue();
+        verify(transactionManager).commit(innerTransaction);
     }
 
     @Test

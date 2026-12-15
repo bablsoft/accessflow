@@ -23,12 +23,14 @@ import com.bablsoft.accessflow.deploygov.internal.persistence.repo.DeploymentEnv
 import com.bablsoft.accessflow.deploygov.internal.persistence.repo.DeploymentPipelineRepository;
 import com.bablsoft.accessflow.deploygov.internal.persistence.repo.DeploymentRequestQueryRepository;
 import com.bablsoft.accessflow.deploygov.internal.persistence.repo.DeploymentRequestRepository;
-import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.modulith.events.ApplicationModuleListener;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.ObjectMapper;
 
 import java.util.HashMap;
@@ -49,7 +51,6 @@ import java.util.UUID;
  * deployments.
  */
 @Component
-@RequiredArgsConstructor
 class DeploymentAnalysisListener {
 
     private static final Logger log = LoggerFactory.getLogger(DeploymentAnalysisListener.class);
@@ -78,6 +79,39 @@ class DeploymentAnalysisListener {
     private final AiAnalysisPersistenceService persistenceService;
     private final ApplicationEventPublisher eventPublisher;
     private final ObjectMapper objectMapper;
+    private final TransactionTemplate linkedChangesTransaction;
+
+    DeploymentAnalysisListener(DeploymentRequestRepository requestRepository,
+                               DeploymentPipelineRepository pipelineRepository,
+                               DeploymentEnvironmentRepository environmentRepository,
+                               DeploymentRequestQueryRepository linkedQueryRepository,
+                               QueryRequestLookupService queryRequestLookupService,
+                               AiAnalysisLookupService aiAnalysisLookupService,
+                               DatasourceLookupService datasourceLookupService,
+                               DeploymentAnalyzer deploymentAnalyzer,
+                               AiAnalysisPersistenceService persistenceService,
+                               ApplicationEventPublisher eventPublisher,
+                               ObjectMapper objectMapper,
+                               PlatformTransactionManager transactionManager) {
+        this.requestRepository = requestRepository;
+        this.pipelineRepository = pipelineRepository;
+        this.environmentRepository = environmentRepository;
+        this.linkedQueryRepository = linkedQueryRepository;
+        this.queryRequestLookupService = queryRequestLookupService;
+        this.aiAnalysisLookupService = aiAnalysisLookupService;
+        this.datasourceLookupService = datasourceLookupService;
+        this.deploymentAnalyzer = deploymentAnalyzer;
+        this.persistenceService = persistenceService;
+        this.eventPublisher = eventPublisher;
+        this.objectMapper = objectMapper;
+        // The lookups are @Transactional and would join the listener's transaction; one that throws
+        // marks it rollback-only, and the commit then fails after the AI call was billed. Reading in
+        // a separate read-only transaction keeps a failed render from poisoning the listener's.
+        this.linkedChangesTransaction = new TransactionTemplate(transactionManager);
+        this.linkedChangesTransaction.setPropagationBehavior(
+                TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        this.linkedChangesTransaction.setReadOnly(true);
+    }
 
     @ApplicationModuleListener
     void onSubmitted(DeploymentSubmittedEvent event) {
@@ -135,28 +169,32 @@ class DeploymentAnalysisListener {
      */
     private String renderLinkedChanges(DeploymentRequestEntity request) {
         try {
-            var links = linkedQueryRepository
-                    .findByDeploymentRequestIdOrderBySequenceOrderAsc(request.getId());
-            if (links.isEmpty()) {
-                return null;
-            }
-            var datasourceNames = new HashMap<UUID, Optional<String>>();
-            var out = new StringBuilder();
-            for (var link : links) {
-                if (!out.isEmpty()) {
-                    out.append("\n\n");
-                }
-                appendLink(out, link, datasourceNames);
-                if (out.length() > MAX_LINKED_CHANGES_CONTEXT_CHARS) {
-                    break;
-                }
-            }
-            return cap(out.toString(), MAX_LINKED_CHANGES_CONTEXT_CHARS);
+            return linkedChangesTransaction.execute(status -> readLinkedChanges(request.getId()));
         } catch (RuntimeException ex) {
+            // Caught outside the inner transaction, which has already rolled back on its own.
             log.warn("Linked changes for deployment request {} could not be loaded: {}",
                     request.getId(), ex.getMessage());
             return LINKED_CHANGES_UNAVAILABLE;
         }
+    }
+
+    private String readLinkedChanges(UUID requestId) {
+        var links = linkedQueryRepository.findByDeploymentRequestIdOrderBySequenceOrderAsc(requestId);
+        if (links.isEmpty()) {
+            return null;
+        }
+        var datasourceNames = new HashMap<UUID, Optional<String>>();
+        var out = new StringBuilder();
+        for (var link : links) {
+            if (!out.isEmpty()) {
+                out.append("\n\n");
+            }
+            appendLink(out, link, datasourceNames);
+            if (out.length() > MAX_LINKED_CHANGES_CONTEXT_CHARS) {
+                break;
+            }
+        }
+        return cap(out.toString(), MAX_LINKED_CHANGES_CONTEXT_CHARS);
     }
 
     private void appendLink(StringBuilder out, DeploymentRequestQueryEntity link,
