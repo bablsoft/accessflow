@@ -5238,7 +5238,18 @@ masking via `ColumnMasker`, immutable masked snapshot stored in full for downloa
 the connector rate-limit pre-check described below). Break-glass (`EMERGENCY_ACCESS` + `can_break_glass`), scheduled execution
 (`ApiRequestRunJob`, which on the same tick also retries throttled requests whose `throttled_until`
 has passed, trigger `quota_retry`), review timeout (`ApiRequestTimeoutJob`), and text-to-API
-(`ApiCallAnalyzer.generateApiCall`, schema connectors only) all mirror the query path. **Replay**
+(`ApiCallAnalyzer.generateApiCall`, schema connectors only) all mirror the query path. **Routing
+policy CRUD** (`DefaultApiRoutingPolicyService` behind `/admin/api-routing-policies`, #1330) is where
+`api_routing_policies` rows are written: it validates at write time what `ApiRoutingPolicyEngine`
+reads leniently (typed conditions through `ApiRoutingConditionCodec`, which emits exactly the six
+keys the engine reads and reports any other stored key as unknown instead of failing; an approval
+count exactly for `REQUIRE_APPROVALS` / `ESCALATE`; the connector resolved in the caller's
+organization — verbs are deliberately free-form, because GraphQL, gRPC and SOAP calls carry protocol
+verbs, and a verb nothing carries just never matches), replaces the whole policy on `PUT` under an optimistic `version` check, and
+leaves the engine's matching untouched apart from the `priority, created_at, id` ordering that makes
+equal priorities deterministic. The request records carry a `@JsonAnySetter` map that must stay
+empty, because the application mapper ignores unknown properties and a misspelled condition key
+would otherwise become a policy that matches every call — do not remove it. **Replay**
 (`DefaultApiRequestReplayService`, #886) re-submits a terminal request through the same `submit` path
 as a new request — submitter-only, re-checked against the current permission, catalog and overridable
 variables, provenance in audit metadata. **Response diff** (`DefaultApiResponseDiffService` over the

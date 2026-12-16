@@ -43,7 +43,7 @@ class ApiRoutingPolicyEngineTest {
 
     @Test
     void matchesWriteCondition() {
-        when(repository.findByOrganizationIdAndEnabledTrueOrderByPriorityAsc(orgId))
+        when(repository.findByOrganizationIdAndEnabledTrueOrderByPriorityAscCreatedAtAscIdAsc(orgId))
                 .thenReturn(List.of(policy("{\"write\":true}", ApiRoutingAction.REQUIRE_APPROVALS, null)));
 
         var match = engine.evaluate(orgId, connectorId,
@@ -55,7 +55,7 @@ class ApiRoutingPolicyEngineTest {
 
     @Test
     void writeConditionDoesNotMatchRead() {
-        when(repository.findByOrganizationIdAndEnabledTrueOrderByPriorityAsc(orgId))
+        when(repository.findByOrganizationIdAndEnabledTrueOrderByPriorityAscCreatedAtAscIdAsc(orgId))
                 .thenReturn(List.of(policy("{\"write\":true}", ApiRoutingAction.AUTO_REJECT, null)));
 
         var match = engine.evaluate(orgId, connectorId,
@@ -66,7 +66,7 @@ class ApiRoutingPolicyEngineTest {
 
     @Test
     void minRiskLevelGate() {
-        when(repository.findByOrganizationIdAndEnabledTrueOrderByPriorityAsc(orgId))
+        when(repository.findByOrganizationIdAndEnabledTrueOrderByPriorityAscCreatedAtAscIdAsc(orgId))
                 .thenReturn(List.of(policy("{\"minRiskLevel\":\"HIGH\"}", ApiRoutingAction.ESCALATE, null)));
 
         assertThat(engine.evaluate(orgId, connectorId,
@@ -77,7 +77,7 @@ class ApiRoutingPolicyEngineTest {
 
     @Test
     void connectorScopedPolicyIgnoredForOtherConnector() {
-        when(repository.findByOrganizationIdAndEnabledTrueOrderByPriorityAsc(orgId))
+        when(repository.findByOrganizationIdAndEnabledTrueOrderByPriorityAscCreatedAtAscIdAsc(orgId))
                 .thenReturn(List.of(policy("{}", ApiRoutingAction.AUTO_APPROVE, UUID.randomUUID())));
 
         assertThat(engine.evaluate(orgId, connectorId,
@@ -86,7 +86,7 @@ class ApiRoutingPolicyEngineTest {
 
     @Test
     void noPoliciesReturnsNull() {
-        when(repository.findByOrganizationIdAndEnabledTrueOrderByPriorityAsc(orgId)).thenReturn(List.of());
+        when(repository.findByOrganizationIdAndEnabledTrueOrderByPriorityAscCreatedAtAscIdAsc(orgId)).thenReturn(List.of());
         assertThat(engine.evaluate(orgId, connectorId,
                 new ApiRoutingPolicyEngine.RoutingContext("GET", false, null, null, null))).isNull();
     }
@@ -101,7 +101,7 @@ class ApiRoutingPolicyEngineTest {
         second.setName("escalate everything");
         second.setPriority(10);
         second.setRequiredApprovals(2);
-        when(repository.findByOrganizationIdAndEnabledTrueOrderByPriorityAsc(orgId))
+        when(repository.findByOrganizationIdAndEnabledTrueOrderByPriorityAscCreatedAtAscIdAsc(orgId))
                 .thenReturn(List.of(first, second));
 
         var evaluations = engine.evaluateAll(orgId, connectorId,
@@ -121,7 +121,7 @@ class ApiRoutingPolicyEngineTest {
 
     @Test
     void evaluateAllReportsUnmatchedPoliciesRatherThanOmittingThem() {
-        when(repository.findByOrganizationIdAndEnabledTrueOrderByPriorityAsc(orgId))
+        when(repository.findByOrganizationIdAndEnabledTrueOrderByPriorityAscCreatedAtAscIdAsc(orgId))
                 .thenReturn(List.of(policy("{\"write\":true}", ApiRoutingAction.AUTO_REJECT, null)));
 
         var evaluations = engine.evaluateAll(orgId, connectorId,
@@ -135,7 +135,7 @@ class ApiRoutingPolicyEngineTest {
 
     @Test
     void evaluateAllAppliesTheSameConnectorScopingAsEvaluate() {
-        when(repository.findByOrganizationIdAndEnabledTrueOrderByPriorityAsc(orgId))
+        when(repository.findByOrganizationIdAndEnabledTrueOrderByPriorityAscCreatedAtAscIdAsc(orgId))
                 .thenReturn(List.of(policy("{}", ApiRoutingAction.AUTO_APPROVE, UUID.randomUUID())));
 
         assertThat(engine.evaluateAll(orgId, connectorId,
@@ -147,7 +147,7 @@ class ApiRoutingPolicyEngineTest {
     void theMatchCarriesThePolicyNameForTheTrace() {
         var entity = policy("{}", ApiRoutingAction.AUTO_APPROVE, null);
         entity.setName("auto-approve everything");
-        when(repository.findByOrganizationIdAndEnabledTrueOrderByPriorityAsc(orgId))
+        when(repository.findByOrganizationIdAndEnabledTrueOrderByPriorityAscCreatedAtAscIdAsc(orgId))
                 .thenReturn(List.of(entity));
 
         var match = engine.evaluate(orgId, connectorId,
@@ -160,7 +160,7 @@ class ApiRoutingPolicyEngineTest {
     // ── #973: budget routing fact ──────────────────────────────────────────
 
     private boolean budgetMatches(String conditions, Integer percent) {
-        when(repository.findByOrganizationIdAndEnabledTrueOrderByPriorityAsc(orgId))
+        when(repository.findByOrganizationIdAndEnabledTrueOrderByPriorityAscCreatedAtAscIdAsc(orgId))
                 .thenReturn(List.of(policy(conditions, ApiRoutingAction.AUTO_REJECT, null)));
         return engine.evaluate(orgId, connectorId,
                 new ApiRoutingPolicyEngine.RoutingContext("GET", false, null, RiskLevel.LOW, percent)) != null;

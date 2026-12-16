@@ -26,6 +26,7 @@ import com.bablsoft.accessflow.apigov.internal.persistence.entity.ApiConnectorEn
 import com.bablsoft.accessflow.apigov.internal.persistence.entity.ApiConnectorUserPermissionEntity;
 import com.bablsoft.accessflow.apigov.internal.persistence.repo.ApiConnectorGroupPermissionRepository;
 import com.bablsoft.accessflow.apigov.internal.persistence.repo.ApiConnectorRepository;
+import com.bablsoft.accessflow.apigov.internal.persistence.repo.ApiRoutingPolicyRepository;
 import com.bablsoft.accessflow.apigov.internal.persistence.repo.ApiConnectorUserPermissionRepository;
 import com.bablsoft.accessflow.apigov.internal.persistence.repo.ApiSchemaRepository;
 import com.bablsoft.accessflow.core.api.AuthProviderType;
@@ -84,6 +85,7 @@ class DefaultApiConnectorAdminServiceTest {
     @Mock private MessageSource messageSource;
     @Mock private SecretResolutionService secretResolutionService;
     @Mock private ApiConnectorCredentialAgeService credentialAgeService;
+    @Mock private ApiRoutingPolicyRepository routingPolicyRepository;
 
     private static final Instant NOW = Instant.parse("2026-12-15T10:00:00Z");
     private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
@@ -99,7 +101,7 @@ class DefaultApiConnectorAdminServiceTest {
                 permissionRepository, groupPermissionRepository, permissionResolver, userGroupService,
                 encryptionService, secretResolutionService, userQueryService, reviewPlanLookupService, prober,
                 sslContextProvider, oauth2TokenService, messageSource, JsonMapper.builder().build(),
-                credentialAgeService, clock);
+                credentialAgeService, clock, routingPolicyRepository);
         lenient().when(secretResolutionService.isReference(any()))
                 .thenAnswer(i -> i.getArgument(0) instanceof String v && v.startsWith("vault:"));
         lenient().when(schemaRepository.findFirstByConnectorIdOrderByCreatedAtDesc(any()))
@@ -380,6 +382,7 @@ class DefaultApiConnectorAdminServiceTest {
         service.delete(entity.getId(), orgId);
 
         verify(connectorRepository).delete(entity);
+        verify(routingPolicyRepository).deleteByConnectorId(entity.getId());
         verify(oauth2TokenService).evict(entity.getId());
         verify(sslContextProvider).evict(entity.getId());
     }

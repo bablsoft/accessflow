@@ -5128,6 +5128,60 @@ export interface AccessSimulationResult extends DecisionTraceEnvelope<QueryDecis
   evaluated_context?: Record<string, unknown>;
 }
 
+/**
+ * Conditions of an API routing policy (#1330): a flat AND of the keys that are present. The backend
+ * omits nulls, so an unconstrained scalar is absent rather than null.
+ */
+export interface ApiRoutingConditions {
+  write?: boolean | null;
+  verbs: string[];
+  operations: string[];
+  min_risk_level?: RiskLevel | null;
+  budget_exhausted?: boolean | null;
+  min_budget_used_percent?: number | null;
+}
+
+export interface ApiRoutingPolicy {
+  id: string;
+  /** Absent for an organization-wide policy. */
+  connector_id?: string | null;
+  name: string;
+  conditions: ApiRoutingConditions;
+  /** Stored condition keys routing does not read — only on a row written outside the admin API. */
+  unknown_condition_keys: string[];
+  action: RoutingAction;
+  required_approvals?: number | null;
+  priority: number;
+  enabled: boolean;
+  created_at: string;
+  updated_at: string;
+  version: number;
+}
+
+export interface ApiRoutingConditionsInput {
+  write?: boolean | null;
+  verbs?: string[];
+  operations?: string[];
+  min_risk_level?: RiskLevel | null;
+  budget_exhausted?: boolean | null;
+  min_budget_used_percent?: number | null;
+}
+
+export interface ApiRoutingPolicyInput {
+  connector_id: string | null;
+  name: string;
+  conditions: ApiRoutingConditionsInput;
+  action: RoutingAction;
+  required_approvals: number | null;
+  priority: number;
+  enabled: boolean;
+}
+
+/** PUT is a full replace and carries the version last read (stale → 409). */
+export interface UpdateApiRoutingPolicyInput extends ApiRoutingPolicyInput {
+  version: number;
+}
+
 export interface ApiCallSimulationRequest {
   user_id: string;
   connector_id: string;
