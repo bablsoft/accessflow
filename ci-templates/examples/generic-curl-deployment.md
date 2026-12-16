@@ -192,6 +192,38 @@ echo "timed out waiting for verification"; exit 1
 - `PENDING` for the whole wait → the window never opened; the `SUCCEEDED` report was probably
   never recorded. A pipeline that never reports the outcome is never verified.
 
+## 6. Push verification samples of your own (optional)
+
+While `verification_status` is `RUNNING` — after the `SUCCEEDED` report of step 4 and before the
+verdict — the pipeline can add its own evidence next to the checks AccessFlow samples: a canary
+step, a smoke-test result.
+
+```bash
+resp=$(curl -sS -X POST -w $'\n%{http_code}' \
+  -H "Authorization: ApiKey $ACCESSFLOW_API_KEY" \
+  -H "X-AccessFlow-CI: true" \
+  -H "Content-Type: application/json" \
+  -d '{"step_key": "canary-2", "passed": true, "observed_value": "step 2 of 4 healthy"}' \
+  "$ACCESSFLOW_URL/api/v1/deployment-requests/$request_id/verification-samples")
+code="${resp##*$'\n'}"; body="${resp%$'\n'*}"
+```
+
+- `step_key` (required, ≤ 128 chars of letters, digits, `.` `_` `:` `-`) is the idempotency key,
+  unique per deployment request. `passed` is required; `check_name` (≤ 64, default `pipeline`),
+  `observed_value` (≤ 255) and `detail` (≤ 4000) are optional.
+- HTTP 201 → recorded. HTTP 200 → that `step_key` was already recorded with the same result;
+  nothing was written, so a retried step is safe. The body carries `verification_status`.
+- Failed samples are counted together against the environment's pipeline failure threshold. The
+  sample that reaches it answers with `verification_status: "FAILED"`: the request is now
+  `FAILED`, nothing is rolled back, and a `ROLLED_BACK` report is accepted. A passing sample never
+  ends the window early.
+- HTTP 409 `DEPLOYMENT_VERIFICATION_NOT_RUNNING` → no window is open; `verificationStatus` says
+  why: `PENDING` (report `SUCCEEDED` first), `SKIPPED` (the environment has no verification —
+  not an error), `PASSED` / `FAILED` (the verdict is final).
+- HTTP 409 `DEPLOYMENT_VERIFICATION_SAMPLE_CONFLICT` → the same `step_key` was already recorded
+  with the opposite result — a real inconsistency, surface it.
+- HTTP 429 → rate limited; wait `Retry-After` seconds and push again.
+
 ## Secret handling
 
 Store the API key as your CI system's masked/protected secret. Never enable shell tracing

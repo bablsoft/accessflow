@@ -181,6 +181,16 @@ public class DeploymentRequestStateService {
      */
     @Transactional
     public boolean markVerificationFailed(UUID id, String check, String detail) {
+        return markVerificationFailed(id, check, detail, "verification", null, null);
+    }
+
+    /**
+     * The same flip for a breach a pipeline-pushed sample caused (#1331): {@code trigger} is
+     * {@code pipeline_sample} and the row is attributed to the pushing caller.
+     */
+    @Transactional
+    public boolean markVerificationFailed(UUID id, String check, String detail, String trigger,
+                                          UUID actorId, String ipAddress) {
         var entity = require(id);
         if (!isRunningVerification(entity)) {
             return false;
@@ -189,9 +199,13 @@ public class DeploymentRequestStateService {
         entity.setVerificationFinishedAt(clock.instant());
         entity.setVerificationDetail(detail);
         apply(entity, QueryStatus.FAILED);
-        // #1026: system row — null actor; check is null when the config snapshot was unreadable.
+        // Written out before the audit row: callers hold the row lock, and whoever waits on it
+        // must find the verification already FAILED, never a RUNNING row it would breach twice.
+        repository.flush();
+        // #1026: a job breach is a system row — null actor; check is null when the config
+        // snapshot was unreadable.
         var metadata = new LinkedHashMap<String, Object>();
-        metadata.put("trigger", "verification");
+        metadata.put("trigger", trigger);
         metadata.put("pipeline_id", entity.getPipelineId().toString());
         metadata.put("version", entity.getVersion());
         if (check != null) {
@@ -200,7 +214,7 @@ public class DeploymentRequestStateService {
         metadata.put("detail", detail);
         auditWriter.record(AuditAction.DEPLOYMENT_VERIFICATION_FAILED,
                 AuditResourceType.DEPLOYMENT_REQUEST, entity.getId(), entity.getOrganizationId(),
-                null, metadata, null);
+                actorId, metadata, ipAddress);
         eventPublisher.publishEvent(new DeploymentVerificationFailedEvent(
                 entity.getOrganizationId(), entity.getId(), entity.getPipelineId(), detail));
         return true;

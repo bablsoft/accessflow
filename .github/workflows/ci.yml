@@ -813,6 +813,21 @@ jobs:
           request-id: ${{ steps.gate.outputs.request-id }}
           job-status: success
 
+      - name: Smoke — push a verification sample (no verification configured → skipped)
+        id: sample
+        uses: ./.github/actions/deployment-verification-sample
+        with:
+          accessflow-url: ${{ env.AF_ENDPOINT }}
+          api-key: ${{ env.AF_KEY }}
+          request-id: ${{ steps.gate.outputs.request-id }}
+          step-key: smoke-1
+          passed: "true"
+
+      - name: Assert verification sample outcome
+        run: |
+          test "${{ steps.sample.outputs.verification-status }}" = "SKIPPED" \
+            || { echo "::error::deployment-verification-sample did not report SKIPPED (got '${{ steps.sample.outputs.verification-status }}')"; exit 1; }
+
       - name: Smoke — replay the gate (idempotent, same request)
         id: gate2
         uses: ./.github/actions/deployment-gate

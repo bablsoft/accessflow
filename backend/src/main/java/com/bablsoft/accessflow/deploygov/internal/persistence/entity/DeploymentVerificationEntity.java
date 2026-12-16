@@ -1,6 +1,7 @@
 package com.bablsoft.accessflow.deploygov.internal.persistence.entity;
 
 import com.bablsoft.accessflow.deploygov.api.VerificationCheckKind;
+import com.bablsoft.accessflow.deploygov.api.VerificationSampleSource;
 import jakarta.persistence.Access;
 import jakarta.persistence.AccessType;
 import jakarta.persistence.Column;
@@ -18,7 +19,10 @@ import org.hibernate.dialect.type.PostgreSQLEnumJdbcType;
 import java.time.Instant;
 import java.util.UUID;
 
-/** One post-deployment verification sample — one check, one instant (#1023). */
+/**
+ * One post-deployment verification sample — one check, one instant (#1023). A pipeline-pushed
+ * sample (#1331) has no check kind and carries its idempotency {@code stepKey}.
+ */
 @Entity
 @Table(name = "deployment_verifications")
 @Access(AccessType.FIELD)
@@ -41,8 +45,16 @@ public class DeploymentVerificationEntity {
 
     @Enumerated(EnumType.STRING)
     @JdbcType(PostgreSQLEnumJdbcType.class)
-    @Column(name = "check_kind", nullable = false, columnDefinition = "verification_check_kind")
+    @Column(name = "check_kind", columnDefinition = "verification_check_kind")
     private VerificationCheckKind checkKind;
+
+    @Enumerated(EnumType.STRING)
+    @JdbcType(PostgreSQLEnumJdbcType.class)
+    @Column(name = "source", nullable = false, columnDefinition = "verification_sample_source")
+    private VerificationSampleSource source = VerificationSampleSource.JOB;
+
+    @Column(name = "step_key", length = 128)
+    private String stepKey;
 
     @Column(name = "sampled_at", nullable = false)
     private Instant sampledAt;

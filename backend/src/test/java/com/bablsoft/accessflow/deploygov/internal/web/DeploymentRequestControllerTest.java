@@ -17,6 +17,7 @@ import com.bablsoft.accessflow.deploygov.api.DeploymentRequestNotFoundException;
 import com.bablsoft.accessflow.deploygov.api.DeploymentRequestService;
 import com.bablsoft.accessflow.deploygov.api.DeploymentVerificationSampleView;
 import com.bablsoft.accessflow.deploygov.api.VerificationCheckKind;
+import com.bablsoft.accessflow.deploygov.api.VerificationSampleSource;
 import com.bablsoft.accessflow.deploygov.internal.DeploygovAuditWriter;
 import com.bablsoft.accessflow.deploygov.api.DeploymentRequestSubmissionResult;
 import com.bablsoft.accessflow.deploygov.api.DeploymentRequestView;
@@ -365,7 +366,7 @@ class DeploymentRequestControllerTest {
     void verificationSamplesMapsTheServiceListWithTheCallerContext() {
         var sample = new DeploymentVerificationSampleView(UUID.randomUUID(), requestId, "health",
                 VerificationCheckKind.HTTP_HEALTH, Instant.parse("2026-08-24T12:00:00Z"), false,
-                "503", "expected status 200, got 503");
+                "503", "expected status 200, got 503", VerificationSampleSource.JOB, null);
         when(requestService.listVerificationSamples(requestId, orgId, userId, Set.of()))
                 .thenReturn(List.of(sample));
 

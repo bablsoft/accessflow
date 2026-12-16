@@ -7324,7 +7324,7 @@ Returns four series, all scoped to the caller's organization (joined through `qu
 
 ### Localization Config (`/admin/localization-config`) *(ADMIN only)*
 
-Per-organization language settings: the user-facing allow-list, the default language for new accounts, and the language the AI analyzer responds in. Every code is BCP-47 (`en`, `es`, `de`, `fr`, `zh-CN`, `ru`, `hy`).
+Per-organization language settings: the user-facing allow-list, the default language for new accounts, and the language the AI analyzer responds in. Every code is BCP-47 (`en`, `es`, `de`, `fr`, `zh-CN`, `ru`, `hy`, `ko`).
 
 #### GET /admin/localization-config
 
@@ -9556,6 +9556,7 @@ on the wire every body is snake_case (`sort_order`, `clear_datasource`, …), as
   "window": "PT15M",
   "sample_interval": "PT1M",
   "failure_threshold": 3,
+  "pipeline_failure_threshold": 1,
   "checks": [
     { "kind": "HTTP_HEALTH", "name": "health", "url": "https://svc.example.com/healthz",
       "expected_status": 200, "body_contains": "ok" },
@@ -9568,7 +9569,9 @@ on the wire every body is snake_case (`sort_order`, `clear_datasource`, …), as
 
 `window` and `sample_interval` are required ISO-8601 durations. A malformed duration, or an
 unknown `kind` / `comparator` value, makes the body unreadable and is `400 VALIDATION_ERROR`;
-`failure_threshold` is required, 1–20; `checks` holds 1–10 checks. Each check needs `kind`
+`failure_threshold` is required, 1–20; `pipeline_failure_threshold` (#1331) is optional, 1–20 — the
+threshold for [pipeline-pushed samples](#pipeline-pushed-samples-1331), falling back to
+`failure_threshold` when omitted or `null`; `checks` holds 1–10 checks. Each check needs `kind`
 (`HTTP_HEALTH` / `PROMQL_THRESHOLD`) and `name` (≤ 64 chars). An `HTTP_HEALTH` check needs `url`
 (≤ 2048 chars); `expected_status` is 100–599 and defaults to `200`; `body_contains` is optional (≤ 1024 chars). A
 `PROMQL_THRESHOLD` check needs `prometheus_url` (≤ 2048 chars), `query` (≤ 4096 chars), `comparator` (`LT` / `LTE`
@@ -9586,6 +9589,7 @@ update, carrying a `reason` code and, for a per-check rule, the `checkName`:
 | `window_out_of_range` | `window` is outside `PT1M`..`PT24H`. |
 | `sample_interval_out_of_range` | `sample_interval` is outside `PT30S`..`window`. |
 | `failure_threshold_exceeds_samples` | `failure_threshold` is greater than `window / sample_interval` (rounded down) — the window could never collect that many failures. |
+| `pipeline_failure_threshold_out_of_range` | `pipeline_failure_threshold` is set and outside 1–20. Unlike `failure_threshold` it is not bounded by `window / sample_interval` — pushed samples are not paced by the sample interval. |
 | `duplicate_check_name` | Two checks share a `name`. |
 | `invalid_url` | A `url` / `prometheus_url` is not an absolute URI, or a `prometheus_url` carries a query string or fragment (the `/api/v1/query` path is appended to it). |
 | `scheme_not_allowed` | The URL scheme is not `http` / `https`. |
@@ -9660,7 +9664,7 @@ submitter for every downstream rule, including "a submitter can never approve th
 | `POST` | `/deployment-requests` | Trigger a governed deployment (`202`). Requires an active **`can_trigger`** grant on the pipeline — the most-permissive union of the caller's direct grant and every unexpired group grant; `QUERY_ADMIN` holders bypass the grant. **Idempotent**: when `externalRunId` is supplied, a repeat of the same `(pipelineId, environment, version, externalRunId)` returns the **existing** request with **`200 OK`** and creates nothing (a replayed CI job must not queue a second approval). The grant is checked *before* the replay lookup, so a repeat cannot be used to probe for existing runs. Optional **`queryRequestIds`** — on the wire **`query_request_ids`**, like every body field (#1031, ordered, ≤ 50, distinct, no `null` element; omitted, `null` and `[]` all mean "no links"; a misspelt key is ignored, not refused) names the governed query requests the deployment ships — see *Linked query requests on the trigger* below. `400` (Bean Validation: over 50 ids, a repeated id or a `null` element), `403 DEPLOYMENT_REQUEST_PERMISSION_DENIED`, `404 DEPLOYMENT_PIPELINE_NOT_FOUND` / `DEPLOYMENT_ENVIRONMENT_NOT_FOUND` / `DEPLOYMENT_LINKED_QUERY_NOT_FOUND`, `409 DEPLOYMENT_LINKED_QUERIES_REPLAY_MISMATCH`, `422 DEPLOYMENT_LINKED_QUERY_INVALID`. |
 | `GET` | `/deployment-requests` | List requests. Paginated (`page`, `size`). Optional filters: `status`, `pipeline_id`, `environment` (environment **name**, case-insensitive), `version` (exact), `submitted_by` (honoured only for callers who may see the whole org — a **`DEPLOYMENT_REVIEW`** or **`QUERY_ADMIN`** holder; everyone else is hard-scoped to their own submissions, matching the detail endpoint's visibility rule), `from`, `to` (ISO-8601 instants; `from` inclusive, `to` exclusive), `query_request_id` (#1035 — only the requests that link that query request (see *Linked query requests on the trigger* below); the visibility rule above still applies, and an id that matches nothing pages empty — the query itself is never looked up, so the filter is no existence oracle). The list always carries `linked_queries: []`; read one request for its links. |
 | `GET` | `/deployment-requests/{id}` | Get one request with its AI analysis summary and review decisions. Visible to the **submitter**, and to any holder of **`DEPLOYMENT_REVIEW`** or **`QUERY_ADMIN`** in the organization; everyone else gets `404` (never `403` — the endpoint is not an existence oracle). The response also carries **`canReview`** and, while the request is `PENDING_REVIEW`, **`review_progress`** (#1361) — see below. |
-| `GET` | `/deployment-requests/{id}/verification-samples` | The request's post-deployment verification samples (#1025), oldest first (`sampled_at` ascending) — one entry per check per tick. Not paginated: a window is bounded by `window / sample_interval × checks`. Same visibility as the detail read (submitter, `DEPLOYMENT_REVIEW`, `QUERY_ADMIN`); anyone else — and an id in another organization — gets `404 DEPLOYMENT_REQUEST_NOT_FOUND`, never `403`. An unverified request returns `[]`. See [Post-deployment verification](#post-deployment-verification-1025). |
+| `GET` | `/deployment-requests/{id}/verification-samples` | The request's post-deployment verification samples (#1025), oldest first (`sampled_at` ascending) — one entry per check per tick, plus any [pipeline-pushed samples](#pipeline-pushed-samples-1331). Not paginated: a window is bounded by `window / sample_interval × checks` scheduled samples plus at most 500 pushed ones. Same visibility as the detail read (submitter, `DEPLOYMENT_REVIEW`, `QUERY_ADMIN`); anyone else — and an id in another organization — gets `404 DEPLOYMENT_REQUEST_NOT_FOUND`, never `403`. An unverified request returns `[]`. See [Post-deployment verification](#post-deployment-verification-1025). |
 | `POST` | `/deployment-requests/{id}/cancel` | Submitter cancels the request (`204`). Allowed from `PENDING_REVIEW`, or from `APPROVED` while a `scheduledFor` deferral is still in the future. `403 DEPLOYMENT_REQUEST_PERMISSION_DENIED` for a non-submitter, `409 DEPLOYMENT_REQUEST_INVALID_STATE` otherwise. |
 
 **`canReview` on the detail response (#770).** A boolean saying whether **the calling viewer** may
@@ -9892,6 +9896,7 @@ caller for every rule below.
 | `GET` | `/deployment-gate` | Poll releasability. Query params (snake_case): either `request_id=<uuid>` **or** all three of `pipeline=<name>`, `version=<v>`, `environment=<env name>` (any other combination is a `400`). Tuple resolution is case-insensitive on the pipeline and environment names and picks the **newest** request for the tuple. `404 DEPLOYMENT_PIPELINE_NOT_FOUND` / `DEPLOYMENT_ENVIRONMENT_NOT_FOUND` / `DEPLOYMENT_REQUEST_NOT_FOUND` for an unknown pipeline, environment, tuple or id — and also when the request exists but the caller may not see it (never `403`; the CI wrappers treat any `404` as **not releasable**). Visibility: the submitter, a `can_trigger` grant holder on the pipeline, or a `DEPLOYMENT_REVIEW` / `QUERY_ADMIN` holder. |
 | `POST` | `/deployment-requests/{id}/confirm-execution` | The pipeline acknowledges it proceeded once the gate answered `releasable: true`; transitions `APPROVED → EXECUTED` (`200`, the full request body; audit action `DEPLOYMENT_EXECUTED`, metadata `trigger=pipeline`; on a `change_ticket_required` environment also `change_ticket_required=true` and either `change_ticket_key` or, for break-glass, `change_ticket_bypassed=break_glass` — #993). Only the submitter, a `can_trigger` holder on the pipeline, or `QUERY_ADMIN` may confirm (`403 DEPLOYMENT_REQUEST_PERMISSION_DENIED`); only from `APPROVED` (`409 DEPLOYMENT_REQUEST_INVALID_STATE`) **and** currently releasable (`409 DEPLOYMENT_NOT_RELEASABLE`). Idempotent: confirming an already-`EXECUTED` request returns `200` and changes nothing. Optional body `{ "execute_linked_queries": true }` (#1032; an absent body, `null` or `false` keep the behaviour above) runs the request's still-`APPROVED` [linked queries](#linked-query-requests-on-confirm-execution-1032) in `sequence_order` before the transition — see below; the audit row then also carries `linked_queries_executed` (count). `409 DEPLOYMENT_LINKED_QUERY_FAILED` when a linked query did not execute (the request is now `FAILED`), `409 DEPLOYMENT_CONFIRMATION_IN_PROGRESS` while another confirmation with `execute_linked_queries` holds the request. |
 | `POST` | `/deployment-requests/{id}/outcome` | Report what happened after execution. Body `{ "outcome": "SUCCEEDED" \| "FAILED" \| "ROLLED_BACK", "detail": "…" }` (`detail` optional, ≤4000). Same actor rule as confirm-execution. Only after `EXECUTED` (`409 DEPLOYMENT_REQUEST_INVALID_STATE`). **Idempotent**: repeating the same `outcome` returns `200` and changes nothing; a different `outcome` is `409 DEPLOYMENT_OUTCOME_CONFLICT`. A `FAILED` outcome also flips the request `EXECUTED → FAILED`. **One carve-out (#1025):** a `ROLLED_BACK` report over a stored `SUCCEEDED` is accepted (`200`) when — and only when — the request's `verification_status` is `FAILED`; it runs the normal rollback path (version-tracker revert, rollback follow-up review on a `require_review` environment) and its audit row carries `superseded: "SUCCEEDED"`. Every other differing second report stays `409` — including a `ROLLED_BACK` sent while the verification is still `RUNNING`. Audit action `DEPLOYMENT_OUTCOME_REPORTED`. |
+| `POST` | `/deployment-requests/{id}/verification-samples` | Push one verification sample of the pipeline's own — a canary step, a smoke test (#1331). Same actor rule as confirm-execution. Accepted only while the request is `EXECUTED` with `verification_status = RUNNING` (`409 DEPLOYMENT_VERIFICATION_NOT_RUNNING` otherwise — before the `SUCCEEDED` report the window has not opened, after the verdict it is final). **Idempotent on `step_key`**: the first report is `201`, a repeat with the same `passed` is `200` and writes nothing, a repeat with a different `passed` is `409 DEPLOYMENT_VERIFICATION_SAMPLE_CONFLICT`. See [Pipeline-pushed samples](#pipeline-pushed-samples-1331). |
 
 **Gate response:**
 
@@ -10065,7 +10070,9 @@ Request detail and list bodies carry `verification_status`, `verification_starte
 `verification_detail`. Since #1027 the request detail and list bodies — not the gate — also
 carry `verification_snapshot`: the config the window was opened with, omitted until a window
 opens (and when the stored snapshot cannot be read), e.g. `{ "window": "PT15M",
-"sample_interval": "PT30S", "failure_threshold": 3, "check_count": 2 }`. It deliberately carries
+"sample_interval": "PT30S", "failure_threshold": 3, "check_count": 2,
+"pipeline_failure_threshold": 3 }` (`pipeline_failure_threshold` is the *effective* threshold for
+pushed samples — the config's own value, or `failure_threshold`; #1331). It deliberately carries
 **no** check names, URLs or queries: the request is readable by its submitter and reviewers,
 while an environment's config is admin-only. A breach reaches the submitter's browser through
 the existing
@@ -10083,10 +10090,78 @@ the existing
     "sampled_at": "…",
     "passed": false,
     "observed_value": "503",
-    "detail": "expected status 200, got 503"
+    "detail": "expected status 200, got 503",
+    "source": "JOB"
+  },
+  {
+    "id": "…",
+    "deployment_request_id": "…",
+    "check_name": "canary",
+    "sampled_at": "…",
+    "passed": true,
+    "observed_value": "step 2 of 4 healthy",
+    "source": "PIPELINE",
+    "step_key": "canary-2"
   }
 ]
 ```
+
+#### Pipeline-pushed samples (#1331)
+
+While a window is `RUNNING` the pipeline may add samples of its own with
+`POST /deployment-requests/{id}/verification-samples`:
+
+```json
+{
+  "step_key": "canary-2",
+  "check_name": "canary",
+  "passed": true,
+  "observed_value": "step 2 of 4 healthy",
+  "detail": "error rate 0.1%"
+}
+```
+
+| Field | Rules |
+|---|---|
+| `step_key` | Required, 1–128 characters of `A-Z a-z 0-9 . _ : -`. The idempotency key, unique per deployment request — use one per canary step or test run. |
+| `passed` | Required boolean. |
+| `check_name` | Optional, ≤ 64. A display label; defaults to `pipeline`. |
+| `observed_value` | Optional, ≤ 255. |
+| `detail` | Optional, ≤ 4000. |
+
+The response wraps the stored sample entry with the request's verification status after the push
+(`201` when created, `200` for an identical repeat — a repeat is answered from the stored row even
+after the window has closed, so a retried CI step that delivered the breaching sample still
+succeeds):
+
+```json
+{
+  "sample": { "id": "…", "deployment_request_id": "…", "check_name": "canary", "sampled_at": "…",
+              "passed": true, "observed_value": "step 2 of 4 healthy", "detail": "error rate 0.1%",
+              "source": "PIPELINE", "step_key": "canary-2" },
+  "verification_status": "RUNNING"
+}
+```
+
+`verification_status` is `FAILED` when this sample reached the threshold. Errors: `403 DEPLOYMENT_REQUEST_PERMISSION_DENIED`,
+`404 DEPLOYMENT_REQUEST_NOT_FOUND`, `409 DEPLOYMENT_VERIFICATION_NOT_RUNNING` (carries
+`verificationStatus`), `409 DEPLOYMENT_VERIFICATION_SAMPLE_CONFLICT`, and
+`409 DEPLOYMENT_VERIFICATION_SAMPLE_LIMIT` once the request holds 500 pushed samples (carries
+`limit`; a repeat of a step key already stored is still answered `200`).
+
+**Pushed samples count, but apart from the scheduled checks.** Every failed pushed sample of a
+request counts toward one aggregate `pipeline` pseudo-check, whatever its `check_name`; the
+threshold is the config's optional `pipeline_failure_threshold` (1–20), falling back to
+`failure_threshold` when unset. A pushed sample never counts against a scheduled check — not even
+one that shares its name — and a scheduled sample never counts against the pseudo-check. Reaching
+the threshold fails the verification **immediately** (the same `EXECUTED → FAILED` flip as a
+scheduled breach, `verification_detail: "pipeline: <n>/<threshold> failed samples"`), audited as
+`DEPLOYMENT_VERIFICATION_FAILED` with `trigger: "pipeline_sample"` and the pushing caller as the
+actor. A pushed *pass* never ends the window early — `PASSED` still waits out the configured
+window. Pushing a sample does not move the scheduled sampling cadence.
+
+Sample entries carry `source` (`JOB` for a scheduled check, `PIPELINE` for a pushed sample) and,
+for a pushed sample, `step_key`; `check_kind` is omitted on a pushed sample.
 
 ### Version inventory & drift (#742)
 
@@ -10869,6 +10944,9 @@ The following codes are returned in addition to the per-endpoint codes documente
 | `DEPLOYMENT_LINKED_QUERY_FAILED` | 409 | Confirm-execution with `execute_linked_queries` stopped at a linked query whose execution did not end `EXECUTED`; the deployment is now `FAILED` and later links are untouched (`queryRequestId`, `sequenceOrder`, and `queryStatus` unless no status could be read) (#1032). |
 | `DEPLOYMENT_CONFIRMATION_IN_PROGRESS` | 409 | Another confirm-execution with `execute_linked_queries` is still running for this deployment request — retry (#1032). |
 | `DEPLOYMENT_OUTCOME_CONFLICT` | 409 | A different outcome has already been reported for this deployment request (#693). |
+| `DEPLOYMENT_VERIFICATION_NOT_RUNNING` | 409 | A verification sample was pushed while no verification window is open — before the `SUCCEEDED` report, on an unverified environment, or after the verdict (`verificationStatus` property) (#1331). |
+| `DEPLOYMENT_VERIFICATION_SAMPLE_CONFLICT` | 409 | The `step_key` of a pushed verification sample was already reported with the opposite result (`stepKey` property) (#1331). |
+| `DEPLOYMENT_VERIFICATION_SAMPLE_LIMIT` | 409 | The deployment request already holds the most pipeline-pushed verification samples it may — 500 (`limit` property) (#1331). |
 | `DEPLOYMENT_LINKED_QUERY_NOT_FOUND` | 404 | A `query_request_ids` entry on the trigger does not exist, is in another organization, or is not visible to the caller — the three are indistinguishable (#1031). |
 | `DEPLOYMENT_LINKED_QUERY_INVALID` | 422 | A linked query cannot be shipped by this deployment (#1031): `reason` is `query_type`, `status`, `environment_unbound` or `datasource_mismatch`; `queryRequestId` property. |
 | `DEPLOYMENT_LINKED_QUERIES_REPLAY_MISMATCH` | 409 | A replay of the same CI run named a different set of linked query requests than the first trigger (#1031). |
@@ -10914,7 +10992,7 @@ The following codes are returned in addition to the per-endpoint codes documente
 | `POOL_INITIALIZATION_FAILED` | 503 | `PoolInitializationException` | HikariCP could not open a pool to the customer database (bad credentials, host unreachable, etc.). |
 | `QUERY_CONCURRENCY_LIMIT` | 503 | `QueryConcurrencyLimitExceededException` | The global in-flight execution budget (`ACCESSFLOW_PROXY_EXECUTION_MAX_CONCURRENT`, #49) stayed saturated past the acquire timeout — retry later. |
 | `USER_NOTIFICATION_NOT_FOUND` | 404 | `UserNotificationNotFoundException` | The notification id does not belong to the authenticated caller. |
-| `UNSUPPORTED_LANGUAGE` | 400 | `UnsupportedLanguageException` | A BCP-47 code in a localization request is not one of the seven supported languages. Body includes `language`. |
+| `UNSUPPORTED_LANGUAGE` | 400 | `UnsupportedLanguageException` | A BCP-47 code in a localization request is not one of the eight supported languages. Body includes `language`. |
 | `LANGUAGE_NOT_IN_ALLOWED_LIST` | 400 | `LanguageNotInAllowedListException` | User attempted to pick a language that is not in the org's `available_languages`. Body includes `language`. |
 | `ILLEGAL_LOCALIZATION_CONFIG` | 400 | `IllegalLocalizationConfigException` | Empty `available_languages`, or `default_language` not in `available_languages`. |
 | `API_KEY_NOT_FOUND` | 404 | `ApiKeyNotFoundException` | Unknown API key id, or the key is owned by another user. |

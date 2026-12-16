@@ -66,6 +66,7 @@ public class DeploymentVerificationConfigCodec {
                 duration(root, "window"),
                 duration(root, "sampleInterval"),
                 requiredInt(root, "failureThreshold"),
+                optionalInt(root, "pipelineFailureThreshold"),
                 checks);
     }
 
@@ -77,6 +78,9 @@ public class DeploymentVerificationConfigCodec {
         putDuration(node, "window", config.window());
         putDuration(node, "sampleInterval", config.sampleInterval());
         node.put("failureThreshold", config.failureThreshold());
+        if (config.pipelineFailureThreshold() != null) {
+            node.put("pipelineFailureThreshold", config.pipelineFailureThreshold());
+        }
         var array = node.putArray("checks");
         for (var check : config.checks()) {
             var checkNode = array.addObject();
@@ -166,6 +170,18 @@ public class DeploymentVerificationConfigCodec {
     private static int requiredInt(JsonNode node, String field) {
         var value = node.get(field);
         if (value == null || !value.isInt()) {
+            throw new VerificationConfigParseException(field + " must be an integer");
+        }
+        return value.intValue();
+    }
+
+    /** Absent on every snapshot stored before #1331. */
+    private static Integer optionalInt(JsonNode node, String field) {
+        var value = node.get(field);
+        if (value == null || value.isNull()) {
+            return null;
+        }
+        if (!value.isInt()) {
             throw new VerificationConfigParseException(field + " must be an integer");
         }
         return value.intValue();

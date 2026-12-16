@@ -4,12 +4,16 @@ import com.bablsoft.accessflow.audit.api.RequestAuditContext;
 import com.bablsoft.accessflow.deploygov.api.DeploymentGateQueryInvalidException;
 import com.bablsoft.accessflow.deploygov.api.DeploymentGateService;
 import com.bablsoft.accessflow.deploygov.api.DeploymentOutcomeService;
+import com.bablsoft.accessflow.deploygov.api.DeploymentVerificationSampleService;
+import com.bablsoft.accessflow.deploygov.api.SubmitVerificationSampleCommand;
 import com.bablsoft.accessflow.security.api.JwtClaims;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -40,6 +44,7 @@ class DeploymentGateController {
 
     private final DeploymentGateService gateService;
     private final DeploymentOutcomeService outcomeService;
+    private final DeploymentVerificationSampleService sampleService;
 
     @GetMapping("/deployment-gate")
     @Operation(summary = "Poll releasability for a deployment (JWT or API key)",
@@ -114,6 +119,32 @@ class DeploymentGateController {
         return DeploymentRequestResponse.from(outcomeService.reportOutcome(id, body.outcome(),
                 body.detail(), caller.organizationId(), caller.userId(), caller.permissions(),
                 auditContext.ipAddress()));
+    }
+
+    @PostMapping("/deployment-requests/{id}/verification-samples")
+    @Operation(summary = "Push a pipeline verification sample (idempotent per step key)",
+            description = "Accepted only while the post-deployment verification window is "
+                    + "RUNNING. Failed pushed samples count toward the pipeline pseudo-check and "
+                    + "fail the verification once they reach its threshold.")
+    @ApiResponse(responseCode = "201", description = "Sample recorded")
+    @ApiResponse(responseCode = "200", description = "The step key was already reported with "
+            + "the same result; nothing was written")
+    @ApiResponse(responseCode = "400", description = "Validation error")
+    @ApiResponse(responseCode = "403", description = "Caller may not act on this request")
+    @ApiResponse(responseCode = "404", description = "Deployment request not found")
+    @ApiResponse(responseCode = "409", description = "No verification window is open, the "
+            + "step key was already reported with a different result, or the request already "
+            + "holds the most pushed samples it may")
+    ResponseEntity<SubmitVerificationSampleResponse> submitVerificationSample(
+            @PathVariable UUID id, @Valid @RequestBody SubmitVerificationSampleRequest body,
+            Authentication authentication, RequestAuditContext auditContext) {
+        var caller = claims(authentication);
+        var result = sampleService.submit(new SubmitVerificationSampleCommand(id,
+                caller.organizationId(), caller.userId(), caller.permissions(), body.stepKey(),
+                body.checkName(), body.passed(), body.observedValue(), body.detail(),
+                auditContext.ipAddress()));
+        return ResponseEntity.status(result.created() ? HttpStatus.CREATED : HttpStatus.OK)
+                .body(SubmitVerificationSampleResponse.from(result));
     }
 
     private static JwtClaims claims(Authentication authentication) {

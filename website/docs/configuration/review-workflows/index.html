@@ -67,7 +67,7 @@
       "inLanguage": "en",
       "articleSection": "Configuration",
       "datePublished": "2026-08-03",
-      "dateModified": "2026-12-15",
+      "dateModified": "2026-12-16",
       "url": "https://accessflow.io/docs/configuration/review-workflows/",
       "mainEntityOfPage": "https://accessflow.io/docs/configuration/review-workflows/",
       "image": "https://accessflow.io/og-image.png",
@@ -278,7 +278,7 @@
           </nav>
           <span class="eyebrow">Documentation</span>
           <h1>Review workflows.</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-12-15">15 December 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-12-16">16 December 2026</time></p>
         </header>
 
 <section class="docs-section">
@@ -1171,7 +1171,10 @@ APPROVED → FAILED (execution error)</pre>
             reports its outcome is never verified. A check that cannot be answered counts as a failed
             sample, and once one check reaches its threshold the deployment is marked failed, its
             approvers and submitter are notified, and the pipeline's own report is kept as evidence.
-            AccessFlow never rolls back by itself; a rollback reported afterwards is accepted. Check
+            AccessFlow never rolls back by itself; a rollback reported afterwards is accepted. A
+            pipeline can also report its own canary steps and smoke tests while the release is being
+            watched; its failed results are counted separately, against the optional <em>Pipeline
+            failures to breach</em> number (blank means the same as the failure threshold). Check
             URLs may point at private addresses but never at loopback, link-local or cloud metadata
             endpoints, and <code>ACCESSFLOW_DEPLOYGOV_VERIFICATION_ALLOWED_HOSTS</code> pins the hosts
             they may reach. The deployment page shows a <em>Verification</em> stage and every sample,

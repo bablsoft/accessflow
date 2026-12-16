@@ -47,3 +47,15 @@ report_failure:
   when: on_failure
   variables:
     AF_OUTCOME: "FAILED"
+
+# Optional (#1331): push verification samples of your own — one job per canary step — while the
+# environment's post-deployment verification is running. It needs the SUCCEEDED outcome job
+# (which opens the window); leave AF_WAIT_FOR_VERIFICATION off on that job.
+# canary_step_2:
+#   stage: verify
+#   extends: .accessflow_deployment_verification_sample
+#   needs: [gate_production, report_success]
+#   variables:
+#     AF_STEP_KEY: "canary-2"
+#     AF_PASSED: "true"
+#     AF_OBSERVED_VALUE: "step 2 of 4 healthy"

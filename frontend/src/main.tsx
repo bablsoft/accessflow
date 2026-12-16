@@ -10,6 +10,7 @@ import frFR from 'antd/locale/fr_FR';
 import zhCN from 'antd/locale/zh_CN';
 import ruRU from 'antd/locale/ru_RU';
 import hyAM from 'antd/locale/hy_AM';
+import koKR from 'antd/locale/ko_KR';
 import type { Locale } from 'antd/lib/locale';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import dayjs from 'dayjs';
@@ -20,6 +21,7 @@ import 'dayjs/locale/fr';
 import 'dayjs/locale/zh-cn';
 import 'dayjs/locale/ru';
 import 'dayjs/locale/hy-am';
+import 'dayjs/locale/ko';
 import { App } from './App';
 import { BootGate } from './components/common/BootGate';
 import { darkTheme, lightTheme } from './theme/antdTheme';
@@ -41,6 +43,7 @@ const ANTD_LOCALES: Record<Language, Locale> = {
   'zh-CN': zhCN,
   ru: ruRU,
   hy: hyAM,
+  ko: koKR,
 };
 
 const DAYJS_LOCALES: Record<Language, string> = {
@@ -51,6 +54,7 @@ const DAYJS_LOCALES: Record<Language, string> = {
   'zh-CN': 'zh-cn',
   ru: 'ru',
   hy: 'hy-am',
+  ko: 'ko',
 };
 
 const queryClient = new QueryClient({

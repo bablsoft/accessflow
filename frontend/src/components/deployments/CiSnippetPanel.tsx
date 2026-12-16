@@ -35,7 +35,18 @@ const githubSnippet = (origin: string, pipelineId: string) => `- name: Wait for 
     job-status: \${{ job.status }}
     # Optional: fail the job if post-deployment verification fails.
     # wait-for-verification: true
-    # verification-timeout: 30m`;
+    # verification-timeout: 30m
+
+# Optional: push a canary step or smoke-test result while verification is running
+# (only accepted after the SUCCEEDED report above; safe to re-run).
+# - name: Report canary step to AccessFlow
+#   uses: bablsoft/accessflow/.github/actions/deployment-verification-sample@main
+#   with:
+#     accessflow-url: ${origin}
+#     api-key: \${{ secrets.ACCESSFLOW_API_KEY }}
+#     request-id: \${{ steps.gate.outputs.request-id }}
+#     step-key: canary-1
+#     passed: true`;
 
 const gitlabSnippet = (origin: string, pipelineId: string) => `# ACCESSFLOW_API_KEY must exist as a masked, protected CI/CD variable.
 include:
@@ -76,7 +87,17 @@ report_failure:
   needs: [gate_production, deploy_production]
   when: on_failure
   variables:
-    AF_OUTCOME: "FAILED"`;
+    AF_OUTCOME: "FAILED"
+
+# Optional: push a canary step or smoke-test result while verification is running
+# (needs the SUCCEEDED report; leave AF_WAIT_FOR_VERIFICATION off on it; safe to retry).
+# canary_step_1:
+#   stage: report
+#   extends: .accessflow_deployment_verification_sample
+#   needs: [gate_production, report_success]
+#   variables:
+#     AF_STEP_KEY: "canary-1"
+#     AF_PASSED: "true"`;
 
 const azureSnippet = (origin: string, pipelineId: string) => `# The 'accessflow' variable group holds the secret variable 'accessflow-api-key'.
 variables:
@@ -103,7 +124,15 @@ steps:
       # verificationTimeout: "30m"
       deploySteps:
         - script: ./deploy.sh "$(Build.SourceBranchName)"
-          displayName: Deploy`;
+          displayName: Deploy
+
+  # Optional: push a canary step or smoke-test result while verification is running
+  # (after the template above has reported SUCCEEDED; safe to re-run).
+  # - template: ci-templates/azure/accessflow-deployment-verification-sample.yml@accessflow
+  #   parameters:
+  #     accessflowUrl: "${origin}"
+  #     stepKey: "canary-1"
+  #     passed: true`;
 
 const curlSnippet = (origin: string, pipelineId: string) => `request_id=$(curl -fsS -X POST \\
   -H "Authorization: ApiKey $ACCESSFLOW_API_KEY" \\
@@ -122,7 +151,14 @@ const curlSnippet = (origin: string, pipelineId: string) => `request_id=$(curl -
 # post-deployment verification — full walkthrough:
 # https://github.com/bablsoft/accessflow/blob/main/ci-templates/examples/generic-curl-deployment.md
 curl -sS -H "Authorization: ApiKey $ACCESSFLOW_API_KEY" \\
-  "${origin}/api/v1/deployment-gate?request_id=$request_id"`;
+  "${origin}/api/v1/deployment-gate?request_id=$request_id"
+
+# Optional, after the SUCCEEDED report: push a canary step or smoke-test result
+# while verification is running (idempotent on step_key).
+# curl -sS -X POST -H "Authorization: ApiKey $ACCESSFLOW_API_KEY" \\
+#   -H "Content-Type: application/json" \\
+#   -d '{"step_key": "canary-1", "passed": true}' \\
+#   "${origin}/api/v1/deployment-requests/$request_id/verification-samples"`;
 
 const SNIPPETS: Record<CiPlatform, (origin: string, pipelineId: string) => string> = {
   github: githubSnippet,

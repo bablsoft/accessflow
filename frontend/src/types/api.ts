@@ -5357,6 +5357,9 @@ export type VerificationStatus = 'PENDING' | 'RUNNING' | 'PASSED' | 'FAILED' | '
 
 export type VerificationCheckKind = 'HTTP_HEALTH' | 'PROMQL_THRESHOLD';
 
+/** Who took a sample (#1331): the scheduled job, or the pipeline pushing one of its own. */
+export type VerificationSampleSource = 'JOB' | 'PIPELINE';
+
 export type VerificationComparator = 'LT' | 'LTE' | 'GT' | 'GTE';
 
 /** Request shape of an HTTP health check — `expected_status` defaults to 200 server-side. */
@@ -5387,6 +5390,8 @@ export interface DeploymentVerificationConfigInput {
   /** ISO-8601 duration, PT30S..window. */
   sample_interval: string;
   failure_threshold: number;
+  /** 1..20; threshold for pipeline-pushed samples (#1331). Null/omitted = `failure_threshold`. */
+  pipeline_failure_threshold?: number | null;
   checks: VerificationCheckInput[];
 }
 
@@ -5408,6 +5413,7 @@ export interface DeploymentVerificationConfig {
   window: string;
   sample_interval: string;
   failure_threshold: number;
+  pipeline_failure_threshold?: number | null;
   checks: VerificationCheck[];
 }
 
@@ -5417,17 +5423,23 @@ export interface DeploymentVerificationSnapshot {
   sample_interval?: string | null;
   failure_threshold: number;
   check_count: number;
+  /** The effective threshold for pipeline-pushed samples (#1331). */
+  pipeline_failure_threshold?: number | null;
 }
 
 export interface DeploymentVerificationSample {
   id: string;
   deployment_request_id: string;
   check_name: string;
-  check_kind: VerificationCheckKind;
+  /** Omitted on a pipeline-pushed sample (#1331). */
+  check_kind?: VerificationCheckKind | null;
   sampled_at: string;
   passed: boolean;
   observed_value?: string | null;
   detail?: string | null;
+  source?: VerificationSampleSource | null;
+  /** The pipeline's idempotency key; set on a pushed sample only. */
+  step_key?: string | null;
 }
 
 /** Same literals as RoutingAction; a distinct alias keeps the deploygov surface self-describing. */

@@ -101,7 +101,7 @@ executeInTransaction=false
 
 Adding a `DbType` value is the widest case: the enum, a migration + sidecar, a
 `validateDriverChoice` branch if the connection model isn't host/port/db/user/pass, i18n keys in
-all seven message files, and the frontend union + labels. See [engine-plugin.md](engine-plugin.md)
+all eight message files, and the frontend union + labels. See [engine-plugin.md](engine-plugin.md)
 for the full sequence.
 
 For a *new* PG enum type, create it with `CREATE TYPE … AS ENUM` in the same migration as the

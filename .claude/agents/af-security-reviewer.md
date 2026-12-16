@@ -422,7 +422,7 @@ run is how a reviewer like you gets ignored. File only a diff that widens one.
   `@Operation`, entity naming and placement, test parity, i18n mechanism. Where a convention *is*
   the control (`@JsonIgnore`, `@SchedulerLock` on the erasure job) you may claim it — but frame it
   by the confidentiality or integrity consequence, never as a convention violation.
-- **Not `af-reviewer`'s:** fan-out completeness (nine appliers, six locale files,
+- **Not `af-reviewer`'s:** fan-out completeness (nine appliers, seven locale files,
   `DbType`/`RowSecurityOperator` sweeps), connector-pin drift, api-spec drift, website drift.
   **Two explicit exceptions, claimed for security because there the drift *is* the vulnerability:**
   the `permitAll` ↔ `docs/07-security.md` diff, and the `AuditLogEntity` ↔ `AuditChainHasher` arity

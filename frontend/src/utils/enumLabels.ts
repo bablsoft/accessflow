@@ -83,6 +83,7 @@ import type {
   DiscoveryDetector,
   DeploymentOutcome,
   VerificationCheckKind,
+  VerificationSampleSource,
   VerificationComparator,
   VerificationStatus,
   LeadTimeSource,
@@ -1025,6 +1026,16 @@ export const VERIFICATION_CHECK_KINDS: readonly VerificationCheckKind[] = [
 
 export const verificationCheckKindLabel = (t: TFunction, v: VerificationCheckKind): string =>
   t(`enums.verification_check_kind.${v}` as const);
+
+export const VERIFICATION_SAMPLE_SOURCES: readonly VerificationSampleSource[] = [
+  'JOB',
+  'PIPELINE',
+] as const;
+
+export const verificationSampleSourceLabel = (
+  t: TFunction,
+  v: VerificationSampleSource,
+): string => t(`enums.verification_sample_source.${v}` as const);
 
 export const VERIFICATION_COMPARATORS: readonly VerificationComparator[] = [
   'LT',

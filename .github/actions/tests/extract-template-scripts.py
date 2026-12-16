@@ -27,9 +27,18 @@ GITLAB = {
     "ci-templates/gitlab/accessflow-deployment.gitlab-ci.yml": {
         ".accessflow_deployment_gate": "gitlab-deployment-gate",
         ".accessflow_deployment_outcome": "gitlab-deployment-outcome",
+        ".accessflow_deployment_verification_sample": "gitlab-deployment-verification-sample",
     },
 }
-AZURE = "ci-templates/azure/accessflow-deployment.yml"
+AZURE = {
+    "ci-templates/azure/accessflow-deployment.yml": {
+        "AccessFlow deployment gate": "azure-deployment-gate",
+        "AccessFlow deployment outcome": "azure-deployment-outcome",
+    },
+    "ci-templates/azure/accessflow-deployment-verification-sample.yml": {
+        "AccessFlow verification sample": "azure-deployment-verification-sample",
+    },
+}
 
 
 def write(out_dir: pathlib.Path, name: str, body: str) -> None:
@@ -77,21 +86,18 @@ def main() -> None:
         for job_name, out_name in jobs.items():
             write(out_dir, out_name, gitlab_body(job_name, doc[job_name]))
 
-    azure = yaml.safe_load((ROOT / AZURE).read_text())
-    steps = list(azure_steps(azure))
-    names = {"AccessFlow deployment gate": "azure-deployment-gate",
-             "AccessFlow deployment outcome": "azure-deployment-outcome"}
-    found = {}
-    for step in steps:
-        name = names.get(step.get("displayName"))
-        if name:
-            found[name] = step["bash"]
-    missing = set(names.values()) - set(found)
-    if missing:
-        sys.exit(f"{AZURE}: bash steps not found: {sorted(missing)}")
-    for name, body in found.items():
-        write(out_dir, name, body)
-
+    for rel, names in AZURE.items():
+        azure = yaml.safe_load((ROOT / rel).read_text())
+        found = {}
+        for step in azure_steps(azure):
+            name = names.get(step.get("displayName"))
+            if name:
+                found[name] = step["bash"]
+        missing = set(names.values()) - set(found)
+        if missing:
+            sys.exit(f"{rel}: bash steps not found: {sorted(missing)}")
+        for name, body in found.items():
+            write(out_dir, name, body)
 
 if __name__ == "__main__":
     main()

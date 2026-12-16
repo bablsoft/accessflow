@@ -3697,7 +3697,7 @@ SQL to analyze:
 
 ### Response language
 
-`AiAnalyzerStrategy.analyze(sql, dbType, schemaContext, costEstimateContext, language, aiConfigId)` takes a BCP-47 `language` code (`en`, `es`, `de`, `fr`, `zh-CN`, `ru`, `hy`). The renderer appends one line at the end of the user prompt: `Respond in: <DisplayName>. Translate the free-form fields (summary, issues[].message, issues[].suggestion) into that language. Keep risk_level and issues[].category as their original English enum values.`
+`AiAnalyzerStrategy.analyze(sql, dbType, schemaContext, costEstimateContext, language, aiConfigId)` takes a BCP-47 `language` code (`en`, `es`, `de`, `fr`, `zh-CN`, `ru`, `hy`, `ko`). The renderer appends one line at the end of the user prompt: `Respond in: <DisplayName>. Translate the free-form fields (summary, issues[].message, issues[].suggestion) into that language. Keep risk_level and issues[].category as their original English enum values.`
 
 `DefaultAiAnalyzerService` resolves the language per call by reading the org's `localization_config.ai_review_language` via `LocalizationConfigService.getOrDefault(organizationId)`. If the lookup fails or returns an unknown code the service silently falls back to English so prompt construction never blocks AI analysis. The `/admin/ai-config/test` smoke endpoint always passes `"en"` since it is a synthetic, language-agnostic call.
 
@@ -5971,7 +5971,8 @@ with a **null actor** and a `trigger` naming the mechanism — `routing` (+ `pol
 `environment_policy` when an environment needs no review, `ticket` (+ `ticket_system`, `external_key`,
 `channel_id`, `actor`) from `DefaultDeploymentExternalDecisionService` (#992). `DeploymentRequestStateService
 .markTimedOut` writes `DEPLOYMENT_TIMED_OUT` (`trigger=timeout`), `markVerificationFailed` writes
-`DEPLOYMENT_VERIFICATION_FAILED` (`trigger=verification`, + `check` when one breached, `detail` — #1026),
+`DEPLOYMENT_VERIFICATION_FAILED` (`trigger=verification`, + `check` when one breached, `detail` — #1026;
+`trigger=pipeline_sample` with the pushing caller as the actor when a pipeline-pushed sample breached — #1331),
 and the cancel endpoint writes
 `DEPLOYMENT_CANCELLED` (controller layer, IP + user-agent, only after the service accepts).
 These join the pre-#695 rows: `DEPLOYMENT_BREAK_GLASS_EXECUTED` (#692, an AF-385 compensating

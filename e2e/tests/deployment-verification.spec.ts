@@ -5,6 +5,7 @@ import {
   createDeploymentEnvironmentViaApi,
   createDeploymentPipelineViaApi,
   deleteDeploymentPipelineViaApi,
+  pushVerificationSampleViaApi,
   reportDeploymentOutcomeViaApi,
   triggerDeploymentViaApi,
   waitForDeploymentStatus,
@@ -143,5 +144,97 @@ test.describe.serial('post-deployment verification (#1027)', () => {
     await findRowAcrossPages(page, listRow);
     await expect(listRow).toContainText('succeeded');
     await expect(listRow).toContainText('verification failed');
+  });
+
+  test('pipeline-pushed samples show apart from scheduled checks and breach on their own threshold (#1331)', async ({
+    page,
+    request,
+  }) => {
+    const environment = `canary-push-${stamp}`;
+    await createDeploymentEnvironmentViaApi(request, adminToken, pipeline!.id, {
+      name: environment,
+      requireReview: false,
+      verification: {
+        window: 'PT10M',
+        sample_interval: 'PT5M',
+        failure_threshold: 2,
+        pipeline_failure_threshold: 1,
+        // The scheduled check must never breach here: WireMock answers the unmapped path with
+        // the very 404 this check expects, so only the pushed samples can fail the window.
+        checks: [
+          { kind: 'HTTP_HEALTH', name: 'health', url: FAILING_HEALTH_URL, expected_status: 404 },
+        ],
+      },
+    });
+    const triggered = await triggerDeploymentViaApi(request, adminToken, {
+      pipelineId: pipeline!.id,
+      environment,
+      version: `9.8.${stamp % 1000}`,
+    });
+    await waitForDeploymentStatus(request, adminToken, triggered.id, 'APPROVED');
+    await confirmDeploymentExecutionViaApi(request, adminToken, triggered.id);
+
+    // The window opens on the SUCCEEDED report — a sample pushed before it is refused.
+    const early = await pushVerificationSampleViaApi(request, adminToken, triggered.id, {
+      stepKey: 'canary-1',
+      passed: true,
+    });
+    expect(early.status).toBe(409);
+    expect(early.error).toBe('DEPLOYMENT_VERIFICATION_NOT_RUNNING');
+
+    const reported = await reportDeploymentOutcomeViaApi(
+      request,
+      adminToken,
+      triggered.id,
+      'SUCCEEDED',
+    );
+    expect(reported.ok, `outcome rejected: ${reported.error}`).toBe(true);
+
+    const first = await pushVerificationSampleViaApi(request, adminToken, triggered.id, {
+      stepKey: 'canary-1',
+      passed: true,
+      checkName: 'canary',
+      observedValue: 'step 1 of 2 healthy',
+    });
+    expect(first.status, `sample rejected: ${first.error}`).toBe(201);
+    expect(first.verificationStatus).toBe('RUNNING');
+    // A retried CI step is a no-op, not a second sample.
+    const replay = await pushVerificationSampleViaApi(request, adminToken, triggered.id, {
+      stepKey: 'canary-1',
+      passed: true,
+      checkName: 'canary',
+      observedValue: 'step 1 of 2 healthy',
+    });
+    expect(replay.status).toBe(200);
+    const conflict = await pushVerificationSampleViaApi(request, adminToken, triggered.id, {
+      stepKey: 'canary-1',
+      passed: false,
+    });
+    expect(conflict.status).toBe(409);
+    expect(conflict.error).toBe('DEPLOYMENT_VERIFICATION_SAMPLE_CONFLICT');
+
+    const breaching = await pushVerificationSampleViaApi(request, adminToken, triggered.id, {
+      stepKey: 'canary-2',
+      passed: false,
+      checkName: 'canary',
+      observedValue: 'step 2 of 2 unhealthy',
+      detail: '5xx spike',
+    });
+    expect(breaching.status, `sample rejected: ${breaching.error}`).toBe(201);
+    expect(breaching.verificationStatus).toBe('FAILED');
+
+    await login(page, ADMIN_EMAIL, ADMIN_PASSWORD);
+    await page.goto(`/deployments/${triggered.id}`);
+
+    await expect(
+      page.getByText('Verification failed — the release is still running'),
+    ).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText('pipeline: 1/1 failed samples').first()).toBeVisible();
+    const pushedRow = page.getByRole('row').filter({ hasText: 'step canary-2' });
+    await expect(pushedRow.getByText('Pipeline', { exact: true })).toBeVisible();
+    await expect(pushedRow).toContainText('step 2 of 2 unhealthy');
+    await expect(pushedRow).toContainText('5xx spike');
+    await expect(page.getByRole('row').filter({ hasText: 'step canary-1' })).toHaveCount(1);
+    await expect(page.getByText('Pipeline failure threshold')).toBeVisible();
   });
 });

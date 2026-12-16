@@ -120,7 +120,7 @@ class SensitiveResultExportNotificationTest {
     @Test
     void templateRendersInEveryShippedLocale() {
         var engine = buildEngine();
-        for (var locale : new String[]{"de", "es", "fr", "hy", "ru", "zh-CN"}) {
+        for (var locale : new String[]{"de", "es", "fr", "hy", "ko", "ru", "zh-CN"}) {
             var ctx = templateContext("endpoint");
             var localised = new Context(Locale.forLanguageTag(locale));
             ctx.getVariableNames().forEach(n -> localised.setVariable(n, ctx.getVariable(n)));

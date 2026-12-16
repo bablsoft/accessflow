@@ -47,6 +47,8 @@ export interface VerificationFormValues {
   window_minutes: number | null;
   interval_minutes: number | null;
   failure_threshold: number | null;
+  /** Optional — blank means pipeline-pushed samples use `failure_threshold` (#1331). */
+  pipeline_failure_threshold?: number | null;
   checks: VerificationCheckFormValues[];
 }
 
@@ -73,6 +75,7 @@ export function defaultVerificationValues(): VerificationFormValues {
     window_minutes: 15,
     interval_minutes: 1,
     failure_threshold: 3,
+    pipeline_failure_threshold: null,
     checks: [defaultCheckValues()],
   };
 }
@@ -108,6 +111,7 @@ export function toVerificationFormValues(
     window_minutes: isoToMinutes(config.window),
     interval_minutes: isoToMinutes(config.sample_interval),
     failure_threshold: config.failure_threshold,
+    pipeline_failure_threshold: config.pipeline_failure_threshold ?? null,
     checks: config.checks.map((check) => ({
       ...defaultCheckValues(check.kind),
       name: check.name,
@@ -157,6 +161,7 @@ export function toVerificationWire(
     window: minutesToIso(values.window_minutes ?? 0),
     sample_interval: minutesToIso(values.interval_minutes ?? 0),
     failure_threshold: values.failure_threshold ?? 0,
+    pipeline_failure_threshold: values.pipeline_failure_threshold ?? null,
     checks: (values.checks ?? []).map(toWireCheck),
   };
 }
@@ -192,6 +197,7 @@ export const VERIFICATION_INVALID_REASONS = [
   'window_out_of_range',
   'sample_interval_out_of_range',
   'failure_threshold_exceeds_samples',
+  'pipeline_failure_threshold_out_of_range',
   'duplicate_check_name',
   'invalid_url',
   'scheme_not_allowed',

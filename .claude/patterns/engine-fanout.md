@@ -76,7 +76,7 @@ migration only if a row-security *policy* can store it.
 - **`ALTER TYPE … ADD VALUE` for a host-only operator** → puts a value in the PG enum that nothing
   writes, and every engine must then defend against reading it.
 - **Widening the TypeScript union without adding the label** → the UI renders the raw
-  `SCREAMING_SNAKE` value, and `locales.parity.test.ts` fails on six locales at once.
+  `SCREAMING_SNAKE` value, and `locales.parity.test.ts` fails on seven locales at once.
 - **A "best-effort" translation on an engine that can't express the operator** → this is the
   product promise. If the predicate can't be proven to constrain the result, deny.
 
@@ -94,7 +94,7 @@ so the compiler will not find them; grep `DbType.MARIADB, DbType.ORACLE`.
 
 This is the textbook job for the `parallel-agents` skill: the 9 engine appliers are disjoint files
 with no shared state. The files that **must not** be edited concurrently are the shared ones —
-`types/api.ts`, `enumLabels.ts`, the seven locale JSONs, `messages.properties`, and
+`types/api.ts`, `enumLabels.ts`, the eight locale JSONs, `messages.properties`, and
 `db/migration/` (two agents will both pick the same `V<n>`).
 
 Before starting, re-derive the table above rather than trusting these line numbers:

@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
-  "corpusVersion": "060f1e91dd94",
-  "generatedAt": "2026-12-16T07:58:38.579Z",
-  "sourceCommit": "b2d826dba1c3609ede5b6d5db347fe7af61af653",
-  "chunkCount": 635,
-  "sha256": "060f1e91dd945e2c94a03675a093ae93ef5cf990822a347dce76fd9d53059013",
-  "quickReferenceSha256": "2006608499b52b5406bba8db3000bdeeb47e71681f35947748099318a1cd9139",
+  "corpusVersion": "cfe82a084767",
+  "generatedAt": "2026-12-16T10:21:33.279Z",
+  "sourceCommit": "d44f9b3ae59e8727b659f376ca85513d1cf594b2",
+  "chunkCount": 638,
+  "sha256": "cfe82a084767f8b26613b49c99fbf82c5762c1d3f76415d430a47b3e5de60cdb",
+  "quickReferenceSha256": "5540f28bbfb18b22c646d4f947788e4f14e190885a7f1a149d6790e52ef37368",
   "sources": [
     {
       "path": "website/ai-agents/index.html",
@@ -221,7 +221,7 @@
       "url": "https://accessflow.io/docs/configuration/review-workflows/",
       "section": "Reference",
       "chunks": 29,
-      "sha256": "c0fa628be1486707042229cd57d21dd11b94ff5085b68ce4869d2da48cbbb347"
+      "sha256": "187627df67e170e43bd076e93f917033936e88709cbf56424d006695423f4c87"
     },
     {
       "path": "website/docs/configuration/users-roles/index.html",
@@ -229,7 +229,7 @@
       "url": "https://accessflow.io/docs/configuration/users-roles/",
       "section": "Reference",
       "chunks": 15,
-      "sha256": "b60bcf4200fe848f60ceba0da0fb34db04acc0e1ce36fc4fc4ab9e4b8ec5d74f"
+      "sha256": "a3c0438a4fd69c30792a29548d97e05854c74e1c46dec8f5860fa695f46dae8c"
     },
     {
       "path": "website/docs/guides/ai-analysis/index.html",
@@ -260,8 +260,8 @@
       "title": "Gate a deployment pipeline",
       "url": "https://accessflow.io/docs/guides/deployment-approval/",
       "section": "Guides",
-      "chunks": 15,
-      "sha256": "670ced8b4f1327b43fb584660555b4818be5cdd9fd6981493e1a1a349640e494"
+      "chunks": 17,
+      "sha256": "9524f6bf759a1f726ed9244eb7ada4e85427014776946f2eda54d7acd7ce32de"
     },
     {
       "path": "website/docs/guides/first-query/index.html",
@@ -324,8 +324,8 @@
       "title": "Infrastructure as Code",
       "url": "https://accessflow.io/docs/iac/",
       "section": "Reference",
-      "chunks": 9,
-      "sha256": "94bad87f1422716a53496a043c902b6916ddff76a6c04a15d902ae042db1e7d6"
+      "chunks": 10,
+      "sha256": "3179f1a6b884fa1ac48aab634cbadbad5597e1268f1c456472d8731af841a30c"
     },
     {
       "path": "website/docs/index.html",
@@ -381,7 +381,7 @@
       "url": "https://accessflow.io/features/deployment-governance/",
       "section": "Features",
       "chunks": 11,
-      "sha256": "54b7a5268bce2f59937475bb7480eb1e3721f35ecd4c8210b919f36706a7befb"
+      "sha256": "8806d13557581f406af47cc8c277d93d46dfe51a5cf5860f54b387c05501f949"
     },
     {
       "path": "website/features/index.html",
@@ -421,7 +421,7 @@
       "url": "https://github.com/bablsoft/accessflow/blob/main/docs/09-deployment.md",
       "section": "Deployment",
       "chunks": 102,
-      "sha256": "268c8e35932d46b4696ea56d4f3dde4f6408180fb8f5e734a3af0e48b897b9ae"
+      "sha256": "a7bc57381ad2368cb2de5e598731cfa7d14f52ced946c1d9d04d011c4b869a39"
     },
     {
       "path": "frontend/src/components/common/Sidebar.tsx",
@@ -429,7 +429,7 @@
       "url": "https://accessflow.io/docs/",
       "section": "Navigation",
       "chunks": 9,
-      "sha256": "ffe709291569f4be356e7acfef2c13c8801ff8e27c5d5b58be4125cc7400ff25"
+      "sha256": "cd0b8d476a75b48f13d129f5197d991a388253b7ba09ad4ea40129372e479b6f"
     }
   ]
 }

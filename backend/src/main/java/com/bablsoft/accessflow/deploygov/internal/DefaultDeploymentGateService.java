@@ -17,10 +17,8 @@ import com.bablsoft.accessflow.deploygov.api.DeploymentLinkedQueryView;
 import com.bablsoft.accessflow.deploygov.api.DeploymentNotReleasableException;
 import com.bablsoft.accessflow.deploygov.api.DeploymentPipelineNotFoundException;
 import com.bablsoft.accessflow.deploygov.api.DeploymentRequestNotFoundException;
-import com.bablsoft.accessflow.deploygov.api.DeploymentRequestPermissionException;
 import com.bablsoft.accessflow.deploygov.api.DeploymentRequestView;
 import com.bablsoft.accessflow.deploygov.api.DeploymentTicketView;
-import com.bablsoft.accessflow.deploygov.api.EffectiveDeploymentPermission;
 import com.bablsoft.accessflow.deploygov.api.IllegalDeploymentRequestStateException;
 import com.bablsoft.accessflow.deploygov.events.DeploymentReleasableEvent;
 import com.bablsoft.accessflow.deploygov.internal.config.DeploygovProperties;
@@ -74,7 +72,7 @@ public class DefaultDeploymentGateService implements DeploymentGateService {
     private final DeploymentEnvironmentRepository environmentRepository;
     private final DeploymentReviewDecisionRepository decisionRepository;
     private final DeploymentTicketRepository ticketRepository;
-    private final EffectiveDeploymentPermissionResolver permissionResolver;
+    private final DeploymentRequestActorGuard actorGuard;
     private final FreezeWindowEvaluator freezeWindowEvaluator;
     private final DeploymentRequestStateService stateService;
     private final DefaultDeploymentRequestService requestService;
@@ -126,7 +124,7 @@ public class DefaultDeploymentGateService implements DeploymentGateService {
                                                   UUID callerId, Set<Permission> callerPermissions,
                                                   boolean executeLinkedQueries, String ipAddress) {
         var request = require(requestId, organizationId);
-        requireActor(request, callerId, callerPermissions);
+        actorGuard.requireActor(request, callerId, callerPermissions);
         if (request.getStatus() == QueryStatus.EXECUTED) {
             // Idempotent: a redelivered confirmation must not 409.
             return executionRecorder.view(request.getId());
@@ -388,18 +386,6 @@ public class DefaultDeploymentGateService implements DeploymentGateService {
         throw new DeploymentRequestNotFoundException(request.getId());
     }
 
-    /** Actor rule for the mutating endpoints: submitter, {@code can_trigger} holder, or admin. */
-    private void requireActor(DeploymentRequestEntity request, UUID callerId,
-                              Set<Permission> callerPermissions) {
-        if (request.getSubmittedBy().equals(callerId)
-                || (callerPermissions != null && callerPermissions.contains(Permission.QUERY_ADMIN))
-                || canTrigger(request.getPipelineId(), callerId)) {
-            return;
-        }
-        throw new DeploymentRequestPermissionException(
-                "Caller may not act on this deployment request");
-    }
-
     private static boolean canViewAll(Set<Permission> callerPermissions) {
         return callerPermissions != null
                 && (callerPermissions.contains(Permission.DEPLOYMENT_REVIEW)
@@ -407,8 +393,6 @@ public class DefaultDeploymentGateService implements DeploymentGateService {
     }
 
     private boolean canTrigger(UUID pipelineId, UUID callerId) {
-        return permissionResolver.resolve(pipelineId, callerId)
-                .map(EffectiveDeploymentPermission::canTrigger)
-                .orElse(false);
+        return actorGuard.canTrigger(pipelineId, callerId);
     }
 }

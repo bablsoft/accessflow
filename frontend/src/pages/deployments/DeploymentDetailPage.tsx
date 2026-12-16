@@ -38,6 +38,7 @@ import {
   reviewDecisionTypeLabel,
   roleLabel,
   submissionReasonLabel,
+  verificationSampleSourceLabel,
   verificationStatusLabel,
 } from '@/utils/enumLabels';
 import { verificationStatusColor } from '@/utils/statusColors';
@@ -53,6 +54,7 @@ import type {
   DeploymentDecision,
   DeploymentRequest,
   DeploymentVerificationSample,
+  VerificationSampleSource,
   VerificationStatus,
 } from '@/types/api';
 import { OnBehalfOfTag } from '@/components/common/OnBehalfOfTag';
@@ -286,7 +288,29 @@ export default function DeploymentDetailPage() {
       dataIndex: 'sampled_at',
       render: (v: string) => fmtDate(v),
     },
-    { title: t('deploygov.detail.verificationCheck'), dataIndex: 'check_name' },
+    {
+      title: t('deploygov.detail.verificationCheck'),
+      dataIndex: 'check_name',
+      render: (name: string, sample) => (
+        <div className="u-flex u-col">
+          <span>{name}</span>
+          {sample.step_key && (
+            <span className="mono muted u-text-xs u-nowrap">
+              {t('deploygov.detail.verificationStepKey', { key: sample.step_key })}
+            </span>
+          )}
+        </div>
+      ),
+    },
+    {
+      title: t('deploygov.detail.verificationSource'),
+      dataIndex: 'source',
+      render: (source: VerificationSampleSource | null | undefined) => (
+        <StatusTag tone={source === 'PIPELINE' ? 'info' : 'neutral'}>
+          {verificationSampleSourceLabel(t, source ?? 'JOB')}
+        </StatusTag>
+      ),
+    },
     {
       title: t('deploygov.detail.verificationResult'),
       dataIndex: 'passed',
@@ -641,6 +665,16 @@ export default function DeploymentDetailPage() {
                                   label: t('deploygov.detail.verificationThreshold'),
                                   children: request.verification_snapshot.failure_threshold,
                                 },
+                                ...(request.verification_snapshot.pipeline_failure_threshold != null
+                                  ? [
+                                      {
+                                        key: 'pipeline-threshold',
+                                        label: t('deploygov.detail.verificationPipelineThreshold'),
+                                        children:
+                                          request.verification_snapshot.pipeline_failure_threshold,
+                                      },
+                                    ]
+                                  : []),
                               ]
                             : []),
                           {

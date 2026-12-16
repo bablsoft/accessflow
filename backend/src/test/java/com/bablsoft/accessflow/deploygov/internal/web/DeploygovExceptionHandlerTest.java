@@ -14,6 +14,10 @@ import com.bablsoft.accessflow.deploygov.api.DeploymentLinkedQueryFailedExceptio
 import com.bablsoft.accessflow.deploygov.api.DeploymentNotReleasableException;
 import com.bablsoft.accessflow.deploygov.api.DeploymentOutcome;
 import com.bablsoft.accessflow.deploygov.api.DeploymentOutcomeConflictException;
+import com.bablsoft.accessflow.deploygov.api.VerificationStatus;
+import com.bablsoft.accessflow.deploygov.api.DeploymentVerificationSampleConflictException;
+import com.bablsoft.accessflow.deploygov.api.DeploymentVerificationSampleLimitException;
+import com.bablsoft.accessflow.deploygov.api.DeploymentVerificationNotRunningException;
 import com.bablsoft.accessflow.deploygov.api.DeploymentPermissionNotFoundException;
 import com.bablsoft.accessflow.deploygov.api.DeploymentRollbackReviewNotFoundException;
 import com.bablsoft.accessflow.deploygov.api.DeploymentRollbackReviewSelfAcknowledgeException;
@@ -410,6 +414,43 @@ class DeploygovExceptionHandlerTest {
 
         assertThat(pd.getStatus()).isEqualTo(HttpStatus.CONFLICT.value());
         assertThat(pd.getProperties()).containsEntry("error", "DEPLOYMENT_OUTCOME_CONFLICT");
+    }
+
+    @Test
+    void verificationNotRunningIs409WithTheCurrentVerificationStatus() {
+        var pd = handler.handleVerificationNotRunning(
+                new DeploymentVerificationNotRunningException(UUID.randomUUID(),
+                        VerificationStatus.PASSED));
+
+        assertThat(pd.getStatus()).isEqualTo(HttpStatus.CONFLICT.value());
+        assertThat(pd.getProperties())
+                .containsEntry("error", "DEPLOYMENT_VERIFICATION_NOT_RUNNING")
+                .containsEntry("verificationStatus", "PASSED");
+        assertThat(handler.handleVerificationNotRunning(
+                new DeploymentVerificationNotRunningException(UUID.randomUUID(), null))
+                .getProperties()).doesNotContainKey("verificationStatus");
+    }
+
+    @Test
+    void verificationSampleConflictIs409WithTheStepKey() {
+        var pd = handler.handleVerificationSampleConflict(
+                new DeploymentVerificationSampleConflictException(UUID.randomUUID(), "canary-2"));
+
+        assertThat(pd.getStatus()).isEqualTo(HttpStatus.CONFLICT.value());
+        assertThat(pd.getProperties())
+                .containsEntry("error", "DEPLOYMENT_VERIFICATION_SAMPLE_CONFLICT")
+                .containsEntry("stepKey", "canary-2");
+    }
+
+    @Test
+    void verificationSampleLimitIs409WithTheLimit() {
+        var pd = handler.handleVerificationSampleLimit(
+                new DeploymentVerificationSampleLimitException(UUID.randomUUID(), 500));
+
+        assertThat(pd.getStatus()).isEqualTo(HttpStatus.CONFLICT.value());
+        assertThat(pd.getProperties())
+                .containsEntry("error", "DEPLOYMENT_VERIFICATION_SAMPLE_LIMIT")
+                .containsEntry("limit", 500);
     }
 
     @Test

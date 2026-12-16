@@ -8,10 +8,8 @@ import com.bablsoft.accessflow.deploygov.api.DeploymentOutcome;
 import com.bablsoft.accessflow.deploygov.api.DeploymentOutcomeConflictException;
 import com.bablsoft.accessflow.deploygov.api.DeploymentOutcomeService;
 import com.bablsoft.accessflow.deploygov.api.DeploymentRequestNotFoundException;
-import com.bablsoft.accessflow.deploygov.api.DeploymentRequestPermissionException;
 import com.bablsoft.accessflow.deploygov.api.DeploymentRequestView;
 import com.bablsoft.accessflow.deploygov.api.DeploymentRollbackReviewStatus;
-import com.bablsoft.accessflow.deploygov.api.EffectiveDeploymentPermission;
 import com.bablsoft.accessflow.deploygov.api.IllegalDeploymentRequestStateException;
 import com.bablsoft.accessflow.deploygov.api.VerificationStatus;
 import com.bablsoft.accessflow.deploygov.events.DeploymentOutcomeReportedEvent;
@@ -45,7 +43,7 @@ public class DefaultDeploymentOutcomeService implements DeploymentOutcomeService
     private final DeploymentRequestRepository requestRepository;
     private final DeploymentEnvironmentRepository environmentRepository;
     private final DeploymentRollbackReviewRepository rollbackReviewRepository;
-    private final EffectiveDeploymentPermissionResolver permissionResolver;
+    private final DeploymentRequestActorGuard actorGuard;
     private final DeploymentRequestStateService stateService;
     private final DefaultDeploymentRequestService requestService;
     private final DeploygovAuditWriter auditWriter;
@@ -61,7 +59,7 @@ public class DefaultDeploymentOutcomeService implements DeploymentOutcomeService
                                                String ipAddress) {
         var request = requestRepository.findByIdAndOrganizationId(requestId, organizationId)
                 .orElseThrow(() -> new DeploymentRequestNotFoundException(requestId));
-        requireActor(request, callerId, callerPermissions);
+        actorGuard.requireActor(request, callerId, callerPermissions);
         // EXECUTED is the normal entry; FAILED-with-an-outcome is the post-flip state, so a
         // redelivered FAILED report still resolves idempotently instead of 409ing on status.
         boolean reportable = request.getStatus() == QueryStatus.EXECUTED
@@ -188,18 +186,5 @@ public class DefaultDeploymentOutcomeService implements DeploymentOutcomeService
         review.setStatus(DeploymentRollbackReviewStatus.PENDING_REVIEW);
         rollbackReviewRepository.save(review);
         return true;
-    }
-
-    private void requireActor(DeploymentRequestEntity request, UUID callerId,
-                              Set<Permission> callerPermissions) {
-        if (request.getSubmittedBy().equals(callerId)
-                || (callerPermissions != null && callerPermissions.contains(Permission.QUERY_ADMIN))
-                || permissionResolver.resolve(request.getPipelineId(), callerId)
-                        .map(EffectiveDeploymentPermission::canTrigger)
-                        .orElse(false)) {
-            return;
-        }
-        throw new DeploymentRequestPermissionException(
-                "Caller may not act on this deployment request");
     }
 }

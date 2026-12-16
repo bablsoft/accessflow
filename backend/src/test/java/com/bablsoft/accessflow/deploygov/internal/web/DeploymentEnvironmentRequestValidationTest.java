@@ -156,7 +156,7 @@ class DeploymentEnvironmentRequestValidationTest {
     private static DeploymentVerificationConfigRequest config(Integer failureThreshold,
             List<DeploymentVerificationCheckRequest> checks) {
         return new DeploymentVerificationConfigRequest(Duration.ofMinutes(15), Duration.ofMinutes(1),
-                failureThreshold, checks);
+                failureThreshold, null, checks);
     }
 
     private static List<String> violations(Object request) {
@@ -177,7 +177,7 @@ class DeploymentEnvironmentRequestValidationTest {
     @Test
     void verificationRequiresWindowIntervalAndThreshold() {
         var request = new CreateDeploymentEnvironmentRequest("production", null, null, null, null,
-                null, null, null, null, new DeploymentVerificationConfigRequest(null, null, null,
+                null, null, null, null, new DeploymentVerificationConfigRequest(null, null, null, null,
                         List.of(http("https://svc"))));
 
         assertThat(violations(request)).contains("verification.window",
@@ -190,6 +190,45 @@ class DeploymentEnvironmentRequestValidationTest {
         assertThat(violations(config(21, List.of(http("https://svc"))))).contains("failureThreshold");
         assertThat(violations(config(20, List.of(http("https://svc"))))).isEmpty();
         assertThat(violations(config(1, List.of(http("https://svc"))))).isEmpty();
+    }
+
+    @Test
+    void pipelineFailureThresholdIsOptionalAndBetweenOneAndTwenty() {
+        var checks = List.of(http("https://svc"));
+        assertThat(violations(pipelineConfig(0, checks))).contains("pipelineFailureThreshold");
+        assertThat(violations(pipelineConfig(21, checks))).contains("pipelineFailureThreshold");
+        assertThat(violations(pipelineConfig(1, checks))).isEmpty();
+        assertThat(violations(pipelineConfig(20, checks))).isEmpty();
+        assertThat(violations(pipelineConfig(null, checks))).isEmpty();
+    }
+
+    @Test
+    void aPushedSampleNeedsAStepKeyAndAResult() {
+        assertThat(violations(new SubmitVerificationSampleRequest(null, null, null, null, null)))
+                .containsExactlyInAnyOrder("stepKey", "passed");
+        assertThat(violations(new SubmitVerificationSampleRequest("  ", null, true, null, null)))
+                .contains("stepKey");
+        assertThat(violations(new SubmitVerificationSampleRequest("canary 2", null, true, null,
+                null))).containsExactly("stepKey");
+        assertThat(violations(new SubmitVerificationSampleRequest("a".repeat(129), null, true,
+                null, null))).containsExactly("stepKey");
+        assertThat(violations(new SubmitVerificationSampleRequest("Canary_2.step:1-a", null,
+                false, null, null))).isEmpty();
+    }
+
+    @Test
+    void aPushedSampleBoundsItsFreeTextFields() {
+        assertThat(violations(new SubmitVerificationSampleRequest("k", "c".repeat(65), true,
+                "o".repeat(256), "d".repeat(4001))))
+                .containsExactlyInAnyOrder("checkName", "observedValue", "detail");
+        assertThat(violations(new SubmitVerificationSampleRequest("k", "c".repeat(64), true,
+                "o".repeat(255), "d".repeat(4000)))).isEmpty();
+    }
+
+    private static DeploymentVerificationConfigRequest pipelineConfig(
+            Integer pipelineFailureThreshold, List<DeploymentVerificationCheckRequest> checks) {
+        return new DeploymentVerificationConfigRequest(Duration.ofMinutes(15), Duration.ofMinutes(1),
+                3, pipelineFailureThreshold, checks);
     }
 
     @Test
