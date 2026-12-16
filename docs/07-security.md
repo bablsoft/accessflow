@@ -1469,6 +1469,41 @@ Routing policies (see [docs/05-backend.md → "Policy-as-code routing engine"](0
 - **Audit.** A matched `ESCALATE` / `REQUIRE_APPROVALS` policy records its id, resolved
   `effective_min_approvals`, and reason on the `QUERY_REVIEW_REQUESTED` audit row.
 
+### Network zones (#1423)
+
+An organization can tie datasource visibility to the network a request comes from, for
+deployments where the development and production networks are separate segments and one
+AccessFlow instance serves both. Settings live in `network_zone_settings` and are edited at
+`/admin/network-zones` (`SSO_CONFIGURE`). Off by default.
+
+- **Client address.** The TCP peer, unless the peer is a configured trusted proxy; then
+  `X-Forwarded-For` is read **right to left** and the first hop that is not itself a trusted proxy
+  wins. A client-supplied header from an untrusted peer is ignored, and a forged left-most hop
+  behind a trusted proxy is never reached. This is deliberately stricter than the routing
+  conditions above, which take the first hop and are only meant to raise scrutiny. CIDR blocks are
+  parsed as literals — a host name is refused, never resolved.
+- **Decision.** The longest matching zone prefix wins; an address no zone covers gets
+  `unmatched_environments` (empty = nothing). Each zone lists datasource `environment` values, plus
+  `UNSET` for a datasource with no environment. `restrict_admins` decides whether `ADMIN` and
+  platform admins are bound too.
+- **Enforcement point.** `netzone` advises three `core.api` services every datasource-scoped path
+  goes through, without changing them: `DatasourceAdminService` (lists filtered, get/update/test/
+  schema/permission calls on a datasource outside the zone throw `DatasourceNotFoundException`),
+  `DatasourceUserPermissionLookupService.findFor` (empty outside the zone, so submission, dry-run
+  and break-glass eligibility all refuse) and `QueryRequestLookupService` (detail, review queue,
+  query lists and CSV export drop requests on hidden datasources). A hidden datasource answers
+  **404, never 403**, so the zone does not reveal which datasources exist. An unknown datasource
+  id is denied.
+- **Scope.** The restriction applies only on an authenticated HTTP request thread. Scheduled jobs,
+  asynchronous listeners (AI analysis, notifications) and already-approved scheduled runs have no
+  client network and are not restricted — a query approved from the right network still runs on
+  schedule. The decision is computed once per request.
+- **Fail closed.** A stored settings row that no longer compiles is treated as enabled with nothing
+  reachable. Settings are cached per organization for 30 seconds; another replica picks a change
+  up within that window.
+- **Audit.** Every save writes `NETWORK_ZONE_SETTINGS_UPDATED`. `GET /network-zone/me` shows a
+  user how their request was classified.
+
 ### External decision hook trust model (#945)
 
 The decision hook lets an operator plug their own decision logic into routing over outbound HTTP
