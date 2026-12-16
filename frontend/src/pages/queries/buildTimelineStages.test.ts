@@ -382,7 +382,7 @@ describe('buildTimelineStages — delegated decisions (#622)', () => {
 
     const review = buildTimelineStages(q, false, t).find((s) => s.label === 'queries.detail.timeline_review_label');
 
-    // Routed through t() so all seven locales render it — never a hardcoded English string.
+    // Routed through t() so all eight locales render it — never a hardcoded English string.
     expect(review!.approvers![0]!.name).toBe(
       'queries.detail.timeline_on_behalf_of:actor=Bob,delegator=Alice',
     );

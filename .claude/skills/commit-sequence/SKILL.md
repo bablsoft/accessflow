@@ -33,9 +33,9 @@ AccessFlow's real logical units cut across the tree:
 
 | Unit | Files that belong together |
 |---|---|
-| A backend feature | the module's `api/` + `internal/` + its tests + its migration (+ `.sql.conf`) + `messages.properties` + the six locales |
+| A backend feature | the module's `api/` + `internal/` + its tests + its migration (+ `.sql.conf`) + `messages.properties` + the seven locales |
 | **An engine change** | `engines/<id>/**` **and** `connectors/<id>/connector.json` — **never split**: a version bump without the re-pinned SHA fails CI and leaves the catalog pointing at a jar whose hash does not match |
-| A frontend feature | `src/api/<domain>.ts` + the page/components + `en.json` + the six locales + `e2e/tests/<flow>.spec.ts` (+ the regenerated `help-corpus/` when it touches `en.json`, `Sidebar.tsx` or `reviewHubTabs.ts` — the corpus derives its menu vocabulary from those, #925) |
+| A frontend feature | `src/api/<domain>.ts` + the page/components + `en.json` + the seven locales + `e2e/tests/<flow>.spec.ts` (+ the regenerated `help-corpus/` when it touches `en.json`, `Sidebar.tsx` or `reviewHubTabs.ts` — the corpus derives its menu vocabulary from those, #925) |
 | **A validation change** | the backend DTO constraint **and** the mirroring `Form.Item` rule — the parity rule makes these one commit by definition |
 | A website change | `website/**.html` + `sitemap.xml` + the regenerated `help-corpus/` (+ `frontend/src/config/docs.ts` when anchors moved) |
 | A config knob | the `*Properties` record + `application.yml` + the `docs/09-deployment.md` row |
@@ -44,7 +44,7 @@ AccessFlow's real logical units cut across the tree:
 
 - An engine `pom.xml` version bump from its `connectors/<id>/connector.json` pin.
 - A migration from its `.sql.conf` sidecar.
-- An i18n key from its six translations.
+- An i18n key from its seven translations.
 - A backend constraint from its frontend rule.
 
 Splitting any of these leaves an intermediate commit that fails CI — which breaks bisect.

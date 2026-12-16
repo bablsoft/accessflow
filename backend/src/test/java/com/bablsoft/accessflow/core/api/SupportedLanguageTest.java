@@ -15,6 +15,7 @@ class SupportedLanguageTest {
         assertThat(SupportedLanguage.fromCode("zh-CN")).hasValue(SupportedLanguage.ZH_CN);
         assertThat(SupportedLanguage.fromCode("ru")).hasValue(SupportedLanguage.RU);
         assertThat(SupportedLanguage.fromCode("hy")).hasValue(SupportedLanguage.HY);
+        assertThat(SupportedLanguage.fromCode("ko")).hasValue(SupportedLanguage.KO);
     }
 
     @Test

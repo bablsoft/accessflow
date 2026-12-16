@@ -91,6 +91,6 @@ fi
 
 # ---- B8 logging + i18n --------------------------------------------------------
 has 'System\.(out|err)\.print|\.printStackTrace\(\)' && warn "use SLF4J (LoggerFactory.getLogger), never System.out / printStackTrace"
-has 'message[[:space:]]*=[[:space:]]*"[^{]' && warn "Bean Validation message must be \"{key}\" referencing i18n/messages.properties, and the key must exist in all six locale files"
+has 'message[[:space:]]*=[[:space:]]*"[^{]' && warn "Bean Validation message must be \"{key}\" referencing i18n/messages.properties, and the key must exist in all seven locale files"
 
 hook_finish "backend-conventions" "Reference: .claude/patterns/README.md"
