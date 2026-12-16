@@ -468,22 +468,52 @@
           <p id="cfg-api-routing-policies">
             <strong>Route calls with policies.</strong> The <em>Routing policies</em> tab lists the
             rules that decide what happens to a submitted call before anyone reviews it. Each rule
-            has an action — <em>Auto-approve</em>, <em>Auto-reject</em>, <em>Require approvals</em>
-            (a fixed number of approvals) or <em>Escalate</em> (extra approvals on top of the review
-            plan's) — and up to six conditions: call type (read or write), HTTP verbs, operations,
-            minimum AI risk, whether the monthly budget is used up, and a minimum percentage of the
-            budget used. A rule with no conditions matches every call. Rules run in <em>priority</em>
-            order, lowest number first, and the first enabled rule that matches decides; rules with
-            the same priority run oldest first. <em>Scope</em> chooses between this connector and
-            every connector in the organization; organization-wide rules appear on each connector's
-            tab tagged <em>Global</em>. To turn the monthly budget into a hard stop, add a rule with
+            has one action and up to six conditions.
+          </p>
+          <p>
+            An <em>Auto-approve</em> rule removes human review for the calls it matches, so try it
+            on the <em>Simulate</em> tab before relying on it.
+          </p>
+          <p>The four actions:</p>
+          <ul>
+            <li><em>Auto-approve</em> — the call is approved without review.</li>
+            <li><em>Auto-reject</em> — the call is rejected.</li>
+            <li><em>Require approvals</em> — the call goes to review and needs the number of
+              approvals you set.</li>
+            <li><em>Escalate</em> — the call goes to review and needs extra approvals on top of the
+              review plan's.</li>
+          </ul>
+          <p>
+            The six conditions, all optional. A rule matches a call only when every condition you
+            set holds, and a rule with none matches every call:
+          </p>
+          <ul>
+            <li><em>Call type</em> — read calls or write calls.</li>
+            <li><em>HTTP verbs</em> — one or more of GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS
+              and TRACE. GraphQL, gRPC and SOAP calls have no HTTP verb; match them by call type or
+              operation.</li>
+            <li><em>Operations</em> — operations from the connector's schema.</li>
+            <li><em>Minimum AI risk</em> — never matches a call that has no AI risk level.</li>
+            <li><em>Monthly budget</em> — used up or not used up.</li>
+            <li><em>Budget used, at least</em> — a percentage of the monthly budget.</li>
+          </ul>
+          <p>
+            Rules run in <em>priority</em> order, lowest number first, and the first enabled rule
+            that matches decides; rules with the same priority run oldest first. A call no rule
+            matches follows the connector's own review settings. <em>Scope</em> chooses between this
+            connector and every connector in the organization; organization-wide rules appear on
+            each connector's tab tagged <em>Global</em>. Rules are skipped for a call the AI could
+            not analyze, which always goes to review.
+          </p>
+          <p>
+            To turn the monthly budget into a hard stop, add a rule with
             <em>Monthly budget: Used up</em> and the action <em>Auto-reject</em>. It rejects new
-            submissions only: calls approved earlier and break-glass calls still run. An
-            <em>Auto-approve</em> rule removes human review for the calls it matches, so try it on
-            the <em>Simulate</em> tab first. Rules are skipped for a call the AI could not analyze,
-            which always goes to review. Managing rules needs the same permission as managing
-            connectors, and every change is recorded in the audit log. The same rules are available
-            through <code>/api/v1/admin/api-routing-policies</code>.
+            submissions only: calls approved earlier and break-glass calls still run.
+          </p>
+          <p>
+            Managing rules needs the same permission as managing connectors, and every change is
+            recorded in the audit log. The same rules are available through
+            <code>/api/v1/admin/api-routing-policies</code>.
           </p>
           <p>
             <strong>Read the usage panel.</strong> The same tab charts calls, failed calls and

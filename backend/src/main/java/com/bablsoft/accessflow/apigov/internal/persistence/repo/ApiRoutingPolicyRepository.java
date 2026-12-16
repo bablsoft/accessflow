@@ -2,6 +2,9 @@ package com.bablsoft.accessflow.apigov.internal.persistence.repo;
 
 import com.bablsoft.accessflow.apigov.internal.persistence.entity.ApiRoutingPolicyEntity;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import java.util.List;
 import java.util.Optional;
@@ -18,5 +21,9 @@ public interface ApiRoutingPolicyRepository extends JpaRepository<ApiRoutingPoli
 
     Optional<ApiRoutingPolicyEntity> findByIdAndOrganizationId(UUID id, UUID organizationId);
 
-    void deleteByConnectorId(UUID connectorId);
+    // A bulk delete on purpose: the derived form loads each row and deletes it under its @Version,
+    // so a policy being saved at that moment would fail the whole connector delete.
+    @Modifying
+    @Query("delete from ApiRoutingPolicyEntity p where p.connectorId = :connectorId")
+    void deleteByConnectorId(@Param("connectorId") UUID connectorId);
 }

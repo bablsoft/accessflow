@@ -350,22 +350,26 @@ that already gates the settings page and the decision trace. An `AUTO_APPROVE` p
 review of outbound calls, so treat that permission accordingly ([docs/07](07-security.md)).
 
 **Why writes are validated.** `ApiRoutingPolicyEngine` reads the stored `conditions` JSON leniently:
-a key it does not know is ignored, which makes the policy match every call, and a blob it cannot
-parse never matches. Neither is acceptable for a rule that can approve or reject on its own, so the
+a key it does not know is ignored, and a stored value that is not a JSON object at all (`[]`, `null`)
+has no keys to read — either way the policy matches every call. That is not acceptable for a rule that can approve or reject on its own, so the
 API is strict where the engine is not:
 
 - conditions are typed fields, and an unrecognized field anywhere in the body is `400` rather than
   ignored. The application's JSON mapper drops unknown properties by default; the request records
   collect them and fail validation;
 - an approval count is required exactly for `REQUIRE_APPROVALS` and `ESCALATE`, and a verb outside
-  `GET`/`POST`/`PUT`/`PATCH`/`DELETE`/`HEAD`/`OPTIONS` is refused (`422 ILLEGAL_API_ROUTING_POLICY`);
+  `GET`/`POST`/`PUT`/`PATCH`/`DELETE`/`HEAD`/`OPTIONS`/`TRACE` is refused
+  (`422 ILLEGAL_API_ROUTING_POLICY`). The list is HTTP-only on purpose (#1330 scoped `verbs` to HTTP
+  verbs): GraphQL, gRPC and SOAP calls carry protocol verbs that cannot be named in a policy, so
+  match those by call type or operation id;
 - a connector-scoped policy must name a connector of the caller's organization; anything else is
   `404`, never `403`;
 - `PUT` carries the `version` last read, and a stale one is `409` instead of a silent overwrite.
 
-A row written before this API existed, or directly in the database, is still listed. The keys routing
-does not read come back as `unknown_condition_keys`, the tab flags the policy and warns in the
-modal, and saving rewrites `conditions` from the typed fields. Deleting a connector deletes its
+A row written before this API existed, or directly in the database, is still listed. The keys the
+typed fields cannot carry come back as `unknown_condition_keys`, the tab flags the policy and warns
+in the modal, and saving rewrites `conditions` from the typed fields. Until it is saved the row
+routes as the engine reads it, which for an unknown key means *as if that condition were absent*. Deleting a connector deletes its
 scoped policies.
 
 Check a policy before relying on it: the **Simulate** tab ([§7](#7-decision-trace-af-967)) walks a

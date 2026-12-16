@@ -604,8 +604,9 @@
             <li id="guide-api-budget"><strong>Tracking what an API costs</strong> — the same tab sets a
               cost per call and a monthly budget, both in plain units with no currency, and charts calls,
               failed calls and throttled calls per day against this month's spend. The budget never
-              stops calls by itself: reaching it alerts admins. To make it a hard stop, add a routing
-              policy that rejects calls once the budget is used up.</li>
+              stops calls by itself: reaching it alerts admins. To make it a hard stop, add a
+              <a href="#guide-api-routing">routing policy</a> that rejects new calls once the budget
+              is used up; calls approved earlier still run.</li>
             <li id="guide-api-routing"><strong>Deciding which calls need review</strong> — the
               connector's <em>Routing policies</em> tab holds ordered rules that approve a call,
               reject it, or send it to review with a set number of approvals. A rule can look at

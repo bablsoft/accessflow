@@ -213,6 +213,41 @@ describe('ApiConnectorRoutingPoliciesTab', () => {
     expect(createApiRoutingPolicy).not.toHaveBeenCalled();
   });
 
+  it('refuses more than 100 operations', async () => {
+    listApiRoutingPolicies.mockResolvedValue([
+      {
+        ...scopedPolicy,
+        conditions: { verbs: [], operations: Array.from({ length: 101 }, (_v, i) => `op${i}`) },
+      },
+    ]);
+    renderTab();
+    await screen.findByText('Guard risky writes');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    await screen.findByRole('dialog');
+    fireEvent.click(screen.getByRole('button', { name: 'Save policy' }));
+
+    expect(await screen.findByText('A policy can name at most 100 operations')).toBeInTheDocument();
+    expect(updateApiRoutingPolicy).not.toHaveBeenCalled();
+  });
+
+  it('refuses an operation id over 255 characters', async () => {
+    listApiRoutingPolicies.mockResolvedValue([
+      { ...scopedPolicy, conditions: { verbs: [], operations: ['x'.repeat(256)] } },
+    ]);
+    renderTab();
+    await screen.findByText('Guard risky writes');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    await screen.findByRole('dialog');
+    fireEvent.click(screen.getByRole('button', { name: 'Save policy' }));
+
+    expect(
+      await screen.findByText('An operation id can be at most 255 characters'),
+    ).toBeInTheDocument();
+    expect(updateApiRoutingPolicy).not.toHaveBeenCalled();
+  });
+
   it('prefills the edit modal and sends the version with an org-wide scope', async () => {
     renderTab();
     await screen.findByText('Guard risky writes');

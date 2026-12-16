@@ -4,6 +4,7 @@ import com.bablsoft.accessflow.apigov.api.ApiRoutingAction;
 import com.bablsoft.accessflow.apigov.api.ApiRoutingConditions;
 import com.bablsoft.accessflow.apigov.api.CreateApiRoutingPolicyCommand;
 import com.fasterxml.jackson.annotation.JsonAnySetter;
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
@@ -34,6 +35,7 @@ public record CreateApiRoutingPolicyRequest(
         Boolean enabled,
 
         @JsonAnySetter
+        @Schema(hidden = true)
         @Size(max = 0, message = "{validation.api_routing_policy.unknown_field}")
         Map<String, Object> unrecognized) {
 

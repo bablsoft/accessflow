@@ -3,6 +3,7 @@ package com.bablsoft.accessflow.apigov.internal.web;
 import com.bablsoft.accessflow.apigov.api.ApiRoutingConditions;
 import com.bablsoft.accessflow.core.api.RiskLevel;
 import com.fasterxml.jackson.annotation.JsonAnySetter;
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Size;
 
@@ -20,7 +21,7 @@ import java.util.Map;
 public record ApiRoutingConditionsRequest(
         Boolean write,
 
-        @Size(max = 7, message = "{validation.api_routing_policy.verbs.size}")
+        @Size(max = 8, message = "{validation.api_routing_policy.verbs.size}")
         List<@Size(max = 10, message = "{validation.api_routing_policy.verbs.size}") String> verbs,
 
         @Size(max = 100, message = "{validation.api_routing_policy.operations.size}")
@@ -33,6 +34,7 @@ public record ApiRoutingConditionsRequest(
         Integer minBudgetUsedPercent,
 
         @JsonAnySetter
+        @Schema(hidden = true)
         @Size(max = 0, message = "{validation.api_routing_policy.unknown_field}")
         Map<String, Object> unrecognized) {
 

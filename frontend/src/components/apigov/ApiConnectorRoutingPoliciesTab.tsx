@@ -74,15 +74,17 @@ export function ApiConnectorRoutingPoliciesTab({ connectorId, onOpenSimulate }: 
   };
 
   const saveMutation = useMutation({
-    mutationFn: (values: ApiRoutingPolicyFormValues) => {
+    // The target travels with the call, so the toast names what was saved even if the modal
+    // state has moved on by the time the request returns.
+    mutationFn: ({ values, target }: { values: ApiRoutingPolicyFormValues; target: 'create' | ApiRoutingPolicy }) => {
       const input = toInput(values, connectorId);
-      return modalFor === 'create' || modalFor === null
+      return target === 'create'
         ? createApiRoutingPolicy(input)
-        : updateApiRoutingPolicy(modalFor.id, { ...input, version: modalFor.version });
+        : updateApiRoutingPolicy(target.id, { ...input, version: target.version });
     },
-    onSuccess: () => {
+    onSuccess: (_saved, { target }) => {
       message.success(
-        modalFor === 'create' ? t('apiGov.routingPolicies.created') : t('apiGov.routingPolicies.updated'),
+        target === 'create' ? t('apiGov.routingPolicies.created') : t('apiGov.routingPolicies.updated'),
       );
       setModalFor(null);
       void invalidate();
@@ -223,12 +225,12 @@ export function ApiConnectorRoutingPoliciesTab({ connectorId, onOpenSimulate }: 
           onValuesChange={discardGuard.markDirty}
           name="api_routing_policy"
           layout="vertical"
-          onFinish={(values) => saveMutation.mutate(values)}
+          onFinish={(values) => saveMutation.mutate({ values, target: modalFor ?? 'create' })}
         >
           {/* Parity with Create/UpdateApiRoutingPolicyRequest: name @NotBlank @Size(max 255),
               action @NotNull, required_approvals @Min(1), priority @NotNull @Min(0),
               operations @Size(max 100) of @Size(max 255), min_budget_used_percent @Min(1).
-              verbs are a closed select, so their size bounds cannot be exceeded. */}
+              verbs are a closed select of the eight allowed values, so their bounds cannot be exceeded. */}
           <Form.Item
             name="name"
             label={t('apiGov.routingPolicies.labelName')}

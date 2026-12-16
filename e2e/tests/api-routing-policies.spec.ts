@@ -66,7 +66,7 @@ test.describe.serial('api routing policies (#1330)', () => {
   /** Opens the connector settings page straight on a tab and returns its panel. */
   async function openTab(page: Page, tab: string): Promise<Locator> {
     await login(page, ADMIN_EMAIL, ADMIN_PASSWORD);
-    // ?tab= drives the tab strip directly — eleven tabs overflow a 1280px viewport.
+    // ?tab= drives the tab strip directly — the tab strip overflows a 1280px viewport.
     await page.goto(`/api-connectors/${connector!.id}/settings?tab=${tab}`);
     return activeTabPanel(page);
   }
@@ -111,7 +111,8 @@ test.describe.serial('api routing policies (#1330)', () => {
 
   test('an auto-reject policy created on the tab rejects the next call', async ({ page, request }) => {
     const panel = await openTab(page, 'routing');
-    await expect(panel.getByText('No routing policies')).toBeVisible();
+    // Not the empty state: an organization-wide policy left by another spec would also be listed.
+    await expect(panel.locator('.ant-table-row', { hasText: policyName })).toHaveCount(0);
 
     await panel.getByRole('button', { name: 'Add policy' }).click();
     const dialog = page.getByRole('dialog');

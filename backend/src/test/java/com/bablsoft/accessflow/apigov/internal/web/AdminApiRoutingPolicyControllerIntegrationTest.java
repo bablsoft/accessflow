@@ -210,6 +210,20 @@ class AdminApiRoutingPolicyControllerIntegrationTest {
     }
 
     @Test
+    void deletingAConnectorRemovesItsScopedPoliciesAndKeepsOrgWideOnes() {
+        post("{\"name\":\"global\",\"action\":\"AUTO_APPROVE\",\"priority\":1}");
+        post("{\"connector_id\":\"%s\",\"name\":\"mine\",\"action\":\"AUTO_APPROVE\",\"priority\":2}"
+                .formatted(connector.getId()));
+
+        assertThat(mvc.delete().uri("/api/v1/api-connectors/" + connector.getId())
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken).exchange()).hasStatus(204);
+
+        var remaining = json(get(BASE));
+        assertThat(remaining.size()).isEqualTo(1);
+        assertThat(remaining.get(0).get("name").stringValue()).isEqualTo("global");
+    }
+
+    @Test
     void aMisspelledConditionKeyIsRefusedNotIgnored() {
         var result = post("""
                 {"name":"typo","action":"AUTO_APPROVE","conditions":{"wirte":true}}

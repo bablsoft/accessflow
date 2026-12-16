@@ -36,7 +36,7 @@ import java.util.UUID;
 class DefaultApiRoutingPolicyService implements ApiRoutingPolicyService {
 
     private static final Set<String> HTTP_VERBS =
-            Set.of("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS");
+            Set.of("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "TRACE");
 
     private final ApiRoutingPolicyRepository routingPolicyRepository;
     private final ApiConnectorRepository connectorRepository;
@@ -113,7 +113,13 @@ class DefaultApiRoutingPolicyService implements ApiRoutingPolicyService {
     public ApiRoutingPolicyView delete(UUID id, UUID organizationId) {
         var entity = require(id, organizationId);
         var view = toView(entity);
-        routingPolicyRepository.delete(entity);
+        try {
+            routingPolicyRepository.delete(entity);
+            routingPolicyRepository.flush();
+        } catch (OptimisticLockingFailureException ex) {
+            // Lost to a concurrent save: the caller is deleting a policy it has not seen.
+            throw new ApiRoutingPolicyConcurrentUpdateException(id);
+        }
         return view;
     }
 
@@ -138,7 +144,11 @@ class DefaultApiRoutingPolicyService implements ApiRoutingPolicyService {
         }
     }
 
-    /** Upper-cases the verbs and refuses one the engine could never see on a call. */
+    /**
+     * Upper-cases the verbs and refuses anything but an HTTP verb (#1330 scoped {@code verbs} to
+     * those). GraphQL, gRPC and SOAP calls carry protocol verbs the engine would match but this
+     * list cannot name; policies reach them through {@code write} and {@code operations}.
+     */
     private ApiRoutingConditions normalized(ApiRoutingConditions conditions) {
         if (conditions == null) {
             return ApiRoutingConditions.NONE;

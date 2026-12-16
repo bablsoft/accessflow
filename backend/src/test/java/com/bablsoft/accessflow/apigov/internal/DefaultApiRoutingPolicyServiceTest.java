@@ -308,6 +308,25 @@ class DefaultApiRoutingPolicyServiceTest {
     }
 
     @Test
+    void aDeleteThatLosesToAConcurrentSaveIsAConflict() {
+        var entity = persisted(stored(null, "{}", 5));
+        org.mockito.Mockito.doThrow(new ObjectOptimisticLockingFailureException(
+                ApiRoutingPolicyEntity.class, entity.getId())).when(routingPolicyRepository).flush();
+
+        assertThatThrownBy(() -> service.delete(entity.getId(), orgId))
+                .isInstanceOf(ApiRoutingPolicyConcurrentUpdateException.class);
+    }
+
+    @Test
+    void traceIsAnAcceptedVerb() {
+        service.create(orgId, new CreateApiRoutingPolicyCommand(null, "x",
+                new ApiRoutingConditions(null, List.of("trace"), null, null, null, null),
+                ApiRoutingAction.AUTO_REJECT, null, 1, true));
+
+        assertThat(saved().getConditions()).contains("\"verbs\":[\"TRACE\"]");
+    }
+
+    @Test
     void deleteOfAForeignPolicyIsNotFound() {
         var id = UUID.randomUUID();
         when(routingPolicyRepository.findByIdAndOrganizationId(id, orgId)).thenReturn(Optional.empty());
