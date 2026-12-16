@@ -30,7 +30,9 @@ services:
       - postgres_data:/var/lib/postgresql
       # Init script provisions the accessflow_audit role that owns audit_log after
       # V38__audit_log_role_separation.sql. Runs once on first init of the data volume
-      # (see deploy/postgres-init/01-audit-role.sql).
+      # (see deploy/postgres-init/01-audit-role.sql). In this demo stack the backend
+      # connects as POSTGRES_USER, a superuser, so Postgres itself does not refuse
+      # writes to audit_log — see docs/09-deployment.md → "audit_log role separation".
       - ./deploy/postgres-init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U accessflow"]
