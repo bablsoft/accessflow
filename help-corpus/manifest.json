@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "corpusVersion": "470ea7ed8ef9",
-  "generatedAt": "2026-12-16T11:10:19.630Z",
-  "sourceCommit": "c3a9f47ddf52fb838c7b457f4209308b21f16833",
+  "corpusVersion": "4c5e456b260e",
+  "generatedAt": "2026-12-16T12:26:02.242Z",
+  "sourceCommit": "de9814a7020f4d03ae7abb7be9be9abb9954dd15",
   "chunkCount": 639,
-  "sha256": "470ea7ed8ef9a2930f70a7e1693f160786810c52da0479617c40a7f0058132d8",
+  "sha256": "4c5e456b260e73a971780288c7f73fdeb451d8a66186072c5b99811a0fa8473c",
   "quickReferenceSha256": "5540f28bbfb18b22c646d4f947788e4f14e190885a7f1a149d6790e52ef37368",
   "sources": [
     {
@@ -213,7 +213,7 @@
       "url": "https://accessflow.io/docs/configuration/notifications/",
       "section": "Reference",
       "chunks": 6,
-      "sha256": "961a94914f8c706e5d68a25060a2ff282a7fce811b2f8db9fbd783e796d241c7"
+      "sha256": "28ae633f416c0afce74d3b6e4268a3e4baa69ff4cf359b58bbea7740aba02e34"
     },
     {
       "path": "website/docs/configuration/review-workflows/index.html",
@@ -221,7 +221,7 @@
       "url": "https://accessflow.io/docs/configuration/review-workflows/",
       "section": "Reference",
       "chunks": 29,
-      "sha256": "187627df67e170e43bd076e93f917033936e88709cbf56424d006695423f4c87"
+      "sha256": "1b1169ab74ef2abed31774d3fd67a0e6dbe00f971d53ef8979133969d31f75c8"
     },
     {
       "path": "website/docs/configuration/users-roles/index.html",
@@ -245,7 +245,7 @@
       "url": "https://accessflow.io/docs/guides/api-governance/",
       "section": "Guides",
       "chunks": 11,
-      "sha256": "78415045a4beec5a5cfb4e4747052013e202a323db26845b9eaf1206ec24ed4e"
+      "sha256": "e1e094b8c22da6448fae6a67637dc2077bf0619cb1168e81761b4b700ebec2a7"
     },
     {
       "path": "website/docs/guides/datasource/index.html",
@@ -421,7 +421,7 @@
       "url": "https://github.com/bablsoft/accessflow/blob/main/docs/09-deployment.md",
       "section": "Deployment",
       "chunks": 102,
-      "sha256": "31b30b7149babadbfc87e1c248196d2dafb729f80bba6afc9f32992615427d58"
+      "sha256": "1e233c3594629ea1ffeefc85e1713413d6add91c4e45b100dbca40991c870d8b"
     },
     {
       "path": "frontend/src/components/common/Sidebar.tsx",

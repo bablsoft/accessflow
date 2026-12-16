@@ -49,7 +49,7 @@ variable "payments_hook_secret" {
 
 ### Required
 
-- `endpoint_url` (String) `https://` URL. Private, loopback and link-local addresses are refused unless the deployment sets `ACCESSFLOW_WORKFLOW_DECISION_HOOK_ALLOW_PRIVATE_NETWORK=true`.
+- `endpoint_url` (String) `https://` URL. Private and loopback addresses are refused unless the deployment sets `ACCESSFLOW_WORKFLOW_DECISION_HOOK_ALLOW_PRIVATE_NETWORK=true`. Link-local addresses and cloud metadata endpoints are always refused.
 - `name` (String)
 - `secret` (String, Sensitive) HMAC-SHA256 signing secret, 32–512 characters. Signs every request and must sign every response.
 

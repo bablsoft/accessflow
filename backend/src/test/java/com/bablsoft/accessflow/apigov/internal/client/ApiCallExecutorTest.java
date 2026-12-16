@@ -1,9 +1,11 @@
 package com.bablsoft.accessflow.apigov.internal.client;
 
+import com.bablsoft.accessflow.PermissiveOutboundTargetGuardConfig;
 import com.bablsoft.accessflow.apigov.api.ApiBodyType;
 import com.bablsoft.accessflow.apigov.api.ApiExecutionException;
 import com.bablsoft.accessflow.apigov.api.ApiFormField;
 import com.bablsoft.accessflow.apigov.api.ApiProtocol;
+import com.bablsoft.accessflow.core.api.OutboundTargetRejection;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.Test;
@@ -14,14 +16,17 @@ import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
+import org.springframework.context.support.StaticMessageSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class ApiCallExecutorTest {
 
-    private final ApiCallExecutor executor = new ApiCallExecutor();
+    private final ApiCallExecutor executor = new ApiCallExecutor(
+            new ApiOutboundTargets(PermissiveOutboundTargetGuardConfig.GUARD, new StaticMessageSource()));
 
     private static ApiCallRequest request(ApiProtocol protocol, String baseUrl, String verb, String path,
                                           Map<String, String> headers, Map<String, String> query,
@@ -211,5 +216,43 @@ class ApiCallExecutorTest {
         captured.body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
         captured.contentType = exchange.getRequestHeaders().getFirst("Content-Type");
         respond(exchange, 200, "ok", null);
+    }
+
+    @Test
+    void aRedirectIsReturnedNotFollowed() throws Exception {
+        withServer("/data", exchange -> {
+            exchange.getResponseHeaders().add("Location", "http://127.0.0.1:1/elsewhere");
+            respond(exchange, 302, "", null);
+        }, (base, captured) -> {
+            var result = executor.execute(request(ApiProtocol.REST, base, "GET", "/data", Map.of(), Map.of(),
+                    ApiBodyType.NONE, null, null, List.of(), 1024));
+
+            assertThat(result.statusCode()).isEqualTo(302);
+        });
+    }
+
+    @Test
+    void aRefusedTargetIsNeverCalled() throws Exception {
+        var refusing = new ApiCallExecutor(new ApiOutboundTargets(
+                host -> Optional.of(OutboundTargetRejection.RESTRICTED_ADDRESS), codeEchoingMessages()));
+        var called = new java.util.concurrent.atomic.AtomicBoolean();
+        withServer("/data", exchange -> {
+            called.set(true);
+            respond(exchange, 200, "{}", "application/json");
+        }, (base, captured) -> {
+            var req = request(ApiProtocol.REST, base, "GET", "/data", Map.of(), Map.of(),
+                    ApiBodyType.NONE, null, null, List.of(), 1024);
+
+            assertThatThrownBy(() -> refusing.execute(req))
+                    .isInstanceOf(ApiExecutionException.class)
+                    .hasMessage("apigov.outbound.restricted_address");
+        });
+        assertThat(called).isFalse();
+    }
+
+    private static StaticMessageSource codeEchoingMessages() {
+        var messages = new StaticMessageSource();
+        messages.setUseCodeAsDefaultMessage(true);
+        return messages;
     }
 }

@@ -1,6 +1,9 @@
 package com.bablsoft.accessflow.apigov.internal.schema;
 
+import com.bablsoft.accessflow.PermissiveOutboundTargetGuardConfig;
 import com.bablsoft.accessflow.apigov.api.ApiSchemaFetchException;
+import com.bablsoft.accessflow.apigov.internal.client.ApiOutboundTargets;
+import com.bablsoft.accessflow.core.api.OutboundTargetRejection;
 import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
@@ -9,13 +12,16 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.util.Optional;
+import org.springframework.context.support.StaticMessageSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class SchemaSourceFetcherTest {
 
-    private final SchemaSourceFetcher fetcher = new SchemaSourceFetcher();
+    private final SchemaSourceFetcher fetcher = new SchemaSourceFetcher(
+            new ApiOutboundTargets(PermissiveOutboundTargetGuardConfig.GUARD, new StaticMessageSource()));
     private HttpServer server;
 
     @AfterEach
@@ -103,5 +109,37 @@ class SchemaSourceFetcherTest {
         assertThatThrownBy(() -> fetcher.fetch(url))
                 .isInstanceOf(ApiSchemaFetchException.class)
                 .hasMessageStartingWith("Could not fetch schema");
+    }
+
+    @Test
+    void fetchDoesNotFollowARedirect() throws IOException {
+        var url = serve(exchange -> {
+            exchange.getResponseHeaders().add("Location", "http://127.0.0.1:1/elsewhere");
+            exchange.sendResponseHeaders(302, -1);
+            exchange.close();
+        });
+
+        assertThatThrownBy(() -> fetcher.fetch(url))
+                .isInstanceOf(ApiSchemaFetchException.class)
+                .hasMessageContaining("302");
+    }
+
+    @Test
+    void fetchRefusesATargetTheOutboundGuardRejects() throws IOException {
+        var called = new java.util.concurrent.atomic.AtomicBoolean();
+        var url = serve(exchange -> {
+            called.set(true);
+            exchange.sendResponseHeaders(200, -1);
+            exchange.close();
+        });
+        var messages = new StaticMessageSource();
+        messages.setUseCodeAsDefaultMessage(true);
+        var refusing = new SchemaSourceFetcher(new ApiOutboundTargets(
+                host -> Optional.of(OutboundTargetRejection.METADATA_ENDPOINT), messages));
+
+        assertThatThrownBy(() -> refusing.fetch(url))
+                .isInstanceOf(ApiSchemaFetchException.class)
+                .hasMessage("apigov.outbound.metadata_endpoint");
+        assertThat(called).isFalse();
     }
 }

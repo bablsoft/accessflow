@@ -57,8 +57,9 @@ func (r *decisionHookResource) Schema(_ context.Context, _ resource.SchemaReques
 			"name": schema.StringAttribute{Required: true},
 			"endpoint_url": schema.StringAttribute{
 				Required: true,
-				MarkdownDescription: "`https://` URL. Private, loopback and link-local addresses are refused unless the " +
-					"deployment sets `ACCESSFLOW_WORKFLOW_DECISION_HOOK_ALLOW_PRIVATE_NETWORK=true`.",
+				MarkdownDescription: "`https://` URL. Private and loopback addresses are refused unless the " +
+					"deployment sets `ACCESSFLOW_WORKFLOW_DECISION_HOOK_ALLOW_PRIVATE_NETWORK=true`. Link-local " +
+					"addresses and cloud metadata endpoints are always refused.",
 			},
 			"timeout_ms": schema.Int64Attribute{
 				Optional:            true,

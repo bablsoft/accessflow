@@ -327,7 +327,9 @@
           <p>
             Sidebar → <strong>API Connectors</strong> → <strong>New connector</strong>. Give it a
             name, choose the <strong>Protocol</strong> — REST, SOAP, GraphQL or gRPC — and set the
-            <strong>Base URL</strong>.
+            <strong>Base URL</strong>. An address on your private network is fine. AccessFlow will not
+            call an API on its own server (<code>localhost</code>) or the cloud metadata address, and
+            it does not follow redirects, so enter the address the API actually answers on.
           </p>
           <p>
             Then <strong>Auth method</strong>. AccessFlow holds the credential so callers never do,

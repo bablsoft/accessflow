@@ -1,6 +1,7 @@
 package com.bablsoft.accessflow.notifications.internal.strategy;
 
 import com.bablsoft.accessflow.audit.api.AuditLogService;
+import com.bablsoft.accessflow.core.api.OutboundTargetGuard;
 import com.bablsoft.accessflow.core.api.QueryTicketService;
 import com.bablsoft.accessflow.deploygov.api.DeploymentTicketService;
 import com.bablsoft.accessflow.notifications.api.NotificationChannelType;
@@ -9,6 +10,7 @@ import com.bablsoft.accessflow.notifications.internal.NotificationContext;
 import com.bablsoft.accessflow.notifications.internal.codec.ChannelConfigCodec;
 import com.bablsoft.accessflow.notifications.internal.codec.JiraChannelConfig;
 import com.bablsoft.accessflow.notifications.internal.codec.TicketingChannelConfig;
+import com.bablsoft.accessflow.notifications.internal.config.NotificationsConfiguration;
 import com.bablsoft.accessflow.notifications.internal.config.NotificationsProperties;
 import com.bablsoft.accessflow.notifications.internal.persistence.repo.NotificationChannelRepository;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -39,6 +41,7 @@ class JiraNotificationStrategy extends TicketingNotificationStrategy {
 
     JiraNotificationStrategy(ChannelConfigCodec codec,
                              ObjectMapper objectMapper,
+                             @Qualifier(NotificationsConfiguration.NO_REDIRECT_REST_CLIENT)
                              RestClient restClient,
                              @Qualifier("notificationsTaskScheduler") TaskScheduler taskScheduler,
                              NotificationsProperties properties,
@@ -46,9 +49,11 @@ class JiraNotificationStrategy extends TicketingNotificationStrategy {
                              ApplicationEventPublisher eventPublisher,
                              QueryTicketService queryTicketService,
                              DeploymentTicketService deploymentTicketService,
-                             AuditLogService auditLogService) {
+                             AuditLogService auditLogService,
+                             OutboundTargetGuard outboundTargetGuard) {
         super(restClient, taskScheduler, properties, channelRepository, eventPublisher,
-                queryTicketService, deploymentTicketService, auditLogService);
+                queryTicketService, deploymentTicketService, auditLogService,
+                outboundTargetGuard);
         this.codec = codec;
         this.objectMapper = objectMapper;
     }

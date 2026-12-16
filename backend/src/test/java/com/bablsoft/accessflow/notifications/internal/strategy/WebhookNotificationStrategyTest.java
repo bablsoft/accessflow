@@ -1,13 +1,16 @@
 package com.bablsoft.accessflow.notifications.internal.strategy;
 
+import com.bablsoft.accessflow.core.api.OutboundTargetRejection;
 import com.bablsoft.accessflow.core.api.QueryType;
 import com.bablsoft.accessflow.core.api.RiskLevel;
 import com.bablsoft.accessflow.audit.events.NotificationDeliveryExhaustedEvent;
 import com.bablsoft.accessflow.notifications.api.NotificationChannelType;
+import com.bablsoft.accessflow.notifications.api.NotificationDeliveryException;
 import com.bablsoft.accessflow.notifications.api.NotificationEventType;
 import com.bablsoft.accessflow.notifications.internal.NotificationContext;
 import com.bablsoft.accessflow.notifications.internal.codec.ChannelConfigCodec;
 import com.bablsoft.accessflow.notifications.internal.codec.WebhookChannelConfig;
+import com.bablsoft.accessflow.notifications.internal.config.NotificationsConfiguration;
 import com.bablsoft.accessflow.notifications.internal.config.NotificationsProperties;
 import com.bablsoft.accessflow.notifications.internal.persistence.entity.NotificationChannelEntity;
 import com.bablsoft.accessflow.notifications.internal.persistence.repo.NotificationChannelRepository;
@@ -19,7 +22,6 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.scheduling.TaskScheduler;
-import org.springframework.web.client.RestClient;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -58,6 +60,8 @@ class WebhookNotificationStrategyTest {
     private WebhookNotificationStrategy strategy;
     private NotificationChannelEntity channel;
 
+    private Optional<OutboundTargetRejection> outboundRejection = Optional.empty();
+
     @BeforeEach
     void setUp() throws IOException {
         nextResponseCode = new AtomicInteger(204);
@@ -77,8 +81,9 @@ class WebhookNotificationStrategyTest {
                 null,
                 null);
         strategy = new WebhookNotificationStrategy(
-                codec, payloadFactory, RestClient.create(),
-                taskScheduler, properties, channelRepository, eventPublisher);
+                codec, payloadFactory, NotificationsConfiguration.noRedirectRestClient(),
+                taskScheduler, properties, channelRepository, eventPublisher,
+                host -> outboundRejection);
 
         channel = new NotificationChannelEntity();
         channel.setId(UUID.randomUUID());
@@ -296,5 +301,34 @@ class WebhookNotificationStrategyTest {
                 Duration delay) {
             throw new UnsupportedOperationException();
         }
+    }
+
+    @Test
+    void aRefusedTargetIsNeverPosted() {
+        outboundRejection = Optional.of(OutboundTargetRejection.METADATA_ENDPOINT);
+
+        assertThatThrownBy(() -> strategy.sendTest(channel, null))
+                .isInstanceOf(NotificationDeliveryException.class)
+                .hasMessage("Webhook target refused: metadata_endpoint");
+        assertThat(requests).isEmpty();
+    }
+
+    @Test
+    void aRefusedTargetGoesThroughTheRetrySchedule() {
+        outboundRejection = Optional.of(OutboundTargetRejection.RESTRICTED_ADDRESS);
+
+        strategy.deliver(ctx(), channel);
+
+        assertThat(requests).isEmpty();
+        assertThat(taskScheduler.scheduled).hasSize(1);
+    }
+
+    @Test
+    void aRedirectIsADeliveryFailure() {
+        nextResponseCode.set(302);
+
+        assertThatThrownBy(() -> strategy.sendTest(channel, null))
+                .isInstanceOf(NotificationDeliveryException.class)
+                .hasMessage("Webhook returned 302; redirects are not followed");
     }
 }

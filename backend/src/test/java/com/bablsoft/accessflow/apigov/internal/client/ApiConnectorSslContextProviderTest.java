@@ -4,6 +4,7 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import com.bablsoft.accessflow.PermissiveOutboundTargetGuardConfig;
 import com.bablsoft.accessflow.apigov.api.ApiAuthMethod;
 import com.bablsoft.accessflow.apigov.internal.config.ApigovCredentialProperties;
 import com.bablsoft.accessflow.apigov.internal.persistence.entity.ApiConnectorEntity;
@@ -27,6 +28,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.springframework.context.support.StaticMessageSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -210,7 +212,8 @@ class ApiConnectorSslContextProviderTest {
             connector.setMtlsClientKeyEncrypted(encryption.encrypt(client.pkcs8KeyPem()));
             var url = "https://127.0.0.1:" + server.getAddress().getPort() + "/";
 
-            var result = new ApiConnectorProber().probe(com.bablsoft.accessflow.apigov.api.ApiProtocol.REST, url,
+            var result = new ApiConnectorProber(new ApiOutboundTargets(
+                    PermissiveOutboundTargetGuardConfig.GUARD, new StaticMessageSource())).probe(com.bablsoft.accessflow.apigov.api.ApiProtocol.REST, url,
                     5000, provider.forConnector(connector));
 
             assertThat(result.success()).as(result.message()).isTrue();

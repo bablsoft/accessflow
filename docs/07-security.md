@@ -1492,19 +1492,27 @@ custom role with that in mind; every create and update is audited with the endpo
 `include_sql` on: the SQL can contain literal values, and sending them to a third-party endpoint is a
 disclosure the operator must choose, not inherit.
 
-**SSRF.** The endpoint URL is admin-supplied and called from inside the deployment's network. Unless
-`ACCESSFLOW_WORKFLOW_DECISION_HOOK_ALLOW_PRIVATE_NETWORK=true`, `DecisionHookUrlGuard` requires
-`https://` with a host and no user-info or fragment, and refuses hosts that are, or resolve to,
-loopback, unspecified, private (RFC 1918), link-local — cloud metadata `169.254.169.254` included —
-CGNAT (`100.64.0.0/10`), benchmarking, reserved, multicast or unique-local IPv6 addresses, also when
-embedded in IPv4-mapped, IPv4-compatible, NAT64 or 6to4 IPv6 forms. The check runs at save time
-(422 `DECISION_HOOK_INVALID`) and again after DNS resolution on every call (`SSRF_BLOCKED`, which
-fails closed). Redirects are never followed, so an allowed endpoint cannot bounce the call to a
-refused one. The residual gap is DNS rebinding between the call-time lookup and the HTTP client's own
-connection; operators who need a hard guarantee should also restrict egress at the network layer.
-Turning `allow-private-network` on is the expected setup for an in-cluster OPA sidecar
-(`http://localhost:8181`) — it also permits plain `http://` — and trades this guard for network
-segmentation.
+**SSRF.** The endpoint URL is admin-supplied and called from inside the deployment's network. By
+default `DecisionHookUrlGuard` requires `https://` with a host and no user-info or fragment, and
+refuses hosts that are, or resolve to, loopback, unspecified, private (RFC 1918), link-local, cloud
+metadata, CGNAT (`100.64.0.0/10`), benchmarking, reserved, multicast or unique-local IPv6 addresses,
+also when embedded in IPv4-mapped, IPv4-compatible, NAT64 or 6to4 IPv6 forms. The check runs at
+save time (422 `DECISION_HOOK_INVALID`) and again after DNS resolution on every call
+(`SSRF_BLOCKED`, which fails closed). Redirects are never followed, so an allowed endpoint cannot
+bounce the call to a refused one. The residual gap is DNS rebinding between the call-time lookup and
+the HTTP client's own connection; operators who need a hard guarantee should also restrict egress at
+the network layer.
+
+`ACCESSFLOW_WORKFLOW_DECISION_HOOK_ALLOW_PRIVATE_NETWORK=true` is the expected setup for an
+in-cluster policy service or an OPA sidecar (`http://localhost:8181`). It admits plain `http://` and
+every address **except** two categories — loopback, private, CGNAT and unique-local targets, and
+also unspecified, reserved and multicast ones. It does **not** admit link-local addresses or the
+cloud metadata endpoints (`169.254.169.254`, `100.100.100.200`, `fd00:ec2::254`, `fd20:ce::254`,
+`metadata.google.internal`): those are refused whatever the switch says. Before #1332 the switch
+skipped every address check, so a deployment that had it on could be pointed at the metadata
+endpoint; a hook saved against such an address now fails closed with `SSRF_BLOCKED`. The address
+ranges come from the shared classifier — see
+[Outbound address policy](#outbound-address-policy-1332).
 
 **Availability.** Each call is bounded by the hook's `timeout_ms` (100–10000). A per-hook circuit
 breaker opens after `circuit-failure-threshold` consecutive failures and fails every consult closed
@@ -1719,20 +1727,28 @@ posture as the query proxy:
   `403`, so it cannot probe for another user's runs), compares the already-masked stored snapshots,
   never re-masks, unmasks or calls the upstream API, and parses XML with the same hardened
   `SecureXmlParsers` as masking (no DOCTYPE, no external entities).
-- **Scheduled outbound fetches (#893, #894).** Two jobs make outbound requests on a timer, with
-  no user action behind each one: `ApiSchemaRefreshJob` re-fetches a schema's stored `source_url`,
-  and `ApiConnectorHealthJob` connects to a connector's stored base URL. Neither has an
-  outbound-address policy. `SchemaSourceFetcher` — shared with upload and the filter preview —
-  checks the scheme only (http(s)), sets a 15 s connect and request timeout, rejects a document over
-  5 MiB — measured after the body has been read, so it is a size check, not a download cap — and
-  does **not** follow redirects; `ApiConnectorProber` (also behind *Test connection*) **does** follow them and sends no
-  connector auth. There is deliberately no private-range block-list like the decision hook's
-  `DecisionHookUrlGuard`: governing internal APIs is the product's core use case, so most connector
-  base URLs and many schema URLs *are* private addresses. The exposure is bounded instead by who can
-  set the URLs — only a `PERM_API_CONNECTOR_MANAGE` holder can store a `source_url` or base URL, and
-  that holder could already make the server issue the same request with one click (upload by URL,
-  *Test connection*). The jobs widen **cadence**, not **reach**. Both are opt-in per schema and per
-  connector, skip inactive connectors, and keep their bounds (`timeout_ms` for the probe). Probe
+- **Outbound fetches (#893, #894, #1332).** apigov contacts admin-supplied addresses in three
+  places: the governed call itself (`ApiCallExecutor`), the connector probe (`ApiConnectorProber`,
+  behind *Test connection* and the opt-in `ApiConnectorHealthJob`) and the schema fetch
+  (`SchemaSourceFetcher`, behind upload, the filter preview and the opt-in `ApiSchemaRefreshJob`).
+  All three apply the baseline [outbound address policy](#outbound-address-policy-1332) before
+  connecting: a target that is, or resolves to, a loopback, unspecified or link-local address or a
+  cloud metadata endpoint is refused, and none of them follows a redirect — the prober used to, and
+  a `3xx` is now reported as the reachable response it is. There is deliberately **no private-range
+  block** like the decision hook's: governing internal APIs is the product's core use case, so most
+  connector base URLs and many schema URLs *are* private addresses. Within the private ranges the
+  exposure is bounded by who can set the URLs — only a `PERM_API_CONNECTOR_MANAGE` holder can store
+  a `source_url` or base URL. What a refusal looks like:
+  - a refused governed call fails the request (`FAILED`) with the reason as its error message;
+  - a refused probe is a failed probe;
+  - a refused fetch is `ApiSchemaFetchException`.
+
+  The OAuth2 token endpoint of an `OAUTH2_CLIENT_CREDENTIALS` connector is **not** behind this
+  policy. The fetcher sets
+  a 15 s connect and request timeout and rejects a document over 5 MiB — measured after the body
+  has been read, so it is a size check, not a download cap. The prober sends no connector auth.
+  The two jobs widen **cadence**, not **reach**. Both are opt-in per schema and per connector, skip
+  inactive connectors, and keep their bounds (`timeout_ms` for the probe). Probe
   history (`GET /api-connectors/{id}/health`) is admin-only, because probe messages can name internal
   hosts. Operators who need a hard egress boundary should enforce it at the network layer. See
   [docs/17 §9](17-api-governance.md#9-schema-drift--connector-health-epic-890).
@@ -1883,9 +1899,9 @@ reviewer, and it pages PagerDuty through `REVIEW_STALLED` like a stalled query r
 **Outbound target policy for verification checks (#1024, epic #1022).** A post-deployment
 verification check makes AccessFlow fetch an admin-supplied URL from inside the network — an
 HTTP health endpoint or a Prometheus `/api/v1/query`. `deploygov/internal/verification/VerificationTargetPolicy`
-is the second outbound URL policy in the codebase, after `DecisionHookUrlGuard` (see
-[External decision hook trust model](#external-decision-hook-trust-model-945)), and it stays inside
-`deploygov`. The two differ on purpose: the decision hook refuses private (RFC 1918) ranges unless
+owns that policy and stays inside `deploygov`; the address ranges come from the shared classifier
+(see [Outbound address policy](#outbound-address-policy-1332)). It differs from the decision hook
+on purpose: the hook refuses private (RFC 1918) ranges unless
 `ACCESSFLOW_WORKFLOW_DECISION_HOOK_ALLOW_PRIVATE_NETWORK` is on, while Prometheus is almost always
 internal, so **private ranges are allowed** here. `VerificationTargetPolicy` refuses:
 
@@ -1908,9 +1924,46 @@ DNS rebinding between the policy's lookup and the HTTP client's own; the JVM's p
 lookup cache (30 s by default) usually returns the array the policy just checked, and the gap
 widens if an operator sets `networkaddress.cache.ttl=0`. The save-time check resolves each host
 inside the environment write transaction, so a slow resolver holds a pooled connection for that
-time — accepted, because the timeout bounds it and admin writes are rare. #1332 tracks one shared
-address classifier for both policies, and whether its rules should reach apigov and the outbound
-notification channels.
+time — accepted, because the timeout bounds it and admin writes are rare.
+
+### Outbound address policy (#1332)
+
+Every guard on an admin-supplied URL classifies addresses with one JDK-only class,
+`core.api.OutboundAddressClassifier`. It reports which categories an address falls into — loopback,
+unspecified, link-local, cloud metadata, private, CGNAT, reserved, multicast — after unwrapping an
+IPv4 address carried inside IPv6 (IPv4-mapped, IPv4-compatible, NAT64, 6to4), and by name for
+`localhost`, `*.localhost` and `metadata.google.internal`. It holds no policy; each guard decides
+which categories it refuses:
+
+| Call site | Guard | Loopback, unspecified | Link-local, metadata | Private, CGNAT | Reserved, multicast | Unresolvable host | Redirects |
+|---|---|---|---|---|---|---|---|
+| Decision hook (default) | `DecisionHookUrlGuard` | refused | refused | refused | refused | transport failure, fails closed | never followed |
+| Decision hook (`ALLOW_PRIVATE_NETWORK=true`) | `DecisionHookUrlGuard` | allowed | **refused** | allowed | allowed | transport failure, fails closed | never followed |
+| Deployment verification check | `VerificationTargetPolicy` | refused | refused | allowed | allowed | refused | never followed |
+| API governance — governed call, connector probe, schema fetch | `core.api.OutboundTargetGuard` | refused | refused | allowed | allowed | transport failure | never followed |
+| Webhook, ServiceNow and Jira channels | `core.api.OutboundTargetGuard` | refused | refused | allowed | allowed | transport failure | never followed; a `3xx` is a failed delivery |
+
+`OutboundTargetGuard` (`core.internal.DefaultOutboundTargetGuard`) is the baseline the last two rows
+share. It has **no switch**: a deployment cannot re-admit loopback, link-local or the metadata
+endpoints for those call sites. A mock on `localhost` therefore no longer works as a connector base
+URL, a schema URL or a webhook target — use an address on a private range instead.
+
+`OutboundTargetGuard` also refuses a URL that is not `http(s)`, has no host, or carries user-info
+(`https://user:pass@host/`) — a connector base URL, schema URL or channel URL written that way
+worked before #1332 and is now refused at call time.
+
+**Not behind any of these guards** — the list is not exhaustive; all but the last are set by an
+administrator:
+
+- an API connector's OAuth2 token endpoint;
+- the Slack, Discord, Microsoft Teams, Telegram and PagerDuty channels;
+- the audit sinks;
+- the AI provider and Langfuse base URLs (a local Ollama on `localhost` is the normal setup);
+- the OAuth2 / OIDC and SAML endpoints;
+- the Web Push endpoint a browser registers for its own subscription.
+ The residual gap everywhere a guard does apply is DNS
+rebinding between the guard's lookup and the HTTP client's own. Operators who need a hard egress
+boundary enforce it at the network layer.
 
 ---
 

@@ -1,17 +1,20 @@
 package com.bablsoft.accessflow.notifications.internal.strategy;
 
 import com.bablsoft.accessflow.audit.events.NotificationDeliveryExhaustedEvent;
+import com.bablsoft.accessflow.core.api.OutboundTargetGuard;
 import com.bablsoft.accessflow.notifications.api.NotificationChannelType;
 import com.bablsoft.accessflow.notifications.api.NotificationDeliveryException;
 import com.bablsoft.accessflow.notifications.api.NotificationEventType;
 import com.bablsoft.accessflow.notifications.internal.NotificationContext;
 import com.bablsoft.accessflow.notifications.internal.codec.ChannelConfigCodec;
+import com.bablsoft.accessflow.notifications.internal.config.NotificationsConfiguration;
 import com.bablsoft.accessflow.notifications.internal.config.NotificationsProperties;
 import com.bablsoft.accessflow.notifications.internal.persistence.entity.NotificationChannelEntity;
 import com.bablsoft.accessflow.notifications.internal.persistence.repo.NotificationChannelRepository;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
 import org.springframework.scheduling.TaskScheduler;
 import org.springframework.stereotype.Component;
@@ -37,14 +40,17 @@ class WebhookNotificationStrategy implements NotificationChannelStrategy {
     private final NotificationsProperties properties;
     private final NotificationChannelRepository channelRepository;
     private final ApplicationEventPublisher eventPublisher;
+    private final OutboundTargetGuard outboundTargetGuard;
 
     WebhookNotificationStrategy(ChannelConfigCodec codec,
                                 WebhookPayloadFactory payloadFactory,
+                                @Qualifier(NotificationsConfiguration.NO_REDIRECT_REST_CLIENT)
                                 RestClient restClient,
                                 @Qualifier("notificationsTaskScheduler") TaskScheduler taskScheduler,
                                 NotificationsProperties properties,
                                 NotificationChannelRepository channelRepository,
-                                ApplicationEventPublisher eventPublisher) {
+                                ApplicationEventPublisher eventPublisher,
+                                OutboundTargetGuard outboundTargetGuard) {
         this.codec = codec;
         this.payloadFactory = payloadFactory;
         this.restClient = restClient;
@@ -52,6 +58,7 @@ class WebhookNotificationStrategy implements NotificationChannelStrategy {
         this.properties = properties;
         this.channelRepository = channelRepository;
         this.eventPublisher = eventPublisher;
+        this.outboundTargetGuard = outboundTargetGuard;
     }
 
     @Override
@@ -133,6 +140,11 @@ class WebhookNotificationStrategy implements NotificationChannelStrategy {
     private void attemptOnce(NotificationChannelEntity channel, NotificationEventType eventType,
                              String body) {
         var config = codec.decodeWebhook(channel.getConfigJson());
+        var rejection = outboundTargetGuard.check(config.url());
+        if (rejection.isPresent()) {
+            throw new NotificationDeliveryException(
+                    "Webhook target refused: " + rejection.get().code());
+        }
         var bytes = body.getBytes(StandardCharsets.UTF_8);
         var signature = "sha256=" + HmacSigner.sha256Hex(bytes, config.secretPlain());
         var deliveryId = UUID.randomUUID();
@@ -145,8 +157,14 @@ class WebhookNotificationStrategy implements NotificationChannelStrategy {
                     .header("X-AccessFlow-Delivery", deliveryId.toString())
                     .body(bytes)
                     .retrieve()
+                    .onStatus(HttpStatusCode::is3xxRedirection, (request, response) -> {
+                        throw new NotificationDeliveryException("Webhook returned "
+                                + response.getStatusCode().value() + "; redirects are not followed");
+                    })
                     .toBodilessEntity();
             log.debug("Posted webhook {} delivery {} to {}", eventType, deliveryId, config.url());
+        } catch (NotificationDeliveryException ex) {
+            throw ex;
         } catch (RestClientResponseException ex) {
             throw new NotificationDeliveryException(
                     "Webhook returned " + ex.getStatusCode().value(), ex);
