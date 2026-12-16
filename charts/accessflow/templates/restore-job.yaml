@@ -73,8 +73,6 @@ spec:
                 secretKeyRef:
                   name: {{ include "accessflow.auditDb.passwordSecret" . }}
                   key: {{ include "accessflow.auditDb.passwordSecretKey" . }}
-            - name: APP_DB_USER
-              value: {{ include "accessflow.db.username" . | quote }}
             - name: DUMP_FILE
               value: {{ .Values.restore.dumpFile | quote }}
             - name: BACKUP_DIR
@@ -98,8 +96,10 @@ spec:
                 exit 1
               fi
               # Provision the audit-writer role before the restore replays the
-              # ALTER TABLE audit_log OWNER + V38 ACLs (idempotent — same SQL as
-              # the backend's audit-role-provisioner initContainer).
+              # ALTER TABLE audit_log OWNER + V38 ACLs (idempotent). pg_restore runs
+              # as an admin, so the app role needs no membership in the audit role
+              # here; the backend's audit-role-provisioner initContainer handles
+              # that hand-off (and its revocation) on the next start.
               psql -v ON_ERROR_STOP=1 -w <<-EOSQL
                 DO \$do\$
                 BEGIN
@@ -110,8 +110,7 @@ spec:
                     END IF;
                 END \$do\$;
                 GRANT CONNECT ON DATABASE "${PGDATABASE}" TO "${AUDIT_DB_USER}";
-                GRANT USAGE, CREATE ON SCHEMA public TO "${AUDIT_DB_USER}";
-                GRANT "${AUDIT_DB_USER}" TO "${APP_DB_USER}";
+                GRANT USAGE ON SCHEMA public TO "${AUDIT_DB_USER}";
                 CREATE EXTENSION IF NOT EXISTS vector;
               EOSQL
               echo "restoring ${BACKUP_DIR}/${DUMP_FILE} into ${PGDATABASE}"
