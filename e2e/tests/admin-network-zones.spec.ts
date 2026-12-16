@@ -44,7 +44,7 @@ test.describe.serial('/admin/network-zones — settings and classification (#142
     await page.goto('/admin/network-zones');
     await waitForSettingsLoaded(page);
 
-    await expect(page.getByRole('heading', { name: 'Network zones' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Network zones' })).toBeVisible();
     await expect(page.getByTestId('network-zone-current')).toContainText('Not restricted');
 
     await page.getByRole('button', { name: /Add zone/ }).click();
