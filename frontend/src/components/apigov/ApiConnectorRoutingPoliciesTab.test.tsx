@@ -231,6 +231,42 @@ describe('ApiConnectorRoutingPoliciesTab', () => {
     expect(updateApiRoutingPolicy).not.toHaveBeenCalled();
   });
 
+  it('refuses more than 50 verbs', async () => {
+    listApiRoutingPolicies.mockResolvedValue([
+      {
+        ...scopedPolicy,
+        conditions: {
+          verbs: [...Array.from({ length: 50 }, (_v, i) => `verb${i}`), 'v'.repeat(256)],
+          operations: [],
+        },
+      },
+    ]);
+    renderTab();
+    await screen.findByText('Guard risky writes');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    await screen.findByRole('dialog');
+    fireEvent.click(screen.getByRole('button', { name: 'Save policy' }));
+
+    expect(await screen.findByText('A policy can name at most 50 verbs')).toBeInTheDocument();
+    expect(updateApiRoutingPolicy).not.toHaveBeenCalled();
+  });
+
+  it('refuses a verb over 255 characters', async () => {
+    listApiRoutingPolicies.mockResolvedValue([
+      { ...scopedPolicy, conditions: { verbs: ['v'.repeat(256)], operations: [] } },
+    ]);
+    renderTab();
+    await screen.findByText('Guard risky writes');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    await screen.findByRole('dialog');
+    fireEvent.click(screen.getByRole('button', { name: 'Save policy' }));
+
+    expect(await screen.findByText('A verb can be at most 255 characters')).toBeInTheDocument();
+    expect(updateApiRoutingPolicy).not.toHaveBeenCalled();
+  });
+
   it('refuses an operation id over 255 characters', async () => {
     listApiRoutingPolicies.mockResolvedValue([
       { ...scopedPolicy, conditions: { verbs: [], operations: ['x'.repeat(256)] } },

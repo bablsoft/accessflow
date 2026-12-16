@@ -81,7 +81,7 @@ class AdminApiRoutingPolicyController {
     @ApiResponse(responseCode = "201", description = "Routing policy created")
     @ApiResponse(responseCode = "400", description = "Request body failed validation")
     @ApiResponse(responseCode = "404", description = "Connector not found in this organization")
-    @ApiResponse(responseCode = "422", description = "Approval count contradicts the action, or unknown HTTP verb")
+    @ApiResponse(responseCode = "422", description = "Approval count contradicts the action")
     ResponseEntity<ApiRoutingPolicyResponse> create(@Valid @RequestBody CreateApiRoutingPolicyRequest body,
                                                     Authentication authentication,
                                                     RequestAuditContext auditContext) {
@@ -100,7 +100,7 @@ class AdminApiRoutingPolicyController {
     @ApiResponse(responseCode = "400", description = "Request body failed validation")
     @ApiResponse(responseCode = "404", description = "Routing policy or connector not found")
     @ApiResponse(responseCode = "409", description = "The policy changed since it was read")
-    @ApiResponse(responseCode = "422", description = "Approval count contradicts the action, or unknown HTTP verb")
+    @ApiResponse(responseCode = "422", description = "Approval count contradicts the action")
     ApiRoutingPolicyResponse update(@PathVariable UUID id,
                                     @Valid @RequestBody UpdateApiRoutingPolicyRequest body,
                                     Authentication authentication, RequestAuditContext auditContext) {

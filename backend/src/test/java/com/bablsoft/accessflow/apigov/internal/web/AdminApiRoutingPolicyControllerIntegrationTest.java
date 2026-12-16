@@ -262,12 +262,29 @@ class AdminApiRoutingPolicyControllerIntegrationTest {
         assertThat(missingApprovals).hasStatus(422);
         assertThat(missingApprovals).bodyJson().extractingPath("$.error").asString()
                 .isEqualTo("ILLEGAL_API_ROUTING_POLICY");
+    }
 
-        var badVerb = post("""
-                {"name":"x","action":"AUTO_APPROVE","conditions":{"verbs":["FETCH"]}}
-                """);
-        assertThat(badVerb).hasStatus(422);
-        assertThat(badVerb).bodyJson().extractingPath("$.detail").asString().contains("FETCH");
+    @Test
+    void aProtocolVerbRoutesAGraphQlMutation() {
+        assertThat(post("""
+                {"connector_id":"%s","name":"Review mutations","action":"REQUIRE_APPROVALS",
+                 "required_approvals":1,"conditions":{"verbs":["mutation"]}}
+                """.formatted(connector.getId()))).hasStatus(201);
+
+        var mutation = engine.evaluate(org.getId(), connector.getId(),
+                new ApiRoutingPolicyEngine.RoutingContext("mutation", true, "createUser", null, null));
+        var query = engine.evaluate(org.getId(), connector.getId(),
+                new ApiRoutingPolicyEngine.RoutingContext("query", false, "users", null, null));
+
+        assertThat(mutation).isNotNull();
+        assertThat(query).isNull();
+    }
+
+    @Test
+    void anOverlongVerbIs400() {
+        assertThat(post("""
+                {"name":"x","action":"AUTO_APPROVE","conditions":{"verbs":["%s"]}}
+                """.formatted("v".repeat(256)))).hasStatus(400);
     }
 
     @Test

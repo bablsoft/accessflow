@@ -212,13 +212,14 @@ class DefaultApiRoutingPolicyServiceTest {
     }
 
     @Test
-    void anUnknownVerbIsRefused() {
-        assertThatThrownBy(() -> service.create(orgId, new CreateApiRoutingPolicyCommand(null, "x",
-                new ApiRoutingConditions(null, List.of("GET", "FETCH"), null, null, null, null),
-                ApiRoutingAction.AUTO_APPROVE, null, 1, true)))
-                .isInstanceOf(IllegalApiRoutingPolicyException.class)
-                .hasMessage("error.api_routing_policy_invalid_verb");
-        verify(routingPolicyRepository, never()).saveAndFlush(any());
+    void nonHttpVerbsAreKeptAsTypedAndHttpOnesUpperCased() {
+        service.create(orgId, new CreateApiRoutingPolicyCommand(null, "x",
+                new ApiRoutingConditions(null, List.of("mutation", "delete", "DELETE", "Billing.Charge"),
+                        null, null, null, null),
+                ApiRoutingAction.AUTO_REJECT, null, 1, true));
+
+        assertThat(saved().getConditions())
+                .contains("\"verbs\":[\"mutation\",\"DELETE\",\"Billing.Charge\"]");
     }
 
     @Test

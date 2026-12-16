@@ -9219,7 +9219,7 @@ in the organization.
 |--------|------|-------------|
 | `GET` | `/admin/api-routing-policies` | List the org's policies in evaluation order (not paginated). With `?connector_id=` it returns that connector's policies **plus** the org-wide ones — the set routing actually evaluates for the connector. `404 API_CONNECTOR_NOT_FOUND` for an unknown or foreign connector. |
 | `GET` | `/admin/api-routing-policies/{id}` | Get one policy. `404 API_ROUTING_POLICY_NOT_FOUND`. |
-| `POST` | `/admin/api-routing-policies` | Create (`201`, `Location` header). `422 ILLEGAL_API_ROUTING_POLICY`, `404 API_CONNECTOR_NOT_FOUND`. |
+| `POST` | `/admin/api-routing-policies` | Create (`201`, `Location` header). `422 ILLEGAL_API_ROUTING_POLICY` (an approval count that contradicts the action), `404 API_CONNECTOR_NOT_FOUND`. |
 | `PUT` | `/admin/api-routing-policies/{id}` | **Replace** the policy: every field is taken from the body, so a null `connector_id` makes it org-wide and an omitted `conditions` clears them. Requires the `version` last read; a stale one is `409 API_ROUTING_POLICY_CONCURRENT_UPDATE`. Same `422 ILLEGAL_API_ROUTING_POLICY` and `404 API_CONNECTOR_NOT_FOUND` cases as create, plus `404 API_ROUTING_POLICY_NOT_FOUND`. |
 | `DELETE` | `/admin/api-routing-policies/{id}` | Delete (`204`). `404 API_ROUTING_POLICY_NOT_FOUND`; `409 API_ROUTING_POLICY_CONCURRENT_UPDATE` when it loses a race with a concurrent save. |
 
@@ -9261,7 +9261,7 @@ Body:
 | Key | Meaning |
 |---|---|
 | `write` | `true` matches mutating calls, `false` read-only ones. |
-| `verbs` | Any-of `GET` / `POST` / `PUT` / `PATCH` / `DELETE` / `HEAD` / `OPTIONS` / `TRACE` (case-insensitive, stored upper-case). ≤ 8 entries, each ≤ 10 characters (`400` past either). Any other value is `422 ILLEGAL_API_ROUTING_POLICY`. The list is HTTP-only: a GraphQL, gRPC or SOAP call carries a protocol verb (`query`, `mutation`, a method or operation name) that cannot be named here — match those calls with `write` or `operations`. |
+| `verbs` | Any-of, compared case-insensitively against the verb the call carries: an HTTP verb for REST, `query` / `mutation` for GraphQL, the method or operation name for gRPC and SOAP. ≤ 50 entries, each ≤ 255 characters (`400` past either). HTTP verbs are stored upper-case, any other verb as sent. The value is not checked against a list, so a verb no call carries is accepted and never matches — the decision trace shows that. |
 | `operations` | Any-of schema operation ids, case-insensitive. ≤ 100 entries, each ≤ 255 characters. Not checked against the connector's catalog — an org-wide policy has none. |
 | `min_risk_level` | Inclusive floor (`LOW`/`MEDIUM`/`HIGH`/`CRITICAL`). Never matches a call with no AI risk level. |
 | `budget_exhausted` | `true` matches a connector at or past 100 % of its monthly budget; `false` one under it, or with no budget or price. |

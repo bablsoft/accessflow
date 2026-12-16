@@ -139,12 +139,14 @@ describe('apiRoutingPolicyForm', () => {
       call_kind: 'read',
       budget_state: 'exhausted',
       operations: [' listPets ', '  '],
+      verbs: [' mutation ', ''],
     };
 
     const input = toInput(values, 'conn-1');
 
     expect(input.required_approvals).toBeNull();
     expect(input.conditions.operations).toEqual(['listPets']);
+    expect(input.conditions.verbs).toEqual(['mutation']);
     expect(input.conditions.write).toBe(false);
     expect(input.conditions.budget_exhausted).toBe(true);
   });

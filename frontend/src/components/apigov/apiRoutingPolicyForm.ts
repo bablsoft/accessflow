@@ -15,6 +15,8 @@ export type BudgetState = 'exhausted' | 'available';
 
 export const MAX_OPERATIONS = 100;
 export const MAX_OPERATION_LENGTH = 255;
+export const MAX_VERBS = 50;
+export const MAX_VERB_LENGTH = 255;
 
 /** Form model of the API routing-policy modal; the six conditions map 1:1 onto the wire shape. */
 export interface ApiRoutingPolicyFormValues {
@@ -72,7 +74,7 @@ export function toFormValues(policy: ApiRoutingPolicy): ApiRoutingPolicyFormValu
 function toConditions(values: ApiRoutingPolicyFormValues): ApiRoutingConditionsInput {
   return {
     write: values.call_kind == null ? null : values.call_kind === 'write',
-    verbs: values.verbs ?? [],
+    verbs: (values.verbs ?? []).map((v) => v.trim()).filter((v) => v.length > 0),
     operations: (values.operations ?? []).map((o) => o.trim()).filter((o) => o.length > 0),
     min_risk_level: values.min_risk_level ?? null,
     budget_exhausted: values.budget_state == null ? null : values.budget_state === 'exhausted',

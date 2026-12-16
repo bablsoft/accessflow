@@ -336,7 +336,7 @@ priority are not ordered by whatever the database returns.
 | `REQUIRE_APPROVALS` | The call goes to review needing `required_approvals` approvals, replacing the plan's count. |
 | `ESCALATE` | The call goes to review needing the plan's minimum **plus** `required_approvals`. |
 
-Six conditions exist, AND-ed, each optional: call type (read or write), HTTP verbs, schema operation
+Six conditions exist, AND-ed, each optional: call type (read or write), verbs, schema operation
 ids, a minimum AI risk level, whether the monthly budget is used up, and a minimum budget-used
 percentage. A policy with none matches every call. Routing is skipped entirely when AI analysis
 failed — the call goes to review — so a policy can never auto-approve a call nobody could score.
@@ -357,11 +357,13 @@ API is strict where the engine is not:
 - conditions are typed fields, and an unrecognized field anywhere in the body is `400` rather than
   ignored. The application's JSON mapper drops unknown properties by default; the request records
   collect them and fail validation;
-- an approval count is required exactly for `REQUIRE_APPROVALS` and `ESCALATE`, and a verb outside
-  `GET`/`POST`/`PUT`/`PATCH`/`DELETE`/`HEAD`/`OPTIONS`/`TRACE` is refused
-  (`422 ILLEGAL_API_ROUTING_POLICY`). The list is HTTP-only on purpose (#1330 scoped `verbs` to HTTP
-  verbs): GraphQL, gRPC and SOAP calls carry protocol verbs that cannot be named in a policy, so
-  match those by call type or operation id;
+- an approval count is required exactly for `REQUIRE_APPROVALS` and `ESCALATE`
+  (`422 ILLEGAL_API_ROUTING_POLICY`);
+- `verbs` is the one condition that is *not* checked against a list. The verb a call carries depends
+  on the protocol — an HTTP verb for REST, `query` / `mutation` for GraphQL, a method or operation
+  name for gRPC and SOAP — so any verb is accepted (HTTP ones are stored upper-case; matching is
+  case-insensitive). A mistyped verb therefore saves, and the policy never matches: the safe
+  direction, unlike a mistyped key, and visible on the *Simulate* tab;
 - a connector-scoped policy must name a connector of the caller's organization; anything else is
   `404`, never `403`;
 - `PUT` carries the `version` last read, and a stale one is `409` instead of a silent overwrite.

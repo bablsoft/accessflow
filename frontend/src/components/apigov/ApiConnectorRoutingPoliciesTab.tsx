@@ -27,6 +27,8 @@ import {
   CREATE_DEFAULTS,
   MAX_OPERATIONS,
   MAX_OPERATION_LENGTH,
+  MAX_VERBS,
+  MAX_VERB_LENGTH,
   actionRequiresApprovals,
   conditionsSummary,
   toFormValues,
@@ -229,8 +231,8 @@ export function ApiConnectorRoutingPoliciesTab({ connectorId, onOpenSimulate }: 
         >
           {/* Parity with Create/UpdateApiRoutingPolicyRequest: name @NotBlank @Size(max 255),
               action @NotNull, required_approvals @Min(1), priority @NotNull @Min(0),
-              operations @Size(max 100) of @Size(max 255), min_budget_used_percent @Min(1).
-              verbs are a closed select of the eight allowed values, so their bounds cannot be exceeded. */}
+              operations @Size(max 100) of @Size(max 255), verbs @Size(max 50) of @Size(max 255),
+              min_budget_used_percent @Min(1). */}
           <Form.Item
             name="name"
             label={t('apiGov.routingPolicies.labelName')}
@@ -284,10 +286,29 @@ export function ApiConnectorRoutingPoliciesTab({ connectorId, onOpenSimulate }: 
               ]}
             />
           </Form.Item>
-          <Form.Item name="verbs" label={t('apiGov.routingPolicies.labelVerbs')}>
+          <Form.Item
+            name="verbs"
+            label={t('apiGov.routingPolicies.labelVerbs')}
+            extra={t('apiGov.routingPolicies.verbsHelp')}
+            rules={[
+              {
+                validator: (_rule, value: string[] | undefined) => {
+                  const verbs = value ?? [];
+                  if (verbs.length > MAX_VERBS) {
+                    return Promise.reject(new Error(t('apiGov.routingPolicies.tooManyVerbs')));
+                  }
+                  if (verbs.some((v) => v.length > MAX_VERB_LENGTH)) {
+                    return Promise.reject(new Error(t('apiGov.routingPolicies.verbTooLong')));
+                  }
+                  return Promise.resolve();
+                },
+              },
+            ]}
+          >
             <Select
-              mode="multiple"
+              mode="tags"
               allowClear
+              tokenSeparators={[',']}
               placeholder={t('apiGov.routingPolicies.any')}
               options={HTTP_VERBS.map((v) => ({ value: v, label: v }))}
             />

@@ -145,21 +145,20 @@ class DefaultApiRoutingPolicyService implements ApiRoutingPolicyService {
     }
 
     /**
-     * Upper-cases the verbs and refuses anything but an HTTP verb (#1330 scoped {@code verbs} to
-     * those). GraphQL, gRPC and SOAP calls carry protocol verbs the engine would match but this
-     * list cannot name; policies reach them through {@code write} and {@code operations}.
+     * Upper-cases the HTTP verbs and keeps every other verb as typed. Any verb is accepted: a
+     * GraphQL call carries {@code query} / {@code mutation}, a gRPC or SOAP call a method or
+     * operation name, and the engine compares case-insensitively. A verb no call ever carries
+     * simply never matches, which the decision trace shows.
      */
-    private ApiRoutingConditions normalized(ApiRoutingConditions conditions) {
+    private static ApiRoutingConditions normalized(ApiRoutingConditions conditions) {
         if (conditions == null) {
             return ApiRoutingConditions.NONE;
         }
-        var verbs = conditions.verbs().stream().map(verb -> verb.toUpperCase(Locale.ROOT)).toList();
-        for (var verb : verbs) {
-            if (!HTTP_VERBS.contains(verb)) {
-                throw new IllegalApiRoutingPolicyException(
-                        msg("error.api_routing_policy_invalid_verb", verb));
-            }
-        }
+        var verbs = conditions.verbs().stream()
+                .map(verb -> HTTP_VERBS.contains(verb.toUpperCase(Locale.ROOT))
+                        ? verb.toUpperCase(Locale.ROOT) : verb)
+                .distinct()
+                .toList();
         return new ApiRoutingConditions(conditions.write(), verbs, conditions.operations(),
                 conditions.minRiskLevel(), conditions.budgetExhausted(),
                 conditions.minBudgetUsedPercent());

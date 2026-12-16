@@ -489,9 +489,10 @@
           </p>
           <ul>
             <li><em>Call type</em> — read calls or write calls.</li>
-            <li><em>HTTP verbs</em> — one or more of GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS
-              and TRACE. GraphQL, gRPC and SOAP calls have no HTTP verb; match them by call type or
-              operation.</li>
+            <li><em>Verbs</em> — one or more verbs. For a REST API these are HTTP verbs such as GET
+              or DELETE; for GraphQL, <code>query</code> or <code>mutation</code>; for gRPC and SOAP,
+              the method or operation name. A verb no call uses is accepted and never matches, so
+              check the spelling on the <em>Simulate</em> tab.</li>
             <li><em>Operations</em> — operations from the connector's schema.</li>
             <li><em>Minimum AI risk</em> — never matches a call that has no AI risk level.</li>
             <li><em>Monthly budget</em> — used up or not used up.</li>

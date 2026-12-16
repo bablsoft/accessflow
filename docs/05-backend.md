@@ -5243,8 +5243,9 @@ policy CRUD** (`DefaultApiRoutingPolicyService` behind `/admin/api-routing-polic
 `api_routing_policies` rows are written: it validates at write time what `ApiRoutingPolicyEngine`
 reads leniently (typed conditions through `ApiRoutingConditionCodec`, which emits exactly the six
 keys the engine reads and reports any other stored key as unknown instead of failing; an approval
-count exactly for `REQUIRE_APPROVALS` / `ESCALATE`; a closed verb list; the connector resolved in the
-caller's organization), replaces the whole policy on `PUT` under an optimistic `version` check, and
+count exactly for `REQUIRE_APPROVALS` / `ESCALATE`; the connector resolved in the caller's
+organization — verbs are deliberately free-form, because GraphQL, gRPC and SOAP calls carry protocol
+verbs, and a verb nothing carries just never matches), replaces the whole policy on `PUT` under an optimistic `version` check, and
 leaves the engine's matching untouched apart from the `priority, created_at, id` ordering that makes
 equal priorities deterministic. The request records carry a `@JsonAnySetter` map that must stay
 empty, because the application mapper ignores unknown properties and a misspelled condition key

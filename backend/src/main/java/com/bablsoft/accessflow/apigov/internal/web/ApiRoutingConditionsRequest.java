@@ -21,8 +21,8 @@ import java.util.Map;
 public record ApiRoutingConditionsRequest(
         Boolean write,
 
-        @Size(max = 8, message = "{validation.api_routing_policy.verbs.size}")
-        List<@Size(max = 10, message = "{validation.api_routing_policy.verbs.size}") String> verbs,
+        @Size(max = 50, message = "{validation.api_routing_policy.verbs.size}")
+        List<@Size(max = 255, message = "{validation.api_routing_policy.verb.size}") String> verbs,
 
         @Size(max = 100, message = "{validation.api_routing_policy.operations.size}")
         List<@Size(max = 255, message = "{validation.api_routing_policy.operation.size}") String> operations,
