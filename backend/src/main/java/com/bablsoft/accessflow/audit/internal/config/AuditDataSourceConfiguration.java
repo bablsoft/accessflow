@@ -2,6 +2,7 @@ package com.bablsoft.accessflow.audit.internal.config;
 
 import com.zaxxer.hikari.HikariDataSource;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.jdbc.DataSourceBuilder;
@@ -100,8 +101,24 @@ class AuditDataSourceConfiguration {
         return ds;
     }
 
+    /**
+     * The general-purpose {@link JdbcTemplate}. Boot's own backs off
+     * ({@code @ConditionalOnMissingBean(JdbcOperations.class)}) as soon as
+     * {@link #auditJdbcTemplate} exists, which would leave the audit template as the only
+     * candidate for every unqualified {@code JdbcTemplate} injection point in the application.
+     */
+    @Bean
+    @Primary
+    JdbcTemplate jdbcTemplate(DataSource dataSource) {
+        return new JdbcTemplate(dataSource);
+    }
+
+    // @Qualifier is load-bearing on every audit injection point below: @Primary beats
+    // parameter-name matching, so an unqualified parameter silently binds the general pool —
+    // audit rows are then written as the application role, and the audit commit lands on the
+    // connection JpaTransactionManager exposes, committing the caller's open transaction.
     @Bean(JDBC_TEMPLATE_BEAN)
-    JdbcTemplate auditJdbcTemplate(DataSource auditDataSource) {
+    JdbcTemplate auditJdbcTemplate(@Qualifier(DATA_SOURCE_BEAN) DataSource auditDataSource) {
         return new JdbcTemplate(auditDataSource);
     }
 
@@ -120,12 +137,14 @@ class AuditDataSourceConfiguration {
     }
 
     @Bean(TX_MANAGER_BEAN)
-    DataSourceTransactionManager auditTransactionManager(DataSource auditDataSource) {
+    DataSourceTransactionManager auditTransactionManager(
+            @Qualifier(DATA_SOURCE_BEAN) DataSource auditDataSource) {
         return new DataSourceTransactionManager(auditDataSource);
     }
 
     @Bean(TX_TEMPLATE_BEAN)
-    TransactionTemplate auditTransactionTemplate(DataSourceTransactionManager auditTransactionManager) {
+    TransactionTemplate auditTransactionTemplate(
+            @Qualifier(TX_MANAGER_BEAN) DataSourceTransactionManager auditTransactionManager) {
         return new TransactionTemplate(auditTransactionManager);
     }
 
