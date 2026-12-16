@@ -33,7 +33,8 @@ concepts are the **pipeline / environment** hierarchy, **freeze windows**, and t
 > `/deployment-metrics` page. v2.9 adds post-deployment verification (epic #1022, #1023–#1028,
 > section 8a below): after a `SUCCEEDED` report an environment can watch HTTP health checks and
 > Prometheus queries for a while and mark the release `FAILED` when one breaches, and every CI
-> wrapper can optionally wait for that verdict.
+> wrapper can optionally wait for that verdict. #1331 lets the pipeline push verification samples
+> of its own — canary steps, smoke tests — into the same window.
 
 ---
 
@@ -71,7 +72,8 @@ com.bablsoft.accessflow.deploygov/
     │                # DeploymentReviewEscalationJob (#985), DeploymentVerificationJob (#1025)
     ├── verification/ # post-deployment verification (epic #1022): config codec + validator,
     │                # VerificationTargetPolicy, the HTTP-health / PromQL check evaluators,
-    │                # DefaultDeploymentVerificationService (#1023–#1025)
+    │                # DefaultDeploymentVerificationService (#1023–#1025),
+    │                # DefaultDeploymentVerificationSampleService (pipeline-pushed samples, #1331)
     └── web/         # ten controllers (incl. DeploymentMetricsController, #984), request/response records,
                      # DeploygovExceptionHandler, SpringPageableAdapter
 ```
@@ -156,7 +158,8 @@ belonging to another organization reads as `404`, never `403`, so no endpoint is
 oracle.
 
 **Post-deployment verification config (epic #1022).** An environment can carry an optional
-`verification` config: a window, a sample interval, a failure threshold and up to ten checks. A
+`verification` config: a window, a sample interval, a failure threshold, an optional pipeline
+failure threshold (#1331 — for the samples a pipeline pushes itself) and up to ten checks. A
 check is either `HTTP_HEALTH` (a URL and the status code it should answer) or `PROMQL_THRESHOLD`
 (a Prometheus query compared against a threshold). `null` means verification is off. #1023 adds
 only the storage: the config column, the `deployment_requests.verification_*` columns that
@@ -168,13 +171,13 @@ config.
 
 - **Save-time rules.** A config is rejected with `422 DEPLOYMENT_VERIFICATION_INVALID` when its
   window is outside 1 minute–24 hours, its interval outside 30 seconds–window, its failure
-  threshold one the window cannot reach, two checks share a name, or a URL is refused or does not
-  resolve. Column detail is in
+  threshold one the window cannot reach, its pipeline failure threshold outside 1–20, two checks
+  share a name, or a URL is refused or does not resolve. Column detail is in
 [03-data-model.md](03-data-model.md#deployment_environments) (`deployment_environments`,
 `deployment_requests`, `deployment_verifications`).
 - **In the web UI (#1027).** The environment modal on the pipeline settings page has a
   *Post-deployment verification* section: a switch that reveals the window, interval and failure
-  threshold and a list of checks, each with a type `Select` that swaps between the HTTP and the
+  threshold, the optional *Pipeline failures to breach* (#1331) and a list of checks, each with a type `Select` that swaps between the HTTP and the
   PromQL fields. The form mirrors every rule above that needs no network, including no
   `user:password@` in a URL and no query string or fragment on a Prometheus URL; the host policy
   is only known server-side, so the form names the failed rule from the 422's `reason` and
@@ -183,7 +186,9 @@ config.
   page adds a *Verification* stage to the timeline after the outcome stage (hidden while
   `PENDING`), a *Verification* row beside drift, and a card with the request's
   `verification_snapshot`, its timestamps and the samples table — polled every 10 seconds while
-  `RUNNING` and fetched once more when the window closes. A request that was never sampled
+  `RUNNING` and fetched once more when the window closes. The samples table has a *Source* column
+  (#1331): *Scheduled check* for a sample the job took, *Pipeline* for one the pipeline pushed,
+  whose step key is shown under the check name. A request that was never sampled
   (`SKIPPED` with no snapshot) gets no card; its row shows the translated reason. A breach with
   the outcome still `SUCCEEDED` renders as "verification failed — the
   release is still running" and says AccessFlow did not roll back; once the pipeline reports
@@ -754,6 +759,41 @@ rollback, and opens the rollback follow-up review on a `require_review` environm
 ([section 8](#8-outcome-reporting--rollback-follow-up-reviews)). Any other second report still
 conflicts.
 
+**Pipeline-pushed samples (#1331).** The scheduled checks see the service from outside; the
+pipeline knows things they cannot — that canary step 2 of 4 just went unhealthy, that the smoke
+suite failed. While the window is `RUNNING` it can say so with
+`POST /deployment-requests/{id}/verification-samples` (`step_key`, `passed`, optional `check_name`,
+`observed_value`, `detail`), under the same actor rule as `confirm-execution` and `outcome` — so
+the pipeline's service-account key works unchanged. It is a separate endpoint on purpose: the
+outcome slot is single-use and its first `SUCCEEDED` is what opens the window (epic #1022,
+decision 5).
+
+- **Only while the window is open.** Before the `SUCCEEDED` report (`PENDING`), on an unverified
+  environment (`SKIPPED`) and after the verdict, the push is `409
+  DEPLOYMENT_VERIFICATION_NOT_RUNNING`.
+- **Idempotent on the step key.** A retried CI step with the same `step_key` and result is a `200`
+  that writes nothing — answered even after the window has closed, so the retry of the sample that
+  breached still succeeds. The same key with the opposite result is `409
+  DEPLOYMENT_VERIFICATION_SAMPLE_CONFLICT`.
+- **Counted, but apart.** Every failed pushed sample of the request counts toward one `pipeline`
+  pseudo-check, whatever its `check_name`, against the config's `pipeline_failure_threshold`
+  (default: `failure_threshold`). Pushed samples never count against a scheduled check — not even
+  one sharing its name — so a noisy pipeline cannot fail a check it does not own, and scheduled
+  samples never count against the pseudo-check.
+- **A failure can end the window early; a pass cannot.** The sample that reaches the threshold
+  fails the verification on the spot — the same `EXECUTED → FAILED` flip, notification and
+  `ROLLED_BACK` carve-out as a scheduled breach, with `verification_detail`
+  `pipeline: <n>/<threshold> failed samples`. The audit row is `DEPLOYMENT_VERIFICATION_FAILED`
+  with `trigger = pipeline_sample`, attributed to the pushing caller rather than the system.
+  A passing sample, even an "all steps done" one, never ends the window: `PASSED` still waits out
+  the window the environment configured.
+- **Still no rollback, and no hold.** A pushed sample never rolls anything back, pauses the gate
+  or reopens a review.
+
+The service locks the request row first, so pushes for one request are serialized against each
+other and against the sampling job; the unique index on `(deployment_request_id, step_key)` is
+only a backstop. A push does not move the job's sampling cadence (`last_verified_at`).
+
 **The CI side.** Every outcome wrapper can optionally wait for the verdict — see
 [section 9](#9-ci-wrappers--service-account-setup). The wait polls the gate (not the request), which
 carries `verification_status` and `verification_detail`.
@@ -823,6 +863,18 @@ key to submit the queries and trigger the deployment, since a link must be visib
 triggering key: submitted by it, or the key holds `QUERY_VIEW_ALL`. A "re-run all jobs" submits
 fresh queries under the same run id, which the trigger refuses with
 `409 DEPLOYMENT_LINKED_QUERIES_REPLAY_MISMATCH`.
+
+**Pushing verification samples (#1331).** Every provider also has an optional sample step for
+[pipeline-pushed samples](#8a-post-deployment-verification-epic-1022): the
+`.github/actions/deployment-verification-sample` composite action, the
+`.accessflow_deployment_verification_sample` GitLab hidden job, the Azure step template
+`ci-templates/azure/accessflow-deployment-verification-sample.yml`, and section 6 of the curl
+walkthrough. It runs **after** the `SUCCEEDED` report, takes a step key and a pass/fail, treats
+`201` and the idempotent `200` as success, retries `429`s honouring `Retry-After`, and fails
+closed on anything else — with one benign case: a request whose environment has no verification
+(`SKIPPED`) is skipped with a warning, so one pipeline definition can serve verified and
+unverified environments. A push that breaches does not fail the step; it reports the `FAILED`
+verification status as an output so the pipeline can roll back and report `ROLLED_BACK`.
 
 **Waiting for verification (#1028).** The outcome wrappers take an opt-in fifth beat: after a
 `SUCCEEDED` report, keep polling `GET /deployment-gate?request_id=` until `verification_status` is
@@ -1089,7 +1141,8 @@ System-attributed rows carry a **null actor** plus a `trigger` key naming the me
 `escalation` / `nudge` (#985), `linked_query` (a linked query that did not execute at
 confirmation, with `query_request_id`, `sequence_order` and `query_status` — #1032), `verification` (a breached post-deployment verification, with
 `pipeline_id`, `version`, `check` — absent when the config snapshot was unreadable — and `detail`;
-#1026),
+#1026; a breach caused by a pipeline-pushed sample is the one `DEPLOYMENT_VERIFICATION_FAILED` row
+that is **not** system-attributed — `trigger = pipeline_sample`, actor = the pushing caller, #1331),
 `ticket` (a synced change-ticket resolution, with `ticket_system`, `external_key`, `channel_id`,
 `actor` — #992), or `pipeline`. A failed audit write is logged and swallowed rather than breaking the governed
 operation.

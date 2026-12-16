@@ -27,6 +27,12 @@ import com.bablsoft.accessflow.deploygov.api.GrantDeploymentPermissionCommand;
 import com.bablsoft.accessflow.deploygov.api.PipelineProvider;
 import com.bablsoft.accessflow.deploygov.api.SubmitDeploymentRequestCommand;
 import com.bablsoft.accessflow.deploygov.api.VerificationStatus;
+import com.bablsoft.accessflow.deploygov.api.VerificationSampleSource;
+import com.bablsoft.accessflow.deploygov.api.SubmitVerificationSampleCommand;
+import com.bablsoft.accessflow.deploygov.api.DeploymentVerificationSampleView;
+import com.bablsoft.accessflow.deploygov.api.DeploymentVerificationSampleService;
+import com.bablsoft.accessflow.deploygov.api.DeploymentVerificationSampleConflictException;
+import com.bablsoft.accessflow.deploygov.api.DeploymentVerificationNotRunningException;
 import com.bablsoft.accessflow.deploygov.events.DeploymentOutcomeReportedEvent;
 import com.bablsoft.accessflow.deploygov.events.DeploymentReleasableEvent;
 import com.bablsoft.accessflow.deploygov.events.DeploymentVerificationFailedEvent;
@@ -115,6 +121,7 @@ class DeploymentGateFlowIntegrationTest {
     @Autowired JdbcTemplate jdbcTemplate;
     @Autowired EventProbe probe;
     @Autowired DeploymentVerificationJob verificationJob;
+    @Autowired DeploymentVerificationSampleService sampleService;
 
     @BeforeEach
     void resetProbe() {
@@ -374,6 +381,84 @@ class DeploymentGateFlowIntegrationTest {
         assertThat(outcomeService.reportOutcome(request.getId(), DeploymentOutcome.ROLLED_BACK,
                 null, fixture.orgId(), fixture.userId(), Set.of(), null).outcomeDetail())
                 .isEqualTo("rolled back");
+    }
+
+    @Test
+    void pushedSamplesCountApartFromScheduledChecksAndBreachAtThePipelineThreshold() {
+        var fixture = fixture();
+        // A scheduled check that can never be reached: a threshold of 20 over a long window.
+        jdbcTemplate.update("UPDATE deployment_environments SET verification = ?::jsonb WHERE id = ?",
+                """
+                {"window":"PT10M","sampleInterval":"PT5M","failureThreshold":20,
+                 "pipelineFailureThreshold":2,"checks":[
+                  {"kind":"HTTP_HEALTH","name":"health",
+                   "url":"https://nonexistent.invalid/health","expectedStatus":200}]}
+                """, fixture.environmentId());
+        var request = saveRequest(fixture, QueryStatus.APPROVED);
+        gateService.confirmExecution(request.getId(), fixture.orgId(), fixture.userId(), Set.of(),
+                false, null);
+
+        // Before the SUCCEEDED report the window has not opened.
+        assertThatThrownBy(() -> sampleService.submit(pushed(fixture, request, "early", true)))
+                .isInstanceOf(DeploymentVerificationNotRunningException.class);
+
+        outcomeService.reportOutcome(request.getId(), DeploymentOutcome.SUCCEEDED, "green",
+                fixture.orgId(), fixture.userId(), Set.of(), null);
+
+        var passed = sampleService.submit(pushed(fixture, request, "canary-1", true));
+        assertThat(passed.created()).isTrue();
+        assertThat(passed.verificationStatus()).isEqualTo(VerificationStatus.RUNNING);
+        // A pushed failure named after the scheduled check never counts against that check.
+        var firstFailure = sampleService.submit(new SubmitVerificationSampleCommand(
+                request.getId(), fixture.orgId(), fixture.userId(), Set.of(), "canary-2", "health",
+                false, "step 2 of 4", "5xx spike", null));
+        assertThat(firstFailure.verificationStatus()).isEqualTo(VerificationStatus.RUNNING);
+        // A retried step writes nothing and does not count twice.
+        var replay = sampleService.submit(new SubmitVerificationSampleCommand(request.getId(),
+                fixture.orgId(), fixture.userId(), Set.of(), "canary-2", "health", false,
+                "step 2 of 4", "5xx spike", null));
+        assertThat(replay.created()).isFalse();
+        assertThat(replay.sample().id()).isEqualTo(firstFailure.sample().id());
+        assertThatThrownBy(() -> sampleService.submit(pushed(fixture, request, "canary-2", true)))
+                .isInstanceOf(DeploymentVerificationSampleConflictException.class);
+        assertThat(requestRepository.findById(request.getId()).orElseThrow()
+                .getVerificationStatus()).isEqualTo(VerificationStatus.RUNNING);
+
+        var breaching = sampleService.submit(pushed(fixture, request, "canary-3", false));
+
+        assertThat(breaching.created()).isTrue();
+        assertThat(breaching.verificationStatus()).isEqualTo(VerificationStatus.FAILED);
+        var breached = requestRepository.findById(request.getId()).orElseThrow();
+        assertThat(breached.getStatus()).isEqualTo(QueryStatus.FAILED);
+        assertThat(breached.getOutcome()).isEqualTo(DeploymentOutcome.SUCCEEDED);
+        assertThat(breached.getVerificationStatus()).isEqualTo(VerificationStatus.FAILED);
+        assertThat(breached.getVerificationDetail()).isEqualTo("pipeline: 2/2 failed samples");
+        assertThat(probe.verificationFailedEvents).singleElement()
+                .satisfies(e -> assertThat(e.deploymentRequestId()).isEqualTo(request.getId()));
+
+        // The retry of the breaching sample is still answered; a new step is refused.
+        assertThat(sampleService.submit(pushed(fixture, request, "canary-3", false)).created())
+                .isFalse();
+        assertThatThrownBy(() -> sampleService.submit(pushed(fixture, request, "canary-4", true)))
+                .isInstanceOf(DeploymentVerificationNotRunningException.class);
+
+        var samples = requestService.listVerificationSamples(request.getId(), fixture.orgId(),
+                fixture.userId(), Set.of());
+        assertThat(samples).extracting(DeploymentVerificationSampleView::stepKey)
+                .containsExactly("canary-1", "canary-2", "canary-3");
+        assertThat(samples).extracting(DeploymentVerificationSampleView::source)
+                .containsOnly(VerificationSampleSource.PIPELINE);
+        // The carve-out still applies after a pushed breach.
+        assertThat(outcomeService.reportOutcome(request.getId(), DeploymentOutcome.ROLLED_BACK,
+                "rolled back", fixture.orgId(), fixture.userId(), Set.of(), null).outcome())
+                .isEqualTo(DeploymentOutcome.ROLLED_BACK);
+    }
+
+    private static SubmitVerificationSampleCommand pushed(Fixture fixture,
+                                                          DeploymentRequestEntity request,
+                                                          String stepKey, boolean passed) {
+        return new SubmitVerificationSampleCommand(request.getId(), fixture.orgId(),
+                fixture.userId(), Set.of(), stepKey, null, passed, null, null, null);
     }
 
     @Test

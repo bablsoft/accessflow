@@ -22,6 +22,8 @@ import com.bablsoft.accessflow.deploygov.api.DeploymentRollbackReviewSelfAcknowl
 import com.bablsoft.accessflow.deploygov.api.DeploymentSelfApprovalException;
 import com.bablsoft.accessflow.deploygov.api.DeploymentRoutingPolicyNotFoundException;
 import com.bablsoft.accessflow.deploygov.api.DeploymentRoutingPolicyPriorityConflictException;
+import com.bablsoft.accessflow.deploygov.api.DeploymentVerificationNotRunningException;
+import com.bablsoft.accessflow.deploygov.api.DeploymentVerificationSampleConflictException;
 import com.bablsoft.accessflow.deploygov.api.DuplicateDeploymentEnvironmentNameException;
 import com.bablsoft.accessflow.deploygov.api.DuplicateDeploymentPipelineNameException;
 import com.bablsoft.accessflow.deploygov.api.IllegalDeploymentFreezeWindowException;
@@ -256,6 +258,26 @@ class DeploygovExceptionHandler {
     ProblemDetail handleOutcomeConflict(DeploymentOutcomeConflictException ex) {
         return problem(HttpStatus.CONFLICT, msg("error.deployment_outcome_conflict"),
                 "DEPLOYMENT_OUTCOME_CONFLICT");
+    }
+
+    @ExceptionHandler(DeploymentVerificationNotRunningException.class)
+    ProblemDetail handleVerificationNotRunning(DeploymentVerificationNotRunningException ex) {
+        var pd = problem(HttpStatus.CONFLICT, msg("error.deployment_verification_not_running"),
+                "DEPLOYMENT_VERIFICATION_NOT_RUNNING");
+        if (ex.getVerificationStatus() != null) {
+            pd.setProperty("verificationStatus", ex.getVerificationStatus().name());
+        }
+        return pd;
+    }
+
+    @ExceptionHandler(DeploymentVerificationSampleConflictException.class)
+    ProblemDetail handleVerificationSampleConflict(
+            DeploymentVerificationSampleConflictException ex) {
+        var pd = problem(HttpStatus.CONFLICT,
+                msg("error.deployment_verification_sample_conflict"),
+                "DEPLOYMENT_VERIFICATION_SAMPLE_CONFLICT");
+        pd.setProperty("stepKey", ex.getStepKey());
+        return pd;
     }
 
     @ExceptionHandler(DeploymentRollbackReviewNotFoundException.class)

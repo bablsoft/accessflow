@@ -595,6 +595,27 @@ function VerificationFields({ form }: { form: FormInstance<EnvironmentFormValues
           />
         </Form.Item>
       </div>
+      <Form.Item
+        name={[VERIFICATION, 'pipeline_failure_threshold']}
+        label={t('deploygov.settings.verificationPipelineThreshold')}
+        extra={t('deploygov.settings.verificationPipelineThresholdHelp')}
+        rules={[
+          {
+            type: 'number',
+            min: LIMITS.thresholdMin,
+            max: LIMITS.thresholdMax,
+            message: t('deploygov.settings.verificationPipelineThresholdRange'),
+          },
+        ]}
+      >
+        <InputNumber
+          min={LIMITS.thresholdMin}
+          max={LIMITS.thresholdMax}
+          precision={0}
+          style={{ width: 160 }}
+          placeholder={t('deploygov.settings.verificationPipelineThresholdPlaceholder')}
+        />
+      </Form.Item>
       <Form.List
         name={[...CHECKS]}
         rules={[

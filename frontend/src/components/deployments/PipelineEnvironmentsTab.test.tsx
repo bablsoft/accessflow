@@ -87,6 +87,7 @@ const verified: DeploymentEnvironment = {
     window: 'PT15M',
     sample_interval: 'PT30S',
     failure_threshold: 3,
+    pipeline_failure_threshold: null,
     checks: [
       {
         kind: 'HTTP_HEALTH',
@@ -531,6 +532,7 @@ describe('PipelineEnvironmentsTab', () => {
         window: 'PT15M',
         sample_interval: 'PT1M',
         failure_threshold: 3,
+        pipeline_failure_threshold: null,
         checks: [
           {
             kind: 'HTTP_HEALTH',
@@ -625,6 +627,41 @@ describe('PipelineEnvironmentsTab', () => {
       expect(createDeploymentEnvironment).not.toHaveBeenCalled();
     });
 
+    it('sends the optional pipeline failure threshold and refuses one above 20', async () => {
+      await openCreate();
+      enable();
+      fireEvent.change(await screen.findByLabelText('Check name'), { target: { value: 'health' } });
+      fireEvent.change(screen.getByLabelText('Health URL'), {
+        target: { value: 'https://svc.example.com/healthz' },
+      });
+      const threshold = screen.getByLabelText('Pipeline failures to breach');
+      expect(threshold).toHaveValue('');
+
+      fireEvent.change(threshold, { target: { value: '2' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(createDeploymentEnvironment).toHaveBeenCalledTimes(1));
+      expect(
+        createDeploymentEnvironment.mock.calls[0]![1].verification.pipeline_failure_threshold,
+      ).toBe(2);
+    });
+
+    it('prefills a stored pipeline failure threshold on edit', async () => {
+      listDeploymentEnvironments.mockResolvedValue([
+        { ...verified, verification: { ...verified.verification!, pipeline_failure_threshold: 4 } },
+      ]);
+      render(wrap(<PipelineEnvironmentsTab pipelineId="pipe-1" />));
+      await screen.findByText('canary');
+      fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+      await screen.findByRole('dialog');
+
+      expect(await screen.findByLabelText('Pipeline failures to breach')).toHaveValue('4');
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(updateDeploymentEnvironment).toHaveBeenCalledTimes(1));
+      expect(
+        updateDeploymentEnvironment.mock.calls[0]![2].verification.pipeline_failure_threshold,
+      ).toBe(4);
+    });
+
     it('prefills a stored config on edit and round-trips it unchanged', async () => {
       listDeploymentEnvironments.mockResolvedValue([verified]);
       render(wrap(<PipelineEnvironmentsTab pipelineId="pipe-1" />));
@@ -644,6 +681,7 @@ describe('PipelineEnvironmentsTab', () => {
         window: 'PT15M',
         sample_interval: 'PT30S',
         failure_threshold: 3,
+        pipeline_failure_threshold: null,
         checks: [
           {
             kind: 'HTTP_HEALTH',

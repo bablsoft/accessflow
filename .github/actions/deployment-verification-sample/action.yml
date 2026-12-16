@@ -1,0 +1,76 @@
+name: "AccessFlow — Deployment verification sample"
+description: >-
+  Push one verification sample of the pipeline's own — a canary step, a smoke-test result —
+  while the post-deployment verification window of a deployment request is open. Run it after
+  the deployment-outcome step has reported SUCCEEDED (that report opens the window). Idempotent
+  on step-key, so a re-run step never doubles a sample. Failed samples count toward the
+  environment's pipeline failure threshold and fail the verification as soon as they reach it;
+  a passing sample never ends the window early. A request with no verification configured
+  (SKIPPED) is skipped without failing the step; a window that is not open yet or already closed
+  fails it. A rate-limited report (HTTP 429) is retried honouring Retry-After until retry-timeout
+  elapses.
+author: AccessFlow
+branding:
+  icon: activity
+  color: blue
+
+inputs:
+  accessflow-url:
+    description: "AccessFlow base URL."
+    required: true
+  api-key:
+    description: "AccessFlow API key (the af_-prefixed token) issued to a dedicated service account — see docs/22-service-accounts.md. Store it as a secret."
+    required: true
+  request-id:
+    description: >-
+      The deployment request UUID (the deployment-gate step's request-id output). May be empty
+      when the gate step failed before submitting — the step then skips without failing.
+    required: false
+  step-key:
+    description: >-
+      Idempotency key of this sample, unique per deployment request — one per canary step or test
+      run (e.g. canary-2). Up to 128 characters: letters, digits, dot, underscore, colon, hyphen.
+    required: true
+  passed:
+    description: "Whether the step passed: true or false."
+    required: true
+  check-name:
+    description: "Optional display label for the sample (max 64 chars). Defaults to pipeline."
+    required: false
+  observed-value:
+    description: "Optional observed value shown on the timeline (max 255 chars), e.g. 'step 2 of 4 healthy'."
+    required: false
+  detail:
+    description: "Optional free-form detail recorded with the sample (max 4000 chars)."
+    required: false
+  retry-timeout:
+    description: >-
+      How long to keep retrying a rate-limited (HTTP 429) report, honouring the server's
+      Retry-After header — e.g. 90, 45s, 2m. Other failures are never retried.
+    required: false
+    default: "2m"
+
+outputs:
+  verification-status:
+    description: >-
+      The request's verification status after the sample: RUNNING, or FAILED when this sample
+      reached the pipeline failure threshold. SKIPPED when the environment configures no
+      verification. Empty when the step skipped for lack of a request id.
+    value: ${{ steps.sample.outputs.verification-status }}
+
+runs:
+  using: composite
+  steps:
+    - id: sample
+      shell: bash
+      env:
+        AF_ENDPOINT: ${{ inputs.accessflow-url }}
+        AF_API_KEY: ${{ inputs.api-key }}
+        AF_REQUEST_ID: ${{ inputs.request-id }}
+        AF_STEP_KEY: ${{ inputs.step-key }}
+        AF_PASSED: ${{ inputs.passed }}
+        AF_CHECK_NAME: ${{ inputs.check-name }}
+        AF_OBSERVED_VALUE: ${{ inputs.observed-value }}
+        AF_DETAIL: ${{ inputs.detail }}
+        AF_RETRY_TIMEOUT: ${{ inputs.retry-timeout }}
+      run: ${{ github.action_path }}/deployment-verification-sample.sh

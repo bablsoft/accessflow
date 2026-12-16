@@ -20,6 +20,7 @@ const config: DeploymentVerificationConfig = {
   window: 'PT15M',
   sample_interval: 'PT30S',
   failure_threshold: 3,
+  pipeline_failure_threshold: null,
   checks: [
     { kind: 'HTTP_HEALTH', name: 'health', url: 'https://svc.example.com/healthz', expected_status: 204 },
     {
@@ -81,6 +82,7 @@ describe('verificationForm', () => {
       window: 'bogus',
       sample_interval: 'PT1M',
       failure_threshold: 1,
+      pipeline_failure_threshold: null,
       checks: [{ kind: 'PROMQL_THRESHOLD', name: 'p' }],
     });
     expect(values.window_minutes).toBeNull();
@@ -93,6 +95,7 @@ describe('verificationForm', () => {
       window: 'PT15M',
       sample_interval: 'PT30S',
       failure_threshold: 3,
+      pipeline_failure_threshold: null,
       checks: [
         {
           kind: 'HTTP_HEALTH',
@@ -112,6 +115,21 @@ describe('verificationForm', () => {
         },
       ],
     });
+  });
+
+  it('carries the pipeline failure threshold both ways, blank meaning "use the threshold"', () => {
+    const values = toVerificationFormValues({ ...config, pipeline_failure_threshold: 2 });
+    expect(values.pipeline_failure_threshold).toBe(2);
+    expect(toVerificationWire(values)?.pipeline_failure_threshold).toBe(2);
+
+    // A config stored before #1331 carries no pipeline threshold at all.
+    expect(toVerificationFormValues(config).pipeline_failure_threshold).toBeNull();
+    expect(
+      toVerificationWire({ ...values, pipeline_failure_threshold: undefined })
+        ?.pipeline_failure_threshold,
+    ).toBeNull();
+    expect(defaultVerificationValues().pipeline_failure_threshold).toBeNull();
+    expect(VERIFICATION_INVALID_REASONS).toContain('pipeline_failure_threshold_out_of_range');
   });
 
   it('returns null when verification is off', () => {

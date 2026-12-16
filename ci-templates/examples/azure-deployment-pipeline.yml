@@ -35,3 +35,14 @@ steps:
       deploySteps:
         - script: echo "deploying $(Build.SourceBranchName) (request $(accessflowRequestId))…"
           displayName: Deploy
+
+  # Optional (#1331): push verification samples of your own after the template above has reported
+  # SUCCEEDED (leave waitForVerification off there). One step per canary step.
+  # - script: ./canary-step.sh 2
+  #   displayName: Canary step 2
+  # - template: ci-templates/azure/accessflow-deployment-verification-sample.yml@accessflow
+  #   parameters:
+  #     accessflowUrl: "https://accessflow.example.com"
+  #     stepKey: "canary-2"
+  #     passed: true
+  #     observedValue: "step 2 of 4 healthy"

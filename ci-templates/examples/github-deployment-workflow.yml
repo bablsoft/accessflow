@@ -52,3 +52,22 @@ jobs:
           # finishes, and fail it on FAILED or after verification-timeout. Off by default.
           # wait-for-verification: true
           # verification-timeout: 30m
+
+      # Optional (#1331): push verification samples of your own while the environment's
+      # post-deployment verification is running. Samples are only accepted after a SUCCEEDED
+      # report, so report it explicitly first (instead of the always() step above), push one
+      # sample per canary step, then repeat the report with wait-for-verification to wait for
+      # the verdict — an identical report is a no-op.
+      # - name: Canary step 2
+      #   id: canary2
+      #   continue-on-error: true
+      #   run: ./canary-step.sh 2
+      # - name: Report canary step 2 to AccessFlow
+      #   uses: bablsoft/accessflow/.github/actions/deployment-verification-sample@main
+      #   with:
+      #     accessflow-url: https://accessflow.example.com
+      #     api-key: ${{ secrets.ACCESSFLOW_API_KEY }}
+      #     request-id: ${{ steps.gate.outputs.request-id }}
+      #     step-key: canary-2
+      #     passed: ${{ steps.canary2.outcome == 'success' }}
+      #     observed-value: step 2 of 4

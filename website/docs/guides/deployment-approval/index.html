@@ -67,7 +67,7 @@
       "inLanguage": "en",
       "articleSection": "Guides",
       "datePublished": "2026-09-01",
-      "dateModified": "2026-12-11",
+      "dateModified": "2026-12-16",
       "url": "https://accessflow.io/docs/guides/deployment-approval/",
       "mainEntityOfPage": "https://accessflow.io/docs/guides/deployment-approval/",
       "image": "https://accessflow.io/og-image.png",
@@ -285,7 +285,7 @@
           </nav>
           <span class="eyebrow">Guides</span>
           <h1>Gate a deployment pipeline.</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-12-11">11 December 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-12-16">16 December 2026</time></p>
         </header>
 
 <section class="docs-section">
@@ -477,6 +477,13 @@
             be answered counts as a failure, and once one check reaches its threshold the release is
             marked failed and its approvers and submitter are told. AccessFlow does not roll anything
             back for you.
+          </p>
+          <p>
+            <strong>Pipeline failures to breach</strong> is optional and only matters if your
+            pipeline reports results of its own while AccessFlow is watching — canary steps or smoke
+            tests, covered in step 8. It is the number of failed results from the pipeline that mark
+            the release failed. Leave it blank to use the same number as <strong>Failures to
+            breach</strong>.
           </p>
           <figure class="docs-figure">
             <picture>
@@ -695,6 +702,59 @@
             </picture>
             <figcaption>A released deployment's <strong>Verification</strong> card — every sample of every check, and the verdict that closes the timeline.</figcaption>
           </figure>
+          <h3 id="guide-deployment-pipeline-samples">Report canary steps and smoke tests</h3>
+          <p>
+            AccessFlow's checks look at the service from outside. Your pipeline often knows more:
+            that the second of four canary steps went unhealthy, or that the smoke tests failed.
+            While AccessFlow is watching a release, the pipeline can add those results to the same
+            <strong>Verification</strong> card with the sample step. Give every result its own
+            <code>step-key</code>, and say whether it passed:
+          </p>
+          <div class="code-block">
+            <div class="code-block-head">
+              <span class="mono">.github/workflows/deploy.yml</span>
+              <button class="copy-btn" type="button" aria-label="Copy to clipboard">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1"/><path d="M3 11V3a1 1 0 0 1 1-1h8"/></svg>
+                <span data-copy-label>copy</span>
+              </button>
+            </div>
+<pre>- uses: bablsoft/accessflow/.github/actions/deployment-verification-sample@v1
+  with:
+    accessflow-url: <span class="c-str">https://accessflow.example.com</span>
+    api-key: ${{ secrets.ACCESSFLOW_API_KEY }}
+    request-id: ${{ steps.gate.outputs.request-id }}
+    step-key: <span class="c-str">canary-2</span>
+    passed: ${{ steps.canary2.outcome == 'success' }}
+    observed-value: <span class="c-str">step 2 of 4</span>
+</pre>
+          </div>
+          <ul>
+            <li><strong>Run it after the outcome step.</strong> Watching starts when the pipeline
+              reports success, so a result sent before that is refused. Report success first, then
+              run your canary steps and send a result after each.</li>
+            <li><strong>Re-running a step is safe.</strong> A result sent twice with the same
+              <code>step-key</code> is recorded once. Sending the same key with the opposite result
+              is refused, because the two reports contradict each other.</li>
+            <li><strong>Failures count on their own.</strong> Failed results from the pipeline are
+              added up separately from AccessFlow's checks. When they reach <strong>Pipeline
+              failures to breach</strong> (step 4), the release is marked failed straight away and
+              its approvers and submitter are told. The sample step itself still succeeds and
+              reports the verdict in its <code>verification-status</code> output, so the job can go
+              on to roll back.</li>
+            <li><strong>Passing results never end the watch early.</strong> A release is only
+              marked as passed when the whole window has gone by.</li>
+            <li><strong>Nothing is rolled back for you.</strong> If the pipeline rolls back, report
+              <code>outcome: ROLLED_BACK</code>, as after any failed verification.</li>
+          </ul>
+          <p>
+            On the deployment's page each row of the samples table says where it came from —
+            <em>Scheduled check</em> for AccessFlow's own checks, <em>Pipeline</em> for a result
+            the pipeline sent, with its step key underneath. GitLab CI has the same step as the
+            <code>.accessflow_deployment_verification_sample</code> job, Azure Pipelines as the
+            <code>accessflow-deployment-verification-sample.yml</code> step template; both are
+            described in the <a href="/docs/iac/#iac-deployment-gate">CI gate reference</a>. An
+            environment that does not verify releases simply skips the step with a warning.
+          </p>
           <h3>If the job fails instead</h3>
           <ul>
             <li><strong>The gate returns 404.</strong> The key cannot see that request — usually a
@@ -731,6 +791,11 @@
               <code>outcome: ROLLED_BACK</code>. If the step instead times out with the status still
               <em>PENDING</em>, the checks never started, which means the success report was not
               recorded.</li>
+            <li><strong>The sample step fails with "No verification window is open".</strong> The
+              result arrived when AccessFlow was not watching the release: either before the
+              outcome step reported success, or after the verdict was already in. Move the sample
+              step after the outcome step, and do not turn on <code>wait-for-verification</code> on
+              an outcome step that runs before it — that wait only ends once the watch is over.</li>
           </ul>
           <div class="docs-callout ok">
             <strong>A real worked example.</strong> The AccessFlow public demo deploys itself

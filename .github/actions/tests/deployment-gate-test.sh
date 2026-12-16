@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Offline tests for the deployment-gate / deployment-outcome action scripts. Stubs curl with
+# Offline tests for the deployment-gate / deployment-outcome / deployment-verification-sample
+# action scripts. Stubs curl with
 # fake-curl.sh (canned responses per call, call log) and asserts exit codes, GITHUB_OUTPUT
 # contents, and call sequences — no network, no backend. Run locally with:
 #   bash .github/actions/tests/deployment-gate-test.sh
@@ -11,6 +12,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$here/harness.sh"
 gate_script="$here/../deployment-gate/deployment-gate.sh"
 outcome_script="$here/../deployment-outcome/deployment-outcome.sh"
+sample_script="$here/../deployment-verification-sample/deployment-verification-sample.sh"
 
 export AF_ENDPOINT="http://accessflow.test"
 export AF_API_KEY="af_test_key"
@@ -440,5 +442,102 @@ scenario "verification-invalid-timeout-fails"
 AF_WAIT_FOR_VERIFICATION="true" AF_VERIFICATION_TIMEOUT="soon" AF_JOB_STATUS="success" run "$outcome_script"
 assert_eq "exit code" 1 "$run_rc"
 assert_log_contains "Invalid verification-timeout"
+
+# --- pipeline-pushed verification samples (#1331): idempotent on step-key, fail-closed.
+sample_calls() { calls 'POST .*/deployment-requests/req-1/verification-samples$'; }
+sample_json() { printf '{"sample":{"id":"s-1","step_key":"canary-2","source":"PIPELINE"},"verification_status":"%s"}' "$1"; }
+export AF_STEP_KEY="canary-2"
+
+scenario "sample-created-201"
+resp 1 201 "$(sample_json RUNNING)"
+AF_PASSED="true" AF_CHECK_NAME="canary" AF_OBSERVED_VALUE="step 2 of 4 healthy" AF_DETAIL="error rate 0.1%" run "$sample_script"
+assert_eq "exit code" 0 "$run_rc"
+assert_eq "sample calls" 1 "$(sample_calls)"
+assert_body_field 1 '.step_key' "canary-2"
+assert_body_field 1 '.passed' "true"
+assert_body_field 1 '.check_name' "canary"
+assert_body_field 1 '.observed_value' "step 2 of 4 healthy"
+assert_body_field 1 '.detail' "error rate 0.1%"
+assert_output "verification-status=RUNNING"
+assert_log_contains "Verification sample canary-2 (passed: true) recorded"
+
+scenario "sample-optional-fields-are-omitted"
+resp 1 201 "$(sample_json RUNNING)"
+AF_PASSED="False" run "$sample_script"
+assert_eq "exit code" 0 "$run_rc"
+assert_body_field 1 '.passed' "false"
+assert_body_field 1 'has("check_name") or has("observed_value") or has("detail")' "false"
+
+scenario "sample-replay-200-is-a-no-op"
+resp 1 200 "$(sample_json RUNNING)"
+AF_PASSED="true" run "$sample_script"
+assert_eq "exit code" 0 "$run_rc"
+assert_log_contains "was already recorded"
+
+scenario "sample-breach-warns-but-succeeds"
+resp 1 201 "$(sample_json FAILED)"
+AF_PASSED="false" run "$sample_script"
+assert_eq "exit code" 0 "$run_rc"
+assert_output "verification-status=FAILED"
+assert_log_contains "is FAILED — nothing was rolled back"
+
+scenario "sample-429-then-201-honours-retry-after"
+resp 1 429 '{"title":"Too Many Requests","error":"SERVICE_ACCOUNT_RATE_LIMIT_EXCEEDED"}'
+hdr 1 'Retry-After: 1'
+resp 2 201 "$(sample_json RUNNING)"
+AF_PASSED="true" run "$sample_script"
+assert_eq "exit code" 0 "$run_rc"
+assert_eq "sample calls" 2 "$(sample_calls)"
+assert_log_contains "rate limited (HTTP 429), retrying in 1s"
+
+scenario "sample-429-past-retry-timeout-fails"
+resp default 429 '{"title":"Too Many Requests","error":"SERVICE_ACCOUNT_RATE_LIMIT_EXCEEDED"}'
+AF_RETRY_TIMEOUT="1s" AF_PASSED="true" run "$sample_script"
+assert_eq "exit code" 1 "$run_rc"
+assert_log_contains "returned HTTP 429"
+
+scenario "sample-conflict-409-fails"
+resp 1 409 '{"title":"Conflict","error":"DEPLOYMENT_VERIFICATION_SAMPLE_CONFLICT","stepKey":"canary-2"}'
+AF_PASSED="false" run "$sample_script"
+assert_eq "exit code" 1 "$run_rc"
+assert_log_contains "HTTP 409"
+
+scenario "sample-window-not-open-409-fails"
+resp 1 409 '{"title":"Conflict","error":"DEPLOYMENT_VERIFICATION_NOT_RUNNING","verificationStatus":"PENDING"}'
+AF_PASSED="true" run "$sample_script"
+assert_eq "exit code" 1 "$run_rc"
+assert_log_contains "No verification window is open"
+assert_log_contains "verification: PENDING"
+
+scenario "sample-no-verification-configured-is-benign"
+resp 1 409 '{"title":"Conflict","error":"DEPLOYMENT_VERIFICATION_NOT_RUNNING","verificationStatus":"SKIPPED"}'
+AF_PASSED="true" run "$sample_script"
+assert_eq "exit code" 0 "$run_rc"
+assert_output "verification-status=SKIPPED"
+assert_log_contains "sample not recorded"
+
+scenario "sample-404-fails-closed"
+resp 1 404 '{"title":"Not Found","detail":"deployment request not found"}'
+AF_PASSED="true" run "$sample_script"
+assert_eq "exit code" 1 "$run_rc"
+assert_log_contains "Not Found: deployment request not found"
+
+scenario "sample-without-request-id-skips"
+AF_REQUEST_ID="" AF_PASSED="true" run "$sample_script"
+assert_eq "exit code" 0 "$run_rc"
+assert_eq "curl calls" 0 "$(calls '.')"
+assert_log_contains "never created a request"
+
+scenario "sample-invalid-passed-fails-before-any-call"
+AF_PASSED="maybe" run "$sample_script"
+assert_eq "exit code" 1 "$run_rc"
+assert_eq "curl calls" 0 "$(calls '.')"
+assert_log_contains "Invalid passed"
+
+scenario "sample-missing-step-key-fails-before-any-call"
+AF_STEP_KEY="" AF_PASSED="true" run "$sample_script"
+assert_eq "exit code" 1 "$run_rc"
+assert_eq "curl calls" 0 "$(calls '.')"
+assert_log_contains "step-key is required"
 
 report "deployment action script"

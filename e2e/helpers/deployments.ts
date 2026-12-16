@@ -287,6 +287,48 @@ export async function reportDeploymentOutcomeViaApi(
   return { ok: res.ok(), status: res.status(), error };
 }
 
+/**
+ * Pushes one pipeline verification sample (#1331). Returns the raw result plus the request's
+ * verification status after the push, so a spec can assert the 201 / 200-replay / 409 answers.
+ */
+export async function pushVerificationSampleViaApi(
+  request: APIRequestContext,
+  token: string,
+  requestId: string,
+  sample: {
+    stepKey: string;
+    passed: boolean;
+    checkName?: string;
+    observedValue?: string;
+    detail?: string;
+  },
+  options: { apiKey?: string } = {},
+): Promise<ApiCallResult & { verificationStatus: string | null }> {
+  const res = await request.post(
+    `${apiBase()}/api/v1/deployment-requests/${requestId}/verification-samples`,
+    {
+      headers: authHeaders(token, options.apiKey),
+      data: {
+        step_key: sample.stepKey,
+        passed: sample.passed,
+        ...(sample.checkName === undefined ? {} : { check_name: sample.checkName }),
+        ...(sample.observedValue === undefined ? {} : { observed_value: sample.observedValue }),
+        ...(sample.detail === undefined ? {} : { detail: sample.detail }),
+      },
+    },
+  );
+  const body = (await res.json().catch(() => ({}))) as {
+    error?: string;
+    verification_status?: string;
+  };
+  return {
+    ok: res.ok(),
+    status: res.status(),
+    error: res.ok() ? null : (body.error ?? null),
+    verificationStatus: body.verification_status ?? null,
+  };
+}
+
 export interface RollbackReview {
   id: string;
   deployment_request_id: string;

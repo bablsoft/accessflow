@@ -13,6 +13,7 @@ import com.bablsoft.accessflow.deploygov.api.DeploymentGateView;
 import com.bablsoft.accessflow.deploygov.api.DeploymentLinkedQueryView;
 import com.bablsoft.accessflow.deploygov.api.DeploymentVerificationSampleView;
 import com.bablsoft.accessflow.deploygov.api.VerificationCheckKind;
+import com.bablsoft.accessflow.deploygov.api.VerificationSampleSource;
 import com.bablsoft.accessflow.deploygov.api.VerificationStatus;
 import com.bablsoft.accessflow.deploygov.api.DeploymentOutcome;
 import com.bablsoft.accessflow.deploygov.api.DeploymentPipelineView;
@@ -597,15 +598,15 @@ class DeploygovWebModelsTest {
                 SubmissionReason.USER_SUBMITTED, null, null, null, null, null, 1, null, null, null,
                 null, Instant.now(), null, null, null, false, null, VerificationStatus.RUNNING,
                 null, null, null, new DeploymentVerificationSnapshotView(Duration.ofMinutes(15),
-                        Duration.ofSeconds(30), 3, 2));
+                        Duration.ofSeconds(30), 3, 2, 5));
 
         var snapshot = DeploymentRequestResponse.from(view).verificationSnapshot();
 
         assertThat(snapshot).isEqualTo(
-                new DeploymentRequestResponse.VerificationSnapshot("PT15M", "PT30S", 3, 2));
+                new DeploymentRequestResponse.VerificationSnapshot("PT15M", "PT30S", 3, 2, 5));
         assertThat(DeploymentRequestResponse.VerificationSnapshot.from(
-                new DeploymentVerificationSnapshotView(null, null, 1, 1)))
-                .isEqualTo(new DeploymentRequestResponse.VerificationSnapshot(null, null, 1, 1));
+                new DeploymentVerificationSnapshotView(null, null, 1, 1, 1)))
+                .isEqualTo(new DeploymentRequestResponse.VerificationSnapshot(null, null, 1, 1, 1));
         assertThat(DeploymentVerificationSnapshotView.of(null)).isNull();
     }
 
@@ -622,7 +623,7 @@ class DeploygovWebModelsTest {
                 SubmissionReason.USER_SUBMITTED, null, null, null, null, null, 1, null, null, null,
                 null, Instant.now(), null, null, null, false, null, VerificationStatus.RUNNING,
                 null, null, null, new DeploymentVerificationSnapshotView(Duration.ofMinutes(15),
-                        Duration.ofSeconds(30), 3, 2));
+                        Duration.ofSeconds(30), 3, 2, 5));
 
         var json = mapper.readTree(mapper.writeValueAsString(DeploymentRequestResponse.from(verified)));
 
@@ -711,7 +712,7 @@ class DeploygovWebModelsTest {
     void verificationSampleResponseMapsAllFields() {
         var view = new DeploymentVerificationSampleView(UUID.randomUUID(), UUID.randomUUID(),
                 "health", VerificationCheckKind.HTTP_HEALTH, Instant.parse("2026-08-24T12:00:00Z"),
-                false, "503", "expected status 200, got 503");
+                false, "503", "expected status 200, got 503", VerificationSampleSource.JOB, null);
 
         var response = DeploymentVerificationSampleResponse.from(view);
 

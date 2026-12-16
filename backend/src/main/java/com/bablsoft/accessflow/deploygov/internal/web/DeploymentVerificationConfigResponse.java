@@ -18,6 +18,7 @@ public record DeploymentVerificationConfigResponse(
         String window,
         String sampleInterval,
         int failureThreshold,
+        Integer pipelineFailureThreshold,
         List<Check> checks) {
 
     /** One check, flat like the request; fields of the other kind are null. */
@@ -50,7 +51,8 @@ public record DeploymentVerificationConfigResponse(
         }
         return new DeploymentVerificationConfigResponse(isoOrNull(config.window()),
                 isoOrNull(config.sampleInterval()),
-                config.failureThreshold(), config.checks().stream().map(Check::from).toList());
+                config.failureThreshold(), config.pipelineFailureThreshold(),
+                config.checks().stream().map(Check::from).toList());
     }
 
     private static String isoOrNull(Duration duration) {

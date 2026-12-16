@@ -790,6 +790,50 @@ describe('DeploymentDetailPage', () => {
       detail: 'expected status 200, got 503',
     };
 
+    it('tells pipeline-pushed samples apart from scheduled ones (#1331)', async () => {
+      getDeploymentRequestMock.mockResolvedValue({
+        ...breached,
+        verification_detail: 'pipeline: 1/1 failed samples',
+        verification_snapshot: { ...breached.verification_snapshot!, pipeline_failure_threshold: 1 },
+      });
+      getDeploymentVerificationSamplesMock.mockResolvedValue([
+        { ...sample, source: 'JOB' as const },
+        {
+          id: 's-2',
+          deployment_request_id: 'req-1',
+          check_name: 'canary',
+          sampled_at: '2026-05-01T12:00:40Z',
+          passed: false,
+          observed_value: 'step 2 of 4',
+          detail: '5xx spike',
+          source: 'PIPELINE' as const,
+          step_key: 'canary-2',
+        },
+      ]);
+
+      render(wrap(<DeploymentDetailPage />));
+
+      expect(await screen.findByText('step canary-2')).toBeInTheDocument();
+      // "Pipeline" is also the header card's label, so pin the source tag to the sample's row.
+      const pushedRow = screen.getByText('step canary-2').closest('tr')!;
+      expect(within(pushedRow).getByText('Pipeline')).toBeInTheDocument();
+      expect(screen.getByText('Scheduled check')).toBeInTheDocument();
+      expect(screen.getByText('step 2 of 4')).toBeInTheDocument();
+      expect(screen.getByText('Pipeline failure threshold')).toBeInTheDocument();
+      expect(screen.getByRole('columnheader', { name: 'Source' })).toBeInTheDocument();
+    });
+
+    it('labels a sample with no source as a scheduled check and hides an absent pipeline threshold', async () => {
+      getDeploymentRequestMock.mockResolvedValue(breached);
+      getDeploymentVerificationSamplesMock.mockResolvedValue([sample]);
+
+      render(wrap(<DeploymentDetailPage />));
+
+      expect(await screen.findByText('Scheduled check')).toBeInTheDocument();
+      expect(screen.queryByText('Pipeline failure threshold')).toBeNull();
+      expect(screen.queryByText(/^step /)).toBeNull();
+    });
+
     it('shows the samples, the snapshot and the did-not-roll-back callout on a breach', async () => {
       getDeploymentRequestMock.mockResolvedValue(breached);
       getDeploymentVerificationSamplesMock.mockResolvedValue([sample]);

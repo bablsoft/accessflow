@@ -34,6 +34,7 @@ import com.bablsoft.accessflow.deploygov.api.DeploymentVerificationConfig;
 import com.bablsoft.accessflow.deploygov.api.HttpHealthCheck;
 import com.bablsoft.accessflow.deploygov.api.PromqlThresholdCheck;
 import com.bablsoft.accessflow.deploygov.api.VerificationCheckKind;
+import com.bablsoft.accessflow.deploygov.api.VerificationSampleSource;
 import com.bablsoft.accessflow.deploygov.api.VerificationComparator;
 import com.bablsoft.accessflow.deploygov.api.VerificationStatus;
 import com.bablsoft.accessflow.deploygov.internal.persistence.entity.DeploymentVerificationEntity;
@@ -593,10 +594,37 @@ class DeploygovPersistenceIntegrationTest {
         assertThat(samples).extracting(DeploymentVerificationEntity::getCheckKind)
                 .containsExactly(VerificationCheckKind.PROMQL_THRESHOLD, VerificationCheckKind.HTTP_HEALTH);
         assertThat(samples.get(0).getObservedValue()).isEqualTo("0.2");
-        assertThat(verificationRepository.countByDeploymentRequestIdAndCheckNameAndPassedFalse(
-                request.getId(), "error-rate")).isEqualTo(1);
-        assertThat(verificationRepository.countByDeploymentRequestIdAndCheckNameAndPassedFalse(
-                request.getId(), "health")).isZero();
+        assertThat(verificationRepository.countByDeploymentRequestIdAndSourceAndCheckNameAndPassedFalse(
+                request.getId(), VerificationSampleSource.JOB, "error-rate")).isEqualTo(1);
+        assertThat(verificationRepository.countByDeploymentRequestIdAndSourceAndCheckNameAndPassedFalse(
+                request.getId(), VerificationSampleSource.JOB, "health")).isZero();
+        assertThat(samples).extracting(DeploymentVerificationEntity::getSource)
+                .containsOnly(VerificationSampleSource.JOB);
+
+        // #1331: a pipeline-pushed sample has no kind, carries a step key unique per request, and
+        // is counted apart from a scheduled check that shares its name.
+        var pushed = pushedSample(request, "error-rate", "canary-1", false);
+        verificationRepository.saveAndFlush(pushed);
+        var stored = verificationRepository.findByDeploymentRequestIdAndStepKey(request.getId(),
+                "canary-1").orElseThrow();
+        assertThat(stored.getSource()).isEqualTo(VerificationSampleSource.PIPELINE);
+        assertThat(stored.getCheckKind()).isNull();
+        assertThat(verificationRepository.countByDeploymentRequestIdAndSourceAndCheckNameAndPassedFalse(
+                request.getId(), VerificationSampleSource.JOB, "error-rate")).isEqualTo(1);
+        assertThat(verificationRepository.countByDeploymentRequestIdAndSourceAndPassedFalse(
+                request.getId(), VerificationSampleSource.PIPELINE)).isEqualTo(1);
+        assertThatThrownBy(() -> verificationRepository.saveAndFlush(
+                pushedSample(request, "pipeline", "canary-1", true)))
+                .isInstanceOf(DataIntegrityViolationException.class);
+        // The same step key on another request is a different step.
+        verificationRepository.saveAndFlush(pushedSample(pending, "pipeline", "canary-1", true));
+        assertThatThrownBy(() -> verificationRepository.saveAndFlush(
+                pushedSample(request, "pipeline", null, true)))
+                .isInstanceOf(DataIntegrityViolationException.class);
+        var kindlessJobSample = sample(request, "health", null,
+                Instant.parse("2026-11-01T10:02:00Z"), true, "200");
+        assertThatThrownBy(() -> verificationRepository.saveAndFlush(kindlessJobSample))
+                .isInstanceOf(DataIntegrityViolationException.class);
 
         jdbcTemplate.update("DELETE FROM deployment_requests WHERE id = ?", request.getId());
         assertThat(verificationRepository.findByDeploymentRequestIdOrderBySampledAtAsc(request.getId()))
@@ -671,6 +699,16 @@ class DeploygovPersistenceIntegrationTest {
         link.setSequenceOrder(sequenceOrder);
         link.setCreatedAt(createdAt);
         return link;
+    }
+
+    private static DeploymentVerificationEntity pushedSample(DeploymentRequestEntity request,
+                                                             String checkName, String stepKey,
+                                                             boolean passed) {
+        var sample = sample(request, checkName, null, Instant.parse("2026-11-01T10:03:00Z"),
+                passed, "step");
+        sample.setSource(VerificationSampleSource.PIPELINE);
+        sample.setStepKey(stepKey);
+        return sample;
     }
 
     private static DeploymentVerificationEntity sample(DeploymentRequestEntity request, String checkName,

@@ -17,6 +17,7 @@ Located under [`.github/actions/`](../.github/actions/) so they can be reference
 | Run query | `bablsoft/accessflow/.github/actions/run-query@<ref>` | Submit a query and wait for a terminal status (or, with `execute: "false"`, for approval) |
 | Deployment gate | `bablsoft/accessflow/.github/actions/deployment-gate@<ref>` | Gate a deployment on AccessFlow approval (AF-694) |
 | Deployment outcome | `bablsoft/accessflow/.github/actions/deployment-outcome@<ref>` | Report the post-deploy outcome (`if: always()`) |
+| Deployment verification sample | `bablsoft/accessflow/.github/actions/deployment-verification-sample@<ref>` | Push a canary step / smoke-test result while post-deployment verification is running (#1331) |
 
 See [`examples/github-workflow.yml`](examples/github-workflow.yml),
 [`examples/github-deployment-workflow.yml`](examples/github-deployment-workflow.yml) and
@@ -111,10 +112,47 @@ verification window plus one sample interval and a minute — with the `30m` def
 verifying for an hour times out every healthy deploy while still `RUNNING`. Nothing rolls back automatically — if your pipeline
 rolls back, report `ROLLED_BACK`, which is accepted after a failed verification.
 
+### Pushing verification samples from the pipeline (#1331)
+
+While a verification window is open, the pipeline can add evidence of its own — "canary step 2 of 4
+healthy", a smoke-test result — next to the checks AccessFlow samples. Each wrapper has an
+optional sample step: the `deployment-verification-sample` action on GitHub, the
+`.accessflow_deployment_verification_sample` hidden job on GitLab, the
+[`azure/accessflow-deployment-verification-sample.yml`](azure/accessflow-deployment-verification-sample.yml)
+step template on Azure, and section 6 of the curl walkthrough.
+
+| GitHub input | GitLab variable | Azure parameter | Meaning |
+|---|---|---|---|
+| `request-id` | `AF_REQUEST_ID` (dotenv) | `requestId` (default `$(accessflowRequestId)`) | The gated deployment request (empty ⇒ step skips) |
+| `step-key` | `AF_STEP_KEY` | `stepKey` | **Required.** Idempotency key, unique per request — one per canary step or test run (≤ 128 chars: letters, digits, `.` `_` `:` `-`) |
+| `passed` | `AF_PASSED` | `passed` | **Required.** `true` / `false` |
+| `check-name` | `AF_CHECK_NAME` | `checkName` | Display label (≤ 64 chars, default `pipeline`) |
+| `observed-value` | `AF_OBSERVED_VALUE` | `observedValue` | Value shown on the timeline (≤ 255 chars) |
+| `detail` | `AF_DETAIL` | `detail` | Free-form detail (≤ 4000 chars) |
+| `retry-timeout` | `AF_RETRY_TIMEOUT` | `retryTimeout` | 429 retry budget, default `2m` |
+
+- **Order matters.** The window opens on the `SUCCEEDED` outcome report, so a sample step runs
+  *after* the outcome step — and before the verdict. A window that is not open yet (`PENDING`) or
+  is already closed fails the step; a request whose environment configures no verification
+  (`SKIPPED`) is skipped with a warning, so one pipeline can serve verified and unverified
+  environments.
+- **Retries are safe.** A re-run step with the same `step-key` and result writes nothing; the same
+  key with the opposite result fails (`DEPLOYMENT_VERIFICATION_SAMPLE_CONFLICT`).
+- **Failed samples count.** They are counted together against the environment's pipeline failure
+  threshold (its own setting, falling back to the checks' failure threshold) and fail the
+  verification the moment they reach it — the step still succeeds and reports
+  `verification-status` `FAILED` (GitHub output; `accessflowVerificationStatus` variable on
+  Azure). A passing sample never ends the window early.
+- **Waiting too.** To push samples *and* wait for the verdict on GitHub, report `SUCCEEDED`
+  without waiting, push the samples, then run the outcome action again with
+  `outcome: SUCCEEDED` and `wait-for-verification: true` — an identical report is a no-op. On
+  GitLab and Azure leave the wait off on the outcome job the sample step follows.
+
 ### GitLab
 
 [`gitlab/accessflow-deployment.gitlab-ci.yml`](gitlab/accessflow-deployment.gitlab-ci.yml)
-exposes `.accessflow_deployment_gate` and `.accessflow_deployment_outcome`. Variables mirror
+exposes `.accessflow_deployment_gate`, `.accessflow_deployment_outcome` and
+`.accessflow_deployment_verification_sample`. Variables mirror
 the action inputs (`ACCESSFLOW_ENDPOINT`, `ACCESSFLOW_API_KEY`, `AF_PIPELINE_ID`, `AF_VERSION`,
 `AF_ENVIRONMENT`, `AF_WAIT_TIMEOUT`, `AF_POLL_INTERVAL`, `AF_RETRY_TIMEOUT` / `AF_WAIT_FOR_VERIFICATION` (default `"false"`) / `AF_VERIFICATION_TIMEOUT` (default `"30m"`) on the outcome job, optional `AF_ARTIFACT_REF` /
 `AF_JUSTIFICATION` / `AF_SCHEDULED_FOR` / `AF_METADATA_FILE` / `AF_BREAK_GLASS` / `AF_DETAIL`,

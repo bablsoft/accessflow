@@ -4,6 +4,7 @@ import com.bablsoft.accessflow.core.api.QueryStatus;
 import com.bablsoft.accessflow.deploygov.api.DeploymentVerificationConfig;
 import com.bablsoft.accessflow.deploygov.api.HttpHealthCheck;
 import com.bablsoft.accessflow.deploygov.api.VerificationCheckKind;
+import com.bablsoft.accessflow.deploygov.api.VerificationSampleSource;
 import com.bablsoft.accessflow.deploygov.api.VerificationStatus;
 import com.bablsoft.accessflow.deploygov.internal.DeploymentRequestStateService;
 import com.bablsoft.accessflow.deploygov.internal.persistence.entity.DeploymentRequestEntity;
@@ -96,6 +97,8 @@ class DefaultDeploymentVerificationServiceTest {
         assertThat(first.getDeploymentRequestId()).isEqualTo(request.getId());
         assertThat(first.getOrganizationId()).isEqualTo(request.getOrganizationId());
         assertThat(first.getCheckKind()).isEqualTo(VerificationCheckKind.HTTP_HEALTH);
+        assertThat(first.getSource()).isEqualTo(VerificationSampleSource.JOB);
+        assertThat(first.getStepKey()).isNull();
         assertThat(first.getSampledAt()).isEqualTo(NOW);
         assertThat(first.isPassed()).isTrue();
         assertThat(first.getObservedValue()).isEqualTo("200");
@@ -141,10 +144,10 @@ class DefaultDeploymentVerificationServiceTest {
     @Test
     void breachesOnTheCheckThatReachesItsThresholdOnly() {
         when(evaluators.evaluate(READY)).thenReturn(failed(READY));
-        when(verificationRepository.countByDeploymentRequestIdAndCheckNameAndPassedFalse(
-                request.getId(), "health")).thenReturn(0L);
-        when(verificationRepository.countByDeploymentRequestIdAndCheckNameAndPassedFalse(
-                request.getId(), "ready")).thenReturn(3L);
+        when(verificationRepository.countByDeploymentRequestIdAndSourceAndCheckNameAndPassedFalse(
+                request.getId(), VerificationSampleSource.JOB, "health")).thenReturn(0L);
+        when(verificationRepository.countByDeploymentRequestIdAndSourceAndCheckNameAndPassedFalse(
+                request.getId(), VerificationSampleSource.JOB, "ready")).thenReturn(3L);
 
         assertThat(service.verifyOne(request.getId())).isEqualTo(VerificationTickResult.BREACHED);
 
@@ -155,8 +158,8 @@ class DefaultDeploymentVerificationServiceTest {
     @Test
     void belowTheThresholdKeepsSampling() {
         when(evaluators.evaluate(HEALTH)).thenReturn(failed(HEALTH));
-        when(verificationRepository.countByDeploymentRequestIdAndCheckNameAndPassedFalse(
-                request.getId(), "health")).thenReturn(2L);
+        when(verificationRepository.countByDeploymentRequestIdAndSourceAndCheckNameAndPassedFalse(
+                request.getId(), VerificationSampleSource.JOB, "health")).thenReturn(2L);
 
         assertThat(service.verifyOne(request.getId())).isEqualTo(VerificationTickResult.SAMPLED);
 
@@ -165,8 +168,8 @@ class DefaultDeploymentVerificationServiceTest {
 
     @Test
     void aBreachLostToARaceIsReportedAsSkipped() {
-        when(verificationRepository.countByDeploymentRequestIdAndCheckNameAndPassedFalse(
-                request.getId(), "health")).thenReturn(3L);
+        when(verificationRepository.countByDeploymentRequestIdAndSourceAndCheckNameAndPassedFalse(
+                request.getId(), VerificationSampleSource.JOB, "health")).thenReturn(3L);
         when(stateService.markVerificationFailed(any(), any(), anyString())).thenReturn(false);
 
         assertThat(service.verifyOne(request.getId())).isEqualTo(VerificationTickResult.SKIPPED);
@@ -193,8 +196,8 @@ class DefaultDeploymentVerificationServiceTest {
     @Test
     void aBreachOnTheLastSampleWinsOverTheWindowEnd() {
         request.setVerificationStartedAt(NOW.minus(Duration.ofMinutes(10)));
-        when(verificationRepository.countByDeploymentRequestIdAndCheckNameAndPassedFalse(
-                request.getId(), "health")).thenReturn(3L);
+        when(verificationRepository.countByDeploymentRequestIdAndSourceAndCheckNameAndPassedFalse(
+                request.getId(), VerificationSampleSource.JOB, "health")).thenReturn(3L);
 
         assertThat(service.verifyOne(request.getId())).isEqualTo(VerificationTickResult.BREACHED);
 

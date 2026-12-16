@@ -1,0 +1,116 @@
+# Azure Pipelines step template: push one pipeline verification sample to AccessFlow (#1331).
+#
+# Reports a verification sample of the pipeline itself — a canary step, a smoke-test result —
+# while the post-deployment verification window of a deployment request is open. Use it AFTER the
+# accessflow-deployment.yml template, whose outcome step reports SUCCEEDED and thereby opens the
+# window; it reads the request id that template publishes as $(accessflowRequestId).
+#
+#   steps:
+#     - template: ci-templates/azure/accessflow-deployment.yml@accessflow
+#       parameters: { ... }             # leave waitForVerification at false — see below
+#     - script: ./canary-step.sh 2
+#       displayName: Canary step 2
+#     - template: ci-templates/azure/accessflow-deployment-verification-sample.yml@accessflow
+#       parameters:
+#         accessflowUrl: "https://accessflow.example.com"
+#         stepKey: "canary-2"
+#         passed: true
+#         observedValue: "step 2 of 4 healthy"
+#
+# stepKey is the idempotency key, unique per deployment request — a re-run step is a no-op.
+# Failed samples count toward the pipeline failure threshold of the environment and fail the
+# verification as soon as they reach it (nothing rolls back); a passing sample never ends the
+# window early. A request whose environment configures no verification (SKIPPED) is skipped
+# without failing the step; a window that is not open yet or is already closed fails it — so do
+# not set waitForVerification on the deployment template, which would hold the job until the
+# window has closed. The request's verification status after the push is published as the
+# accessflowVerificationStatus variable.
+#
+# The API key comes from a secret variable whose name is `apiKeyVariable` (default
+# accessflow-api-key), mapped in via `env:` only — never inlined into the script body.
+
+parameters:
+  - name: accessflowUrl
+    type: string
+  - name: apiKeyVariable
+    type: string
+    default: accessflow-api-key
+  - name: requestId
+    type: string
+    default: "$(accessflowRequestId)"
+  - name: stepKey
+    type: string
+  - name: passed
+    type: boolean
+  - name: checkName
+    type: string
+    default: ""
+  - name: observedValue
+    type: string
+    default: ""
+  - name: detail
+    type: string
+    default: ""
+  - name: retryTimeout
+    type: string
+    default: "2m"
+  - name: condition
+    type: string
+    default: succeeded()
+
+steps:
+  - bash: |
+      set -euo pipefail
+      base="${ACCESSFLOW_ENDPOINT%/}/api/v1"
+      : "${ACCESSFLOW_API_KEY:?apiKeyVariable secret is required}"
+      # When the gate step failed before task.setvariable ran, Azure leaves the macro
+      # UNEXPANDED — so also treat the literal '$(...)' as "no request".
+      case "${AF_REQUEST_ID:-}" in ''|'$('*) echo "no request id — the gate never created a request; no sample to push"; exit 0 ;; esac
+      : "${AF_STEP_KEY:?stepKey is required — one idempotency key per canary step}"
+      case "${AF_PASSED:-}" in True|true) passed=true ;; False|false) passed=false ;; *) echo "##vso[task.logissue type=error]invalid passed '${AF_PASSED:-}' (use true or false)"; exit 1 ;; esac
+      body=$(jq -n --arg k "$AF_STEP_KEY" --argjson p "$passed" --arg c "${AF_CHECK_NAME:-}" --arg o "${AF_OBSERVED_VALUE:-}" --arg d "${AF_DETAIL:-}" \
+        '{step_key: $k, passed: $p} + (if $c == "" then {} else {check_name: $c} end) + (if $o == "" then {} else {observed_value: $o} end) + (if $d == "" then {} else {detail: $d} end)')
+      # A rate-limited push (HTTP 429) is retried honouring Retry-After for up to retryTimeout.
+      secs() { case "$1" in *h) n="${1%h}"; m=3600;; *m) n="${1%m}"; m=60;; *s) n="${1%s}"; m=1;; *) n="$1"; m=1;; esac
+               case "$n" in ""|*[!0-9]*) echo "invalid duration ${1} (use 90, 45s, 30m or 2h)" >&2; exit 1;; esac; echo $(( n * m )); }
+      hf=$(mktemp); trap "rm -f $hf" EXIT; end=$(( $(date +%s) + $(secs "${AF_RETRY_TIMEOUT:-2m}") ))
+      while :; do
+        resp=$(curl -sS -X POST -D "$hf" -w $'\n%{http_code}' -H "Authorization: ApiKey $ACCESSFLOW_API_KEY" -H "X-AccessFlow-CI: true" -H "Content-Type: application/json" -d "$body" "$base/deployment-requests/$AF_REQUEST_ID/verification-samples")
+        code="${resp##*$'\n'}"; payload="${resp%$'\n'*}"
+        if [ "$code" = "429" ] && [ "$(date +%s)" -lt "$end" ]; then
+          d=$(sed -n -E 's/^[Rr]etry-[Aa]fter:[[:space:]]*([0-9]+)[[:space:]]*$/\1/p' "$hf" | tail -n1); d="${d:-5}"
+          rem=$(( end - $(date +%s) )); if [ "$d" -gt "$rem" ]; then d=$(( rem > 0 ? rem : 0 )); fi
+          echo "  rate limited (HTTP 429), retrying in ${d}s..."; sleep "$d"; continue
+        fi
+        break
+      done
+      if [ "$code" = "201" ] || [ "$code" = "200" ]; then
+        vs=$(jq -r '.verification_status // "RUNNING"' <<<"$payload")
+        echo "##vso[task.setvariable variable=accessflowVerificationStatus]$vs"
+        if [ "$code" = "200" ]; then echo "Verification sample $AF_STEP_KEY was already recorded for $AF_REQUEST_ID (verification: $vs)"
+        else echo "Verification sample $AF_STEP_KEY (passed: $passed) recorded for $AF_REQUEST_ID (verification: $vs)"; fi
+        if [ "$vs" = "FAILED" ]; then echo "##vso[task.logissue type=warning]post-deployment verification of $AF_REQUEST_ID is FAILED — nothing was rolled back; report ROLLED_BACK once you have rolled back"; fi
+        exit 0
+      fi
+      if [ "$code" = "409" ] && [ "$(jq -r '.error // empty' <<<"$payload")" = "DEPLOYMENT_VERIFICATION_NOT_RUNNING" ]; then
+        vs=$(jq -r '.verificationStatus // empty' <<<"$payload")
+        # No verification configured on the environment — there is no window to add a sample to.
+        if [ "$vs" = "SKIPPED" ]; then
+          echo "##vso[task.setvariable variable=accessflowVerificationStatus]SKIPPED"
+          echo "request $AF_REQUEST_ID has no post-deployment verification (SKIPPED); sample not recorded"; exit 0
+        fi
+        echo "##vso[task.logissue type=error]no verification window is open for $AF_REQUEST_ID (verification: ${vs:-unknown}) — push samples after the SUCCEEDED outcome and before the verdict"; exit 1
+      fi
+      echo "##vso[task.logissue type=error]verification sample push failed HTTP $code: $payload"; exit 1
+    displayName: "AccessFlow verification sample"
+    condition: ${{ parameters.condition }}
+    env:
+      ACCESSFLOW_ENDPOINT: ${{ parameters.accessflowUrl }}
+      ACCESSFLOW_API_KEY: $(${{ parameters.apiKeyVariable }})
+      AF_REQUEST_ID: ${{ parameters.requestId }}
+      AF_STEP_KEY: ${{ parameters.stepKey }}
+      AF_PASSED: ${{ parameters.passed }}
+      AF_CHECK_NAME: ${{ parameters.checkName }}
+      AF_OBSERVED_VALUE: ${{ parameters.observedValue }}
+      AF_DETAIL: ${{ parameters.detail }}
+      AF_RETRY_TIMEOUT: ${{ parameters.retryTimeout }}
