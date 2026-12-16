@@ -11,6 +11,9 @@ import com.bablsoft.accessflow.apigov.api.ApiExecutionException;
 import com.bablsoft.accessflow.apigov.api.IllegalApiConnectorClassificationTagException;
 import com.bablsoft.accessflow.apigov.api.IllegalApiConnectorMaskingPolicyException;
 import com.bablsoft.accessflow.apigov.api.ApiRequestNotFoundException;
+import com.bablsoft.accessflow.apigov.api.ApiRoutingPolicyConcurrentUpdateException;
+import com.bablsoft.accessflow.apigov.api.ApiRoutingPolicyNotFoundException;
+import com.bablsoft.accessflow.apigov.api.IllegalApiRoutingPolicyException;
 import com.bablsoft.accessflow.apigov.api.ApiRequestPermissionException;
 import com.bablsoft.accessflow.apigov.api.ApiRequestValidationException;
 import com.bablsoft.accessflow.apigov.api.ApiReplayOperationUnavailableException;
@@ -240,6 +243,24 @@ class ApiGovExceptionHandler {
     ProblemDetail handleIllegalMaskingPolicy(IllegalApiConnectorMaskingPolicyException ex) {
         // Message resolved at the throw site via MessageSource — see DefaultApiConnectorMaskingAdminService.
         return problem(HttpStatus.UNPROCESSABLE_CONTENT, ex.getMessage(), "ILLEGAL_API_MASKING_POLICY");
+    }
+
+    @ExceptionHandler(ApiRoutingPolicyNotFoundException.class)
+    ProblemDetail handleRoutingPolicyNotFound(ApiRoutingPolicyNotFoundException ex) {
+        return problem(HttpStatus.NOT_FOUND, msg("error.api_routing_policy_not_found"),
+                "API_ROUTING_POLICY_NOT_FOUND");
+    }
+
+    @ExceptionHandler(IllegalApiRoutingPolicyException.class)
+    ProblemDetail handleIllegalRoutingPolicy(IllegalApiRoutingPolicyException ex) {
+        // Message resolved at the throw site via MessageSource — see DefaultApiRoutingPolicyService.
+        return problem(HttpStatus.UNPROCESSABLE_CONTENT, ex.getMessage(), "ILLEGAL_API_ROUTING_POLICY");
+    }
+
+    @ExceptionHandler(ApiRoutingPolicyConcurrentUpdateException.class)
+    ProblemDetail handleRoutingPolicyConcurrentUpdate(ApiRoutingPolicyConcurrentUpdateException ex) {
+        return problem(HttpStatus.CONFLICT, msg("error.api_routing_policy_concurrent_update"),
+                "API_ROUTING_POLICY_CONCURRENT_UPDATE");
     }
 
     @ExceptionHandler(ApiConnectorClassificationTagNotFoundException.class)

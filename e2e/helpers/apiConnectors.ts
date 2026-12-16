@@ -287,3 +287,74 @@ export async function waitForApiConnectorProbed(
   }
   throw new Error(`API connector ${connectorId} was never probed (last=${last?.status})`);
 }
+
+export interface ApiRoutingPolicySummary {
+  id: string;
+  connector_id?: string;
+  name: string;
+  action: string;
+  version: number;
+}
+
+/** Lists the routing policies evaluated for a connector — its own plus the org-wide ones (#1330). */
+export async function listApiRoutingPoliciesViaApi(
+  request: APIRequestContext,
+  token: string,
+  connectorId: string,
+): Promise<ApiRoutingPolicySummary[]> {
+  const res = await request.get(
+    `${apiBase()}/api/v1/admin/api-routing-policies?connector_id=${connectorId}`,
+    { headers: { Authorization: `Bearer ${token}` } },
+  );
+  if (!res.ok()) {
+    throw new Error(`List API routing policies failed: ${res.status()} ${await res.text()}`);
+  }
+  return (await res.json()) as ApiRoutingPolicySummary[];
+}
+
+/**
+ * Creates a connector-scoped API routing policy (#1330). Always scoped: an org-wide policy would
+ * route every other spec's API calls while it exists.
+ */
+export async function createApiRoutingPolicyViaApi(
+  request: APIRequestContext,
+  token: string,
+  options: {
+    connectorId: string;
+    name: string;
+    action: 'AUTO_APPROVE' | 'AUTO_REJECT' | 'REQUIRE_APPROVALS' | 'ESCALATE';
+    requiredApprovals?: number;
+    priority?: number;
+    conditions?: Record<string, unknown>;
+  },
+): Promise<ApiRoutingPolicySummary> {
+  const res = await request.post(`${apiBase()}/api/v1/admin/api-routing-policies`, {
+    headers: { Authorization: `Bearer ${token}` },
+    data: {
+      connector_id: options.connectorId,
+      name: options.name,
+      action: options.action,
+      required_approvals: options.requiredApprovals ?? null,
+      priority: options.priority ?? 100,
+      enabled: true,
+      conditions: options.conditions ?? {},
+    },
+  });
+  if (!res.ok()) {
+    throw new Error(`Create API routing policy failed: ${res.status()} ${await res.text()}`);
+  }
+  return (await res.json()) as ApiRoutingPolicySummary;
+}
+
+export async function deleteApiRoutingPolicyViaApi(
+  request: APIRequestContext,
+  token: string,
+  policyId: string,
+): Promise<void> {
+  const res = await request.delete(`${apiBase()}/api/v1/admin/api-routing-policies/${policyId}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok() && res.status() !== 404) {
+    throw new Error(`Delete API routing policy failed: ${res.status()} ${await res.text()}`);
+  }
+}

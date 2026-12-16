@@ -1199,6 +1199,17 @@ an access boundary.
   metadata (`appliedMaskingPolicyIds`). Policy/tag mutations emit
   `API_CONNECTOR_MASKING_POLICY_CREATED/UPDATED/DELETED` and
   `API_CONNECTOR_CLASSIFICATION_TAG_ADDED/REMOVED` audit actions.
+- **Routing policies (#1330).** `/admin/api-routing-policies` is gated by `API_CONNECTOR_MANAGE`,
+  not `ROUTING_POLICY_MANAGE` and not a new permission. The policies are part of a connector's
+  configuration, edited on its settings page, and the decision trace that checks them is already
+  under that permission; a second permission would let someone author a rule they cannot simulate.
+  The consequence to keep in mind: an `AUTO_APPROVE` policy removes human review of outbound calls,
+  so `API_CONNECTOR_MANAGE` is a review-bypassing permission and should be held as narrowly as
+  `ROUTING_POLICY_MANAGE` is for queries (both are ADMIN-only by default). One limit bounds it:
+  routing is skipped when AI analysis failed, so a policy never auto-approves a call that could
+  not be scored. Writes are validated strictly (typed conditions, unknown fields
+  refused, a foreign connector answered `404`) and audited as
+  `API_ROUTING_POLICY_CREATED/UPDATED/DELETED` on resource `api_routing_policy`.
 - **Classification.** `api_connector_classification_tag` tags a field with
   PII/PCI/PHI/GDPR/FINANCIAL/SENSITIVE; tagging auto-derives a masking policy and raises the apigov
   AI analyzer's risk for calls to the operation (fail-safe, never lowers the LLM verdict).
@@ -1658,7 +1669,7 @@ posture as the query proxy:
   refuses the AI call (fails closed). Break-glass (`EMERGENCY_ACCESS`) bypasses the limiter entirely, though its
   calls still count toward usage and the budget. The monthly budget is an accounting control that
   **never blocks a call**: reaching it sends one admin notification a month and sets a routing fact,
-  and only an `AUTO_REJECT` routing policy an admin seeds on `budgetExhausted` turns it into a
+  and only an `AUTO_REJECT` routing policy an admin creates on `budgetExhausted` turns it into a
   rejection — of new submissions only. Do not read either as a guarantee that an upstream is never
   called more often, or more expensively, than configured. Usage reporting
   (`GET /api-connectors/{id}/usage`) shows a non-admin only their own daily rows (the month-to-date

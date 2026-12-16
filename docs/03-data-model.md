@@ -3065,6 +3065,11 @@ Attribute-based routing for API calls (enum `api_routing_action`:
 `budgetExhausted` (boolean; `true` matches at ≥ 100 % of `monthly_budget_micros`, `false` matches
 under it or when the connector has no budget or price) and `minBudgetUsedPercent` (integer; matches
 only a budgeted, priced connector at or past it); lowest `priority` wins; `connector_id` null = all.
+`priority` is **not** unique: equal priorities are evaluated by `created_at`, then `id`. V217 (#1330)
+adds `updated_at TIMESTAMPTZ NOT NULL` and `version BIGINT NOT NULL DEFAULT 0` (JPA `@Version`, the
+optimistic lock behind the admin API's `409 API_ROUTING_POLICY_CONCURRENT_UPDATE`). No FK ties a row
+to its connector; `DefaultApiConnectorAdminService.delete` removes a connector's scoped policies.
+Rows are written through `/admin/api-routing-policies`, which stores exactly these six keys.
 
 **Extensions (V101).** `ai_analyses.query_request_id` becomes nullable and `api_request_id` is added
 (CHECK exactly-one), keeping AI token-budget accounting unified. `break_glass_events` gains

@@ -83,6 +83,22 @@ vi.mock('@/components/apigov/ApiConnectorLimitsTab', () => ({
     <span>limits tab for {connectorId}</span>
   ),
 }));
+vi.mock('@/components/apigov/ApiConnectorRoutingPoliciesTab', () => ({
+  ApiConnectorRoutingPoliciesTab: ({
+    connectorId,
+    onOpenSimulate,
+  }: {
+    connectorId: string;
+    onOpenSimulate: () => void;
+  }) => (
+    <div>
+      routing tab for {connectorId}
+      <button type="button" onClick={onOpenSimulate}>
+        open simulate
+      </button>
+    </div>
+  ),
+}));
 vi.mock('@/components/apigov/ApiConnectorSimulateTab', () => ({
   ApiConnectorSimulateTab: ({ connectorId }: { connectorId: string }) => (
     <div>simulate tab for {connectorId}</div>
@@ -488,12 +504,35 @@ describe('ApiConnectorSettingsPage — Simulate tab (#1066)', () => {
     listApiSchemas.mockResolvedValue([]);
   });
 
-  it('adds a Simulate tab after Classification that renders the trace for this connector', async () => {
+  it('adds a Routing policies tab after Classification that can jump to Simulate (#1330)', async () => {
     render(wrap(<ApiConnectorSettingsPage />));
 
     const tabs = await screen.findAllByRole('tab');
     const names = tabs.map((tab) => tab.textContent);
-    expect(names.indexOf('Simulate')).toBe(names.indexOf('Classification') + 1);
+    expect(names.indexOf('Routing policies')).toBe(names.indexOf('Classification') + 1);
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Routing policies' }));
+    await waitFor(() =>
+      expect(screen.getByRole('tab', { name: 'Routing policies' })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      ),
+    );
+    const panel = screen.getByRole('tabpanel');
+    expect(within(panel).getByText(/routing tab for conn-1/)).toBeInTheDocument();
+
+    fireEvent.click(within(panel).getByRole('button', { name: 'open simulate' }));
+    await waitFor(() =>
+      expect(screen.getByRole('tab', { name: 'Simulate' })).toHaveAttribute('aria-selected', 'true'),
+    );
+  });
+
+  it('adds a Simulate tab after Routing policies that renders the trace for this connector', async () => {
+    render(wrap(<ApiConnectorSettingsPage />));
+
+    const tabs = await screen.findAllByRole('tab');
+    const names = tabs.map((tab) => tab.textContent);
+    expect(names.indexOf('Simulate')).toBe(names.indexOf('Routing policies') + 1);
 
     fireEvent.click(screen.getByRole('tab', { name: 'Simulate' }));
     await waitFor(() =>

@@ -6,6 +6,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { DataTable, Page, PageBody, StatusTag, UnsavedChangesGuard, useDirtyState } from '@/components/layout';
 import { ApiConnectorSimulateTab } from '@/components/apigov/ApiConnectorSimulateTab';
+import { ApiConnectorRoutingPoliciesTab } from '@/components/apigov/ApiConnectorRoutingPoliciesTab';
+import { HTTP_VERBS } from '@/utils/httpVerbs';
 import { ApiConnectorLimitsTab } from '@/components/apigov/ApiConnectorLimitsTab';
 import { ApiConnectorDriftTab } from '@/components/apigov/ApiConnectorDriftTab';
 import { ApiConnectorHealthBadge } from '@/components/apigov/ApiConnectorHealthBadge';
@@ -70,6 +72,7 @@ const TAB_KEYS = [
   'variables',
   'masking',
   'classification',
+  'routing',
   'simulate',
   'limits',
 ] as const;
@@ -132,6 +135,13 @@ export default function ApiConnectorSettingsPage() {
             { key: 'variables', label: t('apiGov.settings.tabVariables'), children: <ApiConnectorVariablesTab connectorId={id} /> },
             { key: 'masking', label: t('apiGov.settings.tabMasking'), children: <ApiConnectorMaskingTab connectorId={id} /> },
             { key: 'classification', label: t('apiGov.settings.tabClassification'), children: <ApiConnectorClassificationTab connectorId={id} /> },
+            {
+              key: 'routing',
+              label: t('apiGov.settings.tabRouting'),
+              children: (
+                <ApiConnectorRoutingPoliciesTab connectorId={id} onOpenSimulate={() => selectTab('simulate')} />
+              ),
+            },
             { key: 'simulate', label: t('apiGov.settings.tabSimulate'), children: <ApiConnectorSimulateTab connectorId={id} /> },
             { key: 'limits', label: t('apiGov.settings.tabLimits'), children: <ApiConnectorLimitsTab connectorId={id} /> },
           ]}
@@ -360,7 +370,6 @@ function ConfigTab({ connectorId }: { connectorId: string }) {
   );
 }
 
-const HTTP_VERBS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'];
 const MAX_FILTER_LIST = 100;
 const MAX_FILTER_PATTERN = 200;
 // Mirrors the backend's 5 MiB document bound so an oversized file fails before the round-trip.

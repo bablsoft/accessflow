@@ -604,7 +604,18 @@
             <li id="guide-api-budget"><strong>Tracking what an API costs</strong> — the same tab sets a
               cost per call and a monthly budget, both in plain units with no currency, and charts calls,
               failed calls and throttled calls per day against this month's spend. The budget never
-              stops calls: reaching it alerts admins.</li>
+              stops calls by itself: reaching it alerts admins. To make it a hard stop, add a routing
+              policy that rejects calls once the budget is used up.</li>
+            <li id="guide-api-routing"><strong>Deciding which calls need review</strong> — the
+              connector's <em>Routing policies</em> tab holds ordered rules that approve a call,
+              reject it, or send it to review with a set number of approvals. A rule can look at
+              whether the call reads or writes, its HTTP verb, the operation, the AI risk level and
+              how much of the monthly budget is used. Rules are checked in priority order and the
+              first one that matches decides; a call no rule matches follows the connector's own
+              review settings. A rule applies to one connector or, with <em>Scope</em> switched off,
+              to every connector in the organization. A rule that approves calls removes human review
+              for them, so check it on the <em>Simulate</em> tab before relying on it. Rules are
+              never applied to a call the AI could not analyze; that call always goes to review.</li>
             <li><strong>Chaining a call to a query</strong> — grouped requests bundle ordered members
               into one approval. Note there is no distributed rollback: if a later member fails, the
               earlier ones have already happened.</li>

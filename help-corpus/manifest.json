@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
-  "corpusVersion": "175dd8b560c1",
-  "generatedAt": "2026-12-16T10:21:01.405Z",
-  "sourceCommit": "467de936ecb8f6c752bd3ba514a203bab36b08b2",
-  "chunkCount": 636,
-  "sha256": "175dd8b560c1ce8bf8b435317a1bfab8e0fa50a036a85ce1262afa80a944d1d9",
-  "quickReferenceSha256": "5540f28bbfb18b22c646d4f947788e4f14e190885a7f1a149d6790e52ef37368",
+  "corpusVersion": "d21870ea50c9",
+  "generatedAt": "2026-12-16T11:29:26.865Z",
+  "sourceCommit": "d8d28eba665ca93ddd09f849a362d6e4d9bce23d",
+  "chunkCount": 638,
+  "sha256": "d21870ea50c9f53a444948119bb8c9b82ce4e31438f36695f1ed8d88717b9216",
+  "quickReferenceSha256": "1ece145261722e65af7c009757afee37edfe9c9856232936f6c342d61aacc94f",
   "sources": [
     {
       "path": "website/ai-agents/index.html",
@@ -196,8 +196,8 @@
       "title": "Connectors",
       "url": "https://accessflow.io/docs/configuration/connectors/",
       "section": "Reference",
-      "chunks": 15,
-      "sha256": "38909879ed329dfa648d4924888bf155b7df15cf1a7c73ccb77a0beca66f9ee0"
+      "chunks": 16,
+      "sha256": "c0a0d84cc308f86876c6d9130ae0afd6e430e2ca999c52e091087af627db89e7"
     },
     {
       "path": "website/docs/configuration/datasources/index.html",
@@ -244,8 +244,8 @@
       "title": "Govern an outbound API call",
       "url": "https://accessflow.io/docs/guides/api-governance/",
       "section": "Guides",
-      "chunks": 11,
-      "sha256": "78415045a4beec5a5cfb4e4747052013e202a323db26845b9eaf1206ec24ed4e"
+      "chunks": 12,
+      "sha256": "24ea6fc5e32aa7f489e4f49936b2657e9bc554d20f041db9ad9af1955efd0415"
     },
     {
       "path": "website/docs/guides/datasource/index.html",
@@ -429,7 +429,7 @@
       "url": "https://accessflow.io/docs/",
       "section": "Navigation",
       "chunks": 9,
-      "sha256": "75e50b4156a28b5b2386f60455e00635a39588ad4db55e1aa58a4107be62c653"
+      "sha256": "17d9c422ae5a25aae926fe9e40251624c15b05003545817633fbf97fe59da102"
     }
   ]
 }

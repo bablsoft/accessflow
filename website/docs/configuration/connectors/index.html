@@ -465,6 +465,26 @@
             The budget never blocks a call by itself: when this month's spend first reaches it, org
             admins get one notification for the month.
           </p>
+          <p id="cfg-api-routing-policies">
+            <strong>Route calls with policies.</strong> The <em>Routing policies</em> tab lists the
+            rules that decide what happens to a submitted call before anyone reviews it. Each rule
+            has an action — <em>Auto-approve</em>, <em>Auto-reject</em>, <em>Require approvals</em>
+            (a fixed number of approvals) or <em>Escalate</em> (extra approvals on top of the review
+            plan's) — and up to six conditions: call type (read or write), HTTP verbs, operations,
+            minimum AI risk, whether the monthly budget is used up, and a minimum percentage of the
+            budget used. A rule with no conditions matches every call. Rules run in <em>priority</em>
+            order, lowest number first, and the first enabled rule that matches decides; rules with
+            the same priority run oldest first. <em>Scope</em> chooses between this connector and
+            every connector in the organization; organization-wide rules appear on each connector's
+            tab tagged <em>Global</em>. To turn the monthly budget into a hard stop, add a rule with
+            <em>Monthly budget: Used up</em> and the action <em>Auto-reject</em>. It rejects new
+            submissions only: calls approved earlier and break-glass calls still run. An
+            <em>Auto-approve</em> rule removes human review for the calls it matches, so try it on
+            the <em>Simulate</em> tab first. Rules are skipped for a call the AI could not analyze,
+            which always goes to review. Managing rules needs the same permission as managing
+            connectors, and every change is recorded in the audit log. The same rules are available
+            through <code>/api/v1/admin/api-routing-policies</code>.
+          </p>
           <p>
             <strong>Read the usage panel.</strong> The same tab charts calls, failed calls and
             throttled calls per day — for this month or the last 7, 30 or 90 days — and shows this
