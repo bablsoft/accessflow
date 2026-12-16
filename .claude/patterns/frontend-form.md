@@ -54,7 +54,7 @@ Note the field names differ by convention — Java `camelCase`, wire/form `snake
       truth; the client rule only spares the user a round-trip.
 - [ ] Before touching a constraint, grep the DTO name to find the form that posts to it.
 - [ ] Visible label via `Form.Item label={t(...)}`. A placeholder is **not** a label.
-- [ ] Backend `message` is a `{key}` in `messages.properties` + all six locales
+- [ ] Backend `message` is a `{key}` in `messages.properties` + all seven locales
       ([backend-i18n.md](backend-i18n.md)).
 - [ ] Field-level server errors surfaced when the `ProblemDetail` carries `error.path`.
 - [ ] Submit handler typed (`(values: UpdateReviewPlanRequest) => Promise<void>`), never `any`.

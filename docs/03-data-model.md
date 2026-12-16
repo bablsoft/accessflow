@@ -56,7 +56,7 @@ an identity provider over SCIM 2.0 (#621).
 | `platform_admin` | BOOLEAN NOT NULL DEFAULT false (AF-456) — orthogonal super-admin flag (**not** a fifth role). A platform admin keeps their home-org `role` and is additionally granted the Spring Security authority `PLATFORM_ADMIN`, which unlocks the cross-org `/api/v1/platform/organizations` management plane. The JWT carries a `platform_admin` claim and the login / `GET /me` user object includes a `platform_admin` boolean. The bootstrap admin and the first-run setup-wizard admin are provisioned as platform admins (a pre-existing bootstrap admin is promoted on an upgrade re-run). Added by `V87__org_isolation_quotas_platform_admin.sql`. |
 | `is_active` | BOOLEAN DEFAULT true |
 | `last_login_at` | TIMESTAMPTZ |
-| `preferred_language` | VARCHAR(20) — BCP-47 code (`en`, `es`, `de`, `fr`, `zh-CN`, `ru`, `hy`); nullable, falls back to the org default |
+| `preferred_language` | VARCHAR(20) — BCP-47 code (`en`, `es`, `de`, `fr`, `zh-CN`, `ru`, `hy`, `ko`); nullable, falls back to the org default |
 | `totp_secret_encrypted` | VARCHAR(512) — AES-256-GCM ciphertext of the TOTP shared secret. Set during enrolment, cleared on disable. Null when 2FA is not enabled. |
 | `totp_enabled` | BOOLEAN NOT NULL DEFAULT false — flipped to true only after the user confirms enrolment with a valid code |
 | `totp_backup_codes_encrypted` | TEXT — AES-256-GCM ciphertext of a JSON array of bcrypt hashes (one per single-use recovery code). Codes are removed from the array as they're consumed. Null when 2FA is not enabled. |
@@ -2267,7 +2267,7 @@ Org-singleton localization settings: which UI languages users in the organizatio
 |--------|-------------|
 | `id` | UUID PK |
 | `organization_id` | FK → `organizations` UNIQUE |
-| `available_languages` | TEXT[] NOT NULL — non-empty array of BCP-47 codes (subset of `en`, `es`, `de`, `fr`, `zh-CN`, `ru`, `hy`) |
+| `available_languages` | TEXT[] NOT NULL — non-empty array of BCP-47 codes (subset of `en`, `es`, `de`, `fr`, `zh-CN`, `ru`, `hy`, `ko`) |
 | `default_language` | VARCHAR(20) NOT NULL — must be a member of `available_languages` (CHECK constraint) |
 | `ai_review_language` | VARCHAR(20) NOT NULL — any supported BCP-47 code; independent of the user-facing allow-list |
 | `version` | BIGINT — optimistic locking |

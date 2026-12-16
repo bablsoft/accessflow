@@ -6,7 +6,7 @@ description: Add a new AccessFlow engine plugin under engines/<id>/ — scaffold
 # add-engine
 
 Adding an engine is ~12 areas of wiring, most of it outside `engines/`. The plugin itself is the
-easy half; the half that gets forgotten is `DbType` → migration → credential gates → i18n ×7 →
+easy half; the half that gets forgotten is `DbType` → migration → credential gates → i18n ×8 →
 frontend → docs → website → CI matrix.
 
 **Read first, in order:** [`docs/15-engine-sdk.md`](../../../docs/15-engine-sdk.md) (authoritative —
@@ -113,13 +113,13 @@ CI verifies the SHA against the locally built jar. Say so rather than trying to 
 
 ### 8. i18n
 
-`error.<id>.*` keys in `messages.properties` **and all six** locale files.
+`error.<id>.*` keys in `messages.properties` **and all seven** locale files.
 
 ### 9. Frontend registration
 
 `DbType` union in `types/api.ts`; an entry in `utils/engineModes.ts` (syntaxes, highlight
 language, `canFormat`, `supportsTextToSql`, `defaultResultView`) and in `DB_TYPE_COLOR`;
-`enums.db_type.<VALUE>` in `en.json` + the six other locales;
+`enums.db_type.<VALUE>` in `en.json` + the seven other locales;
 `components/datasources/DatasourceIcon.tsx` + `public/db-icons/<id>.svg`.
 
 ### 10. Docs and website
@@ -145,7 +145,7 @@ Before opening the PR, dispatch — **in a single message so they run concurrent
 - **`af-java-reviewer`** — the plugin and backend wiring against `engine-plugin.md` and the
   backend pattern checklists.
 - **`af-reviewer`** — `DbType` fan-out completeness (migration, `.sql.conf`, **both** credential
-  gates, i18n ×7, frontend union / `engineModes` / icon) plus the connector pin and docs/website
+  gates, i18n ×8, frontend union / `engineModes` / icon) plus the connector pin and docs/website
   drift.
 - **`af-content-reviewer`** — the docs and website copy the engine adds: the new engine's row in
   the supported-database lists, its connection-field wording, and the quick-start it appears in,

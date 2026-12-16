@@ -421,7 +421,7 @@ review** sits in the **Identity & access** nav group, next to **Routing policies
 
 No `NotificationEventType` was added — deliberately. A blocking finding is visible on the query
 detail and in the reviewer queue, which is enough, and a new event type touches eight exhaustive
-switches, a Thymeleaf template and fourteen message files.
+switches, a Thymeleaf template and sixteen message files.
 
 ---
 
