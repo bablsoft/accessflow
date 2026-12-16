@@ -54,7 +54,7 @@ class ApiSchemaRefreshJobTest {
         var due = candidate(60, NOW.minus(Duration.ofMinutes(60)));
         var notDue = candidate(60, NOW.minus(Duration.ofMinutes(59)));
         when(schemaRepository.findRefreshCandidates()).thenReturn(List.of(neverRefreshed, due, notDue));
-        refreshOf(neverRefreshed, new ApiSchemaRefreshResult(UUID.randomUUID(), 2, false));
+        refreshOf(neverRefreshed, new ApiSchemaRefreshResult(UUID.randomUUID(), 2, false, false));
         refreshOf(due, ApiSchemaRefreshResult.unchangedResult());
 
         job.run();

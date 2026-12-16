@@ -44,7 +44,7 @@ class ApiSchemaCatalogCodec {
     ApiSchemaView toView(ApiSchemaEntity e) {
         return new ApiSchemaView(e.getId(), e.getConnectorId(), e.getSchemaType(), e.getSourceUrl(),
                 e.getOperationCount(), totalOperationCount(e), readFilter(e), e.getDetectedAuthMethod(),
-                e.getRefreshIntervalMinutes(), e.getCurrentRevisionId(), e.getLastRefreshAt(),
+                e.getRefreshIntervalMinutes(), e.isAutoAcceptAdditions(), e.getCurrentRevisionId(), e.getLastRefreshAt(),
                 e.getLastRefreshError(), e.getCreatedAt());
     }
 

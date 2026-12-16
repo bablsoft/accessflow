@@ -67,8 +67,16 @@ class ApiNotificationListenerTest {
     void schemaDriftNotifiesDriftEventWithFindingCount() {
         var connectorId = UUID.randomUUID();
         listener.onSchemaDriftDetected(new ApiSchemaDriftDetectedEvent(UUID.randomUUID(), connectorId,
-                UUID.randomUUID(), UUID.randomUUID(), 3));
-        verify(dispatcher).dispatchApiConnector(NotificationEventType.API_CONNECTOR_DRIFT, connectorId, "3");
+                UUID.randomUUID(), UUID.randomUUID(), 3, false));
+        verify(dispatcher).dispatchApiConnector(NotificationEventType.API_CONNECTOR_DRIFT, connectorId, "3", null);
+    }
+
+    @Test
+    void anAutoAcceptedDriftCarriesTheFlag() {
+        var connectorId = UUID.randomUUID();
+        listener.onSchemaDriftDetected(new ApiSchemaDriftDetectedEvent(UUID.randomUUID(), connectorId,
+                UUID.randomUUID(), UUID.randomUUID(), 2, true));
+        verify(dispatcher).dispatchApiConnector(NotificationEventType.API_CONNECTOR_DRIFT, connectorId, "2", true);
     }
 
     @Test

@@ -25,6 +25,10 @@ final class ApiConnectorText {
         if (detail != null && !detail.isBlank()) {
             fields.add(Map.entry(detailLabel(ctx.eventType()), detail));
         }
+        if (Boolean.TRUE.equals(ctx.apiSchemaAutoAccepted())) {
+            // #1329: the drift was only added read operations, already accepted as the governed catalog.
+            fields.add(Map.entry("Auto-accepted", "Yes, the added read operations are already callable"));
+        }
         return fields;
     }
 

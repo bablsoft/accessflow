@@ -69,7 +69,7 @@ class ApiSchemaControllerTest {
 
     private ApiSchemaView schemaView() {
         return new ApiSchemaView(UUID.randomUUID(), connectorId, ApiSchemaType.OPENAPI, null, 3, 5,
-                OperationFilter.EMPTY, null, 60, revisionId, Instant.now(), "fetch failed", Instant.now());
+                OperationFilter.EMPTY, null, 60, true, revisionId, Instant.now(), "fetch failed", Instant.now());
     }
 
     @Test
@@ -172,28 +172,43 @@ class ApiSchemaControllerTest {
     void refreshMapsTheResultWithoutAuditing() {
         var schemaId = UUID.randomUUID();
         when(revisionService.refresh(connectorId, orgId, schemaId))
-                .thenReturn(new ApiSchemaRefreshResult(revisionId, 2, false));
+                .thenReturn(new ApiSchemaRefreshResult(revisionId, 2, false, true));
 
         var response = controller.refresh(connectorId, schemaId, auth(UserRoleType.ADMIN));
 
         assertThat(response.revisionId()).isEqualTo(revisionId);
         assertThat(response.findingCount()).isEqualTo(2);
         assertThat(response.unchanged()).isFalse();
+        assertThat(response.autoAccepted()).isTrue();
         verifyNoInteractions(auditLogService);
     }
 
     @Test
     void updateRefreshPolicyAuditsAndReturnsTheSchema() {
         var schemaId = UUID.randomUUID();
-        when(revisionService.updateRefreshPolicy(connectorId, orgId, schemaId, 60)).thenReturn(schemaView());
+        when(revisionService.updateRefreshPolicy(connectorId, orgId, schemaId, 60, true)).thenReturn(schemaView());
 
         var response = controller.updateRefreshPolicy(connectorId, schemaId,
-                new UpdateApiSchemaRefreshPolicyRequest(60), auth(UserRoleType.ADMIN), auditContext);
+                new UpdateApiSchemaRefreshPolicyRequest(60, true), auth(UserRoleType.ADMIN), auditContext);
 
         assertThat(response.refreshIntervalMinutes()).isEqualTo(60);
+        assertThat(response.autoAcceptAdditions()).isTrue();
         verify(auditLogService).record(org.mockito.ArgumentMatchers.argThat(e -> e != null
                 && e.action() == AuditAction.API_SCHEMA_UPLOADED
-                && "refresh_policy_updated".equals(e.metadata().get("action"))));
+                && "refresh_policy_updated".equals(e.metadata().get("action"))
+                && Boolean.TRUE.equals(e.metadata().get("auto_accept_additions"))));
+    }
+
+    @Test
+    void anOmittedAutoAcceptToggleMeansOff() {
+        // The PUT is total: a client that does not know the toggle turns it off, never on.
+        var schemaId = UUID.randomUUID();
+        when(revisionService.updateRefreshPolicy(connectorId, orgId, schemaId, 60, false)).thenReturn(schemaView());
+
+        controller.updateRefreshPolicy(connectorId, schemaId,
+                new UpdateApiSchemaRefreshPolicyRequest(60, null), auth(UserRoleType.ADMIN), auditContext);
+
+        verify(revisionService).updateRefreshPolicy(connectorId, orgId, schemaId, 60, false);
     }
 
     @Test
@@ -272,7 +287,7 @@ class ApiSchemaControllerTest {
 
     private ApiSchemaRevisionView revisionView() {
         return new ApiSchemaRevisionView(revisionId, UUID.randomUUID(), "a".repeat(64), 4, Instant.now(),
-                Instant.now(), null, null);
+                Instant.now(), null, null, false);
     }
 
     private static AuditEntry auditEntry(AuditAction action) {

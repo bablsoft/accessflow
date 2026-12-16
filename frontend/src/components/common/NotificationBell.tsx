@@ -340,6 +340,10 @@ function renderMessage(
     case 'API_CONNECTOR_OAUTH2_TOKEN_FAILED':
       return t('notifications.events.API_CONNECTOR_OAUTH2_TOKEN_FAILED', { connector: datasource });
     case 'API_CONNECTOR_DRIFT':
+      // #1329: the added read operations are already in the catalog — nothing to review.
+      if (payload.auto_accepted === true) {
+        return t('notifications.events.API_CONNECTOR_DRIFT_AUTO_ACCEPTED', { connector: datasource });
+      }
       return t('notifications.events.API_CONNECTOR_DRIFT', {
         count: Number(payload.detail ?? 0) || 0,
         connector: datasource,

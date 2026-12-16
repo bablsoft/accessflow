@@ -255,7 +255,7 @@ class DefaultApiSchemaServiceTest {
         schema.setParsedOperations("["
                 + "{\"operationId\":\"ping\",\"verb\":\"GET\",\"path\":\"/ping\",\"write\":false},"
                 + "{\"operationId\":\"internalSync\",\"verb\":\"POST\",\"path\":\"/internal/sync\",\"write\":true}]");
-        when(schemaRepository.findByIdAndConnectorId(schemaId, connectorId)).thenReturn(Optional.of(schema));
+        when(schemaRepository.findByIdAndConnectorIdForUpdate(schemaId, connectorId)).thenReturn(Optional.of(schema));
         when(schemaRepository.save(any())).thenAnswer(i -> i.getArgument(0));
         var filter = new OperationFilter(null, List.of("/internal/**"), null, null, null, null, null, null, false);
 
@@ -310,7 +310,7 @@ class DefaultApiSchemaServiceTest {
     void updateFilterRejectsUnknownSchema() {
         connectorExists();
         var schemaId = UUID.randomUUID();
-        when(schemaRepository.findByIdAndConnectorId(schemaId, connectorId)).thenReturn(Optional.empty());
+        when(schemaRepository.findByIdAndConnectorIdForUpdate(schemaId, connectorId)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.updateFilter(connectorId, orgId, schemaId, OperationFilter.EMPTY))
                 .isInstanceOf(ApiSchemaNotFoundException.class);

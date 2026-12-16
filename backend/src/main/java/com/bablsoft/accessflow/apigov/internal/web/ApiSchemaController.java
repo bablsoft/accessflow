@@ -149,7 +149,7 @@ class ApiSchemaController {
 
     @PutMapping("/schemas/{schemaId}/refresh-policy")
     @PreAuthorize("hasAuthority('PERM_API_CONNECTOR_MANAGE')")
-    @Operation(summary = "Set or clear a schema's scheduled refresh interval")
+    @Operation(summary = "Set or clear a schema's scheduled refresh interval and its auto-accept of additions")
     @ApiResponse(responseCode = "200", description = "Refresh policy updated")
     @ApiResponse(responseCode = "400", description = "Invalid refresh interval")
     @ApiResponse(responseCode = "404", description = "Connector or schema not found")
@@ -159,7 +159,7 @@ class ApiSchemaController {
                                           Authentication authentication, RequestAuditContext auditContext) {
         var caller = claims(authentication);
         var view = revisionService.updateRefreshPolicy(connectorId, caller.organizationId(), schemaId,
-                body.refreshIntervalMinutes());
+                body.refreshIntervalMinutes(), body.autoAcceptAdditionsOrDefault());
         auditFilterChange(connectorId, caller, view, "refresh_policy_updated", auditContext);
         return ApiSchemaResponse.from(view);
     }
@@ -243,6 +243,7 @@ class ApiSchemaController {
         if (view.refreshIntervalMinutes() != null) {
             metadata.put("refresh_interval_minutes", view.refreshIntervalMinutes());
         }
+        metadata.put("auto_accept_additions", view.autoAcceptAdditions());
         var filter = OperationFilterResponse.from(view.operationFilter());
         if (filter != null) {
             metadata.put("filter", filter);

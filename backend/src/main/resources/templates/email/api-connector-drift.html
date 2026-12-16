@@ -12,7 +12,10 @@
 </head>
 <body>
     <h2 th:text="#{notification.email.api_connector_drift.heading}">An API connector's schema changed</h2>
-    <p class="alert-banner" th:text="#{notification.email.api_connector_drift.body}">
+    <p class="alert-banner" th:if="${apiSchemaAutoAccepted}" th:text="#{notification.email.api_connector_drift.auto_accepted_body}">
+        The refresh found only added read operations, and this schema auto-accepts those. They are already part of the governed catalog: every grant with no operation list can call them now.
+    </p>
+    <p class="alert-banner" th:unless="${apiSchemaAutoAccepted}" th:text="#{notification.email.api_connector_drift.body}">
         A schema refresh found differences between the connector's stored schema and the upstream document. Review the new revision before governed calls rely on it.
     </p>
     <p class="meta">

@@ -12,15 +12,20 @@ import java.util.UUID;
 public interface ApiSchemaRevisionService {
 
     /**
-     * Fetches, parses and diffs the schema's {@code sourceUrl} now. A fetch or parse failure is
+     * Fetches, parses and diffs the schema's {@code sourceUrl} now. When the schema opted into
+     * {@code autoAcceptAdditions} and the full, unfiltered diff is only added read operations, the
+     * revision is accepted through the same path as {@link #accept}, with no actor. A fetch or parse failure is
      * recorded on the schema's {@code lastRefreshError} and rethrown ({@link ApiSchemaFetchException} /
      * {@link ApiSchemaParseException}); it produces no revision and no finding.
      */
     ApiSchemaRefreshResult refresh(UUID connectorId, UUID organizationId, UUID schemaId);
 
-    /** {@code refreshIntervalMinutes} {@code null} disables the scheduled refresh. */
+    /**
+     * {@code refreshIntervalMinutes} {@code null} disables the scheduled refresh. {@code autoAcceptAdditions}
+     * makes a refresh whose only change is added read operations accept itself (#1329).
+     */
     ApiSchemaView updateRefreshPolicy(UUID connectorId, UUID organizationId, UUID schemaId,
-                                      Integer refreshIntervalMinutes);
+                                      Integer refreshIntervalMinutes, boolean autoAcceptAdditions);
 
     /** Newest first. */
     List<ApiSchemaRevisionView> listRevisions(UUID connectorId, UUID organizationId, UUID schemaId);

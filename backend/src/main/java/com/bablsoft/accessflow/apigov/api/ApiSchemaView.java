@@ -10,7 +10,8 @@ import java.util.UUID;
  * {@code detectedAuthMethod} is the auth scheme the uploaded document declared, when the format
  * carries one ({@code null} otherwise) — an admin hint only; no credential from the document is
  * ever read or stored. {@code refreshIntervalMinutes} is the scheduled-refresh opt-in ({@code null} =
- * never refreshed) and {@code currentRevisionId} the accepted revision, if any.
+ * never refreshed), {@code autoAcceptAdditions} the opt-in to accept additions-only revisions with no
+ * admin (#1329), and {@code currentRevisionId} the accepted revision, if any.
  */
 public record ApiSchemaView(
         UUID id,
@@ -22,6 +23,7 @@ public record ApiSchemaView(
         OperationFilter operationFilter,
         ApiAuthMethod detectedAuthMethod,
         Integer refreshIntervalMinutes,
+        boolean autoAcceptAdditions,
         UUID currentRevisionId,
         Instant lastRefreshAt,
         String lastRefreshError,

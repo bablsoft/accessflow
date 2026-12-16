@@ -1064,6 +1064,10 @@ class NotificationContextBuilderTest {
                 NotificationEventType.API_CONNECTOR_UNHEALTHY, connectorId, "Connection refused").orElseThrow();
 
         assertThat(drift.reviewerComment()).isEqualTo("4");
+        assertThat(drift.apiSchemaAutoAccepted()).isNull();
+        var autoAccepted = builder.buildApiConnector(
+                NotificationEventType.API_CONNECTOR_DRIFT, connectorId, "4", true).orElseThrow();
+        assertThat(autoAccepted.apiSchemaAutoAccepted()).isTrue();
         assertThat(drift.reviewUrl().toString()).endsWith("/api-connectors/" + connectorId + "/settings?tab=drift");
         assertThat(unhealthy.reviewerComment()).isEqualTo("Connection refused");
         assertThat(unhealthy.reviewUrl().toString()).endsWith("/settings");
