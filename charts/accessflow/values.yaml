@@ -147,7 +147,7 @@ externalDatabase:
 # manually — see docs/09-deployment.md → "audit_log role separation".
 audit:
   db:
-    # Username of the dedicated audit-writer role. Must match what the initdb script
+    # Username of the dedicated audit-writer role. Must match what the audit-role-provisioner
     # (or your external-Postgres provisioning) created.
     username: accessflow_audit
     # Operator-managed Secret holding the audit-role password. **Required** when

@@ -465,7 +465,7 @@ accessflow:
     # Separate Postgres role used solely to INSERT into audit_log (issue #67). The role must
     # own audit_log so that REVOKE on the general DB_USER bites; provisioning lives in the
     # deployment manifests (deploy/postgres-init/01-audit-role.sql for compose, the Helm
-    # chart's postgresql.primary.initdb.scripts for k8s). The URL is reused from
+    # chart's audit-role-provisioner initContainer for k8s). The URL is reused from
     # spring.datasource.url so the audit datasource hits the same Postgres instance.
     datasource:
       username: ${AUDIT_DB_USER:accessflow_audit}

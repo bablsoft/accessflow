@@ -105,12 +105,56 @@ spec:
                     END IF;
                 END \$do\$;
                 GRANT CONNECT ON DATABASE "${PGDATABASE}" TO "${AUDIT_DB_USER}";
-                -- ALTER TABLE audit_log OWNER TO accessflow_audit (in V38) requires the
-                -- new owner to have CREATE on the table's schema — USAGE alone is not
-                -- enough, even when the role doing the alter is the schema owner.
-                GRANT USAGE, CREATE ON SCHEMA public TO "${AUDIT_DB_USER}";
-                -- Membership lets the app role ALTER TABLE OWNER in V38 without superuser privs.
-                GRANT "${AUDIT_DB_USER}" TO "${APP_DB_USER}";
+                GRANT USAGE ON SCHEMA public TO "${AUDIT_DB_USER}";
+                -- The owner of a schema may DROP any table in it, whoever owns the table,
+                -- and the app role normally owns public (via pg_database_owner). Take the
+                -- schema over and leave the app role the CREATE it needs for Flyway, so it
+                -- cannot drop audit_log wholesale.
+                ALTER SCHEMA public OWNER TO CURRENT_USER;
+                GRANT USAGE, CREATE ON SCHEMA public TO "${APP_DB_USER}";
+                -- The app role can only run V38's ALTER TABLE OWNER while it is a member of
+                -- the audit role, and while that role holds CREATE on the schema. A member
+                -- also holds every privilege of the owner (and can SET ROLE to it), so both
+                -- are granted only until V38 has handed audit_log over and revoked on every
+                -- start after that — which also repairs deployments provisioned before #1420.
+                -- V217 (running as the app role right after V38 on a fresh install) cannot
+                -- revoke its own membership, so it calls the release function created here,
+                -- which can do nothing else. The function has its own schema because Flyway
+                -- refuses to initialise a non-empty public schema.
+                -- (No backticks in this heredoc: the shell would run them.)
+                CREATE SCHEMA IF NOT EXISTS accessflow_provisioning;
+                GRANT USAGE ON SCHEMA accessflow_provisioning TO "${APP_DB_USER}";
+                DO \$do\$
+                DECLARE
+                    v38_applied BOOLEAN := FALSE;
+                    transferred BOOLEAN;
+                BEGIN
+                    IF to_regclass('public.flyway_schema_history') IS NOT NULL THEN
+                        EXECUTE 'SELECT EXISTS (SELECT 1 FROM public.flyway_schema_history WHERE version = ''38'' AND success)'
+                            INTO v38_applied;
+                    END IF;
+                    SELECT EXISTS (SELECT 1
+                                   FROM pg_class c
+                                   JOIN pg_namespace n ON n.oid = c.relnamespace
+                                   WHERE n.nspname = 'public'
+                                     AND c.relname = 'audit_log'
+                                     AND pg_get_userbyid(c.relowner) = '${AUDIT_DB_USER}')
+                    INTO transferred;
+                    IF v38_applied OR transferred THEN
+                        EXECUTE format('REVOKE %I FROM %I', '${AUDIT_DB_USER}', '${APP_DB_USER}');
+                        EXECUTE format('REVOKE CREATE ON SCHEMA public FROM %I', '${AUDIT_DB_USER}');
+                    ELSE
+                        EXECUTE format('GRANT %I TO %I', '${AUDIT_DB_USER}', '${APP_DB_USER}');
+                        EXECUTE format('GRANT CREATE ON SCHEMA public TO %I', '${AUDIT_DB_USER}');
+                    END IF;
+                    EXECUTE format(
+                        'CREATE OR REPLACE FUNCTION accessflow_provisioning.release_audit_membership() RETURNS void '
+                        'LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog '
+                        'AS \$fn\$ BEGIN REVOKE %1\$I FROM %2\$I; REVOKE CREATE ON SCHEMA public FROM %1\$I; END \$fn\$',
+                        '${AUDIT_DB_USER}', '${APP_DB_USER}');
+                END \$do\$;
+                REVOKE ALL ON FUNCTION accessflow_provisioning.release_audit_membership() FROM PUBLIC;
+                GRANT EXECUTE ON FUNCTION accessflow_provisioning.release_audit_membership() TO "${APP_DB_USER}";
                 -- AF-336: the pgvector `vector` extension required by V69 (vector_store table for
                 -- the RAG knowledge base). CREATE EXTENSION needs a superuser, so it runs here (as
                 -- the postgres admin) rather than from Flyway under the non-superuser app role. The

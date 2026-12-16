@@ -1636,15 +1636,27 @@ writes go through `AuditLogService.record(...)` which only `INSERT`s, and reads 
 `AuditLogService.query(...)` which only `SELECT`s (see [docs/07-security.md → "Audit log
 integrity"](07-security.md)).
 
-A pair of changes enforces that contract at the database layer:
+Four pieces enforce that contract at the database layer:
 
 1. **Two Postgres roles**, not one. The general `DB_USER` (default `accessflow`) handles
    every connection except audit writes. A dedicated `AUDIT_DB_USER` (default
    `accessflow_audit`) owns `audit_log` and is the only principal that INSERTs rows.
 2. **Flyway migration `V38__audit_log_role_separation.sql`** runs automatically on backend
    startup. It transfers ownership of `audit_log` to `AUDIT_DB_USER`, revokes all privileges
-   from `DB_USER`, and re-grants only `SELECT` (for the admin read endpoint). Without
-   ownership, `DB_USER` no longer carries implicit privileges — the REVOKE bites.
+   from `DB_USER`, and re-grants only `SELECT` (for the admin read endpoint).
+3. **Flyway migration `V217__release_audit_role_membership.sql`** ends `DB_USER`'s
+   membership in `AUDIT_DB_USER` (issue #1420). A non-superuser can only run V38's
+   `ALTER TABLE … OWNER TO` while it is a member of the new owner — but a member holds
+   every privilege of that role and can `SET ROLE` to it, so for as long as the membership
+   exists the REVOKE in V38 does not bite. A role cannot revoke its own membership, so
+   provisioning also installs `accessflow_provisioning.release_audit_membership()`, a
+   `SECURITY DEFINER` function owned by the administrator that granted the membership. It
+   does nothing but revoke it (and the audit role's `CREATE` on the schema, needed only
+   for the transfer), and V217 calls it.
+4. **The `public` schema belongs to an administrator, not to `DB_USER`.** PostgreSQL lets
+   the owner of a schema `DROP` any table in it, whoever owns the table, and a role that
+   owns the database owns `public` by default. Provisioning therefore hands the schema to
+   the administrator and leaves `DB_USER` the `CREATE` privilege Flyway needs.
 
 The application wires the second role into a separate Hikari pool. `DefaultAuditLogService`
 INSERTs through it; everything else (including reads on `audit_log`) goes through the
@@ -1653,28 +1665,58 @@ primary `DataSource`.
 **The audit role must exist before Flyway runs.** The migration aborts startup with a
 clear error if it does not.
 
+> **`DB_USER` must not be a superuser, and must not own or administer the audit role.**
+> PostgreSQL does not check privileges for a superuser, so no grant, revoke or ownership
+> change restricts one. The separation described here holds only when `DB_USER` is an
+> ordinary role — as in the Helm chart, or an external Postgres provisioned as below.
+
 #### Docker Compose
 
 The bundled [`docker-compose.yml`](../docker-compose.yml) bind-mounts
 [`deploy/postgres-init/`](../deploy/postgres-init/) into
 `/docker-entrypoint-initdb.d` on the `postgres` service. The script
 [`01-audit-role.sql`](../deploy/postgres-init/01-audit-role.sql) runs once on first init
-of the Postgres data volume — it creates `accessflow_audit`, grants it `CONNECT` +
-`USAGE`, and grants the `accessflow` role membership in `accessflow_audit` so the
-subsequent `ALTER TABLE OWNER` in V38 succeeds without superuser privileges.
+of the Postgres data volume — it creates `accessflow_audit`, takes over the `public`
+schema, grants the `accessflow` role the temporary membership V38 needs, and installs the
+release function V217 calls.
+
+**What the compose stacks do not guarantee.** In the zero-config demo stack and in the
+production-style compose file above, `DB_USER` is the image's `POSTGRES_USER` — the
+cluster's bootstrap superuser. The application still routes every audit INSERT through
+the `accessflow_audit` pool and never issues `UPDATE`/`DELETE`/`TRUNCATE`, and the HMAC
+chain still makes tampering detectable, but the database itself will **not** refuse a
+write to `audit_log` on the general connection: the "Verifying the grants" check below
+does not print *permission denied* there. To get the database-layer guarantee with
+Compose, keep `POSTGRES_USER` as an administrative account the backend never uses and
+give the backend its own role, created before the first backend start:
+
+```sql
+-- As POSTGRES_USER, before the backend first starts.
+CREATE ROLE accessflow_app LOGIN PASSWORD '<strong password>';
+GRANT ALL ON DATABASE accessflow TO accessflow_app;
+```
+
+Then set `DB_USER=accessflow_app` (and its password), and run the SQL from
+[External Postgres](#external-postgres-or-managed-dbaas) below with `accessflow_app` in
+place of `accessflow` — minus its `CREATE ROLE accessflow_audit` line, which the init
+script has already run.
 
 For the demo, `AUDIT_DB_PASSWORD` defaults to `accessflow_audit` (override via the env
 var when running in production).
 
 #### Helm
 
-The bundled chart provisions the role through
-`postgresql.primary.initdb.scripts.01-audit-role.sh` (see
-[`charts/accessflow/values.yaml`](../charts/accessflow/values.yaml)). The script reads
-the audit-role password from `AUDIT_DB_PASSWORD`, which the bitnami subchart sources
-from the chart-managed Secret `{release}-accessflow-audit-db`. That Secret carries
-`helm.sh/resource-policy: keep` so its value survives `helm uninstall` in lock-step with
-the postgresql PVC (the same pattern used by the main DB Secret in
+With the bundled PostgreSQL subchart (`postgresql.enabled=true`), the backend Deployment
+runs an `audit-role-provisioner` initContainer (see
+[`templates/backend-deployment.yaml`](../charts/accessflow/templates/backend-deployment.yaml))
+that connects as the `postgres` admin before every backend start. It creates or updates
+the audit role with the password from the chart-managed Secret
+`{release}-accessflow-audit-db`, takes over the `public` schema, installs the release
+function, and manages the membership by state: it is granted only until V38 has handed
+`audit_log` to the audit role, and revoked on every start after that. The application role
+(`postgresql.auth.username`) is an ordinary role, so the separation is enforced. The
+Secret carries `helm.sh/resource-policy: keep` so its value survives `helm uninstall` in
+lock-step with the postgresql PVC (the same pattern used by the main DB Secret in
 [`templates/db-secret.yaml`](../charts/accessflow/templates/db-secret.yaml)).
 
 The backend Deployment exposes the same Secret to the application as `AUDIT_DB_PASSWORD`
@@ -1684,22 +1726,51 @@ authenticate.
 To bring your own audit Secret (sealed-secrets, External Secrets Operator, Vault…),
 override `audit.db.existingSecret` in your values. This path is fully supported only
 when `postgresql.enabled=false` (external Postgres) — when the bundled subchart is in
-use, the chart always manages the audit-db Secret to keep the initdb script and the
+use, the chart always manages the audit-db Secret to keep the provisioner and the
 backend pointing at the same value.
 
 #### External Postgres (or managed DBaaS)
 
 When `postgresql.enabled=false`, run the role provisioning manually against your managed
-database before the first `helm install`:
+database, as an administrator, before the first `helm install`:
 
 ```sql
--- Replace placeholders to match your deployment.
+-- Replace the role and database names to match your deployment.
 CREATE ROLE accessflow_audit LOGIN PASSWORD '<strong password>';
 GRANT CONNECT ON DATABASE accessflow TO accessflow_audit;
-GRANT USAGE  ON SCHEMA public TO accessflow_audit;
--- So V38 can ALTER TABLE OWNER without superuser privileges.
+-- The schema owner can drop any table in it: keep `public` away from the app role.
+ALTER SCHEMA public OWNER TO CURRENT_USER;
+GRANT USAGE, CREATE ON SCHEMA public TO accessflow;
+-- Temporary: V38's ALTER TABLE … OWNER TO needs the app role to be a member of the new
+-- owner, and the new owner to hold CREATE on the schema. V217 ends both through the
+-- function below.
+GRANT USAGE, CREATE ON SCHEMA public TO accessflow_audit;
 GRANT accessflow_audit TO accessflow;
+
+CREATE SCHEMA IF NOT EXISTS accessflow_provisioning;
+GRANT USAGE ON SCHEMA accessflow_provisioning TO accessflow;
+CREATE OR REPLACE FUNCTION accessflow_provisioning.release_audit_membership() RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog
+AS $$
+BEGIN
+    REVOKE accessflow_audit FROM accessflow;
+    REVOKE CREATE ON SCHEMA public FROM accessflow_audit;
+END $$;
+REVOKE ALL ON FUNCTION accessflow_provisioning.release_audit_membership() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION accessflow_provisioning.release_audit_membership() TO accessflow;
 ```
+
+The function must be created by the same administrator that ran the `GRANT`, and in a
+schema other than `public` — Flyway refuses to initialise a `public` schema that already
+contains objects. If you would rather not install it, skip the last block and run
+`REVOKE accessflow_audit FROM accessflow;` yourself once the backend has started for the
+first time. V217 logs a warning on that first start — once, since a migration runs once —
+and until you revoke, the separation is not in effect.
+
+If your provider does not let an administrator take over `public`, leave out the
+`ALTER SCHEMA` line. Everything else still holds, with one limit: `DB_USER` can then
+`DROP TABLE audit_log`. It still cannot change or delete rows, and a dropped table is
+not a silent edit — the backend fails on its next audit write.
 
 Then store the password under a Kubernetes Secret and point the chart at it:
 
@@ -1714,19 +1785,46 @@ audit:
 See [`charts/accessflow/examples/values-external-services.yaml`](../charts/accessflow/examples/values-external-services.yaml)
 for the full external-services template.
 
+#### Upgrading an existing deployment
+
+Deployments provisioned before issue #1420 still carry the membership, so their general
+role can write `audit_log`. Releases before the fix for issue #1418 also *relied* on it —
+they sent audit INSERTs over the general connection — so a backend from such a release
+fails every audited action once the membership is gone. Stop the old backend before the
+membership is removed (`kubectl scale deployment <release>-accessflow-backend
+--replicas=0`, or `docker compose stop backend`) rather than rolling over it.
+
+| Deployment | What to do |
+|---|---|
+| Helm, bundled PostgreSQL | Scale the backend to 0, then `helm upgrade`. No SQL to run: the new `audit-role-provisioner` revokes the membership and takes over the schema before the upgraded backend starts. |
+| External Postgres / DBaaS | With the backend stopped, run as the administrator that granted the membership: `REVOKE accessflow_audit FROM accessflow; REVOKE CREATE ON SCHEMA public FROM accessflow_audit; ALTER SCHEMA public OWNER TO CURRENT_USER; GRANT USAGE, CREATE ON SCHEMA public TO accessflow;`. V217 cannot do this for you; it logs `Role "accessflow" is still a member of "accessflow_audit"` once, on the first start after the upgrade, and nothing re-checks afterwards — run the verification below. |
+| Docker Compose, `DB_USER` = `POSTGRES_USER` | Nothing to do, and nothing gained: V217 removes the membership, but a superuser is not restricted by it (see above). |
+| Docker Compose, separate non-superuser `DB_USER` | With the backend stopped, re-run [`01-audit-role.sql`](../deploy/postgres-init/01-audit-role.sql) as `POSTGRES_USER` (it is idempotent and revokes the membership once V38 has run), adjusting the role names if yours differ. |
+
 #### Verifying the grants
 
 After deployment, confirm at the database layer that the general role can no longer
-mutate `audit_log`:
+mutate `audit_log`, and cannot become its owner:
 
 ```bash
-# Connect as the general DB_USER (NOT the audit role or postgres superuser).
+# Connect as the general DB_USER (NOT the audit role or an administrator).
 psql "$DB_URL" -c "DELETE FROM audit_log WHERE id IS NULL"
 # Expected: ERROR:  permission denied for table audit_log
+psql "$DB_URL" -c "SET ROLE accessflow_audit"
+# Expected: ERROR:  permission denied to set role "accessflow_audit"
+psql "$DB_URL" -Atc "SELECT pg_get_userbyid(nspowner) = current_user FROM pg_namespace WHERE nspname = 'public'"
+# Expected: f   (t means DB_USER owns the schema and could DROP TABLE audit_log)
+psql "$DB_URL" -Atc "SELECT rolsuper FROM pg_roles WHERE rolname = current_user"
+# Expected: f
 ```
 
-The integration test `AuditRoleSeparationIntegrationTest` asserts the same property as
-part of every backend build.
+If either of the first two statements succeeds, the membership is still in place (or
+`DB_USER` is a superuser) — see "Upgrading an existing deployment" above.
+
+`AuditRoleProvisioningIntegrationTest` asserts the same properties on every backend build:
+it provisions a non-superuser role with the shipped `01-audit-role.sql`, runs every
+migration as that role, and checks that `INSERT`, `UPDATE`, `DELETE`, `TRUNCATE`,
+`DROP TABLE` and `SET ROLE` are all refused.
 
 ---
 
@@ -1803,7 +1901,7 @@ For Docker Compose deployments, run the equivalent by hand or on a host cron:
      --set restore.dumpFile=accessflow-20260717T020000Z.dump
    ```
    The Job waits for Postgres, provisions the `accessflow_audit` role idempotently
-   (same SQL as the backend's `audit-role-provisioner` initContainer), then runs
+   (without the temporary membership — `pg_restore` runs as an admin), then runs
    `pg_restore --clean --if-exists --exit-on-error` **as an admin role** — deliberately
    *without* `--no-owner`/`--no-acl`, so `audit_log` comes back owned by the audit role
    with the V38 REVOKE/GRANT ACLs intact. For `postgresql.enabled=false` provide admin
