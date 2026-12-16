@@ -32,6 +32,9 @@ describe('CiSnippetPanel', () => {
     expect(text).toContain(`accessflow-url: ${apiBaseUrl().replace(/\/+$/, '')}`);
     // The verification wait is opt-in, so it ships commented out.
     expect(text).toContain('# wait-for-verification: true');
+    // So is the optional pipeline-pushed verification sample step (#1331).
+    expect(text).toContain('#   uses: bablsoft/accessflow/.github/actions/deployment-verification-sample@main');
+    expect(text).toContain('#     step-key: canary-1');
   });
 
   it('switches to the GitLab CI snippet', () => {
@@ -44,6 +47,7 @@ describe('CiSnippetPanel', () => {
     expect(text).toContain('AF_PIPELINE_ID: "pipe-42"');
     expect(text).not.toContain('deployment-gate@main');
     expect(text).toContain('# AF_WAIT_FOR_VERIFICATION: "true"');
+    expect(text).toContain('#   extends: .accessflow_deployment_verification_sample');
   });
 
   it('switches to the Azure Pipelines snippet', () => {
@@ -55,6 +59,9 @@ describe('CiSnippetPanel', () => {
     expect(text).toContain('ci-templates/azure/accessflow-deployment.yml@accessflow');
     expect(text).toContain('pipelineId: "pipe-42"');
     expect(text).toContain('# waitForVerification: true');
+    expect(text).toContain(
+      '# - template: ci-templates/azure/accessflow-deployment-verification-sample.yml@accessflow',
+    );
   });
 
   it('switches to the curl snippet targeting the deployment-requests endpoint', () => {
@@ -67,5 +74,6 @@ describe('CiSnippetPanel', () => {
     expect(text).toContain('"pipeline_id": "pipe-42"');
     expect(text).toContain('/api/v1/deployment-gate?request_id=');
     expect(text).toContain('post-deployment verification');
+    expect(text).toContain('/api/v1/deployment-requests/$request_id/verification-samples');
   });
 });

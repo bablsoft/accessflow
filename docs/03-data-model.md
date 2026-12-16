@@ -1972,7 +1972,7 @@ The hash chain (added in V26) is per organization. Inserts are serialized by a P
 | `DEPLOYMENT_APPROVED` / `DEPLOYMENT_REJECTED` | A deployment decision lands (#695). Reviewer verdicts are written at the controller with the caller's IP + user-agent, one row per decision (before quorum, mirroring apigov). System decisions carry a **null actor** and a `trigger` naming the mechanism: `routing` (+ `policy_id`), `freeze` (+ `freeze_window_id`), `ticket` (+ `ticket_system`, `external_key`, `channel_id`, `actor` — a synced ServiceNow / Jira change ticket decided it, #992), or `environment_policy` (approved because the environment needs no review). Resource: `deployment_request`. |
 | `DEPLOYMENT_TIMED_OUT` | The review timeout auto-rejected a deployment past its window (#695, via `DeploymentTimeoutJob`). Resource: `deployment_request`. Null actor; metadata `trigger: "timeout"`, `pipeline_id`, `version`. |
 | `DEPLOYMENT_REVIEW_ESCALATED` / `DEPLOYMENT_REVIEW_NUDGED` | `DeploymentReviewEscalationJob` escalated a deployment review idle past its plan's `escalation_after_hours`, or re-nudged its undecided reviewers on `nudge_interval_hours` (#985). Resource: `deployment_request`. Null actor; metadata `trigger: "escalation"` / `"nudge"`, `pipeline_id`. Notify-only — written once per stamp of `escalated_at` / `last_nudged_at`. |
-| `DEPLOYMENT_VERIFICATION_FAILED` | A post-deployment verification breached and the request flipped `EXECUTED → FAILED` (#1026, via `DeploymentVerificationJob` → `DeploymentRequestStateService.markVerificationFailed`). Resource: `deployment_request`. Null actor; metadata `trigger: "verification"`, `pipeline_id`, `version`, `check` (absent when the verification config snapshot was unreadable), `detail`. Nothing is rolled back. |
+| `DEPLOYMENT_VERIFICATION_FAILED` | A post-deployment verification breached and the request flipped `EXECUTED → FAILED` (#1026, via `DeploymentVerificationJob` → `DeploymentRequestStateService.markVerificationFailed`). Resource: `deployment_request`. Null actor; metadata `trigger: "verification"`, `pipeline_id`, `version`, `check` (absent when the verification config snapshot was unreadable), `detail`. A breach caused by a pipeline-pushed sample (#1331, `DefaultDeploymentVerificationSampleService`) writes the same action with `trigger: "pipeline_sample"`, `check: "pipeline"` and the **pushing caller as the actor** (with their IP). Nothing is rolled back. |
 | `DEPLOYMENT_CANCELLED` | The submitter cancelled a pending or scheduled-approved deployment (#695). Resource: `deployment_request`. Written at the controller with IP + user-agent, only after the service accepted the cancel. |
 | `HELP_AGENT_CONFIG_UPDATED` | An admin saved the in-app help agent's settings (#901). Resource: `help_agent_config`. Metadata carries only what changed: `enabled`, `ai_config_bound` (plus `ai_config_id` when it is bound — audit metadata rejects null values, so an unbind reads as the flag going false), `retrieval_enabled`, `retention_days`, `send_user_context`. |
 | `SCHEMA_CHANGE_PROMOTION_SUBMITTED` | A schema change set was promoted to an environment (#880). Resource: `schema_change_promotion`. Actor = the promoter, with the request's IP + user-agent. Metadata: `change_set_id`, `environment_id`, `environment_name`, `datasource_id`, `request_group_id`, `statement_count`, `statements_checksum`. Written only after every gate check passed and the row was persisted. |
@@ -3092,7 +3092,9 @@ math's time axis. **V177** (#877, epic #870) adds `deployment_environments.datas
 makes `sort_order` a real, unique promotion ladder. **V207** (#1023, epic #1022) adds the
 post-deployment verification storage: `deployment_environments.verification`, the
 `deployment_requests.verification_*` columns, the `deployment_verifications` samples table and the
-`verification_status` / `verification_check_kind` enums. **V210** (#1030, epic #1029) adds the
+`verification_status` / `verification_check_kind` enums; **V215** (#1331) adds
+`deployment_verifications.source` / `step_key` and the `verification_sample_source` enum for
+pipeline-pushed samples. **V210** (#1030, epic #1029) adds the
 `deployment_request_queries` link table.
 
 The feature narrative — lifecycle, gate contract, freeze-window semantics, CI wrappers — is
@@ -3160,6 +3162,7 @@ post-deployment verification is off for the environment. When set it holds one
   "window": "PT15M",
   "sampleInterval": "PT1M",
   "failureThreshold": 3,
+  "pipelineFailureThreshold": 1,
   "checks": [
     { "kind": "HTTP_HEALTH", "name": "health", "url": "https://svc.example.com/healthz",
       "expectedStatus": 200, "bodyContains": "ok" },
@@ -3172,7 +3175,9 @@ post-deployment verification is off for the environment. When set it holds one
 
 Durations are ISO-8601 strings; `kind` is the discriminator (`HTTP_HEALTH` / `PROMQL_THRESHOLD`,
 the `verification_check_kind` values) and an unknown kind is a parse error. The stored keys are
-camelCase (unlike the snake_case API body) and are frozen — renaming one breaks stored rows. A
+camelCase (unlike the snake_case API body) and are frozen — renaming one breaks stored rows.
+`pipelineFailureThreshold` (#1331) is optional and absent from every blob stored before it; absent
+means pipeline-pushed samples use `failureThreshold`. A
 stored config that cannot be parsed is served by the admin API as if verification were off (the
 listing must not break on one bad row); the verification runtime decodes the blob itself and treats
 a parse failure as a failed verification. The config is copied
@@ -3275,21 +3280,33 @@ releases only when every linked query is `APPROVED` or `EXECUTED` at the moment 
 
 ### deployment_verifications
 
-Post-deployment verification samples (V207, #1023, epic #1022): one row per check per sample.
+Post-deployment verification samples (V207, #1023, epic #1022): one row per check per sample,
+plus one row per sample the pipeline pushes itself (V215, #1331).
 
 | Column | Type | Notes |
 |--------|------|-------|
 | `id` | UUID PK | |
 | `deployment_request_id` | UUID NOT NULL, FK → `deployment_requests` `ON DELETE CASCADE` | |
 | `organization_id` | UUID NOT NULL | Bare UUID (the V149 convention). |
-| `check_name` | VARCHAR(64) NOT NULL | The check's `name` in the config. |
-| `check_kind` | `verification_check_kind` NOT NULL | `HTTP_HEALTH` / `PROMQL_THRESHOLD`. |
+| `check_name` | VARCHAR(64) NOT NULL | The check's `name` in the config; on a pushed sample the pipeline's label (default `pipeline`). |
+| `check_kind` | `verification_check_kind` | `HTTP_HEALTH` / `PROMQL_THRESHOLD`. `NULL` on a pushed sample (nullable since V215). |
+| `source` | `verification_sample_source` NOT NULL DEFAULT `JOB` | `JOB` — the scheduled job sampled a configured check; `PIPELINE` — the pipeline pushed it (#1331). |
+| `step_key` | VARCHAR(128) | The pipeline's idempotency key; set on a `PIPELINE` row only. |
 | `sampled_at` | TIMESTAMPTZ NOT NULL | |
 | `passed` | BOOLEAN NOT NULL | |
 | `observed_value` | TEXT | Nullable — HTTP status or PromQL value seen. |
 | `detail` | TEXT | Nullable — why the sample failed. |
 
 Index `idx_deployment_verifications_request_sampled` on `(deployment_request_id, sampled_at)`.
+Partial unique index `uq_deployment_verifications_step_key` on `(deployment_request_id, step_key)
+WHERE step_key IS NOT NULL` — one pushed sample per step per request. CHECK
+`chk_deployment_verifications_source`: a `JOB` row has a `check_kind` and no `step_key`; a
+`PIPELINE` row has a `step_key`.
+
+**Failed samples are counted per source.** A scheduled check breaches on its own `JOB` rows
+(`check_name` match); every failed `PIPELINE` row of the request counts toward one aggregate
+`pipeline` pseudo-check, whatever its `check_name`. The two never mix, so a pipeline cannot fail a
+scheduled check by pushing samples under its name.
 
 ### deployment_review_decisions
 

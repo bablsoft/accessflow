@@ -109,6 +109,21 @@ class DeploymentVerificationConfigValidatorTest {
     }
 
     @Test
+    void pipelineFailureThresholdMustBeBetween1And20WhenSet() {
+        var checks = List.<VerificationCheck>of(http("health", "https://svc.example.com"));
+        for (int invalid : new int[] {0, 21}) {
+            assertReason(new DeploymentVerificationConfig(Duration.ofMinutes(5),
+                            Duration.ofMinutes(1), 2, invalid, checks),
+                    DeploymentVerificationConfigValidator.PIPELINE_FAILURE_THRESHOLD_OUT_OF_RANGE,
+                    null);
+        }
+        // Not bounded by window / interval: 5 min / 1 min = 5 samples, yet 20 is accepted.
+        assertThatCode(() -> validator.validate(new DeploymentVerificationConfig(
+                Duration.ofMinutes(5), Duration.ofMinutes(1), 2, 20, checks)))
+                .doesNotThrowAnyException();
+    }
+
+    @Test
     void checkNamesMustBeUnique() {
         assertReason(valid(http("health", "https://svc.example.com"), promql("health", "http://prom.internal")),
                 DeploymentVerificationConfigValidator.DUPLICATE_CHECK_NAME, "health");

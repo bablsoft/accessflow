@@ -55,6 +55,25 @@
 # still-APPROVED ones, in order, at confirmation; a 409 DEPLOYMENT_LINKED_QUERY_FAILED (the request
 # is now FAILED, nothing rolled back) fails the job. The .accessflow_run_query job with
 # AF_EXECUTE="false" submits a query and stops at APPROVED, publishing AF_QUERY_ID.
+# .accessflow_deployment_verification_sample (#1331) pushes one verification sample of the
+# pipeline itself — a canary step, a smoke test — while the verification window is open, i.e. in a
+# job that runs after the SUCCEEDED outcome job:
+#
+#   canary_step_2:
+#     stage: verify
+#     extends: .accessflow_deployment_verification_sample
+#     needs: [gate_production, report_success]
+#     variables:
+#       AF_STEP_KEY: "canary-2"          # idempotency key, unique per deployment request
+#       AF_PASSED: "true"                # or "false"
+#       AF_OBSERVED_VALUE: "step 2 of 4 healthy"
+#
+# AF_STEP_KEY makes a retried job a no-op. Failed samples count toward the pipeline failure
+# threshold of the environment and fail the verification as soon as they reach it (nothing rolls
+# back); a passing sample never ends the window early. A request whose environment configures no
+# verification (SKIPPED) is skipped without failing the job; a window that is not open yet or is
+# already closed fails it. Do not combine it with AF_WAIT_FOR_VERIFICATION on the outcome job the
+# sample job needs — that job would hold the pipeline until the window has closed.
 # Set ACCESSFLOW_API_KEY as a masked, protected CI/CD variable.
 
 .accessflow_deploy_base:
@@ -215,4 +234,48 @@
         # A request the gate never released has no outcome to record — benign under when: on_failure.
         [ "$code" = "409" ] && [ "$(jq -r ".error // empty" <<<"$payload")" = "DEPLOYMENT_REQUEST_INVALID_STATE" ] && { echo "request $AF_REQUEST_ID was never executed; nothing to report"; exit 0; }
         echo "outcome report failed HTTP $code: $payload"; exit 1
+      '
+
+.accessflow_deployment_verification_sample:
+  extends: .accessflow_deploy_base
+  variables:
+    AF_PASSED: "true"
+    AF_RETRY_TIMEOUT: "2m"
+  script:
+    - |
+      bash -euo pipefail -c '
+        base="${ACCESSFLOW_ENDPOINT%/}/api/v1"
+        : "${ACCESSFLOW_API_KEY:?}"
+        secs() { case "$1" in *h) n="${1%h}"; m=3600;; *m) n="${1%m}"; m=60;; *s) n="${1%s}"; m=1;; *) n="$1"; m=1;; esac
+                 case "$n" in ""|*[!0-9]*) echo "invalid duration ${1} (use 90, 45s, 30m or 2h)" >&2; exit 1;; esac; echo $(( n * m )); }
+        [ -n "${AF_REQUEST_ID:-}" ] || { echo "no AF_REQUEST_ID — the gate never created a request; no sample to push"; exit 0; }
+        : "${AF_STEP_KEY:?AF_STEP_KEY is required — one idempotency key per canary step}"
+        case "${AF_PASSED:-}" in true|True|TRUE) passed=true ;; false|False|FALSE) passed=false ;; *) echo "invalid AF_PASSED ${AF_PASSED:-} (use true or false)"; exit 1 ;; esac
+        body=$(jq -n --arg k "$AF_STEP_KEY" --argjson p "$passed" --arg c "${AF_CHECK_NAME:-}" --arg o "${AF_OBSERVED_VALUE:-}" --arg d "${AF_DETAIL:-}" "{step_key:\$k, passed:\$p} + (if \$c == \"\" then {} else {check_name:\$c} end) + (if \$o == \"\" then {} else {observed_value:\$o} end) + (if \$d == \"\" then {} else {detail:\$d} end)")
+        # A rate-limited push (HTTP 429) is retried honouring Retry-After for up to AF_RETRY_TIMEOUT.
+        hf=$(mktemp); trap "rm -f $hf" EXIT; end=$(( $(date +%s) + $(secs "${AF_RETRY_TIMEOUT:-2m}") ))
+        while :; do
+          resp=$(curl -sS -X POST -D "$hf" -w "\n%{http_code}" -H "Authorization: ApiKey $ACCESSFLOW_API_KEY" -H "X-AccessFlow-CI: true" -H "Content-Type: application/json" -d "$body" "$base/deployment-requests/$AF_REQUEST_ID/verification-samples")
+          code=$(tail -n1 <<<"$resp"); payload=$(sed "\$d" <<<"$resp")
+          if [ "$code" = "429" ] && [ "$(date +%s)" -lt "$end" ]; then
+            d=$(sed -n "s/^[Rr]etry-[Aa]fter:[[:space:]]*\([0-9][0-9]*\)[[:space:]]*$/\1/p" "$hf" | tail -n1); d="${d:-5}"
+            rem=$(( end - $(date +%s) )); [ "$d" -gt "$rem" ] && d=$(( rem > 0 ? rem : 0 ))
+            echo "  rate limited (HTTP 429), retrying in ${d}s…"; sleep "$d"; continue
+          fi
+          break
+        done
+        if [ "$code" = "201" ] || [ "$code" = "200" ]; then
+          vs=$(jq -r ".verification_status // \"RUNNING\"" <<<"$payload")
+          if [ "$code" = "200" ]; then echo "Verification sample $AF_STEP_KEY was already recorded for $AF_REQUEST_ID (verification: $vs)"
+          else echo "Verification sample $AF_STEP_KEY (passed: $passed) recorded for $AF_REQUEST_ID (verification: $vs)"; fi
+          [ "$vs" = "FAILED" ] && echo "WARNING: post-deployment verification of $AF_REQUEST_ID is FAILED — nothing was rolled back; report ROLLED_BACK once you have rolled back"
+          exit 0
+        fi
+        if [ "$code" = "409" ] && [ "$(jq -r ".error // empty" <<<"$payload")" = "DEPLOYMENT_VERIFICATION_NOT_RUNNING" ]; then
+          vs=$(jq -r ".verificationStatus // empty" <<<"$payload")
+          # No verification configured on the environment — there is no window to add a sample to.
+          [ "$vs" = "SKIPPED" ] && { echo "request $AF_REQUEST_ID has no post-deployment verification (SKIPPED); sample not recorded"; exit 0; }
+          echo "no verification window is open for $AF_REQUEST_ID (verification: ${vs:-unknown}) — push samples after the SUCCEEDED outcome and before the verdict"; exit 1
+        fi
+        echo "verification sample push failed HTTP $code: $payload"; exit 1
       '

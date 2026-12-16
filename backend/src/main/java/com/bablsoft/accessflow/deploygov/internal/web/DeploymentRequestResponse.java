@@ -94,14 +94,15 @@ public record DeploymentRequestResponse(
 
     /** Window and interval as ISO-8601 strings; no check URLs or queries. */
     public record VerificationSnapshot(String window, String sampleInterval, int failureThreshold,
-                                       int checkCount) {
+                                       int checkCount, int pipelineFailureThreshold) {
 
         static VerificationSnapshot from(DeploymentVerificationSnapshotView view) {
             if (view == null) {
                 return null;
             }
             return new VerificationSnapshot(iso(view.window()), iso(view.sampleInterval()),
-                    view.failureThreshold(), view.checkCount());
+                    view.failureThreshold(), view.checkCount(),
+                    view.pipelineFailureThreshold());
         }
 
         private static String iso(Duration duration) {

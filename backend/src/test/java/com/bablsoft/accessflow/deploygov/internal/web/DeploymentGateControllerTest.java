@@ -12,6 +12,11 @@ import com.bablsoft.accessflow.deploygov.api.VerificationStatus;
 import com.bablsoft.accessflow.core.api.SubmissionReason;
 import com.bablsoft.accessflow.deploygov.api.DeploymentOutcome;
 import com.bablsoft.accessflow.deploygov.api.DeploymentOutcomeService;
+import com.bablsoft.accessflow.deploygov.api.DeploymentVerificationSampleService;
+import org.springframework.http.HttpStatus;
+import com.bablsoft.accessflow.deploygov.api.VerificationSampleSource;
+import com.bablsoft.accessflow.deploygov.api.SubmitVerificationSampleCommand;
+import com.bablsoft.accessflow.deploygov.api.DeploymentVerificationSampleView;
 import com.bablsoft.accessflow.deploygov.api.DeploymentRequestView;
 import com.bablsoft.accessflow.deploygov.api.DeploymentTicketView;
 import com.bablsoft.accessflow.security.api.JwtClaims;
@@ -45,13 +50,15 @@ class DeploymentGateControllerTest {
 
     private DeploymentGateService gateService;
     private DeploymentOutcomeService outcomeService;
+    private DeploymentVerificationSampleService sampleService;
     private DeploymentGateController controller;
 
     @BeforeEach
     void setUp() {
         gateService = mock(DeploymentGateService.class);
         outcomeService = mock(DeploymentOutcomeService.class);
-        controller = new DeploymentGateController(gateService, outcomeService);
+        sampleService = mock(DeploymentVerificationSampleService.class);
+        controller = new DeploymentGateController(gateService, outcomeService, sampleService);
     }
 
     @Test
@@ -194,6 +201,35 @@ class DeploymentGateControllerTest {
         assertThat(response.id()).isEqualTo(requestId);
         verify(outcomeService).reportOutcome(requestId, DeploymentOutcome.SUCCEEDED, "green",
                 orgId, userId, Set.of(), "10.0.0.1");
+    }
+
+    @Test
+    void submitVerificationSampleAnswers201ForANewSampleAnd200ForAReplay() {
+        var sample = new DeploymentVerificationSampleView(UUID.randomUUID(), requestId, "canary",
+                null, Instant.parse("2026-12-16T12:00:00Z"), false, "step 2 of 4", "5xx spike",
+                VerificationSampleSource.PIPELINE, "canary-2");
+        var command = new SubmitVerificationSampleCommand(requestId, orgId, userId, Set.of(),
+                "canary-2", "canary", false, "step 2 of 4", "5xx spike", "10.0.0.1");
+        var body = new SubmitVerificationSampleRequest("canary-2", "canary", false, "step 2 of 4",
+                "5xx spike");
+        when(sampleService.submit(command)).thenReturn(
+                new DeploymentVerificationSampleService.SubmitResult(sample, true,
+                        VerificationStatus.FAILED),
+                new DeploymentVerificationSampleService.SubmitResult(sample, false,
+                        VerificationStatus.FAILED));
+
+        var created = controller.submitVerificationSample(requestId, body, auth(),
+                new RequestAuditContext("10.0.0.1", "curl"));
+        var replayed = controller.submitVerificationSample(requestId, body, auth(),
+                new RequestAuditContext("10.0.0.1", "curl"));
+
+        assertThat(created.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        assertThat(created.getBody().verificationStatus()).isEqualTo(VerificationStatus.FAILED);
+        assertThat(created.getBody().sample().stepKey()).isEqualTo("canary-2");
+        assertThat(created.getBody().sample().source())
+                .isEqualTo(VerificationSampleSource.PIPELINE);
+        assertThat(replayed.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(replayed.getBody().sample().id()).isEqualTo(sample.id());
     }
 
     private Authentication auth() {

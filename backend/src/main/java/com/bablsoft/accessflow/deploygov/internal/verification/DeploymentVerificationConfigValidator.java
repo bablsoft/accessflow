@@ -30,6 +30,8 @@ public class DeploymentVerificationConfigValidator {
     static final String WINDOW_OUT_OF_RANGE = "window_out_of_range";
     static final String SAMPLE_INTERVAL_OUT_OF_RANGE = "sample_interval_out_of_range";
     static final String FAILURE_THRESHOLD_EXCEEDS_SAMPLES = "failure_threshold_exceeds_samples";
+    static final String PIPELINE_FAILURE_THRESHOLD_OUT_OF_RANGE =
+            "pipeline_failure_threshold_out_of_range";
     static final String DUPLICATE_CHECK_NAME = "duplicate_check_name";
     static final String INVALID_URL = "invalid_url";
 
@@ -46,6 +48,12 @@ public class DeploymentVerificationConfigValidator {
         }
         if (config.failureThreshold() > window.dividedBy(interval)) {
             throw new IllegalDeploymentVerificationConfigException(FAILURE_THRESHOLD_EXCEEDS_SAMPLES, null);
+        }
+        // Not bounded by window / interval: pushed samples are not paced by the sample interval.
+        var pipelineThreshold = config.pipelineFailureThreshold();
+        if (pipelineThreshold != null && (pipelineThreshold < 1 || pipelineThreshold > 20)) {
+            throw new IllegalDeploymentVerificationConfigException(
+                    PIPELINE_FAILURE_THRESHOLD_OUT_OF_RANGE, null);
         }
         var names = new HashSet<String>();
         for (var check : config.checks()) {

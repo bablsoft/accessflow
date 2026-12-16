@@ -3,6 +3,7 @@ package com.bablsoft.accessflow.deploygov.internal.verification;
 import com.bablsoft.accessflow.core.api.QueryStatus;
 import com.bablsoft.accessflow.deploygov.api.DeploymentVerificationConfig;
 import com.bablsoft.accessflow.deploygov.api.VerificationCheck;
+import com.bablsoft.accessflow.deploygov.api.VerificationSampleSource;
 import com.bablsoft.accessflow.deploygov.api.VerificationStatus;
 import com.bablsoft.accessflow.deploygov.internal.DeploymentRequestStateService;
 import com.bablsoft.accessflow.deploygov.internal.persistence.entity.DeploymentRequestEntity;
@@ -105,8 +106,10 @@ public class DefaultDeploymentVerificationService implements DeploymentVerificat
         requestRepository.save(request);
         verificationRepository.flush();
         for (var check : config.checks()) {
-            long failed = verificationRepository.countByDeploymentRequestIdAndCheckNameAndPassedFalse(
-                    id, check.name());
+            // JOB only: a pipeline-pushed sample never counts against a scheduled check (#1331).
+            long failed = verificationRepository
+                    .countByDeploymentRequestIdAndSourceAndCheckNameAndPassedFalse(
+                            id, VerificationSampleSource.JOB, check.name());
             if (failed >= config.failureThreshold()) {
                 var detail = check.name() + ": " + failed + "/" + config.failureThreshold()
                         + " failed samples";
@@ -141,6 +144,7 @@ public class DefaultDeploymentVerificationService implements DeploymentVerificat
         entity.setOrganizationId(request.getOrganizationId());
         entity.setCheckName(sample.checkName());
         entity.setCheckKind(sample.kind());
+        entity.setSource(VerificationSampleSource.JOB);
         entity.setSampledAt(now);
         entity.setPassed(sample.passed());
         entity.setObservedValue(sample.observedValue());

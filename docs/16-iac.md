@@ -350,6 +350,37 @@ timeout fails the step, while 5xx / network errors and 429s are retried. It is o
 `AF_WAIT_FOR_VERIFICATION` / `AF_VERIFICATION_TIMEOUT` on `.accessflow_deployment_outcome`, Azure
 `waitForVerification` / `verificationTimeout`, and the curl walkthrough has an optional section 5.
 
+**Pushing verification samples from the pipeline (#1331).** While a verification window is open
+the pipeline can add evidence of its own — a canary step, a smoke-test result — with the
+`deployment-verification-sample` action (`request-id`, a required `step-key` and `passed`, and
+optional `check-name` / `observed-value` / `detail` / `retry-timeout`):
+
+```yaml
+- name: Report canary step 2 to AccessFlow
+  uses: bablsoft/accessflow/.github/actions/deployment-verification-sample@v1
+  with:
+    accessflow-url: https://accessflow.example.com
+    api-key: ${{ secrets.ACCESSFLOW_API_KEY }}
+    request-id: ${{ steps.gate.outputs.request-id }}
+    step-key: canary-2
+    passed: ${{ steps.canary2.outcome == 'success' }}
+    observed-value: step 2 of 4
+```
+
+Run it **after** the outcome step has reported `SUCCEEDED` — that report opens the window — and
+leave `wait-for-verification` off on that outcome step: the wait only returns once the window has
+closed, and a sample pushed after that is refused. The
+step is idempotent on `step-key`, so a re-run never doubles a sample. Failed samples count
+together against the environment's pipeline failure threshold and fail the verification the
+moment they reach it; the step itself still succeeds and sets its `verification-status` output to
+`FAILED`. A request whose environment has no verification is skipped with a warning; a window
+that is not open yet, or already closed, fails the step. To also wait for the verdict, run the
+outcome action a second time with `outcome: SUCCEEDED` and `wait-for-verification: true` — an
+identical report changes nothing. GitLab has the `.accessflow_deployment_verification_sample`
+hidden job (`AF_STEP_KEY`, `AF_PASSED`, …), Azure the
+`ci-templates/azure/accessflow-deployment-verification-sample.yml` step template, and the curl
+walkthrough an optional section 6.
+
 The governance model behind these wrappers — pipelines, environments, the fail-closed gate
 contract, freeze windows, outcome reporting and post-deployment verification — is
 [18-deployment-governance.md](18-deployment-governance.md).

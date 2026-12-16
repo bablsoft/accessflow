@@ -5,9 +5,11 @@ import {
   accessGrantStatusLabel,
   VERIFICATION_CHECK_KINDS,
   VERIFICATION_COMPARATORS,
+  VERIFICATION_SAMPLE_SOURCES,
   VERIFICATION_STATUSES,
   verificationCheckKindLabel,
   verificationComparatorLabel,
+  verificationSampleSourceLabel,
   verificationStatusLabel,
   aiProviderLabel,
   authProviderLabel,
@@ -322,6 +324,10 @@ describe('post-deployment verification enum labels (#1027)', () => {
     for (const v of VERIFICATION_COMPARATORS) {
       expect(verificationComparatorLabel(t, v)).not.toBe(`enums.verification_comparator.${v}`);
     }
+    for (const v of VERIFICATION_SAMPLE_SOURCES) {
+      expect(verificationSampleSourceLabel(t, v)).not.toBe(`enums.verification_sample_source.${v}`);
+    }
+    expect(verificationSampleSourceLabel(t, 'PIPELINE')).toBe('Pipeline');
     expect(verificationStatusLabel(t, 'FAILED')).toBe('failed');
     expect(verificationComparatorLabel(t, 'LT')).toBe('<');
   });

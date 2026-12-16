@@ -53,6 +53,7 @@ import com.bablsoft.accessflow.deploygov.internal.persistence.repo.DeploymentReq
 import com.bablsoft.accessflow.deploygov.internal.persistence.repo.DeploymentReviewDecisionRepository;
 import com.bablsoft.accessflow.deploygov.internal.persistence.repo.DeploymentTicketRepository;
 import com.bablsoft.accessflow.deploygov.internal.persistence.repo.DeploymentVerificationRepository;
+import com.bablsoft.accessflow.deploygov.internal.verification.DefaultDeploymentVerificationSampleService;
 import com.bablsoft.accessflow.deploygov.internal.verification.DeploymentVerificationConfigCodec;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -433,10 +434,7 @@ public class DefaultDeploymentRequestService implements DeploymentRequestService
             throw new DeploymentRequestNotFoundException(id);
         }
         return verificationRepository.findByDeploymentRequestIdOrderBySampledAtAsc(id).stream()
-                .map(sample -> new DeploymentVerificationSampleView(sample.getId(),
-                        sample.getDeploymentRequestId(), sample.getCheckName(),
-                        sample.getCheckKind(), sample.getSampledAt(), sample.isPassed(),
-                        sample.getObservedValue(), sample.getDetail()))
+                .map(DefaultDeploymentVerificationSampleService::toView)
                 .toList();
     }
 

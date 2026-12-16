@@ -1827,8 +1827,14 @@ their own deployment". The grant is checked *before* the idempotent-replay looku
 without one cannot use a repeated trigger to probe whether a given CI run exists.
 
 **The deployment gate, confirm-execution and outcome endpoints (#693) share that model.**
-`GET /api/v1/deployment-gate` and the two `POST /deployment-requests/{id}/…` mutations carry no
-class-level `@PreAuthorize` either — authorization lives in the services. The gate read uses a
+`GET /api/v1/deployment-gate` and the `POST /deployment-requests/{id}/…` mutations —
+`confirm-execution`, `outcome` and, since #1331, `verification-samples` — carry no
+class-level `@PreAuthorize` either — authorization lives in the services. All three mutations
+share one actor rule (`DeploymentRequestActorGuard`: the submitter, an effective `can_trigger`
+holder, or `QUERY_ADMIN`). A pushed verification sample is a write that can fail a release: it is
+accepted only while the verification window is open, a caller outside the organization gets
+`404`, failed pushed samples are counted apart from the scheduled checks, and the breach they
+cause is audited against the pushing caller rather than the system. The gate read uses a
 **visibility** predicate (submitter ∨ effective `can_trigger` ∨ `DEPLOYMENT_REVIEW` ∨
 `QUERY_ADMIN`) whose failure is a **404, never a 403**: an under-permissioned poll reads exactly
 like an unknown tuple, the CI wrappers treat any 404 as not-releasable, and the endpoint cannot be
