@@ -113,7 +113,7 @@ CI verifies the SHA against the locally built jar. Say so rather than trying to 
 
 ### 8. i18n
 
-`error.<id>.*` keys in `messages.properties` **and all six** locale files.
+`error.<id>.*` keys in `messages.properties` **and all seven** locale files.
 
 ### 9. Frontend registration
 
