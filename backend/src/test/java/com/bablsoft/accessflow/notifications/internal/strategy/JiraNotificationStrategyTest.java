@@ -1,5 +1,6 @@
 package com.bablsoft.accessflow.notifications.internal.strategy;
 
+import com.bablsoft.accessflow.PermissiveOutboundTargetGuardConfig;
 import com.bablsoft.accessflow.audit.api.AuditAction;
 import com.bablsoft.accessflow.audit.api.AuditEntry;
 import com.bablsoft.accessflow.audit.api.AuditLogService;
@@ -18,6 +19,7 @@ import com.bablsoft.accessflow.notifications.internal.codec.ChannelConfigCodec;
 import com.bablsoft.accessflow.notifications.internal.codec.JiraChannelConfig;
 import com.bablsoft.accessflow.notifications.internal.codec.TicketingChannelConfig;
 import com.bablsoft.accessflow.notifications.internal.codec.TicketingTrigger;
+import com.bablsoft.accessflow.notifications.internal.config.NotificationsConfiguration;
 import com.bablsoft.accessflow.notifications.internal.config.NotificationsProperties;
 import com.bablsoft.accessflow.notifications.internal.persistence.entity.NotificationChannelEntity;
 import com.bablsoft.accessflow.notifications.internal.persistence.repo.NotificationChannelRepository;
@@ -28,7 +30,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.web.client.RestClient;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
@@ -94,9 +95,10 @@ class JiraNotificationStrategyTest {
                         Duration.ofSeconds(1), Duration.ofSeconds(2), Duration.ofSeconds(3)),
                 null, null);
         strategy = new JiraNotificationStrategy(
-                codec, JsonMapper.builder().build(), RestClient.create(), taskScheduler,
+                codec, JsonMapper.builder().build(), NotificationsConfiguration.noRedirectRestClient(), taskScheduler,
                 properties, channelRepository, mock(ApplicationEventPublisher.class),
-                queryTicketService, deploymentTicketService, auditLogService);
+                queryTicketService, deploymentTicketService, auditLogService,
+                PermissiveOutboundTargetGuardConfig.GUARD);
 
         channel = new NotificationChannelEntity();
         channel.setId(UUID.randomUUID());

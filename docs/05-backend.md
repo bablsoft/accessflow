@@ -5440,7 +5440,8 @@ scheduled refresh with `refresh_interval_minutes` (`NULL` = never). `ApiSchemaRe
 `last_refresh_at + interval` has passed (never-refreshed = due), and calls
 `ApiSchemaRevisionService.refresh` for each inside its own `try`, so one bad upstream never stops the
 batch. The fetch goes through `internal/schema/SchemaSourceFetcher` — the same http(s)-only, 15 s,
-5 MiB code path upload and the filter preview use — and runs **outside** any database transaction.
+5 MiB code path upload and the filter preview use, behind the baseline outbound address policy
+(#1332) — and runs **outside** any database transaction.
 The result is then parsed and hashed with `OperationCatalogDiff.contentHash` over the full catalog:
 
 - **Equal to the current catalog** — nothing is stored, and every finding still `OPEN` is resolved
@@ -5514,7 +5515,7 @@ operations*.
 `ApiConnectorProber.probe(protocol, baseUrl, timeoutMs)` exactly as the test endpoint does, and
 nothing else. In particular it never calls the OAuth2 token service: a token fetch on every tick
 would hammer upstream token endpoints, and token failures already have their own counter and alert.
-The probe checks reachability only: any HTTP response, `5xx` included, is a success, and gRPC is a plain TCP connect. It follows redirects as it always has, and only base URLs an admin already stored are probed.
+The probe checks reachability only: any HTTP response, `5xx` included, is a success, and gRPC is a plain TCP connect. It does not follow a redirect (#1332) — a `3xx` is reported as the reachable response it is — and it refuses a base URL that is, or resolves to, a loopback, link-local or cloud metadata address. Only base URLs an admin already stored are probed.
 
 Each probe writes one `api_connector_health_checks` row and moves the summary on the connector:
 
@@ -6277,7 +6278,8 @@ sampling job and the transitions are #1025, below). The narrative is
 - **`VerificationTargetPolicy`** is the outbound URL policy (see
   [07-security.md](07-security.md#deployment-governance-security-epic-af-682)). It runs **before
   every fetch**, not only at save time, so an allow-list change applies on the next sample. Every
-  address check goes through an injected `HostResolver`, so tests need no network.
+  address check goes through an injected `HostResolver`, so tests need no network. The address
+  ranges themselves come from the shared `core.api.OutboundAddressClassifier` (#1332).
 - **`DeploymentVerificationConfigValidator`** is called by
   `DefaultDeploymentPipelineAdminService.createEnvironment` / `updateEnvironment` whenever a config
   is sent (never on `clear_verification`), before anything is saved. Its rules and reason codes are

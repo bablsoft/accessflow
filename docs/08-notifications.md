@@ -265,6 +265,16 @@ finding count, the last health-probe error, `"<spend> / <budget>"`, or the date 
 the secrets were last rotated, and null for a token failure. All five payload blocks are **additive**: existing event shapes are unchanged, so
 subscribers' HMAC-verified payloads are unaffected.
 
+**Target address (#1332).** The URL may be on a private network. A host that is, or resolves to, a
+loopback, unspecified or link-local address or a cloud metadata endpoint is refused before any
+request is sent, and a redirect is never followed — a `3xx` answer is a failed delivery. Both go
+through the retry policy below and end in the same `NOTIFICATION_DELIVERY_EXHAUSTED` audit row
+(`last_error` reads `Webhook target refused: restricted_address` or `… metadata_endpoint`). The
+ServiceNow and Jira channels apply the same rule to their instance / site URL, with `SERVICENOW` /
+`JIRA` in place of `Webhook` in the message. These three channels share an HTTP client with a 10 s connect and
+30 s read timeout. See
+[07-security.md → Outbound address policy](07-security.md#outbound-address-policy-1332).
+
 **Request headers:**
 ```
 Content-Type: application/json

@@ -67,7 +67,7 @@
       "inLanguage": "en",
       "articleSection": "Configuration",
       "datePublished": "2026-08-03",
-      "dateModified": "2026-11-09",
+      "dateModified": "2026-12-16",
       "url": "https://accessflow.io/docs/configuration/notifications/",
       "mainEntityOfPage": "https://accessflow.io/docs/configuration/notifications/",
       "image": "https://accessflow.io/og-image.png",
@@ -272,7 +272,7 @@
           </nav>
           <span class="eyebrow">Documentation</span>
           <h1>Notifications.</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-11-09">9 November 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-12-16">16 December 2026</time></p>
         </header>
 
 <section class="docs-section">
@@ -309,7 +309,7 @@
               <ul>
                 <li><strong>Email</strong> — supply SMTP host, port, password, TLS, the <em>From</em> address and an optional user / display name. The user is optional; the password is not. An email channel is a full, independent SMTP configuration — it does not inherit <a href="#cfg-smtp">system SMTP</a>, and leaving its fields blank does not fall back to it. The system-SMTP fallback is decided per event, over the channels resolved for that event — not over the organization's channel list — so adding an email channel here does not on its own switch it off.</li>
                 <li><strong>Slack</strong> — paste an incoming-webhook URL for one-way Block Kit messages (header, SQL preview, and a <em>View in AccessFlow</em> link). For interactive <strong>Approve / Reject</strong> buttons, configure a Slack <strong>app</strong> instead (see below).</li>
-                <li><strong>Webhook</strong> — supply a target URL and a signing secret. Every POST carries <code>X-AccessFlow-Signature: sha256=...</code> computed from the body and the secret.</li>
+                <li><strong>Webhook</strong> — supply a target URL and a signing secret. Every POST carries <code>X-AccessFlow-Signature: sha256=...</code> computed from the body and the secret. The URL may be on your private network, but not on the AccessFlow server itself (<code>localhost</code>) and not the cloud metadata address; redirects are not followed, so give the final URL. The same goes for the ServiceNow instance URL and the Jira site URL below.</li>
                 <li><strong>Discord</strong> — paste a channel webhook URL (Server Settings → Integrations → Webhooks). Optional <em>username</em> and <em>avatar URL</em> override the bot identity per-message. Messages render as a rich embed with the SQL preview in a fenced code block.</li>
                 <li><strong>Telegram</strong> — create a bot via <a href="https://core.telegram.org/bots/tutorial">@BotFather</a>, add it to the target group/channel, and configure the <em>bot token</em> plus numeric <em>chat ID</em>. Messages use MarkdownV2 formatting.</li>
                 <li><strong>Microsoft Teams</strong> — paste the channel's Incoming Webhook (or Power Automate webhook) URL. Messages render as an Adaptive Card with a <em>View in AccessFlow</em> action button.</li>

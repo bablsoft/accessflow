@@ -4,6 +4,7 @@ import com.bablsoft.accessflow.apigov.api.ApiBodyType;
 import com.bablsoft.accessflow.apigov.api.ApiExecutionException;
 import com.bablsoft.accessflow.apigov.api.ApiFormField;
 import com.bablsoft.accessflow.apigov.api.ApiProtocol;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.io.ByteArrayOutputStream;
@@ -29,12 +30,16 @@ import java.util.Set;
  * {@code maxResponseBytes} (the surplus is dropped and {@code truncated} is set); the cut is backed
  * off to a complete UTF-8 boundary so a truncated body is never left with a split character. The
  * request's {@code SSLContext} (mTLS / {@code tls_verify=false}, #1017) is applied to the per-call
- * client; only the context is cached, never the client.
+ * client; only the context is cached, never the client. The target is checked against the baseline
+ * outbound guard first (#1332) and redirects are not followed.
  */
 @Component
+@RequiredArgsConstructor
 public class ApiCallExecutor {
 
     private static final Set<String> BODYLESS = Set.of("GET", "HEAD", "OPTIONS", "DELETE");
+
+    private final ApiOutboundTargets outboundTargets;
 
     public ApiCallResult execute(ApiCallRequest request) {
         if (request.protocol() == ApiProtocol.GRPC) {
@@ -42,7 +47,12 @@ public class ApiCallExecutor {
         }
         var url = buildUrl(request.baseUrl(), request.path(), request.queryParams());
         var method = httpMethod(request.protocol(), request.verb());
-        var builder = HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofMillis(request.timeoutMs()));
+        var uri = URI.create(url);
+        var refusal = outboundTargets.refusal(uri);
+        if (refusal.isPresent()) {
+            throw new ApiExecutionException(refusal.get());
+        }
+        var builder = HttpRequest.newBuilder(uri).timeout(Duration.ofMillis(request.timeoutMs()));
         request.headers().forEach((k, v) -> {
             if (k != null && v != null && !k.isBlank()) {
                 builder.header(k, v);
@@ -57,7 +67,9 @@ public class ApiCallExecutor {
         builder.method(method, body.publisher());
 
         long start = System.nanoTime();
-        var clientBuilder = HttpClient.newBuilder().connectTimeout(Duration.ofMillis(request.timeoutMs()));
+        var clientBuilder = HttpClient.newBuilder()
+                .connectTimeout(Duration.ofMillis(request.timeoutMs()))
+                .followRedirects(HttpClient.Redirect.NEVER);
         if (request.sslContext() != null) {
             clientBuilder.sslContext(request.sslContext());
         }

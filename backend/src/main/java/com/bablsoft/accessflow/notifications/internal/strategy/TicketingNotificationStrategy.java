@@ -5,6 +5,7 @@ import com.bablsoft.accessflow.audit.api.AuditEntry;
 import com.bablsoft.accessflow.audit.api.AuditLogService;
 import com.bablsoft.accessflow.audit.api.AuditResourceType;
 import com.bablsoft.accessflow.audit.events.NotificationDeliveryExhaustedEvent;
+import com.bablsoft.accessflow.core.api.OutboundTargetGuard;
 import com.bablsoft.accessflow.core.api.QueryTicketService;
 import com.bablsoft.accessflow.core.api.RecordTicketCommand;
 import com.bablsoft.accessflow.deploygov.api.DeploymentTicketService;
@@ -21,6 +22,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
 import org.springframework.scheduling.TaskScheduler;
 import org.springframework.web.client.RestClient;
@@ -62,6 +64,7 @@ abstract class TicketingNotificationStrategy implements NotificationChannelStrat
     private final QueryTicketService queryTicketService;
     private final DeploymentTicketService deploymentTicketService;
     private final AuditLogService auditLogService;
+    private final OutboundTargetGuard outboundTargetGuard;
 
     protected TicketingNotificationStrategy(RestClient restClient,
                                             TaskScheduler taskScheduler,
@@ -70,7 +73,8 @@ abstract class TicketingNotificationStrategy implements NotificationChannelStrat
                                             ApplicationEventPublisher eventPublisher,
                                             QueryTicketService queryTicketService,
                                             DeploymentTicketService deploymentTicketService,
-                                            AuditLogService auditLogService) {
+                                            AuditLogService auditLogService,
+                                            OutboundTargetGuard outboundTargetGuard) {
         this.restClient = restClient;
         this.taskScheduler = taskScheduler;
         this.properties = properties;
@@ -79,6 +83,7 @@ abstract class TicketingNotificationStrategy implements NotificationChannelStrat
         this.queryTicketService = queryTicketService;
         this.deploymentTicketService = deploymentTicketService;
         this.auditLogService = auditLogService;
+        this.outboundTargetGuard = outboundTargetGuard;
     }
 
     /** HTTP request to create a ticket. */
@@ -160,13 +165,20 @@ abstract class TicketingNotificationStrategy implements NotificationChannelStrat
     public void sendTest(NotificationChannelEntity channel, String optionalEmailOverride) {
         var config = decodeConfig(channel.getConfigJson());
         var request = buildTestRequest(config);
+        requireAllowedTarget(request.uri());
         try {
             restClient.get()
                     .uri(request.uri())
                     .header(HttpHeaders.AUTHORIZATION, request.authorizationHeader())
                     .header(HttpHeaders.ACCEPT, MediaType.APPLICATION_JSON_VALUE)
                     .retrieve()
+                    .onStatus(HttpStatusCode::is3xxRedirection, (req, response) -> {
+                        throw new NotificationDeliveryException(supports() + " returned "
+                                + response.getStatusCode().value() + "; redirects are not followed");
+                    })
                     .toBodilessEntity();
+        } catch (NotificationDeliveryException ex) {
+            throw ex;
         } catch (RestClientResponseException ex) {
             throw new NotificationDeliveryException(
                     supports() + " returned " + ex.getStatusCode().value(), ex);
@@ -283,8 +295,18 @@ abstract class TicketingNotificationStrategy implements NotificationChannelStrat
         }
     }
 
+    /** The baseline outbound guard (#1332): never loopback, link-local or a metadata endpoint. */
+    private void requireAllowedTarget(URI uri) {
+        var rejection = outboundTargetGuard.check(uri);
+        if (rejection.isPresent()) {
+            throw new NotificationDeliveryException(
+                    supports() + " target refused: " + rejection.get().code());
+        }
+    }
+
     private String attemptOnce(NotificationEventType eventType, TicketRequest request) {
         var bytes = request.body().getBytes(StandardCharsets.UTF_8);
+        requireAllowedTarget(request.uri());
         try {
             var body = restClient.post()
                     .uri(request.uri())
@@ -293,9 +315,15 @@ abstract class TicketingNotificationStrategy implements NotificationChannelStrat
                     .header(HttpHeaders.ACCEPT, MediaType.APPLICATION_JSON_VALUE)
                     .body(bytes)
                     .retrieve()
+                    .onStatus(HttpStatusCode::is3xxRedirection, (req, response) -> {
+                        throw new NotificationDeliveryException(supports() + " returned "
+                                + response.getStatusCode().value() + "; redirects are not followed");
+                    })
                     .body(String.class);
             log.debug("Posted {} {} ticket to {}", supports(), eventType, request.uri());
             return body;
+        } catch (NotificationDeliveryException ex) {
+            throw ex;
         } catch (RestClientResponseException ex) {
             throw new NotificationDeliveryException(
                     supports() + " returned " + ex.getStatusCode().value(), ex);

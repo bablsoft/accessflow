@@ -115,7 +115,35 @@ class DecisionHookUrlGuardTest {
     }
 
     @Test
-    void callTimeResolutionSkipsTheAddressCheckWhenPrivateNetworksAreAllowed() {
+    void callTimeResolutionAllowsLoopbackWhenPrivateNetworksAreAllowed() {
         assertThat(permissive.resolve("http://127.0.0.1:9/x").uri()).isNotNull();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"http://127.0.0.1:8181/v1/data", "http://localhost:8181/v1/data",
+            "http://[::1]:8181/x", "http://10.0.0.5/x", "http://192.168.1.9/x", "http://100.64.0.1/x",
+            "http://[fd12:3456::1]/x", "https://8.8.8.8/x"})
+    void theSwitchAdmitsLoopbackPrivateAndCgnatTargets(String url) {
+        assertThat(permissive.validate(url)).hasToString(url);
+        assertThat(permissive.resolve(url).uri()).hasToString(url);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"http://169.254.169.254/latest/meta-data", "http://169.254.10.1/x",
+            "http://[fe80::1]/x", "http://100.100.100.200/x", "http://[fd00:ec2::254]/x",
+            "http://[fd20:ce::254]/x", "http://[2002:a9fe:a9fe::]/x",
+            "http://metadata.google.internal/computeMetadata/v1"})
+    void theSwitchNeverAdmitsLinkLocalOrMetadataTargets(String url) {
+        assertThatThrownBy(() -> permissive.validate(url))
+                .isInstanceOf(IllegalDecisionHookException.class)
+                .extracting("messageKey").isEqualTo(DecisionHookUrlGuard.KEY_RESTRICTED_ADDRESS);
+        assertThat(permissive.resolve(url).blocked()).isTrue();
+    }
+
+    @Test
+    void theGcpMetadataNameIsRefusedByNameWithTheSwitchOff() {
+        assertThatThrownBy(() -> strict.validate("https://metadata.google.internal/x"))
+                .isInstanceOf(IllegalDecisionHookException.class)
+                .extracting("messageKey").isEqualTo(DecisionHookUrlGuard.KEY_RESTRICTED_ADDRESS);
     }
 }

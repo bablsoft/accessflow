@@ -936,10 +936,11 @@ revision except the current one. The in-app drift notification opens this tab.
 ### Outbound fetches
 
 The refresh job re-reads URLs an admin already stored, and the health job connects to base URLs an
-admin already stored — on a timer, with no outbound-address policy. Both widen **cadence**, not
-**reach**. The fetcher checks the scheme only and does not follow redirects; the prober does follow
-them. See [docs/07-security.md](07-security.md#api-access-governance-security-af-500) → *Scheduled
-outbound fetches*.
+admin already stored — on a timer. Both widen **cadence**, not **reach**. The fetcher, the prober
+and the governed call itself all refuse a target that is, or resolves to, a loopback, unspecified or
+link-local address or a cloud metadata endpoint (#1332); private ranges stay allowed, and none of
+the three follows a redirect. See
+[docs/07-security.md](07-security.md#outbound-address-policy-1332) → *Outbound address policy*.
 
 ### Not in this epic
 

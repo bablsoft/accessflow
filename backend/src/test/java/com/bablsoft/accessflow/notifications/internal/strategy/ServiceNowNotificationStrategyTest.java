@@ -5,6 +5,7 @@ import com.bablsoft.accessflow.audit.api.AuditEntry;
 import com.bablsoft.accessflow.audit.api.AuditLogService;
 import com.bablsoft.accessflow.audit.api.AuditResourceType;
 import com.bablsoft.accessflow.audit.events.NotificationDeliveryExhaustedEvent;
+import com.bablsoft.accessflow.core.api.OutboundTargetRejection;
 import com.bablsoft.accessflow.core.api.QueryTicketService;
 import com.bablsoft.accessflow.core.api.QueryType;
 import com.bablsoft.accessflow.core.api.RecordTicketCommand;
@@ -19,6 +20,7 @@ import com.bablsoft.accessflow.notifications.internal.codec.ChannelConfigCodec;
 import com.bablsoft.accessflow.notifications.internal.codec.ServiceNowChannelConfig;
 import com.bablsoft.accessflow.notifications.internal.codec.TicketingChannelConfig;
 import com.bablsoft.accessflow.notifications.internal.codec.TicketingTrigger;
+import com.bablsoft.accessflow.notifications.internal.config.NotificationsConfiguration;
 import com.bablsoft.accessflow.notifications.internal.config.NotificationsProperties;
 import com.bablsoft.accessflow.notifications.internal.persistence.entity.NotificationChannelEntity;
 import com.bablsoft.accessflow.notifications.internal.persistence.repo.NotificationChannelRepository;
@@ -31,7 +33,6 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.scheduling.TaskScheduler;
-import org.springframework.web.client.RestClient;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
@@ -80,6 +81,8 @@ class ServiceNowNotificationStrategyTest {
     private NotificationChannelEntity channel;
     private URI instanceUrl;
 
+    private Optional<OutboundTargetRejection> outboundRejection = Optional.empty();
+
     @BeforeEach
     void setUp() throws IOException {
         nextResponseCode = new AtomicInteger(201);
@@ -101,9 +104,9 @@ class ServiceNowNotificationStrategyTest {
                         Duration.ofSeconds(1), Duration.ofSeconds(2), Duration.ofSeconds(3)),
                 null, null);
         strategy = new ServiceNowNotificationStrategy(
-                codec, JsonMapper.builder().build(), RestClient.create(), taskScheduler,
+                codec, JsonMapper.builder().build(), NotificationsConfiguration.noRedirectRestClient(), taskScheduler,
                 properties, channelRepository, eventPublisher, queryTicketService,
-                deploymentTicketService, auditLogService);
+                deploymentTicketService, auditLogService, host -> outboundRejection);
 
         channel = new NotificationChannelEntity();
         channel.setId(UUID.randomUUID());
@@ -535,5 +538,41 @@ class ServiceNowNotificationStrategyTest {
         public ScheduledFuture<?> scheduleWithFixedDelay(Runnable task, Duration delay) {
             throw new UnsupportedOperationException();
         }
+    }
+
+    @Test
+    void sendTestRefusesATargetTheOutboundGuardRejects() {
+        stubConfig(EnumSet.noneOf(TicketingTrigger.class));
+        outboundRejection = Optional.of(OutboundTargetRejection.RESTRICTED_ADDRESS);
+
+        assertThatThrownBy(() -> strategy.sendTest(channel, null))
+                .isInstanceOf(NotificationDeliveryException.class)
+                .hasMessage("SERVICENOW target refused: restricted_address");
+        assertThat(requests).isEmpty();
+    }
+
+    @Test
+    void aRefusedTargetCreatesNoTicket() {
+        stubConfig(EnumSet.of(TicketingTrigger.QUERY_REJECTED));
+        outboundRejection = Optional.of(OutboundTargetRejection.METADATA_ENDPOINT);
+
+        strategy.deliver(ctx(NotificationEventType.QUERY_REJECTED), channel);
+
+        assertThat(requests).isEmpty();
+        assertThat(taskScheduler.scheduled).hasSize(1);
+    }
+
+    @Test
+    void aRedirectIsAFailedTestAndAFailedDelivery() {
+        stubConfig(EnumSet.of(TicketingTrigger.QUERY_REJECTED));
+        nextResponseCode.set(302);
+
+        assertThatThrownBy(() -> strategy.sendTest(channel, null))
+                .isInstanceOf(NotificationDeliveryException.class)
+                .hasMessage("SERVICENOW returned 302; redirects are not followed");
+        strategy.deliver(ctx(NotificationEventType.QUERY_REJECTED), channel);
+
+        assertThat(taskScheduler.scheduled).hasSize(1);
+        verify(queryTicketService, times(0)).recordCreated(any());
     }
 }

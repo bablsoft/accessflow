@@ -634,7 +634,10 @@ APPROVED → FAILED (execution error)</pre>
             refused, because the URL is typed by an admin and called from inside your network. If your
             policy service runs next to AccessFlow (an OPA sidecar on <code>http://localhost:8181</code>,
             say), set <code>ACCESSFLOW_WORKFLOW_DECISION_HOOK_ALLOW_PRIVATE_NETWORK=true</code> on the
-            backend; that also allows plain <code>http://</code>.</li>
+            backend; that also allows plain <code>http://</code>. Even with that setting on, two kinds
+            of address are always refused: the cloud metadata address your cloud provider exposes to
+            every server (<code>169.254.169.254</code> and its equivalents), and link-local addresses
+            (<code>169.254.x.x</code>), which only reach the machine's own network segment.</li>
             <li><strong>Set the timeout</strong> (100–10,000&nbsp;ms, default 2,000). A slower answer counts
             as a failure.</li>
             <li><strong>Set a signing secret</strong> of at least 32 characters. AccessFlow signs every
