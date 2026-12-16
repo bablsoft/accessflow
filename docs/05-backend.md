@@ -3423,6 +3423,38 @@ immediate, per-request block (no grace window, no cache).
 
 ---
 
+## Network zones (#1423)
+
+The `netzone` module restricts which datasources a request may reach by its client network. The
+policy — what is guarded, what is deliberately not, and what is not covered yet — is in
+[07-security.md → Network zones](07-security.md#network-zones-1423); this section is how it is wired.
+
+- **Settings.** One `network_zone_settings` row per organization (`V220`), edited through
+  `DefaultNetworkZoneSettingsService` with an optimistic `version` (409
+  `NETWORK_ZONE_SETTINGS_CONCURRENT_UPDATE`). CIDR blocks are parsed strictly by `CidrBlock` —
+  literals only, no host bits, no leading zeros — and compiled into `CompiledNetworkZones`, cached per
+  organization for 30 seconds and evicted after this replica's own write commits. A row that no
+  longer compiles fails closed (enabled, nothing reachable). `NETWORK_ZONE_MANAGE` (`V221`) guards
+  `/admin/network-zones`.
+- **Classification.** `NetworkZoneRequestContext` computes the decision once per authenticated HTTP
+  request and keeps it on the request. The client address is the TCP peer unless the peer is a
+  trusted proxy; then `X-Forwarded-For` is read right to left. `server.forward-headers-strategy` is
+  pinned to `none` so Tomcat's `RemoteIpValve` never rewrites the peer first (see
+  [09-deployment.md](09-deployment.md)). Off the request thread there is no decision and nothing is
+  restricted.
+- **Enforcement.** `NetworkZoneAdvisingPostProcessor` wraps the guarded module services with
+  `NetworkZoneGuard`, so no guarded module depends on `netzone`. `NetworkZoneRules` classifies every
+  method of every guarded interface (checked, query-list filter, review-queue filter, exempt) and
+  names the parameters and record components that carry ids; `NetworkZoneRulesTest` fails when an
+  interface gains a method without a rule. `ReferenceCollector` reads the ids from the arguments and
+  `NetworkZoneAccess` resolves them to datasource environments through the owning modules' `api`
+  lookups. Out of zone the guard answers like a missing record (`Optional.empty()`, `false`, the
+  module's not-found exception); results are filtered, and a filtered page is rebuilt. Query lists
+  and the review queue are narrowed in the query itself (`QueryListFilter.datasourceIds`,
+  `QueryRequestLookupService.findPendingForReviewer` with a datasource set).
+- **Status.** `GET /network-zone/me` returns the caller's classification; managers also get the TCP
+  peer and `forwarded_for_ignored`, which the admin page uses to suggest a missing trusted proxy.
+
 ## Startup bootstrap (env-driven admin config)
 
 The `bootstrap` module ([com.bablsoft.accessflow.bootstrap](../backend/src/main/java/com/bablsoft/accessflow/bootstrap)) reconciles declared admin configuration from `accessflow.bootstrap.*` properties into the database on every backend start. It is the mechanism that lets a Helm/Kubernetes deployment ship organization, admin user, review plans, AI configs, datasources, SAML, OAuth2 providers, notification channels, and system SMTP through GitOps — no admin-API click-ops required.
