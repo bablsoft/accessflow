@@ -24,6 +24,7 @@ import com.bablsoft.accessflow.deploygov.api.DeploymentRoutingPolicyNotFoundExce
 import com.bablsoft.accessflow.deploygov.api.DeploymentRoutingPolicyPriorityConflictException;
 import com.bablsoft.accessflow.deploygov.api.DeploymentVerificationNotRunningException;
 import com.bablsoft.accessflow.deploygov.api.DeploymentVerificationSampleConflictException;
+import com.bablsoft.accessflow.deploygov.api.DeploymentVerificationSampleLimitException;
 import com.bablsoft.accessflow.deploygov.api.DuplicateDeploymentEnvironmentNameException;
 import com.bablsoft.accessflow.deploygov.api.DuplicateDeploymentPipelineNameException;
 import com.bablsoft.accessflow.deploygov.api.IllegalDeploymentFreezeWindowException;
@@ -277,6 +278,15 @@ class DeploygovExceptionHandler {
                 msg("error.deployment_verification_sample_conflict"),
                 "DEPLOYMENT_VERIFICATION_SAMPLE_CONFLICT");
         pd.setProperty("stepKey", ex.getStepKey());
+        return pd;
+    }
+
+    @ExceptionHandler(DeploymentVerificationSampleLimitException.class)
+    ProblemDetail handleVerificationSampleLimit(DeploymentVerificationSampleLimitException ex) {
+        var pd = problem(HttpStatus.CONFLICT,
+                msg("error.deployment_verification_sample_limit", ex.getLimit()),
+                "DEPLOYMENT_VERIFICATION_SAMPLE_LIMIT");
+        pd.setProperty("limit", ex.getLimit());
         return pd;
     }
 

@@ -386,7 +386,6 @@ public class DefaultDeploymentGateService implements DeploymentGateService {
         throw new DeploymentRequestNotFoundException(request.getId());
     }
 
-    /** Actor rule for the mutating endpoints: submitter, {@code can_trigger} holder, or admin. */
     private static boolean canViewAll(Set<Permission> callerPermissions) {
         return callerPermissions != null
                 && (callerPermissions.contains(Permission.DEPLOYMENT_REVIEW)

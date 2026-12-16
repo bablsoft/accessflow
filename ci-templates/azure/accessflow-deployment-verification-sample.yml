@@ -14,8 +14,14 @@
 #       parameters:
 #         accessflowUrl: "https://accessflow.example.com"
 #         stepKey: "canary-2"
-#         passed: true
+#         passed: "$(canaryPassed)"     # true / false; a literal works too
+#         condition: always()           # still report when the canary step failed
 #         observedValue: "step 2 of 4 healthy"
+#
+# A template step is skipped once an earlier step has failed (condition defaults to succeeded()),
+# so to report a FAILED canary step let it continue (continueOnError: true), have it set a
+# variable — echo "##vso[task.setvariable variable=canaryPassed]false" — and pass that variable
+# as `passed` with `condition: always()`.
 #
 # stepKey is the idempotency key, unique per deployment request — a re-run step is a no-op.
 # Failed samples count toward the pipeline failure threshold of the environment and fail the
@@ -41,7 +47,7 @@ parameters:
   - name: stepKey
     type: string
   - name: passed
-    type: boolean
+    type: string          # true / false — a string so a runtime $(variable) can be passed
   - name: checkName
     type: string
     default: ""
@@ -67,7 +73,7 @@ steps:
       # UNEXPANDED — so also treat the literal '$(...)' as "no request".
       case "${AF_REQUEST_ID:-}" in ''|'$('*) echo "no request id — the gate never created a request; no sample to push"; exit 0 ;; esac
       : "${AF_STEP_KEY:?stepKey is required — one idempotency key per canary step}"
-      case "${AF_PASSED:-}" in True|true) passed=true ;; False|false) passed=false ;; *) echo "##vso[task.logissue type=error]invalid passed '${AF_PASSED:-}' (use true or false)"; exit 1 ;; esac
+      case "${AF_PASSED:-}" in True|true|TRUE) passed=true ;; False|false|FALSE) passed=false ;; *) echo "##vso[task.logissue type=error]invalid passed '${AF_PASSED:-}' (use true or false)"; exit 1 ;; esac
       body=$(jq -n --arg k "$AF_STEP_KEY" --argjson p "$passed" --arg c "${AF_CHECK_NAME:-}" --arg o "${AF_OBSERVED_VALUE:-}" --arg d "${AF_DETAIL:-}" \
         '{step_key: $k, passed: $p} + (if $c == "" then {} else {check_name: $c} end) + (if $o == "" then {} else {observed_value: $o} end) + (if $d == "" then {} else {detail: $d} end)')
       # A rate-limited push (HTTP 429) is retried honouring Retry-After for up to retryTimeout.

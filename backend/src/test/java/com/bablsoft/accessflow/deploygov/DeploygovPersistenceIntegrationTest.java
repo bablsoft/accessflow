@@ -621,6 +621,10 @@ class DeploygovPersistenceIntegrationTest {
         assertThatThrownBy(() -> verificationRepository.saveAndFlush(
                 pushedSample(request, "pipeline", null, true)))
                 .isInstanceOf(DataIntegrityViolationException.class);
+        var pushedWithKind = pushedSample(request, "pipeline", "canary-kind", true);
+        pushedWithKind.setCheckKind(VerificationCheckKind.HTTP_HEALTH);
+        assertThatThrownBy(() -> verificationRepository.saveAndFlush(pushedWithKind))
+                .isInstanceOf(DataIntegrityViolationException.class);
         var kindlessJobSample = sample(request, "health", null,
                 Instant.parse("2026-11-01T10:02:00Z"), true, "200");
         assertThatThrownBy(() -> verificationRepository.saveAndFlush(kindlessJobSample))

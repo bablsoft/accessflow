@@ -357,7 +357,7 @@ optional `check-name` / `observed-value` / `detail` / `retry-timeout`):
 
 ```yaml
 - name: Report canary step 2 to AccessFlow
-  uses: bablsoft/accessflow/.github/actions/deployment-verification-sample@main
+  uses: bablsoft/accessflow/.github/actions/deployment-verification-sample@v1
   with:
     accessflow-url: https://accessflow.example.com
     api-key: ${{ secrets.ACCESSFLOW_API_KEY }}
@@ -367,7 +367,9 @@ optional `check-name` / `observed-value` / `detail` / `retry-timeout`):
     observed-value: step 2 of 4
 ```
 
-Run it **after** the outcome step has reported `SUCCEEDED` — that report opens the window. The
+Run it **after** the outcome step has reported `SUCCEEDED` — that report opens the window — and
+leave `wait-for-verification` off on that outcome step: the wait only returns once the window has
+closed, and a sample pushed after that is refused. The
 step is idempotent on `step-key`, so a re-run never doubles a sample. Failed samples count
 together against the environment's pipeline failure threshold and fail the verification the
 moment they reach it; the step itself still succeeds and sets its `verification-status` output to

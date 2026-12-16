@@ -563,8 +563,13 @@ resource <span class="c-str">"accessflow_datasource"</span> <span class="c-str">
             <code>request-id</code>, a <code>step-key</code> that names the result (one per canary
             step or test run) and <code>passed</code> (<code>true</code> or <code>false</code>);
             <code>check-name</code>, <code>observed-value</code> and <code>detail</code> are optional
-            labels shown beside the result. Run it after the outcome step has reported success —
-            earlier results are refused. Sending the same <code>step-key</code> again is harmless,
+            labels shown beside the result, and <code>retry-timeout</code> (default
+            <code>2m</code>) bounds the retries of a rate-limited call. Run it after the outcome
+            step has reported success — earlier results are refused — and leave
+            <code>wait-for-verification</code> off on that outcome step, because the wait only ends
+            when the checking period is over and later results are refused as well. To wait for the
+            verdict too, run the outcome step once more at the end with the wait turned on;
+            reporting the same outcome twice changes nothing. Sending the same <code>step-key</code> again is harmless,
             so a re-run job never counts twice. Failed results are added up against the
             environment's <em>Pipeline failures to breach</em> setting and mark the release failed
             as soon as they reach it; the step still succeeds and reports the verdict in its

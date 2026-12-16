@@ -627,7 +627,7 @@ describe('PipelineEnvironmentsTab', () => {
       expect(createDeploymentEnvironment).not.toHaveBeenCalled();
     });
 
-    it('sends the optional pipeline failure threshold and refuses one above 20', async () => {
+    it('sends the optional pipeline failure threshold', async () => {
       await openCreate();
       enable();
       fireEvent.change(await screen.findByLabelText('Check name'), { target: { value: 'health' } });
@@ -643,6 +643,24 @@ describe('PipelineEnvironmentsTab', () => {
       expect(
         createDeploymentEnvironment.mock.calls[0]![1].verification.pipeline_failure_threshold,
       ).toBe(2);
+    });
+
+    it('clamps a pipeline failure threshold above 20 — the @Max(20) parity rule is never reachable from the field', async () => {
+      await openCreate();
+      enable();
+      fireEvent.change(await screen.findByLabelText('Check name'), { target: { value: 'health' } });
+      fireEvent.change(screen.getByLabelText('Health URL'), {
+        target: { value: 'https://svc.example.com/healthz' },
+      });
+      const threshold = screen.getByLabelText('Pipeline failures to breach');
+      fireEvent.change(threshold, { target: { value: '21' } });
+      fireEvent.blur(threshold);
+      expect(threshold).toHaveValue('20');
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(createDeploymentEnvironment).toHaveBeenCalledTimes(1));
+      expect(
+        createDeploymentEnvironment.mock.calls[0]![1].verification.pipeline_failure_threshold,
+      ).toBe(20);
     });
 
     it('prefills a stored pipeline failure threshold on edit', async () => {

@@ -31,6 +31,7 @@ import com.bablsoft.accessflow.deploygov.api.VerificationSampleSource;
 import com.bablsoft.accessflow.deploygov.api.SubmitVerificationSampleCommand;
 import com.bablsoft.accessflow.deploygov.api.DeploymentVerificationSampleView;
 import com.bablsoft.accessflow.deploygov.api.DeploymentVerificationSampleService;
+import com.bablsoft.accessflow.deploygov.api.DeploymentVerificationSampleService.SubmitResult;
 import com.bablsoft.accessflow.deploygov.api.DeploymentVerificationSampleConflictException;
 import com.bablsoft.accessflow.deploygov.api.DeploymentVerificationNotRunningException;
 import com.bablsoft.accessflow.deploygov.events.DeploymentOutcomeReportedEvent;
@@ -452,6 +453,75 @@ class DeploymentGateFlowIntegrationTest {
         assertThat(outcomeService.reportOutcome(request.getId(), DeploymentOutcome.ROLLED_BACK,
                 "rolled back", fixture.orgId(), fixture.userId(), Set.of(), null).outcome())
                 .isEqualTo(DeploymentOutcome.ROLLED_BACK);
+    }
+
+    @Test
+    void concurrentPushesAreSerializedOnTheRequestRow() throws Exception {
+        var fixture = fixture();
+        jdbcTemplate.update("UPDATE deployment_environments SET verification = ?::jsonb WHERE id = ?",
+                """
+                {"window":"PT10M","sampleInterval":"PT5M","failureThreshold":20,
+                 "pipelineFailureThreshold":2,"checks":[
+                  {"kind":"HTTP_HEALTH","name":"health",
+                   "url":"https://nonexistent.invalid/health","expectedStatus":200}]}
+                """, fixture.environmentId());
+        var request = saveRequest(fixture, QueryStatus.APPROVED);
+        gateService.confirmExecution(request.getId(), fixture.orgId(), fixture.userId(), Set.of(),
+                false, null);
+        outcomeService.reportOutcome(request.getId(), DeploymentOutcome.SUCCEEDED, "green",
+                fixture.orgId(), fixture.userId(), Set.of(), null);
+
+        // The same step retried in parallel: one row, one 201, the rest idempotent replays —
+        // never a unique-index failure.
+        List<SubmitResult> sameStep = inParallel(4,
+                i -> sampleService.submit(pushed(fixture, request, "canary-1", false)));
+        assertThat(sameStep).filteredOn(SubmitResult::created).hasSize(1);
+        assertThat(sameStep).extracting(result -> result.sample().id()).containsOnly(
+                sameStep.getFirst().sample().id());
+        assertThat(requestService.listVerificationSamples(request.getId(), fixture.orgId(),
+                fixture.userId(), Set.of())).hasSize(1);
+
+        // Two different failing steps racing at threshold - 1: exactly one of them breaches, and
+        // the other finds the window closed or lands before it — never two breaches.
+        var failures = new java.util.concurrent.atomic.AtomicInteger();
+        List<SubmitResult> racing = inParallel(2, i -> {
+            try {
+                return sampleService.submit(pushed(fixture, request, "canary-race-" + i, false));
+            } catch (DeploymentVerificationNotRunningException ex) {
+                failures.incrementAndGet();
+                return null;
+            }
+        });
+        assertThat(racing.stream().filter(java.util.Objects::nonNull)
+                .filter(result -> result.verificationStatus() == VerificationStatus.FAILED))
+                .hasSize(1);
+        assertThat(failures.get() + racing.stream().filter(java.util.Objects::nonNull).count())
+                .isEqualTo(2);
+        assertThat(requestRepository.findById(request.getId()).orElseThrow()
+                .getVerificationDetail()).isEqualTo("pipeline: 2/2 failed samples");
+        assertThat(probe.verificationFailedEvents).hasSize(1);
+    }
+
+    /** Runs {@code task} on {@code threads} threads released together. */
+    private static <R> List<R> inParallel(int threads, java.util.function.IntFunction<R> task)
+            throws Exception {
+        var start = new java.util.concurrent.CountDownLatch(1);
+        try (var executor = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+            var futures = new java.util.ArrayList<java.util.concurrent.Future<R>>();
+            for (int i = 0; i < threads; i++) {
+                int index = i;
+                futures.add(executor.submit(() -> {
+                    start.await();
+                    return task.apply(index);
+                }));
+            }
+            start.countDown();
+            var results = new java.util.ArrayList<R>();
+            for (var future : futures) {
+                results.add(future.get(30, java.util.concurrent.TimeUnit.SECONDS));
+            }
+            return results;
+        }
     }
 
     private static SubmitVerificationSampleCommand pushed(Fixture fixture,

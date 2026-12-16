@@ -787,12 +787,18 @@ decision 5).
   with `trigger = pipeline_sample`, attributed to the pushing caller rather than the system.
   A passing sample, even an "all steps done" one, never ends the window: `PASSED` still waits out
   the window the environment configured.
+- **Bounded.** A request holds at most 500 pushed samples; the next new step key is `409
+  DEPLOYMENT_VERIFICATION_SAMPLE_LIMIT`. Failures are already bounded by the threshold — the cap
+  is for a pipeline that mints a fresh step key per poll, and it keeps the unpaginated samples
+  read small. Use one step key per canary step or test run, not per attempt.
 - **Still no rollback, and no hold.** A pushed sample never rolls anything back, pauses the gate
   or reopens a review.
 
 The service locks the request row first, so pushes for one request are serialized against each
 other and against the sampling job; the unique index on `(deployment_request_id, step_key)` is
-only a backstop. A push does not move the job's sampling cadence (`last_verified_at`).
+only a backstop. The breach writes the `FAILED` flip to the database before its audit row, so a
+push waiting on the lock finds the window already closed rather than breaching it a second time.
+A push does not move the job's sampling cadence (`last_verified_at`).
 
 **The CI side.** Every outcome wrapper can optionally wait for the verdict — see
 [section 9](#9-ci-wrappers--service-account-setup). The wait polls the gate (not the request), which

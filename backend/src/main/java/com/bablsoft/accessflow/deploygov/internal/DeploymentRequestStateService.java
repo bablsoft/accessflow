@@ -199,6 +199,9 @@ public class DeploymentRequestStateService {
         entity.setVerificationFinishedAt(clock.instant());
         entity.setVerificationDetail(detail);
         apply(entity, QueryStatus.FAILED);
+        // Written out before the audit row: callers hold the row lock, and whoever waits on it
+        // must find the verification already FAILED, never a RUNNING row it would breach twice.
+        repository.flush();
         // #1026: a job breach is a system row — null actor; check is null when the config
         // snapshot was unreadable.
         var metadata = new LinkedHashMap<String, Object>();

@@ -5,6 +5,7 @@ import com.bablsoft.accessflow.deploygov.api.DeploymentRequestNotFoundException;
 import com.bablsoft.accessflow.deploygov.api.DeploymentVerificationConfig;
 import com.bablsoft.accessflow.deploygov.api.DeploymentVerificationNotRunningException;
 import com.bablsoft.accessflow.deploygov.api.DeploymentVerificationSampleConflictException;
+import com.bablsoft.accessflow.deploygov.api.DeploymentVerificationSampleLimitException;
 import com.bablsoft.accessflow.deploygov.api.DeploymentVerificationSampleService;
 import com.bablsoft.accessflow.deploygov.api.DeploymentVerificationSampleView;
 import com.bablsoft.accessflow.deploygov.api.SubmitVerificationSampleCommand;
@@ -72,11 +73,17 @@ public class DefaultDeploymentVerificationSampleService
             throw new DeploymentVerificationNotRunningException(id,
                     request.getVerificationStatus());
         }
+        // Failures are bounded by the threshold; passes are not, so the window needs its own cap.
+        if (verificationRepository.countByDeploymentRequestIdAndSource(id,
+                VerificationSampleSource.PIPELINE) >= MAX_PUSHED_SAMPLES) {
+            throw new DeploymentVerificationSampleLimitException(id, MAX_PUSHED_SAMPLES);
+        }
 
         var sample = verificationRepository.saveAndFlush(toEntity(request, command));
+        // A breach mutates this same managed row, so its status is the answer either way.
         boolean breached = breach(request, command);
         return new SubmitResult(toView(sample), true,
-                breached ? VerificationStatus.FAILED : VerificationStatus.RUNNING);
+                breached ? VerificationStatus.FAILED : request.getVerificationStatus());
     }
 
     /** Fails the verification when the pushed failures have reached the pipeline threshold. */

@@ -132,8 +132,9 @@ class DeploymentGateController {
     @ApiResponse(responseCode = "400", description = "Validation error")
     @ApiResponse(responseCode = "403", description = "Caller may not act on this request")
     @ApiResponse(responseCode = "404", description = "Deployment request not found")
-    @ApiResponse(responseCode = "409", description = "No verification window is open, or the "
-            + "step key was already reported with a different result")
+    @ApiResponse(responseCode = "409", description = "No verification window is open, the "
+            + "step key was already reported with a different result, or the request already "
+            + "holds the most pushed samples it may")
     ResponseEntity<SubmitVerificationSampleResponse> submitVerificationSample(
             @PathVariable UUID id, @Valid @RequestBody SubmitVerificationSampleRequest body,
             Authentication authentication, RequestAuditContext auditContext) {

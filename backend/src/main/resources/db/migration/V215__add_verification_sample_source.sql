@@ -13,7 +13,7 @@ ALTER TABLE deployment_verifications
 ALTER TABLE deployment_verifications
     ADD CONSTRAINT chk_deployment_verifications_source CHECK (
         (source = 'JOB' AND check_kind IS NOT NULL AND step_key IS NULL)
-        OR (source = 'PIPELINE' AND step_key IS NOT NULL)
+        OR (source = 'PIPELINE' AND check_kind IS NULL AND step_key IS NOT NULL)
     );
 
 CREATE UNIQUE INDEX uq_deployment_verifications_step_key

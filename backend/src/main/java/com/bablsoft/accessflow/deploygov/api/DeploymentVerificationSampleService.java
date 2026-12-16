@@ -11,6 +11,9 @@ public interface DeploymentVerificationSampleService {
     /** Default {@code check_name} of a pushed sample, and the name of the pseudo-check. */
     String PIPELINE_CHECK = "pipeline";
 
+    /** The most pushed samples one deployment request may hold. */
+    int MAX_PUSHED_SAMPLES = 500;
+
     /**
      * Record one pushed sample.
      *
@@ -20,6 +23,8 @@ public interface DeploymentVerificationSampleService {
      * @throws DeploymentVerificationNotRunningException     no verification window is open
      * @throws DeploymentVerificationSampleConflictException the step key was already reported
      *                                                       with the other result
+     * @throws DeploymentVerificationSampleLimitException    the request already holds
+     *                                                       {@link #MAX_PUSHED_SAMPLES} pushed samples
      */
     SubmitResult submit(SubmitVerificationSampleCommand command);
 

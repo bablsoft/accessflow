@@ -22,6 +22,9 @@ public interface DeploymentVerificationRepository
     long countByDeploymentRequestIdAndSourceAndPassedFalse(UUID deploymentRequestId,
                                                            VerificationSampleSource source);
 
+    long countByDeploymentRequestIdAndSource(UUID deploymentRequestId,
+                                             VerificationSampleSource source);
+
     Optional<DeploymentVerificationEntity> findByDeploymentRequestIdAndStepKey(
             UUID deploymentRequestId, String stepKey);
 }

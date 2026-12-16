@@ -707,8 +707,10 @@
             AccessFlow's checks look at the service from outside. Your pipeline often knows more:
             that the second of four canary steps went unhealthy, or that the smoke tests failed.
             While AccessFlow is watching a release, the pipeline can add those results to the same
-            <strong>Verification</strong> card with the sample step. Give every result its own
-            <code>step-key</code>, and say whether it passed:
+            <strong>Verification</strong> card. A separate step, shown below, sends one result at a
+            time: give every result its own <code>step-key</code>, and say whether it passed. Here
+            <code>canary2</code> is the id of your own canary step, and the block goes after the
+            outcome step from step 7:
           </p>
           <div class="code-block">
             <div class="code-block-head">
@@ -732,9 +734,17 @@
             <li><strong>Run it after the outcome step.</strong> Watching starts when the pipeline
               reports success, so a result sent before that is refused. Report success first, then
               run your canary steps and send a result after each.</li>
+            <li><strong>Keep the wait off on that outcome step.</strong> With
+              <code>wait-for-verification: true</code> the outcome step only finishes once the
+              watch is over, and a result sent after that is refused too. To send results
+              <em>and</em> have the job wait for the verdict, report success without the wait,
+              send your results, then add the outcome step a second time at the end with
+              <code>outcome: SUCCEEDED</code> and <code>wait-for-verification: true</code> —
+              reporting the same outcome twice changes nothing.</li>
             <li><strong>Re-running a step is safe.</strong> A result sent twice with the same
               <code>step-key</code> is recorded once. Sending the same key with the opposite result
-              is refused, because the two reports contradict each other.</li>
+              is refused, because the two reports contradict each other. Name a key after the
+              step, not the attempt: one release keeps at most 500 results from its pipeline.</li>
             <li><strong>Failures count on their own.</strong> Failed results from the pipeline are
               added up separately from AccessFlow's checks. When they reach <strong>Pipeline
               failures to breach</strong> (step 4), the release is marked failed straight away and

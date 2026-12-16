@@ -38,11 +38,13 @@ steps:
 
   # Optional (#1331): push verification samples of your own after the template above has reported
   # SUCCEEDED (leave waitForVerification off there). One step per canary step.
-  # - script: ./canary-step.sh 2
+  # - bash: |
+  #     if ./canary-step.sh 2; then p=true; else p=false; fi
+  #     echo "##vso[task.setvariable variable=canaryPassed]$p"
   #   displayName: Canary step 2
   # - template: ci-templates/azure/accessflow-deployment-verification-sample.yml@accessflow
   #   parameters:
   #     accessflowUrl: "https://accessflow.example.com"
   #     stepKey: "canary-2"
-  #     passed: true
-  #     observedValue: "step 2 of 4 healthy"
+  #     passed: "$(canaryPassed)"       # reports a failed step as well as a healthy one
+  #     observedValue: "step 2 of 4"

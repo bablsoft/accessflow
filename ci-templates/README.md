@@ -130,6 +130,7 @@ step template on Azure, and section 6 of the curl walkthrough.
 | `observed-value` | `AF_OBSERVED_VALUE` | `observedValue` | Value shown on the timeline (≤ 255 chars) |
 | `detail` | `AF_DETAIL` | `detail` | Free-form detail (≤ 4000 chars) |
 | `retry-timeout` | `AF_RETRY_TIMEOUT` | `retryTimeout` | 429 retry budget, default `2m` |
+| — | — | `condition` | The step's condition, default `succeeded()` |
 
 - **Order matters.** The window opens on the `SUCCEEDED` outcome report, so a sample step runs
   *after* the outcome step — and before the verdict. A window that is not open yet (`PENDING`) or
@@ -137,7 +138,12 @@ step template on Azure, and section 6 of the curl walkthrough.
   (`SKIPPED`) is skipped with a warning, so one pipeline can serve verified and unverified
   environments.
 - **Retries are safe.** A re-run step with the same `step-key` and result writes nothing; the same
-  key with the opposite result fails (`DEPLOYMENT_VERIFICATION_SAMPLE_CONFLICT`).
+  key with the opposite result fails (`DEPLOYMENT_VERIFICATION_SAMPLE_CONFLICT`). Use one key per
+  canary step or test run, not per attempt — a request holds at most 500 pushed samples.
+- **Azure: report a failed step too.** A template step is skipped when an earlier step failed, so
+  give the canary step `continueOnError: true` and a script that sets a variable, then pass
+  `passed: $(canaryPassed)` and `condition: always()`. `passed` takes `true` / `false` in any
+  case, so a runtime variable works; `condition` (default `succeeded()`) is the step's condition.
 - **Failed samples count.** They are counted together against the environment's pipeline failure
   threshold (its own setting, falling back to the checks' failure threshold) and fail the
   verification the moment they reach it — the step still succeeds and reports

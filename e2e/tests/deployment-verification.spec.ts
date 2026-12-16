@@ -202,6 +202,8 @@ test.describe.serial('post-deployment verification (#1027)', () => {
     const replay = await pushVerificationSampleViaApi(request, adminToken, triggered.id, {
       stepKey: 'canary-1',
       passed: true,
+      checkName: 'canary',
+      observedValue: 'step 1 of 2 healthy',
     });
     expect(replay.status).toBe(200);
     const conflict = await pushVerificationSampleViaApi(request, adminToken, triggered.id, {
@@ -229,7 +231,7 @@ test.describe.serial('post-deployment verification (#1027)', () => {
     ).toBeVisible({ timeout: 30_000 });
     await expect(page.getByText('pipeline: 1/1 failed samples').first()).toBeVisible();
     const pushedRow = page.getByRole('row').filter({ hasText: 'step canary-2' });
-    await expect(pushedRow).toContainText('Pipeline');
+    await expect(pushedRow.getByText('Pipeline', { exact: true })).toBeVisible();
     await expect(pushedRow).toContainText('step 2 of 2 unhealthy');
     await expect(pushedRow).toContainText('5xx spike');
     await expect(page.getByRole('row').filter({ hasText: 'step canary-1' })).toHaveCount(1);

@@ -16,6 +16,7 @@ import com.bablsoft.accessflow.deploygov.api.DeploymentOutcome;
 import com.bablsoft.accessflow.deploygov.api.DeploymentOutcomeConflictException;
 import com.bablsoft.accessflow.deploygov.api.VerificationStatus;
 import com.bablsoft.accessflow.deploygov.api.DeploymentVerificationSampleConflictException;
+import com.bablsoft.accessflow.deploygov.api.DeploymentVerificationSampleLimitException;
 import com.bablsoft.accessflow.deploygov.api.DeploymentVerificationNotRunningException;
 import com.bablsoft.accessflow.deploygov.api.DeploymentPermissionNotFoundException;
 import com.bablsoft.accessflow.deploygov.api.DeploymentRollbackReviewNotFoundException;
@@ -439,6 +440,17 @@ class DeploygovExceptionHandlerTest {
         assertThat(pd.getProperties())
                 .containsEntry("error", "DEPLOYMENT_VERIFICATION_SAMPLE_CONFLICT")
                 .containsEntry("stepKey", "canary-2");
+    }
+
+    @Test
+    void verificationSampleLimitIs409WithTheLimit() {
+        var pd = handler.handleVerificationSampleLimit(
+                new DeploymentVerificationSampleLimitException(UUID.randomUUID(), 500));
+
+        assertThat(pd.getStatus()).isEqualTo(HttpStatus.CONFLICT.value());
+        assertThat(pd.getProperties())
+                .containsEntry("error", "DEPLOYMENT_VERIFICATION_SAMPLE_LIMIT")
+                .containsEntry("limit", 500);
     }
 
     @Test

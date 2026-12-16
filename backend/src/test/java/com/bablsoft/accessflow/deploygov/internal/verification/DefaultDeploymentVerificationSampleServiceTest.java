@@ -7,6 +7,7 @@ import com.bablsoft.accessflow.deploygov.api.DeploymentRequestPermissionExceptio
 import com.bablsoft.accessflow.deploygov.api.DeploymentVerificationConfig;
 import com.bablsoft.accessflow.deploygov.api.DeploymentVerificationNotRunningException;
 import com.bablsoft.accessflow.deploygov.api.DeploymentVerificationSampleConflictException;
+import com.bablsoft.accessflow.deploygov.api.DeploymentVerificationSampleLimitException;
 import com.bablsoft.accessflow.deploygov.api.HttpHealthCheck;
 import com.bablsoft.accessflow.deploygov.api.SubmitVerificationSampleCommand;
 import com.bablsoft.accessflow.deploygov.api.VerificationSampleSource;
@@ -166,14 +167,50 @@ class DefaultDeploymentVerificationSampleServiceTest {
     }
 
     @Test
-    void aLostBreachRaceReportsTheWindowAsStillRunning() {
+    void aBreachTheStateServiceDeclinesReportsTheStatusTheRowActuallyHas() {
         when(verificationRepository.countByDeploymentRequestIdAndSourceAndPassedFalse(
                 request.getId(), VerificationSampleSource.PIPELINE)).thenReturn(3L);
+        // The row left RUNNING some other way: the answer is its real status, never a guess.
         when(stateService.markVerificationFailed(any(), any(), any(), any(), any(), any()))
-                .thenReturn(false);
+                .thenAnswer(invocation -> {
+                    request.setVerificationStatus(VerificationStatus.PASSED);
+                    return false;
+                });
 
         assertThat(service.submit(command("canary-3", null, false)).verificationStatus())
-                .isEqualTo(VerificationStatus.RUNNING);
+                .isEqualTo(VerificationStatus.PASSED);
+    }
+
+    @Test
+    void refusesANewStepOnceTheRequestHoldsTheMostPushedSamples() {
+        when(verificationRepository.countByDeploymentRequestIdAndSource(request.getId(),
+                VerificationSampleSource.PIPELINE)).thenReturn(500L);
+
+        assertThatThrownBy(() -> service.submit(command("canary-501", null, true)))
+                .isInstanceOf(DeploymentVerificationSampleLimitException.class)
+                .satisfies(ex -> assertThat(
+                        ((DeploymentVerificationSampleLimitException) ex).getLimit())
+                        .isEqualTo(500));
+        verify(verificationRepository, never()).saveAndFlush(any());
+        verifyNoInteractions(stateService);
+    }
+
+    @Test
+    void aReplayIsStillAnsweredAtTheLimit() {
+        when(verificationRepository.countByDeploymentRequestIdAndSource(request.getId(),
+                VerificationSampleSource.PIPELINE)).thenReturn(500L);
+        when(verificationRepository.findByDeploymentRequestIdAndStepKey(request.getId(),
+                "canary-1")).thenReturn(Optional.of(stored("canary-1", true)));
+
+        assertThat(service.submit(command("canary-1", "canary", true)).created()).isFalse();
+    }
+
+    @Test
+    void acceptsTheLastSampleBelowTheLimit() {
+        when(verificationRepository.countByDeploymentRequestIdAndSource(request.getId(),
+                VerificationSampleSource.PIPELINE)).thenReturn(499L);
+
+        assertThat(service.submit(command("canary-500", null, true)).created()).isTrue();
     }
 
     @Test
