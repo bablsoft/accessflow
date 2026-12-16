@@ -193,6 +193,21 @@ describe('ApiConnectorDriftTab (#896)', () => {
     expect(refreshApiSchema.mock.calls[0]).toEqual(['c-1', 's-1']);
   });
 
+  it('reports an auto-accepted refresh', async () => {
+    refreshApiSchema.mockResolvedValue({
+      revision_id: 'r-3',
+      finding_count: 1,
+      unchanged: false,
+      auto_accepted: true,
+    });
+    setup();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Refresh now' }));
+
+    expect(await screen.findByText('New read operations were auto-accepted into the catalog')).toBeInTheDocument();
+    expect(screen.queryByText(/New revision fetched/)).not.toBeInTheDocument();
+  });
+
   it('reports the finding count of a changed refresh', async () => {
     refreshApiSchema.mockResolvedValue({ revision_id: 'r-3', finding_count: 3, unchanged: false });
     setup();
@@ -200,6 +215,15 @@ describe('ApiConnectorDriftTab (#896)', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Refresh now' }));
 
     expect(await screen.findByText('New revision fetched: 3 finding(s)')).toBeInTheDocument();
+  });
+
+  it('marks a revision the auto-accept opt-in accepted', async () => {
+    listApiSchemaRevisions.mockResolvedValue([
+      { ...currentRevision, accepted_by: null, auto_accepted: true },
+    ]);
+    setup();
+
+    expect(await screen.findByText('Auto-accepted')).toBeInTheDocument();
   });
 
   it('lists revisions with the current badge and a hash prefix', async () => {

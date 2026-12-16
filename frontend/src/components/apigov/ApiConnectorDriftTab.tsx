@@ -228,6 +228,8 @@ function SchemaRevisionsCard({ connectorId, schema }: { connectorId: string; sch
     onSuccess: (result) => {
       if (result.unchanged) {
         message.info(t('apiGov.drift.refreshUnchanged'));
+      } else if (result.auto_accepted) {
+        message.success(t('apiGov.drift.refreshAutoAccepted'));
       } else {
         message.success(t('apiGov.drift.refreshFindings', { count: result.finding_count }));
       }
@@ -340,6 +342,7 @@ function SchemaRevisionsCard({ connectorId, schema }: { connectorId: string; sch
                   {row.id === schema.current_revision_id && (
                     <StatusTag tone="info">{t('apiGov.drift.current')}</StatusTag>
                 )}
+                {row.auto_accepted && <StatusTag tone="info">{t('apiGov.drift.autoAccepted')}</StatusTag>}
                 {row.accepted_at != null ? (
                   <StatusTag tone="success">{t('apiGov.drift.acceptedOn', { time: fmtDate(row.accepted_at) })}</StatusTag>
                 ) : (

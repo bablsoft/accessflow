@@ -88,7 +88,8 @@ public class DefaultApiSchemaService implements ApiSchemaService {
     public ApiSchemaView updateFilter(UUID connectorId, UUID organizationId, UUID schemaId,
                                       OperationFilter filter) {
         requireConnector(connectorId, organizationId);
-        var entity = schemaRepository.findByIdAndConnectorId(schemaId, connectorId)
+        // Locked: the whole-row save must never write back a catalog a concurrent accept replaced.
+        var entity = schemaRepository.findByIdAndConnectorIdForUpdate(schemaId, connectorId)
                 .orElseThrow(() -> new ApiSchemaNotFoundException(schemaId));
         var effectiveFilter = filter == null ? OperationFilter.EMPTY : filter;
         var operations = codec.readOperations(entity.getParsedOperations());

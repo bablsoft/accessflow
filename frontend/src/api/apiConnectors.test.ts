@@ -312,14 +312,15 @@ describe('api/apiConnectors', () => {
 
     it('updates the refresh policy, null turning it off', async () => {
       put.mockResolvedValue({ data: { id: 's-1' } });
-      await api.updateApiSchemaRefreshPolicy('c-1', 's-1', 30);
+      await api.updateApiSchemaRefreshPolicy('c-1', 's-1', 30, true);
       expect(put).toHaveBeenCalledWith('/api/v1/api-connectors/c-1/schemas/s-1/refresh-policy', {
         refresh_interval_minutes: 30,
+        auto_accept_additions: true,
       });
-      await api.updateApiSchemaRefreshPolicy('c-1', 's-1', null);
+      await api.updateApiSchemaRefreshPolicy('c-1', 's-1', null, false);
       expect(put).toHaveBeenLastCalledWith(
         '/api/v1/api-connectors/c-1/schemas/s-1/refresh-policy',
-        { refresh_interval_minutes: null },
+        { refresh_interval_minutes: null, auto_accept_additions: false },
       );
     });
 

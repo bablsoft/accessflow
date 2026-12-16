@@ -542,6 +542,7 @@ function AutoRefreshSummary({ schema }: { schema: ApiSchema }) {
         {schema.refresh_interval_minutes != null
           ? t('apiGov.settings.autoRefreshEvery', { minutes: schema.refresh_interval_minutes })
           : t('apiGov.settings.autoRefreshOff')}
+        {schema.auto_accept_additions && ` · ${t('apiGov.settings.autoAcceptOn')}`}
         {schema.last_refresh_at &&
           ` · ${t('apiGov.settings.lastRefreshed', { time: fmtDate(schema.last_refresh_at) })}`}
       </Typography.Text>
@@ -552,6 +553,11 @@ function AutoRefreshSummary({ schema }: { schema: ApiSchema }) {
       )}
     </div>
   );
+}
+
+interface RefreshPolicyValues {
+  refresh_interval_minutes: number | null;
+  auto_accept_additions: boolean;
 }
 
 function EditRefreshPolicyModal({
@@ -566,10 +572,16 @@ function EditRefreshPolicyModal({
   const { t } = useTranslation();
   const { message } = App.useApp();
   const queryClient = useQueryClient();
-  const [form] = Form.useForm<{ refresh_interval_minutes: number | null }>();
+  const [form] = Form.useForm<RefreshPolicyValues>();
+  const autoAccept = Form.useWatch('auto_accept_additions', form);
   const mutation = useMutation({
-    mutationFn: (minutes: number | null) =>
-      updateApiSchemaRefreshPolicy(connectorId, schema!.id, minutes),
+    mutationFn: (values: RefreshPolicyValues) =>
+      updateApiSchemaRefreshPolicy(
+        connectorId,
+        schema!.id,
+        values.refresh_interval_minutes ?? null,
+        values.auto_accept_additions ?? false,
+      ),
     onSuccess: () => {
       message.success(t('apiGov.settings.autoRefreshUpdated'));
       queryClient.invalidateQueries({ queryKey: apiConnectorKeys.schemas(connectorId) });
@@ -585,7 +597,7 @@ function EditRefreshPolicyModal({
       onOk={() =>
         form
           .validateFields()
-          .then((values) => mutation.mutate(values.refresh_interval_minutes ?? null))
+          .then((values) => mutation.mutate(values))
           .catch(() => undefined)
       }
       confirmLoading={mutation.isPending}
@@ -597,9 +609,22 @@ function EditRefreshPolicyModal({
         name="schema-refresh-policy"
         layout="vertical"
         clearOnDestroy
-        initialValues={{ refresh_interval_minutes: schema?.refresh_interval_minutes ?? null }}
+        initialValues={{
+          refresh_interval_minutes: schema?.refresh_interval_minutes ?? null,
+          auto_accept_additions: schema?.auto_accept_additions ?? false,
+        }}
       >
         <RefreshIntervalField />
+        <Form.Item
+          name="auto_accept_additions"
+          valuePropName="checked"
+          extra={t('apiGov.settings.autoAcceptAdditionsHint')}
+        >
+          <Checkbox>{t('apiGov.settings.autoAcceptAdditions')}</Checkbox>
+        </Form.Item>
+        {autoAccept && (
+          <Alert type="warning" showIcon title={t('apiGov.settings.autoAcceptAdditionsWarning')} />
+        )}
       </Form>
     </Modal>
   );

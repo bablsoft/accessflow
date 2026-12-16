@@ -5462,8 +5462,30 @@ The result is then parsed and hashed with `OperationCatalogDiff.contentHash` ove
   notifications module fans it out to org admins as `API_CONNECTOR_DRIFT` (#895, never pages).
 - **Failed** — a fetch or parse failure writes `last_refresh_error` (truncated to 1,024 characters) in its own
   transaction and produces no revision and no finding: an upstream outage is not drift.
+- **Auto-accept (#1329)** — the persist transaction reads the schema row under the same
+  `PESSIMISTIC_WRITE` lock accept takes, and `updateRefreshPolicy` / `DefaultApiSchemaService.updateFilter`
+  lock it too, so none of the whole-row writers (`ApiSchemaEntity` has no `@Version`) can write back a
+  stale catalog over another. The revision is auto-accepted when the schema has
+  `auto_accept_additions`, it was never accepted before (a superseded accept is a rollback), no admin
+  dismissal applies to it, no admin dismissed the `OPERATION_ADDED` of any of its added ids on any
+  revision since the last accept, and the static `addedReadOperationIds(current, candidate)` is
+  non-empty: every current operation `equals` its candidate record and every added one is a read.
+  That check deliberately does **not** use `OperationCatalogDiff` — the diff ignores tag changes,
+  un-deprecation and shapes going to or from `null`, which are exactly the fields the import filter
+  reads, so a filter-hidden write could otherwise surface. It runs on the unfiltered catalogs because
+  accept rewrites the full catalog. The revision then goes through accept's private `applyRevision`
+  with a `null` actor — the one write to the catalog. This refresh's findings move
+  `OPEN → ACCEPTED` with no `resolved_by`; open findings of other revisions become a system
+  `DISMISSED`. Because the managed entity is saved whole, the branch also sets `last_refresh_at` /
+  `last_refresh_error` on it so the targeted `UPDATE` is not undone. A system
+  `API_SCHEMA_REVISION_ACCEPTED` row (null actor, `trigger=auto_accept`, `added_operation_ids`) is
+  recorded from an `afterCommit` transaction synchronization — `AuditLogService` writes in its own
+  transaction, and an insert-only row must never record an accept that rolled back — and the event
+  carries `autoAccepted=true` (the listener forwards the flag only when it is `true`). Additions the filter hides are accepted and audited with no event. A revision
+  whose findings are still `OPEN` keeps the early return, so the toggle never retro-accepts drift
+  already on screen.
 
-The governed catalog changes only on **accept**, which overwrites `parsed_operations`, `raw_content`
+The governed catalog changes only on **accept** (or the auto-accept above, through the same code), which overwrites `parsed_operations`, `raw_content`
 and `operation_count` on the **existing** `api_schemas` row — same id, filter kept — stamps
 `current_revision_id`, and marks every open finding of the schema `ACCEPTED`. It takes a row lock
 on the schema, so two accepts serialize; `409` means the revision already is the governed one, and

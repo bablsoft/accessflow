@@ -117,7 +117,7 @@ spec:
                 -- also holds every privilege of the owner (and can SET ROLE to it), so both
                 -- are granted only until V38 has handed audit_log over and revoked on every
                 -- start after that — which also repairs deployments provisioned before #1420.
-                -- V216 (running as the app role right after V38 on a fresh install) cannot
+                -- V217 (running as the app role right after V38 on a fresh install) cannot
                 -- revoke its own membership, so it calls the release function created here,
                 -- which can do nothing else. The function has its own schema because Flyway
                 -- refuses to initialise a non-empty public schema.

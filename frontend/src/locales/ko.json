@@ -3159,7 +3159,8 @@
       "API_CONNECTOR_DRIFT_other": "API 커넥터 {{connector}}에 스키마 드리프트 발견 {{count}}건",
       "API_CONNECTOR_UNHEALTHY": "API 커넥터 {{connector}}가 비정상 상태입니다",
       "API_CONNECTOR_BUDGET_EXCEEDED": "API 커넥터 {{connector}}가 월 예산에 도달했습니다({{detail}})",
-      "API_CONNECTOR_SECRET_STALE": "API 커넥터 {{connector}}의 자격 증명을 교체할 때가 되었습니다(마지막 교체: {{date}})"
+      "API_CONNECTOR_SECRET_STALE": "API 커넥터 {{connector}}의 자격 증명을 교체할 때가 되었습니다(마지막 교체: {{date}})",
+      "API_CONNECTOR_DRIFT_AUTO_ACCEPTED": "API 커넥터 {{connector}}의 새 읽기 작업이 카탈로그에 자동 수락되었습니다"
     }
   },
   "profile": {
@@ -5255,13 +5256,17 @@
       "autoRefreshEdit": "자동 새로 고침 편집",
       "autoRefreshUpdated": "자동 새로 고침이 업데이트되었습니다",
       "refreshInterval": "자동 새로 고침 간격(분)",
-      "refreshIntervalHint": "일정에 따라 URL에서 문서를 다시 가져와 변경 사항을 보고합니다. 끄려면 비워 두세요. 작업 카탈로그는 드리프트 탭에서 버전을 수락할 때만 바뀝니다.",
+      "refreshIntervalHint": "일정에 따라 URL에서 문서를 다시 가져와 변경 사항을 보고합니다. 끄려면 비워 두세요. 작업 카탈로그는 드리프트 탭에서 버전을 수락할 때만 바뀝니다. 자동 수락을 켜면 새 읽기 작업은 수락 없이 반영됩니다.",
       "autoRefreshOffPlaceholder": "끔",
       "healthCheckInterval": "상태 확인 간격(분)",
       "healthCheckIntervalHint": "일정에 따라 기본 URL을 점검하고 응답하지 않으면 알립니다. 모니터링하지 않으려면 비워 두세요.",
       "notMonitoredPlaceholder": "모니터링 안 함",
       "intervalMin": "간격은 1분 이상이어야 합니다",
-      "tabLimits": "제한 및 예산"
+      "tabLimits": "제한 및 예산",
+      "autoAcceptAdditions": "추가된 읽기 작업 자동 수락",
+      "autoAcceptAdditionsHint": "새로 고침이 읽기 작업만 추가하는 경우 수락을 기다리지 않고 카탈로그에 포함합니다. 삭제, 변경 및 추가된 쓰기 작업은 계속 검토를 기다립니다.",
+      "autoAcceptAdditionsWarning": "작업 목록이 없는 권한은 모든 작업을 포함하므로 자동 수락된 작업을 즉시 호출할 수 있습니다.",
+      "autoAcceptOn": "추가 사항 자동 수락"
     },
     "editor": {
       "title": "API 편집기",
@@ -5438,7 +5443,7 @@
       "verb_placeholder": "GET"
     },
     "drift": {
-      "explainer": "URL 기반 스키마를 다시 가져올 때 발견된 변경 사항입니다. 버전을 수락하기 전에는 아무것도 바뀌지 않으며, 작업 탭에는 현재 카탈로그가 계속 표시됩니다.",
+      "explainer": "URL 기반 스키마를 다시 가져올 때 발견된 변경 사항입니다. 버전을 수락하기 전에는 아무것도 바뀌지 않으며, 작업 탭에는 현재 카탈로그가 계속 표시됩니다. 추가된 읽기 작업을 자동 수락하도록 설정된 스키마는 이를 스스로 반영합니다.",
       "findingsTitle": "발견 항목",
       "statusFilter": "발견 항목 상태",
       "noFindings": "드리프트 발견 항목 없음",
@@ -5469,7 +5474,9 @@
       "acceptConfirmTitle": "이 버전을 수락할까요?",
       "acceptConfirmOperations": "작업: {{from}} → {{to}}",
       "acceptConfirmBody": "작업 카탈로그가 이 버전으로 대체되고 열린 발견 항목은 수락됨으로 표시됩니다. 권한은 바뀌지 않습니다.",
-      "accepted": "버전을 수락했습니다"
+      "accepted": "버전을 수락했습니다",
+      "autoAccepted": "자동 수락됨",
+      "refreshAutoAccepted": "새 읽기 작업이 카탈로그에 자동 수락되었습니다"
     },
     "health": {
       "notMonitored": "모니터링 안 함",

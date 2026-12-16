@@ -188,10 +188,11 @@ export async function updateApiSchemaRefreshPolicy(
   connectorId: string,
   schemaId: string,
   refreshIntervalMinutes: number | null,
+  autoAcceptAdditions: boolean,
 ): Promise<ApiSchema> {
   const { data } = await apiClient.put<ApiSchema>(
     `${BASE}/${connectorId}/schemas/${schemaId}/refresh-policy`,
-    { refresh_interval_minutes: refreshIntervalMinutes },
+    { refresh_interval_minutes: refreshIntervalMinutes, auto_accept_additions: autoAcceptAdditions },
   );
   return data;
 }

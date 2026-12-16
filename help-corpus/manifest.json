@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "corpusVersion": "cfe82a084767",
-  "generatedAt": "2026-12-16T10:21:33.279Z",
-  "sourceCommit": "d44f9b3ae59e8727b659f376ca85513d1cf594b2",
-  "chunkCount": 638,
-  "sha256": "cfe82a084767f8b26613b49c99fbf82c5762c1d3f76415d430a47b3e5de60cdb",
+  "corpusVersion": "470ea7ed8ef9",
+  "generatedAt": "2026-12-16T11:10:19.630Z",
+  "sourceCommit": "c3a9f47ddf52fb838c7b457f4209308b21f16833",
+  "chunkCount": 639,
+  "sha256": "470ea7ed8ef9a2930f70a7e1693f160786810c52da0479617c40a7f0058132d8",
   "quickReferenceSha256": "5540f28bbfb18b22c646d4f947788e4f14e190885a7f1a149d6790e52ef37368",
   "sources": [
     {
@@ -197,7 +197,7 @@
       "url": "https://accessflow.io/docs/configuration/connectors/",
       "section": "Reference",
       "chunks": 15,
-      "sha256": "b64568663f06a2055ddb59a5ee6647a7473089af2e902b271c625a0af683ed54"
+      "sha256": "38909879ed329dfa648d4924888bf155b7df15cf1a7c73ccb77a0beca66f9ee0"
     },
     {
       "path": "website/docs/configuration/datasources/index.html",
@@ -244,8 +244,8 @@
       "title": "Govern an outbound API call",
       "url": "https://accessflow.io/docs/guides/api-governance/",
       "section": "Guides",
-      "chunks": 10,
-      "sha256": "13b0a0b26b256a49a2c58b45773976ec365400724fcdf15200b6bc26fff94d46"
+      "chunks": 11,
+      "sha256": "78415045a4beec5a5cfb4e4747052013e202a323db26845b9eaf1206ec24ed4e"
     },
     {
       "path": "website/docs/guides/datasource/index.html",
@@ -365,7 +365,7 @@
       "url": "https://accessflow.io/features/api-access-governance/",
       "section": "Features",
       "chunks": 6,
-      "sha256": "ae7926ba2d8f332b3cc1930fea8ee99a6327a884a9169e088d14b6e515a0c00e"
+      "sha256": "340c3d417fbcb9145ce7c35388ab0589c78f3350f83c7effb2cb4592e514125d"
     },
     {
       "path": "website/features/database-access-governance/index.html",
@@ -421,7 +421,7 @@
       "url": "https://github.com/bablsoft/accessflow/blob/main/docs/09-deployment.md",
       "section": "Deployment",
       "chunks": 102,
-      "sha256": "a7bc57381ad2368cb2de5e598731cfa7d14f52ced946c1d9d04d011c4b869a39"
+      "sha256": "31b30b7149babadbfc87e1c248196d2dafb729f80bba6afc9f32992615427d58"
     },
     {
       "path": "frontend/src/components/common/Sidebar.tsx",
@@ -429,7 +429,7 @@
       "url": "https://accessflow.io/docs/",
       "section": "Navigation",
       "chunks": 9,
-      "sha256": "cd0b8d476a75b48f13d129f5197d991a388253b7ba09ad4ea40129372e479b6f"
+      "sha256": "75e50b4156a28b5b2386f60455e00635a39588ad4db55e1aa58a4107be62c653"
     }
   ]
 }

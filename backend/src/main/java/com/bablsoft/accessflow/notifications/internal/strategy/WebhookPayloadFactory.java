@@ -99,6 +99,9 @@ class WebhookPayloadFactory {
             connector.put("connector_id", ctx.datasourceId());
             connector.put("connector_name", ctx.datasourceName());
             connector.put("detail", ctx.reviewerComment());
+            if (ctx.apiSchemaAutoAccepted() != null) {
+                connector.put("auto_accepted", ctx.apiSchemaAutoAccepted());
+            }
             envelope.put("api_connector", connector);
         }
         return objectMapper.writeValueAsString(envelope);

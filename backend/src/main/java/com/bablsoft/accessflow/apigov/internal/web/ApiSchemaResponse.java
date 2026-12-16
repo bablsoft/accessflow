@@ -16,6 +16,7 @@ public record ApiSchemaResponse(
         OperationFilterResponse operationFilter,
         ApiAuthMethod detectedAuthMethod,
         Integer refreshIntervalMinutes,
+        boolean autoAcceptAdditions,
         UUID currentRevisionId,
         Instant lastRefreshAt,
         String lastRefreshError,
@@ -24,7 +25,7 @@ public record ApiSchemaResponse(
     static ApiSchemaResponse from(ApiSchemaView v) {
         return new ApiSchemaResponse(v.id(), v.schemaType(), v.sourceUrl(), v.operationCount(),
                 v.totalOperationCount(), OperationFilterResponse.from(v.operationFilter()),
-                v.detectedAuthMethod(), v.refreshIntervalMinutes(), v.currentRevisionId(), v.lastRefreshAt(),
+                v.detectedAuthMethod(), v.refreshIntervalMinutes(), v.autoAcceptAdditions(), v.currentRevisionId(), v.lastRefreshAt(),
                 v.lastRefreshError(), v.createdAt());
     }
 }

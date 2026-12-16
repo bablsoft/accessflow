@@ -1644,7 +1644,7 @@ Four pieces enforce that contract at the database layer:
 2. **Flyway migration `V38__audit_log_role_separation.sql`** runs automatically on backend
    startup. It transfers ownership of `audit_log` to `AUDIT_DB_USER`, revokes all privileges
    from `DB_USER`, and re-grants only `SELECT` (for the admin read endpoint).
-3. **Flyway migration `V216__release_audit_role_membership.sql`** ends `DB_USER`'s
+3. **Flyway migration `V217__release_audit_role_membership.sql`** ends `DB_USER`'s
    membership in `AUDIT_DB_USER` (issue #1420). A non-superuser can only run V38's
    `ALTER TABLE … OWNER TO` while it is a member of the new owner — but a member holds
    every privilege of that role and can `SET ROLE` to it, so for as long as the membership
@@ -1652,7 +1652,7 @@ Four pieces enforce that contract at the database layer:
    provisioning also installs `accessflow_provisioning.release_audit_membership()`, a
    `SECURITY DEFINER` function owned by the administrator that granted the membership. It
    does nothing but revoke it (and the audit role's `CREATE` on the schema, needed only
-   for the transfer), and V216 calls it.
+   for the transfer), and V217 calls it.
 4. **The `public` schema belongs to an administrator, not to `DB_USER`.** PostgreSQL lets
    the owner of a schema `DROP` any table in it, whoever owns the table, and a role that
    owns the database owns `public` by default. Provisioning therefore hands the schema to
@@ -1678,7 +1678,7 @@ The bundled [`docker-compose.yml`](../docker-compose.yml) bind-mounts
 [`01-audit-role.sql`](../deploy/postgres-init/01-audit-role.sql) runs once on first init
 of the Postgres data volume — it creates `accessflow_audit`, takes over the `public`
 schema, grants the `accessflow` role the temporary membership V38 needs, and installs the
-release function V216 calls.
+release function V217 calls.
 
 **What the compose stacks do not guarantee.** In the zero-config demo stack and in the
 production-style compose file above, `DB_USER` is the image's `POSTGRES_USER` — the
@@ -1742,7 +1742,7 @@ GRANT CONNECT ON DATABASE accessflow TO accessflow_audit;
 ALTER SCHEMA public OWNER TO CURRENT_USER;
 GRANT USAGE, CREATE ON SCHEMA public TO accessflow;
 -- Temporary: V38's ALTER TABLE … OWNER TO needs the app role to be a member of the new
--- owner, and the new owner to hold CREATE on the schema. V216 ends both through the
+-- owner, and the new owner to hold CREATE on the schema. V217 ends both through the
 -- function below.
 GRANT USAGE, CREATE ON SCHEMA public TO accessflow_audit;
 GRANT accessflow_audit TO accessflow;
@@ -1764,7 +1764,7 @@ The function must be created by the same administrator that ran the `GRANT`, and
 schema other than `public` — Flyway refuses to initialise a `public` schema that already
 contains objects. If you would rather not install it, skip the last block and run
 `REVOKE accessflow_audit FROM accessflow;` yourself once the backend has started for the
-first time. V216 logs a warning on that first start — once, since a migration runs once —
+first time. V217 logs a warning on that first start — once, since a migration runs once —
 and until you revoke, the separation is not in effect.
 
 If your provider does not let an administrator take over `public`, leave out the
@@ -1797,8 +1797,8 @@ membership is removed (`kubectl scale deployment <release>-accessflow-backend
 | Deployment | What to do |
 |---|---|
 | Helm, bundled PostgreSQL | Scale the backend to 0, then `helm upgrade`. No SQL to run: the new `audit-role-provisioner` revokes the membership and takes over the schema before the upgraded backend starts. |
-| External Postgres / DBaaS | With the backend stopped, run as the administrator that granted the membership: `REVOKE accessflow_audit FROM accessflow; REVOKE CREATE ON SCHEMA public FROM accessflow_audit; ALTER SCHEMA public OWNER TO CURRENT_USER; GRANT USAGE, CREATE ON SCHEMA public TO accessflow;`. V216 cannot do this for you; it logs `Role "accessflow" is still a member of "accessflow_audit"` once, on the first start after the upgrade, and nothing re-checks afterwards — run the verification below. |
-| Docker Compose, `DB_USER` = `POSTGRES_USER` | Nothing to do, and nothing gained: V216 removes the membership, but a superuser is not restricted by it (see above). |
+| External Postgres / DBaaS | With the backend stopped, run as the administrator that granted the membership: `REVOKE accessflow_audit FROM accessflow; REVOKE CREATE ON SCHEMA public FROM accessflow_audit; ALTER SCHEMA public OWNER TO CURRENT_USER; GRANT USAGE, CREATE ON SCHEMA public TO accessflow;`. V217 cannot do this for you; it logs `Role "accessflow" is still a member of "accessflow_audit"` once, on the first start after the upgrade, and nothing re-checks afterwards — run the verification below. |
+| Docker Compose, `DB_USER` = `POSTGRES_USER` | Nothing to do, and nothing gained: V217 removes the membership, but a superuser is not restricted by it (see above). |
 | Docker Compose, separate non-superuser `DB_USER` | With the backend stopped, re-run [`01-audit-role.sql`](../deploy/postgres-init/01-audit-role.sql) as `POSTGRES_USER` (it is idempotent and revokes the membership once V38 has run), adjusting the role names if yours differ. |
 
 #### Verifying the grants

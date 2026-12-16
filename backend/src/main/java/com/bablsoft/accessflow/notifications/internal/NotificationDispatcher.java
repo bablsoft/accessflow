@@ -183,7 +183,13 @@ class NotificationDispatcher {
      *  an unhealthy connector (#895). Fans out to all active org channels; recipients are active org
      *  admins. {@code detail} is the finding count / last probe error, or null. */
     void dispatchApiConnector(NotificationEventType eventType, UUID connectorId, String detail) {
-        var contextOpt = contextBuilder.buildApiConnector(eventType, connectorId, detail);
+        dispatchApiConnector(eventType, connectorId, detail, null);
+    }
+
+    /** {@code autoAccepted} rides on {@code API_CONNECTOR_DRIFT} only (#1329). */
+    void dispatchApiConnector(NotificationEventType eventType, UUID connectorId, String detail,
+                              Boolean autoAccepted) {
+        var contextOpt = contextBuilder.buildApiConnector(eventType, connectorId, detail, autoAccepted);
         if (contextOpt.isEmpty()) {
             log.debug("Skipping {} for unknown connector {}", eventType, connectorId);
             return;
@@ -353,6 +359,9 @@ class NotificationDispatcher {
         }
         if (ctx.driftNewFindingCount() != null) {
             payload.put("new_finding_count", ctx.driftNewFindingCount());
+        }
+        if (ctx.apiSchemaAutoAccepted() != null) {
+            payload.put("auto_accepted", ctx.apiSchemaAutoAccepted());
         }
         if (ctx.datasourceName() != null) {
             payload.put("datasource", ctx.datasourceName());

@@ -65,7 +65,9 @@ class ApiNotificationListener {
     @ApplicationModuleListener
     void onSchemaDriftDetected(ApiSchemaDriftDetectedEvent event) {
         dispatcher.dispatchApiConnector(NotificationEventType.API_CONNECTOR_DRIFT,
-                event.connectorId(), String.valueOf(event.findingCount()));
+                event.connectorId(), String.valueOf(event.findingCount()),
+                // #1329: only an auto-accepted drift carries the flag; an ordinary one keeps its old shape.
+                event.autoAccepted() ? Boolean.TRUE : null);
     }
 
     @ApplicationModuleListener

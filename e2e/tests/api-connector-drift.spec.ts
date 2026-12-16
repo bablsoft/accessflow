@@ -58,6 +58,27 @@ test('admin loads a schema by URL, refreshes it on the Drift tab and monitors he
     ]);
     await expect(schemaPanel.getByText('Every 30 min')).toBeVisible();
 
+    // #1329: opt into auto-accepting added read operations. The fixed WireMock document never grows,
+    // so the auto-accept itself is covered by the backend integration test.
+    await schemaPanel.getByRole('button', { name: 'Edit auto-refresh' }).click();
+    const policyDialog = page.getByRole('dialog').filter({ hasText: 'Edit auto-refresh' });
+    await policyDialog.getByText('Auto-accept added read operations').click();
+    await expect(policyDialog.getByText(/Grants with no operation list/)).toBeVisible();
+    const [policyResponse] = await Promise.all([
+      page.waitForResponse(
+        (r) =>
+          r.request().method() === 'PUT' &&
+          r.url().endsWith('/refresh-policy') &&
+          r.ok(),
+      ),
+      policyDialog.getByRole('button', { name: 'Save' }).click(),
+    ]);
+    expect(policyResponse.request().postDataJSON()).toEqual({
+      refresh_interval_minutes: 30,
+      auto_accept_additions: true,
+    });
+    await expect(schemaPanel.getByText(/Every 30 min · auto-accepts additions/)).toBeVisible();
+
     // Refresh now on the Drift tab: the served document is the governed one.
     await clickTab(page, 'Drift');
     const driftPanel = activeTabPanel(page);

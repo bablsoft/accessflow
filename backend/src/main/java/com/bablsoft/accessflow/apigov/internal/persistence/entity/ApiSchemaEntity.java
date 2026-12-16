@@ -66,6 +66,11 @@ public class ApiSchemaEntity {
     @Column(name = "refresh_interval_minutes")
     private Integer refreshIntervalMinutes;
 
+    // #1329: a refresh whose only change is added read operations is accepted with no admin. Off by
+    // default — an added operation is callable at once by every grant with no operation list.
+    @Column(name = "auto_accept_additions", nullable = false)
+    private boolean autoAcceptAdditions;
+
     @Column(name = "current_revision_id")
     private UUID currentRevisionId;
 

@@ -69,7 +69,7 @@ BEGIN
     END IF;
 END $$;
 
--- A member cannot revoke its own membership, so V216__release_audit_role_membership.sql
+-- A member cannot revoke its own membership, so V217__release_audit_role_membership.sql
 -- (which runs as the application role, right after V38 on a fresh install) calls this
 -- function instead. It runs with the privileges of the role that granted the membership
 -- and can do nothing but revoke it (and the audit role's CREATE on the schema). It lives in its own schema because Flyway refuses to

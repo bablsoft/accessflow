@@ -696,8 +696,34 @@ describe('ApiConnectorSettingsPage — drift tab and health (#896)', () => {
     fireEvent.click(within(dialog).getByText('Save').closest('button')!);
 
     await waitFor(() => expect(updateApiSchemaRefreshPolicy).toHaveBeenCalled());
-    expect(updateApiSchemaRefreshPolicy.mock.calls[0]).toEqual(['conn-1', 's1', 60]);
+    expect(updateApiSchemaRefreshPolicy.mock.calls[0]).toEqual(['conn-1', 's1', 60, false]);
   }, 30_000);
+
+  it('turns on auto-accept of additions with the grant-widening warning', async () => {
+    listApiSchemas.mockResolvedValue([urlSchema]);
+    updateApiSchemaRefreshPolicy.mockResolvedValue({ ...urlSchema, auto_accept_additions: true });
+    render(wrap(<ApiConnectorSettingsPage />));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Schema' }));
+    fireEvent.click((await screen.findByText('Edit auto-refresh')).closest('button')!);
+
+    const checkbox = await screen.findByText('Auto-accept added read operations');
+    const dialog = checkbox.closest('.ant-modal') as HTMLElement;
+    expect(within(dialog).queryByText(/Grants with no operation list/)).not.toBeInTheDocument();
+    fireEvent.click(checkbox);
+    expect(await within(dialog).findByText(/Grants with no operation list/)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByText('Save').closest('button')!);
+
+    await waitFor(() => expect(updateApiSchemaRefreshPolicy).toHaveBeenCalled());
+    expect(updateApiSchemaRefreshPolicy.mock.calls[0]).toEqual(['conn-1', 's1', 30, true]);
+  }, 30_000);
+
+  it('marks a schema that auto-accepts additions in its auto-refresh summary', async () => {
+    listApiSchemas.mockResolvedValue([{ ...urlSchema, auto_accept_additions: true }]);
+    render(wrap(<ApiConnectorSettingsPage />));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Schema' }));
+
+    expect(await screen.findByText(/Every 30 min · auto-accepts additions · last refreshed/)).toBeInTheDocument();
+  });
 });
 
 
