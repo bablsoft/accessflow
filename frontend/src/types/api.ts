@@ -6414,3 +6414,32 @@ export interface SchemaDriftFinding {
 }
 
 export type SchemaDriftFindingPage = PageEnvelope<SchemaDriftFinding>;
+
+// Network zones (#1423)
+
+/** A datasource environment, or UNSET for a datasource with no environment. */
+export type NetworkZoneEnvironment = DatasourceEnvironment | 'UNSET';
+
+export interface NetworkZone {
+  name: string;
+  cidrs: string[];
+  environments: NetworkZoneEnvironment[];
+}
+
+export interface NetworkZoneSettings {
+  enabled: boolean;
+  restrict_admins: boolean;
+  trusted_proxies: string[];
+  zones: NetworkZone[];
+  unmatched_environments: NetworkZoneEnvironment[];
+  updated_at?: string | null;
+}
+
+export interface NetworkZoneStatus {
+  enabled: boolean;
+  restricted: boolean;
+  remote_address: string;
+  client_ip: string;
+  zone: string | null;
+  allowed_environments: NetworkZoneEnvironment[];
+}

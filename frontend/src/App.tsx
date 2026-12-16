@@ -11,6 +11,7 @@ import { SetupPage } from '@/pages/auth/SetupPage';
 const OAuthCallbackPage = lazy(() => import('@/pages/auth/OAuthCallbackPage'));
 const SamlCallbackPage = lazy(() => import('@/pages/auth/SamlCallbackPage'));
 const ScimConfigPage = lazy(() => import('@/pages/admin/ScimConfigPage'));
+const NetworkZonesPage = lazy(() => import('@/pages/admin/NetworkZonesPage'));
 const GovernanceDomainsPage = lazy(() => import('@/pages/admin/GovernanceDomainsPage'));
 const AcceptInvitePage = lazy(() => import('@/pages/auth/AcceptInvitePage'));
 const ForgotPasswordPage = lazy(() => import('@/pages/auth/ForgotPasswordPage'));
@@ -837,6 +838,16 @@ export function App() {
               <AuthGuard requirePermission={'SSO_CONFIGURE'}>
                 <Suspense fallback={<RouteFallback />}>
                   <ScimConfigPage />
+                </Suspense>
+              </AuthGuard>
+            }
+          />
+          <Route
+            path="/admin/network-zones"
+            element={
+              <AuthGuard requirePermission={'SSO_CONFIGURE'}>
+                <Suspense fallback={<RouteFallback />}>
+                  <NetworkZonesPage />
                 </Suspense>
               </AuthGuard>
             }

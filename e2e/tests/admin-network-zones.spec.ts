@@ -1,0 +1,89 @@
+import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
+import { apiBase, loginViaApi } from '../helpers/datasources';
+import { login } from '../helpers/login';
+
+const ADMIN_EMAIL = 'e2e@accessflow.test';
+const ADMIN_PASSWORD = 'E2ePassword!123';
+const SETTINGS_URL = /\/api\/v1\/admin\/network-zones$/;
+
+// #1423 — the page stores the zones with enforcement left OFF throughout, so no other spec running
+// against the same stack ever has its datasources hidden; afterAll resets the settings.
+
+async function waitForSettingsLoaded(page: Page): Promise<void> {
+  await page.waitForResponse(
+    (r) => r.request().method() === 'GET' && SETTINGS_URL.test(r.url()) && r.status() < 500,
+    { timeout: 15_000 },
+  );
+}
+
+async function resetSettings(request: APIRequestContext, accessToken: string): Promise<void> {
+  const res = await request.put(`${apiBase()}/api/v1/admin/network-zones`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    data: { enabled: false, restrict_admins: true, trusted_proxies: [], zones: [], unmatched_environments: [] },
+  });
+  if (!res.ok()) {
+    // eslint-disable-next-line no-console
+    console.warn(`Network zone reset returned ${res.status()}: ${await res.text()}`);
+  }
+}
+
+test.describe.serial('/admin/network-zones — settings and classification (#1423)', () => {
+  let adminAccessToken = '';
+
+  test.beforeAll(async ({ request }) => {
+    adminAccessToken = await loginViaApi(request, ADMIN_EMAIL, ADMIN_PASSWORD);
+    await resetSettings(request, adminAccessToken);
+  });
+
+  test.afterAll(async ({ request }) => {
+    if (adminAccessToken) await resetSettings(request, adminAccessToken);
+  });
+
+  test('shows the current connection and saves a zone', async ({ page, request }) => {
+    await login(page, ADMIN_EMAIL, ADMIN_PASSWORD);
+    await page.goto('/admin/network-zones');
+    await waitForSettingsLoaded(page);
+
+    await expect(page.getByRole('heading', { name: 'Network zones' })).toBeVisible();
+    await expect(page.getByTestId('network-zone-current')).toContainText('Not restricted');
+
+    await page.getByRole('button', { name: /Add zone/ }).click();
+    const row = page.getByTestId('network-zone-row');
+    await row.getByLabel('Name').fill('dev');
+    await row.getByLabel('Client CIDR blocks').fill('10.20.0.0/16');
+    await row.getByLabel('Client CIDR blocks').press('Enter');
+    await row.getByLabel('Reachable environments').click();
+    await page.getByRole('option', { name: 'Development' }).click();
+    await page.keyboard.press('Escape');
+
+    const saved = page.waitForResponse(
+      (r) => r.request().method() === 'PUT' && SETTINGS_URL.test(r.url()),
+      { timeout: 15_000 },
+    );
+    await page.getByRole('button', { name: /Save/ }).click();
+    expect((await saved).status()).toBe(200);
+    await expect(page.getByText('Network zone settings saved')).toBeVisible();
+
+    const res = await request.get(`${apiBase()}/api/v1/admin/network-zones`, {
+      headers: { Authorization: `Bearer ${adminAccessToken}` },
+    });
+    const body = await res.json();
+    expect(body.enabled).toBe(false);
+    expect(body.zones).toEqual([{ name: 'dev', cidrs: ['10.20.0.0/16'], environments: ['DEVELOPMENT'] }]);
+  });
+
+  test('rejects a malformed CIDR with a reason code', async ({ request }) => {
+    const res = await request.put(`${apiBase()}/api/v1/admin/network-zones`, {
+      headers: { Authorization: `Bearer ${adminAccessToken}` },
+      data: {
+        enabled: false,
+        restrict_admins: true,
+        zones: [{ name: 'dev', cidrs: ['10.20.0.0/40'], environments: ['DEVELOPMENT'] }],
+      },
+    });
+    expect(res.status()).toBe(422);
+    const body = await res.json();
+    expect(body.error).toBe('NETWORK_ZONE_SETTINGS_INVALID');
+    expect(body.reason).toBe('INVALID_CIDR');
+  });
+});

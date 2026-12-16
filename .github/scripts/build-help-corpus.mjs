@@ -573,6 +573,7 @@ const ROUTES = [
   ['/admin/oauth2', 'OAuth 2.0 / OIDC sign-in providers.'],
   ['/admin/saml', 'SAML 2.0 single sign-on.'],
   ['/admin/scim', 'SCIM 2.0 provisioning tokens and attribute mapping.'],
+  ['/admin/network-zones', 'Limit datasources by client network (IP range).'],
   ['/admin/audit-log', 'The tamper-evident audit log, filterable and exportable.'],
   ['/admin/audit-sinks', 'Where audit rows are streamed for long-term retention.'],
   ['/admin/auditor', 'Compliance reports and signed PDF / CSV exports.'],

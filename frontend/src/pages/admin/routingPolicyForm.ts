@@ -153,6 +153,13 @@ export function isCidr(value: string): boolean {
   return prefix >= 0 && prefix <= 32;
 }
 
+/** An IP literal or a CIDR block — the network-zone settings accept both (#1423). */
+export function isAddressOrCidr(value: string): boolean {
+  const trimmed = value.trim();
+  if (trimmed.includes('/')) return isCidr(trimmed);
+  return isCidr(`${trimmed}/${trimmed.includes(':') ? 128 : 32}`);
+}
+
 function rowToLeaf(row: RoutingConditionRow): RoutingLeaf {
   switch (row.operand) {
     case 'query_type':

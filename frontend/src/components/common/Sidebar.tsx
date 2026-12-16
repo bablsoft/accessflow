@@ -216,6 +216,7 @@ export function buildNavGroups(t: TFunction): NavGroup[] {
             { id: 'routing-policies', to: '/admin/routing-policies', label: t('nav.routing_policies'), icon: <NodeIndexOutlined />, permissions: ['ROUTING_POLICY_MANAGE'] },
             { id: 'decision-hooks', to: '/admin/decision-hooks', label: t('nav.decision_hooks'), icon: <GatewayOutlined />, permissions: ['ROUTING_POLICY_MANAGE'] },
             { id: 'sql-review', to: '/admin/sql-review', label: t('nav.sql_review'), icon: <FileSearchOutlined />, permissions: ['SQL_REVIEW_MANAGE'] },
+            { id: 'network-zones', to: '/admin/network-zones', label: t('nav.network_zones'), icon: <GlobalOutlined />, permissions: ['SSO_CONFIGURE'] },
             { id: 'over-provisioned-access', to: '/admin/over-provisioned-access', label: t('nav.over_provisioned_access'), icon: <UserDeleteOutlined />, permissions: ['ACCESS_USAGE_REPORT_VIEW'] },
             { id: 'privileged-access', to: '/admin/privileged-access', label: t('nav.privileged_access'), icon: <CrownOutlined />, permissions: ['DATASOURCE_PERMISSION_MANAGE', 'ACCESS_USAGE_REPORT_VIEW'] },
             { id: 'access-simulation', to: '/admin/access-simulations', label: t('nav.access_simulation'), icon: <AimOutlined />, permissions: ['DATASOURCE_PERMISSION_MANAGE', 'ACCESS_USAGE_REPORT_VIEW'] },
