@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
-  "corpusVersion": "7d69f2ffeb6f",
-  "generatedAt": "2026-12-16T01:14:45.796Z",
-  "sourceCommit": "05540d8cf3faf75b3d9d48b34d7682b91eb669f2",
+  "corpusVersion": "9b568d9e39ed",
+  "generatedAt": "2026-12-16T07:38:06.334Z",
+  "sourceCommit": "c216da56db542061292894268e543c24a074c77b",
   "chunkCount": 632,
-  "sha256": "7d69f2ffeb6fea16963b16dd896f0527fd88398521ebcaaeac7f1a62966bb082",
-  "quickReferenceSha256": "2006608499b52b5406bba8db3000bdeeb47e71681f35947748099318a1cd9139",
+  "sha256": "9b568d9e39edbc74dfc3f6fdc0e3470b2a95afd50792ee89855a16b331a43851",
+  "quickReferenceSha256": "5540f28bbfb18b22c646d4f947788e4f14e190885a7f1a149d6790e52ef37368",
   "sources": [
     {
       "path": "website/ai-agents/index.html",

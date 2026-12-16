@@ -31,7 +31,7 @@ standalone projects that repeat the same shapes. This skill is for that — and 
 | File | Why |
 |---|---|
 | `backend/src/main/resources/db/migration/` | **Version collision** — two agents both pick `V130`. Assign the number yourself, up front. |
-| `backend/src/main/resources/i18n/messages.properties` + the 6 locales | Every agent appends; last write wins |
+| `backend/src/main/resources/i18n/messages.properties` + the 7 locales | Every agent appends; last write wins |
 | `frontend/src/types/api.ts` | One big union/interface file |
 | `frontend/src/utils/enumLabels.ts` | Same |
 | `frontend/src/locales/*.json` | Same |

@@ -51,7 +51,7 @@ fi
 
 # i18n: same rule on the frontend side.
 if staged '^frontend/src/locales/en\.json$'; then
-  for loc in de es fr hy ru zh-CN; do
+  for loc in de es fr hy ko ru zh-CN; do
     staged "^frontend/src/locales/${loc}\.json$" \
       || warn "frontend/src/locales/en.json is staged but ${loc}.json is not — locales.parity.test.ts will fail"
   done

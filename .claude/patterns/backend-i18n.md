@@ -88,5 +88,5 @@ A service that throws with a per-call-site message injects `MessageSource` and r
 
 The frontend has the mirror-image rule and its own parity test
 (`frontend/src/locales/__tests__/locales.parity.test.ts` against `en.json`). A change that adds a
-user-facing string on both sides touches **fourteen** files; that's expected, and
+user-facing string on both sides touches **sixteen** files; that's expected, and
 `.claude/hooks/pre-commit-check.sh` warns when only some of them are staged.

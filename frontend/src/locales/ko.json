@@ -3697,7 +3697,7 @@
     },
     "grant_usage_recommendation": {
       "INSUFFICIENT_DATA": "데이터 부족",
-      "NEVER_USED": "사용 안 함",
+      "NEVER_USED": "사용된 적 없음",
       "STALE": "오래됨",
       "OVER_SCOPED": "과다 범위",
       "ACTIVE": "활성"
@@ -4794,7 +4794,7 @@
     "usage": {
       "no_data": "사용량 데이터 없음",
       "no_data_hint": "캠페인이 시작될 때 이 권한의 사용량이 아직 집계되지 않았습니다. 한 번도 사용하지 않았다는 뜻이 아니므로 회수 사유로 보지 마세요.",
-      "never_used": "사용 안 함",
+      "never_used": "사용된 적 없음",
       "not_yet_observed": "아직 기록이 충분하지 않음",
       "last_used": "마지막 사용 {{date}}",
       "scope_ratio": "범위 {{granted}}개 중 {{used}}개"
@@ -4829,7 +4829,7 @@
     "col_scope": "사용한 범위",
     "col_usage": "사용 횟수",
     "col_recommendation": "권장 사항",
-    "never_used": "사용 안 함",
+    "never_used": "사용된 적 없음",
     "not_yet_observed": "아직 기록이 충분하지 않음",
     "days_ago_one": "{{count}}일 전",
     "days_ago_other": "{{count}}일 전",
@@ -6500,7 +6500,7 @@
     "rls_unchanged": "변화 없음",
     "rls_no_longer_filtered": "더 이상 필터링 안 됨",
     "rls_newly_denied": "아무것도 볼 수 없음",
-    "rls_newly_fails_closed": "거부됨",
+    "rls_newly_fails_closed": "거부될 예정",
     "rls_unclassifiable": "분류 불가",
     "masking_newly_masked": "새로 마스킹됨",
     "masking_newly_revealed": "새로 공개됨",

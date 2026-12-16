@@ -44,7 +44,7 @@ AccessFlow's real logical units cut across the tree:
 
 - An engine `pom.xml` version bump from its `connectors/<id>/connector.json` pin.
 - A migration from its `.sql.conf` sidecar.
-- An i18n key from its six translations.
+- An i18n key from its seven translations.
 - A backend constraint from its frontend rule.
 
 Splitting any of these leaves an intermediate commit that fails CI — which breaks bisect.

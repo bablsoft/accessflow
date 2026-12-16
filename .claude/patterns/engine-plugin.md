@@ -135,7 +135,7 @@ passed verbatim into `QueryEngineContext`'s config map, so operators reach it as
 `ACCESSFLOW_PROXY_ENGINES_<ID>_<KEY>`. Document the keys; don't add host-side properties.
 
 Adding a whole new engine touches ~12 areas beyond the plugin itself (`DbType`, migration +
-sidecar, `validateDriverChoice` when the connection model isn't host/port/db/user/pass, i18n ×7,
+sidecar, `validateDriverChoice` when the connection model isn't host/port/db/user/pass, i18n ×8,
 the frontend union + `engineModes` + icon, `docs/14-connectors.md`, `docs/05-backend.md`,
 `website/`, the CI matrix). Use the `add-engine` skill, which walks the full sequence, and read
 `docs/15-engine-sdk.md` first.

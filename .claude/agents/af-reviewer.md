@@ -57,7 +57,7 @@ them all:
   Email needs handling at two sites ~24 lines apart. Table:
   `.claude/patterns/notification-fanout.md`.
 - **`DbType`** → enum + migration + `.sql.conf` + **both** credential gates
-  (`validateDriverChoice` *and* `validateCredentials`) + i18n ×7 + the frontend union,
+  (`validateDriverChoice` *and* `validateCredentials`) + i18n ×8 + the frontend union,
   `engineModes`, icon.
 
 Re-derive rather than trusting the tables' line numbers:

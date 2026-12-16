@@ -162,7 +162,7 @@ class DeploymentNotificationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"de", "es", "fr", "hy", "ru", "zh-CN"})
+    @ValueSource(strings = {"de", "es", "fr", "hy", "ko", "ru", "zh-CN"})
     void everyTemplateRendersInEveryShippedLocale(String locale) {
         var engine = buildEngine();
         for (var template : TEMPLATES) {

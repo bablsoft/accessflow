@@ -652,7 +652,7 @@ carries the same contract for the pre-flight cost estimate — `null`/empty subs
 - Sensitive channel config fields (`smtp_password`, `webhook_secret`) must be AES-256 encrypted before persistence; never returned in API responses.
 
 Adding a `NotificationEventType` or `NotificationChannelType` value touches seven switches, a
-Thymeleaf template, fourteen message files and the frontend union — and two of the switches have a
+Thymeleaf template, sixteen message files and the frontend union — and two of the switches have a
 `default`, so the compiler will not find them all → `.claude/patterns/notification-fanout.md`
 
 ---
