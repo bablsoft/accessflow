@@ -64,7 +64,7 @@
         "articleSection": "Features",
         "inLanguage": "en",
         "datePublished": "2026-08-30",
-        "dateModified": "2026-12-02",
+        "dateModified": "2026-12-16",
         "url": "https://accessflow.io/features/deployment-governance/",
         "mainEntityOfPage": "https://accessflow.io/features/deployment-governance/",
         "image": "https://accessflow.io/og-image.png",
@@ -295,6 +295,7 @@
           <p>A pipeline that says "succeeded" only knows its own steps finished. An environment can be set to check for itself: once the pipeline reports success, AccessFlow keeps an eye on the new version for a period you choose — calling a health-check URL and expecting the right status, or asking your Prometheus server whether a number such as the error rate stays within bounds — and repeats each check at a steady pace until the period is over.</p>
           <p>A check that cannot be carried out at all counts as a failure, not as a pass. When one check fails often enough, the release is marked as failed, the people who approved it and the person who asked are told, and the record keeps every reading as evidence — while still showing that the pipeline itself reported success. AccessFlow never rolls anything back on its own: that decision stays with your team, and when the pipeline does roll back and says so, the rollback is recorded on top. A release whose pipeline never reports back is never checked, so the report is worth sending.</p>
           <p>Your pipeline can wait for the verdict too. Every ready-made step — GitHub Actions, GitLab CI, Azure Pipelines and the plain command-line recipe — can stay on the job until the checks are done and fail it if they find a problem. Waiting is off unless you turn it on, so existing pipelines carry on exactly as before. <a href="/docs/guides/deployment-approval/#guide-deployment-run">Deployment guide →</a></p>
+          <p>The pipeline can add what it knows as well. A canary rollout or a smoke-test run can report each step as it goes — passed or failed — and those results sit in the same record beside AccessFlow's own checks, each marked with where it came from. Failed steps from the pipeline are counted separately, against a number you set, so a noisy pipeline cannot trip one of your health checks; reach that number and the release is marked as failed at once, without waiting for the period to end. A run of good news never cuts the watch short. <a href="/docs/guides/deployment-approval/#guide-deployment-pipeline-samples">Reporting canary steps →</a></p>
         </section>
 
         <section class="docs-section scroll-pad" id="versions">

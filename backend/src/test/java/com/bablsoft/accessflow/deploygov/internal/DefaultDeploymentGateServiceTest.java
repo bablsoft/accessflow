@@ -108,7 +108,8 @@ class DefaultDeploymentGateServiceTest {
         var recorder = new DeploymentExecutionRecorder(requestRepository, stateService,
                 requestService, auditWriter);
         service = new DefaultDeploymentGateService(requestRepository, pipelineRepository,
-                environmentRepository, decisionRepository, ticketRepository, permissionResolver,
+                environmentRepository, decisionRepository, ticketRepository,
+                new DeploymentRequestActorGuard(permissionResolver),
                 freezeWindowEvaluator, stateService, requestService, aiAnalysisLookupService,
                 eventPublisher, recorder, linkedQueryExecutionService, distributedLockService,
                 new DeploygovProperties(null, null, null, null, null, null, null),

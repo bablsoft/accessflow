@@ -440,6 +440,31 @@ class DeploymentRequestStateServiceTest {
 
     @Test
     @SuppressWarnings("unchecked")
+    void markVerificationFailedForAPushedSampleIsAttributedToTheCaller() {
+        var entity = verifying(QueryStatus.EXECUTED, VerificationStatus.RUNNING);
+        when(repository.findById(entity.getId())).thenReturn(Optional.of(entity));
+        var caller = UUID.randomUUID();
+
+        assertThat(service.markVerificationFailed(entity.getId(), "pipeline",
+                "pipeline: 1/1 failed samples", "pipeline_sample", caller, "10.0.0.9")).isTrue();
+
+        assertThat(entity.getStatus()).isEqualTo(QueryStatus.FAILED);
+        assertThat(entity.getVerificationStatus()).isEqualTo(VerificationStatus.FAILED);
+        ArgumentCaptor<Map<String, Object>> metadata = ArgumentCaptor.forClass(Map.class);
+        verify(auditWriter).record(eq(AuditAction.DEPLOYMENT_VERIFICATION_FAILED),
+                eq(AuditResourceType.DEPLOYMENT_REQUEST), eq(entity.getId()),
+                eq(entity.getOrganizationId()), eq(caller), metadata.capture(), eq("10.0.0.9"));
+        assertThat(metadata.getValue())
+                .containsEntry("trigger", "pipeline_sample")
+                .containsEntry("check", "pipeline")
+                .containsEntry("detail", "pipeline: 1/1 failed samples");
+        verify(eventPublisher).publishEvent(new DeploymentVerificationFailedEvent(
+                entity.getOrganizationId(), entity.getId(), entity.getPipelineId(),
+                "pipeline: 1/1 failed samples"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
     void markVerificationFailedOmitsTheCheckKeyWhenNoCheckBreached() {
         var entity = verifying(QueryStatus.EXECUTED, VerificationStatus.RUNNING);
         when(repository.findById(entity.getId())).thenReturn(Optional.of(entity));

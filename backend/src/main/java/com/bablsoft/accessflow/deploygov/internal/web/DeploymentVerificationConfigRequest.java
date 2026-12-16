@@ -25,6 +25,11 @@ public record DeploymentVerificationConfigRequest(
         @Min(value = 1, message = "{validation.deployment_verification.failure_threshold.range}")
         @Max(value = 20, message = "{validation.deployment_verification.failure_threshold.range}")
         Integer failureThreshold,
+        @Min(value = 1,
+                message = "{validation.deployment_verification.pipeline_failure_threshold.range}")
+        @Max(value = 20,
+                message = "{validation.deployment_verification.pipeline_failure_threshold.range}")
+        Integer pipelineFailureThreshold,
         @NotEmpty(message = "{validation.deployment_verification.checks.required}")
         @Size(max = 10, message = "{validation.deployment_verification.checks.max}")
         List<@NotNull(message = "{validation.deployment_verification.checks.required}")
@@ -32,6 +37,7 @@ public record DeploymentVerificationConfigRequest(
 
     DeploymentVerificationConfig toConfig() {
         return new DeploymentVerificationConfig(window, sampleInterval, failureThreshold,
+                pipelineFailureThreshold,
                 checks.stream().map(DeploymentVerificationCheckRequest::toCheck).toList());
     }
 

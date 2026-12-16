@@ -66,6 +66,45 @@ class DeploymentVerificationConfigCodecTest {
     }
 
     @Test
+    void roundTripsThePipelineFailureThreshold() {
+        var config = new DeploymentVerificationConfig(Duration.ofMinutes(5), Duration.ofSeconds(30),
+                3, 1, List.of(new HttpHealthCheck("health", "https://svc/healthz", 200, null)));
+
+        var json = codec.toJson(config);
+
+        assertThat(json).contains("\"pipelineFailureThreshold\":1");
+        assertThat(codec.fromJson(json)).isEqualTo(config);
+        assertThat(codec.fromJson(json).effectivePipelineFailureThreshold()).isEqualTo(1);
+    }
+
+    @Test
+    void aSnapshotWithoutAPipelineThresholdFallsBackToTheFailureThreshold() {
+        var json = """
+                {"window":"PT5M","sampleInterval":"PT1M","failureThreshold":2,
+                 "pipelineFailureThreshold":null,"checks":[
+                  {"kind":"HTTP_HEALTH","name":"h","url":"https://svc","expectedStatus":200}]}
+                """;
+
+        var config = codec.fromJson(json);
+
+        assertThat(config.pipelineFailureThreshold()).isNull();
+        assertThat(config.effectivePipelineFailureThreshold()).isEqualTo(2);
+        assertThat(codec.toJson(config)).doesNotContain("pipelineFailureThreshold");
+    }
+
+    @Test
+    void rejectsANonIntegerPipelineFailureThreshold() {
+        var json = """
+                {"window":"PT5M","sampleInterval":"PT1M","failureThreshold":2,
+                 "pipelineFailureThreshold":"two","checks":[]}
+                """;
+
+        assertThatThrownBy(() -> codec.fromJson(json))
+                .isInstanceOf(DeploymentVerificationConfigCodec.VerificationConfigParseException.class)
+                .hasMessageContaining("pipelineFailureThreshold");
+    }
+
+    @Test
     void nullConfigEncodesAsNull() {
         assertThat(codec.toJson(null)).isNull();
     }

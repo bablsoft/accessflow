@@ -72,7 +72,8 @@ class DefaultDeploymentOutcomeServiceTest {
         eventPublisher = mock(ApplicationEventPublisher.class);
         versionTracker = mock(DeploymentVersionTrackerService.class);
         service = new DefaultDeploymentOutcomeService(requestRepository, environmentRepository,
-                rollbackReviewRepository, permissionResolver, stateService, requestService,
+                rollbackReviewRepository, new DeploymentRequestActorGuard(permissionResolver),
+                stateService, requestService,
                 auditWriter, eventPublisher, versionTracker, Clock.fixed(NOW, ZoneOffset.UTC));
     }
 

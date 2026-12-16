@@ -683,7 +683,7 @@ class DefaultDeploymentRequestServiceTest {
         var snapshot = service.get(entity.getId(), ORG, SUBMITTER, Set.of()).verificationSnapshot();
 
         assertThat(snapshot).isEqualTo(new DeploymentVerificationSnapshotView(
-                Duration.ofMinutes(15), Duration.ofSeconds(30), 3, 2));
+                Duration.ofMinutes(15), Duration.ofSeconds(30), 3, 2, 3));
     }
 
     @Test

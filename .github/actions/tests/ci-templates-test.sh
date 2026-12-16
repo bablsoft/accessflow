@@ -326,6 +326,62 @@ AF_OUTCOME="FAILED" AF_WAIT_FOR_VERIFICATION="true" run "$scripts/gitlab-deploym
 assert_eq "exit code" 0 "$run_rc"
 assert_eq "curl calls" 1 "$(calls '.')"
 
+# ---------------------------------------------------------------- GitLab: verification sample (#1331)
+
+sample_calls() { calls 'POST .*/deployment-requests/req-1/verification-samples$'; }
+export AF_STEP_KEY="canary-2"
+
+scenario "gitlab-sample-429-then-201"
+resp 1 429 '{"title":"Too Many Requests"}'
+hdr 1 'Retry-After: 1'
+resp 2 201 '{"sample":{"id":"s-1"},"verification_status":"RUNNING"}'
+AF_PASSED="true" AF_OBSERVED_VALUE="step 2 of 4 healthy" run "$scripts/gitlab-deployment-verification-sample.sh"
+assert_eq "exit code" 0 "$run_rc"
+assert_eq "sample calls" 2 "$(sample_calls)"
+assert_log_contains "rate limited (HTTP 429), retrying in 1s"
+assert_log_contains "Verification sample canary-2 (passed: true) recorded for req-1 (verification: RUNNING)"
+assert_body_field 2 '.step_key' "canary-2"
+assert_body_field 2 '.passed' "true"
+assert_body_field 2 '.observed_value' "step 2 of 4 healthy"
+assert_body_field 2 'has("check_name") or has("detail")' "false"
+
+scenario "gitlab-sample-replay-and-breach"
+resp 1 200 '{"sample":{"id":"s-1"},"verification_status":"FAILED"}'
+AF_PASSED="false" run "$scripts/gitlab-deployment-verification-sample.sh"
+assert_eq "exit code" 0 "$run_rc"
+assert_log_contains "was already recorded"
+assert_log_contains "is FAILED — nothing was rolled back"
+assert_body_field 1 '.passed' "false"
+
+scenario "gitlab-sample-window-not-open-fails"
+resp 1 409 '{"title":"Conflict","error":"DEPLOYMENT_VERIFICATION_NOT_RUNNING","verificationStatus":"PASSED"}'
+AF_PASSED="true" run "$scripts/gitlab-deployment-verification-sample.sh"
+assert_eq "exit code" 1 "$run_rc"
+assert_log_contains "no verification window is open for req-1 (verification: PASSED)"
+
+scenario "gitlab-sample-no-verification-configured-is-benign"
+resp 1 409 '{"title":"Conflict","error":"DEPLOYMENT_VERIFICATION_NOT_RUNNING","verificationStatus":"SKIPPED"}'
+AF_PASSED="true" run "$scripts/gitlab-deployment-verification-sample.sh"
+assert_eq "exit code" 0 "$run_rc"
+assert_log_contains "sample not recorded"
+
+scenario "gitlab-sample-conflict-and-404-fail"
+resp 1 409 '{"title":"Conflict","error":"DEPLOYMENT_VERIFICATION_SAMPLE_CONFLICT"}'
+AF_PASSED="true" run "$scripts/gitlab-deployment-verification-sample.sh"
+assert_eq "exit code" 1 "$run_rc"
+assert_log_contains "verification sample push failed HTTP 409"
+
+scenario "gitlab-sample-without-request-id-skips"
+AF_REQUEST_ID="" AF_PASSED="true" run "$scripts/gitlab-deployment-verification-sample.sh"
+assert_eq "exit code" 0 "$run_rc"
+assert_eq "curl calls" 0 "$(calls '.')"
+
+scenario "gitlab-sample-invalid-passed-fails"
+AF_PASSED="maybe" run "$scripts/gitlab-deployment-verification-sample.sh"
+assert_eq "exit code" 1 "$run_rc"
+assert_eq "curl calls" 0 "$(calls '.')"
+assert_log_contains "invalid AF_PASSED"
+
 # ---------------------------------------------------------------- Azure: deployment gate / outcome
 
 scenario "azure-gate-releasable-confirms-and-sets-variable"
@@ -460,5 +516,52 @@ resp 2 404 '{"title":"Not Found"}'
 AF_WAIT_FOR_VERIFICATION="True" AGENT_JOBSTATUS="Succeeded" run "$scripts/azure-deployment-outcome.sh"
 assert_eq "exit code" 1 "$run_rc"
 assert_log_contains "fail closed"
+
+
+# ---------------------------------------------------------------- Azure: verification sample (#1331)
+
+scenario "azure-sample-429-then-201-sets-the-variable"
+resp 1 429 '{"title":"Too Many Requests"}'
+hdr 1 'Retry-After: 1'
+resp 2 201 '{"sample":{"id":"s-1"},"verification_status":"RUNNING"}'
+# Azure renders a boolean parameter as True / False.
+AF_PASSED="True" AF_CHECK_NAME="canary" run "$scripts/azure-deployment-verification-sample.sh"
+assert_eq "exit code" 0 "$run_rc"
+assert_eq "sample calls" 2 "$(sample_calls)"
+assert_log_contains "rate limited (HTTP 429), retrying in 1s"
+assert_log_contains "##vso[task.setvariable variable=accessflowVerificationStatus]RUNNING"
+assert_body_field 2 '.passed' "true"
+assert_body_field 2 '.check_name' "canary"
+
+scenario "azure-sample-breach-warns-but-succeeds"
+resp 1 201 '{"sample":{"id":"s-1"},"verification_status":"FAILED"}'
+AF_PASSED="False" run "$scripts/azure-deployment-verification-sample.sh"
+assert_eq "exit code" 0 "$run_rc"
+assert_log_contains "##vso[task.logissue type=warning]post-deployment verification of req-1 is FAILED"
+assert_body_field 1 '.passed' "false"
+
+scenario "azure-sample-window-not-open-fails"
+resp 1 409 '{"title":"Conflict","error":"DEPLOYMENT_VERIFICATION_NOT_RUNNING","verificationStatus":"PENDING"}'
+AF_PASSED="True" run "$scripts/azure-deployment-verification-sample.sh"
+assert_eq "exit code" 1 "$run_rc"
+assert_log_contains "##vso[task.logissue type=error]no verification window is open for req-1 (verification: PENDING)"
+
+scenario "azure-sample-no-verification-configured-is-benign"
+resp 1 409 '{"title":"Conflict","error":"DEPLOYMENT_VERIFICATION_NOT_RUNNING","verificationStatus":"SKIPPED"}'
+AF_PASSED="True" run "$scripts/azure-deployment-verification-sample.sh"
+assert_eq "exit code" 0 "$run_rc"
+assert_log_contains "##vso[task.setvariable variable=accessflowVerificationStatus]SKIPPED"
+
+scenario "azure-sample-404-fails-closed"
+resp 1 404 '{"title":"Not Found"}'
+AF_PASSED="True" run "$scripts/azure-deployment-verification-sample.sh"
+assert_eq "exit code" 1 "$run_rc"
+assert_log_contains "##vso[task.logissue type=error]verification sample push failed HTTP 404"
+
+scenario "azure-sample-unexpanded-macro-skips"
+# shellcheck disable=SC2016
+AF_REQUEST_ID='$(accessflowRequestId)' AF_PASSED="True" run "$scripts/azure-deployment-verification-sample.sh"
+assert_eq "exit code" 0 "$run_rc"
+assert_eq "curl calls" 0 "$(calls '.')"
 
 report "CI template script"

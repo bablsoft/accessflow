@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "corpusVersion": "2348780fe2d9",
-  "generatedAt": "2026-12-16T09:15:29.271Z",
-  "sourceCommit": "d75a698159391e540fc37ac851eeccd2e9ce5f4b",
-  "chunkCount": 633,
-  "sha256": "2348780fe2d9d164f10363197bacd09f6a57cdaae192e880883244472a32b33e",
+  "corpusVersion": "175dd8b560c1",
+  "generatedAt": "2026-12-16T10:21:01.405Z",
+  "sourceCommit": "467de936ecb8f6c752bd3ba514a203bab36b08b2",
+  "chunkCount": 636,
+  "sha256": "175dd8b560c1ce8bf8b435317a1bfab8e0fa50a036a85ce1262afa80a944d1d9",
   "quickReferenceSha256": "5540f28bbfb18b22c646d4f947788e4f14e190885a7f1a149d6790e52ef37368",
   "sources": [
     {
@@ -221,7 +221,7 @@
       "url": "https://accessflow.io/docs/configuration/review-workflows/",
       "section": "Reference",
       "chunks": 29,
-      "sha256": "c0fa628be1486707042229cd57d21dd11b94ff5085b68ce4869d2da48cbbb347"
+      "sha256": "187627df67e170e43bd076e93f917033936e88709cbf56424d006695423f4c87"
     },
     {
       "path": "website/docs/configuration/users-roles/index.html",
@@ -260,8 +260,8 @@
       "title": "Gate a deployment pipeline",
       "url": "https://accessflow.io/docs/guides/deployment-approval/",
       "section": "Guides",
-      "chunks": 15,
-      "sha256": "670ced8b4f1327b43fb584660555b4818be5cdd9fd6981493e1a1a349640e494"
+      "chunks": 17,
+      "sha256": "9524f6bf759a1f726ed9244eb7ada4e85427014776946f2eda54d7acd7ce32de"
     },
     {
       "path": "website/docs/guides/first-query/index.html",
@@ -324,8 +324,8 @@
       "title": "Infrastructure as Code",
       "url": "https://accessflow.io/docs/iac/",
       "section": "Reference",
-      "chunks": 9,
-      "sha256": "94bad87f1422716a53496a043c902b6916ddff76a6c04a15d902ae042db1e7d6"
+      "chunks": 10,
+      "sha256": "3179f1a6b884fa1ac48aab634cbadbad5597e1268f1c456472d8731af841a30c"
     },
     {
       "path": "website/docs/index.html",
@@ -381,7 +381,7 @@
       "url": "https://accessflow.io/features/deployment-governance/",
       "section": "Features",
       "chunks": 11,
-      "sha256": "54b7a5268bce2f59937475bb7480eb1e3721f35ecd4c8210b919f36706a7befb"
+      "sha256": "8806d13557581f406af47cc8c277d93d46dfe51a5cf5860f54b387c05501f949"
     },
     {
       "path": "website/features/index.html",
@@ -429,7 +429,7 @@
       "url": "https://accessflow.io/docs/",
       "section": "Navigation",
       "chunks": 9,
-      "sha256": "0042156ec02b3d544c53e8e3c59df152727ec756ea1e4efd032268700c813025"
+      "sha256": "75e50b4156a28b5b2386f60455e00635a39588ad4db55e1aa58a4107be62c653"
     }
   ]
 }

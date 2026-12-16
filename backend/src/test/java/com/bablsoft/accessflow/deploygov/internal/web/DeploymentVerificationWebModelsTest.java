@@ -59,7 +59,7 @@ class DeploymentVerificationWebModelsTest {
     @Test
     void configRequestMapsEveryCheck() {
         var request = new DeploymentVerificationConfigRequest(Duration.ofMinutes(15),
-                Duration.ofMinutes(1), 3, List.of(new DeploymentVerificationCheckRequest(
+                Duration.ofMinutes(1), 3, null, List.of(new DeploymentVerificationCheckRequest(
                         VerificationCheckKind.HTTP_HEALTH, "health", "https://svc", null, null, null,
                         null, null, null, null)));
 
@@ -74,7 +74,7 @@ class DeploymentVerificationWebModelsTest {
     @Test
     void environmentRequestsThreadTheConfigIntoTheirCommands() {
         var configRequest = new DeploymentVerificationConfigRequest(Duration.ofMinutes(5),
-                Duration.ofSeconds(30), 1, List.of(new DeploymentVerificationCheckRequest(
+                Duration.ofSeconds(30), 1, null, List.of(new DeploymentVerificationCheckRequest(
                         VerificationCheckKind.HTTP_HEALTH, "h", "https://svc", null, null, null, null,
                         null, null, null)));
 
@@ -108,6 +108,26 @@ class DeploymentVerificationWebModelsTest {
                 new DeploymentVerificationConfigResponse.Check(
                         VerificationCheckKind.PROMQL_THRESHOLD, "p", null, null, null,
                         "https://prom", "up", VerificationComparator.LT, 0.05, true));
+    }
+
+    @Test
+    void thePipelineFailureThresholdTravelsThroughRequestAndResponse() {
+        var request = new DeploymentVerificationConfigRequest(Duration.ofMinutes(15),
+                Duration.ofMinutes(1), 3, 1, List.of(new DeploymentVerificationCheckRequest(
+                        VerificationCheckKind.HTTP_HEALTH, "health", "https://svc", null, null, null,
+                        null, null, null, null)));
+
+        var config = request.toConfig();
+
+        assertThat(config.pipelineFailureThreshold()).isEqualTo(1);
+        assertThat(config.effectivePipelineFailureThreshold()).isEqualTo(1);
+        assertThat(DeploymentVerificationConfigResponse.from(config).pipelineFailureThreshold())
+                .isEqualTo(1);
+        var unset = new DeploymentVerificationConfig(Duration.ofMinutes(15),
+                Duration.ofMinutes(1), 3, config.checks());
+        assertThat(unset.effectivePipelineFailureThreshold()).isEqualTo(3);
+        assertThat(DeploymentVerificationConfigResponse.from(unset).pipelineFailureThreshold())
+                .isNull();
     }
 
     @Test
