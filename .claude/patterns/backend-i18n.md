@@ -8,13 +8,14 @@ message, notification subject or body.
 
 ## Shape
 
-Seven message files, one baseline plus six locales, all under
+Eight message files, one baseline plus seven locales, all under
 `backend/src/main/resources/i18n/`:
 
 ```
 messages.properties        <- the English baseline (438 error.*, 311 validation.* keys)
 messages_de.properties  messages_es.properties  messages_fr.properties
-messages_hy.properties  messages_ru.properties  messages_zh_CN.properties
+messages_hy.properties  messages_ko.properties  messages_ru.properties
+messages_zh_CN.properties
 ```
 
 Bean Validation references a key — never inline English:
@@ -44,7 +45,7 @@ A service that throws with a per-call-site message injects `MessageSource` and r
       constraints. Match the naming of the neighbours — there are 749 existing keys to imitate.
 - [ ] Bean Validation `message` is `"{key}"`. Inline English is rejected by
       `backend/checkstyle.xml` on `src/main/java`.
-- [ ] Every key added to `messages.properties` is added to **all six** locale files in the same
+- [ ] Every key added to `messages.properties` is added to **all seven** locale files in the same
       commit. Orphans (present in a locale but not the baseline) fail the same test.
 - [ ] Handlers use `LocaleContextHolder.getLocale()` — **except `SecurityExceptionHandler`**,
       which writes directly to `HttpServletResponse` outside the locale filter and must use

@@ -102,7 +102,7 @@ is a finding of its own.
 
 User-facing strings resolve through `messages.properties` keys (`MessageSource`, Bean Validation
 `message = "{key}"`), never hardcoded in Java. SLF4J log messages stay English. **Locale-file
-parity across the six locales is af-reviewer's check, not yours** — you check the mechanism, not
+parity across the seven locales is af-reviewer's check, not yours** — you check the mechanism, not
 the fan-out.
 
 ### 8. Test parity and quality (`patterns/backend-test-parity.md`)

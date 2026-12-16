@@ -15,7 +15,7 @@ standalone projects that repeat the same shapes. This skill is for that — and 
   them for you → [`patterns/engine-fanout.md`](../../patterns/engine-fanout.md).
 - **Per-engine changes** that follow a `core.api` SPI change — one agent per `engines/<id>/`.
 - **Writing several pattern or doc files** in one pass.
-- **Adding the same i18n key** to six locale files (though a script is usually better).
+- **Adding the same i18n key** to seven locale files (though a script is usually better).
 - **Per-module refactors** where each module's `internal/` is touched independently.
 
 ## When it does not

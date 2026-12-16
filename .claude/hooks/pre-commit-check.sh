@@ -30,12 +30,12 @@ staged '\.(pem|p12|jks|key)$' \
 
 # ---- WARN: same-commit-set parity ---------------------------------------------
 
-# i18n: a new backend key must land in all six locale files.
+# i18n: a new backend key must land in all seven locale files.
 if staged '^backend/src/main/resources/i18n/messages\.properties$'; then
   NEWKEYS="$(git diff --cached -U0 -- backend/src/main/resources/i18n/messages.properties \
              | grep -E '^\+[a-z]' | sed 's/^+//;s/=.*//' || true)"
   if [ -n "$NEWKEYS" ]; then
-    for loc in de es fr hy ru zh_CN; do
+    for loc in de es fr hy ko ru zh_CN; do
       F="backend/src/main/resources/i18n/messages_${loc}.properties"
       MISSING=""
       while IFS= read -r k; do

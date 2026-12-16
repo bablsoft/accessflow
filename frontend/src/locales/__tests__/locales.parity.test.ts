@@ -5,6 +5,7 @@ import de from '../de.json';
 import es from '../es.json';
 import fr from '../fr.json';
 import hy from '../hy.json';
+import ko from '../ko.json';
 import ru from '../ru.json';
 import zhCN from '../zh-CN.json';
 
@@ -13,6 +14,7 @@ const LOCALES: Record<Exclude<Language, 'en'>, unknown> = {
   es,
   fr,
   hy,
+  ko,
   ru,
   'zh-CN': zhCN,
 };

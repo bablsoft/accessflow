@@ -51,9 +51,9 @@ Nothing tests for unused locale keys, and the parity test only compares locales 
       to a review plan's channels.
 - [ ] A Thymeleaf template at `templates/email/<event>.html` if the email strategy routes the
       event to one.
-- [ ] Subject and body keys in `messages.properties` **and all six** locale files
+- [ ] Subject and body keys in `messages.properties` **and all seven** locale files
       (see [backend-i18n.md](backend-i18n.md)).
-- [ ] Frontend `UserNotificationEventType` union + the `enums.*` label in all seven locale JSONs,
+- [ ] Frontend `UserNotificationEventType` union + the `enums.*` label in all eight locale JSONs,
       if the event surfaces in the in-app notification feed.
 - [ ] A `PagerDutyTrigger` mapping and a listener entry if the event should page.
 - [ ] Row added to `docs/08-notifications.md`.

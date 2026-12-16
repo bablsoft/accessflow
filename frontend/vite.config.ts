@@ -41,7 +41,7 @@ export default defineConfig({
       },
       // The single-bundle SPA chunk (AntD + CodeMirror) exceeds Workbox's 2 MiB default; raise the
       // precache ceiling so the offline app shell includes it.
-      injectManifest: { maximumFileSizeToCacheInBytes: 6 * 1024 * 1024 },
+      injectManifest: { maximumFileSizeToCacheInBytes: 8 * 1024 * 1024 },
       devOptions: { enabled: false },
     }),
   ],

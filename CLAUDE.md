@@ -270,7 +270,7 @@ broadly** (the documented carve-out is a scheduled job's per-row `RuntimeExcepti
 **Never hardcode a user-facing string in Java.** Exception details and validation messages live
 in `i18n/messages.properties`; Bean Validation uses `message = "{key}"`; handlers resolve through
 `MessageSource` with `LocaleContextHolder.getLocale()` (`SecurityExceptionHandler` must use
-`request.getLocale()`). A new key must be added to **all six** locale files —
+`request.getLocale()`). A new key must be added to **all seven** locale files —
 `MessagesParityTest` enforces it. SLF4J log messages stay English.
 
 → `.claude/patterns/backend-i18n.md`

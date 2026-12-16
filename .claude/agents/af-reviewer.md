@@ -77,7 +77,7 @@ gap is a finding of its own).
 - A config knob → is there a row in `docs/09-deployment.md`?
 - A backend Bean Validation constraint → is the mirroring `Form.Item` rule in the same change?
   (and vice versa)
-- A new i18n key → all six locale files?
+- A new i18n key → all seven locale files?
 - An engine version bump → `connectors/<id>/connector.json` re-pinned in the **same commit**?
 - A **backend** change that flips behaviour for an e2e-covered flow → is the spec updated, or a
   stated reason it is not worth one? (Frontend-triggered e2e drift is `af-frontend-reviewer`'s.)

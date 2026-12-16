@@ -15,7 +15,8 @@ public enum SupportedLanguage {
     FR("fr", "Français", Locale.FRENCH),
     ZH_CN("zh-CN", "简体中文", Locale.SIMPLIFIED_CHINESE),
     RU("ru", "Русский", Locale.of("ru")),
-    HY("hy", "Հայերեն", Locale.of("hy"));
+    HY("hy", "Հայերեն", Locale.of("hy")),
+    KO("ko", "한국어", Locale.KOREAN);
 
     private final String code;
     private final String displayName;

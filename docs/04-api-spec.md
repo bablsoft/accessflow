@@ -7324,7 +7324,7 @@ Returns four series, all scoped to the caller's organization (joined through `qu
 
 ### Localization Config (`/admin/localization-config`) *(ADMIN only)*
 
-Per-organization language settings: the user-facing allow-list, the default language for new accounts, and the language the AI analyzer responds in. Every code is BCP-47 (`en`, `es`, `de`, `fr`, `zh-CN`, `ru`, `hy`).
+Per-organization language settings: the user-facing allow-list, the default language for new accounts, and the language the AI analyzer responds in. Every code is BCP-47 (`en`, `es`, `de`, `fr`, `zh-CN`, `ru`, `hy`, `ko`).
 
 #### GET /admin/localization-config
 
