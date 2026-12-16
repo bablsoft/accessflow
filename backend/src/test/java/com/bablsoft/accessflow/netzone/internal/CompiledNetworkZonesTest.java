@@ -1,0 +1,119 @@
+package com.bablsoft.accessflow.netzone.internal;
+
+import com.bablsoft.accessflow.core.api.DatasourceEnvironment;
+import com.bablsoft.accessflow.netzone.api.NetworkZoneRule;
+import com.bablsoft.accessflow.netzone.api.NetworkZoneSettings;
+import com.bablsoft.accessflow.netzone.api.NetworkZoneSettingsInvalidException;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+class CompiledNetworkZonesTest {
+
+    private static final String PROXY = "10.0.0.5";
+
+    private static CompiledNetworkZones zones(List<String> proxies, List<NetworkZoneRule> rules,
+                                              List<String> unmatched) {
+        return CompiledNetworkZones.compile(new NetworkZoneSettings(true, true, proxies, rules, unmatched, null));
+    }
+
+    private static final List<NetworkZoneRule> DEV_AND_PROD = List.of(
+            new NetworkZoneRule("dev", List.of("172.20.0.0/16"), List.of("DEVELOPMENT", "TEST")),
+            new NetworkZoneRule("prod", List.of("172.30.0.0/16"), List.of("PRODUCTION")));
+
+    @Test
+    void directPeerIsJudgedByItsOwnAddressAndForwardedForIsIgnored() {
+        var compiled = zones(List.of(PROXY + "/32"), DEV_AND_PROD, List.of());
+
+        var decision = compiled.resolve("172.20.0.7", List.of("172.30.0.9"));
+
+        assertThat(decision.clientIp()).isEqualTo("172.20.0.7");
+        assertThat(decision.zone()).isEqualTo("dev");
+        assertThat(decision.allows(DatasourceEnvironment.DEVELOPMENT)).isTrue();
+        assertThat(decision.allows(DatasourceEnvironment.PRODUCTION)).isFalse();
+    }
+
+    @Test
+    void behindATrustedProxyTheRightMostUntrustedHopWins() {
+        var compiled = zones(List.of(PROXY), DEV_AND_PROD, List.of());
+
+        // The client forged "172.30.0.9"; the proxy appended the real peer after it.
+        var decision = compiled.resolve(PROXY, List.of("172.30.0.9, 172.20.0.7"));
+
+        assertThat(decision.clientIp()).isEqualTo("172.20.0.7");
+        assertThat(decision.zone()).isEqualTo("dev");
+    }
+
+    @Test
+    void chainedTrustedProxiesAreSkippedAndAllTrustedFallsBackToTheFirstHop() {
+        var compiled = zones(List.of("10.0.0.0/8"), DEV_AND_PROD, List.of());
+
+        assertThat(compiled.resolve("10.0.0.1", List.of("172.30.0.4", "10.0.0.2")).clientIp())
+                .isEqualTo("172.30.0.4");
+        assertThat(compiled.resolve("10.0.0.1", List.of("10.0.0.3, 10.0.0.2")).clientIp())
+                .isEqualTo("10.0.0.3");
+        assertThat(compiled.resolve("10.0.0.1", List.of(" ", "")).clientIp()).isEqualTo("10.0.0.1");
+        assertThat(compiled.resolve("10.0.0.1", null).clientIp()).isEqualTo("10.0.0.1");
+    }
+
+    @Test
+    void unmatchedAddressGetsTheUnmatchedEnvironments() {
+        var compiled = zones(List.of(), DEV_AND_PROD, List.of("unset"));
+
+        var decision = compiled.resolve("198.51.100.5", List.of());
+
+        assertThat(decision.zone()).isNull();
+        assertThat(decision.allows(null)).isTrue();
+        assertThat(decision.allows(DatasourceEnvironment.DEVELOPMENT)).isFalse();
+    }
+
+    @Test
+    void mostSpecificBlockWinsAcrossZones() {
+        var compiled = zones(List.of(), List.of(
+                new NetworkZoneRule("wide", List.of("172.16.0.0/12"), List.of("DEVELOPMENT")),
+                new NetworkZoneRule("narrow", List.of("172.30.0.0/16"), List.of("PRODUCTION"))), List.of());
+
+        assertThat(compiled.resolve("172.30.0.10", List.of()).zone()).isEqualTo("narrow");
+        assertThat(compiled.resolve("172.17.0.10", List.of()).zone()).isEqualTo("wide");
+    }
+
+    @Test
+    void exposesTheSettingsFlags() {
+        var settings = new NetworkZoneSettings(true, false, List.of(), List.of(), List.of(), null);
+        var compiled = CompiledNetworkZones.compile(settings);
+        assertThat(compiled.enabled()).isTrue();
+        assertThat(compiled.restrictAdmins()).isFalse();
+        assertThat(compiled.settings()).isSameAs(settings);
+    }
+
+    @Test
+    void rejectsInvalidSettingsWithAStableReason() {
+        assertReason(zonesCall(List.of("nope"), List.of(), List.of()), CompiledNetworkZones.INVALID_CIDR);
+        assertReason(zonesCall(List.of(), List.of(new NetworkZoneRule("a", List.of("10.0.0.0/8"),
+                List.of("PROD")))), CompiledNetworkZones.UNKNOWN_ENVIRONMENT);
+        assertReason(zonesCall(List.of(), List.of(new NetworkZoneRule(" ", List.of(), List.of()))),
+                CompiledNetworkZones.INVALID_ZONE_NAME);
+        assertReason(zonesCall(List.of(), List.of(new NetworkZoneRule(null, List.of(), List.of()))),
+                CompiledNetworkZones.INVALID_ZONE_NAME);
+        assertReason(zonesCall(List.of(), List.of(new NetworkZoneRule("x".repeat(65), List.of(), List.of()))),
+                CompiledNetworkZones.INVALID_ZONE_NAME);
+        assertReason(zonesCall(List.of(), List.of(new NetworkZoneRule("Dev", List.of(), List.of()),
+                new NetworkZoneRule("dev", List.of(), List.of()))), CompiledNetworkZones.DUPLICATE_ZONE_NAME);
+    }
+
+    private static Runnable zonesCall(List<String> proxies, List<NetworkZoneRule> rules) {
+        return zonesCall(proxies, rules, List.of());
+    }
+
+    private static Runnable zonesCall(List<String> proxies, List<NetworkZoneRule> rules, List<String> unmatched) {
+        return () -> zones(proxies, rules, unmatched);
+    }
+
+    private static void assertReason(Runnable call, String reason) {
+        assertThatThrownBy(call::run).isInstanceOfSatisfying(NetworkZoneSettingsInvalidException.class,
+                ex -> assertThat(ex.code()).isEqualTo(reason));
+    }
+}

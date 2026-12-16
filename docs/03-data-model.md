@@ -1988,6 +1988,7 @@ The hash chain (added in V26) is per organization. Inserts are serialized by a P
 | `SCHEMA_DRIFT_FINDING_ACKNOWLEDGED` | An admin accepted a drift finding (#881). Resource: `schema_drift_finding`. Actor = the caller. Metadata: `environment_id`, `object_path`, `finding_kind`, `previous_status` (`ACKNOWLEDGED` when the call was an idempotent repeat). A later scan that sees different values reopens the finding without writing a row of its own. |
 | `SCHEMA_CHANGE_SET_CREATED` / `_UPDATED` / `_STATEMENTS_REPLACED` / `_DELETED` | Change-set authoring (#882). Resource: `schema_change_set`. Actor = the caller. Metadata: `pipeline_id`, `name`; `_CREATED` and `_STATEMENTS_REPLACED` add `statement_count` (and `statements_checksum` when the set has statements); `_UPDATED` adds `changed_fields` and the resulting `status`, and is written only when a field actually changed. `_DELETED` is written after the delete is flushed, so a refused delete leaves no row. |
 | `SCHEMA_DRIFT_CONFIG_UPDATED` | A pipeline's drift configuration was created or replaced (#881). Resource: `schema_drift_config`. Actor = the caller. Metadata: `pipeline_id`, `enabled`, `baseline`, `scan_interval_hours`, plus `baseline_environment_id` when one is designated. |
+| `NETWORK_ZONE_SETTINGS_UPDATED` | An organization's network-zone settings were replaced (#1423). Resource: `network_zone_settings` (resource id = the organization id). Actor = the caller. Metadata: `enabled`, `restrict_admins`, `zone_count`, `trusted_proxy_count`. |
 | `DEPLOYMENT_BREAK_GLASS_REVIEWED` | An admin acknowledged a **deployment** break-glass retro-review on the shared AF-385 worklist (#695 — previously these landed as the generic `BREAK_GLASS_REVIEWED`). Resource: `break_glass_event`. Metadata: `deployment_request_id`, `pipeline_id`, `submitted_by`. The same change routes API-target acknowledgments to `API_BREAK_GLASS_REVIEWED` (their audit row was previously lost to a swallowed NPE). |
 
 Automated routing decisions reuse the existing `QUERY_APPROVED` / `QUERY_REJECTED` actions rather than introducing new ones: a policy `AUTO_APPROVE` / `AUTO_REJECT` writes the matching action with metadata `{ auto_approved: true | auto_rejected: true, source: "ROUTING_POLICY", routing_policy_id, reason }`, so external audit consumers distinguish a routing-driven decision from a human one by the `source` field.
@@ -1996,7 +1997,7 @@ Bootstrap reuses the existing `*_CREATED` / `*_UPDATED` actions for `DATASOURCE`
 
 ### Audit Resource Types
 
-`resource_type` is the snake_case form of one of the values in `AuditResourceType`: `query_request`, `decision_hook`, `datasource`, `user`, `api_key`, `permission`, `review_plan`, `review_delegation`, `notification_channel`, `ai_config`, `knowledge_document`, `custom_jdbc_driver`, `system_smtp`, `user_invitation`, `organization`, `oauth2_config`, `saml_config`, `langfuse_config`, `help_agent_config`, `audit_log`, `user_group`, `role`, `datasource_reviewer`, `query_template`, `slack_app_config`, `access_grant_request`, `masking_policy`, `routing_policy`, `sql_review_ruleset`, `sql_review_rule`, `service_account`, `row_security_policy`, `row_limit_policy`, `data_budget`, `connector`, `query_comment`, `data_classification_tag`, `compliance_report`, `behavior_anomaly`, `break_glass_event`, `dashboard_summary`, `attestation_campaign`, `attestation_item`, `grant_usage_summary`, `api_connector`, `api_routing_policy`, `api_request`, `retention_policy`, `deletion_request`, `request_group`, `query_ticket`, `deployment_ticket`, `discovery_finding`, `scim_config`, `scim_token`, `export_policy`, `audit_sink`, `deployment_pipeline`, `deployment_request`, `deployment_rollback_review`, `schema_change_promotion`, `schema_drift_scan`, `schema_drift_finding`, `schema_drift_config`.
+`resource_type` is the snake_case form of one of the values in `AuditResourceType`: `query_request`, `decision_hook`, `datasource`, `user`, `api_key`, `permission`, `review_plan`, `review_delegation`, `notification_channel`, `ai_config`, `knowledge_document`, `custom_jdbc_driver`, `system_smtp`, `user_invitation`, `organization`, `oauth2_config`, `saml_config`, `langfuse_config`, `help_agent_config`, `audit_log`, `user_group`, `role`, `datasource_reviewer`, `query_template`, `slack_app_config`, `access_grant_request`, `masking_policy`, `routing_policy`, `sql_review_ruleset`, `sql_review_rule`, `service_account`, `row_security_policy`, `row_limit_policy`, `data_budget`, `connector`, `query_comment`, `data_classification_tag`, `compliance_report`, `behavior_anomaly`, `break_glass_event`, `dashboard_summary`, `attestation_campaign`, `attestation_item`, `grant_usage_summary`, `api_connector`, `api_routing_policy`, `api_request`, `retention_policy`, `deletion_request`, `request_group`, `query_ticket`, `deployment_ticket`, `discovery_finding`, `scim_config`, `scim_token`, `export_policy`, `audit_sink`, `deployment_pipeline`, `deployment_request`, `deployment_rollback_review`, `schema_change_promotion`, `schema_drift_scan`, `schema_drift_finding`, `schema_drift_config`, `network_zone_settings`.
 
 SCIM-driven mutations (#621) audit as `SCIM_USER_PROVISIONED` / `SCIM_USER_UPDATED` / `SCIM_USER_DEACTIVATED` / `SCIM_GROUP_SYNCED` / `SCIM_GROUP_DELETED` with `actor_id = NULL` (the actor is the IdP's provisioning engine) and `metadata.scim_token_id` / `metadata.scim_token_name` carrying the token identity; admin-side changes audit as `SCIM_CONFIG_UPDATED` / `SCIM_TOKEN_CREATED` / `SCIM_TOKEN_REVOKED` with the caller as actor.
 
@@ -2497,6 +2498,28 @@ times its declared monthly ceiling on help chat. The default of 90 days is comfo
 keep `retention_days` at 31 or more if the monthly budget has to be binding.
 
 ---
+
+## network_zone_settings
+
+Per-organization network-zone settings (#1423, V219) — a singleton row per org, owned by the
+`netzone` module. A request's client IP is classified into a zone (longest prefix wins), and each
+zone lists the datasource `environment` values reachable from it. `X-Forwarded-For` is read only
+when the direct peer is a trusted proxy, right to left. Off by default; the settings are compiled
+and cached per organization for 30 seconds, so another replica picks a change up within that
+window. A stored row that no longer compiles fails closed (enabled, nothing reachable).
+
+| Column | Type / Notes |
+|--------|-------------|
+| `id` | UUID PK |
+| `organization_id` | FK → `organizations` ON DELETE CASCADE, UNIQUE (one row per org) |
+| `enabled` | BOOLEAN NOT NULL DEFAULT FALSE — master switch |
+| `restrict_admins` | BOOLEAN NOT NULL DEFAULT TRUE — whether the zones also bind `ADMIN` and platform admins |
+| `trusted_proxies` | TEXT[] NOT NULL DEFAULT `'{}'` — IP literals or CIDR blocks whose `X-Forwarded-For` is believed (≤ 50) |
+| `zones` | JSONB NOT NULL DEFAULT `'[]'` — ordered list of `{name, cidrs, environments}`; names unique, 1–64 chars; ≤ 50 zones, ≤ 100 CIDRs each; environments ∈ `datasource_environment` values plus `UNSET` (a datasource with no environment) |
+| `unmatched_environments` | TEXT[] NOT NULL DEFAULT `'{}'` — environments reachable from an address no zone covers (empty = nothing) |
+| `updated_by` | UUID — the user who last saved (bare UUID, no FK) |
+| `version` | BIGINT — `@Version` optimistic lock |
+| `created_at` / `updated_at` | TIMESTAMPTZ |
 
 ## scim_config
 

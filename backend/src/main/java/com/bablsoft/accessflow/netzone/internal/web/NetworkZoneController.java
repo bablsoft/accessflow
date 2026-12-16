@@ -1,0 +1,39 @@
+package com.bablsoft.accessflow.netzone.internal.web;
+
+import com.bablsoft.accessflow.netzone.api.NetworkZoneStatusService;
+import com.bablsoft.accessflow.security.api.JwtClaims;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.Collections;
+
+/** Lets a signed-in user see which network zone the server put their request in. */
+@RestController
+@RequestMapping("/api/v1/network-zone")
+@PreAuthorize("isAuthenticated()")
+@Tag(name = "Network zones", description = "Client network classification")
+class NetworkZoneController {
+
+    private final NetworkZoneStatusService statusService;
+
+    NetworkZoneController(NetworkZoneStatusService statusService) {
+        this.statusService = statusService;
+    }
+
+    @GetMapping("/me")
+    @Operation(summary = "Return the caller's client IP, matched zone and reachable environments")
+    @ApiResponse(responseCode = "200", description = "How the server classified this request")
+    @ApiResponse(responseCode = "401", description = "Caller is not authenticated")
+    NetworkZoneStatusResponse me(HttpServletRequest request, Authentication authentication) {
+        return NetworkZoneStatusResponse.from(statusService.status(request.getRemoteAddr(),
+                Collections.list(request.getHeaders("X-Forwarded-For")),
+                (JwtClaims) authentication.getPrincipal()));
+    }
+}

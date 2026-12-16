@@ -3867,6 +3867,9 @@ Deletes one of the caller's conversations and, by cascade, its messages.
 | `GET` | `/admin/scim/tokens` | List SCIM bearer tokens — prefixes only, never the raw token *(ADMIN only)* |
 | `POST` | `/admin/scim/tokens` | Create a SCIM bearer token; the raw value is returned exactly once *(ADMIN only)* |
 | `DELETE` | `/admin/scim/tokens/{id}` | Revoke a SCIM bearer token *(ADMIN only)* |
+| `GET` | `/admin/network-zones` | Get network-zone settings (#1423) *(`SSO_CONFIGURE`)* |
+| `PUT` | `/admin/network-zones` | Replace network-zone settings *(`SSO_CONFIGURE`)* |
+| `GET` | `/network-zone/me` | How the server classified the caller's network *(any signed-in user)* |
 | `GET` | `/admin/slack-app-config` | Get the Slack app configuration; `404` when unconfigured *(ADMIN only)* |
 | `PUT` | `/admin/slack-app-config` | Create or update the Slack app configuration *(ADMIN only)* |
 | `DELETE` | `/admin/slack-app-config` | Delete the Slack app configuration *(ADMIN only)* |
@@ -8152,6 +8155,67 @@ The backend resolves it lazily. The first call after startup returns `status: "U
 **Response 401:** Not authenticated.
 
 ---
+
+### Network Zones (`/admin/network-zones`, `/network-zone/me`) (#1423)
+
+Classify each request by the client's network and limit which datasource environments it may
+reach. The client IP is the TCP peer, or — when the peer is a trusted proxy — the right-most
+`X-Forwarded-For` hop that is not itself a trusted proxy. The longest matching zone CIDR wins.
+Settings are off by default and apply from the next request (at most 30 s later on another
+replica).
+
+#### GET /admin/network-zones *(`SSO_CONFIGURE`)*
+
+**Response 200:** the stored settings, or the defaults when never saved (`updated_at` null).
+```json
+{
+  "enabled": true,
+  "restrict_admins": true,
+  "trusted_proxies": ["10.0.0.5"],
+  "zones": [
+    { "name": "dev",  "cidrs": ["172.20.0.0/16"], "environments": ["DEVELOPMENT", "TEST"] },
+    { "name": "prod", "cidrs": ["172.30.0.0/16"], "environments": ["PRODUCTION"] }
+  ],
+  "unmatched_environments": [],
+  "updated_at": "2026-12-16T09:00:00Z"
+}
+```
+
+#### PUT /admin/network-zones *(`SSO_CONFIGURE`)*
+
+Replaces the settings (upsert). Body has the shape of the GET response without `updated_at`.
+`enabled` and `restrict_admins` are required; the lists default to empty. Entries are trimmed,
+de-duplicated and environments upper-cased. Environments are `datasource_environment` values or
+`UNSET` (a datasource with no environment).
+
+Validation (400): ≤ 50 trusted proxies, ≤ 50 zones, ≤ 100 CIDRs per zone, ≤ 5 environments per
+list, entries ≤ 64 chars, zone name 1–64 chars.
+
+**Response 200:** the saved settings. Emits a `NETWORK_ZONE_SETTINGS_UPDATED` audit row.
+**Response 422:** `error = NETWORK_ZONE_SETTINGS_INVALID` with `reason` ∈ {`INVALID_CIDR`,
+`UNKNOWN_ENVIRONMENT`, `INVALID_ZONE_NAME`, `DUPLICATE_ZONE_NAME`} and the offending `value`.
+CIDRs are parsed as literals only — a host name is `INVALID_CIDR`, never resolved.
+
+#### GET /network-zone/me *(any signed-in user)*
+
+How the server classified this request — lets an admin check the trusted-proxy setup and a user
+see why a datasource is not visible.
+
+**Response 200:**
+```json
+{
+  "enabled": true,
+  "restricted": true,
+  "remote_address": "10.0.0.5",
+  "client_ip": "172.20.0.7",
+  "zone": "dev",
+  "allowed_environments": ["DEVELOPMENT", "TEST"]
+}
+```
+
+`restricted` is false when the settings are off, or the caller is an admin and `restrict_admins`
+is false. `zone` is null for an unmatched address (then `allowed_environments` are the
+`unmatched_environments`).
 
 ## Platform Organizations
 
