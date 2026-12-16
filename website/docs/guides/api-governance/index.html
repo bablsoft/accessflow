@@ -67,7 +67,7 @@
       "inLanguage": "en",
       "articleSection": "Guides",
       "datePublished": "2026-09-01",
-      "dateModified": "2026-12-15",
+      "dateModified": "2026-12-16",
       "url": "https://accessflow.io/docs/guides/api-governance/",
       "mainEntityOfPage": "https://accessflow.io/docs/guides/api-governance/",
       "image": "https://accessflow.io/og-image.png",
@@ -283,7 +283,7 @@
           </nav>
           <span class="eyebrow">Guides</span>
           <h1>Govern an outbound API call.</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-12-15">15 December 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-12-16">16 December 2026</time></p>
         </header>
 
 <section class="docs-section">
@@ -431,6 +431,12 @@
             that switched between read and write. Nothing changes on its own: the
             <strong>Operations</strong> tab keeps the current catalog until an admin presses
             <strong>Accept revision</strong>, and a finding you don't care about can be dismissed.
+            The one exception is opt-in, per schema: tick <strong>Auto-accept added read
+            operations</strong> in the <strong>Edit auto-refresh</strong> dialog and a refresh that only
+            adds read operations goes into the catalog by itself. Anyone whose access lists no
+            specific operations can then call the new ones immediately, so turn it on only for APIs
+            you trust to grow safely; anything else, including a new write operation, still waits for
+            an admin.
             Accepting never edits anyone's permissions, but a removed operation can no longer be
             called — so a removed operation shows how many grants still name it, with a link to the
             <strong>Permissions</strong> tab to tidy them up. Once accepted, an

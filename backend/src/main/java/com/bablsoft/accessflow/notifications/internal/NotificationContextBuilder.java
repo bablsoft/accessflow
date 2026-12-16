@@ -852,6 +852,12 @@ class NotificationContextBuilder {
      */
     Optional<NotificationContext> buildApiConnector(NotificationEventType eventType, UUID connectorId,
                                                     String detail) {
+        return buildApiConnector(eventType, connectorId, detail, null);
+    }
+
+    /** {@code autoAccepted} is set only for {@code API_CONNECTOR_DRIFT} (#1329); {@code null} otherwise. */
+    Optional<NotificationContext> buildApiConnector(NotificationEventType eventType, UUID connectorId,
+                                                    String detail, Boolean autoAccepted) {
         var view = apiConnectorNotificationLookupService.find(connectorId).orElse(null);
         if (view == null) {
             return Optional.empty();
@@ -879,7 +885,10 @@ class NotificationContextBuilder {
                 null, null, null, null, null, null,
                 null,
                 null, null, null,
-                null));
+                null, null, null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null, null,
+                null, null,
+                autoAccepted));
     }
 
     private URI buildApiConnectorUrl(UUID connectorId, NotificationEventType eventType) {

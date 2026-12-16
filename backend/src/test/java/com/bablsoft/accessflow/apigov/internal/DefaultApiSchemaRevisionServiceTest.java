@@ -29,6 +29,9 @@ import com.bablsoft.accessflow.apigov.internal.schema.OperationCatalogDiff;
 import com.bablsoft.accessflow.apigov.internal.schema.OperationFilterMatcher;
 import com.bablsoft.accessflow.apigov.internal.schema.SchemaParserRegistry;
 import com.bablsoft.accessflow.apigov.internal.schema.SchemaSourceFetcher;
+import com.bablsoft.accessflow.audit.api.AuditAction;
+import com.bablsoft.accessflow.audit.api.AuditEntry;
+import com.bablsoft.accessflow.audit.api.AuditLogService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -54,6 +57,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -75,6 +79,7 @@ class DefaultApiSchemaRevisionServiceTest {
     @Mock private SchemaSourceFetcher sourceFetcher;
     @Mock private SchemaParserRegistry parserRegistry;
     @Mock private ApplicationEventPublisher eventPublisher;
+    @Mock private AuditLogService auditLogService;
     @Mock private PlatformTransactionManager transactionManager;
 
     private final ObjectMapper objectMapper = JsonMapper.builder().build();
@@ -91,13 +96,14 @@ class DefaultApiSchemaRevisionServiceTest {
     private final ApiOperation createPet = new ApiOperation("createPet", "POST", "/pets", null, true, null, null);
     private final ApiOperation deletePet = new ApiOperation("deletePet", "DELETE", "/pets/{id}", null, true, null,
             null);
+    private final ApiOperation getPet = new ApiOperation("getPet", "GET", "/pets/{id}", null, false, null, null);
 
     @BeforeEach
     void setUp() {
         service = new DefaultApiSchemaRevisionService(connectorRepository, schemaRepository, revisionRepository,
                 findingRepository, userPermissionRepository, groupPermissionRepository, sourceFetcher,
                 parserRegistry, new OperationFilterMatcher(), catalogDiff, codec, objectMapper, eventPublisher,
-                Clock.fixed(NOW, ZoneOffset.UTC), transactionManager);
+                auditLogService, Clock.fixed(NOW, ZoneOffset.UTC), transactionManager);
     }
 
     private void connectorExists() {
@@ -208,7 +214,7 @@ class DefaultApiSchemaRevisionServiceTest {
         verify(revisionRepository, never()).save(any());
         verify(revisionRepository, never()).findById(any());
         verify(eventPublisher).publishEvent(new ApiSchemaDriftDetectedEvent(schemaId, connectorId, orgId,
-                drifted.getId(), 2));
+                drifted.getId(), 2, false));
     }
 
     @Test
@@ -236,7 +242,7 @@ class DefaultApiSchemaRevisionServiceTest {
                         ApiSchemaDriftFindingEntity::getOperationId)
                 .containsExactly(tuple(ApiSchemaDriftKind.OPERATION_ADDED, "deletePet"));
         verify(eventPublisher).publishEvent(new ApiSchemaDriftDetectedEvent(schemaId, connectorId, orgId,
-                drifted.getId(), 1));
+                drifted.getId(), 1, false));
     }
 
     @Test
@@ -285,7 +291,7 @@ class DefaultApiSchemaRevisionServiceTest {
                 .containsExactly(tuple(ApiSchemaDriftKind.OPERATION_ADDED, v2.getId()));
         verify(revisionRepository, never()).save(any());
         verify(eventPublisher).publishEvent(new ApiSchemaDriftDetectedEvent(schemaId, connectorId, orgId,
-                v2.getId(), 1));
+                v2.getId(), 1, false));
     }
 
     @Test
@@ -380,7 +386,7 @@ class DefaultApiSchemaRevisionServiceTest {
             assertThat(f.getRevisionId()).isEqualTo(revision.getId());
         });
         verify(eventPublisher).publishEvent(new ApiSchemaDriftDetectedEvent(schemaId, connectorId, orgId,
-                revision.getId(), 3));
+                revision.getId(), 3, false));
     }
 
     @Test
@@ -514,6 +520,328 @@ class DefaultApiSchemaRevisionServiceTest {
                 .isInstanceOf(ApiSchemaNotFoundException.class);
     }
 
+    // ---- auto-accept of additions (#1329) ----
+
+    private ApiSchemaEntity autoAcceptingSchema(List<ApiOperation> current) {
+        var schema = schema(URL, current);
+        schema.setAutoAcceptAdditions(true);
+        lenient().when(schemaRepository.save(schema)).thenReturn(schema);
+        lenient().when(revisionRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        return schema;
+    }
+
+    @Test
+    void anAdditionsOnlyRevisionIsAutoAcceptedWithNoActor() {
+        connectorExists();
+        var schema = autoAcceptingSchema(List.of(listPets));
+        // An older revision's drift an admin never looked at: the upstream has moved past it.
+        var olderOpen = finding(ApiSchemaDriftStatus.OPEN);
+        var thisRevisionsFinding = new ArrayList<ApiSchemaDriftFindingEntity>();
+        when(findingRepository.save(any(ApiSchemaDriftFindingEntity.class))).thenAnswer(invocation -> {
+            thisRevisionsFinding.add(invocation.getArgument(0));
+            return invocation.getArgument(0);
+        });
+        when(findingRepository.findBySchemaIdAndStatus(schemaId, ApiSchemaDriftStatus.OPEN))
+                .thenAnswer(invocation -> {
+                    var open = new ArrayList<>(thisRevisionsFinding);
+                    open.add(olderOpen);
+                    return open;
+                });
+        upstreamServes(List.of(listPets, getPet));
+
+        var result = service.refresh(connectorId, orgId, schemaId);
+
+        assertThat(result.autoAccepted()).isTrue();
+        assertThat(result.findingCount()).isEqualTo(1);
+        assertThat(codec.readOperations(schema.getParsedOperations())).containsExactly(listPets, getPet);
+        assertThat(schema.getCurrentRevisionId()).isEqualTo(result.revisionId());
+        assertThat(schema.getOperationCount()).isEqualTo(2);
+        assertThat(schema.getRawContent()).isEqualTo("new-doc");
+        // The managed row is saved whole: the refresh stamp must survive it.
+        assertThat(schema.getLastRefreshAt()).isEqualTo(NOW);
+        assertThat(schema.getLastRefreshError()).isNull();
+        assertThat(thisRevisionsFinding).singleElement().satisfies(f -> {
+            assertThat(f.getStatus()).isEqualTo(ApiSchemaDriftStatus.ACCEPTED);
+            assertThat(f.getResolvedBy()).isNull();
+            assertThat(f.getResolvedAt()).isEqualTo(NOW);
+        });
+        // Never "accepted" with no human: closed as a system dismissal.
+        assertThat(olderOpen.getStatus()).isEqualTo(ApiSchemaDriftStatus.DISMISSED);
+        assertThat(olderOpen.getResolvedBy()).isNull();
+        assertThat(olderOpen.getResolvedAt()).isEqualTo(NOW);
+        var revisionCaptor = ArgumentCaptor.forClass(ApiSchemaRevisionEntity.class);
+        verify(revisionRepository, org.mockito.Mockito.atLeastOnce()).save(revisionCaptor.capture());
+        var accepted = revisionCaptor.getValue();
+        assertThat(accepted.getAcceptedAt()).isEqualTo(NOW);
+        assertThat(accepted.getAcceptedBy()).isNull();
+
+        var audit = ArgumentCaptor.forClass(AuditEntry.class);
+        verify(auditLogService).record(audit.capture());
+        assertThat(audit.getValue().action()).isEqualTo(AuditAction.API_SCHEMA_REVISION_ACCEPTED);
+        assertThat(audit.getValue().actorId()).isNull();
+        assertThat(audit.getValue().resourceId()).isEqualTo(connectorId);
+        assertThat(audit.getValue().organizationId()).isEqualTo(orgId);
+        assertThat(audit.getValue().metadata())
+                .containsEntry("trigger", "auto_accept")
+                .containsEntry("revision_id", result.revisionId().toString())
+                .containsEntry("added_operation_ids", List.of("getPet"))
+                .containsEntry("operation_count", 2);
+        verify(eventPublisher).publishEvent(new ApiSchemaDriftDetectedEvent(schemaId, connectorId, orgId,
+                result.revisionId(), 1, true));
+    }
+
+    @Test
+    void anAddedWriteOperationLeavesTheRevisionForAnAdmin() {
+        connectorExists();
+        var schema = autoAcceptingSchema(List.of(listPets));
+        upstreamServes(List.of(listPets, getPet, createPet));
+
+        var result = service.refresh(connectorId, orgId, schemaId);
+
+        assertThat(result.autoAccepted()).isFalse();
+        assertThat(result.findingCount()).isEqualTo(2);
+        assertThat(codec.readOperations(schema.getParsedOperations())).containsExactly(listPets);
+        assertThat(schema.getCurrentRevisionId()).isNull();
+        verifyNoInteractions(auditLogService);
+        verify(schemaRepository, never()).save(any());
+        verify(eventPublisher).publishEvent(new ApiSchemaDriftDetectedEvent(schemaId, connectorId, orgId,
+                result.revisionId(), 2, false));
+    }
+
+    @Test
+    void aRemovalOutsideTheImportFilterBlocksAutoAccept() {
+        // The filtered findings are one addition, but accept rewrites the full catalog: the hidden removal
+        // must not go live unreviewed.
+        connectorExists();
+        var internalOp = new ApiOperation("internalPing", "GET", "/internal/ping", null, false, null, null);
+        var schema = autoAcceptingSchema(List.of(listPets, internalOp));
+        schema.setOperationFilter(codec.writeFilter(
+                new OperationFilter(null, List.of("/internal/**"), null, null, null, null, null, null, false)));
+        upstreamServes(List.of(listPets, getPet));
+
+        var result = service.refresh(connectorId, orgId, schemaId);
+
+        assertThat(result.autoAccepted()).isFalse();
+        assertThat(savedFindings()).extracting(ApiSchemaDriftFindingEntity::getKind,
+                        ApiSchemaDriftFindingEntity::getOperationId)
+                .containsExactly(tuple(ApiSchemaDriftKind.OPERATION_ADDED, "getPet"));
+        assertThat(codec.readOperations(schema.getParsedOperations())).containsExactly(listPets, internalOp);
+        verifyNoInteractions(auditLogService);
+    }
+
+    @Test
+    void additionsHiddenByTheFilterAreAcceptedWithoutANotification() {
+        connectorExists();
+        var internalOp = new ApiOperation("internalPing", "GET", "/internal/ping", null, false, null, null);
+        var schema = autoAcceptingSchema(List.of(listPets));
+        schema.setOperationFilter(codec.writeFilter(
+                new OperationFilter(null, List.of("/internal/**"), null, null, null, null, null, null, false)));
+        upstreamServes(List.of(listPets, internalOp));
+
+        var result = service.refresh(connectorId, orgId, schemaId);
+
+        assertThat(result.autoAccepted()).isTrue();
+        assertThat(result.findingCount()).isZero();
+        assertThat(result.unchanged()).isFalse();
+        assertThat(codec.readOperations(schema.getParsedOperations())).containsExactly(listPets, internalOp);
+        // The filter still hides it from the governed catalog.
+        assertThat(schema.getOperationCount()).isEqualTo(1);
+        verify(auditLogService).record(any());
+        verifyNoInteractions(eventPublisher);
+    }
+
+    @Test
+    void theToggleOffNeverAutoAccepts() {
+        connectorExists();
+        var schema = schema(URL, List.of(listPets));
+        upstreamServes(List.of(listPets, getPet));
+
+        var result = service.refresh(connectorId, orgId, schemaId);
+
+        assertThat(result.autoAccepted()).isFalse();
+        assertThat(codec.readOperations(schema.getParsedOperations())).containsExactly(listPets);
+        verifyNoInteractions(auditLogService);
+    }
+
+    @Test
+    void anAdminDismissalOfTheRevisionIsNeverOverriddenByAutoAccept() {
+        connectorExists();
+        var schema = autoAcceptingSchema(List.of(listPets));
+        var drifted = revision(List.of(listPets, getPet));
+        when(revisionRepository.findBySchemaIdAndContentHash(schemaId, drifted.getContentHash()))
+                .thenReturn(Optional.of(drifted));
+        var dismissed = adminDismissed(drifted, ApiSchemaDriftKind.OPERATION_ADDED, "getPet", NOW.minusSeconds(5));
+        when(findingRepository.findByRevisionIdAndStatusAndResolvedByIsNotNull(drifted.getId(),
+                ApiSchemaDriftStatus.DISMISSED)).thenReturn(List.of(dismissed));
+        upstreamServes(List.of(listPets, getPet));
+
+        var result = service.refresh(connectorId, orgId, schemaId);
+
+        assertThat(result.unchanged()).isTrue();
+        assertThat(result.autoAccepted()).isFalse();
+        assertThat(codec.readOperations(schema.getParsedOperations())).containsExactly(listPets);
+        verifyNoInteractions(auditLogService);
+    }
+
+    @Test
+    void aStoredRevisionWithNoOpenFindingIsAutoAcceptedOnTheNextRefresh() {
+        // The toggle was turned on after the drift was reported and its findings closed by the system.
+        connectorExists();
+        var schema = autoAcceptingSchema(List.of(listPets));
+        var drifted = revision(List.of(listPets, getPet));
+        when(revisionRepository.findBySchemaIdAndContentHash(schemaId, drifted.getContentHash()))
+                .thenReturn(Optional.of(drifted));
+        upstreamServes(List.of(listPets, getPet));
+
+        var result = service.refresh(connectorId, orgId, schemaId);
+
+        assertThat(result.autoAccepted()).isTrue();
+        assertThat(result.revisionId()).isEqualTo(drifted.getId());
+        assertThat(schema.getCurrentRevisionId()).isEqualTo(drifted.getId());
+        assertThat(drifted.getAcceptedAt()).isEqualTo(NOW);
+    }
+
+    @Test
+    void anAuditFailureNeverFailsTheAutoAccept() {
+        connectorExists();
+        var schema = autoAcceptingSchema(List.of(listPets));
+        doThrow(new IllegalStateException("audit down")).when(auditLogService).record(any());
+        upstreamServes(List.of(listPets, getPet));
+
+        var result = service.refresh(connectorId, orgId, schemaId);
+
+        assertThat(result.autoAccepted()).isTrue();
+        assertThat(codec.readOperations(schema.getParsedOperations())).containsExactly(listPets, getPet);
+    }
+
+    @Test
+    void aTagChangeTheDiffDoesNotReportStillBlocksAutoAccept() {
+        // The import filter hides a write by its tag; the upstream drops the tag and adds a read. The diff
+        // reports only the addition, but accepting would put the write into the governed catalog.
+        connectorExists();
+        var deleteUser = new ApiOperation("deleteUser", "DELETE", "/users/{id}", null, true, null, null,
+                List.of("admin"), null);
+        var schema = autoAcceptingSchema(List.of(listPets, deleteUser));
+        schema.setOperationFilter(codec.writeFilter(
+                new OperationFilter(null, null, null, null, null, null, null, List.of("admin"), false)));
+        var untagged = new ApiOperation("deleteUser", "DELETE", "/users/{id}", null, true, null, null,
+                List.of(), null);
+        upstreamServes(List.of(listPets, untagged, getPet));
+
+        var result = service.refresh(connectorId, orgId, schemaId);
+
+        assertThat(result.autoAccepted()).isFalse();
+        assertThat(codec.readOperations(schema.getParsedOperations())).containsExactly(listPets, deleteUser);
+        verifyNoInteractions(auditLogService);
+    }
+
+    @Test
+    void addedReadOperationIdsNeedsEveryCurrentOperationUnchanged() {
+        var deprecatedPets = new ApiOperation("listPets", "GET", "/pets", null, false, null, null, null, true);
+        assertThat(DefaultApiSchemaRevisionService.addedReadOperationIds(List.of(deprecatedPets),
+                List.of(listPets, getPet))).isEmpty();
+        assertThat(DefaultApiSchemaRevisionService.addedReadOperationIds(List.of(listPets),
+                List.of(listPets, getPet, createPet))).isEmpty();
+        assertThat(DefaultApiSchemaRevisionService.addedReadOperationIds(List.of(listPets), List.of(listPets)))
+                .isEmpty();
+        assertThat(DefaultApiSchemaRevisionService.addedReadOperationIds(List.of(listPets, getPet),
+                List.of(getPet))).isEmpty();
+        assertThat(DefaultApiSchemaRevisionService.addedReadOperationIds(List.of(listPets),
+                List.of(getPet, listPets))).containsExactly("getPet");
+    }
+
+    @Test
+    void aRevisionAnAdminRolledBackFromIsNeverAutoAcceptedAgain() {
+        connectorExists();
+        var schema = autoAcceptingSchema(List.of(listPets));
+        var supersededByRollback = revision(List.of(listPets, getPet));
+        supersededByRollback.setAcceptedAt(NOW.minusSeconds(3600));
+        supersededByRollback.setAcceptedBy(adminId);
+        when(revisionRepository.findBySchemaIdAndContentHash(schemaId, supersededByRollback.getContentHash()))
+                .thenReturn(Optional.of(supersededByRollback));
+        upstreamServes(List.of(listPets, getPet));
+
+        var result = service.refresh(connectorId, orgId, schemaId);
+
+        assertThat(result.autoAccepted()).isFalse();
+        assertThat(supersededByRollback.getAcceptedBy()).isEqualTo(adminId);
+        assertThat(codec.readOperations(schema.getParsedOperations())).containsExactly(listPets);
+    }
+
+    @Test
+    void aDismissalOnAnotherRevisionStillBlocksTheSameAddition() {
+        connectorExists();
+        var schema = autoAcceptingSchema(List.of(listPets));
+        var dismissedElsewhere = finding(ApiSchemaDriftStatus.DISMISSED);
+        dismissedElsewhere.setOperationId("getPet");
+        dismissedElsewhere.setResolvedBy(adminId);
+        dismissedElsewhere.setCreatedAt(NOW.minusSeconds(30));
+        when(findingRepository.findBySchemaIdAndKindAndStatusAndResolvedByIsNotNull(schemaId,
+                ApiSchemaDriftKind.OPERATION_ADDED, ApiSchemaDriftStatus.DISMISSED))
+                .thenReturn(List.of(dismissedElsewhere));
+        upstreamServes(List.of(listPets, getPet, deletePetRead()));
+
+        var result = service.refresh(connectorId, orgId, schemaId);
+
+        assertThat(result.autoAccepted()).isFalse();
+        assertThat(codec.readOperations(schema.getParsedOperations())).containsExactly(listPets);
+    }
+
+    @Test
+    void aDismissalBeforeTheLastAcceptNoLongerBlocks() {
+        connectorExists();
+        var schema = autoAcceptingSchema(List.of(listPets));
+        var currentRevision = revision(List.of(listPets));
+        currentRevision.setAcceptedAt(NOW.minusSeconds(60));
+        schema.setCurrentRevisionId(currentRevision.getId());
+        when(revisionRepository.findById(currentRevision.getId())).thenReturn(Optional.of(currentRevision));
+        var stale = finding(ApiSchemaDriftStatus.DISMISSED);
+        stale.setOperationId("getPet");
+        stale.setResolvedBy(adminId);
+        stale.setCreatedAt(NOW.minusSeconds(61));
+        when(findingRepository.findBySchemaIdAndKindAndStatusAndResolvedByIsNotNull(schemaId,
+                ApiSchemaDriftKind.OPERATION_ADDED, ApiSchemaDriftStatus.DISMISSED)).thenReturn(List.of(stale));
+        upstreamServes(List.of(listPets, getPet));
+
+        assertThat(service.refresh(connectorId, orgId, schemaId).autoAccepted()).isTrue();
+    }
+
+    @Test
+    void theAutoAcceptAuditIsWrittenOnlyAfterCommit() {
+        connectorExists();
+        autoAcceptingSchema(List.of(listPets));
+        upstreamServes(List.of(listPets, getPet));
+        org.springframework.transaction.support.TransactionSynchronizationManager.initSynchronization();
+        try {
+            service.refresh(connectorId, orgId, schemaId);
+
+            verifyNoInteractions(auditLogService);
+            var synchronizations =
+                    org.springframework.transaction.support.TransactionSynchronizationManager.getSynchronizations();
+            assertThat(synchronizations).hasSize(1);
+            synchronizations.getFirst().afterCommit();
+            verify(auditLogService).record(any());
+        } finally {
+            org.springframework.transaction.support.TransactionSynchronizationManager.clearSynchronization();
+        }
+    }
+
+    private static ApiOperation deletePetRead() {
+        return new ApiOperation("findPetsByTag", "GET", "/pets/by-tag", null, false, null, null);
+    }
+
+    @Test
+    void updateRefreshPolicySetsTheAutoAcceptToggle() {
+        connectorExists();
+        var schema = schema(URL, List.of(listPets));
+        when(schemaRepository.save(schema)).thenReturn(schema);
+
+        assertThat(service.updateRefreshPolicy(connectorId, orgId, schemaId, null, true).autoAcceptAdditions())
+                .isTrue();
+        assertThat(service.updateRefreshPolicy(connectorId, orgId, schemaId, 30, false).autoAcceptAdditions())
+                .isFalse();
+    }
+
     // ---- refresh policy ----
 
     @Test
@@ -522,9 +850,9 @@ class DefaultApiSchemaRevisionServiceTest {
         var schema = schema(URL, List.of(listPets));
         when(schemaRepository.save(schema)).thenReturn(schema);
 
-        assertThat(service.updateRefreshPolicy(connectorId, orgId, schemaId, 30).refreshIntervalMinutes())
+        assertThat(service.updateRefreshPolicy(connectorId, orgId, schemaId, 30, false).refreshIntervalMinutes())
                 .isEqualTo(30);
-        assertThat(service.updateRefreshPolicy(connectorId, orgId, schemaId, null).refreshIntervalMinutes())
+        assertThat(service.updateRefreshPolicy(connectorId, orgId, schemaId, null, false).refreshIntervalMinutes())
                 .isNull();
     }
 
@@ -533,7 +861,7 @@ class DefaultApiSchemaRevisionServiceTest {
         connectorExists();
         schema(" ", List.of(listPets));
 
-        assertThatThrownBy(() -> service.updateRefreshPolicy(connectorId, orgId, schemaId, 30))
+        assertThatThrownBy(() -> service.updateRefreshPolicy(connectorId, orgId, schemaId, 30, false))
                 .isInstanceOf(ApiSchemaNotRefreshableException.class);
     }
 
@@ -541,7 +869,7 @@ class DefaultApiSchemaRevisionServiceTest {
     void updateRefreshPolicyRejectsAConnectorOutsideTheOrganization() {
         connectorMissing();
 
-        assertThatThrownBy(() -> service.updateRefreshPolicy(connectorId, orgId, schemaId, 30))
+        assertThatThrownBy(() -> service.updateRefreshPolicy(connectorId, orgId, schemaId, 30, false))
                 .isInstanceOf(ApiConnectorNotFoundException.class);
     }
 

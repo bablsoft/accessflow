@@ -592,7 +592,7 @@ class NotificationDispatcherTest {
     void dispatchApiConnectorUsesAllActiveOrgChannelsAndCarriesConnectorPayload(NotificationEventType type) {
         var connectorId = UUID.randomUUID();
         var admin = UUID.randomUUID();
-        when(contextBuilder.buildApiConnector(type, connectorId, "detail-text"))
+        when(contextBuilder.buildApiConnector(type, connectorId, "detail-text", null))
                 .thenReturn(Optional.of(connectorContext(type, connectorId, "detail-text",
                         List.of(new RecipientView(admin, "admin@x", "Admin")))));
         var emailCh = channel(NotificationChannelType.EMAIL);
@@ -618,7 +618,7 @@ class NotificationDispatcherTest {
         var connectorId = UUID.randomUUID();
         var admin = UUID.randomUUID();
         when(contextBuilder.buildApiConnector(NotificationEventType.API_CONNECTOR_OAUTH2_TOKEN_FAILED,
-                connectorId, null))
+                connectorId, null, null))
                 .thenReturn(Optional.of(connectorContext(NotificationEventType.API_CONNECTOR_OAUTH2_TOKEN_FAILED,
                         connectorId, null, List.of(new RecipientView(admin, "admin@x", "Admin")))));
         when(channelRepository.findAllByOrganizationIdAndActiveTrue(orgId)).thenReturn(List.of());
@@ -628,13 +628,48 @@ class NotificationDispatcherTest {
         var payloadCaptor = ArgumentCaptor.forClass(String.class);
         verify(userNotificationService).recordForUsers(any(), any(), any(), any(), any(), any(), any(),
                 payloadCaptor.capture());
-        assertThat(payloadCaptor.getValue()).contains("\"connector_id\"").doesNotContain("\"detail\"");
+        assertThat(payloadCaptor.getValue()).contains("\"connector_id\"").doesNotContain("\"detail\"")
+                .doesNotContain("auto_accepted");
+    }
+
+    @Test
+    void anAutoAcceptedDriftCarriesTheFlagInTheInAppPayload() {
+        var connectorId = UUID.randomUUID();
+        var admin = UUID.randomUUID();
+        when(contextBuilder.buildApiConnector(NotificationEventType.API_CONNECTOR_DRIFT, connectorId, "2", true))
+                .thenReturn(Optional.of(autoAcceptedDriftContext(connectorId,
+                        List.of(new RecipientView(admin, "admin@x", "Admin")))));
+        when(channelRepository.findAllByOrganizationIdAndActiveTrue(orgId)).thenReturn(List.of());
+
+        dispatcher.dispatchApiConnector(NotificationEventType.API_CONNECTOR_DRIFT, connectorId, "2", true);
+
+        var payloadCaptor = ArgumentCaptor.forClass(String.class);
+        verify(userNotificationService).recordForUsers(any(), any(), any(), any(), any(), any(), any(),
+                payloadCaptor.capture());
+        assertThat(payloadCaptor.getValue()).contains("\"auto_accepted\":true");
+    }
+
+    private NotificationContext autoAcceptedDriftContext(UUID connectorId, List<RecipientView> recipients) {
+        var base = connectorContext(NotificationEventType.API_CONNECTOR_DRIFT, connectorId, "2", recipients);
+        return new NotificationContext(base.eventType(), base.organizationId(),
+                null, null, null, null, null, null, null, null,
+                connectorId, base.datasourceName(),
+                null, null, null, null, null, null,
+                base.reviewerComment(), base.reviewUrl(), recipients, base.occurredAt(), base.locale(),
+                null,
+                null, null, null, null, null, null,
+                null,
+                null, null, null,
+                null, null, null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null, null,
+                null, null,
+                true);
     }
 
     @Test
     void dispatchApiConnectorUnknownShortCircuits() {
         var connectorId = UUID.randomUUID();
-        when(contextBuilder.buildApiConnector(any(), eq(connectorId), any())).thenReturn(Optional.empty());
+        when(contextBuilder.buildApiConnector(any(), eq(connectorId), any(), any())).thenReturn(Optional.empty());
 
         dispatcher.dispatchApiConnector(
                 NotificationEventType.API_CONNECTOR_DRIFT, connectorId, "1");

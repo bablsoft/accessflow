@@ -629,8 +629,9 @@ alert of §1 covers one auth method's token endpoint, not the API). Between thos
 team could remove an operation (leaving every grant that names it as dead weight), turn a `GET` into
 a `POST` (still classified as a read), or take the base URL down (first noticed as a failed call in
 someone's review queue). Two opt-in loops close that gap: a **scheduled schema refresh** that reports drift for a human
-to accept, and a **scheduled health probe** with status and history. Neither ever changes what a
-request may do on its own. Internals — transactions, row locks, race handling — are in
+to accept, and a **scheduled health probe** with status and history. Neither changes what a request
+may do on its own — the one exception is a second opt-in, per schema, that auto-accepts revisions
+which only add read operations (#1329, below). Internals — transactions, row locks, race handling — are in
 [docs/05-backend.md](05-backend.md#api-access-governance-apigov-module-af-500) (*Schema refresh &
 drift*, *Scheduled connector health*); endpoints in
 [docs/04-api-spec.md](04-api-spec.md#schema-refresh--drift-893).
@@ -675,7 +676,8 @@ Revisions are hash-deduplicated, so hourly polling of a stable document creates 
 `last_seen_at` and the accept stamps change on an existing one. Uploading a schema creates no
 revision; `current_revision_id` stays `NULL` until the first accept.
 
-**The governed catalog changes only on accept.**
+**The governed catalog changes only on accept** — by an admin, or by the per-schema auto-accept of
+additions-only revisions, which runs the same code (see *Auto-accepting additions* below).
 `POST …/schemas/{schemaId}/revisions/{revisionId}/accept` overwrites `parsed_operations`,
 `raw_content` and `operation_count` on the **existing** `api_schemas` row, keeps its
 `operation_filter`, stamps `current_revision_id`, and marks every `OPEN` finding of the schema
@@ -691,6 +693,48 @@ Why in place, rather than inserting a new `api_schemas` row for the accepted rev
 row by `created_at`. A new row would make the swap silent — the newest row simply wins — and would
 change the schema id every client holds. In place, the schema id, its filter and its refresh policy
 stay valid.
+
+### Auto-accepting additions (#1329)
+
+An upstream that only grows its API should not leave the governed catalog behind it, or need an
+admin's click every time. A schema can opt in with `auto_accept_additions` — set through
+`PUT …/schemas/{schemaId}/refresh-policy` next to `refresh_interval_minutes`, off by default, and
+refused with `422 API_SCHEMA_NOT_REFRESHABLE` on a schema with no `source_url`. It applies to the
+scheduled refresh and to *Refresh now* alike.
+
+**The risk.** An added operation is not harmless for existing grants. A grant with an empty
+`allowed_operations` covers **every** operation of the connector, so an auto-accepted operation is
+callable at once by every such user and group grant, with no human having looked at it. That is why
+the toggle is per schema, off by default, and limited to reads.
+
+A refresh auto-accepts its revision only when all of these hold:
+
+- every operation of the current catalog is in the fetched one **unchanged** (the whole operation:
+  verb, path, classification, shapes, tags, deprecation), and the fetched one adds at least one.
+  This is judged on the full, **unfiltered** catalog and on the whole operation, not on the drift
+  findings: accept rewrites the full catalog, and a change the import filter hides — or a tag or
+  deprecation change the diff does not report — could otherwise bring a hidden write into the
+  catalog unreviewed;
+- no added operation is a write (`write = true`). An added write always waits for an admin — that is
+  where the silent widening does the most damage;
+- an admin has not dismissed, since the last accept, any finding of that revision, nor the addition
+  of any of these operations on any other revision. A human "no" survives the upstream changing
+  again;
+- the revision has never been accepted before. A revision that was accepted and then superseded is
+  one an admin rolled back from, and a rollback is never undone automatically.
+
+The revision then goes through the same in-place, row-locked accept code as the endpoint, with no
+actor: `current_revision_id` moves, the revision gets an `accepted_at` and no `accepted_by` (the API
+reports `auto_accepted: true`), and the findings this refresh wrote move `OPEN → ACCEPTED` with no
+`resolved_by`. Open findings of older revisions are closed as `DISMISSED` with no `resolved_by` —
+the upstream has moved past them, and nothing marks drift `ACCEPTED` that no one accepted. Once the
+change commits, the audit log gets a system `API_SCHEMA_REVISION_ACCEPTED` row (null actor,
+`trigger=auto_accept`, `added_operation_ids`). `API_CONNECTOR_DRIFT` still fires so admins learn the
+catalog grew, with `auto_accepted: true`; its wording says the operations are already callable
+rather than asking for a review. Additions the import filter hides are accepted and audited, with no
+notification. Anything else — a removal, a shape change, a deprecation, a flip, an added write —
+leaves the revision for an admin exactly as before. Turning the toggle on does not accept drift that
+is already on screen: a revision with an open finding is accepted by hand once.
 
 ### What counts as drift (#892)
 
@@ -823,7 +867,9 @@ column (`—` while unmonitored or not yet probed).
 
 A schema loaded from a URL takes a refresh interval at upload and shows "Every N min · last
 refreshed …" in the schema list, with the last refresh error when there is one and an
-*Auto-refresh* modal for the refresh policy. The **Drift** tab (`ApiConnectorDriftTab`,
+*Auto-refresh* modal for the refresh policy, where the *Auto-accept added read operations* checkbox
+(#1329) shows the grant-widening warning once ticked; a schema that has it reads "· auto-accepts
+additions" in the list, and its auto-accepted revisions carry an *Auto-accepted* tag. The **Drift** tab (`ApiConnectorDriftTab`,
 `?tab=drift`) lists findings filtered by status (`OPEN` by default) with *Dismiss* and the
 grant-impact link, then one card per URL-sourced schema with *Refresh now* and its revisions.
 *Accept revision* sits behind a confirm that names the operation delta and is offered on every
@@ -839,7 +885,7 @@ outbound fetches*.
 
 ### Not in this epic
 
-Auto-accepting "safe" revisions (additions only) — every promotion is human-initiated; per-connector
+Auto-accepting anything other than added read operations (shipped separately in #1329, above); per-connector
 alert thresholds and notification routing; probing through the connector's auth; diffs below the
 `ApiOperation` record (parameter-level changes need shapes the OpenAPI, GraphQL and WSDL parsers do
 not emit); and flagging API request templates (none exist). Removed operations on attestation

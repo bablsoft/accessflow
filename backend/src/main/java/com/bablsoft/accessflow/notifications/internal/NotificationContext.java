@@ -66,6 +66,9 @@ import java.util.UUID;
  *
  * <p>{@code deployment} is only populated for the {@code DEPLOYMENT_*} events (#991) — the run
  * provenance and change-ticket inputs the ticketing channels render into a change ticket.
+ *
+ * <p>{@code apiSchemaAutoAccepted} is only populated for {@code API_CONNECTOR_DRIFT} (#1329): {@code true}
+ * when the schema's auto-accept opt-in already made the drifted revision the governed catalog.
  */
 public record NotificationContext(
         NotificationEventType eventType,
@@ -123,7 +126,8 @@ public record NotificationContext(
         String schemaChangeErrorMessage,
         Integer driftNewFindingCount,
         DataBudgetNotice dataBudget,
-        DeploymentDetails deployment) {
+        DeploymentDetails deployment,
+        Boolean apiSchemaAutoAccepted) {
 
     /**
      * Deployment-only details (#991). {@code activeFreezeReason} is non-null exactly when a freeze
@@ -154,6 +158,77 @@ public record NotificationContext(
     public boolean isDataBudgetEvent() {
         return eventType == NotificationEventType.DATA_BUDGET_THRESHOLD_REACHED
                 || eventType == NotificationEventType.DATA_BUDGET_EXHAUSTED;
+    }
+
+    /** Compatibility constructor without the #1329 auto-accept flag — every path but {@code API_CONNECTOR_DRIFT}. */
+    public NotificationContext(
+            NotificationEventType eventType,
+            UUID organizationId,
+            UUID queryRequestId,
+            QueryType queryType,
+            String fullSqlText,
+            String sqlPreview200,
+            String sqlPreview300,
+            RiskLevel riskLevel,
+            Integer riskScore,
+            String aiSummary,
+            UUID datasourceId,
+            String datasourceName,
+            UUID submittedByUserId,
+            String submitterEmail,
+            String submitterDisplayName,
+            String justification,
+            UUID reviewerUserId,
+            String reviewerDisplayName,
+            String reviewerComment,
+            URI reviewUrl,
+            List<RecipientView> recipients,
+            Instant occurredAt,
+            String locale,
+            Integer approvalTimeoutHours,
+            UUID anomalyId,
+            String anomalyFeature,
+            Double anomalyScore,
+            Double anomalyObservedValue,
+            Double anomalyBaselineMean,
+            String anomalyUserLabel,
+            WeeklyDigestData digest,
+            UUID attestationCampaignId,
+            String attestationCampaignName,
+            Instant attestationDueAt,
+            UUID apiRequestId,
+            QueryStatus executionStatus,
+            Long executionRowsAffected,
+            Long executionDurationMs,
+            GrantResourceKind grantResourceKind,
+            Long grantDaysSinceLastUse,
+            GrantUsageRecommendation grantRecommendation,
+            String exportFormat,
+            String exportClassifications,
+            String exportTrigger,
+            UUID deploymentRequestId,
+            String environmentName,
+            String deploymentVersion,
+            DeploymentOutcome deploymentOutcome,
+            String deploymentDecisionReason,
+            UUID schemaChangePromotionId,
+            String schemaChangeSetName,
+            String schemaChangeStatus,
+            String schemaChangeErrorMessage,
+            Integer driftNewFindingCount,
+            DataBudgetNotice dataBudget,
+            DeploymentDetails deployment) {
+        this(eventType, organizationId, queryRequestId, queryType, fullSqlText, sqlPreview200, sqlPreview300,
+                riskLevel, riskScore, aiSummary, datasourceId, datasourceName, submittedByUserId, submitterEmail,
+                submitterDisplayName, justification, reviewerUserId, reviewerDisplayName, reviewerComment,
+                reviewUrl, recipients, occurredAt, locale, approvalTimeoutHours, anomalyId, anomalyFeature,
+                anomalyScore, anomalyObservedValue, anomalyBaselineMean, anomalyUserLabel, digest,
+                attestationCampaignId, attestationCampaignName, attestationDueAt, apiRequestId, executionStatus,
+                executionRowsAffected, executionDurationMs, grantResourceKind, grantDaysSinceLastUse,
+                grantRecommendation, exportFormat, exportClassifications, exportTrigger, deploymentRequestId,
+                environmentName, deploymentVersion, deploymentOutcome, deploymentDecisionReason,
+                schemaChangePromotionId, schemaChangeSetName, schemaChangeStatus, schemaChangeErrorMessage,
+                driftNewFindingCount, dataBudget, deployment, null);
     }
 
     /** Compatibility constructor without the #991 deployment details — every other path. */

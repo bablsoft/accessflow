@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "corpusVersion": "03fbe7dcee4c",
-  "generatedAt": "2026-12-15T12:10:03.836Z",
-  "sourceCommit": "02ef94439a977132883bae8643cb7f80c9b08331",
-  "chunkCount": 632,
-  "sha256": "03fbe7dcee4cb2f0f90856975d53649a86be056bfc5229607ebcb71299fff00a",
+  "corpusVersion": "20e62663a0fc",
+  "generatedAt": "2026-12-16T06:19:28.050Z",
+  "sourceCommit": "a675e611746432b3eb985e553019519f570d159a",
+  "chunkCount": 633,
+  "sha256": "20e62663a0fc5d4156d37c746d10bf04f8d96c8dc96e3898c4242ab7d8a2addb",
   "quickReferenceSha256": "2006608499b52b5406bba8db3000bdeeb47e71681f35947748099318a1cd9139",
   "sources": [
     {
@@ -197,7 +197,7 @@
       "url": "https://accessflow.io/docs/configuration/connectors/",
       "section": "Reference",
       "chunks": 15,
-      "sha256": "b64568663f06a2055ddb59a5ee6647a7473089af2e902b271c625a0af683ed54"
+      "sha256": "38909879ed329dfa648d4924888bf155b7df15cf1a7c73ccb77a0beca66f9ee0"
     },
     {
       "path": "website/docs/configuration/datasources/index.html",
@@ -244,8 +244,8 @@
       "title": "Govern an outbound API call",
       "url": "https://accessflow.io/docs/guides/api-governance/",
       "section": "Guides",
-      "chunks": 10,
-      "sha256": "13b0a0b26b256a49a2c58b45773976ec365400724fcdf15200b6bc26fff94d46"
+      "chunks": 11,
+      "sha256": "78415045a4beec5a5cfb4e4747052013e202a323db26845b9eaf1206ec24ed4e"
     },
     {
       "path": "website/docs/guides/datasource/index.html",
@@ -365,7 +365,7 @@
       "url": "https://accessflow.io/features/api-access-governance/",
       "section": "Features",
       "chunks": 6,
-      "sha256": "ae7926ba2d8f332b3cc1930fea8ee99a6327a884a9169e088d14b6e515a0c00e"
+      "sha256": "340c3d417fbcb9145ce7c35388ab0589c78f3350f83c7effb2cb4592e514125d"
     },
     {
       "path": "website/features/database-access-governance/index.html",
@@ -429,7 +429,7 @@
       "url": "https://accessflow.io/docs/",
       "section": "Navigation",
       "chunks": 9,
-      "sha256": "ffe709291569f4be356e7acfef2c13c8801ff8e27c5d5b58be4125cc7400ff25"
+      "sha256": "0042156ec02b3d544c53e8e3c59df152727ec756ea1e4efd032268700c813025"
     }
   ]
 }

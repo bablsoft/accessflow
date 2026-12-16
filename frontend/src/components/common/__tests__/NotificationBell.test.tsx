@@ -820,6 +820,12 @@ describe('NotificationBell', () => {
       '/api-connectors/c-1/settings?tab=drift',
     ],
     [
+      'API_CONNECTOR_DRIFT' as const,
+      { datasource: 'Stripe', connector_id: 'c-1', detail: '2', auto_accepted: true },
+      'New read operations on API connector Stripe were auto-accepted into its catalog',
+      '/api-connectors/c-1/settings?tab=drift',
+    ],
+    [
       'API_CONNECTOR_UNHEALTHY' as const,
       { datasource: 'Stripe', connector_id: 'c-1', detail: 'Connection refused' },
       'API connector Stripe is unhealthy',

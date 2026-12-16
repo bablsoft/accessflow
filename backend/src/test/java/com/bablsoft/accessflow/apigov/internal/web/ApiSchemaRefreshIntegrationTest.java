@@ -63,6 +63,22 @@ class ApiSchemaRefreshIntegrationTest {
               "/pets/{id}":{"delete":{"operationId":"deletePet","responses":{"204":{"description":"ok"}}}}}}
             """;
 
+    /** v1 plus one read operation (#1329). */
+    private static final String V1_PLUS_READ = """
+            {"openapi":"3.0.0","info":{"title":"Pets","version":"1.1"},"paths":{
+              "/pets":{"get":{"operationId":"listPets","responses":{"200":{"description":"ok"}}},
+                       "post":{"operationId":"createPet","responses":{"201":{"description":"ok"}}}},
+              "/pets/{id}":{"get":{"operationId":"getPet","responses":{"200":{"description":"ok"}}}}}}
+            """;
+    /** v1.1 plus one write operation. */
+    private static final String V1_PLUS_WRITE = """
+            {"openapi":"3.0.0","info":{"title":"Pets","version":"1.2"},"paths":{
+              "/pets":{"get":{"operationId":"listPets","responses":{"200":{"description":"ok"}}},
+                       "post":{"operationId":"createPet","responses":{"201":{"description":"ok"}}}},
+              "/pets/{id}":{"get":{"operationId":"getPet","responses":{"200":{"description":"ok"}}},
+                            "delete":{"operationId":"deletePet","responses":{"204":{"description":"ok"}}}}}}
+            """;
+
     @Autowired WebApplicationContext context;
     @Autowired OrganizationRepository organizationRepository;
     @Autowired UserRepository userRepository;
@@ -269,6 +285,50 @@ class ApiSchemaRefreshIntegrationTest {
         assertThat(jdbcTemplate.queryForObject(
                 "select count(*) from api_schema_revisions where schema_id = ?", Integer.class, schemaId))
                 .isEqualTo(1);
+    }
+
+    @Test
+    void anAdditionsOnlyRevisionIsAutoAcceptedButAnAddedWriteWaitsForAnAdmin() {
+        var connector = saveConnector(true);
+        var schemaId = upload(connector, 5);
+        var policy = mvc.put().uri("/api/v1/api-connectors/%s/schemas/%s/refresh-policy"
+                        .formatted(connector.getId(), schemaId))
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"refresh_interval_minutes\":5,\"auto_accept_additions\":true}")
+                .exchange();
+        assertThat(policy).hasStatus(200);
+        assertThat(policy).bodyJson().extractingPath("$.auto_accept_additions").asBoolean().isTrue();
+
+        served.set(V1_PLUS_READ);
+        var refresh = post("/api/v1/api-connectors/%s/schemas/%s/refresh".formatted(connector.getId(), schemaId),
+                adminToken);
+        assertThat(refresh).hasStatus(200);
+        assertThat(refresh).bodyJson().extractingPath("$.auto_accepted").asBoolean().isTrue();
+        assertThat(operationIds(connector)).containsExactlyInAnyOrder("listPets", "createPet", "getPet");
+        assertThat(openFindings(connector)).isZero();
+        assertThat(jdbcTemplate.queryForObject("""
+                select count(*) from api_schema_drift_findings
+                where connector_id = ? and status = 'ACCEPTED' and resolved_by is null
+                """, Integer.class, connector.getId())).isEqualTo(1);
+        var schema = schemaRepository.findById(schemaId).orElseThrow();
+        assertThat(schema.getLastRefreshAt()).isNotNull();
+        assertThat(schema.getLastRefreshError()).isNull();
+        var revisions = get("/api/v1/api-connectors/%s/schemas/%s/revisions".formatted(connector.getId(), schemaId),
+                adminToken);
+        assertThat(revisions).bodyJson().extractingPath("$[0].auto_accepted").asBoolean().isTrue();
+        assertThat(jdbcTemplate.queryForObject("""
+                select count(*) from audit_log where organization_id = ? and action = 'API_SCHEMA_REVISION_ACCEPTED'
+                  and actor_id is null and metadata->>'trigger' = 'auto_accept'
+                """, Integer.class, org.getId())).isEqualTo(1);
+
+        served.set(V1_PLUS_WRITE);
+        var withWrite = revisionService.refresh(connector.getId(), org.getId(), schemaId);
+
+        assertThat(withWrite.autoAccepted()).isFalse();
+        assertThat(operationIds(connector)).containsExactlyInAnyOrder("listPets", "createPet", "getPet");
+        assertThat(openFindings(connector)).isEqualTo(1);
+        assertThat(openFindingId(schemaId, "deletePet")).isNotNull();
     }
 
     @Test

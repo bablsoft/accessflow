@@ -53,6 +53,13 @@ class ApiConnectorTextTest {
     }
 
     @Test
+    void anAutoAcceptedDriftAddsItsRow() {
+        assertThat(ApiConnectorText.fields(ApiConnectorNotificationTest.autoAcceptedDriftCtx()))
+                .containsExactly(Map.entry("Connector", "Stripe"), Map.entry("Drift findings", "4"),
+                        Map.entry("Auto-accepted", "Yes, the added read operations are already callable"));
+    }
+
+    @Test
     void genericLabelAndDashForAnUnexpectedShape() {
         var ctx = ApiConnectorNotificationTest.connectorCtx(NotificationEventType.API_CONNECTOR_DRIFT);
         var other = new com.bablsoft.accessflow.notifications.internal.NotificationContext(

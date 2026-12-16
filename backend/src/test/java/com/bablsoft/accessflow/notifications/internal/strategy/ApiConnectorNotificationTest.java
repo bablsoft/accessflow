@@ -75,6 +75,25 @@ class ApiConnectorNotificationTest {
                 null);
     }
 
+    /** #1329: a drift the schema's auto-accept opt-in already accepted. */
+    static NotificationContext autoAcceptedDriftCtx() {
+        var base = connectorCtx(NotificationEventType.API_CONNECTOR_DRIFT);
+        return new NotificationContext(
+                base.eventType(), base.organizationId(),
+                null, null, null, null, null, null, null, null,
+                base.datasourceId(), base.datasourceName(),
+                null, null, null, null, null, null,
+                base.reviewerComment(), base.reviewUrl(), base.recipients(), base.occurredAt(), "en",
+                null,
+                null, null, null, null, null, null,
+                null,
+                null, null, null,
+                null, null, null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null, null,
+                null, null,
+                true);
+    }
+
     @ParameterizedTest
     @EnumSource(value = NotificationEventType.class, mode = EnumSource.Mode.MATCH_ANY, names = ALL)
     void contextIsRecognisedAsAConnectorEvent(NotificationEventType type) {
@@ -156,6 +175,29 @@ class ApiConnectorNotificationTest {
             assertThat(block.path("detail").asString()).isEqualTo(ctx.reviewerComment());
         }
         assertThat(tree.has("query_request")).isTrue();
+        assertThat(block.has("auto_accepted")).isFalse();
+    }
+
+    @Test
+    void webhookCarriesTheAutoAcceptedFlag() {
+        var tree = json.readTree(new WebhookPayloadFactory(json).buildBody(autoAcceptedDriftCtx()));
+
+        assertThat(tree.path("api_connector").path("auto_accepted").asBoolean()).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"en", "de", "es", "fr", "hy", "ru", "zh-CN"})
+    void driftTemplateSwapsTheReviewLineForAnAutoAcceptedRevision(String locale) {
+        var engine = buildEngine();
+        var ctx = templateContext(Locale.forLanguageTag(locale), "2");
+        ctx.setVariable("apiSchemaAutoAccepted", true);
+
+        var html = engine.process("email/api-connector-drift", ctx);
+
+        assertThat(html).doesNotContain("??notification.email");
+        if ("en".equals(locale)) {
+            assertThat(html).contains("auto-accepts those").doesNotContain("Review the new revision");
+        }
     }
 
     @Test

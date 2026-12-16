@@ -67,7 +67,7 @@
       "inLanguage": "en",
       "articleSection": "Configuration",
       "datePublished": "2026-08-03",
-      "dateModified": "2026-12-15",
+      "dateModified": "2026-12-16",
       "url": "https://accessflow.io/docs/configuration/connectors/",
       "mainEntityOfPage": "https://accessflow.io/docs/configuration/connectors/",
       "image": "https://accessflow.io/og-image.png",
@@ -272,7 +272,7 @@
           </nav>
           <span class="eyebrow">Documentation</span>
           <h1>Connectors.</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-12-15">15 December 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-12-16">16 December 2026</time></p>
         </header>
 
 <section class="docs-section">
@@ -512,6 +512,17 @@
             <em>Health</em> column; leave the interval empty and the connector reads
             <em>Not monitored</em>. A manual <em>Test connection</em> never counts toward those
             failures.
+          </p>
+          <p>
+            <strong>Let a growing API through on its own (optional).</strong> Tick
+            <em>Auto-accept added read operations</em> in <em>Edit auto-refresh</em> and a refresh
+            whose only change is new read operations is accepted without waiting for an admin. Be
+            careful: a grant with no operation list covers every operation, so it can call an
+            auto-accepted operation straight away. That is why the option is off by default and
+            covers reads only. Removed, changed, reclassified or deprecated operations and any new
+            write operation still wait for an admin, and so does an operation whose addition an admin
+            has dismissed. When the new operations are visible in the catalog, the drift alert says
+            they are already callable.
           </p>
           <figure class="docs-figure">
             <picture>

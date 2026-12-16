@@ -2937,6 +2937,8 @@ export interface UserNotificationPayload {
   change_set?: string;
   promotion_status?: 'APPLIED' | 'FAILED' | 'PARTIALLY_APPLIED' | 'IN_REVIEW';
   new_finding_count?: number;
+  /** #1329 — API_CONNECTOR_DRIFT only: the drift was added read operations, already auto-accepted. */
+  auto_accepted?: boolean;
   /** #942 — data-budget events: the budgeted datasource, the budget name and its usage. */
   datasource_id?: string;
   budget?: string;
@@ -4136,6 +4138,8 @@ export interface ApiSchema {
   detected_auth_method: ApiAuthMethod | null;
   /** Scheduled-refresh opt-in; absent/null = never refreshed. */
   refresh_interval_minutes?: number | null;
+  /** #1329: a refresh that only adds read operations accepts itself. */
+  auto_accept_additions?: boolean;
   current_revision_id?: string | null;
   last_refresh_at?: string | null;
   last_refresh_error?: string | null;
@@ -4170,6 +4174,8 @@ export interface ApiSchemaRevision {
   last_seen_at: string;
   accepted_at?: string | null;
   accepted_by?: string | null;
+  /** #1329: accepted by the schema's auto-accept opt-in, with no admin. */
+  auto_accepted?: boolean;
 }
 
 export interface ApiDriftFinding {
@@ -4196,6 +4202,8 @@ export interface ApiSchemaRefreshResult {
   revision_id?: string | null;
   finding_count: number;
   unchanged: boolean;
+  /** #1329: the schema's auto-accept opt-in made this revision the governed catalog. */
+  auto_accepted?: boolean;
 }
 
 export interface ApiConnectorHealthCheck {

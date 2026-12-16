@@ -13,10 +13,11 @@ public record ApiSchemaRevisionResponse(
         Instant fetchedAt,
         Instant lastSeenAt,
         Instant acceptedAt,
-        UUID acceptedBy) {
+        UUID acceptedBy,
+        boolean autoAccepted) {
 
     static ApiSchemaRevisionResponse from(ApiSchemaRevisionView v) {
         return new ApiSchemaRevisionResponse(v.id(), v.schemaId(), v.contentHash(), v.operationCount(),
-                v.fetchedAt(), v.lastSeenAt(), v.acceptedAt(), v.acceptedBy());
+                v.fetchedAt(), v.lastSeenAt(), v.acceptedAt(), v.acceptedBy(), v.autoAccepted());
     }
 }

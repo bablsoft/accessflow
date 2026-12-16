@@ -255,6 +255,7 @@ public class EmailNotificationStrategy implements NotificationChannelStrategy {
         context.setVariable("attestationDueAt", ctx.attestationDueAt());
         context.setVariable("attestationUrl",
                 ctx.reviewUrl() != null ? ctx.reviewUrl().toString() : null);
+        context.setVariable("apiSchemaAutoAccepted", Boolean.TRUE.equals(ctx.apiSchemaAutoAccepted()));
         context.setVariable("exportFormat", ctx.exportFormat());
         context.setVariable("exportClassifications", ctx.exportClassifications());
         context.setVariable("exportTrigger", ctx.exportTrigger());

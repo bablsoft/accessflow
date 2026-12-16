@@ -34,12 +34,18 @@ import com.bablsoft.accessflow.apigov.internal.schema.OperationDiffFinding;
 import com.bablsoft.accessflow.apigov.internal.schema.OperationFilterMatcher;
 import com.bablsoft.accessflow.apigov.internal.schema.SchemaParserRegistry;
 import com.bablsoft.accessflow.apigov.internal.schema.SchemaSourceFetcher;
+import com.bablsoft.accessflow.audit.api.AuditAction;
+import com.bablsoft.accessflow.audit.api.AuditEntry;
+import com.bablsoft.accessflow.audit.api.AuditLogService;
+import com.bablsoft.accessflow.audit.api.AuditResourceType;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -47,15 +53,19 @@ import tools.jackson.databind.ObjectMapper;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
  * Drift detection for {@code sourceUrl} schemas (#893). A refresh fetches and parses outside any
  * database transaction (the upstream may take its full 15 s timeout), then persists in a short one.
- * The governed catalog on {@code api_schemas} is only ever rewritten by {@link #accept}.
+ * The governed catalog on {@code api_schemas} is only ever rewritten through {@link #accept}'s chokepoint —
+ * by an admin, or by a refresh of a schema that opted into auto-accepting additions-only revisions (#1329).
  */
 @Service
 @Slf4j
@@ -76,6 +86,7 @@ public class DefaultApiSchemaRevisionService implements ApiSchemaRevisionService
     private final ApiSchemaCatalogCodec codec;
     private final ObjectMapper objectMapper;
     private final ApplicationEventPublisher eventPublisher;
+    private final AuditLogService auditLogService;
     private final Clock clock;
     private final TransactionTemplate transactionTemplate;
 
@@ -93,6 +104,7 @@ public class DefaultApiSchemaRevisionService implements ApiSchemaRevisionService
                                            ApiSchemaCatalogCodec codec,
                                            ObjectMapper objectMapper,
                                            ApplicationEventPublisher eventPublisher,
+                                           AuditLogService auditLogService,
                                            Clock clock,
                                            PlatformTransactionManager transactionManager) {
         this.connectorRepository = connectorRepository;
@@ -108,6 +120,7 @@ public class DefaultApiSchemaRevisionService implements ApiSchemaRevisionService
         this.codec = codec;
         this.objectMapper = objectMapper;
         this.eventPublisher = eventPublisher;
+        this.auditLogService = auditLogService;
         this.clock = clock;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
@@ -146,9 +159,11 @@ public class DefaultApiSchemaRevisionService implements ApiSchemaRevisionService
 
     private ApiSchemaRefreshResult persist(UUID connectorId, UUID organizationId, UUID schemaId,
                                            List<ApiOperation> candidate, String rawContent) {
-        // Read only: the schema row is never dirtied here, so a racing accept or filter edit is never
-        // overwritten by a stale whole-row UPDATE.
-        var schema = requireSchema(connectorId, schemaId);
+        // Locked so a racing accept, filter edit or policy change waits for this short transaction (all
+        // of them lock the row too). The row is dirtied only by an auto-accept (#1329), which goes
+        // through accept's own chokepoint.
+        var schema = schemaRepository.findByIdAndConnectorIdForUpdate(schemaId, connectorId)
+                .orElseThrow(() -> new ApiSchemaNotFoundException(schemaId));
         var now = clock.instant();
         schemaRepository.updateRefreshOutcome(schemaId, now, null);
         var hash = catalogDiff.contentHash(candidate);
@@ -196,13 +211,126 @@ public class DefaultApiSchemaRevisionService implements ApiSchemaRevisionService
             findingRepository.save(toFindingEntity(finding, organizationId, connectorId, schemaId,
                     revision.getId(), now));
         }
+        // An admin's dismissal of this revision's drift is a human "no", and a revision accepted before
+        // is one an admin rolled back from: neither is ever overridden automatically.
+        var autoAccepted = schema.isAutoAcceptAdditions() && dismissedByAdmin.isEmpty()
+                && revision.getAcceptedAt() == null
+                && autoAccept(schema, revision, current, candidate, organizationId, now);
         if (!findings.isEmpty()) {
             eventPublisher.publishEvent(new ApiSchemaDriftDetectedEvent(schemaId, connectorId, organizationId,
-                    revision.getId(), findings.size()));
-        } else if (existing.isPresent()) {
+                    revision.getId(), findings.size(), autoAccepted));
+        } else if (existing.isPresent() && !autoAccepted) {
             return ApiSchemaRefreshResult.unchangedResult();
         }
-        return new ApiSchemaRefreshResult(revision.getId(), findings.size(), false);
+        return new ApiSchemaRefreshResult(revision.getId(), findings.size(), false, autoAccepted);
+    }
+
+    /**
+     * Accepts {@code revision} with no actor when the <em>unfiltered</em> diff is only added read
+     * operations (#1329). Judged unfiltered because accept rewrites the full catalog: a removal or a
+     * classification flip outside the import filter must never go live unreviewed. An added write
+     * always leaves the revision for an admin.
+     */
+    private boolean autoAccept(ApiSchemaEntity schema, ApiSchemaRevisionEntity revision,
+                               List<ApiOperation> current, List<ApiOperation> candidate, UUID organizationId,
+                               Instant now) {
+        var added = addedReadOperationIds(current, candidate);
+        if (added.isEmpty() || anAdditionWasDismissedByAdmin(schema, added)) {
+            return false;
+        }
+        // updateRefreshOutcome bypassed this managed instance; keep the whole-row UPDATE from undoing it.
+        schema.setLastRefreshAt(now);
+        schema.setLastRefreshError(null);
+        var accepted = applyRevision(schema, revision, null, now);
+        auditAutoAccept(accepted, organizationId, added);
+        return true;
+    }
+
+    /**
+     * The ids {@code candidate} adds, sorted, or empty unless every operation of {@code current} is
+     * <em>identical</em> in {@code candidate} and every added one is a read. Judged on the whole
+     * operation record, not on {@link OperationCatalogDiff}: the diff does not report a changed tag, an
+     * un-deprecation or a shape going to or from unknown, and those are exactly the fields the import
+     * filter reads — so a filter-hidden write could otherwise surface with no finding.
+     */
+    static List<String> addedReadOperationIds(List<ApiOperation> current, List<ApiOperation> candidate) {
+        var before = byId(current);
+        var after = byId(candidate);
+        for (var entry : before.entrySet()) {
+            if (!entry.getValue().equals(after.get(entry.getKey()))) {
+                return List.of();
+            }
+        }
+        var added = new ArrayList<String>();
+        for (var entry : after.entrySet()) {
+            if (!before.containsKey(entry.getKey())) {
+                if (entry.getValue().write()) {
+                    return List.of();
+                }
+                added.add(entry.getKey());
+            }
+        }
+        return List.copyOf(added);
+    }
+
+    /** Keyed as {@link OperationCatalogDiff} keys a catalog: first occurrence per id, id-less dropped. */
+    private static Map<String, ApiOperation> byId(List<ApiOperation> operations) {
+        var byId = new TreeMap<String, ApiOperation>();
+        operations.stream()
+                .filter(op -> op != null && op.operationId() != null)
+                .forEach(op -> byId.putIfAbsent(op.operationId(), op));
+        return byId;
+    }
+
+    /** An admin dismissed the addition of one of these operations, on any revision, since the last accept. */
+    private boolean anAdditionWasDismissedByAdmin(ApiSchemaEntity schema, List<String> added) {
+        var lastAcceptedAt = lastAcceptedAt(schema);
+        return findingRepository.findBySchemaIdAndKindAndStatusAndResolvedByIsNotNull(schema.getId(),
+                        ApiSchemaDriftKind.OPERATION_ADDED, ApiSchemaDriftStatus.DISMISSED).stream()
+                .filter(finding -> lastAcceptedAt == null || !finding.getCreatedAt().isBefore(lastAcceptedAt))
+                .anyMatch(finding -> added.contains(finding.getOperationId()));
+    }
+
+    private Instant lastAcceptedAt(ApiSchemaEntity schema) {
+        return schema.getCurrentRevisionId() == null ? null
+                : revisionRepository.findById(schema.getCurrentRevisionId())
+                        .map(ApiSchemaRevisionEntity::getAcceptedAt).orElse(null);
+    }
+
+    /**
+     * Written after the catalog change commits: the audit log writes in its own transaction, and an
+     * INSERT-only row must never record an accept that rolled back.
+     */
+    private void auditAutoAccept(AcceptedApiSchemaRevision accepted, UUID organizationId, List<String> added) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    recordAutoAccept(accepted, organizationId, added);
+                }
+            });
+        } else {
+            recordAutoAccept(accepted, organizationId, added);
+        }
+    }
+
+    private void recordAutoAccept(AcceptedApiSchemaRevision accepted, UUID organizationId, List<String> added) {
+        try {
+            var metadata = new LinkedHashMap<String, Object>();
+            metadata.put("trigger", "auto_accept");
+            metadata.put("schema_id", accepted.schema().id().toString());
+            metadata.put("revision_id", accepted.revision().id().toString());
+            metadata.put("content_hash", accepted.revision().contentHash());
+            metadata.put("operation_count", accepted.schema().operationCount());
+            metadata.put("total_operation_count", accepted.schema().totalOperationCount());
+            metadata.put("added_operation_ids", added);
+            auditLogService.record(new AuditEntry(AuditAction.API_SCHEMA_REVISION_ACCEPTED,
+                    AuditResourceType.API_CONNECTOR, accepted.schema().connectorId(), organizationId, null,
+                    metadata, null, null));
+        } catch (RuntimeException ex) {
+            // Audit must never fail the refresh.
+            log.warn("Failed to audit the auto-accept of API schema {}", accepted.schema().id(), ex);
+        }
     }
 
     /**
@@ -210,9 +338,7 @@ public class DefaultApiSchemaRevisionService implements ApiSchemaRevisionService
      * until an accept changes the catalog. A system dismissal has no {@code resolved_by} and is not one.
      */
     private Set<DriftKey> dismissedByAdminSinceLastAccept(ApiSchemaEntity schema, UUID revisionId) {
-        var lastAcceptedAt = schema.getCurrentRevisionId() == null ? null
-                : revisionRepository.findById(schema.getCurrentRevisionId())
-                        .map(ApiSchemaRevisionEntity::getAcceptedAt).orElse(null);
+        var lastAcceptedAt = lastAcceptedAt(schema);
         return findingRepository.findByRevisionIdAndStatusAndResolvedByIsNotNull(revisionId,
                         ApiSchemaDriftStatus.DISMISSED).stream()
                 .filter(finding -> lastAcceptedAt == null || !finding.getCreatedAt().isBefore(lastAcceptedAt))
@@ -274,13 +400,16 @@ public class DefaultApiSchemaRevisionService implements ApiSchemaRevisionService
     @Override
     @Transactional
     public ApiSchemaView updateRefreshPolicy(UUID connectorId, UUID organizationId, UUID schemaId,
-                                             Integer refreshIntervalMinutes) {
+                                             Integer refreshIntervalMinutes, boolean autoAcceptAdditions) {
         requireConnector(connectorId, organizationId);
-        var schema = requireSchema(connectorId, schemaId);
+        // Locked: the whole-row save must never write back a catalog a concurrent accept replaced.
+        var schema = schemaRepository.findByIdAndConnectorIdForUpdate(schemaId, connectorId)
+                .orElseThrow(() -> new ApiSchemaNotFoundException(schemaId));
         if (isBlank(schema.getSourceUrl())) {
             throw new ApiSchemaNotRefreshableException(schemaId);
         }
         schema.setRefreshIntervalMinutes(refreshIntervalMinutes);
+        schema.setAutoAcceptAdditions(autoAcceptAdditions);
         return codec.toView(schemaRepository.save(schema));
     }
 
@@ -319,19 +448,33 @@ public class DefaultApiSchemaRevisionService implements ApiSchemaRevisionService
         if (revisionId.equals(schema.getCurrentRevisionId())) {
             throw new ApiSchemaRevisionAlreadyAcceptedException(revisionId);
         }
-        var now = clock.instant();
+        return applyRevision(schema, revision, acceptedBy, clock.instant());
+    }
+
+    /**
+     * The one write to the governed catalog, on a row-locked schema. {@code acceptedBy} {@code null} is
+     * an auto-accept (#1329).
+     */
+    private AcceptedApiSchemaRevision applyRevision(ApiSchemaEntity schema, ApiSchemaRevisionEntity revision,
+                                                    UUID acceptedBy, Instant now) {
+        var schemaId = schema.getId();
         var operations = codec.readOperations(revision.getParsedOperations());
         // In place: the schema id, its filter and every reference to it stay valid.
         schema.setParsedOperations(revision.getParsedOperations());
         schema.setRawContent(revision.getRawContent());
         schema.setOperationCount(filterMatcher.apply(operations, codec.readFilter(schema)).size());
-        schema.setCurrentRevisionId(revisionId);
+        schema.setCurrentRevisionId(revision.getId());
         revision.setAcceptedAt(now);
         revision.setAcceptedBy(acceptedBy);
         // Every open finding was computed against a catalog that no longer exists. A newer revision the
         // upstream still serves is re-diffed against the new catalog on the next refresh.
         for (var finding : findingRepository.findBySchemaIdAndStatus(schemaId, ApiSchemaDriftStatus.OPEN)) {
-            finding.setStatus(ApiSchemaDriftStatus.ACCEPTED);
+            // An auto-accept (#1329) went live with no human, so it never marks another revision's drift
+            // ACCEPTED: the upstream has moved past it, which closes it the way a return to the governed
+            // document does — a system dismissal.
+            var autoAcceptOfOtherRevision = acceptedBy == null && !revision.getId().equals(finding.getRevisionId());
+            finding.setStatus(autoAcceptOfOtherRevision
+                    ? ApiSchemaDriftStatus.DISMISSED : ApiSchemaDriftStatus.ACCEPTED);
             finding.setResolvedAt(now);
             finding.setResolvedBy(acceptedBy);
         }
@@ -368,7 +511,8 @@ public class DefaultApiSchemaRevisionService implements ApiSchemaRevisionService
 
     private static ApiSchemaRevisionView toRevisionView(ApiSchemaRevisionEntity e) {
         return new ApiSchemaRevisionView(e.getId(), e.getSchemaId(), e.getContentHash(), e.getOperationCount(),
-                e.getFetchedAt(), e.getLastSeenAt(), e.getAcceptedAt(), e.getAcceptedBy());
+                e.getFetchedAt(), e.getLastSeenAt(), e.getAcceptedAt(), e.getAcceptedBy(),
+                e.getAcceptedAt() != null && e.getAcceptedBy() == null);
     }
 
     private ApiSchemaDriftFindingView toFindingView(ApiSchemaDriftFindingEntity e) {
