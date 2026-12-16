@@ -51,6 +51,7 @@ public enum AuditResourceType {
     ATTESTATION_ITEM("attestation_item"),
     GRANT_USAGE_SUMMARY("grant_usage_summary"),
     API_CONNECTOR("api_connector"),
+    API_ROUTING_POLICY("api_routing_policy"),
     API_REQUEST("api_request"),
     RETENTION_POLICY("retention_policy"),
     DELETION_REQUEST("deletion_request"),

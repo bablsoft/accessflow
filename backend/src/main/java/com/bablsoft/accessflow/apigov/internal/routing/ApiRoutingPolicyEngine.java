@@ -67,9 +67,14 @@ public class ApiRoutingPolicyEngine {
         return List.copyOf(evaluations);
     }
 
-    /** The org's enabled policies that apply to this connector, in ascending priority order. */
+    /**
+     * The org's enabled policies that apply to this connector, in ascending priority order; equal
+     * priorities fall back to creation time, then id (#1330).
+     */
     private List<ApiRoutingPolicyEntity> scopedTo(UUID organizationId, UUID connectorId) {
-        return repository.findByOrganizationIdAndEnabledTrueOrderByPriorityAsc(organizationId).stream()
+        return repository
+                .findByOrganizationIdAndEnabledTrueOrderByPriorityAscCreatedAtAscIdAsc(organizationId)
+                .stream()
                 .filter(policy -> policy.getConnectorId() == null
                         || policy.getConnectorId().equals(connectorId))
                 .toList();

@@ -32,6 +32,7 @@ import com.bablsoft.accessflow.apigov.internal.persistence.entity.ApiConnectorGr
 import com.bablsoft.accessflow.apigov.internal.persistence.entity.ApiConnectorUserPermissionEntity;
 import com.bablsoft.accessflow.apigov.internal.persistence.repo.ApiConnectorGroupPermissionRepository;
 import com.bablsoft.accessflow.apigov.internal.persistence.repo.ApiConnectorRepository;
+import com.bablsoft.accessflow.apigov.internal.persistence.repo.ApiRoutingPolicyRepository;
 import com.bablsoft.accessflow.apigov.internal.persistence.repo.ApiConnectorUserPermissionRepository;
 import com.bablsoft.accessflow.apigov.internal.persistence.repo.ApiSchemaRepository;
 import com.bablsoft.accessflow.core.api.CredentialEncryptionService;
@@ -88,6 +89,7 @@ public class DefaultApiConnectorAdminService implements ApiConnectorAdminService
     private final ObjectMapper objectMapper;
     private final ApiConnectorCredentialAgeService credentialAgeService;
     private final Clock clock;
+    private final ApiRoutingPolicyRepository routingPolicyRepository;
 
     @Override
     @Transactional(readOnly = true)
@@ -324,6 +326,8 @@ public class DefaultApiConnectorAdminService implements ApiConnectorAdminService
     public void delete(UUID id, UUID organizationId) {
         var entity = require(id, organizationId);
         connectorRepository.delete(entity);
+        // No FK ties a routing policy to its connector, so the scoped ones are removed here.
+        routingPolicyRepository.deleteByConnectorId(id);
         oauth2TokenService.evict(id);
         sslContextProvider.evict(id);
     }

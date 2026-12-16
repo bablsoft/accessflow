@@ -9207,6 +9207,82 @@ collection link is a natural `source_url`.
 | `DELETE` | `/api-connectors/{connectorId}/classification-tags/{tagId}` | **Admin.** Remove a classification tag (`204`; keeps the derived masking policy). |
 | `GET` | `/api-connectors/{connectorId}/classification-tags/derivation-preview` | **Admin.** Preview the aggregated review posture + masking suggestions implied by the connector's tags (suggested, never auto-applied). |
 
+### API routing policies (#1330)
+
+Base path `/api/v1/admin/api-routing-policies`, **`API_CONNECTOR_MANAGE`**, org-scoped. Ordered rules
+evaluated after AI analysis: the **first enabled policy by ascending `priority` whose conditions all
+match** decides how the call is routed (equal priorities are ordered by `created_at`, then `id`). A
+policy with a `connector_id` applies to that connector only; one without applies to every connector
+in the organization.
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/admin/api-routing-policies` | List the org's policies in evaluation order (not paginated). With `?connector_id=` it returns that connector's policies **plus** the org-wide ones — the set routing actually evaluates for the connector. `404 API_CONNECTOR_NOT_FOUND` for an unknown or foreign connector. |
+| `GET` | `/admin/api-routing-policies/{id}` | Get one policy. `404 API_ROUTING_POLICY_NOT_FOUND`. |
+| `POST` | `/admin/api-routing-policies` | Create (`201`, `Location` header). `422 ILLEGAL_API_ROUTING_POLICY` (an approval count that contradicts the action), `404 API_CONNECTOR_NOT_FOUND`. |
+| `PUT` | `/admin/api-routing-policies/{id}` | **Replace** the policy: every field is taken from the body, so a null `connector_id` makes it org-wide and an omitted `conditions` clears them. Requires the `version` last read; a stale one is `409 API_ROUTING_POLICY_CONCURRENT_UPDATE`. Same `422 ILLEGAL_API_ROUTING_POLICY` and `404 API_CONNECTOR_NOT_FOUND` cases as create, plus `404 API_ROUTING_POLICY_NOT_FOUND`. |
+| `DELETE` | `/admin/api-routing-policies/{id}` | Delete (`204`). `404 API_ROUTING_POLICY_NOT_FOUND`; `409 API_ROUTING_POLICY_CONCURRENT_UPDATE` when it loses a race with a concurrent save. |
+
+Body:
+
+```json
+{
+  "connector_id": "9d1f…",
+  "name": "Stop calls once the budget is spent",
+  "action": "AUTO_REJECT",
+  "required_approvals": null,
+  "priority": 10,
+  "enabled": true,
+  "conditions": {
+    "write": true,
+    "verbs": ["POST", "DELETE"],
+    "operations": ["createInvoice"],
+    "min_risk_level": "HIGH",
+    "budget_exhausted": true,
+    "min_budget_used_percent": 80
+  },
+  "version": 3
+}
+```
+
+| Field | Rule |
+|---|---|
+| `name` | Required, 1–255. |
+| `connector_id` | Optional. Must be a connector of the caller's organization, else `404 API_CONNECTOR_NOT_FOUND` (never `403`). |
+| `action` | Required: `AUTO_APPROVE` / `AUTO_REJECT` / `REQUIRE_APPROVALS` / `ESCALATE`. |
+| `required_approvals` | ≥ 1 (a `0` is a `400`). Required for `REQUIRE_APPROVALS` (the approver count, replacing the plan's) and `ESCALATE` (added to the plan's minimum) — missing is `422 ILLEGAL_API_ROUTING_POLICY`. Ignored and stored as null for `AUTO_APPROVE` / `AUTO_REJECT`. |
+| `priority` | ≥ 0, default `100` on create, required on update. Not unique. |
+| `enabled` | Default `true` on create, required on update. |
+| `version` | `PUT` only, required. |
+
+`conditions` is a flat object; **every present key is AND-ed, an absent key is unconstrained**, and
+`{}` (or no `conditions`) matches every call:
+
+| Key | Meaning |
+|---|---|
+| `write` | `true` matches mutating calls, `false` read-only ones. |
+| `verbs` | Any-of, compared case-insensitively against the verb the call carries: an HTTP verb for REST, `query` / `mutation` for GraphQL, the method or operation name for gRPC and SOAP. ≤ 50 entries, each ≤ 255 characters (`400` past either). HTTP verbs are stored upper-case, any other verb as sent. The value is not checked against a list, so a verb no call carries is accepted and never matches — the decision trace shows that. |
+| `operations` | Any-of schema operation ids, case-insensitive. ≤ 100 entries, each ≤ 255 characters. Not checked against the connector's catalog — an org-wide policy has none. |
+| `min_risk_level` | Inclusive floor (`LOW`/`MEDIUM`/`HIGH`/`CRITICAL`). Never matches a call with no AI risk level. |
+| `budget_exhausted` | `true` matches a connector at or past 100 % of its monthly budget; `false` one under it, or with no budget or price. |
+| `min_budget_used_percent` | ≥ 1. Matches only a budgeted, priced connector at or past that percentage. |
+
+The keys are typed, and an unrecognized field anywhere in the body — a misspelled condition key, a
+misspelled `connector_id` — is `400` rather than ignored, because an ignored key would leave a
+policy that silently matches every call, or every connector. A body that cannot be bound at all (an
+unknown `action` or `min_risk_level`, a non-UUID `connector_id`) is `400 VALIDATION_ERROR`.
+Responses echo the body plus `id`, `created_at`, `updated_at`, `version` and
+`unknown_condition_keys`: the stored condition keys of a row written outside this API that the typed
+fields cannot carry — a key routing does not know, or a known key with a value of the wrong type.
+It is `["conditions"]` when the stored value is not a JSON object at all (`[]`, `null`, a string).
+**Such a policy matches every call**: routing finds no condition in it, exactly as it finds none in
+an unknown key, so treat a flagged `AUTO_APPROVE` or `AUTO_REJECT` row as live, not inert. The keys
+are reported, not preserved — saving the policy rewrites `conditions` from the typed fields.
+
+Every write is audited (`API_ROUTING_POLICY_CREATED` / `_UPDATED` / `_DELETED`, resource
+`api_routing_policy`). Use [`POST /admin/api-call-simulations`](#decision-traces-for-api-calls-and-deployments-af-967) to
+check what a policy does before relying on it.
+
 ### Connector variables (AF-613)
 
 Named per-connector expressions evaluated at execution time and substituted into headers, path, query

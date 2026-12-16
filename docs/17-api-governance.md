@@ -268,6 +268,8 @@ campaigns](05-backend.md#access-recertification-campaigns-af-384) and §9 *Grant
    entry (`AUTO_APPROVE`/`AUTO_REJECT`/`REQUIRE_APPROVALS`/`ESCALATE`), else the connector's
    require-review flags + review plan. Policies can also match the connector's month-to-date budget
    (`budgetExhausted`, `minBudgetUsedPercent` — [§10](#10-rate-limits-quotas--call-budgets-epic-970)).
+   Admins manage the policies on the connector's **Routing policies** settings tab or through
+   `/api/v1/admin/api-routing-policies` (#1330, below).
    `ApiReviewService` records per-stage decisions;
    **the submitter can never self-approve**; decisions are idempotent.
    The request detail names each decision's reviewer (name, email, the role held when deciding —
@@ -318,6 +320,62 @@ previous run of the same call. Both are described in [§8](#8-replay--response-d
 **Text-to-API** (`POST /api/v1/api-requests/generate`) turns plain English into a concrete call
 draft via `ApiCallAnalyzer.generateApiCall`, enabled only for connectors with a parsed schema and
 `text_to_api_enabled`. A debounced risk preview is at `POST /api/v1/api-requests/analyze`.
+
+### Routing policies (#1330)
+
+A routing policy is one ordered rule: *when these conditions all hold, do this*. Step 4 evaluates
+the organization's enabled policies that apply to the connector — its own plus the organization-wide
+ones (`connector_id` null) — by ascending `priority`, then `created_at`, then `id`, and the first
+match decides. Priorities are not unique; the tie-break exists so that two policies sharing a
+priority are not ordered by whatever the database returns.
+
+| Action | Effect |
+|---|---|
+| `AUTO_APPROVE` | The call is approved without review. |
+| `AUTO_REJECT` | The call is rejected. |
+| `REQUIRE_APPROVALS` | The call goes to review needing `required_approvals` approvals, replacing the plan's count. |
+| `ESCALATE` | The call goes to review needing the plan's minimum **plus** `required_approvals`. |
+
+Six conditions exist, AND-ed, each optional: call type (read or write), verbs, schema operation
+ids, a minimum AI risk level, whether the monthly budget is used up, and a minimum budget-used
+percentage. A policy with none matches every call. Routing is skipped entirely when AI analysis
+failed — the call goes to review — so a policy can never auto-approve a call nobody could score.
+
+**Managing them.** The connector's **Routing policies** settings tab (`?tab=routing`) lists the
+policies that apply to that connector, the organization-wide ones tagged *Global*, and edits them in
+a modal; the *Scope* switch decides between this connector and every connector. The same operations
+are `GET`/`POST`/`PUT`/`DELETE /api/v1/admin/api-routing-policies`
+([docs/04](04-api-spec.md#api-routing-policies-1330)), under `API_CONNECTOR_MANAGE` — the permission
+that already gates the settings page and the decision trace. An `AUTO_APPROVE` policy removes human
+review of outbound calls, so treat that permission accordingly ([docs/07](07-security.md)).
+
+**Why writes are validated.** `ApiRoutingPolicyEngine` reads the stored `conditions` JSON leniently:
+a key it does not know is ignored, and a stored value that is not a JSON object at all (`[]`, `null`)
+has no keys to read — either way the policy matches every call. That is not acceptable for a rule that can approve or reject on its own, so the
+API is strict where the engine is not:
+
+- conditions are typed fields, and an unrecognized field anywhere in the body is `400` rather than
+  ignored. The application's JSON mapper drops unknown properties by default; the request records
+  collect them and fail validation;
+- an approval count is required exactly for `REQUIRE_APPROVALS` and `ESCALATE`
+  (`422 ILLEGAL_API_ROUTING_POLICY`);
+- `verbs` is the one condition that is *not* checked against a list. The verb a call carries depends
+  on the protocol — an HTTP verb for REST, `query` / `mutation` for GraphQL, a method or operation
+  name for gRPC and SOAP — so any verb is accepted (HTTP ones are stored upper-case; matching is
+  case-insensitive). A mistyped verb therefore saves, and the policy never matches: the safe
+  direction, unlike a mistyped key, and visible on the *Simulate* tab;
+- a connector-scoped policy must name a connector of the caller's organization; anything else is
+  `404`, never `403`;
+- `PUT` carries the `version` last read, and a stale one is `409` instead of a silent overwrite.
+
+A row written before this API existed, or directly in the database, is still listed. The keys the
+typed fields cannot carry come back as `unknown_condition_keys`, the tab flags the policy and warns
+in the modal, and saving rewrites `conditions` from the typed fields. Until it is saved the row
+routes as the engine reads it, which for an unknown key means *as if that condition were absent*. Deleting a connector deletes its
+scoped policies.
+
+Check a policy before relying on it: the **Simulate** tab ([§7](#7-decision-trace-af-967)) walks a
+hypothetical call through every policy in order and marks the one that decides.
 
 ## 5. Masking & classification (AF-518)
 
@@ -1087,10 +1145,11 @@ An admin who wants a hard stop writes an `AUTO_REJECT` policy on `budgetExhauste
 - it rejects **new submissions** only. The percentage is read when a request is routed, so requests
   approved earlier (scheduled, or waiting out a throttle), break-glass calls and request-group API
   members still run and still accrue — it is not a spend cap;
-- `api_routing_policies` has no REST API, UI or Terraform resource yet, so the policy is seeded
-  directly in the database;
-- the decision trace ([§7](#7-decision-trace-af-967)) evaluates the same fact, so a seeded policy can
-  be checked against a hypothetical call before anyone submits one.
+- the policy is created on the connector's **Routing policies** tab (*Monthly budget: Used up*,
+  action *Auto-reject*) or with `POST /admin/api-routing-policies` (#1330). There is no Terraform
+  resource for it yet;
+- the decision trace ([§7](#7-decision-trace-af-967)) evaluates the same fact, so the policy can be
+  checked against a hypothetical call before anyone submits one.
 
 ### In the UI (#974)
 
@@ -1110,8 +1169,8 @@ A `THROTTLED` request status; blocking on budget; failing closed on Redis loss; 
 or per-operation pricing (one flat price per connector); org-wide or per-user budgets across
 connectors, and budgets on database datasources; honouring an upstream's own `Retry-After` (the
 limiter enforces AccessFlow's configured rate — an upstream `429` is still just a failed call);
-per-page or per-byte accrual (the `units` argument keeps the door open); and a REST API or UI for
-routing policies.
+and per-page or per-byte accrual (the `units` argument keeps the door open). The REST API and UI
+for routing policies, also left out of the epic, shipped afterwards in #1330.
 
 ---
 
@@ -1123,6 +1182,9 @@ Every connector/schema/permission/request action writes a tamper-evident `audit_
 `_DELETED`/`API_CONNECTOR_VARIABLES_REORDERED` (AF-613; metadata carries the variable name, kind and
 flags — never the expression or the secret),
 `API_CONNECTOR_MASKING_POLICY_CREATED`/`_UPDATED`/`_DELETED`,
+`API_ROUTING_POLICY_CREATED`/`_UPDATED`/`_DELETED` (#1330; resource `api_routing_policy`, not
+`API_CONNECTOR`, because an organization-wide policy belongs to no connector; metadata `name`,
+`action`, `priority`, `enabled` and, when set, `connector_id` and `required_approvals`),
 `API_CONNECTOR_CLASSIFICATION_TAG_ADDED`/`_REMOVED`, `API_SCHEMA_REVISION_ACCEPTED` (#893; metadata
 `schema_id`, `revision_id`, `content_hash`, `operation_count`, `total_operation_count`),
 `API_SCHEMA_DRIFT_DISMISSED` (#893; `finding_id`, written only when the finding was still `OPEN`),

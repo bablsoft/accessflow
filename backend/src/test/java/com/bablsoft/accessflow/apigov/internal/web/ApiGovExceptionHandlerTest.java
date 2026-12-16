@@ -7,6 +7,9 @@ import com.bablsoft.accessflow.apigov.api.ApiConnectorNotFoundException;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorQuotaExceededException;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorPermissionNotFoundException;
 import com.bablsoft.accessflow.apigov.api.ApiReviewerNotEligibleException;
+import com.bablsoft.accessflow.apigov.api.ApiRoutingPolicyConcurrentUpdateException;
+import com.bablsoft.accessflow.apigov.api.ApiRoutingPolicyNotFoundException;
+import com.bablsoft.accessflow.apigov.api.IllegalApiRoutingPolicyException;
 import com.bablsoft.accessflow.apigov.api.ApiSchemaFetchException;
 import com.bablsoft.accessflow.apigov.api.ApiSchemaDriftFindingNotFoundException;
 import com.bablsoft.accessflow.apigov.api.ApiSchemaNotFoundException;
@@ -44,6 +47,31 @@ class ApiGovExceptionHandlerTest {
         var pd = handler.handleConnectorNotFound(new ApiConnectorNotFoundException(UUID.randomUUID()));
         assertThat(pd.getStatus()).isEqualTo(HttpStatus.NOT_FOUND.value());
         assertThat(pd.getProperties()).containsEntry("error", "API_CONNECTOR_NOT_FOUND");
+    }
+
+    @Test
+    void routingPolicyNotFoundIs404() {
+        var pd = handler.handleRoutingPolicyNotFound(new ApiRoutingPolicyNotFoundException(UUID.randomUUID()));
+        assertThat(pd.getStatus()).isEqualTo(HttpStatus.NOT_FOUND.value());
+        assertThat(pd.getDetail()).isEqualTo("error.api_routing_policy_not_found");
+        assertThat(pd.getProperties()).containsEntry("error", "API_ROUTING_POLICY_NOT_FOUND");
+    }
+
+    @Test
+    void illegalRoutingPolicyIs422WithTheResolvedMessage() {
+        var pd = handler.handleIllegalRoutingPolicy(new IllegalApiRoutingPolicyException("Unknown HTTP verb: FETCH"));
+        assertThat(pd.getStatus()).isEqualTo(HttpStatus.UNPROCESSABLE_CONTENT.value());
+        assertThat(pd.getDetail()).isEqualTo("Unknown HTTP verb: FETCH");
+        assertThat(pd.getProperties()).containsEntry("error", "ILLEGAL_API_ROUTING_POLICY");
+    }
+
+    @Test
+    void routingPolicyConcurrentUpdateIs409() {
+        var pd = handler.handleRoutingPolicyConcurrentUpdate(
+                new ApiRoutingPolicyConcurrentUpdateException(UUID.randomUUID()));
+        assertThat(pd.getStatus()).isEqualTo(HttpStatus.CONFLICT.value());
+        assertThat(pd.getDetail()).isEqualTo("error.api_routing_policy_concurrent_update");
+        assertThat(pd.getProperties()).containsEntry("error", "API_ROUTING_POLICY_CONCURRENT_UPDATE");
     }
 
     @Test
