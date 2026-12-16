@@ -14,7 +14,7 @@ const DEFAULT_API_BASE = 'http://localhost:8080';
 
 // SupportedLanguage backend enum values; afterAll restores these so adjacent
 // specs aren't trapped in an EN+ES allow-list.
-const ALL_SUPPORTED_LANGUAGES = ['en', 'es', 'de', 'fr', 'zh-CN', 'ru', 'hy'];
+const ALL_SUPPORTED_LANGUAGES = ['en', 'es', 'de', 'fr', 'zh-CN', 'ru', 'hy', 'ko'];
 
 function apiBase(): string {
   return process.env.E2E_API_BASE ?? DEFAULT_API_BASE;
@@ -117,7 +117,7 @@ test.describe.serial('/admin/languages + per-user preference', () => {
     );
 
     // Uncheck every non-English language to leave only EN. Then check ES.
-    for (const code of ['de', 'fr', 'zh-CN', 'ru', 'hy']) {
+    for (const code of ['de', 'fr', 'zh-CN', 'ru', 'hy', 'ko']) {
       const box = page.getByRole('checkbox', { name: new RegExp(`\\(${escapeRegex(code)}\\)`) });
       if (await box.isChecked()) {
         await box.uncheck();
@@ -209,7 +209,7 @@ test.describe.serial('/admin/languages + per-user preference', () => {
 
     // Uncheck every language. The display label is the native name + " (code)";
     // the language code is stable across locales.
-    for (const code of ['en', 'es', 'de', 'fr', 'zh-CN', 'ru', 'hy']) {
+    for (const code of ['en', 'es', 'de', 'fr', 'zh-CN', 'ru', 'hy', 'ko']) {
       const box = page.getByRole('checkbox', { name: new RegExp(`\\(${escapeRegex(code)}\\)`) });
       if (await box.isChecked()) {
         await box.uncheck();

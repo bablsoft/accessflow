@@ -270,7 +270,7 @@ broadly** (the documented carve-out is a scheduled job's per-row `RuntimeExcepti
 **Never hardcode a user-facing string in Java.** Exception details and validation messages live
 in `i18n/messages.properties`; Bean Validation uses `message = "{key}"`; handlers resolve through
 `MessageSource` with `LocaleContextHolder.getLocale()` (`SecurityExceptionHandler` must use
-`request.getLocale()`). A new key must be added to **all six** locale files —
+`request.getLocale()`). A new key must be added to **all seven** locale files —
 `MessagesParityTest` enforces it. SLF4J log messages stay English.
 
 → `.claude/patterns/backend-i18n.md`
@@ -652,7 +652,7 @@ carries the same contract for the pre-flight cost estimate — `null`/empty subs
 - Sensitive channel config fields (`smtp_password`, `webhook_secret`) must be AES-256 encrypted before persistence; never returned in API responses.
 
 Adding a `NotificationEventType` or `NotificationChannelType` value touches seven switches, a
-Thymeleaf template, fourteen message files and the frontend union — and two of the switches have a
+Thymeleaf template, sixteen message files and the frontend union — and two of the switches have a
 `default`, so the compiler will not find them all → `.claude/patterns/notification-fanout.md`
 
 ---

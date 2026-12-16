@@ -209,7 +209,7 @@ class SchemaChangeNotificationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"en", "de", "es", "fr", "hy", "ru", "zh-CN"})
+    @ValueSource(strings = {"en", "de", "es", "fr", "hy", "ko", "ru", "zh-CN"})
     void everyTemplateRendersInEveryShippedLocale(String locale) {
         var engine = buildEngine();
         for (var template : TEMPLATES) {
@@ -220,7 +220,7 @@ class SchemaChangeNotificationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"en", "de", "es", "fr", "hy", "ru", "zh-CN"})
+    @ValueSource(strings = {"en", "de", "es", "fr", "hy", "ko", "ru", "zh-CN"})
     void subjectsFillEveryPlaceholderInEveryShippedLocale(String locale) {
         var messages = messageSource();
         var loc = Locale.forLanguageTag(locale);

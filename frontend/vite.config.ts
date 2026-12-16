@@ -39,9 +39,10 @@ export default defineConfig({
           { src: '/pwa-icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any maskable' },
         ],
       },
-      // The single-bundle SPA chunk (AntD + CodeMirror) exceeds Workbox's 2 MiB default; raise the
-      // precache ceiling so the offline app shell includes it.
-      injectManifest: { maximumFileSizeToCacheInBytes: 6 * 1024 * 1024 },
+      // The single-bundle SPA chunk exceeds Workbox's 2 MiB default, mostly because every locale
+      // JSON is statically imported into it (i18n.ts); raise the precache ceiling so the offline
+      // app shell includes it. Lazy-loading the inactive locales would let this come back down.
+      injectManifest: { maximumFileSizeToCacheInBytes: 8 * 1024 * 1024 },
       devOptions: { enabled: false },
     }),
   ],

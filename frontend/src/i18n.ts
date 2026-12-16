@@ -7,8 +7,9 @@ import fr from './locales/fr.json';
 import zhCN from './locales/zh-CN.json';
 import ru from './locales/ru.json';
 import hy from './locales/hy.json';
+import ko from './locales/ko.json';
 
-export const SUPPORTED_LANGUAGES = ['en', 'es', 'de', 'fr', 'zh-CN', 'ru', 'hy'] as const;
+export const SUPPORTED_LANGUAGES = ['en', 'es', 'de', 'fr', 'zh-CN', 'ru', 'hy', 'ko'] as const;
 export type Language = (typeof SUPPORTED_LANGUAGES)[number];
 
 export const LANGUAGE_DISPLAY_NAMES: Record<Language, string> = {
@@ -19,6 +20,7 @@ export const LANGUAGE_DISPLAY_NAMES: Record<Language, string> = {
   'zh-CN': '简体中文',
   ru: 'Русский',
   hy: 'Հայերեն',
+  ko: '한국어',
 };
 
 export function isSupportedLanguage(code: string | null | undefined): code is Language {
@@ -47,6 +49,7 @@ i18n.use(initReactI18next).init({
     'zh-CN': { translation: zhCN },
     ru: { translation: ru },
     hy: { translation: hy },
+    ko: { translation: ko },
   },
   lng: persistedLanguage,
   fallbackLng: 'en',
