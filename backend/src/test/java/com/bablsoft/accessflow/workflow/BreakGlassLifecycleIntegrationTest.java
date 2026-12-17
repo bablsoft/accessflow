@@ -26,6 +26,9 @@ import com.bablsoft.accessflow.workflow.api.BreakGlassNotPermittedException;
 import com.bablsoft.accessflow.workflow.api.BreakGlassService;
 import com.bablsoft.accessflow.workflow.api.BreakGlassService.BreakGlassInput;
 import com.bablsoft.accessflow.workflow.api.BreakGlassStatus;
+import com.bablsoft.accessflow.workflow.api.QueryLifecycleService;
+import com.bablsoft.accessflow.workflow.api.QueryLifecycleService.ExecuteQueryCommand;
+import com.bablsoft.accessflow.workflow.api.QueryNotExecutableException;
 import com.bablsoft.accessflow.workflow.api.SelfAcknowledgeNotAllowedException;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AfterAll;
@@ -58,6 +61,7 @@ class BreakGlassLifecycleIntegrationTest {
 
     @Autowired BreakGlassService breakGlassService;
     @Autowired BreakGlassAdminService breakGlassAdminService;
+    @Autowired QueryLifecycleService queryLifecycleService;
     @Autowired AuditLogService auditLogService;
     @Autowired DatasourceConnectionPoolManager poolManager;
     @Autowired OrganizationRepository organizationRepository;
@@ -116,6 +120,8 @@ class BreakGlassLifecycleIntegrationTest {
 
     @AfterEach
     void cleanup() {
+        jdbcTemplate.execute("DROP TRIGGER IF EXISTS af1397_refuse_executed ON query_requests");
+        jdbcTemplate.execute("DROP FUNCTION IF EXISTS af1397_refuse_executed()");
         if (datasource != null) {
             poolManager.evict(datasource.getId());
         }
@@ -158,6 +164,94 @@ class BreakGlassLifecycleIntegrationTest {
             assertThat(rows.totalElements()).isEqualTo(1);
             assertThat(rows.content().get(0).metadata()).containsEntry("break_glass", true);
         });
+    }
+
+    /**
+     * #1397: the EXECUTED write fails (both the linked attempt and the unlinked retry) after the
+     * statement ran on the target. The request, its last-resort FAILED outcome and the retro-review
+     * row must all survive.
+     */
+    @Test
+    void aFailedOutcomeWriteIsRecordedFailedAndKeepsTheRequestAndRetroReview() {
+        grantBreakGlass(submitter);
+        installOutcomeRefusal();
+
+        var result = breakGlassService.breakGlassExecute(new BreakGlassInput(
+                datasource.getId(), "SELECT id, name, qty FROM items ORDER BY qty",
+                "af-1397-refuse", submitter.getId(), organization.getId(), false,
+                "10.0.0.1", "agent"));
+
+        assertThat(result.status()).isEqualTo(QueryStatus.FAILED);
+        var query = queryRequestRepository.findById(result.queryRequestId()).orElseThrow();
+        assertThat(query.getStatus()).isEqualTo(QueryStatus.FAILED);
+        assertThat(query.getErrorMessage())
+                .contains("af-1397: EXECUTED write refused");
+
+        var event = breakGlassAdminService.get(organization.getId(), result.eventId());
+        assertThat(event.status()).isEqualTo(BreakGlassStatus.PENDING_REVIEW);
+        assertThat(event.executionStatus()).isEqualTo(QueryStatus.FAILED);
+
+        Awaitility.await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> {
+            var rows = auditLogService.query(organization.getId(),
+                    new AuditLogQuery(null, AuditAction.QUERY_FAILED, null,
+                            result.queryRequestId(), null, null),
+                    PageRequest.of(0, 20));
+            assertThat(rows.totalElements()).isEqualTo(1);
+            assertThat(rows.content().get(0).metadata())
+                    .containsEntry("executed_on_target", true)
+                    .containsEntry("trigger", "break_glass");
+        });
+    }
+
+    /**
+     * #1397: neither the outcome nor the last-resort FAILED can be written, so the committed
+     * request stays APPROVED. It keeps its retro-review row, and no other path may run it again.
+     */
+    @Test
+    void aBreakGlassRequestLeftApprovedCannotBeRunByTheNormalExecutePath() {
+        grantBreakGlass(submitter);
+        installOutcomeRefusal();
+
+        assertThatThrownBy(() -> breakGlassService.breakGlassExecute(new BreakGlassInput(
+                datasource.getId(), "SELECT id FROM items", "af-1397-refuse-all",
+                submitter.getId(), organization.getId(), false, "10.0.0.1", "agent")))
+                .hasStackTraceContaining("af-1397: FAILED write refused");
+
+        var query = queryRequestRepository.findAll().stream()
+                .filter(q -> "af-1397-refuse-all".equals(q.getJustification()))
+                .findFirst().orElseThrow();
+        assertThat(query.getStatus()).isEqualTo(QueryStatus.APPROVED);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM break_glass_events WHERE query_request_id = ?",
+                Integer.class, query.getId())).isEqualTo(1);
+
+        assertThatThrownBy(() -> queryLifecycleService.execute(new ExecuteQueryCommand(
+                query.getId(), submitter.getId(), organization.getId(), false)))
+                .isInstanceOf(QueryNotExecutableException.class);
+        assertThat(queryRequestRepository.findById(query.getId()).orElseThrow().getStatus())
+                .isEqualTo(QueryStatus.APPROVED);
+    }
+
+    /**
+     * Refuses the EXECUTED write for justification {@code af-1397-refuse}, and both the EXECUTED
+     * and the FAILED write for {@code af-1397-refuse-all}.
+     */
+    private void installOutcomeRefusal() {
+        jdbcTemplate.execute("""
+                CREATE FUNCTION af1397_refuse_executed() RETURNS trigger AS $$
+                BEGIN
+                    IF NEW.status = 'EXECUTED'
+                            AND NEW.justification IN ('af-1397-refuse', 'af-1397-refuse-all') THEN
+                        RAISE EXCEPTION 'af-1397: EXECUTED write refused';
+                    END IF;
+                    IF NEW.status = 'FAILED' AND NEW.justification = 'af-1397-refuse-all' THEN
+                        RAISE EXCEPTION 'af-1397: FAILED write refused';
+                    END IF;
+                    RETURN NEW;
+                END $$ LANGUAGE plpgsql""");
+        jdbcTemplate.execute("""
+                CREATE TRIGGER af1397_refuse_executed BEFORE UPDATE ON query_requests
+                FOR EACH ROW EXECUTE FUNCTION af1397_refuse_executed()""");
     }
 
     /** #864: findings are recorded for the retro-review but never gate an emergency. */

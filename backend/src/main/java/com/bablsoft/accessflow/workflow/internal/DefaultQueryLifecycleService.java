@@ -57,6 +57,7 @@ import com.bablsoft.accessflow.core.events.AiReanalysisRequestedEvent;
 import com.bablsoft.accessflow.workflow.events.QueryCancelledEvent;
 import com.bablsoft.accessflow.workflow.events.QueryExecutedEvent;
 import com.bablsoft.accessflow.workflow.internal.config.WorkflowProperties;
+import com.bablsoft.accessflow.workflow.internal.persistence.repo.BreakGlassEventRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
@@ -114,6 +115,7 @@ class DefaultQueryLifecycleService implements QueryLifecycleService {
     private final TableAccessScopeService tableAccessScopeService;
     private final DistributedLockService distributedLockService;
     private final WorkflowProperties workflowProperties;
+    private final BreakGlassEventRepository breakGlassEventRepository;
 
     private String msg(String key) {
         return messageSource.getMessage(key, null, LocaleContextHolder.getLocale());
@@ -353,6 +355,18 @@ class DefaultQueryLifecycleService implements QueryLifecycleService {
                                 current.status());
                         return;
                     }
+                    // #1397: a break-glass request is committed before it runs, so one whose run
+                    // never happened can be left APPROVED. Only executeBreakGlass — with its own
+                    // grant check, audit action and fanout — may run it.
+                    if (successAction != AuditAction.QUERY_BREAK_GLASS_EXECUTED
+                            && breakGlassEventRepository.existsByQueryRequestId(current.id())) {
+                        if (interactive) {
+                            throw new QueryNotExecutableException(current.id(), current.status());
+                        }
+                        log.warn("Skipping execution of {} — a break-glass request runs only as "
+                                + "break-glass", current.id());
+                        return;
+                    }
                     outcome.set(executeClaimed(current, actorUserId, trigger, interactive,
                             successAction));
                 });
@@ -547,6 +561,17 @@ class DefaultQueryLifecycleService implements QueryLifecycleService {
             // act; for a system-driven scheduled run there is no caller to surface to, so record it
             // as a failed execution instead of looping forever.
             if (surfaceClientErrors) {
+                // #1397: a break-glass request is already committed with its retro-review row, so
+                // the attempt is recorded FAILED (the statement never ran) before the 422.
+                if (successAction == AuditAction.QUERY_BREAK_GLASS_EXECUTED) {
+                    try {
+                        recordFailure(query, actorUserId, trigger, startedAt, ex);
+                    } catch (RuntimeException recordEx) {
+                        // The caller still gets the 422; DefaultBreakGlassService retries FAILED.
+                        log.error("Recording break-glass query {} FAILED after a client error "
+                                + "failed", query.id(), recordEx);
+                    }
+                }
                 throw ex;
             }
             return recordFailure(query, actorUserId, trigger, startedAt, ex);
