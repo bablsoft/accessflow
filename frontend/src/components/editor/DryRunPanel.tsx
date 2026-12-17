@@ -45,7 +45,7 @@ export function DryRunPanel({ running, result, stale = false, onRun }: DryRunPan
         {showStale && (
           <span
             className="mono u-inline-flex u-items-center u-gap-1 u-ml-auto u-text-2xs u-rounded-pill u-fg-risk-med"
-            style={{ padding: '2px 6px', background: 'var(--risk-med-bg)', border: '1px solid var(--risk-med)' }}
+            style={{ padding: '2px 6px', background: 'var(--risk-med-bg)', border: '1px solid var(--risk-med-border)' }}
           >
             <WarningOutlined className="u-text-2xs" />
             {t('dry_run_panel.stale_badge')}

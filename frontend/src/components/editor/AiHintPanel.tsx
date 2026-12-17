@@ -47,7 +47,7 @@ export function AiHintPanel({
         {showStale && (
           <span
             className="mono u-inline-flex u-items-center u-gap-1 u-ml-auto u-text-2xs u-rounded-pill u-fg-risk-med"
-            style={{ padding: '2px 6px', background: 'var(--risk-med-bg)', border: '1px solid var(--risk-med)' }}
+            style={{ padding: '2px 6px', background: 'var(--risk-med-bg)', border: '1px solid var(--risk-med-border)' }}
           >
             <WarningOutlined className="u-text-2xs" />
             {t('ai_panel.stale_badge')}
@@ -80,7 +80,7 @@ export function AiHintPanel({
             {showStale && (
               <div
                 role="status"
-                className="u-flex u-items-start u-p-3 u-mb-4 u-text-xs u-leading-normal u-rounded-md u-gap-2" style={{ background: 'var(--risk-med-bg)', border: '1px solid var(--risk-med)' }}
+                className="u-flex u-items-start u-p-3 u-mb-4 u-text-xs u-leading-normal u-rounded-md u-gap-2" style={{ background: 'var(--risk-med-bg)', border: '1px solid var(--risk-med-border)', color: 'var(--risk-med-text)' }}
               >
                 <WarningOutlined className="u-fg-risk-med u-shrink-0 u-mt-1" />
                 <div className="u-flex u-col u-gap-2 u-min-w-0">
@@ -136,9 +136,9 @@ export function AiHintPanel({
               </>
             ) : (
               <div
-                className="u-flex u-items-center u-gap-2 u-p-3 u-fg-success u-text-xs u-rounded" style={{ background: 'var(--risk-low-bg)' }}
+                className="u-flex u-items-center u-gap-2 u-p-3 u-text-xs u-rounded" style={{ background: 'var(--risk-low-bg)', border: '1px solid var(--risk-low-border)', color: 'var(--risk-low-text)' }}
               >
-                <CheckOutlined /> {t('ai_panel.no_issues')}
+                <CheckOutlined className="u-fg-success" /> {t('ai_panel.no_issues')}
               </div>
             )}
 

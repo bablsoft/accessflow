@@ -81,6 +81,20 @@ describe.each(themes)('%s tokens', (_name, palette, vars) => {
       expect(ratio, name).toBeGreaterThanOrEqual(4.5);
     }
   });
+
+  it('keep status and risk body text comfortably readable on its own tint', () => {
+    for (const name of ['risk-low', 'risk-med', 'risk-high', 'risk-crit', 'status-info', 'status-warn', 'status-neutral']) {
+      const ratio = contrast(vars[`--${name}-text`] as string, vars[`--${name}-bg`] as string);
+      expect(ratio, `${name}-text`).toBeGreaterThanOrEqual(7);
+    }
+  });
+
+  it('keep every status tint pale against the page so it reads as a tint, not a block', () => {
+    for (const name of ['risk-low', 'risk-med', 'risk-high', 'risk-crit', 'status-info', 'status-warn']) {
+      const ratio = contrast(vars[`--${name}-bg`] as string, vars['--bg-elev'] as string);
+      expect(ratio, `${name}-bg`).toBeLessThan(1.25);
+    }
+  });
 });
 
 describe('motion tokens', () => {
