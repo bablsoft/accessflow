@@ -53,7 +53,11 @@ test.describe.serial('/admin/network-zones — settings and classification (#142
     await row.getByLabel('Client CIDR blocks').fill('10.20.0.0/16');
     await row.getByLabel('Client CIDR blocks').press('Enter');
     await row.getByLabel('Reachable environments').click();
-    await page.getByRole('option', { name: 'Development' }).click();
+    await page
+      .locator('.ant-select-dropdown:not(.ant-select-dropdown-hidden) .ant-select-item-option')
+      .filter({ hasText: /^Development$/ })
+      .first()
+      .click();
     await page.keyboard.press('Escape');
 
     const saved = page.waitForResponse(
