@@ -3,6 +3,7 @@ package com.bablsoft.accessflow.requestgroups.internal;
 import com.bablsoft.accessflow.apigov.api.ApiBodyType;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorView;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorPermissionLookupService;
+import com.bablsoft.accessflow.apigov.api.ApiRequestPathPolicy;
 import com.bablsoft.accessflow.audit.api.AuditAction;
 import com.bablsoft.accessflow.audit.api.AuditEntry;
 import com.bablsoft.accessflow.audit.api.AuditLogService;
@@ -90,6 +91,7 @@ public class DefaultRequestGroupService implements RequestGroupService {
     private final AiAnalysisLookupService aiAnalysisLookupService;
     private final DatasourceUserPermissionLookupService datasourcePermissionLookupService;
     private final ApiConnectorPermissionLookupService apiConnectorPermissionLookupService;
+    private final ApiRequestPathPolicy apiRequestPathPolicy;
     private final com.bablsoft.accessflow.apigov.api.ApiConnectorAdminService apiConnectorAdminService;
     private final UserQueryService userQueryService;
     private final SqlReviewService sqlReviewService;
@@ -278,6 +280,12 @@ public class DefaultRequestGroupService implements RequestGroupService {
         for (RequestGroupItemInput input : inputs) {
             var item = buildItem(group, input, order++);
             validatePermission(item, submitterId, admin, breakGlass);
+            if (item.getTargetKind() == RequestGroupTargetKind.API_CALL) {
+                // #1523: the connector's credentials go wherever the path points; refused at draft
+                // time, and the executor re-checks the final URL when the group runs.
+                apiRequestPathPolicy.requireAllowed(item.getApiConnectorId(), group.getOrganizationId(),
+                        item.getRequestPath());
+            }
             itemRepository.save(item);
         }
     }

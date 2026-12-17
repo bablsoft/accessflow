@@ -5582,7 +5582,17 @@ one `WARN` per build, never per call.
 
 The context rides on `ApiCallRequest.sslContext` into `ApiCallExecutor` (applied to the per-call
 `HttpClient`; the client is never cached) and into `ApiConnectorProber.probe` for the admin test and
-the scheduled health probe. An `MTLS` connector without usable material **fails closed**:
+the scheduled health probe. **The certificate stays on the base URL's origin** (#1404, #1523): neither
+the executor nor the prober follows a redirect, and an absolute `request_path` must keep the base
+URL's scheme, host and port. `client/ApiRequestOrigin` holds that rule once. An off-origin path is
+refused at submission (`422 API_REQUEST_PATH_NOT_ALLOWED` from `ApiRequestService.submit` — replay and
+break-glass included — and, through `api.ApiRequestPathPolicy`, from a request-group draft's API
+member) and again by `ApiCallExecutor` on the final URI after variable substitution, so a row stored
+before the check, or a path that a connector variable or a per-request override turns absolute, ends
+`FAILED` and nothing is sent to the other host. (On an OAuth2 connector the bearer token is fetched
+from the token endpoint before that re-check; it never reaches the other host.) The same guarantee
+covers the auth headers, the OAuth2 token and a `tls_verify = false` handshake, which all travel with
+the call. An `MTLS` connector without usable material **fails closed**:
 `ApiExecutionService` throws `ApiExecutionException` (the request ends `FAILED`), and the test and
 health probe report failure. `ApiConnectorAuthApplier` adds no header for `MTLS`. Out of scope: the
 OAuth2 token endpoint (`apigovOAuth2RestClient`) and the gRPC TCP probe stay certificate-less.

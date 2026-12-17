@@ -261,6 +261,16 @@ campaigns](05-backend.md#access-recertification-campaigns-af-384) and §9 *Grant
 2. **Schema validation.** When the connector has a schema and an `operation_id` is supplied, it must
    exist in the catalog (else `422 API_REQUEST_VALIDATION_ERROR`). Free-form calls (no `operation_id`)
    are accepted and always routed to review.
+   **Origin check.** Separately from the schema, and for free-form calls too, the path stays on the
+   connector (#1523): `request_path` is relative to `base_url`, and an absolute one (starting
+   `http://` or `https://`) must keep the base URL's scheme, host and port, else
+   `422 API_REQUEST_PATH_NOT_ALLOWED` — the auth headers, an OAuth2 token, the mTLS client
+   certificate and a `tls_verify = false` handshake all go wherever the call goes. An absolute path
+   whose authority does not parse, or carries a `{{…}}` placeholder that would pick the host at
+   execution, is refused too. The rule is the **origin**, not a path prefix: on a base URL of
+   `https://gateway.example/tenant-a`, a path to `/tenant-b/…` on the same host is allowed, and the
+   reviewer sees it. The rule lives once in `client/ApiRequestOrigin`; request-group drafts reach it
+   through `api.ApiRequestPathPolicy`.
 3. **AI risk.** `ApiRequestSubmittedEvent` → `ApiAnalysisListener` → `ai.api.ApiCallAnalyzer`
    (rate-limited, async), persisting into `ai_analyses` (keyed `api_request_id`) and publishing
    completed/failed/skipped. Failure escalates to human review — never blocks.
@@ -288,7 +298,10 @@ campaigns](05-backend.md#access-recertification-campaigns-af-384) and §9 *Grant
    `POST /{id}/execute`, or the scheduled-run job at `scheduled_for`). A connector rate-limit
    pre-check runs first ([§10](#10-rate-limits-quotas--call-budgets-epic-970)): a call over the
    connector's per-minute or per-day limit is not sent — the request stays `APPROVED`, gains
-   `throttled_until` and is retried automatically. A call that passes injects connector auth +
+   `throttled_until` and is retried automatically. `ApiCallExecutor` then re-checks the origin on the
+   final URL, after variable substitution: a stored row from before #1523, or a path that a
+   connector variable or a per-request override turns absolute (`{{v}}/x`), is never sent and ends
+   `FAILED`. A call that passes injects connector auth +
    default headers, caps the response at min(`max_response_bytes`, system `max-response-bytes` ceiling)
    with a UTF-8-safe cut, masks the caller's `restricted_response_fields` recursively by dot-path via
    `ColumnMasker`, stores the full masked response snapshot for download, and records EXECUTED /
@@ -598,6 +611,8 @@ never calls the upstream API.
    runs AI → routing → review like any other. The caller is the submitter (the self-approval ban
    applies), `scheduled_for` is null, `submission_reason` is `USER_SUBMITTED` even for a break-glass
    source, and the justification is a server-set, localized "Replay of API request {id}".
+   Because the path goes through `submit` as well, a source stored before #1523 with an absolute
+   path off the connector's origin cannot be replayed (`422 API_REQUEST_PATH_NOT_ALLOWED`).
 
 What is **never** copied: connector credentials and resolved dynamic variables. The command has no
 field for them; they are decrypted and resolved at execution time of the new request, against the
@@ -939,7 +954,8 @@ The refresh job re-reads URLs an admin already stored, and the health job connec
 admin already stored — on a timer. Both widen **cadence**, not **reach**. The fetcher, the prober
 and the governed call itself all refuse a target that is, or resolves to, a loopback, unspecified or
 link-local address or a cloud metadata endpoint (#1332); private ranges stay allowed, and none of
-the three follows a redirect. See
+the three follows a redirect. The governed call also never leaves the connector's base URL origin through an
+absolute `request_path` (#1523, [§4](#4-governed-call-pipeline)). See
 [docs/07-security.md](07-security.md#outbound-address-policy-1332) → *Outbound address policy*.
 
 ### Not in this epic

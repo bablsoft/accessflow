@@ -15,6 +15,7 @@ import com.bablsoft.accessflow.apigov.api.ApiRoutingPolicyConcurrentUpdateExcept
 import com.bablsoft.accessflow.apigov.api.ApiRoutingPolicyNotFoundException;
 import com.bablsoft.accessflow.apigov.api.IllegalApiRoutingPolicyException;
 import com.bablsoft.accessflow.apigov.api.ApiRequestPermissionException;
+import com.bablsoft.accessflow.apigov.api.ApiRequestPathNotAllowedException;
 import com.bablsoft.accessflow.apigov.api.ApiRequestValidationException;
 import com.bablsoft.accessflow.apigov.api.ApiReplayOperationUnavailableException;
 import com.bablsoft.accessflow.apigov.api.ApiResponseDiffIncompatibleException;
@@ -189,6 +190,12 @@ class ApiGovExceptionHandler {
                 "API_REQUEST_VALIDATION_ERROR");
         pd.setProperty("reason", ex.getMessage());
         return pd;
+    }
+
+    @ExceptionHandler(ApiRequestPathNotAllowedException.class)
+    ProblemDetail handlePathNotAllowed(ApiRequestPathNotAllowedException ex) {
+        return problem(HttpStatus.UNPROCESSABLE_CONTENT, msg("error.api_request_path_not_allowed"),
+                "API_REQUEST_PATH_NOT_ALLOWED");
     }
 
     @ExceptionHandler(ApiReplayOperationUnavailableException.class)

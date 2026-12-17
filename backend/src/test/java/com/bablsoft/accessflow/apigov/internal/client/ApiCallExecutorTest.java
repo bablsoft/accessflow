@@ -26,7 +26,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class ApiCallExecutorTest {
 
     private final ApiCallExecutor executor = new ApiCallExecutor(
-            new ApiOutboundTargets(PermissiveOutboundTargetGuardConfig.GUARD, new StaticMessageSource()));
+            new ApiOutboundTargets(PermissiveOutboundTargetGuardConfig.GUARD, new StaticMessageSource()),
+            codeEchoingMessages());
 
     private static ApiCallRequest request(ApiProtocol protocol, String baseUrl, String verb, String path,
                                           Map<String, String> headers, Map<String, String> query,
@@ -234,7 +235,8 @@ class ApiCallExecutorTest {
     @Test
     void aRefusedTargetIsNeverCalled() throws Exception {
         var refusing = new ApiCallExecutor(new ApiOutboundTargets(
-                host -> Optional.of(OutboundTargetRejection.RESTRICTED_ADDRESS), codeEchoingMessages()));
+                host -> Optional.of(OutboundTargetRejection.RESTRICTED_ADDRESS), codeEchoingMessages()),
+                codeEchoingMessages());
         var called = new java.util.concurrent.atomic.AtomicBoolean();
         withServer("/data", exchange -> {
             called.set(true);
@@ -248,6 +250,45 @@ class ApiCallExecutorTest {
                     .hasMessage("apigov.outbound.restricted_address");
         });
         assertThat(called).isFalse();
+    }
+
+    @Test
+    void anAbsolutePathOnTheBaseOriginIsSent() throws Exception {
+        withServer("/data", exchange -> respond(exchange, 200, "ok", "text/plain"), (base, captured) -> {
+            var result = executor.execute(request(ApiProtocol.REST, base + "/v1", "GET", base + "/data",
+                    Map.of(), Map.of(), ApiBodyType.NONE, null, null, List.of(), 1024));
+
+            assertThat(result.statusCode()).isEqualTo(200);
+        });
+    }
+
+    @Test
+    void anAbsolutePathOnAnotherHostIsNeverCalled() throws Exception {
+        var called = new java.util.concurrent.atomic.AtomicBoolean();
+        withServer("/data", exchange -> {
+            called.set(true);
+            respond(exchange, 200, "{}", "application/json");
+        }, (base, captured) -> {
+            // Same server, reached through another host name: the base URL's origin is what counts.
+            var otherHost = base.replace("127.0.0.1", "localhost") + "/data";
+            var req = request(ApiProtocol.REST, base, "GET", otherHost, Map.of("Authorization", "Bearer s"),
+                    Map.of(), ApiBodyType.NONE, null, null, List.of(), 1024);
+
+            assertThatThrownBy(() -> executor.execute(req))
+                    .isInstanceOf(ApiExecutionException.class)
+                    .hasMessage("apigov.execution.cross_origin_path");
+        });
+        assertThat(called).isFalse();
+    }
+
+    @Test
+    void anAbsolutePathOnAnotherPortIsRefused() {
+        var req = request(ApiProtocol.REST, "http://127.0.0.1:1", "GET", "http://127.0.0.1:2/data", Map.of(),
+                Map.of(), ApiBodyType.NONE, null, null, List.of(), 1024);
+
+        assertThatThrownBy(() -> executor.execute(req))
+                .isInstanceOf(ApiExecutionException.class)
+                .hasMessage("apigov.execution.cross_origin_path");
     }
 
     private static StaticMessageSource codeEchoingMessages() {
