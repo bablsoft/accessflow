@@ -236,6 +236,9 @@ class DeploymentVerificationWebModelsTest {
                 new VerificationCredentialResponse(VerificationCredentialType.HEADER, "X-Api-Key", true));
         assertThat(json).contains("\"secret_configured\":true").doesNotContain("CIPHERTEXT");
         assertThat(VerificationCredentialResponse.from(null)).isNull();
+        assertThat(VerificationCredentialResponse.from(
+                new VerificationCredential(VerificationCredentialType.BEARER, null, null)).secretConfigured())
+                .isFalse();
     }
 
     @Test
