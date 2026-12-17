@@ -72,12 +72,14 @@ class DefaultBreakGlassServiceTest {
     @Mock QuotaService quotaService;
     @Mock QueryRequestPersistenceService queryRequestPersistenceService;
     @Mock QueryRequestStateService queryRequestStateService;
+    @Mock com.bablsoft.accessflow.core.api.QueryRequestLookupService queryRequestLookupService;
     @Mock QueryLifecycleService queryLifecycleService;
     @Mock BreakGlassEventRepository breakGlassEventRepository;
     @Mock SqlReviewService sqlReviewService;
     @Mock SqlReviewFindingService sqlReviewFindingService;
     @Mock ApplicationEventPublisher eventPublisher;
     @Mock MessageSource messageSource;
+    @Mock com.bablsoft.accessflow.audit.api.AuditLogService auditLogService;
 
     DefaultBreakGlassService service;
 
@@ -88,10 +90,13 @@ class DefaultBreakGlassServiceTest {
 
     @BeforeEach
     void setUp() {
+        var recorder = new BreakGlassRequestRecorder(queryRequestPersistenceService,
+                queryRequestStateService, queryRequestLookupService, breakGlassEventRepository,
+                sqlReviewService,
+                sqlReviewFindingService, eventPublisher);
         service = new DefaultBreakGlassService(queryParser, datasourceAdminService,
-                permissionLookupService, quotaService, queryRequestPersistenceService,
-                queryRequestStateService, queryLifecycleService, breakGlassEventRepository,
-                sqlReviewService, sqlReviewFindingService, eventPublisher, messageSource);
+                permissionLookupService, quotaService, queryLifecycleService,
+                breakGlassEventRepository, recorder, auditLogService, messageSource);
         when(messageSource.getMessage(anyString(), any(), any())).thenReturn("msg");
         when(breakGlassEventRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
     }
@@ -130,6 +135,121 @@ class DefaultBreakGlassServiceTest {
         assertThat(entity.getValue().getJustification()).isEqualTo("prod is down");
         assertThat(entity.getValue().getOnBehalfOfUserId()).isNull();
         verify(eventPublisher).publishEvent(any(BreakGlassExecutedEvent.class));
+    }
+
+    /** #1397: the bookkeeping commits before the statement runs; the fanout follows it. */
+    @Test
+    void breakGlassOpensTheRequestBeforeExecutingAndPublishesAfter() {
+        stubDatasourceForUser(true);
+        stubParse("SELECT 1", QueryType.SELECT, Set.of());
+        stubPermission(true, false, false, true, null, List.of(), List.of());
+        when(queryRequestPersistenceService.submit(any())).thenReturn(queryId);
+        when(queryLifecycleService.executeBreakGlass(queryId, userId))
+                .thenReturn(new ExecutionOutcome(queryId, QueryStatus.FAILED, null, 4));
+
+        var result = service.breakGlassExecute(input("SELECT 1", false));
+
+        assertThat(result.status()).isEqualTo(QueryStatus.FAILED);
+        var order = org.mockito.Mockito.inOrder(breakGlassEventRepository,
+                queryLifecycleService, eventPublisher);
+        order.verify(breakGlassEventRepository).save(any());
+        order.verify(queryLifecycleService).executeBreakGlass(queryId, userId);
+        order.verify(eventPublisher).publishEvent(any(BreakGlassExecutedEvent.class));
+    }
+
+    /** #1397: a run that never recorded its outcome leaves the request terminal and alerts. */
+    @Test
+    void breakGlassRecordsAStillApprovedRequestFailedAndAlertsWhenExecutionThrows() {
+        stubAllowedSelect();
+        when(queryLifecycleService.executeBreakGlass(queryId, userId))
+                .thenThrow(new com.bablsoft.accessflow.workflow.api
+                        .QueryExecutionInProgressException(queryId));
+        var current = snapshot(QueryStatus.APPROVED);
+        when(queryRequestLookupService.findById(queryId)).thenReturn(Optional.of(current));
+
+        assertThatThrownBy(() -> service.breakGlassExecute(input("SELECT 1", false)))
+                .isInstanceOf(com.bablsoft.accessflow.workflow.api
+                        .QueryExecutionInProgressException.class);
+
+        var exec = ArgumentCaptor.forClass(
+                com.bablsoft.accessflow.core.api.RecordExecutionCommand.class);
+        verify(queryRequestStateService).recordExecutionOutcome(exec.capture());
+        assertThat(exec.getValue().outcome()).isEqualTo(QueryStatus.FAILED);
+        assertThat(exec.getValue().queryRequestId()).isEqualTo(queryId);
+        assertThat(exec.getValue().errorMessage()).isEqualTo("msg");
+        verify(messageSource).getMessage(eq("error.break_glass_outcome_unknown"), any(), any());
+        var audit = ArgumentCaptor.forClass(com.bablsoft.accessflow.audit.api.AuditEntry.class);
+        verify(auditLogService).record(audit.capture());
+        assertThat(audit.getValue().action())
+                .isEqualTo(com.bablsoft.accessflow.audit.api.AuditAction.QUERY_FAILED);
+        assertThat(audit.getValue().metadata())
+                .containsEntry("outcome_unknown", true)
+                .containsEntry("trigger", "break_glass")
+                .containsEntry("query_type", "SELECT")
+                .containsEntry("datasource_id", datasourceId.toString());
+        verify(eventPublisher).publishEvent(any(BreakGlassExecutedEvent.class));
+    }
+
+    @Test
+    void breakGlassRethrowsTheOriginalErrorWhenTheFallbackAuditFails() {
+        stubAllowedSelect();
+        when(queryLifecycleService.executeBreakGlass(queryId, userId))
+                .thenThrow(new IllegalStateException("lock provider down"));
+        var current = snapshot(QueryStatus.APPROVED);
+        when(queryRequestLookupService.findById(queryId)).thenReturn(Optional.of(current));
+        org.mockito.Mockito.doThrow(new IllegalStateException("audit down"))
+                .when(auditLogService).record(any());
+
+        assertThatThrownBy(() -> service.breakGlassExecute(input("SELECT 1", false)))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("lock provider down");
+        verify(queryRequestStateService).recordExecutionOutcome(any());
+    }
+
+    @Test
+    void breakGlassLeavesARecordedClientErrorAloneAndRethrowsIt() {
+        stubAllowedSelect();
+        when(queryLifecycleService.executeBreakGlass(queryId, userId))
+                .thenThrow(new InvalidSqlException("unrewritable"));
+        var current = snapshot(QueryStatus.FAILED);
+        when(queryRequestLookupService.findById(queryId)).thenReturn(Optional.of(current));
+
+        assertThatThrownBy(() -> service.breakGlassExecute(input("SELECT 1", false)))
+                .isInstanceOf(InvalidSqlException.class);
+
+        verify(queryRequestStateService, never()).recordExecutionOutcome(any());
+        verify(auditLogService, never()).record(any());
+        verify(breakGlassEventRepository).save(any());
+        verify(eventPublisher).publishEvent(any(BreakGlassExecutedEvent.class));
+    }
+
+    @Test
+    void breakGlassRethrowsTheOriginalErrorWhenRecordingFailedAndAlertingFail() {
+        stubAllowedSelect();
+        when(queryLifecycleService.executeBreakGlass(queryId, userId))
+                .thenThrow(new InvalidSqlException("unrewritable"));
+        when(queryRequestLookupService.findById(queryId))
+                .thenThrow(new IllegalStateException("db down"));
+        org.mockito.Mockito.doThrow(new IllegalStateException("broker down"))
+                .when(eventPublisher).publishEvent(any(BreakGlassExecutedEvent.class));
+
+        assertThatThrownBy(() -> service.breakGlassExecute(input("SELECT 1", false)))
+                .isInstanceOf(InvalidSqlException.class)
+                .hasMessage("unrewritable");
+    }
+
+    private void stubAllowedSelect() {
+        stubDatasourceForUser(true);
+        stubParse("SELECT 1", QueryType.SELECT, Set.of());
+        stubPermission(true, false, false, true, null, List.of(), List.of());
+        when(queryRequestPersistenceService.submit(any())).thenReturn(queryId);
+    }
+
+    private com.bablsoft.accessflow.core.api.QueryRequestSnapshot snapshot(QueryStatus status) {
+        var snapshot = org.mockito.Mockito.mock(
+                com.bablsoft.accessflow.core.api.QueryRequestSnapshot.class);
+        when(snapshot.status()).thenReturn(status);
+        return snapshot;
     }
 
     @Test

@@ -1929,6 +1929,14 @@ BREAK_GLASS_NOT_PERMITTED` (no effective `can_break_glass` grant, or the grant l
 allow-list for the query) · `404 DATASOURCE_NOT_FOUND` · `422 INVALID_SQL` (unparseable / unsupported
 type) · `422 DATASOURCE_UNAVAILABLE` (inactive).
 
+A `403`/`404` and the `422`s above are raised before anything is saved. A `422` raised while
+executing — `ROW_SECURITY_UNREWRITABLE` (the row-security filter cannot be applied to the query), or
+`INVALID_SQL` from the re-parse at execution — comes after the request and its retro-review row were
+saved: the query is recorded `FAILED` (the statement did not run) and appears in the caller's query
+history and in the admin break-glass log (`GET /admin/break-glass`) with its retro-review open. The
+admins are notified as for any break-glass request (#1397). A break-glass request can only ever run
+through this endpoint: `POST /queries/{id}/execute` refuses one with `409`.
+
 ### GET /me/break-glass — Break-glass eligibility (AF-385)
 
 Returns the datasources the caller may currently break-glass on (non-expired `can_break_glass`

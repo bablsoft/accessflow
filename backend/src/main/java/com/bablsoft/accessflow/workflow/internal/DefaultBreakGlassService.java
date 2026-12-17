@@ -1,38 +1,35 @@
 package com.bablsoft.accessflow.workflow.internal;
 
+import com.bablsoft.accessflow.audit.api.AuditAction;
+import com.bablsoft.accessflow.audit.api.AuditEntry;
+import com.bablsoft.accessflow.audit.api.AuditLogService;
+import com.bablsoft.accessflow.audit.api.AuditResourceType;
 import com.bablsoft.accessflow.core.api.DatasourceAdminService;
 import com.bablsoft.accessflow.core.api.DatasourceUserPermissionLookupService;
 import com.bablsoft.accessflow.core.api.DatasourceView;
 import com.bablsoft.accessflow.core.api.InvalidSqlException;
-import com.bablsoft.accessflow.core.api.QueryRequestPersistenceService;
-import com.bablsoft.accessflow.core.api.QueryRequestStateService;
-import com.bablsoft.accessflow.core.api.QueryStatus;
 import com.bablsoft.accessflow.core.api.QueryType;
 import com.bablsoft.accessflow.core.api.SqlParseResult;
 import com.bablsoft.accessflow.core.api.QuotaService;
-import com.bablsoft.accessflow.core.api.SubmissionReason;
-import com.bablsoft.accessflow.core.api.SubmitQueryCommand;
 import com.bablsoft.accessflow.proxy.api.DatasourceUnavailableException;
 import com.bablsoft.accessflow.proxy.api.QueryParser;
-import com.bablsoft.accessflow.sqlreview.api.SqlReviewFindingService;
-import com.bablsoft.accessflow.sqlreview.api.SqlReviewService;
 import com.bablsoft.accessflow.workflow.api.BreakGlassNotPermittedException;
 import com.bablsoft.accessflow.workflow.api.BreakGlassService;
 import com.bablsoft.accessflow.workflow.api.BreakGlassStatus;
 import com.bablsoft.accessflow.workflow.api.QueryLifecycleService;
-import com.bablsoft.accessflow.workflow.events.BreakGlassExecutedEvent;
+import com.bablsoft.accessflow.workflow.api.QueryLifecycleService.ExecutionOutcome;
 import com.bablsoft.accessflow.workflow.internal.persistence.entity.BreakGlassEventEntity;
 import com.bablsoft.accessflow.workflow.internal.persistence.repo.BreakGlassEventRepository;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.MessageSource;
 import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.UUID;
 
 @Service
@@ -45,21 +42,22 @@ class DefaultBreakGlassService implements BreakGlassService {
     private final DatasourceAdminService datasourceAdminService;
     private final DatasourceUserPermissionLookupService permissionLookupService;
     private final QuotaService quotaService;
-    private final QueryRequestPersistenceService queryRequestPersistenceService;
-    private final QueryRequestStateService queryRequestStateService;
     private final QueryLifecycleService queryLifecycleService;
     private final BreakGlassEventRepository breakGlassEventRepository;
-    private final SqlReviewService sqlReviewService;
-    private final SqlReviewFindingService sqlReviewFindingService;
-    private final ApplicationEventPublisher eventPublisher;
+    private final BreakGlassRequestRecorder requestRecorder;
+    private final AuditLogService auditLogService;
     private final MessageSource messageSource;
 
     private String msg(String key) {
         return messageSource.getMessage(key, null, LocaleContextHolder.getLocale());
     }
 
+    /**
+     * Not transactional (#1397): the bookkeeping commits before the statement runs, and the run
+     * records its own outcome, so a failed outcome write cannot roll back the request or its
+     * retro-review row after the target has already executed the statement.
+     */
     @Override
-    @Transactional
     public BreakGlassResult breakGlassExecute(BreakGlassInput input) {
         var datasource = resolveDatasource(input);
         if (!datasource.active()) {
@@ -74,49 +72,28 @@ class DefaultBreakGlassService implements BreakGlassService {
         verifyBreakGlassPermission(input.submitterUserId(), datasource.id(), parsed.type(),
                 parsed);
 
-        // Persist as EMERGENCY_ACCESS WITHOUT publishing QuerySubmittedEvent — AI analysis and human
-        // review are intentionally bypassed. The query is then force-approved and executed inline.
-        var queryId = queryRequestPersistenceService.submit(new SubmitQueryCommand(
-                datasource.id(),
-                input.submitterUserId(),
-                input.sql(),
-                parsed.type(),
-                parsed.transactional(),
-                input.justification(),
-                null,
-                SubmissionReason.EMERGENCY_ACCESS,
-                input.submittedIp(),
-                input.submittedUserAgent(),
-                false,
-                null,
-                null,
-                null,
-                input.onBehalfOfUserId(),
-                input.application()));
-        // SQL review findings are recorded for the retro-review but never gate an emergency (#864):
-        // break-glass bypasses the decision chain the BLOCK guard lives in, by design.
-        sqlReviewFindingService.recordForQuery(queryId,
-                sqlReviewService.evaluate(input.organizationId(), datasource.id(), input.sql()));
-        queryRequestStateService.transitionTo(queryId, QueryStatus.PENDING_AI, QueryStatus.APPROVED);
+        var opened = requestRecorder.open(input, datasource.id(), parsed);
+        var queryId = opened.queryRequestId();
+        ExecutionOutcome outcome;
+        try {
+            outcome = queryLifecycleService.executeBreakGlass(queryId, input.submitterUserId());
+        } catch (RuntimeException ex) {
+            // The request and its retro-review row are committed: make the request terminal so no
+            // other path can run it, and still alert the admins to the open retro-review.
+            failIfStillApproved(opened, input, datasource.id(), parsed.type(), ex);
+            try {
+                requestRecorder.publishExecuted(opened.eventId(), queryId, input.organizationId());
+            } catch (RuntimeException publishEx) {
+                log.error("Break-glass fanout for query {} failed", queryId, publishEx);
+            }
+            throw ex;
+        }
 
-        var event = new BreakGlassEventEntity();
-        event.setId(UUID.randomUUID());
-        event.setQueryRequestId(queryId);
-        event.setOrganizationId(input.organizationId());
-        event.setDatasourceId(datasource.id());
-        event.setSubmittedBy(input.submitterUserId());
-        event.setOnBehalfOfUserId(input.onBehalfOfUserId());
-        event.setJustification(input.justification());
-        event.setStatus(BreakGlassStatus.PENDING_REVIEW);
-        breakGlassEventRepository.save(event);
-
-        var outcome = queryLifecycleService.executeBreakGlass(queryId, input.submitterUserId());
-
-        eventPublisher.publishEvent(new BreakGlassExecutedEvent(
-                event.getId(), queryId, input.organizationId()));
+        requestRecorder.publishExecuted(opened.eventId(), queryId, input.organizationId());
         log.warn("Break-glass execution by user {} on datasource {} — query {} ({}), event {}",
-                input.submitterUserId(), datasource.id(), queryId, outcome.status(), event.getId());
-        return new BreakGlassResult(queryId, event.getId(), outcome.status(),
+                input.submitterUserId(), datasource.id(), queryId, outcome.status(),
+                opened.eventId());
+        return new BreakGlassResult(queryId, opened.eventId(), outcome.status(),
                 outcome.rowsAffected(), outcome.durationMs());
     }
 
@@ -155,6 +132,47 @@ class DefaultBreakGlassService implements BreakGlassService {
                 review.submitterUserId(), review.pipelineId(), review.deploymentRequestId(),
                 event.getId());
         return event.getId();
+    }
+
+    /**
+     * Whether the statement ran is unknown here — the last-resort outcome write after a run may be
+     * what failed — so the record says so instead of claiming either outcome.
+     */
+    private void failIfStillApproved(BreakGlassRequestRecorder.Opened opened,
+                                     BreakGlassInput input, UUID datasourceId,
+                                     QueryType queryType, RuntimeException cause) {
+        var queryId = opened.queryRequestId();
+        var detail = cause.getMessage() != null ? cause.getMessage()
+                : cause.getClass().getSimpleName();
+        var message = messageSource.getMessage("error.break_glass_outcome_unknown",
+                new Object[]{detail}, LocaleContextHolder.getLocale());
+        boolean recorded;
+        try {
+            recorded = requestRecorder.failIfStillApproved(queryId, message);
+        } catch (RuntimeException ex) {
+            // Still not executable elsewhere: the lifecycle service runs a break-glass request
+            // only as break-glass.
+            log.error("Break-glass query {} could not be recorded FAILED", queryId, ex);
+            return;
+        }
+        if (!recorded) {
+            return;
+        }
+        log.error("Break-glass query {} ended without a recorded outcome ({}); recorded FAILED, "
+                + "outcome on the target unknown", queryId, detail);
+        var metadata = new HashMap<String, Object>();
+        metadata.put("error", message);
+        metadata.put("outcome_unknown", true);
+        metadata.put("trigger", "break_glass");
+        metadata.put("datasource_id", datasourceId.toString());
+        metadata.put("query_type", queryType.name());
+        try {
+            auditLogService.record(new AuditEntry(AuditAction.QUERY_FAILED,
+                    AuditResourceType.QUERY_REQUEST, queryId, input.organizationId(),
+                    input.submitterUserId(), metadata, null, null));
+        } catch (RuntimeException ex) {
+            log.error("Audit write for break-glass query {} failed", queryId, ex);
+        }
     }
 
     private DatasourceView resolveDatasource(BreakGlassInput input) {

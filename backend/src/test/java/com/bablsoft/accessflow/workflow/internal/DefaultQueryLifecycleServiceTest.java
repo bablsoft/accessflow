@@ -104,6 +104,7 @@ class DefaultQueryLifecycleServiceTest {
     @Mock com.bablsoft.accessflow.core.api.DataBudgetUsageService dataBudgetUsageService;
     @Mock com.bablsoft.accessflow.core.api.TableAccessScopeService tableAccessScopeService;
     @Mock com.bablsoft.accessflow.scheduling.api.DistributedLockService distributedLockService;
+    @Mock com.bablsoft.accessflow.workflow.internal.persistence.repo.BreakGlassEventRepository breakGlassEventRepository;
 
     private final com.bablsoft.accessflow.workflow.internal.config.WorkflowProperties workflowProperties =
             new com.bablsoft.accessflow.workflow.internal.config.WorkflowProperties(
@@ -152,7 +153,8 @@ class DefaultQueryLifecycleServiceTest {
                 dataBudgetUsageService,
                 tableAccessScopeService,
                 distributedLockService,
-                workflowProperties);
+                workflowProperties,
+                breakGlassEventRepository);
         // The claim is free by default: run the critical section on the calling thread.
         when(distributedLockService.runLocked(anyString(), any(), any())).thenAnswer(inv -> {
             inv.<Runnable>getArgument(2).run();
@@ -1539,6 +1541,93 @@ class DefaultQueryLifecycleServiceTest {
         assertThat(auditCaptor.getValue().metadata())
                 .containsEntry("break_glass", true)
                 .containsEntry("trigger", "break_glass");
+    }
+
+    @Test
+    void executeBreakGlassRecordsAClientErrorAsFailedAndRethrowsIt() {
+        when(queryRequestLookupService.findById(queryId))
+                .thenReturn(Optional.of(snapshot(QueryStatus.APPROVED, QueryType.SELECT)));
+        when(queryExecutor.execute(any()))
+                .thenThrow(new com.bablsoft.accessflow.core.api.InvalidSqlException("bad sql"));
+
+        assertThatThrownBy(() -> service.executeBreakGlass(queryId, submitterId))
+                .isInstanceOf(com.bablsoft.accessflow.core.api.InvalidSqlException.class);
+
+        var execCaptor = ArgumentCaptor.forClass(RecordExecutionCommand.class);
+        verify(queryRequestStateService).recordExecutionOutcome(execCaptor.capture());
+        assertThat(execCaptor.getValue().outcome()).isEqualTo(QueryStatus.FAILED);
+        var auditCaptor = ArgumentCaptor.forClass(AuditEntry.class);
+        verify(auditLogService).record(auditCaptor.capture());
+        assertThat(auditCaptor.getValue().action()).isEqualTo(AuditAction.QUERY_FAILED);
+        assertThat(auditCaptor.getValue().metadata())
+                .containsEntry("trigger", "break_glass")
+                .doesNotContainKey("executed_on_target");
+    }
+
+    @Test
+    void executeLeavesAClientErrorUnrecordedForTheUserToAct() {
+        when(queryRequestLookupService.findById(queryId))
+                .thenReturn(Optional.of(snapshot(QueryStatus.APPROVED, QueryType.SELECT)));
+        when(queryExecutor.execute(any()))
+                .thenThrow(new com.bablsoft.accessflow.core.api.InvalidSqlException("bad sql"));
+
+        assertThatThrownBy(() -> service.execute(
+                new ExecuteQueryCommand(queryId, submitterId, organizationId, false)))
+                .isInstanceOf(com.bablsoft.accessflow.core.api.InvalidSqlException.class);
+
+        verify(queryRequestStateService, never()).recordExecutionOutcome(any());
+    }
+
+    @Test
+    void executeBreakGlassStillThrowsTheClientErrorWhenRecordingFailedFails() {
+        when(queryRequestLookupService.findById(queryId))
+                .thenReturn(Optional.of(snapshot(QueryStatus.APPROVED, QueryType.SELECT)));
+        when(queryExecutor.execute(any()))
+                .thenThrow(new com.bablsoft.accessflow.core.api.InvalidSqlException("bad sql"));
+        org.mockito.Mockito.doThrow(new IllegalStateException("db down"))
+                .when(queryRequestStateService).recordExecutionOutcome(any());
+
+        assertThatThrownBy(() -> service.executeBreakGlass(queryId, submitterId))
+                .isInstanceOf(com.bablsoft.accessflow.core.api.InvalidSqlException.class);
+    }
+
+    /** #1397: a break-glass request left APPROVED runs only through executeBreakGlass. */
+    @Test
+    void executeRefusesABreakGlassRequest() {
+        when(queryRequestLookupService.findById(queryId))
+                .thenReturn(Optional.of(snapshot(QueryStatus.APPROVED, QueryType.SELECT)));
+        when(breakGlassEventRepository.existsByQueryRequestId(queryId)).thenReturn(true);
+
+        assertThatThrownBy(() -> service.execute(
+                new ExecuteQueryCommand(queryId, submitterId, organizationId, false)))
+                .isInstanceOf(QueryNotExecutableException.class);
+
+        verify(queryExecutor, never()).execute(any());
+        verify(queryRequestStateService, never()).recordExecutionOutcome(any());
+    }
+
+    @Test
+    void linkedExecutionSkipsABreakGlassRequest() {
+        when(queryRequestLookupService.findById(queryId))
+                .thenReturn(Optional.of(snapshot(QueryStatus.APPROVED, QueryType.SELECT)));
+        when(breakGlassEventRepository.existsByQueryRequestId(queryId)).thenReturn(true);
+
+        assertThat(service.executeLinked(queryId, "linked_query")).isEqualTo(QueryStatus.APPROVED);
+
+        verify(queryExecutor, never()).execute(any());
+    }
+
+    @Test
+    void executeBreakGlassRunsABreakGlassRequest() {
+        when(queryRequestLookupService.findById(queryId))
+                .thenReturn(Optional.of(snapshot(QueryStatus.APPROVED, QueryType.SELECT)));
+        when(queryExecutor.execute(any())).thenReturn(new SelectExecutionResult(
+                List.of(new ResultColumn("id", 4, "int4")),
+                List.of(List.of(1)), 1L, false, Duration.ofMillis(10)));
+
+        assertThat(service.executeBreakGlass(queryId, submitterId).status())
+                .isEqualTo(QueryStatus.EXECUTED);
+        verify(breakGlassEventRepository, never()).existsByQueryRequestId(any());
     }
 
     @Test

@@ -14,4 +14,6 @@ public interface BreakGlassEventRepository
     Optional<BreakGlassEventEntity> findByIdAndOrganizationId(UUID id, UUID organizationId);
 
     Optional<BreakGlassEventEntity> findByQueryRequestId(UUID queryRequestId);
+
+    boolean existsByQueryRequestId(UUID queryRequestId);
 }
