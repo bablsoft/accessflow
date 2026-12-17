@@ -6433,13 +6433,18 @@ export interface NetworkZoneSettings {
   zones: NetworkZone[];
   unmatched_environments: NetworkZoneEnvironment[];
   updated_at?: string | null;
+  /** Optimistic-lock token: send back what was read; a stale one answers 409. */
+  version?: number | null;
 }
 
 export interface NetworkZoneStatus {
   enabled: boolean;
   restricted: boolean;
-  remote_address: string;
+  /** The TCP peer — only for NETWORK_ZONE_MANAGE holders. */
+  remote_address?: string | null;
   client_ip: string;
   zone: string | null;
   allowed_environments: NetworkZoneEnvironment[];
+  /** True when an X-Forwarded-For header arrived from a peer that is not a trusted proxy (managers only). */
+  forwarded_for_ignored?: boolean | null;
 }

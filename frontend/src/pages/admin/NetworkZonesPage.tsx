@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { Alert, App, Button, Descriptions, Form, Input, Select, Skeleton, Space, Switch, Tag } from 'antd';
 import { CheckOutlined, DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import axios from 'axios';
+import type { AxiosError } from 'axios';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { FormActions, Page, PageBody, Section, UnsavedChangesGuard, useDirtyState } from '@/components/layout';
@@ -16,7 +17,7 @@ import {
 import { DATASOURCE_ENVIRONMENTS, datasourceEnvironmentLabel } from '@/utils/enumLabels';
 import { adminErrorMessage } from '@/utils/apiErrors';
 import { showApiError } from '@/utils/showApiError';
-import { isAddressOrCidr } from './routingPolicyForm';
+import { isAddressOrCidr } from '@/utils/ipAddress';
 import type { NetworkZoneEnvironment, NetworkZoneSettings } from '@/types/api';
 
 // Mirror the server's request constraints (UpdateNetworkZoneSettingsRequest).
@@ -28,19 +29,14 @@ const MAX_NAME = 64;
 
 const ENVIRONMENTS: readonly NetworkZoneEnvironment[] = [...DATASOURCE_ENVIRONMENTS, 'UNSET'];
 
-const REASON_KEYS: Record<string, string> = {
-  INVALID_CIDR: 'admin.network_zones.error_invalid_cidr',
-  UNKNOWN_ENVIRONMENT: 'admin.network_zones.error_unknown_environment',
-  INVALID_ZONE_NAME: 'admin.network_zones.error_invalid_zone_name',
-  DUPLICATE_ZONE_NAME: 'admin.network_zones.error_duplicate_zone_name',
-};
-
 export function NetworkZonesPage() {
   const { t } = useTranslation();
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const queryClient = useQueryClient();
   const [form] = Form.useForm<NetworkZoneSettings>();
   const { dirty, markDirty, markClean } = useDirtyState();
+  const enabled = Form.useWatch('enabled', form);
+  const restrictAdmins = Form.useWatch('restrict_admins', form);
 
   const settingsQuery = useQuery({
     queryKey: networkZoneKeys.settings(),
@@ -56,14 +52,14 @@ export function NetworkZonesPage() {
     env === 'UNSET' ? t('admin.network_zones.env_unset') : datasourceEnvironmentLabel(t, env);
   const environmentOptions = ENVIRONMENTS.map((env) => ({ value: env, label: environmentLabel(env) }));
 
+  // The server localises a reason-specific detail (bad CIDR, unknown environment, duplicate
+  // name, concurrent update); show it rather than a client-side guess.
   const errorText = (err: unknown): string => {
     if (axios.isAxiosError(err)) {
-      const body = err.response?.data as { error?: string; reason?: string; value?: string } | undefined;
-      if (body?.error === 'NETWORK_ZONE_SETTINGS_INVALID' && body.reason) {
-        const key = REASON_KEYS[body.reason];
-        if (key) return t(key, { value: body.value ?? '' });
-      }
-      if (err.response?.status === 422) return t('admin.network_zones.error_generic');
+      const detail = (err as AxiosError<{ detail?: string }>).response?.data?.detail;
+      const status = err.response?.status;
+      if ((status === 422 || status === 409) && detail) return detail;
+      if (status === 422) return t('admin.network_zones.error_generic');
     }
     return adminErrorMessage(err);
   };
@@ -76,8 +72,36 @@ export function NetworkZonesPage() {
       void queryClient.invalidateQueries({ queryKey: networkZoneKeys.me() });
       message.success(t('admin.network_zones.save_success'));
     },
-    onError: (err) => showApiError(message, err, errorText),
+    onError: (err) => {
+      showApiError(message, err, errorText);
+      if (axios.isAxiosError(err) && err.response?.status === 409) {
+        // Someone else saved first: reload their version so the next save starts from it.
+        void queryClient.invalidateQueries({ queryKey: networkZoneKeys.settings() }).then(markClean);
+      }
+    },
   });
+
+  const save = (values: NetworkZoneSettings) => {
+    const payload: NetworkZoneSettings = {
+      enabled: values.enabled,
+      restrict_admins: values.restrict_admins,
+      trusted_proxies: values.trusted_proxies ?? [],
+      zones: (values.zones ?? []).map((zone) => ({ ...zone, environments: zone.environments ?? [] })),
+      unmatched_environments: values.unmatched_environments ?? [],
+      version: settingsQuery.data?.version ?? null,
+    };
+    if (payload.enabled && !settingsQuery.data?.enabled) {
+      modal.confirm({
+        title: t('admin.network_zones.confirm_enable_title'),
+        content: t('admin.network_zones.confirm_enable_body'),
+        okText: t('admin.network_zones.confirm_enable_ok'),
+        cancelText: t('common.cancel'),
+        onOk: () => saveMutation.mutateAsync(payload),
+      });
+      return;
+    }
+    saveMutation.mutate(payload);
+  };
 
   if (settingsQuery.isError) {
     return (
@@ -141,7 +165,7 @@ export function NetworkZonesPage() {
                 )}
               </Descriptions.Item>
             </Descriptions>
-            {me.client_ip === me.remote_address && (
+            {me.forwarded_for_ignored && (
               <Alert type="info" showIcon title={t('admin.network_zones.current_proxy_hint')} />
             )}
           </Section>
@@ -152,22 +176,14 @@ export function NetworkZonesPage() {
           layout="vertical"
           initialValues={settingsQuery.data}
           onValuesChange={markDirty}
-          onFinish={(values) =>
-            saveMutation.mutate({
-              enabled: values.enabled,
-              restrict_admins: values.restrict_admins,
-              trusted_proxies: values.trusted_proxies ?? [],
-              zones: values.zones ?? [],
-              unmatched_environments: values.unmatched_environments ?? [],
-            })
-          }
+          onFinish={save}
         >
           <Section title={t('admin.network_zones.title')}>
             <Form.Item
               name="enabled"
               valuePropName="checked"
               label={t('admin.network_zones.label_enabled')}
-              extra={t('admin.network_zones.help_enabled')}
+              extra={t(enabled ? 'admin.network_zones.help_enabled_on' : 'admin.network_zones.help_enabled_off')}
             >
               <Switch aria-label={t('admin.network_zones.label_enabled')} />
             </Form.Item>
@@ -175,7 +191,11 @@ export function NetworkZonesPage() {
               name="restrict_admins"
               valuePropName="checked"
               label={t('admin.network_zones.label_restrict_admins')}
-              extra={t('admin.network_zones.help_restrict_admins')}
+              extra={t(
+                restrictAdmins
+                  ? 'admin.network_zones.help_restrict_admins_on'
+                  : 'admin.network_zones.help_restrict_admins_off',
+              )}
             >
               <Switch aria-label={t('admin.network_zones.label_restrict_admins')} />
             </Form.Item>
@@ -237,7 +257,7 @@ export function NetworkZonesPage() {
                       <Form.Item
                         name={[field.name, 'environments']}
                         label={t('admin.network_zones.label_zone_environments')}
-                        rules={[{ required: true, message: t('admin.network_zones.rule_required') }]}
+                        extra={t('admin.network_zones.help_zone_environments')}
                       >
                         <Select
                           mode="multiple"

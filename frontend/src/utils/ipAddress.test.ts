@@ -1,0 +1,63 @@
+import { describe, expect, it } from 'vitest';
+import { isAddressOrCidr, parseIpAddress } from './ipAddress';
+
+describe('parseIpAddress', () => {
+  it('reads dotted-quad IPv4 only', () => {
+    expect(parseIpAddress('172.20.0.7')).toEqual([172, 20, 0, 7]);
+    expect(parseIpAddress(' 10.0.0.5 ')).toEqual([10, 0, 0, 5]);
+    expect(parseIpAddress('010.0.0.1')).toBeNull();
+    expect(parseIpAddress('256.1.1.1')).toBeNull();
+    expect(parseIpAddress('1.2.3')).toBeNull();
+    expect(parseIpAddress('1.2.3.')).toBeNull();
+    expect(parseIpAddress('1.2.3.1234')).toBeNull();
+    expect(parseIpAddress('١.2.3.4')).toBeNull();
+    expect(parseIpAddress('')).toBeNull();
+    expect(parseIpAddress('host.example')).toBeNull();
+  });
+
+  it('reads RFC 4291 IPv6, with or without an IPv4 tail', () => {
+    expect(parseIpAddress('fd00::1')).toHaveLength(16);
+    expect(parseIpAddress('::')).toEqual(new Array(16).fill(0));
+    expect(parseIpAddress('1:2:3:4:5:6:7:8')).toHaveLength(16);
+    expect(parseIpAddress('64:ff9b::192.0.2.1')?.slice(12)).toEqual([192, 0, 2, 1]);
+    expect(parseIpAddress('1::2::3')).toBeNull();
+    expect(parseIpAddress('1:2:3:4:5:6:7:8:9')).toBeNull();
+    expect(parseIpAddress('1:2:3:4:5:6:7::8')).toBeNull();
+    expect(parseIpAddress('1:2:3:4:5:6:7')).toBeNull();
+    expect(parseIpAddress('fd00::12345')).toBeNull();
+    expect(parseIpAddress('fd00::g')).toBeNull();
+    expect(parseIpAddress('::1.2.3')).toBeNull();
+    expect(parseIpAddress('a::')).toHaveLength(16);
+  });
+
+  it('reads an IPv4-mapped address as IPv4', () => {
+    expect(parseIpAddress('::ffff:10.0.0.1')).toEqual([10, 0, 0, 1]);
+    expect(parseIpAddress('::ffff:a00:1')).toEqual([10, 0, 0, 1]);
+  });
+});
+
+describe('isAddressOrCidr', () => {
+  it('accepts addresses and blocks the server accepts', () => {
+    expect(isAddressOrCidr('172.20.0.0/16')).toBe(true);
+    expect(isAddressOrCidr(' 10.0.0.5 ')).toBe(true);
+    expect(isAddressOrCidr('fd00::/8')).toBe(true);
+    expect(isAddressOrCidr('fd00::1')).toBe(true);
+    expect(isAddressOrCidr('::ffff:10.0.0.1')).toBe(true);
+    expect(isAddressOrCidr('::ffff:10.0.0.0/24')).toBe(true);
+    expect(isAddressOrCidr('0.0.0.0/0')).toBe(true);
+  });
+
+  it('rejects what the server rejects', () => {
+    expect(isAddressOrCidr('172.20.0.1/33')).toBe(false);
+    expect(isAddressOrCidr('172.20.0.1/16')).toBe(false);
+    expect(isAddressOrCidr('256.1.1.1')).toBe(false);
+    expect(isAddressOrCidr('fd00::/129')).toBe(false);
+    expect(isAddressOrCidr('10.0.0.0/')).toBe(false);
+    expect(isAddressOrCidr('10.0.0.0/0016')).toBe(false);
+    expect(isAddressOrCidr('10.0.0.0/x')).toBe(false);
+    expect(isAddressOrCidr('host.example')).toBe(false);
+    expect(isAddressOrCidr('host.example/8')).toBe(false);
+    expect(isAddressOrCidr('1.2.3.4/8/8')).toBe(false);
+    expect(isAddressOrCidr('')).toBe(false);
+  });
+});
