@@ -1,21 +1,27 @@
 package com.bablsoft.accessflow.netzone.internal;
 
+import com.bablsoft.accessflow.access.api.AccessRequestLookupService;
+import com.bablsoft.accessflow.core.api.CreateDatasourceCommand;
 import com.bablsoft.accessflow.core.api.DatasourceAdminService;
 import com.bablsoft.accessflow.core.api.DatasourceEnvironment;
+import com.bablsoft.accessflow.core.api.DatasourceLookupService;
 import com.bablsoft.accessflow.core.api.DatasourceNotFoundException;
+import com.bablsoft.accessflow.core.api.DatasourceScope;
 import com.bablsoft.accessflow.core.api.DatasourceUserPermissionLookupService;
 import com.bablsoft.accessflow.core.api.DatasourceUserPermissionView;
 import com.bablsoft.accessflow.core.api.DatasourceView;
 import com.bablsoft.accessflow.core.api.PageRequest;
 import com.bablsoft.accessflow.core.api.PageResponse;
-import com.bablsoft.accessflow.core.api.PendingReviewView;
-import com.bablsoft.accessflow.core.api.QueryDetailView;
-import com.bablsoft.accessflow.core.api.QueryListItemView;
+import com.bablsoft.accessflow.core.api.QueryListFilter;
 import com.bablsoft.accessflow.core.api.QueryRequestLookupService;
 import com.bablsoft.accessflow.core.api.QueryRequestSnapshot;
+import com.bablsoft.accessflow.core.api.UpdateDatasourceCommand;
+import com.bablsoft.accessflow.lifecycle.api.ErasureRequestService;
+import com.bablsoft.accessflow.lifecycle.api.RetentionPolicyService;
 import com.bablsoft.accessflow.netzone.api.NetworkZoneDecision;
+import com.bablsoft.accessflow.netzone.api.NetworkZoneEnvironmentNotReachableException;
 import com.bablsoft.accessflow.netzone.internal.NetworkZoneRequestContext.ActiveZone;
-import org.aopalliance.intercept.MethodInvocation;
+import com.bablsoft.accessflow.requestgroups.api.RequestGroupService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.aop.ProxyMethodInvocation;
@@ -23,277 +29,286 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.mock.web.MockHttpServletRequest;
 
 import java.lang.reflect.Method;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
-import java.util.function.Consumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class NetworkZoneGuardTest {
 
     private static final UUID ORG = UUID.randomUUID();
+    private static final UUID USER = UUID.randomUUID();
     private static final UUID DEV_DS = UUID.randomUUID();
     private static final UUID PROD_DS = UUID.randomUUID();
-    private static final UUID UNKNOWN_DS = UUID.randomUUID();
 
     private final NetworkZoneRequestContext context = mock(NetworkZoneRequestContext.class);
+    private final DatasourceLookupService lookup = mock(DatasourceLookupService.class);
+    private final QueryRequestLookupService queries = mock(QueryRequestLookupService.class);
     private final DatasourceAdminService datasources = mock(DatasourceAdminService.class);
     private final DatasourceUserPermissionLookupService permissions = mock(DatasourceUserPermissionLookupService.class);
-    private final QueryRequestLookupService queries = mock(QueryRequestLookupService.class);
-    @SuppressWarnings("unchecked")
-    private final ObjectProvider<DatasourceAdminService> provider = mock(ObjectProvider.class);
     private NetworkZoneGuard guard;
-    private MockHttpServletRequest request;
 
     @BeforeEach
     void setUp() {
-        when(provider.getObject()).thenReturn(datasources);
-        guard = new NetworkZoneGuard(context, provider);
-        request = new MockHttpServletRequest();
+        var access = new NetworkZoneAccess(provider(lookup), provider(queries), provider(mock(RequestGroupService.class)),
+                provider(mock(RetentionPolicyService.class)), provider(mock(ErasureRequestService.class)),
+                provider(mock(AccessRequestLookupService.class)));
+        guard = new NetworkZoneGuard(context, access, provider(queries));
         when(context.current()).thenReturn(Optional.of(new ActiveZone(
-                new NetworkZoneDecision("172.20.0.10", "dev", Set.of("DEVELOPMENT")), ORG, request)));
-        var index = page(List.of(
-                view(DEV_DS, DatasourceEnvironment.DEVELOPMENT), view(PROD_DS, DatasourceEnvironment.PRODUCTION)));
-        when(datasources.listForAdmin(eq(ORG), any())).thenReturn(index);
+                new NetworkZoneDecision("172.20.0.10", "dev", Set.of("DEVELOPMENT")), ORG, USER,
+                new MockHttpServletRequest())));
+        var dev = new DatasourceScope(DEV_DS, ORG, DatasourceEnvironment.DEVELOPMENT);
+        var prod = new DatasourceScope(PROD_DS, ORG, DatasourceEnvironment.PRODUCTION);
+        when(lookup.findScope(DEV_DS)).thenReturn(Optional.of(dev));
+        when(lookup.findScope(PROD_DS)).thenReturn(Optional.of(prod));
+        when(lookup.findScopesByOrganization(ORG)).thenReturn(List.of(dev, prod));
     }
 
     @Test
     void noRestrictionProceedsUntouched() throws Throwable {
         when(context.current()).thenReturn(Optional.empty());
-        var inv = invocation(queries, method(QueryRequestLookupService.class, "findById"), Optional.empty(), PROD_DS);
+        var inv = invocation(datasources, method(DatasourceAdminService.class, "getForAdmin"), null, PROD_DS, ORG);
 
         guard.invoke(inv);
 
         verify(inv).proceed();
-        verify(datasources, never()).listForAdmin(any(), any());
+        verify(lookup, never()).findScope(any());
     }
 
     @Test
-    void datasourceListsKeepOnlyReachableEnvironments() throws Throwable {
-        var listed = page(List.of(view(DEV_DS, DatasourceEnvironment.DEVELOPMENT),
-                view(PROD_DS, DatasourceEnvironment.PRODUCTION)));
-        var inv = invocation(datasources, method(DatasourceAdminService.class, "listForUser"), listed,
-                ORG, UUID.randomUUID(), PageRequest.of(0, 20));
+    void theGuardsOwnLookupsAreNotGuarded() throws Throwable {
+        var inv = invocation(datasources, method(DatasourceAdminService.class, "getForAdmin"), null, PROD_DS, ORG);
 
-        @SuppressWarnings("unchecked")
-        var result = (PageResponse<DatasourceView>) guard.invoke(inv);
+        GuardBypass.call(() -> invokeUnchecked(inv));
 
-        assertThat(result.content()).extracting(DatasourceView::id).containsExactly(DEV_DS);
-        assertThat(result.totalElements()).isEqualTo(1);
+        verify(inv).proceed();
+        verify(context, never()).current();
     }
 
     @Test
-    void datasourceGetOutsideTheZoneLooksMissing() throws Throwable {
-        var inv = invocation(datasources, method(DatasourceAdminService.class, "getForAdmin"),
-                view(PROD_DS, DatasourceEnvironment.PRODUCTION), PROD_DS, ORG);
-        assertThatThrownBy(() -> guard.invoke(inv)).isInstanceOf(DatasourceNotFoundException.class);
-
-        var ok = invocation(datasources, method(DatasourceAdminService.class, "getForUser"),
-                view(DEV_DS, DatasourceEnvironment.DEVELOPMENT), DEV_DS, ORG, UUID.randomUUID());
-        assertThat(guard.invoke(ok)).isNotNull();
-    }
-
-    @Test
-    void datasourceActionsByIdAreRefusedBeforeTheyRun() throws Throwable {
-        var test = invocation(datasources, method(DatasourceAdminService.class, "test"), null, PROD_DS, ORG);
-        assertThatThrownBy(() -> guard.invoke(test)).isInstanceOf(DatasourceNotFoundException.class);
-        verify(test, never()).proceed();
-
-        var allowed = invocation(datasources, method(DatasourceAdminService.class, "test"), null, DEV_DS, ORG);
-        guard.invoke(allowed);
-        verify(allowed).proceed();
-
-        var create = invocation(datasources, method(DatasourceAdminService.class, "create"), null, (Object) null);
-        guard.invoke(create);
-        verify(create).proceed();
-    }
-
-    @Test
-    void visibilityQuestionAnswersFalseOutsideTheZone() throws Throwable {
-        var prod = invocation(datasources, method(DatasourceAdminService.class, "isVisibleToUser"), true,
+    void exemptMethodsProceedOutOfZone() throws Throwable {
+        var inv = invocation(datasources, method(DatasourceAdminService.class, "revokePermission"), null,
                 PROD_DS, ORG, UUID.randomUUID());
-        assertThat(guard.invoke(prod)).isEqualTo(false);
-        var dev = invocation(datasources, method(DatasourceAdminService.class, "isVisibleToUser"), true,
-                DEV_DS, ORG, UUID.randomUUID());
-        assertThat(guard.invoke(dev)).isEqualTo(true);
-    }
-
-    @Test
-    void effectivePermissionDisappearsOutsideTheZone() throws Throwable {
-        var permission = mock(DatasourceUserPermissionView.class);
-        var prod = invocation(permissions, method(DatasourceUserPermissionLookupService.class, "findFor"),
-                Optional.of(permission), UUID.randomUUID(), PROD_DS);
-        assertThat(guard.invoke(prod)).isEqualTo(Optional.empty());
-        verify(prod, never()).proceed();
-
-        var dev = invocation(permissions, method(DatasourceUserPermissionLookupService.class, "findFor"),
-                Optional.of(permission), UUID.randomUUID(), DEV_DS);
-        assertThat(guard.invoke(dev)).isEqualTo(Optional.of(permission));
-
-        var other = invocation(permissions, method(DatasourceUserPermissionLookupService.class, "findDirectFor"),
-                Optional.of(permission), UUID.randomUUID(), PROD_DS);
-        assertThat(guard.invoke(other)).isEqualTo(Optional.of(permission));
-    }
-
-    @Test
-    @SuppressWarnings("unchecked")
-    void breakGlassEligibilityIsFiltered() throws Throwable {
-        var dev = mock(DatasourceUserPermissionView.class);
-        when(dev.datasourceId()).thenReturn(DEV_DS);
-        var prod = mock(DatasourceUserPermissionView.class);
-        when(prod.datasourceId()).thenReturn(PROD_DS);
-        var inv = invocation(permissions, method(DatasourceUserPermissionLookupService.class,
-                "findBreakGlassEligible"), List.of(dev, prod), UUID.randomUUID());
-
-        assertThat((List<Object>) guard.invoke(inv)).containsExactly(dev);
-    }
-
-    @Test
-    void queryReadsOutsideTheZoneLookMissing() throws Throwable {
-        var snapshot = mock(QueryRequestSnapshot.class);
-        when(snapshot.datasourceId()).thenReturn(PROD_DS);
-        var byId = invocation(queries, method(QueryRequestLookupService.class, "findById"),
-                Optional.of(snapshot), UUID.randomUUID());
-        assertThat(guard.invoke(byId)).isEqualTo(Optional.empty());
-
-        var pending = mock(PendingReviewView.class);
-        when(pending.datasourceId()).thenReturn(DEV_DS);
-        var review = invocation(queries, method(QueryRequestLookupService.class, "findPendingReview"),
-                Optional.of(pending), UUID.randomUUID());
-        assertThat(guard.invoke(review)).isEqualTo(Optional.of(pending));
-
-        var detail = mock(QueryDetailView.class);
-        when(detail.datasourceId()).thenReturn(UNKNOWN_DS);
-        var detailInv = invocation(queries, method(QueryRequestLookupService.class, "findDetailById"),
-                Optional.of(detail), UUID.randomUUID(), ORG);
-        assertThat(guard.invoke(detailInv)).isEqualTo(Optional.empty());
-        // The unknown id triggered exactly one reload of the environment index.
-        verify(datasources, times(2)).listForAdmin(eq(ORG), any());
-    }
-
-    @Test
-    @SuppressWarnings("unchecked")
-    void queryListsAndReviewQueueAreFiltered() throws Throwable {
-        var devItem = mock(QueryListItemView.class);
-        when(devItem.datasourceId()).thenReturn(DEV_DS);
-        var prodItem = mock(QueryListItemView.class);
-        when(prodItem.datasourceId()).thenReturn(PROD_DS);
-        var list = invocation(queries, method(QueryRequestLookupService.class, "findForOrganization"),
-                page(List.of(devItem, prodItem)), null, PageRequest.of(0, 20));
-        assertThat(((PageResponse<Object>) guard.invoke(list)).content()).containsExactly(devItem);
-
-        var prodPending = mock(PendingReviewView.class);
-        when(prodPending.datasourceId()).thenReturn(PROD_DS);
-        var queue = invocation(queries, method(QueryRequestLookupService.class, "findPendingForReviewer"),
-                page(List.of(prodPending)), ORG, UUID.randomUUID(), List.of(), List.of(), PageRequest.of(0, 20));
-        assertThat(((PageResponse<?>) guard.invoke(queue)).content()).isEmpty();
-    }
-
-    @Test
-    void streamedExportsSkipRowsOutsideTheZone() throws Throwable {
-        var devItem = mock(QueryListItemView.class);
-        when(devItem.datasourceId()).thenReturn(DEV_DS);
-        var prodItem = mock(QueryListItemView.class);
-        when(prodItem.datasourceId()).thenReturn(PROD_DS);
-        var received = new ArrayList<QueryListItemView>();
-        Consumer<QueryListItemView> sink = received::add;
-        Object[] args = {null, 10, sink};
-        var inv = mock(ProxyMethodInvocation.class);
-        when(inv.getThis()).thenReturn(queries);
-        when(inv.getMethod()).thenReturn(method(QueryRequestLookupService.class, "streamForOrganization"));
-        when(inv.getArguments()).thenReturn(args);
-        when(inv.proceed()).thenAnswer(a -> {
-            @SuppressWarnings("unchecked")
-            var wrapped = (Consumer<QueryListItemView>) args[2];
-            wrapped.accept(devItem);
-            wrapped.accept(prodItem);
-            return null;
-        });
 
         guard.invoke(inv);
 
-        verify(inv).setArguments(args);
-        assertThat(received).containsExactly(devItem);
+        verify(inv).proceed();
     }
 
     @Test
-    void otherMethodsAndTargetsPassThrough() throws Throwable {
-        var occurrences = invocation(queries, method(QueryRequestLookupService.class, "findCreatedAt"),
-                Optional.empty(), UUID.randomUUID());
-        guard.invoke(occurrences);
-        verify(occurrences).proceed();
+    void anOutOfZoneArgumentLooksNotFound() throws Throwable {
+        var get = invocation(datasources, method(DatasourceAdminService.class, "getForAdmin"), null, PROD_DS, ORG);
+        assertThatThrownBy(() -> guard.invoke(get)).isInstanceOf(DatasourceNotFoundException.class);
+        verify(get, never()).proceed();
 
-        var stranger = invocation(new Object(), Object.class.getMethod("toString"), "x");
-        assertThat(guard.invoke(stranger)).isEqualTo("x");
+        var visible = invocation(datasources, method(DatasourceAdminService.class, "isVisibleToUser"), true,
+                PROD_DS, ORG, USER);
+        assertThat(guard.invoke(visible)).isEqualTo(false);
 
-        var contributions = invocation(permissions, method(DatasourceUserPermissionLookupService.class,
-                "findContributions"), List.of(), UUID.randomUUID(), PROD_DS);
-        guard.invoke(contributions);
-        verify(contributions).proceed();
+        var queryId = UUID.randomUUID();
+        var snapshot = mock(QueryRequestSnapshot.class);
+        when(snapshot.datasourceId()).thenReturn(PROD_DS);
+        when(queries.findById(queryId)).thenReturn(Optional.of(snapshot));
+        var find = invocation(queries, method(QueryRequestLookupService.class, "findById"), Optional.of(snapshot),
+                queryId);
+        assertThat(guard.invoke(find)).isEqualTo(Optional.empty());
+        verify(find, never()).proceed();
     }
 
     @Test
-    void nullDatasourceIdAndMissingOrganizationAreDenied() throws Throwable {
-        assertThat(guard.permits(new ActiveZone(new NetworkZoneDecision("x", null, Set.of("DEVELOPMENT")),
-                ORG, request), null)).isFalse();
-        var noOrg = new ActiveZone(new NetworkZoneDecision("x", null, Set.of("DEVELOPMENT")), null,
-                new MockHttpServletRequest());
-        assertThat(guard.permits(noOrg, DEV_DS)).isFalse();
+    void anInZoneCallProceedsAndKeepsItsResult() throws Throwable {
+        var view = view(DEV_DS, DatasourceEnvironment.DEVELOPMENT);
+        var get = invocation(datasources, method(DatasourceAdminService.class, "getForAdmin"), view, DEV_DS, ORG);
+
+        assertThat(guard.invoke(get)).isSameAs(view);
     }
 
     @Test
-    void lookupsMadeByTheGuardItselfAreNotGuarded() throws Throwable {
-        // Re-entrant call: listForAdmin answers by calling back into the guard.
-        when(datasources.listForAdmin(eq(ORG), any())).thenAnswer(a -> {
-            var nested = invocation(datasources, method(DatasourceAdminService.class, "getForAdmin"),
-                    view(PROD_DS, DatasourceEnvironment.PRODUCTION), PROD_DS, ORG);
-            assertThat(guard.invoke(nested)).isNotNull();
-            return page(List.of(view(DEV_DS, DatasourceEnvironment.DEVELOPMENT)));
-        });
+    void anOutOfZoneResultLooksNotFound() throws Throwable {
+        var get = invocation(datasources, method(DatasourceAdminService.class, "getForUser"),
+                view(PROD_DS, DatasourceEnvironment.PRODUCTION), DEV_DS, ORG, USER);
 
-        assertThat(guard.permits(new ActiveZone(new NetworkZoneDecision("x", "dev", Set.of("DEVELOPMENT")),
-                ORG, new MockHttpServletRequest()), DEV_DS)).isTrue();
+        assertThatThrownBy(() -> guard.invoke(get)).isInstanceOf(DatasourceNotFoundException.class);
     }
 
     @Test
-    void multiPageEnvironmentIndexIsReadToTheEnd() {
-        when(datasources.listForAdmin(eq(ORG), any())).thenAnswer(a -> {
-            var req = (PageRequest) a.getArgument(1);
-            var content = req.page() == 0 ? List.of(view(PROD_DS, DatasourceEnvironment.PRODUCTION))
-                    : List.of(view(DEV_DS, DatasourceEnvironment.DEVELOPMENT));
-            return new PageResponse<>(content, req.page(), 100, 2, 2);
-        });
+    void anUnreachableTargetEnvironmentIsRefused() throws Throwable {
+        var create = invocation(datasources, method(DatasourceAdminService.class, "create"), null,
+                createCommand(DatasourceEnvironment.PRODUCTION));
+        assertThatThrownBy(() -> guard.invoke(create)).isInstanceOf(NetworkZoneEnvironmentNotReachableException.class)
+                .extracting("environment").isEqualTo("PRODUCTION");
 
-        assertThat(guard.permits(new ActiveZone(new NetworkZoneDecision("x", "dev", Set.of("DEVELOPMENT")),
-                ORG, new MockHttpServletRequest()), DEV_DS)).isTrue();
+        var createUnset = invocation(datasources, method(DatasourceAdminService.class, "create"), null,
+                createCommand(null));
+        assertThatThrownBy(() -> guard.invoke(createUnset))
+                .isInstanceOf(NetworkZoneEnvironmentNotReachableException.class)
+                .extracting("environment").isEqualTo(NetworkZoneDecision.UNSET);
+
+        var clear = mock(UpdateDatasourceCommand.class);
+        when(clear.clearEnvironment()).thenReturn(true);
+        var update = invocation(datasources, method(DatasourceAdminService.class, "update"), null, DEV_DS, ORG, clear);
+        assertThatThrownBy(() -> guard.invoke(update)).isInstanceOf(NetworkZoneEnvironmentNotReachableException.class);
+
+        var createDev = invocation(datasources, method(DatasourceAdminService.class, "create"), null,
+                createCommand(DatasourceEnvironment.DEVELOPMENT));
+        guard.invoke(createDev);
+        verify(createDev).proceed();
     }
 
     @Test
-    void nullResultsPassThrough() throws Throwable {
-        var list = invocation(datasources, method(DatasourceAdminService.class, "listForAdmin"), null,
+    void collectionResultsAreFiltered() throws Throwable {
+        var dev = permission(DEV_DS);
+        var prod = permission(PROD_DS);
+        var list = invocation(permissions, method(DatasourceUserPermissionLookupService.class, "findBreakGlassEligible"),
+                List.of(dev, prod), USER);
+        assertThat(guard.invoke(list)).isEqualTo(List.of(dev));
+
+        var set = invocation(permissions, method(DatasourceUserPermissionLookupService.class, "findBreakGlassEligible"),
+                Set.of(dev, prod), USER);
+        assertThat(guard.invoke(set)).isEqualTo(Set.of(dev));
+
+        var optional = invocation(permissions, method(DatasourceUserPermissionLookupService.class, "findFor"),
+                Optional.of(prod), USER, DEV_DS);
+        assertThat(guard.invoke(optional)).isEqualTo(Optional.empty());
+
+        var none = invocation(datasources, method(DatasourceAdminService.class, "getForAdmin"), null, DEV_DS, ORG);
+        assertThat(guard.invoke(none)).isNull();
+    }
+
+    @Test
+    void aPageWithNothingToRemoveIsReturnedAsIs() throws Throwable {
+        var page = new PageResponse<>(List.of(view(DEV_DS, DatasourceEnvironment.DEVELOPMENT)), 0, 20, 1, 1);
+        var inv = invocation(datasources, method(DatasourceAdminService.class, "listForAdmin"), page,
                 ORG, PageRequest.of(0, 20));
-        assertThat(guard.invoke(list)).isNull();
-        var get = invocation(datasources, method(DatasourceAdminService.class, "getForAdmin"), null, DEV_DS, ORG);
-        assertThat(guard.invoke(get)).isNull();
-        var eligible = invocation(permissions, method(DatasourceUserPermissionLookupService.class,
-                "findBreakGlassEligible"), null, UUID.randomUUID());
-        assertThat(guard.invoke(eligible)).isNull();
+
+        assertThat(guard.invoke(inv)).isSameAs(page);
     }
 
-    private static MethodInvocation invocation(Object target, Method method, Object result, Object... args)
+    @Test
+    void aFilteredPageIsRebuiltSoItsCountsRevealNothing() throws Throwable {
+        var dev1 = view(DEV_DS, DatasourceEnvironment.DEVELOPMENT);
+        var prod = view(PROD_DS, DatasourceEnvironment.PRODUCTION);
+        var dev2 = view(DEV_DS, DatasourceEnvironment.DEVELOPMENT);
+        var requested = PageRequest.of(1, 1);
+        var inv = invocation(datasources, method(DatasourceAdminService.class, "listForAdmin"),
+                new PageResponse<>(List.of(prod), 1, 1, 3, 3), ORG, requested);
+        var template = mock(ProxyMethodInvocation.class);
+        when(inv.invocableClone()).thenReturn(template);
+        var chunk = mock(ProxyMethodInvocation.class);
+        when(template.invocableClone(any(), any())).thenReturn(chunk);
+        when(chunk.proceed()).thenReturn(new PageResponse<>(List.of(dev1, prod, dev2), 0, 100, 3, 1));
+
+        var result = (PageResponse<?>) guard.invoke(inv);
+
+        assertThat(result.content()).hasSize(1).first().isSameAs(dev2);
+        assertThat(result.totalElements()).isEqualTo(2);
+        assertThat(result.totalPages()).isEqualTo(2);
+        assertThat(result.page()).isEqualTo(1);
+        verify(template).invocableClone(ORG, PageRequest.of(0, 100));
+    }
+
+    @Test
+    void aPageOfAMethodWithoutPageRequestIsFilteredInPlace() throws Throwable {
+        var inv = invocation(datasources, method(DatasourceAdminService.class, "listForAdmin"),
+                new PageResponse<>(List.of(view(PROD_DS, DatasourceEnvironment.PRODUCTION)), 0, 20, 1, 1), ORG, null);
+
+        var result = (PageResponse<?>) guard.invoke(inv);
+
+        assertThat(result.content()).isEmpty();
+        assertThat(result.totalElements()).isZero();
+    }
+
+    @Test
+    void queryListsAreRestrictedInTheFilter() throws Throwable {
+        var filter = new QueryListFilter(ORG, null, null, null, null, null, null, null);
+        Object[] args = {filter, PageRequest.of(0, 20)};
+        var inv = invocation(queries, method(QueryRequestLookupService.class, "findForOrganization"), null, args);
+
+        guard.invoke(inv);
+
+        assertThat(((QueryListFilter) args[0]).datasourceIds()).containsExactly(DEV_DS);
+        verify(inv).proceed();
+    }
+
+    @Test
+    void aQueryListWithoutFilterIsRefused() throws Throwable {
+        var inv = invocation(queries, method(QueryRequestLookupService.class, "countForOrganization"), 0L,
+                (Object) null);
+
+        assertThatThrownBy(() -> guard.invoke(inv)).isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void theReviewerQueueIsRestrictedInTheQuery() throws Throwable {
+        var full = fullPendingForReviewer();
+        Object[] unrestrictedArgs = {ORG, USER, List.of(), List.of(), false, null, PageRequest.of(0, 20)};
+        guard.invoke(invocation(queries, full, null, unrestrictedArgs));
+        assertThat(unrestrictedArgs[5]).isEqualTo(Set.of(DEV_DS));
+
+        Object[] narrowedArgs = {ORG, USER, List.of(), List.of(), false, Set.of(DEV_DS, PROD_DS), PageRequest.of(0, 20)};
+        guard.invoke(invocation(queries, full, null, narrowedArgs));
+        assertThat(narrowedArgs[5]).isEqualTo(Set.of(DEV_DS));
+    }
+
+    @Test
+    void theShortReviewerQueueOverloadGoesThroughTheRestrictedOne() throws Throwable {
+        var shortForm = QueryRequestLookupService.class.getMethod("findPendingForReviewer", UUID.class, UUID.class,
+                List.class, List.class, boolean.class, PageRequest.class);
+        var pageRequest = PageRequest.of(0, 20);
+        var inv = invocation(queries, shortForm, null, ORG, USER, List.of(), List.of(), true, pageRequest);
+
+        guard.invoke(inv);
+
+        verify(queries).findPendingForReviewer(ORG, USER, List.of(), List.of(), true, Set.of(DEV_DS), pageRequest);
+        verify(inv, never()).proceed();
+    }
+
+    @Test
+    void aMethodOfNoGuardedInterfaceIsRefused() throws Exception {
+        var toString = Object.class.getMethod("toString");
+
+        assertThatThrownBy(() -> NetworkZoneGuard.GuardedMethod.of(toString, datasources))
+                .isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> NetworkZoneGuard.GuardedMethod.of(toString, null))
+                .isInstanceOf(IllegalStateException.class);
+    }
+
+    private static Method fullPendingForReviewer() throws NoSuchMethodException {
+        return QueryRequestLookupService.class.getMethod("findPendingForReviewer", UUID.class, UUID.class,
+                List.class, List.class, boolean.class, Set.class, PageRequest.class);
+    }
+
+    private Object invokeUnchecked(ProxyMethodInvocation inv) {
+        try {
+            return guard.invoke(inv);
+        } catch (Throwable ex) {
+            throw new IllegalStateException(ex);
+        }
+    }
+
+    private static CreateDatasourceCommand createCommand(DatasourceEnvironment environment) {
+        var command = mock(CreateDatasourceCommand.class);
+        when(command.environment()).thenReturn(environment);
+        return command;
+    }
+
+    private static DatasourceUserPermissionView permission(UUID datasourceId) {
+        var view = mock(DatasourceUserPermissionView.class);
+        when(view.datasourceId()).thenReturn(datasourceId);
+        return view;
+    }
+
+    private static ProxyMethodInvocation invocation(Object target, Method method, Object result, Object... args)
             throws Throwable {
-        var inv = mock(MethodInvocation.class);
+        var inv = mock(ProxyMethodInvocation.class);
         when(inv.getThis()).thenReturn(target);
         when(inv.getMethod()).thenReturn(method);
         when(inv.getArguments()).thenReturn(args);
@@ -317,7 +332,10 @@ class NetworkZoneGuardTest {
         return view;
     }
 
-    private static <T> PageResponse<T> page(List<T> content) {
-        return new PageResponse<>(content, 0, 20, content.size(), 1);
+    @SuppressWarnings("unchecked")
+    private static <T> ObjectProvider<T> provider(T bean) {
+        ObjectProvider<T> provider = mock(ObjectProvider.class);
+        when(provider.getObject()).thenReturn(bean);
+        return provider;
     }
 }

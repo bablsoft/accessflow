@@ -1474,7 +1474,7 @@ Routing policies (see [docs/05-backend.md → "Policy-as-code routing engine"](0
 An organization can tie datasource visibility to the network a request comes from, for
 deployments where the development and production networks are separate segments and one
 AccessFlow instance serves both. Settings live in `network_zone_settings` and are edited at
-`/admin/network-zones` (`SSO_CONFIGURE`). Off by default.
+`/admin/network-zones` (`NETWORK_ZONE_MANAGE`). Off by default.
 
 - **Client address.** The TCP peer, unless the peer is a configured trusted proxy; then
   `X-Forwarded-For` is read **right to left** and the first hop that is not itself a trusted proxy
@@ -1486,14 +1486,44 @@ AccessFlow instance serves both. Settings live in `network_zone_settings` and ar
   `unmatched_environments` (empty = nothing). Each zone lists datasource `environment` values, plus
   `UNSET` for a datasource with no environment. `restrict_admins` decides whether `ADMIN` and
   platform admins are bound too.
-- **Enforcement point.** `netzone` advises three `core.api` services every datasource-scoped path
-  goes through, without changing them: `DatasourceAdminService` (lists filtered, get/update/test/
-  schema/permission calls on a datasource outside the zone throw `DatasourceNotFoundException`),
-  `DatasourceUserPermissionLookupService.findFor` (empty outside the zone, so submission, dry-run
-  and break-glass eligibility all refuse) and `QueryRequestLookupService` (detail, review queue,
-  query lists and CSV export drop requests on hidden datasources). A hidden datasource answers
-  **404, never 403**, so the zone does not reveal which datasources exist. An unknown datasource
-  id is denied.
+- **Enforcement point.** `netzone` advises the module services every datasource-scoped path goes
+  through, without changing them. `NetworkZoneRules` lists every method of every guarded service
+  with what happens to it, and `NetworkZoneRulesTest` fails the build when a method is added to a
+  guarded interface without a rule; an unclassified method is refused at run time. Guarded:
+  `DatasourceAdminService`, `DatasourceLookupService.findById` (the connection descriptor every
+  execution path resolves — request-group execution and the proxy included),
+  `DatasourceUserPermissionLookupService`, `QueryRequestLookupService`,
+  `QueryResultPersistenceService` and `QuerySnapshotService` (stored results, so result export),
+  the five per-datasource policy services (masking, row security, export, row limit, data
+  budget), data classification, datasource reviewers, `RequestGroupService` and
+  `GroupReviewService`, retention policies and erasure requests, and JIT access requests and
+  their review.
+- **How a call is decided.** Arguments are read by name: a `datasourceId`, `queryRequestId` or
+  `requestGroupId` (and per service an `id`, `policyId`, `requestId`, `accessRequestId` or
+  `parentId`), in a parameter or inside a command record, is resolved to the datasources it
+  touches. A request group is in zone only when every query member is. Out of zone, a call answers
+  exactly like a missing record: `Optional.empty()`, `false`, or the owning module's not-found
+  error, so the client gets **404, never 403** and the zone does not reveal which records exist.
+  An unknown id, or one from another organization, is denied. Results are filtered by the same
+  rule; a filtered page is rebuilt from the whole result (at most 50 pages of 100), so its totals
+  never count what was removed. Query lists, CSV export and the review queue are narrowed inside
+  the query itself. Creating a datasource in, or moving one into, an environment the zone cannot
+  reach (`UNSET` included) is refused with **403 `NETWORK_ZONE_ENVIRONMENT_NOT_REACHABLE`**.
+- **Deliberately not guarded.** Revoking a user or group grant, revoking a JIT grant and removing a
+  datasource reviewer work from any network: taking access away must never depend on where the
+  administrator sits. Name lookups, organization-wide integrity checks (an AI configuration in
+  use) and the scheduler's id scans are not restricted either; the user-facing reads that expose
+  the same data are guarded at their own services.
+- **Not covered.** The guard sees only the services above. These read datasource-scoped data
+  through their own paths and are **not** restricted by a zone yet: the `/ws` WebSocket push,
+  behavior anomalies, compliance reports, access attestation campaigns, sensitive-data discovery,
+  AI text-to-SQL and query explanations, schema change sets and drift, deployment pipelines bound
+  to a datasource, dashboards and the audit log. Do not rely on a zone to hide those from a
+  network.
+- **Precondition.** Behind a reverse proxy, every proxy hop must be listed as a trusted proxy, and
+  the proxy must append the client address to `X-Forwarded-For`. Otherwise every request carries
+  the proxy's own address and falls into one zone (or none). `GET /network-zone/me` shows the
+  address a request was classified by.
 - **Scope.** The restriction applies only on an authenticated HTTP request thread. Scheduled jobs,
   asynchronous listeners (AI analysis, notifications) and already-approved scheduled runs have no
   client network and are not restricted — a query approved from the right network still runs on

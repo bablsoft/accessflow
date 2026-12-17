@@ -3,6 +3,7 @@ package com.bablsoft.accessflow.core.internal;
 import com.bablsoft.accessflow.core.api.DatasourceConnectionDescriptor;
 import com.bablsoft.accessflow.core.api.DatasourceLookupService;
 import com.bablsoft.accessflow.core.api.DatasourceRef;
+import com.bablsoft.accessflow.core.api.DatasourceScope;
 import com.bablsoft.accessflow.core.internal.persistence.entity.DatasourceEntity;
 import com.bablsoft.accessflow.core.internal.persistence.repo.DatasourceRepository;
 import lombok.RequiredArgsConstructor;
@@ -102,5 +103,26 @@ class DefaultDatasourceLookupService implements DatasourceLookupService {
 
     private static DatasourceConnectionDescriptor toDescriptor(DatasourceEntity entity) {
         return DatasourceDescriptorMapper.from(entity);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<DatasourceScope> findScope(UUID datasourceId) {
+        if (datasourceId == null) {
+            return Optional.empty();
+        }
+        return datasourceRepository.findById(datasourceId).map(DefaultDatasourceLookupService::toScope);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<DatasourceScope> findScopesByOrganization(UUID organizationId) {
+        return datasourceRepository.findAllByOrganization_Id(organizationId).stream()
+                .map(DefaultDatasourceLookupService::toScope)
+                .toList();
+    }
+
+    private static DatasourceScope toScope(DatasourceEntity entity) {
+        return new DatasourceScope(entity.getId(), entity.getOrganization().getId(), entity.getEnvironment());
     }
 }

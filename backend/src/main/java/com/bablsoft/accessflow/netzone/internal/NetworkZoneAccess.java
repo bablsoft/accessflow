@@ -1,0 +1,179 @@
+package com.bablsoft.accessflow.netzone.internal;
+
+import com.bablsoft.accessflow.access.api.AccessRequestLookupService;
+import com.bablsoft.accessflow.access.api.AccessRequestNotFoundException;
+import com.bablsoft.accessflow.core.api.DatasourceLookupService;
+import com.bablsoft.accessflow.core.api.DatasourceNotFoundException;
+import com.bablsoft.accessflow.core.api.DatasourceScope;
+import com.bablsoft.accessflow.core.api.QueryRequestLookupService;
+import com.bablsoft.accessflow.core.api.QueryRequestNotFoundException;
+import com.bablsoft.accessflow.lifecycle.api.DeletionRequestNotFoundException;
+import com.bablsoft.accessflow.lifecycle.api.ErasureRequestService;
+import com.bablsoft.accessflow.lifecycle.api.RetentionPolicyNotFoundException;
+import com.bablsoft.accessflow.lifecycle.api.RetentionPolicyService;
+import com.bablsoft.accessflow.netzone.api.NetworkZoneDecision;
+import com.bablsoft.accessflow.netzone.api.NetworkZoneEnvironmentNotReachableException;
+import com.bablsoft.accessflow.netzone.internal.NetworkZoneRequestContext.ActiveZone;
+import com.bablsoft.accessflow.requestgroups.api.RequestGroupItemView;
+import com.bablsoft.accessflow.requestgroups.api.RequestGroupNotFoundException;
+import com.bablsoft.accessflow.requestgroups.api.RequestGroupService;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.stereotype.Component;
+
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.stream.Collectors;
+
+/**
+ * Resolves references to the datasources they touch and decides them against the caller's zone.
+ * Lookups are cached on the request, so a page of results touching the same datasources costs one
+ * read per datasource. A reference that cannot be resolved, or that resolves to another
+ * organization, is denied.
+ */
+@Component
+class NetworkZoneAccess {
+
+    private static final String CACHE_ATTRIBUTE = NetworkZoneAccess.class.getName() + ".cache";
+
+    private final ObjectProvider<DatasourceLookupService> datasources;
+    private final ObjectProvider<QueryRequestLookupService> queries;
+    private final ObjectProvider<RequestGroupService> groups;
+    private final ObjectProvider<RetentionPolicyService> retentionPolicies;
+    private final ObjectProvider<ErasureRequestService> erasureRequests;
+    private final ObjectProvider<AccessRequestLookupService> accessRequests;
+
+    NetworkZoneAccess(ObjectProvider<DatasourceLookupService> datasources,
+                      ObjectProvider<QueryRequestLookupService> queries,
+                      ObjectProvider<RequestGroupService> groups,
+                      ObjectProvider<RetentionPolicyService> retentionPolicies,
+                      ObjectProvider<ErasureRequestService> erasureRequests,
+                      ObjectProvider<AccessRequestLookupService> accessRequests) {
+        this.datasources = datasources;
+        this.queries = queries;
+        this.groups = groups;
+        this.retentionPolicies = retentionPolicies;
+        this.erasureRequests = erasureRequests;
+        this.accessRequests = accessRequests;
+    }
+
+    /** Why a set of references is out of zone, or {@code null} when every one is reachable. */
+    Denial firstDenial(ActiveZone zone, References references) {
+        var decision = zone.decision();
+        if (references.unsetEnvironment() && !decision.allows(null)) {
+            return Denial.environment(NetworkZoneDecision.UNSET);
+        }
+        for (var environment : references.environments()) {
+            if (!decision.allows(environment)) {
+                return Denial.environment(environment.name());
+            }
+        }
+        for (var ref : references.refs()) {
+            var touched = resolve(zone, ref);
+            if (touched.isEmpty() || !touched.get().stream().allMatch(id -> allowsDatasource(zone, id))) {
+                return new Denial(ref.kind(), ref.id(), null);
+            }
+        }
+        return null;
+    }
+
+    boolean allows(ActiveZone zone, References references) {
+        return firstDenial(zone, references) == null;
+    }
+
+    /** Every datasource of the caller's organization that the zone reaches. */
+    Set<UUID> reachableDatasourceIds(ActiveZone zone) {
+        var cache = cache(zone);
+        if (cache.reachable == null) {
+            var scopes = GuardBypass.call(() -> datasources.getObject().findScopesByOrganization(zone.organizationId()));
+            scopes.forEach(scope -> cache.scopes.put(scope.id(), Optional.of(scope)));
+            cache.reachable = scopes.stream()
+                    .filter(scope -> zone.decision().allows(scope.environment()))
+                    .map(DatasourceScope::id)
+                    .collect(Collectors.toUnmodifiableSet());
+        }
+        return cache.reachable;
+    }
+
+    boolean allowsDatasource(ActiveZone zone, UUID datasourceId) {
+        var scope = cache(zone).scopes.computeIfAbsent(datasourceId,
+                id -> GuardBypass.call(() -> datasources.getObject().findScope(id)));
+        return scope.filter(s -> Objects.equals(s.organizationId(), zone.organizationId()))
+                .map(s -> zone.decision().allows(s.environment()))
+                .orElse(false);
+    }
+
+    private Optional<Set<UUID>> resolve(ActiveZone zone, References.Ref ref) {
+        if (ref.kind() == ReferenceKind.DATASOURCE) {
+            return Optional.of(Set.of(ref.id()));
+        }
+        return cache(zone).resolved.computeIfAbsent(ref, r -> GuardBypass.call(() -> lookup(zone, r)));
+    }
+
+    private Optional<Set<UUID>> lookup(ActiveZone zone, References.Ref ref) {
+        var organizationId = zone.organizationId();
+        try {
+            return switch (ref.kind()) {
+                case DATASOURCE -> Optional.of(Set.of(ref.id()));
+                case QUERY_REQUEST -> queries.getObject().findById(ref.id())
+                        .map(q -> Set.of(q.datasourceId()));
+                case REQUEST_GROUP -> Optional.of(groups.getObject()
+                        .get(ref.id(), organizationId, zone.userId(), true).items().stream()
+                        .map(RequestGroupItemView::datasourceId)
+                        .filter(Objects::nonNull)
+                        .collect(Collectors.toUnmodifiableSet()));
+                case RETENTION_POLICY -> Optional.of(Set.of(
+                        retentionPolicies.getObject().get(ref.id(), organizationId).datasourceId()));
+                case ERASURE_REQUEST -> Optional.of(Set.of(
+                        erasureRequests.getObject().get(ref.id(), organizationId).datasourceId()));
+                case ACCESS_REQUEST -> accessRequests.getObject().findById(ref.id())
+                        .filter(a -> Objects.equals(a.organizationId(), organizationId))
+                        .map(a -> a.datasourceId() == null ? Set.<UUID>of() : Set.of(a.datasourceId()));
+            };
+        } catch (RequestGroupNotFoundException | RetentionPolicyNotFoundException
+                 | DeletionRequestNotFoundException ex) {
+            return Optional.empty();
+        }
+    }
+
+    private static Cache cache(ActiveZone zone) {
+        var request = zone.request();
+        if (request.getAttribute(CACHE_ATTRIBUTE) instanceof Cache cache) {
+            return cache;
+        }
+        var cache = new Cache();
+        request.setAttribute(CACHE_ATTRIBUTE, cache);
+        return cache;
+    }
+
+    private static final class Cache {
+        private final Map<UUID, Optional<DatasourceScope>> scopes = new HashMap<>();
+        private final Map<References.Ref, Optional<Set<UUID>>> resolved = new HashMap<>();
+        private Set<UUID> reachable;
+    }
+
+    /** The reference that put a call out of zone, and the not-found error that hides it. */
+    record Denial(ReferenceKind kind, UUID id, String environment) {
+
+        static Denial environment(String environment) {
+            return new Denial(null, null, environment);
+        }
+
+        RuntimeException toException() {
+            if (kind == null) {
+                return new NetworkZoneEnvironmentNotReachableException(environment);
+            }
+            return switch (kind) {
+                case DATASOURCE -> new DatasourceNotFoundException(id);
+                case QUERY_REQUEST -> new QueryRequestNotFoundException(id);
+                case REQUEST_GROUP -> new RequestGroupNotFoundException(id);
+                case RETENTION_POLICY -> new RetentionPolicyNotFoundException(id);
+                case ERASURE_REQUEST -> new DeletionRequestNotFoundException(id);
+                case ACCESS_REQUEST -> new AccessRequestNotFoundException(id);
+            };
+        }
+    }
+}

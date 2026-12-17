@@ -8247,6 +8247,22 @@ Anyone else gets no addresses: only `enabled` and `restricted`, plus — while `
 — `zone` and `allowed_environments`. A caller the zones do not bind sees no classification at
 all. A caller with no organization gets `enabled: false`.
 
+**Effect on other endpoints.** While a request is restricted, a datasource, query, request group,
+retention policy, erasure request or access request outside the zone answers like one that does not
+exist (`404`, or an empty list or page), on every endpoint that reads or acts on it. Creating a
+datasource with, or moving one to, an environment the zone cannot reach answers:
+
+```json
+{
+  "status": 403,
+  "error": "NETWORK_ZONE_ENVIRONMENT_NOT_REACHABLE",
+  "environment": "PRODUCTION",
+  "detail": "The datasource environment PRODUCTION cannot be reached from your network zone."
+}
+```
+
+What is and is not covered: [07-security.md → Network zones](07-security.md#network-zones-1423).
+
 ## Platform Organizations
 
 Cross-organization tenant management (AF-456). Unlike every other endpoint — which derives

@@ -1,0 +1,216 @@
+package com.bablsoft.accessflow.netzone.internal;
+
+import com.bablsoft.accessflow.access.api.AccessRequestLookupService;
+import com.bablsoft.accessflow.access.api.AccessRequestNotFoundException;
+import com.bablsoft.accessflow.access.api.AccessRequestView;
+import com.bablsoft.accessflow.core.api.DatasourceEnvironment;
+import com.bablsoft.accessflow.core.api.DatasourceLookupService;
+import com.bablsoft.accessflow.core.api.DatasourceNotFoundException;
+import com.bablsoft.accessflow.core.api.DatasourceScope;
+import com.bablsoft.accessflow.core.api.QueryRequestLookupService;
+import com.bablsoft.accessflow.core.api.QueryRequestNotFoundException;
+import com.bablsoft.accessflow.lifecycle.api.DeletionRequestNotFoundException;
+import com.bablsoft.accessflow.lifecycle.api.ErasureRequestService;
+import com.bablsoft.accessflow.lifecycle.api.ErasureRequestView;
+import com.bablsoft.accessflow.lifecycle.api.RetentionPolicyNotFoundException;
+import com.bablsoft.accessflow.lifecycle.api.RetentionPolicyService;
+import com.bablsoft.accessflow.lifecycle.api.RetentionPolicyView;
+import com.bablsoft.accessflow.netzone.api.NetworkZoneDecision;
+import com.bablsoft.accessflow.netzone.api.NetworkZoneEnvironmentNotReachableException;
+import com.bablsoft.accessflow.netzone.internal.NetworkZoneAccess.Denial;
+import com.bablsoft.accessflow.netzone.internal.NetworkZoneRequestContext.ActiveZone;
+import com.bablsoft.accessflow.requestgroups.api.RequestGroupItemView;
+import com.bablsoft.accessflow.requestgroups.api.RequestGroupNotFoundException;
+import com.bablsoft.accessflow.requestgroups.api.RequestGroupService;
+import com.bablsoft.accessflow.requestgroups.api.RequestGroupView;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.mock.web.MockHttpServletRequest;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+class NetworkZoneAccessTest {
+
+    private static final UUID ORG = UUID.randomUUID();
+    private static final UUID USER = UUID.randomUUID();
+    private static final UUID DEV_DS = UUID.randomUUID();
+    private static final UUID PROD_DS = UUID.randomUUID();
+    private static final UUID FOREIGN_DS = UUID.randomUUID();
+
+    private final DatasourceLookupService datasources = mock(DatasourceLookupService.class);
+    private final QueryRequestLookupService queries = mock(QueryRequestLookupService.class);
+    private final RequestGroupService groups = mock(RequestGroupService.class);
+    private final RetentionPolicyService retention = mock(RetentionPolicyService.class);
+    private final ErasureRequestService erasure = mock(ErasureRequestService.class);
+    private final AccessRequestLookupService accessRequests = mock(AccessRequestLookupService.class);
+    private NetworkZoneAccess access;
+    private ActiveZone zone;
+
+    @BeforeEach
+    void setUp() {
+        access = new NetworkZoneAccess(provider(datasources), provider(queries), provider(groups),
+                provider(retention), provider(erasure), provider(accessRequests));
+        zone = new ActiveZone(new NetworkZoneDecision("172.20.0.1", "dev", Set.of("DEVELOPMENT")), ORG, USER,
+                new MockHttpServletRequest());
+        when(datasources.findScope(DEV_DS)).thenReturn(Optional.of(
+                new DatasourceScope(DEV_DS, ORG, DatasourceEnvironment.DEVELOPMENT)));
+        when(datasources.findScope(PROD_DS)).thenReturn(Optional.of(
+                new DatasourceScope(PROD_DS, ORG, DatasourceEnvironment.PRODUCTION)));
+        when(datasources.findScope(FOREIGN_DS)).thenReturn(Optional.of(
+                new DatasourceScope(FOREIGN_DS, UUID.randomUUID(), DatasourceEnvironment.DEVELOPMENT)));
+    }
+
+    @Test
+    void datasourcesAreDecidedByEnvironmentAndOrganizationAndCachedPerRequest() {
+        assertThat(access.allowsDatasource(zone, DEV_DS)).isTrue();
+        assertThat(access.allowsDatasource(zone, DEV_DS)).isTrue();
+        assertThat(access.allowsDatasource(zone, PROD_DS)).isFalse();
+        assertThat(access.allowsDatasource(zone, FOREIGN_DS)).isFalse();
+        assertThat(access.allowsDatasource(zone, UUID.randomUUID())).isFalse();
+        verify(datasources, times(1)).findScope(DEV_DS);
+    }
+
+    @Test
+    void reachableDatasourcesComeFromOneOrganizationScan() {
+        when(datasources.findScopesByOrganization(ORG)).thenReturn(List.of(
+                new DatasourceScope(DEV_DS, ORG, DatasourceEnvironment.DEVELOPMENT),
+                new DatasourceScope(PROD_DS, ORG, DatasourceEnvironment.PRODUCTION)));
+
+        assertThat(access.reachableDatasourceIds(zone)).containsExactly(DEV_DS);
+        assertThat(access.reachableDatasourceIds(zone)).containsExactly(DEV_DS);
+        assertThat(access.allowsDatasource(zone, PROD_DS)).isFalse();
+        verify(datasources, times(1)).findScopesByOrganization(ORG);
+        verify(datasources, times(0)).findScope(any());
+    }
+
+    @Test
+    void queriesResolveToTheirDatasource() {
+        var queryId = UUID.randomUUID();
+        var snapshot = mock(com.bablsoft.accessflow.core.api.QueryRequestSnapshot.class);
+        when(snapshot.datasourceId()).thenReturn(PROD_DS);
+        when(queries.findById(queryId)).thenReturn(Optional.of(snapshot));
+
+        var denial = access.firstDenial(zone, refs(ReferenceKind.QUERY_REQUEST, queryId));
+
+        assertThat(denial).isEqualTo(new Denial(ReferenceKind.QUERY_REQUEST, queryId, null));
+        assertThat(denial.toException()).isInstanceOf(QueryRequestNotFoundException.class);
+        assertThat(access.firstDenial(zone, refs(ReferenceKind.QUERY_REQUEST, UUID.randomUUID()))).isNotNull();
+    }
+
+    @Test
+    void aGroupIsReachableOnlyWhenEveryQueryMemberIs() {
+        var devGroup = UUID.randomUUID();
+        var mixedGroup = UUID.randomUUID();
+        var apiGroup = UUID.randomUUID();
+        var dev = group(DEV_DS, null);
+        var mixed = group(DEV_DS, PROD_DS);
+        var api = group((UUID) null);
+        when(groups.get(devGroup, ORG, USER, true)).thenReturn(dev);
+        when(groups.get(mixedGroup, ORG, USER, true)).thenReturn(mixed);
+        when(groups.get(apiGroup, ORG, USER, true)).thenReturn(api);
+        var missing = UUID.randomUUID();
+        when(groups.get(missing, ORG, USER, true)).thenThrow(new RequestGroupNotFoundException(missing));
+
+        assertThat(access.allows(zone, refs(ReferenceKind.REQUEST_GROUP, devGroup))).isTrue();
+        assertThat(access.allows(zone, refs(ReferenceKind.REQUEST_GROUP, apiGroup))).isTrue();
+        assertThat(access.firstDenial(zone, refs(ReferenceKind.REQUEST_GROUP, mixedGroup)).toException())
+                .isInstanceOf(RequestGroupNotFoundException.class);
+        assertThat(access.allows(zone, refs(ReferenceKind.REQUEST_GROUP, missing))).isFalse();
+    }
+
+    @Test
+    void lifecycleRecordsResolveToTheirDatasource() {
+        var policy = UUID.randomUUID();
+        var policyView = mock(RetentionPolicyView.class);
+        when(policyView.datasourceId()).thenReturn(DEV_DS);
+        when(retention.get(policy, ORG)).thenReturn(policyView);
+        var missingPolicy = UUID.randomUUID();
+        when(retention.get(missingPolicy, ORG)).thenThrow(new RetentionPolicyNotFoundException(missingPolicy));
+        var request = UUID.randomUUID();
+        var requestView = mock(ErasureRequestView.class);
+        when(requestView.datasourceId()).thenReturn(PROD_DS);
+        when(erasure.get(request, ORG)).thenReturn(requestView);
+
+        assertThat(access.allows(zone, refs(ReferenceKind.RETENTION_POLICY, policy))).isTrue();
+        assertThat(access.firstDenial(zone, refs(ReferenceKind.RETENTION_POLICY, missingPolicy)).toException())
+                .isInstanceOf(RetentionPolicyNotFoundException.class);
+        assertThat(access.firstDenial(zone, refs(ReferenceKind.ERASURE_REQUEST, request)).toException())
+                .isInstanceOf(DeletionRequestNotFoundException.class);
+    }
+
+    @Test
+    void accessRequestsResolveWithinTheOrganization() {
+        var datasourceRequest = accessRequest(ORG, PROD_DS);
+        var connectorRequest = accessRequest(ORG, null);
+        var foreignRequest = accessRequest(UUID.randomUUID(), DEV_DS);
+
+        assertThat(access.firstDenial(zone, refs(ReferenceKind.ACCESS_REQUEST, datasourceRequest)).toException())
+                .isInstanceOf(AccessRequestNotFoundException.class);
+        assertThat(access.allows(zone, refs(ReferenceKind.ACCESS_REQUEST, connectorRequest))).isTrue();
+        assertThat(access.allows(zone, refs(ReferenceKind.ACCESS_REQUEST, foreignRequest))).isFalse();
+    }
+
+    @Test
+    void environmentsAreDecidedBeforeReferences() {
+        var references = new References();
+        references.addEnvironment(DatasourceEnvironment.PRODUCTION);
+        assertThat(access.firstDenial(zone, references).toException())
+                .isInstanceOf(NetworkZoneEnvironmentNotReachableException.class);
+
+        var unset = new References();
+        unset.addEnvironment(null);
+        assertThat(access.firstDenial(zone, unset)).isEqualTo(Denial.environment(NetworkZoneDecision.UNSET));
+
+        var allowed = new References();
+        allowed.addEnvironment(DatasourceEnvironment.DEVELOPMENT);
+        allowed.add(ReferenceKind.DATASOURCE, DEV_DS);
+        assertThat(access.firstDenial(zone, allowed)).isNull();
+        assertThat(access.firstDenial(zone, refs(ReferenceKind.DATASOURCE, PROD_DS)).toException())
+                .isInstanceOf(DatasourceNotFoundException.class);
+    }
+
+    private UUID accessRequest(UUID organizationId, UUID datasourceId) {
+        var id = UUID.randomUUID();
+        var view = mock(AccessRequestView.class);
+        when(view.organizationId()).thenReturn(organizationId);
+        when(view.datasourceId()).thenReturn(datasourceId);
+        when(accessRequests.findById(id)).thenReturn(Optional.of(view));
+        return id;
+    }
+
+    private static RequestGroupView group(UUID... datasourceIds) {
+        var items = new java.util.ArrayList<RequestGroupItemView>();
+        for (var id : datasourceIds) {
+            var item = mock(RequestGroupItemView.class);
+            when(item.datasourceId()).thenReturn(id);
+            items.add(item);
+        }
+        var view = mock(RequestGroupView.class);
+        when(view.items()).thenReturn(items);
+        return view;
+    }
+
+    private static References refs(ReferenceKind kind, UUID id) {
+        var references = new References();
+        references.add(kind, id);
+        return references;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <T> ObjectProvider<T> provider(T bean) {
+        ObjectProvider<T> provider = mock(ObjectProvider.class);
+        when(provider.getObject()).thenReturn(bean);
+        return provider;
+    }
+}

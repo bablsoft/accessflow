@@ -5,20 +5,27 @@ import com.bablsoft.accessflow.core.api.AuthProviderType;
 import com.bablsoft.accessflow.core.api.CredentialEncryptionService;
 import com.bablsoft.accessflow.core.api.DatasourceEnvironment;
 import com.bablsoft.accessflow.core.api.DbType;
+import com.bablsoft.accessflow.core.api.QueryResultPersistenceService;
+import com.bablsoft.accessflow.core.api.QueryStatus;
+import com.bablsoft.accessflow.core.api.QueryType;
+import com.bablsoft.accessflow.core.api.SubmissionReason;
 import com.bablsoft.accessflow.core.api.SslMode;
 import com.bablsoft.accessflow.core.api.UserRoleType;
 import com.bablsoft.accessflow.core.api.UserView;
 import com.bablsoft.accessflow.core.internal.persistence.entity.DatasourceEntity;
 import com.bablsoft.accessflow.core.internal.persistence.entity.OrganizationEntity;
+import com.bablsoft.accessflow.core.internal.persistence.entity.QueryRequestEntity;
 import com.bablsoft.accessflow.core.internal.persistence.entity.UserEntity;
 import com.bablsoft.accessflow.core.internal.persistence.repo.DatasourceRepository;
 import com.bablsoft.accessflow.core.internal.persistence.repo.OrganizationRepository;
+import com.bablsoft.accessflow.core.internal.persistence.repo.QueryRequestRepository;
 import com.bablsoft.accessflow.core.internal.persistence.repo.UserRepository;
 import com.bablsoft.accessflow.netzone.api.NetworkZoneRule;
 import com.bablsoft.accessflow.netzone.api.NetworkZoneSettings;
 import com.bablsoft.accessflow.netzone.api.NetworkZoneSettingsService;
 import com.bablsoft.accessflow.netzone.internal.persistence.repo.NetworkZoneSettingsRepository;
 import com.bablsoft.accessflow.security.internal.jwt.JwtService;
+import com.bablsoft.accessflow.workflow.api.QuerySnapshotService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -26,11 +33,14 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.context.ImportTestcontainers;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
 import org.springframework.web.context.WebApplicationContext;
 
 import java.io.UnsupportedEncodingException;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
@@ -53,6 +63,10 @@ class NetworkZoneEnforcementIntegrationTest {
     @Autowired NetworkZoneSettingsService settingsService;
     @Autowired CredentialEncryptionService encryptionService;
     @Autowired JwtService jwtService;
+    @Autowired QueryRequestRepository queryRequestRepository;
+    @Autowired QueryResultPersistenceService resultPersistenceService;
+    @Autowired JdbcTemplate jdbcTemplate;
+    @Autowired QuerySnapshotService querySnapshotService;
 
     private MockMvcTester mvc;
     private OrganizationEntity org;
@@ -126,11 +140,64 @@ class NetworkZoneEnforcementIntegrationTest {
         assertThat(contentOf(get("/api/v1/datasources", DEV_IP))).contains("dev-orders", "prod-orders");
     }
 
+    @Test
+    void aRequestGroupTouchingAnOutOfZoneDatasourceLooksLikeItDoesNotExist() {
+        enableZones(true);
+        var body = groupBody("prod-bundle", prodDatasource.getId());
+
+        assertThat(post("/api/v1/request-groups", DEV_IP, body)).hasStatus(404);
+        var created = post("/api/v1/request-groups", PROD_IP, body);
+        assertThat(created).hasStatus(201);
+        var groupId = jsonId(contentOf(created));
+
+        assertThat(get("/api/v1/request-groups/" + groupId, DEV_IP)).hasStatus(404);
+        assertThat(post("/api/v1/request-groups/" + groupId + "/submit", DEV_IP, "{\"break_glass\":false}")).hasStatus(404);
+        assertThat(contentOf(get("/api/v1/request-groups", DEV_IP))).doesNotContain("prod-bundle");
+        assertThat(get("/api/v1/request-groups/" + groupId, PROD_IP)).hasStatus(200);
+        assertThat(contentOf(get("/api/v1/request-groups", PROD_IP))).contains("prod-bundle");
+    }
+
+    @Test
+    void resultsOfAnOutOfZoneQueryCannotBeExported() {
+        var queryId = saveExecutedSelect(prodDatasource);
+        enableZones(true);
+
+        assertThat(get("/api/v1/queries/" + queryId + "/results/export", DEV_IP)).hasStatus(404);
+        assertThat(get("/api/v1/queries/" + queryId + "/results/export-decision", DEV_IP)).hasStatus(404);
+        assertThat(get("/api/v1/queries/" + queryId + "/results/export", PROD_IP)).hasStatus(200);
+    }
+
+    @Test
+    void policiesOfAnOutOfZoneDatasourceCannotBeReadOrChanged() {
+        enableZones(true);
+
+        assertThat(get("/api/v1/datasources/" + prodDatasource.getId() + "/masking-policies", DEV_IP))
+                .hasStatus(404);
+        assertThat(delete("/api/v1/datasources/" + prodDatasource.getId() + "/masking-policies/"
+                + UUID.randomUUID(), DEV_IP)).hasStatus(404);
+        assertThat(get("/api/v1/datasources/" + devDatasource.getId() + "/masking-policies", DEV_IP))
+                .hasStatus(200);
+    }
+
+    @Test
+    void aDatasourceCannotBeMovedIntoAnUnreachableEnvironment() {
+        enableZones(true);
+
+        var moved = put("/api/v1/datasources/" + devDatasource.getId(), DEV_IP, "{\"environment\":\"PRODUCTION\"}");
+
+        assertThat(moved).hasStatus(403);
+        assertThat(contentOf(moved)).contains("NETWORK_ZONE_ENVIRONMENT_NOT_REACHABLE");
+        assertThat(datasourceRepository.findById(devDatasource.getId()).orElseThrow().getEnvironment())
+                .isEqualTo(DatasourceEnvironment.DEVELOPMENT);
+        assertThat(put("/api/v1/datasources/" + devDatasource.getId(), DEV_IP,
+                "{\"clear_environment\":true}")).hasStatus(403);
+    }
+
     private void enableZones(boolean restrictAdmins) {
         settingsService.update(org.getId(), new NetworkZoneSettings(true, restrictAdmins, List.of(),
                 List.of(new NetworkZoneRule("dev", List.of("172.20.0.0/16"), List.of("DEVELOPMENT")),
                         new NetworkZoneRule("prod", List.of("172.30.0.0/16"), List.of("PRODUCTION"))),
-                List.of(), null), admin.getId());
+                List.of(), null, null), admin.getId());
     }
 
     private MvcTestResult get(String uri, String clientIp) {
@@ -143,6 +210,65 @@ class NetworkZoneEnforcementIntegrationTest {
                 .exchange();
     }
 
+    private MvcTestResult post(String uri, String clientIp, String body) {
+        return mvc.post().uri(uri).contentType(MediaType.APPLICATION_JSON).content(body)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                .with(request -> {
+                    request.setRemoteAddr(clientIp);
+                    return request;
+                })
+                .exchange();
+    }
+
+    private MvcTestResult put(String uri, String clientIp, String body) {
+        return mvc.put().uri(uri).contentType(MediaType.APPLICATION_JSON).content(body)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                .with(request -> {
+                    request.setRemoteAddr(clientIp);
+                    return request;
+                })
+                .exchange();
+    }
+
+    private MvcTestResult delete(String uri, String clientIp) {
+        return mvc.delete().uri(uri)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                .with(request -> {
+                    request.setRemoteAddr(clientIp);
+                    return request;
+                })
+                .exchange();
+    }
+
+    private static String groupBody(String name, UUID datasourceId) {
+        return """
+                {"name":"%s","items":[{"target_kind":"QUERY","datasource_id":"%s","sql_text":"SELECT 1","transactional":false}]}
+                """.formatted(name, datasourceId);
+    }
+
+    private static String jsonId(String json) {
+        var start = json.indexOf("\"id\":\"") + 6;
+        return json.substring(start, json.indexOf('"', start));
+    }
+
+    private UUID saveExecutedSelect(DatasourceEntity datasource) {
+        var query = new QueryRequestEntity();
+        query.setId(UUID.randomUUID());
+        query.setDatasource(datasource);
+        query.setSubmittedBy(admin);
+        query.setSqlText("SELECT id FROM orders");
+        query.setQueryType(QueryType.SELECT);
+        query.setStatus(QueryStatus.EXECUTED);
+        query.setSubmissionReason(SubmissionReason.USER_SUBMITTED);
+        query.setCreatedAt(Instant.now());
+        query.setUpdatedAt(Instant.now());
+        queryRequestRepository.save(query);
+        resultPersistenceService.save(new QueryResultPersistenceService.SaveResultCommand(query.getId(),
+                "[{\"name\":\"id\",\"type\":\"integer\"}]", "[[1]]", 1, false, null, 5));
+        querySnapshotService.recordOnExecution(query.getId(), query.getSqlText());
+        return query.getId();
+    }
+
     private static String contentOf(MvcTestResult result) {
         try {
             return result.getResponse().getContentAsString();
@@ -152,6 +278,7 @@ class NetworkZoneEnforcementIntegrationTest {
     }
 
     private void cleanUp() {
+        jdbcTemplate.execute("TRUNCATE query_requests, request_groups CASCADE");
         settingsRepository.deleteAll();
         datasourceRepository.deleteAll();
         userRepository.deleteAll();

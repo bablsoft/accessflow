@@ -42,7 +42,7 @@ class NetworkZoneRequestContext {
         }
         var request = attributes.getRequest();
         if (request.getAttribute(DECISION_ATTRIBUTE) instanceof NetworkZoneDecision cached) {
-            return Optional.of(new ActiveZone(cached, claims.organizationId(), request));
+            return Optional.of(new ActiveZone(cached, claims.organizationId(), claims.userId(), request));
         }
         var zones = settingsService.compiled(claims.organizationId());
         if (!zones.appliesTo(claims)) {
@@ -50,7 +50,7 @@ class NetworkZoneRequestContext {
         }
         var decision = zones.resolve(request.getRemoteAddr(), forwardedFor(request));
         request.setAttribute(DECISION_ATTRIBUTE, decision);
-        return Optional.of(new ActiveZone(decision, claims.organizationId(), request));
+        return Optional.of(new ActiveZone(decision, claims.organizationId(), claims.userId(), request));
     }
 
     static List<String> forwardedFor(HttpServletRequest request) {
@@ -58,6 +58,7 @@ class NetworkZoneRequestContext {
     }
 
     /** A restriction in force on the current request. */
-    record ActiveZone(NetworkZoneDecision decision, UUID organizationId, HttpServletRequest request) {
+    record ActiveZone(NetworkZoneDecision decision, UUID organizationId, UUID userId,
+                      HttpServletRequest request) {
     }
 }

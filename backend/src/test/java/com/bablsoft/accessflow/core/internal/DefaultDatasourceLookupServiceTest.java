@@ -1,5 +1,7 @@
 package com.bablsoft.accessflow.core.internal;
 
+import com.bablsoft.accessflow.core.api.DatasourceEnvironment;
+import com.bablsoft.accessflow.core.api.DatasourceScope;
 import com.bablsoft.accessflow.core.api.DbType;
 import com.bablsoft.accessflow.core.api.SslMode;
 import com.bablsoft.accessflow.core.internal.persistence.entity.DatasourceEntity;
@@ -11,10 +13,12 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -65,6 +69,38 @@ class DefaultDatasourceLookupServiceTest {
     }
 
     @Test
+    void findScopeCarriesOrganizationAndEnvironment() {
+        var entity = scopedEntity(id, DatasourceEnvironment.STAGING);
+        when(datasourceRepository.findById(id)).thenReturn(Optional.of(entity));
+
+        assertThat(service.findScope(id)).contains(new DatasourceScope(
+                id, organizationId, DatasourceEnvironment.STAGING));
+        assertThat(service.findScope(null)).isEmpty();
+    }
+
+    @Test
+    void findScopesByOrganizationListsEveryDatasource() {
+        var other = UUID.randomUUID();
+        when(datasourceRepository.findAllByOrganization_Id(organizationId)).thenReturn(List.of(
+                scopedEntity(id, null), scopedEntity(other, DatasourceEnvironment.PRODUCTION)));
+
+        assertThat(service.findScopesByOrganization(organizationId))
+                .extracting(DatasourceScope::id, DatasourceScope::environment)
+                .containsExactly(tuple(id, null),
+                        tuple(other, DatasourceEnvironment.PRODUCTION));
+    }
+
+    private DatasourceEntity scopedEntity(UUID datasourceId, DatasourceEnvironment environment) {
+        var org = new OrganizationEntity();
+        org.setId(organizationId);
+        var entity = new DatasourceEntity();
+        entity.setId(datasourceId);
+        entity.setOrganization(org);
+        entity.setEnvironment(environment);
+        return entity;
+    }
+
+    @Test
     void findByIdReturnsEmptyWhenMissing() {
         when(datasourceRepository.findById(id)).thenReturn(Optional.empty());
 
@@ -104,7 +140,7 @@ class DefaultDatasourceLookupServiceTest {
         b.setOrganization(org);
         b.setName("alpha");
         when(datasourceRepository.findAllByOrganization_IdAndActiveTrue(organizationId))
-                .thenReturn(java.util.List.of(a, b));
+                .thenReturn(List.of(a, b));
 
         var refs = service.findActiveRefsByOrganization(organizationId);
 
@@ -171,7 +207,7 @@ class DefaultDatasourceLookupServiceTest {
         entity.setOrganization(org);
         entity.setName("metrics");
         when(datasourceRepository.findAllByAiConfigId(aiConfigId))
-                .thenReturn(java.util.List.of(entity));
+                .thenReturn(List.of(entity));
 
         var refs = service.findRefsByAiConfigId(aiConfigId);
 
@@ -190,7 +226,7 @@ class DefaultDatasourceLookupServiceTest {
         var a = UUID.randomUUID();
         var b = UUID.randomUUID();
         when(datasourceRepository.countByAiConfigIdIn(java.util.Set.of(a, b)))
-                .thenReturn(java.util.List.of(new Object[]{a, 3L}, new Object[]{b, 1L}));
+                .thenReturn(List.of(new Object[]{a, 3L}, new Object[]{b, 1L}));
 
         var counts = service.countsByAiConfigIds(java.util.Set.of(a, b));
 
@@ -206,7 +242,7 @@ class DefaultDatasourceLookupServiceTest {
     void findActiveAiAnalysisAiConfigIdsDelegatesToRepository() {
         var configId = UUID.randomUUID();
         when(datasourceRepository.findActiveAiAnalysisAiConfigIdsByOrganization(organizationId))
-                .thenReturn(java.util.List.of(configId));
+                .thenReturn(List.of(configId));
 
         assertThat(service.findActiveAiAnalysisAiConfigIdsByOrganization(organizationId))
                 .containsExactly(configId);
@@ -225,7 +261,7 @@ class DefaultDatasourceLookupServiceTest {
         entity.setSslMode(SslMode.REQUIRE);
         entity.setConnectionPoolSize(15);
         when(datasourceRepository.findAllByCredentialReference("vault:secret/prod/db#password"))
-                .thenReturn(java.util.List.of(entity));
+                .thenReturn(List.of(entity));
 
         var result = service.findByCredentialReference("vault:secret/prod/db#password");
 

@@ -1,8 +1,5 @@
 package com.bablsoft.accessflow.netzone.internal;
 
-import com.bablsoft.accessflow.core.api.DatasourceAdminService;
-import com.bablsoft.accessflow.core.api.DatasourceUserPermissionLookupService;
-import com.bablsoft.accessflow.core.api.QueryRequestLookupService;
 import org.aopalliance.intercept.MethodInterceptor;
 import org.springframework.aop.framework.AbstractAdvisingBeanPostProcessor;
 import org.springframework.aop.support.DefaultPointcutAdvisor;
@@ -13,14 +10,13 @@ import java.lang.reflect.Method;
 import java.util.List;
 
 /**
- * Adds {@link NetworkZoneGuard} in front of the guarded core services, without touching their
+ * Adds {@link NetworkZoneGuard} in front of the services listed in {@link NetworkZoneRules}, without touching their
  * code. The guard bean is looked up on first call, so registering this post-processor never forces
  * the core services to be created before they are proxied for transactions.
  */
 class NetworkZoneAdvisingPostProcessor extends AbstractAdvisingBeanPostProcessor {
 
-    static final List<Class<?>> GUARDED = List.of(DatasourceAdminService.class,
-            DatasourceUserPermissionLookupService.class, QueryRequestLookupService.class);
+    static final List<Class<?>> GUARDED = NetworkZoneRules.guarded();
 
     NetworkZoneAdvisingPostProcessor(ObjectProvider<NetworkZoneGuard> guard) {
         MethodInterceptor lazyGuard = invocation -> guard.getObject().invoke(invocation);
