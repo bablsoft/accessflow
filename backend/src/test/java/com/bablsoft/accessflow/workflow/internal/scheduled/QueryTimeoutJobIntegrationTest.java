@@ -220,4 +220,34 @@ class QueryTimeoutJobIntegrationTest {
         assertThat(loaded.getStatus()).isEqualTo(QueryStatus.PENDING_REVIEW);
         assertThat(capturedEvents.events).isEmpty();
     }
+
+    @Test
+    void runTimesOutAPlanlessQueryAfterTheDefaultTimeout() {
+        // #1517: a datasource with no review plan used to be skipped by the inner join forever.
+        jdbcTemplate.update("UPDATE datasources SET review_plan_id = NULL WHERE id = ?", datasourceId);
+        jdbcTemplate.update("UPDATE query_requests SET created_at = ? WHERE id = ?",
+                java.sql.Timestamp.from(Instant.now().minus(java.time.Duration.ofHours(25))),
+                queryRequestId);
+
+        job.run();
+
+        var loaded = queryRequestRepository.findById(queryRequestId).orElseThrow();
+        assertThat(loaded.getStatus()).isEqualTo(QueryStatus.TIMED_OUT);
+        assertThat(capturedEvents.events).singleElement()
+                .satisfies(event -> assertThat(event.approvalTimeoutHours()).isEqualTo(24));
+    }
+
+    @Test
+    void runLeavesAPlanlessQueryYoungerThanTheDefaultTimeout() {
+        jdbcTemplate.update("UPDATE datasources SET review_plan_id = NULL WHERE id = ?", datasourceId);
+        jdbcTemplate.update("UPDATE query_requests SET created_at = ? WHERE id = ?",
+                java.sql.Timestamp.from(Instant.now().minus(java.time.Duration.ofHours(23))),
+                queryRequestId);
+
+        job.run();
+
+        var loaded = queryRequestRepository.findById(queryRequestId).orElseThrow();
+        assertThat(loaded.getStatus()).isEqualTo(QueryStatus.PENDING_REVIEW);
+        assertThat(capturedEvents.events).isEmpty();
+    }
 }

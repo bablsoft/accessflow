@@ -80,15 +80,49 @@ class GroupReviewPlanResolverTest {
     }
 
     @Test
-    void noPlansMeansNoHumanApprovalRequired() {
+    void aQueryMemberOnAPlanlessDatasourceRequiresReview() {
+        // #1517: the same query submitted alone goes to review, so bundling must not auto-approve it.
         var ds = UUID.randomUUID();
         when(reviewPlanLookupService.findForDatasource(ds)).thenReturn(Optional.empty());
 
         var resolution = resolver.resolve(group, List.of(queryItem(ds)));
 
+        assertThat(resolution.requiresHumanApproval()).isTrue();
+        assertThat(resolution.requiredApprovals()).isEqualTo(1);
+        assertThat(resolution.eligibleRoleNames()).isEmpty();
+        assertThat(resolution.eligibleUserIds()).isEmpty();
+    }
+
+    @Test
+    void aPlanlessQueryMemberKeepsAHigherThresholdFromAnotherMember() {
+        var planless = UUID.randomUUID();
+        var planned = UUID.randomUUID();
+        when(reviewPlanLookupService.findForDatasource(planless)).thenReturn(Optional.empty());
+        when(reviewPlanLookupService.findForDatasource(planned))
+                .thenReturn(Optional.of(plan(3, new ApproverRule(null, "REVIEWER", 1))));
+
+        var resolution = resolver.resolve(group, List.of(queryItem(planless), queryItem(planned)));
+
+        assertThat(resolution.requiresHumanApproval()).isTrue();
+        assertThat(resolution.requiredApprovals()).isEqualTo(3);
+    }
+
+    @Test
+    void anApiMemberOnAPlanlessConnectorDoesNotRequireReview() {
+        var connectorId = UUID.randomUUID();
+        var apiItem = new RequestGroupItemEntity();
+        apiItem.setId(UUID.randomUUID());
+        apiItem.setTargetKind(RequestGroupTargetKind.API_CALL);
+        apiItem.setApiConnectorId(connectorId);
+        var connectorView = org.mockito.Mockito.mock(
+                com.bablsoft.accessflow.apigov.api.ApiConnectorView.class);
+        when(apiConnectorAdminService.getForAdmin(connectorId, group.getOrganizationId()))
+                .thenReturn(connectorView);
+
+        var resolution = resolver.resolve(group, List.of(apiItem));
+
         assertThat(resolution.requiresHumanApproval()).isFalse();
         assertThat(resolution.requiredApprovals()).isZero();
-        assertThat(resolution.eligibleRoleNames()).isEmpty();
     }
 
     @Test

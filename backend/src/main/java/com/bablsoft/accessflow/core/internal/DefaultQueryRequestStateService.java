@@ -27,6 +27,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
@@ -258,13 +259,15 @@ class DefaultQueryRequestStateService implements QueryRequestStateService {
 
     @Override
     @Transactional
-    public boolean markTimedOut(UUID queryRequestId) {
+    public boolean markTimedOut(UUID queryRequestId, Duration defaultTimeout) {
         var entity = lockOrThrow(queryRequestId);
         if (entity.getStatus() != QueryStatus.PENDING_REVIEW) {
             return false;
         }
         var plan = entity.getDatasource().getReviewPlan();
-        var timeoutHours = plan != null ? plan.getApprovalTimeoutHours() : 0;
+        var timeoutHours = plan != null
+                ? plan.getApprovalTimeoutHours()
+                : (int) defaultTimeout.toHours();
         var previous = entity.getStatus();
         entity.setStatus(QueryStatus.TIMED_OUT);
         queryRequestRepository.save(entity);

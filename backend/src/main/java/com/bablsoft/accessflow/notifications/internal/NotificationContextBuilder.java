@@ -176,7 +176,11 @@ class NotificationContextBuilder {
         return switch (eventType) {
             // QUERY_ESCALATED targets the same reviewer set as QUERY_SUBMITTED — a routing policy
             // raised the approval bar, but the people who must act are still the plan's reviewers.
-            case QUERY_SUBMITTED, QUERY_ESCALATED -> reviewersForLowestStage(plan, snapshot);
+            // A datasource with no review plan has no approver rules; only REVIEW_OVERRIDE holders
+            // can decide its requests (#1517), so they are the ones told.
+            case QUERY_SUBMITTED, QUERY_ESCALATED -> plan == null
+                    ? reviewOverrideHolders(snapshot)
+                    : reviewersForLowestStage(plan, snapshot);
             // QUERY_EXECUTED (#627): a recurring occurrence completed — the submitter gets the
             // results, mirroring the approved/rejected recipient shape.
             case QUERY_APPROVED, QUERY_REJECTED, QUERY_EXECUTED -> submitter != null
@@ -958,6 +962,16 @@ class NotificationContextBuilder {
                 .filter(UserView::active)
                 .forEach(user -> byUserId.putIfAbsent(user.id(), toRecipient(user)));
         return List.copyOf(byUserId.values());
+    }
+
+    /** Active {@code REVIEW_OVERRIDE} holders, never a submitter identity of the request. */
+    private List<RecipientView> reviewOverrideHolders(QueryRequestSnapshot snapshot) {
+        return toActiveRecipients(rolePermissionHolderLookupService
+                .findUserIdsWithPermission(snapshot.organizationId(), Permission.REVIEW_OVERRIDE))
+                .stream()
+                .filter(recipient -> !recipient.userId().equals(snapshot.submittedByUserId()))
+                .filter(recipient -> !recipient.userId().equals(snapshot.onBehalfOfUserId()))
+                .toList();
     }
 
     /**

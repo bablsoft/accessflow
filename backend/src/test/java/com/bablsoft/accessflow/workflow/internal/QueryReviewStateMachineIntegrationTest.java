@@ -24,6 +24,10 @@ import com.bablsoft.accessflow.core.internal.persistence.repo.QueryRequestReposi
 import com.bablsoft.accessflow.core.internal.persistence.repo.ReviewPlanApproverRepository;
 import com.bablsoft.accessflow.core.internal.persistence.repo.ReviewPlanRepository;
 import com.bablsoft.accessflow.core.internal.persistence.repo.UserRepository;
+import com.bablsoft.accessflow.core.api.PageRequest;
+import com.bablsoft.accessflow.core.api.SystemRolePermissions;
+import com.bablsoft.accessflow.workflow.api.ReviewService;
+import com.bablsoft.accessflow.workflow.api.ReviewerNotEligibleException;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -41,6 +45,7 @@ import java.time.Instant;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @SpringBootTest
 @ImportTestcontainers(TestcontainersConfig.class)
@@ -57,6 +62,7 @@ class QueryReviewStateMachineIntegrationTest {
     @Autowired ReviewPlanApproverRepository reviewPlanApproverRepository;
     @Autowired CredentialEncryptionService encryptionService;
     @Autowired JdbcTemplate jdbcTemplate;
+    @Autowired ReviewService reviewService;
 
     private OrganizationEntity organization;
     private UserEntity submitter;
@@ -86,6 +92,7 @@ class QueryReviewStateMachineIntegrationTest {
     @AfterEach
     void cleanup() {
         jdbcTemplate.update("UPDATE query_requests SET ai_analysis_id = NULL");
+        jdbcTemplate.update("DELETE FROM review_decisions");
         jdbcTemplate.update("DELETE FROM access_grant_decision");
         jdbcTemplate.update("DELETE FROM access_grant_request");
         aiAnalysisRepository.deleteAll();
@@ -172,6 +179,50 @@ class QueryReviewStateMachineIntegrationTest {
             var loaded = queryRequestRepository.findById(query.getId()).orElseThrow();
             assertThat(loaded.getStatus()).isEqualTo(QueryStatus.PENDING_REVIEW);
         });
+    }
+
+    @Test
+    void planlessPendingReviewIsDecidableOnlyByAReviewOverrideHolder() {
+        // #1517: the request used to sit in PENDING_REVIEW with nobody able to act on it.
+        var query = persistPendingAiQuery(persistDatasource(null), QueryType.SELECT);
+        publish(new AiAnalysisCompletedEvent(query.getId(), null, RiskLevel.LOW));
+        Awaitility.await().atMost(Duration.ofSeconds(5)).untilAsserted(() ->
+                assertThat(queryRequestRepository.findById(query.getId()).orElseThrow().getStatus())
+                        .isEqualTo(QueryStatus.PENDING_REVIEW));
+        var reviewer = contextFor(persistApprover());
+        var admin = contextFor(persistUser(UserRoleType.ADMIN));
+
+        assertThat(reviewService.listPendingForReviewer(reviewer, PageRequest.of(0, 20)).content())
+                .isEmpty();
+        assertThat(reviewService.listPendingForReviewer(admin, PageRequest.of(0, 20)).content())
+                .extracting(ReviewService.PendingReview::queryRequestId)
+                .containsExactly(query.getId());
+        assertThatThrownBy(() -> reviewService.approve(query.getId(), reviewer, "ok"))
+                .isInstanceOf(ReviewerNotEligibleException.class);
+
+        var outcome = reviewService.approve(query.getId(), admin, "ok");
+
+        assertThat(outcome.resultingStatus()).isEqualTo(QueryStatus.APPROVED);
+        assertThat(queryRequestRepository.findById(query.getId()).orElseThrow().getStatus())
+                .isEqualTo(QueryStatus.APPROVED);
+    }
+
+    private ReviewService.ReviewerContext contextFor(UserEntity user) {
+        return new ReviewService.ReviewerContext(user.getId(), organization.getId(),
+                user.getRole().name(), SystemRolePermissions.of(user.getRole()));
+    }
+
+    private UserEntity persistUser(UserRoleType role) {
+        var user = new UserEntity();
+        user.setId(UUID.randomUUID());
+        user.setEmail(role.name().toLowerCase() + "-" + UUID.randomUUID() + "@example.com");
+        user.setDisplayName(role.name());
+        user.setPasswordHash("hash");
+        user.setRole(role);
+        user.setAuthProvider(AuthProviderType.LOCAL);
+        user.setActive(true);
+        user.setOrganization(organization);
+        return userRepository.save(user);
     }
 
     @Test

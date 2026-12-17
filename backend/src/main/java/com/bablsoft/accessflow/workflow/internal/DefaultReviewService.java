@@ -94,7 +94,7 @@ class DefaultReviewService implements ReviewService {
                 .map(role -> role.toLowerCase(Locale.ROOT))
                 .forEach(roleNames::add);
         var page = queryRequestLookupService.findPendingForReviewer(context.organizationId(),
-                context.userId(), principalIds, roleNames, pageRequest);
+                context.userId(), principalIds, roleNames, hasReviewOverride(context), pageRequest);
         var inputs = queueInputs(page.content());
         var actionable = new ArrayList<PendingReviewView>();
         var matchedIdentity = new HashMap<UUID, ReviewCandidate>();
@@ -247,14 +247,20 @@ class DefaultReviewService implements ReviewService {
             throw new ReviewerNotEligibleException(context.userId(), queryRequestId);
         }
         var plan = reviewPlanLookupService.findForDatasource(view.datasourceId())
-                .orElseThrow(() -> new ReviewerNotEligibleException(context.userId(),
-                        queryRequestId));
+                .orElseGet(() -> PlanlessReviewPlan.snapshot(view.organizationId()));
         if (!plan.organizationId().equals(view.organizationId())) {
             throw new ReviewerNotEligibleException(context.userId(), queryRequestId);
         }
         var effectiveMin = effectiveMinApprovals(queryRequestId, plan);
         var decisions = queryRequestStateService.listDecisions(queryRequestId);
         var currentStage = currentStage(plan, decisions, effectiveMin);
+        if (PlanlessReviewPlan.isPlanless(plan)) {
+            var self = planlessCandidate(context)
+                    .orElseThrow(() -> new ReviewerNotEligibleException(context.userId(),
+                            queryRequestId));
+            return new DecisionPreparation(plan, currentStage, effectiveMin,
+                    view.submittedByUserId(), self.onBehalfOfUserId(), self.delegationId());
+        }
         var match = candidates(context, view, decisions, currentStage).stream()
                 // Both predicates must be satisfied by the SAME identity. Matching the approver
                 // rule as delegator A and the datasource scope as delegator B would synthesize an
@@ -366,6 +372,25 @@ class DefaultReviewService implements ReviewService {
         return rule.role() != null && rule.role().equalsIgnoreCase(candidate.roleName());
     }
 
+    /**
+     * Who may decide a request on a datasource with no review plan (#1517): a {@code
+     * REVIEW_OVERRIDE} holder, in their own right only — an out-of-office delegation widens which
+     * requests a reviewer may act on and can never confer the override itself. There is no approver
+     * rule to match, and datasource reviewer assignments do not narrow the override. The caller
+     * has already passed the submitter ban; a second vote by the same reviewer is a replay the state
+     * service answers idempotently.
+     */
+    private static Optional<ReviewCandidate> planlessCandidate(ReviewerContext context) {
+        return hasReviewOverride(context)
+                ? Optional.of(ReviewCandidate.self(context.userId(), context.roleName()))
+                : Optional.empty();
+    }
+
+    private static boolean hasReviewOverride(ReviewerContext context) {
+        return context.permissions() != null
+                && context.permissions().contains(Permission.REVIEW_OVERRIDE);
+    }
+
     private static boolean hasReviewPermission(ReviewerContext context) {
         return context.permissions() != null
                 && context.permissions().contains(Permission.QUERY_REVIEW);
@@ -386,8 +411,8 @@ class DefaultReviewService implements ReviewService {
             return Optional.empty();
         }
         var plan = inputs.plan(view);
-        if (plan == null) {
-            return Optional.empty();
+        if (PlanlessReviewPlan.isPlanless(plan)) {
+            return planlessCandidate(context);
         }
         var decisions = inputs.decisions(view);
         var stage = currentStage(plan, decisions, inputs.requiredApprovals(view, plan));
@@ -451,9 +476,12 @@ class DefaultReviewService implements ReviewService {
                                Map<UUID, List<ReviewDecisionSnapshot>> decisions,
                                Map<UUID, Integer> minApprovalOverrides) {
 
+        /** The datasource's plan, or the synthetic plan-less requirement (#1517). */
         ReviewPlanSnapshot plan(PendingReviewView view) {
             var plan = plans.get(view.datasourceId());
-            return plan == null ? null : plan.orElse(null);
+            return plan == null || plan.isEmpty()
+                    ? PlanlessReviewPlan.snapshot(view.organizationId())
+                    : plan.get();
         }
 
         List<ReviewDecisionSnapshot> decisions(PendingReviewView view) {

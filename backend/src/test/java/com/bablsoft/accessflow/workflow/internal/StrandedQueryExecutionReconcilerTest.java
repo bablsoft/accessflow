@@ -62,7 +62,7 @@ class StrandedQueryExecutionReconcilerTest {
     @BeforeEach
     void setUp() {
         reconciler = new StrandedQueryExecutionReconciler(distributedLockService,
-                new WorkflowProperties(null, null, null, null, null, Duration.ofMinutes(20), null),
+                new WorkflowProperties(null, null, null, null, null, Duration.ofMinutes(20), null, null),
                 queryRequestLookupService, queryRequestStateService, auditLogService,
                 eventPublisher, messageSource, Clock.fixed(now, ZoneOffset.UTC));
         when(distributedLockService.runLocked(anyString(), any(), any())).thenAnswer(inv -> {

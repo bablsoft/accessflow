@@ -1,5 +1,6 @@
 package com.bablsoft.accessflow.core.api;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -29,10 +30,12 @@ public interface QueryRequestLookupService {
 
     /**
      * Returns the ids of {@code PENDING_REVIEW} queries whose {@code created_at + plan
-     * approval_timeout_hours} is earlier than {@code now}. The caller (workflow's timeout job)
-     * iterates these and calls {@code QueryRequestStateService.markTimedOut} per id.
+     * approval_timeout_hours} is earlier than {@code now}. A query on a datasource with no review
+     * plan uses {@code defaultTimeout} instead, so it can never wait forever (#1517). The caller
+     * (workflow's timeout job) iterates these and calls {@code QueryRequestStateService.markTimedOut}
+     * per id.
      */
-    List<UUID> findTimedOutPendingReviewIds(Instant now);
+    List<UUID> findTimedOutPendingReviewIds(Instant now, Duration defaultTimeout);
 
     /** Requests past their plan's escalation window that have not been escalated yet (#622). */
     List<UUID> findEscalationDueIds(Instant now);
@@ -91,11 +94,14 @@ public interface QueryRequestLookupService {
      *
      * @param principalIds    the caller's id plus every active delegator's; never empty
      * @param lowerRoleNames  the same set of identities' role names, already lower-cased
+     * @param includePlanless also return requests on datasources with no review plan, which only a
+     *                        {@code REVIEW_OVERRIDE} holder may decide (#1517)
      */
     PageResponse<PendingReviewView> findPendingForReviewer(UUID organizationId,
                                                            UUID reviewerUserId,
                                                            List<UUID> principalIds,
                                                            List<String> lowerRoleNames,
+                                                           boolean includePlanless,
                                                            PageRequest pageRequest);
 
     /**

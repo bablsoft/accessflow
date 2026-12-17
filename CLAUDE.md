@@ -322,7 +322,9 @@ nullable or has a DEFAULT. `ALTER TYPE … ADD VALUE` needs a `.sql.conf` sideca
   ```
   PENDING_AI → PENDING_REVIEW → APPROVED → EXECUTED
                              ↘ REJECTED   (manual reviewer rejection)
-                             ↘ TIMED_OUT  (approval-timeout auto-reject by QueryTimeoutJob)
+                             ↘ TIMED_OUT  (approval-timeout auto-reject by QueryTimeoutJob; a datasource
+                                           with NO review plan uses accessflow.workflow.default-
+                                           approval-timeout — #1517)
              ↘ PENDING_REVIEW or APPROVED (if AI not required —
                                             datasource.ai_analysis_enabled=false;
                                             APPROVED only when plan.requires_human_approval=false)
@@ -400,6 +402,12 @@ nullable or has a DEFAULT. `ALTER TYPE … ADD VALUE` needs a `.sql.conf` sideca
                               again by any path, and StrandedQueryExecutionJob records it FAILED
                               with a null-actor QUERY_FAILED audit row, outcome_unknown=true)
   ```
+
+  A query on a datasource with **no review plan** goes to `PENDING_REVIEW`, where only a
+  `REVIEW_OVERRIDE` holder can decide it (one stage, one approval unless routing raised the count;
+  never through a delegation), and it times out after the default above (#1517). A request-group
+  `QUERY` member on such a datasource makes the group require review. See
+  [docs/05-backend.md](docs/05-backend.md) → "Requests on a datasource with no review plan".
 
   Illegal transitions must throw a domain exception, not silently succeed. **Break-glass /
   emergency access (AF-385):** a distinct submission mode gated by a per-user/per-datasource

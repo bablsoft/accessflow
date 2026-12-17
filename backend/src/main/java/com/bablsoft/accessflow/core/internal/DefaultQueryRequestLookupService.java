@@ -27,6 +27,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -70,8 +71,9 @@ class DefaultQueryRequestLookupService implements QueryRequestLookupService {
 
     @Override
     @Transactional(readOnly = true)
-    public List<UUID> findTimedOutPendingReviewIds(Instant now) {
-        return queryRequestRepository.findTimedOutPendingReviewIds(now);
+    public List<UUID> findTimedOutPendingReviewIds(Instant now, Duration defaultTimeout) {
+        return queryRequestRepository.findTimedOutPendingReviewIds(now,
+                defaultTimeout.toSeconds());
     }
 
     @Override
@@ -133,11 +135,12 @@ class DefaultQueryRequestLookupService implements QueryRequestLookupService {
                                                                   UUID reviewerUserId,
                                                                   List<UUID> principalIds,
                                                                   List<String> lowerRoleNames,
+                                                                  boolean includePlanless,
                                                                   PageRequest pageRequest) {
         var page = queryRequestRepository
                 .findPendingForReviewer(organizationId, reviewerUserId, principalIds,
                         lowerRoleNames.isEmpty() ? List.of("") : lowerRoleNames,
-                        QueryStatus.PENDING_REVIEW, PageAdapter.toSpringPageable(pageRequest));
+                        includePlanless, QueryStatus.PENDING_REVIEW, PageAdapter.toSpringPageable(pageRequest));
         return PageAdapter.toPageResponse(page.map(this::toPendingReviewView));
     }
 

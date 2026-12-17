@@ -409,6 +409,16 @@ APPROVED → FAILED (execution error)</pre>
             <em>Auto-approve reads</em> lets <code>SELECT</code>s skip human approval entirely;
             <em>Require AI review</em> still scores the read but won't block on a human.
           </p>
+          <p>
+            <strong>A datasource with no review plan.</strong> Queries on it still go to review, but
+            there is no approver list. Only administrators with the review-override permission see
+            them in their queue, are notified, and can approve or reject them. A single approval is
+            enough unless a routing policy asks for more. If nobody decides, AccessFlow auto-rejects
+            the query after <code>ACCESSFLOW_WORKFLOW_DEFAULT_APPROVAL_TIMEOUT</code> (default
+            <code>PT24H</code>). The same applies to a request group with a query on such a
+            datasource: the group goes to review instead of being approved automatically. Assign a
+            review plan to give the datasource its own reviewers and timeout.
+          </p>
 
           <!-- Routing policies -->
         </section>
