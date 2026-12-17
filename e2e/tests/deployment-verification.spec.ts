@@ -114,7 +114,7 @@ test.describe.serial('post-deployment verification (#1027)', () => {
     // Save time only resolves the host — nothing is fetched until a window opens.
     await dialog.getByLabel('Health URL').fill('https://mock-ai:8080/verification-health');
     await dialog.getByRole('combobox', { name: 'Credential' }).click();
-    await page.getByRole('option', { name: 'Bearer token' }).click();
+    await page.locator('.ant-select-item-option:visible').filter({ hasText: 'Bearer token' }).click();
     await dialog.getByLabel('Secret').fill(secret);
 
     const created = page.waitForResponse(
