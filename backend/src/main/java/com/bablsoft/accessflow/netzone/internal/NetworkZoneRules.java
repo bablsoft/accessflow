@@ -78,7 +78,7 @@ final class NetworkZoneRules {
                 rule(Rule.PENDING_FOR_REVIEWER, "findPendingForReviewer"),
                 // Scheduler id scans; they never run on a client request.
                 exempt("findTimedOutPendingReviewIds", "findEscalationDueIds", "findNudgeDueIds",
-                        "findScheduledDueIds", "findRecurringDueIds"));
+                        "findScheduledDueIds", "findRecurringDueIds", "findStrandedExecutionIds"));
         guard(QueryResultPersistenceService.class, Map.of(), Map.of(), checked("save", "find"));
         for (var policyService : List.of(MaskingPolicyAdminService.class, RowSecurityPolicyAdminService.class,
                 ExportPolicyAdminService.class, RowLimitPolicyAdminService.class, DataBudgetAdminService.class)) {
