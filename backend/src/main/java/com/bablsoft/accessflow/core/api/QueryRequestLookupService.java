@@ -44,8 +44,16 @@ public interface QueryRequestLookupService {
      * Returns the ids of {@code APPROVED} queries that carry a non-null {@code scheduled_for}
      * value at or before {@code now}. The caller (workflow's {@code ScheduledQueryRunJob})
      * iterates these and triggers execution via {@code QueryLifecycleService.executeScheduled}.
+     * A query already sent to the target ({@code execution_started_at} set, #1398) is never
+     * returned.
      */
     List<UUID> findScheduledDueIds(Instant now);
+
+    /**
+     * Returns the ids of {@code APPROVED} queries that were sent to the target but whose outcome
+     * was never recorded ({@code execution_started_at} set, #1398) — in flight, or stranded.
+     */
+    List<UUID> findStrandedExecutionIds();
 
     /**
      * Returns the ids of {@code APPROVED} recurring-series parents (#627) whose

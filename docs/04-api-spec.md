@@ -1772,7 +1772,7 @@ Synchronous.
 | `GET` | `/queries/{id}` | Get full query request details including AI analysis |
 | `POST` | `/queries/{id}/cancel` | Cancel a pending query (submitter only, while `PENDING_AI`, `PENDING_REVIEW`, or `APPROVED` with `scheduled_for` set). For a recurring series (#627, `recurrence_rule` set) the `APPROVED` parent may additionally be cancelled by any holder of `QUERY_REVIEW` in the organization |
 | `GET` | `/queries/{id}/occurrences` | List the executed occurrences of a recurring query series (#627), newest first, paginated |
-| `POST` | `/queries/{id}/execute` | Manually trigger execution of an approved query. `409 QUERY_NOT_EXECUTABLE` when the query is not `APPROVED` (carries `currentStatus`); `409 QUERY_EXECUTION_IN_PROGRESS` when another call is executing it right now — the statement runs once, so do not retry, read the query's status instead |
+| `POST` | `/queries/{id}/execute` | Manually trigger execution of an approved query. `409 QUERY_NOT_EXECUTABLE` when the query is not `APPROVED` (carries `currentStatus`); `409 QUERY_EXECUTION_IN_PROGRESS` when another call is executing it right now, or when an earlier run already sent it to the target and its outcome was never recorded (#1398 — the query then moves to `FAILED` on its own) — the statement runs once, so do not retry, read the query's status instead |
 | `POST` | `/queries/{id}/replay` | Replay an executed query's immutable snapshot against a test datasource (`?targetDatasourceId=`), re-entering the full review workflow (AF-449) |
 | `GET` | `/queries/{id}/results` | Stream paginated query results (SELECT only) |
 | `GET` | `/queries/{id}/results/export` | Download the persisted result set as a signed, watermark-governed CSV or PDF file (#626) |
@@ -2210,7 +2210,7 @@ On success the query transitions to `CANCELLED`, a `QUERY_CANCELLED` audit row i
 - `401 UNAUTHORIZED` — missing or invalid JWT.
 - `403 FORBIDDEN` — caller is not the original submitter (nor, for a recurring series, a `QUERY_REVIEW` holder).
 - `404 QUERY_REQUEST_NOT_FOUND` — query does not exist in the caller's organization.
-- `409 QUERY_NOT_CANCELLABLE` — query is no longer in a cancellable state. The response carries the offending `currentStatus` as an extension property.
+- `409 QUERY_NOT_CANCELLABLE` — query is no longer in a cancellable state. The response carries the offending `currentStatus` as an extension property. A scheduled `APPROVED` query that has already been sent to the target is not cancellable either (#1398): it may have run, and it moves to `FAILED` on its own if its outcome was not recorded.
 
 ### GET /queries/{id}/occurrences — Response 200
 

@@ -27,6 +27,7 @@ import com.bablsoft.accessflow.core.api.MaskingPolicyResolutionService;
 import com.bablsoft.accessflow.core.api.RowLimitPolicyResolutionService;
 import com.bablsoft.accessflow.core.api.RowSecurityResolutionService;
 import com.bablsoft.accessflow.lifecycle.api.LifecycleDirectiveResolutionService;
+import com.bablsoft.accessflow.core.api.IllegalQueryStatusTransitionException;
 import com.bablsoft.accessflow.core.api.QueryRequestLookupService;
 import com.bablsoft.accessflow.core.api.QueryRequestNotFoundException;
 import com.bablsoft.accessflow.core.api.QueryRequestPersistenceService;
@@ -139,7 +140,16 @@ class DefaultQueryLifecycleService implements QueryLifecycleService {
                 && !isRecurringApproved) {
             throw new QueryNotCancellableException(query.id(), current);
         }
-        queryRequestStateService.transitionTo(query.id(), current, QueryStatus.CANCELLED);
+        // #1398: already sent to the target — cancelling would hide that it may have run.
+        if (current == QueryStatus.APPROVED && query.executionStartedAt() != null) {
+            throw new QueryNotCancellableException(query.id(), current);
+        }
+        try {
+            queryRequestStateService.transitionTo(query.id(), current, QueryStatus.CANCELLED);
+        } catch (IllegalQueryStatusTransitionException ex) {
+            // The status moved, or (#1398) a run stamped it, after the snapshot was read.
+            throw new QueryNotCancellableException(query.id(), ex.actual());
+        }
         if (isRecurringSeries && query.recurrenceNextRunAt() != null) {
             // Keep the "cursor cleared ⇒ series over" invariant and drop the row out of the
             // recurrence-due partial index (the job already filters on APPROVED regardless).
@@ -367,6 +377,16 @@ class DefaultQueryLifecycleService implements QueryLifecycleService {
                                 + "break-glass", current.id());
                         return;
                     }
+                    // #1398: sent to the target before and its outcome never recorded — it may have
+                    // run, so no path runs it again; StrandedQueryExecutionReconciler resolves it.
+                    if (current.executionStartedAt() != null) {
+                        if (interactive) {
+                            throw new QueryExecutionInProgressException(current.id());
+                        }
+                        log.warn("Skipping execution of {} — it was sent to the target before and "
+                                + "its outcome was never recorded", current.id());
+                        return;
+                    }
                     outcome.set(executeClaimed(current, actorUserId, trigger, interactive,
                             successAction));
                 });
@@ -383,6 +403,7 @@ class DefaultQueryLifecycleService implements QueryLifecycleService {
                                             String trigger, boolean surfaceClientErrors,
                                             AuditAction successAction) {
         var startedAt = Instant.now();
+        var stamped = false;
         try {
             // #941: re-checked here, not only when the query left PENDING_AI — scheduled, recurring
             // and break-glass runs execute later or without that decision, and the cap may have
@@ -471,6 +492,12 @@ class DefaultQueryLifecycleService implements QueryLifecycleService {
                 executionRequest = executionRequest.withAllowance(
                         budget.status().remainingRows(), budget.status().remainingBytes());
             }
+            // #1398: durable before the target sees the statement, so a run whose outcome cannot
+            // be saved is never repeated by a job or a retry.
+            if (!queryRequestStateService.markExecutionStarted(query.id(), startedAt)) {
+                throw new ExecutionNotStartedException();
+            }
+            stamped = true;
             var result = queryExecutor.execute(executionRequest);
             if (budget != null && budget.capped() && result instanceof SelectExecutionResult select) {
                 result = attributeBudgetTruncation(select, budget.status().remainingRows(),
@@ -571,10 +598,20 @@ class DefaultQueryLifecycleService implements QueryLifecycleService {
                         log.error("Recording break-glass query {} FAILED after a client error "
                                 + "failed", query.id(), recordEx);
                     }
+                } else if (stamped) {
+                    // #1398: the proxy refused it before running anything, so the user may act on it.
+                    clearExecutionStarted(query.id());
                 }
                 throw ex;
             }
             return recordFailure(query, actorUserId, trigger, startedAt, ex);
+        } catch (ExecutionNotStartedException ex) {
+            // #1398: the status moved, or another run stamped it, between the claim and here.
+            if (surfaceClientErrors) {
+                throw new QueryExecutionInProgressException(query.id());
+            }
+            log.warn("Skipping execution of {} — it could not be marked as started", query.id());
+            return null;
         } catch (OutcomeNotRecordedException ex) {
             // #1382: the target already ran the statement. FAILED keeps the query terminal so it
             // is never run again, and says the statement executed. A sibling catch, so a failure
@@ -584,6 +621,21 @@ class DefaultQueryLifecycleService implements QueryLifecycleService {
             return recordFailure(query, actorUserId, trigger, startedAt, ex.getCause(), true);
         } catch (RuntimeException ex) {
             return recordFailure(query, actorUserId, trigger, startedAt, ex);
+        }
+    }
+
+    private void clearExecutionStarted(UUID queryRequestId) {
+        try {
+            queryRequestStateService.clearExecutionStarted(queryRequestId);
+        } catch (RuntimeException ex) {
+            log.error("Clearing the execution-started stamp of query {} failed", queryRequestId, ex);
+        }
+    }
+
+    /** #1398: the execution-started stamp was refused; carried past the generic catch. */
+    private static final class ExecutionNotStartedException extends RuntimeException {
+        ExecutionNotStartedException() {
+            super(null, null, false, false);
         }
     }
 

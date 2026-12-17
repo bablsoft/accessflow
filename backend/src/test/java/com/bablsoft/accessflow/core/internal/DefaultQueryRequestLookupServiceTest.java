@@ -75,6 +75,29 @@ class DefaultQueryRequestLookupServiceTest {
         assertThat(snapshot.status()).isEqualTo(QueryStatus.PENDING_AI);
     }
 
+    // #1398
+    @Test
+    void findByIdMapsTheExecutionStartedStamp() {
+        var queryId = UUID.randomUUID();
+        var entity = entityWith(queryId, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+                "submitter@example.com", QueryStatus.APPROVED);
+        var startedAt = java.time.Instant.parse("2026-12-01T10:00:00Z");
+        entity.setExecutionStartedAt(startedAt);
+        when(queryRequestRepository.findById(queryId)).thenReturn(Optional.of(entity));
+
+        assertThat(service.findById(queryId)).get()
+                .extracting(com.bablsoft.accessflow.core.api.QueryRequestSnapshot::executionStartedAt)
+                .isEqualTo(startedAt);
+    }
+
+    @Test
+    void findStrandedExecutionIdsDelegatesToTheRepository() {
+        var id = UUID.randomUUID();
+        when(queryRequestRepository.findStrandedExecutionIds()).thenReturn(java.util.List.of(id));
+
+        assertThat(service.findStrandedExecutionIds()).containsExactly(id);
+    }
+
     @Test
     void findByIdReturnsEmptyWhenMissing() {
         var id = UUID.randomUUID();

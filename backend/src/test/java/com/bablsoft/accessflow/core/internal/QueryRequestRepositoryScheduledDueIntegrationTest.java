@@ -102,6 +102,28 @@ class QueryRequestRepositoryScheduledDueIntegrationTest {
         assertThat(ids).isEmpty();
     }
 
+    // #1398
+    @Test
+    void findScheduledDueIdsSkipsRowsAlreadySentToTheTarget() {
+        saveQuery(QueryStatus.APPROVED, Instant.now().minusSeconds(60),
+                Instant.now().minusSeconds(30));
+
+        var ids = queryRequestRepository.findScheduledDueIds(Instant.now());
+
+        assertThat(ids).isEmpty();
+    }
+
+    @Test
+    void findStrandedExecutionIdsReturnsOnlyStampedApprovedRows() {
+        var stranded = saveQuery(QueryStatus.APPROVED, null, Instant.now().minusSeconds(30));
+        saveQuery(QueryStatus.APPROVED, Instant.now().minusSeconds(60));
+        saveQuery(QueryStatus.EXECUTED, null, Instant.now().minusSeconds(30));
+
+        var ids = queryRequestRepository.findStrandedExecutionIds();
+
+        assertThat(ids).containsExactly(stranded.getId());
+    }
+
     private OrganizationEntity saveOrganization() {
         var org = new OrganizationEntity();
         org.setId(UUID.randomUUID());
@@ -159,7 +181,15 @@ class QueryRequestRepositoryScheduledDueIntegrationTest {
     }
 
     private QueryRequestEntity saveQuery(QueryStatus status, Instant scheduledFor) {
+        return saveQuery(status, scheduledFor, null);
+    }
+
+    // Stamped before the first save: re-saving a loaded @Version entity trips the optimistic lock
+    // on Linux, where the database truncates the version timestamp to microseconds.
+    private QueryRequestEntity saveQuery(QueryStatus status, Instant scheduledFor,
+                                         Instant executionStartedAt) {
         var query = new QueryRequestEntity();
+        query.setExecutionStartedAt(executionStartedAt);
         query.setId(UUID.randomUUID());
         query.setDatasource(datasource);
         query.setSubmittedBy(submitter);

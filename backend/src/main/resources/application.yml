@@ -389,6 +389,9 @@ accessflow:
     # Cadence at which ScheduledQueryRunJob scans for APPROVED queries whose scheduled_for
     # timestamp has been reached. ShedLock makes this safe under horizontal scaling.
     scheduled-run-poll-interval: ${ACCESSFLOW_WORKFLOW_SCHEDULED_RUN_POLL_INTERVAL:PT1M}
+    # Cadence at which StrandedQueryExecutionJob moves APPROVED queries that were sent to the target
+    # but never got a recorded outcome to FAILED (#1398). It never re-runs them.
+    stranded-execution-poll-interval: ${ACCESSFLOW_WORKFLOW_STRANDED_EXECUTION_POLL_INTERVAL:PT1M}
     # Cadence at which RecurringQueryRunJob scans for APPROVED recurring-series parents whose
     # recurrence_next_run_at cursor has been reached (#627). ShedLock makes this safe under
     # horizontal scaling.
