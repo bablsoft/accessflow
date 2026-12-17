@@ -1,5 +1,6 @@
 package com.bablsoft.accessflow.deploygov.internal;
 
+import com.bablsoft.accessflow.core.api.CredentialEncryptionService;
 import com.bablsoft.accessflow.core.api.DatasourceAdminService;
 import com.bablsoft.accessflow.core.api.DatasourceNotFoundException;
 import com.bablsoft.accessflow.core.api.PageRequest;
@@ -11,21 +12,24 @@ import com.bablsoft.accessflow.deploygov.api.CreateDeploymentPipelineCommand;
 import com.bablsoft.accessflow.deploygov.api.DeploymentEnvironmentNotFoundException;
 import com.bablsoft.accessflow.deploygov.api.DeploymentEnvironmentSortOrderConflictException;
 import com.bablsoft.accessflow.deploygov.api.DeploymentPipelineNotFoundException;
+import com.bablsoft.accessflow.deploygov.api.DeploymentVerificationConfig;
 import com.bablsoft.accessflow.deploygov.api.DuplicateDeploymentEnvironmentNameException;
 import com.bablsoft.accessflow.deploygov.api.DuplicateDeploymentPipelineNameException;
+import com.bablsoft.accessflow.deploygov.api.HttpHealthCheck;
+import com.bablsoft.accessflow.deploygov.api.IllegalDeploymentVerificationConfigException;
 import com.bablsoft.accessflow.deploygov.api.PipelineProvider;
 import com.bablsoft.accessflow.deploygov.api.UpdateDeploymentEnvironmentCommand;
 import com.bablsoft.accessflow.deploygov.api.UpdateDeploymentPipelineCommand;
+import com.bablsoft.accessflow.deploygov.api.VerificationCredential;
+import com.bablsoft.accessflow.deploygov.api.VerificationCredentialChange;
+import com.bablsoft.accessflow.deploygov.api.VerificationCredentialType;
 import com.bablsoft.accessflow.deploygov.internal.persistence.entity.DeploymentEnvironmentEntity;
 import com.bablsoft.accessflow.deploygov.internal.persistence.entity.DeploymentPipelineEntity;
 import com.bablsoft.accessflow.deploygov.internal.persistence.repo.DeploymentEnvironmentRepository;
 import com.bablsoft.accessflow.deploygov.internal.persistence.repo.DeploymentPipelineRepository;
 import com.bablsoft.accessflow.deploygov.internal.verification.DeploymentVerificationConfigCodec;
 import com.bablsoft.accessflow.deploygov.internal.verification.DeploymentVerificationConfigValidator;
-import com.bablsoft.accessflow.deploygov.api.IllegalDeploymentVerificationConfigException;
-import com.bablsoft.accessflow.deploygov.api.DeploymentVerificationConfig;
-import com.bablsoft.accessflow.deploygov.api.HttpHealthCheck;
-import tools.jackson.databind.json.JsonMapper;
+import com.bablsoft.accessflow.deploygov.internal.verification.VerificationCredentialResolver;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -35,9 +39,11 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -72,6 +78,21 @@ class DefaultDeploymentPipelineAdminServiceTest {
 
     @Mock
     private DeploymentVerificationConfigValidator verificationValidator;
+
+    private final CredentialEncryptionService encryption = new CredentialEncryptionService() {
+        @Override
+        public String encrypt(String plaintext) {
+            return "enc(" + plaintext + ")";
+        }
+
+        @Override
+        public String decrypt(String ciphertext) {
+            throw new UnsupportedOperationException();
+        }
+    };
+
+    @Spy
+    private VerificationCredentialResolver credentialResolver = new VerificationCredentialResolver(encryption);
 
     @InjectMocks
     private DefaultDeploymentPipelineAdminService service;
@@ -895,6 +916,55 @@ class DefaultDeploymentPipelineAdminServiceTest {
         assertThat(view.verification()).isNull();
         assertThat(environment.getVerification()).isNull();
         verifyNoInteractions(verificationValidator);
+    }
+
+    @Test
+    void createEnvironmentEncryptsACredentialBeforeStoringIt() {
+        stubCreate();
+
+        var view = service.createEnvironment(pipelineId, orgId,
+                new CreateDeploymentEnvironmentCommand("production", null, null, null, null, null,
+                        null, null, null, verification(3), Map.of("health",
+                        new VerificationCredentialChange.Replace(VerificationCredentialType.BEARER, null,
+                                "s3cret"))));
+
+        assertThat(view.verification().checks().getFirst().credential())
+                .isEqualTo(new VerificationCredential(VerificationCredentialType.BEARER, null, "enc(s3cret)"));
+        var captor = org.mockito.ArgumentCaptor.forClass(DeploymentEnvironmentEntity.class);
+        verify(environmentRepository).saveAndFlush(captor.capture());
+        assertThat(captor.getValue().getVerification()).contains("enc(s3cret)").doesNotContain("\"s3cret\"");
+        verify(verificationValidator).validate(view.verification());
+    }
+
+    @Test
+    void updateEnvironmentKeepsTheStoredCredentialOfTheSameNamedCheck() {
+        var stored = new VerificationCredential(VerificationCredentialType.HEADER, "X-Api-Key", "enc(old)");
+        var existing = new DeploymentVerificationConfig(Duration.ofMinutes(15), Duration.ofMinutes(1), 2,
+                List.of(new HttpHealthCheck("health", "https://svc.example.com/healthz", 200, null, stored)));
+        var environment = stubUpdate(existing);
+
+        var view = service.updateEnvironment(pipelineId, orgId, environment.getId(),
+                new UpdateDeploymentEnvironmentCommand(null, null, null, null, null, null, null,
+                        null, null, null, null, null, verification(5), null, Map.of()));
+
+        assertThat(view.verification().checks().getFirst().credential()).isEqualTo(stored);
+    }
+
+    @Test
+    void updateEnvironmentWithAnUnreadableStoredConfigRetainsNothing() {
+        var environment = environment("production", 0);
+        environment.setVerification("{\"checks\": 1}");
+        when(pipelineRepository.findByIdAndOrganizationId(pipelineId, orgId))
+                .thenReturn(Optional.of(pipeline()));
+        when(environmentRepository.findById(environment.getId())).thenReturn(Optional.of(environment));
+
+        assertThatThrownBy(() -> service.updateEnvironment(pipelineId, orgId, environment.getId(),
+                new UpdateDeploymentEnvironmentCommand(null, null, null, null, null, null, null,
+                        null, null, null, null, null, verification(5), null, Map.of("health",
+                        new VerificationCredentialChange.Retain(VerificationCredentialType.BEARER, null)))))
+                .isInstanceOfSatisfying(IllegalDeploymentVerificationConfigException.class,
+                        ex -> assertThat(ex.getReason()).isEqualTo("credential_secret_required"));
+        verify(environmentRepository, never()).saveAndFlush(any());
     }
 
     private void stubCreate() {

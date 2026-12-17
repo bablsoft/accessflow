@@ -9657,6 +9657,36 @@ its kind needs is `400`. On the **update** body an omitted or `null` `verificati
 config unchanged, and `clear_verification: true` removes it (wins over a `verification` sent in the
 same request).
 
+**Check credentials (#1333).** Either kind of check may carry an optional credential for a target
+that needs one — a Prometheus behind a bearer token, a health endpoint behind an API key:
+
+```json
+{ "kind": "PROMQL_THRESHOLD", "name": "error-rate", "prometheus_url": "https://prom.example.com",
+  "query": "…", "comparator": "LT", "threshold": 0.05,
+  "credential": { "type": "BEARER", "secret": "<token>" } }
+{ "kind": "HTTP_HEALTH", "name": "health", "url": "https://svc.example.com/healthz",
+  "credential": { "type": "HEADER", "header_name": "X-Api-Key", "secret": "<key>" } }
+```
+
+`type` is `BEARER` (sent as `Authorization: Bearer <secret>`) or `HEADER` (sent as
+`<header_name>: <secret>`; `header_name` is required, ≤ 128 chars). `secret` is ≤ 4096 chars. The
+secret is AES-256-GCM encrypted before it is stored and is **never returned**: a response check
+carries `"credential": { "type": "HEADER", "header_name": "X-Api-Key", "secret_configured": true }`
+(omitted when the check has none). A check's credential is write-only, so an edit resolves it
+against the stored check **with the same `name`**:
+
+| Request check | Result |
+|---|---|
+| `clear_credential: true` | No credential (wins over a `credential` sent alongside it). |
+| `credential` omitted | The stored credential is kept unchanged (none if no check of that name has one). |
+| `credential` with `secret` | The new secret replaces the stored one. |
+| `credential` without `secret` | The stored secret is kept and `type` / `header_name` are updated; with no stored secret to keep (on create, or after a rename) it is `422 credential_secret_required`. |
+
+A credential travels only over `https` (`422 credential_requires_https`). The request snapshot
+copied when a window opens holds the ciphertext only, so a running window keeps the credential it
+started with; a `401` / `403` from the target is a failed sample like any other unexpected status,
+and a sample's `detail` never contains the secret.
+
 A config that passes the field rules is then checked semantically (#1024) — rules Bean Validation
 cannot express — and a violation is `422 DEPLOYMENT_VERIFICATION_INVALID` on both create and
 update, carrying a `reason` code and, for a per-check rule, the `checkName`:
@@ -9676,6 +9706,10 @@ update, carrying a `reason` code and, for a per-check rule, the `checkName`:
 | `restricted_address` | The host is `localhost`, or resolves to a loopback, unspecified or link-local address. |
 | `metadata_endpoint` | The host is a cloud metadata endpoint (`169.254.169.254`, `fd00:ec2::254`, `fd20:ce::254`, `100.100.100.200`, `metadata.google.internal`). |
 | `host_not_allowed` | `ACCESSFLOW_DEPLOYGOV_VERIFICATION_ALLOWED_HOSTS` is set and the host is neither an entry nor a subdomain of one. Checked before the host is resolved, so an unlisted host reports this code even when it would also be restricted. |
+| `credential_secret_required` | A check's `credential` has no `secret` and there is no stored secret to keep — on create, or when the check was renamed (#1333). |
+| `credential_requires_https` | A check carrying a credential targets an `http` URL (#1333). |
+| `invalid_credential_header` | A `HEADER` credential's `header_name` is not an HTTP token, or is a header AccessFlow sets itself or must not send (`Host`, `Content-Length`, `Connection`, `Expect`, `Upgrade`, `Transfer-Encoding`, `TE`, `Trailer`, `Keep-Alive`, `Accept`, `Proxy-*`) (#1333). |
+| `invalid_credential_secret` | A `secret` is blank or contains a control character such as a line break (#1333). |
 
 ```json
 { "status": 422, "error": "DEPLOYMENT_VERIFICATION_INVALID", "reason": "restricted_address",

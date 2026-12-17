@@ -6411,8 +6411,30 @@
         "host_unresolvable": "검사 \"{{check}}\": AccessFlow 서버에서 호스트를 확인할 수 없습니다.",
         "restricted_address": "검사 \"{{check}}\": localhost, 루프백, 링크 로컬 주소는 허용되지 않습니다.",
         "metadata_endpoint": "검사 \"{{check}}\": 클라우드 메타데이터 엔드포인트는 허용되지 않습니다.",
-        "host_not_allowed": "검사 \"{{check}}\": 호스트가 이 서버의 검증 허용 목록에 없습니다."
-      }
+        "host_not_allowed": "검사 \"{{check}}\": 호스트가 이 서버의 검증 허용 목록에 없습니다.",
+        "credential_secret_required": "검사 \"{{check}}\": 비밀 값을 입력하세요. 유지할 저장된 비밀 값이 없습니다(새 검사 또는 이름이 바뀐 검사).",
+        "credential_requires_https": "검사 \"{{check}}\": 자격 증명은 https로만 전송됩니다.",
+        "invalid_credential_header": "검사 \"{{check}}\": 자격 증명 헤더 이름이 허용되지 않습니다.",
+        "invalid_credential_secret": "검사 \"{{check}}\": 비밀 값이 비어 있거나 제어 문자를 포함합니다."
+      },
+      "verificationCredential": "자격 증명",
+      "verificationCredentialHelp": "샘플마다 전송됩니다. 암호화되어 저장되며 다시 표시되지 않습니다.",
+      "verificationCredentialType": {
+        "NONE": "없음",
+        "BEARER": "Bearer 토큰",
+        "HEADER": "사용자 지정 헤더"
+      },
+      "verificationCredentialHttps": "자격 증명은 https로만 전송됩니다. https:// URL을 사용하세요.",
+      "verificationCredentialHeaderName": "헤더 이름",
+      "verificationCredentialHeaderNameRequired": "헤더 이름을 입력하세요.",
+      "verificationCredentialHeaderNameInvalid": "일반 HTTP 헤더 이름을 사용하세요. Host, Accept, Connection, Content-Length 및 Proxy-* 헤더는 허용되지 않습니다.",
+      "verificationCredentialHeaderNamePlaceholder": "X-Api-Key",
+      "verificationCredentialSecret": "비밀 값",
+      "verificationCredentialConfigured": "구성됨",
+      "verificationCredentialReplace": "교체",
+      "verificationCredentialRenamedHelp": "검사 이름이 바뀌었거나 비밀 값을 교체하는 중입니다. 비밀 값을 입력하세요.",
+      "verificationCredentialSecretRequired": "비밀 값을 입력하세요.",
+      "verificationCredentialSecretInvalid": "비밀 값은 비어 있거나 줄바꿈 등 제어 문자를 포함할 수 없습니다."
     },
     "freezeWindows": {
       "title": "동결 기간",

@@ -25,6 +25,7 @@ final class PromqlThresholdCheckEvaluator implements VerificationCheckEvaluator<
     static final String NO_DATA = "no data";
 
     private final VerificationHttpFetcher fetcher;
+    private final VerificationCredentialHeaders credentialHeaders;
     private final ObjectMapper objectMapper;
 
     @Override
@@ -38,7 +39,11 @@ final class PromqlThresholdCheckEvaluator implements VerificationCheckEvaluator<
         } catch (IllegalArgumentException ex) {
             return failed(check, null, "invalid prometheus url");
         }
-        return switch (fetcher.fetch(check.name(), uri)) {
+        var headers = credentialHeaders.headersFor(check.name(), check.credential());
+        if (headers.isEmpty()) {
+            return failed(check, null, VerificationCredentialHeaders.UNREADABLE);
+        }
+        return switch (fetcher.fetch(check.name(), uri, headers.get())) {
             case FetchResult.Failure failure -> failed(check, null, failure.reason());
             case FetchResult.Response response -> judge(check, response);
         };

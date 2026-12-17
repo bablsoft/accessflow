@@ -1,23 +1,32 @@
 package com.bablsoft.accessflow.deploygov.internal.verification;
 
+import com.bablsoft.accessflow.core.api.CredentialEncryptionService;
 import com.bablsoft.accessflow.deploygov.api.HttpHealthCheck;
 import com.bablsoft.accessflow.deploygov.api.VerificationCheckKind;
+import com.bablsoft.accessflow.deploygov.api.VerificationCredential;
+import com.bablsoft.accessflow.deploygov.api.VerificationCredentialType;
 import org.junit.jupiter.api.Test;
 
 import java.net.URI;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 class HttpHealthCheckEvaluatorTest {
 
     private final AtomicReference<URI> fetched = new AtomicReference<>();
+    private final AtomicReference<Map<String, String>> sentHeaders = new AtomicReference<>();
+    private final CredentialEncryptionService encryption = mock(CredentialEncryptionService.class);
 
     private HttpHealthCheckEvaluator evaluator(FetchResult result) {
-        return new HttpHealthCheckEvaluator((name, uri) -> {
+        return new HttpHealthCheckEvaluator((name, uri, headers) -> {
+            sentHeaders.set(headers);
             fetched.set(uri);
             return result;
-        });
+        }, new VerificationCredentialHeaders(encryption));
     }
 
     private static HttpHealthCheck check(String bodyContains) {
@@ -130,6 +139,50 @@ class HttpHealthCheckEvaluatorTest {
                 .isEqualTo("invalid url");
         assertThat(evaluator.evaluate(new HttpHealthCheck("health", null, 200, null)).detail())
                 .isEqualTo("invalid url");
+        assertThat(fetched.get()).isNull();
+    }
+
+    @Test
+    void sendsNoHeadersWithoutACredential() {
+        evaluator(new FetchResult.Response(200, "ok", false)).evaluate(check(null));
+
+        assertThat(sentHeaders.get()).isEmpty();
+    }
+
+    @Test
+    void sendsTheDecryptedCredentialHeader() {
+        when(encryption.decrypt("cipher")).thenReturn("s3cret");
+        var check = new HttpHealthCheck("health", "https://svc.example.com/healthz", 200, null,
+                new VerificationCredential(VerificationCredentialType.HEADER, "X-Api-Key", "cipher"));
+
+        var sample = evaluator(new FetchResult.Response(200, "ok", false)).evaluate(check);
+
+        assertThat(sample.passed()).isTrue();
+        assertThat(sentHeaders.get()).containsExactly(Map.entry("X-Api-Key", "s3cret"));
+    }
+
+    @Test
+    void anUnauthorizedAnswerIsAFailedSampleThatNeverEchoesTheSecret() {
+        when(encryption.decrypt("cipher")).thenReturn("s3cret");
+        var check = new HttpHealthCheck("health", "https://svc.example.com/healthz", 200, null,
+                new VerificationCredential(VerificationCredentialType.BEARER, null, "cipher"));
+
+        var sample = evaluator(new FetchResult.Response(401, "denied", false)).evaluate(check);
+
+        assertThat(sample.passed()).isFalse();
+        assertThat(sample.detail()).isEqualTo("expected status 200, got 401").doesNotContain("s3cret");
+    }
+
+    @Test
+    void anUnreadableCredentialFailsClosedWithoutFetching() {
+        when(encryption.decrypt("cipher")).thenThrow(new IllegalStateException("bad key"));
+        var check = new HttpHealthCheck("health", "https://svc.example.com/healthz", 200, null,
+                new VerificationCredential(VerificationCredentialType.BEARER, null, "cipher"));
+
+        var sample = evaluator(new FetchResult.Response(200, "ok", false)).evaluate(check);
+
+        assertThat(sample.passed()).isFalse();
+        assertThat(sample.detail()).isEqualTo(VerificationCredentialHeaders.UNREADABLE);
         assertThat(fetched.get()).isNull();
     }
 }

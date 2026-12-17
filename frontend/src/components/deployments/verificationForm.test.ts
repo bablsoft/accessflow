@@ -12,6 +12,10 @@ import {
   verificationInvalidMessage,
   verificationUrlProblem,
   VERIFICATION_INVALID_REASONS,
+  credentialNeedsHttps,
+  hasControlCharacter,
+  isAllowedCredentialHeader,
+  keepsStoredSecret,
 } from './verificationForm';
 import type { TFunction } from 'i18next';
 import type { DeploymentVerificationConfig } from '@/types/api';
@@ -235,5 +239,128 @@ describe('verificationForm', () => {
   it('counts checks for the table summary', () => {
     expect(verificationCheckCount(config)).toBe(2);
     expect(verificationCheckCount(null)).toBeNull();
+  });
+
+  describe('check credentials (#1333)', () => {
+    const stored: DeploymentVerificationConfig = {
+      ...config,
+      checks: [
+        {
+          ...config.checks[0]!,
+          credential: { type: 'BEARER', header_name: null, secret_configured: true },
+        },
+      ],
+    };
+
+    it('maps a stored credential into the form without a secret', () => {
+      expect(toVerificationFormValues(stored).checks[0]).toMatchObject({
+        credential_type: 'BEARER',
+        secret: null,
+        secret_configured: true,
+        original_name: 'health',
+        secret_replacing: false,
+      });
+      expect(toVerificationFormValues(config).checks[0]).toMatchObject({
+        credential_type: 'NONE',
+        secret_configured: false,
+      });
+    });
+
+    it('keeps the stored secret only for the same name and without Replace', () => {
+      const check = toVerificationFormValues(stored).checks[0]!;
+      expect(keepsStoredSecret(check)).toBe(true);
+      expect(keepsStoredSecret({ ...check, name: 'renamed' })).toBe(false);
+      expect(keepsStoredSecret({ ...check, secret_replacing: true })).toBe(false);
+      expect(keepsStoredSecret({ ...check, secret_configured: false })).toBe(false);
+      expect(keepsStoredSecret(undefined)).toBe(false);
+      expect(keepsStoredSecret({ ...defaultCheckValues(), secret_configured: true })).toBe(true);
+    });
+
+    it('sends no credential fields for an untouched check without one', () => {
+      const wire = toVerificationWire(toVerificationFormValues(config))!;
+      expect(wire.checks[0]).not.toHaveProperty('credential');
+      expect(wire.checks[0]).not.toHaveProperty('clear_credential');
+    });
+
+    it('omits the secret to keep the stored one', () => {
+      const wire = toVerificationWire(toVerificationFormValues(stored))!;
+      expect(wire.checks[0]!.credential).toEqual({ type: 'BEARER', header_name: null });
+    });
+
+    it('sends a typed secret and a trimmed header name', () => {
+      const values = toVerificationFormValues(stored);
+      values.checks[0] = {
+        ...values.checks[0]!,
+        credential_type: 'HEADER',
+        header_name: ' X-Api-Key ',
+        secret: 'k',
+      };
+      expect(toVerificationWire(values)!.checks[0]!.credential).toEqual({
+        type: 'HEADER',
+        header_name: 'X-Api-Key',
+        secret: 'k',
+      });
+    });
+
+    it('clears a stored credential when set to None', () => {
+      const values = toVerificationFormValues(stored);
+      values.checks[0] = { ...values.checks[0]!, credential_type: 'NONE' };
+      expect(toVerificationWire(values)!.checks[0]).toMatchObject({ clear_credential: true });
+      values.checks[0] = { ...values.checks[0]!, credential_type: undefined };
+      expect(toVerificationWire(values)!.checks[0]).toMatchObject({ clear_credential: true });
+    });
+
+    it('carries the credential on a PromQL check too', () => {
+      const values = toVerificationFormValues(config);
+      values.checks[1] = { ...values.checks[1]!, credential_type: 'BEARER', secret: 't' };
+      expect(toVerificationWire(values)!.checks[1]!.credential).toEqual({
+        type: 'BEARER',
+        header_name: null,
+        secret: 't',
+      });
+    });
+
+    it('mirrors the server header-name rule', () => {
+      expect(isAllowedCredentialHeader('X-Api-Key')).toBe(true);
+      expect(isAllowedCredentialHeader('Authorization')).toBe(true);
+      expect(isAllowedCredentialHeader(' X-Scope-OrgID ')).toBe(true);
+      for (const bad of ['', null, undefined, 'X Api', 'a:b', 'Host', 'accept', 'Proxy-Authorization', 'x'.repeat(129)]) {
+        expect(isAllowedCredentialHeader(bad)).toBe(false);
+      }
+    });
+
+    it('detects control characters', () => {
+      expect(hasControlCharacter('plain-token')).toBe(false);
+      expect(hasControlCharacter('a\nb')).toBe(true);
+      expect(hasControlCharacter('a\u007fb')).toBe(true);
+    });
+
+    it('requires https only when a credential is set and a URL is typed', () => {
+      const http = { ...defaultCheckValues(), url: 'http://svc' };
+      expect(credentialNeedsHttps(http)).toBe(false);
+      expect(credentialNeedsHttps({ ...http, credential_type: 'BEARER' })).toBe(true);
+      expect(credentialNeedsHttps({ ...http, credential_type: 'BEARER', url: 'HTTPS://svc' })).toBe(false);
+      expect(credentialNeedsHttps({ ...http, credential_type: 'BEARER', url: ' ' })).toBe(false);
+      expect(
+        credentialNeedsHttps({
+          ...defaultCheckValues('PROMQL_THRESHOLD'),
+          credential_type: 'HEADER',
+          prometheus_url: 'http://prom',
+        }),
+      ).toBe(true);
+      expect(credentialNeedsHttps({ ...defaultCheckValues('PROMQL_THRESHOLD'), credential_type: 'BEARER' })).toBe(false);
+      expect(credentialNeedsHttps(undefined)).toBe(false);
+    });
+
+    it('knows the credential reasons of a 422', () => {
+      expect(VERIFICATION_INVALID_REASONS).toEqual(
+        expect.arrayContaining([
+          'credential_secret_required',
+          'credential_requires_https',
+          'invalid_credential_header',
+          'invalid_credential_secret',
+        ]),
+      );
+    });
   });
 });

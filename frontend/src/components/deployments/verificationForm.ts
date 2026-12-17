@@ -5,6 +5,7 @@ import type {
   VerificationCheckInput,
   VerificationCheckKind,
   VerificationComparator,
+  VerificationCredentialType,
 } from '@/types/api';
 
 /**
@@ -27,7 +28,18 @@ export const VERIFICATION_LIMITS = {
   intervalMinMinutes: 0.5,
   expectedStatusMin: 100,
   expectedStatusMax: 599,
+  headerNameMax: 128,
+  secretMax: 4096,
 } as const;
+
+/** `NONE` is form-only: the check carries no credential (#1333). */
+export type VerificationCredentialChoice = 'NONE' | VerificationCredentialType;
+
+export const VERIFICATION_CREDENTIAL_CHOICES: readonly VerificationCredentialChoice[] = [
+  'NONE',
+  'BEARER',
+  'HEADER',
+] as const;
 
 export interface VerificationCheckFormValues {
   kind: VerificationCheckKind;
@@ -40,6 +52,15 @@ export interface VerificationCheckFormValues {
   comparator?: VerificationComparator | null;
   threshold?: number | null;
   no_data_is_failure?: boolean;
+  /** #1333 — the secret is write-only, so the form tracks whether one is stored. */
+  credential_type?: VerificationCredentialChoice;
+  header_name?: string | null;
+  secret?: string | null;
+  /** A secret is stored for the check named `original_name`. */
+  secret_configured?: boolean;
+  original_name?: string | null;
+  /** The admin pressed *Replace*: a new secret is required. */
+  secret_replacing?: boolean;
 }
 
 export interface VerificationFormValues {
@@ -66,6 +87,12 @@ export function defaultCheckValues(
     comparator: 'LT',
     threshold: null,
     no_data_is_failure: true,
+    credential_type: 'NONE',
+    header_name: null,
+    secret: null,
+    secret_configured: false,
+    original_name: null,
+    secret_replacing: false,
   };
 }
 
@@ -123,12 +150,48 @@ export function toVerificationFormValues(
       comparator: check.comparator ?? 'LT',
       threshold: check.threshold ?? null,
       no_data_is_failure: check.no_data_is_failure ?? true,
+      credential_type: check.credential?.type ?? 'NONE',
+      header_name: check.credential?.header_name ?? null,
+      secret: null,
+      secret_configured: check.credential?.secret_configured ?? false,
+      original_name: check.name,
+      secret_replacing: false,
     })),
   };
 }
 
 function blankToNull(value: string | null | undefined): string | null {
   return value == null || value.trim() === '' ? null : value.trim();
+}
+
+/**
+ * The stored secret can be kept: one is stored, the check still has the name it is stored under
+ * (the server matches by name), and the admin has not asked to replace it (#1333).
+ */
+export function keepsStoredSecret(check: VerificationCheckFormValues | undefined): boolean {
+  if (!check?.secret_configured || check.secret_replacing) return false;
+  return (check.original_name ?? '') === (check.name ?? '').trim();
+}
+
+/**
+ * The credential half of a wire check (#1333): `NONE` clears a stored credential, a typed secret
+ * replaces it, and no secret keeps the stored one under the chosen type / header name.
+ */
+function credentialWire(
+  check: VerificationCheckFormValues,
+): Pick<VerificationCheckInput, 'credential' | 'clear_credential'> {
+  const type = check.credential_type ?? 'NONE';
+  if (type === 'NONE') {
+    return check.secret_configured ? { clear_credential: true } : {};
+  }
+  const secret = check.secret ?? '';
+  return {
+    credential: {
+      type,
+      header_name: type === 'HEADER' ? (check.header_name ?? '').trim() : null,
+      ...(secret !== '' ? { secret } : {}),
+    },
+  };
 }
 
 function toWireCheck(check: VerificationCheckFormValues): VerificationCheckInput {
@@ -139,6 +202,7 @@ function toWireCheck(check: VerificationCheckFormValues): VerificationCheckInput
       url: (check.url ?? '').trim(),
       expected_status: check.expected_status ?? null,
       body_contains: blankToNull(check.body_contains),
+      ...credentialWire(check),
     };
   }
   return {
@@ -149,7 +213,48 @@ function toWireCheck(check: VerificationCheckFormValues): VerificationCheckInput
     comparator: check.comparator ?? 'LT',
     threshold: check.threshold ?? 0,
     no_data_is_failure: check.no_data_is_failure ?? true,
+    ...credentialWire(check),
   };
+}
+
+/** Headers the server refuses as a credential header (`invalid_credential_header`, #1333). */
+const DENIED_HEADERS = new Set([
+  'host',
+  'content-length',
+  'connection',
+  'expect',
+  'upgrade',
+  'transfer-encoding',
+  'te',
+  'trailer',
+  'keep-alive',
+  'accept',
+]);
+const HEADER_TOKEN = /^[A-Za-z0-9!#$%&'*+\-.^_`|~]+$/;
+
+/** Mirror of the server's header-name rule: an HTTP token, not one AccessFlow refuses to send. */
+export function isAllowedCredentialHeader(value: string | null | undefined): boolean {
+  const name = (value ?? '').trim();
+  if (name === '' || name.length > VERIFICATION_LIMITS.headerNameMax) return false;
+  if (!HEADER_TOKEN.test(name)) return false;
+  const lower = name.toLowerCase();
+  return !DENIED_HEADERS.has(lower) && !lower.startsWith('proxy-');
+}
+
+/** Mirror of the server's secret rule: no control character (a line break would split a header). */
+export function hasControlCharacter(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code < 0x20 || code === 0x7f) return true;
+  }
+  return false;
+}
+
+/** A credential travels only over https (`credential_requires_https`, #1333). */
+export function credentialNeedsHttps(check: VerificationCheckFormValues | undefined): boolean {
+  if (!check || (check.credential_type ?? 'NONE') === 'NONE') return false;
+  const url = (check.kind === 'PROMQL_THRESHOLD' ? check.prometheus_url : check.url) ?? '';
+  return url.trim() !== '' && !/^https:\/\//i.test(url.trim());
 }
 
 /** Null when the switch is off — the caller sends `null` / `clear_verification: true`. */
@@ -207,6 +312,10 @@ export const VERIFICATION_INVALID_REASONS = [
   'restricted_address',
   'metadata_endpoint',
   'host_not_allowed',
+  'credential_secret_required',
+  'credential_requires_https',
+  'invalid_credential_header',
+  'invalid_credential_secret',
 ] as const;
 
 export type VerificationInvalidReason = (typeof VERIFICATION_INVALID_REASONS)[number];

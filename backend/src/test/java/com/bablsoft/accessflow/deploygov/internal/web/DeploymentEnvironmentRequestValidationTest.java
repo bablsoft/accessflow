@@ -1,13 +1,13 @@
 package com.bablsoft.accessflow.deploygov.internal.web;
 
+import com.bablsoft.accessflow.deploygov.api.VerificationCheckKind;
+import com.bablsoft.accessflow.deploygov.api.VerificationComparator;
+import com.bablsoft.accessflow.deploygov.api.VerificationCredentialType;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-
-import com.bablsoft.accessflow.deploygov.api.VerificationCheckKind;
-import com.bablsoft.accessflow.deploygov.api.VerificationComparator;
 
 import java.time.Duration;
 import java.util.List;
@@ -143,14 +143,14 @@ class DeploymentEnvironmentRequestValidationTest {
 
     private static DeploymentVerificationCheckRequest http(String url) {
         return new DeploymentVerificationCheckRequest(VerificationCheckKind.HTTP_HEALTH, "health", url,
-                null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null, null);
     }
 
     private static DeploymentVerificationCheckRequest promql(String prometheusUrl, String query,
                                                              VerificationComparator comparator,
                                                              Double threshold) {
         return new DeploymentVerificationCheckRequest(VerificationCheckKind.PROMQL_THRESHOLD,
-                "error-rate", null, null, null, prometheusUrl, query, comparator, threshold, null);
+                "error-rate", null, null, null, prometheusUrl, query, comparator, threshold, null, null, null);
     }
 
     private static DeploymentVerificationConfigRequest config(Integer failureThreshold,
@@ -252,7 +252,7 @@ class DeploymentEnvironmentRequestValidationTest {
     @Test
     void checkRequiresKindAndName() {
         var check = new DeploymentVerificationCheckRequest(null, " ", "https://svc", null, null, null,
-                null, null, null, null);
+                null, null, null, null, null, null);
 
         assertThat(violations(check)).contains("kind", "name");
     }
@@ -260,7 +260,7 @@ class DeploymentEnvironmentRequestValidationTest {
     @Test
     void checkNameIsCappedAt64Characters() {
         var check = new DeploymentVerificationCheckRequest(VerificationCheckKind.HTTP_HEALTH,
-                "x".repeat(65), "https://svc", null, null, null, null, null, null, null);
+                "x".repeat(65), "https://svc", null, null, null, null, null, null, null, null, null);
 
         assertThat(violations(check)).containsExactly("name");
     }
@@ -269,7 +269,7 @@ class DeploymentEnvironmentRequestValidationTest {
     void urlsAreCappedAt2048Characters() {
         var longUrl = "https://svc/" + "x".repeat(2040);
         var check = new DeploymentVerificationCheckRequest(VerificationCheckKind.PROMQL_THRESHOLD,
-                "p", longUrl, null, null, longUrl, "up", VerificationComparator.LT, 1.0, null);
+                "p", longUrl, null, null, longUrl, "up", VerificationComparator.LT, 1.0, null, null, null);
 
         assertThat(violations(check)).contains("url", "prometheusUrl");
     }
@@ -277,11 +277,11 @@ class DeploymentEnvironmentRequestValidationTest {
     @Test
     void expectedStatusMustBeAnHttpStatus() {
         var low = new DeploymentVerificationCheckRequest(VerificationCheckKind.HTTP_HEALTH, "h",
-                "https://svc", 99, null, null, null, null, null, null);
+                "https://svc", 99, null, null, null, null, null, null, null, null);
         var high = new DeploymentVerificationCheckRequest(VerificationCheckKind.HTTP_HEALTH, "h",
-                "https://svc", 600, null, null, null, null, null, null);
+                "https://svc", 600, null, null, null, null, null, null, null, null);
         var ok = new DeploymentVerificationCheckRequest(VerificationCheckKind.HTTP_HEALTH, "h",
-                "https://svc", 599, null, null, null, null, null, null);
+                "https://svc", 599, null, null, null, null, null, null, null, null);
 
         assertThat(violations(low)).containsExactly("expectedStatus");
         assertThat(violations(high)).containsExactly("expectedStatus");
@@ -292,7 +292,7 @@ class DeploymentEnvironmentRequestValidationTest {
     void bodyContainsAndQueryAreCapped() {
         var check = new DeploymentVerificationCheckRequest(VerificationCheckKind.PROMQL_THRESHOLD,
                 "p", null, null, "x".repeat(1025), "https://prom", "q".repeat(4097),
-                VerificationComparator.LT, 1.0, null);
+                VerificationComparator.LT, 1.0, null, null, null);
 
         assertThat(violations(check)).contains("bodyContains", "query");
     }
@@ -323,5 +323,30 @@ class DeploymentEnvironmentRequestValidationTest {
 
         assertThat(violations(request)).contains("verification.failureThreshold",
                 "verification.checks[0].kindFieldsPresent");
+    }
+
+    private static DeploymentVerificationCheckRequest httpWith(VerificationCredentialRequest credential) {
+        return new DeploymentVerificationCheckRequest(VerificationCheckKind.HTTP_HEALTH, "health",
+                "https://svc", null, null, null, null, null, null, null, credential, null);
+    }
+
+    @Test
+    void aCredentialNeedsAType() {
+        assertThat(violations(httpWith(new VerificationCredentialRequest(null, null, "tok"))))
+                .containsExactly("credential.type");
+    }
+
+    @Test
+    void aHeaderCredentialNeedsAHeaderName() {
+        assertThat(violations(httpWith(new VerificationCredentialRequest(VerificationCredentialType.HEADER,
+                " ", "tok")))).containsExactly("credential.headerNamePresent");
+        assertThat(violations(httpWith(new VerificationCredentialRequest(VerificationCredentialType.BEARER,
+                null, "tok")))).isEmpty();
+    }
+
+    @Test
+    void credentialFieldsAreCapped() {
+        assertThat(violations(httpWith(new VerificationCredentialRequest(VerificationCredentialType.HEADER,
+                "h".repeat(129), "s".repeat(4097))))).contains("credential.headerName", "credential.secret");
     }
 }

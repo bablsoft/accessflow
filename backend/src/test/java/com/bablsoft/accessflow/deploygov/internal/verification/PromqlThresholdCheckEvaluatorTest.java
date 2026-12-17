@@ -1,27 +1,36 @@
 package com.bablsoft.accessflow.deploygov.internal.verification;
 
+import com.bablsoft.accessflow.core.api.CredentialEncryptionService;
 import com.bablsoft.accessflow.deploygov.api.PromqlThresholdCheck;
 import com.bablsoft.accessflow.deploygov.api.VerificationCheckKind;
 import com.bablsoft.accessflow.deploygov.api.VerificationComparator;
+import com.bablsoft.accessflow.deploygov.api.VerificationCredential;
+import com.bablsoft.accessflow.deploygov.api.VerificationCredentialType;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.net.URI;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 class PromqlThresholdCheckEvaluatorTest {
 
     private final AtomicReference<URI> fetched = new AtomicReference<>();
+    private final AtomicReference<Map<String, String>> sentHeaders = new AtomicReference<>();
+    private final CredentialEncryptionService encryption = mock(CredentialEncryptionService.class);
 
     private PromqlThresholdCheckEvaluator evaluator(FetchResult result) {
-        return new PromqlThresholdCheckEvaluator((name, uri) -> {
+        return new PromqlThresholdCheckEvaluator((name, uri, headers) -> {
+            sentHeaders.set(headers);
             fetched.set(uri);
             return result;
-        }, JsonMapper.builder().build());
+        }, new VerificationCredentialHeaders(encryption), JsonMapper.builder().build());
     }
 
     private static PromqlThresholdCheck check(VerificationComparator comparator, double threshold,
@@ -236,6 +245,32 @@ class PromqlThresholdCheckEvaluatorTest {
         assertThat(evaluator.evaluate(bad).detail()).isEqualTo("invalid prometheus url");
         assertThat(evaluator.evaluate(missing).detail()).isEqualTo("invalid prometheus url");
         assertThat(evaluator.evaluate(noQuery).detail()).isEqualTo("invalid prometheus url");
+        assertThat(fetched.get()).isNull();
+    }
+
+    @Test
+    void sendsTheBearerTokenToPrometheus() {
+        when(encryption.decrypt("cipher")).thenReturn("tok");
+        var check = new PromqlThresholdCheck("error-rate", "https://prom.example.com/", "up",
+                VerificationComparator.GT, 0, true,
+                new VerificationCredential(VerificationCredentialType.BEARER, null, "cipher"));
+
+        evaluator(new FetchResult.Response(403, "forbidden", false)).evaluate(check);
+
+        assertThat(sentHeaders.get()).containsExactly(Map.entry("Authorization", "Bearer tok"));
+    }
+
+    @Test
+    void anUnreadableCredentialFailsClosedWithoutFetching() {
+        when(encryption.decrypt("cipher")).thenThrow(new IllegalStateException("bad key"));
+        var check = new PromqlThresholdCheck("error-rate", "https://prom.example.com/", "up",
+                VerificationComparator.GT, 0, true,
+                new VerificationCredential(VerificationCredentialType.BEARER, null, "cipher"));
+
+        var sample = evaluator(new FetchResult.Response(200, "{}", false)).evaluate(check);
+
+        assertThat(sample.passed()).isFalse();
+        assertThat(sample.detail()).isEqualTo(VerificationCredentialHeaders.UNREADABLE);
         assertThat(fetched.get()).isNull();
     }
 }

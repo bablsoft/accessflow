@@ -5424,8 +5424,35 @@ export type VerificationSampleSource = 'JOB' | 'PIPELINE';
 
 export type VerificationComparator = 'LT' | 'LTE' | 'GT' | 'GTE';
 
+/** How a check's credential is sent (#1333): `Authorization: Bearer …` or a named header. */
+export type VerificationCredentialType = 'BEARER' | 'HEADER';
+
+/**
+ * A check's credential on the wire (#1333). `secret` is write-only: omitted, the stored secret of
+ * the same-named check is kept and only `type` / `header_name` change.
+ */
+export interface VerificationCredentialInput {
+  type: VerificationCredentialType;
+  header_name?: string | null;
+  secret?: string | null;
+}
+
+/** What a response says about a check's credential — never the secret itself. */
+export interface VerificationCredentialView {
+  type: VerificationCredentialType;
+  header_name?: string | null;
+  secret_configured: boolean;
+}
+
+/** Credential fields shared by both check kinds (#1333). Omitted = keep what is stored. */
+interface VerificationCheckCredentialInput {
+  credential?: VerificationCredentialInput | null;
+  /** Removes the stored credential; wins over `credential`. */
+  clear_credential?: boolean | null;
+}
+
 /** Request shape of an HTTP health check — `expected_status` defaults to 200 server-side. */
-export interface HttpHealthCheckInput {
+export interface HttpHealthCheckInput extends VerificationCheckCredentialInput {
   kind: 'HTTP_HEALTH';
   name: string;
   url: string;
@@ -5434,7 +5461,7 @@ export interface HttpHealthCheckInput {
 }
 
 /** Request shape of a PromQL threshold check — `no_data_is_failure` defaults to true. */
-export interface PromqlThresholdCheckInput {
+export interface PromqlThresholdCheckInput extends VerificationCheckCredentialInput {
   kind: 'PROMQL_THRESHOLD';
   name: string;
   prometheus_url: string;
@@ -5469,6 +5496,8 @@ export interface VerificationCheck {
   comparator?: VerificationComparator | null;
   threshold?: number | null;
   no_data_is_failure?: boolean | null;
+  /** #1333 — omitted when the check has none. */
+  credential?: VerificationCredentialView | null;
 }
 
 export interface DeploymentVerificationConfig {

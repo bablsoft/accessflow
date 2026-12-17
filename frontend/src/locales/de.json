@@ -6411,8 +6411,30 @@
         "host_unresolvable": "Check „{{check}}“: Der Host lässt sich vom AccessFlow-Server aus nicht auflösen.",
         "restricted_address": "Check „{{check}}“: localhost-, Loopback- und Link-Local-Adressen sind nicht erlaubt.",
         "metadata_endpoint": "Check „{{check}}“: Cloud-Metadaten-Endpunkte sind nicht erlaubt.",
-        "host_not_allowed": "Check „{{check}}“: Der Host steht nicht auf der Verifizierungs-Allow-List dieses Servers."
-      }
+        "host_not_allowed": "Check „{{check}}“: Der Host steht nicht auf der Verifizierungs-Allow-List dieses Servers.",
+        "credential_secret_required": "Prüfung „{{check}}“: Geben Sie das Geheimnis ein – es gibt kein gespeichertes Geheimnis (neue oder umbenannte Prüfung).",
+        "credential_requires_https": "Prüfung „{{check}}“: Zugangsdaten werden nur über https gesendet.",
+        "invalid_credential_header": "Prüfung „{{check}}“: Der Header-Name der Zugangsdaten ist nicht erlaubt.",
+        "invalid_credential_secret": "Prüfung „{{check}}“: Das Geheimnis ist leer oder enthält ein Steuerzeichen."
+      },
+      "verificationCredential": "Zugangsdaten",
+      "verificationCredentialHelp": "Werden mit jeder Stichprobe gesendet. Verschlüsselt gespeichert und nie wieder angezeigt.",
+      "verificationCredentialType": {
+        "NONE": "Keine",
+        "BEARER": "Bearer-Token",
+        "HEADER": "Eigener Header"
+      },
+      "verificationCredentialHttps": "Zugangsdaten werden nur über https gesendet – verwenden Sie eine https://-URL.",
+      "verificationCredentialHeaderName": "Header-Name",
+      "verificationCredentialHeaderNameRequired": "Geben Sie den Header-Namen ein.",
+      "verificationCredentialHeaderNameInvalid": "Verwenden Sie einen einfachen HTTP-Header-Namen; Host, Accept, Connection, Content-Length und Proxy-*-Header sind nicht erlaubt.",
+      "verificationCredentialHeaderNamePlaceholder": "X-Api-Key",
+      "verificationCredentialSecret": "Geheimnis",
+      "verificationCredentialConfigured": "Konfiguriert",
+      "verificationCredentialReplace": "Ersetzen",
+      "verificationCredentialRenamedHelp": "Die Prüfung wurde umbenannt oder das Geheimnis wird ersetzt – geben Sie das Geheimnis ein.",
+      "verificationCredentialSecretRequired": "Geben Sie das Geheimnis ein.",
+      "verificationCredentialSecretInvalid": "Das Geheimnis darf nicht leer sein und keine Zeilenumbrüche oder anderen Steuerzeichen enthalten."
     },
     "freezeWindows": {
       "title": "Freeze-Fenster",

@@ -6,4 +6,10 @@ public sealed interface VerificationCheck permits HttpHealthCheck, PromqlThresho
     String name();
 
     VerificationCheckKind kind();
+
+    /** The stored credential (#1333), or {@code null}. */
+    VerificationCredential credential();
+
+    /** This check with {@code credential} replaced. */
+    VerificationCheck withCredential(VerificationCredential credential);
 }

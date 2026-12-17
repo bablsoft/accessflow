@@ -32,6 +32,7 @@ public record UpdateDeploymentEnvironmentRequest(
         return new UpdateDeploymentEnvironmentCommand(name, sortOrder, requireReview,
                 requiredApprovals, clearRequiredApprovals, reviewPlanId, clearReviewPlan,
                 allowBreakGlass, tags, datasourceId, clearDatasource, changeTicketRequired,
-                DeploymentVerificationConfigRequest.toConfigOrNull(verification), clearVerification);
+                DeploymentVerificationConfigRequest.toConfigOrNull(verification), clearVerification,
+                DeploymentVerificationConfigRequest.toCredentialChangesOrEmpty(verification));
     }
 }

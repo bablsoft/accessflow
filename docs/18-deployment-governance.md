@@ -742,6 +742,17 @@ break-glass deployments are verified like any other.
   allowed; loopback, link-local and cloud metadata endpoints never are; an operator can pin the
   reachable hosts with `ACCESSFLOW_DEPLOYGOV_VERIFICATION_ALLOWED_HOSTS` (see
   [07-security.md](07-security.md#deployment-governance-security-epic-af-682)).
+- **Authenticated targets (#1333).** A check can carry one credential for a target that needs it —
+  a Prometheus behind a bearer token, a health endpoint behind an API key: a `BEARER` token (sent
+  as `Authorization: Bearer …`) or a `HEADER` (one named header with a secret value). The secret
+  is encrypted with AES-256-GCM before it is stored and is never shown again — the environment form
+  shows *Configured* with a *Replace* action, and the API returns only `secret_configured`. An edit
+  that leaves it alone keeps it; it is matched to the stored check **by name**, so renaming a check
+  asks for the secret again. A credential is only sent over `https`, never across a redirect (none
+  are followed), and never appears in a sample's `detail` or a log line. The request snapshot holds
+  the ciphertext, so rotating the secret affects the next window, not a running one. A `401` /
+  `403` is a failed sample like any other unexpected status, and a secret that can no longer be
+  decrypted (a rotated `ENCRYPTION_KEY`) fails each sample as `credential unreadable`.
 - **What a breach does.** When one check reaches its failure threshold, the verification is
   `FAILED` and the request flips `EXECUTED → FAILED`. The reported outcome stays `SUCCEEDED` — it
   is what the pipeline claimed, and the samples are the evidence it was wrong. AccessFlow does

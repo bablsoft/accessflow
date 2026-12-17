@@ -1,11 +1,23 @@
 import { useEffect, useState } from 'react';
-import { App, Button, Form, Input, InputNumber, Modal, Popconfirm, Select, Switch, Tag } from 'antd';
+import {
+  App,
+  Button,
+  Form,
+  Input,
+  InputNumber,
+  Modal,
+  Popconfirm,
+  Select,
+  Space,
+  Switch,
+  Tag,
+} from 'antd';
 import type { FormInstance, TableColumnsType } from 'antd';
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import axios from 'axios';
 import { useTranslation } from 'react-i18next';
-import { DataTable, useDirtyClose } from '@/components/layout';
+import { DataTable, StatusTag, useDirtyClose } from '@/components/layout';
 import {
   createDeploymentEnvironment,
   deleteDeploymentEnvironment,
@@ -37,6 +49,12 @@ import {
   toVerificationFormValues,
   toVerificationWire,
   verificationCheckCount,
+  VERIFICATION_CREDENTIAL_CHOICES,
+  credentialNeedsHttps,
+  hasControlCharacter,
+  isAllowedCredentialHeader,
+  keepsStoredSecret,
+  type VerificationCredentialChoice,
   type VerificationFormValues,
 } from './verificationForm';
 
@@ -776,6 +794,7 @@ function VerificationFields({ form }: { form: FormInstance<EnvironmentFormValues
                     )
                   }
                 </Form.Item>
+                <CheckCredentialFields form={form} fieldName={field.name} index={index} />
               </div>
             ))}
             <Form.ErrorList errors={errors} />
@@ -792,5 +811,166 @@ function VerificationFields({ form }: { form: FormInstance<EnvironmentFormValues
         )}
       </Form.List>
     </>
+  );
+}
+
+/**
+ * A check's optional credential (#1333). The secret is write-only: once stored it shows as
+ * *Configured* with a *Replace* action, and leaving it untouched keeps it. Parity with
+ * VerificationCredentialRequest (type required, header name ≤ 128 and required for HEADER,
+ * secret ≤ 4096) plus the server's https / header-token / control-character rules.
+ */
+function CheckCredentialFields({
+  form,
+  fieldName,
+  index,
+}: {
+  form: FormInstance<EnvironmentFormValues>;
+  fieldName: number;
+  index: number;
+}) {
+  const { t } = useTranslation();
+  const checkPath = [...CHECKS, fieldName] as const;
+  const typeOptions = VERIFICATION_CREDENTIAL_CHOICES.map((choice) => ({
+    value: choice,
+    label: t(`deploygov.settings.verificationCredentialType.${choice}`),
+  }));
+  const currentCheck = () =>
+    form.getFieldValue([...checkPath]) as VerificationFormValues['checks'][number] | undefined;
+
+  return (
+    <Form.Item
+      noStyle
+      shouldUpdate={(prev: EnvironmentFormValues, cur: EnvironmentFormValues) => {
+        const a = prev.verification?.checks?.[index];
+        const b = cur.verification?.checks?.[index];
+        return (
+          a?.credential_type !== b?.credential_type ||
+          a?.secret_replacing !== b?.secret_replacing ||
+          a?.name !== b?.name
+        );
+      }}
+    >
+      {({ getFieldValue }) => {
+        const type = (getFieldValue([...checkPath, 'credential_type']) ??
+          'NONE') as VerificationCredentialChoice;
+        const check = getFieldValue([...checkPath]) as
+          | VerificationFormValues['checks'][number]
+          | undefined;
+        const keeps = keepsStoredSecret(check);
+        return (
+          <>
+            <div className="u-flex u-gap-3 u-wrap">
+              <Form.Item
+                name={[fieldName, 'credential_type']}
+                label={t('deploygov.settings.verificationCredential')}
+                extra={t('deploygov.settings.verificationCredentialHelp')}
+                className="u-flex-1"
+                style={{ minWidth: 160 }}
+                dependencies={[
+                  [...checkPath, 'url'],
+                  [...checkPath, 'prometheus_url'],
+                ]}
+                rules={[
+                  { required: true },
+                  {
+                    validator: async () => {
+                      if (credentialNeedsHttps(currentCheck())) {
+                        throw new Error(t('deploygov.settings.verificationCredentialHttps'));
+                      }
+                    },
+                  },
+                ]}
+              >
+                <Select
+                  options={typeOptions}
+                  aria-label={t('deploygov.settings.verificationCredential')}
+                />
+              </Form.Item>
+              {type === 'HEADER' && (
+                <Form.Item
+                  name={[fieldName, 'header_name']}
+                  label={t('deploygov.settings.verificationCredentialHeaderName')}
+                  className="u-flex-1"
+                  style={{ minWidth: 160 }}
+                  rules={[
+                    {
+                      required: true,
+                      whitespace: true,
+                      message: t('deploygov.settings.verificationCredentialHeaderNameRequired'),
+                    },
+                    { max: LIMITS.headerNameMax },
+                    {
+                      validator: async (_, value: string | null | undefined) => {
+                        if (value && value.trim() !== '' && !isAllowedCredentialHeader(value)) {
+                          throw new Error(
+                            t('deploygov.settings.verificationCredentialHeaderNameInvalid'),
+                          );
+                        }
+                      },
+                    },
+                  ]}
+                >
+                  <Input
+                    maxLength={LIMITS.headerNameMax}
+                    placeholder={t('deploygov.settings.verificationCredentialHeaderNamePlaceholder')}
+                  />
+                </Form.Item>
+              )}
+            </div>
+            {type !== 'NONE' &&
+              (keeps ? (
+                <Form.Item label={t('deploygov.settings.verificationCredentialSecret')}>
+                  <Space size={8}>
+                    <StatusTag tone="success">
+                      {t('deploygov.settings.verificationCredentialConfigured')}
+                    </StatusTag>
+                    <Button
+                      size="small"
+                      onClick={() =>
+                        form.setFieldValue([...checkPath, 'secret_replacing'], true)
+                      }
+                    >
+                      {t('deploygov.settings.verificationCredentialReplace')}
+                    </Button>
+                  </Space>
+                </Form.Item>
+              ) : (
+                <Form.Item
+                  name={[fieldName, 'secret']}
+                  label={t('deploygov.settings.verificationCredentialSecret')}
+                  extra={
+                    check?.secret_configured
+                      ? t('deploygov.settings.verificationCredentialRenamedHelp')
+                      : undefined
+                  }
+                  rules={[
+                    {
+                      required: true,
+                      message: t('deploygov.settings.verificationCredentialSecretRequired'),
+                    },
+                    { max: LIMITS.secretMax },
+                    {
+                      validator: async (_, value: string | null | undefined) => {
+                        if (value && (value.trim() === '' || hasControlCharacter(value))) {
+                          throw new Error(
+                            t('deploygov.settings.verificationCredentialSecretInvalid'),
+                          );
+                        }
+                      },
+                    },
+                  ]}
+                >
+                  <Input.Password
+                    maxLength={LIMITS.secretMax}
+                    autoComplete="new-password"
+                    aria-label={t('deploygov.settings.verificationCredentialSecret')}
+                  />
+                </Form.Item>
+              ))}
+          </>
+        );
+      }}
+    </Form.Item>
   );
 }

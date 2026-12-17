@@ -5,6 +5,8 @@ import com.bablsoft.accessflow.deploygov.api.PromqlThresholdCheck;
 import com.bablsoft.accessflow.deploygov.api.VerificationCheck;
 import com.bablsoft.accessflow.deploygov.api.VerificationCheckKind;
 import com.bablsoft.accessflow.deploygov.api.VerificationComparator;
+import com.bablsoft.accessflow.deploygov.api.VerificationCredentialChange;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -15,7 +17,9 @@ import jakarta.validation.constraints.Size;
 /**
  * One verification check on the wire (#1023) — a flat shape keyed by {@code kind}; only the fields
  * of that kind are read. {@code expectedStatus} defaults to 200 and {@code noDataIsFailure} to
- * {@code true} (an empty PromQL result fails closed).
+ * {@code true} (an empty PromQL result fails closed). {@code credential} / {@code clearCredential}
+ * (#1333) do not land on the check: they become a credential change resolved against the stored
+ * check of the same name.
  */
 public record DeploymentVerificationCheckRequest(
         @NotNull(message = "{validation.deployment_verification.check.kind.required}")
@@ -36,7 +40,9 @@ public record DeploymentVerificationCheckRequest(
         String query,
         VerificationComparator comparator,
         Double threshold,
-        Boolean noDataIsFailure) {
+        Boolean noDataIsFailure,
+        @Valid VerificationCredentialRequest credential,
+        Boolean clearCredential) {
 
     static final int DEFAULT_EXPECTED_STATUS = 200;
 
@@ -61,6 +67,14 @@ public record DeploymentVerificationCheckRequest(
             case PROMQL_THRESHOLD -> new PromqlThresholdCheck(name, prometheusUrl, query, comparator,
                     threshold, noDataIsFailure == null || noDataIsFailure);
         };
+    }
+
+    /** Null when the credential is left as stored. {@code clearCredential} wins. */
+    VerificationCredentialChange toCredentialChange() {
+        if (Boolean.TRUE.equals(clearCredential)) {
+            return new VerificationCredentialChange.Clear();
+        }
+        return credential == null ? null : credential.toChange();
     }
 
     private static boolean hasText(String value) {

@@ -12,6 +12,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpTimeoutException;
 import java.time.Duration;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
@@ -26,7 +27,7 @@ import java.util.concurrent.TimeoutException;
  * followed, the body is capped at {@link #BODY_CAP_BYTES}, and the whole fetch — the policy's DNS
  * lookup, headers and body — is bounded by {@code accessflow.deploygov.verification-request-timeout}. The target policy
  * runs before every fetch. Failures are logged with the check name and reason only, never the URL,
- * whose query string may carry a PromQL expression.
+ * whose query string may carry a PromQL expression, and never a credential header (#1333).
  */
 @Component
 class JdkVerificationHttpFetcher implements VerificationHttpFetcher, AutoCloseable {
@@ -54,7 +55,7 @@ class JdkVerificationHttpFetcher implements VerificationHttpFetcher, AutoCloseab
     }
 
     @Override
-    public FetchResult fetch(String checkName, URI uri) {
+    public FetchResult fetch(String checkName, URI uri, Map<String, String> headers) {
         // The deadline covers the policy's DNS lookup too, not only the HTTP exchange.
         long deadline = System.nanoTime() + timeout.toNanos();
         CompletableFuture<Optional<String>> verdict =
@@ -73,11 +74,18 @@ class JdkVerificationHttpFetcher implements VerificationHttpFetcher, AutoCloseab
         if (rejection.isPresent()) {
             return failure(checkName, "target rejected: " + rejection.get());
         }
-        var request = HttpRequest.newBuilder(uri)
+        var builder = HttpRequest.newBuilder(uri)
                 .timeout(timeout)
                 .header("Accept", "application/json, text/plain")
-                .GET()
-                .build();
+                .GET();
+        HttpRequest request;
+        try {
+            headers.forEach(builder::header);
+            request = builder.build();
+        } catch (IllegalArgumentException ex) {
+            // A header the JDK client refuses — never echo the name or the value.
+            return failure(checkName, "credential header rejected");
+        }
         var future = client.sendAsync(request, info -> new BoundedBodySubscriber(BODY_CAP_BYTES));
         try {
             var response = future.get(remainingNanos(deadline), TimeUnit.NANOSECONDS);

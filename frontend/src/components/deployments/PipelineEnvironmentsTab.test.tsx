@@ -791,4 +791,123 @@ describe('PipelineEnvironmentsTab', () => {
       expect(await screen.findByText('Name taken')).toBeInTheDocument();
     });
   });
+
+  describe('verification check credentials (#1333)', () => {
+    const credentialed: DeploymentEnvironment = {
+      ...verified,
+      verification: {
+        ...verified.verification!,
+        checks: [
+          {
+            ...verified.verification!.checks[0]!,
+            credential: { type: 'HEADER', header_name: 'X-Api-Key', secret_configured: true },
+          },
+        ],
+      },
+    };
+
+    async function openEdit() {
+      listDeploymentEnvironments.mockResolvedValue([credentialed]);
+      render(wrap(<PipelineEnvironmentsTab pipelineId="pipe-1" />));
+      await screen.findByText('canary');
+      fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+      await screen.findByLabelText('Health URL');
+    }
+
+    async function chooseCredential(label: string) {
+      fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Credential' }));
+      fireEvent.click(await screen.findByText(label));
+    }
+
+    async function openCreateWithCheck(url: string) {
+      render(wrap(<PipelineEnvironmentsTab pipelineId="pipe-1" />));
+      await screen.findByText('staging');
+      fireEvent.click(screen.getByRole('button', { name: /add environment/i }));
+      await screen.findByRole('dialog');
+      fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'canary' } });
+      fireEvent.click(screen.getByRole('switch', { name: 'Verify after release' }));
+      fireEvent.change(await screen.findByLabelText('Check name'), { target: { value: 'health' } });
+      fireEvent.change(screen.getByLabelText('Health URL'), { target: { value: url } });
+    }
+
+    it('sends a new bearer token on create', async () => {
+      await openCreateWithCheck('https://svc.example.com/healthz');
+      await chooseCredential('Bearer token');
+      fireEvent.change(await screen.findByLabelText('Secret'), { target: { value: 'tok-1' } });
+
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(createDeploymentEnvironment).toHaveBeenCalledTimes(1));
+      expect(createDeploymentEnvironment.mock.calls[0]![1].verification.checks[0].credential).toEqual(
+        { type: 'BEARER', header_name: null, secret: 'tok-1' },
+      );
+    });
+
+    it('requires the secret, a valid header name and https', async () => {
+      await openCreateWithCheck('http://svc.example.com/healthz');
+      await chooseCredential('Custom header');
+      fireEvent.change(await screen.findByLabelText('Header name'), { target: { value: 'Host' } });
+
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      expect(await screen.findByText('Enter the secret.')).toBeInTheDocument();
+      expect(screen.getByText(/Use a plain HTTP header name/)).toBeInTheDocument();
+      expect(screen.getByText(/A credential is only sent over https/)).toBeInTheDocument();
+      expect(createDeploymentEnvironment).not.toHaveBeenCalled();
+    });
+
+    it('refuses a secret with a control character', async () => {
+      await openCreateWithCheck('https://svc.example.com/healthz');
+      await chooseCredential('Bearer token');
+      fireEvent.change(await screen.findByLabelText('Secret'), { target: { value: 'a\tb' } });
+
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      expect(await screen.findByText(/cannot be blank or contain line breaks/)).toBeInTheDocument();
+      expect(createDeploymentEnvironment).not.toHaveBeenCalled();
+    });
+
+    it('shows a stored secret as configured and keeps it on an untouched edit', async () => {
+      await openEdit();
+      expect(screen.getByText('Configured')).toBeInTheDocument();
+      expect(screen.queryByLabelText('Secret')).toBeNull();
+      expect(screen.getByLabelText('Header name')).toHaveValue('X-Api-Key');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(updateDeploymentEnvironment).toHaveBeenCalledTimes(1));
+      const check = updateDeploymentEnvironment.mock.calls[0]![2].verification.checks[0];
+      expect(check.credential).toEqual({ type: 'HEADER', header_name: 'X-Api-Key' });
+      expect(check.clear_credential).toBeUndefined();
+    });
+
+    it('replaces a stored secret', async () => {
+      await openEdit();
+      fireEvent.click(screen.getByRole('button', { name: 'Replace' }));
+      fireEvent.change(await screen.findByLabelText('Secret'), { target: { value: 'new-key' } });
+
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(updateDeploymentEnvironment).toHaveBeenCalledTimes(1));
+      expect(updateDeploymentEnvironment.mock.calls[0]![2].verification.checks[0].credential).toEqual(
+        { type: 'HEADER', header_name: 'X-Api-Key', secret: 'new-key' },
+      );
+    });
+
+    it('asks for the secret again after a rename', async () => {
+      await openEdit();
+      fireEvent.change(screen.getByLabelText('Check name'), { target: { value: 'health-v2' } });
+      expect(await screen.findByLabelText('Secret')).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      expect(await screen.findByText('Enter the secret.')).toBeInTheDocument();
+      expect(updateDeploymentEnvironment).not.toHaveBeenCalled();
+    });
+
+    it('clears a stored credential when set to None', async () => {
+      await openEdit();
+      await chooseCredential('None');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(updateDeploymentEnvironment).toHaveBeenCalledTimes(1));
+      const check = updateDeploymentEnvironment.mock.calls[0]![2].verification.checks[0];
+      expect(check.clear_credential).toBe(true);
+      expect(check.credential).toBeUndefined();
+    });
+  });
 });

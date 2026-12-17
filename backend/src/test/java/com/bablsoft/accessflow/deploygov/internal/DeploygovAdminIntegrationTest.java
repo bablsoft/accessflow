@@ -27,17 +27,19 @@ import com.bablsoft.accessflow.deploygov.api.DeploymentFreezeWindowService;
 import com.bablsoft.accessflow.deploygov.api.DeploymentPermissionService;
 import com.bablsoft.accessflow.deploygov.api.DeploymentPipelineAdminService;
 import com.bablsoft.accessflow.deploygov.api.DeploymentPipelineNotFoundException;
-import com.bablsoft.accessflow.deploygov.api.DuplicateDeploymentPipelineNameException;
 import com.bablsoft.accessflow.deploygov.api.DeploymentVerificationConfig;
-import com.bablsoft.accessflow.deploygov.api.HttpHealthCheck;
-import com.bablsoft.accessflow.deploygov.api.IllegalDeploymentVerificationConfigException;
+import com.bablsoft.accessflow.deploygov.api.DuplicateDeploymentPipelineNameException;
 import com.bablsoft.accessflow.deploygov.api.FreezeBehavior;
 import com.bablsoft.accessflow.deploygov.api.GrantDeploymentGroupPermissionCommand;
 import com.bablsoft.accessflow.deploygov.api.GrantDeploymentPermissionCommand;
+import com.bablsoft.accessflow.deploygov.api.HttpHealthCheck;
+import com.bablsoft.accessflow.deploygov.api.IllegalDeploymentVerificationConfigException;
 import com.bablsoft.accessflow.deploygov.api.PipelineProvider;
 import com.bablsoft.accessflow.deploygov.api.UpdateDeploymentEnvironmentCommand;
 import com.bablsoft.accessflow.deploygov.api.UpdateDeploymentPermissionCommand;
 import com.bablsoft.accessflow.deploygov.api.UpdateDeploymentPipelineCommand;
+import com.bablsoft.accessflow.deploygov.api.VerificationCredentialChange;
+import com.bablsoft.accessflow.deploygov.api.VerificationCredentialType;
 import com.bablsoft.accessflow.deploygov.internal.persistence.repo.DeploymentEnvironmentRepository;
 import com.bablsoft.accessflow.deploygov.internal.persistence.repo.DeploymentFreezeWindowRepository;
 import com.bablsoft.accessflow.deploygov.internal.persistence.repo.DeploymentPipelineGroupPermissionRepository;
@@ -54,6 +56,7 @@ import java.time.Instant;
 import java.time.LocalTime;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -177,6 +180,40 @@ class DeploygovAdminIntegrationTest {
                 new CreateDeploymentEnvironmentCommand("production", null, null, null, null, null, null,
                         null, null, reachable));
         assertThat(created.verification()).isEqualTo(reachable);
+    }
+
+    @Test
+    void aVerificationCredentialIsStoredEncryptedAndKeptAcrossAnEdit() {
+        var org = saveOrg();
+        var pipeline = pipelineService.create(new CreateDeploymentPipelineCommand(org.getId(),
+                "p-" + UUID.randomUUID(), PipelineProvider.GENERIC, null, null, null, null, null));
+        var config = new DeploymentVerificationConfig(Duration.ofMinutes(10), Duration.ofMinutes(1), 3,
+                List.of(new HttpHealthCheck("health", "https://10.20.30.40/healthz", 200, null)));
+
+        var created = pipelineService.createEnvironment(pipeline.id(), org.getId(),
+                new CreateDeploymentEnvironmentCommand("production", null, null, null, null, null, null,
+                        null, null, config, Map.of("health", new VerificationCredentialChange.Replace(
+                                VerificationCredentialType.BEARER, null, "plaintext-token-1333"))));
+
+        var stored = environmentRepository.findById(created.id()).orElseThrow().getVerification();
+        assertThat(stored).doesNotContain("plaintext-token-1333").contains("secretEncrypted");
+        var ciphertext = created.verification().checks().getFirst().credential().encryptedSecret();
+        assertThat(encryptionService.decrypt(ciphertext)).isEqualTo("plaintext-token-1333");
+
+        var edited = pipelineService.updateEnvironment(pipeline.id(), org.getId(), created.id(),
+                new UpdateDeploymentEnvironmentCommand(null, null, null, null, null, null, null, null,
+                        null, null, null, null, new DeploymentVerificationConfig(Duration.ofMinutes(10),
+                        Duration.ofMinutes(1), 2, config.checks()), null, Map.of()));
+        assertThat(edited.verification().checks().getFirst().credential().encryptedSecret())
+                .isEqualTo(ciphertext);
+
+        assertThatThrownBy(() -> pipelineService.updateEnvironment(pipeline.id(), org.getId(), created.id(),
+                new UpdateDeploymentEnvironmentCommand(null, null, null, null, null, null, null, null,
+                        null, null, null, null, new DeploymentVerificationConfig(Duration.ofMinutes(10),
+                        Duration.ofMinutes(1), 2, List.of(new HttpHealthCheck("health",
+                        "http://10.20.30.40/healthz", 200, null))), null, Map.of())))
+                .isInstanceOfSatisfying(IllegalDeploymentVerificationConfigException.class,
+                        ex -> assertThat(ex.getReason()).isEqualTo("credential_requires_https"));
     }
 
     @Test

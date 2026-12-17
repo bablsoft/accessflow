@@ -6411,8 +6411,30 @@
         "host_unresolvable": "«{{check}}» ստուգում․ հոստը չի լուծվում AccessFlow սերվերից։",
         "restricted_address": "«{{check}}» ստուգում․ localhost, loopback և link-local հասցեները թույլատրված չեն։",
         "metadata_endpoint": "«{{check}}» ստուգում․ ամպային մետատվյալների վերջնակետերը թույլատրված չեն։",
-        "host_not_allowed": "«{{check}}» ստուգում․ հոստը այս սերվերի ստուգման թույլատրված ցուցակում չէ։"
-      }
+        "host_not_allowed": "«{{check}}» ստուգում․ հոստը այս սերվերի ստուգման թույլատրված ցուցակում չէ։",
+        "credential_secret_required": "«{{check}}» ստուգում․ մուտքագրեք գաղտնիքը — պահպանված գաղտնիք չկա (նոր կամ վերանվանված ստուգում)։",
+        "credential_requires_https": "«{{check}}» ստուգում․ հավատարմագիրն ուղարկվում է միայն https-ով։",
+        "invalid_credential_header": "«{{check}}» ստուգում․ հավատարմագրի վերնագրի անունը թույլատրված չէ։",
+        "invalid_credential_secret": "«{{check}}» ստուգում․ գաղտնիքը դատարկ է կամ պարունակում է կառավարման նիշ։"
+      },
+      "verificationCredential": "Հավատարմագիր",
+      "verificationCredentialHelp": "Ուղարկվում է յուրաքանչյուր նմուշի հետ։ Պահվում է գաղտնագրված և այլևս չի ցուցադրվում։",
+      "verificationCredentialType": {
+        "NONE": "Չկա",
+        "BEARER": "Bearer թոքեն",
+        "HEADER": "Հատուկ վերնագիր"
+      },
+      "verificationCredentialHttps": "Հավատարմագիրն ուղարկվում է միայն https-ով․ օգտագործեք https:// URL։",
+      "verificationCredentialHeaderName": "Վերնագրի անուն",
+      "verificationCredentialHeaderNameRequired": "Մուտքագրեք վերնագրի անունը։",
+      "verificationCredentialHeaderNameInvalid": "Օգտագործեք պարզ HTTP վերնագրի անուն․ Host, Accept, Connection, Content-Length և Proxy-* վերնագրերը թույլատրված չեն։",
+      "verificationCredentialHeaderNamePlaceholder": "X-Api-Key",
+      "verificationCredentialSecret": "Գաղտնիք",
+      "verificationCredentialConfigured": "Կարգավորված է",
+      "verificationCredentialReplace": "Փոխարինել",
+      "verificationCredentialRenamedHelp": "Ստուգումը վերանվանվել է կամ գաղտնիքը փոխարինվում է․ մուտքագրեք գաղտնիքը։",
+      "verificationCredentialSecretRequired": "Մուտքագրեք գաղտնիքը։",
+      "verificationCredentialSecretInvalid": "Գաղտնիքը չի կարող դատարկ լինել կամ պարունակել տողադարձ կամ այլ կառավարման նիշ։"
     },
     "freezeWindows": {
       "title": "Սառեցման պատուհաններ",

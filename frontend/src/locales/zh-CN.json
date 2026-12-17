@@ -6411,8 +6411,30 @@
         "host_unresolvable": "检查“{{check}}”：无法从 AccessFlow 服务器解析该主机。",
         "restricted_address": "检查“{{check}}”：不允许 localhost、回环和链路本地地址。",
         "metadata_endpoint": "检查“{{check}}”：不允许云元数据端点。",
-        "host_not_allowed": "检查“{{check}}”：该主机不在本服务器的验证允许列表中。"
-      }
+        "host_not_allowed": "检查“{{check}}”：该主机不在本服务器的验证允许列表中。",
+        "credential_secret_required": "检查“{{check}}”：请输入密钥——没有可保留的已存储密钥（新检查或已重命名的检查）。",
+        "credential_requires_https": "检查“{{check}}”：凭据仅通过 https 发送。",
+        "invalid_credential_header": "检查“{{check}}”：凭据标头名称不被允许。",
+        "invalid_credential_secret": "检查“{{check}}”：密钥为空或包含控制字符。"
+      },
+      "verificationCredential": "凭据",
+      "verificationCredentialHelp": "随每次采样发送。加密存储，不会再次显示。",
+      "verificationCredentialType": {
+        "NONE": "无",
+        "BEARER": "Bearer 令牌",
+        "HEADER": "自定义标头"
+      },
+      "verificationCredentialHttps": "凭据仅通过 https 发送——请使用 https:// URL。",
+      "verificationCredentialHeaderName": "标头名称",
+      "verificationCredentialHeaderNameRequired": "请输入标头名称。",
+      "verificationCredentialHeaderNameInvalid": "请使用普通 HTTP 标头名称；不允许 Host、Accept、Connection、Content-Length 和 Proxy-* 标头。",
+      "verificationCredentialHeaderNamePlaceholder": "X-Api-Key",
+      "verificationCredentialSecret": "密钥",
+      "verificationCredentialConfigured": "已配置",
+      "verificationCredentialReplace": "替换",
+      "verificationCredentialRenamedHelp": "检查已重命名或正在替换密钥——请输入密钥。",
+      "verificationCredentialSecretRequired": "请输入密钥。",
+      "verificationCredentialSecretInvalid": "密钥不能为空，也不能包含换行符或其他控制字符。"
     },
     "freezeWindows": {
       "title": "冻结窗口",
