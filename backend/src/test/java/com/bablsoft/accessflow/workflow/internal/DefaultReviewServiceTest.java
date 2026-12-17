@@ -1307,4 +1307,34 @@ class DefaultReviewServiceTest {
                 "ok")).isInstanceOf(AccessDeniedException.class);
         verifyNoInteractions(reviewPlanLookupService);
     }
+
+    @Test
+    void aDelegationFromAReviewOverrideHolderDoesNotOpenAPlanlessRowToTheDelegate() {
+        // #1517: a delegation widens which requests a reviewer may act on; it never lends the
+        // override a plan-less request needs.
+        var admin = UUID.randomUUID();
+        givenQueuePage(view(QueryStatus.PENDING_REVIEW, submitterId));
+        when(reviewDelegationLookupService.findActiveForDelegate(eq(organizationId), eq(reviewerId),
+                any(), any()))
+                .thenReturn(List.of(new com.bablsoft.accessflow.core.api.DelegatedIdentity(
+                        UUID.randomUUID(), admin, "ADMIN", null, null)));
+        when(reviewPlanLookupService.findForDatasource(datasourceId)).thenReturn(Optional.empty());
+
+        var page = service.listPendingForReviewer(reviewerContext(UserRoleType.REVIEWER),
+                PageRequest.of(0, 20));
+
+        assertThat(page.content()).isEmpty();
+    }
+
+    @Test
+    void approveOnAPlanlessDatasourceRefusesTheHumanAnAgentSubmittedFor() {
+        // #874 + #1517: the on-behalf-of principal is a submitter identity even with the override.
+        when(queryRequestLookupService.findPendingReview(queryId))
+                .thenReturn(Optional.of(viewOnBehalfOf(submitterId, reviewerId)));
+
+        assertThatThrownBy(() -> service.approve(queryId, reviewerContext(UserRoleType.ADMIN),
+                "ok")).isInstanceOf(AccessDeniedException.class);
+        verifyNoInteractions(reviewPlanLookupService);
+        verify(queryRequestStateService, never()).recordApprovalAndAdvance(any());
+    }
 }

@@ -42,5 +42,9 @@ public record WorkflowProperties(@NotNull Duration timeoutPollInterval,
         if (defaultApprovalTimeout == null) {
             defaultApprovalTimeout = Duration.ofHours(24);
         }
+        if (defaultApprovalTimeout.isNegative() || defaultApprovalTimeout.isZero()) {
+            throw new IllegalArgumentException(
+                    "accessflow.workflow.default-approval-timeout must be positive");
+        }
     }
 }

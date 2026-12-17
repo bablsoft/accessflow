@@ -267,7 +267,8 @@ class DefaultQueryRequestStateService implements QueryRequestStateService {
         var plan = entity.getDatasource().getReviewPlan();
         var timeoutHours = plan != null
                 ? plan.getApprovalTimeoutHours()
-                : (int) defaultTimeout.toHours();
+                // Rounded up so a sub-hour default never reports "0 hours" (#1517).
+                : (int) Math.ceilDiv(defaultTimeout.toMinutes(), 60);
         var previous = entity.getStatus();
         entity.setStatus(QueryStatus.TIMED_OUT);
         queryRequestRepository.save(entity);

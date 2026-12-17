@@ -288,9 +288,10 @@ public class DefaultSchemaChangePromotionService implements SchemaChangePromotio
     }
 
     /**
-     * Group review strictness comes from the target datasource's plan alone; a datasource without a
-     * human-approval plan auto-approves. An environment that requires review therefore refuses a
-     * target that cannot deliver one, rather than promoting silently under weaker rules.
+     * Group review strictness comes from the target datasource's plan alone; a plan that does not
+     * require human approval auto-approves, and a plan-less datasource leaves the decision to
+     * {@code REVIEW_OVERRIDE} holders (#1517). An environment that requires review therefore refuses
+     * a target without a plan that names its reviewers, rather than promoting under weaker rules.
      */
     private void requireEnforceableReview(DeploymentEnvironmentView environment, UUID datasourceId) {
         if (!environment.requireReview()) {

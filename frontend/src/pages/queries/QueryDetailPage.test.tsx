@@ -1359,6 +1359,39 @@ describe('QueryDetailPage — escalation banner (#622)', () => {
   });
 });
 
+describe('QueryDetailPage — timeout notice (#1517)', () => {
+  beforeEach(() => {
+    getQueryMock.mockReset();
+    useAuthStore.setState({ user: null, accessToken: null });
+    setUser('REVIEWER');
+  });
+
+  function timedOut(plan: string | null, hours: number | null): QueryDetail {
+    const q = pendingReviewQuery();
+    q.status = 'TIMED_OUT';
+    q.review_plan_name = plan;
+    q.approval_timeout_hours = hours;
+    return q;
+  }
+
+  it('names the plan and its window when the datasource has a review plan', async () => {
+    getQueryMock.mockResolvedValue(timedOut('Prod plan', 8));
+
+    render(wrap(<QueryDetailPage />));
+
+    expect(await screen.findByText(/Plan "Prod plan" requires approval within 8h/)).toBeInTheDocument();
+  });
+
+  it('explains the default window, with no unknown hours, when the datasource has no plan', async () => {
+    getQueryMock.mockResolvedValue(timedOut(null, null));
+
+    render(wrap(<QueryDetailPage />));
+
+    expect(await screen.findByText(/has no review plan, and no administrator decided/)).toBeInTheDocument();
+    expect(screen.queryByText(/\?h/)).toBeNull();
+  });
+});
+
 describe('QueryDetailPage — SQL review findings (#865)', () => {
   beforeEach(() => {
     getQueryMock.mockReset();

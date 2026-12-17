@@ -35,4 +35,13 @@ class WorkflowPropertiesTest {
         assertThat(props.strandedExecutionPollInterval()).isEqualTo(Duration.ofMinutes(1));
         assertThat(props.defaultApprovalTimeout()).isEqualTo(Duration.ofHours(24));
     }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"PT0S", "-PT1H"})
+    void rejectsANonPositiveDefaultApprovalTimeout(String value) {
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> new WorkflowProperties(null, null,
+                        null, null, null, null, null, Duration.parse(value)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("default-approval-timeout");
+    }
 }

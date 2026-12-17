@@ -964,10 +964,18 @@ class NotificationContextBuilder {
         return List.copyOf(byUserId.values());
     }
 
-    /** Active {@code REVIEW_OVERRIDE} holders, never a submitter identity of the request. */
+    /**
+     * Active users who can decide a plan-less request — holders of both {@code QUERY_REVIEW} and
+     * {@code REVIEW_OVERRIDE} — never a submitter identity of the request.
+     */
     private List<RecipientView> reviewOverrideHolders(QueryRequestSnapshot snapshot) {
+        var reviewers = Set.copyOf(rolePermissionHolderLookupService
+                .findUserIdsWithPermission(snapshot.organizationId(), Permission.QUERY_REVIEW));
         return toActiveRecipients(rolePermissionHolderLookupService
-                .findUserIdsWithPermission(snapshot.organizationId(), Permission.REVIEW_OVERRIDE))
+                .findUserIdsWithPermission(snapshot.organizationId(), Permission.REVIEW_OVERRIDE)
+                .stream()
+                .filter(reviewers::contains)
+                .toList())
                 .stream()
                 .filter(recipient -> !recipient.userId().equals(snapshot.submittedByUserId()))
                 .filter(recipient -> !recipient.userId().equals(snapshot.onBehalfOfUserId()))

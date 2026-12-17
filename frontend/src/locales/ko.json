@@ -880,7 +880,7 @@
       "column_masked_tooltip": "액세스 정책에 따라 마스킹된 컬럼",
       "timeout_title": "승인 시간 초과로 자동 거부됨",
       "timeout_body_with_plan": "\"{{plan}}\" 계획은 {{hours}}시간 안에 승인이 필요합니다. {{when}}에 시간 초과되었습니다.",
-      "timeout_body_without_plan": "결정 없이 승인 기간 {{hours}}시간이 지났습니다. {{when}}에 시간 초과되었습니다.",
+      "timeout_body_without_plan": "데이터소스에 검토 계획이 없고, 기본 승인 기간 안에 어떤 관리자도 결정하지 않았습니다. {{when}}에 시간 초과되었습니다.",
       "timeline_timed_out": "시간 초과",
       "matched_policy_title": "라우팅 정책에 의해 자동 결정됨({{action}})",
       "matched_policy_body": "\"{{name}}\" 정책 — {{reason}}",

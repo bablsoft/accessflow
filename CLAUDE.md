@@ -404,7 +404,7 @@ nullable or has a DEFAULT. `ALTER TYPE … ADD VALUE` needs a `.sql.conf` sideca
   ```
 
   A query on a datasource with **no review plan** goes to `PENDING_REVIEW`, where only a
-  `REVIEW_OVERRIDE` holder can decide it (one stage, one approval unless routing raised the count;
+  holder of `REVIEW_OVERRIDE` (plus the usual `QUERY_REVIEW`) can decide it (one stage, one approval unless routing raised the count;
   never through a delegation), and it times out after the default above (#1517). A request-group
   `QUERY` member on such a datasource makes the group require review. See
   [docs/05-backend.md](docs/05-backend.md) → "Requests on a datasource with no review plan".

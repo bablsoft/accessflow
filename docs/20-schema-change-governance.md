@@ -316,7 +316,11 @@ because an environment that requires review should name who reviews.
 Rather than document that as a caveat, promotion refuses it: if the environment requires review
 and the target datasource has no review plan requiring human approval, the promotion is
 `422 SCHEMA_CHANGE_PROMOTION_REVIEW_UNENFORCEABLE`. The fix is an admin's choice — attach a plan
-that requires approval to the datasource, or clear `require_review` on the environment. What is
+that requires approval to the datasource, or clear `require_review` on the environment. Clearing
+`require_review` on a rung whose datasource has **no** plan does not make its promotions apply
+unattended: since #1517 the group goes to review and waits for a `REVIEW_OVERRIDE` holder other
+than the promoter (or the request-group timeout). For a rung that should apply without review,
+attach a plan with `requires_human_approval = false`. What is
 still true, and worth stating plainly: **the number of approvals and the approver set come from
 the datasource's plan**, so a per-environment `required_approvals` override is not honoured by a
 promotion.

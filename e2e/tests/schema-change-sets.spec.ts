@@ -2,6 +2,8 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
 import {
   apiBase,
   createPostgresDatasource,
+  createReviewPlanViaApi,
+  deleteReviewPlanViaApi,
   grantPermissionViaApi,
   loginViaApi,
 } from '../helpers/datasources';
@@ -48,18 +50,29 @@ test.describe.serial('schema change sets & drift (#883, #884)', () => {
   let pipeline: CreatedDeploymentPipeline | null = null;
   let devEnvironmentId = '';
   let changeSetId = '';
+  let autoApprovePlanId = '';
 
   test.beforeAll(async ({ request }) => {
     adminToken = await loginViaApi(request, ADMIN_EMAIL, ADMIN_PASSWORD);
     const adminId = await meIdViaApi(request, adminToken);
+    // A plan that needs no human approval: a plan-less datasource would send every promotion to
+    // review, where only a second admin could decide it (#1517).
+    autoApprovePlanId = (
+      await createReviewPlanViaApi(request, adminToken, {
+        name: `Schema change E2E auto-approve ${stamp}`,
+        requiresHumanApproval: false,
+      })
+    ).id;
     const devDatasource = await createPostgresDatasource(request, adminToken, {
       name: `Schema change E2E dev ${stamp}`,
+      reviewPlanId: autoApprovePlanId,
     });
     // prod points at the built-in, table-less `postgres` database, so a drift scan of prod
     // against dev reports dev's `public` schema as missing there.
     const prodDatasource = await createPostgresDatasource(request, adminToken, {
       name: `Schema change E2E prod ${stamp}`,
       databaseName: 'postgres',
+      reviewPlanId: autoApprovePlanId,
     });
     // Promotion requires can_ddl for everyone, admins included.
     for (const datasource of [devDatasource, prodDatasource]) {
@@ -69,8 +82,8 @@ test.describe.serial('schema change sets & drift (#883, #884)', () => {
       name: pipelineName,
       aiAnalysisEnabled: false,
     });
-    // require_review=false on both rungs: a plan-less datasource cannot enforce review, and the
-    // promotion gate refuses that combination (422 REVIEW_UNENFORCEABLE).
+    // require_review=false on both rungs: the datasources' plan does not require human approval,
+    // and the promotion gate refuses that combination with review (422 REVIEW_UNENFORCEABLE).
     const dev = await createDeploymentEnvironmentViaApi(request, adminToken, pipeline.id, {
       name: devName,
       requireReview: false,
@@ -86,6 +99,7 @@ test.describe.serial('schema change sets & drift (#883, #884)', () => {
 
   test.afterAll(async ({ request }) => {
     if (pipeline) await deleteDeploymentPipelineViaApi(request, adminToken, pipeline.id);
+    if (autoApprovePlanId) await deleteReviewPlanViaApi(request, adminToken, autoApprovePlanId);
   });
 
   test('authors a change set, refuses a data statement and explains the blocked rung', async ({
@@ -137,7 +151,7 @@ test.describe.serial('schema change sets & drift (#883, #884)', () => {
     await expect(page.getByTestId('statements-frozen')).toBeVisible();
     await expect(page.getByRole('button', { name: /Add statement/ })).toHaveCount(0);
 
-    // Not review-gated, so the group is approved and executed by the run job.
+    // The datasource's plan needs no human approval, so the run job approves and executes it.
     await waitForSchemaChangePromotionStatus(
       request,
       adminToken,

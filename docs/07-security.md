@@ -431,9 +431,10 @@ preserved exactly). Capability ↔ permission mapping examples: submit SELECT/DM
 `QUERY_REVIEW`; view all history → `QUERY_VIEW_ALL`; the ADMIN-only oversight surfaces
 (list/export any user's queries, view any results, execute/replay any approved query, submit
 without a per-datasource grant) → `QUERY_ADMIN`; "always an eligible approver" → `REVIEW_OVERRIDE`.
-`REVIEW_OVERRIDE` is also the **only** permission that can decide a query on a datasource with no
-review plan (#1517): there are no approver rules to match, so a `QUERY_REVIEW` holder without the
-override cannot act on it, and a delegation never lends the override. The self-approval ban still
+`REVIEW_OVERRIDE` is also what it takes to decide a query on a datasource with no review plan
+(#1517): the caller needs it **and** `QUERY_REVIEW`. There are no approver rules to match, so a
+`QUERY_REVIEW` holder without the override cannot act on it, and a delegation never lends the
+override. The self-approval ban still
 applies first.
 
 | Capability | READONLY | ANALYST | REVIEWER | ADMIN | AUDITOR |

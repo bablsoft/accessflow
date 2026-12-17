@@ -49,6 +49,7 @@ class QueryRequestRepositoryReviewQueueIntegrationTest {
     @Autowired ReviewPlanApproverRepository approverRepository;
     @Autowired CredentialEncryptionService encryptionService;
     @Autowired ReviewDecisionRepository reviewDecisionRepository;
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
 
     private OrganizationEntity organization;
     private UserEntity submitter;
@@ -70,6 +71,7 @@ class QueryRequestRepositoryReviewQueueIntegrationTest {
     @AfterEach
     void cleanup() {
         reviewDecisionRepository.deleteAll();
+        jdbcTemplate.update("DELETE FROM datasource_reviewers");
         queryRequestRepository.deleteAll();
         datasourceRepository.deleteAll();
         approverRepository.deleteAll();
@@ -371,5 +373,25 @@ class QueryRequestRepositoryReviewQueueIntegrationTest {
                 PageRequest.of(0, 20));
 
         assertThat(page.getTotalElements()).isZero();
+    }
+
+    @Test
+    void findPendingForReviewerIgnoresReviewerAssignmentsOnAPlanlessDatasource() {
+        // #1517: the override is not narrowed by datasource reviewer assignments.
+        datasource = saveDatasource(null);
+        var planless = saveQuery(QueryStatus.PENDING_REVIEW, submitter);
+        var assigned = saveUser("assigned", UserRoleType.REVIEWER);
+        jdbcTemplate.update("""
+                INSERT INTO datasource_reviewers (id, datasource_id, user_id, created_by)
+                VALUES (?, ?, ?, ?)
+                """, UUID.randomUUID(), datasource.getId(), assigned.getId(), submitter.getId());
+
+        var page = queryRequestRepository.findPendingForReviewer(
+                organization.getId(), reviewer.getId(),
+                List.of(reviewer.getId()), List.of("admin"), true, QueryStatus.PENDING_REVIEW,
+                PageRequest.of(0, 20));
+
+        assertThat(page.getContent()).extracting(QueryRequestEntity::getId)
+                .containsExactly(planless.getId());
     }
 }

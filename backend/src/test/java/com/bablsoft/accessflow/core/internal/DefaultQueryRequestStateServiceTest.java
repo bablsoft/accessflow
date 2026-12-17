@@ -597,6 +597,22 @@ class DefaultQueryRequestStateServiceTest {
     }
 
     @Test
+    void markTimedOutRoundsASubHourDefaultUpToOneHour() {
+        query.setStatus(QueryStatus.PENDING_REVIEW);
+        var datasource = new DatasourceEntity();
+        datasource.setReviewPlan(null);
+        query.setDatasource(datasource);
+        when(queryRequestRepository.findByIdForUpdate(queryId)).thenReturn(Optional.of(query));
+
+        service.markTimedOut(queryId, java.time.Duration.ofMinutes(30));
+
+        var captor = ArgumentCaptor.forClass(Object.class);
+        verify(eventPublisher, org.mockito.Mockito.times(2)).publishEvent(captor.capture());
+        assertThat(((QueryTimedOutEvent) captor.getAllValues().get(1)).approvalTimeoutHours())
+                .isEqualTo(1);
+    }
+
+    @Test
     void markTimedOutReportsTheDefaultTimeoutWhenPlanIsNull() {
         query.setStatus(QueryStatus.PENDING_REVIEW);
         var datasource = new DatasourceEntity();
