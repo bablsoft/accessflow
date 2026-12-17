@@ -6,6 +6,8 @@ import com.bablsoft.accessflow.deploygov.api.IllegalDeploymentVerificationConfig
 import com.bablsoft.accessflow.deploygov.api.PromqlThresholdCheck;
 import com.bablsoft.accessflow.deploygov.api.VerificationCheck;
 import com.bablsoft.accessflow.deploygov.api.VerificationComparator;
+import com.bablsoft.accessflow.deploygov.api.VerificationCredential;
+import com.bablsoft.accessflow.deploygov.api.VerificationCredentialType;
 import com.bablsoft.accessflow.deploygov.internal.config.DeploygovProperties;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -176,5 +178,50 @@ class DeploymentVerificationConfigValidatorTest {
                                 .isEqualTo(VerificationTargetPolicy.HOST_NOT_ALLOWED));
         assertThatCode(() -> pinned.validate(valid(http("health", "https://svc.example.com"))))
                 .doesNotThrowAnyException();
+    }
+
+    private static HttpHealthCheck withCredential(String url, VerificationCredentialType type, String header) {
+        return new HttpHealthCheck("health", url, 200, null, new VerificationCredential(type, header, "c"));
+    }
+
+    @Test
+    void aCredentialedCheckOverHttpsPasses() {
+        assertThatCode(() -> validator.validate(valid(
+                withCredential("https://svc.example.com/healthz", VerificationCredentialType.BEARER, null),
+                new PromqlThresholdCheck("p", "https://prom.internal", "up", VerificationComparator.GTE, 1,
+                        true, new VerificationCredential(VerificationCredentialType.HEADER, "X-Scope-OrgID",
+                        "c"))))).doesNotThrowAnyException();
+    }
+
+    @Test
+    void aCredentialRequiresHttps() {
+        assertReason(valid(withCredential("http://svc.example.com/healthz", VerificationCredentialType.BEARER,
+                null)), DeploymentVerificationConfigValidator.CREDENTIAL_REQUIRES_HTTPS, "health");
+    }
+
+    @Test
+    void aCredentialWithoutATypeIsRefused() {
+        assertReason(valid(withCredential("https://svc.example.com/healthz", null, null)),
+                DeploymentVerificationConfigValidator.INVALID_CREDENTIAL_HEADER, "health");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "X Api", "X-Api:Key", "Host", "content-length", "Accept", "Proxy-Authorization",
+            "TE", "Transfer-Encoding", "X-Ünicode"})
+    void aHeaderCredentialNeedsAnAllowedTokenName(String header) {
+        assertReason(valid(withCredential("https://svc.example.com/healthz", VerificationCredentialType.HEADER,
+                header)), DeploymentVerificationConfigValidator.INVALID_CREDENTIAL_HEADER, "health");
+    }
+
+    @Test
+    void headerNameRules() {
+        org.assertj.core.api.Assertions.assertThat(
+                DeploymentVerificationConfigValidator.isAllowedHeaderName("Authorization")).isTrue();
+        org.assertj.core.api.Assertions.assertThat(
+                DeploymentVerificationConfigValidator.isAllowedHeaderName("X-Api_Key.v2!")).isTrue();
+        org.assertj.core.api.Assertions.assertThat(
+                DeploymentVerificationConfigValidator.isAllowedHeaderName(null)).isFalse();
+        org.assertj.core.api.Assertions.assertThat(
+                DeploymentVerificationConfigValidator.isAllowedHeaderName("x".repeat(129))).isFalse();
     }
 }

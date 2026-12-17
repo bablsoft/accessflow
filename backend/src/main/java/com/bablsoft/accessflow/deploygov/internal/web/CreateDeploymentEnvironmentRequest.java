@@ -30,6 +30,7 @@ public record CreateDeploymentEnvironmentRequest(
         return new CreateDeploymentEnvironmentCommand(name, sortOrder, requireReview,
                 requiredApprovals, reviewPlanId, allowBreakGlass, tags, datasourceId,
                 changeTicketRequired,
-                DeploymentVerificationConfigRequest.toConfigOrNull(verification));
+                DeploymentVerificationConfigRequest.toConfigOrNull(verification),
+                DeploymentVerificationConfigRequest.toCredentialChangesOrEmpty(verification));
     }
 }

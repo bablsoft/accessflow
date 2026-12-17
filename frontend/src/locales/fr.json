@@ -6411,8 +6411,30 @@
         "host_unresolvable": "Contrôle « {{check}} » : l’hôte ne se résout pas depuis le serveur AccessFlow.",
         "restricted_address": "Contrôle « {{check}} » : les adresses localhost, loopback et link-local ne sont pas autorisées.",
         "metadata_endpoint": "Contrôle « {{check}} » : les points de terminaison de métadonnées cloud ne sont pas autorisés.",
-        "host_not_allowed": "Contrôle « {{check}} » : l’hôte ne figure pas dans la liste d’autorisation de vérification de ce serveur."
-      }
+        "host_not_allowed": "Contrôle « {{check}} » : l’hôte ne figure pas dans la liste d’autorisation de vérification de ce serveur.",
+        "credential_secret_required": "Contrôle « {{check}} » : saisissez le secret — aucun secret enregistré à conserver (contrôle nouveau, renommé ou déplacé vers un autre hôte).",
+        "credential_requires_https": "Contrôle « {{check}} » : un identifiant n’est envoyé qu’en https.",
+        "invalid_credential_header": "Contrôle « {{check}} » : le nom d’en-tête de l’identifiant n’est pas autorisé.",
+        "invalid_credential_secret": "Contrôle « {{check}} » : le secret est vide ou contient un caractère de contrôle."
+      },
+      "verificationCredential": "Identifiant",
+      "verificationCredentialHelp": "Envoyé à chaque échantillon. Stocké chiffré et jamais réaffiché.",
+      "verificationCredentialType": {
+        "NONE": "Aucun",
+        "BEARER": "Jeton bearer",
+        "HEADER": "En-tête personnalisé"
+      },
+      "verificationCredentialHttps": "Un identifiant n’est envoyé qu’en https — utilisez une URL https://.",
+      "verificationCredentialHeaderName": "Nom d’en-tête",
+      "verificationCredentialHeaderNameRequired": "Saisissez le nom de l’en-tête.",
+      "verificationCredentialHeaderNameInvalid": "Utilisez un nom d’en-tête HTTP simple ; Host, Accept, Connection, Content-Length et les en-têtes Proxy-* sont interdits.",
+      "verificationCredentialHeaderNamePlaceholder": "X-Api-Key",
+      "verificationCredentialSecret": "Secret",
+      "verificationCredentialConfigured": "Configuré",
+      "verificationCredentialReplace": "Remplacer",
+      "verificationCredentialRenamedHelp": "Le contrôle a été renommé, déplacé vers un autre hôte, ou le secret est remplacé — saisissez le secret.",
+      "verificationCredentialSecretRequired": "Saisissez le secret.",
+      "verificationCredentialSecretInvalid": "Le secret ne peut pas être vide ni contenir de saut de ligne ou d’autre caractère de contrôle."
     },
     "freezeWindows": {
       "title": "Fenêtres de gel",

@@ -67,7 +67,7 @@
       "inLanguage": "en",
       "articleSection": "Guides",
       "datePublished": "2026-09-01",
-      "dateModified": "2026-12-16",
+      "dateModified": "2026-12-17",
       "url": "https://accessflow.io/docs/guides/deployment-approval/",
       "mainEntityOfPage": "https://accessflow.io/docs/guides/deployment-approval/",
       "image": "https://accessflow.io/og-image.png",
@@ -285,7 +285,7 @@
           </nav>
           <span class="eyebrow">Guides</span>
           <h1>Gate a deployment pipeline.</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-12-16">16 December 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-12-17">17 December 2026</time></p>
         </header>
 
 <section class="docs-section">
@@ -472,7 +472,13 @@
             up to ten checks: an <strong>HTTP health</strong> check names a <strong>Health URL</strong>,
             the <strong>Expected status</strong> and, optionally, text the response must contain; a
             <strong>PromQL threshold</strong> check names a <strong>Prometheus URL</strong>, a query
-            and the value it must stay on the right side of. Watching starts when the pipeline reports
+            and the value it must stay on the right side of. If a check's target needs a login, pick a
+            <strong>Credential</strong> for it — a <strong>Bearer token</strong>, or a
+            <strong>Custom header</strong> with its name — and paste the <strong>Secret</strong>. The
+            secret is stored encrypted and never shown again: the form marks it
+            <strong>Configured</strong> with a <strong>Replace</strong> button, and saving without
+            touching it keeps it. A check with a credential must use an <code>https://</code> URL, and
+            renaming the check or pointing it at another host asks for the secret again. Watching starts when the pipeline reports
             that the deploy succeeded, so the outcome step in step 7 has to run. A check that cannot
             be answered counts as a failure, and once one check reaches its threshold the release is
             marked failed and its approvers and submitter are told. AccessFlow does not roll anything

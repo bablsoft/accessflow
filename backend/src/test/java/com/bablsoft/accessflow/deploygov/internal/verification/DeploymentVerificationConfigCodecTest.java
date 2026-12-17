@@ -4,6 +4,8 @@ import com.bablsoft.accessflow.deploygov.api.DeploymentVerificationConfig;
 import com.bablsoft.accessflow.deploygov.api.HttpHealthCheck;
 import com.bablsoft.accessflow.deploygov.api.PromqlThresholdCheck;
 import com.bablsoft.accessflow.deploygov.api.VerificationComparator;
+import com.bablsoft.accessflow.deploygov.api.VerificationCredential;
+import com.bablsoft.accessflow.deploygov.api.VerificationCredentialType;
 import com.bablsoft.accessflow.deploygov.internal.verification.DeploymentVerificationConfigCodec.VerificationConfigParseException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -178,5 +180,65 @@ class DeploymentVerificationConfigCodecTest {
     void rejectsMalformedBlobs(String json) {
         assertThatThrownBy(() -> codec.fromJson(json))
                 .isInstanceOf(VerificationConfigParseException.class);
+    }
+
+    @Test
+    void roundTripsACheckCredentialAsCiphertextOnly() {
+        var config = new DeploymentVerificationConfig(java.time.Duration.ofMinutes(15),
+                java.time.Duration.ofMinutes(1), 3, java.util.List.of(
+                        new HttpHealthCheck("health", "https://svc", 200, null,
+                                new VerificationCredential(VerificationCredentialType.HEADER, "X-Api-Key",
+                                        "cipher")),
+                        new PromqlThresholdCheck("p", "https://prom", "up", VerificationComparator.LT, 1,
+                                true, new VerificationCredential(VerificationCredentialType.BEARER, null,
+                                "cipher2"))));
+
+        var json = codec.toJson(config);
+
+        assertThat(json).contains("\"credential\":{\"type\":\"HEADER\",\"headerName\":\"X-Api-Key\","
+                + "\"secretEncrypted\":\"cipher\"}");
+        assertThat(codec.fromJson(json)).isEqualTo(config);
+    }
+
+    @Test
+    void aCheckStoredBeforeCredentialsHasNone() {
+        var config = codec.fromJson("""
+                {"window":"PT15M","sampleInterval":"PT1M","failureThreshold":3,"checks":[
+                  {"kind":"HTTP_HEALTH","name":"h","url":"https://svc","expectedStatus":200,"credential":null}]}
+                """);
+
+        assertThat(config.checks().getFirst().credential()).isNull();
+    }
+
+    @Test
+    void anUnreadableCredentialIsAParseError() {
+        assertThatThrownBy(() -> codec.fromJson("""
+                {"window":"PT15M","sampleInterval":"PT1M","failureThreshold":3,"checks":[
+                  {"kind":"HTTP_HEALTH","name":"h","url":"https://svc","expectedStatus":200,"credential":"x"}]}
+                """)).isInstanceOf(DeploymentVerificationConfigCodec.VerificationConfigParseException.class);
+        assertThatThrownBy(() -> codec.fromJson("""
+                {"window":"PT15M","sampleInterval":"PT1M","failureThreshold":3,"checks":[
+                  {"kind":"HTTP_HEALTH","name":"h","url":"https://svc","expectedStatus":200,
+                   "credential":{"type":"BASIC","secretEncrypted":"c"}}]}
+                """)).isInstanceOf(DeploymentVerificationConfigCodec.VerificationConfigParseException.class);
+        assertThatThrownBy(() -> codec.fromJson("""
+                {"window":"PT15M","sampleInterval":"PT1M","failureThreshold":3,"checks":[
+                  {"kind":"HTTP_HEALTH","name":"h","url":"https://svc","expectedStatus":200,
+                   "credential":{"type":"BEARER"}}]}
+                """)).isInstanceOf(DeploymentVerificationConfigCodec.VerificationConfigParseException.class);
+        assertThatThrownBy(() -> codec.fromJson("""
+                {"window":"PT15M","sampleInterval":"PT1M","failureThreshold":3,"checks":[
+                  {"kind":"HTTP_HEALTH","name":"h","url":"https://svc","expectedStatus":200,
+                   "credential":{"type":"HEADER","secretEncrypted":"c"}}]}
+                """)).isInstanceOf(DeploymentVerificationConfigCodec.VerificationConfigParseException.class);
+    }
+
+    @Test
+    void aCredentialWithoutCiphertextIsNeverWritten() {
+        var config = new DeploymentVerificationConfig(java.time.Duration.ofMinutes(15),
+                java.time.Duration.ofMinutes(1), 3, java.util.List.of(new HttpHealthCheck("h", "https://svc",
+                200, null, new VerificationCredential(VerificationCredentialType.BEARER, null, null))));
+
+        assertThatThrownBy(() -> codec.toJson(config)).isInstanceOf(IllegalStateException.class);
     }
 }

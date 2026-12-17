@@ -13,6 +13,7 @@ import com.bablsoft.accessflow.deploygov.api.DeploymentEnvironmentView;
 import com.bablsoft.accessflow.deploygov.api.DeploymentPipelineAdminService;
 import com.bablsoft.accessflow.deploygov.api.DeploymentPipelineNotFoundException;
 import com.bablsoft.accessflow.deploygov.api.DeploymentPipelineView;
+import com.bablsoft.accessflow.deploygov.api.DeploymentVerificationConfig;
 import com.bablsoft.accessflow.deploygov.api.DuplicateDeploymentEnvironmentNameException;
 import com.bablsoft.accessflow.deploygov.api.DuplicateDeploymentPipelineNameException;
 import com.bablsoft.accessflow.deploygov.api.UpdateDeploymentEnvironmentCommand;
@@ -22,8 +23,12 @@ import com.bablsoft.accessflow.deploygov.internal.persistence.entity.DeploymentP
 import com.bablsoft.accessflow.deploygov.internal.persistence.repo.DeploymentEnvironmentRepository;
 import com.bablsoft.accessflow.deploygov.internal.persistence.repo.DeploymentPipelineRepository;
 import com.bablsoft.accessflow.deploygov.internal.verification.DeploymentVerificationConfigCodec;
+import com.bablsoft.accessflow.deploygov.internal.verification.DeploymentVerificationConfigCodec.VerificationConfigParseException;
 import com.bablsoft.accessflow.deploygov.internal.verification.DeploymentVerificationConfigValidator;
+import com.bablsoft.accessflow.deploygov.internal.verification.VerificationCredentialResolver;
 import lombok.RequiredArgsConstructor;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -37,6 +42,8 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class DefaultDeploymentPipelineAdminService implements DeploymentPipelineAdminService {
 
+    private static final Logger log = LoggerFactory.getLogger(DefaultDeploymentPipelineAdminService.class);
+
     /** V177's per-pipeline ladder-position constraint — the only violation translated to a 409. */
     static final String SORT_ORDER_CONSTRAINT = "uq_deployment_environments_pipeline_sort_order";
 
@@ -46,6 +53,7 @@ public class DefaultDeploymentPipelineAdminService implements DeploymentPipeline
     private final DatasourceAdminService datasourceAdminService;
     private final DeploymentVerificationConfigCodec verificationCodec;
     private final DeploymentVerificationConfigValidator verificationValidator;
+    private final VerificationCredentialResolver credentialResolver;
 
     @Override
     @Transactional(readOnly = true)
@@ -167,8 +175,10 @@ public class DefaultDeploymentPipelineAdminService implements DeploymentPipeline
         entity.setDatasourceId(command.datasourceId());
         entity.setChangeTicketRequired(Boolean.TRUE.equals(command.changeTicketRequired()));
         if (command.verification() != null) {
-            verificationValidator.validate(command.verification());
-            entity.setVerification(verificationCodec.toJson(command.verification()));
+            var resolved = credentialResolver.resolve(command.verification(),
+                    command.verificationCredentials(), null);
+            verificationValidator.validate(resolved);
+            entity.setVerification(verificationCodec.toJson(resolved));
         }
         return DeploymentEnvironmentViewMapper.toView(saveEnvironment(entity), verificationCodec);
     }
@@ -226,8 +236,11 @@ public class DefaultDeploymentPipelineAdminService implements DeploymentPipeline
         if (Boolean.TRUE.equals(command.clearVerification())) {
             entity.setVerification(null);
         } else if (command.verification() != null) {
-            verificationValidator.validate(command.verification());
-            entity.setVerification(verificationCodec.toJson(command.verification()));
+            // Credentials are write-only: resolve each against the stored check of the same name (#1333).
+            var resolved = credentialResolver.resolve(command.verification(),
+                    command.verificationCredentials(), storedVerification(entity));
+            verificationValidator.validate(resolved);
+            entity.setVerification(verificationCodec.toJson(resolved));
         }
         return DeploymentEnvironmentViewMapper.toView(saveEnvironment(entity), verificationCodec);
     }
@@ -275,6 +288,17 @@ public class DefaultDeploymentPipelineAdminService implements DeploymentPipeline
     private int nextSortOrder(UUID pipelineId) {
         var max = environmentRepository.findMaxSortOrderByPipelineId(pipelineId);
         return max == null ? 0 : max + 1;
+    }
+
+    /** The stored config, or null when there is none or it cannot be read — then nothing is retained. */
+    private DeploymentVerificationConfig storedVerification(DeploymentEnvironmentEntity entity) {
+        try {
+            return verificationCodec.fromJson(entity.getVerification());
+        } catch (VerificationConfigParseException ex) {
+            log.warn("Stored verification config of deployment environment {} is unreadable; "
+                    + "no credential is retained", entity.getId());
+            return null;
+        }
     }
 
     /**

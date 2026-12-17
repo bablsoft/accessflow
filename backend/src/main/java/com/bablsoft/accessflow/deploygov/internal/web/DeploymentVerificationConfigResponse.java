@@ -21,7 +21,10 @@ public record DeploymentVerificationConfigResponse(
         Integer pipelineFailureThreshold,
         List<Check> checks) {
 
-    /** One check, flat like the request; fields of the other kind are null. */
+    /**
+     * One check, flat like the request; fields of the other kind are null. {@code credential}
+     * (#1333) says a secret is configured, never what it is.
+     */
     public record Check(
             VerificationCheckKind kind,
             String name,
@@ -32,15 +35,18 @@ public record DeploymentVerificationConfigResponse(
             String query,
             VerificationComparator comparator,
             Double threshold,
-            Boolean noDataIsFailure) {
+            Boolean noDataIsFailure,
+            VerificationCredentialResponse credential) {
 
         static Check from(VerificationCheck check) {
+            var credential = VerificationCredentialResponse.from(check.credential());
             return switch (check) {
                 case HttpHealthCheck http -> new Check(http.kind(), http.name(), http.url(),
-                        http.expectedStatus(), http.bodyContains(), null, null, null, null, null);
+                        http.expectedStatus(), http.bodyContains(), null, null, null, null, null,
+                        credential);
                 case PromqlThresholdCheck promql -> new Check(promql.kind(), promql.name(), null,
                         null, null, promql.prometheusUrl(), promql.query(), promql.comparator(),
-                        promql.threshold(), promql.noDataIsFailure());
+                        promql.threshold(), promql.noDataIsFailure(), credential);
             };
         }
     }

@@ -14,6 +14,7 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -23,6 +24,8 @@ class JdkVerificationHttpFetcherTest {
     private HttpServer server;
     private JdkVerificationHttpFetcher fetcher;
     private final AtomicReference<String> acceptHeader = new AtomicReference<>();
+    private final AtomicReference<String> authorizationHeader = new AtomicReference<>();
+    private final AtomicReference<String> redirectedAuthorization = new AtomicReference<>();
     private final AtomicReference<Boolean> redirectTargetHit = new AtomicReference<>(false);
 
     @BeforeEach
@@ -30,6 +33,7 @@ class JdkVerificationHttpFetcherTest {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/ok", exchange -> {
             acceptHeader.set(exchange.getRequestHeaders().getFirst("Accept"));
+            authorizationHeader.set(exchange.getRequestHeaders().getFirst("Authorization"));
             respond(exchange, 200, "healthy");
         });
         server.createContext("/redirect", exchange -> {
@@ -39,6 +43,7 @@ class JdkVerificationHttpFetcherTest {
         });
         server.createContext("/target", exchange -> {
             redirectTargetHit.set(true);
+            redirectedAuthorization.set(exchange.getRequestHeaders().getFirst("Authorization"));
             respond(exchange, 200, "followed");
         });
         server.createContext("/large", exchange -> respond(exchange, 200,
@@ -87,7 +92,7 @@ class JdkVerificationHttpFetcherTest {
 
     @Test
     void returnsStatusAndBodyAndSendsTheAcceptHeader() {
-        var result = fetcher.fetch("health", url("/ok"));
+        var result = fetcher.fetch("health", url("/ok"), Map.of());
 
         assertThat(result).isEqualTo(new FetchResult.Response(200, "healthy", false));
         assertThat(acceptHeader.get()).isEqualTo("application/json, text/plain");
@@ -95,7 +100,7 @@ class JdkVerificationHttpFetcherTest {
 
     @Test
     void neverFollowsRedirects() {
-        var result = fetcher.fetch("health", url("/redirect"));
+        var result = fetcher.fetch("health", url("/redirect"), Map.of());
 
         assertThat(result).isInstanceOf(FetchResult.Response.class);
         assertThat(((FetchResult.Response) result).status()).isEqualTo(302);
@@ -104,7 +109,7 @@ class JdkVerificationHttpFetcherTest {
 
     @Test
     void capsTheBodyAndMarksTheTruncation() {
-        var result = (FetchResult.Response) fetcher.fetch("health", url("/large"));
+        var result = (FetchResult.Response) fetcher.fetch("health", url("/large"), Map.of());
 
         assertThat(result.truncated()).isTrue();
         assertThat(result.body()).endsWith(JdkVerificationHttpFetcher.TRUNCATED_MARKER);
@@ -114,7 +119,7 @@ class JdkVerificationHttpFetcherTest {
 
     @Test
     void aBodyExactlyAtTheCapIsNotTruncated() {
-        var result = (FetchResult.Response) fetcher.fetch("health", url("/exact"));
+        var result = (FetchResult.Response) fetcher.fetch("health", url("/exact"), Map.of());
 
         assertThat(result.truncated()).isFalse();
         assertThat(result.body()).hasSize(JdkVerificationHttpFetcher.BODY_CAP_BYTES);
@@ -122,7 +127,7 @@ class JdkVerificationHttpFetcherTest {
 
     @Test
     void aSlowTargetTimesOut() {
-        assertThat(fetcher.fetch("health", url("/slow"))).isEqualTo(new FetchResult.Failure("timeout"));
+        assertThat(fetcher.fetch("health", url("/slow"), Map.of())).isEqualTo(new FetchResult.Failure("timeout"));
     }
 
     @Test
@@ -132,7 +137,7 @@ class JdkVerificationHttpFetcherTest {
             port = socket.getLocalPort();
         }
 
-        var result = fetcher.fetch("health", URI.create("http://127.0.0.1:" + port + "/ok"));
+        var result = fetcher.fetch("health", URI.create("http://127.0.0.1:" + port + "/ok"), Map.of());
 
         assertThat(result).isInstanceOf(FetchResult.Failure.class);
         assertThat(((FetchResult.Failure) result).reason()).isIn("connection refused", "timeout")
@@ -153,7 +158,7 @@ class JdkVerificationHttpFetcherTest {
         });
         try (var slowDns = new JdkVerificationHttpFetcher(policy, properties)) {
             var started = System.nanoTime();
-            assertThat(slowDns.fetch("health", url("/ok"))).isEqualTo(new FetchResult.Failure("timeout"));
+            assertThat(slowDns.fetch("health", url("/ok"), Map.of())).isEqualTo(new FetchResult.Failure("timeout"));
             assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofMillis(1_500));
         }
         assertThat(acceptHeader.get()).isNull();
@@ -163,7 +168,7 @@ class JdkVerificationHttpFetcherTest {
     void anInterruptedCallerGetsAFailedSampleAndKeepsItsInterruptFlag() {
         Thread.currentThread().interrupt();
         try {
-            assertThat(fetcher.fetch("health", url("/ok"))).isEqualTo(new FetchResult.Failure("interrupted"));
+            assertThat(fetcher.fetch("health", url("/ok"), Map.of())).isEqualTo(new FetchResult.Failure("interrupted"));
             assertThat(Thread.currentThread().isInterrupted()).isTrue();
         } finally {
             Thread.interrupted();
@@ -185,9 +190,34 @@ class JdkVerificationHttpFetcherTest {
     @Test
     void thePolicyRunsBeforeEveryFetch() {
         try (var pinned = fetcher(List.of("prom.internal"))) {
-            assertThat(pinned.fetch("health", url("/ok")))
+            assertThat(pinned.fetch("health", url("/ok"), Map.of()))
                     .isEqualTo(new FetchResult.Failure("target rejected: host_not_allowed"));
         }
         assertThat(acceptHeader.get()).isNull();
+    }
+
+    @Test
+    void sendsTheCredentialHeaders() {
+        var result = fetcher.fetch("health", url("/ok"), Map.of("Authorization", "Bearer s3cret"));
+
+        assertThat(result).isEqualTo(new FetchResult.Response(200, "healthy", false));
+        assertThat(authorizationHeader.get()).isEqualTo("Bearer s3cret");
+    }
+
+    @Test
+    void aCredentialIsNeverCarriedAcrossARedirect() {
+        var result = fetcher.fetch("health", url("/redirect"), Map.of("Authorization", "Bearer s3cret"));
+
+        assertThat(((FetchResult.Response) result).status()).isEqualTo(302);
+        assertThat(redirectTargetHit.get()).isFalse();
+        assertThat(redirectedAuthorization.get()).isNull();
+    }
+
+    @Test
+    void aHeaderTheClientRefusesFailsWithoutEchoingIt() {
+        var result = fetcher.fetch("health", url("/ok"), Map.of("Connection", "s3cret"));
+
+        assertThat(result).isEqualTo(new FetchResult.Failure("credential header rejected"));
+        assertThat(((FetchResult.Failure) result).reason()).doesNotContain("s3cret", "Connection");
     }
 }

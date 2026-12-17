@@ -93,6 +93,67 @@ test.describe.serial('post-deployment verification (#1027)', () => {
     await editDialog.getByRole('button', { name: 'Cancel' }).click();
   });
 
+  test('a check credential is write-only: stored, shown as configured, kept on edit (#1333)', async ({
+    page,
+  }) => {
+    const secret = `e2e-token-${stamp}`;
+    await login(page, ADMIN_EMAIL, ADMIN_PASSWORD);
+    await page.goto(`/admin/deployment-pipelines/${pipeline!.id}`);
+    await expect(page.getByRole('heading', { name: pipeline!.name })).toBeVisible({
+      timeout: 15_000,
+    });
+
+    await clickTab(page, 'Environments');
+    const envPanel = activeTabPanel(page);
+    await envPanel.getByRole('button', { name: 'Add environment' }).click();
+    const dialog = page.getByRole('dialog').filter({ hasText: 'Add environment' });
+    await expect(dialog).toBeVisible();
+    await dialog.getByLabel('Name', { exact: true }).fill('authenticated');
+    await dialog.getByRole('switch', { name: 'Verify after release' }).click();
+    await dialog.getByLabel('Check name').fill('health');
+    // Save time only resolves the host — nothing is fetched until a window opens.
+    await dialog.getByLabel('Health URL').fill('https://mock-ai:8080/verification-health');
+    await dialog.getByRole('combobox', { name: 'Credential' }).click();
+    await page.locator('.ant-select-item-option:visible').filter({ hasText: 'Bearer token' }).click();
+    await dialog.getByLabel('Secret').fill(secret);
+
+    const created = page.waitForResponse(
+      (r) =>
+        r.request().method() === 'POST' &&
+        new URL(r.url()).pathname.endsWith(`/deployment-pipelines/${pipeline!.id}/environments`),
+      { timeout: 15_000 },
+    );
+    await dialog.getByRole('button', { name: 'Save' }).click();
+    const createdResponse = await created;
+    const createdText = await createdResponse.text();
+    expect(createdResponse.status(), createdText).toBe(201);
+    expect(createdText).not.toContain(secret);
+    expect(JSON.parse(createdText).verification.checks[0].credential).toEqual({
+      type: 'BEARER',
+      secret_configured: true,
+    });
+
+    const row = envPanel.locator('.ant-table-row', { hasText: 'authenticated' });
+    await row.getByRole('button', { name: 'Edit' }).click();
+    const editDialog = page.getByRole('dialog').filter({ hasText: 'Edit environment' });
+    await expect(editDialog.getByText('Configured')).toBeVisible();
+    await expect(editDialog.getByRole('button', { name: 'Replace' })).toBeVisible();
+    await expect(editDialog.getByLabel('Secret')).toHaveCount(0);
+
+    const updated = page.waitForResponse(
+      (r) =>
+        r.request().method() === 'PUT' &&
+        new URL(r.url()).pathname.includes(`/deployment-pipelines/${pipeline!.id}/environments/`),
+      { timeout: 15_000 },
+    );
+    await editDialog.getByRole('button', { name: 'Save' }).click();
+    const updatedResponse = await updated;
+    const updatedText = await updatedResponse.text();
+    expect(updatedResponse.status(), updatedText).toBe(200);
+    expect(updatedText).not.toContain(secret);
+    expect(JSON.parse(updatedText).verification.checks[0].credential.secret_configured).toBe(true);
+  });
+
   test('a breached verification shows as failed, never as a rollback', async ({
     page,
     request,

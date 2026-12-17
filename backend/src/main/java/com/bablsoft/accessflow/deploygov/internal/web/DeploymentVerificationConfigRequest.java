@@ -1,6 +1,7 @@
 package com.bablsoft.accessflow.deploygov.internal.web;
 
 import com.bablsoft.accessflow.deploygov.api.DeploymentVerificationConfig;
+import com.bablsoft.accessflow.deploygov.api.VerificationCredentialChange;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -9,7 +10,9 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
 import java.time.Duration;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * An environment's post-deployment verification config on the wire (#1023). Durations bind from
@@ -39,6 +42,23 @@ public record DeploymentVerificationConfigRequest(
         return new DeploymentVerificationConfig(window, sampleInterval, failureThreshold,
                 pipelineFailureThreshold,
                 checks.stream().map(DeploymentVerificationCheckRequest::toCheck).toList());
+    }
+
+    /** Each check's credential change keyed by check name (#1333); checks left as stored are absent. */
+    Map<String, VerificationCredentialChange> toCredentialChanges() {
+        var changes = new HashMap<String, VerificationCredentialChange>();
+        for (var check : checks) {
+            var change = check.toCredentialChange();
+            if (change != null && check.name() != null) {
+                changes.putIfAbsent(check.name(), change);
+            }
+        }
+        return changes;
+    }
+
+    static Map<String, VerificationCredentialChange> toCredentialChangesOrEmpty(
+            DeploymentVerificationConfigRequest request) {
+        return request == null ? Map.of() : request.toCredentialChanges();
     }
 
     static DeploymentVerificationConfig toConfigOrNull(DeploymentVerificationConfigRequest request) {

@@ -17,6 +17,7 @@ import java.net.URISyntaxException;
 final class HttpHealthCheckEvaluator implements VerificationCheckEvaluator<HttpHealthCheck> {
 
     private final VerificationHttpFetcher fetcher;
+    private final VerificationCredentialHeaders credentialHeaders;
 
     @Override
     public VerificationSample evaluate(HttpHealthCheck check) {
@@ -29,7 +30,11 @@ final class HttpHealthCheckEvaluator implements VerificationCheckEvaluator<HttpH
         } catch (URISyntaxException ex) {
             return failed(check, null, "invalid url");
         }
-        return switch (fetcher.fetch(check.name(), uri)) {
+        var headers = credentialHeaders.headersFor(check.name(), check.credential());
+        if (headers.isEmpty()) {
+            return failed(check, null, VerificationCredentialHeaders.UNREADABLE);
+        }
+        return switch (fetcher.fetch(check.name(), uri, headers.get())) {
             case FetchResult.Failure failure -> failed(check, null, failure.reason());
             case FetchResult.Response response -> judge(check, response);
         };

@@ -1930,12 +1930,38 @@ The policy runs at save time (`422 DEPLOYMENT_VERIFICATION_INVALID`) and again *
 sample**. Redirects are never followed, so a target cannot bounce the fetch elsewhere; the body is
 capped at 64 KiB, and the whole fetch — the policy's DNS lookup included — is bounded by
 `ACCESSFLOW_DEPLOYGOV_VERIFICATION_REQUEST_TIMEOUT`.
-Datadog and authenticated targets are out of scope. The residual gap, as for decision hooks, is
+Datadog and other metrics providers are out of scope. The residual gap, as for decision hooks, is
 DNS rebinding between the policy's lookup and the HTTP client's own; the JVM's positive
 lookup cache (30 s by default) usually returns the array the policy just checked, and the gap
 widens if an operator sets `networkaddress.cache.ttl=0`. The save-time check resolves each host
 inside the environment write transaction, so a slow resolver holds a pooled connection for that
 time — accepted, because the timeout bounds it and admin writes are rare.
+
+**Credentials for verification targets (#1333).** A check may carry one credential — a bearer
+token or one named header with a secret value — for a target that needs it. The rules:
+
+- **Encrypted at rest.** `deploygov/internal/verification/VerificationCredentialResolver` encrypts
+  the secret with `CredentialEncryptionService` (AES-256-GCM, `ENCRYPTION_KEY`) before the config
+  is encoded; the stored config and the request snapshot copied from it hold the ciphertext only.
+  `VerificationCredentialHeaders` decrypts it in memory just before each fetch; a secret that no
+  longer decrypts fails the sample (`credential unreadable`) — fail closed.
+- **Write-only.** No response carries the secret or its ciphertext — the environment response
+  says `secret_configured: true`, and the gate, request and samples responses carry no checks at
+  all. An edit keeps the stored secret of the same-named check unless it sends a new one or
+  `clear_credential` — and only while the check still targets the **same origin** (scheme, host,
+  port). A renamed check, or one whose URL now points at another origin, needs the secret again
+  (`422 credential_secret_required`), so an admin who never saw the secret cannot point the check
+  at a host they control and collect it. A credential the incoming config itself carries is
+  ignored — only the per-check change can set one.
+- **https only, no redirects.** A credentialed check targeting `http` is refused at save time
+  (`422 credential_requires_https`). Redirects are never followed, so the header cannot be bounced
+  to another host.
+- **Header hygiene.** A `HEADER` credential must name an HTTP token outside the headers
+  AccessFlow sets or must not send (`Host`, `Content-Length`, `Connection`, `Expect`, `Upgrade`,
+  `Transfer-Encoding`, `TE`, `Trailer`, `Keep-Alive`, `Accept`, `Proxy-*`); the secret may not
+  contain control characters, so it cannot split a header.
+- **Never echoed.** Fetch failures are reported by fixed reason strings and exception class names,
+  never by message, URL or header; the credential records redact their `toString`.
 
 ### Outbound address policy (#1332)
 

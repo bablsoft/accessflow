@@ -6,6 +6,8 @@ import com.bablsoft.accessflow.deploygov.api.PromqlThresholdCheck;
 import com.bablsoft.accessflow.deploygov.api.VerificationCheck;
 import com.bablsoft.accessflow.deploygov.api.VerificationCheckKind;
 import com.bablsoft.accessflow.deploygov.api.VerificationComparator;
+import com.bablsoft.accessflow.deploygov.api.VerificationCredential;
+import com.bablsoft.accessflow.deploygov.api.VerificationCredentialType;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
@@ -22,7 +24,9 @@ import java.util.Locale;
  * {@link DeploymentVerificationConfig} (#1023). Each check carries a {@code kind} discriminator;
  * durations are ISO-8601 strings. A blob the codec cannot understand — an unknown kind, a
  * malformed duration, a missing required field — raises {@link VerificationConfigParseException}.
- * The stored camelCase key names are frozen: renaming one breaks every stored row.
+ * The stored camelCase key names are frozen: renaming one breaks every stored row. A check's
+ * optional {@code credential} (#1333) is stored as {@code {type, headerName, secretEncrypted}} —
+ * ciphertext only; the codec never encrypts or decrypts.
  */
 @Component
 @RequiredArgsConstructor
@@ -102,6 +106,7 @@ public class DeploymentVerificationConfigCodec {
                     checkNode.put("noDataIsFailure", promql.noDataIsFailure());
                 }
             }
+            putCredential(checkNode, check.credential());
         }
         return objectMapper.writeValueAsString(node);
     }
@@ -112,17 +117,50 @@ public class DeploymentVerificationConfigCodec {
         }
         var kind = parseEnum(VerificationCheckKind.class, requiredText(node, "kind"), "kind");
         var name = requiredText(node, "name");
+        var credential = credential(node);
         return switch (kind) {
             case HTTP_HEALTH -> new HttpHealthCheck(name, requiredText(node, "url"),
-                    requiredInt(node, "expectedStatus"), optionalText(node, "bodyContains"));
+                    requiredInt(node, "expectedStatus"), optionalText(node, "bodyContains"),
+                    credential);
             case PROMQL_THRESHOLD -> new PromqlThresholdCheck(name,
                     requiredText(node, "prometheusUrl"),
                     requiredText(node, "query"),
                     parseEnum(VerificationComparator.class, requiredText(node, "comparator"),
                             "comparator"),
                     requiredNumber(node, "threshold"),
-                    requiredBoolean(node, "noDataIsFailure"));
+                    requiredBoolean(node, "noDataIsFailure"),
+                    credential);
         };
+    }
+
+    /** Absent on every check stored before #1333. */
+    private static VerificationCredential credential(JsonNode checkNode) {
+        var node = checkNode.get("credential");
+        if (node == null || node.isNull()) {
+            return null;
+        }
+        if (!node.isObject()) {
+            throw new VerificationConfigParseException("credential must be a JSON object");
+        }
+        var type = parseEnum(VerificationCredentialType.class, requiredText(node, "type"), "credential type");
+        var headerName = type == VerificationCredentialType.HEADER
+                ? requiredText(node, "headerName") : optionalText(node, "headerName");
+        return new VerificationCredential(type, headerName, requiredText(node, "secretEncrypted"));
+    }
+
+    private static void putCredential(ObjectNode checkNode, VerificationCredential credential) {
+        if (credential == null) {
+            return;
+        }
+        if (credential.type() == null || credential.encryptedSecret() == null) {
+            throw new IllegalStateException("A stored verification credential needs a type and a secret");
+        }
+        var node = checkNode.putObject("credential");
+        node.put("type", credential.type().name());
+        if (credential.headerName() != null) {
+            node.put("headerName", credential.headerName());
+        }
+        node.put("secretEncrypted", credential.encryptedSecret());
     }
 
     private static void putDuration(ObjectNode node, String field, Duration value) {
