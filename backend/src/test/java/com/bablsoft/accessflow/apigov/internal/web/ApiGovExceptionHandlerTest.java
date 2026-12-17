@@ -8,6 +8,7 @@ import com.bablsoft.accessflow.apigov.api.ApiConnectorQuotaExceededException;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorPermissionNotFoundException;
 import com.bablsoft.accessflow.apigov.api.ApiReviewerNotEligibleException;
 import com.bablsoft.accessflow.apigov.api.ApiRoutingPolicyConcurrentUpdateException;
+import com.bablsoft.accessflow.apigov.api.ApiRequestPathNotAllowedException;
 import com.bablsoft.accessflow.apigov.api.ApiRoutingPolicyNotFoundException;
 import com.bablsoft.accessflow.apigov.api.IllegalApiRoutingPolicyException;
 import com.bablsoft.accessflow.apigov.api.ApiSchemaFetchException;
@@ -40,6 +41,15 @@ class ApiGovExceptionHandlerTest {
         var messageSource = mock(MessageSource.class);
         when(messageSource.getMessage(any(String.class), any(), any())).thenAnswer(i -> i.getArgument(0));
         handler = new ApiGovExceptionHandler(messageSource);
+    }
+
+    @Test
+    void requestPathNotAllowedIs422() {
+        var pd = handler.handlePathNotAllowed(new ApiRequestPathNotAllowedException());
+
+        assertThat(pd.getStatus()).isEqualTo(422);
+        assertThat(pd.getDetail()).isEqualTo("error.api_request_path_not_allowed");
+        assertThat(pd.getProperties()).containsEntry("error", "API_REQUEST_PATH_NOT_ALLOWED");
     }
 
     @Test

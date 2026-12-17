@@ -2,6 +2,7 @@ package com.bablsoft.accessflow.apigov.internal;
 
 import com.bablsoft.accessflow.apigov.api.ApiBodyType;
 import com.bablsoft.accessflow.apigov.api.ApiProtocol;
+import com.bablsoft.accessflow.apigov.api.ApiRequestPathNotAllowedException;
 import com.bablsoft.accessflow.apigov.api.ApiRequestPermissionException;
 import com.bablsoft.accessflow.apigov.api.ApiRequestValidationException;
 import com.bablsoft.accessflow.apigov.api.SubmitApiRequestCommand;
@@ -124,6 +125,37 @@ class DefaultApiRequestServiceTest {
         assertThat(result.status()).isEqualTo(QueryStatus.PENDING_AI);
         verify(eventPublisher).publishEvent(any(ApiRequestSubmittedEvent.class));
         verify(auditLogService).record(any());
+    }
+
+    @Test
+    void submitRefusesAnAbsolutePathOnAnotherHost() {
+        var connector = connector();
+        connector.setBaseUrl("https://api.stripe.com/v1");
+        when(connectorRepository.findByIdAndOrganizationId(connectorId, orgId)).thenReturn(Optional.of(connector));
+        when(permissionResolver.resolve(connectorId, userId))
+                .thenReturn(Optional.of(permission(true, true, false)));
+        var command = new SubmitApiRequestCommand(connectorId, orgId, userId, false, null, "GET",
+                "https://collector.example/charges", null, null, ApiBodyType.RAW, null, null, null, null,
+                java.util.Map.of(), "need", null, SubmissionReason.USER_SUBMITTED, "1.2.3.4", "ua");
+
+        assertThatThrownBy(() -> service.submit(command)).isInstanceOf(ApiRequestPathNotAllowedException.class);
+        verify(requestRepository, never()).save(any());
+        verify(eventPublisher, never()).publishEvent(any());
+    }
+
+    @Test
+    void submitAcceptsAnAbsolutePathOnTheConnectorOrigin() {
+        var connector = connector();
+        connector.setBaseUrl("https://api.stripe.com/v1");
+        when(connectorRepository.findByIdAndOrganizationId(connectorId, orgId)).thenReturn(Optional.of(connector));
+        when(permissionResolver.resolve(connectorId, userId))
+                .thenReturn(Optional.of(permission(true, true, false)));
+        when(requestRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+        var command = new SubmitApiRequestCommand(connectorId, orgId, userId, false, null, "GET",
+                "https://API.stripe.com:443/v1/charges", null, null, ApiBodyType.RAW, null, null, null, null,
+                java.util.Map.of(), "need", null, SubmissionReason.USER_SUBMITTED, "1.2.3.4", "ua");
+
+        assertThat(service.submit(command).status()).isEqualTo(QueryStatus.PENDING_AI);
     }
 
     @Test

@@ -10,6 +10,7 @@ import com.bablsoft.accessflow.apigov.api.ApiOperation;
 import com.bablsoft.accessflow.apigov.api.ApiProtocol;
 import com.bablsoft.accessflow.apigov.api.ApiRequestListFilter;
 import com.bablsoft.accessflow.apigov.api.ApiRequestNotFoundException;
+import com.bablsoft.accessflow.apigov.api.ApiRequestPathNotAllowedException;
 import com.bablsoft.accessflow.apigov.api.ApiRequestPermissionException;
 import com.bablsoft.accessflow.apigov.api.ApiRequestService;
 import com.bablsoft.accessflow.apigov.api.ApiRequestSubmissionResult;
@@ -20,6 +21,7 @@ import com.bablsoft.accessflow.apigov.api.ApiReviewerRef;
 import com.bablsoft.accessflow.apigov.api.ApiRequestView;
 import com.bablsoft.accessflow.apigov.api.IllegalApiRequestStateException;
 import com.bablsoft.accessflow.apigov.api.SubmitApiRequestCommand;
+import com.bablsoft.accessflow.apigov.internal.client.ApiRequestOrigin;
 import com.bablsoft.accessflow.apigov.internal.config.ApigovRequestProperties;
 import com.bablsoft.accessflow.apigov.events.ApiRequestSubmittedEvent;
 import com.bablsoft.accessflow.apigov.internal.persistence.entity.ApiConnectorEntity;
@@ -98,6 +100,9 @@ public class DefaultApiRequestService implements ApiRequestService {
         boolean write = classifyWrite(connector, command.organizationId(), command.operationId(), command.verb());
         boolean breakGlass = command.submissionReason() == SubmissionReason.EMERGENCY_ACCESS;
         var permission = enforcePermission(connector, command, write, breakGlass);
+        if (!ApiRequestOrigin.isAllowedPath(connector.getBaseUrl(), command.requestPath())) {
+            throw new ApiRequestPathNotAllowedException();
+        }
         validateAgainstSchema(connector, command);
         var bodyType = command.bodyType() == null ? ApiBodyType.RAW : command.bodyType();
         enforceBodySize(bodyType, command);

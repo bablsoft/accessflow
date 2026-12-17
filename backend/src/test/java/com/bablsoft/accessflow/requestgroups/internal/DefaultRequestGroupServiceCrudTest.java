@@ -5,6 +5,8 @@ import com.bablsoft.accessflow.requestgroups.api.GroupReviewProgressView;
 import com.bablsoft.accessflow.requestgroups.api.GroupReviewService;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorAdminService;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorPermissionLookupService;
+import com.bablsoft.accessflow.apigov.api.ApiRequestPathNotAllowedException;
+import com.bablsoft.accessflow.apigov.api.ApiRequestPathPolicy;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorPermissionLookupService.ApiConnectorPermissionLookupView;
 import com.bablsoft.accessflow.audit.api.AuditLogService;
 import com.bablsoft.accessflow.core.api.AiAnalysisLookupService;
@@ -76,6 +78,7 @@ class DefaultRequestGroupServiceCrudTest {
     @Mock private AiAnalysisLookupService aiAnalysisLookupService;
     @Mock private DatasourceUserPermissionLookupService datasourcePermissionLookupService;
     @Mock private ApiConnectorPermissionLookupService apiConnectorPermissionLookupService;
+    @Mock private ApiRequestPathPolicy apiRequestPathPolicy;
     @Mock private ApiConnectorAdminService apiConnectorAdminService;
     @Mock private UserQueryService userQueryService;
     @Mock private AuditLogService auditLogService;
@@ -97,7 +100,7 @@ class DefaultRequestGroupServiceCrudTest {
                 groupReviewService, reviewProgressService, stateService,
                 executionService, queryParser, datasourceLookupService, aiAnalysisLookupService,
                 datasourcePermissionLookupService, apiConnectorPermissionLookupService,
-                apiConnectorAdminService, userQueryService, sqlReviewService,
+                apiRequestPathPolicy, apiConnectorAdminService, userQueryService, sqlReviewService,
                 sqlReviewFindingService, auditLogService, eventPublisher, objectMapper);
         lenient().when(groupRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
         lenient().when(itemRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
@@ -157,6 +160,20 @@ class DefaultRequestGroupServiceCrudTest {
 
         assertThat(view.name()).isEqualTo("bundle");
         verify(itemRepository, org.mockito.Mockito.times(2)).save(any());
+        verify(apiRequestPathPolicy).requireAllowed(connectorId, orgId, "/x");
+    }
+
+    @Test
+    void createDraftRefusesAnApiMemberWhosePathLeavesTheConnectorOrigin() {
+        when(apiConnectorPermissionLookupService.findFor(connectorId, userId))
+                .thenReturn(Optional.of(apiPerm(true, false, false)));
+        org.mockito.Mockito.doThrow(new ApiRequestPathNotAllowedException())
+                .when(apiRequestPathPolicy).requireAllowed(connectorId, orgId, "/x");
+
+        assertThatThrownBy(() -> service.createDraft(new CreateRequestGroupCommand(orgId, userId, false,
+                "bundle", null, false, List.of(apiInput()))))
+                .isInstanceOf(ApiRequestPathNotAllowedException.class);
+        verify(itemRepository, org.mockito.Mockito.never()).save(any());
     }
 
     private RequestGroupItemEntity persistedApiItem() {

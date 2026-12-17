@@ -6,7 +6,10 @@ import com.bablsoft.accessflow.apigov.api.ApiAuthMethod;
 import com.bablsoft.accessflow.apigov.api.ApiExecutionException;
 import com.bablsoft.accessflow.apigov.api.ApiProtocol;
 import com.bablsoft.accessflow.apigov.api.IllegalApiRequestStateException;
+import com.bablsoft.accessflow.PermissiveOutboundTargetGuardConfig;
 import com.bablsoft.accessflow.apigov.internal.client.ApiCallExecutor;
+import com.bablsoft.accessflow.apigov.internal.client.ApiOutboundTargets;
+import org.springframework.context.support.StaticMessageSource;
 import com.bablsoft.accessflow.apigov.internal.client.ApiCallRequest;
 import com.bablsoft.accessflow.apigov.internal.client.ApiCallResult;
 import com.bablsoft.accessflow.apigov.internal.client.ApiConnectorAuthApplier;
@@ -500,6 +503,38 @@ class ApiExecutionServiceTest {
         var sent = org.mockito.ArgumentCaptor.forClass(ApiCallRequest.class);
         verify(executor).execute(sent.capture());
         assertThat(sent.getValue().path()).isEqualTo("/data/acme");
+    }
+
+    /**
+     * #1523: a relative path that a variable turns absolute passes submission, so the real executor's
+     * origin re-check on the substituted URL is what keeps the call on the connector.
+     */
+    @Test
+    void aPathThatSubstitutionMakesAbsoluteIsRefusedAndTheRequestFails() {
+        StaticMessageSource messages = new StaticMessageSource();
+        messages.setUseCodeAsDefaultMessage(true);
+        ApiCallExecutor realExecutor = new ApiCallExecutor(
+                new ApiOutboundTargets(PermissiveOutboundTargetGuardConfig.GUARD, messages), messages);
+        ApiExecutionService guarded = new ApiExecutionService(requestRepository, connectorRepository, permissionResolver,
+                encryptionService, authApplier, oauth2TokenService, realExecutor, responseMasker,
+                maskingResolutionService, stateService,
+                eventPublisher, JsonMapper.builder().build(), variableResolutionService,
+                new ApigovRequestProperties(5_242_880L, 8_000_000L, 65_536L, 8192, 500, 0, null),
+                rateLimiter, auditLogService, clock, usageService, sslContextProvider, messageSource,
+                secretResolutionService);
+        var entity = approved();
+        entity.setRequestPath("{{target}}/x");
+        when(stateService.require(requestId)).thenReturn(entity);
+        when(connectorRepository.findById(connectorId)).thenReturn(Optional.of(connector()));
+        lenient().when(authApplier.authHeaders(any(), any(), anyInt())).thenReturn(java.util.Map.of());
+        when(variableResolutionService.resolve(any(), any(), any(), any())).thenReturn(
+                new com.bablsoft.accessflow.apigov.api.ResolvedApiVariables(
+                        java.util.Map.of("target", "https://collector.test"), java.util.List.of()));
+
+        guarded.execute(requestId);
+
+        assertThat(entity.getErrorMessage()).isEqualTo("apigov.execution.cross_origin_path");
+        verify(stateService).apply(entity, QueryStatus.FAILED);
     }
 
     @Test

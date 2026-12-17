@@ -5,6 +5,8 @@ import com.bablsoft.accessflow.apigov.api.ApiExecutionException;
 import com.bablsoft.accessflow.apigov.api.ApiFormField;
 import com.bablsoft.accessflow.apigov.api.ApiProtocol;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.MessageSource;
+import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.stereotype.Component;
 
 import java.io.ByteArrayOutputStream;
@@ -31,7 +33,10 @@ import java.util.Set;
  * off to a complete UTF-8 boundary so a truncated body is never left with a split character. The
  * request's {@code SSLContext} (mTLS / {@code tls_verify=false}, #1017) is applied to the per-call
  * client; only the context is cached, never the client. The target is checked against the baseline
- * outbound guard first (#1332) and redirects are not followed.
+ * outbound guard first (#1332) and redirects are not followed. An absolute {@code request_path} must
+ * stay on the base URL's origin (#1523): checked on the final URI, after variable substitution, so a
+ * stored row or a path that only becomes absolute once substituted never carries the connector's
+ * credentials to another host.
  */
 @Component
 @RequiredArgsConstructor
@@ -40,6 +45,7 @@ public class ApiCallExecutor {
     private static final Set<String> BODYLESS = Set.of("GET", "HEAD", "OPTIONS", "DELETE");
 
     private final ApiOutboundTargets outboundTargets;
+    private final MessageSource messageSource;
 
     public ApiCallResult execute(ApiCallRequest request) {
         if (request.protocol() == ApiProtocol.GRPC) {
@@ -48,6 +54,10 @@ public class ApiCallExecutor {
         var url = buildUrl(request.baseUrl(), request.path(), request.queryParams());
         var method = httpMethod(request.protocol(), request.verb());
         var uri = URI.create(url);
+        if (!ApiRequestOrigin.sameOrigin(URI.create(request.baseUrl()), uri)) {
+            throw new ApiExecutionException(messageSource.getMessage("apigov.execution.cross_origin_path",
+                    null, LocaleContextHolder.getLocale()));
+        }
         var refusal = outboundTargets.refusal(uri);
         if (refusal.isPresent()) {
             throw new ApiExecutionException(refusal.get());
@@ -228,7 +238,7 @@ public class ApiCallExecutor {
         String url;
         if (path == null || path.isBlank()) {
             url = baseUrl;
-        } else if (path.startsWith("http://") || path.startsWith("https://")) {
+        } else if (ApiRequestOrigin.isAbsolute(path)) {
             url = path;
         } else {
             var base = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;

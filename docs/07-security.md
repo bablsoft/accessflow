@@ -1989,6 +1989,14 @@ URL, a schema URL or a webhook target — use an address on a private range inst
 (`https://user:pass@host/`) — a connector base URL, schema URL or channel URL written that way
 worked before #1332 and is now refused at call time.
 
+The guard decides which addresses a governed API call may reach; the connector decides which
+**host**. An absolute `request_path` must keep the connector base URL's scheme, host and port
+(#1523) — refused at submission with `422 API_REQUEST_PATH_NOT_ALLOWED` and again by
+`ApiCallExecutor` on the final, variable-substituted URL — so the connector's auth headers, mTLS
+client certificate and TLS settings never travel to a host the connector's administrator did not
+configure. See
+[docs/17-api-governance.md](17-api-governance.md#4-governed-call-pipeline) §4.
+
 **Not behind any of these guards** — the list is not exhaustive; all but the last are set by an
 administrator:
 
