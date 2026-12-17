@@ -126,7 +126,8 @@ class NetworkZoneWebLayerTest {
         servletRequest.setRemoteAddr("10.0.0.5");
         servletRequest.addHeader("X-Forwarded-For", "172.20.0.7");
         when(statusService.status("10.0.0.5", List.of("172.20.0.7"), ADMIN)).thenReturn(
-                new NetworkZoneStatus(true, true, "10.0.0.5", "172.20.0.7", "dev", Set.of("TEST", "DEVELOPMENT")));
+                new NetworkZoneStatus(true, true, "10.0.0.5", "172.20.0.7", "dev", Set.of("TEST", "DEVELOPMENT"),
+                        false));
 
         var response = controller.me(servletRequest, authentication(ADMIN));
 
@@ -136,6 +137,7 @@ class NetworkZoneWebLayerTest {
         assertThat(response.clientIp()).isEqualTo("172.20.0.7");
         assertThat(response.zone()).isEqualTo("dev");
         assertThat(response.allowedEnvironments()).containsExactly("DEVELOPMENT", "TEST");
+        assertThat(response.forwardedForIgnored()).isFalse();
     }
 
     @Test

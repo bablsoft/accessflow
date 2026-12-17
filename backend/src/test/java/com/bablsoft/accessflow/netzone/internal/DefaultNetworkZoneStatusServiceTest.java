@@ -30,11 +30,25 @@ class DefaultNetworkZoneStatusServiceTest {
         assertThat(analyst.clientIp()).isEqualTo(TestZones.DEV_IP);
         assertThat(analyst.zone()).isEqualTo("dev");
         assertThat(analyst.allowedEnvironments()).containsExactly("DEVELOPMENT");
+        assertThat(analyst.forwardedForIgnored()).isNull();
 
         var admin = service.status(TestZones.PROXY, List.of(TestZones.DEV_IP),
                 claims(UserRoleType.ADMIN));
         assertThat(admin.restricted()).isFalse();
         assertThat(admin.remoteAddress()).isEqualTo(TestZones.PROXY);
+        assertThat(admin.forwardedForIgnored()).as("the header came through a trusted proxy").isFalse();
+    }
+
+    @Test
+    void tellsManagersWhenAForwardedHeaderWasIgnored() {
+        when(settings.compiled(any())).thenReturn(TestZones.compiled(true, true));
+
+        var untrustedPeer = service.status("192.0.2.10", List.of(TestZones.DEV_IP), claims(UserRoleType.ADMIN));
+        var direct = service.status("192.0.2.10", List.of(" "), claims(UserRoleType.ADMIN));
+
+        assertThat(untrustedPeer.forwardedForIgnored()).isTrue();
+        assertThat(untrustedPeer.clientIp()).isEqualTo("192.0.2.10");
+        assertThat(direct.forwardedForIgnored()).isFalse();
     }
 
     @Test

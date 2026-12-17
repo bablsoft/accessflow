@@ -126,6 +126,15 @@ final class CompiledNetworkZones {
         return hops.isEmpty() ? remoteAddress : hops.getFirst();
     }
 
+    /**
+     * Whether the request carried {@code X-Forwarded-For} that was not used because its peer is
+     * not a trusted proxy — the sign of a reverse proxy that still needs to be trusted.
+     */
+    boolean ignoresForwardedFor(String remoteAddress, List<String> forwardedFor) {
+        return forwardedFor != null && forwardedFor.stream().anyMatch(v -> v != null && !v.isBlank())
+                && !isTrustedProxy(remoteAddress);
+    }
+
     private boolean isTrustedProxy(String ip) {
         var address = CidrBlock.toBytes(ip);
         return address != null && trustedProxies.stream().anyMatch(b -> b.contains(address));

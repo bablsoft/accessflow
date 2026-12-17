@@ -8221,15 +8221,18 @@ see why a datasource is not visible.
   "remote_address": "10.0.0.5",
   "client_ip": "172.20.0.7",
   "zone": "dev",
-  "allowed_environments": ["DEVELOPMENT", "TEST"]
+  "allowed_environments": ["DEVELOPMENT", "TEST"],
+  "forwarded_for_ignored": false
 }
 ```
 
 `restricted` is false when the settings are off, or the caller is an admin and `restrict_admins`
 is false. `zone` is absent for an unmatched address (then `allowed_environments` are the
 `unmatched_environments`). `remote_address` — the TCP peer, usually the reverse proxy — is
-returned only to `NETWORK_ZONE_MANAGE` holders. A caller with no organization gets
-`enabled: false`.
+returned only to `NETWORK_ZONE_MANAGE` holders, together with `forwarded_for_ignored`: `true`
+when the request carried `X-Forwarded-For` from a peer that is not a trusted proxy, so the header
+was not used — the sign of a reverse proxy that still needs to be trusted. A caller with no
+organization gets `enabled: false`.
 
 ## Platform Organizations
 

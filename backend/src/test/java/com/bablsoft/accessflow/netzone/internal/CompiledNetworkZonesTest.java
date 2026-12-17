@@ -141,4 +141,15 @@ class CompiledNetworkZonesTest {
         assertThatThrownBy(call::run).isInstanceOfSatisfying(NetworkZoneSettingsInvalidException.class,
                 ex -> assertThat(ex.code()).isEqualTo(reason));
     }
+
+    @Test
+    void reportsAForwardedHeaderFromAnUntrustedPeer() {
+        var zones = TestZones.compiled(true, true);
+
+        assertThat(zones.ignoresForwardedFor("192.0.2.10", List.of("172.20.0.7"))).isTrue();
+        assertThat(zones.ignoresForwardedFor(TestZones.PROXY, List.of("172.20.0.7"))).isFalse();
+        assertThat(zones.ignoresForwardedFor("192.0.2.10", List.of())).isFalse();
+        assertThat(zones.ignoresForwardedFor("192.0.2.10", null)).isFalse();
+        assertThat(zones.ignoresForwardedFor("192.0.2.10", java.util.Arrays.asList(null, ""))).isFalse();
+    }
 }

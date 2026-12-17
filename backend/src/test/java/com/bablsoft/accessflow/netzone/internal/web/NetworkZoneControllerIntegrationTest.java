@@ -177,20 +177,23 @@ class NetworkZoneControllerIntegrationTest {
         assertThat(result).bodyJson().extractingPath("$.allowed_environments").asArray()
                 .containsExactly("DEVELOPMENT", "TEST");
         assertThat(result).bodyJson().doesNotHavePath("$.remote_address");
+        assertThat(result).bodyJson().doesNotHavePath("$.forwarded_for_ignored");
     }
 
     @Test
     void meShowsThePeerAddressToNetworkZoneManagers() {
         var result = mvc.get().uri("/api/v1/network-zone/me")
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                .header("X-Forwarded-For", "172.20.0.7")
                 .with(request -> {
-                    request.setRemoteAddr("10.0.0.5");
+                    request.setRemoteAddr("192.0.2.10");
                     return request;
                 })
                 .exchange();
 
         assertThat(result).hasStatus(200);
-        assertThat(result).bodyJson().extractingPath("$.remote_address").asString().isEqualTo("10.0.0.5");
+        assertThat(result).bodyJson().extractingPath("$.remote_address").asString().isEqualTo("192.0.2.10");
+        assertThat(result).bodyJson().extractingPath("$.forwarded_for_ignored").asBoolean().isTrue();
     }
 
     @Test
