@@ -47,6 +47,41 @@ class CidrBlockTest {
     }
 
     @Test
+    void acceptsOnlyStrictNumericLiterals() {
+        assertThat(CidrBlock.parse("bad.de")).isEmpty();
+        assertThat(CidrBlock.parse("cafe.ee/16")).isEmpty();
+        assertThat(CidrBlock.parse("10.0.0")).isEmpty();
+        assertThat(CidrBlock.parse("1.2")).isEmpty();
+        assertThat(CidrBlock.parse("10.0.0.01")).isEmpty();
+        assertThat(CidrBlock.parse("10.0.0.0/")).isEmpty();
+        assertThat(CidrBlock.parse("10.0.0.0/0008")).isEmpty();
+        assertThat(CidrBlock.parse("fd00:::1")).isEmpty();
+        assertThat(CidrBlock.parse("1::2::3")).isEmpty();
+        assertThat(CidrBlock.parse("1:2:3:4:5:6:7:8:9")).isEmpty();
+        assertThat(CidrBlock.parse("fd00::g")).isEmpty();
+        assertThat(CidrBlock.parse("::ffff:10.0.0")).isEmpty();
+        assertThat(CidrBlock.parse("1:2:3:4:5:6:7:8").orElseThrow().prefixLength()).isEqualTo(128);
+        assertThat(CidrBlock.parse("::").orElseThrow().prefixLength()).isEqualTo(128);
+    }
+
+    @Test
+    void rejectsHostBitsBelowThePrefix() {
+        assertThat(CidrBlock.parse("10.1.2.3/8")).isEmpty();
+        assertThat(CidrBlock.parse("172.20.0.1/16")).isEmpty();
+        assertThat(CidrBlock.parse("fd00::1/8")).isEmpty();
+        assertThat(CidrBlock.parse("10.1.2.3/32")).isPresent();
+    }
+
+    @Test
+    void ipv4MappedIpv6IsReadAsIpv4() {
+        assertThat(CidrBlock.toBytes("::ffff:10.0.0.1")).containsExactly(10, 0, 0, 1);
+        assertThat(CidrBlock.toBytes("::FFFF:0a00:0001")).containsExactly(10, 0, 0, 1);
+        var block = CidrBlock.parse("10.0.0.0/8").orElseThrow();
+        assertThat(block.contains(CidrBlock.toBytes("::ffff:10.9.8.7"))).isTrue();
+        assertThat(CidrBlock.toBytes("64:ff9b::10.0.0.1")).hasSize(16);
+    }
+
+    @Test
     void equalityIsByValue() {
         var a = CidrBlock.parse("10.0.0.0/8").orElseThrow();
         var b = CidrBlock.parse("10.0.0.0/8").orElseThrow();
