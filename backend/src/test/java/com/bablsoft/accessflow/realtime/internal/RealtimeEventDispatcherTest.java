@@ -86,6 +86,7 @@ class RealtimeEventDispatcherTest {
     @Mock AttestationCampaignLookupService attestationCampaignLookupService;
     @Mock ReviewDelegationLookupService reviewDelegationLookupService;
     @Mock QueryWatchRegistry queryWatchRegistry;
+    @Mock com.bablsoft.accessflow.core.api.RolePermissionHolderLookupService rolePermissionHolderLookupService;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final Clock clock = Clock.fixed(Instant.parse("2026-05-07T10:00:00Z"),
@@ -105,7 +106,8 @@ class RealtimeEventDispatcherTest {
                 queryRequestLookupService, reviewPlanLookupService, userQueryService,
                 datasourceAdminService, aiAnalysisLookupService, userNotificationLookupService,
                 accessRequestLookupService, attestationCampaignLookupService,
-                reviewDelegationLookupService, queryWatchRegistry, clock);
+                reviewDelegationLookupService, queryWatchRegistry, rolePermissionHolderLookupService,
+                clock);
     }
 
     @Test
@@ -286,6 +288,45 @@ class RealtimeEventDispatcherTest {
         assertThat(data.get("risk_level").asString()).isEqualTo("HIGH");
         assertThat(data.get("submitter").asString()).isEqualTo("sub@example.com");
         assertThat(data.get("datasource").asString()).isEqualTo("orders-prod");
+    }
+
+    @Test
+    void onQueryReadyForReviewOnAPlanlessDatasourceGoesToActiveOverrideHoldersWhoCanReview()
+            throws Exception {
+        // #1517: no approver rules, so the push goes to whoever can decide — holders of both
+        // QUERY_REVIEW and REVIEW_OVERRIDE — never the submitter.
+        var admin = UUID.randomUUID();
+        var overrideOnly = UUID.randomUUID();
+        var inactiveAdmin = UUID.randomUUID();
+        when(queryRequestLookupService.findById(queryId)).thenReturn(Optional.of(snapshot()));
+        when(reviewPlanLookupService.findForDatasource(datasourceId)).thenReturn(Optional.empty());
+        when(rolePermissionHolderLookupService.findUserIdsWithPermission(organizationId,
+                com.bablsoft.accessflow.core.api.Permission.QUERY_REVIEW))
+                .thenReturn(List.of(admin, inactiveAdmin, submitterId));
+        when(rolePermissionHolderLookupService.findUserIdsWithPermission(organizationId,
+                com.bablsoft.accessflow.core.api.Permission.REVIEW_OVERRIDE))
+                .thenReturn(List.of(admin, overrideOnly, inactiveAdmin, submitterId));
+        when(userQueryService.findByIds(List.of(admin, inactiveAdmin))).thenReturn(List.of(
+                activeUser(admin, "admin@example.com"),
+                new UserView(inactiveAdmin, "gone@example.com", "Gone", UserRoleType.ADMIN,
+                        organizationId, false, AuthProviderType.LOCAL, null, Instant.now(), null,
+                        false, Instant.now())));
+        when(userQueryService.findById(submitterId))
+                .thenReturn(Optional.of(activeUser(submitterId, "sub@example.com")));
+        when(datasourceAdminService.getForAdmin(datasourceId, organizationId))
+                .thenReturn(datasourceView("orders"));
+        when(aiAnalysisLookupService.findByQueryRequestId(queryId)).thenReturn(Optional.empty());
+
+        dispatcher.onQueryReadyForReview(new QueryReadyForReviewEvent(queryId));
+
+        verify(sessionRegistry).sendToUser(org.mockito.ArgumentMatchers.eq(admin),
+                org.mockito.ArgumentMatchers.anyString());
+        verify(sessionRegistry, never()).sendToUser(org.mockito.ArgumentMatchers.eq(overrideOnly),
+                org.mockito.ArgumentMatchers.anyString());
+        verify(sessionRegistry, never()).sendToUser(org.mockito.ArgumentMatchers.eq(inactiveAdmin),
+                org.mockito.ArgumentMatchers.anyString());
+        verify(sessionRegistry, never()).sendToUser(org.mockito.ArgumentMatchers.eq(submitterId),
+                org.mockito.ArgumentMatchers.anyString());
     }
 
     @Test

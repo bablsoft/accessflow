@@ -14,7 +14,8 @@ public record WorkflowProperties(@NotNull Duration timeoutPollInterval,
                                  @NotNull Duration recurrenceMinInterval,
                                  @NotNull Duration escalationPollInterval,
                                  @NotNull Duration executionLockTtl,
-                                 @NotNull Duration strandedExecutionPollInterval) {
+                                 @NotNull Duration strandedExecutionPollInterval,
+                                 @NotNull Duration defaultApprovalTimeout) {
 
     public WorkflowProperties {
         if (timeoutPollInterval == null) {
@@ -37,6 +38,13 @@ public record WorkflowProperties(@NotNull Duration timeoutPollInterval,
         }
         if (strandedExecutionPollInterval == null) {
             strandedExecutionPollInterval = Duration.ofMinutes(1);
+        }
+        if (defaultApprovalTimeout == null) {
+            defaultApprovalTimeout = Duration.ofHours(24);
+        }
+        if (defaultApprovalTimeout.isNegative() || defaultApprovalTimeout.isZero()) {
+            throw new IllegalArgumentException(
+                    "accessflow.workflow.default-approval-timeout must be positive");
         }
     }
 }

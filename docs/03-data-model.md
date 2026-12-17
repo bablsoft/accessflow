@@ -772,7 +772,9 @@ history is already there when either surface arrives.
 
 `QueryTimeoutJob` (workflow module) scans every `accessflow.workflow.timeout-poll-interval`
 (default 5 minutes). Any `query_requests` row in `PENDING_REVIEW` whose
-`created_at + approval_timeout_hours` is in the past is auto-transitioned to the dedicated
+`created_at + approval_timeout_hours` is in the past — or, on a datasource with no review plan,
+`created_at + accessflow.workflow.default-approval-timeout` (default 24 hours, #1517) — is
+auto-transitioned to the dedicated
 `TIMED_OUT` terminal status and a `QueryTimedOutEvent` is published. **No `review_decisions` row
 is inserted.** The status field is the authoritative signal for distinguishing auto-rejections from
 manual rejections (manual rejections land in `REJECTED`); the audit listener still emits a

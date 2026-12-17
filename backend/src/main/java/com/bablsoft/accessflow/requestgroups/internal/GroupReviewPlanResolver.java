@@ -26,7 +26,8 @@ import java.util.UUID;
  * review resolution. The eligible approvers are the <strong>union</strong> across all member plans;
  * the group requires human approval if <em>any</em> member plan does, and the per-stage threshold is
  * the maximum across member plans so that <em>every</em> member plan is satisfied — no member's
- * policy is weakened by bundling.
+ * policy is weakened by bundling. A query member whose datasource has no review plan makes the group
+ * require review, as the same query would on its own (#1517).
  */
 @Component
 @RequiredArgsConstructor
@@ -58,6 +59,12 @@ public class GroupReviewPlanResolver {
         for (RequestGroupItemEntity item : items) {
             var plan = planFor(group, item);
             if (plan.isEmpty()) {
+                // A query on a datasource with no review plan goes to review on its own (#1517), so
+                // bundling must not auto-approve it. Only REVIEW_OVERRIDE holders can decide it.
+                if (item.getTargetKind() == RequestGroupTargetKind.QUERY) {
+                    requiresHuman = true;
+                    requiredApprovals = Math.max(requiredApprovals, 1);
+                }
                 continue;
             }
             var snapshot = plan.get();

@@ -122,7 +122,7 @@ class ReviewEscalationJobTest {
         job.run();
 
         // Escalation is notify-only: idleness must never approve, reject, or time out a request.
-        verify(stateService, never()).markTimedOut(any());
+        verify(stateService, never()).markTimedOut(any(), any());
         verify(stateService, never()).recordApprovalAndAdvance(any());
         verify(stateService, never()).recordRejection(any(), any(), org.mockito.ArgumentMatchers.anyInt(), any());
     }

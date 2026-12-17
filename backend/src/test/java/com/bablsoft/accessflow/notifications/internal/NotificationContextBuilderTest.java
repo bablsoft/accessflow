@@ -211,11 +211,37 @@ class NotificationContextBuilderTest {
     }
 
     @Test
-    void querySubmittedReturnsEmptyWhenPlanMissing() {
+    void querySubmittedReturnsEmptyWhenPlanMissingAndNobodyHoldsReviewOverride() {
         when(reviewPlanLookup.findForDatasource(datasourceId)).thenReturn(Optional.empty());
         var ctx = builder.build(NotificationEventType.QUERY_SUBMITTED, queryId, null, null, null)
                 .orElseThrow();
         assertThat(ctx.recipients()).isEmpty();
+    }
+
+    @Test
+    void querySubmittedOnAPlanlessDatasourceGoesToActiveReviewOverrideHoldersButNotTheSubmitter() {
+        var admin = UUID.randomUUID();
+        var inactiveAdmin = UUID.randomUUID();
+        when(reviewPlanLookup.findForDatasource(datasourceId)).thenReturn(Optional.empty());
+        var overrideOnly = UUID.randomUUID();
+        when(permissionHolderLookup.findUserIdsWithPermission(orgId,
+                com.bablsoft.accessflow.core.api.Permission.QUERY_REVIEW))
+                .thenReturn(List.of(admin, inactiveAdmin, submitterId));
+        // A custom role with the override but without QUERY_REVIEW cannot decide, so is not told.
+        when(permissionHolderLookup.findUserIdsWithPermission(orgId,
+                com.bablsoft.accessflow.core.api.Permission.REVIEW_OVERRIDE))
+                .thenReturn(List.of(admin, overrideOnly, inactiveAdmin, submitterId));
+        when(userQuery.findByIds(List.of(admin, inactiveAdmin, submitterId))).thenReturn(List.of(
+                user(admin, "admin@example.com", UserRoleType.ADMIN),
+                new UserView(inactiveAdmin, "gone@example.com", "Gone", UserRoleType.ADMIN, orgId,
+                        false, AuthProviderType.LOCAL, "hash", null, null, false, Instant.now()),
+                user(submitterId, "alice@example.com", UserRoleType.ADMIN)));
+
+        var ctx = builder.build(NotificationEventType.QUERY_SUBMITTED, queryId, null, null, null)
+                .orElseThrow();
+
+        assertThat(ctx.recipients()).extracting(RecipientView::email)
+                .containsExactly("admin@example.com");
     }
 
     @Test

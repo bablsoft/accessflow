@@ -537,7 +537,7 @@ class DefaultQueryRequestStateServiceTest {
         attachReviewPlan(48);
         when(queryRequestRepository.findByIdForUpdate(queryId)).thenReturn(Optional.of(query));
 
-        boolean transitioned = service.markTimedOut(queryId);
+        boolean transitioned = service.markTimedOut(queryId, java.time.Duration.ofHours(24));
 
         assertThat(transitioned).isTrue();
         assertThat(query.getStatus()).isEqualTo(QueryStatus.TIMED_OUT);
@@ -550,7 +550,7 @@ class DefaultQueryRequestStateServiceTest {
         attachReviewPlan(72);
         when(queryRequestRepository.findByIdForUpdate(queryId)).thenReturn(Optional.of(query));
 
-        service.markTimedOut(queryId);
+        service.markTimedOut(queryId, java.time.Duration.ofHours(24));
 
         var captor = ArgumentCaptor.forClass(Object.class);
         verify(eventPublisher, org.mockito.Mockito.times(2)).publishEvent(captor.capture());
@@ -567,7 +567,7 @@ class DefaultQueryRequestStateServiceTest {
         query.setStatus(QueryStatus.TIMED_OUT);
         when(queryRequestRepository.findByIdForUpdate(queryId)).thenReturn(Optional.of(query));
 
-        boolean transitioned = service.markTimedOut(queryId);
+        boolean transitioned = service.markTimedOut(queryId, java.time.Duration.ofHours(24));
 
         assertThat(transitioned).isFalse();
         assertThat(query.getStatus()).isEqualTo(QueryStatus.TIMED_OUT);
@@ -580,7 +580,7 @@ class DefaultQueryRequestStateServiceTest {
         query.setStatus(QueryStatus.APPROVED);
         when(queryRequestRepository.findByIdForUpdate(queryId)).thenReturn(Optional.of(query));
 
-        boolean transitioned = service.markTimedOut(queryId);
+        boolean transitioned = service.markTimedOut(queryId, java.time.Duration.ofHours(24));
 
         assertThat(transitioned).isFalse();
         assertThat(query.getStatus()).isEqualTo(QueryStatus.APPROVED);
@@ -592,24 +592,40 @@ class DefaultQueryRequestStateServiceTest {
     void markTimedOutThrowsWhenQueryMissing() {
         when(queryRequestRepository.findByIdForUpdate(queryId)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> service.markTimedOut(queryId))
+        assertThatThrownBy(() -> service.markTimedOut(queryId, java.time.Duration.ofHours(24)))
                 .isInstanceOf(QueryRequestNotFoundException.class);
     }
 
     @Test
-    void markTimedOutEmitsZeroTimeoutHoursWhenPlanIsNull() {
+    void markTimedOutRoundsASubHourDefaultUpToOneHour() {
         query.setStatus(QueryStatus.PENDING_REVIEW);
         var datasource = new DatasourceEntity();
         datasource.setReviewPlan(null);
         query.setDatasource(datasource);
         when(queryRequestRepository.findByIdForUpdate(queryId)).thenReturn(Optional.of(query));
 
-        service.markTimedOut(queryId);
+        service.markTimedOut(queryId, java.time.Duration.ofMinutes(30));
+
+        var captor = ArgumentCaptor.forClass(Object.class);
+        verify(eventPublisher, org.mockito.Mockito.times(2)).publishEvent(captor.capture());
+        assertThat(((QueryTimedOutEvent) captor.getAllValues().get(1)).approvalTimeoutHours())
+                .isEqualTo(1);
+    }
+
+    @Test
+    void markTimedOutReportsTheDefaultTimeoutWhenPlanIsNull() {
+        query.setStatus(QueryStatus.PENDING_REVIEW);
+        var datasource = new DatasourceEntity();
+        datasource.setReviewPlan(null);
+        query.setDatasource(datasource);
+        when(queryRequestRepository.findByIdForUpdate(queryId)).thenReturn(Optional.of(query));
+
+        service.markTimedOut(queryId, java.time.Duration.ofHours(36));
 
         var captor = ArgumentCaptor.forClass(Object.class);
         verify(eventPublisher, org.mockito.Mockito.times(2)).publishEvent(captor.capture());
         var timedOut = (QueryTimedOutEvent) captor.getAllValues().get(1);
-        assertThat(timedOut.approvalTimeoutHours()).isZero();
+        assertThat(timedOut.approvalTimeoutHours()).isEqualTo(36);
     }
 
     private void attachReviewPlan(int approvalTimeoutHours) {

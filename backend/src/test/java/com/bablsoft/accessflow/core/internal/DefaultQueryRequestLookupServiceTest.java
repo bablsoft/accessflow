@@ -197,10 +197,11 @@ class DefaultQueryRequestLookupServiceTest {
         var now = Instant.now();
         var id1 = UUID.randomUUID();
         var id2 = UUID.randomUUID();
-        when(queryRequestRepository.findTimedOutPendingReviewIds(now))
+        when(queryRequestRepository.findTimedOutPendingReviewIds(now, 86_400L))
                 .thenReturn(List.of(id1, id2));
 
-        assertThat(service.findTimedOutPendingReviewIds(now)).containsExactly(id1, id2);
+        assertThat(service.findTimedOutPendingReviewIds(now, java.time.Duration.ofHours(24)))
+                .containsExactly(id1, id2);
     }
 
     @Test
@@ -738,18 +739,19 @@ class DefaultQueryRequestLookupServiceTest {
                 "alice@example.com", QueryStatus.PENDING_REVIEW);
         var pageable = PageRequest.of(0, 20);
         when(queryRequestRepository.findPendingForReviewer(eq(orgId), eq(reviewerId),
-                eq(List.of(reviewerId)), eq(List.of("reviewer")),
+                eq(List.of(reviewerId)), eq(List.of("reviewer")), eq(true),
                 eq(QueryStatus.PENDING_REVIEW), any()))
                 .thenReturn(new PageImpl<>(List.of(entity), pageable, 1));
 
         var page = service.findPendingForReviewer(orgId, reviewerId, List.of(reviewerId),
-                List.of("reviewer"), com.bablsoft.accessflow.core.api.PageRequest.of(0, 20));
+                List.of("reviewer"), true, com.bablsoft.accessflow.core.api.PageRequest.of(0, 20));
 
         assertThat(page.totalElements()).isEqualTo(1);
         assertThat(page.content()).hasSize(1);
         assertThat(page.content().get(0).queryRequestId()).isEqualTo(entity.getId());
         verify(queryRequestRepository).findPendingForReviewer(orgId, reviewerId,
-                List.of(reviewerId), List.of("reviewer"), QueryStatus.PENDING_REVIEW, pageable);
+                List.of(reviewerId), List.of("reviewer"), true, QueryStatus.PENDING_REVIEW,
+                pageable);
     }
 
     @Test

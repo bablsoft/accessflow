@@ -880,7 +880,7 @@
       "column_masked_tooltip": "该列因访问策略被屏蔽",
       "timeout_title": "因审批超时被自动拒绝",
       "timeout_body_with_plan": "计划 “{{plan}}” 要求在 {{hours}} 小时内审批。已于 {{when}} 超时。",
-      "timeout_body_without_plan": "{{hours}} 小时审批窗口已过且未做决定。已于 {{when}} 超时。",
+      "timeout_body_without_plan": "该数据源没有审核方案，且没有管理员在默认审批时限内作出决定。已于 {{when}} 超时。",
       "timeline_timed_out": "已超时",
       "matched_policy_title": "由路由策略自动决定（{{action}}）",
       "matched_policy_body": "策略“{{name}}” — {{reason}}",

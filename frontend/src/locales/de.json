@@ -880,7 +880,7 @@
       "column_masked_tooltip": "Spalte durch Zugriffsrichtlinie maskiert",
       "timeout_title": "Auto-abgelehnt durch Genehmigungs-Timeout",
       "timeout_body_with_plan": "Plan „{{plan}}\" verlangt Genehmigung innerhalb von {{hours}} h. Timeout {{when}}.",
-      "timeout_body_without_plan": "Genehmigungsfenster von {{hours}} h ohne Entscheidung verstrichen. Timeout {{when}}.",
+      "timeout_body_without_plan": "Die Datenquelle hat keinen Prüfplan, und kein Administrator hat innerhalb des Standard-Genehmigungsfensters entschieden. Timeout {{when}}.",
       "timeline_timed_out": "Timeout",
       "matched_policy_title": "Automatisch entschieden durch Routing-Richtlinie ({{action}})",
       "matched_policy_body": "Richtlinie \"{{name}}\" — {{reason}}",

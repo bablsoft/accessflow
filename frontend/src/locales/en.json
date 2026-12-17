@@ -880,7 +880,7 @@
       "column_masked_tooltip": "Column masked by access policy",
       "timeout_title": "Auto-rejected by approval timeout",
       "timeout_body_with_plan": "Plan \"{{plan}}\" requires approval within {{hours}}h. Timed out {{when}}.",
-      "timeout_body_without_plan": "Approval window of {{hours}}h elapsed without a decision. Timed out {{when}}.",
+      "timeout_body_without_plan": "The datasource has no review plan, and no administrator decided within the default approval window. Timed out {{when}}.",
       "timeline_timed_out": "Timed out",
       "matched_policy_title": "Auto-decided by routing policy ({{action}})",
       "matched_policy_body": "Policy \"{{name}}\" — {{reason}}",

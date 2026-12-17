@@ -1077,8 +1077,8 @@ export interface CreatedReviewPlan {
 }
 
 // POST /api/v1/review-plans — required by approval flows. Without a plan
-// attached to the datasource, `listPendingForReviewer` filters the query out
-// and `prepareDecision` throws ReviewerNotEligibleException (403). Default
+// attached to the datasource, only a REVIEW_OVERRIDE holder (ADMIN) can see
+// and decide the query (#1517), and never their own submission. Default
 // approver is a single ADMIN at stage 1 with min_approvals_required=1; the
 // timeout default mirrors the server-side default for clarity.
 export async function createReviewPlanViaApi(

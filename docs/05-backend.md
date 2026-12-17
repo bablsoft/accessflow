@@ -67,6 +67,7 @@ accessflow:
 
   workflow:
     timeout-poll-interval: PT5M          # QueryTimeoutJob cadence (ISO-8601 duration)
+    default-approval-timeout: PT24H      # timeout for a datasource with no review plan (#1517)
 
   redis:
     url: ${REDIS_URL:redis://localhost:6379}
@@ -2014,7 +2015,7 @@ Decision rules:
 | Active pre-approving JIT grant covers the query (#582 — runs before the plan rules, after routing policies) | `APPROVED` (grant fast-path) |
 | `auto_approve_reads=true` AND `query_type=SELECT` AND AI risk ∈ {LOW, MEDIUM} | `APPROVED` (fast path) |
 | (default) | `PENDING_REVIEW` |
-| Datasource has no review plan | `PENDING_REVIEW` (safe default) |
+| Datasource has no review plan | `PENDING_REVIEW` (safe default). Only a `REVIEW_OVERRIDE` holder can decide it — one stage, one approval unless a routing policy raised the count — and `QueryTimeoutJob` times it out after `accessflow.workflow.default-approval-timeout` (#1517). See [Requests on a datasource with no review plan](#requests-on-a-datasource-with-no-review-plan-1517) |
 | **Bytes-scanned cap refuses the query (#941)** — the estimate exceeds the cap, or there is none and the datasource says `REJECT`. Decided first, before routing and the AI-failed path | `REJECTED` — see [Bytes-scanned cost caps](#bytes-scanned-cost-caps-941) |
 | **Bytes-scanned cap with no estimate under `REQUIRE_REVIEW` (#941)** | `PENDING_REVIEW` — suppresses the same three `APPROVED` rows as a SQL review `BLOCK` |
 | **Data budget used up under `REJECT` (#942)** — a SELECT whose submitter has exhausted an applying budget. Decided right after the bytes-scanned cap, before routing and the AI-failed path | `REJECTED` — see [Per-user data-volume budgets](#per-user-data-volume-budgets-942) |
@@ -2708,13 +2709,24 @@ Terminal transitions publish `QueryApprovedEvent` / `QueryRejectedEvent` (in `wo
 
 `QueryTimeoutJob` (`workflow.internal.scheduled`) runs on a `@Scheduled(fixedDelayString = "${accessflow.workflow.timeout-poll-interval:PT5M}")` cadence. Each tick:
 
-1. Calls `QueryRequestLookupService.findTimedOutPendingReviewIds(now)` — a native SQL join over `query_requests → datasources → review_plans` that returns any `PENDING_REVIEW` row whose `created_at + INTERVAL approval_timeout_hours` is before now.
-2. For each id, calls `QueryRequestStateService.markTimedOut(id)`, which acquires the same pessimistic write lock as manual decisions, transitions `PENDING_REVIEW → TIMED_OUT`, and publishes `QueryStatusChangedEvent` and `QueryTimedOutEvent` (both in `core.events`).
+1. Calls `QueryRequestLookupService.findTimedOutPendingReviewIds(now, defaultTimeout)` — a native SQL query over `query_requests → datasources`, `LEFT JOIN review_plans`, that returns any `PENDING_REVIEW` row whose `created_at` plus the plan's `approval_timeout_hours` is before now. A datasource with **no** review plan uses `accessflow.workflow.default-approval-timeout` (default `PT24H`) instead (#1517); before #1517 the scan inner-joined `review_plans` and such a request waited forever.
+2. For each id, calls `QueryRequestStateService.markTimedOut(id, defaultTimeout)`, which acquires the same pessimistic write lock as manual decisions, transitions `PENDING_REVIEW → TIMED_OUT`, and publishes `QueryStatusChangedEvent` and `QueryTimedOutEvent` (both in `core.events`).
 3. Logs a summary: `"Auto-rejected N queries due to approval timeout (scanned M)"`.
 
 `markTimedOut` does **not** insert a `review_decisions` row — auto-rejections carry no reviewer. The status field is the authoritative signal for distinguishing auto-rejections from manual rejections (`TIMED_OUT` vs `REJECTED`); `AuditEventListener.onQueryTimedOut` additionally writes a `QUERY_REJECTED` audit row with `metadata = { auto_rejected: true, reason: "approval_timeout", timeout_hours: N }` for backward compatibility with external audit consumers. The notifications module dispatches `NotificationEventType.REVIEW_TIMEOUT` (currently sharing the rejection email/Slack template — a dedicated template is tracked under [accessflow#101](https://github.com/bablsoft/accessflow/issues/101)).
 
 The job is idempotent: a row already in `TIMED_OUT` (or any non-`PENDING_REVIEW` state — e.g. when a manual decision raced the timeout) is observed by `markTimedOut`, which returns `false` without re-publishing events.
+
+#### Requests on a datasource with no review plan (#1517)
+
+`datasources.review_plan_id` is nullable. A query on such a datasource is routed to `PENDING_REVIEW` (`workflow.decision.plan.absent`) and must still be able to leave it:
+
+- **Who decides.** There are no approver rules, so `DefaultReviewService` evaluates the request against a synthetic plan (`PlanlessReviewPlan`: one stage, one approval, no approvers) and accepts a decision only from a caller holding both `QUERY_REVIEW` (checked first, as for every query decision) and `REVIEW_OVERRIDE`, acting in their own right. An out-of-office delegation never confers the override, datasource reviewer assignments do not narrow it, and the self-approval ban (submitter and on-behalf-of principal) runs first as always. A routing policy or decision hook `ESCALATE` / `REQUIRE_APPROVALS` still raises the count. The review queue returns plan-less rows only to `REVIEW_OVERRIDE` holders (`findPendingForReviewer(…, includePlanless, …)`), with no `review_progress`.
+- **Who is told.** `QUERY_SUBMITTED` / `QUERY_ESCALATED` and the live `review.new_request` / queue pushes go to the active users holding both `QUERY_REVIEW` and `REVIEW_OVERRIDE`, never the submitter or on-behalf-of principal. With no plan there are no plan channels, so the notification reaches them in the app and through the system SMTP fallback only — not Slack, Teams or channel email.
+- **When it ends.** `QueryTimeoutJob` times it out after `accessflow.workflow.default-approval-timeout`, and `QueryTimedOutEvent.approvalTimeoutHours` reports that default. Requests already stuck before the upgrade time out on the first tick once they are older than the default.
+- **Request groups.** `GroupReviewPlanResolver` treats a `QUERY` member on a plan-less datasource as requiring review (one approval), matching the single-query path. Before #1517 such a member was skipped, so a group made only of them was auto-approved. The plan-less member adds no approvers of its own: group eligibility stays the union of the member plans' approvers plus `REVIEW_OVERRIDE`, so in a group that mixes it with a planned member, that member's approvers can approve the whole bundle — the same union rule that already applies between planned members. An `API_CALL` member on a plan-less connector keeps apigov's own rule. `REVIEW_OVERRIDE` holders can already decide any group, and `GroupTimeoutJob`'s global timeout ends it otherwise.
+
+Plan-less requests are not escalated or nudged — `ReviewEscalationJob` reads the plan's escalation settings.
 
 The `GET /queries/{id}` response surfaces the active plan via `review_plan_name` and `approval_timeout_hours` so clients can render the timeout reason on the detail page (and, for queries still in `PENDING_REVIEW`, an "auto-rejects in N hours" hint).
 
@@ -6091,7 +6103,8 @@ start answering yes; it executes nothing.) Until then the submitter may still `P
 (`deploygov/internal/scheduled/`, `@Scheduled` + `@SchedulerLock(name = "deploymentTimeoutJob")`,
 cadence `accessflow.deploygov.timeout-check`, default `PT5M`) auto-rejects `PENDING_REVIEW`
 requests older than their resolved review plan's `approval_timeout_hours` (environment plan
-override wins; a plan-less request never times out, mirroring `QueryTimeoutJob`). The scan is a
+override wins; a plan-less request never times out — unlike `QueryTimeoutJob`, which since #1517
+applies `accessflow.workflow.default-approval-timeout` to plan-less queries). The scan is a
 native query with an explicit `::query_status` cast; each row goes through the transactional
 `DeploymentRequestStateService.markTimedOut` (state re-check → `TIMED_OUT` →
 `DeploymentDecidedEvent(id, TIMED_OUT, "review_timeout")`), and a per-row `RuntimeException` is

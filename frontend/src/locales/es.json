@@ -880,7 +880,7 @@
       "column_masked_tooltip": "Columna enmascarada por la política de acceso",
       "timeout_title": "Auto-rechazada por tiempo de aprobación",
       "timeout_body_with_plan": "El plan «{{plan}}» requiere aprobación en {{hours}} h. Tiempo agotado {{when}}.",
-      "timeout_body_without_plan": "La ventana de aprobación de {{hours}} h transcurrió sin decisión. Tiempo agotado {{when}}.",
+      "timeout_body_without_plan": "La fuente de datos no tiene plan de revisión y ningún administrador decidió dentro del plazo de aprobación predeterminado. Tiempo agotado {{when}}.",
       "timeline_timed_out": "Tiempo agotado",
       "matched_policy_title": "Decidido automáticamente por la política de enrutamiento ({{action}})",
       "matched_policy_body": "Política \"{{name}}\" — {{reason}}",

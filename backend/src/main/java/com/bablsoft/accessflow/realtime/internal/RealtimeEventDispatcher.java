@@ -14,6 +14,8 @@ import com.bablsoft.accessflow.core.api.QueryRequestSnapshot;
 import com.bablsoft.accessflow.core.api.QueryStatus;
 import com.bablsoft.accessflow.core.api.ReviewDelegationLookupService;
 import com.bablsoft.accessflow.core.api.ReviewPlanLookupService;
+import com.bablsoft.accessflow.core.api.Permission;
+import com.bablsoft.accessflow.core.api.RolePermissionHolderLookupService;
 import com.bablsoft.accessflow.core.api.UserQueryService;
 import com.bablsoft.accessflow.core.api.UserRoleType;
 import com.bablsoft.accessflow.core.api.UserView;
@@ -76,6 +78,7 @@ class RealtimeEventDispatcher {
     private final AttestationCampaignLookupService attestationCampaignLookupService;
     private final ReviewDelegationLookupService reviewDelegationLookupService;
     private final QueryWatchRegistry queryWatchRegistry;
+    private final RolePermissionHolderLookupService rolePermissionHolderLookupService;
     private final Clock clock;
 
     @Autowired
@@ -90,12 +93,13 @@ class RealtimeEventDispatcher {
                             AccessRequestLookupService accessRequestLookupService,
                             AttestationCampaignLookupService attestationCampaignLookupService,
                             ReviewDelegationLookupService reviewDelegationLookupService,
-                            QueryWatchRegistry queryWatchRegistry) {
+                            QueryWatchRegistry queryWatchRegistry,
+                            RolePermissionHolderLookupService rolePermissionHolderLookupService) {
         this(sessionRegistry, objectMapper, queryRequestLookupService, reviewPlanLookupService,
                 userQueryService, datasourceAdminService, aiAnalysisLookupService,
                 userNotificationLookupService, accessRequestLookupService,
                 attestationCampaignLookupService, reviewDelegationLookupService, queryWatchRegistry,
-                Clock.systemUTC());
+                rolePermissionHolderLookupService, Clock.systemUTC());
     }
 
     // Package-private constructor for tests that need a fixed clock.
@@ -111,7 +115,9 @@ class RealtimeEventDispatcher {
                             AttestationCampaignLookupService attestationCampaignLookupService,
                             ReviewDelegationLookupService reviewDelegationLookupService,
                             QueryWatchRegistry queryWatchRegistry,
+                            RolePermissionHolderLookupService rolePermissionHolderLookupService,
                             Clock clock) {
+        this.rolePermissionHolderLookupService = rolePermissionHolderLookupService;
         this.sessionRegistry = sessionRegistry;
         this.objectMapper = objectMapper;
         this.queryRequestLookupService = queryRequestLookupService;
@@ -534,6 +540,10 @@ class RealtimeEventDispatcher {
      * and the active delegates covering them on this datasource. Never the submitter.
      */
     private Set<UUID> queueAudience(QueryRequestSnapshot snapshot) {
+        if (isPlanless(snapshot)) {
+            // No delegates: a delegation never lends the override a plan-less request needs.
+            return planlessDeciders(snapshot);
+        }
         var audience = planReviewers(snapshot, false);
         audience.addAll(reviewDelegationLookupService.findActiveDelegateIds(
                 snapshot.organizationId(), Set.copyOf(audience), DelegationScopeKind.DATASOURCE,
@@ -561,8 +571,14 @@ class RealtimeEventDispatcher {
         }
     }
 
-    /** Active, non-submitter users the plan names — at its lowest stage only, or at every one. */
+    /**
+     * Active, non-submitter users the plan names — at its lowest stage only, or at every one. A
+     * datasource with no review plan falls back to the users who can decide it (#1517).
+     */
     private Set<UUID> planReviewers(QueryRequestSnapshot snapshot, boolean lowestStageOnly) {
+        if (isPlanless(snapshot)) {
+            return planlessDeciders(snapshot);
+        }
         var approvers = planApprovers(snapshot);
         if (!lowestStageOnly) {
             return reviewersOf(snapshot, approvers);
@@ -591,6 +607,32 @@ class RealtimeEventDispatcher {
             reviewers.remove(snapshot.onBehalfOfUserId());
         }
         return reviewers;
+    }
+
+    private boolean isPlanless(QueryRequestSnapshot snapshot) {
+        return reviewPlanLookupService.findForDatasource(snapshot.datasourceId()).isEmpty();
+    }
+
+    /**
+     * Who can decide a request on a datasource with no review plan: active holders of both
+     * {@code QUERY_REVIEW} and {@code REVIEW_OVERRIDE}, never a submitter identity (#1517).
+     */
+    private Set<UUID> planlessDeciders(QueryRequestSnapshot snapshot) {
+        var reviewers = Set.copyOf(rolePermissionHolderLookupService.findUserIdsWithPermission(
+                snapshot.organizationId(), Permission.QUERY_REVIEW));
+        var candidates = rolePermissionHolderLookupService.findUserIdsWithPermission(
+                        snapshot.organizationId(), Permission.REVIEW_OVERRIDE).stream()
+                .filter(reviewers::contains)
+                .filter(id -> !id.equals(snapshot.submittedByUserId()))
+                .filter(id -> !id.equals(snapshot.onBehalfOfUserId()))
+                .toList();
+        Set<UUID> deciders = new LinkedHashSet<>();
+        if (!candidates.isEmpty()) {
+            userQueryService.findByIds(candidates).stream()
+                    .filter(UserView::active)
+                    .forEach(user -> deciders.add(user.id()));
+        }
+        return deciders;
     }
 
     private List<ApproverRule> planApprovers(QueryRequestSnapshot snapshot) {

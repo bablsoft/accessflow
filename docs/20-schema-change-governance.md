@@ -306,15 +306,21 @@ flag has no other effect: it is not persisted, and routing, review and execution
 
 A group's review plan is resolved from the **target datasource** alone
 (`GroupReviewPlanResolver` → `ReviewPlanLookupService.findForDatasource`). The environment's
-`require_review`, `required_approvals` and `review_plan_id` are never consulted on this path, and
-a datasource with no plan makes the group **auto-approve**. Left alone, an environment marked
-`require_review = true` and bound to a plan-less datasource would apply DDL to production within a
-minute, unreviewed.
+`require_review`, `required_approvals` and `review_plan_id` are never consulted on this path.
+Before #1517 a datasource with no plan made the group **auto-approve**, so an environment marked
+`require_review = true` and bound to a plan-less datasource would have applied DDL to production
+within a minute, unreviewed. Since #1517 a plan-less query member sends the group to review, where
+only `REVIEW_OVERRIDE` holders can decide it; the promotion gate below still refuses that case,
+because an environment that requires review should name who reviews.
 
 Rather than document that as a caveat, promotion refuses it: if the environment requires review
 and the target datasource has no review plan requiring human approval, the promotion is
 `422 SCHEMA_CHANGE_PROMOTION_REVIEW_UNENFORCEABLE`. The fix is an admin's choice — attach a plan
-that requires approval to the datasource, or clear `require_review` on the environment. What is
+that requires approval to the datasource, or clear `require_review` on the environment. Clearing
+`require_review` on a rung whose datasource has **no** plan does not make its promotions apply
+unattended: since #1517 the group goes to review and waits for a `REVIEW_OVERRIDE` holder other
+than the promoter (or the request-group timeout). For a rung that should apply without review,
+attach a plan with `requires_human_approval = false`. What is
 still true, and worth stating plainly: **the number of approvals and the approver set come from
 the datasource's plan**, so a per-environment `required_approvals` override is not honoured by a
 promotion.

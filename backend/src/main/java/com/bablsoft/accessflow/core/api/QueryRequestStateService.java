@@ -1,5 +1,6 @@
 package com.bablsoft.accessflow.core.api;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
@@ -137,8 +138,11 @@ public interface QueryRequestStateService {
      *
      * <p>No {@code review_decisions} row is inserted; the audit trail is carried by the published
      * {@code QueryTimedOutEvent} and the standard {@code QueryStatusChangedEvent}.
+     *
+     * @param defaultTimeout the timeout of a datasource with no review plan (#1517), reported on
+     *                       the event in its place
      */
-    boolean markTimedOut(UUID queryRequestId);
+    boolean markTimedOut(UUID queryRequestId, Duration defaultTimeout);
 
     /**
      * Stamps {@code escalated_at} (#622). Returns false when the request already left

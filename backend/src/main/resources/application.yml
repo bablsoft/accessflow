@@ -382,6 +382,9 @@ accessflow:
     # Cadence at which QueryTimeoutJob scans for PENDING_REVIEW queries past their plan's
     # approval_timeout_hours. ShedLock makes this safe under horizontal scaling.
     timeout-poll-interval: ${ACCESSFLOW_WORKFLOW_TIMEOUT_POLL_INTERVAL:PT5M}
+    # How long QueryTimeoutJob lets a query on a datasource with NO review plan wait in
+    # PENDING_REVIEW before timing it out (#1517). A plan's own approval_timeout_hours wins.
+    default-approval-timeout: ${ACCESSFLOW_WORKFLOW_DEFAULT_APPROVAL_TIMEOUT:PT24H}
     # Cadence at which ReviewEscalationJob (#622) escalates requests past their plan's
     # escalation_after_hours and re-nudges undecided reviewers. Notify-only — it never changes
     # who may approve. ShedLock makes this safe under horizontal scaling.

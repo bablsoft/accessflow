@@ -108,7 +108,7 @@ class DefaultQueryLifecycleServiceTest {
 
     private final com.bablsoft.accessflow.workflow.internal.config.WorkflowProperties workflowProperties =
             new com.bablsoft.accessflow.workflow.internal.config.WorkflowProperties(
-                    null, null, null, null, null, Duration.ofMinutes(20), null);
+                    null, null, null, null, null, Duration.ofMinutes(20), null, null);
 
     DefaultQueryLifecycleService service;
 

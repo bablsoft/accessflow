@@ -49,6 +49,7 @@ class QueryRequestRepositoryReviewQueueIntegrationTest {
     @Autowired ReviewPlanApproverRepository approverRepository;
     @Autowired CredentialEncryptionService encryptionService;
     @Autowired ReviewDecisionRepository reviewDecisionRepository;
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
 
     private OrganizationEntity organization;
     private UserEntity submitter;
@@ -70,6 +71,7 @@ class QueryRequestRepositoryReviewQueueIntegrationTest {
     @AfterEach
     void cleanup() {
         reviewDecisionRepository.deleteAll();
+        jdbcTemplate.update("DELETE FROM datasource_reviewers");
         queryRequestRepository.deleteAll();
         datasourceRepository.deleteAll();
         approverRepository.deleteAll();
@@ -85,7 +87,7 @@ class QueryRequestRepositoryReviewQueueIntegrationTest {
 
         var page = queryRequestRepository.findPendingForReviewer(
                 organization.getId(), reviewer.getId(),
-                List.of(reviewer.getId()), List.of("reviewer"), QueryStatus.PENDING_REVIEW,
+                List.of(reviewer.getId()), List.of("reviewer"), false, QueryStatus.PENDING_REVIEW,
                 PageRequest.of(0, 20));
 
         assertThat(page.getTotalElements()).isEqualTo(1);
@@ -100,7 +102,7 @@ class QueryRequestRepositoryReviewQueueIntegrationTest {
 
         var page = queryRequestRepository.findPendingForReviewer(
                 organization.getId(), reviewer.getId(),
-                List.of(reviewer.getId()), List.of("reviewer"), QueryStatus.PENDING_REVIEW,
+                List.of(reviewer.getId()), List.of("reviewer"), false, QueryStatus.PENDING_REVIEW,
                 PageRequest.of(0, 20));
 
         assertThat(page.getTotalElements()).isEqualTo(1);
@@ -115,7 +117,7 @@ class QueryRequestRepositoryReviewQueueIntegrationTest {
 
         var page = queryRequestRepository.findPendingForReviewer(
                 organization.getId(), reviewer.getId(),
-                List.of(reviewer.getId()), List.of("reviewer"), QueryStatus.PENDING_REVIEW,
+                List.of(reviewer.getId()), List.of("reviewer"), false, QueryStatus.PENDING_REVIEW,
                 PageRequest.of(0, 20));
 
         assertThat(page.getTotalElements()).isZero();
@@ -129,7 +131,7 @@ class QueryRequestRepositoryReviewQueueIntegrationTest {
 
         var page = queryRequestRepository.findPendingForReviewer(
                 organization.getId(), reviewer.getId(),
-                List.of(reviewer.getId()), List.of("reviewer"), QueryStatus.PENDING_REVIEW,
+                List.of(reviewer.getId()), List.of("reviewer"), false, QueryStatus.PENDING_REVIEW,
                 PageRequest.of(0, 20));
 
         assertThat(page.getTotalElements()).isEqualTo(1);
@@ -258,7 +260,7 @@ class QueryRequestRepositoryReviewQueueIntegrationTest {
         var page = queryRequestRepository.findPendingForReviewer(
                 organization.getId(), reviewer.getId(),
                 List.of(reviewer.getId(), delegator.getId()), List.of("reviewer"),
-                QueryStatus.PENDING_REVIEW, PageRequest.of(0, 20));
+                false, QueryStatus.PENDING_REVIEW, PageRequest.of(0, 20));
 
         assertThat(page.getContent()).extracting(QueryRequestEntity::getId)
                 .containsExactly(pending.getId());
@@ -273,7 +275,7 @@ class QueryRequestRepositoryReviewQueueIntegrationTest {
         var withoutDelegation = queryRequestRepository.findPendingForReviewer(
                 organization.getId(), reviewer.getId(),
                 List.of(reviewer.getId()), List.of("reviewer"),
-                QueryStatus.PENDING_REVIEW, PageRequest.of(0, 20));
+                false, QueryStatus.PENDING_REVIEW, PageRequest.of(0, 20));
         assertThat(withoutDelegation.getContent()).isEmpty();
 
         // ...and visible once the delegator's role joins it. Role matching is case-insensitive,
@@ -281,7 +283,7 @@ class QueryRequestRepositoryReviewQueueIntegrationTest {
         var withDelegation = queryRequestRepository.findPendingForReviewer(
                 organization.getId(), reviewer.getId(),
                 List.of(reviewer.getId()), List.of("reviewer", "auditor"),
-                QueryStatus.PENDING_REVIEW, PageRequest.of(0, 20));
+                false, QueryStatus.PENDING_REVIEW, PageRequest.of(0, 20));
         assertThat(withDelegation.getContent()).hasSize(1);
     }
 
@@ -294,7 +296,7 @@ class QueryRequestRepositoryReviewQueueIntegrationTest {
         var page = queryRequestRepository.findPendingForReviewer(
                 organization.getId(), reviewer.getId(),
                 List.of(reviewer.getId()), List.of("reviewer"),
-                QueryStatus.PENDING_REVIEW, PageRequest.of(0, 20));
+                false, QueryStatus.PENDING_REVIEW, PageRequest.of(0, 20));
 
         assertThat(page.getContent()).isEmpty();
     }
@@ -310,7 +312,7 @@ class QueryRequestRepositoryReviewQueueIntegrationTest {
         var page = queryRequestRepository.findPendingForReviewer(
                 organization.getId(), reviewer.getId(),
                 List.of(reviewer.getId(), delegator.getId()), List.of("reviewer"),
-                QueryStatus.PENDING_REVIEW, PageRequest.of(0, 20));
+                false, QueryStatus.PENDING_REVIEW, PageRequest.of(0, 20));
 
         assertThat(page.getContent()).extracting(QueryRequestEntity::getId)
                 .containsExactly(pending.getId());
@@ -328,10 +330,68 @@ class QueryRequestRepositoryReviewQueueIntegrationTest {
         var page = queryRequestRepository.findPendingForReviewer(
                 organization.getId(), reviewer.getId(),
                 List.of(reviewer.getId(), delegator.getId()), List.of("reviewer"),
-                QueryStatus.PENDING_REVIEW, PageRequest.of(0, 20));
+                false, QueryStatus.PENDING_REVIEW, PageRequest.of(0, 20));
 
         assertThat(page.getTotalElements()).isEqualTo(1);
         assertThat(page.getContent()).extracting(QueryRequestEntity::getId)
                 .containsExactly(pending.getId());
+    }
+
+    @Test
+    void findPendingForReviewerReturnsPlanlessRowsOnlyWhenAsked() {
+        // #1517: a datasource with no review plan has no approver rule to match; only a
+        // REVIEW_OVERRIDE holder (includePlanless=true) sees its requests.
+        var planned = saveQuery(QueryStatus.PENDING_REVIEW, submitter);
+        datasource = saveDatasource(null);
+        var planless = saveQuery(QueryStatus.PENDING_REVIEW, submitter);
+
+        var withoutOverride = queryRequestRepository.findPendingForReviewer(
+                organization.getId(), reviewer.getId(),
+                List.of(reviewer.getId()), List.of("admin"), false, QueryStatus.PENDING_REVIEW,
+                PageRequest.of(0, 20));
+        var withOverride = queryRequestRepository.findPendingForReviewer(
+                organization.getId(), reviewer.getId(),
+                List.of(reviewer.getId()), List.of("admin"), true, QueryStatus.PENDING_REVIEW,
+                PageRequest.of(0, 20));
+
+        assertThat(withoutOverride.getTotalElements()).isZero();
+        // The planned row has no approver rule for this caller, so the override does not add it.
+        assertThat(withOverride.getContent()).extracting(QueryRequestEntity::getId)
+                .containsExactly(planless.getId())
+                .doesNotContain(planned.getId());
+        assertThat(withOverride.getTotalElements()).isEqualTo(1);
+    }
+
+    @Test
+    void findPendingForReviewerStillHidesTheCallersOwnPlanlessSubmission() {
+        datasource = saveDatasource(null);
+        saveQuery(QueryStatus.PENDING_REVIEW, reviewer);
+
+        var page = queryRequestRepository.findPendingForReviewer(
+                organization.getId(), reviewer.getId(),
+                List.of(reviewer.getId()), List.of("admin"), true, QueryStatus.PENDING_REVIEW,
+                PageRequest.of(0, 20));
+
+        assertThat(page.getTotalElements()).isZero();
+    }
+
+    @Test
+    void findPendingForReviewerIgnoresReviewerAssignmentsOnAPlanlessDatasource() {
+        // #1517: the override is not narrowed by datasource reviewer assignments.
+        datasource = saveDatasource(null);
+        var planless = saveQuery(QueryStatus.PENDING_REVIEW, submitter);
+        var assigned = saveUser("assigned", UserRoleType.REVIEWER);
+        jdbcTemplate.update("""
+                INSERT INTO datasource_reviewers (id, datasource_id, user_id, created_by)
+                VALUES (?, ?, ?, ?)
+                """, UUID.randomUUID(), datasource.getId(), assigned.getId(), submitter.getId());
+
+        var page = queryRequestRepository.findPendingForReviewer(
+                organization.getId(), reviewer.getId(),
+                List.of(reviewer.getId()), List.of("admin"), true, QueryStatus.PENDING_REVIEW,
+                PageRequest.of(0, 20));
+
+        assertThat(page.getContent()).extracting(QueryRequestEntity::getId)
+                .containsExactly(planless.getId());
     }
 }

@@ -62,22 +62,30 @@ public interface QueryRequestRepository
      * multiply, and the count would still be wrong.
      *
      * <p>Both collections always contain the caller's own values, so neither is ever empty.
+     *
+     * <p>A datasource with no review plan has no approver rule to match, so its rows are returned
+     * only when {@code includePlanless} is set — for a {@code REVIEW_OVERRIDE} holder, the one
+     * caller who may decide them (#1517). Datasource reviewer assignments do not narrow that.
      */
     @Query("""
             select q from QueryRequestEntity q
               join q.datasource d
-              join d.reviewPlan rp
+              left join d.reviewPlan rp
             where q.status = :status
               and d.organization.id = :orgId
               and q.submittedBy.id <> :userId
               and (q.onBehalfOfUserId is null or q.onBehalfOfUserId <> :userId)
-              and exists (
-                select 1 from ReviewPlanApproverEntity rpa
-                 where rpa.reviewPlan = rp
-                   and (rpa.user.id in :principalIds or lower(rpa.role) in :lowerRoleNames)
+              and (
+                (rp is null and :includePlanless = true)
+                or exists (
+                  select 1 from ReviewPlanApproverEntity rpa
+                   where rpa.reviewPlan = rp
+                     and (rpa.user.id in :principalIds or lower(rpa.role) in :lowerRoleNames)
+                )
               )
               and (
-                not exists (select 1 from DatasourceReviewerEntity dr where dr.datasource = d)
+                (rp is null and :includePlanless = true)
+                or not exists (select 1 from DatasourceReviewerEntity dr where dr.datasource = d)
                 or exists (
                   select 1 from DatasourceReviewerEntity dr
                    where dr.datasource = d and dr.user.id in :principalIds
@@ -93,6 +101,7 @@ public interface QueryRequestRepository
                                                     @Param("userId") UUID userId,
                                                     @Param("principalIds") Collection<UUID> principalIds,
                                                     @Param("lowerRoleNames") Collection<String> lowerRoleNames,
+                                                    @Param("includePlanless") boolean includePlanless,
                                                     @Param("status") QueryStatus status,
                                                     Pageable pageable);
 
@@ -100,11 +109,13 @@ public interface QueryRequestRepository
             SELECT q.id
             FROM query_requests q
             JOIN datasources d ON q.datasource_id = d.id
-            JOIN review_plans rp ON d.review_plan_id = rp.id
+            LEFT JOIN review_plans rp ON d.review_plan_id = rp.id
             WHERE q.status = 'PENDING_REVIEW'::query_status
-              AND q.created_at + (rp.approval_timeout_hours || ' hours')::interval < :now
+              AND q.created_at + COALESCE(make_interval(hours => rp.approval_timeout_hours),
+                                          make_interval(secs => :defaultTimeoutSeconds)) < :now
             """, nativeQuery = true)
-    List<UUID> findTimedOutPendingReviewIds(@Param("now") Instant now);
+    List<UUID> findTimedOutPendingReviewIds(@Param("now") Instant now,
+                                            @Param("defaultTimeoutSeconds") long defaultTimeoutSeconds);
 
     /**
      * Requests past their plan's {@code escalation_after_hours} that have not been escalated yet

@@ -402,10 +402,8 @@ export function QueryDetailPage() {
             hours: query.approval_timeout_hours ?? '?',
             when: timeAgo(query.updated_at),
           })
-        : t('queries.detail.timeout_body_without_plan', {
-            hours: query.approval_timeout_hours ?? '?',
-            when: timeAgo(query.updated_at),
-          }),
+        : // No plan means no echoed timeout: the deployment default applied (#1517).
+          t('queries.detail.timeout_body_without_plan', { when: timeAgo(query.updated_at) }),
     });
   }
   if (query.escalated_at && query.status === 'PENDING_REVIEW') {

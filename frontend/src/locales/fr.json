@@ -880,7 +880,7 @@
       "column_masked_tooltip": "Colonne masquée par la politique d'accès",
       "timeout_title": "Auto-rejetée par expiration de l'approbation",
       "timeout_body_with_plan": "Le plan « {{plan}} » exige une approbation sous {{hours}} h. Délai expiré {{when}}.",
-      "timeout_body_without_plan": "Fenêtre d'approbation de {{hours}} h écoulée sans décision. Délai expiré {{when}}.",
+      "timeout_body_without_plan": "La source de données n'a pas de plan de revue et aucun administrateur n'a statué dans le délai d'approbation par défaut. Délai expiré {{when}}.",
       "timeline_timed_out": "Délai expiré",
       "matched_policy_title": "Décidé automatiquement par la politique de routage ({{action}})",
       "matched_policy_body": "Politique « {{name}} » — {{reason}}",

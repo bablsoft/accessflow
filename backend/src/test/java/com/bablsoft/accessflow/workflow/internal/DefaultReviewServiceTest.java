@@ -50,6 +50,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
@@ -225,7 +226,7 @@ class DefaultReviewServiceTest {
     void listPendingFiltersOutQueriesSubmittedOnBehalfOfTheCaller() {
         var view = viewOnBehalfOf(submitterId, reviewerId);
         when(queryRequestLookupService.findPendingForReviewer(eq(organizationId), eq(reviewerId),
-                any(), any(), any()))
+                any(), any(), anyBoolean(), any()))
                 .thenReturn(new PageResponse<>(List.of(view), 0, 20, 1, 1));
 
         var page = service.listPendingForReviewer(reviewerContext(UserRoleType.REVIEWER),
@@ -239,7 +240,7 @@ class DefaultReviewServiceTest {
         var alice = UUID.randomUUID();
         var view = viewOnBehalfOf(submitterId, alice);
         when(queryRequestLookupService.findPendingForReviewer(eq(organizationId), eq(reviewerId),
-                any(), any(), any()))
+                any(), any(), anyBoolean(), any()))
                 .thenReturn(new PageResponse<>(List.of(view), 0, 20, 1, 1));
         when(reviewPlanLookupService.findForDatasource(datasourceId))
                 .thenReturn(Optional.of(planWith(List.of(
@@ -385,14 +386,14 @@ class DefaultReviewServiceTest {
 
         assertThat(page.content()).isEmpty();
         verify(queryRequestLookupService, never()).findPendingForReviewer(any(), any(), any(),
-                any(), any());
+                any(), anyBoolean(), any());
     }
 
     @Test
     void listPendingFiltersOutQueriesWhereCallerIsSubmitter() {
         var view = view(QueryStatus.PENDING_REVIEW, reviewerId);
         when(queryRequestLookupService.findPendingForReviewer(eq(organizationId), eq(reviewerId),
-                any(), any(), any()))
+                any(), any(), anyBoolean(), any()))
                 .thenReturn(new PageResponse<>(List.of(view), 0, 20, 1, 1));
 
         var page = service.listPendingForReviewer(reviewerContext(UserRoleType.REVIEWER),
@@ -405,7 +406,7 @@ class DefaultReviewServiceTest {
     void listPendingIncludesActionableQueries() {
         var view = view(QueryStatus.PENDING_REVIEW, submitterId);
         when(queryRequestLookupService.findPendingForReviewer(eq(organizationId), eq(reviewerId),
-                any(), any(), any()))
+                any(), any(), anyBoolean(), any()))
                 .thenReturn(new PageResponse<>(List.of(view), 0, 20, 1, 1));
         when(reviewPlanLookupService.findForDatasource(datasourceId))
                 .thenReturn(Optional.of(planWith(List.of(
@@ -430,7 +431,7 @@ class DefaultReviewServiceTest {
         var first = view(QueryStatus.PENDING_REVIEW, submitterId);
         var second = viewFor(secondQueryId, QueryStatus.PENDING_REVIEW, submitterId);
         when(queryRequestLookupService.findPendingForReviewer(eq(organizationId), eq(reviewerId),
-                any(), any(), any()))
+                any(), any(), anyBoolean(), any()))
                 .thenReturn(new PageResponse<>(List.of(first, second), 0, 20, 2, 1));
         when(reviewPlanLookupService.findForDatasource(datasourceId))
                 .thenReturn(Optional.of(planWith(List.of(
@@ -457,7 +458,7 @@ class DefaultReviewServiceTest {
         var first = view(QueryStatus.PENDING_REVIEW, submitterId);
         var second = viewFor(secondQueryId, QueryStatus.PENDING_REVIEW, submitterId);
         when(queryRequestLookupService.findPendingForReviewer(eq(organizationId), eq(reviewerId),
-                any(), any(), any()))
+                any(), any(), anyBoolean(), any()))
                 .thenReturn(new PageResponse<>(List.of(first, second), 0, 20, 2, 1));
         when(reviewPlanLookupService.findForDatasource(datasourceId))
                 .thenReturn(Optional.of(planWith(List.of(
@@ -478,7 +479,7 @@ class DefaultReviewServiceTest {
     void listPendingSkipsThePredictionLookupWhenNothingIsActionable() {
         var view = view(QueryStatus.PENDING_REVIEW, reviewerId);
         when(queryRequestLookupService.findPendingForReviewer(eq(organizationId), eq(reviewerId),
-                any(), any(), any()))
+                any(), any(), anyBoolean(), any()))
                 .thenReturn(new PageResponse<>(List.of(view), 0, 20, 1, 1));
 
         var page = service.listPendingForReviewer(reviewerContext(UserRoleType.REVIEWER),
@@ -501,7 +502,7 @@ class DefaultReviewServiceTest {
     void listPendingFiltersOutQueriesWhereCallerIsNotApproverAtCurrentStage() {
         var view = view(QueryStatus.PENDING_REVIEW, submitterId);
         when(queryRequestLookupService.findPendingForReviewer(eq(organizationId), eq(reviewerId),
-                any(), any(), any()))
+                any(), any(), anyBoolean(), any()))
                 .thenReturn(new PageResponse<>(List.of(view), 0, 20, 1, 1));
         // Caller is approver only at stage 2; stage 1 still pending
         when(reviewPlanLookupService.findForDatasource(datasourceId))
@@ -865,7 +866,7 @@ class DefaultReviewServiceTest {
                 .thenReturn(List.of(new com.bablsoft.accessflow.core.api.DelegatedIdentity(
                         UUID.randomUUID(), delegatorId, "REVIEWER", null, null)));
         when(queryRequestLookupService.findPendingForReviewer(eq(organizationId), eq(reviewerId),
-                any(), any(), any()))
+                any(), any(), anyBoolean(), any()))
                 .thenReturn(new PageResponse<>(List.of(view), 0, 20, 1, 1));
         when(reviewPlanLookupService.findForDatasource(datasourceId))
                 .thenReturn(Optional.of(planWith(List.of(new ApproverRule(delegatorId, null, 1)))));
@@ -937,7 +938,7 @@ class DefaultReviewServiceTest {
 
     private void givenQueuePage(PendingReviewView... views) {
         when(queryRequestLookupService.findPendingForReviewer(eq(organizationId), eq(reviewerId),
-                any(), any(), any()))
+                any(), any(), anyBoolean(), any()))
                 .thenReturn(new PageResponse<>(List.of(views), 0, 20, views.length, 1));
     }
 
@@ -1199,5 +1200,141 @@ class DefaultReviewServiceTest {
         assertThat(page.content()).isEmpty();
         verify(queryRequestStateService, never()).listDecisionsByQueryIds(any());
         verifyNoInteractions(reviewPlanLookupService, routingDecisionService);
+    }
+
+    // --- #1517: a datasource with no review plan ---
+
+    @Test
+    void listPendingAsksForPlanlessRowsOnlyForAReviewOverrideHolder() {
+        when(queryRequestLookupService.findPendingForReviewer(any(), any(), any(), any(),
+                anyBoolean(), any())).thenReturn(new PageResponse<>(List.of(), 0, 20, 0, 0));
+
+        service.listPendingForReviewer(reviewerContext(UserRoleType.REVIEWER), PageRequest.of(0, 20));
+        service.listPendingForReviewer(reviewerContext(UserRoleType.ADMIN), PageRequest.of(0, 20));
+
+        verify(queryRequestLookupService).findPendingForReviewer(eq(organizationId), eq(reviewerId),
+                any(), any(), eq(false), any());
+        verify(queryRequestLookupService).findPendingForReviewer(eq(organizationId), eq(reviewerId),
+                any(), any(), eq(true), any());
+    }
+
+    @Test
+    void listPendingShowsAPlanlessRowToAReviewOverrideHolderWithoutProgress() {
+        givenQueuePage(view(QueryStatus.PENDING_REVIEW, submitterId));
+        when(reviewPlanLookupService.findForDatasource(datasourceId)).thenReturn(Optional.empty());
+
+        var page = service.listPendingForReviewer(reviewerContext(UserRoleType.ADMIN),
+                PageRequest.of(0, 20));
+
+        assertThat(page.content()).singleElement().satisfies(row -> {
+            assertThat(row.queryRequestId()).isEqualTo(queryId);
+            assertThat(row.reviewProgress()).isNull();
+        });
+        verifyNoInteractions(reviewerEligibilityService);
+    }
+
+    @Test
+    void approveOnAPlanlessDatasourceByAReviewOverrideHolderApprovesInOneStage() {
+        givenPendingReview();
+        when(reviewPlanLookupService.findForDatasource(datasourceId)).thenReturn(Optional.empty());
+        when(queryRequestStateService.listDecisions(queryId)).thenReturn(List.of());
+        when(queryRequestStateService.recordApprovalAndAdvance(any()))
+                .thenReturn(new RecordDecisionResult(UUID.randomUUID(), QueryStatus.APPROVED, false));
+
+        var outcome = service.approve(queryId, reviewerContext(UserRoleType.ADMIN), "ok");
+
+        assertThat(outcome.resultingStatus()).isEqualTo(QueryStatus.APPROVED);
+        var captor = ArgumentCaptor.forClass(RecordApprovalCommand.class);
+        verify(queryRequestStateService).recordApprovalAndAdvance(captor.capture());
+        assertThat(captor.getValue().stage()).isEqualTo(1);
+        assertThat(captor.getValue().minApprovalsRequired()).isEqualTo(1);
+        assertThat(captor.getValue().isLastStage()).isTrue();
+        assertThat(captor.getValue().onBehalfOfUserId()).isNull();
+        verify(eventPublisher).publishEvent(any(QueryApprovedEvent.class));
+        // Datasource reviewer assignments do not narrow the override, and no delegation is read.
+        verifyNoInteractions(reviewerEligibilityService, reviewDelegationLookupService);
+    }
+
+    @Test
+    void approveOnAPlanlessDatasourceHonoursARoutingOverrideOfTheApprovalCount() {
+        givenPendingReview();
+        when(reviewPlanLookupService.findForDatasource(datasourceId)).thenReturn(Optional.empty());
+        when(queryRequestStateService.listDecisions(queryId)).thenReturn(List.of());
+        when(routingDecisionService.findEffectiveMinApprovals(queryId)).thenReturn(Optional.of(2));
+        when(queryRequestStateService.recordApprovalAndAdvance(any()))
+                .thenReturn(new RecordDecisionResult(UUID.randomUUID(),
+                        QueryStatus.PENDING_REVIEW, false));
+
+        service.approve(queryId, reviewerContext(UserRoleType.ADMIN), "ok");
+
+        var captor = ArgumentCaptor.forClass(RecordApprovalCommand.class);
+        verify(queryRequestStateService).recordApprovalAndAdvance(captor.capture());
+        assertThat(captor.getValue().minApprovalsRequired()).isEqualTo(2);
+        verify(eventPublisher, never()).publishEvent(any(QueryApprovedEvent.class));
+    }
+
+    @Test
+    void rejectOnAPlanlessDatasourceByAReviewOverrideHolderRejects() {
+        givenPendingReview();
+        when(reviewPlanLookupService.findForDatasource(datasourceId)).thenReturn(Optional.empty());
+        when(queryRequestStateService.listDecisions(queryId)).thenReturn(List.of());
+        when(queryRequestStateService.recordRejection(eq(queryId), eq(reviewerId), eq(1), eq("no"),
+                any(), any()))
+                .thenReturn(new RecordDecisionResult(UUID.randomUUID(), QueryStatus.REJECTED, false));
+
+        var outcome = service.reject(queryId, reviewerContext(UserRoleType.ADMIN), "no");
+
+        assertThat(outcome.resultingStatus()).isEqualTo(QueryStatus.REJECTED);
+        verify(eventPublisher).publishEvent(any(QueryRejectedEvent.class));
+    }
+
+    @Test
+    void approveOnAPlanlessDatasourceWithoutReviewOverrideIsNotEligible() {
+        givenPendingReview();
+        when(reviewPlanLookupService.findForDatasource(datasourceId)).thenReturn(Optional.empty());
+        when(queryRequestStateService.listDecisions(queryId)).thenReturn(List.of());
+
+        assertThatThrownBy(() -> service.approve(queryId, reviewerContext(UserRoleType.REVIEWER),
+                "ok")).isInstanceOf(ReviewerNotEligibleException.class);
+        verify(queryRequestStateService, never()).recordApprovalAndAdvance(any());
+    }
+
+    @Test
+    void approveOnAPlanlessDatasourceStillRefusesTheSubmitter() {
+        givenPendingReviewSubmittedBy(reviewerId);
+
+        assertThatThrownBy(() -> service.approve(queryId, reviewerContext(UserRoleType.ADMIN),
+                "ok")).isInstanceOf(AccessDeniedException.class);
+        verifyNoInteractions(reviewPlanLookupService);
+    }
+
+    @Test
+    void aDelegationFromAReviewOverrideHolderDoesNotOpenAPlanlessRowToTheDelegate() {
+        // #1517: a delegation widens which requests a reviewer may act on; it never lends the
+        // override a plan-less request needs.
+        var admin = UUID.randomUUID();
+        givenQueuePage(view(QueryStatus.PENDING_REVIEW, submitterId));
+        when(reviewDelegationLookupService.findActiveForDelegate(eq(organizationId), eq(reviewerId),
+                any(), any()))
+                .thenReturn(List.of(new com.bablsoft.accessflow.core.api.DelegatedIdentity(
+                        UUID.randomUUID(), admin, "ADMIN", null, null)));
+        when(reviewPlanLookupService.findForDatasource(datasourceId)).thenReturn(Optional.empty());
+
+        var page = service.listPendingForReviewer(reviewerContext(UserRoleType.REVIEWER),
+                PageRequest.of(0, 20));
+
+        assertThat(page.content()).isEmpty();
+    }
+
+    @Test
+    void approveOnAPlanlessDatasourceRefusesTheHumanAnAgentSubmittedFor() {
+        // #874 + #1517: the on-behalf-of principal is a submitter identity even with the override.
+        when(queryRequestLookupService.findPendingReview(queryId))
+                .thenReturn(Optional.of(viewOnBehalfOf(submitterId, reviewerId)));
+
+        assertThatThrownBy(() -> service.approve(queryId, reviewerContext(UserRoleType.ADMIN),
+                "ok")).isInstanceOf(AccessDeniedException.class);
+        verifyNoInteractions(reviewPlanLookupService);
+        verify(queryRequestStateService, never()).recordApprovalAndAdvance(any());
     }
 }
