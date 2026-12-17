@@ -19,10 +19,10 @@ import java.time.Duration;
  * best-effort request to the base URL and treats any HTTP response (even 4xx/5xx) as
  * reachable — the goal is to confirm DNS + TCP + TLS, not endpoint correctness. For gRPC it opens a
  * TCP connection to host:port. A redirect is not followed — a 3xx already proves reachability, and
- * following one could bounce the probe to any address. The target is checked against the baseline
- * outbound guard first (#1332). No header auth is injected here; the connector's {@code SSLContext}
- * (mTLS client certificate / {@code tls_verify=false}, #1017) is applied to the HTTP probe — the gRPC
- * TCP probe stays certificate-less.
+ * following one could bounce the probe, and the connector's client certificate, to any host (#1404).
+ * The target is checked against the baseline outbound guard first (#1332). No header auth is injected
+ * here; the connector's {@code SSLContext} (mTLS client certificate / {@code tls_verify=false}, #1017)
+ * is applied to the HTTP probe — the gRPC TCP probe stays certificate-less.
  */
 @Component
 @RequiredArgsConstructor
@@ -52,6 +52,7 @@ public class ApiConnectorProber {
         }
         var builder = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofMillis(timeoutMs))
+                // Load-bearing (#1404): a followed redirect would present the client certificate to another host.
                 .followRedirects(HttpClient.Redirect.NEVER);
         if (sslContext != null) {
             builder.sslContext(sslContext);

@@ -5,9 +5,14 @@ import com.bablsoft.accessflow.apigov.api.ApiProtocol;
 import com.bablsoft.accessflow.core.api.OutboundTargetRejection;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.TrustManager;
 import java.net.InetSocketAddress;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.springframework.context.support.StaticMessageSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -117,6 +122,38 @@ class ApiConnectorProberTest {
         } finally {
             server.stop(0);
         }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"mtls", "tls_verify_false"})
+    void httpsProbeWithAContextDoesNotFollowACrossHostRedirect(String mode) throws Exception {
+        var ca = TestCertificates.ca("redirect-ca");
+        var context = switch (mode) {
+            case "mtls" -> TestCertificates.clientContext(
+                    TestCertificates.leaf("redirect-client", TestCertificates.rsa(), ca, null), ca);
+            default -> trustAllContext();
+        };
+        var connections = new AtomicInteger();
+        var target = TestCertificates.countingServer(ca, connections);
+        var redirecting = TestCertificates.redirectingServer(ca,
+                "https://127.0.0.1:" + target.getAddress().getPort() + "/");
+        try {
+            var result = prober.probe(ApiProtocol.REST,
+                    TestCertificates.localhostUrl(redirecting) + "/", 5000, context);
+
+            assertThat(connections).as("TLS connections opened to the redirect target").hasValue(0);
+            assertThat(result.success()).isTrue();
+            assertThat(result.message()).contains("302");
+        } finally {
+            redirecting.stop(0);
+            target.stop(0);
+        }
+    }
+
+    private static SSLContext trustAllContext() throws Exception {
+        var context = SSLContext.getInstance("TLS");
+        context.init(null, new TrustManager[] {new ApiConnectorSslContextProvider.TrustAllManager()}, null);
+        return context;
     }
 
     @Test
