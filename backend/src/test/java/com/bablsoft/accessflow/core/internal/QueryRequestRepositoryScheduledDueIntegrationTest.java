@@ -105,9 +105,8 @@ class QueryRequestRepositoryScheduledDueIntegrationTest {
     // #1398
     @Test
     void findScheduledDueIdsSkipsRowsAlreadySentToTheTarget() {
-        var stamped = saveQuery(QueryStatus.APPROVED, Instant.now().minusSeconds(60));
-        stamped.setExecutionStartedAt(Instant.now().minusSeconds(30));
-        queryRequestRepository.save(stamped);
+        saveQuery(QueryStatus.APPROVED, Instant.now().minusSeconds(60),
+                Instant.now().minusSeconds(30));
 
         var ids = queryRequestRepository.findScheduledDueIds(Instant.now());
 
@@ -116,13 +115,9 @@ class QueryRequestRepositoryScheduledDueIntegrationTest {
 
     @Test
     void findStrandedExecutionIdsReturnsOnlyStampedApprovedRows() {
-        var stranded = saveQuery(QueryStatus.APPROVED, null);
-        stranded.setExecutionStartedAt(Instant.now().minusSeconds(30));
-        queryRequestRepository.save(stranded);
+        var stranded = saveQuery(QueryStatus.APPROVED, null, Instant.now().minusSeconds(30));
         saveQuery(QueryStatus.APPROVED, Instant.now().minusSeconds(60));
-        var executed = saveQuery(QueryStatus.EXECUTED, null);
-        executed.setExecutionStartedAt(Instant.now().minusSeconds(30));
-        queryRequestRepository.save(executed);
+        saveQuery(QueryStatus.EXECUTED, null, Instant.now().minusSeconds(30));
 
         var ids = queryRequestRepository.findStrandedExecutionIds();
 
@@ -186,7 +181,15 @@ class QueryRequestRepositoryScheduledDueIntegrationTest {
     }
 
     private QueryRequestEntity saveQuery(QueryStatus status, Instant scheduledFor) {
+        return saveQuery(status, scheduledFor, null);
+    }
+
+    // Stamped before the first save: re-saving a loaded @Version entity trips the optimistic lock
+    // on Linux, where the database truncates the version timestamp to microseconds.
+    private QueryRequestEntity saveQuery(QueryStatus status, Instant scheduledFor,
+                                         Instant executionStartedAt) {
         var query = new QueryRequestEntity();
+        query.setExecutionStartedAt(executionStartedAt);
         query.setId(UUID.randomUUID());
         query.setDatasource(datasource);
         query.setSubmittedBy(submitter);
