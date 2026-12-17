@@ -2335,11 +2335,8 @@ Stores OAuth 2.0 / OIDC provider configuration for an organization. One row per 
 | `group_mappings` | JSONB NOT NULL DEFAULT '{}' — maps IdP group/organization claim value to AccessFlow group UUID (`{"idp-group": "<uuid>"}`). The claim name is `groups_attribute` (OIDC) or the provider-native organization claim (built-in providers). Drives the per-login membership sync (only `source = 'IDP'` rows on `user_group_memberships` are touched). |
 | `default_role` | ENUM `user_role_type` — role assigned to users JIT-provisioned by this provider. Defaults to `ANALYST`. |
 | `active` | BOOLEAN NOT NULL DEFAULT FALSE — only active providers appear on the login page. Activating a `GITHUB` or `GITHUB_ENTERPRISE` row with a non-empty `allowed_organizations` is rejected unless `scopes_override` contains `read:org`. Activating an `OIDC` row requires `display_name`, `authorization_uri`, `token_uri`, `user_info_uri`, `jwk_set_uri`, and `issuer_uri` to be set. Activating a `GITHUB_ENTERPRISE` or `GITLAB_ENTERPRISE` row requires `base_url` to be a valid `https://` origin. |
-| `version` | BIGINT — `@Version` optimistic lock; the admin API requires it on every write (`409` when stale) |
+| `version` | BIGINT — `@Version` optimistic lock |
 | `created_at` / `updated_at` | TIMESTAMPTZ |
-
-V220 seeds the `NETWORK_ZONE_MANAGE` permission (`SETTINGS` group) for the `ADMIN` system role,
-like the other one-file permission seeds above.
 
 Unique constraint: `(organization_id, provider)`. Partial index on `(organization_id)` where `active` for the public providers endpoint.
 
@@ -2359,11 +2356,8 @@ Per-organization [Langfuse](https://langfuse.com) integration settings — one r
 | `secret_key_encrypted` | TEXT nullable — AES-256-GCM ciphertext via `CredentialEncryptionService`; `@JsonIgnore`d. The admin API exposes only `secret_key_configured: boolean` (masked `********`). |
 | `tracing_enabled` | BOOLEAN NOT NULL DEFAULT TRUE — emit a trace per AI analysis |
 | `prompt_management_enabled` | BOOLEAN NOT NULL DEFAULT FALSE — fetch analyzer prompts from Langfuse by name on AI configs |
-| `version` | BIGINT — `@Version` optimistic lock; the admin API requires it on every write (`409` when stale) |
+| `version` | BIGINT — `@Version` optimistic lock |
 | `created_at` / `updated_at` | TIMESTAMPTZ |
-
-V220 seeds the `NETWORK_ZONE_MANAGE` permission (`SETTINGS` group) for the `ADMIN` system role,
-like the other one-file permission seeds above.
 
 Tracing and prompt fetch are **best-effort and non-blocking** — a Langfuse outage or misconfiguration never affects the analysis result (failures are logged and swallowed; prompt fetch falls back to the locally stored template).
 
@@ -2396,11 +2390,8 @@ AI configuration disables help chat instead of blocking the admin — help never
 | `indexed_corpus_version` | VARCHAR(64) nullable — content-derived corpus version (`sha256(corpus.jsonl)[0..12]`) currently ingested for this org; `NULL` = never indexed |
 | `indexed_at` | TIMESTAMPTZ nullable — when that ingestion completed |
 | `index_error` | TEXT nullable — last ingestion failure, `NULL` when the last run succeeded |
-| `version` | BIGINT — `@Version` optimistic lock; the admin API requires it on every write (`409` when stale) |
+| `version` | BIGINT — `@Version` optimistic lock |
 | `created_at` / `updated_at` | TIMESTAMPTZ |
-
-V220 seeds the `NETWORK_ZONE_MANAGE` permission (`SETTINGS` group) for the `ADMIN` system role,
-like the other one-file permission seeds above.
 
 `indexed_corpus_version` / `indexed_at` / `index_error` are written by `HelpCorpusIndexer` only (AF-902)
 — the admin API ignores them on write. The version is content-derived
@@ -2510,7 +2501,7 @@ keep `retention_days` at 31 or more if the monthly budget has to be binding.
 
 ## network_zone_settings
 
-Per-organization network-zone settings (#1423, V219) — a singleton row per org, owned by the
+Per-organization network-zone settings (#1423, V220) — a singleton row per org, owned by the
 `netzone` module. A request's client IP is classified into a zone (longest prefix wins), and each
 zone lists the datasource `environment` values reachable from it. `X-Forwarded-For` is read only
 when the direct peer is a trusted proxy, right to left. Off by default; the settings are compiled
@@ -2530,7 +2521,7 @@ window. A stored row that no longer compiles fails closed (enabled, nothing reac
 | `version` | BIGINT — `@Version` optimistic lock; the admin API requires it on every write (`409` when stale) |
 | `created_at` / `updated_at` | TIMESTAMPTZ |
 
-V220 seeds the `NETWORK_ZONE_MANAGE` permission (`SETTINGS` group) for the `ADMIN` system role,
+V221 seeds the `NETWORK_ZONE_MANAGE` permission (`SETTINGS` group) for the `ADMIN` system role,
 like the other one-file permission seeds above.
 
 ## scim_config
@@ -2549,11 +2540,8 @@ re-checks `enabled` — flipping it off cuts the IdP over immediately.
 | `attr_email` | VARCHAR(255) NOT NULL DEFAULT `'userName'` — ∈ {`userName`, `emails.primary`} (app-enforced; HTTP 400 `SCIM_INVALID_MAPPING` otherwise) |
 | `attr_display_name` | VARCHAR(255) NOT NULL DEFAULT `'displayName'` — ∈ {`displayName`, `name.formatted`, `userName`} |
 | `default_role` | ENUM `user_role_type` NOT NULL DEFAULT `'ANALYST'` — role given to SCIM-provisioned users; SCIM can never change a role afterwards |
-| `version` | BIGINT — `@Version` optimistic lock; the admin API requires it on every write (`409` when stale) |
+| `version` | BIGINT — `@Version` optimistic lock |
 | `created_at` / `updated_at` | TIMESTAMPTZ |
-
-V220 seeds the `NETWORK_ZONE_MANAGE` permission (`SETTINGS` group) for the `ADMIN` system role,
-like the other one-file permission seeds above.
 
 ## scim_tokens
 
