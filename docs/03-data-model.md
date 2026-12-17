@@ -1196,7 +1196,7 @@ The central entity. Represents a single SQL submission through the platform.
 | `justification` | TEXT nullable — requester's stated reason for the query |
 | `ai_analysis_id` | FK → `ai_analyses` nullable |
 | `query_estimate_id` | FK → `query_estimates` nullable (AF-624, Flyway `V128`) — the query's persisted pre-flight cost estimate; bare-UUID back-pointer mirroring `ai_analysis_id` (the real NOT NULL FK lives on `query_estimates.query_request_id`) |
-| `execution_started_at` | TIMESTAMPTZ nullable |
+| `execution_started_at` | TIMESTAMPTZ nullable — written in its own transaction just before the statement is sent to the target (#1398), and written again, with the same value, when the outcome is recorded. On an `APPROVED` row it means "sent to the target, outcome not recorded": the query may have run, so `findScheduledDueIds` skips it, every execute path refuses it (`409 QUERY_EXECUTION_IN_PROGRESS` for a caller), the submitter cannot cancel it, and `StrandedQueryExecutionJob` moves it to `FAILED` once no run holds its execution claim (a run that outlives `ACCESSFLOW_WORKFLOW_EXECUTION_LOCK_TTL` forfeits it). Partial index `idx_query_requests_stranded_execution ON query_requests(execution_started_at) WHERE status = 'APPROVED' AND execution_started_at IS NOT NULL` (`V219`) backs that job's scan. |
 | `execution_completed_at` | TIMESTAMPTZ nullable |
 | `rows_affected` | BIGINT nullable |
 | `error_message` | TEXT nullable |
@@ -1255,6 +1255,9 @@ APPROVED       → EXECUTED / FAILED (recurring occurrence rows — created dire
                             executed in the same tick; the series parent stays APPROVED)
 APPROVED       → FAILED    (on execution error; also a bytes-scanned cap or an exhausted data
                             budget re-checked just before execution — #941, #942)
+APPROVED       → FAILED    (outcome unknown — #1398: sent to the target, execution_started_at
+                            set, but no outcome could be recorded; StrandedQueryExecutionJob,
+                            system-attributed, never re-runs it)
 ```
 
 **Recurring occurrence rows (#627)** are *inserted* in `APPROVED` (an insert, not a transition — no

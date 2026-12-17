@@ -314,6 +314,134 @@ class DefaultQueryRequestStateServiceTest {
         verify(queryRequestRepository).save(query);
     }
 
+    // ── #1398 execution-started stamp ─────────────────────────────────────────
+
+    @Test
+    void transitionToRefusesAnApprovedQueryAlreadySentToTheTarget() {
+        query.setStatus(QueryStatus.APPROVED);
+        query.setExecutionStartedAt(ESCALATED_AT);
+        when(queryRequestRepository.findByIdForUpdate(queryId)).thenReturn(Optional.of(query));
+
+        assertThatThrownBy(() -> service.transitionTo(queryId, QueryStatus.APPROVED,
+                QueryStatus.CANCELLED))
+                .isInstanceOf(IllegalQueryStatusTransitionException.class);
+
+        assertThat(query.getStatus()).isEqualTo(QueryStatus.APPROVED);
+        verify(queryRequestRepository, never()).save(any());
+    }
+
+    @Test
+    void markExecutionStartedStampsAnApprovedQuery() {
+        query.setStatus(QueryStatus.APPROVED);
+        when(queryRequestRepository.findByIdForUpdate(queryId)).thenReturn(Optional.of(query));
+
+        assertThat(service.markExecutionStarted(queryId, ESCALATED_AT)).isTrue();
+
+        assertThat(query.getExecutionStartedAt()).isEqualTo(ESCALATED_AT);
+        verify(queryRequestRepository).save(query);
+    }
+
+    @Test
+    void markExecutionStartedRefusesAQueryAlreadyStamped() {
+        query.setStatus(QueryStatus.APPROVED);
+        query.setExecutionStartedAt(ESCALATED_AT.minusSeconds(5));
+        when(queryRequestRepository.findByIdForUpdate(queryId)).thenReturn(Optional.of(query));
+
+        assertThat(service.markExecutionStarted(queryId, ESCALATED_AT)).isFalse();
+
+        assertThat(query.getExecutionStartedAt()).isEqualTo(ESCALATED_AT.minusSeconds(5));
+        verify(queryRequestRepository, never()).save(any());
+    }
+
+    @Test
+    void markExecutionStartedRefusesAQueryNoLongerApproved() {
+        query.setStatus(QueryStatus.EXECUTED);
+        when(queryRequestRepository.findByIdForUpdate(queryId)).thenReturn(Optional.of(query));
+
+        assertThat(service.markExecutionStarted(queryId, ESCALATED_AT)).isFalse();
+
+        verify(queryRequestRepository, never()).save(any());
+    }
+
+    @Test
+    void clearExecutionStartedRemovesTheStampFromAnApprovedQuery() {
+        query.setStatus(QueryStatus.APPROVED);
+        query.setExecutionStartedAt(ESCALATED_AT);
+        when(queryRequestRepository.findByIdForUpdate(queryId)).thenReturn(Optional.of(query));
+
+        service.clearExecutionStarted(queryId);
+
+        assertThat(query.getExecutionStartedAt()).isNull();
+        verify(queryRequestRepository).save(query);
+    }
+
+    @Test
+    void clearExecutionStartedLeavesAnUnstampedQueryAlone() {
+        query.setStatus(QueryStatus.APPROVED);
+        when(queryRequestRepository.findByIdForUpdate(queryId)).thenReturn(Optional.of(query));
+
+        service.clearExecutionStarted(queryId);
+
+        verify(queryRequestRepository, never()).save(any());
+    }
+
+    @Test
+    void clearExecutionStartedNeverTouchesATerminalQuery() {
+        query.setStatus(QueryStatus.EXECUTED);
+        query.setExecutionStartedAt(ESCALATED_AT);
+        when(queryRequestRepository.findByIdForUpdate(queryId)).thenReturn(Optional.of(query));
+
+        service.clearExecutionStarted(queryId);
+
+        assertThat(query.getExecutionStartedAt()).isEqualTo(ESCALATED_AT);
+        verify(queryRequestRepository, never()).save(any());
+    }
+
+    @Test
+    void markExecutionOutcomeUnknownFailsAStrandedQuery() {
+        query.setStatus(QueryStatus.APPROVED);
+        query.setExecutionStartedAt(ESCALATED_AT);
+        when(queryRequestRepository.findByIdForUpdate(queryId)).thenReturn(Optional.of(query));
+        var at = ESCALATED_AT.plusSeconds(120);
+
+        assertThat(service.markExecutionOutcomeUnknown(queryId, "unknown", at)).isTrue();
+
+        assertThat(query.getStatus()).isEqualTo(QueryStatus.FAILED);
+        assertThat(query.getErrorMessage()).isEqualTo("unknown");
+        assertThat(query.getExecutionStartedAt()).isEqualTo(ESCALATED_AT);
+        assertThat(query.getExecutionCompletedAt()).isEqualTo(at);
+        verify(queryRequestRepository).save(query);
+        var captor = ArgumentCaptor.forClass(Object.class);
+        verify(eventPublisher).publishEvent(captor.capture());
+        var event = (QueryStatusChangedEvent) captor.getValue();
+        assertThat(event.oldStatus()).isEqualTo(QueryStatus.APPROVED);
+        assertThat(event.newStatus()).isEqualTo(QueryStatus.FAILED);
+    }
+
+    @Test
+    void markExecutionOutcomeUnknownIgnoresAnUnstampedQuery() {
+        query.setStatus(QueryStatus.APPROVED);
+        when(queryRequestRepository.findByIdForUpdate(queryId)).thenReturn(Optional.of(query));
+
+        assertThat(service.markExecutionOutcomeUnknown(queryId, "unknown", ESCALATED_AT))
+                .isFalse();
+
+        assertThat(query.getStatus()).isEqualTo(QueryStatus.APPROVED);
+        verify(eventPublisher, never()).publishEvent(any());
+    }
+
+    @Test
+    void markExecutionOutcomeUnknownIgnoresAQueryWithARecordedOutcome() {
+        query.setStatus(QueryStatus.EXECUTED);
+        query.setExecutionStartedAt(ESCALATED_AT);
+        when(queryRequestRepository.findByIdForUpdate(queryId)).thenReturn(Optional.of(query));
+
+        assertThat(service.markExecutionOutcomeUnknown(queryId, "unknown", ESCALATED_AT))
+                .isFalse();
+
+        assertThat(query.getStatus()).isEqualTo(QueryStatus.EXECUTED);
+    }
+
     @Test
     void recordExecutionOutcomeStoresErrorMessageOnFailure() {
         query.setStatus(QueryStatus.APPROVED);

@@ -67,7 +67,7 @@
       "inLanguage": "en",
       "articleSection": "Workflows",
       "datePublished": "2026-08-03",
-      "dateModified": "2026-12-14",
+      "dateModified": "2026-12-17",
       "url": "https://accessflow.io/docs/workflows/",
       "mainEntityOfPage": "https://accessflow.io/docs/workflows/",
       "image": "https://accessflow.io/og-image.png",
@@ -271,7 +271,7 @@
           </nav>
           <span class="eyebrow">Documentation</span>
           <h1>End-user workflows.</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-12-14">14 December 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-12-17">17 December 2026</time></p>
         </header>
 
 <section id="end-user" class="docs-section">
@@ -461,6 +461,16 @@
             <code>ACCESSFLOW_WORKFLOW_SCHEDULED_RUN_POLL_INTERVAL</code>, default
             <code>PT1M</code>) triggers execution. The submitter can cancel an
             <code>APPROVED</code> scheduled run any time before it fires.
+          </p>
+          <p>
+            An approved query never executes twice — scheduled, recurring or run by hand. If
+            AccessFlow cannot save a run's outcome after sending it to the target database (for example during a short
+            outage of its own database), the query is not retried. Instead,
+            <code>StrandedQueryExecutionJob</code> (cadence
+            <code>ACCESSFLOW_WORKFLOW_STRANDED_EXECUTION_POLL_INTERVAL</code>, default
+            <code>PT1M</code>) marks it <code>FAILED</code> with a note that its outcome is
+            unknown and adds an entry to the audit log. Check the target database before you
+            submit it again.
           </p>
           <p>
             For repeating needs — weekly reports, daily data checks — a query can instead be
