@@ -213,7 +213,9 @@ describe('ConnectorCredentialFields — mTLS', () => {
   it('requires both in rotate mode', async () => {
     const onFinish = setup({ authMethod: 'MTLS', mode: 'rotate' });
     submit();
-    expect(await screen.findAllByText('Enter a value.')).toHaveLength(2);
+    // Wait for both: findAllByText resolves on the first message, and AntD can render the
+    // second field's error a tick later on a slow runner.
+    await waitFor(() => expect(screen.getAllByText('Enter a value.')).toHaveLength(2));
     expect(onFinish).not.toHaveBeenCalled();
   });
 
