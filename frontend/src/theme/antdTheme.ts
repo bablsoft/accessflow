@@ -24,6 +24,15 @@ const sharedToken = {
   motionEaseInOut: 'cubic-bezier(0.65, 0, 0.35, 1)',
 };
 
+// The dark algorithm dims seed colours; component-level overrides skip the algorithm, so status
+// surfaces get the palette's exact icon colours.
+const statusColors = (p: Palette) => ({
+  colorInfo: p.info,
+  colorSuccess: p.success,
+  colorWarning: p.warning,
+  colorError: p.danger,
+});
+
 function buildTheme(p: Palette, dark: boolean): ThemeConfig {
   return {
     algorithm: dark ? theme.darkAlgorithm : theme.defaultAlgorithm,
@@ -36,6 +45,27 @@ function buildTheme(p: Palette, dark: boolean): ThemeConfig {
       colorSuccess: p.success,
       colorWarning: p.warning,
       colorError: p.danger,
+      // Ant Design derives these tints from the seeds above; ours are tuned, so set them outright.
+      colorInfoBg: p.infoBg,
+      colorInfoBgHover: p.infoBg,
+      colorInfoBorder: p.infoBorder,
+      colorInfoBorderHover: p.infoBorder,
+      colorInfoText: p.infoText,
+      colorSuccessBg: p.successBg,
+      colorSuccessBgHover: p.successBg,
+      colorSuccessBorder: p.successBorder,
+      colorSuccessBorderHover: p.successBorder,
+      colorSuccessText: p.successText,
+      colorWarningBg: p.warningBg,
+      colorWarningBgHover: p.warningBg,
+      colorWarningBorder: p.warningBorder,
+      colorWarningBorderHover: p.warningBorder,
+      colorWarningText: p.warningText,
+      colorErrorBg: p.dangerBg,
+      colorErrorBgHover: p.dangerBg,
+      colorErrorBorder: p.dangerBorder,
+      colorErrorBorderHover: p.dangerBorder,
+      colorErrorText: p.dangerText,
       colorLink: p.accent,
       colorBgBase: p.bg,
       colorBgContainer: p.bgElev,
@@ -99,8 +129,12 @@ function buildTheme(p: Palette, dark: boolean): ThemeConfig {
         trackBg: p.bgHover,
       },
       Tag: {
+        ...statusColors(p),
         defaultBg: p.bgHover,
       },
+      Alert: statusColors(p),
+      Message: statusColors(p),
+      Notification: statusColors(p),
     },
   };
 }

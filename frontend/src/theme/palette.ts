@@ -21,6 +21,18 @@ export interface Palette {
   success: string;
   warning: string;
   danger: string;
+  infoBg: string;
+  infoBorder: string;
+  infoText: string;
+  successBg: string;
+  successBorder: string;
+  successText: string;
+  warningBg: string;
+  warningBorder: string;
+  warningText: string;
+  dangerBg: string;
+  dangerBorder: string;
+  dangerText: string;
 }
 
 /** The CSS custom property in `tokens.css` that mirrors each palette entry. */
@@ -43,6 +55,18 @@ export const PALETTE_CSS_VARS: Record<keyof Palette, string> = {
   success: '--risk-low',
   warning: '--status-warn',
   danger: '--risk-crit',
+  infoBg: '--status-info-bg',
+  infoBorder: '--status-info-border',
+  infoText: '--status-info-text',
+  successBg: '--risk-low-bg',
+  successBorder: '--risk-low-border',
+  successText: '--risk-low-text',
+  warningBg: '--status-warn-bg',
+  warningBorder: '--status-warn-border',
+  warningText: '--status-warn-text',
+  dangerBg: '--risk-crit-bg',
+  dangerBorder: '--risk-crit-border',
+  dangerText: '--risk-crit-text',
 };
 
 export const lightPalette: Palette = {
@@ -60,10 +84,22 @@ export const lightPalette: Palette = {
   fgFaint: '#71717a',
   accent: '#255ce8',
   accentFg: '#ffffff',
-  info: '#1d4ed8',
+  info: '#255ce8',
   success: '#15803d',
-  warning: '#a16207',
+  warning: '#b45309',
   danger: '#b91c1c',
+  infoBg: '#f0f5ff',
+  infoBorder: '#c7dbff',
+  infoText: '#1e3a8a',
+  successBg: '#f0fdf4',
+  successBorder: '#bbf7d0',
+  successText: '#14532d',
+  warningBg: '#fffbeb',
+  warningBorder: '#fde68a',
+  warningText: '#78350f',
+  dangerBg: '#fef2f2',
+  dangerBorder: '#fecaca',
+  dangerText: '#7f1d1d',
 };
 
 export const darkPalette: Palette = {
@@ -81,10 +117,22 @@ export const darkPalette: Palette = {
   fgFaint: '#8b8b94',
   accent: '#74acff',
   accentFg: '#0a0a0c',
-  info: '#60a5fa',
+  info: '#74acff',
   success: '#4ade80',
   warning: '#fbbf24',
   danger: '#f87171',
+  infoBg: '#0f1a30',
+  infoBorder: '#22407a',
+  infoText: '#cfe0ff',
+  successBg: '#0d1f15',
+  successBorder: '#1d4a2e',
+  successText: '#bbf7d0',
+  warningBg: '#1f180a',
+  warningBorder: '#5a4214',
+  warningText: '#fde68a',
+  dangerBg: '#230f10',
+  dangerBorder: '#5c2426',
+  dangerText: '#fecaca',
 };
 
 /** Durations shared by CSS (`--dur-*`), Ant Design's motion tokens and the Motion presets. */
