@@ -1,5 +1,6 @@
 package com.bablsoft.accessflow.netzone.internal.web;
 
+import com.bablsoft.accessflow.netzone.api.NetworkZoneSettingsConcurrentUpdateException;
 import com.bablsoft.accessflow.netzone.api.NetworkZoneSettingsInvalidException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.MessageSource;
@@ -33,6 +34,16 @@ class NetworkZoneExceptionHandler {
         pd.setProperty("error", "NETWORK_ZONE_SETTINGS_INVALID");
         pd.setProperty("reason", ex.code());
         pd.setProperty("value", ex.value());
+        pd.setProperty("timestamp", Instant.now());
+        return pd;
+    }
+
+    @ExceptionHandler(NetworkZoneSettingsConcurrentUpdateException.class)
+    ProblemDetail handleConcurrentUpdate(NetworkZoneSettingsConcurrentUpdateException ex) {
+        var detail = messageSource.getMessage("error.network_zone_concurrent_update", null,
+                LocaleContextHolder.getLocale());
+        var pd = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, detail);
+        pd.setProperty("error", "NETWORK_ZONE_SETTINGS_CONCURRENT_UPDATE");
         pd.setProperty("timestamp", Instant.now());
         return pd;
     }

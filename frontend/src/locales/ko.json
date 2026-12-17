@@ -3861,6 +3861,7 @@
       "AI_MANAGE": "AI 구성 관리",
       "NOTIFICATION_CHANNEL_MANAGE": "알림 채널 관리",
       "SSO_CONFIGURE": "SSO 구성",
+      "NETWORK_ZONE_MANAGE": "네트워크 존 관리",
       "SMTP_CONFIGURE": "SMTP 구성",
       "LOCALIZATION_CONFIGURE": "현지화 구성",
       "SETUP_PROGRESS_VIEW": "설정 진행 상황 및 거버넌스 도메인 보기·변경",

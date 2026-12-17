@@ -3823,6 +3823,7 @@
       "AI_MANAGE": "Կառավարել ԱԲ կազմաձևումը",
       "NOTIFICATION_CHANNEL_MANAGE": "Կառավարել ծանուցումների ալիքները",
       "SSO_CONFIGURE": "Կազմաձևել SSO-ն",
+      "NETWORK_ZONE_MANAGE": "Կառավարել ցանցային գոտիները",
       "SMTP_CONFIGURE": "Կազմաձևել SMTP-ն",
       "LOCALIZATION_CONFIGURE": "Կազմաձևել տեղայնացումը",
       "SETUP_PROGRESS_VIEW": "Դիտել և փոփոխել կարգավորման ընթացքը և կառավարման ոլորտները",

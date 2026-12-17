@@ -8,6 +8,8 @@ import com.bablsoft.accessflow.audit.api.RequestAuditContext;
 import com.bablsoft.accessflow.core.api.UserRoleType;
 import com.bablsoft.accessflow.netzone.api.NetworkZoneRule;
 import com.bablsoft.accessflow.netzone.api.NetworkZoneSettings;
+import com.bablsoft.accessflow.netzone.api.NetworkZoneSettingsChange;
+import com.bablsoft.accessflow.netzone.api.NetworkZoneSettingsConcurrentUpdateException;
 import com.bablsoft.accessflow.netzone.api.NetworkZoneSettingsInvalidException;
 import com.bablsoft.accessflow.netzone.api.NetworkZoneSettingsService;
 import com.bablsoft.accessflow.netzone.api.NetworkZoneStatus;
@@ -22,6 +24,7 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -40,7 +43,9 @@ class NetworkZoneWebLayerTest {
     private static final JwtClaims ADMIN = JwtClaims.forSystemRole(USER, "admin@example.com", UserRoleType.ADMIN, ORG);
     private static final NetworkZoneSettings SAVED = new NetworkZoneSettings(true, false, List.of("10.0.0.5"),
             List.of(new NetworkZoneRule("dev", List.of("172.20.0.0/16"), List.of("DEVELOPMENT"))),
-            List.of("UNSET"), Instant.parse("2026-12-15T00:00:00Z"));
+            List.of("UNSET"), Instant.parse("2026-12-15T00:00:00Z"), 2L);
+    private static final NetworkZoneSettingsChange CHANGE =
+            new NetworkZoneSettingsChange(NetworkZoneSettings.defaults(), SAVED);
 
     private final NetworkZoneSettingsService settingsService = mock(NetworkZoneSettingsService.class);
     private final AuditLogService auditLogService = mock(AuditLogService.class);
@@ -61,14 +66,15 @@ class NetworkZoneWebLayerTest {
                 List.of("172.20.0.0/16"), List.of("DEVELOPMENT")));
         assertThat(response.unmatchedEnvironments()).containsExactly("UNSET");
         assertThat(response.updatedAt()).isEqualTo(SAVED.updatedAt());
+        assertThat(response.version()).isEqualTo(2L);
     }
 
     @Test
     void updateSavesAndAuditsTheChange() {
-        when(settingsService.update(eq(ORG), any(), eq(USER))).thenReturn(SAVED);
+        when(settingsService.update(eq(ORG), any(), eq(USER))).thenReturn(CHANGE);
         var request = new UpdateNetworkZoneSettingsRequest(true, false, List.of("10.0.0.5"),
                 List.of(new UpdateNetworkZoneSettingsRequest.Zone("dev", List.of("172.20.0.0/16"),
-                        List.of("DEVELOPMENT"))), List.of("UNSET"));
+                        List.of("DEVELOPMENT"))), List.of("UNSET"), 1L);
 
         var response = adminController.update(request, authentication(ADMIN), auditContext);
 
@@ -76,22 +82,32 @@ class NetworkZoneWebLayerTest {
         var settingsCaptor = ArgumentCaptor.forClass(NetworkZoneSettings.class);
         verify(settingsService).update(eq(ORG), settingsCaptor.capture(), eq(USER));
         assertThat(settingsCaptor.getValue().zones().getFirst().name()).isEqualTo("dev");
+        assertThat(settingsCaptor.getValue().version()).isEqualTo(1L);
         var entryCaptor = ArgumentCaptor.forClass(AuditEntry.class);
         verify(auditLogService).record(entryCaptor.capture());
         var entry = entryCaptor.getValue();
         assertThat(entry.action()).isEqualTo(AuditAction.NETWORK_ZONE_SETTINGS_UPDATED);
         assertThat(entry.resourceType()).isEqualTo(AuditResourceType.NETWORK_ZONE_SETTINGS);
         assertThat(entry.actorId()).isEqualTo(USER);
-        assertThat(entry.metadata()).containsEntry("enabled", true).containsEntry("zone_count", 1)
-                .containsEntry("restrict_admins", false).containsEntry("trusted_proxy_count", 1);
+        @SuppressWarnings("unchecked")
+        var before = (Map<String, Object>) entry.metadata().get("before");
+        @SuppressWarnings("unchecked")
+        var after = (Map<String, Object>) entry.metadata().get("after");
+        assertThat(before).containsEntry("enabled", false).containsEntry("trusted_proxies", List.of())
+                .containsEntry("zones", List.of());
+        assertThat(after).containsEntry("enabled", true).containsEntry("restrict_admins", false)
+                .containsEntry("trusted_proxies", List.of("10.0.0.5"))
+                .containsEntry("unmatched_environments", List.of("UNSET"))
+                .containsEntry("zones", List.of(Map.of("name", "dev", "cidrs", List.of("172.20.0.0/16"),
+                        "environments", List.of("DEVELOPMENT"))));
         assertThat(entry.ipAddress()).isEqualTo("172.20.0.7");
     }
 
     @Test
     void anAuditFailureDoesNotFailTheUpdate() {
-        when(settingsService.update(eq(ORG), any(), eq(USER))).thenReturn(SAVED);
+        when(settingsService.update(eq(ORG), any(), eq(USER))).thenReturn(CHANGE);
         doThrow(new IllegalStateException("audit down")).when(auditLogService).record(any());
-        var request = new UpdateNetworkZoneSettingsRequest(false, true, null, null, null);
+        var request = new UpdateNetworkZoneSettingsRequest(false, true, null, null, null, null);
 
         var response = adminController.update(request, authentication(ADMIN), auditContext);
 
@@ -135,6 +151,21 @@ class NetworkZoneWebLayerTest {
         assertThat(problem.getDetail()).isEqualTo("Bad CIDR: 1.2.3.4/40");
         assertThat(problem.getProperties()).containsEntry("error", "NETWORK_ZONE_SETTINGS_INVALID")
                 .containsEntry("reason", "INVALID_CIDR").containsEntry("value", "1.2.3.4/40")
+                .containsKey("timestamp");
+    }
+
+    @Test
+    void aStaleWriteBecomesALocalized409() {
+        var messages = new StaticMessageSource();
+        messages.addMessage("error.network_zone_concurrent_update", Locale.getDefault(), "Reload");
+        messages.addMessage("error.network_zone_concurrent_update", Locale.ENGLISH, "Reload");
+        var handler = new NetworkZoneExceptionHandler(messages);
+
+        var problem = handler.handleConcurrentUpdate(new NetworkZoneSettingsConcurrentUpdateException());
+
+        assertThat(problem.getStatus()).isEqualTo(409);
+        assertThat(problem.getDetail()).isEqualTo("Reload");
+        assertThat(problem.getProperties()).containsEntry("error", "NETWORK_ZONE_SETTINGS_CONCURRENT_UPDATE")
                 .containsKey("timestamp");
     }
 

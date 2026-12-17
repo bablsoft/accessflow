@@ -1988,7 +1988,7 @@ The hash chain (added in V26) is per organization. Inserts are serialized by a P
 | `SCHEMA_DRIFT_FINDING_ACKNOWLEDGED` | An admin accepted a drift finding (#881). Resource: `schema_drift_finding`. Actor = the caller. Metadata: `environment_id`, `object_path`, `finding_kind`, `previous_status` (`ACKNOWLEDGED` when the call was an idempotent repeat). A later scan that sees different values reopens the finding without writing a row of its own. |
 | `SCHEMA_CHANGE_SET_CREATED` / `_UPDATED` / `_STATEMENTS_REPLACED` / `_DELETED` | Change-set authoring (#882). Resource: `schema_change_set`. Actor = the caller. Metadata: `pipeline_id`, `name`; `_CREATED` and `_STATEMENTS_REPLACED` add `statement_count` (and `statements_checksum` when the set has statements); `_UPDATED` adds `changed_fields` and the resulting `status`, and is written only when a field actually changed. `_DELETED` is written after the delete is flushed, so a refused delete leaves no row. |
 | `SCHEMA_DRIFT_CONFIG_UPDATED` | A pipeline's drift configuration was created or replaced (#881). Resource: `schema_drift_config`. Actor = the caller. Metadata: `pipeline_id`, `enabled`, `baseline`, `scan_interval_hours`, plus `baseline_environment_id` when one is designated. |
-| `NETWORK_ZONE_SETTINGS_UPDATED` | An organization's network-zone settings were replaced (#1423). Resource: `network_zone_settings` (resource id = the organization id). Actor = the caller. Metadata: `enabled`, `restrict_admins`, `zone_count`, `trusted_proxy_count`. |
+| `NETWORK_ZONE_SETTINGS_UPDATED` | An organization's network-zone settings were replaced (#1423). Resource: `network_zone_settings` (resource id = the organization id). Actor = the caller. Metadata: `before` and `after`, each the whole configuration — `enabled`, `restrict_admins`, `trusted_proxies`, `zones` (`name`, `cidrs`, `environments`) and `unmatched_environments`. |
 | `DEPLOYMENT_BREAK_GLASS_REVIEWED` | An admin acknowledged a **deployment** break-glass retro-review on the shared AF-385 worklist (#695 — previously these landed as the generic `BREAK_GLASS_REVIEWED`). Resource: `break_glass_event`. Metadata: `deployment_request_id`, `pipeline_id`, `submitted_by`. The same change routes API-target acknowledgments to `API_BREAK_GLASS_REVIEWED` (their audit row was previously lost to a swallowed NPE). |
 
 Automated routing decisions reuse the existing `QUERY_APPROVED` / `QUERY_REJECTED` actions rather than introducing new ones: a policy `AUTO_APPROVE` / `AUTO_REJECT` writes the matching action with metadata `{ auto_approved: true | auto_rejected: true, source: "ROUTING_POLICY", routing_policy_id, reason }`, so external audit consumers distinguish a routing-driven decision from a human one by the `source` field.
@@ -2335,8 +2335,11 @@ Stores OAuth 2.0 / OIDC provider configuration for an organization. One row per 
 | `group_mappings` | JSONB NOT NULL DEFAULT '{}' — maps IdP group/organization claim value to AccessFlow group UUID (`{"idp-group": "<uuid>"}`). The claim name is `groups_attribute` (OIDC) or the provider-native organization claim (built-in providers). Drives the per-login membership sync (only `source = 'IDP'` rows on `user_group_memberships` are touched). |
 | `default_role` | ENUM `user_role_type` — role assigned to users JIT-provisioned by this provider. Defaults to `ANALYST`. |
 | `active` | BOOLEAN NOT NULL DEFAULT FALSE — only active providers appear on the login page. Activating a `GITHUB` or `GITHUB_ENTERPRISE` row with a non-empty `allowed_organizations` is rejected unless `scopes_override` contains `read:org`. Activating an `OIDC` row requires `display_name`, `authorization_uri`, `token_uri`, `user_info_uri`, `jwk_set_uri`, and `issuer_uri` to be set. Activating a `GITHUB_ENTERPRISE` or `GITLAB_ENTERPRISE` row requires `base_url` to be a valid `https://` origin. |
-| `version` | BIGINT — `@Version` optimistic lock |
+| `version` | BIGINT — `@Version` optimistic lock; the admin API requires it on every write (`409` when stale) |
 | `created_at` / `updated_at` | TIMESTAMPTZ |
+
+V220 seeds the `NETWORK_ZONE_MANAGE` permission (`SETTINGS` group) for the `ADMIN` system role,
+like the other one-file permission seeds above.
 
 Unique constraint: `(organization_id, provider)`. Partial index on `(organization_id)` where `active` for the public providers endpoint.
 
@@ -2356,8 +2359,11 @@ Per-organization [Langfuse](https://langfuse.com) integration settings — one r
 | `secret_key_encrypted` | TEXT nullable — AES-256-GCM ciphertext via `CredentialEncryptionService`; `@JsonIgnore`d. The admin API exposes only `secret_key_configured: boolean` (masked `********`). |
 | `tracing_enabled` | BOOLEAN NOT NULL DEFAULT TRUE — emit a trace per AI analysis |
 | `prompt_management_enabled` | BOOLEAN NOT NULL DEFAULT FALSE — fetch analyzer prompts from Langfuse by name on AI configs |
-| `version` | BIGINT — `@Version` optimistic lock |
+| `version` | BIGINT — `@Version` optimistic lock; the admin API requires it on every write (`409` when stale) |
 | `created_at` / `updated_at` | TIMESTAMPTZ |
+
+V220 seeds the `NETWORK_ZONE_MANAGE` permission (`SETTINGS` group) for the `ADMIN` system role,
+like the other one-file permission seeds above.
 
 Tracing and prompt fetch are **best-effort and non-blocking** — a Langfuse outage or misconfiguration never affects the analysis result (failures are logged and swallowed; prompt fetch falls back to the locally stored template).
 
@@ -2390,8 +2396,11 @@ AI configuration disables help chat instead of blocking the admin — help never
 | `indexed_corpus_version` | VARCHAR(64) nullable — content-derived corpus version (`sha256(corpus.jsonl)[0..12]`) currently ingested for this org; `NULL` = never indexed |
 | `indexed_at` | TIMESTAMPTZ nullable — when that ingestion completed |
 | `index_error` | TEXT nullable — last ingestion failure, `NULL` when the last run succeeded |
-| `version` | BIGINT — `@Version` optimistic lock |
+| `version` | BIGINT — `@Version` optimistic lock; the admin API requires it on every write (`409` when stale) |
 | `created_at` / `updated_at` | TIMESTAMPTZ |
+
+V220 seeds the `NETWORK_ZONE_MANAGE` permission (`SETTINGS` group) for the `ADMIN` system role,
+like the other one-file permission seeds above.
 
 `indexed_corpus_version` / `indexed_at` / `index_error` are written by `HelpCorpusIndexer` only (AF-902)
 — the admin API ignores them on write. The version is content-derived
@@ -2518,8 +2527,11 @@ window. A stored row that no longer compiles fails closed (enabled, nothing reac
 | `zones` | JSONB NOT NULL DEFAULT `'[]'` — ordered list of `{name, cidrs, environments}`; names unique, 1–64 chars; ≤ 50 zones, ≤ 100 CIDRs each; environments ∈ `datasource_environment` values plus `UNSET` (a datasource with no environment) |
 | `unmatched_environments` | TEXT[] NOT NULL DEFAULT `'{}'` — environments reachable from an address no zone covers (empty = nothing) |
 | `updated_by` | UUID — the user who last saved (bare UUID, no FK) |
-| `version` | BIGINT — `@Version` optimistic lock |
+| `version` | BIGINT — `@Version` optimistic lock; the admin API requires it on every write (`409` when stale) |
 | `created_at` / `updated_at` | TIMESTAMPTZ |
+
+V220 seeds the `NETWORK_ZONE_MANAGE` permission (`SETTINGS` group) for the `ADMIN` system role,
+like the other one-file permission seeds above.
 
 ## scim_config
 
@@ -2537,8 +2549,11 @@ re-checks `enabled` — flipping it off cuts the IdP over immediately.
 | `attr_email` | VARCHAR(255) NOT NULL DEFAULT `'userName'` — ∈ {`userName`, `emails.primary`} (app-enforced; HTTP 400 `SCIM_INVALID_MAPPING` otherwise) |
 | `attr_display_name` | VARCHAR(255) NOT NULL DEFAULT `'displayName'` — ∈ {`displayName`, `name.formatted`, `userName`} |
 | `default_role` | ENUM `user_role_type` NOT NULL DEFAULT `'ANALYST'` — role given to SCIM-provisioned users; SCIM can never change a role afterwards |
-| `version` | BIGINT — `@Version` optimistic lock |
+| `version` | BIGINT — `@Version` optimistic lock; the admin API requires it on every write (`409` when stale) |
 | `created_at` / `updated_at` | TIMESTAMPTZ |
+
+V220 seeds the `NETWORK_ZONE_MANAGE` permission (`SETTINGS` group) for the `ADMIN` system role,
+like the other one-file permission seeds above.
 
 ## scim_tokens
 

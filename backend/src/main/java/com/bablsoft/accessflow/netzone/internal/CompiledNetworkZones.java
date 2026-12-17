@@ -8,6 +8,7 @@ import com.bablsoft.accessflow.security.api.JwtClaims;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -24,6 +25,7 @@ final class CompiledNetworkZones {
     static final String UNKNOWN_ENVIRONMENT = "UNKNOWN_ENVIRONMENT";
     static final String INVALID_ZONE_NAME = "INVALID_ZONE_NAME";
     static final String DUPLICATE_ZONE_NAME = "DUPLICATE_ZONE_NAME";
+    static final String DUPLICATE_CIDR = "DUPLICATE_CIDR";
     private static final int MAX_ZONE_NAME = 64;
 
     private final NetworkZoneSettings settings;
@@ -43,6 +45,7 @@ final class CompiledNetworkZones {
         var proxies = settings.trustedProxies().stream().map(CompiledNetworkZones::parseCidr).toList();
         var rules = new ArrayList<ZoneRule>();
         var names = new HashSet<String>();
+        var owners = new HashMap<CidrBlock, String>();
         for (var zone : settings.zones()) {
             var name = zone.name() == null ? "" : zone.name().trim();
             if (name.isEmpty() || name.length() > MAX_ZONE_NAME) {
@@ -53,7 +56,14 @@ final class CompiledNetworkZones {
             }
             var environments = parseEnvironments(zone.environments());
             for (var cidr : zone.cidrs()) {
-                rules.add(new ZoneRule(name, parseCidr(cidr), environments));
+                var block = parseCidr(cidr);
+                var owner = owners.putIfAbsent(block, name);
+                if (owner == null) {
+                    rules.add(new ZoneRule(name, block, environments));
+                } else if (!owner.equals(name)) {
+                    // Two zones claiming the same block would make the winner depend on list order.
+                    throw new NetworkZoneSettingsInvalidException(DUPLICATE_CIDR, cidr);
+                }
             }
         }
         return new CompiledNetworkZones(settings, proxies, List.copyOf(rules),

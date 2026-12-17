@@ -3867,8 +3867,8 @@ Deletes one of the caller's conversations and, by cascade, its messages.
 | `GET` | `/admin/scim/tokens` | List SCIM bearer tokens — prefixes only, never the raw token *(ADMIN only)* |
 | `POST` | `/admin/scim/tokens` | Create a SCIM bearer token; the raw value is returned exactly once *(ADMIN only)* |
 | `DELETE` | `/admin/scim/tokens/{id}` | Revoke a SCIM bearer token *(ADMIN only)* |
-| `GET` | `/admin/network-zones` | Get network-zone settings (#1423) *(`SSO_CONFIGURE`)* |
-| `PUT` | `/admin/network-zones` | Replace network-zone settings *(`SSO_CONFIGURE`)* |
+| `GET` | `/admin/network-zones` | Get network-zone settings (#1423) *(`NETWORK_ZONE_MANAGE`)* |
+| `PUT` | `/admin/network-zones` | Replace network-zone settings; stale `version` → `409` *(`NETWORK_ZONE_MANAGE`)* |
 | `GET` | `/network-zone/me` | How the server classified the caller's network *(any signed-in user)* |
 | `GET` | `/admin/slack-app-config` | Get the Slack app configuration; `404` when unconfigured *(ADMIN only)* |
 | `PUT` | `/admin/slack-app-config` | Create or update the Slack app configuration *(ADMIN only)* |
@@ -8161,12 +8161,15 @@ The backend resolves it lazily. The first call after startup returns `status: "U
 Classify each request by the client's network and limit which datasource environments it may
 reach. The client IP is the TCP peer, or — when the peer is a trusted proxy — the right-most
 `X-Forwarded-For` hop that is not itself a trusted proxy. The longest matching zone CIDR wins.
-Settings are off by default and apply from the next request (at most 30 s later on another
-replica).
+Settings are off by default. A change applies on the replica that saved it from the next
+request, and on every other replica once its 30-second cache of the compiled settings expires.
+The backend pins `server.forward-headers-strategy=none` so the servlet container never rewrites
+the peer address from `X-Forwarded-For` itself (see `docs/09-deployment.md`).
 
-#### GET /admin/network-zones *(`SSO_CONFIGURE`)*
+#### GET /admin/network-zones *(`NETWORK_ZONE_MANAGE`)*
 
-**Response 200:** the stored settings, or the defaults when never saved (`updated_at` null).
+**Response 200:** the stored settings, or the defaults when never saved (`updated_at` and
+`version` absent).
 ```json
 {
   "enabled": true,
@@ -8177,24 +8180,33 @@ replica).
     { "name": "prod", "cidrs": ["172.30.0.0/16"], "environments": ["PRODUCTION"] }
   ],
   "unmatched_environments": [],
-  "updated_at": "2026-12-16T09:00:00Z"
+  "updated_at": "2026-12-16T09:00:00Z",
+  "version": 3
 }
 ```
 
-#### PUT /admin/network-zones *(`SSO_CONFIGURE`)*
+#### PUT /admin/network-zones *(`NETWORK_ZONE_MANAGE`)*
 
 Replaces the settings (upsert). Body has the shape of the GET response without `updated_at`.
+`version` must be the value last read, and omitted (or null) when the GET returned the defaults;
+anything else — including a first save that lost a race with another — is
+`409 NETWORK_ZONE_SETTINGS_CONCURRENT_UPDATE`, and the caller re-reads before saving again.
 `enabled` and `restrict_admins` are required; the lists default to empty. Entries are trimmed,
 de-duplicated and environments upper-cased. Environments are `datasource_environment` values or
 `UNSET` (a datasource with no environment).
 
 Validation (400): ≤ 50 trusted proxies, ≤ 50 zones, ≤ 100 CIDRs per zone, ≤ 5 environments per
-list, entries ≤ 64 chars, zone name 1–64 chars.
+list, entries ≤ 64 chars (environment names ≤ 32), zone name 1–64 chars.
 
-**Response 200:** the saved settings. Emits a `NETWORK_ZONE_SETTINGS_UPDATED` audit row.
+**Response 200:** the saved settings with the new `version`. Emits a
+`NETWORK_ZONE_SETTINGS_UPDATED` audit row carrying the whole configuration before and after.
+**Response 409:** `error = NETWORK_ZONE_SETTINGS_CONCURRENT_UPDATE`.
 **Response 422:** `error = NETWORK_ZONE_SETTINGS_INVALID` with `reason` ∈ {`INVALID_CIDR`,
-`UNKNOWN_ENVIRONMENT`, `INVALID_ZONE_NAME`, `DUPLICATE_ZONE_NAME`} and the offending `value`.
-CIDRs are parsed as literals only — a host name is `INVALID_CIDR`, never resolved.
+`UNKNOWN_ENVIRONMENT`, `INVALID_ZONE_NAME`, `DUPLICATE_ZONE_NAME`, `DUPLICATE_CIDR`} and the
+offending `value`. Addresses are parsed as numeric literals only — dotted-quad IPv4 or RFC 4291
+IPv6; a host name, a short form such as `10.0.0` and a block with host bits set below the prefix
+(`10.1.2.3/8`) are all `INVALID_CIDR`, and nothing is ever resolved. `::ffff:a.b.c.d` is read as
+the IPv4 address. `DUPLICATE_CIDR` is the same block listed in two zones.
 
 #### GET /network-zone/me *(any signed-in user)*
 
@@ -8214,8 +8226,10 @@ see why a datasource is not visible.
 ```
 
 `restricted` is false when the settings are off, or the caller is an admin and `restrict_admins`
-is false. `zone` is null for an unmatched address (then `allowed_environments` are the
-`unmatched_environments`).
+is false. `zone` is absent for an unmatched address (then `allowed_environments` are the
+`unmatched_environments`). `remote_address` — the TCP peer, usually the reverse proxy — is
+returned only to `NETWORK_ZONE_MANAGE` holders. A caller with no organization gets
+`enabled: false`.
 
 ## Platform Organizations
 

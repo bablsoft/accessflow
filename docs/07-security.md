@@ -468,6 +468,7 @@ applies first.
 | Review deployment requests (`DEPLOYMENT_REVIEW`, #684) | — | — | ✓ | ✓ | — |
 | Manage SQL review rulesets and custom rules + read the rule catalog (`SQL_REVIEW_MANAGE`, #861/#863/#1010) | — | — | — | ✓ | — |
 | Manage service accounts (`SERVICE_ACCOUNT_MANAGE`, #868) | — | — | — | ✓ | — |
+| Manage network zones and see the TCP peer on `/network-zone/me` (`NETWORK_ZONE_MANAGE`, #1423) | — | — | — | ✓ | — |
 | Manage schema change sets, promotions and drift findings (`SCHEMA_CHANGE_MANAGE`, seeded by #878; gates `/schema-change-sets`, `/schema-change-promotions` and `/schema-drift` — #879–#881) | — | — | — | ✓ | — |
 | Lint SQL against a visible datasource's ruleset (`POST /sql-review/evaluate`, #863) | ✓ | ✓ | ✓ | ✓ | — |
 | Manage notification channels | — | — | — | ✓ | — |

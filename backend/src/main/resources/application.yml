@@ -105,6 +105,11 @@ spring:
 
 server:
   port: ${SERVER_PORT:8080}
+  # Pinned (#1423). Left unset, Spring Boot turns on Tomcat's RemoteIpValve whenever it detects a
+  # cloud platform (Kubernetes included); the valve rewrites getRemoteAddr() from X-Forwarded-For
+  # before any application code runs, trusting every private address as a proxy. Network zones read
+  # X-Forwarded-For themselves, and only from the proxies an administrator listed as trusted.
+  forward-headers-strategy: none
 
 management:
   tracing:

@@ -17,7 +17,9 @@ record UpdateNetworkZoneSettingsRequest(
         @Size(max = 50, message = "{validation.network_zone.zones.size}")
         List<@Valid @NotNull(message = "{validation.network_zone.entry.required}") Zone> zones,
         @Size(max = 5, message = "{validation.network_zone.environments.size}")
-        List<@NotNull(message = "{validation.network_zone.entry.required}") String> unmatchedEnvironments) {
+        List<@NotNull(message = "{validation.network_zone.entry.required}")
+             @Size(max = 32, message = "{validation.network_zone.environment.size}") String> unmatchedEnvironments,
+        Long version) {
 
     record Zone(
             @NotNull(message = "{validation.network_zone.zone_name.required}")
@@ -28,12 +30,14 @@ record UpdateNetworkZoneSettingsRequest(
                  @Size(max = 64, message = "{validation.network_zone.entry.size}") String> cidrs,
             @NotNull(message = "{validation.network_zone.environments.required}")
             @Size(max = 5, message = "{validation.network_zone.environments.size}")
-            List<@NotNull(message = "{validation.network_zone.entry.required}") String> environments) {
+            List<@NotNull(message = "{validation.network_zone.entry.required}")
+                 @Size(max = 32, message = "{validation.network_zone.environment.size}") String> environments) {
     }
 
     NetworkZoneSettings toSettings() {
         var rules = zones == null ? List.<NetworkZoneRule>of()
                 : zones.stream().map(z -> new NetworkZoneRule(z.name(), z.cidrs(), z.environments())).toList();
-        return new NetworkZoneSettings(enabled, restrictAdmins, trustedProxies, rules, unmatchedEnvironments, null);
+        return new NetworkZoneSettings(enabled, restrictAdmins, trustedProxies, rules, unmatchedEnvironments, null,
+                version);
     }
 }

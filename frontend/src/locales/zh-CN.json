@@ -3823,6 +3823,7 @@
       "AI_MANAGE": "管理 AI 配置",
       "NOTIFICATION_CHANNEL_MANAGE": "管理通知渠道",
       "SSO_CONFIGURE": "配置 SSO",
+      "NETWORK_ZONE_MANAGE": "管理网络区域",
       "SMTP_CONFIGURE": "配置 SMTP",
       "LOCALIZATION_CONFIGURE": "配置本地化",
       "SETUP_PROGRESS_VIEW": "查看并修改设置进度和治理域",

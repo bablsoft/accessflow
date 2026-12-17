@@ -36,6 +36,9 @@ class NetworkZoneControllerIntegrationTest {
                       {"name":"prod","cidrs":["172.30.0.0/16"],"environments":["PRODUCTION"]}],
              "unmatched_environments":[]}
             """;
+    private static final String DISABLE_AT_VERSION_0 = """
+            {"enabled":false,"restrict_admins":true,"version":0}
+            """;
 
     @Autowired WebApplicationContext context;
     @Autowired OrganizationRepository organizationRepository;
@@ -75,6 +78,7 @@ class NetworkZoneControllerIntegrationTest {
         assertThat(result).bodyJson().extractingPath("$.enabled").asBoolean().isFalse();
         assertThat(result).bodyJson().extractingPath("$.restrict_admins").asBoolean().isTrue();
         assertThat(result).bodyJson().extractingPath("$.zones").asArray().isEmpty();
+        assertThat(result).bodyJson().doesNotHavePath("$.version");
     }
 
     @Test
@@ -93,6 +97,34 @@ class NetworkZoneControllerIntegrationTest {
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
                 .exchange();
         assertThat(reread).bodyJson().extractingPath("$.zones[1].name").asString().isEqualTo("prod");
+        assertThat(reread).bodyJson().extractingPath("$.version").asNumber().isEqualTo(0);
+    }
+
+    @Test
+    void aStaleVersionIsRejectedWith409() {
+        put(adminToken, SETTINGS);
+        assertThat(put(adminToken, DISABLE_AT_VERSION_0)).hasStatus(200);
+
+        var stale = put(adminToken, DISABLE_AT_VERSION_0);
+        assertThat(stale).hasStatus(409);
+        assertThat(stale).bodyJson().extractingPath("$.error").asString()
+                .isEqualTo("NETWORK_ZONE_SETTINGS_CONCURRENT_UPDATE");
+
+        var firstSaveAgain = put(adminToken, SETTINGS);
+        assertThat(firstSaveAgain).as("a client that read the defaults sends no version").hasStatus(409);
+        assertThat(settingsRepository.findByOrganizationId(org.getId()).orElseThrow().getVersion()).isEqualTo(1);
+    }
+
+    @Test
+    void theSameCidrInTwoZonesIsRejected() {
+        var result = put(adminToken, """
+                {"enabled":true,"restrict_admins":true,
+                 "zones":[{"name":"dev","cidrs":["172.20.0.0/16"],"environments":["DEVELOPMENT"]},
+                          {"name":"prod","cidrs":["172.20.0.0/16"],"environments":["PRODUCTION"]}]}
+                """);
+
+        assertThat(result).hasStatus(422);
+        assertThat(result).bodyJson().extractingPath("$.reason").asString().isEqualTo("DUPLICATE_CIDR");
     }
 
     @Test
@@ -144,6 +176,21 @@ class NetworkZoneControllerIntegrationTest {
         assertThat(result).bodyJson().extractingPath("$.zone").asString().isEqualTo("dev");
         assertThat(result).bodyJson().extractingPath("$.allowed_environments").asArray()
                 .containsExactly("DEVELOPMENT", "TEST");
+        assertThat(result).bodyJson().doesNotHavePath("$.remote_address");
+    }
+
+    @Test
+    void meShowsThePeerAddressToNetworkZoneManagers() {
+        var result = mvc.get().uri("/api/v1/network-zone/me")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                .with(request -> {
+                    request.setRemoteAddr("10.0.0.5");
+                    return request;
+                })
+                .exchange();
+
+        assertThat(result).hasStatus(200);
+        assertThat(result).bodyJson().extractingPath("$.remote_address").asString().isEqualTo("10.0.0.5");
     }
 
     @Test

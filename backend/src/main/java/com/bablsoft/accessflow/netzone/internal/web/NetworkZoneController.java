@@ -21,6 +21,8 @@ import java.util.Collections;
 @Tag(name = "Network zones", description = "Client network classification")
 class NetworkZoneController {
 
+    private static final String FORWARDED_FOR = "X-Forwarded-For";
+
     private final NetworkZoneStatusService statusService;
 
     NetworkZoneController(NetworkZoneStatusService statusService) {
@@ -28,12 +30,13 @@ class NetworkZoneController {
     }
 
     @GetMapping("/me")
-    @Operation(summary = "Return the caller's client IP, matched zone and reachable environments")
+    @Operation(summary = "Return the caller's client IP, matched zone and reachable environments",
+            description = "remote_address (the TCP peer) is filled only for NETWORK_ZONE_MANAGE holders")
     @ApiResponse(responseCode = "200", description = "How the server classified this request")
     @ApiResponse(responseCode = "401", description = "Caller is not authenticated")
     NetworkZoneStatusResponse me(HttpServletRequest request, Authentication authentication) {
         return NetworkZoneStatusResponse.from(statusService.status(request.getRemoteAddr(),
-                Collections.list(request.getHeaders("X-Forwarded-For")),
+                Collections.list(request.getHeaders(FORWARDED_FOR)),
                 (JwtClaims) authentication.getPrincipal()));
     }
 }

@@ -3861,6 +3861,7 @@
       "AI_MANAGE": "Manage AI configuration",
       "NOTIFICATION_CHANNEL_MANAGE": "Manage notification channels",
       "SSO_CONFIGURE": "Configure SSO",
+      "NETWORK_ZONE_MANAGE": "Manage network zones",
       "SMTP_CONFIGURE": "Configure SMTP",
       "LOCALIZATION_CONFIGURE": "Configure localization",
       "SETUP_PROGRESS_VIEW": "View & change setup progress and governance domains",

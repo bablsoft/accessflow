@@ -3,7 +3,7 @@ package com.bablsoft.accessflow.netzone.api;
 /**
  * Rejected network-zone settings. {@code code} is a stable machine-readable reason
  * ({@code INVALID_CIDR}, {@code UNKNOWN_ENVIRONMENT}, {@code INVALID_ZONE_NAME},
- * {@code DUPLICATE_ZONE_NAME}); {@code value} is the offending input.
+ * {@code DUPLICATE_ZONE_NAME}, {@code DUPLICATE_CIDR}); {@code value} is the offending input.
  */
 public class NetworkZoneSettingsInvalidException extends RuntimeException {
 

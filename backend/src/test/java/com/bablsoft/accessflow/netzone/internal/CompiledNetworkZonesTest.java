@@ -17,7 +17,7 @@ class CompiledNetworkZonesTest {
 
     private static CompiledNetworkZones zones(List<String> proxies, List<NetworkZoneRule> rules,
                                               List<String> unmatched) {
-        return CompiledNetworkZones.compile(new NetworkZoneSettings(true, true, proxies, rules, unmatched, null));
+        return CompiledNetworkZones.compile(new NetworkZoneSettings(true, true, proxies, rules, unmatched, null, null));
     }
 
     private static final List<NetworkZoneRule> DEV_AND_PROD = List.of(
@@ -81,8 +81,33 @@ class CompiledNetworkZonesTest {
     }
 
     @Test
+    void rejectsTheSameBlockInTwoZones() {
+        var rules = List.of(
+                new NetworkZoneRule("dev", List.of("172.20.0.0/16"), List.of("DEVELOPMENT")),
+                new NetworkZoneRule("prod", List.of("172.20.0.0/16"), List.of("PRODUCTION")));
+
+        assertThatThrownBy(() -> zones(List.of(), rules, List.of()))
+                .isInstanceOfSatisfying(NetworkZoneSettingsInvalidException.class, ex -> {
+                    assertThat(ex.code()).isEqualTo(CompiledNetworkZones.DUPLICATE_CIDR);
+                    assertThat(ex.value()).isEqualTo("172.20.0.0/16");
+                });
+        assertThatThrownBy(() -> zones(List.of(), List.of(
+                new NetworkZoneRule("a", List.of("FD00::/8"), List.of("DEVELOPMENT")),
+                new NetworkZoneRule("b", List.of("fd00::/8"), List.of("PRODUCTION"))), List.of()))
+                .isInstanceOf(NetworkZoneSettingsInvalidException.class);
+    }
+
+    @Test
+    void repeatingABlockInsideOneZoneIsHarmless() {
+        var compiled = zones(List.of(), List.of(
+                new NetworkZoneRule("dev", List.of("FD00::/8", "fd00::/8"), List.of("DEVELOPMENT"))), List.of());
+
+        assertThat(compiled.resolve("fd00::1", List.of()).zone()).isEqualTo("dev");
+    }
+
+    @Test
     void exposesTheSettingsFlags() {
-        var settings = new NetworkZoneSettings(true, false, List.of(), List.of(), List.of(), null);
+        var settings = new NetworkZoneSettings(true, false, List.of(), List.of(), List.of(), null, null);
         var compiled = CompiledNetworkZones.compile(settings);
         assertThat(compiled.enabled()).isTrue();
         assertThat(compiled.restrictAdmins()).isFalse();

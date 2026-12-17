@@ -19,6 +19,6 @@ final class TestZones {
         return CompiledNetworkZones.compile(new NetworkZoneSettings(enabled, restrictAdmins, List.of(PROXY),
                 List.of(new NetworkZoneRule("dev", List.of("172.20.0.0/16"), List.of("DEVELOPMENT")),
                         new NetworkZoneRule("prod", List.of("172.30.0.0/16"), List.of("PRODUCTION"))),
-                List.of(), null));
+                List.of(), null, null));
     }
 }

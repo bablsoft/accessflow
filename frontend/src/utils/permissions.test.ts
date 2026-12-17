@@ -9,8 +9,8 @@ function user(permissions: string[]): Pick<AuthUser, 'permissions'> {
 }
 
 describe('permissions', () => {
-  it('exposes the full 48-entry catalog mirror', () => {
-    expect(PERMISSIONS).toHaveLength(48);
+  it('exposes the full 49-entry catalog mirror', () => {
+    expect(PERMISSIONS).toHaveLength(49);
     expect(new Set(PERMISSIONS).size).toBe(PERMISSIONS.length);
     expect(PERMISSIONS).toContain('EXPORT_POLICY_MANAGE');
     expect(PERMISSIONS).toContain('ROW_LIMIT_POLICY_MANAGE');
@@ -19,6 +19,7 @@ describe('permissions', () => {
     expect(PERMISSIONS).toContain('SQL_REVIEW_MANAGE');
     expect(PERMISSIONS).toContain('SERVICE_ACCOUNT_MANAGE');
     expect(PERMISSIONS).toContain('SCHEMA_CHANGE_MANAGE');
+    expect(PERMISSIONS).toContain('NETWORK_ZONE_MANAGE');
   });
 
   describe('hasPermission', () => {

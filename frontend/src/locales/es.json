@@ -3823,6 +3823,7 @@
       "AI_MANAGE": "Gestionar la configuración de IA",
       "NOTIFICATION_CHANNEL_MANAGE": "Gestionar canales de notificación",
       "SSO_CONFIGURE": "Configurar SSO",
+      "NETWORK_ZONE_MANAGE": "Gestionar zonas de red",
       "SMTP_CONFIGURE": "Configurar SMTP",
       "LOCALIZATION_CONFIGURE": "Configurar la localización",
       "SETUP_PROGRESS_VIEW": "Ver y cambiar el progreso de configuración y los dominios de gobernanza",

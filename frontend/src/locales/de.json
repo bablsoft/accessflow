@@ -3823,6 +3823,7 @@
       "AI_MANAGE": "KI-Konfiguration verwalten",
       "NOTIFICATION_CHANNEL_MANAGE": "Benachrichtigungskanäle verwalten",
       "SSO_CONFIGURE": "SSO konfigurieren",
+      "NETWORK_ZONE_MANAGE": "Netzwerkzonen verwalten",
       "SMTP_CONFIGURE": "SMTP konfigurieren",
       "LOCALIZATION_CONFIGURE": "Lokalisierung konfigurieren",
       "SETUP_PROGRESS_VIEW": "Setup-Fortschritt und Governance-Bereiche ansehen & ändern",
