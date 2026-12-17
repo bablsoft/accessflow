@@ -5582,10 +5582,13 @@ one `WARN` per build, never per call.
 
 The context rides on `ApiCallRequest.sslContext` into `ApiCallExecutor` (applied to the per-call
 `HttpClient`; the client is never cached) and into `ApiConnectorProber.probe` for the admin test and
-the scheduled health probe. An `MTLS` connector without usable material **fails closed**:
-`ApiExecutionService` throws `ApiExecutionException` (the request ends `FAILED`), and the test and
-health probe report failure. `ApiConnectorAuthApplier` adds no header for `MTLS`. Out of scope: the
-OAuth2 token endpoint (`apigovOAuth2RestClient`) and the gRPC TCP probe stay certificate-less.
+the scheduled health probe. Neither client follows a redirect: both set `Redirect.NEVER` explicitly,
+and the probe reports a `3xx` as the reachable response it is. So a redirect never carries the
+client certificate, or a `tls_verify = false` trust-all handshake, to another host (#1404). An
+`MTLS` connector without usable material **fails closed**: `ApiExecutionService` throws
+`ApiExecutionException` (the request ends `FAILED`), and the test and health probe report failure.
+`ApiConnectorAuthApplier` adds no header for `MTLS`. Out of scope: the OAuth2 token endpoint
+(`apigovOAuth2RestClient`) and the gRPC TCP probe stay certificate-less.
 
 ### Credential age and rotation (#1019, epic #1016)
 

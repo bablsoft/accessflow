@@ -31,6 +31,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.Date;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
 /** Test-only X.509 fixtures for the mTLS tests (#1017): a CA, CA-signed leaves and PEM encoding. */
@@ -146,6 +147,55 @@ public final class TestCertificates {
             exchange.close();
         });
         https.start();
+        return https;
+    }
+
+    /**
+     * HTTPS server on 127.0.0.1 that asks for (but does not require) a client certificate issued by
+     * {@code ca} and answers every request with {@code 302 Location: location}.
+     */
+    public static HttpsServer redirectingServer(Issued ca, String location)
+            throws GeneralSecurityException, java.io.IOException {
+        var https = wantClientAuthServer(ca, null);
+        https.createContext("/", exchange -> {
+            exchange.getResponseHeaders().add("Location", location);
+            exchange.sendResponseHeaders(302, -1);
+            exchange.close();
+        });
+        https.start();
+        return https;
+    }
+
+    /**
+     * HTTPS server on 127.0.0.1 that counts every accepted TLS connection in {@code connections}
+     * (the configurator runs per connection, before the handshake) and answers 200.
+     */
+    public static HttpsServer countingServer(Issued ca, AtomicInteger connections)
+            throws GeneralSecurityException, java.io.IOException {
+        var https = wantClientAuthServer(ca, connections);
+        https.createContext("/", exchange -> {
+            exchange.sendResponseHeaders(200, -1);
+            exchange.close();
+        });
+        https.start();
+        return https;
+    }
+
+    private static HttpsServer wantClientAuthServer(Issued ca, AtomicInteger connections)
+            throws GeneralSecurityException, java.io.IOException {
+        var server = leaf("localhost", rsa(), ca, "localhost");
+        var https = HttpsServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        https.setHttpsConfigurator(new HttpsConfigurator(serverContext(server, ca)) {
+            @Override
+            public void configure(HttpsParameters params) {
+                if (connections != null) {
+                    connections.incrementAndGet();
+                }
+                var parameters = getSSLContext().getDefaultSSLParameters();
+                parameters.setWantClientAuth(true);
+                params.setSSLParameters(parameters);
+            }
+        });
         return https;
     }
 
