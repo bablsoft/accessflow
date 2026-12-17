@@ -2,7 +2,9 @@ package com.bablsoft.accessflow.deploygov.internal.verification;
 
 import com.bablsoft.accessflow.core.api.CredentialEncryptionService;
 import com.bablsoft.accessflow.deploygov.api.DeploymentVerificationConfig;
+import com.bablsoft.accessflow.deploygov.api.HttpHealthCheck;
 import com.bablsoft.accessflow.deploygov.api.IllegalDeploymentVerificationConfigException;
+import com.bablsoft.accessflow.deploygov.api.PromqlThresholdCheck;
 import com.bablsoft.accessflow.deploygov.api.VerificationCheck;
 import com.bablsoft.accessflow.deploygov.api.VerificationCredential;
 import com.bablsoft.accessflow.deploygov.api.VerificationCredentialChange;
@@ -10,7 +12,10 @@ import com.bablsoft.accessflow.deploygov.api.VerificationCredentialType;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -36,11 +41,11 @@ public class VerificationCredentialResolver {
         if (incoming == null) {
             return null;
         }
-        var stored = new HashMap<String, VerificationCredential>();
+        var stored = new HashMap<String, VerificationCheck>();
         if (existing != null) {
             for (var check : existing.checks()) {
                 if (check.credential() != null) {
-                    stored.putIfAbsent(check.name(), check.credential());
+                    stored.putIfAbsent(check.name(), check);
                 }
             }
         }
@@ -54,7 +59,14 @@ public class VerificationCredentialResolver {
     }
 
     private VerificationCredential resolve(VerificationCheck check, VerificationCredentialChange change,
-                                           VerificationCredential stored) {
+                                           VerificationCheck storedCheck) {
+        var stored = storedCheck == null ? null : storedCheck.credential();
+        if (stored != null && !(change instanceof VerificationCredentialChange.Replace)
+                && !(change instanceof VerificationCredentialChange.Clear)
+                && !sameOrigin(targetUrl(storedCheck), targetUrl(check))) {
+            throw new IllegalDeploymentVerificationConfigException(CREDENTIAL_SECRET_REQUIRED,
+                    check.name());
+        }
         return switch (change) {
             case null -> stored;
             case VerificationCredentialChange.Clear ignored -> null;
@@ -80,6 +92,36 @@ public class VerificationCredentialResolver {
                         encryptionService.encrypt(replace.secret()));
             }
         };
+    }
+
+    private static String targetUrl(VerificationCheck check) {
+        return switch (check) {
+            case HttpHealthCheck http -> http.url();
+            case PromqlThresholdCheck promql -> promql.prometheusUrl();
+        };
+    }
+
+    /** Scheme, host and effective port agree; anything unparseable never matches. */
+    static boolean sameOrigin(String a, String b) {
+        var left = origin(a);
+        return left != null && left.equals(origin(b));
+    }
+
+    private static String origin(String url) {
+        if (url == null) {
+            return null;
+        }
+        try {
+            var uri = new URI(url.strip());
+            if (uri.getScheme() == null || uri.getHost() == null) {
+                return null;
+            }
+            var scheme = uri.getScheme().toLowerCase(Locale.ROOT);
+            var port = uri.getPort() != -1 ? uri.getPort() : "https".equals(scheme) ? 443 : 80;
+            return scheme + "://" + uri.getHost().toLowerCase(Locale.ROOT) + ":" + port;
+        } catch (URISyntaxException ex) {
+            return null;
+        }
     }
 
     /** A bearer credential carries no header name of its own. */

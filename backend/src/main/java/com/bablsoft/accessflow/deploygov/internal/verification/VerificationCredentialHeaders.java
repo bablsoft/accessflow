@@ -33,9 +33,10 @@ class VerificationCredentialHeaders {
         String secret;
         try {
             secret = encryptionService.decrypt(credential.encryptedSecret());
-        } catch (RuntimeException ex) {
-            log.warn("Verification check '{}' has an unreadable credential: {}", checkName,
-                    ex.getClass().getSimpleName());
+        } catch (IllegalStateException | IllegalArgumentException ex) {
+            // Also how a missing or wrong ENCRYPTION_KEY surfaces — worth an operator's attention.
+            log.error("Verification check '{}' has a credential that cannot be decrypted ({}); "
+                    + "the sample fails", checkName, ex.getClass().getSimpleName());
             return Optional.empty();
         }
         return Optional.of(switch (credential.type()) {

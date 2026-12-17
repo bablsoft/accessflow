@@ -6412,7 +6412,7 @@
         "restricted_address": "Comprobación «{{check}}»: no se permiten direcciones localhost, loopback ni link-local.",
         "metadata_endpoint": "Comprobación «{{check}}»: no se permiten endpoints de metadatos de la nube.",
         "host_not_allowed": "Comprobación «{{check}}»: el host no está en la lista de permitidos de verificación de este servidor.",
-        "credential_secret_required": "Comprobación «{{check}}»: introduzca el secreto; no hay ninguno guardado que conservar (comprobación nueva o renombrada).",
+        "credential_secret_required": "Comprobación «{{check}}»: introduzca el secreto; no hay ninguno guardado que conservar (comprobación nueva, renombrada o movida a otro host).",
         "credential_requires_https": "Comprobación «{{check}}»: una credencial solo se envía por https.",
         "invalid_credential_header": "Comprobación «{{check}}»: el nombre de cabecera de la credencial no está permitido.",
         "invalid_credential_secret": "Comprobación «{{check}}»: el secreto está vacío o contiene un carácter de control."
@@ -6432,7 +6432,7 @@
       "verificationCredentialSecret": "Secreto",
       "verificationCredentialConfigured": "Configurado",
       "verificationCredentialReplace": "Reemplazar",
-      "verificationCredentialRenamedHelp": "La comprobación se renombró o el secreto se está reemplazando: introduzca el secreto.",
+      "verificationCredentialRenamedHelp": "La comprobación se renombró, se movió a otro host o el secreto se está reemplazando: introduzca el secreto.",
       "verificationCredentialSecretRequired": "Introduzca el secreto.",
       "verificationCredentialSecretInvalid": "El secreto no puede estar vacío ni contener saltos de línea u otros caracteres de control."
     },

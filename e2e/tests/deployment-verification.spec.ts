@@ -141,7 +141,9 @@ test.describe.serial('post-deployment verification (#1027)', () => {
     await expect(editDialog.getByLabel('Secret')).toHaveCount(0);
 
     const updated = page.waitForResponse(
-      (r) => r.request().method() === 'PUT' && r.url().includes('/environments/'),
+      (r) =>
+        r.request().method() === 'PUT' &&
+        new URL(r.url()).pathname.includes(`/deployment-pipelines/${pipeline!.id}/environments/`),
       { timeout: 15_000 },
     );
     await editDialog.getByRole('button', { name: 'Save' }).click();

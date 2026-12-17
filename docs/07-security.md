@@ -1948,8 +1948,10 @@ token or one named header with a secret value — for a target that needs it. Th
 - **Write-only.** No response carries the secret or its ciphertext — the environment response
   says `secret_configured: true`, and the gate, request and samples responses carry no checks at
   all. An edit keeps the stored secret of the same-named check unless it sends a new one or
-  `clear_credential`; a renamed check needs the secret again, so a secret can never be moved onto
-  a different target without re-entering it. A credential the incoming config itself carries is
+  `clear_credential` — and only while the check still targets the **same origin** (scheme, host,
+  port). A renamed check, or one whose URL now points at another origin, needs the secret again
+  (`422 credential_secret_required`), so an admin who never saw the secret cannot point the check
+  at a host they control and collect it. A credential the incoming config itself carries is
   ignored — only the per-check change can set one.
 - **https only, no redirects.** A credentialed check targeting `http` is refused at save time
   (`422 credential_requires_https`). Redirects are never followed, so the header cannot be bounced

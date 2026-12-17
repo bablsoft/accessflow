@@ -9669,18 +9669,20 @@ that needs one — a Prometheus behind a bearer token, a health endpoint behind 
 ```
 
 `type` is `BEARER` (sent as `Authorization: Bearer <secret>`) or `HEADER` (sent as
-`<header_name>: <secret>`; `header_name` is required, ≤ 128 chars). `secret` is ≤ 4096 chars. The
+`<header_name>: <secret>`; `header_name` is required, ≤ 128 chars). `secret` is ≤ 4096 chars (longer
+is `400`); an empty `secret` counts as omitted. The
 secret is AES-256-GCM encrypted before it is stored and is **never returned**: a response check
 carries `"credential": { "type": "HEADER", "header_name": "X-Api-Key", "secret_configured": true }`
 (omitted when the check has none). A check's credential is write-only, so an edit resolves it
-against the stored check **with the same `name`**:
+against the stored check **with the same `name`** — and only while the check still targets the
+same origin (scheme, host and port of `url` / `prometheus_url`; a path change is fine):
 
 | Request check | Result |
 |---|---|
 | `clear_credential: true` | No credential (wins over a `credential` sent alongside it). |
-| `credential` omitted | The stored credential is kept unchanged (none if no check of that name has one). |
+| `credential` omitted | The stored credential is kept unchanged (none if no check of that name has one). If the check now targets another origin, `422 credential_secret_required` — a secret never follows a check to another host without being re-entered. |
 | `credential` with `secret` | The new secret replaces the stored one. |
-| `credential` without `secret` | The stored secret is kept and `type` / `header_name` are updated; with no stored secret to keep (on create, or after a rename) it is `422 credential_secret_required`. |
+| `credential` without `secret` | The stored secret is kept and `type` / `header_name` are updated; with no stored secret to keep (on create, after a rename, or after a move to another origin) it is `422 credential_secret_required`. |
 
 A credential travels only over `https` (`422 credential_requires_https`). The request snapshot
 copied when a window opens holds the ciphertext only, so a running window keeps the credential it
@@ -9706,7 +9708,7 @@ update, carrying a `reason` code and, for a per-check rule, the `checkName`:
 | `restricted_address` | The host is `localhost`, or resolves to a loopback, unspecified or link-local address. |
 | `metadata_endpoint` | The host is a cloud metadata endpoint (`169.254.169.254`, `fd00:ec2::254`, `fd20:ce::254`, `100.100.100.200`, `metadata.google.internal`). |
 | `host_not_allowed` | `ACCESSFLOW_DEPLOYGOV_VERIFICATION_ALLOWED_HOSTS` is set and the host is neither an entry nor a subdomain of one. Checked before the host is resolved, so an unlisted host reports this code even when it would also be restricted. |
-| `credential_secret_required` | A check's `credential` has no `secret` and there is no stored secret to keep — on create, or when the check was renamed (#1333). |
+| `credential_secret_required` | A check's credential has no `secret` and there is no stored secret to keep — on create, when the check was renamed, or when it now targets another origin than the one its stored secret was entered for (#1333). |
 | `credential_requires_https` | A check carrying a credential targets an `http` URL (#1333). |
 | `invalid_credential_header` | A `HEADER` credential's `header_name` is not an HTTP token, or is a header AccessFlow sets itself or must not send (`Host`, `Content-Length`, `Connection`, `Expect`, `Upgrade`, `Transfer-Encoding`, `TE`, `Trailer`, `Keep-Alive`, `Accept`, `Proxy-*`) (#1333). |
 | `invalid_credential_secret` | A `secret` is blank or contains a control character such as a line break (#1333). |

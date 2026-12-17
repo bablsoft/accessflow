@@ -847,7 +847,10 @@ function CheckCredentialFields({
         return (
           a?.credential_type !== b?.credential_type ||
           a?.secret_replacing !== b?.secret_replacing ||
-          a?.name !== b?.name
+          a?.name !== b?.name ||
+          a?.url !== b?.url ||
+          a?.prometheus_url !== b?.prometheus_url ||
+          a?.kind !== b?.kind
         );
       }}
     >

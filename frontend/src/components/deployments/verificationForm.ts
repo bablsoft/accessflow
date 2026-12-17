@@ -56,9 +56,10 @@ export interface VerificationCheckFormValues {
   credential_type?: VerificationCredentialChoice;
   header_name?: string | null;
   secret?: string | null;
-  /** A secret is stored for the check named `original_name`. */
+  /** A secret is stored for the check named `original_name`, targeting `original_url`. */
   secret_configured?: boolean;
   original_name?: string | null;
+  original_url?: string | null;
   /** The admin pressed *Replace*: a new secret is required. */
   secret_replacing?: boolean;
 }
@@ -92,6 +93,7 @@ export function defaultCheckValues(
     secret: null,
     secret_configured: false,
     original_name: null,
+    original_url: null,
     secret_replacing: false,
   };
 }
@@ -155,6 +157,7 @@ export function toVerificationFormValues(
       secret: null,
       secret_configured: check.credential?.secret_configured ?? false,
       original_name: check.name,
+      original_url: (check.kind === 'PROMQL_THRESHOLD' ? check.prometheus_url : check.url) ?? null,
       secret_replacing: false,
     })),
   };
@@ -164,27 +167,52 @@ function blankToNull(value: string | null | undefined): string | null {
   return value == null || value.trim() === '' ? null : value.trim();
 }
 
-/**
- * The stored secret can be kept: one is stored, the check still has the name it is stored under
- * (the server matches by name), and the admin has not asked to replace it (#1333).
- */
-export function keepsStoredSecret(check: VerificationCheckFormValues | undefined): boolean {
-  if (!check?.secret_configured || check.secret_replacing) return false;
-  return (check.original_name ?? '') === (check.name ?? '').trim();
+function targetUrl(check: VerificationCheckFormValues): string | null | undefined {
+  return check.kind === 'PROMQL_THRESHOLD' ? check.prometheus_url : check.url;
+}
+
+/** `scheme://host:port`, the server's same-origin key; null when the URL does not parse. */
+export function urlOrigin(value: string | null | undefined): string | null {
+  const trimmed = (value ?? '').trim();
+  if (trimmed === '') return null;
+  try {
+    const url = new URL(trimmed);
+    const scheme = url.protocol.replace(':', '').toLowerCase();
+    const port = url.port !== '' ? url.port : scheme === 'https' ? '443' : '80';
+    return `${scheme}://${url.hostname.toLowerCase()}:${port}`;
+  } catch {
+    return null;
+  }
 }
 
 /**
- * The credential half of a wire check (#1333): `NONE` clears a stored credential, a typed secret
- * replaces it, and no secret keeps the stored one under the chosen type / header name.
+ * The stored secret can be kept: one is stored, the check still has the name it is stored under
+ * and still targets the same origin (the server refuses to move a secret to another host), and the
+ * admin has not asked to replace it (#1333).
+ */
+export function keepsStoredSecret(check: VerificationCheckFormValues | undefined): boolean {
+  if (!check?.secret_configured || check.secret_replacing) return false;
+  if ((check.original_name ?? '') !== (check.name ?? '').trim()) return false;
+  const original = urlOrigin(check.original_url);
+  return original !== null && original === urlOrigin(targetUrl(check));
+}
+
+/**
+ * The credential half of a wire check (#1333). `NONE` clears whatever the server stores under this
+ * name — the stored credential, or one left by a deleted or renamed check of the same name. A typed
+ * secret replaces the stored one; no secret keeps it under the chosen type / header name.
  */
 function credentialWire(
   check: VerificationCheckFormValues,
 ): Pick<VerificationCheckInput, 'credential' | 'clear_credential'> {
   const type = check.credential_type ?? 'NONE';
   if (type === 'NONE') {
-    return check.secret_configured ? { clear_credential: true } : {};
+    const untouchedRow =
+      !check.secret_configured && (check.original_name ?? null) === (check.name ?? '').trim();
+    return untouchedRow ? {} : { clear_credential: true };
   }
-  const secret = check.secret ?? '';
+  // The field is hidden while the stored secret is kept; a value left in the store is not sent.
+  const secret = keepsStoredSecret(check) ? '' : (check.secret ?? '');
   return {
     credential: {
       type,

@@ -213,6 +213,15 @@ class DeploygovAdminIntegrationTest {
                         Duration.ofMinutes(1), 2, List.of(new HttpHealthCheck("health",
                         "http://10.20.30.40/healthz", 200, null))), null, Map.of())))
                 .isInstanceOfSatisfying(IllegalDeploymentVerificationConfigException.class,
+                        ex -> assertThat(ex.getReason()).isEqualTo("credential_secret_required"));
+        assertThatThrownBy(() -> pipelineService.updateEnvironment(pipeline.id(), org.getId(), created.id(),
+                new UpdateDeploymentEnvironmentCommand(null, null, null, null, null, null, null, null,
+                        null, null, null, null, new DeploymentVerificationConfig(Duration.ofMinutes(10),
+                        Duration.ofMinutes(1), 2, List.of(new HttpHealthCheck("health",
+                        "http://10.20.30.40/healthz", 200, null))), null, Map.of("health",
+                        new VerificationCredentialChange.Replace(VerificationCredentialType.BEARER, null,
+                                "fresh")))))
+                .isInstanceOfSatisfying(IllegalDeploymentVerificationConfigException.class,
                         ex -> assertThat(ex.getReason()).isEqualTo("credential_requires_https"));
     }
 

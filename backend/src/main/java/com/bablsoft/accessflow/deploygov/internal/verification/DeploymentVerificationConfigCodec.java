@@ -142,10 +142,10 @@ public class DeploymentVerificationConfigCodec {
         if (!node.isObject()) {
             throw new VerificationConfigParseException("credential must be a JSON object");
         }
-        return new VerificationCredential(
-                parseEnum(VerificationCredentialType.class, requiredText(node, "type"), "credential type"),
-                optionalText(node, "headerName"),
-                requiredText(node, "secretEncrypted"));
+        var type = parseEnum(VerificationCredentialType.class, requiredText(node, "type"), "credential type");
+        var headerName = type == VerificationCredentialType.HEADER
+                ? requiredText(node, "headerName") : optionalText(node, "headerName");
+        return new VerificationCredential(type, headerName, requiredText(node, "secretEncrypted"));
     }
 
     private static void putCredential(ObjectNode checkNode, VerificationCredential credential) {

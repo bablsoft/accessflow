@@ -6412,7 +6412,7 @@
         "restricted_address": "Проверка «{{check}}»: адреса localhost, loopback и link-local не допускаются.",
         "metadata_endpoint": "Проверка «{{check}}»: эндпоинты облачных метаданных не допускаются.",
         "host_not_allowed": "Проверка «{{check}}»: хоста нет в списке разрешённых для проверки на этом сервере.",
-        "credential_secret_required": "Проверка «{{check}}»: введите секрет — сохранённого секрета нет (новая или переименованная проверка).",
+        "credential_secret_required": "Проверка «{{check}}»: введите секрет — сохранённого секрета нет (новая, переименованная или перенесённая на другой хост проверка).",
         "credential_requires_https": "Проверка «{{check}}»: учётные данные отправляются только по https.",
         "invalid_credential_header": "Проверка «{{check}}»: имя заголовка учётных данных не разрешено.",
         "invalid_credential_secret": "Проверка «{{check}}»: секрет пуст или содержит управляющий символ."
@@ -6432,7 +6432,7 @@
       "verificationCredentialSecret": "Секрет",
       "verificationCredentialConfigured": "Настроено",
       "verificationCredentialReplace": "Заменить",
-      "verificationCredentialRenamedHelp": "Проверка переименована или секрет заменяется — введите секрет.",
+      "verificationCredentialRenamedHelp": "Проверка переименована, перенесена на другой хост или секрет заменяется — введите секрет.",
       "verificationCredentialSecretRequired": "Введите секрет.",
       "verificationCredentialSecretInvalid": "Секрет не может быть пустым или содержать переводы строк и другие управляющие символы."
     },

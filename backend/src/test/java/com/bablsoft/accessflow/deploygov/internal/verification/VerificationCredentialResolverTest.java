@@ -172,4 +172,49 @@ class VerificationCredentialResolverTest {
         assertThatThrownBy(call::run).isInstanceOfSatisfying(IllegalDeploymentVerificationConfigException.class,
                 ex -> assertThat(ex.getReason()).isEqualTo(reason));
     }
+
+    private static DeploymentVerificationConfig movedTo(String url) {
+        return config(new HttpHealthCheck("health", url, 200, null));
+    }
+
+    @Test
+    void aCredentialNeverFollowsTheCheckToAnotherOrigin() {
+        for (var url : List.of("https://evil.example.com/healthz", "https://svc.example.com:8443/healthz",
+                "http://svc.example.com/healthz")) {
+            assertReason(() -> resolver.resolve(movedTo(url), Map.of(), EXISTING),
+                    VerificationCredentialResolver.CREDENTIAL_SECRET_REQUIRED);
+            assertReason(() -> resolver.resolve(movedTo(url), Map.of("health",
+                    new VerificationCredentialChange.Retain(VerificationCredentialType.BEARER, null)), EXISTING),
+                    VerificationCredentialResolver.CREDENTIAL_SECRET_REQUIRED);
+        }
+    }
+
+    @Test
+    void aMovedCheckMayTakeANewSecretOrDropIt() {
+        var moved = movedTo("https://other.example.com/healthz");
+
+        assertThat(resolver.resolve(moved, Map.of("health", new VerificationCredentialChange.Replace(
+                VerificationCredentialType.BEARER, null, "fresh")), EXISTING).checks().getFirst().credential())
+                .isEqualTo(new VerificationCredential(VerificationCredentialType.BEARER, null, "enc(fresh)"));
+        assertThat(resolver.resolve(moved, Map.of("health", new VerificationCredentialChange.Clear()), EXISTING)
+                .checks().getFirst().credential()).isNull();
+    }
+
+    @Test
+    void aPathOrCaseChangeOnTheSameOriginKeepsTheSecret() {
+        var credential = resolver.resolve(movedTo("HTTPS://SVC.example.com:443/readyz"), Map.of(), EXISTING)
+                .checks().getFirst().credential();
+
+        assertThat(credential).isEqualTo(STORED);
+    }
+
+    @Test
+    void originComparison() {
+        assertThat(VerificationCredentialResolver.sameOrigin("http://a", "http://a:80/x")).isTrue();
+        assertThat(VerificationCredentialResolver.sameOrigin("https://a", "https://a:443")).isTrue();
+        assertThat(VerificationCredentialResolver.sameOrigin(null, "https://a")).isFalse();
+        assertThat(VerificationCredentialResolver.sameOrigin("not a url", "not a url")).isFalse();
+        assertThat(VerificationCredentialResolver.sameOrigin("/relative", "/relative")).isFalse();
+        assertThat(VerificationCredentialResolver.sameOrigin("https://a", null)).isFalse();
+    }
 }

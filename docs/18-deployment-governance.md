@@ -747,8 +747,9 @@ break-glass deployments are verified like any other.
   as `Authorization: Bearer …`) or a `HEADER` (one named header with a secret value). The secret
   is encrypted with AES-256-GCM before it is stored and is never shown again — the environment form
   shows *Configured* with a *Replace* action, and the API returns only `secret_configured`. An edit
-  that leaves it alone keeps it; it is matched to the stored check **by name**, so renaming a check
-  asks for the secret again. A credential is only sent over `https`, never across a redirect (none
+  that leaves it alone keeps it; it is matched to the stored check **by name** and kept only while
+  the check targets the same scheme, host and port, so renaming a check or pointing it at another
+  host asks for the secret again. A credential is only sent over `https`, never across a redirect (none
   are followed), and never appears in a sample's `detail` or a log line. The request snapshot holds
   the ciphertext, so rotating the secret affects the next window, not a running one. A `401` /
   `403` is a failed sample like any other unexpected status, and a secret that can no longer be

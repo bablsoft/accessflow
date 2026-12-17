@@ -290,14 +290,6 @@ public class DefaultDeploymentPipelineAdminService implements DeploymentPipeline
         return max == null ? 0 : max + 1;
     }
 
-    /**
-     * The pre-checks above lose a race between two admins; the unique constraint does not. Only the
-     * ladder-position constraint is translated — any other violation keeps its own identity rather
-     * than surfacing as a misleading "sort order in use" 409. The catch is the {@code
-     * DataIntegrityViolationException} superclass on purpose: Hibernate's translator maps a PG
-     * 23505 raised through {@code saveAndFlush} to exactly that type (no {@code
-     * SQLExceptionTranslator} is wired, so it is never narrowed to {@code DuplicateKeyException}).
-     */
     /** The stored config, or null when there is none or it cannot be read — then nothing is retained. */
     private DeploymentVerificationConfig storedVerification(DeploymentEnvironmentEntity entity) {
         try {
@@ -309,6 +301,14 @@ public class DefaultDeploymentPipelineAdminService implements DeploymentPipeline
         }
     }
 
+    /**
+     * The pre-checks above lose a race between two admins; the unique constraint does not. Only the
+     * ladder-position constraint is translated — any other violation keeps its own identity rather
+     * than surfacing as a misleading "sort order in use" 409. The catch is the {@code
+     * DataIntegrityViolationException} superclass on purpose: Hibernate's translator maps a PG
+     * 23505 raised through {@code saveAndFlush} to exactly that type (no {@code
+     * SQLExceptionTranslator} is wired, so it is never narrowed to {@code DuplicateKeyException}).
+     */
     private DeploymentEnvironmentEntity saveEnvironment(DeploymentEnvironmentEntity entity) {
         try {
             return environmentRepository.saveAndFlush(entity);

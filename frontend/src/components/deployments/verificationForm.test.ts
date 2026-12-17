@@ -16,6 +16,7 @@ import {
   hasControlCharacter,
   isAllowedCredentialHeader,
   keepsStoredSecret,
+  urlOrigin,
 } from './verificationForm';
 import type { TFunction } from 'i18next';
 import type { DeploymentVerificationConfig } from '@/types/api';
@@ -160,6 +161,7 @@ describe('verificationForm', () => {
       url: 'https://x.example',
       expected_status: null,
       body_contains: null,
+      clear_credential: true,
     });
     expect(wire?.checks[1]).toMatchObject({ comparator: 'LT', threshold: 0, no_data_is_failure: true, prometheus_url: '', query: '' });
   });
@@ -273,7 +275,11 @@ describe('verificationForm', () => {
       expect(keepsStoredSecret({ ...check, secret_replacing: true })).toBe(false);
       expect(keepsStoredSecret({ ...check, secret_configured: false })).toBe(false);
       expect(keepsStoredSecret(undefined)).toBe(false);
-      expect(keepsStoredSecret({ ...defaultCheckValues(), secret_configured: true })).toBe(true);
+      expect(keepsStoredSecret({ ...defaultCheckValues(), secret_configured: true })).toBe(false);
+      expect(keepsStoredSecret({ ...check, url: 'https://SVC.example.com:443/readyz' })).toBe(true);
+      expect(keepsStoredSecret({ ...check, url: 'https://evil.example.com/healthz' })).toBe(false);
+      expect(keepsStoredSecret({ ...check, url: 'http://svc.example.com/healthz' })).toBe(false);
+      expect(keepsStoredSecret({ ...check, url: 'not a url' })).toBe(false);
     });
 
     it('sends no credential fields for an untouched check without one', () => {
@@ -294,12 +300,55 @@ describe('verificationForm', () => {
         credential_type: 'HEADER',
         header_name: ' X-Api-Key ',
         secret: 'k',
+        secret_replacing: true,
       };
       expect(toVerificationWire(values)!.checks[0]!.credential).toEqual({
         type: 'HEADER',
         header_name: 'X-Api-Key',
         secret: 'k',
       });
+    });
+
+    it('switches the type of a kept credential without sending a secret', () => {
+      const values = toVerificationFormValues(stored);
+      values.checks[0] = {
+        ...values.checks[0]!,
+        credential_type: 'HEADER',
+        header_name: 'X-Token',
+        // Left in the store by a field that is hidden again — never sent while the secret is kept.
+        secret: 'stale',
+      };
+      expect(toVerificationWire(values)!.checks[0]!.credential).toEqual({
+        type: 'HEADER',
+        header_name: 'X-Token',
+      });
+    });
+
+    it('asks for a new secret when the check moves to another origin', () => {
+      const values = toVerificationFormValues(stored);
+      values.checks[0] = { ...values.checks[0]!, url: 'https://other.example.com/healthz', secret: 'n' };
+      expect(toVerificationWire(values)!.checks[0]!.credential).toEqual({
+        type: 'BEARER',
+        header_name: null,
+        secret: 'n',
+      });
+    });
+
+    it('clears whatever is stored under the name of a new or renamed row set to None', () => {
+      const added = { ...defaultCheckValues(), name: 'health', url: 'https://svc' };
+      expect(toVerificationWire({ ...defaultVerificationValues(), enabled: true, checks: [added] })!
+        .checks[0]).toMatchObject({ clear_credential: true });
+      const renamed = { ...toVerificationFormValues(config).checks[0]!, name: 'health-2' };
+      expect(toVerificationWire({ ...defaultVerificationValues(), enabled: true, checks: [renamed] })!
+        .checks[0]).toMatchObject({ clear_credential: true });
+    });
+
+    it('origin keys', () => {
+      expect(urlOrigin('https://a.example')).toBe('https://a.example:443');
+      expect(urlOrigin('http://A.example:8080/x')).toBe('http://a.example:8080');
+      expect(urlOrigin(' ')).toBeNull();
+      expect(urlOrigin(null)).toBeNull();
+      expect(urlOrigin('nope')).toBeNull();
     });
 
     it('clears a stored credential when set to None', () => {

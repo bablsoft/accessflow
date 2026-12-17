@@ -226,6 +226,11 @@ class DeploymentVerificationConfigCodecTest {
                   {"kind":"HTTP_HEALTH","name":"h","url":"https://svc","expectedStatus":200,
                    "credential":{"type":"BEARER"}}]}
                 """)).isInstanceOf(DeploymentVerificationConfigCodec.VerificationConfigParseException.class);
+        assertThatThrownBy(() -> codec.fromJson("""
+                {"window":"PT15M","sampleInterval":"PT1M","failureThreshold":3,"checks":[
+                  {"kind":"HTTP_HEALTH","name":"h","url":"https://svc","expectedStatus":200,
+                   "credential":{"type":"HEADER","secretEncrypted":"c"}}]}
+                """)).isInstanceOf(DeploymentVerificationConfigCodec.VerificationConfigParseException.class);
     }
 
     @Test

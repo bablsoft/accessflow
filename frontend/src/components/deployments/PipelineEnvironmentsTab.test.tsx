@@ -540,6 +540,7 @@ describe('PipelineEnvironmentsTab', () => {
             url: 'https://svc.example.com/healthz',
             expected_status: 200,
             body_contains: 'ok',
+            clear_credential: true,
           },
         ],
       });
@@ -572,6 +573,7 @@ describe('PipelineEnvironmentsTab', () => {
           comparator: 'LT',
           threshold: 0.05,
           no_data_is_failure: true,
+          clear_credential: true,
         },
       ]);
     });
@@ -887,6 +889,19 @@ describe('PipelineEnvironmentsTab', () => {
       expect(updateDeploymentEnvironment.mock.calls[0]![2].verification.checks[0].credential).toEqual(
         { type: 'HEADER', header_name: 'X-Api-Key', secret: 'new-key' },
       );
+    });
+
+    it('asks for the secret again when the check moves to another host', async () => {
+      await openEdit();
+      fireEvent.change(screen.getByLabelText('Health URL'), {
+        target: { value: 'https://elsewhere.example.com/healthz' },
+      });
+      expect(await screen.findByLabelText('Secret')).toBeInTheDocument();
+      expect(screen.queryByText('Configured')).toBeNull();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      expect(await screen.findByText('Enter the secret.')).toBeInTheDocument();
+      expect(updateDeploymentEnvironment).not.toHaveBeenCalled();
     });
 
     it('asks for the secret again after a rename', async () => {
