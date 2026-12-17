@@ -394,6 +394,11 @@ nullable or has a DEFAULT. `ALTER TYPE … ADD VALUE` needs a `.sql.conf` sideca
                               #942, REJECT always, REQUIRE_REVIEW unless the exhausted budget
                               itself forced the review (data_budget_review_forced); break-glass
                               is counted but never capped or refused by a budget)
+  APPROVED       → FAILED    (outcome unknown — #1398; execution_started_at is stamped in its own
+                              transaction just before the target is called, so a run whose
+                              outcome cannot be saved stays APPROVED + stamped, is never run
+                              again by any path, and StrandedQueryExecutionJob records it FAILED
+                              with a null-actor QUERY_FAILED audit row, outcome_unknown=true)
   ```
 
   Illegal transitions must throw a domain exception, not silently succeed. **Break-glass /

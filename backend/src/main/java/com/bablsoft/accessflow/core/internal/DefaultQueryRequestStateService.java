@@ -24,6 +24,7 @@ import com.bablsoft.accessflow.core.internal.persistence.repo.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
@@ -47,6 +48,12 @@ class DefaultQueryRequestStateService implements QueryRequestStateService {
     public void transitionTo(UUID queryRequestId, QueryStatus expected, QueryStatus next) {
         var entity = lockOrThrow(queryRequestId);
         if (entity.getStatus() != expected) {
+            throw new IllegalQueryStatusTransitionException(queryRequestId, entity.getStatus(),
+                    expected);
+        }
+        // #1398: sent to the target with no recorded outcome — it may have run, so only the
+        // outcome writes may move it. Checked under the row lock, which a racing stamp also takes.
+        if (entity.getStatus() == QueryStatus.APPROVED && entity.getExecutionStartedAt() != null) {
             throw new IllegalQueryStatusTransitionException(queryRequestId, entity.getStatus(),
                     expected);
         }
@@ -208,6 +215,45 @@ class DefaultQueryRequestStateService implements QueryRequestStateService {
         entity.setPreviousRunId(command.previousRunId());
         queryRequestRepository.save(entity);
         publishStatusChanged(entity, previous, command.outcome());
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public boolean markExecutionStarted(UUID queryRequestId, Instant at) {
+        var entity = lockOrThrow(queryRequestId);
+        if (entity.getStatus() != QueryStatus.APPROVED || entity.getExecutionStartedAt() != null) {
+            return false;
+        }
+        entity.setExecutionStartedAt(at);
+        queryRequestRepository.save(entity);
+        return true;
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void clearExecutionStarted(UUID queryRequestId) {
+        var entity = lockOrThrow(queryRequestId);
+        if (entity.getStatus() != QueryStatus.APPROVED || entity.getExecutionStartedAt() == null) {
+            return;
+        }
+        entity.setExecutionStartedAt(null);
+        queryRequestRepository.save(entity);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public boolean markExecutionOutcomeUnknown(UUID queryRequestId, String errorMessage,
+                                               Instant at) {
+        var entity = lockOrThrow(queryRequestId);
+        if (entity.getStatus() != QueryStatus.APPROVED || entity.getExecutionStartedAt() == null) {
+            return false;
+        }
+        entity.setStatus(QueryStatus.FAILED);
+        entity.setErrorMessage(errorMessage);
+        entity.setExecutionCompletedAt(at);
+        queryRequestRepository.save(entity);
+        publishStatusChanged(entity, QueryStatus.APPROVED, QueryStatus.FAILED);
+        return true;
     }
 
     @Override

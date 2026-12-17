@@ -15,7 +15,8 @@ public interface QueryRequestStateService {
 
     /**
      * Guarded transition. Throws {@link IllegalQueryStatusTransitionException} if the current
-     * status is not {@code expected}.
+     * status is not {@code expected}, or if the query is {@code APPROVED} and was already sent to
+     * the target without a recorded outcome (#1398).
      */
     void transitionTo(UUID queryRequestId, QueryStatus expected, QueryStatus next);
 
@@ -105,6 +106,28 @@ public interface QueryRequestStateService {
      *         {@link QueryStatus#APPROVED}.
      */
     void recordExecutionOutcome(RecordExecutionCommand command);
+
+    /**
+     * Records durably, in its own transaction, that an {@code APPROVED} query is about to be sent
+     * to the target (#1398). Until its outcome is recorded no path runs it again.
+     *
+     * @return {@code false} when the query is no longer {@code APPROVED} or already stamped
+     */
+    boolean markExecutionStarted(UUID queryRequestId, Instant at);
+
+    /**
+     * Removes the #1398 stamp from an {@code APPROVED} query whose run provably never reached the
+     * target, in its own transaction. A no-op for any other status.
+     */
+    void clearExecutionStarted(UUID queryRequestId);
+
+    /**
+     * Moves an {@code APPROVED} query that was sent to the target but has no recorded outcome
+     * (#1398) to {@link QueryStatus#FAILED} with {@code errorMessage}, in its own transaction.
+     *
+     * @return {@code false} when the query is not {@code APPROVED} or carries no stamp
+     */
+    boolean markExecutionOutcomeUnknown(UUID queryRequestId, String errorMessage, Instant at);
 
     /**
      * Auto-rejects a query whose review plan's {@code approval_timeout_hours} has elapsed.

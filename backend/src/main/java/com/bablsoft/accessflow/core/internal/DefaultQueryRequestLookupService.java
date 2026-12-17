@@ -100,6 +100,12 @@ class DefaultQueryRequestLookupService implements QueryRequestLookupService {
 
     @Override
     @Transactional(readOnly = true)
+    public List<UUID> findStrandedExecutionIds() {
+        return queryRequestRepository.findStrandedExecutionIds();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public PageResponse<QueryOccurrenceView> findOccurrences(UUID parentId, UUID organizationId,
                                                              PageRequest pageRequest) {
         var pageable = org.springframework.data.domain.PageRequest.of(
@@ -491,7 +497,8 @@ class DefaultQueryRequestLookupService implements QueryRequestLookupService {
                 entity.getRecurrenceUntil(),
                 entity.getRecurrenceNextRunAt(),
                 entity.getRecurringParentId(),
-                entity.getOnBehalfOfUserId());
+                entity.getOnBehalfOfUserId(),
+                entity.getExecutionStartedAt());
     }
 
     private static final List<QueryStatus> APPROVED_STATUSES =

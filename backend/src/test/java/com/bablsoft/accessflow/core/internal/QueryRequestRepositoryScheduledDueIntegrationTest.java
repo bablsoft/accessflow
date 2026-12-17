@@ -102,6 +102,33 @@ class QueryRequestRepositoryScheduledDueIntegrationTest {
         assertThat(ids).isEmpty();
     }
 
+    // #1398
+    @Test
+    void findScheduledDueIdsSkipsRowsAlreadySentToTheTarget() {
+        var stamped = saveQuery(QueryStatus.APPROVED, Instant.now().minusSeconds(60));
+        stamped.setExecutionStartedAt(Instant.now().minusSeconds(30));
+        queryRequestRepository.save(stamped);
+
+        var ids = queryRequestRepository.findScheduledDueIds(Instant.now());
+
+        assertThat(ids).isEmpty();
+    }
+
+    @Test
+    void findStrandedExecutionIdsReturnsOnlyStampedApprovedRows() {
+        var stranded = saveQuery(QueryStatus.APPROVED, null);
+        stranded.setExecutionStartedAt(Instant.now().minusSeconds(30));
+        queryRequestRepository.save(stranded);
+        saveQuery(QueryStatus.APPROVED, Instant.now().minusSeconds(60));
+        var executed = saveQuery(QueryStatus.EXECUTED, null);
+        executed.setExecutionStartedAt(Instant.now().minusSeconds(30));
+        queryRequestRepository.save(executed);
+
+        var ids = queryRequestRepository.findStrandedExecutionIds();
+
+        assertThat(ids).containsExactly(stranded.getId());
+    }
+
     private OrganizationEntity saveOrganization() {
         var org = new OrganizationEntity();
         org.setId(UUID.randomUUID());

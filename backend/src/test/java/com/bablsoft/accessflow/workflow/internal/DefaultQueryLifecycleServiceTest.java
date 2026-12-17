@@ -108,7 +108,7 @@ class DefaultQueryLifecycleServiceTest {
 
     private final com.bablsoft.accessflow.workflow.internal.config.WorkflowProperties workflowProperties =
             new com.bablsoft.accessflow.workflow.internal.config.WorkflowProperties(
-                    null, null, null, null, null, Duration.ofMinutes(20));
+                    null, null, null, null, null, Duration.ofMinutes(20), null);
 
     DefaultQueryLifecycleService service;
 
@@ -171,6 +171,13 @@ class DefaultQueryLifecycleServiceTest {
                 ((String) inv.getArgument(0)).toUpperCase(Locale.ROOT));
         when(maskingPolicyResolutionService.resolveApplicable(any(), any(), any()))
                 .thenReturn(List.of());
+        when(queryRequestStateService.markExecutionStarted(any(), any())).thenReturn(true);
+    }
+
+    private QueryRequestSnapshot stamped(java.time.Instant scheduledFor) {
+        return new QueryRequestSnapshot(queryId, datasourceId, organizationId, submitterId,
+                "UPDATE t SET a = 1", QueryType.UPDATE, false, QueryStatus.APPROVED, scheduledFor,
+                null, null, false, null, null, null, null, null, now.minusSeconds(60));
     }
 
     private QueryRequestSnapshot snapshot(QueryStatus status, QueryType type) {
@@ -1354,6 +1361,173 @@ class DefaultQueryLifecycleServiceTest {
         assertThat(auditCaptor.getValue().action()).isEqualTo(AuditAction.QUERY_EXECUTED);
         assertThat(auditCaptor.getValue().actorId()).isEqualTo(submitterId);
         assertThat(auditCaptor.getValue().metadata()).containsEntry("trigger", "scheduled");
+    }
+
+    // ── execution-started stamp (#1398) ───────────────────────────────────────
+
+    @Test
+    void executeStampsTheQueryAsStartedBeforeTheTargetSeesIt() {
+        when(queryRequestLookupService.findById(queryId))
+                .thenReturn(Optional.of(snapshot(QueryStatus.APPROVED, QueryType.SELECT)));
+        when(queryExecutor.execute(any())).thenReturn(new SelectExecutionResult(
+                List.of(new ResultColumn("id", 4, "int4")), List.of(List.of(1)),
+                1L, false, Duration.ofMillis(3)));
+
+        service.execute(new ExecuteQueryCommand(queryId, submitterId, organizationId, false));
+
+        var order = org.mockito.Mockito.inOrder(queryRequestStateService, queryExecutor);
+        order.verify(queryRequestStateService).markExecutionStarted(eq(queryId), any());
+        order.verify(queryExecutor).execute(any());
+        order.verify(queryRequestStateService).recordExecutionOutcome(any());
+    }
+
+    @Test
+    void executeThrowsInProgressAndRunsNothingWhenTheStampIsRefused() {
+        when(queryRequestLookupService.findById(queryId))
+                .thenReturn(Optional.of(snapshot(QueryStatus.APPROVED, QueryType.SELECT)));
+        when(queryRequestStateService.markExecutionStarted(any(), any())).thenReturn(false);
+
+        assertThatThrownBy(() -> service.execute(
+                new ExecuteQueryCommand(queryId, submitterId, organizationId, false)))
+                .isInstanceOf(com.bablsoft.accessflow.workflow.api.QueryExecutionInProgressException.class);
+
+        verify(queryExecutor, never()).execute(any());
+        verify(queryRequestStateService, never()).recordExecutionOutcome(any());
+    }
+
+    @Test
+    void executeScheduledSkipsWithoutRecordingWhenTheStampIsRefused() {
+        when(queryRequestLookupService.findById(queryId)).thenReturn(Optional.of(
+                snapshot(QueryStatus.APPROVED, QueryType.SELECT, now.minusSeconds(5))));
+        when(queryRequestStateService.markExecutionStarted(any(), any())).thenReturn(false);
+
+        service.executeScheduled(queryId);
+
+        verify(queryExecutor, never()).execute(any());
+        verify(queryRequestStateService, never()).recordExecutionOutcome(any());
+        verify(auditLogService, never()).record(any());
+    }
+
+    @Test
+    void executeRefusesAQueryAlreadySentToTheTarget() {
+        when(queryRequestLookupService.findById(queryId)).thenReturn(Optional.of(stamped(null)));
+
+        assertThatThrownBy(() -> service.execute(
+                new ExecuteQueryCommand(queryId, submitterId, organizationId, false)))
+                .isInstanceOf(com.bablsoft.accessflow.workflow.api.QueryExecutionInProgressException.class);
+
+        verify(queryRequestStateService, never()).markExecutionStarted(any(), any());
+        verify(queryExecutor, never()).execute(any());
+    }
+
+    @Test
+    void executeScheduledNeverRerunsAQueryAlreadySentToTheTarget() {
+        when(queryRequestLookupService.findById(queryId))
+                .thenReturn(Optional.of(stamped(now.minusSeconds(120))));
+
+        service.executeScheduled(queryId);
+
+        verify(queryExecutor, never()).execute(any());
+        verify(queryRequestStateService, never()).recordExecutionOutcome(any());
+    }
+
+    @Test
+    void executeBreakGlassRefusesAQueryAlreadySentToTheTarget() {
+        when(queryRequestLookupService.findById(queryId)).thenReturn(Optional.of(stamped(null)));
+
+        assertThatThrownBy(() -> service.executeBreakGlass(queryId, submitterId))
+                .isInstanceOf(com.bablsoft.accessflow.workflow.api.QueryExecutionInProgressException.class);
+
+        verify(queryExecutor, never()).execute(any());
+    }
+
+    @Test
+    void executeLeavesTheStampWhenNoOutcomeCanBeRecorded() {
+        when(queryRequestLookupService.findById(queryId)).thenReturn(Optional.of(
+                snapshot(QueryStatus.APPROVED, QueryType.UPDATE, now.minusSeconds(5))));
+        when(queryExecutor.execute(any())).thenReturn(
+                new UpdateExecutionResult(1L, Duration.ofMillis(4)));
+        when(messageSource.getMessage(eq("error.query_outcome_not_recorded"), any(), any()))
+                .thenReturn("executed but not recorded");
+        doThrow(new org.springframework.dao.DataAccessResourceFailureException("db down"))
+                .when(queryRequestStateService).recordExecutionOutcome(any());
+
+        assertThatThrownBy(() -> service.executeScheduled(queryId))
+                .isInstanceOf(org.springframework.dao.DataAccessResourceFailureException.class);
+
+        verify(queryRequestStateService).markExecutionStarted(eq(queryId), any());
+        verify(queryRequestStateService, never()).clearExecutionStarted(any());
+    }
+
+    @Test
+    void executeClearsTheStampWhenTheProxyRefusesBeforeRunning() {
+        when(queryRequestLookupService.findById(queryId))
+                .thenReturn(Optional.of(snapshot(QueryStatus.APPROVED, QueryType.SELECT)));
+        when(queryExecutor.execute(any())).thenThrow(
+                new com.bablsoft.accessflow.core.api.UnrewritableRowSecurityException("no"));
+
+        assertThatThrownBy(() -> service.execute(
+                new ExecuteQueryCommand(queryId, submitterId, organizationId, false)))
+                .isInstanceOf(com.bablsoft.accessflow.core.api.UnrewritableRowSecurityException.class);
+
+        verify(queryRequestStateService).clearExecutionStarted(queryId);
+        verify(queryRequestStateService, never()).recordExecutionOutcome(any());
+    }
+
+    @Test
+    void executeStillThrowsTheClientErrorWhenClearingTheStampFails() {
+        when(queryRequestLookupService.findById(queryId))
+                .thenReturn(Optional.of(snapshot(QueryStatus.APPROVED, QueryType.SELECT)));
+        when(queryExecutor.execute(any())).thenThrow(
+                new com.bablsoft.accessflow.core.api.UnrewritableRowSecurityException("no"));
+        doThrow(new org.springframework.dao.DataAccessResourceFailureException("db down"))
+                .when(queryRequestStateService).clearExecutionStarted(any());
+
+        assertThatThrownBy(() -> service.execute(
+                new ExecuteQueryCommand(queryId, submitterId, organizationId, false)))
+                .isInstanceOf(com.bablsoft.accessflow.core.api.UnrewritableRowSecurityException.class);
+    }
+
+    @Test
+    void executeDoesNotClearAStampItNeverSetOnAClientError() {
+        when(queryRequestLookupService.findById(queryId))
+                .thenReturn(Optional.of(snapshot(QueryStatus.APPROVED, QueryType.SELECT)));
+        when(queryParser.parse(anyString(), any())).thenThrow(
+                new com.bablsoft.accessflow.core.api.InvalidSqlException("bad"));
+
+        assertThatThrownBy(() -> service.execute(
+                new ExecuteQueryCommand(queryId, submitterId, organizationId, false)))
+                .isInstanceOf(com.bablsoft.accessflow.core.api.InvalidSqlException.class);
+
+        verify(queryRequestStateService, never()).markExecutionStarted(any(), any());
+        verify(queryRequestStateService, never()).clearExecutionStarted(any());
+    }
+
+    @Test
+    void cancelRefusesAScheduledQueryAlreadySentToTheTarget() {
+        when(queryRequestLookupService.findById(queryId))
+                .thenReturn(Optional.of(stamped(now.minusSeconds(120))));
+
+        assertThatThrownBy(() -> service.cancel(
+                new CancelQueryCommand(queryId, submitterId, organizationId)))
+                .isInstanceOf(QueryNotCancellableException.class);
+
+        verify(queryRequestStateService, never()).transitionTo(any(), any(), any());
+    }
+
+    @Test
+    void cancelRefusesAScheduledQueryStampedAfterTheSnapshotWasRead() {
+        when(queryRequestLookupService.findById(queryId)).thenReturn(Optional.of(
+                snapshot(QueryStatus.APPROVED, QueryType.SELECT, now.plusSeconds(60))));
+        doThrow(new com.bablsoft.accessflow.core.api.IllegalQueryStatusTransitionException(
+                queryId, QueryStatus.APPROVED, QueryStatus.APPROVED))
+                .when(queryRequestStateService).transitionTo(any(), any(), any());
+
+        assertThatThrownBy(() -> service.cancel(
+                new CancelQueryCommand(queryId, submitterId, organizationId)))
+                .isInstanceOf(QueryNotCancellableException.class);
+
+        verify(eventPublisher, never()).publishEvent(any(QueryCancelledEvent.class));
     }
 
     // ── linked execution (#1032) ──────────────────────────────────────────────

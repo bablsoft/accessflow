@@ -145,8 +145,18 @@ public interface QueryRequestRepository
             WHERE q.status = 'APPROVED'::query_status
               AND q.scheduled_for IS NOT NULL
               AND q.scheduled_for <= :now
+              AND q.execution_started_at IS NULL
             """, nativeQuery = true)
     List<UUID> findScheduledDueIds(@Param("now") Instant now);
+
+    // #1398: sent to the target, outcome never recorded. Partial index (V219).
+    @Query(value = """
+            SELECT q.id
+            FROM query_requests q
+            WHERE q.status = 'APPROVED'::query_status
+              AND q.execution_started_at IS NOT NULL
+            """, nativeQuery = true)
+    List<UUID> findStrandedExecutionIds();
 
     // #627: due recurring-series parents. The partial index idx_query_requests_recurrence_due
     // (V132) keeps this a cheap scan over active series only.
