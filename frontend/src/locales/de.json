@@ -2360,7 +2360,7 @@
     "network_zones": {
       "title": "Netzwerkzonen",
       "subtitle": "Festlegen, welche Datenquellen jedes Client-Netzwerk sehen und nutzen kann",
-      "description": "Jede Anfrage wird anhand der Client-IP einer Zone zugeordnet. Benutzer sehen, abfragen, prüfen und verwalten nur Datenquellen, deren Umgebung die Zone erlaubt; alles andere verhält sich, als gäbe es es nicht. Legen Sie die Umgebung jeder Datenquelle in deren Einstellungen fest. Eine Datenquelle ohne Umgebung gilt als „Nicht festgelegt“.",
+      "description": "Jede Anfrage wird anhand der Client-IP einer Zone zugeordnet. Solange Zonen aktiv sind, behandeln die von einer Zone abgedeckten Datenquellen-Seiten und APIs Datenquellen anderer Umgebungen als nicht vorhanden. Einige Lesezugriffe sind noch nicht abgedeckt und zeigen weiterhin Datenquellennamen; die Sicherheitsdokumentation listet sie auf. Legen Sie die Umgebung jeder Datenquelle in deren Einstellungen fest. Eine Datenquelle ohne Umgebung zählt als „Nicht festgelegt“.",
       "current_title": "Ihre aktuelle Verbindung",
       "current_client_ip": "Client-IP",
       "current_remote": "Verbunden über",
@@ -2395,7 +2395,7 @@
       "save_button": "Speichern",
       "save_success": "Netzwerkzonen-Einstellungen gespeichert",
       "confirm_enable_title": "Netzwerkzonen einschalten?",
-      "confirm_enable_body": "Nach dem Speichern erreichen Benutzer nur Datenquellen, deren Umgebung ihre Netzwerkzone erlaubt; alles andere antwortet, als gäbe es es nicht. Prüfen Sie zuerst die Zonen und vertrauenswürdigen Proxys.",
+      "confirm_enable_body": "Nach dem Speichern erreichen Benutzer überall dort, wo Zonen durchgesetzt werden, nur Datenquellen in den Umgebungen, die ihre Netzwerkzone erlaubt. Prüfen Sie zuerst die Zonen und vertrauenswürdigen Proxys.",
       "confirm_enable_ok": "Einschalten und speichern",
       "load_error": "Netzwerkzonen-Einstellungen konnten nicht geladen werden",
       "rule_required": "Erforderlich",
@@ -2403,7 +2403,15 @@
       "rule_cidrs_required": "Mindestens einen CIDR-Block hinzufügen",
       "rule_cidr_invalid": "Keine gültige IP-Adresse und kein gültiger CIDR-Block",
       "rule_too_many": "Zu viele Einträge",
-      "error_generic": "Netzwerkzonen-Einstellungen konnten nicht gespeichert werden"
+      "error_generic": "Netzwerkzonen-Einstellungen konnten nicht gespeichert werden",
+      "confirm_change_title": "Änderungen speichern, die Ihren eigenen Zugriff einschränken?",
+      "confirm_change_ok": "Trotzdem speichern",
+      "confirm_you_match": "Ihre Adresse {{ip}} liegt in der Zone „{{zone}}“ und erreicht: {{environments}}.",
+      "confirm_you_unmatched": "Ihre Adresse {{ip}} liegt in keiner Zone und erreicht: {{environments}}.",
+      "confirm_you_unknown": "Ihre eigene Adresse konnte nicht gelesen werden und lässt sich daher nicht mit den Zonen abgleichen.",
+      "confirm_you_exempt": "Administratoren sind nicht eingeschränkt, daher betrifft Sie dies nicht.",
+      "reloaded_after_conflict": "Jemand anderes hat diese Einstellungen zuerst gespeichert. Das Formular zeigt jetzt dessen Version; wenden Sie Ihre Änderungen erneut an.",
+      "current_unknown": "Unbekannt"
     },
     "languages": {
       "title": "Sprachen",

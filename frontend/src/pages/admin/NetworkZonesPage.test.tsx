@@ -7,6 +7,8 @@ import { AxiosError, AxiosHeaders } from 'axios';
 import type { ReactNode } from 'react';
 import i18n from '@/i18n';
 import type { NetworkZoneSettings, NetworkZoneStatus } from '@/types/api';
+import { useAuthStore } from '@/store/authStore';
+import type { AuthUser } from '@/api/auth';
 
 const { getSettings, updateSettings, getMe } = vi.hoisted(() => ({
   getSettings: vi.fn(),
@@ -76,6 +78,7 @@ describe('NetworkZonesPage', () => {
     getSettings.mockReset();
     updateSettings.mockReset();
     getMe.mockReset();
+    useAuthStore.setState({ user: null });
     await i18n.changeLanguage('en');
   });
 
@@ -229,6 +232,8 @@ describe('NetworkZonesPage', () => {
       await screen.findByText('Someone else changed these settings. Reload and try again.'),
     ).toBeInTheDocument();
     await waitFor(() => expect(getSettings).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText(/The form now shows their version/)).toBeInTheDocument();
+    expect(screen.queryByText('10.0.0.5', { selector: '.ant-select-selection-item-content' })).toBeNull();
   });
 
   it('adds and removes zones, and requires a name', async () => {
@@ -281,6 +286,114 @@ describe('NetworkZonesPage', () => {
     renderPage();
 
     expect(await screen.findByText('Could not load network zone settings')).toBeInTheDocument();
+  });
+
+  it('tells the caller what their own address will reach when zones are turned on', async () => {
+    getSettings.mockResolvedValue({ ...saved, enabled: false });
+    getMe.mockResolvedValue(me);
+    renderPage();
+
+    fireEvent.click(await screen.findByRole('switch', { name: 'Enforce network zones' }));
+    fireEvent.click(screen.getByRole('button', { name: /Save/ }));
+
+    expect(await screen.findByTestId('network-zone-own-access')).toHaveTextContent(
+      /Your address 172\.20\.0\.7 falls in zone "dev" and will reach: /,
+    );
+  });
+
+  it('says when the caller falls in no zone or their address is unknown', async () => {
+    getSettings.mockResolvedValue({ ...saved, enabled: false, unmatched_environments: [] });
+    getMe.mockResolvedValue({ ...me, client_ip: '198.51.100.7' });
+    const { unmount } = renderPage();
+
+    fireEvent.click(await screen.findByRole('switch', { name: 'Enforce network zones' }));
+    fireEvent.click(screen.getByRole('button', { name: /Save/ }));
+    expect(await screen.findByTestId('network-zone-own-access')).toHaveTextContent(
+      'Your address 198.51.100.7 falls in no zone and will reach: None.',
+    );
+    unmount();
+
+    getMe.mockResolvedValue({ ...me, client_ip: null });
+    renderPage();
+    fireEvent.click(await screen.findByRole('switch', { name: 'Enforce network zones' }));
+    fireEvent.click(screen.getByRole('button', { name: /Save/ }));
+    expect(
+      (await screen.findAllByTestId('network-zone-own-access')).some((el) =>
+        /could not be read/.test(el.textContent ?? ''),
+      ),
+    ).toBe(true);
+  });
+
+  it('tells an exempt administrator that turning zones on does not limit them', async () => {
+    useAuthStore.setState({ user: { role: 'ADMIN', platform_admin: false } as AuthUser });
+    getSettings.mockResolvedValue({ ...saved, enabled: false, restrict_admins: false });
+    getMe.mockResolvedValue(me);
+    renderPage();
+
+    fireEvent.click(await screen.findByRole('switch', { name: 'Enforce network zones' }));
+    fireEvent.click(screen.getByRole('button', { name: /Save/ }));
+
+    expect(await screen.findByTestId('network-zone-own-access')).toHaveTextContent(
+      'Administrators are not restricted, so this does not limit you.',
+    );
+  });
+
+  it('confirms removing the zone of the caller own address while zones are on', async () => {
+    getSettings.mockResolvedValue(saved);
+    getMe.mockResolvedValue(me);
+    updateSettings.mockResolvedValue(saved);
+    renderPage();
+
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Remove zone' }))[0]!);
+    fireEvent.click(screen.getByRole('button', { name: /Save/ }));
+
+    expect(await screen.findAllByText('Save changes that limit your own access?')).not.toHaveLength(0);
+    expect(updateSettings).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Save anyway' }));
+    await waitFor(() => expect(updateSettings).toHaveBeenCalled());
+  });
+
+  it('confirms binding administrators while zones are on', async () => {
+    useAuthStore.setState({ user: { role: 'ADMIN', platform_admin: false } as AuthUser });
+    getSettings.mockResolvedValue({ ...saved, restrict_admins: false });
+    getMe.mockResolvedValue(me);
+    renderPage();
+
+    fireEvent.click(await screen.findByRole('switch', { name: 'Restrict administrators too' }));
+    fireEvent.click(screen.getByRole('button', { name: /Save/ }));
+
+    expect(await screen.findAllByText('Save changes that limit your own access?')).not.toHaveLength(0);
+  });
+
+  it('closes the confirmation after a failed save so a retry never resends a stale version', async () => {
+    getSettings
+      .mockResolvedValueOnce({ ...saved, enabled: false })
+      .mockResolvedValue({ ...saved, enabled: false, version: 4, trusted_proxies: ['10.0.0.9'] });
+    getMe.mockResolvedValue(me);
+    updateSettings
+      .mockRejectedValueOnce(
+        problem(409, { error: 'NETWORK_ZONE_SETTINGS_CONCURRENT_UPDATE', detail: 'Changed elsewhere.' }),
+      )
+      .mockResolvedValue(saved);
+    renderPage();
+
+    fireEvent.click(await screen.findByRole('switch', { name: 'Enforce network zones' }));
+    fireEvent.click(screen.getByRole('button', { name: /Save/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Turn on and save' }));
+
+    expect(await screen.findByText(/The form now shows their version/)).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Turn on and save' })).not.toBeInTheDocument(),
+    );
+    expect(await screen.findByText('10.0.0.9')).toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: 'Enforce network zones' })).not.toBeChecked();
+
+    fireEvent.click(screen.getByRole('switch', { name: 'Enforce network zones' }));
+    fireEvent.click(screen.getByRole('button', { name: /Save/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Turn on and save' }));
+    await waitFor(() => expect(updateSettings).toHaveBeenCalledTimes(2));
+    expect(updateSettings.mock.calls[0]?.[0]).toMatchObject({ version: 3 });
+    expect(updateSettings.mock.calls[1]?.[0]).toMatchObject({ version: 4, trusted_proxies: ['10.0.0.9'] });
   });
 
   it('renders in Korean', async () => {

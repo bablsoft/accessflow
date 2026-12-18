@@ -64,9 +64,21 @@ function parseIpv6(text: string): number[] | null {
   return mapped ? bytes.slice(12) : bytes;
 }
 
+/**
+ * Java's `String.trim()`: strips code points up to U+0020 only, unlike `String.prototype.trim()`,
+ * which also strips Unicode spaces the server would keep and refuse (a pasted no-break space).
+ */
+export function javaTrim(text: string): string {
+  let start = 0;
+  let end = text.length;
+  while (start < end && text.charCodeAt(start) <= 0x20) start++;
+  while (end > start && text.charCodeAt(end - 1) <= 0x20) end--;
+  return text.substring(start, end);
+}
+
 /** The address bytes of an IPv4 or IPv6 literal, or `null` when it is not one. */
 export function parseIpAddress(text: string): number[] | null {
-  const trimmed = text.trim();
+  const trimmed = javaTrim(text);
   if (trimmed === '') return null;
   return trimmed.includes(':') ? parseIpv6(trimmed) : parseIpv4(trimmed);
 }
@@ -78,15 +90,55 @@ function hasHostBits(address: number[], prefix: number): boolean {
   return false;
 }
 
-/** An IP literal or a CIDR block, accepted by the network-zone settings (#1423). */
-export function isAddressOrCidr(value: string): boolean {
-  const trimmed = value.trim();
+interface Cidr {
+  address: number[];
+  prefix: number;
+}
+
+function parseCidr(value: string): Cidr | null {
+  const trimmed = javaTrim(value);
   const slash = trimmed.indexOf('/');
   const address = parseIpAddress(slash < 0 ? trimmed : trimmed.substring(0, slash));
-  if (!address) return false;
-  if (slash < 0) return true;
+  if (!address) return null;
+  if (slash < 0) return { address, prefix: address.length * 8 };
   const prefixText = trimmed.substring(slash + 1);
-  if (prefixText.length === 0 || prefixText.length > 3 || !DIGITS.test(prefixText)) return false;
+  if (prefixText.length === 0 || prefixText.length > 3 || !DIGITS.test(prefixText)) return null;
   const prefix = Number(prefixText);
-  return prefix <= address.length * 8 && !hasHostBits(address, prefix);
+  return prefix <= address.length * 8 && !hasHostBits(address, prefix) ? { address, prefix } : null;
+}
+
+/** An IP literal or a CIDR block, accepted by the network-zone settings (#1423). */
+export function isAddressOrCidr(value: string): boolean {
+  return parseCidr(value) !== null;
+}
+
+function contains(cidr: Cidr, address: number[]): boolean {
+  if (cidr.address.length !== address.length) return false;
+  for (let bit = 0; bit < cidr.prefix; bit++) {
+    const mask = 0x80 >>> bit % 8;
+    const byte = Math.floor(bit / 8);
+    if (((cidr.address[byte] ?? 0) & mask) !== ((address[byte] ?? 0) & mask)) return false;
+  }
+  return true;
+}
+
+/**
+ * The entry whose CIDR blocks hold `ip` with the longest prefix, as the server picks a zone; `null`
+ * when none does or `ip` is not an address. Invalid blocks are skipped.
+ */
+export function longestPrefixMatch<T extends { cidrs: string[] }>(ip: string, entries: readonly T[]): T | null {
+  const address = parseIpAddress(ip);
+  if (!address) return null;
+  let best: T | null = null;
+  let bestPrefix = -1;
+  for (const entry of entries) {
+    for (const text of entry.cidrs) {
+      const cidr = parseCidr(text);
+      if (cidr && cidr.prefix > bestPrefix && contains(cidr, address)) {
+        best = entry;
+        bestPrefix = cidr.prefix;
+      }
+    }
+  }
+  return best;
 }

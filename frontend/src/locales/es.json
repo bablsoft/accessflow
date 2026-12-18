@@ -2360,7 +2360,7 @@
     "network_zones": {
       "title": "Zonas de red",
       "subtitle": "Limita qué orígenes de datos puede ver y usar cada red de cliente",
-      "description": "Cada solicitud se asigna a una zona según la IP del cliente. Un usuario solo ve, consulta, revisa y administra los orígenes de datos cuyo entorno permite la zona; el resto responde como si no existiera. Define el entorno de cada origen de datos en su configuración. Un origen de datos sin entorno cuenta como «Sin definir».",
+      "description": "Cada solicitud se asigna a una zona según la IP del cliente. Mientras las zonas están activas, las páginas y API de orígenes de datos que cubre una zona tratan los orígenes de datos de otros entornos como inexistentes. Algunas lecturas aún no están cubiertas y siguen mostrando nombres de orígenes de datos; la documentación de seguridad las enumera. Defina el entorno de cada origen de datos en su configuración. Un origen de datos sin entorno cuenta como «Sin definir».",
       "current_title": "Tu conexión actual",
       "current_client_ip": "IP del cliente",
       "current_remote": "Conectado a través de",
@@ -2395,7 +2395,7 @@
       "save_button": "Guardar",
       "save_success": "Configuración de zonas de red guardada",
       "confirm_enable_title": "¿Activar las zonas de red?",
-      "confirm_enable_body": "Tras guardar, los usuarios solo llegan a los orígenes de datos cuyo entorno permite su zona de red; el resto responde como si no existiera. Revise antes las zonas y los proxies de confianza.",
+      "confirm_enable_body": "Tras guardar, los usuarios solo acceden a orígenes de datos de los entornos que permite su zona de red, allí donde se aplican las zonas. Revise primero las zonas y los proxies de confianza.",
       "confirm_enable_ok": "Activar y guardar",
       "load_error": "No se pudo cargar la configuración de zonas de red",
       "rule_required": "Obligatorio",
@@ -2403,7 +2403,15 @@
       "rule_cidrs_required": "Añade al menos un bloque CIDR",
       "rule_cidr_invalid": "No es una dirección IP ni un bloque CIDR válido",
       "rule_too_many": "Demasiadas entradas",
-      "error_generic": "No se pudo guardar la configuración de zonas de red"
+      "error_generic": "No se pudo guardar la configuración de zonas de red",
+      "confirm_change_title": "¿Guardar cambios que limitan su propio acceso?",
+      "confirm_change_ok": "Guardar igualmente",
+      "confirm_you_match": "Su dirección {{ip}} está en la zona «{{zone}}» y llegará a: {{environments}}.",
+      "confirm_you_unmatched": "Su dirección {{ip}} no está en ninguna zona y llegará a: {{environments}}.",
+      "confirm_you_unknown": "No se pudo leer su propia dirección, así que no se puede comprobar con las zonas.",
+      "confirm_you_exempt": "Los administradores no están restringidos, así que esto no le limita.",
+      "reloaded_after_conflict": "Otra persona guardó esta configuración antes. El formulario muestra ahora su versión; vuelva a aplicar sus cambios.",
+      "current_unknown": "Desconocida"
     },
     "languages": {
       "title": "Idiomas",

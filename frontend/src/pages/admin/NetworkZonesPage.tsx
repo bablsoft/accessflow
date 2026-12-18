@@ -17,7 +17,9 @@ import {
 import { DATASOURCE_ENVIRONMENTS, datasourceEnvironmentLabel } from '@/utils/enumLabels';
 import { adminErrorMessage } from '@/utils/apiErrors';
 import { showApiError } from '@/utils/showApiError';
-import { isAddressOrCidr } from '@/utils/ipAddress';
+import { isAddressOrCidr, javaTrim, longestPrefixMatch } from '@/utils/ipAddress';
+import { useAuthStore } from '@/store/authStore';
+import type { AuthUser } from '@/api/auth';
 import type { NetworkZoneEnvironment, NetworkZoneSettings } from '@/types/api';
 
 // Mirror the server's request constraints (UpdateNetworkZoneSettingsRequest).
@@ -29,6 +31,9 @@ const MAX_NAME = 64;
 
 const ENVIRONMENTS: readonly NetworkZoneEnvironment[] = [...DATASOURCE_ENVIRONMENTS, 'UNSET'];
 
+// The server's own rule (netzone AdminCheck): restrict_admins covers ADMIN and platform admins.
+const isAdmin = (user: AuthUser | null) => user?.role === 'ADMIN' || Boolean(user?.platform_admin);
+
 export function NetworkZonesPage() {
   const { t } = useTranslation();
   const { message, modal } = App.useApp();
@@ -37,6 +42,7 @@ export function NetworkZonesPage() {
   const { dirty, markDirty, markClean } = useDirtyState();
   const enabled = Form.useWatch('enabled', form);
   const restrictAdmins = Form.useWatch('restrict_admins', form);
+  const user = useAuthStore((st) => st.user);
 
   const settingsQuery = useQuery({
     queryKey: networkZoneKeys.settings(),
@@ -75,11 +81,52 @@ export function NetworkZonesPage() {
     onError: (err) => {
       showApiError(message, err, errorText);
       if (axios.isAxiosError(err) && err.response?.status === 409) {
-        // Someone else saved first: reload their version so the next save starts from it.
-        void queryClient.invalidateQueries({ queryKey: networkZoneKeys.settings() }).then(markClean);
+        // Someone else saved first: reload their version so the next save starts from it, and say
+        // so, because the reload replaces what was typed.
+        void queryClient
+          .invalidateQueries({ queryKey: networkZoneKeys.settings() })
+          .then(() => {
+            markClean();
+            message.warning(t('admin.network_zones.reloaded_after_conflict'));
+          });
       }
     },
   });
+
+  // What the caller's own address would reach under `settings`, as the server would decide it.
+  const ownAccess = (settings: NetworkZoneSettings, ip: string) => {
+    const zone = longestPrefixMatch(ip, settings.zones);
+    return { zone: zone?.name ?? null, environments: zone ? zone.environments : settings.unmatched_environments };
+  };
+  const bindsCaller = (settings: NetworkZoneSettings) => settings.restrict_admins || !isAdmin(user);
+  const environmentList = (environments: NetworkZoneEnvironment[]) =>
+    environments.length === 0
+      ? t('admin.network_zones.current_none')
+      : environments.map(environmentLabel).join(', ');
+
+  // Confirm turning zones on, and any later edit that can cut the caller off: binding
+  // administrators, or taking an environment away from the caller's own address.
+  const lockingChange = (saved: NetworkZoneSettings, next: NetworkZoneSettings): boolean => {
+    if (!next.enabled) return false;
+    if (!saved.enabled) return true;
+    if (!bindsCaller(next)) return false;
+    if (!bindsCaller(saved)) return true;
+    const ip = meQuery.data?.client_ip;
+    if (!ip) return false;
+    const after = new Set(ownAccess(next, ip).environments);
+    return ownAccess(saved, ip).environments.some((env) => !after.has(env));
+  };
+
+  const ownAccessText = (next: NetworkZoneSettings): string => {
+    if (!bindsCaller(next)) return t('admin.network_zones.confirm_you_exempt');
+    const ip = meQuery.data?.client_ip;
+    if (!ip) return t('admin.network_zones.confirm_you_unknown');
+    const access = ownAccess(next, ip);
+    const environments = environmentList(access.environments);
+    return access.zone
+      ? t('admin.network_zones.confirm_you_match', { ip, zone: access.zone, environments })
+      : t('admin.network_zones.confirm_you_unmatched', { ip, environments });
+  };
 
   const save = (values: NetworkZoneSettings) => {
     const payload: NetworkZoneSettings = {
@@ -90,13 +137,23 @@ export function NetworkZonesPage() {
       unmatched_environments: values.unmatched_environments ?? [],
       version: settingsQuery.data?.version ?? null,
     };
-    if (payload.enabled && !settingsQuery.data?.enabled) {
+    const saved = settingsQuery.data;
+    if (saved && lockingChange(saved, payload)) {
+      const turningOn = !saved.enabled;
       modal.confirm({
-        title: t('admin.network_zones.confirm_enable_title'),
-        content: t('admin.network_zones.confirm_enable_body'),
-        okText: t('admin.network_zones.confirm_enable_ok'),
+        title: t(turningOn ? 'admin.network_zones.confirm_enable_title' : 'admin.network_zones.confirm_change_title'),
+        content: (
+          <>
+            <p>{t('admin.network_zones.confirm_enable_body')}</p>
+            <p data-testid="network-zone-own-access">{ownAccessText(payload)}</p>
+          </>
+        ),
+        okText: t(turningOn ? 'admin.network_zones.confirm_enable_ok' : 'admin.network_zones.confirm_change_ok'),
         cancelText: t('common.cancel'),
-        onOk: () => saveMutation.mutateAsync(payload),
+        // Close on failure too: the payload carries the version read when the dialog opened, so
+        // retrying from the same dialog after a 409 or 422 would resend a stale one. The error
+        // toast (and, on 409, the reload) has already run in onError.
+        onOk: () => saveMutation.mutateAsync(payload).catch(() => undefined),
       });
       return;
     }
@@ -121,7 +178,7 @@ export function NetworkZonesPage() {
 
   const cidrRule = {
     validator: (_: unknown, values: string[] | undefined) =>
-      (values ?? []).every((v) => v.trim().length <= MAX_ENTRY && isAddressOrCidr(v))
+      (values ?? []).every((v) => javaTrim(v).length <= MAX_ENTRY && isAddressOrCidr(v))
         ? Promise.resolve()
         : Promise.reject(new Error(t('admin.network_zones.rule_cidr_invalid'))),
   };
@@ -144,10 +201,10 @@ export function NetworkZonesPage() {
           <Section title={t('admin.network_zones.current_title')}>
             <Descriptions column={1} size="small" data-testid="network-zone-current">
               <Descriptions.Item label={t('admin.network_zones.current_client_ip')}>
-                {me.client_ip}
+                {me.client_ip ?? t('admin.network_zones.current_unknown')}
               </Descriptions.Item>
               <Descriptions.Item label={t('admin.network_zones.current_remote')}>
-                {me.remote_address}
+                {me.remote_address ?? t('admin.network_zones.current_unknown')}
               </Descriptions.Item>
               <Descriptions.Item label={t('admin.network_zones.current_zone')}>
                 {me.zone ?? t('admin.network_zones.current_no_zone')}

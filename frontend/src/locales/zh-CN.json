@@ -2360,7 +2360,7 @@
     "network_zones": {
       "title": "网络区域",
       "subtitle": "限制每个客户端网络可以查看和使用哪些数据源",
-      "description": "每个请求按客户端 IP 匹配到一个区域。用户只能查看、查询、审核和管理该区域允许的环境中的数据源；其他数据源就像不存在一样。请在每个数据源的设置中指定其环境。未设置环境的数据源视为“未设置”。",
+      "description": "每个请求按客户端 IP 匹配到一个区域。启用区域后，区域所覆盖的数据源页面和 API 会将其他环境的数据源视为不存在。少数读取尚未覆盖，仍会显示数据源名称；安全文档列出了这些情况。请在每个数据源的设置中指定其环境。未指定环境的数据源计为“未设置”。",
       "current_title": "当前连接",
       "current_client_ip": "客户端 IP",
       "current_remote": "连接经由",
@@ -2395,7 +2395,7 @@
       "save_button": "保存",
       "save_success": "网络区域设置已保存",
       "confirm_enable_title": "开启网络区域？",
-      "confirm_enable_body": "保存后，用户只能访问其网络区域允许的环境中的数据源，其余数据源的响应如同不存在。请先检查区域和受信任代理。",
+      "confirm_enable_body": "保存后，在区域生效的地方，用户只能访问其网络区域允许的环境中的数据源。请先检查区域和受信任代理。",
       "confirm_enable_ok": "开启并保存",
       "load_error": "无法加载网络区域设置",
       "rule_required": "必填",
@@ -2403,7 +2403,15 @@
       "rule_cidrs_required": "至少添加一个 CIDR 块",
       "rule_cidr_invalid": "不是有效的 IP 地址或 CIDR 块",
       "rule_too_many": "条目过多",
-      "error_generic": "无法保存网络区域设置"
+      "error_generic": "无法保存网络区域设置",
+      "confirm_change_title": "保存会限制你自己访问权限的更改？",
+      "confirm_change_ok": "仍然保存",
+      "confirm_you_match": "你的地址 {{ip}} 属于区域“{{zone}}”，可访问：{{environments}}。",
+      "confirm_you_unmatched": "你的地址 {{ip}} 不属于任何区域，可访问：{{environments}}。",
+      "confirm_you_unknown": "无法读取你自己的地址，因此无法与区域进行比对。",
+      "confirm_you_exempt": "管理员不受限制，因此这不会限制你。",
+      "reloaded_after_conflict": "其他人先保存了这些设置。表单现在显示其版本；请重新应用你的更改。",
+      "current_unknown": "未知"
     },
     "languages": {
       "title": "语言",

@@ -17,14 +17,24 @@ async function waitForSettingsLoaded(page: Page): Promise<void> {
 }
 
 async function resetSettings(request: APIRequestContext, accessToken: string): Promise<void> {
-  const res = await request.put(`${apiBase()}/api/v1/admin/network-zones`, {
-    headers: { Authorization: `Bearer ${accessToken}` },
-    data: { enabled: false, restrict_admins: true, trusted_proxies: [], zones: [], unmatched_environments: [] },
+  const headers = { Authorization: `Bearer ${accessToken}` };
+  const url = `${apiBase()}/api/v1/admin/network-zones`;
+  // A stored row is optimistic-locked: read its version first, or the PUT answers 409.
+  const current = await request.get(url, { headers });
+  expect(current.ok(), `GET network zones returned ${current.status()}`).toBeTruthy();
+  const { version } = (await current.json()) as { version?: number | null };
+  const res = await request.put(url, {
+    headers,
+    data: {
+      enabled: false,
+      restrict_admins: true,
+      trusted_proxies: [],
+      zones: [],
+      unmatched_environments: [],
+      version: version ?? null,
+    },
   });
-  if (!res.ok()) {
-    // eslint-disable-next-line no-console
-    console.warn(`Network zone reset returned ${res.status()}: ${await res.text()}`);
-  }
+  expect(res.ok(), `Network zone reset returned ${res.status()}: ${await res.text()}`).toBeTruthy();
 }
 
 test.describe.serial('/admin/network-zones — settings and classification (#1423)', () => {

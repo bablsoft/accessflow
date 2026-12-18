@@ -845,7 +845,7 @@ export function App() {
           <Route
             path="/admin/network-zones"
             element={
-              <AuthGuard requirePermission={'SSO_CONFIGURE'}>
+              <AuthGuard requirePermission={'NETWORK_ZONE_MANAGE'}>
                 <Suspense fallback={<RouteFallback />}>
                   <NetworkZonesPage />
                 </Suspense>

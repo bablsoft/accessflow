@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isAddressOrCidr, parseIpAddress } from './ipAddress';
+import { isAddressOrCidr, javaTrim, longestPrefixMatch, parseIpAddress } from './ipAddress';
 
 describe('parseIpAddress', () => {
   it('reads dotted-quad IPv4 only', () => {
@@ -59,5 +59,35 @@ describe('isAddressOrCidr', () => {
     expect(isAddressOrCidr('host.example/8')).toBe(false);
     expect(isAddressOrCidr('1.2.3.4/8/8')).toBe(false);
     expect(isAddressOrCidr('')).toBe(false);
+  });
+});
+
+describe('javaTrim', () => {
+  it('strips only what Java String.trim strips', () => {
+    expect(javaTrim('\t 10.0.0.0/8 \n')).toBe('10.0.0.0/8');
+    expect(javaTrim('\u00a010.0.0.0/8')).toBe('\u00a010.0.0.0/8');
+    expect(isAddressOrCidr('\u00a010.0.0.0/8')).toBe(false);
+    expect(isAddressOrCidr(' 10.0.0.0/8 ')).toBe(true);
+  });
+});
+
+describe('longestPrefixMatch', () => {
+  const zones = [
+    { name: 'wide', cidrs: ['172.20.0.0/16'] },
+    { name: 'narrow', cidrs: ['not-a-block', '172.20.5.0/24'] },
+    { name: 'v6', cidrs: ['2001:db8::/32'] },
+  ];
+
+  it('picks the zone with the longest matching prefix', () => {
+    expect(longestPrefixMatch('172.20.5.9', zones)?.name).toBe('narrow');
+    expect(longestPrefixMatch('172.20.6.9', zones)?.name).toBe('wide');
+    expect(longestPrefixMatch('2001:db8::1', zones)?.name).toBe('v6');
+    expect(longestPrefixMatch('::ffff:172.20.6.9', zones)?.name).toBe('wide');
+  });
+
+  it('matches nothing for an address outside every zone or not an address', () => {
+    expect(longestPrefixMatch('198.51.100.7', zones)).toBeNull();
+    expect(longestPrefixMatch('nope', zones)).toBeNull();
+    expect(longestPrefixMatch('10.0.0.1', [{ cidrs: ['10.0.0.1'] }])).not.toBeNull();
   });
 });

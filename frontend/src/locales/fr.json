@@ -2360,7 +2360,7 @@
     "network_zones": {
       "title": "Zones réseau",
       "subtitle": "Limiter les sources de données que chaque réseau client peut voir et utiliser",
-      "description": "Chaque requête est rattachée à une zone selon l’IP du client. Un utilisateur ne voit, n’interroge, ne revoit et ne gère que les sources de données dont la zone autorise l’environnement ; le reste répond comme s’il n’existait pas. Définissez l’environnement de chaque source de données dans ses paramètres. Une source sans environnement compte comme « Non défini ».",
+      "description": "Chaque requête est rattachée à une zone selon l’IP du client. Tant que les zones sont actives, les pages et API de sources de données couvertes par une zone traitent les sources des autres environnements comme inexistantes. Quelques lectures ne sont pas encore couvertes et affichent toujours les noms des sources ; la documentation de sécurité les énumère. Définissez l’environnement de chaque source de données dans ses paramètres. Une source sans environnement compte comme « Non défini ».",
       "current_title": "Votre connexion actuelle",
       "current_client_ip": "IP du client",
       "current_remote": "Connecté via",
@@ -2395,7 +2395,7 @@
       "save_button": "Enregistrer",
       "save_success": "Paramètres des zones réseau enregistrés",
       "confirm_enable_title": "Activer les zones réseau ?",
-      "confirm_enable_body": "Après l'enregistrement, les utilisateurs n'atteignent que les sources de données dont leur zone réseau autorise l'environnement ; le reste répond comme s'il n'existait pas. Vérifiez d'abord les zones et les proxys de confiance.",
+      "confirm_enable_body": "Après l’enregistrement, les utilisateurs n’atteignent que les sources de données des environnements autorisés par leur zone réseau, partout où les zones s’appliquent. Vérifiez d’abord les zones et les proxys de confiance.",
       "confirm_enable_ok": "Activer et enregistrer",
       "load_error": "Impossible de charger les paramètres des zones réseau",
       "rule_required": "Obligatoire",
@@ -2403,7 +2403,15 @@
       "rule_cidrs_required": "Ajoutez au moins un bloc CIDR",
       "rule_cidr_invalid": "Adresse IP ou bloc CIDR invalide",
       "rule_too_many": "Trop d’entrées",
-      "error_generic": "Impossible d’enregistrer les paramètres des zones réseau"
+      "error_generic": "Impossible d’enregistrer les paramètres des zones réseau",
+      "confirm_change_title": "Enregistrer des modifications qui limitent votre propre accès ?",
+      "confirm_change_ok": "Enregistrer quand même",
+      "confirm_you_match": "Votre adresse {{ip}} est dans la zone « {{zone}} » et atteindra : {{environments}}.",
+      "confirm_you_unmatched": "Votre adresse {{ip}} n’est dans aucune zone et atteindra : {{environments}}.",
+      "confirm_you_unknown": "Votre propre adresse n’a pas pu être lue ; elle ne peut donc pas être comparée aux zones.",
+      "confirm_you_exempt": "Les administrateurs ne sont pas restreints ; cela ne vous limite donc pas.",
+      "reloaded_after_conflict": "Quelqu’un d’autre a enregistré ces paramètres avant vous. Le formulaire affiche maintenant sa version ; réappliquez vos modifications.",
+      "current_unknown": "Inconnue"
     },
     "languages": {
       "title": "Langues",

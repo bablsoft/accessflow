@@ -6442,7 +6442,8 @@ export interface NetworkZoneStatus {
   restricted: boolean;
   /** The TCP peer — only for NETWORK_ZONE_MANAGE holders. */
   remote_address?: string | null;
-  client_ip: string;
+  /** The classified address — only for NETWORK_ZONE_MANAGE holders, absent when the peer cannot be read. */
+  client_ip?: string | null;
   zone: string | null;
   allowed_environments: NetworkZoneEnvironment[];
   /** True when an X-Forwarded-For header arrived from a peer that is not a trusted proxy (managers only). */
