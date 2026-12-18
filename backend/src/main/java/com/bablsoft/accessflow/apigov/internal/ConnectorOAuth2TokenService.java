@@ -3,6 +3,7 @@ package com.bablsoft.accessflow.apigov.internal;
 import com.bablsoft.accessflow.apigov.api.ApiExecutionException;
 import com.bablsoft.accessflow.apigov.api.Oauth2ClientAuth;
 import com.bablsoft.accessflow.apigov.api.Oauth2GrantType;
+import com.bablsoft.accessflow.apigov.api.SecretRedaction;
 import com.bablsoft.accessflow.apigov.events.ApiConnectorTokenFailureEvent;
 import com.bablsoft.accessflow.apigov.internal.config.ApigovOAuth2Properties;
 import com.bablsoft.accessflow.apigov.internal.persistence.entity.ApiConnectorEntity;
@@ -296,5 +297,11 @@ public class ConnectorOAuth2TokenService {
     }
 
     private record TokenResponse(String accessToken, Long expiresInSeconds) {
+
+        @Override
+        public String toString() {
+            return "TokenResponse[accessToken=" + SecretRedaction.redact(accessToken)
+                    + ", expiresInSeconds=" + expiresInSeconds + "]";
+        }
     }
 }

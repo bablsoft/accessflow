@@ -3,6 +3,7 @@ package com.bablsoft.accessflow.apigov.internal.client;
 import com.bablsoft.accessflow.apigov.api.ApiBodyType;
 import com.bablsoft.accessflow.apigov.api.ApiFormField;
 import com.bablsoft.accessflow.apigov.api.ApiProtocol;
+import com.bablsoft.accessflow.apigov.api.SecretRedaction;
 
 import javax.net.ssl.SSLContext;
 import java.util.List;
@@ -30,4 +31,28 @@ public record ApiCallRequest(
         long maxResponseBytes,
         String operationId,
         SSLContext sslContext) {
+
+    /**
+     * Headers and query parameters hold the decrypted auth material and substituted variable values,
+     * and the body or form fields may hold substituted values too (#1407): only their shape prints.
+     */
+    @Override
+    public String toString() {
+        return "ApiCallRequest[protocol=" + protocol
+                + ", baseUrl=" + baseUrl
+                + ", verb=" + verb
+                + ", path=" + path
+                + ", headers=" + SecretRedaction.redactValues(headers)
+                + ", queryParams=" + SecretRedaction.redactValues(queryParams)
+                + ", bodyType=" + bodyType
+                + ", body=" + SecretRedaction.redact(body)
+                + ", contentType=" + contentType
+                + ", formFields=" + (formFields == null ? "null" : SecretRedaction.REDACTED)
+                + ", binaryFilename=" + binaryFilename
+                + ", timeoutMs=" + timeoutMs
+                + ", maxResponseBytes=" + maxResponseBytes
+                + ", operationId=" + operationId
+                + ", sslContext=" + (sslContext == null ? "null" : "present")
+                + "]";
+    }
 }

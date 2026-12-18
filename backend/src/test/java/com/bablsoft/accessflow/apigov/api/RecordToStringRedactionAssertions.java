@@ -16,6 +16,10 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 public final class RecordToStringRedactionAssertions {
 
+    /** The write-only secrets of the connector create / update / rotate requests and commands. */
+    public static final Set<String> CONNECTOR_SECRETS = Set.of("credentials", "oauth2ClientSecret",
+            "oauth2RefreshToken", "oauth2Password", "mtlsClientKey");
+
     private RecordToStringRedactionAssertions() {
     }
 
@@ -25,40 +29,39 @@ public final class RecordToStringRedactionAssertions {
                 .as("secret components of %s", type.getSimpleName())
                 .containsAll(secretComponents);
 
-        var rendered = instantiate(type, components, secretComponents, true).toString();
+        var values = new Object[components.length];
+        for (var i = 0; i < components.length; i++) {
+            values[i] = valueFor(components[i], i, secretComponents.contains(components[i].getName()));
+        }
+        var rendered = instantiate(type, components, values).toString();
         assertThat(rendered).startsWith(type.getSimpleName() + "[").endsWith("]");
-        for (var component : components) {
-            var name = component.getName();
-            assertThat(rendered).as("component %s", name).contains(name + "=");
-            if (component.getType() == String.class) {
-                if (secretComponents.contains(name)) {
-                    assertThat(rendered).doesNotContain(secretValue(name)).contains(name + "=<redacted>");
-                } else {
-                    assertThat(rendered).contains(name + "=" + plainValue(name));
-                }
-            } else if (component.getType() == Map.class) {
-                if (secretComponents.contains(name)) {
-                    assertThat(rendered).doesNotContain(secretValue(name))
-                            .contains(name + "={key-" + name + "=<redacted>}");
-                } else {
-                    assertThat(rendered).contains(plainValue(name));
-                }
+        for (var i = 0; i < components.length; i++) {
+            var name = components[i].getName();
+            if (!secretComponents.contains(name)) {
+                assertThat(rendered).as("component %s", name).contains(name + "=" + values[i]);
+            } else if (components[i].getType() == Map.class) {
+                assertThat(rendered).doesNotContain(secretValue(name))
+                        .contains(name + "={key-" + name + "=<redacted>}");
+            } else {
+                assertThat(rendered).doesNotContain(secretValue(name)).contains(name + "=<redacted>");
             }
         }
 
-        var withoutSecrets = instantiate(type, components, secretComponents, false).toString();
+        var withoutSecrets = values.clone();
+        for (var i = 0; i < components.length; i++) {
+            if (secretComponents.contains(components[i].getName())) {
+                withoutSecrets[i] = null;
+            }
+        }
+        var renderedWithoutSecrets = instantiate(type, components, withoutSecrets).toString();
         for (var secret : secretComponents) {
-            assertThat(withoutSecrets).contains(secret + "=null");
+            assertThat(renderedWithoutSecrets).contains(secret + "=null");
         }
     }
 
     private static Record instantiate(Class<? extends Record> type, RecordComponent[] components,
-                                      Set<String> secretComponents, boolean withSecrets) {
+                                      Object[] args) {
         var types = Arrays.stream(components).map(RecordComponent::getType).toArray(Class<?>[]::new);
-        var args = Arrays.stream(components)
-                .map(c -> withSecrets || !secretComponents.contains(c.getName())
-                        ? valueFor(c, secretComponents.contains(c.getName())) : null)
-                .toArray();
         try {
             var constructor = type.getDeclaredConstructor(types);
             constructor.setAccessible(true);
@@ -69,7 +72,8 @@ public final class RecordToStringRedactionAssertions {
         }
     }
 
-    private static Object valueFor(RecordComponent component, boolean secret) {
+    /** A value per component that no other component of the record shares, so a swap is caught. */
+    private static Object valueFor(RecordComponent component, int index, boolean secret) {
         var name = component.getName();
         var type = component.getType();
         if (type == String.class) {
@@ -82,16 +86,17 @@ public final class RecordToStringRedactionAssertions {
             return UUID.randomUUID();
         }
         if (type == Boolean.class) {
-            return Boolean.TRUE;
+            return index % 2 == 0;
         }
         if (type == Integer.class) {
-            return 7;
+            return 1000 + index;
         }
         if (type == Long.class) {
-            return 7L;
+            return 2000L + index;
         }
         if (type.isEnum()) {
-            return type.getEnumConstants()[0];
+            var constants = type.getEnumConstants();
+            return constants[index % constants.length];
         }
         throw new IllegalArgumentException("Unsupported component type " + type + " for " + name);
     }

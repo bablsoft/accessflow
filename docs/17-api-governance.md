@@ -71,6 +71,19 @@ auth secret is supplied as a `credentials` map, serialized and **AES-256-GCM enc
 `core.api.CredentialEncryptionService`, stored in `auth_credentials_encrypted`, `@JsonIgnore`, and
 **never returned** — read views expose only `auth_method` + a `has_credentials` flag.
 
+Connector secrets are also kept out of log lines (#1407). Every record that carries one — the
+connector create / update / rotate-credentials requests and commands, the connector-variable
+create / update requests and commands, and the records that hold live material at execution time
+(`ResolvedApiVariables`, `ApiVariableRequestContext`, the outbound `ApiCallRequest` and the OAuth2
+token response) — overrides `toString()` through `apigov.api.SecretRedaction`. Maps (`credentials`,
+`ResolvedApiVariables.values`, the outbound headers and query parameters) print their keys with every
+value masked; `oauth2_client_secret`, `oauth2_refresh_token`, `oauth2_password`, `mtls_client_key`,
+the variable `secret`, each injected variable value, the outbound body and form fields and the
+access token print as `<redacted>` (`null` when absent). Other fields, such as `default_headers` on
+the admin records, print as given. A new secret component goes into the override **and** into the
+secret set its record passes to `assertRedacts` in `ApiConnectorSecretRecordsToStringTest` /
+`ApiConnectorSecretRequestsToStringTest`; the test only checks the components it is told are secret.
+
 `MTLS` connectors (#1017) carry a PEM client certificate (leaf then chain) and a PEM private key
 (PKCS#8 RSA/EC or PKCS#1 RSA) in two dedicated columns — the certificate as given, the key
 AES-256-GCM encrypted and never returned. The read view exposes `mtls_configured`,
@@ -175,12 +188,6 @@ lists the providers enabled in the deployment.
   the TLS context they produce are reused.
 - **mTLS.** For a referenced key only the certificate is parsed at write time; the key/certificate
   match is checked when the key is first resolved and fails closed like any other unusable material.
-- **Never in a log line (#1407).** The connector create / update / rotate-credentials requests and
-  commands, the connector-variable create / update requests and commands (`secret`) and
-  `ResolvedApiVariables` override `toString()` through `apigov.api.SecretRedaction`: each secret
-  renders as `<redacted>` (or `null` when absent) and only the keys of the `credentials` map are
-  shown, so logging one of these records or interpolating it into an exception message never
-  prints a secret. A new secret component must be added to the override.
 
 ## 2. Schema ingestion & operation catalog
 

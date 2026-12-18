@@ -7,13 +7,12 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
+import static com.bablsoft.accessflow.apigov.api.RecordToStringRedactionAssertions.CONNECTOR_SECRETS;
 import static com.bablsoft.accessflow.apigov.api.RecordToStringRedactionAssertions.assertRedacts;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class ApiConnectorSecretRecordsToStringTest {
 
-    private static final Set<String> CONNECTOR_SECRETS = Set.of("credentials", "oauth2ClientSecret",
-            "oauth2RefreshToken", "oauth2Password", "mtlsClientKey");
     private static final String PEM_KEY = """
             -----BEGIN PRIVATE KEY-----
             MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7
@@ -64,7 +63,7 @@ class ApiConnectorSecretRecordsToStringTest {
     @Test
     void resolvedVariablesRedactValuesAndInjections() {
         var resolved = new ResolvedApiVariables(Map.of("signature", "hmac-value"),
-                List.of(new ResolvedApiVariables.ApiVariableInjection(ApiVariableTargetType.values()[0],
+                List.of(new ResolvedApiVariables.ApiVariableInjection(ApiVariableTargetType.HEADER,
                         "X-Signature", "hmac-value")));
 
         assertThat(resolved.toString())
@@ -74,5 +73,16 @@ class ApiConnectorSecretRecordsToStringTest {
                 .contains("value=<redacted>");
         assertThat(new ResolvedApiVariables.ApiVariableInjection(null, "k", null).toString())
                 .isEqualTo("ApiVariableInjection[type=null, key=k, value=null]");
+    }
+
+    @Test
+    void variableRequestContextRedactsHeaderValues() {
+        var context = new ApiVariableRequestContext("POST", "/invoices", "a=1", "{}",
+                Map.of("Authorization", "Bearer live-token"));
+
+        assertThat(context.toString())
+                .doesNotContain("live-token")
+                .isEqualTo("ApiVariableRequestContext[method=POST, path=/invoices, query=a=1, body={}, "
+                        + "headers={Authorization=<redacted>}]");
     }
 }

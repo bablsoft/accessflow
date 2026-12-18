@@ -4,12 +4,11 @@ import org.junit.jupiter.api.Test;
 
 import java.util.Set;
 
+import static com.bablsoft.accessflow.apigov.api.RecordToStringRedactionAssertions.CONNECTOR_SECRETS;
 import static com.bablsoft.accessflow.apigov.api.RecordToStringRedactionAssertions.assertRedacts;
 
 class ApiConnectorSecretRequestsToStringTest {
 
-    private static final Set<String> CONNECTOR_SECRETS = Set.of("credentials", "oauth2ClientSecret",
-            "oauth2RefreshToken", "oauth2Password", "mtlsClientKey");
 
     @Test
     void createConnectorRequestRedactsSecrets() {
