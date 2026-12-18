@@ -284,7 +284,8 @@ listener records `API_CONNECTOR_SECRET_RESOLVED` / `API_CONNECTOR_SECRET_RESOLUT
 connector without the datasource-column fallback. A store failure is an `ApiExecutionException`
 (`FAILED` request) on the execution path. Test connection resolves every referenced `credentials`
 value (failing without probing when one does not resolve), the OAuth2 secrets through its live token
-fetch, and the mTLS key; the health job resolves only the mTLS key.
+fetch, and the mTLS key; the health job and a same-origin schema fetch or refresh (#1406) resolve only the
+mTLS key.
 
 Eviction events (in `core/events/`, published by `DatasourceAdminServiceImpl`):
 
@@ -5621,8 +5622,18 @@ covers the auth headers and the OAuth2 token, which travel with the call.
 
 An `MTLS` connector without usable material **fails closed**: `ApiExecutionService` throws
 `ApiExecutionException` (the request ends `FAILED`), and the test and health probe report failure.
-`ApiConnectorAuthApplier` adds no header for `MTLS`. Out of scope: the OAuth2 token endpoint
-(`apigovOAuth2RestClient`) and the gRPC TCP probe stay certificate-less.
+`ApiConnectorAuthApplier` adds no header for `MTLS`.
+
+`schema/SchemaSourceFetcher` (upload, filter preview and the scheduled schema refresh) takes the
+connector too (#1406). It asks the provider for the context only when the schema URL is on the
+connector's base URL origin (`ApiRequestOrigin.sameOrigin` — scheme, host, effective port; a blank or
+unparseable base URL never matches) and applies it to its `Redirect.NEVER` client; any other origin is
+fetched with the platform's default trust store and no client certificate, and the provider is not consulted, so the certificate and a trust-all
+handshake stay on the connector's host. A same-origin `ApiConnectorTlsMaterialException` becomes
+`ApiSchemaFetchException` (`apigov.schema.mtls_material_missing`) before anything is sent: `422
+API_SCHEMA_FETCH_ERROR` on upload / preview, a recorded refresh error (never drift) on refresh.
+Out of scope: the OAuth2 token endpoint (`apigovOAuth2RestClient`) and the gRPC TCP probe stay
+certificate-less.
 
 ### Credential age and rotation (#1019, epic #1016)
 

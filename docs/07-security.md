@@ -1649,8 +1649,12 @@ posture as the query proxy:
   key exists only inside the in-memory `KeyStore` handed to the `KeyManagerFactory` and is never logged,
   audited or held on the entity. A connector with no usable material **fails closed** — execution
   marks the request `FAILED`, test connection and the health probe report failure; nothing is sent
-  without the certificate. mTLS covers the upstream HTTP call only, not the OAuth2 token endpoint or
-  the gRPC TCP probe. `tls_verify = false` is honoured for every HTTP connector (no certificate or hostname
+  without the certificate. The schema fetch (upload, filter preview, scheduled refresh) presents the
+  certificate and applies `tls_verify` too (#1406), but **only on the connector's base URL origin**
+  (scheme, host, port): a schema URL anywhere else gets the default trust store and no certificate, so
+  neither the certificate nor a trust-all handshake reaches an unrelated host; a same-origin fetch
+  without material fails closed (`422 API_SCHEMA_FETCH_ERROR`, a recorded refresh error). mTLS does
+  not cover the OAuth2 token endpoint or the gRPC TCP probe. `tls_verify = false` is honoured for every HTTP connector (no certificate or hostname
   verification, one `WARN` per context build).
 - **Outbound OAuth2 token sourcing (#506).** For `OAUTH2_CLIENT_CREDENTIALS` connectors, AccessFlow
   fetches/caches/refreshes the upstream access token itself (grant types `CLIENT_CREDENTIALS` /
@@ -1746,7 +1750,8 @@ posture as the query proxy:
 - **Outbound fetches (#893, #894, #1332).** apigov contacts admin-supplied addresses in three
   places: the governed call itself (`ApiCallExecutor`), the connector probe (`ApiConnectorProber`,
   behind *Test connection* and the opt-in `ApiConnectorHealthJob`) and the schema fetch
-  (`SchemaSourceFetcher`, behind upload, the filter preview and the opt-in `ApiSchemaRefreshJob`).
+  (`SchemaSourceFetcher`, behind upload, the filter preview and the opt-in `ApiSchemaRefreshJob`;
+  it carries the connector's TLS context only on the connector's own origin — #1406).
   All three apply the baseline [outbound address policy](#outbound-address-policy-1332) before
   connecting: a target that is, or resolves to, a loopback, unspecified or link-local address or a
   cloud metadata endpoint is refused, and none of them follows a redirect — the prober used to, and

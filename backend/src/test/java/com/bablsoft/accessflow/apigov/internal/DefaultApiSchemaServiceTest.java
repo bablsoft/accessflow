@@ -31,6 +31,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -145,7 +146,7 @@ class DefaultApiSchemaServiceTest {
     @Test
     void uploadFetchesFromSourceUrlWhenRawContentBlank() {
         connectorExists();
-        when(sourceFetcher.fetch("https://example.test/spec")).thenReturn("fetched-spec");
+        when(sourceFetcher.fetch(eq("https://example.test/spec"), theConnector())).thenReturn("fetched-spec");
         when(parserRegistry.parse(eq(ApiSchemaType.OPENAPI), eq("fetched-spec")))
                 .thenReturn(new ParsedApiSchema(
                         List.of(new ApiOperation("listPets", "GET", "/pets", null, false, null, null))));
@@ -162,7 +163,7 @@ class DefaultApiSchemaServiceTest {
     @Test
     void uploadPropagatesFetchFailure() {
         connectorExists();
-        when(sourceFetcher.fetch("ftp://x/s")).thenThrow(new ApiSchemaFetchException("Schema URL must be http(s)"));
+        when(sourceFetcher.fetch(eq("ftp://x/s"), theConnector())).thenThrow(new ApiSchemaFetchException("Schema URL must be http(s)"));
 
         assertThatThrownBy(() -> service.upload(connectorId, orgId, ApiSchemaType.OPENAPI, null, "ftp://x/s",
                 OperationFilter.EMPTY, null))
@@ -194,7 +195,7 @@ class DefaultApiSchemaServiceTest {
     @Test
     void previewFilterFetchesFromSourceUrlWhenRawContentBlank() {
         connectorExists();
-        when(sourceFetcher.fetch("https://example.test/spec")).thenReturn("fetched-spec");
+        when(sourceFetcher.fetch(eq("https://example.test/spec"), theConnector())).thenReturn("fetched-spec");
         when(parserRegistry.parse(eq(ApiSchemaType.OPENAPI), eq("fetched-spec"))).thenReturn(new ParsedApiSchema(
                 List.of(new ApiOperation("listPets", "GET", "/pets", null, false, null, null))));
 
@@ -363,5 +364,10 @@ class DefaultApiSchemaServiceTest {
         service.delete(connectorId, orgId, schemaId);
 
         verify(schemaRepository).delete(schema);
+    }
+
+    /** The fetch must receive the connector the service loaded, so its TLS context applies (#1406). */
+    private ApiConnectorEntity theConnector() {
+        return argThat(connector -> connector != null && connectorId.equals(connector.getId()));
     }
 }

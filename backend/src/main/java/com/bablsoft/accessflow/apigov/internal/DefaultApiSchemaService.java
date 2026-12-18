@@ -9,6 +9,7 @@ import com.bablsoft.accessflow.apigov.api.ApiSchemaType;
 import com.bablsoft.accessflow.apigov.api.ApiSchemaView;
 import com.bablsoft.accessflow.apigov.api.OperationFilter;
 import com.bablsoft.accessflow.apigov.api.OperationFilterPreview;
+import com.bablsoft.accessflow.apigov.internal.persistence.entity.ApiConnectorEntity;
 import com.bablsoft.accessflow.apigov.internal.persistence.entity.ApiSchemaEntity;
 import com.bablsoft.accessflow.apigov.internal.persistence.repo.ApiConnectorRepository;
 import com.bablsoft.accessflow.apigov.internal.persistence.repo.ApiSchemaRepository;
@@ -38,13 +39,13 @@ public class DefaultApiSchemaService implements ApiSchemaService {
     public ApiSchemaView upload(UUID connectorId, UUID organizationId, ApiSchemaType schemaType,
                                 String rawContent, String sourceUrl, OperationFilter filter,
                                 Integer refreshIntervalMinutes) {
-        requireConnector(connectorId, organizationId);
+        var connector = requireConnector(connectorId, organizationId);
         var hasSourceUrl = sourceUrl != null && !sourceUrl.isBlank();
         if (refreshIntervalMinutes != null && !hasSourceUrl) {
             throw new ApiSchemaNotRefreshableException(null);
         }
         var content = (rawContent == null || rawContent.isBlank()) && hasSourceUrl
-                ? sourceFetcher.fetch(sourceUrl) : rawContent;
+                ? sourceFetcher.fetch(sourceUrl, connector) : rawContent;
         var parsed = parserRegistry.parse(schemaType, content);
         var operations = parsed.operations();
         var effectiveFilter = filter == null ? OperationFilter.EMPTY : filter;
@@ -102,9 +103,9 @@ public class DefaultApiSchemaService implements ApiSchemaService {
     @Transactional(readOnly = true)
     public OperationFilterPreview previewFilter(UUID connectorId, UUID organizationId, ApiSchemaType schemaType,
                                                 String rawContent, String sourceUrl, OperationFilter filter) {
-        requireConnector(connectorId, organizationId);
+        var connector = requireConnector(connectorId, organizationId);
         var content = (rawContent == null || rawContent.isBlank()) && sourceUrl != null && !sourceUrl.isBlank()
-                ? sourceFetcher.fetch(sourceUrl) : rawContent;
+                ? sourceFetcher.fetch(sourceUrl, connector) : rawContent;
         var operations = parserRegistry.parse(schemaType, content).operations();
         var effectiveFilter = filter == null ? OperationFilter.EMPTY : filter;
         var kept = filterMatcher.apply(operations, effectiveFilter);
@@ -121,8 +122,8 @@ public class DefaultApiSchemaService implements ApiSchemaService {
                 .orElseGet(List::of);
     }
 
-    private void requireConnector(UUID connectorId, UUID organizationId) {
-        connectorRepository.findByIdAndOrganizationId(connectorId, organizationId)
+    private ApiConnectorEntity requireConnector(UUID connectorId, UUID organizationId) {
+        return connectorRepository.findByIdAndOrganizationId(connectorId, organizationId)
                 .orElseThrow(() -> new ApiConnectorNotFoundException(connectorId));
     }
 }

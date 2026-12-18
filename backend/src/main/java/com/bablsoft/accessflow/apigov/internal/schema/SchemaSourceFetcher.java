@@ -1,10 +1,19 @@
 package com.bablsoft.accessflow.apigov.internal.schema;
 
 import com.bablsoft.accessflow.apigov.api.ApiSchemaFetchException;
+import com.bablsoft.accessflow.apigov.internal.client.ApiConnectorSslContextProvider;
+import com.bablsoft.accessflow.apigov.internal.client.ApiConnectorTlsMaterialException;
 import com.bablsoft.accessflow.apigov.internal.client.ApiOutboundTargets;
+import com.bablsoft.accessflow.apigov.internal.client.ApiRequestOrigin;
+import com.bablsoft.accessflow.apigov.internal.persistence.entity.ApiConnectorEntity;
 import lombok.RequiredArgsConstructor;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.context.MessageSource;
+import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.stereotype.Component;
 
+import javax.net.ssl.SSLContext;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -19,17 +28,26 @@ import java.time.Duration;
  * link-local or a cloud metadata endpoint. Used by upload, the filter preview and the scheduled
  * refresh (#893), so the bounds live in one place. Every failure surfaces as
  * {@link ApiSchemaFetchException}.
+ *
+ * <p>A URL on the connector's base URL origin is fetched through the connector's {@link SSLContext}
+ * (#1406): an {@code MTLS} connector presents its client certificate, {@code tls_verify=false} skips
+ * verification, and missing mTLS material fails closed. Any other origin gets the JDK default, so
+ * neither the certificate nor a trust-all handshake ever reaches an unrelated host.
  */
 @Component
 @RequiredArgsConstructor
 public class SchemaSourceFetcher {
 
+    private static final Logger log = LoggerFactory.getLogger(SchemaSourceFetcher.class);
+
     static final long MAX_FETCH_BYTES = 5L * 1024 * 1024;
     private static final Duration FETCH_TIMEOUT = Duration.ofSeconds(15);
 
     private final ApiOutboundTargets outboundTargets;
+    private final ApiConnectorSslContextProvider sslContextProvider;
+    private final MessageSource messageSource;
 
-    public String fetch(String sourceUrl) {
+    public String fetch(String sourceUrl, ApiConnectorEntity connector) {
         URI uri;
         try {
             uri = URI.create(sourceUrl);
@@ -44,8 +62,13 @@ public class SchemaSourceFetcher {
         if (refusal.isPresent()) {
             throw new ApiSchemaFetchException(refusal.get());
         }
-        try (var client = HttpClient.newBuilder().connectTimeout(FETCH_TIMEOUT)
-                .followRedirects(HttpClient.Redirect.NEVER).build()) {
+        var builder = HttpClient.newBuilder().connectTimeout(FETCH_TIMEOUT)
+                .followRedirects(HttpClient.Redirect.NEVER);
+        var sslContext = sslContext(connector, uri);
+        if (sslContext != null) {
+            builder.sslContext(sslContext);
+        }
+        try (var client = builder.build()) {
             var request = HttpRequest.newBuilder(uri).timeout(FETCH_TIMEOUT).GET().build();
             HttpResponse<byte[]> response = client.send(request, HttpResponse.BodyHandlers.ofByteArray());
             if (response.statusCode() / 100 != 2) {
@@ -61,6 +84,31 @@ public class SchemaSourceFetcher {
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
             throw new ApiSchemaFetchException("Schema fetch interrupted");
+        }
+    }
+
+    private SSLContext sslContext(ApiConnectorEntity connector, URI uri) {
+        if (!sameOrigin(connector.getBaseUrl(), uri)) {
+            return null;
+        }
+        try {
+            return sslContextProvider.forConnector(connector);
+        } catch (ApiConnectorTlsMaterialException ex) {
+            log.warn("API connector {} TLS context unavailable for schema fetch: {}", connector.getId(),
+                    ex.getMessage());
+            throw new ApiSchemaFetchException(messageSource.getMessage("apigov.schema.mtls_material_missing",
+                    null, LocaleContextHolder.getLocale()));
+        }
+    }
+
+    private static boolean sameOrigin(String baseUrl, URI uri) {
+        if (baseUrl == null || baseUrl.isBlank()) {
+            return false;
+        }
+        try {
+            return ApiRequestOrigin.sameOrigin(URI.create(baseUrl), uri);
+        } catch (IllegalArgumentException ex) {
+            return false;
         }
     }
 }
