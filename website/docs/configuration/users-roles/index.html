@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Users, roles &amp; organizations — AccessFlow docs</title>
-  <meta name="description" content="Configure AccessFlow organizations, quotas, users, RBAC roles, groups and service accounts, JIT and break-glass access, and scheduled jobs." />
+  <meta name="description" content="Configure AccessFlow organizations, quotas, users, RBAC roles, groups and service accounts, JIT and break-glass access, network zones, and scheduled jobs." />
 
   <link rel="canonical" href="https://accessflow.io/docs/configuration/users-roles/" />
   <meta name="robots" content="index, follow" />
@@ -28,7 +28,7 @@
   <meta property="og:site_name" content="AccessFlow" />
   <meta property="og:locale" content="en_US" />
   <meta property="og:title" content="Users, roles &amp; organizations — AccessFlow docs" />
-  <meta property="og:description" content="Configure AccessFlow organizations, quotas, users, RBAC roles, groups and service accounts, JIT and break-glass access, and scheduled jobs." />
+  <meta property="og:description" content="Configure AccessFlow organizations, quotas, users, RBAC roles, groups and service accounts, JIT and break-glass access, network zones, and scheduled jobs." />
   <meta property="og:url" content="https://accessflow.io/docs/configuration/users-roles/" />
   <meta property="og:image" content="https://accessflow.io/og-image.png" />
   <meta property="og:image:type" content="image/png" />
@@ -38,7 +38,7 @@
 
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="Users, roles &amp; organizations — AccessFlow docs" />
-  <meta name="twitter:description" content="Configure AccessFlow organizations, quotas, users, RBAC roles, groups and service accounts, JIT and break-glass access, and scheduled jobs." />
+  <meta name="twitter:description" content="Configure AccessFlow organizations, quotas, users, RBAC roles, groups and service accounts, JIT and break-glass access, network zones, and scheduled jobs." />
   <meta name="twitter:image" content="https://accessflow.io/og-image.png" />
   <meta name="twitter:image:alt" content="AccessFlow — governed database, API &amp; deployment access, built for engineers." />
 
@@ -63,11 +63,11 @@
       "breadcrumb": { "@id": "https://accessflow.io/docs/configuration/users-roles/#breadcrumb" },
       "headline": "Users, roles & organizations",
       "name": "Users, roles & organizations \u2014 AccessFlow docs",
-      "description": "Configure AccessFlow organizations, quotas, users, RBAC roles, groups and service accounts, JIT and break-glass access, and scheduled jobs.",
+      "description": "Configure AccessFlow organizations, quotas, users, RBAC roles, groups and service accounts, JIT and break-glass access, network zones, and scheduled jobs.",
       "inLanguage": "en",
       "articleSection": "Configuration",
       "datePublished": "2026-08-03",
-      "dateModified": "2026-12-16",
+      "dateModified": "2026-12-18",
       "url": "https://accessflow.io/docs/configuration/users-roles/",
       "mainEntityOfPage": "https://accessflow.io/docs/configuration/users-roles/",
       "image": "https://accessflow.io/og-image.png",
@@ -234,6 +234,7 @@
             <a href="#cfg-roles">User roles & RBAC</a>
             <a href="#cfg-groups">User groups</a>
             <a href="#cfg-service-accounts">Service accounts</a>
+            <a href="#cfg-network-zones">Network zones</a>
             <p class="docs-toc-label">Documentation</p>
             <a href="/docs/">Overview</a>
             <a href="/docs/install/">Install & first run</a>
@@ -277,7 +278,7 @@
           </nav>
           <span class="eyebrow">Documentation</span>
           <h1>Users, roles & organizations.</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-12-16">16 December 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-12-18">18 December 2026</time></p>
         </header>
 
 <section class="docs-section">
@@ -544,6 +545,7 @@
                 <tr><td>Manage external audit sinks</td><td>—</td><td>—</td><td>—</td><td>✓</td><td>—</td></tr>
                 <tr><td>Configure AI</td><td>—</td><td>—</td><td>—</td><td>✓</td><td>—</td></tr>
                 <tr><td>Configure SAML / OAuth</td><td>—</td><td>—</td><td>—</td><td>✓</td><td>—</td></tr>
+                <tr><td>Manage network zones</td><td>—</td><td>—</td><td>—</td><td>✓</td><td>—</td></tr>
                 <tr><td>View / export compliance reports</td><td>—</td><td>—</td><td>—</td><td>✓</td><td>✓</td></tr>
                 <tr><td>View the over-provisioned access report</td><td>—</td><td>—</td><td>—</td><td>✓</td><td>✓</td></tr>
                 <tr><td>View the privileged-access report</td><td>—</td><td>—</td><td>—</td><td>✓</td><td>✓</td></tr>
@@ -800,6 +802,75 @@
             next to its grant. Service accounts get no in-app notification inbox, although your
             configured channels still reach them. They are also invisible to SCIM, so an identity
             provider sync can never deactivate them.
+          </p>
+
+<h2 id="cfg-network-zones">Network zones</h2>
+          <p>
+            <strong>What it is.</strong> A way to tie what people can see to the network they connect
+            from. Many companies keep their development and production networks apart and expect the
+            network to decide what a person can reach, even when the same person works on both sides.
+            With network zones, one AccessFlow instance serves both: a request from the development
+            network reaches only development and test datasources, and production datasources are only
+            reachable from the operations network. On the pages and APIs zones cover — datasources, queries,
+            reviews, request groups and the policies attached to a datasource — a datasource outside
+            your zone behaves as if it does not exist: it is missing from lists, and opening it or one
+            of its queries answers <em>not found</em>, through the API as well as the app. A few other
+            areas are not covered yet (see <em>Limits</em> below). Zones are off by default.
+          </p>
+          <p>
+            Zones build on the datasource <a href="/docs/configuration/datasources/">Environment</a>
+            setting (<em>Development</em>, <em>Test</em>, <em>Staging</em>, <em>Production</em>, or
+            <em>Not set</em>), so set the environment of each datasource before you turn them on.
+          </p>
+          <p><strong>Configure it.</strong> Open <code>/admin/network-zones</code> (requires the <em>Manage network zones</em> permission, held by admins):</p>
+          <ol>
+            <li><strong>Check your current connection.</strong> The top of the page shows the client IP
+              your request was matched by, the address it arrived from (<em>Connected via</em>), and the
+              zone it fell into. If the page says a forwarded address was ignored, your reverse proxy is
+              not trusted yet — see the next step.</li>
+            <li><strong>List your trusted proxies.</strong> Add the address or IP range of every reverse
+              proxy or load balancer in front of AccessFlow. The client address a proxy forwards is
+              believed only from these, so nobody can fake their address by sending the header
+              themselves. Every proxy hop has to be listed and has to pass the client address on; a load
+              balancer that does not forward it should not be listed, or every request through it is
+              denied.</li>
+            <li><strong>Add zones.</strong> Each zone has a name, one or more client IP ranges in CIDR
+              form (for example <code>10.20.0.0/16</code>), and the environments reachable from it.
+              When ranges overlap, the most specific one wins. A zone with no environments reaches
+              nothing.</li>
+            <li><strong>Decide what other networks get.</strong> <em>Environments for unmatched
+              networks</em> applies to an address no zone covers. Leave it empty and such a client sees
+              no datasource at all.</li>
+            <li><strong>Decide whether admins are bound.</strong> With <em>Restrict administrators
+              too</em> off, administrators see every datasource from any network. Platform administrators,
+              who belong to no organization, are never bound. Either way the network zones page itself
+              stays reachable, so a mistake can always be fixed.</li>
+            <li><strong>Turn it on.</strong> Switch on <em>Enforce network zones</em> and save; the page
+              asks you to confirm before zones take effect. If the change would limit your own access, the page tells you what you will still reach before it
+              saves. Every save is recorded in the audit log.</li>
+          </ol>
+          <p>
+            <strong>What zones do not change.</strong> Scheduled and recurring runs, AI analysis and
+            notifications have no client network, so a query approved from the right network still runs
+            on schedule. Removing someone's access — revoking a grant or removing a reviewer — works
+            from any network. Reports and exports that span the whole organization run only from a zone
+            that reaches every datasource; from anywhere else, scope them to one datasource.
+          </p>
+          <p>
+            <strong>Limits.</strong> Zones follow the environment label, not the network a database
+            actually sits on, so a production database labelled <em>Development</em> is reachable from
+            the development zone. Some areas are not restricted by a zone at all and can be read from any
+            network: dashboards, behavior anomalies, access reviews, AI query explanations, deployment
+            pipelines, schema change sets (including their statements), schema drift findings
+            (including the expected and actual schema) and saved query templates (including their SQL
+            — running one is still bound to the zone). Live in-app updates are not filtered either.
+            Data-budget usage, the grant-usage report, the notification inbox and the audit log show
+            datasource names, though never query results. An administrator who can manage zones can
+            also change them from anywhere. Treat zones as a guard
+            against mistakes and against people on the wrong network, not as a wall an administrator
+            cannot cross. The full list of covered and uncovered pages is in the
+            <a href="https://github.com/bablsoft/accessflow/blob/main/docs/07-security.md#network-zones-1423">security
+            design notes</a>.
           </p>
 
         </section>

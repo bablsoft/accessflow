@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "corpusVersion": "f2e49386dd93",
-  "generatedAt": "2026-12-18T13:17:36.171Z",
-  "sourceCommit": "be06d63fc95438052120d334d964b16dc80074ca",
-  "chunkCount": 645,
-  "sha256": "f2e49386dd93887cd84818e35d2ee62bc77fc75020987619d1bc5b006acf8251",
+  "corpusVersion": "2470521de76f",
+  "generatedAt": "2026-12-18T13:48:31.422Z",
+  "sourceCommit": "0d77539b8b90f2143d819dee799ffab4936b9a26",
+  "chunkCount": 648,
+  "sha256": "2470521de76f49e548f1aa354e639522f4ae9bc15ae1367a1a892c2a2ed9f4a2",
   "quickReferenceSha256": "27def3a4827dceb94fae3fbc0dc282bf485be74cad000a8ba1bab50b6b049547",
   "sources": [
     {
@@ -205,7 +205,7 @@
       "url": "https://accessflow.io/docs/configuration/datasources/",
       "section": "Reference",
       "chunks": 20,
-      "sha256": "cf2b55f66d2d63b2f71471db91626b65d778b340911821596246b16bad471430"
+      "sha256": "a76e535189b40d0b163a036bfa4f5359f707bb1d0c2ffa9548213bb07eba40ea"
     },
     {
       "path": "website/docs/configuration/notifications/index.html",
@@ -228,8 +228,8 @@
       "title": "Users, roles & organizations",
       "url": "https://accessflow.io/docs/configuration/users-roles/",
       "section": "Reference",
-      "chunks": 15,
-      "sha256": "a3c0438a4fd69c30792a29548d97e05854c74e1c46dec8f5860fa695f46dae8c"
+      "chunks": 17,
+      "sha256": "9a5c0dbea5e095a5202b4df795ffab26cdf923c4b186c697b6d31abcdec5cf1d"
     },
     {
       "path": "website/docs/guides/ai-analysis/index.html",
@@ -333,7 +333,7 @@
       "url": "https://accessflow.io/docs/",
       "section": "Documentation",
       "chunks": 15,
-      "sha256": "de64c301683cb9e14b947d7f28dbd5cd8a825f447f7c411f9e6f922ab5c4eaaf"
+      "sha256": "dff30fffc1e4f9ca44d66700d68479a6509a856ee27c778925d70e7aa43be62e"
     },
     {
       "path": "website/docs/install/index.html",
@@ -404,8 +404,8 @@
       "title": "Where credentials live, and what the proxy can actually see",
       "url": "https://accessflow.io/security/",
       "section": "Security",
-      "chunks": 10,
-      "sha256": "c54cc8e8e8e2b1eead8fec4284e3af626a6f53f809d0bf668590a8783f5e259b"
+      "chunks": 11,
+      "sha256": "e3ad1894d83625c4a371ed540bc85ec1df5b451de4aca7d21a7aafb108ae9bd1"
     },
     {
       "path": "website/use-cases/index.html",
