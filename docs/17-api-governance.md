@@ -71,6 +71,19 @@ auth secret is supplied as a `credentials` map, serialized and **AES-256-GCM enc
 `core.api.CredentialEncryptionService`, stored in `auth_credentials_encrypted`, `@JsonIgnore`, and
 **never returned** — read views expose only `auth_method` + a `has_credentials` flag.
 
+Connector secrets are also kept out of log lines (#1407). Every record that carries one — the
+connector create / update / rotate-credentials requests and commands, the connector-variable
+create / update requests and commands, and the records that hold live material at execution time
+(`ResolvedApiVariables`, `ApiVariableRequestContext`, the outbound `ApiCallRequest` and the OAuth2
+token response) — overrides `toString()` through `apigov.api.SecretRedaction`. Maps (`credentials`,
+`ResolvedApiVariables.values`, the outbound headers and query parameters) print their keys with every
+value masked; `oauth2_client_secret`, `oauth2_refresh_token`, `oauth2_password`, `mtls_client_key`,
+the variable `secret`, each injected variable value, the outbound body and form fields and the
+access token print as `<redacted>` (`null` when absent). Other fields, such as `default_headers` on
+the admin records, print as given. A new secret component goes into the override **and** into the
+secret set its record passes to `assertRedacts` in `ApiConnectorSecretRecordsToStringTest` /
+`ApiConnectorSecretRequestsToStringTest`; the test only checks the components it is told are secret.
+
 `MTLS` connectors (#1017) carry a PEM client certificate (leaf then chain) and a PEM private key
 (PKCS#8 RSA/EC or PKCS#1 RSA) in two dedicated columns — the certificate as given, the key
 AES-256-GCM encrypted and never returned. The read view exposes `mtls_configured`,

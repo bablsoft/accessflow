@@ -20,4 +20,20 @@ public record UpdateApiConnectorVariableCommand(
         Boolean overridable,
         String description,
         Integer sortOrder) {
+
+    @Override
+    public String toString() {
+        return "UpdateApiConnectorVariableCommand[name=" + name
+                + ", kind=" + kind
+                + ", expression=" + expression
+                + ", algorithm=" + algorithm
+                + ", encoding=" + encoding
+                + ", secret=" + SecretRedaction.redact(secret)
+                + ", clearSecret=" + clearSecret
+                + ", target=" + target
+                + ", overridable=" + overridable
+                + ", description=" + description
+                + ", sortOrder=" + sortOrder
+                + "]";
+    }
 }

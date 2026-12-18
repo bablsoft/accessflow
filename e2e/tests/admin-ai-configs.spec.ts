@@ -285,13 +285,14 @@ test.describe.serial('/admin/ai-configs — wizard, list, edit, test, delete', (
     await page.getByRole('button', { name: /Ollama/ }).click();
 
     // Step 2 — connection form. Ollama is needs_api_key=false, but the field
-    // is still rendered (optional). Defaults are pre-filled: model=llama3.1:70b,
-    // endpoint=http://localhost:11434/api.
+    // is still rendered (optional). The endpoint is pre-filled with
+    // http://localhost:11434/api; the model starts empty (model IDs go stale).
     await expect(page.getByLabel('Configuration name')).toBeVisible();
     await expect(page.getByLabel('API key')).toBeVisible();
     await expect(page.getByLabel('API endpoint')).toBeVisible();
     await page.getByLabel('Configuration name').fill(PRIMARY_NAME);
-    await expect(page.getByLabel('Model')).toHaveValue('llama3.1:70b');
+    await expect(page.getByLabel('Model')).toHaveValue('');
+    await page.getByLabel('Model').fill('llama3.1:70b');
     await expect(page.getByLabel('API endpoint')).toHaveValue(
       'http://localhost:11434/api',
     );
@@ -347,19 +348,19 @@ test.describe.serial('/admin/ai-configs — wizard, list, edit, test, delete', (
     const providers: Array<{
       tile: 'Anthropic' | 'OpenAI';
       providerEnum: 'ANTHROPIC' | 'OPENAI';
-      defaultModel: string;
+      model: string;
       configName: string;
     }> = [
       {
         tile: 'Anthropic',
         providerEnum: 'ANTHROPIC',
-        defaultModel: 'claude-sonnet-4-20250514',
+        model: 'claude-sonnet-4-20250514',
         configName: ANTHROPIC_NAME,
       },
       {
         tile: 'OpenAI',
         providerEnum: 'OPENAI',
-        defaultModel: 'gpt-4o',
+        model: 'gpt-4o',
         configName: OPENAI_NAME,
       },
     ];
@@ -386,15 +387,18 @@ test.describe.serial('/admin/ai-configs — wizard, list, edit, test, delete', (
       await expect(page.getByLabel('API endpoint')).toHaveValue('');
       // API key field must be present and required.
       await expect(page.getByLabel('API key')).toBeVisible();
-      await expect(page.getByLabel('Model')).toHaveValue(provider.defaultModel);
+      // The model is never pre-filled: model IDs go stale with every provider release.
+      await expect(page.getByLabel('Model')).toHaveValue('');
 
-      // Submit with blank API key → AntD validation rejects without firing the
-      // POST. The validation message comes from admin.ai_configs.api_key_required.
+      // Submit with blank model + API key → AntD validation rejects without firing
+      // the POST (admin.ai_configs.model_required / api_key_required).
       await page.getByLabel('Configuration name').fill(provider.configName);
       await page.getByRole('button', { name: 'Save and continue' }).click();
+      await expect(page.getByText('Model is required')).toBeVisible({ timeout: 10_000 });
       await expect(
         page.getByText('API key is required for this provider'),
       ).toBeVisible({ timeout: 10_000 });
+      await page.getByLabel('Model').fill(provider.model);
 
       // Fill the API key and submit for real.
       await page.getByLabel('API key').fill(`test-key-${UNIQUE_SUFFIX}`);
@@ -415,7 +419,7 @@ test.describe.serial('/admin/ai-configs — wizard, list, edit, test, delete', (
       };
       secondaryAiConfigIds.push(body.id);
       expect(body.provider).toBe(provider.providerEnum);
-      expect(body.model).toBe(provider.defaultModel);
+      expect(body.model).toBe(provider.model);
       // API key is masked in the response — never the literal value the spec sent.
       expect(body.api_key).toBe('********');
 
@@ -435,7 +439,7 @@ test.describe.serial('/admin/ai-configs — wizard, list, edit, test, delete', (
       });
       await expect(row).toBeVisible();
       await expect(row.getByText(provider.tile, { exact: true })).toBeVisible();
-      await expect(row.getByText(provider.defaultModel, { exact: true })).toBeVisible();
+      await expect(row.getByText(provider.model, { exact: true })).toBeVisible();
 
       await page.unroute('**/api/v1/admin/ai-configs/*/test');
     }
@@ -747,6 +751,7 @@ test.describe.serial('/admin/ai-configs — wizard, list, edit, test, delete', (
 
     await page.getByRole('button', { name: /Ollama/ }).click();
     await page.getByLabel('Configuration name').fill(DUPLICATE_NAME);
+    await page.getByLabel('Model').fill('llama3.1:70b');
 
     const createResponsePromise = page.waitForResponse(
       (r) =>

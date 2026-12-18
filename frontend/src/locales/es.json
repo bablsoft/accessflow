@@ -565,7 +565,8 @@
     "recurrence_exclusive_note": "La recurrencia sustituye a la programación única.",
     "review_plan_preview": {
       "empty_title": "No hay plan de revisión asociado",
-      "empty_description": "Esta fuente de datos no tiene plan de revisión. El envío irá directamente a la política de ejecución."
+      "empty_description": "Esta fuente de datos no tiene plan de revisión. El envío irá directamente a la política de ejecución.",
+      "ai_stage_detail": "proveedor de IA configurado"
     },
     "templates_button": "Plantillas",
     "save_template_button": "Guardar como plantilla",
@@ -724,8 +725,6 @@
     "no_issues": "No se detectaron problemas.",
     "empty_prompt_analyze": "Pulsa Analizar para ejecutar la revisión de IA en esta consulta.",
     "metadata_label": "Metadatos del análisis",
-    "metadata_provider": "proveedor",
-    "metadata_model": "modelo",
     "metadata_est_rows": "filas est.",
     "metadata_tokens": "tokens entrada/salida",
     "issue_suggestion_label": "Sugerencia",
@@ -2046,7 +2045,16 @@
       },
       "field_fallback_priority": "Prioridad de respaldo",
       "fallback_priority_help": "Opcional. Marca esta configuración como respaldo para toda la organización: cuando la configuración que atiende una solicitud falla, los respaldos se prueban en orden ascendente de prioridad (menor = primero). Déjelo en blanco si esta configuración no es un respaldo.",
-      "fallback_tag": "Respaldo #{{priority}}"
+      "fallback_tag": "Respaldo #{{priority}}",
+      "model_hint": "Introduce el ID del modelo exactamente como lo indica tu proveedor.",
+      "model_required": "El modelo es obligatorio",
+      "provider_desc": {
+        "OPENAI": "API de OpenAI",
+        "ANTHROPIC": "API de Anthropic",
+        "OLLAMA": "Modelos locales autoalojados",
+        "OPENAI_COMPATIBLE": "vLLM, LM Studio, Together, Groq, …",
+        "HUGGING_FACE": "Router de Inference Providers o TGI local"
+      }
     },
     "audit_sinks": {
       "title": "Sumideros de auditoría",

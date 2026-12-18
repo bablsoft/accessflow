@@ -565,7 +565,8 @@
     "recurrence_exclusive_note": "반복 실행은 일회성 예약을 대체합니다.",
     "review_plan_preview": {
       "empty_title": "연결된 검토 계획 없음",
-      "empty_description": "이 데이터소스에는 검토 계획이 없습니다. 제출하면 바로 실행 정책이 적용됩니다."
+      "empty_description": "이 데이터소스에는 검토 계획이 없습니다. 제출하면 바로 실행 정책이 적용됩니다.",
+      "ai_stage_detail": "구성된 AI 공급자"
     },
     "templates_button": "템플릿",
     "save_template_button": "템플릿으로 저장",
@@ -724,8 +725,6 @@
     "no_issues": "감지된 문제가 없습니다.",
     "empty_prompt_analyze": "분석을 클릭해 이 쿼리에 대한 AI 검토를 실행하세요.",
     "metadata_label": "분석 메타데이터",
-    "metadata_provider": "공급자",
-    "metadata_model": "모델",
     "metadata_est_rows": "예상 행 수",
     "metadata_tokens": "토큰 입력/출력",
     "issue_suggestion_label": "제안",
@@ -2105,7 +2104,16 @@
       },
       "field_fallback_priority": "대체 우선순위",
       "fallback_priority_help": "선택 사항입니다. 이 구성을 조직 전체의 대체 구성으로 지정합니다. 요청을 처리하던 구성이 실패하면 우선순위 오름차순(낮을수록 먼저)으로 대체 구성을 시도합니다. 대체 구성이 아니면 비워 두세요.",
-      "fallback_tag": "대체 #{{priority}}"
+      "fallback_tag": "대체 #{{priority}}",
+      "model_hint": "공급자가 표기한 모델 ID를 그대로 입력하세요.",
+      "model_required": "모델은 필수입니다",
+      "provider_desc": {
+        "OPENAI": "OpenAI API",
+        "ANTHROPIC": "Anthropic API",
+        "OLLAMA": "자체 호스팅 로컬 모델",
+        "OPENAI_COMPATIBLE": "vLLM, LM Studio, Together, Groq, …",
+        "HUGGING_FACE": "Inference Providers 라우터 또는 로컬 TGI"
+      }
     },
     "audit_sinks": {
       "title": "감사 싱크",
