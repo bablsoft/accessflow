@@ -1410,6 +1410,7 @@ The result is a `SelectExecutionResult` mapped to `SampleRowsResponse` for `GET 
     - **Engines.** For engine-managed datasources `PlanRedaction.forEngine` masks Couchbase and Neo4j (values bound as `$af_rls_N`, so normally nothing to mask) and MongoDB's stage filters, which print the value as given. MongoDB's raw `explain` is still dropped: its index bounds can carry a value in another form — a hashed index prints the value's 64-bit hash, a collated one its sort key — and neither is safe to show. Every other engine still drops the text. Elasticsearch / OpenSearch can print a value through a keyword normalizer or a date as epoch milliseconds, and Snowflake and Databricks fold casts on constants, so a value may appear in a form its own text cannot match. BigQuery prints no plan text, and an engine added later drops by default. The text is dropped as well when an engine reports a policy the request did not carry.
     - **Marker.** `<row-security>` is a data token like `$1`, not localized text. There is no migration: estimates stored before #1094 keep the text V188 / #1092 removed.
 - **Warehouse bytes are persisted (#941).** The dry-run's `estimatedBytesScanned` (AF-634 — BigQuery, Snowflake, Databricks) is stored as `query_estimates.estimated_bytes_scanned`; it is null for every other engine.
+- **One path that persists nothing.** `estimatePreview` serves the editor's AI preview (and request-group members): it runs `QueryDryRunService.dryRun` for the given user — permission, allow-list and row-security checks included — derives rows / scan type / cost with the same code, and returns them without a row, an event, the plan text or the affected-row count. Empty when the engine has no plan or the dry-run is refused or fails. Everything else in this section is about the persisted, per-submission estimate.
 - **Consumers.** `GET /queries/{id}` embeds the row as `cost_estimate`; `workflow.internal.routing.ConditionContextFactory` reads it live (fail-closed) for the `estimated_rows` / `estimated_bytes_scanned` / `scan_type` routing conditions; the bytes-scanned cap compares against it (see [Bytes-scanned cost caps](#bytes-scanned-cost-caps-941)); `DefaultAiAnalyzerService` renders it into the `{{cost_estimate}}` prompt placeholder, including a "will scan …" line when a bytes estimate exists.
 - **No race on the AI-skipped path (#941).** When `ai_analysis_enabled = false`, nothing waits for the listener, so routing used to race it and an `estimated_rows` policy could silently fail closed on an estimate that was about to exist. `QueryReviewStateMachine.onAiSkipped` now calls `estimateSubmittedQuery(id)` before deciding — insert-once, so it returns the listener's row when that already landed and computes it otherwise — in a separate `REQUIRES_NEW` transaction, so losing the insert race to the listener never rolls back the decision (see [Bytes-scanned cost caps](#bytes-scanned-cost-caps-941)). The AI-failed path computes it only when a bytes-scanned cap applies.
 
@@ -3694,6 +3695,20 @@ Two entry points:
   `query_requests.ai_analysis_id`, and publishes `AiAnalysisCompletedEvent` (or
   `AiAnalysisFailedEvent` plus a sentinel `CRITICAL` row on failure — never propagates).
 
+Both build the prompt from the same inputs, so a preview and the later submitted analysis of the
+same SQL judge the same facts: the schema context (restricted, masked and classified columns),
+the pre-flight cost estimate, the knowledge-base context and the review language. The preview's
+estimate comes from `QueryCostEstimateService.estimatePreview` — the governed dry-run run for the
+user the preview is made for, under `accessflow.proxy.estimate-timeout`, with rows / scan type / cost derived by the same code as the
+persisted estimate, nothing stored. Two inputs still differ: the exact affected-row count of an
+`UPDATE` / `DELETE` exists only for a submitted query, and the editor preview's schema is filtered
+to the tables the caller may see. They are separate model calls with no pinned temperature, so the
+scores can still differ slightly.
+
+`analyzePreview` has a second caller: `GroupAiAnalysisListener` analyses each `QUERY` member of a
+request group through it, for the group's submitter with `isAdmin = true`. Each member therefore
+also costs one dry-run against the customer database at group submission.
+
 #### Rate limit & cost budget (AF-55)
 
 Immediately before each `AiAnalyzerStrategy` call — in `analyzePreview`, in `analyzeSubmittedQuery`, in `DefaultTextToSqlService.generateSql`, in the API-call and deployment analyzers, and before each help-chat turn — the `ai` module's `AiRateLimiter` (`DefaultAiRateLimiter`) enforces two per-organization guardrails so a runaway editor or compromised account cannot drain the provider API key / monthly budget:
@@ -3746,6 +3761,8 @@ Schema:
 
 Columns marked *RESTRICTED* in the schema context are sensitive and the values returned for them are masked at the proxy layer. If the SQL references any *RESTRICTED* column (in SELECT, WHERE, JOIN, ORDER BY, INSERT, UPDATE, or DELETE), add an issue with category="RESTRICTED_COLUMN_ACCESS" and severity="LOW" summarizing which restricted columns are touched. Do NOT raise the overall risk_level above MEDIUM solely for this reason — this is informational, not a blocker.
 
+Bracketed labels in the schema context (e.g. [PII], [GDPR], [SENSITIVE]) are the organization's data classifications for that table or column. Columns marked *MASKED* have a masking policy that applies to this requester: the values returned for them are masked at the proxy layer, exactly like *RESTRICTED* columns. Rate a classified column the query reads by these fixed rules, and report each column in exactly one issue: if it is *MASKED* or *RESTRICTED* and the query only returns it (it appears in the select list and nowhere else), include it in the category="RESTRICTED_COLUMN_ACCESS" issue with severity="LOW" and do NOT also report it as exposed; if it is classified and either not *MASKED* / *RESTRICTED*, or used to filter, join, group, sort or aggregate (masking hides returned values only, not what a predicate or aggregate reveals), add one issue with category="SENSITIVE_DATA_EXPOSURE" listing those columns, with severity="HIGH" when any of them is [PCI] or [PHI] and severity="MEDIUM" otherwise. Do not judge sensitivity from a column's name when it carries no label. Do not otherwise raise risk_score for a classification label — the platform adds its own classification weight to your score after you answer.
+
 Optimization suggestions: when the query would benefit from an index or a rewrite, populate "optimizations". Every "sql" value MUST be a single statement in the SAME query language as the analyzed query for this {db_type} engine — NOT necessarily SQL. For type="INDEX", give the engine's native index-definition statement (SQL / SQL++ / CQL: CREATE INDEX …; Neo4j Cypher: CREATE INDEX FOR (n:Label) ON (n.prop); MongoDB: db.collection.createIndex({…}); DynamoDB: a Global Secondary Index definition; Elasticsearch: a mapping / field change) — for engines without secondary indexes (e.g. Redis) omit INDEX suggestions and prefer a REWRITE. For type="REWRITE", give a complete, runnable, more-efficient version of the query in that same language (e.g. replace SELECT * with the needed columns, add a sargable predicate, remove a redundant subquery; for Cassandra/CQL restrict to partition & clustering keys; for MongoDB add an indexable filter/projection; for Elasticsearch use filter context on keyword fields). Reference only objects present in the schema context; never invent names. Suggest at most 3, ordered by impact. If there is no worthwhile optimization, return "optimizations": [].
 
 Database type: {db_type}
@@ -3769,6 +3786,23 @@ The `risk_level` and `issues[].category` fields are deliberately kept as English
 ### Restricted-column awareness
 
 `SystemPromptRenderer.describeSchema(schema, restrictedColumns)` annotates restricted columns inline in the schema context, e.g. `public.users(id uuid pk, ssn text *RESTRICTED*, email text)`. The prompt template instructs the model to emit a `RESTRICTED_COLUMN_ACCESS` issue (severity `LOW`) when the SQL references any of those columns. The workflow state machine ignores this category — it never auto-rejects on restricted-column access; the value is masked at the proxy layer regardless. Both `analyzePreview(...)` and `analyzeSubmittedQuery(...)` resolve the caller's restricted columns via `DatasourceUserPermissionLookupService` before rendering the prompt.
+
+### Classified and masked columns
+
+Classification tags are printed next to the table or column they sit on (`email text [GDPR]`), and
+`describeSchema` marks a column `*MASKED*` when a masking policy applies to the requester
+(`MaskingPolicyResolutionService.resolveApplicable` — the submitter for a submitted query, the
+caller for a preview; a lookup failure marks nothing). Refs are matched with the proxy's own
+`ColumnRefKeys`, so the marker agrees with what is masked at execution — including its bare-name
+fallback, where a `users.email` policy also masks `leads.email`. The default template fixes how
+these are rated — a masked or restricted column the query only returns is one `LOW`
+`RESTRICTED_COLUMN_ACCESS` issue; a classified column with no mask, or one used to filter, join,
+group, sort or aggregate (masking hides returned values only), is `SENSITIVE_DATA_EXPOSURE`
+(`HIGH` for `PCI` / `PHI`, `MEDIUM` otherwise) — so the severity no longer depends on how a run
+happens to read an unexplained label. The model is told not to add risk for the label itself: `ClassificationRiskBooster`
+adds the strongest referenced classification's weight to the returned score afterwards. A custom
+`system_prompt_template` or a Langfuse-managed prompt does not inherit this paragraph; copy it in
+if the organization tags or masks columns.
 
 ### Text-to-query generation (AF-335, AF-439)
 

@@ -52,6 +52,7 @@ class DefaultQueryCostEstimateService implements QueryCostEstimateService {
     private final QueryRequestLookupService queryRequestLookupService;
     private final RowSecurityResolutionService rowSecurityResolutionService;
     private final QueryExecutor queryExecutor;
+    private final DefaultQueryDryRunService queryDryRunService;
     private final ProxyPoolProperties properties;
     private final ObjectMapper objectMapper;
     private final ApplicationEventPublisher eventPublisher;
@@ -113,6 +114,29 @@ class DefaultQueryCostEstimateService implements QueryCostEstimateService {
         }
     }
 
+    @Override
+    public Optional<QueryEstimateSnapshot> estimatePreview(UUID datasourceId, String sql,
+                                                           UUID userId, UUID organizationId,
+                                                           boolean isAdmin) {
+        Instant start = clock.instant();
+        try {
+            var dryRun = queryDryRunService.dryRun(datasourceId, sql, userId, organizationId,
+                    isAdmin, properties.estimateTimeout());
+            if (!dryRun.supported()) {
+                return Optional.empty();
+            }
+            var figures = planFigures(dryRun, dryRun.queryType());
+            return Optional.of(new QueryEstimateSnapshot(null, null, dryRun.engineId(),
+                    dryRun.queryType(), true, figures.estimatedRows(), null, figures.scanType(),
+                    figures.estimatedCost(), dryRun.estimatedBytesScanned(), null, null, null,
+                    false, null, durationMs(start), null));
+        } catch (RuntimeException ex) {
+            log.debug("Preview cost estimate unavailable for datasource {}: {}", datasourceId,
+                    ex.getMessage());
+            return Optional.empty();
+        }
+    }
+
     private QueryExecutionRequest buildRequest(QueryRequestSnapshot snapshot) {
         var rowSecurityPredicates = rowSecurityResolutionService
                 .resolveApplicable(snapshot.organizationId(), snapshot.datasourceId(),
@@ -152,20 +176,29 @@ class DefaultQueryCostEstimateService implements QueryCostEstimateService {
             return affectedRows == null ? command
                     : withAffectedRows(command, affectedRows, durationMs);
         }
+        var figures = planFigures(dryRun, snapshot.queryType());
+        return new PersistQueryEstimateCommand(
+                dryRun.engineId(), snapshot.queryType(), true, figures.estimatedRows(),
+                affectedRows, figures.scanType(), figures.estimatedCost(),
+                dryRun.estimatedBytesScanned(),
+                planJson(dryRun.plan()), dryRun.rawPlan(), null, false, null, durationMs);
+    }
+
+    /** The row estimate, access-path operation and root cost read off a supported plan. */
+    private static PlanFigures planFigures(QueryDryRunResult dryRun, QueryType queryType) {
         var root = dryRun.plan();
-        var access = accessNode(root, snapshot.queryType());
+        var access = accessNode(root, queryType);
         Long estimatedRows = dryRun.estimatedRows();
         if ((estimatedRows == null || estimatedRows == 0) && access != null
                 && access != root && access.estimatedRows() != null) {
             estimatedRows = Math.round(access.estimatedRows());
         }
-        return new PersistQueryEstimateCommand(
-                dryRun.engineId(), snapshot.queryType(), true, estimatedRows,
-                affectedRows,
+        return new PlanFigures(estimatedRows,
                 access != null ? truncateTo(access.operation(), 128) : null,
-                root != null ? root.estimatedCost() : null,
-                dryRun.estimatedBytesScanned(),
-                planJson(root), dryRun.rawPlan(), null, false, null, durationMs);
+                root != null ? root.estimatedCost() : null);
+    }
+
+    private record PlanFigures(Long estimatedRows, String scanType, Double estimatedCost) {
     }
 
     /**
