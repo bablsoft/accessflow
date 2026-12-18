@@ -103,6 +103,8 @@ function parseCidr(value: string): Cidr | null {
   if (slash < 0) return { address, prefix: address.length * 8 };
   const prefixText = trimmed.substring(slash + 1);
   if (prefixText.length === 0 || prefixText.length > 3 || !DIGITS.test(prefixText)) return null;
+  // No zero padding, as on the server: "/08" is not a prefix length.
+  if (prefixText.length > 1 && prefixText.startsWith('0')) return null;
   const prefix = Number(prefixText);
   return prefix <= address.length * 8 && !hasHostBits(address, prefix) ? { address, prefix } : null;
 }
