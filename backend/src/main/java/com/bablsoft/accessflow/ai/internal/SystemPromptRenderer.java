@@ -1,11 +1,13 @@
 package com.bablsoft.accessflow.ai.internal;
 
+import com.bablsoft.accessflow.core.api.ColumnRefKeys;
 import com.bablsoft.accessflow.core.api.DataClassification;
 import com.bablsoft.accessflow.core.api.DatabaseSchemaView;
 import com.bablsoft.accessflow.core.api.DbType;
 import com.bablsoft.accessflow.core.api.SupportedLanguage;
 import org.springframework.stereotype.Component;
 
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -52,6 +54,8 @@ class SystemPromptRenderer {
             }
 
             Columns marked *RESTRICTED* in the schema context are sensitive and the values returned for them are masked at the proxy layer. If the SQL references any *RESTRICTED* column (in SELECT, WHERE, JOIN, ORDER BY, INSERT, UPDATE, or DELETE), add an issue with category="RESTRICTED_COLUMN_ACCESS" and severity="LOW" summarizing which restricted columns are touched. Do NOT raise the overall risk_level above MEDIUM solely for this reason — this is informational, not a blocker.
+
+            Bracketed labels in the schema context (e.g. [PII], [GDPR], [SENSITIVE]) are the organization's data classifications for that table or column. Columns marked *MASKED* have a masking policy that applies to this requester: the values returned for them are masked at the proxy layer, exactly like *RESTRICTED* columns. Rate a classified column the query reads by these fixed rules, and report each column in exactly one issue: if it is *MASKED* or *RESTRICTED* and the query only returns it (it appears in the select list and nowhere else), include it in the category="RESTRICTED_COLUMN_ACCESS" issue with severity="LOW" and do NOT also report it as exposed; if it is classified and either not *MASKED* / *RESTRICTED*, or used to filter, join, group, sort or aggregate (masking hides returned values only, not what a predicate or aggregate reveals), add one issue with category="SENSITIVE_DATA_EXPOSURE" listing those columns, with severity="HIGH" when any of them is [PCI] or [PHI] and severity="MEDIUM" otherwise. Do not judge sensitivity from a column's name when it carries no label. Do not otherwise raise risk_score for a classification label — the platform adds its own classification weight to your score after you answer.
 
             Optimization suggestions: when the query would benefit from an index or a rewrite, populate "optimizations". Every "sql" value MUST be a single statement in the SAME query language as the analyzed query for this {{db_type}} engine — NOT necessarily SQL. For type="INDEX", give the engine's native index-definition statement (SQL / SQL++ / CQL: CREATE INDEX …; Neo4j Cypher: CREATE INDEX FOR (n:Label) ON (n.prop); MongoDB: db.collection.createIndex({…}); DynamoDB: a Global Secondary Index definition; Elasticsearch: a mapping / field change) — for engines without secondary indexes (e.g. Redis) omit INDEX suggestions and prefer a REWRITE. For type="REWRITE", give a complete, runnable, more-efficient version of the query in that same language (e.g. replace SELECT * with the needed columns, add a sargable predicate, remove a redundant subquery; for Cassandra/CQL restrict to partition & clustering keys; for MongoDB add an indexable filter/projection; for Elasticsearch use filter context on keyword fields). Reference only objects present in the schema context; never invent names. Suggest at most 3, ordered by impact. If there is no worthwhile optimization, return "optimizations": [].
 
@@ -313,10 +317,22 @@ class SystemPromptRenderer {
      */
     String describeSchema(DatabaseSchemaView schema, List<String> restrictedColumns,
                           Map<String, List<DataClassification>> classifications) {
+        return describeSchema(schema, restrictedColumns, classifications, List.of());
+    }
+
+    /**
+     * As above, additionally marking with {@code *MASKED*} the columns named by
+     * {@code maskedColumnRefs} — masking-policy column refs that apply to the requester, matched
+     * as the proxy matches them ({@link ColumnRefKeys}).
+     */
+    String describeSchema(DatabaseSchemaView schema, List<String> restrictedColumns,
+                          Map<String, List<DataClassification>> classifications,
+                          List<String> maskedColumnRefs) {
         if (schema == null || schema.schemas() == null || schema.schemas().isEmpty()) {
             return null;
         }
         var restricted = parseRestricted(restrictedColumns);
+        var masked = parseMasked(maskedColumnRefs);
         var tags = classifications == null ? Map.<String, List<DataClassification>>of() : classifications;
         var sb = new StringBuilder();
         for (var s : schema.schemas()) {
@@ -340,6 +356,9 @@ class SystemPromptRenderer {
                     if (isRestricted(restricted, s.name(), t.name(), c.name())) {
                         sb.append(" *RESTRICTED*");
                     }
+                    if (isMasked(masked, s.name(), t.name(), c.name())) {
+                        sb.append(" *MASKED*");
+                    }
                     sb.append(classificationLabel(tags.get(
                             (t.name() + "." + c.name()).toLowerCase(Locale.ROOT))));
                 }
@@ -356,6 +375,35 @@ class SystemPromptRenderer {
         return " [" + classifications.stream()
                 .map(DataClassification::name)
                 .collect(Collectors.joining(",")) + "]";
+    }
+
+    /** Parsed by the proxy's own {@link ColumnRefKeys}, so the marker agrees with what is masked. */
+    private static List<ColumnRefKeys> parseMasked(List<String> refs) {
+        var out = new ArrayList<ColumnRefKeys>();
+        if (refs != null) {
+            for (var ref : refs) {
+                if (ref != null && !ref.isBlank()) {
+                    out.add(ColumnRefKeys.parse(ref));
+                }
+            }
+        }
+        return out;
+    }
+
+    private static boolean isMasked(List<ColumnRefKeys> masked, String schema, String table,
+                                    String column) {
+        if (masked.isEmpty() || column == null) {
+            return false;
+        }
+        var s = schema == null ? null : schema.toLowerCase(Locale.ROOT);
+        var t = table == null ? null : table.toLowerCase(Locale.ROOT);
+        var c = column.toLowerCase(Locale.ROOT);
+        for (var keys : masked) {
+            if (keys.matchLevel(s, t, c) > 0) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static Restricted parseRestricted(List<String> entries) {

@@ -170,4 +170,28 @@ class QueryRequestSpecificationsTest {
                                            Instant from, Instant to) {
         return new QueryListFilter(orgId, userId, dsId, status, queryType, from, to);
     }
+
+    @Test
+    void datasourceRestrictionNarrowsToTheListedDatasources() {
+        var allowed = UUID.randomUUID();
+        var in = mock(Predicate.class);
+        when(datasourceIdPath.in(java.util.Set.of(allowed))).thenReturn(in);
+        var filter = new QueryListFilter(UUID.randomUUID(), null, null, null, null, null, null, null,
+                java.util.Set.of(allowed));
+
+        QueryRequestSpecifications.forFilter(filter).toPredicate(root, cq, cb);
+
+        verify(datasourceIdPath).in(java.util.Set.of(allowed));
+    }
+
+    @Test
+    void anEmptyDatasourceRestrictionMatchesNothing() {
+        when(cb.disjunction()).thenReturn(predicate);
+        var filter = new QueryListFilter(UUID.randomUUID(), null, null, null, null, null, null, null,
+                java.util.Set.of());
+
+        QueryRequestSpecifications.forFilter(filter).toPredicate(root, cq, cb);
+
+        verify(cb).disjunction();
+    }
 }

@@ -54,6 +54,7 @@ class DefaultQueryCostEstimateServiceTest {
     @Mock QueryRequestLookupService queryRequestLookupService;
     @Mock RowSecurityResolutionService rowSecurityResolutionService;
     @Mock QueryExecutor queryExecutor;
+    @Mock DefaultQueryDryRunService queryDryRunService;
     @Mock ApplicationEventPublisher eventPublisher;
 
     private DefaultQueryCostEstimateService service;
@@ -71,7 +72,8 @@ class DefaultQueryCostEstimateServiceTest {
         var messageSource = new StaticMessageSource();
         messageSource.setUseCodeAsDefaultMessage(true);
         service = new DefaultQueryCostEstimateService(lookupService, persistenceService,
-                queryRequestLookupService, rowSecurityResolutionService, queryExecutor, properties,
+                queryRequestLookupService, rowSecurityResolutionService, queryExecutor,
+                queryDryRunService, properties,
                 JsonMapper.builder().build(), eventPublisher, messageSource,
                 Clock.fixed(Instant.parse("2026-07-22T10:00:00Z"), ZoneOffset.UTC));
     }
@@ -297,6 +299,64 @@ class DefaultQueryCostEstimateServiceTest {
         assertThat(command.rawPlan()).isNull();
         assertThat(command.scanType()).isEqualTo("Nested Loop");
         assertThat(command.estimatedRows()).isEqualTo(10L);
+    }
+
+    @Test
+    void previewDerivesThePlanFiguresAndPersistsNothing() {
+        var plan = new QueryPlanNode("Seq Scan", "users", 4.0, 1.04, null);
+        when(queryDryRunService.dryRun(datasourceId, "SELECT * FROM users", userId, organizationId,
+                false, Duration.ofSeconds(5))).thenReturn(QueryDryRunResult.of("postgresql", QueryType.SELECT, 4L, plan,
+                "[raw]", Set.of(), Duration.ofMillis(3)).withEstimatedBytesScanned(77L));
+
+        var result = service.estimatePreview(datasourceId, "SELECT * FROM users", userId,
+                organizationId, false);
+
+        assertThat(result).hasValueSatisfying(s -> {
+            assertThat(s.id()).isNull();
+            assertThat(s.queryRequestId()).isNull();
+            assertThat(s.supported()).isTrue();
+            assertThat(s.failed()).isFalse();
+            assertThat(s.queryType()).isEqualTo(QueryType.SELECT);
+            assertThat(s.estimatedRows()).isEqualTo(4L);
+            assertThat(s.scanType()).isEqualTo("Seq Scan");
+            assertThat(s.estimatedCost()).isEqualTo(1.04);
+            assertThat(s.estimatedBytesScanned()).isEqualTo(77L);
+            assertThat(s.affectedRowCount()).isNull();
+            assertThat(s.rawPlan()).isNull();
+            assertThat(s.planJson()).isNull();
+        });
+        verifyNoInteractions(persistenceService, eventPublisher, queryExecutor, lookupService);
+    }
+
+    @Test
+    void previewOfAWriteReadsTheAccessNodeLikeASubmission() {
+        var scan = new QueryPlanNode("Index Scan", "users", 40.0, 8.0, null);
+        var modify = new QueryPlanNode("ModifyTable", "users", 0.0, 9.5, null, List.of(scan));
+        when(queryDryRunService.dryRun(any(), any(), any(), any(), eq(true), any()))
+                .thenReturn(QueryDryRunResult.of("postgresql", QueryType.DELETE, 0L, modify, "[raw]",
+                        Set.of(), Duration.ofMillis(3)));
+
+        var result = service.estimatePreview(datasourceId, "DELETE FROM users", userId,
+                organizationId, true);
+
+        assertThat(result).hasValueSatisfying(s -> {
+            assertThat(s.scanType()).isEqualTo("Index Scan");
+            assertThat(s.estimatedRows()).isEqualTo(40L);
+            assertThat(s.estimatedCost()).isEqualTo(9.5);
+        });
+    }
+
+    @Test
+    void previewIsEmptyWhenTheEngineHasNoPlanOrTheDryRunIsRefused() {
+        when(queryDryRunService.dryRun(any(), any(), any(), any(), eq(false), any()))
+                .thenReturn(QueryDryRunResult.unsupported("redis"))
+                .thenThrow(new org.springframework.security.access.AccessDeniedException("no"));
+
+        assertThat(service.estimatePreview(datasourceId, "GET k", userId, organizationId, false))
+                .isEmpty();
+        assertThat(service.estimatePreview(datasourceId, "GET k", userId, organizationId, false))
+                .isEmpty();
+        verifyNoInteractions(persistenceService, eventPublisher);
     }
 
     private void stubSelectDryRun(List<ResolvedRowSecurityPredicate> predicates,

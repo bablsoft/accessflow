@@ -755,6 +755,36 @@ class DefaultQueryRequestLookupServiceTest {
     }
 
     @Test
+    void findPendingForReviewerRestrictedToDatasourcesUsesTheScopedQuery() {
+        var orgId = UUID.randomUUID();
+        var reviewerId = UUID.randomUUID();
+        var datasourceId = UUID.randomUUID();
+        var entity = entityWith(UUID.randomUUID(), datasourceId, orgId, UUID.randomUUID(),
+                "alice@example.com", QueryStatus.PENDING_REVIEW);
+        var pageable = PageRequest.of(0, 20);
+        when(queryRequestRepository.findPendingForReviewerScoped(eq(orgId), eq(reviewerId),
+                eq(List.of(reviewerId)), eq(List.of("")), eq(false), eq(true), eq(java.util.Set.of(datasourceId)),
+                eq(QueryStatus.PENDING_REVIEW), any()))
+                .thenReturn(new PageImpl<>(List.of(entity), pageable, 1));
+
+        var page = service.findPendingForReviewer(orgId, reviewerId, List.of(reviewerId), List.of(),
+                false, java.util.Set.of(datasourceId), com.bablsoft.accessflow.core.api.PageRequest.of(0, 20));
+
+        assertThat(page.content()).hasSize(1);
+    }
+
+    @Test
+    void findPendingForReviewerRestrictedToNoDatasourceIsEmptyWithoutAQuery() {
+        var page = service.findPendingForReviewer(UUID.randomUUID(), UUID.randomUUID(), List.of(), List.of(),
+                false, java.util.Set.of(), com.bablsoft.accessflow.core.api.PageRequest.of(2, 20));
+
+        assertThat(page.content()).isEmpty();
+        assertThat(page.totalElements()).isZero();
+        assertThat(page.page()).isEqualTo(2);
+        org.mockito.Mockito.verifyNoInteractions(queryRequestRepository);
+    }
+
+    @Test
     void findOccurrencesMapsChildRowsAndForcesNewestFirstSort() {
         var parentId = UUID.randomUUID();
         var orgId = UUID.randomUUID();

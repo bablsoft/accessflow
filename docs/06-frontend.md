@@ -1390,6 +1390,7 @@ for deployment recipes (Docker Compose, Helm).
 /admin/drivers                      → CustomDriversPage (admin-uploaded JDBC drivers)
 /admin/saml                         → SamlConfigPage
 /admin/scim                         → ScimConfigPage (lazy; SCIM 2.0 provisioning — #621)
+/admin/network-zones                → NetworkZonesPage (lazy; NETWORK_ZONE_MANAGE — datasource visibility by client network, #1423)
 /admin/oauth2                       → OAuth2ConfigPage (lazy)
 /admin/slack                        → SlackConfigPage (lazy; Slack app config — AF-362)
 /admin/langfuse                     → LangfuseConfigPage (lazy; Langfuse tracing + prompt management — AF-333)
@@ -1442,7 +1443,7 @@ still gates each entry.
 | | **API** *(domain `apis`)* | `/api-connectors` |
 | | **Deployments** *(domain `deployments`)* | `/admin/deployment-pipelines` |
 | `IDENTITY & ACCESS` | **Identity** | `/admin/users`, `/admin/groups`, `/admin/roles`, `/admin/service-accounts`, `/admin/saml`, `/admin/oauth2`, `/admin/scim` |
-| | **Access control** | `/admin/access-requests`, `/admin/review-plans`, `/admin/routing-policies`, `/admin/decision-hooks`, `/admin/sql-review`, `/admin/over-provisioned-access`, `/admin/privileged-access`, `/admin/access-simulations`, `/admin/break-glass` |
+| | **Access control** | `/admin/access-requests`, `/admin/review-plans`, `/admin/routing-policies`, `/admin/decision-hooks`, `/admin/sql-review`, `/admin/network-zones`, `/admin/over-provisioned-access`, `/admin/privileged-access`, `/admin/access-simulations`, `/admin/break-glass` |
 | `GOVERNANCE & AUDIT` | **Data governance** | `/admin/data-classifications`, `/admin/lifecycle/policies`, `/admin/attestation` |
 | | **Audit & compliance** | `/admin/audit-log`, `/admin/audit-sinks`, `/admin/auditor` |
 | `SYSTEM` | *(none)* | `/admin/datasource-health`, `/admin/anomalies`, `/admin/notifications`, `/admin/slack`, `/admin/languages`, `/admin/governance-domains` |

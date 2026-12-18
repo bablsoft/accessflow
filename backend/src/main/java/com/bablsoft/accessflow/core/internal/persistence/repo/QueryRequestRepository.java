@@ -96,14 +96,27 @@ public interface QueryRequestRepository
                    where dr.datasource = d and m.user.id in :principalIds
                 )
               )
+              and (:scoped = false or d.id in :datasourceIds)
             """)
-    Page<QueryRequestEntity> findPendingForReviewer(@Param("orgId") UUID orgId,
-                                                    @Param("userId") UUID userId,
-                                                    @Param("principalIds") Collection<UUID> principalIds,
-                                                    @Param("lowerRoleNames") Collection<String> lowerRoleNames,
-                                                    @Param("includePlanless") boolean includePlanless,
-                                                    @Param("status") QueryStatus status,
-                                                    Pageable pageable);
+    Page<QueryRequestEntity> findPendingForReviewerScoped(@Param("orgId") UUID orgId,
+                                                          @Param("userId") UUID userId,
+                                                          @Param("principalIds") Collection<UUID> principalIds,
+                                                          @Param("lowerRoleNames") Collection<String> lowerRoleNames,
+                                                          @Param("includePlanless") boolean includePlanless,
+                                                          @Param("scoped") boolean scoped,
+                                                          @Param("datasourceIds") Collection<UUID> datasourceIds,
+                                                          @Param("status") QueryStatus status,
+                                                          Pageable pageable);
+
+    /** The reviewer queue over every datasource of the organization. */
+    default Page<QueryRequestEntity> findPendingForReviewer(UUID orgId, UUID userId,
+                                                            Collection<UUID> principalIds,
+                                                            Collection<String> lowerRoleNames,
+                                                            boolean includePlanless,
+                                                            QueryStatus status, Pageable pageable) {
+        return findPendingForReviewerScoped(orgId, userId, principalIds, lowerRoleNames, includePlanless, false,
+                List.of(new UUID(0L, 0L)), status, pageable);
+    }
 
     @Query(value = """
             SELECT q.id

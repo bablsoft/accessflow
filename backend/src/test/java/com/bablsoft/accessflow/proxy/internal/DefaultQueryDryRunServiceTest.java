@@ -86,6 +86,26 @@ class DefaultQueryDryRunServiceTest {
     }
 
     @Test
+    void aStatementTimeoutIsCarriedToThePlannerAndDefaultsToNone() {
+        when(datasourceAdminService.getForAdmin(datasourceId, orgId)).thenReturn(view());
+        when(queryParser.parse(anyString(), any())).thenReturn(parse(QueryType.SELECT, Set.of("users")));
+        when(rowSecurityResolutionService.resolveApplicable(orgId, datasourceId, userId))
+                .thenReturn(List.of());
+        when(queryExecutor.dryRun(any())).thenReturn(QueryDryRunResult.of("postgresql",
+                QueryType.SELECT, 5L, null, "{}", Set.of(), Duration.ZERO));
+
+        service.dryRun(datasourceId, "SELECT * FROM users", userId, orgId, true,
+                Duration.ofSeconds(5));
+        service.dryRun(datasourceId, "SELECT * FROM users", userId, orgId, true);
+
+        var captor = ArgumentCaptor.forClass(QueryExecutionRequest.class);
+        verify(queryExecutor, org.mockito.Mockito.times(2)).dryRun(captor.capture());
+        assertThat(captor.getAllValues().get(0).statementTimeoutOverride())
+                .isEqualTo(Duration.ofSeconds(5));
+        assertThat(captor.getAllValues().get(1).statementTimeoutOverride()).isNull();
+    }
+
+    @Test
     void nonAdminWithCapabilityAndEmptyAllowListPasses() {
         when(datasourceAdminService.getForUser(datasourceId, orgId, userId)).thenReturn(view());
         when(queryParser.parse(anyString(), any())).thenReturn(parse(QueryType.SELECT, Set.of("users")));

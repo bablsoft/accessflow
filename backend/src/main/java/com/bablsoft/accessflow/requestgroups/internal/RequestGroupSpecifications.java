@@ -3,6 +3,7 @@ package com.bablsoft.accessflow.requestgroups.internal;
 import com.bablsoft.accessflow.requestgroups.api.RequestGroupListFilter;
 import com.bablsoft.accessflow.requestgroups.api.RequestGroupStatus;
 import com.bablsoft.accessflow.requestgroups.internal.persistence.entity.RequestGroupEntity;
+import com.bablsoft.accessflow.requestgroups.internal.persistence.entity.RequestGroupItemEntity;
 import jakarta.persistence.criteria.Predicate;
 import org.springframework.data.jpa.domain.Specification;
 
@@ -24,6 +25,20 @@ final class RequestGroupSpecifications {
             }
             if (filter.status() != null) {
                 predicates.add(cb.equal(root.get("status"), filter.status()));
+            }
+            if (filter.datasourceIds() != null) {
+                // No query member may target a datasource outside the set.
+                var outside = cq.subquery(UUID.class);
+                var item = outside.from(RequestGroupItemEntity.class);
+                outside.select(item.get("id"));
+                var itemPredicates = new ArrayList<Predicate>();
+                itemPredicates.add(cb.equal(item.get("groupId"), root.get("id")));
+                itemPredicates.add(cb.isNotNull(item.get("datasourceId")));
+                if (!filter.datasourceIds().isEmpty()) {
+                    itemPredicates.add(cb.not(item.get("datasourceId").in(filter.datasourceIds())));
+                }
+                outside.where(itemPredicates.toArray(new Predicate[0]));
+                predicates.add(cb.not(cb.exists(outside)));
             }
             return cb.and(predicates.toArray(new Predicate[0]));
         };

@@ -38,6 +38,9 @@ const SERIAL_SPECS = [
   // but an enable that did land would put the fixed help launcher in every other spec's
   // viewport (AF-906).
   '**/admin-help-agent-config.spec.ts',
+  // Saves the org's singleton network-zone settings (#1423). Enforcement is never left on, but
+  // a save that did enable it would hide datasources from every concurrent spec.
+  '**/admin-network-zones.spec.ts',
   // Seeded-admin identity mutators — password resets and TOTP enrollment on
   // e2e@accessflow.test would break every concurrent login.
   '**/auth-forgot-password.spec.ts',

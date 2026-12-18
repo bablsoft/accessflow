@@ -120,6 +120,8 @@ public enum Permission {
     NOTIFICATION_CHANNEL_MANAGE(PermissionGroup.SETTINGS),
     /** Configure SAML and OAuth2/OIDC sign-in. */
     SSO_CONFIGURE(PermissionGroup.SETTINGS),
+    /** Configure network zones: which datasource environments each client network may reach (#1423). */
+    NETWORK_ZONE_MANAGE(PermissionGroup.SETTINGS),
     /** Configure the system SMTP settings. */
     SMTP_CONFIGURE(PermissionGroup.SETTINGS),
     /** Configure localization (available languages). */

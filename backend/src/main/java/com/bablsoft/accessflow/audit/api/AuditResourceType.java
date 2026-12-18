@@ -75,7 +75,9 @@ public enum AuditResourceType {
     /** #881: one drifted object path, acknowledged by an admin. */
     SCHEMA_DRIFT_FINDING("schema_drift_finding"),
     /** #881: a pipeline's drift scan configuration. */
-    SCHEMA_DRIFT_CONFIG("schema_drift_config");
+    SCHEMA_DRIFT_CONFIG("schema_drift_config"),
+    /** #1423: an organization's network-zone settings. */
+    NETWORK_ZONE_SETTINGS("network_zone_settings");
 
     private final String dbValue;
 

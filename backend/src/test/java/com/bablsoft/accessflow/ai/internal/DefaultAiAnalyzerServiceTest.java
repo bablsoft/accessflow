@@ -83,6 +83,7 @@ class DefaultAiAnalyzerServiceTest {
     @Mock ApplicationEventPublisher eventPublisher;
     @Mock AiRateLimiter aiRateLimiter;
     @Mock com.bablsoft.accessflow.proxy.api.QueryCostEstimateService queryCostEstimateService;
+    @Mock com.bablsoft.accessflow.core.api.MaskingPolicyResolutionService maskingPolicyResolutionService;
 
     private final SystemPromptRenderer promptRenderer = new SystemPromptRenderer();
     private final AiResponseParser responseParser = new AiResponseParser(JsonMapper.builder().build());
@@ -105,7 +106,8 @@ class DefaultAiAnalyzerServiceTest {
                 datasourceLookupService, datasourceAdminService, queryRequestLookupService,
                 permissionLookupService, aiAnalysisPersistenceService, localizationConfigService,
                 dataClassificationQueryService, sqlParserService, eventPublisher, aiRateLimiter,
-                observationRegistry, queryCostEstimateService, meterRegistry);
+                observationRegistry, queryCostEstimateService, meterRegistry,
+                maskingPolicyResolutionService);
         org.mockito.Mockito.lenient().when(localizationConfigService.getOrDefault(any()))
                 .thenReturn(new LocalizationConfigView(organizationId, List.of("en"), "en", "en"));
         org.mockito.Mockito.lenient().when(aiConfigRepository.findById(aiConfigId))
@@ -154,8 +156,8 @@ class DefaultAiAnalyzerServiceTest {
         when(datasourceLookupService.findById(datasourceId)).thenReturn(Optional.of(descriptor(DbType.POSTGRESQL)));
         when(datasourceAdminService.introspectSchema(datasourceId, organizationId, userId, false))
                 .thenReturn(schemaView());
-        when(strategy.analyze(eq("SELECT 1"), eq(DbType.POSTGRESQL), any(), any(), eq(aiConfigId)))
-                .thenReturn(sampleResult());
+        when(strategy.analyze(eq("SELECT 1"), eq(DbType.POSTGRESQL), any(), org.mockito.ArgumentMatchers.isNull(), any(),
+                eq(aiConfigId))).thenReturn(sampleResult());
 
         var result = service.analyzePreview(datasourceId, "SELECT 1", userId, organizationId, false);
 
@@ -209,12 +211,89 @@ class DefaultAiAnalyzerServiceTest {
         when(permissionLookupService.findFor(userId, datasourceId)).thenReturn(Optional.of(permission));
         ArgumentCaptor<String> contextCaptor = ArgumentCaptor.forClass(String.class);
         when(strategy.analyze(eq("SELECT ssn FROM users"), eq(DbType.POSTGRESQL), contextCaptor.capture(),
-                any(), eq(aiConfigId)))
+                any(), any(), eq(aiConfigId)))
                 .thenReturn(sampleResult());
 
         service.analyzePreview(datasourceId, "SELECT ssn FROM users", userId, organizationId, false);
 
         assertThat(contextCaptor.getValue()).contains("ssn text *RESTRICTED*");
+    }
+
+    @Test
+    void analyzePreviewPassesThePlanFiguresAsTheCostEstimateContext() {
+        when(datasourceLookupService.findById(datasourceId)).thenReturn(Optional.of(descriptor(DbType.POSTGRESQL)));
+        when(datasourceAdminService.introspectSchema(datasourceId, organizationId, userId, true))
+                .thenReturn(schemaView());
+        when(queryCostEstimateService.estimatePreview(datasourceId, "SELECT * FROM users", userId,
+                organizationId, true)).thenReturn(Optional.of(
+                new com.bablsoft.accessflow.core.api.QueryEstimateSnapshot(null, null, "postgresql",
+                        QueryType.SELECT, true, 4L, null, "Seq Scan", 1.04, null, null, null, null,
+                        false, null, 3, null)));
+        var costContext = ArgumentCaptor.forClass(String.class);
+        when(strategy.analyze(eq("SELECT * FROM users"), eq(DbType.POSTGRESQL), any(),
+                costContext.capture(), any(), eq(aiConfigId))).thenReturn(sampleResult());
+
+        service.analyzePreview(datasourceId, "SELECT * FROM users", userId, organizationId, true);
+
+        assertThat(costContext.getValue())
+                .isEqualTo("The engine's execution plan estimates ~4 rows via Seq Scan (cost 1.04).");
+        verify(queryCostEstimateService, never()).estimateSubmittedQuery(any());
+    }
+
+    @Test
+    void analyzePreviewMarksColumnsMaskedForTheCaller() {
+        when(datasourceLookupService.findById(datasourceId)).thenReturn(Optional.of(descriptor(DbType.POSTGRESQL)));
+        when(datasourceAdminService.introspectSchema(datasourceId, organizationId, userId, false))
+                .thenReturn(schemaView());
+        when(maskingPolicyResolutionService.resolveApplicable(organizationId, datasourceId, userId))
+                .thenReturn(List.of(new com.bablsoft.accessflow.core.api.ResolvedColumnMask(
+                        UUID.randomUUID(), "users.id",
+                        com.bablsoft.accessflow.core.api.MaskingStrategy.HASH, java.util.Map.of())));
+        var contextCaptor = ArgumentCaptor.forClass(String.class);
+        when(strategy.analyze(any(), any(), contextCaptor.capture(), any(), any(), eq(aiConfigId)))
+                .thenReturn(sampleResult());
+
+        service.analyzePreview(datasourceId, "SELECT id FROM users", userId, organizationId, false);
+
+        assertThat(contextCaptor.getValue()).contains("id uuid pk not null *MASKED*");
+    }
+
+    @Test
+    void aMaskingLookupFailureLeavesTheSchemaUnmarked() {
+        when(datasourceLookupService.findById(datasourceId)).thenReturn(Optional.of(descriptor(DbType.POSTGRESQL)));
+        when(datasourceAdminService.introspectSchema(datasourceId, organizationId, userId, false))
+                .thenReturn(schemaView());
+        when(maskingPolicyResolutionService.resolveApplicable(organizationId, datasourceId, userId))
+                .thenThrow(new IllegalStateException("db down"));
+        var contextCaptor = ArgumentCaptor.forClass(String.class);
+        when(strategy.analyze(any(), any(), contextCaptor.capture(), any(), any(), eq(aiConfigId)))
+                .thenReturn(sampleResult());
+
+        service.analyzePreview(datasourceId, "SELECT id FROM users", userId, organizationId, false);
+
+        assertThat(contextCaptor.getValue()).doesNotContain("*MASKED*");
+    }
+
+    @Test
+    void analyzeSubmittedQueryMarksColumnsMaskedForTheSubmitter() {
+        var snapshot = new QueryRequestSnapshot(queryRequestId, datasourceId, organizationId, userId,
+                "SELECT id FROM users", QueryType.SELECT, false, QueryStatus.PENDING_AI, null, null,
+                null, false);
+        when(queryRequestLookupService.findById(queryRequestId)).thenReturn(Optional.of(snapshot));
+        when(datasourceLookupService.findById(datasourceId)).thenReturn(Optional.of(descriptor(DbType.POSTGRESQL)));
+        when(datasourceAdminService.introspectSchemaForSystem(datasourceId, organizationId)).thenReturn(schemaView());
+        when(maskingPolicyResolutionService.resolveApplicable(organizationId, datasourceId, userId))
+                .thenReturn(List.of(new com.bablsoft.accessflow.core.api.ResolvedColumnMask(
+                        UUID.randomUUID(), "public.users.id",
+                        com.bablsoft.accessflow.core.api.MaskingStrategy.FULL, java.util.Map.of())));
+        var contextCaptor = ArgumentCaptor.forClass(String.class);
+        when(strategy.analyze(any(), any(), contextCaptor.capture(), any(), any(), eq(aiConfigId)))
+                .thenReturn(sampleResult());
+        when(aiAnalysisPersistenceService.persist(eq(queryRequestId), any())).thenReturn(UUID.randomUUID());
+
+        service.analyzeSubmittedQuery(queryRequestId);
+
+        assertThat(contextCaptor.getValue()).contains("id uuid pk not null *MASKED*");
     }
 
     @Test
@@ -577,7 +656,8 @@ class DefaultAiAnalyzerServiceTest {
                 responseParser, datasourceLookupService, datasourceAdminService, queryRequestLookupService,
                 permissionLookupService, aiAnalysisPersistenceService, localizationConfigService,
                 dataClassificationQueryService, sqlParserService, eventPublisher, realLimiter,
-                observationRegistry, queryCostEstimateService, meterRegistry);
+                observationRegistry, queryCostEstimateService, meterRegistry,
+                maskingPolicyResolutionService);
         var snapshot = new QueryRequestSnapshot(queryRequestId, datasourceId, organizationId, userId,
                 "SELECT 1", QueryType.SELECT, false, QueryStatus.PENDING_AI, null, null, null, false);
         when(queryRequestLookupService.findById(queryRequestId)).thenReturn(Optional.of(snapshot));

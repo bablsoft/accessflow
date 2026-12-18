@@ -1,6 +1,8 @@
 package com.bablsoft.accessflow.requestgroups.internal;
 
+import com.bablsoft.accessflow.requestgroups.api.RequestGroupListFilter;
 import com.bablsoft.accessflow.requestgroups.api.RequestGroupStatus;
+import com.bablsoft.accessflow.requestgroups.internal.persistence.entity.RequestGroupItemEntity;
 import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.CriteriaQuery;
 import jakarta.persistence.criteria.Expression;
@@ -8,15 +10,18 @@ import jakarta.persistence.criteria.Order;
 import jakarta.persistence.criteria.Path;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
+import jakarta.persistence.criteria.Subquery;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -75,5 +80,45 @@ class RequestGroupSpecificationsTest {
         verify(cb).notEqual(submittedByPath, reviewerId);
         verify(cb).isNull(onBehalfOfPath);
         verify(cb).notEqual(onBehalfOfPath, reviewerId);
+    }
+
+    /** #1423: a zone-restricted list keeps only groups whose query members all target the set. */
+    @Test
+    void aDatasourceRestrictionExcludesGroupsWithAQueryMemberOutsideTheSet() {
+        var allowed = UUID.randomUUID();
+        var subquery = mock(Subquery.class);
+        var item = mock(Root.class);
+        var itemDatasource = mock(Path.class);
+        var in = mock(Predicate.class);
+        when(cq.subquery(UUID.class)).thenReturn(subquery);
+        when(subquery.from(RequestGroupItemEntity.class)).thenReturn(item);
+        when(item.get("datasourceId")).thenReturn(itemDatasource);
+        when(itemDatasource.in(Set.of(allowed))).thenReturn(in);
+        lenient().when(cb.not(any(Expression.class))).thenReturn(predicate);
+        lenient().when(cb.exists(subquery)).thenReturn(predicate);
+        var filter = new RequestGroupListFilter(UUID.randomUUID(), null, null).restrictedTo(Set.of(allowed));
+
+        RequestGroupSpecifications.forFilter(filter).toPredicate(root, cq, cb);
+
+        verify(cb).isNotNull(itemDatasource);
+        verify(cb).not(in);
+        verify(cb).exists(subquery);
+    }
+
+    @Test
+    void anEmptyRestrictionExcludesEveryGroupWithAQueryMember() {
+        var subquery = mock(Subquery.class);
+        var item = mock(Root.class);
+        var itemDatasource = mock(Path.class);
+        when(cq.subquery(UUID.class)).thenReturn(subquery);
+        when(subquery.from(RequestGroupItemEntity.class)).thenReturn(item);
+        when(item.get("datasourceId")).thenReturn(itemDatasource);
+        lenient().when(cb.not(any(Expression.class))).thenReturn(predicate);
+        var filter = new RequestGroupListFilter(UUID.randomUUID(), null, null).restrictedTo(Set.of());
+
+        RequestGroupSpecifications.forFilter(filter).toPredicate(root, cq, cb);
+
+        verify(itemDatasource, never()).in(any(java.util.Collection.class));
+        verify(cb).exists(subquery);
     }
 }

@@ -32,4 +32,17 @@ public interface QueryCostEstimateService {
      * never throws.
      */
     Optional<Long> estimateBytesScanned(QueryExecutionRequest request);
+
+    /**
+     * The plan figures of {@link #estimateSubmittedQuery} for SQL that has no {@code query_request}
+     * (the editor's AI preview, and each query member of a request group), so its analysis sees the
+     * blast radius a submitted query's does. Runs {@code QueryDryRunService}'s governed dry-run for
+     * {@code userId} — their row security always, their permission and allow-list unless
+     * {@code isAdmin} — under {@code accessflow.proxy.estimate-timeout}, and derives rows / scan
+     * type / cost with the code the submission estimate uses. Nothing is persisted or published; ids, plan text and the exact
+     * affected-row count are {@code null}. Empty when the engine has no plan, the caller may not
+     * run the statement, or the dry-run fails — never throws.
+     */
+    Optional<QueryEstimateSnapshot> estimatePreview(UUID datasourceId, String sql, UUID userId,
+                                                    UUID organizationId, boolean isAdmin);
 }

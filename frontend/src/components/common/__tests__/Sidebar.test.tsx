@@ -3,7 +3,10 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import '@/i18n';
-import { Sidebar } from '../Sidebar';
+import type { TFunction } from 'i18next';
+import { Sidebar, buildNavGroups } from '../Sidebar';
+import { flattenNav, visibleNavGroups } from '../navModel';
+import type { Permission } from '@/utils/permissions';
 import type { AuthUser } from '@/api/auth';
 import { SYSTEM_ROLE_PERMISSIONS } from '@/mocks/systemRolePermissions';
 import { usePreferencesStore } from '@/store/preferencesStore';
@@ -682,5 +685,22 @@ describe('Sidebar — pinned pages', () => {
     expect(container.querySelectorAll('a[href="/admin/users"]')).toHaveLength(2);
     expect(screen.queryByRole('button', { name: /Unpin/ })).not.toBeInTheDocument();
     expect(container.querySelector('a[href="/admin/users"]')).toHaveAttribute('aria-label', 'Users');
+  });
+});
+
+describe('Network zones entry', () => {
+  const identity = ((key: string) => key) as unknown as TFunction;
+  const withOnly = (permission: Permission): AuthUser => ({
+    ...readonlyUser,
+    permissions: [permission],
+  });
+  const showsNetworkZones = (user: AuthUser) =>
+    flattenNav(visibleNavGroups(buildNavGroups(identity), user)).some(
+      (e) => e.item.to === '/admin/network-zones',
+    );
+
+  it('follows NETWORK_ZONE_MANAGE, the permission the backend checks, not SSO_CONFIGURE', () => {
+    expect(showsNetworkZones(withOnly('NETWORK_ZONE_MANAGE'))).toBe(true);
+    expect(showsNetworkZones(withOnly('SSO_CONFIGURE'))).toBe(false);
   });
 });

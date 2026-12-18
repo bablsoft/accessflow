@@ -96,6 +96,23 @@ class QueryRequestRepositoryReviewQueueIntegrationTest {
     }
 
     @Test
+    void findPendingForReviewerScopedKeepsOnlyTheListedDatasources() {
+        saveApprover(plan, null, "REVIEWER", 1);
+        var pending = saveQuery(QueryStatus.PENDING_REVIEW, submitter);
+        var datasourceId = pending.getDatasource().getId();
+
+        var inScope = queryRequestRepository.findPendingForReviewerScoped(
+                organization.getId(), reviewer.getId(), List.of(reviewer.getId()), List.of("reviewer"),
+                false, true, List.of(datasourceId), QueryStatus.PENDING_REVIEW, PageRequest.of(0, 20));
+        var outOfScope = queryRequestRepository.findPendingForReviewerScoped(
+                organization.getId(), reviewer.getId(), List.of(reviewer.getId()), List.of("reviewer"),
+                false, true, List.of(UUID.randomUUID()), QueryStatus.PENDING_REVIEW, PageRequest.of(0, 20));
+
+        assertThat(inScope.getContent()).extracting(QueryRequestEntity::getId).containsExactly(pending.getId());
+        assertThat(outOfScope.getTotalElements()).isZero();
+    }
+
+    @Test
     void findPendingForReviewerReturnsRequestForUserApprover() {
         saveApprover(plan, reviewer, null, 1);
         var pending = saveQuery(QueryStatus.PENDING_REVIEW, submitter);
