@@ -64,6 +64,7 @@ class DatasourceControllerIntegrationTest {
     @Autowired PasswordEncoder passwordEncoder;
     @Autowired JwtService jwtService;
     @Autowired CredentialEncryptionService encryptionService;
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
     @MockitoBean SampleDataService sampleDataService;
 
     private MockMvcTester mvc;
@@ -458,6 +459,109 @@ class DatasourceControllerIntegrationTest {
                 .exchange();
 
         assertThat(result).hasStatus(404);
+    }
+
+    // #1520: a credential embedded in a connection URL is never returned in clear text, and the
+    // URLs are returned only to datasource managers.
+    @Test
+    void connectionUrlsAreOmittedForGranteesOnListAndSingleRead() throws Exception {
+        var ds = saveLegacyCredentialUrlDatasource(primaryOrg, "Legacy");
+        savePermission(ds, analyst, admin, true, false, false);
+
+        var list = mvc.get().uri("/api/v1/datasources")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + analystToken)
+                .exchange();
+        var single = mvc.get().uri("/api/v1/datasources/" + ds.getId())
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + analystToken)
+                .exchange();
+
+        assertThat(list).hasStatus(200);
+        assertThat(list).bodyJson().doesNotHavePath("$.content[0].jdbc_url_override");
+        assertThat(list).bodyJson().extractingPath("$.content[0].read_replicas").asArray().isEmpty();
+        assertThat(single).hasStatus(200);
+        assertThat(single).bodyJson().doesNotHavePath("$.jdbc_url_override");
+        assertThat(single).bodyJson().extractingPath("$.read_replicas").asArray().isEmpty();
+        assertThat(list.getResponse().getContentAsString()).doesNotContain("url-secret");
+        assertThat(single.getResponse().getContentAsString()).doesNotContain("url-secret");
+    }
+
+    @Test
+    void connectionUrlsAreMaskedForManagersOnListAndSingleRead() throws Exception {
+        var ds = saveLegacyCredentialUrlDatasource(primaryOrg, "Legacy");
+
+        var list = mvc.get().uri("/api/v1/datasources")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                .exchange();
+        var single = mvc.get().uri("/api/v1/datasources/" + ds.getId())
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                .exchange();
+
+        assertThat(list).hasStatus(200);
+        assertThat(list).bodyJson().extractingPath("$.content[0].jdbc_url_override").asString()
+                .isEqualTo("neo4j+s://svc:<redacted>@graph.example.com");
+        assertThat(list).bodyJson().extractingPath("$.content[0].read_replicas[0].jdbc_url")
+                .asString().isEqualTo("jdbc:postgresql://replica:5432/app?password=<redacted>");
+        assertThat(single).bodyJson().extractingPath("$.jdbc_url_override").asString()
+                .isEqualTo("neo4j+s://svc:<redacted>@graph.example.com");
+        assertThat(single).bodyJson().extractingPath("$.read_replicas[0].jdbc_url").asString()
+                .isEqualTo("jdbc:postgresql://replica:5432/app?password=<redacted>");
+        assertThat(list.getResponse().getContentAsString()).doesNotContain("url-secret");
+        assertThat(single.getResponse().getContentAsString()).doesNotContain("url-secret");
+    }
+
+    @Test
+    void createDatasourceWithCredentialInUrlReturns422() {
+        var result = mvc.post().uri("/api/v1/datasources")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"name":"Creds","db_type":"POSTGRESQL","host":"h","port":5432,
+                         "database_name":"d","username":"u","password":"p","ssl_mode":"DISABLE",
+                         "read_replicas":[{"jdbc_url":"jdbc:postgresql://r:5432/d?password=url-secret"}]}
+                        """)
+                .exchange();
+
+        assertThat(result).hasStatus(422);
+        assertThat(result).bodyJson().extractingPath("$.error").asString()
+                .isEqualTo("DATASOURCE_URL_CONTAINS_CREDENTIALS");
+        assertThat(result).bodyJson().extractingPath("$.field").asString()
+                .isEqualTo("read_replicas[0].jdbc_url");
+        assertThat(datasourceRepository.findAllByOrganization_Id(primaryOrg.getId())).isEmpty();
+    }
+
+    @Test
+    void updateKeepsAStoredReplicaUrlEchoedInMaskedFormAndRefusesANewCredential() {
+        var ds = saveDatasource(primaryOrg, "DS");
+        var replica = new com.bablsoft.accessflow.core.internal.persistence.entity
+                .DatasourceReadReplicaEntity();
+        replica.setId(UUID.randomUUID());
+        replica.setDatasource(ds);
+        replica.setJdbcUrl("jdbc:postgresql://replica:5432/app?password=url-secret");
+        replica.setPosition(0);
+        ds.getReadReplicas().add(replica);
+        datasourceRepository.save(ds);
+
+        var echo = mvc.put().uri("/api/v1/datasources/" + ds.getId())
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"read_replicas\":[{\"id\":\"" + replica.getId()
+                        + "\",\"jdbc_url\":\"jdbc:postgresql://replica:5432/app?password=<redacted>\"}]}")
+                .exchange();
+        assertThat(echo).hasStatus(200);
+        assertThat(jdbcTemplate.queryForObject(
+                "select jdbc_url from datasource_read_replicas where id = ?", String.class,
+                replica.getId()))
+                .isEqualTo("jdbc:postgresql://replica:5432/app?password=url-secret");
+
+        var refused = mvc.put().uri("/api/v1/datasources/" + ds.getId())
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"read_replicas\":[{\"id\":\"" + replica.getId()
+                        + "\",\"jdbc_url\":\"jdbc:postgresql://replica:5432/app?password=other\"}]}")
+                .exchange();
+        assertThat(refused).hasStatus(422);
+        assertThat(refused).bodyJson().extractingPath("$.error").asString()
+                .isEqualTo("DATASOURCE_URL_CONTAINS_CREDENTIALS");
     }
 
     @Test
@@ -1209,6 +1313,29 @@ class DatasourceControllerIntegrationTest {
     }
 
     @Test
+    void testReplicaConnectsWithTheStoredUrlWhenTheMaskedFormIsSent() {
+        var ds = saveContainerDatasourceWithReplica(primaryOrg, "DS-Replica-Url");
+        var pg = TestcontainersConfig.postgres;
+        var replica = ds.getReadReplicas().get(0);
+        var separator = pg.getJdbcUrl().contains("?") ? "&" : "?";
+        replica.setJdbcUrl(pg.getJdbcUrl() + separator + "password=" + pg.getPassword());
+        datasourceRepository.save(ds);
+        var body = String.format(
+                "{\"jdbc_url\":\"%s\",\"username\":\"%s\",\"replica_id\":\"%s\"}",
+                pg.getJdbcUrl() + separator + "password=<redacted>", pg.getUsername(),
+                replica.getId());
+
+        var result = mvc.post().uri("/api/v1/datasources/" + ds.getId() + "/test-replica")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body)
+                .exchange();
+
+        assertThat(result).hasStatus(200);
+        assertThat(result).bodyJson().extractingPath("$.ok").asBoolean().isTrue();
+    }
+
+    @Test
     void testReplicaWithoutPasswordAndWithoutReplicaIdReturns422() {
         var ds = saveContainerDatasourceWithReplica(primaryOrg, "DS-Replica-NoId");
         var body = String.format(
@@ -1349,6 +1476,21 @@ class DatasourceControllerIntegrationTest {
         user.setActive(true);
         user.setOrganization(org);
         return userRepository.save(user);
+    }
+
+    // A row written before #1520 — credentials in both connection URLs.
+    private DatasourceEntity saveLegacyCredentialUrlDatasource(OrganizationEntity org, String name) {
+        var ds = saveDatasource(org, name);
+        ds.setDbType(DbType.NEO4J);
+        ds.setJdbcUrlOverride("neo4j+s://svc:url-secret@graph.example.com");
+        var replica = new com.bablsoft.accessflow.core.internal.persistence.entity
+                .DatasourceReadReplicaEntity();
+        replica.setId(UUID.randomUUID());
+        replica.setDatasource(ds);
+        replica.setJdbcUrl("jdbc:postgresql://replica:5432/app?password=url-secret");
+        replica.setPosition(0);
+        ds.getReadReplicas().add(replica);
+        return datasourceRepository.save(ds);
     }
 
     private DatasourceEntity saveDatasource(OrganizationEntity org, String name) {

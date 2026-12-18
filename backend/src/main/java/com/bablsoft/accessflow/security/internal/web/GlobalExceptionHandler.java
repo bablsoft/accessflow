@@ -23,6 +23,7 @@ import com.bablsoft.accessflow.core.api.DeniedColumnsNotSupportedException;
 import com.bablsoft.accessflow.core.api.DeniedShapesNotSupportedException;
 import com.bablsoft.accessflow.core.api.BytesScannedCapNotSupportedException;
 import com.bablsoft.accessflow.core.api.IllegalDatasourcePermissionException;
+import com.bablsoft.accessflow.core.api.DatasourceUrlCredentialsException;
 import com.bablsoft.accessflow.core.api.InvalidRowLimitOverrideException;
 import com.bablsoft.accessflow.core.api.DataClassificationTagNotFoundException;
 import com.bablsoft.accessflow.core.api.IllegalDataClassificationTagException;
@@ -435,6 +436,16 @@ class GlobalExceptionHandler {
     ProblemDetail handleIllegalDatasourcePermission(IllegalDatasourcePermissionException ex) {
         var pd = ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_CONTENT, msg("error.illegal_datasource_permission"));
         pd.setProperty("error", "ILLEGAL_DATASOURCE_PERMISSION");
+        pd.setProperty("timestamp", Instant.now().toString());
+        return pd;
+    }
+
+    @ExceptionHandler(DatasourceUrlCredentialsException.class)
+    ProblemDetail handleDatasourceUrlCredentials(DatasourceUrlCredentialsException ex) {
+        var pd = ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_CONTENT,
+                msg("error.datasource_url_contains_credentials", ex.field()));
+        pd.setProperty("error", "DATASOURCE_URL_CONTAINS_CREDENTIALS");
+        pd.setProperty("field", ex.field());
         pd.setProperty("timestamp", Instant.now().toString());
         return pd;
     }

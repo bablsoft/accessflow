@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "corpusVersion": "e5a3b9c1f857",
-  "generatedAt": "2026-12-18T12:53:43.360Z",
-  "sourceCommit": "71baaf3a7bed59f88ee1bf4357194bd43391817f",
-  "chunkCount": 644,
-  "sha256": "e5a3b9c1f8571fc07015f05d353fb576cfa9c2a01a3c753ecb370a9a825f0fe8",
+  "corpusVersion": "f2e49386dd93",
+  "generatedAt": "2026-12-18T13:17:36.171Z",
+  "sourceCommit": "be06d63fc95438052120d334d964b16dc80074ca",
+  "chunkCount": 645,
+  "sha256": "f2e49386dd93887cd84818e35d2ee62bc77fc75020987619d1bc5b006acf8251",
   "quickReferenceSha256": "27def3a4827dceb94fae3fbc0dc282bf485be74cad000a8ba1bab50b6b049547",
   "sources": [
     {
@@ -205,7 +205,7 @@
       "url": "https://accessflow.io/docs/configuration/datasources/",
       "section": "Reference",
       "chunks": 20,
-      "sha256": "7eac27a16e3e4f6fdd81394eaa3e05079ad6c40cdf8d5d824e0335f2f8f1d017"
+      "sha256": "cf2b55f66d2d63b2f71471db91626b65d778b340911821596246b16bad471430"
     },
     {
       "path": "website/docs/configuration/notifications/index.html",
@@ -420,8 +420,8 @@
       "title": "Deploying and configuring AccessFlow",
       "url": "https://github.com/bablsoft/accessflow/blob/main/docs/09-deployment.md",
       "section": "Deployment",
-      "chunks": 104,
-      "sha256": "352641ff3461b1f943960c94d2df8870a202bb6efa67ec9889b768cb4ed4ac28"
+      "chunks": 105,
+      "sha256": "ce40a85c9d971af073d13e8a9374862dbd76412fa62ec4bfa99da3dc5a0e9653"
     },
     {
       "path": "frontend/src/components/common/Sidebar.tsx",
@@ -429,7 +429,7 @@
       "url": "https://accessflow.io/docs/",
       "section": "Navigation",
       "chunks": 9,
-      "sha256": "67c5e361f3b8672dcc5287a01cac48547e00c2602a6e4b943bfed0d779ee1689"
+      "sha256": "e39a97a28aff7374b79420efe7f43c7382f8a47e56b42d046a4cdfc8d31cd426"
     }
   ]
 }

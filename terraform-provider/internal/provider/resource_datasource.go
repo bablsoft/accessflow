@@ -86,7 +86,7 @@ func (r *datasourceResource) Schema(_ context.Context, _ resource.SchemaRequest,
 			"ai_analysis_enabled":   schema.BoolAttribute{Optional: true, Computed: true, PlanModifiers: []planmodifier.Bool{boolplanmodifier.UseStateForUnknown()}},
 			"ai_config_id":          schema.StringAttribute{Optional: true},
 			"text_to_sql_enabled":   schema.BoolAttribute{Optional: true, Computed: true, PlanModifiers: []planmodifier.Bool{boolplanmodifier.UseStateForUnknown()}},
-			"jdbc_url_override":     schema.StringAttribute{Optional: true},
+			"jdbc_url_override":     schema.StringAttribute{Optional: true, MarkdownDescription: "Connection URL for an uploaded-driver `CUSTOM` datasource (also the optional URL / endpoint override of Neo4j, Snowflake, BigQuery and DynamoDB, and the required warehouse HTTP path of Databricks). Must not carry a credential — put the password in `password`; a URL with one is refused with `DATASOURCE_URL_CONTAINS_CREDENTIALS`. The API returns any credential stored before that rule as `<redacted>`."},
 			"local_datacenter":      schema.StringAttribute{Optional: true, MarkdownDescription: "Required for Cassandra/ScyllaDB datasources."},
 			"environment": schema.StringAttribute{
 				Optional: true,

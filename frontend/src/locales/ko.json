@@ -1141,6 +1141,7 @@
       "field_jdbc_url": "JDBC URL",
       "field_jdbc_url_placeholder": "jdbc:vendor://host:port/database",
       "field_jdbc_url_help": "업로드한 드라이버에 그대로 전달되는 전체 JDBC 연결 문자열입니다.",
+      "url_contains_credentials": "URL에 비밀번호, 토큰 등 비밀 값을 넣지 마세요. 자격 증명 필드에 입력하세요.",
       "dynamic_mode_notice_title": "자유 형식 연결 모드",
       "dynamic_mode_notice_body": "이 데이터베이스 유형은 업로드한 JDBC 드라이버를 사용합니다. 전체 JDBC URL을 입력하세요 — AccessFlow가 대신 만들어 주지 않습니다.",
       "uploaded_vendor_label": "공급업체",

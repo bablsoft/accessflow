@@ -1141,6 +1141,7 @@
       "field_jdbc_url": "JDBC URL",
       "field_jdbc_url_placeholder": "jdbc:vendor://host:port/database",
       "field_jdbc_url_help": "Full JDBC connection string passed verbatim to the uploaded driver.",
+      "url_contains_credentials": "Don't put a password, token or other secret in the URL — enter it in the credential fields instead.",
       "dynamic_mode_notice_title": "Free-form connection mode",
       "dynamic_mode_notice_body": "This database type uses the uploaded JDBC driver. Provide the complete JDBC URL — AccessFlow does not build it for you.",
       "uploaded_vendor_label": "vendor",

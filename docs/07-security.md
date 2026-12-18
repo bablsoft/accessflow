@@ -1696,6 +1696,63 @@ transformed values; the raw data is never sent over the wire).
 - The decrypted password is passed directly to HikariCP and not retained in application memory beyond pool initialization
 - A dedicated low-privilege service account is recommended on each customer database (SELECT only, or specific table grants matching `allowed_tables` and withholding what `denied_tables` / `denied_schemas` cover)
 
+### Credentials in connection URLs (#1520)
+
+`datasources.jdbc_url_override` and `datasource_read_replicas.jdbc_url` are stored as plain text,
+next to the encrypted `password_encrypted`. A password typed into one of them would sit in the
+database unencrypted, so connection URLs are not allowed to carry credentials at all:
+
+- **Detection** — `core.api.JdbcUrlCredentials`, one pure JDK class shared by the write path,
+  the response mapping and the replica pool label used in logs, the health dashboard and the
+  `DATASOURCE_REPLICA_FALLBACK` audit row (the SPA mirrors it in `src/utils/jdbcUrlCredentials.ts`).
+  A credential is the password of a `scheme://user:password@host` userinfo (any scheme — `jdbc:…`,
+  `bolt://`, `neo4j+s://`, `mongodb+srv://`, `https://`; an `@` inside the password is covered,
+  the last `@` before the path ends it), Oracle's `jdbc:oracle:thin:user/password@`, or the value
+  of a parameter after `?`, `&`, `;` or `(` whose name — lower-cased, with `_`, `-` and `.`
+  removed — contains `password`, `passwd`, `pwd`, `secret`, `credential`, `apikey`, `token`,
+  `privatekey` or `accesskey`. Two kinds of parameter are settings rather than secrets and pass:
+  a name ending in `file`, `path`, `url`, `uri`, `type`, `class`, `callback`, `encoding`,
+  `charset`, `provider`, `mode`, `method` or `plugin` (`private_key_file`,
+  `passwordCharacterEncoding`, `sslpasswordcallback`, `credentialType`, `CredentialsProvider`),
+  and an empty, `true` or `false` value (`useDefaultGSSCredential=true`). A username alone is not a
+  credential. A submitted URL that contains the literal `<redacted>` counts as carrying one, which
+  is why only an exact echo of the stored, masked URL gets through (below). Not detected: a raw
+  `/`, `?`, `#` or `;` inside a userinfo password, and a raw `&` inside a parameter value — such a
+  URL is malformed unless percent-encoded, and percent-encoded secrets are detected.
+- **Write** — `DatasourceAdminServiceImpl` refuses a credential on create and update with 422
+  `DATASOURCE_URL_CONTAINS_CREDENTIALS` and a `field`, never the value. It is the one chokepoint,
+  so the UI, the REST API, the Terraform provider and the bootstrap reconciler all get the refusal.
+  One exception keeps forms working: a submitted URL equal to the **masked form of the stored URL**
+  (for a replica, matched by `id`) keeps the stored value unchanged. `POST …/test-replica` applies
+  the same substitution, so testing a masked replica row connects with the stored URL.
+- **Read** — `DatasourceResponse` returns connection URLs only to `DATASOURCE_MANAGE` holders, with
+  every credential replaced by `<redacted>`. Grantees, and `QUERY_ADMIN` holders without
+  `DATASOURCE_MANAGE`, get no `jdbc_url_override` and an empty `read_replicas` list. Masking is in
+  the web layer only: `core.api.DatasourceView` still carries the stored value, which the proxy
+  needs to connect and the bootstrap reconciler fingerprints.
+- **MongoDB** — a `mongodb+srv://` or replica-set override cannot be expressed with host/port
+  fields, so the MongoDB engine (1.0.14+) merges the datasource's `username` and password into an
+  override that has no userinfo, percent-encoded, at connect time only; the stored URL stays
+  credential-free. An override that already has userinfo is used as written.
+
+Rows written before this rule keep working. To find them, run on the AccessFlow database:
+
+```sql
+SELECT 'datasource' AS kind, id, name AS label FROM datasources
+ WHERE jdbc_url_override ~* '://[^/?#@[:space:]:;]*:[^/?#[:space:];]+@|^jdbc:oracle:[a-z0-9]+:[^/@:[:space:]]+/[^[:space:]]+@'
+    OR regexp_replace(lower(jdbc_url_override), '[_.-]', '', 'g') ~ '[?&;(][[:space:]]*[a-z0-9]*(password|passwd|pwd|secret|credential|apikey|token|privatekey|accesskey)[a-z0-9]*[[:space:]]*=[[:space:]]*[^&;()[:space:]]'
+UNION ALL
+SELECT 'read_replica', r.id, d.name FROM datasource_read_replicas r JOIN datasources d ON d.id = r.datasource_id
+ WHERE r.jdbc_url ~* '://[^/?#@[:space:]:;]*:[^/?#[:space:];]+@|^jdbc:oracle:[a-z0-9]+:[^/@:[:space:]]+/[^[:space:]]+@'
+    OR regexp_replace(lower(r.jdbc_url), '[_.-]', '', 'g') ~ '[?&;(][[:space:]]*[a-z0-9]*(password|passwd|pwd|secret|credential|apikey|token|privatekey|accesskey)[a-z0-9]*[[:space:]]*=[[:space:]]*[^&;()[:space:]]';
+```
+
+The query is deliberately broader than the detector: it normalises parameter names the same way but
+skips the setting-name and `true` / `false` exclusions, so it can list a row the detector would
+accept — review each hit rather than trusting an empty list blindly. For each row it returns: move the password into the password field, save the URL without
+it, and **rotate that password on the target database** — it has been stored in clear text and, before
+this fix, was readable by every user with a grant on the datasource.
+
 ### External secret stores (AF-448)
 
 High-security deployments can keep datasource credentials in an external secret manager instead

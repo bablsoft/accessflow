@@ -1143,6 +1143,7 @@
       "field_jdbc_url": "URL JDBC",
       "field_jdbc_url_placeholder": "jdbc:vendor://hote:port/base",
       "field_jdbc_url_help": "Chaîne de connexion JDBC complète transmise telle quelle au pilote téléversé.",
+      "url_contains_credentials": "N'ajoutez ni mot de passe, ni jeton, ni autre secret dans l'URL : saisissez-le dans les champs d'identifiants.",
       "dynamic_mode_notice_title": "Mode de connexion libre",
       "dynamic_mode_notice_body": "Ce type de base de données utilise le pilote JDBC téléversé. Fournissez l'URL JDBC complète — AccessFlow ne la construit pas pour vous.",
       "uploaded_vendor_label": "éditeur",

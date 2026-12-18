@@ -1,6 +1,7 @@
 package com.bablsoft.accessflow.proxy.internal;
 
 import com.bablsoft.accessflow.core.api.DatasourceConnectionDescriptor;
+import com.bablsoft.accessflow.core.api.JdbcUrlCredentials;
 import com.bablsoft.accessflow.core.api.DatasourceLookupService;
 import com.bablsoft.accessflow.proxy.api.DatasourceConnectionPoolManager;
 import com.bablsoft.accessflow.proxy.api.DatasourcePoolStats;
@@ -181,7 +182,9 @@ class DefaultDatasourceConnectionPoolManager implements DatasourceConnectionPool
      * the first path/query delimiter (host[:port]), with any {@code user@} userinfo dropped. Never
      * exposes credentials or query parameters.
      */
-    static String label(String url) {
+    static String label(String rawUrl) {
+        // Oracle's user/password@host form has no authority separator (#1520).
+        var url = JdbcUrlCredentials.redact(rawUrl);
         int authorityStart = url.indexOf("//");
         if (authorityStart < 0) {
             int colon = url.lastIndexOf(':');

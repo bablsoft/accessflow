@@ -41,6 +41,8 @@ import com.bablsoft.accessflow.core.api.UpdateDatasourceCommand;
 import com.bablsoft.accessflow.core.internal.persistence.repo.CustomJdbcDriverRepository;
 import com.bablsoft.accessflow.core.internal.persistence.entity.CustomJdbcDriverEntity;
 import com.bablsoft.accessflow.core.api.ReplicaEndpointInput;
+import com.bablsoft.accessflow.core.api.DatasourceUrlCredentialsException;
+import com.bablsoft.accessflow.core.api.JdbcUrlCredentials;
 import com.bablsoft.accessflow.core.events.DatasourceCacheConfigChangedEvent;
 import com.bablsoft.accessflow.core.events.DatasourceConfigChangedEvent;
 import com.bablsoft.accessflow.core.events.DatasourceDeactivatedEvent;
@@ -98,6 +100,7 @@ class DatasourceAdminServiceImpl implements DatasourceAdminService {
     private static final Set<String> MYSQL_SYSTEM_SCHEMAS = Set.of(
             "mysql", "information_schema", "performance_schema", "sys");
     private static final int CONNECTION_TIMEOUT_SECONDS = 5;
+    private static final String JDBC_URL_OVERRIDE_FIELD = "jdbc_url_override";
 
     private final DatasourceRepository datasourceRepository;
     private final DatasourceUserPermissionRepository permissionRepository;
@@ -176,6 +179,12 @@ class DatasourceAdminServiceImpl implements DatasourceAdminService {
             throw new DatasourceNameAlreadyExistsException(command.name());
         }
         quotaService.checkDatasourceQuota(command.organizationId());
+        requireNoUrlCredentials(command.jdbcUrlOverride(), JDBC_URL_OVERRIDE_FIELD);
+        if (command.readReplicas() != null) {
+            for (int i = 0; i < command.readReplicas().size(); i++) {
+                requireNoUrlCredentials(command.readReplicas().get(i).jdbcUrl(), replicaUrlField(i));
+            }
+        }
         var customDriver = resolveCustomDriverForCreate(command);
         var connectorId = blankToNull(command.connectorId());
         validateDriverChoice(command.dbType(), command.customDriverId(), customDriver, connectorId,
@@ -337,7 +346,9 @@ class DatasourceAdminServiceImpl implements DatasourceAdminService {
         }
         if (command.jdbcUrlOverride() != null) {
             entity.setJdbcUrlOverride(command.jdbcUrlOverride().isBlank()
-                    ? null : command.jdbcUrlOverride());
+                    ? null
+                    : submittedUrl(command.jdbcUrlOverride(), entity.getJdbcUrlOverride(),
+                            JDBC_URL_OVERRIDE_FIELD));
         }
         if (command.localDatacenter() != null) {
             entity.setLocalDatacenter(blankToNull(command.localDatacenter()));
@@ -465,8 +476,9 @@ class DatasourceAdminServiceImpl implements DatasourceAdminService {
         int position = 0;
         for (var input : inputs) {
             var current = input.id() != null ? existing.get(input.id()) : null;
+            var field = replicaUrlField(position);
             if (current != null) {
-                current.setJdbcUrl(input.jdbcUrl());
+                current.setJdbcUrl(submittedUrl(input.jdbcUrl(), current.getJdbcUrl(), field));
                 current.setUsername(blankToNull(input.username()));
                 if (input.password() != null) {
                     current.setPasswordEncrypted(
@@ -475,11 +487,46 @@ class DatasourceAdminServiceImpl implements DatasourceAdminService {
                 current.setPosition(position++);
                 merged.add(current);
             } else {
+                requireNoUrlCredentials(input.jdbcUrl(), field);
                 merged.add(newReplica(entity, input, position++));
             }
         }
         entity.getReadReplicas().clear();
         entity.getReadReplicas().addAll(merged);
+    }
+
+    /**
+     * A submitted connection URL (#1520). Echoing back the masked form of the stored URL — what
+     * every read returns — keeps the stored value; any other URL carrying a credential is refused.
+     */
+    private static String submittedUrl(String submitted, String stored, String field) {
+        if (stored != null && submitted.equals(JdbcUrlCredentials.redact(stored))) {
+            return stored;
+        }
+        requireNoUrlCredentials(submitted, field);
+        return submitted;
+    }
+
+    private static void requireNoUrlCredentials(String url, String field) {
+        if (JdbcUrlCredentials.containsCredentials(url)) {
+            throw new DatasourceUrlCredentialsException(field);
+        }
+    }
+
+    static String storedUrlForEcho(DatasourceEntity entity, UUID replicaId, String url) {
+        if (replicaId == null || url == null) {
+            return url;
+        }
+        return entity.getReadReplicas().stream()
+                .filter(replica -> replicaId.equals(replica.getId()))
+                .map(DatasourceReadReplicaEntity::getJdbcUrl)
+                .filter(stored -> url.equals(JdbcUrlCredentials.redact(stored)))
+                .findFirst()
+                .orElse(url);
+    }
+
+    private static String replicaUrlField(int index) {
+        return "read_replicas[" + index + "].jdbc_url";
     }
 
     private void applyReplicasOnCreate(DatasourceEntity entity, List<ReplicaEndpointInput> inputs) {
@@ -535,7 +582,7 @@ class DatasourceAdminServiceImpl implements DatasourceAdminService {
     @Transactional(readOnly = true)
     public ConnectionTestResult testReplica(UUID id, UUID organizationId, TestReplicaCommand command) {
         var entity = loadInOrganization(id, organizationId);
-        var url = command.jdbcUrl();
+        var url = storedUrlForEcho(entity, command.replicaId(), command.jdbcUrl());
         if (url == null || url.isBlank()) {
             throw new DatasourceConnectionTestException(
                     messageSource.getMessage("error.replica_not_configured", null,
