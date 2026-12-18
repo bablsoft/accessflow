@@ -69,7 +69,7 @@ export function QueryCollaboration({ query, currentUser }: QueryCollaborationPro
 
   if (denied) {
     return (
-      <div>
+      <div className="u-p-4">
         <Alert
           type="warning"
           showIcon
@@ -77,9 +77,7 @@ export function QueryCollaboration({ query, currentUser }: QueryCollaborationPro
           description={t('collab.denied_body')}
           className="u-mb-3"
         />
-        <div className="u-p-4">
-          <SqlBlock sql={query.sql_text} />
-        </div>
+        <SqlBlock sql={query.sql_text} />
       </div>
     );
   }

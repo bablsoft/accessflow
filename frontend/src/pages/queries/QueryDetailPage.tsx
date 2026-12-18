@@ -778,7 +778,7 @@ export function QueryDetailPage() {
               title={t('queries.detail.card_sql_review')}
               icon={<FileSearchOutlined className="u-fg-accent" />}
             >
-              <div data-testid="sql-review-findings-card" className="u-flex u-col u-gap-2">
+              <div data-testid="sql-review-findings-card" className="u-flex u-col u-gap-2 u-p-4">
                 {sqlReviewBlocking > 0 && (
                   <div className="muted u-text-xs">
                     {t('queries.detail.sql_review_blocked_note', { count: sqlReviewBlocking })}
