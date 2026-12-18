@@ -327,7 +327,9 @@ nullable or has a DEFAULT. `ALTER TYPE … ADD VALUE` needs a `.sql.conf` sideca
                                            approval-timeout — #1517)
              ↘ PENDING_REVIEW or APPROVED (if AI not required —
                                             datasource.ai_analysis_enabled=false;
-                                            APPROVED only when plan.requires_human_approval=false)
+                                            APPROVED only when plan.requires_human_approval=false,
+                                            or for a SELECT under auto_approve_reads=true with
+                                            requires_ai_review=false — #1518)
   PENDING_AI → APPROVED  (routing-policy AUTO_APPROVE — AF-379)
   PENDING_AI → APPROVED  (grant-covered auto-approval — #582; an active APPROVED JIT grant with
                           pre_approve_queries=true covers the query (capability + table scope).

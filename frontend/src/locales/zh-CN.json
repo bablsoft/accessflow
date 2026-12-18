@@ -2468,7 +2468,7 @@
       "label_requires_human": "要求人工批准",
       "label_min_approvals": "最少批准数",
       "label_timeout_h": "审批超时（小时）",
-      "label_auto_approve_reads": "自动批准 LOW 风险读操作",
+      "label_auto_approve_reads": "自动批准读操作",
       "label_approvers": "审批人",
       "approver_user": "用户",
       "approver_role": "角色",
@@ -2510,6 +2510,8 @@
       "label_escalation_h": "升级时限（小时）",
       "label_nudge_h": "提醒间隔（小时）",
       "tooltip_escalation": "若在此时间内无人处理，则通知当前待处理的审核人及您的管理员。留空表示停用。升级不会改变谁有权批准。",
+      "tooltip_requires_ai": "仅对已关闭 AI 分析的数据源生效。开启时，“自动批准读操作”在该数据源上不适用，读取将转入人工审核，因为没有 AI 检查过它们。无需人工审批的方案在任何情况下都会批准。",
+      "tooltip_auto_approve_reads": "自动批准 AI 评为 LOW 或 MEDIUM 风险的 SELECT 查询。在已关闭 AI 分析的数据源上，仅当“要求 AI 审核”关闭时才自动批准 SELECT 查询。阻断级 SQL 审核结果仍会将查询转入审核。",
       "tooltip_nudge": "按此频率再次提醒尚未处理的审核人。留空表示停用。"
     },
     "groups": {
@@ -4343,6 +4345,7 @@
       "sql_too_long": "SQL 最多 {{max}} 个字符",
       "risk_score": "风险分数",
       "risk_score_range": "风险分数必须介于 {{min}} 和 {{max}} 之间",
+      "ai_outcome_default": "按数据源的实际情况",
       "risk_pair_required": "风险等级和风险分数需同时填写或同时留空",
       "risk_pair_hint": "风险等级与分数必须成对出现：只有等级没有分数时，所有基于风险的路由策略都会被静默跳过。",
       "trace": "追踪",
@@ -6680,7 +6683,9 @@
       "ENGINE_CLASSIFICATION_UNAVAILABLE": "部分查询在没有活动连接的情况下无法分类，被报告为无法分类，而不是未受影响。",
       "COST_ESTIMATE_ABSENT": "预检成本估算按已提交的查询计算，因此这里针对预估行数或扫描类型的条件不会匹配。",
       "CLIENT_CONTEXT_ABSENT": "假设请求不携带来源 IP、User-Agent 或 CI/CD 来源，因此针对它们的条件在这里不会匹配。",
-      "RESPONSE_SHAPE_ABSENT": "API 调用模拟没有响应体，因此脱敏按规则而非按字段报告。"
+      "RESPONSE_SHAPE_ABSENT": "API 调用模拟没有响应体，因此脱敏按规则而非按字段报告。",
+      "AI_OUTCOME_MISMATCH": "此次追踪使用了该数据源不会产生的 AI 结果，真实提交的决定可能不同。",
+      "AI_VERDICT_ABSENT": "该数据源会运行 AI 分析，但未提供风险等级，因此追踪假定一个没有风险信号的结论：风险条件和读取自动批准在此不适用。"
     }
   },
   "decisionTrace": {
@@ -6767,6 +6772,8 @@
       "require_review": "需要审查",
       "require_review_reads": "审查读取",
       "require_review_writes": "审查写入",
+      "ai_outcome": "AI 结果",
+      "requires_ai_review": "需要 AI 审核",
       "requires_human_approval": "需要人工审批",
       "restricted_response_field_count": "受限响应字段",
       "review_plan_id": "审查计划",

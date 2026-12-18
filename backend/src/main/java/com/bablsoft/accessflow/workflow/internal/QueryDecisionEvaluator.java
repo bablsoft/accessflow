@@ -168,7 +168,7 @@ class QueryDecisionEvaluator {
                     dataBudget, false, consultation);
         }
 
-        return planned(query, plan, effectiveRisk, context, steps, guard, suppressed)
+        return planned(query, plan, aiOutcome, effectiveRisk, context, steps, guard, suppressed)
                 .withHook(consultation);
     }
 
@@ -584,11 +584,12 @@ class QueryDecisionEvaluator {
     }
 
     private QueryDecision planned(QueryRequestSnapshot query, ReviewPlanSnapshot plan,
-                                  RiskLevel riskLevel, ConditionContext context,
+                                  AiOutcome aiOutcome, RiskLevel riskLevel, ConditionContext context,
                                   List<DecisionTraceStep> steps, Guard guard,
                                   List<SuppressedAutoApproval> suppressed) {
         var block = guard.block();
         var details = planDetails(plan);
+        details.put("ai_outcome", aiOutcome.name());
         QueryStatus nextStatus;
         String reasonKey;
         if (plan == null) {
@@ -598,9 +599,16 @@ class QueryDecisionEvaluator {
         } else if (!plan.requiresHumanApproval()) {
             nextStatus = QueryStatus.APPROVED;
             reasonKey = "workflow.decision.plan.no_human_approval";
-        } else if (canFastPathApprove(plan, query.queryType(), riskLevel)) {
+        } else if (canFastPathApprove(plan, query.queryType(), aiOutcome, riskLevel)) {
             nextStatus = QueryStatus.APPROVED;
-            reasonKey = "workflow.decision.plan.auto_approve_reads";
+            reasonKey = aiOutcome == AiOutcome.SKIPPED
+                    ? "workflow.decision.plan.auto_approve_reads_no_ai"
+                    : "workflow.decision.plan.auto_approve_reads";
+        } else if (aiOutcome == AiOutcome.SKIPPED && plan.requiresAiReview()
+                && plan.autoApproveReads() && query.queryType() == QueryType.SELECT) {
+            // #1518: say why the reads shortcut held back, rather than a generic "requires review".
+            nextStatus = QueryStatus.PENDING_REVIEW;
+            reasonKey = "workflow.decision.plan.requires_ai_review";
         } else {
             nextStatus = QueryStatus.PENDING_REVIEW;
             reasonKey = "workflow.decision.plan.requires_review";
@@ -638,6 +646,7 @@ class QueryDecisionEvaluator {
     private static Map<String, Object> planDetails(ReviewPlanSnapshot plan) {
         var details = new LinkedHashMap<String, Object>();
         details.put("review_plan_id", plan == null ? null : plan.id());
+        details.put("requires_ai_review", plan != null && plan.requiresAiReview());
         details.put("requires_human_approval", plan != null && plan.requiresHumanApproval());
         details.put("auto_approve_reads", plan != null && plan.autoApproveReads());
         details.put("min_approvals_required", plan == null ? null : plan.minApprovalsRequired());
@@ -662,10 +671,19 @@ class QueryDecisionEvaluator {
         return basis + delta;
     }
 
+    /**
+     * A skipped analysis carries no risk signal, and no signal is not a high risk (#1518): it is
+     * eligible unless the plan requires AI review. {@code requires_ai_review} gates only this
+     * shortcut — gating {@code requires_human_approval=false} too would strand queries on plans
+     * that legally have no approvers.
+     */
     private static boolean canFastPathApprove(ReviewPlanSnapshot plan, QueryType queryType,
-                                              RiskLevel riskLevel) {
-        return plan.autoApproveReads()
-                && queryType == QueryType.SELECT
-                && (riskLevel == RiskLevel.LOW || riskLevel == RiskLevel.MEDIUM);
+                                              AiOutcome aiOutcome, RiskLevel riskLevel) {
+        if (!plan.autoApproveReads() || queryType != QueryType.SELECT) {
+            return false;
+        }
+        return aiOutcome == AiOutcome.SKIPPED
+                ? !plan.requiresAiReview()
+                : riskLevel == RiskLevel.LOW || riskLevel == RiskLevel.MEDIUM;
     }
 }

@@ -27,13 +27,14 @@ class SimulateAccessRequestTest {
     }
 
     @Test
-    void anOmittedOutcomeModelsTheNoAiBranchAndAnOmittedScoreIsAbsentNotZero() {
+    void anOmittedOutcomeIsLeftForTheDatasourceAndAnOmittedScoreIsAbsentNotZero() {
         // -1 is the same "absent" sentinel the live completion event uses; 0 would be a real,
         // and very low, risk score.
         var input = new SimulateAccessRequest(UUID.randomUUID(), UUID.randomUUID(), "SELECT 1",
                 null, null, null).toInput();
 
-        assertThat(input.aiOutcome()).isEqualTo(AiOutcome.SKIPPED);
+        // #1518: the simulator derives the outcome from the datasource, so the input keeps it null.
+        assertThat(input.aiOutcome()).isNull();
         assertThat(input.effectiveRiskScore()).isEqualTo(-1);
     }
 }

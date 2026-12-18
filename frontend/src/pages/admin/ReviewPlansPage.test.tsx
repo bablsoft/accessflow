@@ -188,6 +188,22 @@ describe('ReviewPlansPage — service accounts on approver roles', () => {
     await screen.findByText('Add review plan', { selector: '.ant-modal-title' });
   }
 
+  it.each([
+    ['Require AI review', /reads go to human review, because no AI has checked them/],
+    ['Auto-approve reads', /auto-approved only if "Require AI review" is off/],
+  ])('explains how "%s" behaves when AI analysis is off', async (label, hint) => {
+    listApproverRoleServiceAccountsMock.mockResolvedValue([]);
+    await openCreateModal();
+
+    const icon = screen
+      .getByText(label, { selector: 'label' })
+      .querySelector('.ant-form-item-tooltip');
+    expect(icon).not.toBeNull();
+    fireEvent.mouseEnter(icon as Element);
+
+    expect(await screen.findByText(hint)).toBeInTheDocument();
+  });
+
   it('does not fetch service-account counts until the editor opens', async () => {
     listApproverRoleServiceAccountsMock.mockResolvedValue([]);
     render(wrap(<ReviewPlansPage />));

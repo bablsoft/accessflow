@@ -6,6 +6,7 @@ import com.bablsoft.accessflow.core.api.ColumnRefKeys;
 import com.bablsoft.accessflow.core.api.DatasourceAdminService;
 import com.bablsoft.accessflow.core.api.DatasourcePermissionContribution;
 import com.bablsoft.accessflow.core.api.DatasourceUserPermissionLookupService;
+import com.bablsoft.accessflow.core.api.AiOutcome;
 import com.bablsoft.accessflow.core.api.DatasourceView;
 import com.bablsoft.accessflow.core.api.InvalidSqlException;
 import com.bablsoft.accessflow.core.api.MaskingPolicyResolutionService;
@@ -128,6 +129,7 @@ class DefaultAccessSimulationService implements AccessSimulationService {
         var caveats = EnumSet.noneOf(SimulationCaveat.class);
         caveats.add(SimulationCaveat.CLIENT_CONTEXT_ABSENT);
         caveats.add(SimulationCaveat.COST_ESTIMATE_ABSENT);
+        var aiOutcome = resolveAiOutcome(input, datasource, caveats);
 
         boolean visible = datasourceAdminService.isVisibleToUser(input.datasourceId(),
                 organizationId, input.userId());
@@ -135,11 +137,11 @@ class DefaultAccessSimulationService implements AccessSimulationService {
         steps.add(quotaStep(organizationId));
         var parsed = parse(datasource, input.sql(), steps);
         if (parsed == null) {
-            return blocked(steps, caveats);
+            return blocked(steps, caveats, aiOutcome);
         }
         boolean permitted = permissionStep(organizationId, input, datasource, parsed, steps);
         if (!visible || !datasource.active() || !permitted || quotaExceeded(steps)) {
-            return blocked(steps, caveats);
+            return blocked(steps, caveats, aiOutcome);
         }
 
         // Evaluated live and never persisted: the simulator has no submission to record against, so
@@ -165,7 +167,7 @@ class DefaultAccessSimulationService implements AccessSimulationService {
                         input.userId()))
                 : null;
         var decision = queryDecisionEvaluator.evaluate(
-                syntheticSnapshot(organizationId, input, parsed), input.aiOutcome(),
+                syntheticSnapshot(organizationId, input, parsed), aiOutcome,
                 input.riskLevel(), input.effectiveRiskScore(), blockingRuleIds, bytesCap, dataBudget,
                 decisionHookGateway.simulation(), clock);
         steps.addAll(withFullPolicyList(decision, organizationId, input.datasourceId()));
@@ -175,7 +177,30 @@ class DefaultAccessSimulationService implements AccessSimulationService {
         steps.add(maskingStep(organizationId, input, parsed, caveats));
         steps.add(breakGlassStep(user, input));
         return new AccessSimulationResult(steps, decision.nextStatus(), decision.context(),
-                List.copyOf(caveats));
+                List.copyOf(caveats), aiOutcome);
+    }
+
+    /**
+     * The AI outcome to trace under (#1518). An omitted outcome follows what production would do on
+     * this datasource — {@code SKIPPED} with AI off, {@code FAILED} with AI on but no config bound,
+     * otherwise {@code COMPLETED} — rather than a fixed {@code SKIPPED}, which on an AI-enabled
+     * datasource could show a read auto-approved that a real submission would need a verdict for.
+     */
+    private static AiOutcome resolveAiOutcome(AccessSimulationInput input, DatasourceView datasource,
+                                              Set<SimulationCaveat> caveats) {
+        boolean aiRuns = datasource.aiAnalysisEnabled();
+        var outcome = input.aiOutcome();
+        if (outcome == null) {
+            outcome = !aiRuns ? AiOutcome.SKIPPED
+                    : datasource.aiConfigId() == null ? AiOutcome.FAILED
+                    : AiOutcome.COMPLETED;
+        } else if ((outcome == AiOutcome.SKIPPED) == aiRuns) {
+            caveats.add(SimulationCaveat.AI_OUTCOME_MISMATCH);
+        }
+        if (outcome == AiOutcome.COMPLETED && input.riskLevel() == null) {
+            caveats.add(SimulationCaveat.AI_VERDICT_ABSENT);
+        }
+        return outcome;
     }
 
     // ── 1. Datasource gates ───────────────────────────────────────────────────
@@ -638,7 +663,8 @@ class DefaultAccessSimulationService implements AccessSimulationService {
      * stable checklist rather than a list whose length encodes how far the request got.
      */
     private static AccessSimulationResult blocked(List<DecisionTraceStep> steps,
-                                                  Set<SimulationCaveat> caveats) {
+                                                  Set<SimulationCaveat> caveats,
+                                                  AiOutcome aiOutcome) {
         // Built in enum order rather than sorted afterwards: DecisionTraceStep.step() is typed as
         // the cross-kind DecisionStepKind interface, which is deliberately not Comparable.
         var reached = steps.stream()
@@ -650,7 +676,7 @@ class DefaultAccessSimulationService implements AccessSimulationService {
             full.add(step != null ? step : DecisionTraceStep.of(kind, StepOutcome.SKIP,
                     "workflow.access_simulation.not_reached"));
         }
-        return new AccessSimulationResult(full, null, null, List.copyOf(caveats));
+        return new AccessSimulationResult(full, null, null, List.copyOf(caveats), aiOutcome);
     }
 
     /**

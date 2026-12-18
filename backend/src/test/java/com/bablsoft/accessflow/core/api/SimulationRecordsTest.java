@@ -103,7 +103,11 @@ class SimulationRecordsTest {
                 SimulationCaveat.CLIENT_CONTEXT_ABSENT,
                 // AF-967: an API-call simulation has no response body, so masking is reported per
                 // rule rather than per field.
-                SimulationCaveat.RESPONSE_SHAPE_ABSENT);
+                SimulationCaveat.RESPONSE_SHAPE_ABSENT,
+                // #1518: an access simulation run under an AI outcome the datasource would not
+                // produce, or an AI step assumed completed with no verdict.
+                SimulationCaveat.AI_OUTCOME_MISMATCH,
+                SimulationCaveat.AI_VERDICT_ABSENT);
     }
 
     @Test

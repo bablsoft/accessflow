@@ -311,6 +311,89 @@ class DefaultAccessSimulationServiceTest {
                 SimulationCaveat.COST_ESTIMATE_ABSENT);
     }
 
+    // ── AI outcome (#1518) ────────────────────────────────────────────────────
+
+    @Test
+    void anOmittedOutcomeOnAnAiOffDatasourceIsSkipped() {
+        givenDatasourceAi(false, null);
+
+        var result = service.simulate(organizationId, input(null, null, null));
+
+        verifyEvaluatedUnder(AiOutcome.SKIPPED);
+        assertThat(result.aiOutcome()).isEqualTo(AiOutcome.SKIPPED);
+        assertThat(result.caveats()).doesNotContain(SimulationCaveat.AI_OUTCOME_MISMATCH,
+                SimulationCaveat.AI_VERDICT_ABSENT);
+    }
+
+    @Test
+    void anOmittedOutcomeOnAnAiDatasourceIsCompletedWithNoVerdict() {
+        // A fixed SKIPPED here could show a read auto-approved that a real submission would only
+        // get with a LOW or MEDIUM verdict.
+        givenDatasourceAi(true, UUID.randomUUID());
+
+        var result = service.simulate(organizationId, input(null, null, null));
+
+        verifyEvaluatedUnder(AiOutcome.COMPLETED);
+        assertThat(result.aiOutcome()).isEqualTo(AiOutcome.COMPLETED);
+        assertThat(result.caveats()).contains(SimulationCaveat.AI_VERDICT_ABSENT)
+                .doesNotContain(SimulationCaveat.AI_OUTCOME_MISMATCH);
+    }
+
+    @Test
+    void anOmittedOutcomeWithASuppliedVerdictCarriesNoVerdictCaveat() {
+        givenDatasourceAi(true, UUID.randomUUID());
+
+        var result = service.simulate(organizationId, input(null, RiskLevel.LOW, 5));
+
+        verifyEvaluatedUnder(AiOutcome.COMPLETED);
+        assertThat(result.caveats()).doesNotContain(SimulationCaveat.AI_VERDICT_ABSENT,
+                SimulationCaveat.AI_OUTCOME_MISMATCH);
+    }
+
+    @Test
+    void anOmittedOutcomeOnAnAiDatasourceWithNoConfigFails() {
+        // Production fails the analysis when no AI config is bound.
+        givenDatasourceAi(true, null);
+
+        var result = service.simulate(organizationId, input(null, null, null));
+
+        verifyEvaluatedUnder(AiOutcome.FAILED);
+        assertThat(result.aiOutcome()).isEqualTo(AiOutcome.FAILED);
+    }
+
+    @Test
+    void aSkippedOutcomeOnAnAiDatasourceIsFollowedButFlagged() {
+        givenDatasourceAi(true, UUID.randomUUID());
+
+        var result = service.simulate(organizationId, input(AiOutcome.SKIPPED, null, null));
+
+        verifyEvaluatedUnder(AiOutcome.SKIPPED);
+        assertThat(result.caveats()).contains(SimulationCaveat.AI_OUTCOME_MISMATCH);
+    }
+
+    @Test
+    void aCompletedOutcomeOnAnAiOffDatasourceIsFollowedButFlagged() {
+        givenDatasourceAi(false, null);
+
+        var result = service.simulate(organizationId, input(AiOutcome.COMPLETED, RiskLevel.LOW, 5));
+
+        verifyEvaluatedUnder(AiOutcome.COMPLETED);
+        assertThat(result.caveats()).contains(SimulationCaveat.AI_OUTCOME_MISMATCH)
+                .doesNotContain(SimulationCaveat.AI_VERDICT_ABSENT);
+    }
+
+    @Test
+    void aBlockedRequestStillReportsTheOutcomeItWouldHaveRunUnder() {
+        givenDatasourceAi(false, null);
+        when(datasourceAdminService.isVisibleToUser(datasourceId, organizationId, userId))
+                .thenReturn(false);
+
+        var result = service.simulate(organizationId, input(null, null, null));
+
+        assertThat(result.resultingStatus()).isNull();
+        assertThat(result.aiOutcome()).isEqualTo(AiOutcome.SKIPPED);
+    }
+
     // ── Lookup failures ───────────────────────────────────────────────────────
 
     @Test
@@ -913,9 +996,24 @@ class DefaultAccessSimulationServiceTest {
     }
 
     private DatasourceView datasource(boolean active) {
+        return datasource(active, true, null);
+    }
+
+    private DatasourceView datasource(boolean active, boolean aiAnalysisEnabled, UUID aiConfigId) {
         return new DatasourceView(datasourceId, organizationId, "prod", DbType.POSTGRESQL,
-                "db.invalid", 5432, "app", "u", SslMode.DISABLE, 5, 1000, false, true, null, true,
-                null, false, null, null, null, List.of(), active, Instant.now(), null, false, null);
+                "db.invalid", 5432, "app", "u", SslMode.DISABLE, 5, 1000, false, true, null,
+                aiAnalysisEnabled, aiConfigId, false, null, null, null, List.of(), active,
+                Instant.now(), null, false, null);
+    }
+
+    private void givenDatasourceAi(boolean aiAnalysisEnabled, UUID aiConfigId) {
+        when(datasourceAdminService.getForAdmin(datasourceId, organizationId))
+                .thenReturn(datasource(true, aiAnalysisEnabled, aiConfigId));
+    }
+
+    private void verifyEvaluatedUnder(AiOutcome outcome) {
+        verify(queryDecisionEvaluator).evaluate(any(), eq(outcome), any(),
+                org.mockito.ArgumentMatchers.anyInt(), any(), any(), any(), any(), any());
     }
 
     private DatasourcePermissionContribution contribution() {

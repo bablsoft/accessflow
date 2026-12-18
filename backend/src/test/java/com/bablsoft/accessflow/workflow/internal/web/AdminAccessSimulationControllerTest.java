@@ -87,11 +87,41 @@ class AdminAccessSimulationControllerTest {
         assertThat(recorded.metadata())
                 .containsEntry("simulated_user_id", userId.toString())
                 .containsEntry("ai_outcome", "COMPLETED")
+                .containsEntry("ai_outcome_supplied", true)
                 .containsEntry("risk_level", "HIGH")
                 .containsEntry("resulting_status", "PENDING_REVIEW")
                 .containsEntry("step_count", 1);
         assertThat(recorded.metadata().values()).noneMatch(
                 v -> String.valueOf(v).contains("SELECT"));
+    }
+
+    @Test
+    void theAuditRowRecordsTheOutcomeTheTraceRanUnderWhenNoneWasSupplied() {
+        when(accessSimulationService.simulate(any(), any())).thenReturn(
+                new AccessSimulationResult(List.of(), QueryStatus.APPROVED, null, List.of(),
+                        AiOutcome.SKIPPED));
+
+        controller.simulate(new SimulateAccessRequest(userId, datasourceId, "SELECT 1", null, null,
+                null), authentication(), new RequestAuditContext("203.0.113.7", "curl/8.4.0"));
+
+        var entry = ArgumentCaptor.forClass(AuditEntry.class);
+        verify(auditLogService).record(entry.capture());
+        assertThat(entry.getValue().metadata())
+                .containsEntry("ai_outcome", "SKIPPED")
+                .containsEntry("ai_outcome_supplied", false);
+    }
+
+    @Test
+    void anOutcomeIsOmittedFromTheAuditRowWhenTheTraceHasNone() {
+        when(accessSimulationService.simulate(any(), any())).thenReturn(
+                new AccessSimulationResult(List.of(), null, null, List.of(), null));
+
+        controller.simulate(request(null, null), authentication(),
+                new RequestAuditContext("203.0.113.7", "curl/8.4.0"));
+
+        var entry = ArgumentCaptor.forClass(AuditEntry.class);
+        verify(auditLogService).record(entry.capture());
+        assertThat(entry.getValue().metadata()).doesNotContainKey("ai_outcome");
     }
 
     @Test
@@ -148,7 +178,7 @@ class AdminAccessSimulationControllerTest {
     private AccessSimulationResult result(QueryStatus status) {
         return new AccessSimulationResult(
                 List.of(DecisionTraceStep.of(QueryDecisionStepKind.QUOTA, StepOutcome.ALLOW, "k")),
-                status, null, List.of());
+                status, null, List.of(), AiOutcome.COMPLETED);
     }
 
     private UsernamePasswordAuthenticationToken authentication() {
