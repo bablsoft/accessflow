@@ -1009,6 +1009,7 @@ Two layers exist:
 | Variable | Required | Default | Description |
 |----------|---------|---------|-------------|
 | `SERVER_PORT` | Optional | `8080` | Backend HTTP port |
+| `SERVER_FORWARD_HEADERS_STRATEGY` | Optional | unset | Spring Boot's own setting, left unset by AccessFlow. On a detected cloud platform (Kubernetes included) Boot then applies `X-Forwarded-Proto` / `-Host` / `-For` through Tomcat's `RemoteIpValve`, so URLs built from the request — the OAuth2 redirect URI, the default SAML ACS, SCIM `Location` headers — carry the public scheme and host. Network zones (#1423) never use the rewritten client address: on Tomcat they read the socket peer and `X-Forwarded-For` as received, ahead of the valve, and believe the header only from the proxies an administrator listed as trusted, whatever this is set to. On a server other than Tomcat with `native` or `framework`, zones cannot read the socket peer and every zone-restricted request is denied. |
 
 #### Database
 

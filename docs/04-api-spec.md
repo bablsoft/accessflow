@@ -3867,6 +3867,9 @@ Deletes one of the caller's conversations and, by cascade, its messages.
 | `GET` | `/admin/scim/tokens` | List SCIM bearer tokens — prefixes only, never the raw token *(ADMIN only)* |
 | `POST` | `/admin/scim/tokens` | Create a SCIM bearer token; the raw value is returned exactly once *(ADMIN only)* |
 | `DELETE` | `/admin/scim/tokens/{id}` | Revoke a SCIM bearer token *(ADMIN only)* |
+| `GET` | `/admin/network-zones` | Get network-zone settings (#1423) *(`NETWORK_ZONE_MANAGE`)* |
+| `PUT` | `/admin/network-zones` | Replace network-zone settings; stale `version` → `409` *(`NETWORK_ZONE_MANAGE`)* |
+| `GET` | `/network-zone/me` | How the server classified the caller's network *(any signed-in user)* |
 | `GET` | `/admin/slack-app-config` | Get the Slack app configuration; `404` when unconfigured *(ADMIN only)* |
 | `PUT` | `/admin/slack-app-config` | Create or update the Slack app configuration *(ADMIN only)* |
 | `DELETE` | `/admin/slack-app-config` | Delete the Slack app configuration *(ADMIN only)* |
@@ -8152,6 +8155,100 @@ The backend resolves it lazily. The first call after startup returns `status: "U
 **Response 401:** Not authenticated.
 
 ---
+
+### Network Zones (`/admin/network-zones`, `/network-zone/me`) (#1423)
+
+Classify each request by the client's network and limit which datasource environments it may
+reach. The client IP is the TCP peer, or — when the peer is a trusted proxy — the right-most
+`X-Forwarded-For` hop that is not itself a trusted proxy; a hop's port (`1.2.3.4:5678`,
+`[2001:db8::1]:443`) and IPv6 zone id (`fe80::1%eth0`) are dropped. A trusted proxy is never
+itself the client: when it sends no `X-Forwarded-For`, when every hop is a trusted proxy, or when
+the hop is not an IP address, the client is unknown and nothing is reachable (not even the
+unmatched environments). The longest matching zone
+CIDR wins. Settings are off by default. A change applies on the replica that saved it once the
+write commits, and on every other replica once its 30-second cache of the compiled settings
+expires. The peer and the header are read as the connection delivered them, ahead of Tomcat's
+`RemoteIpValve`, so `server.forward-headers-strategy` keeps handling `X-Forwarded-Proto` /
+`-Host` for URLs built from the request without ever choosing the zone. When the backend cannot
+read the socket peer (a server other than Tomcat with forwarded headers applied), every
+zone-restricted request is denied (see `docs/09-deployment.md`).
+
+#### GET /admin/network-zones *(`NETWORK_ZONE_MANAGE`)*
+
+**Response 200:** the stored settings, or the defaults when never saved (`updated_at` and
+`version` absent).
+```json
+{
+  "enabled": true,
+  "restrict_admins": true,
+  "trusted_proxies": ["10.0.0.5"],
+  "zones": [
+    { "name": "dev",  "cidrs": ["172.20.0.0/16"], "environments": ["DEVELOPMENT", "TEST"] },
+    { "name": "prod", "cidrs": ["172.30.0.0/16"], "environments": ["PRODUCTION"] }
+  ],
+  "unmatched_environments": [],
+  "updated_at": "2026-12-16T09:00:00Z",
+  "version": 3
+}
+```
+
+#### PUT /admin/network-zones *(`NETWORK_ZONE_MANAGE`)*
+
+Replaces the settings (upsert). Body has the shape of the GET response without `updated_at`.
+`version` must be the value last read, and omitted (or null) when the GET returned the defaults;
+anything else — including a first save that lost a race with another — is
+`409 NETWORK_ZONE_SETTINGS_CONCURRENT_UPDATE`, and the caller re-reads before saving again.
+`enabled` and `restrict_admins` are required; the lists default to empty. Entries are trimmed,
+de-duplicated and environments upper-cased. Environments are `datasource_environment` values or
+`UNSET` (a datasource with no environment).
+
+Validation (400): ≤ 50 trusted proxies, ≤ 50 zones, ≤ 100 CIDRs per zone, ≤ 5 environments per
+list, entries ≤ 64 chars (environment names ≤ 32), zone name 1–64 chars.
+
+**Response 200:** the saved settings with the new `version`. The
+`NETWORK_ZONE_SETTINGS_UPDATED` audit row, carrying the whole configuration before and after, is
+written before the save commits: if it cannot be written, nothing is saved.
+**Response 409:** `error = NETWORK_ZONE_SETTINGS_CONCURRENT_UPDATE`.
+**Response 422:** `error = NETWORK_ZONE_SETTINGS_INVALID` with `reason` ∈ {`INVALID_CIDR`,
+`UNKNOWN_ENVIRONMENT`, `INVALID_ZONE_NAME`, `DUPLICATE_ZONE_NAME`, `DUPLICATE_CIDR`,
+`TRUSTED_PROXY_TOO_BROAD`} and the offending `value`. Addresses are parsed as numeric literals
+only — dotted-quad IPv4 or RFC 4291 IPv6; a host name, a short form such as `10.0.0`, a
+zero-padded prefix (`/008`) and a block with host bits set below the prefix (`10.1.2.3/8`) are all
+`INVALID_CIDR`, and nothing is ever resolved. `::ffff:a.b.c.d` is read as the IPv4 address.
+`DUPLICATE_CIDR` is the same block listed in two zones. `TRUSTED_PROXY_TOO_BROAD` is a trusted
+proxy of `0.0.0.0/0` or `::/0`, which would let any client choose its own zone; IPv4 blocks wider
+than `/8` and IPv6 wider than `/32` are accepted but logged as a warning.
+
+#### GET /network-zone/me *(any signed-in user)*
+
+How the server classified this request — lets an admin check the trusted-proxy setup and a user
+see why a datasource is not visible.
+
+**Response 200** for a `NETWORK_ZONE_MANAGE` holder — the whole classification, also while zones
+are off, so a configuration can be checked before it is switched on:
+```json
+{
+  "enabled": true,
+  "restricted": true,
+  "remote_address": "10.0.0.5",
+  "client_ip": "172.20.0.7",
+  "zone": "dev",
+  "allowed_environments": ["DEVELOPMENT", "TEST"],
+  "forwarded_for_ignored": false
+}
+```
+
+`restricted` is false when the settings are off, or the caller is an admin and `restrict_admins`
+is false. `zone` is absent for an unmatched address (then `allowed_environments` are the
+`unmatched_environments`). `remote_address` is the TCP peer, usually the reverse proxy;
+`forwarded_for_ignored` is `true` when the request carried `X-Forwarded-For` from a peer that is
+not a trusted proxy, so the header was not used — the sign of a reverse proxy that still needs to
+be trusted. When the peer cannot be read, `remote_address` and `client_ip` are absent and nothing
+is reachable.
+
+Anyone else gets no addresses: only `enabled` and `restricted`, plus — while `restricted` is true
+— `zone` and `allowed_environments`. A caller the zones do not bind sees no classification at
+all. A caller with no organization gets `enabled: false`.
 
 ## Platform Organizations
 
