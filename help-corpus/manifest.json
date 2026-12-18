@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "corpusVersion": "b1f580874fcd",
-  "generatedAt": "2026-12-18T07:17:11.922Z",
-  "sourceCommit": "c8dd1a9de3a2b50e4ffa86cc2f3bee206007a29d",
+  "corpusVersion": "59bf99e39c26",
+  "generatedAt": "2026-12-18T08:08:30.966Z",
+  "sourceCommit": "a85aaa79dc62209419a2a5e31e8d33dd50969410",
   "chunkCount": 642,
-  "sha256": "b1f580874fcdcebf42911bd6ab863648621245fc99f005e8c8f55365547777fe",
+  "sha256": "59bf99e39c26bd72e02e8ebbc0d9cd6f6949ea88433f37c86a2a1d14ebd2be84",
   "quickReferenceSha256": "1ece145261722e65af7c009757afee37edfe9c9856232936f6c342d61aacc94f",
   "sources": [
     {
@@ -245,7 +245,7 @@
       "url": "https://accessflow.io/docs/guides/api-governance/",
       "section": "Guides",
       "chunks": 12,
-      "sha256": "6df7d893e611ad916449271cfed86cf69b4e816ae9c58a11e50cc39b50effb92"
+      "sha256": "08828c45f705fefb92d2ef97c2438de764c9119ff8f3521e70d2f379502e7a8e"
     },
     {
       "path": "website/docs/guides/datasource/index.html",

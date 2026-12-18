@@ -56,6 +56,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
@@ -133,7 +134,7 @@ class DefaultApiSchemaRevisionServiceTest {
     }
 
     private void upstreamServes(List<ApiOperation> operations) {
-        when(sourceFetcher.fetch(URL)).thenReturn("new-doc");
+        when(sourceFetcher.fetch(eq(URL), theConnector())).thenReturn("new-doc");
         when(parserRegistry.parse(ApiSchemaType.OPENAPI, "new-doc")).thenReturn(new ParsedApiSchema(operations));
     }
 
@@ -412,7 +413,7 @@ class DefaultApiSchemaRevisionServiceTest {
     void theParserSanitizedContentIsWhatTheRevisionStores() {
         connectorExists();
         schema(URL, List.of(listPets));
-        when(sourceFetcher.fetch(URL)).thenReturn("{\"token\":\"SECRET\"}");
+        when(sourceFetcher.fetch(eq(URL), theConnector())).thenReturn("{\"token\":\"SECRET\"}");
         when(parserRegistry.parse(ApiSchemaType.OPENAPI, "{\"token\":\"SECRET\"}"))
                 .thenReturn(new ParsedApiSchema(List.of(createPet), null, "{\"redacted\":true}"));
 
@@ -454,7 +455,7 @@ class DefaultApiSchemaRevisionServiceTest {
     void aFetchFailureRecordsTheErrorAndProducesNothing() {
         connectorExists();
         schema(URL, List.of(listPets));
-        when(sourceFetcher.fetch(URL)).thenThrow(new ApiSchemaFetchException("Schema URL returned HTTP 502"));
+        when(sourceFetcher.fetch(eq(URL), theConnector())).thenThrow(new ApiSchemaFetchException("Schema URL returned HTTP 502"));
 
         assertThatThrownBy(() -> service.refresh(connectorId, orgId, schemaId))
                 .isInstanceOf(ApiSchemaFetchException.class);
@@ -468,7 +469,7 @@ class DefaultApiSchemaRevisionServiceTest {
     void aParseFailureRecordsATruncatedErrorAndProducesNothing() {
         connectorExists();
         schema(URL, List.of(listPets));
-        when(sourceFetcher.fetch(URL)).thenReturn("garbage");
+        when(sourceFetcher.fetch(eq(URL), theConnector())).thenReturn("garbage");
         when(parserRegistry.parse(ApiSchemaType.OPENAPI, "garbage"))
                 .thenThrow(new ApiSchemaParseException("x".repeat(5000)));
 
@@ -485,7 +486,7 @@ class DefaultApiSchemaRevisionServiceTest {
     void aFailureWithoutAMessageStillRecordsAnError() {
         connectorExists();
         schema(URL, List.of(listPets));
-        when(sourceFetcher.fetch(URL)).thenThrow(new ApiSchemaFetchException(null));
+        when(sourceFetcher.fetch(eq(URL), theConnector())).thenThrow(new ApiSchemaFetchException(null));
 
         assertThatThrownBy(() -> service.refresh(connectorId, orgId, schemaId))
                 .isInstanceOf(ApiSchemaFetchException.class);
@@ -1097,5 +1098,10 @@ class DefaultApiSchemaRevisionServiceTest {
         finding.setResolvedAt(createdAt.plusSeconds(1));
         finding.setResolvedBy(adminId);
         return finding;
+    }
+
+    /** The fetch must receive the connector the service loaded, so its TLS context applies (#1406). */
+    private ApiConnectorEntity theConnector() {
+        return argThat(connector -> connector != null && connectorId.equals(connector.getId()));
     }
 }
