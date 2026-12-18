@@ -14,6 +14,7 @@ import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLEngine;
 import javax.net.ssl.TrustManager;
+import javax.net.ssl.X509ExtendedKeyManager;
 import javax.net.ssl.X509ExtendedTrustManager;
 import java.io.IOException;
 import java.net.Socket;
@@ -21,6 +22,8 @@ import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.KeyStore;
 import java.security.MessageDigest;
+import java.security.Principal;
+import java.security.PrivateKey;
 import java.security.SecureRandom;
 import java.security.cert.X509Certificate;
 import java.time.Clock;
@@ -40,7 +43,8 @@ import java.util.concurrent.ConcurrentHashMap;
  * replica. The TTL bounds reuse while those stay unchanged — for a key stored as a secret reference
  * (#1018) the validator covers the reference string, so the TTL is what picks up a rotation in the store
  * behind an unchanged reference. The plaintext key only ever exists inside the in-memory
- * {@link KeyStore} handed to the {@link KeyManagerFactory}.
+ * {@link KeyStore} handed to the {@link KeyManagerFactory}. The key manager is pinned to the connector's
+ * one alias, so the certificate is presented whatever CAs the server advertises (#1405).
  */
 @Component
 public class ApiConnectorSslContextProvider {
@@ -142,7 +146,10 @@ public class ApiConnectorSslContextProvider {
             keyStore.setKeyEntry(KEY_ALIAS, material.privateKey(), password, material.chain());
             var factory = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
             factory.init(keyStore, password);
-            return factory.getKeyManagers();
+            if (!(factory.getKeyManagers()[0] instanceof X509ExtendedKeyManager delegate)) {
+                throw new ApiConnectorTlsMaterialException("Default key manager is not an X509ExtendedKeyManager");
+            }
+            return new KeyManager[] {new SingleAliasKeyManager(delegate)};
         } finally {
             Arrays.fill(password, '\0');
         }
@@ -172,6 +179,78 @@ public class ApiConnectorSslContextProvider {
     }
 
     private record Entry(String validator, Instant expiresAt, SSLContext context) {
+    }
+
+    /**
+     * Always offers the connector's one identity (#1405). The JDK key manager chooses a client alias only
+     * when the stored chain was issued by a CA the server's {@code CertificateRequest} names, so a leaf-only
+     * upload against a server naming the root would send no certificate: a need-auth server then fails the
+     * handshake and a want-auth server proceeds without mTLS. Issuers are ignored; the key type is still
+     * checked, so a key is never offered for a signature type it cannot produce. The alias returned is the
+     * delegate's own spelling (PKIX prefixes it, SunX509 does not). A chain the server cannot validate is
+     * now sent rather than withheld, so a want-auth server refuses it instead of proceeding without mTLS.
+     */
+    static final class SingleAliasKeyManager extends X509ExtendedKeyManager {
+
+        private final X509ExtendedKeyManager delegate;
+
+        SingleAliasKeyManager(X509ExtendedKeyManager delegate) {
+            this.delegate = delegate;
+        }
+
+        @Override
+        public String[] getClientAliases(String keyType, Principal[] issuers) {
+            return delegate.getClientAliases(keyType, null);
+        }
+
+        @Override
+        public String chooseClientAlias(String[] keyTypes, Principal[] issuers, Socket socket) {
+            return choose(keyTypes);
+        }
+
+        @Override
+        public String chooseEngineClientAlias(String[] keyTypes, Principal[] issuers, SSLEngine engine) {
+            return choose(keyTypes);
+        }
+
+        @Override
+        public String[] getServerAliases(String keyType, Principal[] issuers) {
+            return null;
+        }
+
+        @Override
+        public String chooseServerAlias(String keyType, Principal[] issuers, Socket socket) {
+            return null;
+        }
+
+        @Override
+        public String chooseEngineServerAlias(String keyType, Principal[] issuers, SSLEngine engine) {
+            return null;
+        }
+
+        @Override
+        public X509Certificate[] getCertificateChain(String requested) {
+            return delegate.getCertificateChain(requested);
+        }
+
+        @Override
+        public PrivateKey getPrivateKey(String requested) {
+            return delegate.getPrivateKey(requested);
+        }
+
+        private String choose(String[] keyTypes) {
+            if (keyTypes == null) {
+                return null;
+            }
+            for (var keyType : keyTypes) {
+                // The key store holds one entry, so any alias the delegate reports is the connector's.
+                var aliases = delegate.getClientAliases(keyType, null);
+                if (aliases != null && aliases.length > 0) {
+                    return aliases[0];
+                }
+            }
+            return null;
+        }
     }
 
     /**

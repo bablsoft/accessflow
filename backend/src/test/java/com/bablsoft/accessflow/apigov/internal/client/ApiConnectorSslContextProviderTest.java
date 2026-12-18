@@ -15,8 +15,20 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.LoggerFactory;
 
+import javax.net.ssl.KeyManagerFactory;
+import javax.net.ssl.X509ExtendedKeyManager;
+import javax.security.auth.x500.X500Principal;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.security.KeyStore;
+import java.security.Principal;
 import java.security.cert.X509Certificate;
 import java.time.Clock;
 import java.time.Duration;
@@ -222,6 +234,63 @@ class ApiConnectorSslContextProviderTest {
         }
     }
 
+    @ParameterizedTest
+    @CsvSource({"true, TLSv1.3", "false, TLSv1.3", "true, TLSv1.2", "false, TLSv1.2"})
+    void presentsTheCertificateWhenTheServerAdvertisesOtherCas(boolean need, String protocol) throws Exception {
+        var ca = TestCertificates.ca("mismatch-ca");
+        var advertised = TestCertificates.ca("advertised-only-ca");
+        var client = TestCertificates.leaf("mismatch-client", TestCertificates.rsa(), ca, null);
+        var server = TestCertificates.mismatchedCaServer(ca, advertised, need, protocol);
+        try {
+            var connector = connector(ApiAuthMethod.MTLS, false);
+            connector.setMtlsClientCertPem(client.certPem());
+            connector.setMtlsClientKeyEncrypted(encryption.encrypt(client.pkcs8KeyPem()));
+            var http = HttpClient.newBuilder().sslContext(provider.forConnector(connector))
+                    .connectTimeout(Duration.ofSeconds(5)).build();
+            var request = HttpRequest.newBuilder(
+                    URI.create("https://127.0.0.1:" + server.getAddress().getPort() + "/"))
+                    .timeout(Duration.ofSeconds(5)).build();
+
+            var response = http.send(request, HttpResponse.BodyHandlers.ofString());
+
+            assertThat(response.body()).isEqualTo("CN=mismatch-client");
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"SunX509", "PKIX"})
+    void singleAliasKeyManagerIgnoresIssuersButChecksKeyType(String algorithm) throws Exception {
+        var manager = singleAliasManager(algorithm);
+        var unrelated = new Principal[] {new X500Principal("CN=unrelated")};
+
+        // PKIX re-prefixes the alias on every lookup, so assert that each one resolves, not that they are equal.
+        assertResolves(manager, manager.chooseClientAlias(new String[] {"RSA"}, unrelated, null));
+        assertResolves(manager, manager.chooseClientAlias(new String[] {"EC", "RSA"}, null, null));
+        assertResolves(manager, manager.chooseEngineClientAlias(new String[] {"RSA"}, unrelated, null));
+        assertThat(manager.getClientAliases("RSA", unrelated)).singleElement()
+                .satisfies(alias -> assertResolves(manager, alias));
+        assertThat(manager.chooseClientAlias(new String[] {"EC"}, unrelated, null)).isNull();
+        assertThat(manager.chooseEngineClientAlias(new String[] {"EC"}, null, null)).isNull();
+        assertThat(manager.chooseClientAlias(null, unrelated, null)).isNull();
+    }
+
+    private static void assertResolves(X509ExtendedKeyManager manager, String alias) {
+        assertThat(alias).isNotNull();
+        assertThat(manager.getCertificateChain(alias)).containsExactly(leaf.certificate());
+        assertThat(manager.getPrivateKey(alias)).isEqualTo(leaf.keyPair().getPrivate());
+    }
+
+    @Test
+    void singleAliasKeyManagerNeverServes() throws Exception {
+        var manager = singleAliasManager("SunX509");
+
+        assertThat(manager.getServerAliases("RSA", null)).isNull();
+        assertThat(manager.chooseServerAlias("RSA", null, null)).isNull();
+        assertThat(manager.chooseEngineServerAlias("RSA", null, null)).isNull();
+    }
+
     @Test
     void mtlsWithoutMaterialFailsClosed() {
         var connector = connector(ApiAuthMethod.MTLS, true);
@@ -313,6 +382,18 @@ class ApiConnectorSslContextProviderTest {
                 .isEqualTo(Duration.ofMinutes(15));
         assertThat(new ApigovCredentialProperties(Duration.ofSeconds(-1), null).mtlsContextTtl())
                 .isEqualTo(Duration.ofMinutes(15));
+    }
+
+    private static ApiConnectorSslContextProvider.SingleAliasKeyManager singleAliasManager(String algorithm) throws Exception {
+        var password = "test".toCharArray();
+        var keyStore = KeyStore.getInstance("PKCS12");
+        keyStore.load(null, null);
+        keyStore.setKeyEntry("client", leaf.keyPair().getPrivate(), password,
+                new X509Certificate[] {leaf.certificate()});
+        var factory = KeyManagerFactory.getInstance(algorithm);
+        factory.init(keyStore, password);
+        return new ApiConnectorSslContextProvider.SingleAliasKeyManager(
+                (X509ExtendedKeyManager) factory.getKeyManagers()[0]);
     }
 
     private ApiConnectorEntity mtls(boolean tlsVerify) {
