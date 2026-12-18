@@ -389,24 +389,125 @@ class QueryDecisionEvaluatorTest {
     }
 
     @Test
-    void autoApproveReadsCannotFireWithoutAnAiRiskSignal() {
-        givenPlan(true, true);
+    void planRequiringAiReviewDoesNotAutoApproveReadsWhenAiIsSkipped() {
+        givenPlan(true, true, true);
         givenNoPolicyMatch();
         givenNoGrants();
 
         var decision = evaluator.evaluate(query(QueryType.SELECT), AiOutcome.SKIPPED, null, -1, List.of(), clock);
 
         assertThat(decision.kind()).isEqualTo(QueryDecisionKind.PLAN_PENDING_REVIEW);
+        var planStep = step(decision.trace(), QueryDecisionStepKind.REVIEW_PLAN);
+        assertThat(planStep.reasonKey()).isEqualTo("workflow.decision.plan.requires_ai_review");
+        assertThat(planStep.details()).containsEntry("requires_ai_review", true)
+                .containsEntry("ai_outcome", "SKIPPED");
+    }
+
+    @Test
+    void requiresAiReviewDoesNotGateAWaivedHumanApprovalWhenAiIsSkipped() {
+        // A plan without human approval may have no approvers at all, so gating it would leave the
+        // query in a review nobody can decide (#1518).
+        givenPlan(false, false, true);
+        givenNoPolicyMatch();
+        givenNoGrants();
+
+        var decision = evaluator.evaluate(query(QueryType.UPDATE), AiOutcome.SKIPPED, null, -1,
+                List.of(), clock);
+
+        assertThat(decision.kind()).isEqualTo(QueryDecisionKind.PLAN_APPROVED);
+        assertThat(step(decision.trace(), QueryDecisionStepKind.REVIEW_PLAN).reasonKey())
+                .isEqualTo("workflow.decision.plan.no_human_approval");
+    }
+
+    @Test
+    void aSkippedWriteUnderARequiresAiReviewPlanGetsTheGenericReviewReason() {
+        givenPlan(true, true, true);
+        givenNoPolicyMatch();
+        givenNoGrants();
+
+        var decision = evaluator.evaluate(query(QueryType.UPDATE), AiOutcome.SKIPPED, null, -1,
+                List.of(), clock);
+
+        assertThat(step(decision.trace(), QueryDecisionStepKind.REVIEW_PLAN).reasonKey())
+                .isEqualTo("workflow.decision.plan.requires_review");
+    }
+
+    @Test
+    void autoApproveReadsFiresWithoutARiskSignalWhenThePlanDoesNotRequireAiReview() {
+        givenPlan(true, true, false);
+        givenNoPolicyMatch();
+        givenNoGrants();
+
+        var decision = evaluator.evaluate(query(QueryType.SELECT), AiOutcome.SKIPPED, null, -1,
+                List.of(), clock);
+
+        assertThat(decision.kind()).isEqualTo(QueryDecisionKind.PLAN_APPROVED);
+        assertThat(decision.nextStatus()).isEqualTo(QueryStatus.APPROVED);
+        var planStep = step(decision.trace(), QueryDecisionStepKind.REVIEW_PLAN);
+        assertThat(planStep.reasonKey()).isEqualTo("workflow.decision.plan.auto_approve_reads_no_ai");
+        assertThat(planStep.details()).containsEntry("requires_ai_review", false);
+    }
+
+    @Test
+    void autoApproveReadsWithoutAiStillLeavesWritesToReview() {
+        givenPlan(true, true, false);
+        givenNoPolicyMatch();
+        givenNoGrants();
+
+        var decision = evaluator.evaluate(query(QueryType.UPDATE), AiOutcome.SKIPPED, null, -1,
+                List.of(), clock);
+
+        assertThat(decision.kind()).isEqualTo(QueryDecisionKind.PLAN_PENDING_REVIEW);
+    }
+
+    @Test
+    void planWaivingHumanApprovalApprovesWithoutAiWhenAiReviewIsNotRequired() {
+        givenPlan(false, false, false);
+        givenNoPolicyMatch();
+        givenNoGrants();
+
+        var decision = evaluator.evaluate(query(QueryType.UPDATE), AiOutcome.SKIPPED, null, -1,
+                List.of(), clock);
+
+        assertThat(decision.kind()).isEqualTo(QueryDecisionKind.PLAN_APPROVED);
+    }
+
+    @Test
+    void blockingSqlReviewFindingStillSuppressesTheNoAiReadFastPath() {
+        givenPlan(true, true, false);
+        givenNoPolicyMatch();
+        givenNoGrants();
+
+        var decision = evaluator.evaluate(query(QueryType.SELECT), AiOutcome.SKIPPED, null, -1,
+                List.of("select_star"), clock);
+
+        assertThat(decision.nextStatus()).isEqualTo(QueryStatus.PENDING_REVIEW);
+        assertThat(step(decision.trace(), QueryDecisionStepKind.REVIEW_PLAN).reasonKey())
+                .isEqualTo("workflow.decision.plan.suppressed_sql_review");
+    }
+
+    @Test
+    void requiresAiReviewDoesNotChangeACompletedAnalysis() {
+        givenPlan(true, true, true);
+        givenNoPolicyMatch();
+        givenNoGrants();
+
+        var decision = evaluator.evaluate(query(QueryType.SELECT), AiOutcome.COMPLETED,
+                RiskLevel.LOW, 10, List.of(), clock);
+
+        assertThat(decision.kind()).isEqualTo(QueryDecisionKind.PLAN_APPROVED);
+        assertThat(step(decision.trace(), QueryDecisionStepKind.REVIEW_PLAN).reasonKey())
+                .isEqualTo("workflow.decision.plan.auto_approve_reads");
     }
 
     @Test
     void aSimulatedRiskVerdictIsIgnoredOnTheSkippedPath() {
-        givenPlan(true, true);
+        givenPlan(true, true, true);
         givenNoPolicyMatch();
         givenNoGrants();
 
         // SKIPPED means the datasource has AI analysis off; production never sees a verdict there,
-        // so a caller-supplied one must not resurrect the auto-approve-reads fast path.
+        // so a caller-supplied one must not leak into the context or override requires_ai_review.
         var decision = evaluator.evaluate(query(QueryType.SELECT), AiOutcome.SKIPPED, RiskLevel.LOW,
                 5, List.of(), clock);
 
@@ -969,9 +1070,15 @@ class QueryDecisionEvaluatorTest {
     }
 
     private void givenPlan(boolean autoApproveReads, boolean requiresHumanApproval) {
+        // The guard tests drive the skipped path with a plan that would approve on it (#1518).
+        givenPlan(autoApproveReads, requiresHumanApproval, false);
+    }
+
+    private void givenPlan(boolean autoApproveReads, boolean requiresHumanApproval,
+                           boolean requiresAiReview) {
         when(reviewPlanLookupService.findForDatasource(eq(datasourceId)))
                 .thenReturn(Optional.of(new ReviewPlanSnapshot(UUID.randomUUID(), organizationId,
-                        true, requiresHumanApproval, 1, autoApproveReads, 1,
+                        requiresAiReview, requiresHumanApproval, 1, autoApproveReads, 1,
                         List.of(new ApproverRule(null, "REVIEWER", 1)), List.of())));
     }
 

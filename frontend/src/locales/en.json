@@ -2528,7 +2528,7 @@
       "label_requires_human": "Require human approval",
       "label_min_approvals": "Minimum approvals",
       "label_timeout_h": "Approval timeout (hours)",
-      "label_auto_approve_reads": "Auto-approve LOW-risk reads",
+      "label_auto_approve_reads": "Auto-approve reads",
       "label_approvers": "Approvers",
       "approver_user": "User",
       "approver_role": "Role",
@@ -2570,6 +2570,8 @@
       "label_escalation_h": "Escalate after (hours)",
       "label_nudge_h": "Nudge every (hours)",
       "tooltip_escalation": "Notify the reviewers the request is waiting on, plus your admins, when nobody has decided in this time. Leave empty to disable. Escalating never changes who may approve.",
+      "tooltip_requires_ai": "Matters only on a datasource with AI analysis off. When on, \"Auto-approve reads\" does not apply there and reads go to human review, because no AI has checked them. A plan without human approval still approves either way.",
+      "tooltip_auto_approve_reads": "Auto-approves SELECT queries the AI rates LOW or MEDIUM risk. On a datasource with AI analysis off, SELECT queries are auto-approved only if \"Require AI review\" is off. A blocking SQL review finding still sends a query to review.",
       "tooltip_nudge": "Re-notify reviewers who have not decided, on this cadence. Leave empty to disable."
     },
     "datasource_health": {
@@ -4382,6 +4384,7 @@
       "sql_too_long": "SQL must be at most {{max}} characters",
       "risk_score": "Risk score",
       "risk_score_range": "Risk score must be between {{min}} and {{max}}",
+      "ai_outcome_default": "As the datasource would",
       "risk_pair_required": "Set both the risk level and the risk score, or neither",
       "risk_pair_hint": "The risk level and score travel together: a level without a score would silently skip every risk-based routing policy.",
       "trace": "Trace",
@@ -6681,7 +6684,9 @@
       "ENGINE_CLASSIFICATION_UNAVAILABLE": "Some queries could not be classified without a live connection and are reported as unclassifiable — not as unaffected.",
       "COST_ESTIMATE_ABSENT": "The pre-flight cost estimate is computed per submitted query, so conditions on estimated rows or scan type do not match here.",
       "CLIENT_CONTEXT_ABSENT": "A hypothetical request carries no source IP, user agent or CI/CD origin, so conditions on those do not match here.",
-      "RESPONSE_SHAPE_ABSENT": "An API-call simulation has no response body, so response masking is reported per rule rather than per field."
+      "RESPONSE_SHAPE_ABSENT": "An API-call simulation has no response body, so response masking is reported per rule rather than per field.",
+      "AI_OUTCOME_MISMATCH": "The trace ran under an AI outcome this datasource would not produce, so a real submission may be decided differently.",
+      "AI_VERDICT_ABSENT": "The datasource runs AI analysis but no risk level was given, so the trace assumes a verdict with no risk signal: risk conditions and auto-approved reads do not apply here."
     }
   },
   "decisionTrace": {
@@ -6768,6 +6773,8 @@
       "require_review": "Requires review",
       "require_review_reads": "Review reads",
       "require_review_writes": "Review writes",
+      "ai_outcome": "AI outcome",
+      "requires_ai_review": "Requires AI review",
       "requires_human_approval": "Requires human approval",
       "restricted_response_field_count": "Restricted response fields",
       "review_plan_id": "Review plan",

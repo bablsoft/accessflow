@@ -39,6 +39,15 @@ describe('formatStepDetails', () => {
     expect(rows[3]?.label).toBe('Extra thing');
   });
 
+  it('labels the review plan AI keys and localises the AI outcome', () => {
+    const rows = formatStepDetails({ requires_ai_review: true, ai_outcome: 'SKIPPED' }, t);
+    expect(rows[0]?.label).toBe('Requires AI review');
+    expect(rows[0]?.value).toBe('Yes');
+    expect(rows[1]?.label).toBe('AI outcome');
+    expect(rows[1]?.value).toBe(i18n.t('enums.simulated_ai_outcome.SKIPPED'));
+    expect(rows[1]?.value).not.toBe('SKIPPED');
+  });
+
   it('labels query shapes and denied shapes, and passes an unknown shape through', () => {
     const rows = formatStepDetails(
       { query_shapes: ['JOIN', 'GROUP_BY'], shapes_analyzed: true, denied_shapes: ['JOIN', 'MYSTERY'] },

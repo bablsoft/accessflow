@@ -61,5 +61,21 @@ public enum SimulationCaveat {
      * <p>"Rule" rather than "policy" throughout: the reported list mixes AF-518 policies with legacy
      * restricted-field entries, which carry no policy id and are not policies.
      */
-    RESPONSE_SHAPE_ABSENT
+    RESPONSE_SHAPE_ABSENT,
+
+    /**
+     * An access simulation (issue #1518) was given an AI outcome the datasource would not produce:
+     * {@code SKIPPED} on a datasource that runs AI analysis, or {@code COMPLETED} / {@code FAILED}
+     * on one with {@code ai_analysis_enabled = false}. The trace follows the supplied outcome as a
+     * what-if, so its result may differ from what a real submission gets.
+     */
+    AI_OUTCOME_MISMATCH,
+
+    /**
+     * The datasource runs AI analysis, but no verdict was supplied (issue #1518). The simulator never
+     * calls the provider, so the analysis is treated as completed with <em>no</em> risk signal: risk
+     * conditions do not match and {@code auto_approve_reads} does not fire, where a real LOW or
+     * MEDIUM verdict would let it.
+     */
+    AI_VERDICT_ABSENT
 }

@@ -2469,7 +2469,7 @@
       "label_requires_human": "Requerir aprobación humana",
       "label_min_approvals": "Aprobaciones mínimas",
       "label_timeout_h": "Tiempo de espera de aprobación (horas)",
-      "label_auto_approve_reads": "Aprobar automáticamente lecturas de riesgo BAJO",
+      "label_auto_approve_reads": "Aprobar automáticamente lecturas",
       "label_approvers": "Aprobadores",
       "approver_user": "Usuario",
       "approver_role": "Rol",
@@ -2511,6 +2511,8 @@
       "label_escalation_h": "Escalar tras (horas)",
       "label_nudge_h": "Recordar cada (horas)",
       "tooltip_escalation": "Avisa a los revisores pendientes y a tus administradores cuando nadie haya decidido en ese tiempo. Déjalo vacío para desactivarlo. Escalar nunca cambia quién puede aprobar.",
+      "tooltip_requires_ai": "Solo influye en fuentes de datos con el análisis de IA desactivado. Si está activado, «Aprobar automáticamente lecturas» no se aplica allí y las lecturas pasan a revisión humana, porque ninguna IA las ha revisado. Un plan sin aprobación humana aprueba en cualquier caso.",
+      "tooltip_auto_approve_reads": "Aprueba automáticamente las consultas SELECT que la IA califica de riesgo BAJO o MEDIO. En una fuente de datos con el análisis de IA desactivado, las consultas SELECT solo se aprueban automáticamente si «Requerir revisión de IA» está desactivado. Un hallazgo bloqueante de la revisión SQL sigue enviando la consulta a revisión.",
       "tooltip_nudge": "Vuelve a avisar a los revisores que no han decidido, con esta cadencia. Déjalo vacío para desactivarlo."
     },
     "groups": {
@@ -4344,6 +4346,7 @@
       "sql_too_long": "El SQL no puede superar {{max}} caracteres",
       "risk_score": "Puntuación de riesgo",
       "risk_score_range": "La puntuación de riesgo debe estar entre {{min}} y {{max}}",
+      "ai_outcome_default": "Como lo haría la fuente de datos",
       "risk_pair_required": "Indique el nivel y la puntuación de riesgo juntos, o ninguno",
       "risk_pair_hint": "El nivel y la puntuación de riesgo van juntos: un nivel sin puntuación omitiría en silencio todas las políticas de enrutamiento basadas en riesgo.",
       "trace": "Rastrear",
@@ -6681,7 +6684,9 @@
       "ENGINE_CLASSIFICATION_UNAVAILABLE": "Algunas consultas no se pudieron clasificar sin una conexión activa y se informan como no clasificables, no como no afectadas.",
       "COST_ESTIMATE_ABSENT": "La estimación de coste previa se calcula por consulta enviada, por lo que las condiciones sobre filas estimadas o tipo de escaneo no coinciden aquí.",
       "CLIENT_CONTEXT_ABSENT": "Una solicitud hipotética no lleva IP de origen, agente de usuario ni origen CI/CD, por lo que las condiciones sobre ellos no coinciden aquí.",
-      "RESPONSE_SHAPE_ABSENT": "Una simulación de llamada API no tiene cuerpo de respuesta, por lo que el enmascaramiento se informa por regla en vez de por campo."
+      "RESPONSE_SHAPE_ABSENT": "Una simulación de llamada API no tiene cuerpo de respuesta, por lo que el enmascaramiento se informa por regla en vez de por campo.",
+      "AI_OUTCOME_MISMATCH": "El seguimiento usó un resultado de IA que esta fuente de datos no produciría, así que un envío real puede decidirse de otro modo.",
+      "AI_VERDICT_ABSENT": "La fuente de datos ejecuta análisis de IA, pero no se indicó ningún nivel de riesgo, así que el seguimiento supone un veredicto sin señal de riesgo: las condiciones de riesgo y las lecturas aprobadas automáticamente no se aplican aquí."
     }
   },
   "decisionTrace": {
@@ -6768,6 +6773,8 @@
       "require_review": "Requiere revisión",
       "require_review_reads": "Revisar lecturas",
       "require_review_writes": "Revisar escrituras",
+      "ai_outcome": "Resultado de la IA",
+      "requires_ai_review": "Requiere revisión de IA",
       "requires_human_approval": "Requiere aprobación humana",
       "restricted_response_field_count": "Campos de respuesta restringidos",
       "review_plan_id": "Plan de revisión",

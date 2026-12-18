@@ -11,6 +11,8 @@ import com.bablsoft.accessflow.requestgroups.internal.persistence.entity.Request
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -77,6 +79,23 @@ class GroupReviewPlanResolverTest {
         assertThat(resolution.requiredApprovals()).isEqualTo(2);
         assertThat(resolution.eligibleUserIds()).containsExactlyInAnyOrder(approverA, approverB);
         assertThat(resolution.eligibleRoleNames()).contains("REVIEWER");
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void aGroupNeverAppliesTheReadsShortcutWhateverRequiresAiReviewSays(boolean requiresAiReview) {
+        // #1518: requires_ai_review gates only auto_approve_reads, which a group never applies — a
+        // member whose plan requires human approval always sends the group to review.
+        var ds = UUID.randomUUID();
+        when(reviewPlanLookupService.findForDatasource(ds)).thenReturn(Optional.of(
+                new ReviewPlanSnapshot(UUID.randomUUID(), group.getOrganizationId(),
+                        requiresAiReview, true, 1, true, 1,
+                        List.of(new ApproverRule(null, "REVIEWER", 1)), List.of())));
+
+        var resolution = resolver.resolve(group, List.of(queryItem(ds)));
+
+        assertThat(resolution.requiresHumanApproval()).isTrue();
+        assertThat(resolution.requiredApprovals()).isEqualTo(1);
     }
 
     @Test

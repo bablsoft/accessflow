@@ -1969,7 +1969,10 @@ export type SimulationCaveat =
   | 'COST_ESTIMATE_ABSENT'
   | 'CLIENT_CONTEXT_ABSENT'
   // AF-967. Emitted only by the API-call decision trace, for the same reason.
-  | 'RESPONSE_SHAPE_ABSENT';
+  | 'RESPONSE_SHAPE_ABSENT'
+  // #1518. Emitted only by the access explainer.
+  | 'AI_OUTCOME_MISMATCH'
+  | 'AI_VERDICT_ABSENT';
 
 /** The four routing effects plus NO_MATCH (falls through to the grant path and the review plan). */
 export type RoutingSimulationOutcome = RoutingAction | 'NO_MATCH';
@@ -5128,6 +5131,8 @@ export interface AccessSimulationRequest {
 export interface AccessSimulationResult extends DecisionTraceEnvelope<QueryDecisionStepKind> {
   /** The routing context the policies were evaluated against; omitted when routing never ran. */
   evaluated_context?: Record<string, unknown>;
+  /** The AI outcome the trace ran under — supplied, or derived from the datasource (#1518). */
+  ai_outcome?: SimulatedAiOutcome;
 }
 
 /**

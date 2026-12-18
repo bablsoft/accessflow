@@ -13,6 +13,7 @@ import type {
   RoutingAction,
   RoutingPolicyTraceEntry,
   RowCapSource,
+  SimulatedAiOutcome,
 } from '@/types/api';
 import { fmtDate } from '@/utils/dateFormat';
 import { formatBytes } from '@/utils/queryPlan';
@@ -28,6 +29,7 @@ import {
   RISK_LEVELS,
   ROUTING_ACTIONS,
   ROW_CAP_SOURCES,
+  SIMULATED_AI_OUTCOMES,
   bytesScannedCapOutcomeLabel,
   bytesScannedCapSourceLabel,
   dataBudgetBreachActionLabel,
@@ -40,6 +42,7 @@ import {
   riskLevelLabel,
   routingActionLabel,
   rowCapSourceLabel,
+  simulatedAiOutcomeLabel,
 } from '@/utils/enumLabels';
 
 /** One formatted `details` entry of a decision-trace step. A list value renders one line each. */
@@ -58,6 +61,7 @@ export const KNOWN_DETAIL_KEYS = [
   'active',
   'admin_bypass',
   'ai_analysis_enabled',
+  'ai_outcome',
   'allowed_operations',
   'anomaly_active',
   'applied_policy_ids',
@@ -146,6 +150,7 @@ export const KNOWN_DETAIL_KEYS = [
   'require_review',
   'require_review_reads',
   'require_review_writes',
+  'requires_ai_review',
   'requires_human_approval',
   'restricted_response_field_count',
   'review_plan_id',
@@ -200,6 +205,9 @@ function enumValue(key: string, value: unknown, t: TFunction): string | null {
   if (key === 'bytes_scanned_cap_source'
       && includes<BytesScannedCapSource>(BYTES_SCANNED_CAP_SOURCES, value)) {
     return bytesScannedCapSourceLabel(t, value);
+  }
+  if (key === 'ai_outcome' && includes<SimulatedAiOutcome>(SIMULATED_AI_OUTCOMES, value)) {
+    return simulatedAiOutcomeLabel(t, value);
   }
   if (key === 'row_cap_source' && includes<RowCapSource>(ROW_CAP_SOURCES, value)) {
     return rowCapSourceLabel(t, value);

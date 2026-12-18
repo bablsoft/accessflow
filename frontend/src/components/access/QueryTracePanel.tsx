@@ -33,7 +33,7 @@ interface FormValues {
   user_id?: string;
   datasource_id?: string;
   sql?: string;
-  ai_outcome: SimulatedAiOutcome;
+  ai_outcome?: SimulatedAiOutcome;
   risk_level?: RiskLevel;
   risk_score?: number | null;
 }
@@ -61,7 +61,8 @@ export function QueryTracePanel() {
       user_id: values.user_id,
       datasource_id: values.datasource_id,
       sql: values.sql,
-      ai_outcome: values.ai_outcome,
+      // Omitted, the backend traces under the outcome the datasource would produce (#1518).
+      ...(values.ai_outcome ? { ai_outcome: values.ai_outcome } : {}),
       // The pair travels together or not at all: a level without a score is scored -1 server-side,
       // which silently suppresses every risk policy. The form rules below refuse it first.
       ...(hasRisk ? { risk_level: values.risk_level, risk_score: values.risk_score ?? undefined } : {}),
@@ -89,7 +90,7 @@ export function QueryTracePanel() {
         form={form}
         name="access-trace"
         layout="vertical"
-        initialValues={{ ai_outcome: 'SKIPPED', sql: '' }}
+        initialValues={{ sql: '' }}
         onFinish={onFinish}
         requiredMark="optional"
       >
@@ -131,7 +132,11 @@ export function QueryTracePanel() {
 
         <Space wrap size="middle" align="start">
           <Form.Item name="ai_outcome" label={t('decisionTrace.ai_outcome')} className="u-w-md">
-            <Select options={enumOptions(SIMULATED_AI_OUTCOMES, simulatedAiOutcomeLabel, t)} />
+            <Select
+              allowClear
+              placeholder={t('access.simulation.ai_outcome_default')}
+              options={enumOptions(SIMULATED_AI_OUTCOMES, simulatedAiOutcomeLabel, t)}
+            />
           </Form.Item>
           <Form.Item
             name="risk_level"

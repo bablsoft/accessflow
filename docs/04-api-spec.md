@@ -5264,11 +5264,17 @@ follow up with one simulation per user of interest. It is deliberately not an N-
 | `ai_outcome` | Models | Effect on the trace |
 |---|---|---|
 | `COMPLETED` | AI analysis returned a verdict | Full chain with the supplied risk signal |
-| `SKIPPED` | `datasource.ai_analysis_enabled = false` | Full chain with **no** risk signal — risk-based routing conditions evaluate to `false`, and the review plan's `auto_approve_reads` fast path cannot fire (it needs an AI verdict) |
+| `SKIPPED` | `datasource.ai_analysis_enabled = false` | Full chain with **no** risk signal — risk-based routing conditions evaluate to `false`. The review plan's `auto_approve_reads` approves every `SELECT` when the plan has `requires_ai_review=false` and does not apply when it is `true` (`REVIEW_PLAN` reason `workflow.decision.plan.requires_ai_review`); `requires_human_approval=false` approves either way (#1518) |
 | `FAILED` | AI analysis errored | Routing, the grant fast path and the review plan are all **`SKIP`** — production sends a failed analysis straight to `PENDING_REVIEW` and never routes it |
 
-`ai_outcome` defaults to `SKIPPED` when omitted. `risk_score` defaults to `-1`, which is the same
-"absent" sentinel the live `AiAnalysisCompletedEvent` uses.
+`ai_outcome` is optional. Omitted, the trace runs under the outcome production would produce on this
+datasource (#1518): `SKIPPED` when `ai_analysis_enabled = false`; `FAILED` when AI is on but no AI
+config is bound (the live analyzer fails there); otherwise `COMPLETED`, using the supplied
+`risk_level` / `risk_score`, or no risk signal at all (caveat `AI_VERDICT_ABSENT`). A supplied outcome
+is always followed, as a what-if, and flagged `AI_OUTCOME_MISMATCH` when the datasource would not
+produce it. The outcome the trace actually ran under is echoed as `ai_outcome` in the response.
+`risk_score` defaults to `-1`, which is the same "absent" sentinel the live `AiAnalysisCompletedEvent`
+uses.
 
 > **Send `risk_level` and `risk_score` together, or neither.** Every risk-based routing condition —
 > on the level as well as on the score — requires *both* a level and a score of `0` or more. The
@@ -5380,7 +5386,8 @@ follow up with one simulation per user of interest. It is deliberately not an N-
     "estimated_bytes_scanned": null,
     "data_budget_used_percent": null
   },
-  "caveats": ["CLIENT_CONTEXT_ABSENT", "COST_ESTIMATE_ABSENT"]
+  "caveats": ["CLIENT_CONTEXT_ABSENT", "COST_ESTIMATE_ABSENT"],
+  "ai_outcome": "SKIPPED"
 }
 ```
 
@@ -5416,8 +5423,9 @@ that did not apply is reported with `outcome: "SKIP"` rather than omitted. `outc
 | | `outcome`, `failure`, `requested_approvals`, `effective_min_approvals`, `reason`, `http_status`, `latency_ms` | a live consult only: `ALLOW` on an allow, `DENY` on a reject, `MATCH` on an escalation / required approvals, and `MATCH` on a failure — every auto-approve stage below then reports `decision_hook_suppressed: true` |
 | `GRANT_FAST_PATH` | `considered_grant_ids` | whenever grants were looked up |
 | | `grant_id`, `approver_email` | `MATCH`, and `NO_MATCH` when a covering grant was suppressed by a `BLOCK` finding |
-| `REVIEW_PLAN` | `requires_human_approval`, `auto_approve_reads`, `sql_review_suppressed`, `bytes_cap_suppressed`, `data_budget_suppressed`, `decision_hook_suppressed` | always (the `*_suppressed` keys absent on `SKIP`) |
-| | `review_plan_id`, `min_approvals_required` | only when the datasource has a review plan |
+| `REVIEW_PLAN` | `requires_ai_review`, `requires_human_approval`, `auto_approve_reads` | whenever the plan was looked up: on the `ALLOW` / `DENY` step where the plan decided, and on the `SKIP` left when a routing policy, the decision hook or a covering grant decided first. The `SKIP` left by a bytes-scanned cap refusal, a data-budget refusal or a failed AI analysis carries **no** details — none of the keys in these three rows |
+| | `ai_outcome`, `sql_review_suppressed`, `bytes_cap_suppressed`, `data_budget_suppressed`, `decision_hook_suppressed` | only on the `ALLOW` / `DENY` step where the plan decided |
+| | `review_plan_id`, `min_approvals_required` | on the same steps as the first row, and only when the datasource has a review plan |
 | `ELIGIBLE_REVIEWERS` | `submitter_excluded` | always |
 | | `reviewers[]` (`user_id`, `email`, `display_name`) | when the datasource has its own reviewer assignment |
 | | `plan_approvers[]` (`user_id`, `role`, `stage`) | **instead of** `reviewers[]` when it does not |
@@ -5449,7 +5457,7 @@ the trace, and `evaluated_context` is echoed for the same reason: half of routin
 that was stale or absent, not a rule that was wrong.
 
 **Caveats.** A hypothetical request is not a submitted one, and the response names each approximation
-rather than implying a precision it does not have. These four are the only values this endpoint emits —
+rather than implying a precision it does not have. These six are the only values this endpoint emits —
 `MEMBERSHIP_STATE_CURRENT` and `ANOMALY_STATE_CURRENT` belong to the
 [policy simulator](#policy-simulator-af-630)'s historical replay and never appear here, because this
 endpoint reads both signals live:
@@ -5460,6 +5468,8 @@ endpoint reads both signals live:
 | `COST_ESTIMATE_ABSENT` | The AF-624 pre-flight estimate is computed per submitted query, so `estimated_rows` / `estimated_bytes_scanned` / `scan_type` conditions evaluate to `false`, and a bytes-scanned cap is reported (`BYTES_SCANNED_CAP` → `SKIP`) but not compared. |
 | `COLUMN_MATCH_BARE_NAME` | At least one masking policy's `column_ref` is a bare column name, which matches every table. See below. |
 | `ENGINE_CLASSIFICATION_UNAVAILABLE` | Row security could not be classified offline — the datasource's engine needs live schema knowledge (Cassandra / ScyllaDB). Reported as `UNKNOWN`, never as "no impact". |
+| `AI_OUTCOME_MISMATCH` | The supplied `ai_outcome` is one this datasource would not produce — `SKIPPED` while it runs AI analysis, or `COMPLETED` / `FAILED` while `ai_analysis_enabled = false` (#1518). The trace follows it as a what-if, so a real submission may be decided differently. |
+| `AI_VERDICT_ABSENT` | The trace ran under `COMPLETED` with no `risk_level` (#1518). The simulator never calls the provider, so there is no risk signal: risk conditions do not match and `auto_approve_reads` does not fire, where a real LOW or MEDIUM verdict would let it. |
 
 **Masking is reported at policy granularity, not column granularity.** The live resolver keys off the
 executing statement's `ResultSetMetaData`, which a simulation has no access to — so the `MASKING` step

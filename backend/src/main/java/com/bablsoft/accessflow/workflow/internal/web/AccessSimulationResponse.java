@@ -1,5 +1,6 @@
 package com.bablsoft.accessflow.workflow.internal.web;
 
+import com.bablsoft.accessflow.core.api.AiOutcome;
 import com.bablsoft.accessflow.core.api.QueryShape;
 import com.bablsoft.accessflow.core.api.QueryStatus;
 import com.bablsoft.accessflow.core.api.RiskLevel;
@@ -28,7 +29,8 @@ import java.util.function.BiFunction;
  *                        omits null fields, so a client sees the key absent rather than null.
  */
 record AccessSimulationResponse(List<Step> steps, QueryStatus resultingStatus,
-                                EvaluatedContext evaluatedContext, List<SimulationCaveat> caveats) {
+                                EvaluatedContext evaluatedContext, List<SimulationCaveat> caveats,
+                                AiOutcome aiOutcome) {
 
     /** @param reasonResolver renders a step's message key and arguments in the caller's locale */
     static AccessSimulationResponse from(AccessSimulationResult result,
@@ -37,7 +39,8 @@ record AccessSimulationResponse(List<Step> steps, QueryStatus resultingStatus,
                 result.steps().stream().map(step -> Step.from(step, reasonResolver)).toList(),
                 result.resultingStatus(),
                 EvaluatedContext.from(result.evaluatedContext()),
-                result.caveats());
+                result.caveats(),
+                result.aiOutcome());
     }
 
     record Step(QueryDecisionStepKind step, StepOutcome outcome, String reason,

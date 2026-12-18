@@ -11,6 +11,7 @@ import com.bablsoft.accessflow.core.api.SslMode;
 import com.bablsoft.accessflow.core.api.UserRoleType;
 import com.bablsoft.accessflow.core.events.AiAnalysisCompletedEvent;
 import com.bablsoft.accessflow.core.events.AiAnalysisFailedEvent;
+import com.bablsoft.accessflow.core.events.AiAnalysisSkippedEvent;
 import com.bablsoft.accessflow.core.internal.persistence.entity.DatasourceEntity;
 import com.bablsoft.accessflow.core.internal.persistence.entity.OrganizationEntity;
 import com.bablsoft.accessflow.core.internal.persistence.entity.QueryRequestEntity;
@@ -166,6 +167,45 @@ class QueryReviewStateMachineIntegrationTest {
         Awaitility.await().atMost(Duration.ofSeconds(5)).untilAsserted(() -> {
             var loaded = queryRequestRepository.findById(query.getId()).orElseThrow();
             assertThat(loaded.getStatus()).isEqualTo(QueryStatus.PENDING_REVIEW);
+        });
+    }
+
+    @Test
+    void aiSkippedAutoApprovesSelectWhenThePlanDoesNotRequireAiReview() {
+        var plan = persistPlan(false, true, true);
+        var query = persistPendingAiQuery(persistDatasource(plan, false), QueryType.SELECT);
+
+        publish(new AiAnalysisSkippedEvent(query.getId(), "ai_analysis_enabled=false"));
+
+        Awaitility.await().atMost(Duration.ofSeconds(5)).untilAsserted(() -> {
+            var loaded = queryRequestRepository.findById(query.getId()).orElseThrow();
+            assertThat(loaded.getStatus()).isEqualTo(QueryStatus.APPROVED);
+        });
+    }
+
+    @Test
+    void aiSkippedSendsSelectToReviewWhenThePlanRequiresAiReview() {
+        var plan = persistPlan(true, true, true);
+        var query = persistPendingAiQuery(persistDatasource(plan, false), QueryType.SELECT);
+
+        publish(new AiAnalysisSkippedEvent(query.getId(), "ai_analysis_enabled=false"));
+
+        Awaitility.await().atMost(Duration.ofSeconds(5)).untilAsserted(() -> {
+            var loaded = queryRequestRepository.findById(query.getId()).orElseThrow();
+            assertThat(loaded.getStatus()).isEqualTo(QueryStatus.PENDING_REVIEW);
+        });
+    }
+
+    @Test
+    void aiSkippedStillWaivesHumanApprovalWhenThePlanRequiresAiReview() {
+        var plan = persistPlan(true, false, false);
+        var query = persistPendingAiQuery(persistDatasource(plan, false), QueryType.UPDATE);
+
+        publish(new AiAnalysisSkippedEvent(query.getId(), "ai_analysis_enabled=false"));
+
+        Awaitility.await().atMost(Duration.ofSeconds(5)).untilAsserted(() -> {
+            var loaded = queryRequestRepository.findById(query.getId()).orElseThrow();
+            assertThat(loaded.getStatus()).isEqualTo(QueryStatus.APPROVED);
         });
     }
 
@@ -354,6 +394,10 @@ class QueryReviewStateMachineIntegrationTest {
     }
 
     private DatasourceEntity persistDatasource(ReviewPlanEntity plan) {
+        return persistDatasource(plan, true);
+    }
+
+    private DatasourceEntity persistDatasource(ReviewPlanEntity plan, boolean aiAnalysisEnabled) {
         var ds = new DatasourceEntity();
         ds.setId(UUID.randomUUID());
         ds.setOrganization(organization);
@@ -370,7 +414,7 @@ class QueryReviewStateMachineIntegrationTest {
         ds.setRequireReviewReads(false);
         ds.setRequireReviewWrites(true);
         ds.setReviewPlan(plan);
-        ds.setAiAnalysisEnabled(true);
+        ds.setAiAnalysisEnabled(aiAnalysisEnabled);
         ds.setActive(true);
         return datasourceRepository.save(ds);
     }

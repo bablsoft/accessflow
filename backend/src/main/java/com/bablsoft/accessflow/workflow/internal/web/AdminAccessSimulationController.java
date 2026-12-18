@@ -88,7 +88,10 @@ class AdminAccessSimulationController {
                                   AccessSimulationResult result, RequestAuditContext auditContext) {
         var metadata = new HashMap<String, Object>();
         metadata.put("simulated_user_id", body.userId().toString());
-        metadata.put("ai_outcome", body.toInput().aiOutcome().name());
+        if (result.aiOutcome() != null) {
+            metadata.put("ai_outcome", result.aiOutcome().name());
+        }
+        metadata.put("ai_outcome_supplied", body.aiOutcome() != null);
         metadata.put("step_count", result.steps().size());
         if (body.riskLevel() != null) {
             metadata.put("risk_level", body.riskLevel().name());

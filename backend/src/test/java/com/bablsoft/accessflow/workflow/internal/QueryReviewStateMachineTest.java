@@ -361,6 +361,30 @@ class QueryReviewStateMachineTest {
     }
 
     @Test
+    void aiSkippedRoutesAReadToPendingReviewWhenThePlanRequiresAiReview() {
+        givenPendingAiQuery(QueryType.SELECT);
+        givenPlanRequiringAi(true, true, true);
+
+        stateMachine.onAiSkipped(new AiAnalysisSkippedEvent(queryId, "ai_analysis_enabled=false"));
+
+        verify(queryRequestStateService).transitionTo(queryId, QueryStatus.PENDING_AI,
+                QueryStatus.PENDING_REVIEW);
+        verify(eventPublisher).publishEvent(any(QueryReadyForReviewEvent.class));
+    }
+
+    @Test
+    void aiSkippedAutoApprovesAReadWhenThePlanDoesNotRequireAiReview() {
+        givenPendingAiQuery(QueryType.SELECT);
+        givenPlanRequiringAi(true, true, false);
+
+        stateMachine.onAiSkipped(new AiAnalysisSkippedEvent(queryId, "ai_analysis_enabled=false"));
+
+        verify(queryRequestStateService).transitionTo(queryId, QueryStatus.PENDING_AI,
+                QueryStatus.APPROVED);
+        verify(eventPublisher).publishEvent(any(QueryAutoApprovedEvent.class));
+    }
+
+    @Test
     void aiSkippedRoutesToPendingReviewWhenHumanApprovalRequired() {
         givenPendingAiQuery(QueryType.SELECT);
         givenPlan(false, true, RiskLevel.LOW);
@@ -376,20 +400,6 @@ class QueryReviewStateMachineTest {
     void aiSkippedRoutesToPendingReviewWhenNoReviewPlan() {
         givenPendingAiQuery(QueryType.SELECT);
         when(reviewPlanLookupService.findForDatasource(datasourceId)).thenReturn(Optional.empty());
-
-        stateMachine.onAiSkipped(new AiAnalysisSkippedEvent(queryId, "ai_analysis_enabled=false"));
-
-        verify(queryRequestStateService).transitionTo(queryId, QueryStatus.PENDING_AI,
-                QueryStatus.PENDING_REVIEW);
-        verify(eventPublisher).publishEvent(any(QueryReadyForReviewEvent.class));
-    }
-
-    @Test
-    void aiSkippedDoesNotFastPathSelectsWithAutoApproveReads() {
-        // Without an AI risk signal, the SELECT/low-risk fast-path cannot apply — the query
-        // must still go through human review when the plan requires it.
-        givenPendingAiQuery(QueryType.SELECT);
-        givenPlan(true, true, RiskLevel.LOW);
 
         stateMachine.onAiSkipped(new AiAnalysisSkippedEvent(queryId, "ai_analysis_enabled=false"));
 
@@ -1162,9 +1172,15 @@ class QueryReviewStateMachineTest {
 
     private void givenPlan(boolean autoApproveReads, boolean requiresHumanApproval,
                            RiskLevel ignored) {
+        // The skipped-path tests drive a plan that would approve without AI (#1518).
+        givenPlanRequiringAi(autoApproveReads, requiresHumanApproval, false);
+    }
+
+    private void givenPlanRequiringAi(boolean autoApproveReads, boolean requiresHumanApproval,
+                                      boolean requiresAiReview) {
         when(reviewPlanLookupService.findForDatasource(eq(datasourceId)))
                 .thenReturn(Optional.of(new ReviewPlanSnapshot(
-                        UUID.randomUUID(), organizationId, true, requiresHumanApproval, 1,
+                        UUID.randomUUID(), organizationId, requiresAiReview, requiresHumanApproval, 1,
                         autoApproveReads, 1,
                         List.of(new ApproverRule(null, "REVIEWER", 1)),
                         List.of())));

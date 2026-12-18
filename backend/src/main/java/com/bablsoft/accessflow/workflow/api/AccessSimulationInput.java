@@ -13,16 +13,15 @@ import java.util.UUID;
  * and make the endpoint non-deterministic. They are read only when {@code aiOutcome} is
  * {@link AiOutcome#COMPLETED}, because that is the only branch production ever sees a verdict on.
  *
+ * @param aiOutcome {@code null} means "as production would": the simulator derives it from the
+ *                  datasource's {@code ai_analysis_enabled} and bound AI config (#1518)
+ *
  * @param riskScore {@code null} is treated as {@code -1}, the same "absent" sentinel the live
  *                  completion event uses; a level without a score suppresses the grant fast path
  *                  while leaving every score-based routing condition unmatched
  */
 public record AccessSimulationInput(UUID userId, UUID datasourceId, String sql, AiOutcome aiOutcome,
                                     RiskLevel riskLevel, Integer riskScore) {
-
-    public AccessSimulationInput {
-        aiOutcome = aiOutcome == null ? AiOutcome.SKIPPED : aiOutcome;
-    }
 
     public int effectiveRiskScore() {
         return riskScore == null ? -1 : riskScore;
