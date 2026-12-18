@@ -1014,7 +1014,9 @@ Two layers exist:
 > **Network zones behind a reverse proxy (#1423).** Zones classify a request by its client
 > address. Behind a reverse proxy or load balancer, list every proxy hop as a *trusted proxy* on
 > `/admin/network-zones` and make the proxy append the client address to `X-Forwarded-For`;
-> otherwise every request carries the proxy's own address and lands in one zone (or none). The
+> otherwise every request carries the proxy's own address and lands in one zone (or none). List
+> only proxies that set the header: a listed proxy that names no client (no `X-Forwarded-For`, or
+> only other trusted proxies in it) is denied everything, because the proxy is never the client. The
 > page's *Your current connection* panel shows the address a request was classified by, and warns
 > when a forwarded address was ignored because the peer is not trusted. A settings change is
 > cached per organization for up to 30 seconds on other replicas.
