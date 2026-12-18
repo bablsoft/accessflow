@@ -1143,6 +1143,7 @@
       "field_jdbc_url": "JDBC URL",
       "field_jdbc_url_placeholder": "jdbc:vendor://host:port/database",
       "field_jdbc_url_help": "Ամբողջական JDBC միացման տողը, որը փոխանցվում է բեռնված դրայվերին անփոփոխ։",
+      "url_contains_credentials": "URL-ում մի՛ նշեք գաղտնաբառ, տոկեն կամ այլ գաղտնի տվյալ․ մուտքագրեք այն մուտքի տվյալների դաշտերում։",
       "dynamic_mode_notice_title": "Ազատ միացման ռեժիմ",
       "dynamic_mode_notice_body": "Տվյալների բազայի այս տեսակն օգտագործում է բեռնված JDBC դրայվերը։ Տրամադրեք ամբողջական JDBC URL-ը. AccessFlow-ը այն ձեզ համար չի կառուցում։",
       "uploaded_vendor_label": "մատակարար",

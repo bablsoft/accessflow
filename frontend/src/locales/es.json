@@ -1143,6 +1143,7 @@
       "field_jdbc_url": "URL JDBC",
       "field_jdbc_url_placeholder": "jdbc:vendor://host:puerto/base_de_datos",
       "field_jdbc_url_help": "Cadena de conexión JDBC completa que se pasa textualmente al controlador cargado.",
+      "url_contains_credentials": "No incluya una contraseña, un token u otro secreto en la URL; introdúzcalo en los campos de credenciales.",
       "dynamic_mode_notice_title": "Modo de conexión libre",
       "dynamic_mode_notice_body": "Este tipo de base de datos usa el controlador JDBC cargado. Proporciona la URL JDBC completa: AccessFlow no la construye por ti.",
       "uploaded_vendor_label": "proveedor",

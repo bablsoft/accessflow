@@ -9,6 +9,7 @@ import type { DatasourceTypeOption, SslMode } from '@/types/api';
 import { JdbcUrlPreview } from '@/components/datasources/JdbcUrlPreview';
 import type { AuthMethod, ConnectionFormValues } from './connectionPayload';
 import { engineFlags } from './engineFlags';
+import { noUrlCredentialsRule } from '@/utils/jdbcUrlCredentials';
 
 const SSL_MODES: SslMode[] = ['DISABLE', 'REQUIRE', 'VERIFY_CA', 'VERIFY_FULL'];
 
@@ -185,6 +186,7 @@ export function ConnectionStep({
                   pattern: /^jdbc:snowflake:\/\/.+$/,
                   message: t('datasources.create.field_snowflake_url_override_help'),
                 },
+                noUrlCredentialsRule(t('datasources.create.url_contains_credentials')),
               ]}
             >
               <Input placeholder="jdbc:snowflake://…/?warehouse=WH&role=GOV" />
@@ -195,7 +197,7 @@ export function ConnectionStep({
               label={t('datasources.create.field_bigquery_endpoint')}
               name="bigquery_endpoint"
               extra={t('datasources.create.field_bigquery_endpoint_help')}
-              rules={[{ max: 2048 }]}
+              rules={[{ max: 2048 }, noUrlCredentialsRule(t('datasources.create.url_contains_credentials'))]}
             >
               <Input placeholder="http://localhost:9050" />
             </Form.Item>
@@ -215,6 +217,7 @@ export function ConnectionStep({
                   pattern: /^(https?:\/\/[^/\s]+)?\/sql\/[^/\s]+\/warehouses\/[A-Za-z0-9-]+\/?$/,
                   message: t('datasources.create.field_databricks_http_path_help'),
                 },
+                noUrlCredentialsRule(t('datasources.create.url_contains_credentials')),
               ]}
             >
               <Input placeholder="/sql/1.0/warehouses/abc123def456" />
@@ -225,7 +228,7 @@ export function ConnectionStep({
               label={t('datasources.create.field_dynamodb_endpoint')}
               name="dynamodb_endpoint"
               extra={t('datasources.create.field_dynamodb_endpoint_help')}
-              rules={[{ max: 2048 }]}
+              rules={[{ max: 2048 }, noUrlCredentialsRule(t('datasources.create.url_contains_credentials'))]}
             >
               <Input placeholder="http://localhost:8000" />
             </Form.Item>
@@ -235,7 +238,7 @@ export function ConnectionStep({
               label={t('datasources.create.field_neo4j_bolt_uri')}
               name="neo4j_bolt_uri"
               extra={t('datasources.create.field_neo4j_bolt_uri_help')}
-              rules={[{ max: 2048 }]}
+              rules={[{ max: 2048 }, noUrlCredentialsRule(t('datasources.create.url_contains_credentials'))]}
             >
               <Input placeholder="neo4j+s://xxxx.databases.neo4j.io" />
             </Form.Item>
@@ -272,6 +275,7 @@ export function ConnectionStep({
                     pattern: /^jdbc:[a-zA-Z][a-zA-Z0-9+\-.]*:.+$/,
                     message: t('datasources.create.field_jdbc_url_placeholder'),
                   },
+                  noUrlCredentialsRule(t('datasources.create.url_contains_credentials')),
                 ]}
               >
                 <Input.TextArea

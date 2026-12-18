@@ -371,6 +371,8 @@ missing.
 
 Results are scoped to the caller's organization. ADMINs see all datasources in the organization. Non-ADMINs see only datasources they have a row in `datasource_user_permissions` for. The encrypted password is never serialized.
 
+**Connection URLs (#1520).** `jdbc_url_override` and `read_replicas` are returned only to callers holding `DATASOURCE_MANAGE`. Any other caller — a grantee, or a `QUERY_ADMIN` without `DATASOURCE_MANAGE` — gets no `jdbc_url_override` field and an empty `read_replicas` list, on the list and on the single read. For managers, a credential embedded in either URL (a `user:password@` userinfo, Oracle's `user/password@`, or a credential-named parameter such as `password=`, `pwd=`, `secret=`, `token=`, `api_key=`, `private_key_file_pwd=` — see docs/07 for the exact rule) is masked as `<redacted>`; the rest of the URL is returned as stored. See [07-security.md → Credentials in connection URLs](07-security.md#credentials-in-connection-urls-1520).
+
 ### POST /datasources — Request Body
 
 ```json
@@ -460,6 +462,7 @@ The password is AES-256-GCM encrypted server-side using the `ENCRYPTION_KEY` env
 **Response 403:** Caller is not an ADMIN. `error: FORBIDDEN`.
 **Response 409:** A datasource with this name already exists in the caller's organization. `error: DATASOURCE_NAME_ALREADY_EXISTS`.
 **Response 422:** JDBC driver for `db_type` could not be resolved (download failure, checksum mismatch, or offline-mode cache miss). The `detail` field contains the resolver error. `error: DATASOURCE_DRIVER_UNAVAILABLE`.
+**Response 422:** `jdbc_url_override` or a `read_replicas[].jdbc_url` carries a credential (#1520). `error: DATASOURCE_URL_CONTAINS_CREDENTIALS`, with `field` naming the offending field (`jdbc_url_override`, `read_replicas[1].jdbc_url`) — the value is never echoed. Put the password in `password` (or the replica's `password`) instead. `PUT /datasources/{id}` answers the same, except that sending back the masked value a read returned (`…password=<redacted>`, matched to the stored URL — for a replica, by its `id`) keeps the stored URL unchanged, so a settings form or API client that echoes a read does not fail on a row written before the release that added this check.
 
 ### GET /datasources/{id} — Response 200
 
@@ -559,6 +562,8 @@ Opens a transient JDBC connection to a candidate read-replica using the values s
 ```
 
 `password` is optional — when omitted, the test reuses the persisted password of the endpoint named by the optional `replica_id` (lets an admin retest a saved endpoint after changing only the URL or username without re-typing the secret). If the body has no password and `replica_id` names no endpoint with a stored password, the call returns 422 `DATASOURCE_CONNECTION_TEST_FAILED` with a "no read replica configured" detail.
+
+Because reads return a saved replica URL with any embedded credential masked (#1520), a `jdbc_url` equal to that masked form of the endpoint named by `replica_id` is replaced by the stored URL before connecting — the settings page sends what it displays, so a row written before the credential check can still be tested. Any other `jdbc_url` is used as sent; this endpoint persists nothing, so it does not refuse a URL that carries a credential (saving one is refused by `POST` / `PUT /datasources`).
 
 **Response 200:**
 ```json

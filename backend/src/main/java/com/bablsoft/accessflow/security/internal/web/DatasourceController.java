@@ -134,7 +134,9 @@ class DatasourceController {
                 ? datasourceAdminService.listForAdmin(caller.organizationId(), pageRequest)
                 : datasourceAdminService.listForUser(caller.organizationId(), caller.userId(),
                         pageRequest);
-        return DatasourcePageResponse.from(page.map(DatasourceResponse::from));
+        var includeUrls = canManageDatasources(caller);
+        return DatasourcePageResponse.from(
+                page.map(view -> DatasourceResponse.from(view, includeUrls)));
     }
 
     @PostMapping
@@ -143,7 +145,7 @@ class DatasourceController {
     @ApiResponse(responseCode = "201", description = "Datasource created")
     @ApiResponse(responseCode = "400", description = "Validation error")
     @ApiResponse(responseCode = "409", description = "A datasource with this name already exists")
-    @ApiResponse(responseCode = "422", description = "JDBC driver for the selected db_type cannot be resolved, or a bytes-scanned cap on an engine without a bytes estimate (BYTES_SCANNED_CAP_NOT_SUPPORTED)")
+    @ApiResponse(responseCode = "422", description = "JDBC driver for the selected db_type cannot be resolved, or a bytes-scanned cap on an engine without a bytes estimate (BYTES_SCANNED_CAP_NOT_SUPPORTED), or a connection URL that carries a credential (DATASOURCE_URL_CONTAINS_CREDENTIALS)")
     ResponseEntity<DatasourceResponse> createDatasource(
             @Valid @RequestBody CreateDatasourceRequest request,
             Authentication authentication,
@@ -186,7 +188,7 @@ class DatasourceController {
                 .path("/{id}")
                 .buildAndExpand(created.id())
                 .toUri();
-        return ResponseEntity.created(location).body(DatasourceResponse.from(created));
+        return ResponseEntity.created(location).body(DatasourceResponse.from(created, true));
     }
 
     @GetMapping("/{id}")
@@ -198,7 +200,7 @@ class DatasourceController {
         var view = isAdmin(caller)
                 ? datasourceAdminService.getForAdmin(id, caller.organizationId())
                 : datasourceAdminService.getForUser(id, caller.organizationId(), caller.userId());
-        return DatasourceResponse.from(view);
+        return DatasourceResponse.from(view, canManageDatasources(caller));
     }
 
     @PutMapping("/{id}")
@@ -208,7 +210,7 @@ class DatasourceController {
     @ApiResponse(responseCode = "400", description = "Validation error")
     @ApiResponse(responseCode = "404", description = "Datasource not found")
     @ApiResponse(responseCode = "409", description = "Name conflict with another datasource")
-    @ApiResponse(responseCode = "422", description = "Bytes-scanned cap on an engine without a bytes estimate (BYTES_SCANNED_CAP_NOT_SUPPORTED)")
+    @ApiResponse(responseCode = "422", description = "Bytes-scanned cap on an engine without a bytes estimate (BYTES_SCANNED_CAP_NOT_SUPPORTED), or a connection URL that carries a credential (DATASOURCE_URL_CONTAINS_CREDENTIALS)")
     DatasourceResponse updateDatasource(@PathVariable UUID id,
                                         @Valid @RequestBody UpdateDatasourceRequest request,
                                         Authentication authentication,
@@ -247,7 +249,7 @@ class DatasourceController {
         var updated = datasourceAdminService.update(id, caller.organizationId(), command);
         recordAudit(AuditAction.DATASOURCE_UPDATED, AuditResourceType.DATASOURCE, id, caller,
                 auditContext, Map.of("name", updated.name()));
-        return DatasourceResponse.from(updated);
+        return DatasourceResponse.from(updated, true);
     }
 
     @DeleteMapping("/{id}")
@@ -583,6 +585,11 @@ class DatasourceController {
 
     // Full-catalog datasource visibility (list/detail/schema/samples without a per-datasource
     // grant): request-workflow admins and datasource managers both need it (AF-522).
+    // Connection URLs are returned only to datasource managers, masked (#1520).
+    private boolean canManageDatasources(JwtClaims claims) {
+        return claims.has(Permission.DATASOURCE_MANAGE);
+    }
+
     private boolean isAdmin(JwtClaims claims) {
         return claims.has(Permission.QUERY_ADMIN) || claims.has(Permission.DATASOURCE_MANAGE);
     }

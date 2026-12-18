@@ -325,6 +325,37 @@ describe('DatasourceCreateWizardPage', () => {
     expect(createDatasource.mock.calls[0]?.[0]).not.toHaveProperty('private_key_passphrase');
   });
 
+  it('refuses a Snowflake URL override that carries a credential (#1520)', async () => {
+    getDatasourceTypes.mockResolvedValue(warehouseTypesResponse);
+
+    render(wrap(<DatasourceCreateWizardPage />));
+
+    const cards = await screen.findAllByText('Snowflake');
+    fireEvent.click(cards[0]!);
+    await screen.findByLabelText('Account host');
+
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Wh' } });
+    fireEvent.change(screen.getByLabelText('Account host'), {
+      target: { value: 'xy1.eu-central-1.snowflakecomputing.com' },
+    });
+    fireEvent.change(screen.getByLabelText('Database name'), {
+      target: { value: 'ANALYTICS' },
+    });
+    fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'svc' } });
+    fireEvent.change(screen.getByLabelText('Password or private key (PEM)'), {
+      target: { value: 'hunter2' },
+    });
+    fireEvent.change(screen.getByLabelText('JDBC URL override (advanced)'), {
+      target: { value: 'jdbc:snowflake://xy1.snowflakecomputing.com/?token=s3cret' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save and test' }));
+
+    expect(
+      await screen.findByText(/Don't put a password, token or other secret in the URL/i),
+    ).toBeInTheDocument();
+    expect(createDatasource).not.toHaveBeenCalled();
+  });
+
   it('sends the private key passphrase for a passphrase-protected Snowflake key', async () => {
     getDatasourceTypes.mockResolvedValue(warehouseTypesResponse);
     createDatasource.mockResolvedValueOnce({

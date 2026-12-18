@@ -2118,6 +2118,25 @@ single `version` input as build-arg, version-bump target, and tag name.
 
 ### Upgrade notes
 
+- **Credentials in datasource connection URLs (#1520) — breaking.** Creating or updating a
+  datasource whose `jdbc_url_override` or read-replica `jdbc_url` carries a credential
+  (`user:password@host`, `?password=…`, `;pwd=…`, `token=…`, …) is now refused with **422**
+  `DATASOURCE_URL_CONTAINS_CREDENTIALS`. This applies to the UI, the REST API, the Terraform
+  provider and a `bootstrap` spec. A bootstrap datasource that is unchanged since its last reconcile
+  is skipped and keeps working; but creating one, or changing its spec, with a credential in the
+  URL fails the bootstrap run, and the pod does not become ready until the password is moved to the
+  `password` field. A MongoDB override with credentials (`mongodb+srv://user:pass@…`) has no such
+  workaround yet, because the MongoDB engine ignores `username` / `password` when an override is
+  set — keep that spec unchanged until a follow-up lets the engine merge them. Reads now mask such a credential as
+  `<redacted>`, and return connection URLs only to `DATASOURCE_MANAGE` holders. Existing rows keep
+  working, and saving them unchanged keeps the stored URL. Before or after upgrading, find affected
+  rows with the query in
+  [07-security.md → Credentials in connection URLs](07-security.md#credentials-in-connection-urls-1520),
+  move each password into the password field, and **rotate it on the target database**: until this
+  release it was stored unencrypted and readable by every user with a grant on the datasource. A
+  Terraform-managed datasource with a credential in `jdbc_url_override` reads back as
+  `<redacted>`, so every plan shows a diff and `terraform apply` fails with the 422 until the
+  configuration moves the password into `password`.
 - **API connector TLS (#1017).** Two stored connector settings that used to be ignored now take
   effect. Before upgrading, review your API connectors:
   - A connector with `tls_verify = false` stops verifying the upstream server certificate and

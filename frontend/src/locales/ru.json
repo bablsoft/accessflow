@@ -1143,6 +1143,7 @@
       "field_jdbc_url": "JDBC URL",
       "field_jdbc_url_placeholder": "jdbc:vendor://host:port/database",
       "field_jdbc_url_help": "Полная строка подключения JDBC, передаваемая загруженному драйверу как есть.",
+      "url_contains_credentials": "Не указывайте в URL пароль, токен или другой секрет — введите его в полях учётных данных.",
       "dynamic_mode_notice_title": "Свободный режим подключения",
       "dynamic_mode_notice_body": "Этот тип базы данных использует загруженный JDBC-драйвер. Укажите полный JDBC URL — AccessFlow не строит его за вас.",
       "uploaded_vendor_label": "поставщик",

@@ -4,6 +4,7 @@ import com.bablsoft.accessflow.core.api.BytesCapMissingEstimateAction;
 import com.bablsoft.accessflow.core.api.DatasourceEnvironment;
 import com.bablsoft.accessflow.core.api.DatasourceView;
 import com.bablsoft.accessflow.core.api.DbType;
+import com.bablsoft.accessflow.core.api.JdbcUrlCredentials;
 import com.bablsoft.accessflow.core.api.SslMode;
 
 import java.time.Instant;
@@ -41,14 +42,19 @@ public record DatasourceResponse(
         Long maxBytesScannedPerQuery,
         BytesCapMissingEstimateAction bytesCapMissingEstimate
 ) {
-    /** One read-replica endpoint — never carries the password. */
+    /** One read-replica endpoint — never carries the password; a credential in the URL is masked. */
     public record ReadReplicaResponse(UUID id, String jdbcUrl, String username) {
         static ReadReplicaResponse from(DatasourceView.ReadReplicaView view) {
-            return new ReadReplicaResponse(view.id(), view.jdbcUrl(), view.username());
+            return new ReadReplicaResponse(view.id(), JdbcUrlCredentials.redact(view.jdbcUrl()),
+                    view.username());
         }
     }
 
-    public static DatasourceResponse from(DatasourceView view) {
+    /**
+     * Connection URLs ({@code jdbc_url_override}, read-replica URLs) are returned only when
+     * {@code includeConnectionUrls} is set — to datasource managers — and always masked (#1520).
+     */
+    public static DatasourceResponse from(DatasourceView view, boolean includeConnectionUrls) {
         return new DatasourceResponse(
                 view.id(),
                 view.organizationId(),
@@ -69,8 +75,10 @@ public record DatasourceResponse(
                 view.textToSqlEnabled(),
                 view.customDriverId(),
                 view.connectorId(),
-                view.jdbcUrlOverride(),
-                view.readReplicas().stream().map(ReadReplicaResponse::from).toList(),
+                includeConnectionUrls ? JdbcUrlCredentials.redact(view.jdbcUrlOverride()) : null,
+                includeConnectionUrls
+                        ? view.readReplicas().stream().map(ReadReplicaResponse::from).toList()
+                        : List.of(),
                 view.active(),
                 view.createdAt(),
                 view.localDatacenter(),

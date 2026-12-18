@@ -13,7 +13,8 @@ public sealed class DatasourceAdminException extends RuntimeException
                 BytesScannedCapNotSupportedException,
                 InvalidRowLimitOverrideException,
                 MissingAiConfigForDatasourceException,
-                TableNotFoundException {
+                TableNotFoundException,
+                DatasourceUrlCredentialsException {
 
     protected DatasourceAdminException(String message) {
         super(message);
