@@ -115,6 +115,81 @@ class NotificationDispatcherTest {
     }
 
     @Test
+    void weeklyDigestReachesOnlyEmailChannelsNeverSharedChatOrWebhooks() {
+        var slackStrategy = mock(NotificationChannelStrategy.class);
+        when(slackStrategy.supports()).thenReturn(NotificationChannelType.SLACK);
+        var withSlack = new NotificationDispatcher(contextBuilder, channelRepository,
+                userNotificationService, new ObjectMapper(), systemEmailFallback,
+                List.of(emailStrategy, webhookStrategy, slackStrategy));
+        var owner = UUID.randomUUID();
+        var event = digestEvent(owner);
+        when(contextBuilder.buildWeeklyDigest(event)).thenReturn(Optional.of(digestContext(owner)));
+        var emailCh = channel(NotificationChannelType.EMAIL);
+        var slackCh = channel(NotificationChannelType.SLACK);
+        var webhookCh = channel(NotificationChannelType.WEBHOOK);
+        when(channelRepository.findAllByOrganizationIdAndActiveTrue(orgId))
+                .thenReturn(List.of(emailCh, slackCh, webhookCh));
+
+        withSlack.dispatchWeeklyDigest(event);
+
+        verify(emailStrategy).deliver(any(), eq(emailCh));
+        verify(slackStrategy, never()).deliver(any(), any());
+        verify(webhookStrategy, never()).deliver(any(), any());
+        verify(systemEmailFallback, never()).deliverIfPossible(any());
+        verify(userNotificationService).recordForUsers(eq(NotificationEventType.WEEKLY_DIGEST),
+                eq(Set.of(owner)), eq(orgId), any(), isNull(), isNull(), isNull(), any());
+    }
+
+    @Test
+    void weeklyDigestFallsBackToSystemSmtpWhenOrgHasOnlySharedChannels() {
+        var owner = UUID.randomUUID();
+        var event = digestEvent(owner);
+        when(contextBuilder.buildWeeklyDigest(event)).thenReturn(Optional.of(digestContext(owner)));
+        when(channelRepository.findAllByOrganizationIdAndActiveTrue(orgId))
+                .thenReturn(List.of(channel(NotificationChannelType.WEBHOOK)));
+
+        dispatcher.dispatchWeeklyDigest(event);
+
+        verify(webhookStrategy, never()).deliver(any(), any());
+        verify(systemEmailFallback).deliverIfPossible(any());
+    }
+
+    @Test
+    void weeklyDigestForUnknownUserShortCircuits() {
+        var event = digestEvent(UUID.randomUUID());
+        when(contextBuilder.buildWeeklyDigest(event)).thenReturn(Optional.empty());
+
+        dispatcher.dispatchWeeklyDigest(event);
+
+        verify(channelRepository, never()).findAllByOrganizationIdAndActiveTrue(any());
+        verify(systemEmailFallback, never()).deliverIfPossible(any());
+    }
+
+    /** Shaped like {@code NotificationContextBuilder.buildWeeklyDigest}: no query, no datasource. */
+    private NotificationContext digestContext(UUID owner) {
+        return new NotificationContext(
+                NotificationEventType.WEEKLY_DIGEST,
+                orgId,
+                null, null, null, null, null, null, null, null, null, null,
+                owner, "owner@example.com", "Owner",
+                null, null, null, null,
+                URI.create("https://app.example.test/dashboard"),
+                List.of(new RecipientView(owner, "owner@example.com", "Owner")),
+                Instant.now(), "en", null,
+                null, null, null, null, null, null,
+                new WeeklyDigestData(java.time.LocalDate.of(2026, 12, 7),
+                        java.time.LocalDate.of(2026, 12, 13), 12, 2, 1, 3),
+                null, null, null,
+                null);
+    }
+
+    private com.bablsoft.accessflow.dashboard.events.WeeklyDigestReadyEvent digestEvent(UUID userId) {
+        return new com.bablsoft.accessflow.dashboard.events.WeeklyDigestReadyEvent(orgId, userId,
+                java.time.LocalDate.of(2026, 12, 7), java.time.LocalDate.of(2026, 12, 13),
+                12, 2, 1, 3);
+    }
+
+    @Test
     void perChannelExceptionDoesNotPoisonOthers() {
         whenContextBuilds();
         var emailCh = channel(NotificationChannelType.EMAIL);

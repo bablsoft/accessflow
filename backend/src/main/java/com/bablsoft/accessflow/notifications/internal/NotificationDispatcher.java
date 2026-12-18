@@ -111,8 +111,8 @@ class NotificationDispatcher {
         deliver(NotificationEventType.ANOMALY_DETECTED, contextOpt.get());
     }
 
-    /** Dispatch the opt-in weekly digest (AF-498) — non-query-backed; fans out to the user's email
-     *  plus all active org chat channels, mirroring {@code ANOMALY_DETECTED}. */
+    /** Dispatch the opt-in weekly digest (AF-498) — non-query-backed and personal: it reaches only
+     *  its owner, by email and in-app, never a shared chat channel or webhook (#1519). */
     void dispatchWeeklyDigest(com.bablsoft.accessflow.dashboard.events.WeeklyDigestReadyEvent event) {
         var contextOpt = contextBuilder.buildWeeklyDigest(event);
         if (contextOpt.isEmpty()) {
@@ -416,10 +416,18 @@ class NotificationDispatcher {
 
     private List<NotificationChannelEntity> resolveChannels(NotificationEventType eventType,
                                                             NotificationContext ctx) {
+        if (eventType == NotificationEventType.WEEKLY_DIGEST) {
+            // #1519: the digest is one user's own numbers. Only EMAIL channels qualify — they
+            // address ctx.recipients(), i.e. the owner — never a shared chat channel or webhook.
+            // Still never category-filtered (#1481); an organisation digest is a separate feature.
+            return channelRepository.findAllByOrganizationIdAndActiveTrue(ctx.organizationId())
+                    .stream()
+                    .filter(c -> c.getChannelType() == NotificationChannelType.EMAIL)
+                    .toList();
+        }
         if (eventType == NotificationEventType.AI_HIGH_RISK
                 || eventType == NotificationEventType.ANOMALY_DETECTED
                 || eventType == NotificationEventType.BREAK_GLASS_EXECUTED
-                || eventType == NotificationEventType.WEEKLY_DIGEST
                 || eventType == NotificationEventType.ATTESTATION_CAMPAIGN_OPENED
                 || eventType == NotificationEventType.GRANT_STALE
                 || eventType == NotificationEventType.SENSITIVE_RESULT_EXPORTED

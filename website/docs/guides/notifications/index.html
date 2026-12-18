@@ -67,7 +67,7 @@
       "inLanguage": "en",
       "articleSection": "Guides",
       "datePublished": "2026-09-01",
-      "dateModified": "2026-11-09",
+      "dateModified": "2026-12-18",
       "url": "https://accessflow.io/docs/guides/notifications/",
       "mainEntityOfPage": "https://accessflow.io/docs/guides/notifications/",
       "image": "https://accessflow.io/og-image.png",
@@ -282,7 +282,7 @@
           </nav>
           <span class="eyebrow">Guides</span>
           <h1>Set up email and chat notifications.</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-11-09">9 November 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-12-18">18 December 2026</time></p>
         </header>
 
 <section class="docs-section">
@@ -411,7 +411,7 @@
           </p>
           <ul>
             <li><strong>Organization-wide events go to every active channel.</strong> High AI risk,
-              a detected anomaly, a break-glass execution, the weekly digest, a recertification
+              a detected anomaly, a break-glass execution, a recertification
               campaign opening, a stale grant, a sensitive result export, an API connector problem
               (a failed token, a changed schema, or a connector that stopped responding), an API
               connector reaching its monthly spending budget (sent the moment it is reached, at most
@@ -423,6 +423,11 @@
               plan.</strong> Those notifications go to the channels bound to the review plan of the
               datasource the query targeted.</li>
           </ul>
+          <p>
+            The weekly digest is the exception: it is personal. It goes only to the person who
+            opted in, by email and in their in-app notifications, and is never posted to a shared
+            chat channel or webhook.
+          </p>
           <div class="docs-callout warn">
             <strong>Binding channels to a review plan has no form field yet.</strong> The review
             plan carries the list, and the REST API, Terraform provider and bootstrap all accept it,

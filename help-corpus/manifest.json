@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "corpusVersion": "4d0e966efb50",
-  "generatedAt": "2026-12-18T13:03:06.237Z",
-  "sourceCommit": "5dafe459a5d17bdaaa003fa9068f0237884db666",
+  "corpusVersion": "f2e49386dd93",
+  "generatedAt": "2026-12-18T13:17:36.171Z",
+  "sourceCommit": "be06d63fc95438052120d334d964b16dc80074ca",
   "chunkCount": 645,
-  "sha256": "4d0e966efb50cbd67795ded48bd67bbcd5032e9b0a50026498e2597987f632c7",
+  "sha256": "f2e49386dd93887cd84818e35d2ee62bc77fc75020987619d1bc5b006acf8251",
   "quickReferenceSha256": "27def3a4827dceb94fae3fbc0dc282bf485be74cad000a8ba1bab50b6b049547",
   "sources": [
     {
@@ -181,7 +181,7 @@
       "url": "https://accessflow.io/docs/configuration/audit-compliance/",
       "section": "Reference",
       "chunks": 8,
-      "sha256": "ef46fb8be1e6c8741b1bf5cd987e694a4e587319c8272e44fe7daef981691233"
+      "sha256": "232a92ef4281685718a170975214258ff1c60b3259eaaf8a70f0fefb68c3756c"
     },
     {
       "path": "website/docs/configuration/auth/index.html",
@@ -213,7 +213,7 @@
       "url": "https://accessflow.io/docs/configuration/notifications/",
       "section": "Reference",
       "chunks": 6,
-      "sha256": "28ae633f416c0afce74d3b6e4268a3e4baa69ff4cf359b58bbea7740aba02e34"
+      "sha256": "4e601ae8fa0ed063944784cc49ba7b1d36ff63919fb68b5ea134a875d8bd3584"
     },
     {
       "path": "website/docs/configuration/review-workflows/index.html",
@@ -293,7 +293,7 @@
       "url": "https://accessflow.io/docs/guides/notifications/",
       "section": "Guides",
       "chunks": 7,
-      "sha256": "3f74aa7fb2043f26da7ecbfe93ad7734e116ee95fc97fac4679b93a3e206cec8"
+      "sha256": "63034b9cc08f669a035861717303807fe57c78f76d42f390068f2a79fb2641ab"
     },
     {
       "path": "website/docs/guides/sso/index.html",
