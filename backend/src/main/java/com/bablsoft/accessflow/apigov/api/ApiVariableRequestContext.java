@@ -35,4 +35,11 @@ public record ApiVariableRequestContext(
         body = body == null ? "" : body;
         headers = headers == null ? Map.of() : Map.copyOf(headers);
     }
+
+    /** The merged headers carry the computed auth header (#1407): only their names print. */
+    @Override
+    public String toString() {
+        return "ApiVariableRequestContext[method=" + method + ", path=" + path + ", query=" + query
+                + ", body=" + body + ", headers=" + SecretRedaction.redactValues(headers) + "]";
+    }
 }

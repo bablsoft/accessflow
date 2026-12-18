@@ -3538,9 +3538,9 @@ autowired `AiAnalyzerStrategy` bean, from the bound `ai_config` row using Spring
 - `AnthropicAnalyzerStrategy` — `AnthropicChatModel` built programmatically from the row's
   provider / model / API key / timeout. `ai_config.endpoint` is passed through as the client's base
   URL when set — an org fronting Anthropic with a gateway configures it there — and a blank one
-  falls back to Spring AI's built-in default. Default boot model: `claude-sonnet-4-20250514`.
+  falls back to Spring AI's built-in default.
 - `OpenAiAnalyzerStrategy` — `OpenAiChatModel`. Serves three providers: `OPENAI` (`ai_config.endpoint`
-  as the base URL when set, else Spring AI's built-in default; default boot model `gpt-4o`),
+  as the base URL when set, else Spring AI's built-in default),
   `OPENAI_COMPATIBLE`, which passes `ai_config.endpoint` to the OpenAI client as a custom base URL
   so any OpenAI API–compatible backend works (vLLM, LM Studio, Together, Groq, OpenRouter, …), and
   `HUGGING_FACE`, which points the same client at the Hugging Face Inference Providers router
@@ -3548,9 +3548,9 @@ autowired `AiAnalyzerStrategy` bean, from the bound `ai_config` row using Spring
   base URL, at a **local / self-hosted Text Generation Inference (TGI ≥ 1.4)** server or a Dedicated
   Inference Endpoint. `OPENAI_COMPATIBLE` requires an `endpoint`; `HUGGING_FACE` defaults it to the
   router. Both may run keyless — when no API key is stored, the holder substitutes a non-secret
-  placeholder so the client still constructs (this is how local tokenless TGI works). Default boot
-  model for `HUGGING_FACE`: `meta-llama/Llama-3.3-70B-Instruct`. The configured provider is recorded
-  on each `ai_analyses` row.
+  placeholder so the client still constructs (this is how local tokenless TGI works). The model is
+  always the admin-supplied `ai_config.model` — no provider has a default. The configured provider
+  is recorded on each `ai_analyses` row.
 - `OllamaAnalyzerStrategy` — `OllamaChatModel`. Keyless; needs only `endpoint` (default
   `http://localhost:11434`).
 

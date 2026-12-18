@@ -566,7 +566,8 @@
     "recurrence_exclusive_note": "Recurrence replaces one-time scheduling.",
     "review_plan_preview": {
       "empty_title": "No review plan attached",
-      "empty_description": "This datasource has no review plan. Submit will go straight to execution policy."
+      "empty_description": "This datasource has no review plan. Submit will go straight to execution policy.",
+      "ai_stage_detail": "configured AI provider"
     },
     "templates_button": "Templates",
     "save_template_button": "Save as template",
@@ -725,8 +726,6 @@
     "no_issues": "No issues detected.",
     "empty_prompt_analyze": "Click Analyze to run AI review on this query.",
     "metadata_label": "Analysis metadata",
-    "metadata_provider": "provider",
-    "metadata_model": "model",
     "metadata_est_rows": "est. rows",
     "metadata_tokens": "tokens in/out",
     "issue_suggestion_label": "Suggestion",
@@ -2106,7 +2105,16 @@
       },
       "field_fallback_priority": "Fallback priority",
       "fallback_priority_help": "Optional. Marks this config as an organization-wide fallback: when the config handling a request fails, fallbacks are tried in ascending priority order (lower = tried first). Leave blank if this config is not a fallback.",
-      "fallback_tag": "Fallback #{{priority}}"
+      "fallback_tag": "Fallback #{{priority}}",
+      "model_hint": "Enter the model ID exactly as your provider lists it.",
+      "model_required": "Model is required",
+      "provider_desc": {
+        "OPENAI": "OpenAI API",
+        "ANTHROPIC": "Anthropic API",
+        "OLLAMA": "Self-hosted local models",
+        "OPENAI_COMPATIBLE": "vLLM, LM Studio, Together, Groq, …",
+        "HUGGING_FACE": "Inference Providers router or local TGI"
+      }
     },
     "audit_sinks": {
       "title": "Audit sinks",

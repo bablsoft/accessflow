@@ -167,14 +167,6 @@ export function AiHintPanel({
                 className="u-flex u-col u-text-xs u-mono u-gap-2"
               >
                 <div className="u-flex u-justify-between">
-                  <span className="muted">{t('ai_panel.metadata_provider')}</span>
-                  <span>anthropic</span>
-                </div>
-                <div className="u-flex u-justify-between">
-                  <span className="muted">{t('ai_panel.metadata_model')}</span>
-                  <span>claude-sonnet-4</span>
-                </div>
-                <div className="u-flex u-justify-between">
                   <span className="muted">{t('ai_panel.metadata_est_rows')}</span>
                   <span>{fmtNum(analysis.affects_rows ?? 1)}</span>
                 </div>

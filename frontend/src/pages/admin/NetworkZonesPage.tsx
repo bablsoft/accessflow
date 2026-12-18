@@ -104,23 +104,35 @@ export function NetworkZonesPage() {
       ? t('admin.network_zones.current_none')
       : environments.map(environmentLabel).join(', ');
 
+  // The server classified `client_ip` under the saved trusted proxies; once those change, the
+  // address the caller is judged by may be a different one and cannot be worked out here.
+  const proxiesChanged = (saved: NetworkZoneSettings, next: NetworkZoneSettings): boolean => {
+    const before = saved.trusted_proxies ?? [];
+    const after = next.trusted_proxies ?? [];
+    return before.length !== after.length || before.some((proxy) => !after.includes(proxy));
+  };
+
   // Confirm turning zones on, and any later edit that can cut the caller off: binding
-  // administrators, or taking an environment away from the caller's own address.
+  // administrators, changing the trusted proxies, or taking an environment away from the caller's
+  // own address. An address that is not known cannot be checked, so that is confirmed too.
   const lockingChange = (saved: NetworkZoneSettings, next: NetworkZoneSettings): boolean => {
     if (!next.enabled) return false;
     if (!saved.enabled) return true;
     if (!bindsCaller(next)) return false;
     if (!bindsCaller(saved)) return true;
+    if (proxiesChanged(saved, next)) return true;
     const ip = meQuery.data?.client_ip;
-    if (!ip) return false;
+    if (!ip) return true;
     const after = new Set(ownAccess(next, ip).environments);
     return ownAccess(saved, ip).environments.some((env) => !after.has(env));
   };
 
-  const ownAccessText = (next: NetworkZoneSettings): string => {
+  const ownAccessText = (next: NetworkZoneSettings, saved?: NetworkZoneSettings): string => {
     if (!bindsCaller(next)) return t('admin.network_zones.confirm_you_exempt');
     const ip = meQuery.data?.client_ip;
-    if (!ip) return t('admin.network_zones.confirm_you_unknown');
+    if (!ip || (saved?.enabled && proxiesChanged(saved, next))) {
+      return t('admin.network_zones.confirm_you_unknown');
+    }
     const access = ownAccess(next, ip);
     const environments = environmentList(access.environments);
     return access.zone
@@ -145,7 +157,7 @@ export function NetworkZonesPage() {
         content: (
           <>
             <p>{t('admin.network_zones.confirm_enable_body')}</p>
-            <p data-testid="network-zone-own-access">{ownAccessText(payload)}</p>
+            <p data-testid="network-zone-own-access">{ownAccessText(payload, saved)}</p>
           </>
         ),
         okText: t(turningOn ? 'admin.network_zones.confirm_enable_ok' : 'admin.network_zones.confirm_change_ok'),

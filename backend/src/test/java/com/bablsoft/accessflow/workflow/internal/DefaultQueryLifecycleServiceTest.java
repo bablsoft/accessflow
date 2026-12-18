@@ -1119,6 +1119,27 @@ class DefaultQueryLifecycleServiceTest {
     }
 
     @Test
+    void executeFailsWithoutRunningWhenTheDatasourceCannotBeResolved() {
+        when(queryRequestLookupService.findById(queryId))
+                .thenReturn(Optional.of(snapshot(QueryStatus.APPROVED, QueryType.SELECT)));
+        // Gone, or outside the caller's network zone: never a fallback dialect and an unmasked run.
+        when(datasourceLookupService.findById(datasourceId)).thenReturn(Optional.empty());
+
+        var outcome = service.execute(new ExecuteQueryCommand(queryId, submitterId,
+                organizationId, false));
+
+        assertThat(outcome.status()).isEqualTo(QueryStatus.FAILED);
+        verify(queryExecutor, never()).execute(any());
+        verify(permissionLookupService, never()).findFor(any(), any());
+        var execCaptor = ArgumentCaptor.forClass(RecordExecutionCommand.class);
+        verify(queryRequestStateService).recordExecutionOutcome(execCaptor.capture());
+        assertThat(execCaptor.getValue().outcome()).isEqualTo(QueryStatus.FAILED);
+        var auditCaptor = ArgumentCaptor.forClass(AuditEntry.class);
+        verify(auditLogService).record(auditCaptor.capture());
+        assertThat(auditCaptor.getValue().action()).isEqualTo(AuditAction.QUERY_FAILED);
+    }
+
+    @Test
     void executeRecordsFailureWhenExecutorThrows() {
         when(queryRequestLookupService.findById(queryId))
                 .thenReturn(Optional.of(snapshot(QueryStatus.APPROVED, QueryType.UPDATE)));

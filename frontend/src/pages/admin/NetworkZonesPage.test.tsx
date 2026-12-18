@@ -353,6 +353,35 @@ describe('NetworkZonesPage', () => {
     await waitFor(() => expect(updateSettings).toHaveBeenCalled());
   });
 
+  it('confirms a trusted-proxy change while zones are on, without guessing the new address', async () => {
+    getSettings.mockResolvedValue(saved);
+    getMe.mockResolvedValue(me);
+    updateSettings.mockResolvedValue(saved);
+    const { container } = renderPage();
+
+    await screen.findAllByRole('button', { name: 'Remove zone' });
+    const removeProxy = container.querySelector('.ant-select-selection-item-remove');
+    expect(removeProxy).not.toBeNull();
+    fireEvent.click(removeProxy!);
+    fireEvent.click(screen.getByRole('button', { name: /Save/ }));
+
+    expect(await screen.findByTestId('network-zone-own-access')).toHaveTextContent(/could not be read/);
+    expect(updateSettings).not.toHaveBeenCalled();
+  });
+
+  it('confirms any save while zones are on when the caller address is unknown', async () => {
+    getSettings.mockResolvedValue(saved);
+    getMe.mockResolvedValue({ ...me, client_ip: null });
+    updateSettings.mockResolvedValue(saved);
+    renderPage();
+
+    await screen.findAllByRole('button', { name: 'Remove zone' });
+    fireEvent.click(screen.getByRole('button', { name: /Save/ }));
+
+    expect(await screen.findByTestId('network-zone-own-access')).toHaveTextContent(/could not be read/);
+    expect(updateSettings).not.toHaveBeenCalled();
+  });
+
   it('confirms binding administrators while zones are on', async () => {
     useAuthStore.setState({ user: { role: 'ADMIN', platform_admin: false } as AuthUser });
     getSettings.mockResolvedValue({ ...saved, restrict_admins: false });

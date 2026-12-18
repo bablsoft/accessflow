@@ -145,17 +145,23 @@ class NetworkZoneGuard implements MethodInterceptor {
     }
 
     /**
-     * A page with nothing to remove is returned as it is when it is the only page. Otherwise the
+     * A page with nothing to remove is returned as it is when it is the only page, or when the
+     * zone reaches every datasource of the organization. Otherwise the
      * call is repeated over the whole result in one read-only transaction, at most
      * {@link #REFETCH_MAX_PAGES} pages of {@link #REFETCH_PAGE_SIZE}, and the requested page is cut
      * from what the zone may see, with totals that match it. Results that can be large are
-     * restricted in their query instead ({@link Rule#LIST_FILTER}, {@link Rule#PENDING_FOR_REVIEWER}),
-     * so this path only serves short per-user lists.
+     * restricted in their query instead ({@link Rule#LIST_FILTER}, {@link Rule#PENDING_FOR_REVIEWER}).
+     * The rest come through here, organization-wide lists included (datasources, the review
+     * queues of groups, erasure and access requests, the break-glass log): rows past the cap are
+     * not listed, and that is logged.
      */
     private PageResponse<?> filterPage(MethodInvocation template, Object[] args, PageResponse<?> page,
                                        ActiveZone zone) throws Throwable {
         var kept = page.content().stream().filter(v -> allows(zone, v)).toList();
-        if (kept.size() == page.content().size() && page.totalPages() <= 1) {
+        // Nothing was removed here, and nothing can be on another page either: it is the only
+        // page, or the zone reaches every datasource of the organization.
+        if (kept.size() == page.content().size()
+                && (page.totalPages() <= 1 || access.reachesWholeOrganization(zone))) {
             return page;
         }
         int pageIndex = indexOf(args, PageRequest.class);

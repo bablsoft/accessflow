@@ -3,6 +3,7 @@ package com.bablsoft.accessflow.apigov.internal.web;
 import com.bablsoft.accessflow.apigov.api.ApiVariableAlgorithm;
 import com.bablsoft.accessflow.apigov.api.ApiVariableEncoding;
 import com.bablsoft.accessflow.apigov.api.ApiVariableKind;
+import com.bablsoft.accessflow.apigov.api.SecretRedaction;
 import com.bablsoft.accessflow.apigov.api.UpdateApiConnectorVariableCommand;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -37,5 +38,21 @@ public record UpdateApiConnectorVariableRequest(
     public UpdateApiConnectorVariableCommand toCommand() {
         return new UpdateApiConnectorVariableCommand(name, kind, expression, algorithm, encoding,
                 secret, clearSecret, target, overridable, description, sortOrder);
+    }
+
+    @Override
+    public String toString() {
+        return "UpdateApiConnectorVariableRequest[name=" + name
+                + ", kind=" + kind
+                + ", expression=" + expression
+                + ", algorithm=" + algorithm
+                + ", encoding=" + encoding
+                + ", secret=" + SecretRedaction.redact(secret)
+                + ", clearSecret=" + clearSecret
+                + ", target=" + target
+                + ", overridable=" + overridable
+                + ", description=" + description
+                + ", sortOrder=" + sortOrder
+                + "]";
     }
 }

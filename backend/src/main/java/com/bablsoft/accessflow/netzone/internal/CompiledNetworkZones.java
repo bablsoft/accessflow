@@ -105,15 +105,23 @@ final class CompiledNetworkZones {
     }
 
     /**
-     * Classifies a request. A {@code null} peer means the server could not tell where the request
-     * came from, and nothing is reachable — not even the unmatched environments.
+     * Classifies a request. Nothing is reachable — not even the unmatched environments — when the
+     * server cannot tell where the request came from: a {@code null} peer, a trusted proxy that
+     * named no client behind it, or a client address that is not an IP address.
      */
     NetworkZoneDecision resolve(String remoteAddress, List<String> forwardedFor) {
         if (remoteAddress == null) {
             return new NetworkZoneDecision(null, null, Set.of());
         }
-        var clientIp = clientIp(normalizeAddress(remoteAddress), forwardedFor);
+        var peer = normalizeAddress(remoteAddress);
+        var clientIp = clientIp(peer, forwardedFor);
+        if (clientIp == null) {
+            return new NetworkZoneDecision(peer, null, Set.of());
+        }
         var address = CidrBlock.toBytes(clientIp);
+        if (address == null) {
+            return new NetworkZoneDecision(clientIp, null, Set.of());
+        }
         ZoneRule best = null;
         for (var rule : rules) {
             if (rule.block().contains(address)
@@ -130,11 +138,16 @@ final class CompiledNetworkZones {
      * The peer address unless the peer is a trusted proxy; then the right-most
      * {@code X-Forwarded-For} hop that is not itself a trusted proxy. Reading from the right means
      * a value the client wrote into the header is never reached while a trusted proxy appended
-     * the real peer after it.
+     * the real peer after it. A trusted proxy is never the client: when it sent no header, or every
+     * hop is itself a trusted proxy (so the only candidate left is one the client could have
+     * written), the client is unknown and this returns {@code null}.
      */
-    private String clientIp(String remoteAddress, List<String> forwardedFor) {
-        if (!isTrustedProxy(remoteAddress) || forwardedFor == null) {
-            return remoteAddress;
+    private String clientIp(String peer, List<String> forwardedFor) {
+        if (!isTrustedProxy(peer)) {
+            return peer;
+        }
+        if (forwardedFor == null) {
+            return null;
         }
         var hops = forwardedFor.stream()
                 .filter(v -> v != null && !v.isBlank())
@@ -147,7 +160,7 @@ final class CompiledNetworkZones {
                 return hops.get(i);
             }
         }
-        return hops.isEmpty() ? remoteAddress : hops.getFirst();
+        return null;
     }
 
     /**

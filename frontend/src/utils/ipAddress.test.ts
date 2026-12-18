@@ -54,6 +54,10 @@ describe('isAddressOrCidr', () => {
     expect(isAddressOrCidr('fd00::/129')).toBe(false);
     expect(isAddressOrCidr('10.0.0.0/')).toBe(false);
     expect(isAddressOrCidr('10.0.0.0/0016')).toBe(false);
+    expect(isAddressOrCidr('10.0.0.0/08')).toBe(false);
+    expect(isAddressOrCidr('10.0.0.0/008')).toBe(false);
+    expect(isAddressOrCidr('2001:db8::/032')).toBe(false);
+    expect(isAddressOrCidr('0.0.0.0/0')).toBe(true);
     expect(isAddressOrCidr('10.0.0.0/x')).toBe(false);
     expect(isAddressOrCidr('host.example')).toBe(false);
     expect(isAddressOrCidr('host.example/8')).toBe(false);
