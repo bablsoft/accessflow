@@ -2453,8 +2453,8 @@
       "label_escalation_h": "Escalar tras (horas)",
       "label_nudge_h": "Recordar cada (horas)",
       "tooltip_escalation": "Avisa a los revisores pendientes y a tus administradores cuando nadie haya decidido en ese tiempo. Déjalo vacío para desactivarlo. Escalar nunca cambia quién puede aprobar.",
-      "tooltip_requires_ai": "Si el análisis de IA está desactivado para la fuente de datos, un plan que exige revisión de IA envía cada consulta a revisión humana: nunca aprueba automáticamente lo que ninguna IA ha revisado.",
-      "tooltip_auto_approve_reads": "Aprueba automáticamente las consultas SELECT que la IA califica de riesgo LOW o MEDIUM. Si el análisis de IA está desactivado para la fuente de datos, se aprueba cada SELECT, pero solo si Requerir revisión de IA está desactivado.",
+      "tooltip_requires_ai": "Solo influye en fuentes de datos con el análisis de IA desactivado. Si está activado, «Aprobar automáticamente lecturas» no se aplica allí y las lecturas pasan a revisión humana, porque ninguna IA las ha revisado. Un plan sin aprobación humana aprueba en cualquier caso.",
+      "tooltip_auto_approve_reads": "Aprueba automáticamente las consultas SELECT que la IA califica de riesgo BAJO o MEDIO. En una fuente de datos con el análisis de IA desactivado, las consultas SELECT solo se aprueban automáticamente si «Requerir revisión de IA» está desactivado. Un hallazgo bloqueante de la revisión SQL sigue enviando la consulta a revisión.",
       "tooltip_nudge": "Vuelve a avisar a los revisores que no han decidido, con esta cadencia. Déjalo vacío para desactivarlo."
     },
     "groups": {
@@ -6711,6 +6711,8 @@
       "require_review": "Requiere revisión",
       "require_review_reads": "Revisar lecturas",
       "require_review_writes": "Revisar escrituras",
+      "ai_outcome": "Resultado de la IA",
+      "requires_ai_review": "Requiere revisión de IA",
       "requires_human_approval": "Requiere aprobación humana",
       "restricted_response_field_count": "Campos de respuesta restringidos",
       "review_plan_id": "Plan de revisión",

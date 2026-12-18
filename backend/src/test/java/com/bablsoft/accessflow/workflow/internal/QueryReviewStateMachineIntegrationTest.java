@@ -197,7 +197,7 @@ class QueryReviewStateMachineIntegrationTest {
     }
 
     @Test
-    void aiSkippedDoesNotWaiveHumanApprovalWhenThePlanRequiresAiReview() {
+    void aiSkippedStillWaivesHumanApprovalWhenThePlanRequiresAiReview() {
         var plan = persistPlan(true, false, false);
         var query = persistPendingAiQuery(persistDatasource(plan, false), QueryType.UPDATE);
 
@@ -205,7 +205,7 @@ class QueryReviewStateMachineIntegrationTest {
 
         Awaitility.await().atMost(Duration.ofSeconds(5)).untilAsserted(() -> {
             var loaded = queryRequestRepository.findById(query.getId()).orElseThrow();
-            assertThat(loaded.getStatus()).isEqualTo(QueryStatus.PENDING_REVIEW);
+            assertThat(loaded.getStatus()).isEqualTo(QueryStatus.APPROVED);
         });
     }
 

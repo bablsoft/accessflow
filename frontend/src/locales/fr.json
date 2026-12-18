@@ -2453,8 +2453,8 @@
       "label_escalation_h": "Escalader après (heures)",
       "label_nudge_h": "Relancer toutes les (heures)",
       "tooltip_escalation": "Prévient les relecteurs attendus et vos administrateurs si personne n'a statué dans ce délai. Laissez vide pour désactiver. L'escalade ne change jamais qui peut approuver.",
-      "tooltip_requires_ai": "Si l'analyse IA est désactivée pour la source de données, un plan qui exige une revue IA envoie chaque requête en revue humaine : il n'approuve jamais automatiquement ce qu'aucune IA n'a vérifié.",
-      "tooltip_auto_approve_reads": "Approuve automatiquement les requêtes SELECT que l'IA juge à risque LOW ou MEDIUM. Si l'analyse IA est désactivée pour la source de données, chaque SELECT est approuvé, mais seulement si Exiger une revue IA est désactivé.",
+      "tooltip_requires_ai": "Ne compte que sur une source de données dont l’analyse IA est désactivée. S’il est activé, « Approuver automatiquement les lectures » ne s’y applique pas et les lectures passent en revue humaine, car aucune IA ne les a vérifiées. Un plan sans approbation humaine approuve dans tous les cas.",
+      "tooltip_auto_approve_reads": "Approuve automatiquement les requêtes SELECT que l'IA juge à risque LOW ou MEDIUM. Sur une source de données dont l'analyse IA est désactivée, les requêtes SELECT ne sont approuvées automatiquement que si « Exiger une revue IA » est désactivé. Une constatation bloquante de la revue SQL envoie toujours la requête en revue.",
       "tooltip_nudge": "Relance les relecteurs qui n'ont pas statué, à cette cadence. Laissez vide pour désactiver."
     },
     "groups": {
@@ -6711,6 +6711,8 @@
       "require_review": "Revue requise",
       "require_review_reads": "Revue des lectures",
       "require_review_writes": "Revue des écritures",
+      "ai_outcome": "Résultat de l’IA",
+      "requires_ai_review": "Revue IA requise",
       "requires_human_approval": "Approbation humaine requise",
       "restricted_response_field_count": "Champs de réponse restreints",
       "review_plan_id": "Plan de revue",

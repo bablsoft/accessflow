@@ -2512,8 +2512,8 @@
       "label_escalation_h": "Escalate after (hours)",
       "label_nudge_h": "Nudge every (hours)",
       "tooltip_escalation": "Notify the reviewers the request is waiting on, plus your admins, when nobody has decided in this time. Leave empty to disable. Escalating never changes who may approve.",
-      "tooltip_requires_ai": "When AI analysis is off for the datasource, a plan that requires AI review sends every query to human review: it never auto-approves a query no AI has checked.",
-      "tooltip_auto_approve_reads": "Auto-approves SELECT queries the AI rates LOW or MEDIUM risk. When AI analysis is off for the datasource, every SELECT is auto-approved, but only if Require AI review is off.",
+      "tooltip_requires_ai": "Matters only on a datasource with AI analysis off. When on, \"Auto-approve reads\" does not apply there and reads go to human review, because no AI has checked them. A plan without human approval still approves either way.",
+      "tooltip_auto_approve_reads": "Auto-approves SELECT queries the AI rates LOW or MEDIUM risk. On a datasource with AI analysis off, SELECT queries are auto-approved only if \"Require AI review\" is off. A blocking SQL review finding still sends a query to review.",
       "tooltip_nudge": "Re-notify reviewers who have not decided, on this cadence. Leave empty to disable."
     },
     "datasource_health": {
@@ -6711,6 +6711,8 @@
       "require_review": "Requires review",
       "require_review_reads": "Review reads",
       "require_review_writes": "Review writes",
+      "ai_outcome": "AI outcome",
+      "requires_ai_review": "Requires AI review",
       "requires_human_approval": "Requires human approval",
       "restricted_response_field_count": "Restricted response fields",
       "review_plan_id": "Review plan",

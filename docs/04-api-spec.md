@@ -5249,7 +5249,7 @@ follow up with one simulation per user of interest. It is deliberately not an N-
 | `ai_outcome` | Models | Effect on the trace |
 |---|---|---|
 | `COMPLETED` | AI analysis returned a verdict | Full chain with the supplied risk signal |
-| `SKIPPED` | `datasource.ai_analysis_enabled = false` | Full chain with **no** risk signal — risk-based routing conditions evaluate to `false`. A review plan with `requires_ai_review=true` auto-approves nothing (`REVIEW_PLAN` reason `workflow.decision.plan.requires_ai_review`); with `false`, `requires_human_approval=false` approves and `auto_approve_reads` approves every `SELECT` (#1518) |
+| `SKIPPED` | `datasource.ai_analysis_enabled = false` | Full chain with **no** risk signal — risk-based routing conditions evaluate to `false`. The review plan's `auto_approve_reads` approves every `SELECT` when the plan has `requires_ai_review=false` and does not apply when it is `true` (`REVIEW_PLAN` reason `workflow.decision.plan.requires_ai_review`); `requires_human_approval=false` approves either way (#1518) |
 | `FAILED` | AI analysis errored | Routing, the grant fast path and the review plan are all **`SKIP`** — production sends a failed analysis straight to `PENDING_REVIEW` and never routes it |
 
 `ai_outcome` defaults to `SKIPPED` when omitted. `risk_score` defaults to `-1`, which is the same

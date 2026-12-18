@@ -361,9 +361,9 @@ class QueryReviewStateMachineTest {
     }
 
     @Test
-    void aiSkippedRoutesToPendingReviewWhenThePlanRequiresAiReview() {
+    void aiSkippedRoutesAReadToPendingReviewWhenThePlanRequiresAiReview() {
         givenPendingAiQuery(QueryType.SELECT);
-        givenPlanRequiringAi(true, false, true);
+        givenPlanRequiringAi(true, true, true);
 
         stateMachine.onAiSkipped(new AiAnalysisSkippedEvent(queryId, "ai_analysis_enabled=false"));
 

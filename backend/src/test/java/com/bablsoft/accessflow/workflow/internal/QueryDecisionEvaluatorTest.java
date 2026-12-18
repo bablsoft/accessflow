@@ -404,7 +404,9 @@ class QueryDecisionEvaluatorTest {
     }
 
     @Test
-    void planRequiringAiReviewDoesNotWaiveHumanApprovalWhenAiIsSkipped() {
+    void requiresAiReviewDoesNotGateAWaivedHumanApprovalWhenAiIsSkipped() {
+        // A plan without human approval may have no approvers at all, so gating it would leave the
+        // query in a review nobody can decide (#1518).
         givenPlan(false, false, true);
         givenNoPolicyMatch();
         givenNoGrants();
@@ -412,8 +414,22 @@ class QueryDecisionEvaluatorTest {
         var decision = evaluator.evaluate(query(QueryType.UPDATE), AiOutcome.SKIPPED, null, -1,
                 List.of(), clock);
 
-        assertThat(decision.kind()).isEqualTo(QueryDecisionKind.PLAN_PENDING_REVIEW);
-        assertThat(decision.nextStatus()).isEqualTo(QueryStatus.PENDING_REVIEW);
+        assertThat(decision.kind()).isEqualTo(QueryDecisionKind.PLAN_APPROVED);
+        assertThat(step(decision.trace(), QueryDecisionStepKind.REVIEW_PLAN).reasonKey())
+                .isEqualTo("workflow.decision.plan.no_human_approval");
+    }
+
+    @Test
+    void aSkippedWriteUnderARequiresAiReviewPlanGetsTheGenericReviewReason() {
+        givenPlan(true, true, true);
+        givenNoPolicyMatch();
+        givenNoGrants();
+
+        var decision = evaluator.evaluate(query(QueryType.UPDATE), AiOutcome.SKIPPED, null, -1,
+                List.of(), clock);
+
+        assertThat(step(decision.trace(), QueryDecisionStepKind.REVIEW_PLAN).reasonKey())
+                .isEqualTo("workflow.decision.plan.requires_review");
     }
 
     @Test
