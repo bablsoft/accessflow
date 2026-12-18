@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
-  "corpusVersion": "efa8638480ab",
-  "generatedAt": "2026-12-18T11:02:55.263Z",
-  "sourceCommit": "9631d24940e9e48d8027d51eb06682695bde1141",
-  "chunkCount": 642,
-  "sha256": "efa8638480ab5685fc780be5ed0db94c83d2868e825c421c99994fd21d9c8055",
-  "quickReferenceSha256": "1ece145261722e65af7c009757afee37edfe9c9856232936f6c342d61aacc94f",
+  "corpusVersion": "e7a500b04aaa",
+  "generatedAt": "2026-12-18T11:34:42.080Z",
+  "sourceCommit": "dbd6b9b71f0e002b1abfab5e1eef638ca35837ce",
+  "chunkCount": 644,
+  "sha256": "e7a500b04aaa87f7916be46bbca5f3329b375db47087be12a8008a6335242053",
+  "quickReferenceSha256": "27def3a4827dceb94fae3fbc0dc282bf485be74cad000a8ba1bab50b6b049547",
   "sources": [
     {
       "path": "website/ai-agents/index.html",
@@ -420,8 +420,8 @@
       "title": "Deploying and configuring AccessFlow",
       "url": "https://github.com/bablsoft/accessflow/blob/main/docs/09-deployment.md",
       "section": "Deployment",
-      "chunks": 102,
-      "sha256": "d85ba9f02491c70a53fe39e270e66ea765b3f50e5718fbb61044e1c0d4cdf073"
+      "chunks": 104,
+      "sha256": "352641ff3461b1f943960c94d2df8870a202bb6efa67ec9889b768cb4ed4ac28"
     },
     {
       "path": "frontend/src/components/common/Sidebar.tsx",
@@ -429,7 +429,7 @@
       "url": "https://accessflow.io/docs/",
       "section": "Navigation",
       "chunks": 9,
-      "sha256": "e19b6b023287ac824b438c8458117508860e16789b45a1a73ee53fddfae80b86"
+      "sha256": "42ca898ae9ad8eccaa9d89123abdcdd6f45eeba527957ce195256b6bf7fe974f"
     }
   ]
 }

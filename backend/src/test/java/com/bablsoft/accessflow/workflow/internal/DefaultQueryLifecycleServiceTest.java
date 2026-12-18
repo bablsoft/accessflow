@@ -172,6 +172,8 @@ class DefaultQueryLifecycleServiceTest {
         when(maskingPolicyResolutionService.resolveApplicable(any(), any(), any()))
                 .thenReturn(List.of());
         when(queryRequestStateService.markExecutionStarted(any(), any())).thenReturn(true);
+        // Execution refuses a datasource it cannot resolve; tests that care stub their own.
+        when(datasourceLookupService.findById(any())).thenReturn(Optional.of(activeDescriptor()));
     }
 
     private QueryRequestSnapshot stamped(java.time.Instant scheduledFor) {
@@ -1114,6 +1116,27 @@ class DefaultQueryLifecycleServiceTest {
         var auditCaptor = ArgumentCaptor.forClass(AuditEntry.class);
         verify(auditLogService).record(auditCaptor.capture());
         assertThat(auditCaptor.getValue().metadata()).containsEntry("bytes_scanned_estimate", 10L);
+    }
+
+    @Test
+    void executeFailsWithoutRunningWhenTheDatasourceCannotBeResolved() {
+        when(queryRequestLookupService.findById(queryId))
+                .thenReturn(Optional.of(snapshot(QueryStatus.APPROVED, QueryType.SELECT)));
+        // Gone, or outside the caller's network zone: never a fallback dialect and an unmasked run.
+        when(datasourceLookupService.findById(datasourceId)).thenReturn(Optional.empty());
+
+        var outcome = service.execute(new ExecuteQueryCommand(queryId, submitterId,
+                organizationId, false));
+
+        assertThat(outcome.status()).isEqualTo(QueryStatus.FAILED);
+        verify(queryExecutor, never()).execute(any());
+        verify(permissionLookupService, never()).findFor(any(), any());
+        var execCaptor = ArgumentCaptor.forClass(RecordExecutionCommand.class);
+        verify(queryRequestStateService).recordExecutionOutcome(execCaptor.capture());
+        assertThat(execCaptor.getValue().outcome()).isEqualTo(QueryStatus.FAILED);
+        var auditCaptor = ArgumentCaptor.forClass(AuditEntry.class);
+        verify(auditLogService).record(auditCaptor.capture());
+        assertThat(auditCaptor.getValue().action()).isEqualTo(AuditAction.QUERY_FAILED);
     }
 
     @Test

@@ -47,4 +47,10 @@ public interface DatasourceLookupService {
      * datasource(s) and organization.
      */
     List<DatasourceConnectionDescriptor> findByCredentialReference(String reference);
+
+    /** @return the datasource's organization and environment, or empty when it does not exist (#1423). */
+    Optional<DatasourceScope> findScope(UUID datasourceId);
+
+    /** @return the organization and environment of every datasource (any state) of the organization (#1423). */
+    List<DatasourceScope> findScopesByOrganization(UUID organizationId);
 }

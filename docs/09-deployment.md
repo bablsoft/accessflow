@@ -1009,6 +1009,27 @@ Two layers exist:
 | Variable | Required | Default | Description |
 |----------|---------|---------|-------------|
 | `SERVER_PORT` | Optional | `8080` | Backend HTTP port |
+| `SERVER_FORWARD_HEADERS_STRATEGY` | Optional | unset | Spring Boot's own setting, left unset by AccessFlow. On a detected cloud platform (Kubernetes included) Boot then applies `X-Forwarded-Proto` / `-Host` / `-For` through Tomcat's `RemoteIpValve`, so URLs built from the request — the OAuth2 redirect URI, the default SAML ACS, SCIM `Location` headers — carry the public scheme and host. Network zones (#1423) never use the rewritten client address: on Tomcat they read the socket peer and `X-Forwarded-For` as received, ahead of the valve, and believe the header only from the proxies an administrator listed as trusted, whatever this is set to. On a server other than Tomcat with `native` or `framework`, zones cannot read the socket peer and every zone-restricted request is denied. |
+
+> **Network zones behind a reverse proxy (#1423).** Zones classify a request by its client
+> address. Behind a reverse proxy or load balancer, list every proxy hop as a *trusted proxy* on
+> `/admin/network-zones` and make the proxy append the client address to `X-Forwarded-For`;
+> otherwise every request carries the proxy's own address and lands in one zone (or none). List
+> only proxies that set the header: a listed proxy that names no client (no `X-Forwarded-For`, or
+> only other trusted proxies in it) is denied everything, because the proxy is never the client. The
+> page's *Your current connection* panel shows the address a request was classified by, and warns
+> when a forwarded address was ignored because the peer is not trusted. A settings change is
+> cached per organization for up to 30 seconds on other replicas.
+>
+> **Upgrading.** Network zones do not change how forwarded headers are handled:
+> `SERVER_FORWARD_HEADERS_STRATEGY` keeps its meaning (above), so a deployment behind a
+> TLS-terminating proxy builds the same public URLs as before. After upgrading, check that the
+> OAuth2 redirect URI, the SAML ACS URL and SCIM `Location` headers still show the public scheme
+> and host, as they did. On Tomcat, zones read the socket peer ahead of any header processing, so
+> no value of the strategy lets a client spoof its zone; only the trusted-proxy list decides whose
+> `X-Forwarded-For` is believed. On another servlet container, zones read `getRemoteAddr()` only
+> with the strategy set to `none` (or unset outside a cloud platform); with `native` or
+> `framework` they deny every zone-restricted request rather than trust a rewritten address.
 
 #### Database
 

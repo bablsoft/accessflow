@@ -6414,3 +6414,38 @@ export interface SchemaDriftFinding {
 }
 
 export type SchemaDriftFindingPage = PageEnvelope<SchemaDriftFinding>;
+
+// Network zones (#1423)
+
+/** A datasource environment, or UNSET for a datasource with no environment. */
+export type NetworkZoneEnvironment = DatasourceEnvironment | 'UNSET';
+
+export interface NetworkZone {
+  name: string;
+  cidrs: string[];
+  environments: NetworkZoneEnvironment[];
+}
+
+export interface NetworkZoneSettings {
+  enabled: boolean;
+  restrict_admins: boolean;
+  trusted_proxies: string[];
+  zones: NetworkZone[];
+  unmatched_environments: NetworkZoneEnvironment[];
+  updated_at?: string | null;
+  /** Optimistic-lock token: send back what was read; a stale one answers 409. */
+  version?: number | null;
+}
+
+export interface NetworkZoneStatus {
+  enabled: boolean;
+  restricted: boolean;
+  /** The TCP peer — only for NETWORK_ZONE_MANAGE holders. */
+  remote_address?: string | null;
+  /** The classified address — only for NETWORK_ZONE_MANAGE holders, absent when the peer cannot be read. */
+  client_ip?: string | null;
+  zone: string | null;
+  allowed_environments: NetworkZoneEnvironment[];
+  /** True when an X-Forwarded-For header arrived from a peer that is not a trusted proxy (managers only). */
+  forwarded_for_ignored?: boolean | null;
+}

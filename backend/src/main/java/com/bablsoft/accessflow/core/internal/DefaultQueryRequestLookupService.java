@@ -33,6 +33,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import java.util.function.Consumer;
@@ -136,11 +137,19 @@ class DefaultQueryRequestLookupService implements QueryRequestLookupService {
                                                                   List<UUID> principalIds,
                                                                   List<String> lowerRoleNames,
                                                                   boolean includePlanless,
+                                                                  Set<UUID> datasourceIds,
                                                                   PageRequest pageRequest) {
-        var page = queryRequestRepository
-                .findPendingForReviewer(organizationId, reviewerUserId, principalIds,
-                        lowerRoleNames.isEmpty() ? List.of("") : lowerRoleNames,
-                        includePlanless, QueryStatus.PENDING_REVIEW, PageAdapter.toSpringPageable(pageRequest));
+        if (datasourceIds != null && datasourceIds.isEmpty()) {
+            return new PageResponse<>(List.of(), pageRequest.page(), pageRequest.size(), 0, 0);
+        }
+        var roleNames = lowerRoleNames.isEmpty() ? List.of("") : lowerRoleNames;
+        var pageable = PageAdapter.toSpringPageable(pageRequest);
+        var page = datasourceIds == null
+                ? queryRequestRepository.findPendingForReviewer(organizationId, reviewerUserId, principalIds,
+                        roleNames, includePlanless, QueryStatus.PENDING_REVIEW, pageable)
+                : queryRequestRepository.findPendingForReviewerScoped(organizationId, reviewerUserId,
+                        principalIds, roleNames, includePlanless, true, datasourceIds,
+                        QueryStatus.PENDING_REVIEW, pageable);
         return PageAdapter.toPageResponse(page.map(this::toPendingReviewView));
     }
 

@@ -22,7 +22,7 @@ import com.bablsoft.accessflow.core.api.AiAnalysisPersistenceService;
 import com.bablsoft.accessflow.core.api.DatasourceConnectionDescriptor;
 import com.bablsoft.accessflow.core.api.DatasourceLookupService;
 import com.bablsoft.accessflow.core.api.DatasourceUserPermissionLookupService;
-import com.bablsoft.accessflow.core.api.DbType;
+import com.bablsoft.accessflow.core.api.DatasourceNotFoundException;
 import com.bablsoft.accessflow.core.api.MaskingPolicyResolutionService;
 import com.bablsoft.accessflow.core.api.RowLimitPolicyResolutionService;
 import com.bablsoft.accessflow.core.api.RowSecurityResolutionService;
@@ -414,15 +414,17 @@ class DefaultQueryLifecycleService implements QueryLifecycleService {
             // Break-glass is counted but never capped or refused by a budget.
             var budget = enforceDataBudget(query,
                     successAction == AuditAction.QUERY_BREAK_GLASS_EXECUTED);
+            // Resolve the datasource first and refuse when it cannot be read (gone, or outside the
+            // caller's network zone), so an empty permission below can only mean "no grant row"
+            // and never a refused lookup read as "nothing to restrict".
+            var descriptor = datasourceLookupService.findById(query.datasourceId())
+                    .orElseThrow(() -> new DatasourceNotFoundException(query.datasourceId()));
+            var dbType = descriptor.dbType();
             var permission = permissionLookupService
                     .findFor(query.submittedByUserId(), query.datasourceId());
             var restrictedColumns = permission
                     .map(p -> p.restrictedColumns())
                     .orElse(List.of());
-            var descriptor = datasourceLookupService.findById(query.datasourceId());
-            var dbType = descriptor
-                    .map(DatasourceConnectionDescriptor::dbType)
-                    .orElse(DbType.POSTGRESQL);
             var parsed = queryParser.parse(query.sqlText(), dbType);
             // #933: the merged per-user/per-group row cap; #934 lowers it further by every
             // row-limit policy on a referenced table. The executor clamps the result to the
@@ -439,11 +441,8 @@ class DefaultQueryLifecycleService implements QueryLifecycleService {
                 rowLimitOverride = appliedRowLimit.get().tighten(grantRowLimit);
                 // Audit a policy only when it is what limits the result: at or below both the
                 // grant override and the datasource cap.
-                var datasourceCap = descriptor
-                        .map(DatasourceConnectionDescriptor::maxRowsPerQuery)
-                        .orElse(null);
                 if ((grantRowLimit == null || policyCap <= grantRowLimit)
-                        && (datasourceCap == null || policyCap <= datasourceCap)) {
+                        && policyCap <= descriptor.maxRowsPerQuery()) {
                     bindingRowLimitPolicyIds = appliedRowLimit.get().policyIds();
                 }
             }
@@ -501,8 +500,7 @@ class DefaultQueryLifecycleService implements QueryLifecycleService {
             var result = queryExecutor.execute(executionRequest);
             if (budget != null && budget.capped() && result instanceof SelectExecutionResult select) {
                 result = attributeBudgetTruncation(select, budget.status().remainingRows(),
-                        rowLimitOverride, descriptor.map(DatasourceConnectionDescriptor::maxRowsPerQuery)
-                                .orElse(null));
+                        rowLimitOverride, descriptor.maxRowsPerQuery());
             }
             var completedAt = Instant.now();
             var durationMs = (int) result.duration().toMillis();

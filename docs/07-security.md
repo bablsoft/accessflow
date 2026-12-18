@@ -468,6 +468,7 @@ applies first.
 | Review deployment requests (`DEPLOYMENT_REVIEW`, #684) | — | — | ✓ | ✓ | — |
 | Manage SQL review rulesets and custom rules + read the rule catalog (`SQL_REVIEW_MANAGE`, #861/#863/#1010) | — | — | — | ✓ | — |
 | Manage service accounts (`SERVICE_ACCOUNT_MANAGE`, #868) | — | — | — | ✓ | — |
+| Manage network zones and see the TCP peer on `/network-zone/me` (`NETWORK_ZONE_MANAGE`, #1423) | — | — | — | ✓ | — |
 | Manage schema change sets, promotions and drift findings (`SCHEMA_CHANGE_MANAGE`, seeded by #878; gates `/schema-change-sets`, `/schema-change-promotions` and `/schema-drift` — #879–#881) | — | — | — | ✓ | — |
 | Lint SQL against a visible datasource's ruleset (`POST /sql-review/evaluate`, #863) | ✓ | ✓ | ✓ | ✓ | — |
 | Manage notification channels | — | — | — | ✓ | — |
@@ -1467,6 +1468,118 @@ Routing policies (see [docs/05-backend.md → "Policy-as-code routing engine"](0
   condition context is built; they are never re-derived from a request that no longer exists.
 - **Audit.** A matched `ESCALATE` / `REQUIRE_APPROVALS` policy records its id, resolved
   `effective_min_approvals`, and reason on the `QUERY_REVIEW_REQUESTED` audit row.
+
+### Network zones (#1423)
+
+An organization can tie datasource visibility to the network a request comes from, for
+deployments where the development and production networks are separate segments and one
+AccessFlow instance serves both. Settings live in `network_zone_settings` and are edited at
+`/admin/network-zones` (`NETWORK_ZONE_MANAGE`). Off by default.
+
+- **Client address.** The TCP peer, unless the peer is a configured trusted proxy; then
+  `X-Forwarded-For` is read **right to left** and the first hop that is not itself a trusted proxy
+  wins. A client-supplied header from an untrusted peer is ignored, and a forged left-most hop
+  behind a trusted proxy is never reached. This is deliberately stricter than the routing
+  conditions above, which take the first hop and are only meant to raise scrutiny. CIDR blocks are
+  parsed as literals — a host name is refused, never resolved.
+- **Decision.** The longest matching zone prefix wins; an address no zone covers gets
+  `unmatched_environments` (empty = nothing). Each zone lists datasource `environment` values, plus
+  `UNSET` for a datasource with no environment. `restrict_admins` decides whether `ADMIN` and
+  platform admins are bound too.
+- **Enforcement point.** `netzone` advises the module services every datasource-scoped path goes
+  through, without changing them. `NetworkZoneRules` lists every method of every guarded service
+  with what happens to it, and `NetworkZoneRulesTest` fails the build when a method is added to a
+  guarded interface without a rule; an unclassified method is refused at run time. Guarded:
+  `DatasourceAdminService`, `DatasourceLookupService.findById` (the connection descriptor every
+  execution path resolves — request-group execution and the proxy included),
+  `DatasourceUserPermissionLookupService`, `QueryRequestLookupService`,
+  `QueryResultPersistenceService` and `QuerySnapshotService` (stored results, so result export),
+  the five per-datasource policy services (masking, row security, export, row limit, data
+  budget), data classification, datasource reviewers, `RequestGroupService` and
+  `GroupReviewService`, retention policies and erasure requests, JIT access requests and their
+  review, sensitive-data discovery findings and the break-glass log.
+- **How a call is decided.** Arguments are read by name: a `datasourceId`, `queryRequestId` or
+  `requestGroupId` (and per service an `id`, `policyId`, `requestId`, `accessRequestId`, `eventId`
+  or `parentId`), in a parameter or inside a command record, is resolved to the datasources it
+  touches. `NetworkZoneNamingConventionTest` fails the build when a checked method takes an id
+  the guard does not read and the rule table does not list as ignored, so a renamed parameter
+  cannot silently skip the check. A request group is in zone only when every query member is. Out
+  of zone, a call answers exactly like a missing record: `Optional.empty()`, `false`, or the
+  owning module's not-found error, so the client gets **404, never 403** and the zone does not
+  reveal which records exist. An unknown id, or one from another organization, is denied.
+- **Lists.** Query lists, request-group lists and the review queue are narrowed inside the
+  database query itself, so their totals and pages are exact. Other results are filtered after the
+  call; a filtered page is rebuilt from the whole result inside one read-only transaction (at most
+  5,000 rows, and a WARN is logged when that cap truncates it), so its totals never count what was
+  removed. This covers organization-wide lists too (datasources, the review queues of groups,
+  erasure and access requests, the break-glass log), so rows past the cap are not listed for a
+  zone-bound caller. A zone that reaches every datasource of the organization skips the rebuild.
+- **Reports and exports.** A report or export over a period (the compliance reports and the
+  query CSV export) is either complete or refused: when it is not scoped to a datasource, it runs
+  only if the zone reaches every datasource of the organization, and otherwise answers **403
+  `NETWORK_ZONE_INCOMPLETE_SCOPE`**. Scope it to a reachable datasource to run it. A report is
+  never silently shortened.
+- **Environment changes.** Creating a datasource in, or moving one into, an environment the zone
+  cannot reach (`UNSET` included) is refused with **403 `NETWORK_ZONE_ENVIRONMENT_NOT_REACHABLE`**.
+- **WebSocket.** `/ws` frames a client sends are classified by the address of the upgrade request,
+  captured at the handshake, so a socket opened from one network keeps that network for its
+  lifetime. Messages the server pushes are not filtered by zone; see *Not covered*.
+- **Deliberately not guarded.** Only removing a person's standing access is allowed from any
+  network: revoking a user or group grant, revoking a JIT grant and removing a datasource
+  reviewer. Taking access away must never depend on where the administrator sits. Every other
+  write stays bound to the zone, including deactivating a datasource, cancelling or rejecting a
+  request, deleting a policy and running a deployment's linked queries. These reads are exempt
+  too, by name in `NetworkZoneRules`: datasource name and id lookups (`findRef`,
+  `findActiveRefsByOrganization`, `findRefsByAiConfigId`, `countsByAiConfigIds`,
+  `findActiveAiAnalysisAiConfigIdsByOrganization`, `findByCredentialReference`), the guard's own
+  scope lookups (`findScope`, `findScopesByOrganization`), `mergeContributions` (a pure merge of
+  permissions already read through guarded methods), the API-connector listings of JIT access
+  requests (connectors, not datasources), and the scheduler's id scans, which never run on a
+  client request. Some of them feed views that show datasource names; see *Not covered*.
+- **Denials are logged.** Every zone denial is logged at WARN with the user, organization, client
+  address and target, at most one line every 10 seconds; the next line says how many were left
+  out. Probing from the wrong network is therefore visible to operators.
+- **Not covered.** The guard sees only the services above. These read datasource-scoped data
+  through their own paths and are **not** restricted by a zone: behavior anomalies, access
+  attestation campaigns, AI query explanations, deployment pipelines bound to a datasource,
+  dashboards, schema change sets, and schema drift — drift scans and findings can be listed, and
+  a finding acknowledged, from any network (a finding carries the object path and the expected
+  and actual values of the target schema; only starting a scan is bound to the zone). Saved query
+  templates are not restricted either: a template names a datasource and holds SQL text, and it
+  can be read and edited from any network, though running it is bound to the zone like any other
+  query. Messages the server pushes over `/ws` are not filtered: a reviewer's open sessions receive
+  new-review notifications (datasource name, submitter) and query status changes whatever network
+  each socket was opened from, and a session already in a collaboration room keeps receiving
+  edits. These still show datasource **names** (not data) from any network: per-user data-budget
+  usage, the grant-usage report, the notification inbox and the audit log. None of these runs a
+  query or returns its rows. Do not rely on a zone to hide them from a network.
+- **Platform administrators.** An administrator with no organization is not bound by any
+  organization's zones, `restrict_admins` included.
+- **Zones follow the environment label.** A datasource is in a zone because of its `environment`
+  value and nothing else; AccessFlow does not check which network the database itself sits on. A
+  production database registered as `DEVELOPMENT` is reachable from the development zone.
+- **`restrict_admins` is not a control over administrators.** With it on, an administrator sees
+  only the zone's datasources, but a `NETWORK_ZONE_MANAGE` holder can still change the zones from
+  any network, and the audit log and organization settings stay readable. Treat zones as a
+  guard against mistakes and against users on the wrong network, not as a boundary an
+  administrator cannot cross.
+- **Precondition.** Behind a reverse proxy, every proxy hop must be listed as a trusted proxy, and
+  the proxy must append the client address to `X-Forwarded-For`. A proxy that is not listed makes
+  every request carry the proxy's own address and fall into one zone (or none). A listed proxy is
+  never itself the client: when it sends no `X-Forwarded-For`, when every hop in it is a trusted
+  proxy, or when the hop is not an IP address, the client is unknown and nothing is reachable —
+  so a load balancer that does not set the header (L4, or one that sends only `Forwarded`) must
+  not be listed, or every request through it is denied. `GET /network-zone/me` shows the
+  address a request was classified by.
+- **Scope.** The restriction applies only on an authenticated HTTP request thread. Scheduled jobs,
+  asynchronous listeners (AI analysis, notifications) and already-approved scheduled runs have no
+  client network and are not restricted — a query approved from the right network still runs on
+  schedule. The decision is computed once per request.
+- **Fail closed.** A stored settings row that no longer compiles is treated as enabled with nothing
+  reachable. Settings are cached per organization for 30 seconds; another replica picks a change
+  up within that window.
+- **Audit.** Every save writes `NETWORK_ZONE_SETTINGS_UPDATED`. `GET /network-zone/me` shows a
+  user how their request was classified.
 
 ### External decision hook trust model (#945)
 

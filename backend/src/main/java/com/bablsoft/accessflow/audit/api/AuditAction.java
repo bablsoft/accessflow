@@ -345,5 +345,8 @@ public enum AuditAction {
     SCHEMA_CHANGE_SET_CREATED,
     SCHEMA_CHANGE_SET_UPDATED,
     SCHEMA_CHANGE_SET_STATEMENTS_REPLACED,
-    SCHEMA_CHANGE_SET_DELETED
+    SCHEMA_CHANGE_SET_DELETED,
+
+    /** #1423: an organization's network-zone settings were replaced; carries the acting user. */
+    NETWORK_ZONE_SETTINGS_UPDATED
 }
