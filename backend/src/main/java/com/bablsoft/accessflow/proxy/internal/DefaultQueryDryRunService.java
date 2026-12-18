@@ -24,6 +24,7 @@ import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
@@ -45,6 +46,12 @@ class DefaultQueryDryRunService implements QueryDryRunService {
     @Override
     public QueryDryRunResult dryRun(UUID datasourceId, String sql, UUID userId,
                                     UUID organizationId, boolean isAdmin) {
+        return dryRun(datasourceId, sql, userId, organizationId, isAdmin, null);
+    }
+
+    /** Same governed dry-run under {@code statementTimeout}; null = the execution default. */
+    QueryDryRunResult dryRun(UUID datasourceId, String sql, UUID userId, UUID organizationId,
+                             boolean isAdmin, Duration statementTimeout) {
         // 1. Authorization. getForUser/getForAdmin enforces org + permission-row access
         //    (DatasourceNotFoundException -> 404) and hands back the dbType for parsing.
         var datasource = isAdmin
@@ -69,8 +76,8 @@ class DefaultQueryDryRunService implements QueryDryRunService {
 
         // Carry the parser's transactional verdict through: the executor refuses to plan a
         // BEGIN; … COMMIT; envelope rather than passing the stacked text to a dialect planner.
-        var request = new QueryExecutionRequest(datasourceId, sql, parsed.type(), null, null,
-                List.of(), List.of(), rowSecurityPredicates,
+        var request = new QueryExecutionRequest(datasourceId, sql, parsed.type(), null,
+                statementTimeout, List.of(), List.of(), rowSecurityPredicates,
                 parsed.transactional(), parsed.statements(), List.of());
         var result = queryExecutor.dryRun(request);
 

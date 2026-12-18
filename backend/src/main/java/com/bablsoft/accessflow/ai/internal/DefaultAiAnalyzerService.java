@@ -20,10 +20,12 @@ import com.bablsoft.accessflow.core.api.DatasourceConnectionDescriptor;
 import com.bablsoft.accessflow.core.api.DatasourceLookupService;
 import com.bablsoft.accessflow.core.api.DatasourceUserPermissionLookupService;
 import com.bablsoft.accessflow.core.api.LocalizationConfigService;
+import com.bablsoft.accessflow.core.api.MaskingPolicyResolutionService;
 import com.bablsoft.accessflow.core.api.PersistAiAnalysisCommand;
 import com.bablsoft.accessflow.core.api.PersistAiModelResultCommand;
 import com.bablsoft.accessflow.core.api.QueryRequestLookupService;
 import com.bablsoft.accessflow.core.api.QueryRequestSnapshot;
+import com.bablsoft.accessflow.core.api.ResolvedColumnMask;
 import com.bablsoft.accessflow.core.api.RiskLevel;
 import com.bablsoft.accessflow.core.api.SupportedLanguage;
 import com.bablsoft.accessflow.core.events.AiAnalysisCompletedEvent;
@@ -75,6 +77,7 @@ class DefaultAiAnalyzerService implements AiAnalyzerService {
     private final ObservationRegistry observationRegistry;
     private final QueryCostEstimateService queryCostEstimateService;
     private final MeterRegistry meterRegistry;
+    private final MaskingPolicyResolutionService maskingPolicyResolutionService;
 
     @Override
     public AiAnalysisResult analyzePreview(UUID datasourceId, String sql, UUID userId,
@@ -90,10 +93,17 @@ class DefaultAiAnalyzerService implements AiAnalyzerService {
                 .orElse(List.of());
         var classificationTags = loadClassificationTags(datasourceId, organizationId);
         var schemaContext = promptRenderer.describeSchema(schemaView, restrictedColumns,
-                classificationAnnotations(classificationTags));
+                classificationAnnotations(classificationTags),
+                maskedColumns(organizationId, datasourceId, userId));
         aiRateLimiter.enforce(organizationId);
+        // The plan figures a submitted query's analysis gets, so both judge the same blast
+        // radius. Best-effort: no estimate, no context.
+        var costEstimateContext = queryCostEstimateService
+                .estimatePreview(datasourceId, sql, userId, organizationId, isAdmin)
+                .map(DefaultAiAnalyzerService::renderCostEstimate)
+                .orElse(null);
         var result = strategy.analyze(sql, descriptor.dbType(), schemaContext,
-                resolveLanguage(organizationId), aiConfigId);
+                costEstimateContext, resolveLanguage(organizationId), aiConfigId);
         return ClassificationRiskBooster.boost(result,
                 ClassificationRiskBooster.bumpFor(referencedClassifications(sql, classificationTags)));
     }
@@ -144,7 +154,9 @@ class DefaultAiAnalyzerService implements AiAnalyzerService {
         try {
             var schemaView = datasourceAdminService.introspectSchemaForSystem(datasourceId, snapshot.organizationId());
             schemaContext = promptRenderer.describeSchema(schemaView, restrictedColumns,
-                    classificationAnnotations(classificationTags));
+                    classificationAnnotations(classificationTags),
+                    maskedColumns(snapshot.organizationId(), datasourceId,
+                            snapshot.submittedByUserId()));
         } catch (RuntimeException e) {
             log.warn("Schema introspection failed for query {}: {}", queryRequestId, e.getMessage());
         }
@@ -273,7 +285,12 @@ class DefaultAiAnalyzerService implements AiAnalyzerService {
             log.warn("Cost estimate unavailable for query {}: {}", queryRequestId, e.getMessage());
             return null;
         }
-        if (estimate == null || estimate.failed() || !estimate.supported()) {
+        return estimate == null ? null : renderCostEstimate(estimate);
+    }
+
+    /** Plain-text summary of an estimate for the prompt; null when it carries nothing usable. */
+    private static String renderCostEstimate(QueryEstimateSnapshot estimate) {
+        if (estimate.failed() || !estimate.supported()) {
             return null;
         }
         var sb = new StringBuilder();
@@ -323,6 +340,23 @@ class DefaultAiAnalyzerService implements AiAnalyzerService {
         } catch (RuntimeException e) {
             log.warn("Failed to resolve AI review language for org {}: {}", organizationId, e.getMessage());
             return SupportedLanguage.EN.code();
+        }
+    }
+
+    /**
+     * Column refs whose values the proxy masks for this requester, so the prompt can say so.
+     * Best-effort: a lookup failure marks nothing and the model rates the column as unmasked.
+     */
+    private List<String> maskedColumns(UUID organizationId, UUID datasourceId, UUID userId) {
+        try {
+            return maskingPolicyResolutionService
+                    .resolveApplicable(organizationId, datasourceId, userId).stream()
+                    .map(ResolvedColumnMask::columnRef)
+                    .toList();
+        } catch (RuntimeException e) {
+            log.warn("Failed to resolve masking policies for datasource {}: {}", datasourceId,
+                    e.getMessage());
+            return List.of();
         }
     }
 

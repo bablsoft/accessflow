@@ -2437,6 +2437,13 @@ Each delta is `current - previous`. A positive value means the new run returned 
 
 **Errors:** in addition to `503 AI_PROVIDER_UNAVAILABLE` (provider call failed) and `422 AI_RESPONSE_INVALID` (unparseable response), this endpoint enforces the per-organization AI guardrails (AF-55) — `429 AI_RATE_LIMIT_EXCEEDED` (per-minute request cap; the `ProblemDetail` carries `limit` and `retryAfterSeconds`) and `429 AI_BUDGET_EXCEEDED` (monthly token budget exhausted). The same two 429s apply to `POST /queries/generate-sql`, and the async submitted-query analysis records a sentinel `CRITICAL` analysis row instead. When the per-minute limit cannot be checked because Redis is unreachable, both endpoints answer `503 AI_PROVIDER_UNAVAILABLE` with the localized detail `error.ai_rate_limiter_unavailable` (en: "AI analysis is temporarily unavailable. Try again in a moment.") and the AI call is not made; a submitted query records a sentinel row summarised `AI rate limiter unavailable` and goes to human review.
 
+**Same inputs as the submitted analysis.** The preview is given what the analysis after submission
+gets, including a pre-flight cost estimate from a governed dry-run of the statement as the caller.
+Nothing is persisted, and the estimate is left out when the engine has no plan, the caller may not
+run the statement, or the dry-run fails. One input exists only after submission: the exact
+affected-row count of an `UPDATE` / `DELETE`. The two are separate model calls, so the scores can
+still differ slightly.
+
 ### POST /queries/dry-run — Request Body
 
 ```json

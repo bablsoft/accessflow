@@ -112,6 +112,45 @@ class SystemPromptRendererTest {
     }
 
     @Test
+    void describeSchemaMarksMaskedColumnsTheWayTheProxyMatchesThem() {
+        var schema = new DatabaseSchemaView(List.of(
+                new DatabaseSchemaView.Schema("public", List.of(
+                        new DatabaseSchemaView.Table("users", List.of(
+                                new DatabaseSchemaView.Column("email", "text", true, false),
+                                new DatabaseSchemaView.Column("phone", "text", true, false),
+                                new DatabaseSchemaView.Column("token", "text", true, false),
+                                new DatabaseSchemaView.Column("name", "text", true, false)),
+                                List.of()),
+                        new DatabaseSchemaView.Table("leads", List.of(
+                                new DatabaseSchemaView.Column("email", "text", true, false),
+                                new DatabaseSchemaView.Column("city", "text", true, false)),
+                                List.of())))));
+        var refs = new java.util.ArrayList<String>(
+                List.of("Users.Email", "appdb.public.users.phone", "token", " "));
+        refs.add(null);
+
+        var text = renderer.describeSchema(schema, List.of(), java.util.Map.of(), refs);
+
+        // users.email also masks leads.email: the proxy falls back to the bare column name.
+        assertThat(text).isEqualTo("public.users(email text *MASKED*, phone text *MASKED*, "
+                + "token text *MASKED*, name text)\n"
+                + "public.leads(email text *MASKED*, city text)");
+        assertThat(renderer.describeSchema(schema, List.of(), java.util.Map.of(), null))
+                .doesNotContain("*MASKED*");
+    }
+
+    @Test
+    void defaultTemplateFixesHowClassifiedAndMaskedColumnsAreRated() {
+        var prompt = renderer.render("SELECT 1", DbType.POSTGRESQL, "public.users(email text [GDPR])", "en");
+
+        assertThat(prompt).contains("*MASKED*")
+                .contains("category=\"SENSITIVE_DATA_EXPOSURE\"")
+                .contains("masking hides returned values only")
+                .contains("the platform adds its own classification weight");
+        assertThat(renderer.defaultTemplate()).contains(SystemPromptRenderer.SQL_PLACEHOLDER);
+    }
+
+    @Test
     void describeSchemaAnnotatesFullyQualifiedRestrictedColumn() {
         var schema = new DatabaseSchemaView(List.of(
                 new DatabaseSchemaView.Schema("public", List.of(
