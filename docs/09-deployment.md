@@ -2125,9 +2125,10 @@ single `version` input as build-arg, version-bump target, and tag name.
   provider and a `bootstrap` spec. A bootstrap datasource that is unchanged since its last reconcile
   is skipped and keeps working; but creating one, or changing its spec, with a credential in the
   URL fails the bootstrap run, and the pod does not become ready until the password is moved to the
-  `password` field. A MongoDB override with credentials (`mongodb+srv://user:pass@…`) has no such
-  workaround yet, because the MongoDB engine ignores `username` / `password` when an override is
-  set — keep that spec unchanged until a follow-up lets the engine merge them. Reads now mask such a credential as
+  `password` field. The same holds for a MongoDB override (`mongodb+srv://user:pass@…` or a
+  replica-set URI): drop the `user:pass@` from the override and set `username` / `password`; the
+  MongoDB engine **1.0.14** or later (pinned by this release's connector catalog) merges them
+  back into the URI. Reads now mask such a credential as
   `<redacted>`, and return connection URLs only to `DATASOURCE_MANAGE` holders. Existing rows keep
   working, and saving them unchanged keeps the stored URL. Before or after upgrading, find affected
   rows with the query in

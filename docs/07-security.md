@@ -1730,6 +1730,10 @@ database unencrypted, so connection URLs are not allowed to carry credentials at
   `DATASOURCE_MANAGE`, get no `jdbc_url_override` and an empty `read_replicas` list. Masking is in
   the web layer only: `core.api.DatasourceView` still carries the stored value, which the proxy
   needs to connect and the bootstrap reconciler fingerprints.
+- **MongoDB** — a `mongodb+srv://` or replica-set override cannot be expressed with host/port
+  fields, so the MongoDB engine (1.0.14+) merges the datasource's `username` and password into an
+  override that has no userinfo, percent-encoded, at connect time only; the stored URL stays
+  credential-free. An override that already has userinfo is used as written.
 
 Rows written before this rule keep working. To find them, run on the AccessFlow database:
 
