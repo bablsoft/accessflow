@@ -1525,19 +1525,26 @@ AccessFlow instance serves both. Settings live in `network_zone_settings` and ar
   network: revoking a user or group grant, revoking a JIT grant and removing a datasource
   reviewer. Taking access away must never depend on where the administrator sits. Every other
   write stays bound to the zone, including deactivating a datasource, cancelling or rejecting a
-  request, deleting a policy and running a deployment's linked queries. Name lookups,
-  organization-wide integrity checks (an AI configuration in use) and the scheduler's id scans are
-  not restricted either; the user-facing reads that expose the same data are guarded at their own
-  services.
+  request, deleting a policy and running a deployment's linked queries. These reads are exempt
+  too, by name in `NetworkZoneRules`: datasource name and id lookups (`findRef`,
+  `findActiveRefsByOrganization`, `findRefsByAiConfigId`, `countsByAiConfigIds`,
+  `findActiveAiAnalysisAiConfigIdsByOrganization`, `findByCredentialReference`), the guard's own
+  scope lookups (`findScope`, `findScopesByOrganization`), `mergeContributions` (a pure merge of
+  permissions already read through guarded methods), the API-connector listings of JIT access
+  requests (connectors, not datasources), and the scheduler's id scans, which never run on a
+  client request. Some of them feed views that show datasource names; see *Not covered*.
 - **Denials are logged.** Every zone denial is logged at WARN with the user, organization, client
   address and target, at most one line every 10 seconds; the next line says how many were left
   out. Probing from the wrong network is therefore visible to operators.
 - **Not covered.** The guard sees only the services above. These read datasource-scoped data
   through their own paths and are **not** restricted by a zone: behavior anomalies, access
-  attestation campaigns, AI text-to-SQL and query explanations, schema change sets and drift,
-  deployment pipelines bound to a datasource, and dashboards. These still show datasource **names**
-  (not data) from any network: data-budget usage, the grant-usage report, the notification inbox
-  and the audit log. Do not rely on a zone to hide those from a network.
+  attestation campaigns, AI query explanations, deployment pipelines bound to a datasource, and
+  dashboards. These still show datasource **names** (not data) from any network: per-user
+  data-budget usage, the grant-usage report, the notification inbox and the audit log. Do not rely
+  on a zone to hide those from a network.
+- **Zones follow the environment label.** A datasource is in a zone because of its `environment`
+  value and nothing else; AccessFlow does not check which network the database itself sits on. A
+  production database registered as `DEVELOPMENT` is reachable from the development zone.
 - **`restrict_admins` is not a control over administrators.** With it on, an administrator sees
   only the zone's datasources, but a `NETWORK_ZONE_MANAGE` holder can still change the zones from
   any network, and the audit log and organization settings stay readable. Treat zones as a

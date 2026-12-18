@@ -1016,9 +1016,18 @@ Two layers exist:
 > `/admin/network-zones` and make the proxy append the client address to `X-Forwarded-For`;
 > otherwise every request carries the proxy's own address and lands in one zone (or none). The
 > page's *Your current connection* panel shows the address a request was classified by, and warns
-> when a forwarded address was ignored because the peer is not trusted. Keep
-> `SERVER_FORWARD_HEADERS_STRATEGY=none` (above). A settings change is cached per organization for
-> up to 30 seconds on other replicas.
+> when a forwarded address was ignored because the peer is not trusted. A settings change is
+> cached per organization for up to 30 seconds on other replicas.
+>
+> **Upgrading.** Network zones do not change how forwarded headers are handled:
+> `SERVER_FORWARD_HEADERS_STRATEGY` keeps its meaning (above), so a deployment behind a
+> TLS-terminating proxy builds the same public URLs as before. After upgrading, check that the
+> OAuth2 redirect URI, the SAML ACS URL and SCIM `Location` headers still show the public scheme
+> and host, as they did. On Tomcat, zones read the socket peer ahead of any header processing, so
+> no value of the strategy lets a client spoof its zone; only the trusted-proxy list decides whose
+> `X-Forwarded-For` is believed. On another servlet container, zones read `getRemoteAddr()` only
+> with the strategy set to `none` (or unset outside a cloud platform); with `native` or
+> `framework` they deny every zone-restricted request rather than trust a rewritten address.
 
 #### Database
 

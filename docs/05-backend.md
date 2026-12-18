@@ -3438,20 +3438,31 @@ policy — what is guarded, what is deliberately not, and what is not covered ye
   `/admin/network-zones`.
 - **Classification.** `NetworkZoneRequestContext` computes the decision once per authenticated HTTP
   request and keeps it on the request. The client address is the TCP peer unless the peer is a
-  trusted proxy; then `X-Forwarded-For` is read right to left. `server.forward-headers-strategy` is
-  pinned to `none` so Tomcat's `RemoteIpValve` never rewrites the peer first (see
-  [09-deployment.md](09-deployment.md)). Off the request thread there is no decision and nothing is
-  restricted.
+  trusted proxy; then `X-Forwarded-For` is read right to left. On Tomcat,
+  `NetworkZoneTomcatConfiguration` puts `NetworkZonePeerValve` first in the engine pipeline (ahead
+  of any `RemoteIpValve`, which is re-added as a copy because Tomcat destroys a removed valve), and
+  the valve records the socket peer and `X-Forwarded-For` as received; `NetworkZoneClientAddress`
+  reads that record, so `server.forward-headers-strategy` keeps its usual meaning (see
+  [09-deployment.md](09-deployment.md)). A `/ws` connection is classified by the address of its
+  upgrade request, captured at the handshake and applied to every frame through
+  `NetworkZoneConnectionService.callAs`. Off the request thread (and outside such a call) there is
+  no decision and nothing is restricted.
 - **Enforcement.** `NetworkZoneAdvisingPostProcessor` wraps the guarded module services with
   `NetworkZoneGuard`, so no guarded module depends on `netzone`. `NetworkZoneRules` classifies every
-  method of every guarded interface (checked, query-list filter, review-queue filter, exempt) and
+  method of every guarded interface (checked, list filter, review-queue filter, complete-or-refuse,
+  exempt), keyed by `name/arity` where a name is overloaded, and
   names the parameters and record components that carry ids; `NetworkZoneRulesTest` fails when an
   interface gains a method without a rule. `ReferenceCollector` reads the ids from the arguments and
   `NetworkZoneAccess` resolves them to datasource environments through the owning modules' `api`
   lookups. Out of zone the guard answers like a missing record (`Optional.empty()`, `false`, the
-  module's not-found exception); results are filtered, and a filtered page is rebuilt. Query lists
-  and the review queue are narrowed in the query itself (`QueryListFilter.datasourceIds`,
-  `QueryRequestLookupService.findPendingForReviewer` with a datasource set).
+  module's not-found exception); results are filtered, and a filtered page is rebuilt inside one
+  read-only transaction. Query lists, request-group lists and the review queue are narrowed in the
+  query itself (`QueryListFilter.datasourceIds`, `RequestGroupListFilter.datasourceIds`,
+  `QueryRequestLookupService.findPendingForReviewer` with a datasource set). Reports and the query
+  CSV export are complete-or-refused (`NetworkZoneIncompleteScopeException`, 403
+  `NETWORK_ZONE_INCOMPLETE_SCOPE`). `NetworkZoneNamingConventionTest` checks that every id a checked
+  method takes is read or explicitly ignored. Denials are logged by `NetworkZoneDenialLog`, at most
+  one WARN line every 10 seconds.
 - **Status.** `GET /network-zone/me` returns the caller's classification; managers also get the TCP
   peer and `forwarded_for_ignored`, which the admin page uses to suggest a missing trusted proxy.
 
