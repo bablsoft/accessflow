@@ -96,6 +96,13 @@ class GroupExecutionServiceTest {
                 .thenAnswer(inv -> inv.getArgument(0));
     }
 
+    private static com.bablsoft.accessflow.core.api.DatasourceConnectionDescriptor descriptor() {
+        return new com.bablsoft.accessflow.core.api.DatasourceConnectionDescriptor(
+                UUID.randomUUID(), UUID.randomUUID(), com.bablsoft.accessflow.core.api.DbType.POSTGRESQL,
+                "h", 5432, "db", "u", "ENC", com.bablsoft.accessflow.core.api.SslMode.DISABLE,
+                10, 1000, false, null, false, null, null, null, null, null, null, true);
+    }
+
     private RequestGroupItemEntity apiItem(int order) {
         var item = new RequestGroupItemEntity();
         item.setId(UUID.randomUUID());
@@ -197,7 +204,7 @@ class GroupExecutionServiceTest {
         when(permissionLookupService.findFor(any(), any())).thenReturn(java.util.Optional.empty());
         when(maskingPolicyResolutionService.resolveApplicable(any(), any(), any())).thenReturn(List.of());
         when(rowSecurityResolutionService.resolveApplicable(any(), any(), any())).thenReturn(List.of());
-        when(datasourceLookupService.findById(any())).thenReturn(java.util.Optional.empty());
+        when(datasourceLookupService.findById(any())).thenReturn(java.util.Optional.of(descriptor()));
         when(queryParser.parse(any(), any()))
                 .thenReturn(new com.bablsoft.accessflow.core.api.SqlParseResult(
                         com.bablsoft.accessflow.core.api.QueryType.SELECT, "SELECT 1"));
@@ -470,7 +477,7 @@ class GroupExecutionServiceTest {
         when(permissionLookupService.findFor(any(), any())).thenReturn(java.util.Optional.empty());
         when(maskingPolicyResolutionService.resolveApplicable(any(), any(), any())).thenReturn(List.of());
         when(rowSecurityResolutionService.resolveApplicable(any(), any(), any())).thenReturn(List.of());
-        when(datasourceLookupService.findById(any())).thenReturn(java.util.Optional.empty());
+        when(datasourceLookupService.findById(any())).thenReturn(java.util.Optional.of(descriptor()));
         when(queryParser.parse(any(), any()))
                 .thenReturn(new com.bablsoft.accessflow.core.api.SqlParseResult(
                         com.bablsoft.accessflow.core.api.QueryType.SELECT, "SELECT 1"));
@@ -505,7 +512,7 @@ class GroupExecutionServiceTest {
                                 List.of("public.users.ssn"), null, List.of(), List.of(), List.of(), 100, null)));
         when(maskingPolicyResolutionService.resolveApplicable(any(), any(), any())).thenReturn(List.of());
         when(rowSecurityResolutionService.resolveApplicable(any(), any(), any())).thenReturn(List.of());
-        when(datasourceLookupService.findById(any())).thenReturn(java.util.Optional.empty());
+        when(datasourceLookupService.findById(any())).thenReturn(java.util.Optional.of(descriptor()));
         when(queryParser.parse(any(), any()))
                 .thenReturn(new com.bablsoft.accessflow.core.api.SqlParseResult(
                         com.bablsoft.accessflow.core.api.QueryType.SELECT, "SELECT 1"));
@@ -542,7 +549,7 @@ class GroupExecutionServiceTest {
                                 List.of("public.users.ssn"), null, List.of(), List.of(), List.of(), 100, null)));
         when(maskingPolicyResolutionService.resolveApplicable(any(), any(), any())).thenReturn(List.of());
         when(rowSecurityResolutionService.resolveApplicable(any(), any(), any())).thenReturn(List.of());
-        when(datasourceLookupService.findById(any())).thenReturn(java.util.Optional.empty());
+        when(datasourceLookupService.findById(any())).thenReturn(java.util.Optional.of(descriptor()));
         when(queryParser.parse(any(), any()))
                 .thenReturn(new com.bablsoft.accessflow.core.api.SqlParseResult(
                         com.bablsoft.accessflow.core.api.QueryType.SELECT, "SELECT 1"));

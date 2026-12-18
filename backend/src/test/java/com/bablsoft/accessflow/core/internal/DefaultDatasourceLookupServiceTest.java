@@ -70,8 +70,8 @@ class DefaultDatasourceLookupServiceTest {
 
     @Test
     void findScopeCarriesOrganizationAndEnvironment() {
-        var entity = scopedEntity(id, DatasourceEnvironment.STAGING);
-        when(datasourceRepository.findById(id)).thenReturn(Optional.of(entity));
+        when(datasourceRepository.findScopeById(id)).thenReturn(Optional.of(new DatasourceScope(
+                id, organizationId, DatasourceEnvironment.STAGING)));
 
         assertThat(service.findScope(id)).contains(new DatasourceScope(
                 id, organizationId, DatasourceEnvironment.STAGING));
@@ -81,23 +81,14 @@ class DefaultDatasourceLookupServiceTest {
     @Test
     void findScopesByOrganizationListsEveryDatasource() {
         var other = UUID.randomUUID();
-        when(datasourceRepository.findAllByOrganization_Id(organizationId)).thenReturn(List.of(
-                scopedEntity(id, null), scopedEntity(other, DatasourceEnvironment.PRODUCTION)));
+        when(datasourceRepository.findScopesByOrganizationId(organizationId)).thenReturn(List.of(
+                new DatasourceScope(id, organizationId, null),
+                new DatasourceScope(other, organizationId, DatasourceEnvironment.PRODUCTION)));
 
         assertThat(service.findScopesByOrganization(organizationId))
                 .extracting(DatasourceScope::id, DatasourceScope::environment)
                 .containsExactly(tuple(id, null),
                         tuple(other, DatasourceEnvironment.PRODUCTION));
-    }
-
-    private DatasourceEntity scopedEntity(UUID datasourceId, DatasourceEnvironment environment) {
-        var org = new OrganizationEntity();
-        org.setId(organizationId);
-        var entity = new DatasourceEntity();
-        entity.setId(datasourceId);
-        entity.setOrganization(org);
-        entity.setEnvironment(environment);
-        return entity;
     }
 
     @Test

@@ -22,7 +22,7 @@ class NetworkZoneRulesTest {
                 if (Modifier.isStatic(method.getModifiers())) {
                     continue;
                 }
-                assertThat(NetworkZoneRules.rule(type, method.getName()))
+                assertThat(NetworkZoneRules.rule(type, method))
                         .as("network zone rule for %s.%s", type.getSimpleName(), method.getName())
                         .isNotNull();
             }
@@ -35,10 +35,11 @@ class NetworkZoneRulesTest {
         rulesField.setAccessible(true);
         @SuppressWarnings("unchecked")
         var rules = (java.util.Map<Class<?>, java.util.Map<String, Rule>>) rulesField.get(null);
-        rules.forEach((type, byName) -> byName.keySet().forEach(name ->
-                assertThat(Arrays.stream(type.getMethods()).map(Method::getName))
-                        .as("%s declares %s", type.getSimpleName(), name)
-                        .contains(name)));
+        rules.forEach((type, byName) -> byName.keySet().forEach(key ->
+                assertThat(Arrays.stream(type.getMethods())
+                        .flatMap(m -> java.util.stream.Stream.of(m.getName(), m.getName() + "/" + m.getParameterCount())))
+                        .as("%s declares %s", type.getSimpleName(), key)
+                        .contains(key)));
     }
 
     /** The guard reads arguments by parameter name, so the names must survive compilation. */
@@ -56,14 +57,36 @@ class NetworkZoneRulesTest {
     }
 
     @Test
-    void exposesNamesPerInterface() {
+    void exposesNamesPerInterface() throws Exception {
         assertThat(NetworkZoneRules.parameterNames(DatasourceAdminService.class))
                 .containsEntry("id", ReferenceKind.DATASOURCE);
         assertThat(NetworkZoneRules.parameterNames(QueryRequestLookupService.class))
                 .containsEntry("parentId", ReferenceKind.QUERY_REQUEST);
         assertThat(NetworkZoneRules.componentNames(DatasourceAdminService.class)).isEmpty();
         assertThat(NetworkZoneRules.parameterNames(UUID.class)).isEmpty();
-        assertThat(NetworkZoneRules.rule(UUID.class, "toString")).isNull();
-        assertThat(NetworkZoneRules.rule(DatasourceAdminService.class, "revokePermission")).isEqualTo(Rule.EXEMPT);
+        assertThat(NetworkZoneRules.rule(UUID.class, UUID.class.getMethod("toString"))).isNull();
+        assertThat(NetworkZoneRules.rule(DatasourceAdminService.class, Arrays.stream(
+                DatasourceAdminService.class.getMethods()).filter(m -> m.getName().equals("revokePermission"))
+                .findFirst().orElseThrow())).isEqualTo(Rule.EXEMPT);
+    }
+
+    /** An overload never inherits its sibling's rule: each is keyed by its parameter count. */
+    @Test
+    void overloadsAreClassifiedOneByOne() {
+        for (var type : NetworkZoneRules.guarded()) {
+            var names = Arrays.stream(type.getMethods()).map(Method::getName).toList();
+            for (var key : NetworkZoneRules.keys(type)) {
+                if (!key.contains("/")) {
+                    assertThat(names.stream().filter(key::equals))
+                            .as("%s.%s is overloaded and needs a rule per parameter count", type.getSimpleName(), key)
+                            .hasSize(1);
+                }
+            }
+        }
+        var shortQueue = Arrays.stream(QueryRequestLookupService.class.getMethods())
+                .filter(m -> m.getName().equals("findPendingForReviewer") && m.getParameterCount() == 6)
+                .findFirst().orElseThrow();
+        assertThat(NetworkZoneRules.rule(QueryRequestLookupService.class, shortQueue))
+                .isEqualTo(Rule.PENDING_FOR_REVIEWER_SHORT);
     }
 }

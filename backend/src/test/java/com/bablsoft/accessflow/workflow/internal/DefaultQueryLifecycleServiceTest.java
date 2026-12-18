@@ -172,6 +172,8 @@ class DefaultQueryLifecycleServiceTest {
         when(maskingPolicyResolutionService.resolveApplicable(any(), any(), any()))
                 .thenReturn(List.of());
         when(queryRequestStateService.markExecutionStarted(any(), any())).thenReturn(true);
+        // Execution refuses a datasource it cannot resolve; tests that care stub their own.
+        when(datasourceLookupService.findById(any())).thenReturn(Optional.of(activeDescriptor()));
     }
 
     private QueryRequestSnapshot stamped(java.time.Instant scheduledFor) {

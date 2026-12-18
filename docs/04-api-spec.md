@@ -8248,9 +8248,9 @@ Anyone else gets no addresses: only `enabled` and `restricted`, plus — while `
 all. A caller with no organization gets `enabled: false`.
 
 **Effect on other endpoints.** While a request is restricted, a datasource, query, request group,
-retention policy, erasure request or access request outside the zone answers like one that does not
-exist (`404`, or an empty list or page), on every endpoint that reads or acts on it. Creating a
-datasource with, or moving one to, an environment the zone cannot reach answers:
+retention policy, erasure request, access request, discovery finding or break-glass event outside
+the zone answers like one that does not exist (`404`, or an empty list or page), on every endpoint
+that reads or acts on it. Creating a datasource with, or moving one to, an environment the zone cannot reach answers:
 
 ```json
 {
@@ -8258,6 +8258,18 @@ datasource with, or moving one to, an environment the zone cannot reach answers:
   "error": "NETWORK_ZONE_ENVIRONMENT_NOT_REACHABLE",
   "environment": "PRODUCTION",
   "detail": "The datasource environment PRODUCTION cannot be reached from your network zone."
+}
+```
+
+A report or export over a period that is not scoped to a datasource (the compliance reports and
+`GET /queries/export.csv`) runs only when the zone reaches every datasource of the organization;
+otherwise it answers the following, and the caller scopes it to a reachable datasource:
+
+```json
+{
+  "status": 403,
+  "error": "NETWORK_ZONE_INCOMPLETE_SCOPE",
+  "detail": "This report or export covers datasources your network zone cannot reach. Narrow it to reachable datasources, or run it from a network that reaches them all."
 }
 ```
 

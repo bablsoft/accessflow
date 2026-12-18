@@ -1,64 +1,114 @@
 package com.bablsoft.accessflow.netzone.internal;
 
+import com.bablsoft.accessflow.netzone.api.NetworkZoneClient;
+import com.bablsoft.accessflow.netzone.api.NetworkZoneConnectionService;
 import com.bablsoft.accessflow.netzone.api.NetworkZoneDecision;
 import com.bablsoft.accessflow.security.api.JwtClaims;
-import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
-import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 /**
- * The zone restriction that applies to the current thread, if any. A restriction applies only on
- * an authenticated HTTP request thread of an organization that enabled zones: background jobs and
- * asynchronous listeners have no client network and are left alone. The decision is cached on the
- * request.
+ * The zone restriction that applies to the current thread, if any. A restriction applies on an
+ * authenticated HTTP request thread of an organization that enabled zones, and on work run through
+ * {@link #callAs} for a connection opened over HTTP (WebSocket frames). Background jobs and
+ * asynchronous listeners have no client network and are left alone. The decision is cached for the
+ * request or the call.
  */
 @Component
-class NetworkZoneRequestContext {
+class NetworkZoneRequestContext implements NetworkZoneConnectionService {
 
-    static final String FORWARDED_FOR = "X-Forwarded-For";
-    private static final String DECISION_ATTRIBUTE = NetworkZoneRequestContext.class.getName() + ".decision";
+    private static final String SCRATCH_ATTRIBUTE = NetworkZoneRequestContext.class.getName() + ".scratch";
+    private static final String DECISION_KEY = "decision";
+    private static final ThreadLocal<Connection> CONNECTION = new ThreadLocal<>();
 
     private final DefaultNetworkZoneSettingsService settingsService;
+    private final NetworkZoneClientAddress clientAddress;
 
-    NetworkZoneRequestContext(DefaultNetworkZoneSettingsService settingsService) {
+    NetworkZoneRequestContext(DefaultNetworkZoneSettingsService settingsService,
+                              NetworkZoneClientAddress clientAddress) {
         this.settingsService = settingsService;
+        this.clientAddress = clientAddress;
     }
 
     Optional<ActiveZone> current() {
+        var connection = CONNECTION.get();
+        if (connection != null) {
+            return active(connection.claims(), connection.client(), connection.scratch());
+        }
         if (!(RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes)) {
             return Optional.empty();
         }
         var authentication = SecurityContextHolder.getContext().getAuthentication();
-        if (authentication == null || !(authentication.getPrincipal() instanceof JwtClaims claims)
-                || claims.organizationId() == null) {
+        if (authentication == null || !(authentication.getPrincipal() instanceof JwtClaims claims)) {
             return Optional.empty();
         }
         var request = attributes.getRequest();
-        if (request.getAttribute(DECISION_ATTRIBUTE) instanceof NetworkZoneDecision cached) {
-            return Optional.of(new ActiveZone(cached, claims.organizationId(), claims.userId(), request));
+        @SuppressWarnings("unchecked")
+        var scratch = (Map<String, Object>) request.getAttribute(SCRATCH_ATTRIBUTE);
+        if (scratch == null) {
+            scratch = new HashMap<>();
+            request.setAttribute(SCRATCH_ATTRIBUTE, scratch);
+        }
+        return active(claims, null, scratch);
+    }
+
+    private Optional<ActiveZone> active(JwtClaims claims, NetworkZoneClient client, Map<String, Object> scratch) {
+        if (claims == null || claims.organizationId() == null) {
+            return Optional.empty();
+        }
+        if (scratch.get(DECISION_KEY) instanceof NetworkZoneDecision cached) {
+            return Optional.of(new ActiveZone(cached, claims.organizationId(), claims.userId(), scratch));
         }
         var zones = settingsService.compiled(claims.organizationId());
         if (!zones.appliesTo(claims)) {
             return Optional.empty();
         }
-        var decision = zones.resolve(request.getRemoteAddr(), forwardedFor(request));
-        request.setAttribute(DECISION_ATTRIBUTE, decision);
-        return Optional.of(new ActiveZone(decision, claims.organizationId(), claims.userId(), request));
+        var observed = client != null ? client : currentClient();
+        var decision = zones.resolve(observed.peer(), observed.forwardedFor());
+        scratch.put(DECISION_KEY, decision);
+        return Optional.of(new ActiveZone(decision, claims.organizationId(), claims.userId(), scratch));
     }
 
-    static List<String> forwardedFor(HttpServletRequest request) {
-        return Collections.list(request.getHeaders(FORWARDED_FOR));
+    @Override
+    public NetworkZoneClient currentClient() {
+        if (RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes) {
+            return clientAddress.read(attributes.getRequest())
+                    .map(o -> new NetworkZoneClient(o.peer(), o.forwardedFor()))
+                    .orElseGet(() -> new NetworkZoneClient(null, List.of()));
+        }
+        return new NetworkZoneClient(null, List.of());
     }
 
-    /** A restriction in force on the current request. */
+    @Override
+    public <T> T callAs(NetworkZoneClient client, JwtClaims claims, Supplier<T> action) {
+        var previous = CONNECTION.get();
+        CONNECTION.set(new Connection(client == null ? new NetworkZoneClient(null, List.of()) : client,
+                claims, new HashMap<>()));
+        try {
+            return action.get();
+        } finally {
+            if (previous == null) {
+                CONNECTION.remove();
+            } else {
+                CONNECTION.set(previous);
+            }
+        }
+    }
+
+    private record Connection(NetworkZoneClient client, JwtClaims claims, Map<String, Object> scratch) {
+    }
+
+    /** A restriction in force on the current request, with a scratch map that lives as long. */
     record ActiveZone(NetworkZoneDecision decision, UUID organizationId, UUID userId,
-                      HttpServletRequest request) {
+                      Map<String, Object> scratch) {
     }
 }

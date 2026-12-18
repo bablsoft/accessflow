@@ -8,10 +8,11 @@ import org.springframework.beans.factory.ObjectProvider;
 
 import java.lang.reflect.Method;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Adds {@link NetworkZoneGuard} in front of the services listed in {@link NetworkZoneRules}, without touching their
- * code. The guard bean is looked up on first call, so registering this post-processor never forces
+ * code. The guard bean is looked up on first call and kept, so registering this post-processor never forces
  * the core services to be created before they are proxied for transactions.
  */
 class NetworkZoneAdvisingPostProcessor extends AbstractAdvisingBeanPostProcessor {
@@ -19,7 +20,15 @@ class NetworkZoneAdvisingPostProcessor extends AbstractAdvisingBeanPostProcessor
     static final List<Class<?>> GUARDED = NetworkZoneRules.guarded();
 
     NetworkZoneAdvisingPostProcessor(ObjectProvider<NetworkZoneGuard> guard) {
-        MethodInterceptor lazyGuard = invocation -> guard.getObject().invoke(invocation);
+        var resolved = new AtomicReference<NetworkZoneGuard>();
+        MethodInterceptor lazyGuard = invocation -> {
+            var current = resolved.get();
+            if (current == null) {
+                current = guard.getObject();
+                resolved.compareAndSet(null, current);
+            }
+            return current.invoke(invocation);
+        };
         this.advisor = new DefaultPointcutAdvisor(new GuardedMethods(), lazyGuard);
         this.beforeExistingAdvisors = true;
     }

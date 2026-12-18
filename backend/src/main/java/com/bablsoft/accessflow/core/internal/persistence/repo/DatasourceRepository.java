@@ -1,5 +1,6 @@
 package com.bablsoft.accessflow.core.internal.persistence.repo;
 
+import com.bablsoft.accessflow.core.api.DatasourceScope;
 import com.bablsoft.accessflow.core.internal.persistence.entity.DatasourceEntity;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -10,11 +11,26 @@ import org.springframework.data.repository.query.Param;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 public interface DatasourceRepository extends JpaRepository<DatasourceEntity, UUID> {
 
     List<DatasourceEntity> findAllByOrganization_Id(UUID organizationId);
+
+    @Query("""
+            SELECT new com.bablsoft.accessflow.core.api.DatasourceScope(d.id, d.organization.id, d.environment)
+            FROM DatasourceEntity d
+            WHERE d.id = :id
+            """)
+    Optional<DatasourceScope> findScopeById(@Param("id") UUID id);
+
+    @Query("""
+            SELECT new com.bablsoft.accessflow.core.api.DatasourceScope(d.id, d.organization.id, d.environment)
+            FROM DatasourceEntity d
+            WHERE d.organization.id = :organizationId
+            """)
+    List<DatasourceScope> findScopesByOrganizationId(@Param("organizationId") UUID organizationId);
 
     Page<DatasourceEntity> findAllByOrganization_Id(UUID organizationId, Pageable pageable);
 

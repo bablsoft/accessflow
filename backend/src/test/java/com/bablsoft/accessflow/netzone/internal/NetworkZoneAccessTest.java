@@ -23,11 +23,14 @@ import com.bablsoft.accessflow.requestgroups.api.RequestGroupItemView;
 import com.bablsoft.accessflow.requestgroups.api.RequestGroupNotFoundException;
 import com.bablsoft.accessflow.requestgroups.api.RequestGroupService;
 import com.bablsoft.accessflow.requestgroups.api.RequestGroupView;
+import com.bablsoft.accessflow.workflow.api.BreakGlassAdminService;
+import com.bablsoft.accessflow.workflow.api.BreakGlassEventNotFoundException;
+import com.bablsoft.accessflow.workflow.api.BreakGlassEventView;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.mock.web.MockHttpServletRequest;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -54,15 +57,16 @@ class NetworkZoneAccessTest {
     private final RetentionPolicyService retention = mock(RetentionPolicyService.class);
     private final ErasureRequestService erasure = mock(ErasureRequestService.class);
     private final AccessRequestLookupService accessRequests = mock(AccessRequestLookupService.class);
+    private final BreakGlassAdminService breakGlass = mock(BreakGlassAdminService.class);
     private NetworkZoneAccess access;
     private ActiveZone zone;
 
     @BeforeEach
     void setUp() {
         access = new NetworkZoneAccess(provider(datasources), provider(queries), provider(groups),
-                provider(retention), provider(erasure), provider(accessRequests));
+                provider(retention), provider(erasure), provider(accessRequests), provider(breakGlass));
         zone = new ActiveZone(new NetworkZoneDecision("172.20.0.1", "dev", Set.of("DEVELOPMENT")), ORG, USER,
-                new MockHttpServletRequest());
+                new HashMap<>());
         when(datasources.findScope(DEV_DS)).thenReturn(Optional.of(
                 new DatasourceScope(DEV_DS, ORG, DatasourceEnvironment.DEVELOPMENT)));
         when(datasources.findScope(PROD_DS)).thenReturn(Optional.of(
@@ -199,6 +203,25 @@ class NetworkZoneAccessTest {
         var view = mock(RequestGroupView.class);
         when(view.items()).thenReturn(items);
         return view;
+    }
+
+    @Test
+    void breakGlassEventsResolveToTheirDatasource() {
+        var prodEvent = UUID.randomUUID();
+        var apiEvent = UUID.randomUUID();
+        var missing = UUID.randomUUID();
+        var prod = mock(BreakGlassEventView.class);
+        when(prod.datasourceId()).thenReturn(PROD_DS);
+        when(breakGlass.get(ORG, prodEvent)).thenReturn(prod);
+        when(breakGlass.get(ORG, apiEvent)).thenReturn(mock(BreakGlassEventView.class));
+        when(breakGlass.get(ORG, missing)).thenThrow(new BreakGlassEventNotFoundException(missing));
+
+        var denial = access.firstDenial(zone, refs(ReferenceKind.BREAK_GLASS_EVENT, prodEvent));
+
+        assertThat(denial).isEqualTo(new Denial(ReferenceKind.BREAK_GLASS_EVENT, prodEvent, null));
+        assertThat(denial.toException()).isInstanceOf(BreakGlassEventNotFoundException.class);
+        assertThat(access.firstDenial(zone, refs(ReferenceKind.BREAK_GLASS_EVENT, apiEvent))).isNull();
+        assertThat(access.firstDenial(zone, refs(ReferenceKind.BREAK_GLASS_EVENT, missing))).isNotNull();
     }
 
     private static References refs(ReferenceKind kind, UUID id) {

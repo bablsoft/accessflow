@@ -1496,30 +1496,53 @@ AccessFlow instance serves both. Settings live in `network_zone_settings` and ar
   `QueryResultPersistenceService` and `QuerySnapshotService` (stored results, so result export),
   the five per-datasource policy services (masking, row security, export, row limit, data
   budget), data classification, datasource reviewers, `RequestGroupService` and
-  `GroupReviewService`, retention policies and erasure requests, and JIT access requests and
-  their review.
+  `GroupReviewService`, retention policies and erasure requests, JIT access requests and their
+  review, sensitive-data discovery findings and the break-glass log.
 - **How a call is decided.** Arguments are read by name: a `datasourceId`, `queryRequestId` or
-  `requestGroupId` (and per service an `id`, `policyId`, `requestId`, `accessRequestId` or
-  `parentId`), in a parameter or inside a command record, is resolved to the datasources it
-  touches. A request group is in zone only when every query member is. Out of zone, a call answers
-  exactly like a missing record: `Optional.empty()`, `false`, or the owning module's not-found
-  error, so the client gets **404, never 403** and the zone does not reveal which records exist.
-  An unknown id, or one from another organization, is denied. Results are filtered by the same
-  rule; a filtered page is rebuilt from the whole result (at most 50 pages of 100), so its totals
-  never count what was removed. Query lists, CSV export and the review queue are narrowed inside
-  the query itself. Creating a datasource in, or moving one into, an environment the zone cannot
-  reach (`UNSET` included) is refused with **403 `NETWORK_ZONE_ENVIRONMENT_NOT_REACHABLE`**.
-- **Deliberately not guarded.** Revoking a user or group grant, revoking a JIT grant and removing a
-  datasource reviewer work from any network: taking access away must never depend on where the
-  administrator sits. Name lookups, organization-wide integrity checks (an AI configuration in
-  use) and the scheduler's id scans are not restricted either; the user-facing reads that expose
-  the same data are guarded at their own services.
+  `requestGroupId` (and per service an `id`, `policyId`, `requestId`, `accessRequestId`, `eventId`
+  or `parentId`), in a parameter or inside a command record, is resolved to the datasources it
+  touches. `NetworkZoneNamingConventionTest` fails the build when a checked method takes an id
+  the guard does not read and the rule table does not list as ignored, so a renamed parameter
+  cannot silently skip the check. A request group is in zone only when every query member is. Out
+  of zone, a call answers exactly like a missing record: `Optional.empty()`, `false`, or the
+  owning module's not-found error, so the client gets **404, never 403** and the zone does not
+  reveal which records exist. An unknown id, or one from another organization, is denied.
+- **Lists.** Query lists, request-group lists and the review queue are narrowed inside the
+  database query itself, so their totals and pages are exact. Other results are filtered after the
+  call; a filtered page is rebuilt from the whole result inside one read-only transaction (at most
+  5,000 rows, and a WARN is logged when that cap truncates it), so its totals never count what was
+  removed.
+- **Reports and exports.** A report or export over a period (the compliance reports and the
+  query CSV export) is either complete or refused: when it is not scoped to a datasource, it runs
+  only if the zone reaches every datasource of the organization, and otherwise answers **403
+  `NETWORK_ZONE_INCOMPLETE_SCOPE`**. Scope it to a reachable datasource to run it. A report is
+  never silently shortened.
+- **Environment changes.** Creating a datasource in, or moving one into, an environment the zone
+  cannot reach (`UNSET` included) is refused with **403 `NETWORK_ZONE_ENVIRONMENT_NOT_REACHABLE`**.
+- **WebSocket.** `/ws` frames are classified by the address of the upgrade request, captured at
+  the handshake, so a socket opened from one network keeps that network for its lifetime.
+- **Deliberately not guarded.** Only removing a person's standing access is allowed from any
+  network: revoking a user or group grant, revoking a JIT grant and removing a datasource
+  reviewer. Taking access away must never depend on where the administrator sits. Every other
+  write stays bound to the zone, including deactivating a datasource, cancelling or rejecting a
+  request, deleting a policy and running a deployment's linked queries. Name lookups,
+  organization-wide integrity checks (an AI configuration in use) and the scheduler's id scans are
+  not restricted either; the user-facing reads that expose the same data are guarded at their own
+  services.
+- **Denials are logged.** Every zone denial is logged at WARN with the user, organization, client
+  address and target, at most one line every 10 seconds; the next line says how many were left
+  out. Probing from the wrong network is therefore visible to operators.
 - **Not covered.** The guard sees only the services above. These read datasource-scoped data
-  through their own paths and are **not** restricted by a zone yet: the `/ws` WebSocket push,
-  behavior anomalies, compliance reports, access attestation campaigns, sensitive-data discovery,
-  AI text-to-SQL and query explanations, schema change sets and drift, deployment pipelines bound
-  to a datasource, dashboards and the audit log. Do not rely on a zone to hide those from a
-  network.
+  through their own paths and are **not** restricted by a zone: behavior anomalies, access
+  attestation campaigns, AI text-to-SQL and query explanations, schema change sets and drift,
+  deployment pipelines bound to a datasource, and dashboards. These still show datasource **names**
+  (not data) from any network: data-budget usage, the grant-usage report, the notification inbox
+  and the audit log. Do not rely on a zone to hide those from a network.
+- **`restrict_admins` is not a control over administrators.** With it on, an administrator sees
+  only the zone's datasources, but a `NETWORK_ZONE_MANAGE` holder can still change the zones from
+  any network, and the audit log and organization settings stay readable. Treat zones as a
+  guard against mistakes and against users on the wrong network, not as a boundary an
+  administrator cannot cross.
 - **Precondition.** Behind a reverse proxy, every proxy hop must be listed as a trusted proxy, and
   the proxy must append the client address to `X-Forwarded-For`. Otherwise every request carries
   the proxy's own address and falls into one zone (or none). `GET /network-zone/me` shows the

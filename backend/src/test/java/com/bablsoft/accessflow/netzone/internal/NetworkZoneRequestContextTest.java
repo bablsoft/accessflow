@@ -1,9 +1,11 @@
 package com.bablsoft.accessflow.netzone.internal;
 
 import com.bablsoft.accessflow.core.api.UserRoleType;
+import com.bablsoft.accessflow.netzone.api.NetworkZoneClient;
 import com.bablsoft.accessflow.security.api.JwtClaims;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.mock.env.MockEnvironment;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -24,7 +26,8 @@ class NetworkZoneRequestContextTest {
     private static final UUID ORG = UUID.randomUUID();
 
     private final DefaultNetworkZoneSettingsService settings = mock(DefaultNetworkZoneSettingsService.class);
-    private final NetworkZoneRequestContext context = new NetworkZoneRequestContext(settings);
+    private final NetworkZoneRequestContext context = new NetworkZoneRequestContext(settings,
+            new NetworkZoneClientAddress(new MockEnvironment()));
 
     @AfterEach
     void clear() {
@@ -69,7 +72,8 @@ class NetworkZoneRequestContextTest {
         var zone = context.current().orElseThrow();
         assertThat(zone.decision().zone()).isEqualTo("prod");
         assertThat(zone.organizationId()).isEqualTo(ORG);
-        assertThat(zone.request()).isSameAs(request);
+        assertThat(request.getAttribute(NetworkZoneRequestContext.class.getName() + ".scratch"))
+                .isSameAs(zone.scratch());
 
         assertThat(context.current()).isPresent();
         verify(settings, times(1)).compiled(ORG);
@@ -94,6 +98,52 @@ class NetworkZoneRequestContextTest {
         assertThat(TestZones.compiled(true, false).appliesTo(claims(UserRoleType.ANALYST)))
                 .isTrue();
         assertThat(AdminCheck.isAdmin(null)).isFalse();
+    }
+
+    @Test
+    void aConnectionIsClassifiedByTheClientItWasOpenedFromAndOnlyDuringTheCall() {
+        when(settings.compiled(ORG)).thenReturn(TestZones.compiled(true, true));
+        var client = new NetworkZoneClient(TestZones.DEV_IP, List.of());
+
+        var zone = context.callAs(client, claims(UserRoleType.ANALYST), () -> context.current().orElseThrow());
+
+        assertThat(zone.decision().zone()).isEqualTo("dev");
+        assertThat(context.current()).isEmpty();
+    }
+
+    @Test
+    void aNestedCallRestoresTheOuterConnection() {
+        when(settings.compiled(ORG)).thenReturn(TestZones.compiled(true, true));
+        var dev = new NetworkZoneClient(TestZones.DEV_IP, List.of());
+        var prod = new NetworkZoneClient(TestZones.PROD_IP, List.of());
+
+        var zones = context.callAs(dev, claims(UserRoleType.ANALYST), () -> List.of(
+                context.callAs(prod, claims(UserRoleType.ANALYST), () -> context.current().orElseThrow())
+                        .decision().zone(),
+                context.current().orElseThrow().decision().zone()));
+
+        assertThat(zones).containsExactly("prod", "dev");
+    }
+
+    @Test
+    void aConnectionWithoutAKnownClientIsTreatedAsUnmatched() {
+        when(settings.compiled(ORG)).thenReturn(TestZones.compiled(true, true));
+
+        var zone = context.callAs(null, claims(UserRoleType.ANALYST), () -> context.current().orElseThrow());
+
+        assertThat(zone.decision().zone()).isNull();
+        assertThat(zone.decision().allowedEnvironments()).isEmpty();
+    }
+
+    @Test
+    void theCurrentClientIsReadFromTheRequest() {
+        var request = bindRequest(TestZones.PROXY);
+        request.addHeader("X-Forwarded-For", TestZones.DEV_IP);
+
+        assertThat(context.currentClient())
+                .isEqualTo(new NetworkZoneClient(TestZones.PROXY, List.of(TestZones.DEV_IP)));
+        RequestContextHolder.resetRequestAttributes();
+        assertThat(context.currentClient()).isEqualTo(new NetworkZoneClient(null, List.of()));
     }
 
     private static MockHttpServletRequest bindRequest(String remoteAddr) {

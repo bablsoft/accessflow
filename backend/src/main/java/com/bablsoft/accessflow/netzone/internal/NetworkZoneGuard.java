@@ -4,13 +4,19 @@ import com.bablsoft.accessflow.core.api.PageRequest;
 import com.bablsoft.accessflow.core.api.PageResponse;
 import com.bablsoft.accessflow.core.api.QueryListFilter;
 import com.bablsoft.accessflow.core.api.QueryRequestLookupService;
+import com.bablsoft.accessflow.netzone.api.NetworkZoneIncompleteScopeException;
 import com.bablsoft.accessflow.netzone.internal.NetworkZoneRequestContext.ActiveZone;
 import com.bablsoft.accessflow.netzone.internal.NetworkZoneRules.Rule;
+import com.bablsoft.accessflow.requestgroups.api.RequestGroupListFilter;
+import lombok.extern.slf4j.Slf4j;
 import org.aopalliance.intercept.MethodInterceptor;
 import org.aopalliance.intercept.MethodInvocation;
 import org.springframework.aop.ProxyMethodInvocation;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.lang.reflect.Method;
 import java.util.ArrayList;
@@ -32,6 +38,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * filtered page is rebuilt from the full result so its counts never reveal what was removed.
  */
 @Component
+@Slf4j
 class NetworkZoneGuard implements MethodInterceptor {
 
     static final int REFETCH_PAGE_SIZE = 100;
@@ -40,13 +47,20 @@ class NetworkZoneGuard implements MethodInterceptor {
     private final NetworkZoneRequestContext context;
     private final NetworkZoneAccess access;
     private final ObjectProvider<QueryRequestLookupService> queryLookup;
+    private final TransactionTemplate readOnly;
+    private final NetworkZoneDenialLog denialLog;
     private final Map<Method, GuardedMethod> methods = new ConcurrentHashMap<>();
 
     NetworkZoneGuard(NetworkZoneRequestContext context, NetworkZoneAccess access,
-                     ObjectProvider<QueryRequestLookupService> queryLookup) {
+                     ObjectProvider<QueryRequestLookupService> queryLookup,
+                     @Qualifier("transactionManager") PlatformTransactionManager transactionManager,
+                     NetworkZoneDenialLog denialLog) {
         this.context = context;
         this.access = access;
         this.queryLookup = queryLookup;
+        this.readOnly = new TransactionTemplate(transactionManager);
+        this.readOnly.setReadOnly(true);
+        this.denialLog = denialLog;
     }
 
     @Override
@@ -63,8 +77,10 @@ class NetworkZoneGuard implements MethodInterceptor {
         return switch (guarded.rule()) {
             case EXEMPT -> invocation.proceed();
             case CHECKED -> checked(invocation, guarded, zone.get());
-            case QUERY_LIST_FILTER -> queryListFilter(invocation, zone.get());
+            case LIST_FILTER -> listFilter(invocation, zone.get());
             case PENDING_FOR_REVIEWER -> pendingForReviewer(invocation, zone.get());
+            case PENDING_FOR_REVIEWER_SHORT -> pendingForReviewerShort(invocation, zone.get());
+            case COMPLETE_OR_REFUSE -> completeOrRefuse(invocation, guarded, zone.get());
         };
     }
 
@@ -79,8 +95,12 @@ class NetworkZoneGuard implements MethodInterceptor {
         }
         var denial = access.firstDenial(zone, references);
         if (denial != null) {
+            denialLog.record(zone, guarded.declared(), denial);
             return denied(guarded.declared().getReturnType(), denial);
         }
+        // The guard sits outside the transaction advisor, so a record refused after the call has
+        // already been committed. That is only safe because every write names what it touches in
+        // its arguments, which are checked above; a result check is a second line for reads.
         // A clone taken before proceeding still sits at this interceptor, so a page re-read
         // through it passes the rest of the chain (transactions included).
         var template = PageResponse.class.isAssignableFrom(guarded.declared().getReturnType())
@@ -111,6 +131,7 @@ class NetworkZoneGuard implements MethodInterceptor {
             case Record record -> {
                 var denial = access.firstDenial(zone, ReferenceCollector.collectResult(record));
                 if (denial != null) {
+                    denialLog.record(zone, null, denial);
                     throw denial.toException();
                 }
                 yield record;
@@ -124,9 +145,12 @@ class NetworkZoneGuard implements MethodInterceptor {
     }
 
     /**
-     * A page with nothing to remove is returned as it is. Otherwise the call is repeated over the
-     * whole result, at most {@link #REFETCH_MAX_PAGES} pages of {@link #REFETCH_PAGE_SIZE}, and the
-     * requested page is cut from what the zone may see, with totals that match it.
+     * A page with nothing to remove is returned as it is when it is the only page. Otherwise the
+     * call is repeated over the whole result in one read-only transaction, at most
+     * {@link #REFETCH_MAX_PAGES} pages of {@link #REFETCH_PAGE_SIZE}, and the requested page is cut
+     * from what the zone may see, with totals that match it. Results that can be large are
+     * restricted in their query instead ({@link Rule#LIST_FILTER}, {@link Rule#PENDING_FOR_REVIEWER}),
+     * so this path only serves short per-user lists.
      */
     private PageResponse<?> filterPage(MethodInvocation template, Object[] args, PageResponse<?> page,
                                        ActiveZone zone) throws Throwable {
@@ -139,47 +163,135 @@ class NetworkZoneGuard implements MethodInterceptor {
             return new PageResponse<>(kept, page.page(), page.size(), kept.size(), kept.isEmpty() ? 0 : 1);
         }
         var requested = (PageRequest) args[pageIndex];
-        var visible = new ArrayList<Object>();
-        for (int p = 0; p < REFETCH_MAX_PAGES; p++) {
-            var cloneArgs = args.clone();
-            cloneArgs[pageIndex] = new PageRequest(p, REFETCH_PAGE_SIZE, requested.sort());
-            var chunk = (PageResponse<?>) proxyInvocation.invocableClone(cloneArgs).proceed();
-            chunk.content().stream().filter(v -> allows(zone, v)).forEach(visible::add);
-            if (p + 1 >= chunk.totalPages()) {
-                break;
-            }
-        }
-        int from = Math.min(visible.size(), requested.page() * requested.size());
-        int to = Math.min(visible.size(), from + requested.size());
-        int totalPages = (visible.size() + requested.size() - 1) / requested.size();
-        return new PageResponse<>(List.copyOf(visible.subList(from, to)), requested.page(), requested.size(),
+        var visible = readVisible(proxyInvocation, args, pageIndex, requested, zone);
+        int size = Math.max(1, requested.size());
+        long from = Math.min(visible.size(), (long) Math.max(0, requested.page()) * size);
+        long to = Math.min(visible.size(), from + size);
+        int totalPages = (int) ((visible.size() + (long) size - 1) / size);
+        return new PageResponse<>(List.copyOf(visible.subList((int) from, (int) to)), requested.page(), size,
                 visible.size(), totalPages);
     }
 
-    private Object queryListFilter(MethodInvocation invocation, ActiveZone zone) throws Throwable {
-        var args = invocation.getArguments();
-        int index = indexOf(args, QueryListFilter.class);
-        if (index < 0 || !(invocation instanceof ProxyMethodInvocation proxyInvocation)) {
-            throw new IllegalStateException("No query filter to restrict on " + invocation.getMethod());
+    private List<Object> readVisible(ProxyMethodInvocation proxyInvocation, Object[] args, int pageIndex,
+                                     PageRequest requested, ActiveZone zone) throws Throwable {
+        try {
+            return readOnly.execute(status -> {
+                var visible = new ArrayList<Object>();
+                for (int p = 0; p < REFETCH_MAX_PAGES; p++) {
+                    var cloneArgs = args.clone();
+                    cloneArgs[pageIndex] = new PageRequest(p, REFETCH_PAGE_SIZE, requested.sort());
+                    var chunk = (PageResponse<?>) proceed(proxyInvocation.invocableClone(cloneArgs));
+                    chunk.content().stream().filter(v -> allows(zone, v)).forEach(visible::add);
+                    if (p + 1 >= chunk.totalPages()) {
+                        return visible;
+                    }
+                }
+                log.warn("Network zone filtering of {} stopped after {} rows; later rows are not listed",
+                        proxyInvocation.getMethod(), REFETCH_MAX_PAGES * REFETCH_PAGE_SIZE);
+                return visible;
+            });
+        } catch (ProceedFailure failure) {
+            throw failure.getCause();
         }
-        args[index] = ((QueryListFilter) args[index]).restrictedTo(access.reachableDatasourceIds(zone));
-        proxyInvocation.setArguments(args);
-        return invocation.proceed();
+    }
+
+    private static Object proceed(MethodInvocation invocation) {
+        try {
+            return invocation.proceed();
+        } catch (RuntimeException | Error ex) {
+            throw ex;
+        } catch (Throwable ex) {
+            throw new ProceedFailure(ex);
+        }
+    }
+
+    /** Carries a checked failure of a re-read out of the transaction callback. */
+    private static final class ProceedFailure extends RuntimeException {
+        ProceedFailure(Throwable cause) {
+            super(cause);
+        }
     }
 
     /**
-     * The reviewer queue is restricted in the query itself, so its paging and counts are exact.
-     * The short overload is answered through the full one.
+     * Runs a report or export only when every datasource it covers is reachable. What it covers
+     * is the {@code datasourceId} argument or the filter's datasources when given, otherwise the
+     * whole organization.
      */
+    private Object completeOrRefuse(MethodInvocation invocation, GuardedMethod guarded, ActiveZone zone)
+            throws Throwable {
+        var covered = coveredDatasources(guarded.declared(), invocation.getArguments());
+        var reachable = access.reachableDatasourceIds(zone);
+        boolean complete = covered == null
+                ? access.reachesWholeOrganization(zone)
+                : reachable.containsAll(covered);
+        if (!complete) {
+            denialLog.record(zone, guarded.declared(), null);
+            throw new NetworkZoneIncompleteScopeException();
+        }
+        return invocation.proceed();
+    }
+
+    private static Set<UUID> coveredDatasources(Method declared, Object[] args) {
+        var parameters = declared.getParameters();
+        for (int i = 0; i < args.length; i++) {
+            if (args[i] instanceof QueryListFilter filter) {
+                if (filter.datasourceId() != null) {
+                    return filter.datasourceIds() == null || filter.datasourceIds().contains(filter.datasourceId())
+                            ? Set.of(filter.datasourceId()) : Set.of();
+                }
+                return filter.datasourceIds();
+            }
+            if (args[i] instanceof UUID id && "datasourceId".equals(parameters[i].getName())) {
+                return Set.of(id);
+            }
+        }
+        return null;
+    }
+
+    private Object listFilter(MethodInvocation invocation, ActiveZone zone) throws Throwable {
+        var args = invocation.getArguments();
+        if (!(invocation instanceof ProxyMethodInvocation proxyInvocation)) {
+            throw new IllegalStateException("Cannot restrict " + invocation.getMethod());
+        }
+        var reachable = access.reachableDatasourceIds(zone);
+        for (int i = 0; i < args.length; i++) {
+            switch (args[i]) {
+                case QueryListFilter filter -> {
+                    args[i] = filter.restrictedTo(reachable);
+                    proxyInvocation.setArguments(args);
+                    return invocation.proceed();
+                }
+                case RequestGroupListFilter filter -> {
+                    args[i] = filter.restrictedTo(reachable);
+                    proxyInvocation.setArguments(args);
+                    return invocation.proceed();
+                }
+                case null, default -> {
+                    // not the filter
+                }
+            }
+        }
+        throw new IllegalStateException("No list filter to restrict on " + invocation.getMethod());
+    }
+
+    /**
+     * The short reviewer queue overload delegates to the full one inside the target, past this
+     * guard, so it is answered through the full one with the zone's datasources.
+     */
+    @SuppressWarnings("unchecked")
+    private Object pendingForReviewerShort(MethodInvocation invocation, ActiveZone zone) {
+        var args = invocation.getArguments();
+        var reachable = access.reachableDatasourceIds(zone);
+        return GuardBypass.call(() -> queryLookup.getObject().findPendingForReviewer(
+                (UUID) args[0], (UUID) args[1], (List<UUID>) args[2], (List<String>) args[3],
+                (Boolean) args[4], reachable, (PageRequest) args[5]));
+    }
+
+    /** The reviewer queue is restricted in the query itself, so its paging and counts are exact. */
     @SuppressWarnings("unchecked")
     private Object pendingForReviewer(MethodInvocation invocation, ActiveZone zone) throws Throwable {
         var args = invocation.getArguments();
         var reachable = access.reachableDatasourceIds(zone);
-        if (args.length == 6) {
-            return GuardBypass.call(() -> queryLookup.getObject().findPendingForReviewer(
-                    (UUID) args[0], (UUID) args[1], (List<UUID>) args[2], (List<String>) args[3],
-                    (Boolean) args[4], reachable, (PageRequest) args[5]));
-        }
         var requested = (Set<UUID>) args[5];
         Set<UUID> restricted;
         if (requested == null) {
@@ -212,7 +324,7 @@ class NetworkZoneGuard implements MethodInterceptor {
                 }
                 try {
                     var declared = type.getMethod(method.getName(), method.getParameterTypes());
-                    var rule = NetworkZoneRules.rule(type, method.getName());
+                    var rule = NetworkZoneRules.rule(type, declared);
                     if (rule == null) {
                         throw new IllegalStateException("Network zone rule missing for " + declared);
                     }

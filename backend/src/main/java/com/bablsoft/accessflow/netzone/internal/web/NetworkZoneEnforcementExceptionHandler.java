@@ -1,6 +1,7 @@
 package com.bablsoft.accessflow.netzone.internal.web;
 
 import com.bablsoft.accessflow.netzone.api.NetworkZoneEnvironmentNotReachableException;
+import com.bablsoft.accessflow.netzone.api.NetworkZoneIncompleteScopeException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.MessageSource;
 import org.springframework.context.i18n.LocaleContextHolder;
@@ -28,6 +29,16 @@ class NetworkZoneEnforcementExceptionHandler {
         var pd = ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN, detail);
         pd.setProperty("error", "NETWORK_ZONE_ENVIRONMENT_NOT_REACHABLE");
         pd.setProperty("environment", ex.environment());
+        pd.setProperty("timestamp", Instant.now());
+        return pd;
+    }
+
+    @ExceptionHandler(NetworkZoneIncompleteScopeException.class)
+    ProblemDetail handleIncompleteScope(NetworkZoneIncompleteScopeException ex) {
+        var detail = messageSource.getMessage("error.network_zone_incomplete_scope", null,
+                LocaleContextHolder.getLocale());
+        var pd = ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN, detail);
+        pd.setProperty("error", "NETWORK_ZONE_INCOMPLETE_SCOPE");
         pd.setProperty("timestamp", Instant.now());
         return pd;
     }

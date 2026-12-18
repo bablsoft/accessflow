@@ -111,18 +111,12 @@ class DefaultDatasourceLookupService implements DatasourceLookupService {
         if (datasourceId == null) {
             return Optional.empty();
         }
-        return datasourceRepository.findById(datasourceId).map(DefaultDatasourceLookupService::toScope);
+        return datasourceRepository.findScopeById(datasourceId);
     }
 
     @Override
     @Transactional(readOnly = true)
     public List<DatasourceScope> findScopesByOrganization(UUID organizationId) {
-        return datasourceRepository.findAllByOrganization_Id(organizationId).stream()
-                .map(DefaultDatasourceLookupService::toScope)
-                .toList();
-    }
-
-    private static DatasourceScope toScope(DatasourceEntity entity) {
-        return new DatasourceScope(entity.getId(), entity.getOrganization().getId(), entity.getEnvironment());
+        return datasourceRepository.findScopesByOrganizationId(organizationId);
     }
 }

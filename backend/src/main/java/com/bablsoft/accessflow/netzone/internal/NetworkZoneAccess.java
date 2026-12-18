@@ -17,6 +17,8 @@ import com.bablsoft.accessflow.netzone.internal.NetworkZoneRequestContext.Active
 import com.bablsoft.accessflow.requestgroups.api.RequestGroupItemView;
 import com.bablsoft.accessflow.requestgroups.api.RequestGroupNotFoundException;
 import com.bablsoft.accessflow.requestgroups.api.RequestGroupService;
+import com.bablsoft.accessflow.workflow.api.BreakGlassAdminService;
+import com.bablsoft.accessflow.workflow.api.BreakGlassEventNotFoundException;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
@@ -45,19 +47,22 @@ class NetworkZoneAccess {
     private final ObjectProvider<RetentionPolicyService> retentionPolicies;
     private final ObjectProvider<ErasureRequestService> erasureRequests;
     private final ObjectProvider<AccessRequestLookupService> accessRequests;
+    private final ObjectProvider<BreakGlassAdminService> breakGlassEvents;
 
     NetworkZoneAccess(ObjectProvider<DatasourceLookupService> datasources,
                       ObjectProvider<QueryRequestLookupService> queries,
                       ObjectProvider<RequestGroupService> groups,
                       ObjectProvider<RetentionPolicyService> retentionPolicies,
                       ObjectProvider<ErasureRequestService> erasureRequests,
-                      ObjectProvider<AccessRequestLookupService> accessRequests) {
+                      ObjectProvider<AccessRequestLookupService> accessRequests,
+                      ObjectProvider<BreakGlassAdminService> breakGlassEvents) {
         this.datasources = datasources;
         this.queries = queries;
         this.groups = groups;
         this.retentionPolicies = retentionPolicies;
         this.erasureRequests = erasureRequests;
         this.accessRequests = accessRequests;
+        this.breakGlassEvents = breakGlassEvents;
     }
 
     /** Why a set of references is out of zone, or {@code null} when every one is reachable. */
@@ -90,12 +95,19 @@ class NetworkZoneAccess {
         if (cache.reachable == null) {
             var scopes = GuardBypass.call(() -> datasources.getObject().findScopesByOrganization(zone.organizationId()));
             scopes.forEach(scope -> cache.scopes.put(scope.id(), Optional.of(scope)));
+            cache.organizationSize = scopes.size();
             cache.reachable = scopes.stream()
                     .filter(scope -> zone.decision().allows(scope.environment()))
                     .map(DatasourceScope::id)
                     .collect(Collectors.toUnmodifiableSet());
         }
         return cache.reachable;
+    }
+
+    /** Whether the zone reaches every datasource of the caller's organization. */
+    boolean reachesWholeOrganization(ActiveZone zone) {
+        var reachable = reachableDatasourceIds(zone);
+        return cache(zone).organizationSize == reachable.size();
     }
 
     boolean allowsDatasource(ActiveZone zone, UUID datasourceId) {
@@ -132,27 +144,27 @@ class NetworkZoneAccess {
                 case ACCESS_REQUEST -> accessRequests.getObject().findById(ref.id())
                         .filter(a -> Objects.equals(a.organizationId(), organizationId))
                         .map(a -> a.datasourceId() == null ? Set.<UUID>of() : Set.of(a.datasourceId()));
+                case BREAK_GLASS_EVENT -> {
+                    // API and deployment break-glass rows touch no datasource.
+                    var event = breakGlassEvents.getObject().get(organizationId, ref.id());
+                    yield Optional.of(event.datasourceId() == null ? Set.<UUID>of() : Set.of(event.datasourceId()));
+                }
             };
         } catch (RequestGroupNotFoundException | RetentionPolicyNotFoundException
-                 | DeletionRequestNotFoundException ex) {
+                 | DeletionRequestNotFoundException | BreakGlassEventNotFoundException ex) {
             return Optional.empty();
         }
     }
 
     private static Cache cache(ActiveZone zone) {
-        var request = zone.request();
-        if (request.getAttribute(CACHE_ATTRIBUTE) instanceof Cache cache) {
-            return cache;
-        }
-        var cache = new Cache();
-        request.setAttribute(CACHE_ATTRIBUTE, cache);
-        return cache;
+        return (Cache) zone.scratch().computeIfAbsent(CACHE_ATTRIBUTE, key -> new Cache());
     }
 
     private static final class Cache {
         private final Map<UUID, Optional<DatasourceScope>> scopes = new HashMap<>();
         private final Map<References.Ref, Optional<Set<UUID>>> resolved = new HashMap<>();
         private Set<UUID> reachable;
+        private int organizationSize;
     }
 
     /** The reference that put a call out of zone, and the not-found error that hides it. */
@@ -173,6 +185,7 @@ class NetworkZoneAccess {
                 case RETENTION_POLICY -> new RetentionPolicyNotFoundException(id);
                 case ERASURE_REQUEST -> new DeletionRequestNotFoundException(id);
                 case ACCESS_REQUEST -> new AccessRequestNotFoundException(id);
+                case BREAK_GLASS_EVENT -> new BreakGlassEventNotFoundException(id);
             };
         }
     }

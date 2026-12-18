@@ -20,15 +20,21 @@ import com.bablsoft.accessflow.lifecycle.api.ErasureRequestService;
 import com.bablsoft.accessflow.lifecycle.api.RetentionPolicyService;
 import com.bablsoft.accessflow.netzone.api.NetworkZoneDecision;
 import com.bablsoft.accessflow.netzone.api.NetworkZoneEnvironmentNotReachableException;
+import com.bablsoft.accessflow.netzone.api.NetworkZoneIncompleteScopeException;
 import com.bablsoft.accessflow.netzone.internal.NetworkZoneRequestContext.ActiveZone;
+import com.bablsoft.accessflow.requestgroups.api.RequestGroupListFilter;
 import com.bablsoft.accessflow.requestgroups.api.RequestGroupService;
+import com.bablsoft.accessflow.workflow.api.BreakGlassAdminService;
+import com.bablsoft.accessflow.workflow.api.QuerySnapshotService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.aop.ProxyMethodInvocation;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.transaction.PlatformTransactionManager;
 
 import java.lang.reflect.Method;
+import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -60,11 +66,12 @@ class NetworkZoneGuardTest {
     void setUp() {
         var access = new NetworkZoneAccess(provider(lookup), provider(queries), provider(mock(RequestGroupService.class)),
                 provider(mock(RetentionPolicyService.class)), provider(mock(ErasureRequestService.class)),
-                provider(mock(AccessRequestLookupService.class)));
-        guard = new NetworkZoneGuard(context, access, provider(queries));
+                provider(mock(AccessRequestLookupService.class)), provider(mock(BreakGlassAdminService.class)));
+        guard = new NetworkZoneGuard(context, access, provider(queries), mock(PlatformTransactionManager.class),
+                new NetworkZoneDenialLog());
         when(context.current()).thenReturn(Optional.of(new ActiveZone(
                 new NetworkZoneDecision("172.20.0.10", "dev", Set.of("DEVELOPMENT")), ORG, USER,
-                new MockHttpServletRequest())));
+                new HashMap<>())));
         var dev = new DatasourceScope(DEV_DS, ORG, DatasourceEnvironment.DEVELOPMENT);
         var prod = new DatasourceScope(PROD_DS, ORG, DatasourceEnvironment.PRODUCTION);
         when(lookup.findScope(DEV_DS)).thenReturn(Optional.of(dev));
@@ -239,9 +246,82 @@ class NetworkZoneGuardTest {
     }
 
     @Test
+    void aPageNumberPastTheEndNeverOverflows() throws Throwable {
+        var requested = PageRequest.of(Integer.MAX_VALUE, 100);
+        var dev = view(DEV_DS, DatasourceEnvironment.DEVELOPMENT);
+        var inv = invocation(datasources, method(DatasourceAdminService.class, "listForAdmin"),
+                new PageResponse<>(List.of(), Integer.MAX_VALUE, 100, 300, 3), ORG, requested);
+        var template = mock(ProxyMethodInvocation.class);
+        when(inv.invocableClone()).thenReturn(template);
+        var chunk = mock(ProxyMethodInvocation.class);
+        when(template.invocableClone(any(), any())).thenReturn(chunk);
+        when(chunk.proceed()).thenReturn(new PageResponse<>(List.of(dev), 0, 100, 1, 1));
+
+        var result = (PageResponse<?>) guard.invoke(inv);
+
+        assertThat(result.content()).isEmpty();
+        assertThat(result.totalElements()).isEqualTo(1);
+    }
+
+    @Test
+    void requestGroupListsAreRestrictedInTheFilter() throws Throwable {
+        Object[] args = {new RequestGroupListFilter(ORG, null, null), PageRequest.of(0, 20)};
+        var inv = invocation(mock(RequestGroupService.class), method(RequestGroupService.class, "list"), null, args);
+
+        guard.invoke(inv);
+
+        assertThat(((RequestGroupListFilter) args[0]).datasourceIds()).containsExactly(DEV_DS);
+        verify(inv).proceed();
+    }
+
+    @Test
+    void aReportOverTheWholeOrganizationIsRefusedWhenTheZoneMissesADatasource() throws Throwable {
+        var findForPeriod = method(QuerySnapshotService.class, "findForPeriod");
+        var snapshots = mock(QuerySnapshotService.class);
+        var from = Instant.parse("2026-01-01T00:00:00Z");
+        var to = Instant.parse("2026-02-01T00:00:00Z");
+
+        assertThatThrownBy(() -> guard.invoke(invocation(snapshots, findForPeriod, List.of(),
+                ORG, from, to, null, Set.of(), 10))).isInstanceOf(NetworkZoneIncompleteScopeException.class);
+        assertThatThrownBy(() -> guard.invoke(invocation(snapshots, findForPeriod, List.of(),
+                ORG, from, to, PROD_DS, Set.of(), 10))).isInstanceOf(NetworkZoneIncompleteScopeException.class);
+
+        var narrowed = invocation(snapshots, findForPeriod, List.of(), ORG, from, to, DEV_DS, Set.of(), 10);
+        guard.invoke(narrowed);
+        verify(narrowed).proceed();
+    }
+
+    @Test
+    void aReportOverTheWholeOrganizationRunsWhenTheZoneReachesEveryDatasource() throws Throwable {
+        when(context.current()).thenReturn(Optional.of(new ActiveZone(
+                new NetworkZoneDecision("172.20.0.10", "all", Set.of("DEVELOPMENT", "PRODUCTION")), ORG, USER,
+                new HashMap<>())));
+        var inv = invocation(mock(QuerySnapshotService.class), method(QuerySnapshotService.class, "findForPeriod"),
+                List.of(), ORG, Instant.EPOCH, Instant.EPOCH, null, Set.of(), 10);
+
+        guard.invoke(inv);
+
+        verify(inv).proceed();
+    }
+
+    @Test
+    void theQueryCsvExportIsCompleteOrRefused() throws Throwable {
+        var count = method(QueryRequestLookupService.class, "countForOrganization");
+        var whole = new QueryListFilter(ORG, null, null, null, null, null, null, null);
+        assertThatThrownBy(() -> guard.invoke(invocation(queries, count, 0L, whole)))
+                .isInstanceOf(NetworkZoneIncompleteScopeException.class);
+
+        var onDev = new QueryListFilter(ORG, null, DEV_DS, null, null, null, null, null);
+        var inv = invocation(queries, count, 0L, onDev);
+        guard.invoke(inv);
+        verify(inv).proceed();
+        assertThat(inv.getArguments()[0]).as("never narrowed").isSameAs(onDev);
+    }
+
+    @Test
     void aQueryListWithoutFilterIsRefused() throws Throwable {
-        var inv = invocation(queries, method(QueryRequestLookupService.class, "countForOrganization"), 0L,
-                (Object) null);
+        var inv = invocation(queries, method(QueryRequestLookupService.class, "findForOrganization"), null,
+                null, PageRequest.of(0, 20));
 
         assertThatThrownBy(() -> guard.invoke(inv)).isInstanceOf(IllegalStateException.class);
     }
