@@ -5591,6 +5591,14 @@ certificate PEM, the stored key value and `tls_verify`, so an edit is picked up 
 every replica with no invalidation bus; `accessflow.apigov.mtls-context-ttl` (default `PT15M`) bounds
 reuse while those stay unchanged. Connector update and delete also `evict` the entry. The key is
 decrypted only into an in-memory PKCS12 `KeyStore` under a random, zeroed-after-use password.
+The JDK key manager is wrapped in `SingleAliasKeyManager`, which always picks the connector's one
+alias and ignores the CAs the server's `CertificateRequest` names (#1405). The stock manager picks a
+certificate only when the stored chain was issued by one of those CAs, so a leaf-only upload against
+a server naming the root sent no certificate: a need-auth server failed the handshake and a
+want-auth server silently went ahead without mTLS. The key type is still matched, and the alias
+returned is the delegate's own spelling, so it works under `SunX509` and `PKIX` alike. The flip side
+is that a chain the server cannot validate is now always sent, and even a want-auth server refuses
+it — upload the leaf with its intermediates.
 `tls_verify = false` installs a trust-all `X509ExtendedTrustManager` — the extended type matters,
 because the JDK wraps a plain `X509TrustManager` in one that still verifies the hostname — and logs
 one `WARN` per build, never per call.

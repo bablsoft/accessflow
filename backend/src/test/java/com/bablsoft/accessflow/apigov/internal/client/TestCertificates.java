@@ -17,14 +17,20 @@ import com.sun.net.httpserver.HttpsServer;
 
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLEngine;
+import javax.net.ssl.SSLPeerUnverifiedException;
+import javax.net.ssl.TrustManager;
 import javax.net.ssl.TrustManagerFactory;
+import javax.net.ssl.X509ExtendedTrustManager;
 import java.math.BigInteger;
 import java.net.InetSocketAddress;
+import java.net.Socket;
 import java.security.GeneralSecurityException;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.KeyStore;
 import java.security.PrivateKey;
+import java.security.cert.CertificateException;
 import java.security.cert.X509Certificate;
 import java.security.spec.ECGenParameterSpec;
 import java.time.Duration;
@@ -197,6 +203,107 @@ public final class TestCertificates {
             }
         });
         return https;
+    }
+
+    /**
+     * HTTPS server on 127.0.0.1 that verifies client certificates against {@code ca} but advertises only
+     * {@code advertised} in its {@code CertificateRequest} (#1405). It requires a client certificate when
+     * {@code need}, otherwise only asks for one, and pins {@code protocol}. Every request is answered with
+     * 200 and the client certificate's subject, or {@code none} when the client presented no certificate.
+     */
+    public static HttpsServer mismatchedCaServer(Issued ca, Issued advertised, boolean need, String protocol)
+            throws GeneralSecurityException, java.io.IOException {
+        var server = leaf("localhost", rsa(), ca, "localhost");
+        var password = "test".toCharArray();
+        var keyStore = KeyStore.getInstance("PKCS12");
+        keyStore.load(null, null);
+        keyStore.setKeyEntry("server", server.keyPair().getPrivate(), password,
+                new X509Certificate[] {server.certificate(), ca.certificate()});
+        var kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
+        kmf.init(keyStore, password);
+        var verifier = (X509ExtendedTrustManager) trustManagers(ca).getTrustManagers()[0];
+        var context = SSLContext.getInstance("TLS");
+        context.init(kmf.getKeyManagers(),
+                new TrustManager[] {new AdvertisingTrustManager(verifier, advertised.certificate())}, null);
+        var https = HttpsServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        https.setHttpsConfigurator(new HttpsConfigurator(context) {
+            @Override
+            public void configure(HttpsParameters params) {
+                var parameters = getSSLContext().getDefaultSSLParameters();
+                parameters.setProtocols(new String[] {protocol});
+                if (need) {
+                    parameters.setNeedClientAuth(true);
+                } else {
+                    parameters.setWantClientAuth(true);
+                }
+                params.setSSLParameters(parameters);
+            }
+        });
+        https.createContext("/", exchange -> {
+            var session = ((com.sun.net.httpserver.HttpsExchange) exchange).getSSLSession();
+            String subject;
+            try {
+                subject = ((X509Certificate) session.getPeerCertificates()[0]).getSubjectX500Principal().getName();
+            } catch (SSLPeerUnverifiedException ex) {
+                subject = "none";
+            }
+            var body = subject.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+        https.start();
+        return https;
+    }
+
+    /** Verifies with {@code verifier} but names only {@code advertised} as an acceptable issuer. */
+    private static final class AdvertisingTrustManager extends X509ExtendedTrustManager {
+        private final X509ExtendedTrustManager verifier;
+        private final X509Certificate advertised;
+
+        AdvertisingTrustManager(X509ExtendedTrustManager verifier, X509Certificate advertised) {
+            this.verifier = verifier;
+            this.advertised = advertised;
+        }
+
+        @Override
+        public void checkClientTrusted(X509Certificate[] chain, String authType, Socket socket)
+                throws CertificateException {
+            verifier.checkClientTrusted(chain, authType, socket);
+        }
+
+        @Override
+        public void checkClientTrusted(X509Certificate[] chain, String authType, SSLEngine engine)
+                throws CertificateException {
+            verifier.checkClientTrusted(chain, authType, engine);
+        }
+
+        @Override
+        public void checkClientTrusted(X509Certificate[] chain, String authType) throws CertificateException {
+            verifier.checkClientTrusted(chain, authType);
+        }
+
+        @Override
+        public void checkServerTrusted(X509Certificate[] chain, String authType, Socket socket)
+                throws CertificateException {
+            verifier.checkServerTrusted(chain, authType, socket);
+        }
+
+        @Override
+        public void checkServerTrusted(X509Certificate[] chain, String authType, SSLEngine engine)
+                throws CertificateException {
+            verifier.checkServerTrusted(chain, authType, engine);
+        }
+
+        @Override
+        public void checkServerTrusted(X509Certificate[] chain, String authType) throws CertificateException {
+            verifier.checkServerTrusted(chain, authType);
+        }
+
+        @Override
+        public X509Certificate[] getAcceptedIssuers() {
+            return new X509Certificate[] {advertised};
+        }
     }
 
     public static String localhostUrl(HttpsServer server) {

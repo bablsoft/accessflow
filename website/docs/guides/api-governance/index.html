@@ -67,7 +67,7 @@
       "inLanguage": "en",
       "articleSection": "Guides",
       "datePublished": "2026-09-01",
-      "dateModified": "2026-12-16",
+      "dateModified": "2026-12-18",
       "url": "https://accessflow.io/docs/guides/api-governance/",
       "mainEntityOfPage": "https://accessflow.io/docs/guides/api-governance/",
       "image": "https://accessflow.io/og-image.png",
@@ -283,7 +283,7 @@
           </nav>
           <span class="eyebrow">Guides</span>
           <h1>Govern an outbound API call.</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-12-16">16 December 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-12-18">18 December 2026</time></p>
         </header>
 
 <section class="docs-section">
@@ -353,7 +353,10 @@
             paste the PEM certificate and its private key into the two boxes. You must fill both or
             neither. The key must be unencrypted PKCS#8 or an RSA key; convert an
             <code>EC PRIVATE KEY</code> with <code>openssl pkcs8 -topk8 -nocrypt</code> first.
-            AccessFlow checks that the two match and keeps the key encrypted. After saving, the
+            AccessFlow checks that the two match and keeps the key encrypted. Paste the certificate
+            followed by any intermediate certificates. AccessFlow always sends it, even when the
+            server says it expects a different certificate authority, and the server then decides
+            whether to accept it. After saving, the
             settings screen shows the certificate's subject, SHA-256 fingerprint and expiry date. The
             expiry is marked <em>Expires soon</em> within 30 days and <em>Expired</em> once it has
             passed. A connector set to mTLS without a certificate refuses to call rather than
