@@ -285,13 +285,14 @@ test.describe.serial('/admin/ai-configs — wizard, list, edit, test, delete', (
     await page.getByRole('button', { name: /Ollama/ }).click();
 
     // Step 2 — connection form. Ollama is needs_api_key=false, but the field
-    // is still rendered (optional). Defaults are pre-filled: model=llama3.1:70b,
-    // endpoint=http://localhost:11434/api.
+    // is still rendered (optional). The endpoint is pre-filled with
+    // http://localhost:11434/api; the model starts empty (model IDs go stale).
     await expect(page.getByLabel('Configuration name')).toBeVisible();
     await expect(page.getByLabel('API key')).toBeVisible();
     await expect(page.getByLabel('API endpoint')).toBeVisible();
     await page.getByLabel('Configuration name').fill(PRIMARY_NAME);
-    await expect(page.getByLabel('Model')).toHaveValue('llama3.1:70b');
+    await expect(page.getByLabel('Model')).toHaveValue('');
+    await page.getByLabel('Model').fill('llama3.1:70b');
     await expect(page.getByLabel('API endpoint')).toHaveValue(
       'http://localhost:11434/api',
     );

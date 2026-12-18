@@ -565,7 +565,8 @@
     "recurrence_exclusive_note": "Повторение заменяет разовое планирование.",
     "review_plan_preview": {
       "empty_title": "План проверки не привязан",
-      "empty_description": "У этого источника данных нет плана проверки. Запрос пойдёт сразу к политике выполнения."
+      "empty_description": "У этого источника данных нет плана проверки. Запрос пойдёт сразу к политике выполнения.",
+      "ai_stage_detail": "настроенный AI-провайдер"
     },
     "templates_button": "Шаблоны",
     "save_template_button": "Сохранить как шаблон",
@@ -724,8 +725,6 @@
     "no_issues": "Проблем не найдено.",
     "empty_prompt_analyze": "Нажмите «Анализ», чтобы запустить проверку ИИ для этого запроса.",
     "metadata_label": "Метаданные анализа",
-    "metadata_provider": "поставщик",
-    "metadata_model": "модель",
     "metadata_est_rows": "оценка строк",
     "metadata_tokens": "tokens вход/выход",
     "issue_suggestion_label": "Рекомендация",
@@ -2046,7 +2045,16 @@
       },
       "field_fallback_priority": "Приоритет резервной конфигурации",
       "fallback_priority_help": "Необязательно. Помечает эту конфигурацию как резервную для всей организации: если конфигурация, обслуживающая запрос, недоступна, резервные пробуются в порядке возрастания приоритета (меньше = раньше). Оставьте пустым, если конфигурация не является резервной.",
-      "fallback_tag": "Резерв #{{priority}}"
+      "fallback_tag": "Резерв #{{priority}}",
+      "model_hint": "Введите ID модели точно так, как его указывает ваш провайдер.",
+      "model_required": "Модель обязательна",
+      "provider_desc": {
+        "OPENAI": "API OpenAI",
+        "ANTHROPIC": "API Anthropic",
+        "OLLAMA": "Локальные модели на собственном сервере",
+        "OPENAI_COMPATIBLE": "vLLM, LM Studio, Together, Groq, …",
+        "HUGGING_FACE": "Маршрутизатор Inference Providers или локальный TGI"
+      }
     },
     "audit_sinks": {
       "title": "Приёмники аудита",

@@ -25,8 +25,6 @@ import { RagFormSection } from './RagFormSection';
 interface ProviderTile {
   id: AiProvider;
   label: string;
-  desc: string;
-  defaultModel: string;
   defaultEndpoint?: string;
   needsApiKey: boolean;
   needsEndpoint?: boolean;
@@ -36,24 +34,18 @@ const PROVIDERS: ProviderTile[] = [
   {
     id: 'OPENAI',
     label: 'OpenAI',
-    desc: 'GPT-4o, GPT-4o-mini',
-    defaultModel: 'gpt-4o',
     needsApiKey: true,
     needsEndpoint: true,
   },
   {
     id: 'ANTHROPIC',
     label: 'Anthropic',
-    desc: 'Claude Sonnet, Haiku',
-    defaultModel: 'claude-sonnet-4-20250514',
     needsApiKey: true,
     needsEndpoint: true,
   },
   {
     id: 'OLLAMA',
     label: 'Ollama',
-    desc: 'Self-hosted local models',
-    defaultModel: 'llama3.1:70b',
     defaultEndpoint: 'http://localhost:11434/api',
     needsApiKey: false,
     needsEndpoint: true,
@@ -61,8 +53,6 @@ const PROVIDERS: ProviderTile[] = [
   {
     id: 'OPENAI_COMPATIBLE',
     label: 'Custom (OpenAI-compatible)',
-    desc: 'vLLM, LM Studio, Together, Groq, …',
-    defaultModel: '',
     defaultEndpoint: 'https://api.example.com/v1',
     needsApiKey: false,
     needsEndpoint: true,
@@ -70,8 +60,6 @@ const PROVIDERS: ProviderTile[] = [
   {
     id: 'HUGGING_FACE',
     label: 'Hugging Face',
-    desc: 'Inference Providers router or local TGI',
-    defaultModel: 'meta-llama/Llama-3.3-70B-Instruct',
     defaultEndpoint: 'https://router.huggingface.co/v1',
     needsApiKey: false,
     needsEndpoint: true,
@@ -213,7 +201,7 @@ export default function AiConfigCreateWizardPage() {
                   onClick={() => {
                     setSelectedProvider(p);
                     form.setFieldsValue({
-                      model: p.defaultModel,
+                      model: '',
                       endpoint: p.defaultEndpoint ?? '',
                       timeout_ms: 30_000,
                       max_prompt_tokens: 8_000,
@@ -227,7 +215,7 @@ export default function AiConfigCreateWizardPage() {
                   className="af-box u-p-4 u-fg u-pointer" style={{ textAlign: 'left' }}
                 >
                   <div className="u-fw-600 u-text-md u-mb-1">{p.label}</div>
-                  <div className="muted u-text-xs">{p.desc}</div>
+                  <div className="muted u-text-xs">{t(`admin.ai_configs.provider_desc.${p.id}`)}</div>
                 </button>
               ))}
             </div>
@@ -248,7 +236,11 @@ export default function AiConfigCreateWizardPage() {
               <Form.Item
                 name="model"
                 label={t('admin.ai_configs.field_model')}
-                rules={[{ required: true }, { max: 100 }]}
+                extra={t('admin.ai_configs.model_hint')}
+                rules={[
+                  { required: true, whitespace: true, message: t('admin.ai_configs.model_required') },
+                  { max: 100 },
+                ]}
               >
                 <Input className="mono" maxLength={100} />
               </Form.Item>

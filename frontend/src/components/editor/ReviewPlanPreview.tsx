@@ -49,7 +49,7 @@ export function ReviewPlanPreview({ ds }: Props) {
   }
 
   const stages: { label: string; detail: string }[] = [];
-  if (plan.requires_ai_review) stages.push({ label: 'AI review', detail: 'anthropic · claude-sonnet-4' });
+  if (plan.requires_ai_review) stages.push({ label: 'AI review', detail: t('editor.review_plan_preview.ai_stage_detail') });
   if (plan.requires_human_approval) {
     for (let i = 0; i < plan.min_approvals_required; i++) {
       stages.push({
