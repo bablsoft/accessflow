@@ -413,6 +413,13 @@
             Postman Collection export. Files are capped at 5&nbsp;MB.
           </p>
           <p>
+            An mTLS connector sends its client certificate when it fetches a schema
+            <strong>From URL</strong>, as long as the URL has the same scheme, host and port as the
+            connector's <strong>Base URL</strong>. A schema hosted anywhere else is fetched without
+            the certificate. If the connector has no certificate saved, a schema on its Base URL is
+            not fetched at all: the import fails with an error instead.
+          </p>
+          <p>
             Large APIs import better with an <strong>Import filter</strong>: exclude paths, keep only
             certain paths, drop verbs, operation ids or tags, and skip deprecated operations. The
             <strong>Preview</strong> tells you how many of the total operations survive before you

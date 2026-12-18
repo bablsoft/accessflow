@@ -20,6 +20,7 @@ import com.bablsoft.accessflow.apigov.api.ApiSchemaType;
 import com.bablsoft.accessflow.apigov.api.ApiSchemaView;
 import com.bablsoft.accessflow.apigov.api.ParsedApiSchema;
 import com.bablsoft.accessflow.apigov.events.ApiSchemaDriftDetectedEvent;
+import com.bablsoft.accessflow.apigov.internal.persistence.entity.ApiConnectorEntity;
 import com.bablsoft.accessflow.apigov.internal.persistence.entity.ApiSchemaDriftFindingEntity;
 import com.bablsoft.accessflow.apigov.internal.persistence.entity.ApiSchemaEntity;
 import com.bablsoft.accessflow.apigov.internal.persistence.entity.ApiSchemaRevisionEntity;
@@ -134,12 +135,13 @@ public class DefaultApiSchemaRevisionService implements ApiSchemaRevisionService
             if (isBlank(schema.getSourceUrl())) {
                 throw new ApiSchemaNotRefreshableException(schemaId);
             }
-            return new RefreshSource(schema.getSchemaType(), schema.getSourceUrl(), connector.getOrganizationId());
+            return new RefreshSource(schema.getSchemaType(), schema.getSourceUrl(), connector.getOrganizationId(),
+                    connector);
         });
         String content;
         ParsedApiSchema parsed;
         try {
-            content = sourceFetcher.fetch(source.sourceUrl());
+            content = sourceFetcher.fetch(source.sourceUrl(), source.connector());
             parsed = parserRegistry.parse(source.schemaType(), content);
         } catch (ApiSchemaFetchException | ApiSchemaParseException ex) {
             // Fail-safe: an unreachable or unparseable upstream is recorded, never reported as drift.
@@ -541,7 +543,8 @@ public class DefaultApiSchemaRevisionService implements ApiSchemaRevisionService
         return value == null || value.isBlank();
     }
 
-    private record RefreshSource(ApiSchemaType schemaType, String sourceUrl, UUID organizationId) {
+    private record RefreshSource(ApiSchemaType schemaType, String sourceUrl, UUID organizationId,
+                                 ApiConnectorEntity connector) {
     }
 
     /** A diff yields at most one finding per kind and operation. */

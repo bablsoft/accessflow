@@ -82,7 +82,12 @@ scheduled health probe) present it whatever CAs the server advertises, as long a
 (#1405) — so upload the leaf with its intermediates, or a server that cannot build the chain refuses
 it. Neither follows a redirect, so a redirect never carries the certificate, or a
 `tls_verify = false` handshake, to another host (#1404). An `MTLS` connector
-without material fails closed. The OAuth2 token endpoint and the gRPC TCP probe stay
+without material fails closed. Fetching a schema from a URL — upload, the filter preview and
+the scheduled refresh (§9) — goes through the same context (#1406), but only when the schema URL
+has the connector `base_url`'s scheme, host and port: a spec served from another origin is fetched
+with the platform's default trust store and no client certificate, so the certificate and a `tls_verify = false` handshake never reach an
+unrelated host. A same-origin fetch on an `MTLS` connector without material fails closed with
+`422 API_SCHEMA_FETCH_ERROR`. The OAuth2 token endpoint and the gRPC TCP probe stay
 certificate-less. `tls_verify = false` is honoured for every HTTP connector.
 
 Governance config per connector: `review_plan_id`, `ai_analysis_enabled` + `ai_config_id`,
@@ -150,7 +155,8 @@ lists the providers enabled in the deployment.
 - **Resolution.** References are fetched through
   `SecretResolutionService.resolveForApiConnector`: `credentials` values on every execution and on
   test connection, the OAuth2 secrets on every token fetch (including test connection), and the mTLS
-  key on every `SSLContext` build (execution, test connection, health probe). The health probe never
+  key on every `SSLContext` build (execution, test connection, health probe, a same-origin schema
+  fetch or refresh). The health probe never
   reads the `credentials` map or fetches a token, so only test connection catches a bad reference
   there before a real call does. `apigov` caches no resolved secret; the OAuth2 access token
   (the product of the secret) stays in Redis, and the mTLS `SSLContext` is reused for its TTL, which
@@ -726,7 +732,8 @@ but an older row with an interval still refreshes and can still report drift. *R
 interval.
 
 A refresh fetches the document through `SchemaSourceFetcher` — the same http(s)-only, 15 s, 5 MiB
-code path upload uses — parses it, and takes `OperationCatalogDiff.contentHash` of the **full**
+code path upload uses, presenting the connector's mTLS certificate and honouring `tls_verify` on a
+same-origin URL (§1, #1406; missing mTLS material is a failed fetch, never drift) — parses it, and takes `OperationCatalogDiff.contentHash` of the **full**
 parsed catalog. Every attempt stamps the schema's `last_refresh_at`; a successful fetch clears
 `last_refresh_error`, a failed one sets it. Then exactly one of four things happens:
 
@@ -957,7 +964,8 @@ The refresh job re-reads URLs an admin already stored, and the health job connec
 admin already stored — on a timer. Both widen **cadence**, not **reach**. The fetcher, the prober
 and the governed call itself all refuse a target that is, or resolves to, a loopback, unspecified or
 link-local address or a cloud metadata endpoint (#1332); private ranges stay allowed, and none of
-the three follows a redirect. The governed call also never leaves the connector's base URL origin through an
+the three follows a redirect. The fetcher uses the connector's TLS context (mTLS certificate,
+`tls_verify`) only on the connector's own origin (#1406). The governed call also never leaves the connector's base URL origin through an
 absolute `request_path` (#1523, [§4](#4-governed-call-pipeline)). See
 [docs/07-security.md](07-security.md#outbound-address-policy-1332) → *Outbound address policy*.
 
