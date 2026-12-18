@@ -67,7 +67,7 @@
       "inLanguage": "en",
       "articleSection": "Configuration",
       "datePublished": "2026-08-03",
-      "dateModified": "2026-12-01",
+      "dateModified": "2026-12-18",
       "url": "https://accessflow.io/docs/configuration/ai/",
       "mainEntityOfPage": "https://accessflow.io/docs/configuration/ai/",
       "image": "https://accessflow.io/og-image.png",
@@ -275,7 +275,7 @@
           </nav>
           <span class="eyebrow">Documentation</span>
           <h1>AI configuration.</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-12-01">1 December 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-12-18">18 December 2026</time></p>
         </header>
 
 <section class="docs-section">
@@ -292,14 +292,14 @@
           </p>
           <h3>Which AI providers does AccessFlow support?</h3>
           <p>
-            Anthropic, OpenAI, Ollama, Hugging Face, and any OpenAI-compatible endpoint. Configure as many as you need — each datasource binds to one — and supply each with its API key, endpoint and model. Ollama keeps every prompt on your own infrastructure, so no query text leaves the network — the usual choice when data-egress policy forbids a hosted model.
+            Anthropic, OpenAI, Ollama, Hugging Face, and any OpenAI-compatible endpoint. Configure as many as you need — each datasource binds to one — and supply each with its API key, endpoint and model. AccessFlow does not pick a model for you: enter the model ID exactly as your provider lists it, so a newly released model works the day it ships. Ollama keeps every prompt on your own infrastructure, so no query text leaves the network — the usual choice when data-egress policy forbids a hosted model.
           </p>
           <ul>
-            <li><strong>Anthropic</strong> — default model <code>claude-sonnet-4-20250514</code>.</li>
-            <li><strong>OpenAI</strong> — default model <code>gpt-4o</code>.</li>
+            <li><strong>Anthropic</strong> — Anthropic API; enter any current Claude model ID.</li>
+            <li><strong>OpenAI</strong> — OpenAI API; enter any current chat model ID.</li>
             <li><strong>Ollama</strong> — self-hosted, set <em>Endpoint</em> to the Ollama server URL.</li>
             <li><strong>Custom (OpenAI-compatible)</strong> — any OpenAI API–compatible backend (vLLM, LM Studio, Together, Groq, OpenRouter, …). Set <em>Endpoint</em> to the server's base URL (required); the API key is optional for keyless self-hosted servers.</li>
-            <li><strong>Hugging Face</strong> — default model <code>meta-llama/Llama-3.3-70B-Instruct</code>. <em>Endpoint</em> defaults to the hosted Inference Providers router (<code>https://router.huggingface.co/v1</code>, authenticated with a HF token) and can point at a local / self-hosted <strong>Text Generation Inference (TGI)</strong> server or a Dedicated Inference Endpoint. Keyless-capable, so local TGI runs without a token.</li>
+            <li><strong>Hugging Face</strong> — enter the model ID as Hugging Face lists it. <em>Endpoint</em> defaults to the hosted Inference Providers router (<code>https://router.huggingface.co/v1</code>, authenticated with a HF token) and can point at a local / self-hosted <strong>Text Generation Inference (TGI)</strong> server or a Dedicated Inference Endpoint. Keyless-capable, so local TGI runs without a token.</li>
           </ul>
           <p>
             Embeddings for the retrieval-augmented generation (RAG) knowledge base are chosen
@@ -312,7 +312,7 @@
             <picture>
               <source srcset="/images/docs/ai-configs-create-light.webp" media="(prefers-color-scheme: light)" />
               <img src="/images/docs/ai-configs-create-dark.webp"
-                   alt="New AI configuration wizard, Connection step, with the model pre-filled as claude-sonnet-4-20250514, an empty API key field, and timeout / max prompt tokens / max completion tokens at their defaults."
+                   alt="New AI configuration wizard, Connection step, with an empty model field to fill in with your provider's model ID, an empty API key field, and timeout / max prompt tokens / max completion tokens at their defaults."
                    loading="lazy" width="1440" height="900" />
             </picture>
             <figcaption><code>/admin/ai-configs/new</code> — three-step wizard: <em>Provider → Connection → Test</em>.</figcaption>

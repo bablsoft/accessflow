@@ -20,7 +20,16 @@ export function SqlReviewFindingList({ findings, density = 'card' }: SqlReviewFi
   const { t } = useTranslation();
   return (
     <ul
-      className="u-m-0 u-p-0 u-flex u-col" style={{ listStyle: 'none', gap: density === 'compact' ? 4 : 8 }}
+      className="u-m-0 u-p-0"
+      style={{
+        listStyle: 'none',
+        display: 'grid',
+        // Pill and line columns size to their widest entry (labels vary by locale), so every
+        // message starts at the same x.
+        gridTemplateColumns: 'max-content max-content minmax(0, 1fr)',
+        columnGap: 8,
+        rowGap: density === 'compact' ? 4 : 8,
+      }}
     >
       {findings.map((finding, index) => {
         const colors = sqlReviewSeverityColor(finding.severity);
@@ -29,9 +38,21 @@ export function SqlReviewFindingList({ findings, density = 'card' }: SqlReviewFi
             key={`${finding.rule_id}-${finding.statement_index}-${finding.line_number ?? 'x'}-${index}`}
             data-testid="sql-review-finding"
             data-severity={finding.severity}
-            className="u-flex u-items-start u-gap-2 u-leading-normal" style={{ fontSize: density === 'compact' ? 12 : 13 }}
+            className="u-items-start u-leading-normal"
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'subgrid',
+              gridColumn: '1 / -1',
+              fontSize: density === 'compact' ? 12 : 13,
+            }}
           >
-            <Pill fg={colors.fg} bg={colors.bg} border={colors.border} size="sm">
+            <Pill
+              fg={colors.fg}
+              bg={colors.bg}
+              border={colors.border}
+              size="sm"
+              style={{ justifySelf: 'start' }}
+            >
               {sqlReviewSeverityLabel(t, finding.severity)}
             </Pill>
             <span className="mono muted u-text-2xs u-shrink-0 u-mt-1">
