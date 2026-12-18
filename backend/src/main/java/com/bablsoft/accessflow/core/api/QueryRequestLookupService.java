@@ -4,6 +4,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 
@@ -97,11 +98,26 @@ public interface QueryRequestLookupService {
      * @param includePlanless also return requests on datasources with no review plan, which only a
      *                        {@code REVIEW_OVERRIDE} holder may decide (#1517)
      */
+    default PageResponse<PendingReviewView> findPendingForReviewer(UUID organizationId,
+                                                                   UUID reviewerUserId,
+                                                                   List<UUID> principalIds,
+                                                                   List<String> lowerRoleNames,
+                                                                   boolean includePlanless,
+                                                                   PageRequest pageRequest) {
+        return findPendingForReviewer(organizationId, reviewerUserId, principalIds, lowerRoleNames,
+                includePlanless, null, pageRequest);
+    }
+
+    /**
+     * As above, keeping only queries against {@code datasourceIds} when it is not {@code null}
+     * (#1423 — network zones narrow the queue in the query, not after paging).
+     */
     PageResponse<PendingReviewView> findPendingForReviewer(UUID organizationId,
                                                            UUID reviewerUserId,
                                                            List<UUID> principalIds,
                                                            List<String> lowerRoleNames,
                                                            boolean includePlanless,
+                                                           Set<UUID> datasourceIds,
                                                            PageRequest pageRequest);
 
     /**

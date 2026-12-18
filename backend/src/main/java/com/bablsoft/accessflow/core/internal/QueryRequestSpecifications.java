@@ -26,6 +26,11 @@ final class QueryRequestSpecifications {
                 predicates.add(cb.equal(root.get("datasource").get("id"),
                         filter.datasourceId()));
             }
+            if (filter.datasourceIds() != null) {
+                predicates.add(filter.datasourceIds().isEmpty()
+                        ? cb.disjunction()
+                        : root.get("datasource").get("id").in(filter.datasourceIds()));
+            }
             if (filter.status() != null) {
                 predicates.add(cb.equal(root.get("status"), filter.status()));
             }

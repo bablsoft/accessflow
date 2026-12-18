@@ -1,5 +1,6 @@
 package com.bablsoft.accessflow.realtime.internal.ws;
 
+import com.bablsoft.accessflow.netzone.api.NetworkZoneConnectionService;
 import com.bablsoft.accessflow.security.api.AccessTokenAuthenticationException;
 import com.bablsoft.accessflow.security.api.AccessTokenAuthenticator;
 import com.bablsoft.accessflow.security.api.JwtClaims;
@@ -19,7 +20,8 @@ import java.util.Map;
  * Browsers cannot set custom headers on a WS handshake, so the standard
  * {@code Authorization: Bearer} pathway used by the REST filter chain isn't available here.
  * On success the resolved {@link JwtClaims} are stored under {@link #ATTR_CLAIMS} so the
- * handler can read the authenticated user without re-parsing the token.
+ * handler can read the authenticated user without re-parsing the token, together with the
+ * client network the upgrade came from under {@link #ATTR_NETWORK_CLIENT}.
  */
 @Component
 @RequiredArgsConstructor
@@ -27,9 +29,11 @@ import java.util.Map;
 class JwtHandshakeInterceptor implements HandshakeInterceptor {
 
     static final String ATTR_CLAIMS = "jwtClaims";
+    static final String ATTR_NETWORK_CLIENT = "networkZoneClient";
     private static final String QUERY_PARAM = "token=";
 
     private final AccessTokenAuthenticator accessTokenAuthenticator;
+    private final NetworkZoneConnectionService networkZones;
 
     @Override
     public boolean beforeHandshake(ServerHttpRequest request, ServerHttpResponse response,
@@ -42,6 +46,8 @@ class JwtHandshakeInterceptor implements HandshakeInterceptor {
         try {
             var claims = accessTokenAuthenticator.authenticate(token);
             attributes.put(ATTR_CLAIMS, claims);
+            // Frames carry no address of their own; network zones judge them by the upgrade request.
+            attributes.put(ATTR_NETWORK_CLIENT, networkZones.currentClient());
             return true;
         } catch (AccessTokenAuthenticationException ex) {
             log.debug("WS handshake rejected: {}", ex.getMessage());

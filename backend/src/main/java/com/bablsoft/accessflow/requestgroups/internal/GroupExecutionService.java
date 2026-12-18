@@ -19,7 +19,7 @@ import com.bablsoft.accessflow.core.api.DataBudgetUsageRecord;
 import com.bablsoft.accessflow.core.api.DataBudgetUsageService;
 import com.bablsoft.accessflow.core.api.DataBudgetUsageSource;
 import com.bablsoft.accessflow.core.api.QueryType;
-import com.bablsoft.accessflow.core.api.DbType;
+import com.bablsoft.accessflow.core.api.DatasourceNotFoundException;
 import com.bablsoft.accessflow.core.api.MaskingPolicyResolutionService;
 import com.bablsoft.accessflow.core.api.QueryExecutionRequest;
 import com.bablsoft.accessflow.core.api.RowSecurityDirective;
@@ -173,6 +173,11 @@ public class GroupExecutionService {
     }
 
     private void runQuery(RequestGroupEntity group, RequestGroupItemEntity item) {
+        // Resolve the datasource first and refuse when it cannot be read (gone, or outside the
+        // caller's network zone), so an empty permission below can only mean "no grant row".
+        var dbType = datasourceLookupService.findById(item.getDatasourceId())
+                .map(d -> d.dbType())
+                .orElseThrow(() -> new DatasourceNotFoundException(item.getDatasourceId()));
         var permission = permissionLookupService
                 .findFor(group.getSubmittedBy(), item.getDatasourceId());
         var restrictedColumns = permission
@@ -190,8 +195,6 @@ public class GroupExecutionService {
                 .map(p -> new RowSecurityDirective(p.policyId(), p.tableRef(), p.columnName(),
                         p.operator(), p.values()))
                 .toList();
-        var dbType = datasourceLookupService.findById(item.getDatasourceId())
-                .map(d -> d.dbType()).orElse(DbType.POSTGRESQL);
         var parsed = queryParser.parse(item.getSqlText(), dbType);
         var appliedRowLimit = rowLimitPolicyResolutionService.resolve(group.getOrganizationId(),
                 item.getDatasourceId(), group.getSubmittedBy(), parsed.referencedTables());

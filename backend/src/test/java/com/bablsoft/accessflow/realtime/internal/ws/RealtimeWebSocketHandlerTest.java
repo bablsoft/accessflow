@@ -1,6 +1,8 @@
 package com.bablsoft.accessflow.realtime.internal.ws;
 
 import com.bablsoft.accessflow.core.api.UserRoleType;
+import com.bablsoft.accessflow.netzone.api.NetworkZoneClient;
+import com.bablsoft.accessflow.netzone.api.NetworkZoneConnectionService;
 import com.bablsoft.accessflow.security.api.JwtClaims;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -12,10 +14,14 @@ import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
 import tools.jackson.databind.ObjectMapper;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Supplier;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -30,11 +36,24 @@ class RealtimeWebSocketHandlerTest {
 
     private final ObjectMapper objectMapper = new ObjectMapper();
     private RealtimeWebSocketHandler handler;
+    private final List<NetworkZoneClient> zoneClients = new ArrayList<>();
+    private final NetworkZoneConnectionService networkZones = new NetworkZoneConnectionService() {
+        @Override
+        public NetworkZoneClient currentClient() {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public <T> T callAs(NetworkZoneClient client, JwtClaims claims, Supplier<T> action) {
+            zoneClients.add(client);
+            return action.get();
+        }
+    };
 
     @BeforeEach
     void setUp() {
         handler = new RealtimeWebSocketHandler(sessionRegistry, collaborationCoordinator,
-                queryWatchCoordinator, objectMapper);
+                queryWatchCoordinator, objectMapper, networkZones);
     }
 
     @Test
@@ -68,6 +87,19 @@ class RealtimeWebSocketHandlerTest {
 
         verify(collaborationCoordinator).handle(session, claims, objectMapper.readTree(payload));
         verifyNoInteractions(queryWatchCoordinator);
+    }
+
+    @Test
+    void framesRunAsTheClientNetworkOfTheUpgradeRequest() {
+        var claims = JwtClaims.forSystemRole(UUID.randomUUID(), "u@example.com", UserRoleType.REVIEWER, UUID.randomUUID());
+        var client = new NetworkZoneClient("10.0.0.5", List.of("172.20.0.7"));
+        var attributes = attrs(claims);
+        attributes.put(JwtHandshakeInterceptor.ATTR_NETWORK_CLIENT, client);
+        when(session.getAttributes()).thenReturn(attributes);
+
+        handler.handleTextMessage(session, new TextMessage("{\"type\":\"collab.join\"}"));
+
+        assertThat(zoneClients).containsExactly(client);
     }
 
     @Test

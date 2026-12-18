@@ -1,5 +1,7 @@
 package com.bablsoft.accessflow.realtime.internal.ws;
 
+import com.bablsoft.accessflow.netzone.api.NetworkZoneClient;
+import com.bablsoft.accessflow.netzone.api.NetworkZoneConnectionService;
 import com.bablsoft.accessflow.security.api.JwtClaims;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -20,6 +22,7 @@ class RealtimeWebSocketHandler extends TextWebSocketHandler {
     private final CollaborationCoordinator collaborationCoordinator;
     private final QueryWatchCoordinator queryWatchCoordinator;
     private final ObjectMapper objectMapper;
+    private final NetworkZoneConnectionService networkZones;
 
     @Override
     public void afterConnectionEstablished(WebSocketSession session) {
@@ -55,11 +58,14 @@ class RealtimeWebSocketHandler extends TextWebSocketHandler {
         }
         var typeNode = frame.get("type");
         var type = typeNode != null && typeNode.isString() ? typeNode.stringValue() : "";
-        if (QueryWatchCoordinator.handles(type)) {
-            queryWatchCoordinator.handle(session, claims, type, frame);
-        } else {
-            collaborationCoordinator.handle(session, claims, frame);
-        }
+        var client = (NetworkZoneClient) session.getAttributes().get(JwtHandshakeInterceptor.ATTR_NETWORK_CLIENT);
+        networkZones.runAs(client, claims, () -> {
+            if (QueryWatchCoordinator.handles(type)) {
+                queryWatchCoordinator.handle(session, claims, type, frame);
+            } else {
+                collaborationCoordinator.handle(session, claims, frame);
+            }
+        });
     }
 
     @Override
