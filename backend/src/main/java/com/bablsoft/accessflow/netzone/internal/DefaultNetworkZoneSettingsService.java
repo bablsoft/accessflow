@@ -119,8 +119,10 @@ class DefaultNetworkZoneSettingsService implements NetworkZoneSettingsService {
             throw ex;
         }
         var change = new NetworkZoneSettingsChange(previous, toSettings(saved));
-        // Inside the transaction on purpose: a change that can widen access must not commit
-        // without its audit row, so a failed audit write rolls the save back.
+        // Before the commit on purpose: a change that can widen access must not commit without
+        // its audit row, so a failed audit write rolls the save back. The audit log commits on its
+        // own connection, so the reverse is not covered: a save that fails at commit leaves the
+        // row behind for a change that did not happen.
         audit(organizationId, actorUserId, auditContext, change);
         evictAfterCommit(organizationId);
         var broad = compiled.broadTrustedProxies();

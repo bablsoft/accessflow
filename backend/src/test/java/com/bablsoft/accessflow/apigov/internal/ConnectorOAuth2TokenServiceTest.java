@@ -376,4 +376,16 @@ class ConnectorOAuth2TokenServiceTest {
         assertThat(entry.action()).isEqualTo(AuditAction.API_CONNECTOR_OAUTH2_TOKEN_REFRESHED);
         assertThat(entry.metadata().toString()).doesNotContain("super-secret-token");
     }
+
+    @Test
+    void tokenResponseToStringRedactsTheAccessToken() throws ReflectiveOperationException {
+        var type = Class.forName(ConnectorOAuth2TokenService.class.getName() + "$TokenResponse");
+        var constructor = type.getDeclaredConstructor(String.class, Long.class);
+        constructor.setAccessible(true);
+
+        assertThat(constructor.newInstance("live-access-token", 3600L).toString())
+                .isEqualTo("TokenResponse[accessToken=<redacted>, expiresInSeconds=3600]");
+        assertThat(constructor.newInstance(null, null).toString())
+                .isEqualTo("TokenResponse[accessToken=null, expiresInSeconds=null]");
+    }
 }

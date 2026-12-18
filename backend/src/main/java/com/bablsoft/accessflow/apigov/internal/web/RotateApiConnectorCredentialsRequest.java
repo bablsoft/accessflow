@@ -1,6 +1,7 @@
 package com.bablsoft.accessflow.apigov.internal.web;
 
 import com.bablsoft.accessflow.apigov.api.RotateApiConnectorCredentialsCommand;
+import com.bablsoft.accessflow.apigov.api.SecretRedaction;
 import jakarta.validation.constraints.Size;
 
 import java.util.Map;
@@ -25,5 +26,16 @@ public record RotateApiConnectorCredentialsRequest(
     RotateApiConnectorCredentialsCommand toCommand() {
         return new RotateApiConnectorCredentialsCommand(credentials, oauth2ClientSecret, oauth2RefreshToken,
                 oauth2Password, mtlsClientCertPem, mtlsClientKey);
+    }
+
+    @Override
+    public String toString() {
+        return "RotateApiConnectorCredentialsRequest[credentials=" + SecretRedaction.redactValues(credentials)
+                + ", oauth2ClientSecret=" + SecretRedaction.redact(oauth2ClientSecret)
+                + ", oauth2RefreshToken=" + SecretRedaction.redact(oauth2RefreshToken)
+                + ", oauth2Password=" + SecretRedaction.redact(oauth2Password)
+                + ", mtlsClientCertPem=" + mtlsClientCertPem
+                + ", mtlsClientKey=" + SecretRedaction.redact(mtlsClientKey)
+                + "]";
     }
 }

@@ -192,12 +192,13 @@ export function RagFormSection({ form }: { form: FormInstance }) {
             <Form.Item
               name="embedding_model"
               label={t('admin.ai_configs.rag.field_embedding_model')}
+              extra={t('admin.ai_configs.model_hint')}
               rules={[
                 { required: true, message: t('admin.ai_configs.rag.embedding_model_required') },
                 { max: 100 },
               ]}
             >
-              <Input className="mono" maxLength={100} placeholder="text-embedding-3-small" />
+              <Input className="mono" maxLength={100} />
             </Form.Item>
           </div>
           {showEmbeddingEndpoint && (
