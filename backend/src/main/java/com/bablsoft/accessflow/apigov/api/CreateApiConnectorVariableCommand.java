@@ -19,4 +19,19 @@ public record CreateApiConnectorVariableCommand(
         Boolean overridable,
         String description,
         Integer sortOrder) {
+
+    @Override
+    public String toString() {
+        return "CreateApiConnectorVariableCommand[name=" + name
+                + ", kind=" + kind
+                + ", expression=" + expression
+                + ", algorithm=" + algorithm
+                + ", encoding=" + encoding
+                + ", secret=" + SecretRedaction.redact(secret)
+                + ", target=" + target
+                + ", overridable=" + overridable
+                + ", description=" + description
+                + ", sortOrder=" + sortOrder
+                + "]";
+    }
 }

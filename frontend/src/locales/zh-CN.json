@@ -566,7 +566,8 @@
     "recurrence_exclusive_note": "周期性执行会取代一次性计划。",
     "review_plan_preview": {
       "empty_title": "未关联审核计划",
-      "empty_description": "该数据源没有审核计划。提交将直接进入执行策略。"
+      "empty_description": "该数据源没有审核计划。提交将直接进入执行策略。",
+      "ai_stage_detail": "已配置的 AI 提供商"
     },
     "templates_button": "模板",
     "save_template_button": "另存为模板",
@@ -725,8 +726,6 @@
     "no_issues": "未检测到问题。",
     "empty_prompt_analyze": "点击「分析」以对此查询运行 AI 审核。",
     "metadata_label": "分析元数据",
-    "metadata_provider": "提供方",
-    "metadata_model": "模型",
     "metadata_est_rows": "预估行数",
     "metadata_tokens": "输入/输出 tokens",
     "issue_suggestion_label": "建议",
@@ -2047,7 +2046,16 @@
       },
       "field_fallback_priority": "回退优先级",
       "fallback_priority_help": "可选。将此配置标记为组织级回退：当处理请求的配置失败时，将按优先级从小到大依次尝试回退配置（数值越小越先尝试）。如果此配置不是回退配置，请留空。",
-      "fallback_tag": "回退 #{{priority}}"
+      "fallback_tag": "回退 #{{priority}}",
+      "model_hint": "请按提供商列出的模型 ID 原样输入。",
+      "model_required": "模型为必填项",
+      "provider_desc": {
+        "OPENAI": "OpenAI API",
+        "ANTHROPIC": "Anthropic API",
+        "OLLAMA": "自托管本地模型",
+        "OPENAI_COMPATIBLE": "vLLM、LM Studio、Together、Groq 等",
+        "HUGGING_FACE": "Inference Providers 路由或本地 TGI"
+      }
     },
     "audit_sinks": {
       "title": "审计接收器",

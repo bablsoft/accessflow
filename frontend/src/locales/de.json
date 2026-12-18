@@ -566,7 +566,8 @@
     "recurrence_exclusive_note": "Wiederholung ersetzt die einmalige Planung.",
     "review_plan_preview": {
       "empty_title": "Kein Prüfplan zugeordnet",
-      "empty_description": "Diese Datenquelle hat keinen Prüfplan. Die Abfrage wird direkt an die Ausführungsrichtlinie weitergeleitet."
+      "empty_description": "Diese Datenquelle hat keinen Prüfplan. Die Abfrage wird direkt an die Ausführungsrichtlinie weitergeleitet.",
+      "ai_stage_detail": "konfigurierter KI-Anbieter"
     },
     "templates_button": "Vorlagen",
     "save_template_button": "Als Vorlage speichern",
@@ -725,8 +726,6 @@
     "no_issues": "Keine Probleme gefunden.",
     "empty_prompt_analyze": "Klicke auf Analysieren, um die KI-Überprüfung für diese Abfrage auszuführen.",
     "metadata_label": "Analyse-Metadaten",
-    "metadata_provider": "Anbieter",
-    "metadata_model": "Modell",
     "metadata_est_rows": "gesch. Zeilen",
     "metadata_tokens": "Tokens ein/aus",
     "issue_suggestion_label": "Vorschlag",
@@ -2047,7 +2046,16 @@
       },
       "field_fallback_priority": "Fallback-Priorität",
       "fallback_priority_help": "Optional. Markiert diese Konfiguration als organisationsweiten Fallback: Wenn die Konfiguration einer Anfrage fehlschlägt, werden Fallbacks in aufsteigender Prioritätsreihenfolge versucht (niedriger = zuerst). Leer lassen, wenn diese Konfiguration kein Fallback ist.",
-      "fallback_tag": "Fallback #{{priority}}"
+      "fallback_tag": "Fallback #{{priority}}",
+      "model_hint": "Geben Sie die Modell-ID genau so ein, wie Ihr Anbieter sie angibt.",
+      "model_required": "Modell ist erforderlich",
+      "provider_desc": {
+        "OPENAI": "OpenAI-API",
+        "ANTHROPIC": "Anthropic-API",
+        "OLLAMA": "Selbst gehostete lokale Modelle",
+        "OPENAI_COMPATIBLE": "vLLM, LM Studio, Together, Groq, …",
+        "HUGGING_FACE": "Inference-Providers-Router oder lokales TGI"
+      }
     },
     "audit_sinks": {
       "title": "Audit-Sinks",

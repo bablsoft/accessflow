@@ -53,4 +53,45 @@ public record UpdateApiConnectorCommand(
         Long monthlyBudgetMicros,
         String mtlsClientCertPem,
         String mtlsClientKey) {
+
+    @Override
+    public String toString() {
+        return "UpdateApiConnectorCommand[name=" + name
+                + ", baseUrl=" + baseUrl
+                + ", defaultHeaders=" + defaultHeaders
+                + ", traceHeaderMapping=" + traceHeaderMapping
+                + ", timeoutMs=" + timeoutMs
+                + ", tlsVerify=" + tlsVerify
+                + ", authMethod=" + authMethod
+                + ", credentials=" + SecretRedaction.redactValues(credentials)
+                + ", oauth2TokenUri=" + oauth2TokenUri
+                + ", oauth2ClientId=" + oauth2ClientId
+                + ", oauth2ClientSecret=" + SecretRedaction.redact(oauth2ClientSecret)
+                + ", oauth2Scopes=" + oauth2Scopes
+                + ", oauth2Audience=" + oauth2Audience
+                + ", oauth2RefreshToken=" + SecretRedaction.redact(oauth2RefreshToken)
+                + ", oauth2Username=" + oauth2Username
+                + ", oauth2Password=" + SecretRedaction.redact(oauth2Password)
+                + ", oauth2GrantType=" + oauth2GrantType
+                + ", oauth2ClientAuth=" + oauth2ClientAuth
+                + ", reviewPlanId=" + reviewPlanId
+                + ", clearReviewPlan=" + clearReviewPlan
+                + ", aiAnalysisEnabled=" + aiAnalysisEnabled
+                + ", aiConfigId=" + aiConfigId
+                + ", textToApiEnabled=" + textToApiEnabled
+                + ", requireReviewReads=" + requireReviewReads
+                + ", requireReviewWrites=" + requireReviewWrites
+                + ", maxResponseBytes=" + maxResponseBytes
+                + ", active=" + active
+                + ", healthCheckIntervalMinutes=" + healthCheckIntervalMinutes
+                + ", clearHealthCheck=" + clearHealthCheck
+                + ", callsPerMinute=" + callsPerMinute
+                + ", callsPerDay=" + callsPerDay
+                + ", perUserSharePercent=" + perUserSharePercent
+                + ", costPerCallMicros=" + costPerCallMicros
+                + ", monthlyBudgetMicros=" + monthlyBudgetMicros
+                + ", mtlsClientCertPem=" + mtlsClientCertPem
+                + ", mtlsClientKey=" + SecretRedaction.redact(mtlsClientKey)
+                + "]";
+    }
 }

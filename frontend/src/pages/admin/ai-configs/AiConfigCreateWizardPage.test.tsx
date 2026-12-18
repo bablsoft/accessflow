@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App } from 'antd';
@@ -41,5 +41,31 @@ describe('AiConfigCreateWizardPage provider step', () => {
 
     // Scoped to the tiles: a Voyage mention elsewhere in the wizard copy is not a failure.
     expect(screen.queryByRole('button', { name: /Voyage/i })).not.toBeInTheDocument();
+  });
+
+  // Model IDs go stale with every provider release, so the tiles describe the provider only.
+  it('names no model on the provider tiles', () => {
+    render(wrap(<AiConfigCreateWizardPage />));
+
+    expect(screen.queryByText(/gpt-4o/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/sonnet|haiku/i)).not.toBeInTheDocument();
+    expect(screen.getByText('Anthropic API')).toBeInTheDocument();
+  });
+});
+
+describe('AiConfigCreateWizardPage connection step', () => {
+  it('leaves the model empty and requires the admin to enter one', async () => {
+    render(wrap(<AiConfigCreateWizardPage />));
+
+    fireEvent.click(screen.getByText('Anthropic'));
+
+    expect(screen.getByLabelText('Model')).toHaveValue('');
+    expect(
+      screen.getByText('Enter the model ID exactly as your provider lists it.'),
+    ).toBeInTheDocument();
+
+    fireEvent.submit(screen.getByLabelText('Model').closest('form')!);
+
+    expect(await screen.findByText('Model is required')).toBeInTheDocument();
   });
 });

@@ -566,7 +566,8 @@
     "recurrence_exclusive_note": "Կրկնությունը փոխարինում է միանվագ պլանավորմանը։",
     "review_plan_preview": {
       "empty_title": "Վերանայման պլան կցված չէ",
-      "empty_description": "Այս տվյալների աղբյուրը վերանայման պլան չունի։ Ներկայացումը անմիջապես կանցնի կատարման քաղաքականությանը։"
+      "empty_description": "Այս տվյալների աղբյուրը վերանայման պլան չունի։ Ներկայացումը անմիջապես կանցնի կատարման քաղաքականությանը։",
+      "ai_stage_detail": "կարգավորված AI մատակարար"
     },
     "templates_button": "Կաղապարներ",
     "save_template_button": "Պահպանել որպես կաղապար",
@@ -725,8 +726,6 @@
     "no_issues": "Խնդիրներ չեն հայտնաբերվել։",
     "empty_prompt_analyze": "Սեղմեք «Վերլուծել»՝ այս հարցման համար AI վերանայում կատարելու համար։",
     "metadata_label": "Վերլուծության մետատվյալներ",
-    "metadata_provider": "մատակարար",
-    "metadata_model": "մոդել",
     "metadata_est_rows": "գնահ. տողեր",
     "metadata_tokens": "tokens մուտք/ելք",
     "issue_suggestion_label": "Առաջարկ",
@@ -2047,7 +2046,16 @@
       },
       "field_fallback_priority": "Պահուստային առաջնահերթություն",
       "fallback_priority_help": "Ընտրովի։ Նշում է այս կազմաձևը որպես կազմակերպության մակարդակի պահուստ․ երբ հարցումը սպասարկող կազմաձևը ձախողվում է, պահուստները փորձարկվում են առաջնահերթության աճման կարգով (փոքրը՝ առաջինը)։ Թողեք դատարկ, եթե այս կազմաձևը պահուստ չէ։",
-      "fallback_tag": "Պահուստ #{{priority}}"
+      "fallback_tag": "Պահուստ #{{priority}}",
+      "model_hint": "Մուտքագրեք մոդելի ID-ն ճիշտ այնպես, ինչպես այն նշում է ձեր մատակարարը։",
+      "model_required": "Մոդելը պարտադիր է",
+      "provider_desc": {
+        "OPENAI": "OpenAI API",
+        "ANTHROPIC": "Anthropic API",
+        "OLLAMA": "Ինքնահյուրընկալվող տեղային մոդելներ",
+        "OPENAI_COMPATIBLE": "vLLM, LM Studio, Together, Groq, …",
+        "HUGGING_FACE": "Inference Providers ուղղորդիչ կամ տեղային TGI"
+      }
     },
     "audit_sinks": {
       "title": "Աուդիտի ընդունիչներ",

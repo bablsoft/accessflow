@@ -8161,7 +8161,10 @@ The backend resolves it lazily. The first call after startup returns `status: "U
 Classify each request by the client's network and limit which datasource environments it may
 reach. The client IP is the TCP peer, or — when the peer is a trusted proxy — the right-most
 `X-Forwarded-For` hop that is not itself a trusted proxy; a hop's port (`1.2.3.4:5678`,
-`[2001:db8::1]:443`) and IPv6 zone id (`fe80::1%eth0`) are dropped. The longest matching zone
+`[2001:db8::1]:443`) and IPv6 zone id (`fe80::1%eth0`) are dropped. A trusted proxy is never
+itself the client: when it sends no `X-Forwarded-For`, when every hop is a trusted proxy, or when
+the hop is not an IP address, the client is unknown and nothing is reachable (not even the
+unmatched environments). The longest matching zone
 CIDR wins. Settings are off by default. A change applies on the replica that saved it once the
 write commits, and on every other replica once its 30-second cache of the compiled settings
 expires. The peer and the header are read as the connection delivered them, ahead of Tomcat's

@@ -48,15 +48,47 @@ class CompiledNetworkZonesTest {
     }
 
     @Test
-    void chainedTrustedProxiesAreSkippedAndAllTrustedFallsBackToTheFirstHop() {
+    void chainedTrustedProxiesAreSkipped() {
         var compiled = zones(List.of("10.0.0.0/8"), DEV_AND_PROD, List.of());
 
         assertThat(compiled.resolve("10.0.0.1", List.of("172.30.0.4", "10.0.0.2")).clientIp())
                 .isEqualTo("172.30.0.4");
-        assertThat(compiled.resolve("10.0.0.1", List.of("10.0.0.3, 10.0.0.2")).clientIp())
-                .isEqualTo("10.0.0.3");
-        assertThat(compiled.resolve("10.0.0.1", List.of(" ", "")).clientIp()).isEqualTo("10.0.0.1");
-        assertThat(compiled.resolve("10.0.0.1", null).clientIp()).isEqualTo("10.0.0.1");
+    }
+
+    @Test
+    void aTrustedProxyThatNamesNoClientReachesNothing() {
+        // The proxy itself sits inside the prod zone, and unmatched addresses reach development:
+        // neither may apply to a request whose client the proxy did not name.
+        var compiled = zones(List.of("172.30.0.1"), DEV_AND_PROD, List.of("DEVELOPMENT"));
+
+        for (var forwardedFor : java.util.Arrays.<List<String>>asList(null, List.of(), List.of(" ", ""))) {
+            var decision = compiled.resolve("172.30.0.1", forwardedFor);
+            assertThat(decision.clientIp()).isEqualTo("172.30.0.1");
+            assertThat(decision.zone()).isNull();
+            assertThat(decision.allowedEnvironments()).isEmpty();
+        }
+    }
+
+    @Test
+    void whenEveryHopIsATrustedProxyTheClientWrittenHopIsNotUsed() {
+        var compiled = zones(List.of("172.30.0.0/24"), DEV_AND_PROD, List.of("DEVELOPMENT"));
+
+        // Left-most is whatever the client put in the header; it must not pick the prod zone.
+        var decision = compiled.resolve("172.30.0.1", List.of("172.30.0.9, 172.30.0.2"));
+
+        assertThat(decision.zone()).isNull();
+        assertThat(decision.allowedEnvironments()).isEmpty();
+    }
+
+    @Test
+    void aForwardedHopThatIsNotAnAddressReachesNothing() {
+        var compiled = zones(List.of(PROXY), DEV_AND_PROD, List.of("DEVELOPMENT"));
+
+        var decision = compiled.resolve(PROXY, List.of("172.30.0.9, unknown"));
+
+        assertThat(decision.clientIp()).isEqualTo("unknown");
+        assertThat(decision.zone()).isNull();
+        assertThat(decision.allowedEnvironments()).isEmpty();
     }
 
     @Test

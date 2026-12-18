@@ -200,6 +200,40 @@ class NetworkZoneGuardTest {
     }
 
     @Test
+    void aLaterPageIsNotReReadWhenTheZoneReachesEveryDatasource() throws Throwable {
+        when(context.current()).thenReturn(Optional.of(new ActiveZone(
+                new NetworkZoneDecision("172.20.0.10", "all", Set.of("DEVELOPMENT", "PRODUCTION")), ORG, USER,
+                new HashMap<>())));
+        var page = new PageResponse<>(List.of(view(PROD_DS, DatasourceEnvironment.PRODUCTION)), 1, 1, 3, 3);
+        var inv = invocation(datasources, method(DatasourceAdminService.class, "listForAdmin"), page,
+                ORG, PageRequest.of(1, 1));
+        var template = mock(ProxyMethodInvocation.class);
+        when(inv.invocableClone()).thenReturn(template);
+
+        assertThat(guard.invoke(inv)).isSameAs(page);
+        verify(template, never()).invocableClone(any(), any());
+    }
+
+    @Test
+    void aLaterPageWithNothingRemovedIsStillRebuiltWhenTheZoneMissesADatasource() throws Throwable {
+        var dev = view(DEV_DS, DatasourceEnvironment.DEVELOPMENT);
+        var prod = view(PROD_DS, DatasourceEnvironment.PRODUCTION);
+        var inv = invocation(datasources, method(DatasourceAdminService.class, "listForAdmin"),
+                new PageResponse<>(List.of(dev), 0, 1, 2, 2), ORG, PageRequest.of(0, 1));
+        var template = mock(ProxyMethodInvocation.class);
+        when(inv.invocableClone()).thenReturn(template);
+        var chunk = mock(ProxyMethodInvocation.class);
+        when(template.invocableClone(any(), any())).thenReturn(chunk);
+        when(chunk.proceed()).thenReturn(new PageResponse<>(List.of(dev, prod), 0, 100, 2, 1));
+
+        var result = (PageResponse<?>) guard.invoke(inv);
+
+        // The other page holds a datasource the zone cannot see; the totals must not count it.
+        assertThat(result.totalElements()).isEqualTo(1);
+        assertThat(result.totalPages()).isEqualTo(1);
+    }
+
+    @Test
     void aFilteredPageIsRebuiltSoItsCountsRevealNothing() throws Throwable {
         var dev1 = view(DEV_DS, DatasourceEnvironment.DEVELOPMENT);
         var prod = view(PROD_DS, DatasourceEnvironment.PRODUCTION);

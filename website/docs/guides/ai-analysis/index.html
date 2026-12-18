@@ -67,7 +67,7 @@
       "inLanguage": "en",
       "articleSection": "Guides",
       "datePublished": "2026-09-01",
-      "dateModified": "2026-09-15",
+      "dateModified": "2026-12-18",
       "url": "https://accessflow.io/docs/guides/ai-analysis/",
       "mainEntityOfPage": "https://accessflow.io/docs/guides/ai-analysis/",
       "image": "https://accessflow.io/og-image.png",
@@ -283,7 +283,7 @@
           </nav>
           <span class="eyebrow">Guides</span>
           <h1>Turn on AI risk analysis.</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-09-15">15 September 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-12-18">18 December 2026</time></p>
         </header>
 
 <section class="docs-section">
@@ -321,14 +321,14 @@
           <div class="docs-table-wrap">
             <table class="docs-table">
               <thead>
-                <tr><th>Provider</th><th>Default model</th><th>API key</th></tr>
+                <tr><th>Provider</th><th>Model</th><th>API key</th></tr>
               </thead>
               <tbody>
-                <tr><td><strong>Anthropic</strong></td><td><code>claude-sonnet-4-20250514</code></td><td>Required</td></tr>
-                <tr><td><strong>OpenAI</strong></td><td><code>gpt-4o</code></td><td>Required</td></tr>
-                <tr><td><strong>Ollama</strong></td><td><code>llama3.1:70b</code></td><td>Not used — set the endpoint to your server</td></tr>
-                <tr><td><strong>Hugging Face</strong></td><td><code>meta-llama/Llama-3.3-70B-Instruct</code></td><td>Optional — needed for the hosted router, not for a local server</td></tr>
-                <tr><td><strong>Custom (OpenAI-compatible)</strong></td><td>You supply one</td><td>Optional</td></tr>
+                <tr><td><strong>Anthropic</strong></td><td>Any Claude model ID</td><td>Required</td></tr>
+                <tr><td><strong>OpenAI</strong></td><td>Any OpenAI chat model ID</td><td>Required</td></tr>
+                <tr><td><strong>Ollama</strong></td><td>Any model pulled on your server</td><td>Not used — set the endpoint to your server</td></tr>
+                <tr><td><strong>Hugging Face</strong></td><td>Any model ID on the router or your server</td><td>Optional — needed for the hosted router, not for a local server</td></tr>
+                <tr><td><strong>Custom (OpenAI-compatible)</strong></td><td>Any model your server offers</td><td>Optional</td></tr>
               </tbody>
             </table>
           </div>
@@ -341,7 +341,8 @@
             is exactly why an Anthropic install needs one of the others to embed with.
           </div>
           <p>
-            Picking a tile pre-fills the model and, where relevant, the endpoint. On the
+            Picking a tile pre-fills the endpoint where relevant. The model is yours to enter:
+            use the model ID exactly as your provider lists it. On the
             <strong>Connection</strong> step, give the configuration a <strong>name</strong> you will
             recognise in a dropdown later, then set the model and the key.
           </p>
