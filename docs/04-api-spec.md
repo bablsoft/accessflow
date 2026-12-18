@@ -8252,8 +8252,8 @@ all. A caller with no organization gets `enabled: false`.
 
 **Effect on other endpoints.** While a request is restricted, a datasource, query, request group,
 retention policy, erasure request, access request, discovery finding or break-glass event outside
-the zone answers like one that does not exist (`404`, or an empty list or page), on every endpoint
-that reads or acts on it. Creating a datasource with, or moving one to, an environment the zone cannot reach answers:
+the zone answers like one that does not exist (`404`, or an empty list or page) on the endpoints
+the zone covers; a few reads are not covered (see the list in 07-security.md). Creating a datasource with, or moving one to, an environment the zone cannot reach answers:
 
 ```json
 {
