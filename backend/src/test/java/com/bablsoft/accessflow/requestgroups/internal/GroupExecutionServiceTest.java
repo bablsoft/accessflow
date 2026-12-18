@@ -463,6 +463,29 @@ class GroupExecutionServiceTest {
     }
 
     @Test
+    void aQueryMemberWhoseDatasourceCannotBeResolvedFailsWithoutRunning() {
+        var item = new RequestGroupItemEntity();
+        item.setId(UUID.randomUUID());
+        item.setGroupId(group.getId());
+        item.setSequenceOrder(0);
+        item.setTargetKind(RequestGroupTargetKind.QUERY);
+        item.setDatasourceId(UUID.randomUUID());
+        item.setSqlText("SELECT 1");
+        item.setQueryType(com.bablsoft.accessflow.core.api.QueryType.SELECT);
+        when(itemRepository.findByGroupIdOrderBySequenceOrderAsc(group.getId()))
+                .thenReturn(new ArrayList<>(List.of(item)));
+        // Gone, or outside the caller's network zone: never a fallback dialect and an unmasked run.
+        when(datasourceLookupService.findById(item.getDatasourceId())).thenReturn(java.util.Optional.empty());
+
+        service.execute(group.getId(), null, "manual");
+
+        assertThat(item.getStatus()).isEqualTo(RequestGroupItemStatus.FAILED);
+        assertThat(item.getErrorMessage()).isNotBlank();
+        verify(queryExecutor, org.mockito.Mockito.never()).execute(any());
+        verify(permissionLookupService, org.mockito.Mockito.never()).findFor(any(), any());
+    }
+
+    @Test
     void runsQueryMemberThroughProxyExecutor() {
         var item = new RequestGroupItemEntity();
         item.setId(UUID.randomUUID());
