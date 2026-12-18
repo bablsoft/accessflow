@@ -2470,7 +2470,7 @@
       "label_requires_human": "Require human approval",
       "label_min_approvals": "Minimum approvals",
       "label_timeout_h": "Approval timeout (hours)",
-      "label_auto_approve_reads": "Auto-approve LOW-risk reads",
+      "label_auto_approve_reads": "Auto-approve reads",
       "label_approvers": "Approvers",
       "approver_user": "User",
       "approver_role": "Role",
@@ -4325,6 +4325,7 @@
       "sql_too_long": "SQL must be at most {{max}} characters",
       "risk_score": "Risk score",
       "risk_score_range": "Risk score must be between {{min}} and {{max}}",
+      "ai_outcome_default": "As the datasource would",
       "risk_pair_required": "Set both the risk level and the risk score, or neither",
       "risk_pair_hint": "The risk level and score travel together: a level without a score would silently skip every risk-based routing policy.",
       "trace": "Trace",
@@ -6624,7 +6625,9 @@
       "ENGINE_CLASSIFICATION_UNAVAILABLE": "Some queries could not be classified without a live connection and are reported as unclassifiable — not as unaffected.",
       "COST_ESTIMATE_ABSENT": "The pre-flight cost estimate is computed per submitted query, so conditions on estimated rows or scan type do not match here.",
       "CLIENT_CONTEXT_ABSENT": "A hypothetical request carries no source IP, user agent or CI/CD origin, so conditions on those do not match here.",
-      "RESPONSE_SHAPE_ABSENT": "An API-call simulation has no response body, so response masking is reported per rule rather than per field."
+      "RESPONSE_SHAPE_ABSENT": "An API-call simulation has no response body, so response masking is reported per rule rather than per field.",
+      "AI_OUTCOME_MISMATCH": "The trace ran under an AI outcome this datasource would not produce, so a real submission may be decided differently.",
+      "AI_VERDICT_ABSENT": "The datasource runs AI analysis but no risk level was given, so the trace assumes a verdict with no risk signal: risk conditions and auto-approved reads do not apply here."
     }
   },
   "decisionTrace": {

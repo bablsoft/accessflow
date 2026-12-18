@@ -2411,7 +2411,7 @@
       "label_requires_human": "Exiger une approbation humaine",
       "label_min_approvals": "Approbations minimum",
       "label_timeout_h": "Timeout d'approbation (heures)",
-      "label_auto_approve_reads": "Approuver automatiquement les lectures à risque LOW",
+      "label_auto_approve_reads": "Approuver automatiquement les lectures",
       "label_approvers": "Approbateurs",
       "approver_user": "Utilisateur",
       "approver_role": "Rôle",
@@ -4287,6 +4287,7 @@
       "sql_too_long": "Le SQL ne doit pas dépasser {{max}} caractères",
       "risk_score": "Score de risque",
       "risk_score_range": "Le score de risque doit être compris entre {{min}} et {{max}}",
+      "ai_outcome_default": "Comme le ferait la source de données",
       "risk_pair_required": "Renseignez le niveau et le score de risque ensemble, ou aucun des deux",
       "risk_pair_hint": "Le niveau et le score de risque vont de pair : un niveau sans score ignorerait silencieusement toutes les politiques de routage fondées sur le risque.",
       "trace": "Tracer",
@@ -6624,7 +6625,9 @@
       "ENGINE_CLASSIFICATION_UNAVAILABLE": "Certaines requêtes n'ont pas pu être classées sans connexion active et sont signalées comme non classifiables, et non comme non affectées.",
       "COST_ESTIMATE_ABSENT": "L’estimation de coût préalable est calculée par requête soumise ; les conditions sur les lignes estimées ou le type de balayage ne correspondent donc pas ici.",
       "CLIENT_CONTEXT_ABSENT": "Une demande hypothétique ne porte ni IP source, ni agent utilisateur, ni origine CI/CD ; les conditions portant dessus ne correspondent donc pas ici.",
-      "RESPONSE_SHAPE_ABSENT": "Une simulation d'appel API n'a pas de corps de réponse : le masquage est donc rapporté par règle et non par champ."
+      "RESPONSE_SHAPE_ABSENT": "Une simulation d'appel API n'a pas de corps de réponse : le masquage est donc rapporté par règle et non par champ.",
+      "AI_OUTCOME_MISMATCH": "La trace a utilisé un résultat d’IA que cette source de données ne produirait pas ; une vraie soumission peut être décidée autrement.",
+      "AI_VERDICT_ABSENT": "La source de données exécute l’analyse IA, mais aucun niveau de risque n’a été fourni : la trace suppose un verdict sans signal de risque, donc les conditions de risque et les lectures approuvées automatiquement ne s’appliquent pas ici."
     }
   },
   "decisionTrace": {

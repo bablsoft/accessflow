@@ -2411,7 +2411,7 @@
       "label_requires_human": "Menschliche Genehmigung erfordern",
       "label_min_approvals": "Mindestanzahl Genehmigungen",
       "label_timeout_h": "Genehmigungs-Timeout (Stunden)",
-      "label_auto_approve_reads": "LOW-Risiko-Lesevorgänge automatisch genehmigen",
+      "label_auto_approve_reads": "Lesevorgänge automatisch genehmigen",
       "label_approvers": "Genehmiger",
       "approver_user": "Benutzer",
       "approver_role": "Rolle",
@@ -4287,6 +4287,7 @@
       "sql_too_long": "SQL darf höchstens {{max}} Zeichen lang sein",
       "risk_score": "Risikowert",
       "risk_score_range": "Der Risikowert muss zwischen {{min}} und {{max}} liegen",
+      "ai_outcome_default": "Wie die Datenquelle es täte",
       "risk_pair_required": "Risikostufe und Risikowert gemeinsam setzen oder beide leer lassen",
       "risk_pair_hint": "Risikostufe und Risikowert gehören zusammen: Eine Stufe ohne Wert würde jede risikobasierte Routing-Richtlinie stillschweigend überspringen.",
       "trace": "Trace erstellen",
@@ -6624,7 +6625,9 @@
       "ENGINE_CLASSIFICATION_UNAVAILABLE": "Einige Abfragen konnten ohne aktive Verbindung nicht klassifiziert werden und gelten als nicht klassifizierbar – nicht als unbeeinflusst.",
       "COST_ESTIMATE_ABSENT": "Die Vorab-Kostenschätzung wird je eingereichter Abfrage berechnet, daher greifen Bedingungen zu geschätzten Zeilen oder Scan-Typ hier nicht.",
       "CLIENT_CONTEXT_ABSENT": "Eine hypothetische Anfrage hat weder Quell-IP noch User-Agent oder CI/CD-Herkunft, daher greifen Bedingungen dazu hier nicht.",
-      "RESPONSE_SHAPE_ABSENT": "Eine API-Aufruf-Simulation hat keinen Antworttext, daher wird die Antwortmaskierung pro Regel statt pro Feld gemeldet."
+      "RESPONSE_SHAPE_ABSENT": "Eine API-Aufruf-Simulation hat keinen Antworttext, daher wird die Antwortmaskierung pro Regel statt pro Feld gemeldet.",
+      "AI_OUTCOME_MISMATCH": "Die Ablaufverfolgung lief mit einem KI-Ergebnis, das diese Datenquelle nicht liefern würde; eine echte Einreichung kann anders entschieden werden.",
+      "AI_VERDICT_ABSENT": "Die Datenquelle führt eine KI-Analyse durch, aber es wurde keine Risikostufe angegeben. Die Ablaufverfolgung nimmt daher ein Ergebnis ohne Risikosignal an: Risikobedingungen und automatisch genehmigte Lesezugriffe greifen hier nicht."
     }
   },
   "decisionTrace": {

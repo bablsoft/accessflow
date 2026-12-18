@@ -2411,7 +2411,7 @@
       "label_requires_human": "要求人工批准",
       "label_min_approvals": "最少批准数",
       "label_timeout_h": "审批超时（小时）",
-      "label_auto_approve_reads": "自动批准 LOW 风险读操作",
+      "label_auto_approve_reads": "自动批准读操作",
       "label_approvers": "审批人",
       "approver_user": "用户",
       "approver_role": "角色",
@@ -4287,6 +4287,7 @@
       "sql_too_long": "SQL 最多 {{max}} 个字符",
       "risk_score": "风险分数",
       "risk_score_range": "风险分数必须介于 {{min}} 和 {{max}} 之间",
+      "ai_outcome_default": "按数据源的实际情况",
       "risk_pair_required": "风险等级和风险分数需同时填写或同时留空",
       "risk_pair_hint": "风险等级与分数必须成对出现：只有等级没有分数时，所有基于风险的路由策略都会被静默跳过。",
       "trace": "追踪",
@@ -6624,7 +6625,9 @@
       "ENGINE_CLASSIFICATION_UNAVAILABLE": "部分查询在没有活动连接的情况下无法分类，被报告为无法分类，而不是未受影响。",
       "COST_ESTIMATE_ABSENT": "预检成本估算按已提交的查询计算，因此这里针对预估行数或扫描类型的条件不会匹配。",
       "CLIENT_CONTEXT_ABSENT": "假设请求不携带来源 IP、User-Agent 或 CI/CD 来源，因此针对它们的条件在这里不会匹配。",
-      "RESPONSE_SHAPE_ABSENT": "API 调用模拟没有响应体，因此脱敏按规则而非按字段报告。"
+      "RESPONSE_SHAPE_ABSENT": "API 调用模拟没有响应体，因此脱敏按规则而非按字段报告。",
+      "AI_OUTCOME_MISMATCH": "此次追踪使用了该数据源不会产生的 AI 结果，真实提交的决定可能不同。",
+      "AI_VERDICT_ABSENT": "该数据源会运行 AI 分析，但未提供风险等级，因此追踪假定一个没有风险信号的结论：风险条件和读取自动批准在此不适用。"
     }
   },
   "decisionTrace": {

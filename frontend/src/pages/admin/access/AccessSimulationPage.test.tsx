@@ -165,7 +165,6 @@ describe('AccessSimulationPage', () => {
       user_id: 'u-1',
       datasource_id: 'd-1',
       sql: 'UPDATE orders SET x = 1 WHERE id = 1',
-      ai_outcome: 'SKIPPED',
     });
     expect(screen.getByTestId('decision-trace-status')).toHaveTextContent('Rejected');
     expect(screen.getByText('Block updates')).toBeInTheDocument();
@@ -235,6 +234,18 @@ describe('AccessSimulationPage', () => {
 
     await waitFor(() => expect(simulateMock).toHaveBeenCalledTimes(1));
     expect(simulateMock.mock.calls[0]![0]).toMatchObject({ user_id: userId, datasource_id: dsId });
+  });
+
+  it('leaves the AI outcome to the datasource unless one is picked', async () => {
+    simulateMock.mockResolvedValue(RESULT);
+    render(wrap(<AccessSimulationPage />));
+    await fillRequired();
+    expect(screen.getByText('As the datasource would')).toBeInTheDocument();
+    await pick(/^Assumed AI outcome/, 'Completed');
+    fireEvent.click(screen.getByRole('button', { name: 'Trace' }));
+
+    await waitFor(() => expect(simulateMock).toHaveBeenCalledTimes(1));
+    expect(simulateMock.mock.calls[0]![0]).toMatchObject({ ai_outcome: 'COMPLETED' });
   });
 
   it('sends the risk level and score together', async () => {

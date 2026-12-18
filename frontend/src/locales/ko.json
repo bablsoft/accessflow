@@ -2470,7 +2470,7 @@
       "label_requires_human": "사람 승인 필요",
       "label_min_approvals": "최소 승인 수",
       "label_timeout_h": "승인 타임아웃(시간)",
-      "label_auto_approve_reads": "위험도 LOW 읽기 자동 승인",
+      "label_auto_approve_reads": "읽기 자동 승인",
       "label_approvers": "승인자",
       "approver_user": "사용자",
       "approver_role": "역할",
@@ -4325,6 +4325,7 @@
       "sql_too_long": "SQL은 최대 {{max}}자까지 입력할 수 있습니다",
       "risk_score": "위험 점수",
       "risk_score_range": "위험 점수는 {{min}}에서 {{max}} 사이여야 합니다",
+      "ai_outcome_default": "데이터 소스 설정대로",
       "risk_pair_required": "위험 수준과 위험 점수를 모두 설정하거나 모두 비워 두세요",
       "risk_pair_hint": "위험 수준과 점수는 함께 사용됩니다. 점수 없이 수준만 있으면 위험도 기반 라우팅 정책을 모두 조용히 건너뜁니다.",
       "trace": "추적",
@@ -6624,7 +6625,9 @@
       "ENGINE_CLASSIFICATION_UNAVAILABLE": "일부 쿼리는 실시간 연결 없이 분류할 수 없어 영향 없음이 아니라 분류 불가로 보고됩니다.",
       "COST_ESTIMATE_ABSENT": "사전 비용 추정은 제출된 쿼리마다 계산되므로 예상 행 수나 스캔 유형 조건은 여기서 일치하지 않습니다.",
       "CLIENT_CONTEXT_ABSENT": "가상 요청에는 출발지 IP, 사용자 에이전트, CI/CD 출처가 없으므로 이에 대한 조건은 여기서 일치하지 않습니다.",
-      "RESPONSE_SHAPE_ABSENT": "API 호출 시뮬레이션에는 응답 본문이 없으므로 응답 마스킹은 필드별이 아닌 규칙별로 보고됩니다."
+      "RESPONSE_SHAPE_ABSENT": "API 호출 시뮬레이션에는 응답 본문이 없으므로 응답 마스킹은 필드별이 아닌 규칙별로 보고됩니다.",
+      "AI_OUTCOME_MISMATCH": "이 데이터 소스가 만들지 않는 AI 결과로 추적했으므로 실제 제출은 다르게 결정될 수 있습니다.",
+      "AI_VERDICT_ABSENT": "데이터 소스가 AI 분석을 실행하지만 위험 수준이 주어지지 않아, 위험 신호가 없는 판정으로 가정했습니다. 위험 조건과 읽기 자동 승인은 여기서 적용되지 않습니다."
     }
   },
   "decisionTrace": {

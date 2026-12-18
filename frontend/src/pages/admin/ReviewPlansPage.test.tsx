@@ -190,7 +190,7 @@ describe('ReviewPlansPage — service accounts on approver roles', () => {
 
   it.each([
     ['Require AI review', /reads go to human review, because no AI has checked them/],
-    ['Auto-approve LOW-risk reads', /auto-approved only if "Require AI review" is off/],
+    ['Auto-approve reads', /auto-approved only if "Require AI review" is off/],
   ])('explains how "%s" behaves when AI analysis is off', async (label, hint) => {
     listApproverRoleServiceAccountsMock.mockResolvedValue([]);
     await openCreateModal();

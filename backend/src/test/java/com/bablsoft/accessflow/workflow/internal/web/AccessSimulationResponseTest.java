@@ -1,5 +1,6 @@
 package com.bablsoft.accessflow.workflow.internal.web;
 
+import com.bablsoft.accessflow.core.api.AiOutcome;
 import com.bablsoft.accessflow.core.api.QueryStatus;
 import com.bablsoft.accessflow.core.api.QueryShape;
 import com.bablsoft.accessflow.core.api.QueryType;
@@ -28,7 +29,8 @@ class AccessSimulationResponseTest {
                 List.of(new DecisionTraceStep(QueryDecisionStepKind.ROUTING_POLICIES, StepOutcome.MATCH,
                         "routing.matched", List.of("Escalate writes", "ESCALATE"),
                         Map.of("matched_policy_id", "p1"))),
-                QueryStatus.PENDING_REVIEW, null, List.of(SimulationCaveat.CLIENT_CONTEXT_ABSENT));
+                QueryStatus.PENDING_REVIEW, null, List.of(SimulationCaveat.CLIENT_CONTEXT_ABSENT),
+                AiOutcome.COMPLETED);
 
         var response = AccessSimulationResponse.from(result,
                 (key, args) -> key + "|" + String.join(",", args));
@@ -39,11 +41,12 @@ class AccessSimulationResponseTest {
         assertThat(response.steps().get(0).details()).containsEntry("matched_policy_id", "p1");
         assertThat(response.resultingStatus()).isEqualTo(QueryStatus.PENDING_REVIEW);
         assertThat(response.caveats()).containsExactly(SimulationCaveat.CLIENT_CONTEXT_ABSENT);
+        assertThat(response.aiOutcome()).isEqualTo(AiOutcome.COMPLETED);
     }
 
     @Test
     void anAbsentContextStaysAbsentRatherThanBecomingAnEmptyObject() {
-        var result = new AccessSimulationResult(List.of(), null, null, List.of());
+        var result = new AccessSimulationResult(List.of(), null, null, List.of(), null);
 
         var response = AccessSimulationResponse.from(result, (key, args) -> key);
 
@@ -62,7 +65,7 @@ class AccessSimulationResponseTest {
 
         var response = AccessSimulationResponse.from(
                 new AccessSimulationResult(List.of(), QueryStatus.PENDING_REVIEW, context,
-                        List.of()),
+                        List.of(), AiOutcome.COMPLETED),
                 (key, args) -> key);
 
         var echoed = response.evaluatedContext();
