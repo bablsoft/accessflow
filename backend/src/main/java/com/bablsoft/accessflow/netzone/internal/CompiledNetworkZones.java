@@ -26,6 +26,10 @@ final class CompiledNetworkZones {
     static final String INVALID_ZONE_NAME = "INVALID_ZONE_NAME";
     static final String DUPLICATE_ZONE_NAME = "DUPLICATE_ZONE_NAME";
     static final String DUPLICATE_CIDR = "DUPLICATE_CIDR";
+    static final String TRUSTED_PROXY_TOO_BROAD = "TRUSTED_PROXY_TOO_BROAD";
+    /** Trusted-proxy blocks wider than this are accepted but logged: they trust a lot of hosts. */
+    static final int BROAD_IPV4_PREFIX = 8;
+    static final int BROAD_IPV6_PREFIX = 32;
     private static final int MAX_ZONE_NAME = 64;
 
     private final NetworkZoneSettings settings;
@@ -42,7 +46,7 @@ final class CompiledNetworkZones {
     }
 
     static CompiledNetworkZones compile(NetworkZoneSettings settings) {
-        var proxies = settings.trustedProxies().stream().map(CompiledNetworkZones::parseCidr).toList();
+        var proxies = settings.trustedProxies().stream().map(CompiledNetworkZones::parseTrustedProxy).toList();
         var rules = new ArrayList<ZoneRule>();
         var names = new HashSet<String>();
         var owners = new HashMap<CidrBlock, String>();
@@ -87,8 +91,28 @@ final class CompiledNetworkZones {
         return enabled() && (restrictAdmins() || !AdminCheck.isAdmin(caller));
     }
 
+    /** The trusted-proxy entries wide enough to deserve a warning when they are saved. */
+    List<String> broadTrustedProxies() {
+        var broad = new ArrayList<String>();
+        for (int i = 0; i < trustedProxies.size(); i++) {
+            var block = trustedProxies.get(i);
+            int limit = block.network().length == 4 ? BROAD_IPV4_PREFIX : BROAD_IPV6_PREFIX;
+            if (block.prefixLength() < limit) {
+                broad.add(settings.trustedProxies().get(i));
+            }
+        }
+        return broad;
+    }
+
+    /**
+     * Classifies a request. A {@code null} peer means the server could not tell where the request
+     * came from, and nothing is reachable — not even the unmatched environments.
+     */
     NetworkZoneDecision resolve(String remoteAddress, List<String> forwardedFor) {
-        var clientIp = clientIp(remoteAddress, forwardedFor);
+        if (remoteAddress == null) {
+            return new NetworkZoneDecision(null, null, Set.of());
+        }
+        var clientIp = clientIp(normalizeAddress(remoteAddress), forwardedFor);
         var address = CidrBlock.toBytes(clientIp);
         ZoneRule best = null;
         for (var rule : rules) {
@@ -115,7 +139,7 @@ final class CompiledNetworkZones {
         var hops = forwardedFor.stream()
                 .filter(v -> v != null && !v.isBlank())
                 .flatMap(v -> Arrays.stream(v.split(",")))
-                .map(String::trim)
+                .map(CompiledNetworkZones::normalizeAddress)
                 .filter(v -> !v.isEmpty())
                 .toList();
         for (int i = hops.size() - 1; i >= 0; i--) {
@@ -131,13 +155,48 @@ final class CompiledNetworkZones {
      * not a trusted proxy — the sign of a reverse proxy that still needs to be trusted.
      */
     boolean ignoresForwardedFor(String remoteAddress, List<String> forwardedFor) {
-        return forwardedFor != null && forwardedFor.stream().anyMatch(v -> v != null && !v.isBlank())
-                && !isTrustedProxy(remoteAddress);
+        return remoteAddress != null && forwardedFor != null
+                && forwardedFor.stream().anyMatch(v -> v != null && !v.isBlank())
+                && !isTrustedProxy(normalizeAddress(remoteAddress));
+    }
+
+    /**
+     * One forwarded hop or peer address reduced to the bare IP: a port ({@code 1.2.3.4:5678},
+     * {@code [2001:db8::1]:443}, as some load balancers send it) and an IPv6 zone id
+     * ({@code fe80::1%eth0}) are dropped. Anything else is left for the parser to reject.
+     */
+    static String normalizeAddress(String value) {
+        var text = value.trim();
+        if (text.startsWith("[")) {
+            int close = text.indexOf(']');
+            if (close > 0 && (close == text.length() - 1 || isPort(text.substring(close + 1)))) {
+                text = text.substring(1, close);
+            }
+        } else if (text.indexOf(':') == text.lastIndexOf(':') && text.indexOf(':') > 0 && text.indexOf('.') > 0
+                && isPort(text.substring(text.indexOf(':')))) {
+            text = text.substring(0, text.indexOf(':'));
+        }
+        int zone = text.indexOf('%');
+        return zone > 0 && text.indexOf(':') >= 0 ? text.substring(0, zone) : text;
+    }
+
+    private static boolean isPort(String suffix) {
+        return suffix.length() > 1 && suffix.length() <= 6 && suffix.charAt(0) == ':'
+                && suffix.substring(1).chars().allMatch(c -> c >= '0' && c <= '9');
     }
 
     private boolean isTrustedProxy(String ip) {
         var address = CidrBlock.toBytes(ip);
         return address != null && trustedProxies.stream().anyMatch(b -> b.contains(address));
+    }
+
+    /** A trusted proxy that covers every address would let any client choose its own zone. */
+    private static CidrBlock parseTrustedProxy(String cidr) {
+        var block = parseCidr(cidr);
+        if (block.prefixLength() == 0) {
+            throw new NetworkZoneSettingsInvalidException(TRUSTED_PROXY_TOO_BROAD, cidr);
+        }
+        return block;
     }
 
     private static CidrBlock parseCidr(String cidr) {

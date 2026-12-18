@@ -129,6 +129,48 @@ class CompiledNetworkZonesTest {
                 new NetworkZoneRule("dev", List.of(), List.of()))), CompiledNetworkZones.DUPLICATE_ZONE_NAME);
     }
 
+    @Test
+    void refusesATrustedProxyThatCoversEveryAddress() {
+        assertReason(zonesCall(List.of("0.0.0.0/0"), List.of()), CompiledNetworkZones.TRUSTED_PROXY_TOO_BROAD);
+        assertReason(zonesCall(List.of("::/0"), List.of()), CompiledNetworkZones.TRUSTED_PROXY_TOO_BROAD);
+    }
+
+    @Test
+    void listsVeryBroadTrustedProxiesForAWarning() {
+        var zones = zones(List.of("10.0.0.0/8", "10.0.0.0/7", "fd00::/32", "fd00::/31", PROXY), List.of(),
+                List.of());
+
+        assertThat(zones.broadTrustedProxies()).containsExactly("10.0.0.0/7", "fd00::/31");
+    }
+
+    @Test
+    void forwardedHopsWithAPortOrAZoneIdAreReadAsTheBareAddress() {
+        var zones = zones(List.of(PROXY, "fd00::5"), DEV_AND_PROD, List.of());
+
+        assertThat(zones.resolve(PROXY, List.of("172.20.0.7:5678")).zone()).isEqualTo("dev");
+        assertThat(zones.resolve(PROXY, List.of("[172.30.0.7]:443")).zone()).isEqualTo("prod");
+        assertThat(zones.resolve(PROXY, List.of("[fd00::5]:8443, 172.20.0.9")).clientIp()).isEqualTo("172.20.0.9");
+        assertThat(zones.resolve(PROXY, List.of("fe80::1%eth0")).clientIp()).isEqualTo("fe80::1");
+        assertThat(zones.resolve("fd00::5%2", List.of("172.30.0.1")).zone())
+                .as("the peer's zone id is dropped before the trusted-proxy check").isEqualTo("prod");
+        assertThat(zones.resolve(PROXY, List.of("172.20.0.7:port")).zone())
+                .as("a malformed port is not stripped and matches nothing").isNull();
+        assertThat(CompiledNetworkZones.normalizeAddress("[fd00::1]x")).isEqualTo("[fd00::1]x");
+        assertThat(CompiledNetworkZones.normalizeAddress("172.20.0.7:1234567")).isEqualTo("172.20.0.7:1234567");
+        assertThat(CompiledNetworkZones.normalizeAddress(" [fd00::1] ")).isEqualTo("fd00::1");
+    }
+
+    @Test
+    void anUnknownPeerReachesNothingNotEvenTheUnmatchedEnvironments() {
+        var zones = zones(List.of(PROXY), DEV_AND_PROD, List.of("DEVELOPMENT"));
+
+        var decision = zones.resolve(null, List.of("172.20.0.7"));
+
+        assertThat(decision.clientIp()).isNull();
+        assertThat(decision.allowedEnvironments()).isEmpty();
+        assertThat(zones.ignoresForwardedFor(null, List.of("172.20.0.7"))).isFalse();
+    }
+
     private static Runnable zonesCall(List<String> proxies, List<NetworkZoneRule> rules) {
         return zonesCall(proxies, rules, List.of());
     }

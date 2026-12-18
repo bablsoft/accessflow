@@ -30,7 +30,8 @@ record CidrBlock(byte[] network, int prefixLength) {
             return Optional.of(new CidrBlock(address, max));
         }
         var prefixText = trimmed.substring(slash + 1);
-        if (prefixText.isEmpty() || prefixText.length() > 3 || !prefixText.chars().allMatch(c -> c >= '0' && c <= '9')) {
+        if (prefixText.isEmpty() || prefixText.length() > 3 || !prefixText.chars().allMatch(c -> c >= '0' && c <= '9')
+                || (prefixText.length() > 1 && prefixText.charAt(0) == '0')) {
             return Optional.empty();
         }
         int prefix = Integer.parseInt(prefixText);

@@ -1,5 +1,10 @@
 package com.bablsoft.accessflow.netzone.internal;
 
+import com.bablsoft.accessflow.audit.api.AuditAction;
+import com.bablsoft.accessflow.audit.api.AuditEntry;
+import com.bablsoft.accessflow.audit.api.AuditLogService;
+import com.bablsoft.accessflow.audit.api.AuditResourceType;
+import com.bablsoft.accessflow.audit.api.RequestAuditContext;
 import com.bablsoft.accessflow.netzone.api.NetworkZoneRule;
 import com.bablsoft.accessflow.netzone.api.NetworkZoneSettings;
 import com.bablsoft.accessflow.netzone.api.NetworkZoneSettingsChange;
@@ -23,6 +28,8 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -32,25 +39,31 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * Settings CRUD plus the per-organization compiled view that request classification reads. The
  * compiled view is cached briefly and evicted after this replica's own writes commit; another
- * replica picks a change up within {@link #CACHE_TTL}.
+ * replica picks a change up within {@link #CACHE_TTL}. A reader that loaded the old row just before
+ * a commit cannot put it back afterwards: every eviction bumps a per-organization generation, and a
+ * load is cached only if the generation it started under is still current.
  */
 @Service
 @Slf4j
 class DefaultNetworkZoneSettingsService implements NetworkZoneSettingsService {
 
     static final Duration CACHE_TTL = Duration.ofSeconds(30);
+    static final String ORGANIZATION_UNIQUE_CONSTRAINT = "uq_network_zone_settings_organization";
     private static final TypeReference<List<ZoneDocument>> ZONE_LIST = new TypeReference<>() {
     };
 
     private final NetworkZoneSettingsRepository repository;
     private final ObjectMapper objectMapper;
+    private final AuditLogService auditLogService;
     private final Clock clock;
     private final Map<UUID, Cached> cache = new ConcurrentHashMap<>();
+    private final Map<UUID, Long> generations = new ConcurrentHashMap<>();
 
     DefaultNetworkZoneSettingsService(NetworkZoneSettingsRepository repository, ObjectMapper objectMapper,
-                                      Clock clock) {
+                                      AuditLogService auditLogService, Clock clock) {
         this.repository = repository;
         this.objectMapper = objectMapper;
+        this.auditLogService = auditLogService;
         this.clock = clock;
     }
 
@@ -64,9 +77,10 @@ class DefaultNetworkZoneSettingsService implements NetworkZoneSettingsService {
 
     @Override
     @Transactional
-    public NetworkZoneSettingsChange update(UUID organizationId, NetworkZoneSettings settings, UUID actorUserId) {
+    public NetworkZoneSettingsChange update(UUID organizationId, NetworkZoneSettings settings, UUID actorUserId,
+                                            RequestAuditContext auditContext) {
         var normalized = normalize(settings);
-        CompiledNetworkZones.compile(normalized);
+        var compiled = CompiledNetworkZones.compile(normalized);
         var existing = repository.findByOrganizationId(organizationId);
         var expected = settings.version();
         if (existing.isPresent() ? expected == null || existing.get().getVersion() != expected : expected != null) {
@@ -92,16 +106,56 @@ class DefaultNetworkZoneSettingsService implements NetworkZoneSettingsService {
         NetworkZoneSettingsEntity saved;
         try {
             saved = repository.saveAndFlush(entity);
-        } catch (OptimisticLockingFailureException | DataIntegrityViolationException ex) {
-            // Two saves that both passed the version check; or two first saves racing on the
-            // one-row-per-organization unique index. The loser re-reads and tries again.
+        } catch (OptimisticLockingFailureException ex) {
+            // Two saves that both passed the version check. The loser re-reads and tries again.
             throw new NetworkZoneSettingsConcurrentUpdateException();
+        } catch (DataIntegrityViolationException ex) {
+            // Only two first saves racing on the one-row-per-organization constraint are a
+            // concurrent update; any other violation keeps its own identity.
+            var cause = ex.getMostSpecificCause().getMessage();
+            if (cause != null && cause.contains(ORGANIZATION_UNIQUE_CONSTRAINT)) {
+                throw new NetworkZoneSettingsConcurrentUpdateException();
+            }
+            throw ex;
         }
+        var change = new NetworkZoneSettingsChange(previous, toSettings(saved));
+        // Inside the transaction on purpose: a change that can widen access must not commit
+        // without its audit row, so a failed audit write rolls the save back.
+        audit(organizationId, actorUserId, auditContext, change);
         evictAfterCommit(organizationId);
+        var broad = compiled.broadTrustedProxies();
+        if (!broad.isEmpty()) {
+            log.warn("Organization {} trusts very broad proxy ranges {}: any host in them can choose a "
+                    + "client address for network zones", organizationId, broad);
+        }
         log.info("Network zone settings changed for organization {} by user {}: enabled={}, "
                         + "restrictAdmins={}, zones={}", organizationId, actorUserId,
                 normalized.enabled(), normalized.restrictAdmins(), normalized.zones().size());
-        return new NetworkZoneSettingsChange(previous, toSettings(saved));
+        return change;
+    }
+
+    private void audit(UUID organizationId, UUID actorUserId, RequestAuditContext auditContext,
+                       NetworkZoneSettingsChange change) {
+        Map<String, Object> metadata = new HashMap<>();
+        metadata.put("before", snapshot(change.previous()));
+        metadata.put("after", snapshot(change.current()));
+        auditLogService.record(new AuditEntry(AuditAction.NETWORK_ZONE_SETTINGS_UPDATED,
+                AuditResourceType.NETWORK_ZONE_SETTINGS, organizationId, organizationId, actorUserId, metadata,
+                auditContext == null ? null : auditContext.ipAddress(),
+                auditContext == null ? null : auditContext.userAgent()));
+    }
+
+    /** The whole effective configuration, so the audit trail can say who widened or narrowed what. */
+    private static Map<String, Object> snapshot(NetworkZoneSettings settings) {
+        Map<String, Object> values = new LinkedHashMap<>();
+        values.put("enabled", settings.enabled());
+        values.put("restrict_admins", settings.restrictAdmins());
+        values.put("trusted_proxies", settings.trustedProxies());
+        values.put("zones", settings.zones().stream()
+                .map(z -> Map.of("name", z.name(), "cidrs", z.cidrs(), "environments", z.environments()))
+                .toList());
+        values.put("unmatched_environments", settings.unmatchedEnvironments());
+        return values;
     }
 
     /**
@@ -114,6 +168,7 @@ class DefaultNetworkZoneSettingsService implements NetworkZoneSettingsService {
         if (hit != null && hit.expiresAt().isAfter(now)) {
             return hit.zones();
         }
+        long generation = generations.getOrDefault(organizationId, 0L);
         CompiledNetworkZones compiled;
         try {
             compiled = CompiledNetworkZones.compile(get(organizationId));
@@ -123,7 +178,9 @@ class DefaultNetworkZoneSettingsService implements NetworkZoneSettingsService {
             compiled = CompiledNetworkZones.compile(
                     new NetworkZoneSettings(true, true, List.of(), List.of(), List.of(), null, null));
         }
-        cache.put(organizationId, new Cached(compiled, now.plus(CACHE_TTL)));
+        var loaded = new Cached(compiled, now.plus(CACHE_TTL));
+        cache.compute(organizationId, (id, current) ->
+                generations.getOrDefault(id, 0L) == generation ? loaded : current);
         return compiled;
     }
 
@@ -133,15 +190,20 @@ class DefaultNetworkZoneSettingsService implements NetworkZoneSettingsService {
      */
     private void evictAfterCommit(UUID organizationId) {
         if (!TransactionSynchronizationManager.isSynchronizationActive()) {
-            cache.remove(organizationId);
+            evict(organizationId);
             return;
         }
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
             public void afterCommit() {
-                cache.remove(organizationId);
+                evict(organizationId);
             }
         });
+    }
+
+    private void evict(UUID organizationId) {
+        generations.merge(organizationId, 1L, Long::sum);
+        cache.remove(organizationId);
     }
 
     private NetworkZoneSettings toSettings(NetworkZoneSettingsEntity entity) {

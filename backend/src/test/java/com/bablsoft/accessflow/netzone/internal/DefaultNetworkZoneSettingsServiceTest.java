@@ -1,5 +1,10 @@
 package com.bablsoft.accessflow.netzone.internal;
 
+import com.bablsoft.accessflow.audit.api.AuditAction;
+import com.bablsoft.accessflow.audit.api.AuditEntry;
+import com.bablsoft.accessflow.audit.api.AuditLogService;
+import com.bablsoft.accessflow.audit.api.AuditResourceType;
+import com.bablsoft.accessflow.audit.api.RequestAuditContext;
 import com.bablsoft.accessflow.core.api.DatasourceEnvironment;
 import com.bablsoft.accessflow.netzone.api.NetworkZoneRule;
 import com.bablsoft.accessflow.netzone.api.NetworkZoneSettings;
@@ -21,7 +26,9 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -40,14 +47,17 @@ class DefaultNetworkZoneSettingsServiceTest {
     private static final UUID ACTOR = UUID.randomUUID();
 
     private final NetworkZoneSettingsRepository repository = mock(NetworkZoneSettingsRepository.class);
+    private static final RequestAuditContext CTX = new RequestAuditContext("172.20.0.7", "test-agent");
+
     private final ObjectMapper objectMapper = JsonMapper.builder().build();
+    private final AuditLogService auditLogService = mock(AuditLogService.class);
     private MutableClock clock;
     private DefaultNetworkZoneSettingsService service;
 
     @BeforeEach
     void setUp() {
         clock = new MutableClock(Instant.parse("2026-12-15T00:00:00Z"));
-        service = new DefaultNetworkZoneSettingsService(repository, objectMapper, clock);
+        service = new DefaultNetworkZoneSettingsService(repository, objectMapper, auditLogService, clock);
         when(repository.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
     }
 
@@ -70,7 +80,7 @@ class DefaultNetworkZoneSettingsServiceTest {
 
         var change = service.update(ORG, new NetworkZoneSettings(true, false, List.of(" 10.0.0.5 ", "", " "),
                 List.of(new NetworkZoneRule(" dev ", List.of("172.20.0.0/16", "172.20.0.0/16"),
-                        List.of("development", "DEVELOPMENT"))), List.of("unset"), null, null), ACTOR);
+                        List.of("development", "DEVELOPMENT"))), List.of("unset"), null, null), ACTOR, CTX);
         var saved = change.current();
 
         assertThat(change.previous()).isEqualTo(NetworkZoneSettings.defaults());
@@ -105,7 +115,7 @@ class DefaultNetworkZoneSettingsServiceTest {
         when(repository.findByOrganizationId(ORG)).thenReturn(Optional.of(existing));
 
         var change = service.update(ORG, new NetworkZoneSettings(false, true, List.of(), List.of(), List.of(),
-                null, 3L), ACTOR);
+                null, 3L), ACTOR, CTX);
 
         var captor = ArgumentCaptor.forClass(NetworkZoneSettingsEntity.class);
         verify(repository).saveAndFlush(captor.capture());
@@ -121,9 +131,9 @@ class DefaultNetworkZoneSettingsServiceTest {
     void aStaleVersionIsAConflict() {
         when(repository.findByOrganizationId(ORG)).thenReturn(Optional.of(storedRow(4)));
 
-        assertThatThrownBy(() -> service.update(ORG, settingsWithVersion(3L), ACTOR))
+        assertThatThrownBy(() -> service.update(ORG, settingsWithVersion(3L), ACTOR, CTX))
                 .isInstanceOf(NetworkZoneSettingsConcurrentUpdateException.class);
-        assertThatThrownBy(() -> service.update(ORG, settingsWithVersion(null), ACTOR))
+        assertThatThrownBy(() -> service.update(ORG, settingsWithVersion(null), ACTOR, CTX))
                 .as("a client that read the defaults must not overwrite a row saved since")
                 .isInstanceOf(NetworkZoneSettingsConcurrentUpdateException.class);
         verify(repository, never()).saveAndFlush(any());
@@ -133,7 +143,7 @@ class DefaultNetworkZoneSettingsServiceTest {
     void aVersionWithNoStoredRowIsAConflict() {
         when(repository.findByOrganizationId(ORG)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> service.update(ORG, settingsWithVersion(0L), ACTOR))
+        assertThatThrownBy(() -> service.update(ORG, settingsWithVersion(0L), ACTOR, CTX))
                 .isInstanceOf(NetworkZoneSettingsConcurrentUpdateException.class);
         verify(repository, never()).saveAndFlush(any());
     }
@@ -142,13 +152,112 @@ class DefaultNetworkZoneSettingsServiceTest {
     void losingARaceOnSaveIsAConflict() {
         when(repository.findByOrganizationId(ORG)).thenReturn(Optional.empty(), Optional.of(storedRow(0)));
         when(repository.saveAndFlush(any()))
-                .thenThrow(new DataIntegrityViolationException("uq organization_id"))
+                .thenThrow(new DataIntegrityViolationException(
+                        DefaultNetworkZoneSettingsService.ORGANIZATION_UNIQUE_CONSTRAINT))
                 .thenThrow(new ObjectOptimisticLockingFailureException(NetworkZoneSettingsEntity.class, ORG));
 
-        assertThatThrownBy(() -> service.update(ORG, settingsWithVersion(null), ACTOR))
+        assertThatThrownBy(() -> service.update(ORG, settingsWithVersion(null), ACTOR, CTX))
                 .isInstanceOf(NetworkZoneSettingsConcurrentUpdateException.class);
-        assertThatThrownBy(() -> service.update(ORG, settingsWithVersion(0L), ACTOR))
+        assertThatThrownBy(() -> service.update(ORG, settingsWithVersion(0L), ACTOR, CTX))
                 .isInstanceOf(NetworkZoneSettingsConcurrentUpdateException.class);
+    }
+
+    @Test
+    void anyOtherIntegrityViolationKeepsItsOwnIdentity() {
+        when(repository.findByOrganizationId(ORG)).thenReturn(Optional.empty());
+        var other = new DataIntegrityViolationException("null value in column \"zones\"");
+        when(repository.saveAndFlush(any())).thenThrow(other);
+
+        assertThatThrownBy(() -> service.update(ORG, settingsWithVersion(null), ACTOR, CTX)).isSameAs(other);
+    }
+
+    @Test
+    void updateAuditsTheWholeConfigurationBeforeAndAfter() {
+        when(repository.findByOrganizationId(ORG)).thenReturn(Optional.of(storedRow(2)));
+
+        service.update(ORG, new NetworkZoneSettings(true, true, List.of("10.0.0.5", "10.0.0.6"),
+                List.of(new NetworkZoneRule("dev", List.of("172.20.0.0/16"), List.of("DEVELOPMENT"))),
+                List.of(), null, 2L), ACTOR, CTX);
+
+        var captor = ArgumentCaptor.forClass(AuditEntry.class);
+        verify(auditLogService).record(captor.capture());
+        var entry = captor.getValue();
+        assertThat(entry.action()).isEqualTo(AuditAction.NETWORK_ZONE_SETTINGS_UPDATED);
+        assertThat(entry.resourceType()).isEqualTo(AuditResourceType.NETWORK_ZONE_SETTINGS);
+        assertThat(entry.resourceId()).isEqualTo(ORG);
+        assertThat(entry.actorId()).isEqualTo(ACTOR);
+        assertThat(entry.ipAddress()).isEqualTo("172.20.0.7");
+        assertThat(entry.userAgent()).isEqualTo("test-agent");
+        @SuppressWarnings("unchecked")
+        var before = (Map<String, Object>) entry.metadata().get("before");
+        @SuppressWarnings("unchecked")
+        var after = (Map<String, Object>) entry.metadata().get("after");
+        assertThat(before.get("trusted_proxies")).isEqualTo(List.of("10.0.0.5"));
+        assertThat(after.get("trusted_proxies")).isEqualTo(List.of("10.0.0.5", "10.0.0.6"));
+        assertThat(after.get("zones")).isEqualTo(List.of(
+                Map.of("name", "dev", "cidrs", List.of("172.20.0.0/16"), "environments", List.of("DEVELOPMENT"))));
+    }
+
+    @Test
+    void aFailedAuditWriteFailsTheSaveAndLeavesTheCacheAlone() {
+        when(repository.findByOrganizationId(ORG)).thenReturn(Optional.empty());
+        service.compiled(ORG);
+        var failure = new IllegalStateException("audit database down");
+        when(auditLogService.record(any())).thenThrow(failure);
+
+        assertThatThrownBy(() -> service.update(ORG, settingsWithVersion(null), ACTOR, CTX)).isSameAs(failure);
+        service.compiled(ORG);
+        verify(repository, times(2)).findByOrganizationId(ORG);
+    }
+
+    @Test
+    void aMissingAuditContextIsRecordedWithoutAddress() {
+        when(repository.findByOrganizationId(ORG)).thenReturn(Optional.empty());
+
+        service.update(ORG, settingsWithVersion(null), ACTOR, null);
+
+        var captor = ArgumentCaptor.forClass(AuditEntry.class);
+        verify(auditLogService).record(captor.capture());
+        assertThat(captor.getValue().ipAddress()).isNull();
+        assertThat(captor.getValue().userAgent()).isNull();
+    }
+
+    @Test
+    void aBroadTrustedProxyIsSavedButAZeroLengthPrefixIsRefused() {
+        when(repository.findByOrganizationId(ORG)).thenReturn(Optional.empty());
+
+        var saved = service.update(ORG, new NetworkZoneSettings(false, true, List.of("10.0.0.0/7"), List.of(),
+                List.of(), null, null), ACTOR, CTX);
+        assertThat(saved.current().trustedProxies()).containsExactly("10.0.0.0/7");
+
+        assertThatThrownBy(() -> service.update(ORG, new NetworkZoneSettings(false, true, List.of("0.0.0.0/0"),
+                List.of(), List.of(), null, null), ACTOR, CTX))
+                .isInstanceOf(NetworkZoneSettingsInvalidException.class)
+                .hasFieldOrPropertyWithValue("code", "TRUSTED_PROXY_TOO_BROAD");
+    }
+
+    @Test
+    void aLoadThatRacedACommitIsNotCached() {
+        when(repository.findByOrganizationId(ORG)).thenReturn(Optional.empty());
+        var commits = new ArrayList<TransactionSynchronization>();
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            service.update(ORG, settingsWithVersion(null), ACTOR, CTX);
+            commits.addAll(TransactionSynchronizationManager.getSynchronizations());
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+        // The read sees the old row; the write commits while the read is still compiling it.
+        when(repository.findByOrganizationId(ORG)).thenAnswer(inv -> {
+            commits.forEach(TransactionSynchronization::afterCommit);
+            return Optional.empty();
+        });
+        service.compiled(ORG);
+
+        when(repository.findByOrganizationId(ORG)).thenReturn(Optional.of(storedRow(0)));
+        assertThat(service.compiled(ORG).enabled())
+                .as("the stale load must not have been cached over the eviction")
+                .isTrue();
     }
 
     @Test
@@ -157,7 +266,7 @@ class DefaultNetworkZoneSettingsServiceTest {
         service.compiled(ORG);
         TransactionSynchronizationManager.initSynchronization();
         try {
-            service.update(ORG, settingsWithVersion(null), ACTOR);
+            service.update(ORG, settingsWithVersion(null), ACTOR, CTX);
             service.compiled(ORG);
             verify(repository, times(2)).findByOrganizationId(ORG);
 
@@ -173,7 +282,7 @@ class DefaultNetworkZoneSettingsServiceTest {
     void updateRejectsInvalidSettingsWithoutSaving() {
         var bad = new NetworkZoneSettings(true, true, List.of("not-an-ip"), List.of(), List.of(), null, null);
 
-        assertThatThrownBy(() -> service.update(ORG, bad, ACTOR))
+        assertThatThrownBy(() -> service.update(ORG, bad, ACTOR, CTX))
                 .isInstanceOf(NetworkZoneSettingsInvalidException.class);
         verify(repository, never()).saveAndFlush(any());
     }

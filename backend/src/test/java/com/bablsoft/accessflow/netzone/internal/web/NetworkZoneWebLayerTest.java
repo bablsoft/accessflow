@@ -1,9 +1,5 @@
 package com.bablsoft.accessflow.netzone.internal.web;
 
-import com.bablsoft.accessflow.audit.api.AuditAction;
-import com.bablsoft.accessflow.audit.api.AuditEntry;
-import com.bablsoft.accessflow.audit.api.AuditLogService;
-import com.bablsoft.accessflow.audit.api.AuditResourceType;
 import com.bablsoft.accessflow.audit.api.RequestAuditContext;
 import com.bablsoft.accessflow.core.api.UserRoleType;
 import com.bablsoft.accessflow.netzone.api.NetworkZoneRule;
@@ -14,24 +10,24 @@ import com.bablsoft.accessflow.netzone.api.NetworkZoneSettingsInvalidException;
 import com.bablsoft.accessflow.netzone.api.NetworkZoneSettingsService;
 import com.bablsoft.accessflow.netzone.api.NetworkZoneStatus;
 import com.bablsoft.accessflow.netzone.api.NetworkZoneStatusService;
+import com.bablsoft.accessflow.netzone.internal.NetworkZoneClientAddress;
 import com.bablsoft.accessflow.security.api.JwtClaims;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.context.support.StaticMessageSource;
+import org.springframework.mock.env.MockEnvironment;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 
 import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -48,9 +44,7 @@ class NetworkZoneWebLayerTest {
             new NetworkZoneSettingsChange(NetworkZoneSettings.defaults(), SAVED);
 
     private final NetworkZoneSettingsService settingsService = mock(NetworkZoneSettingsService.class);
-    private final AuditLogService auditLogService = mock(AuditLogService.class);
-    private final AdminNetworkZoneController adminController =
-            new AdminNetworkZoneController(settingsService, auditLogService);
+    private final AdminNetworkZoneController adminController = new AdminNetworkZoneController(settingsService);
     private final RequestAuditContext auditContext = new RequestAuditContext("172.20.0.7", "test-agent");
 
     @Test
@@ -70,8 +64,8 @@ class NetworkZoneWebLayerTest {
     }
 
     @Test
-    void updateSavesAndAuditsTheChange() {
-        when(settingsService.update(eq(ORG), any(), eq(USER))).thenReturn(CHANGE);
+    void updatePassesTheSettingsAndTheAuditContextToTheService() {
+        when(settingsService.update(eq(ORG), any(), eq(USER), eq(auditContext))).thenReturn(CHANGE);
         var request = new UpdateNetworkZoneSettingsRequest(true, false, List.of("10.0.0.5"),
                 List.of(new UpdateNetworkZoneSettingsRequest.Zone("dev", List.of("172.20.0.0/16"),
                         List.of("DEVELOPMENT"))), List.of("UNSET"), 1L);
@@ -80,40 +74,20 @@ class NetworkZoneWebLayerTest {
 
         assertThat(response.zones()).hasSize(1);
         var settingsCaptor = ArgumentCaptor.forClass(NetworkZoneSettings.class);
-        verify(settingsService).update(eq(ORG), settingsCaptor.capture(), eq(USER));
+        verify(settingsService).update(eq(ORG), settingsCaptor.capture(), eq(USER), eq(auditContext));
         assertThat(settingsCaptor.getValue().zones().getFirst().name()).isEqualTo("dev");
         assertThat(settingsCaptor.getValue().version()).isEqualTo(1L);
-        var entryCaptor = ArgumentCaptor.forClass(AuditEntry.class);
-        verify(auditLogService).record(entryCaptor.capture());
-        var entry = entryCaptor.getValue();
-        assertThat(entry.action()).isEqualTo(AuditAction.NETWORK_ZONE_SETTINGS_UPDATED);
-        assertThat(entry.resourceType()).isEqualTo(AuditResourceType.NETWORK_ZONE_SETTINGS);
-        assertThat(entry.actorId()).isEqualTo(USER);
-        @SuppressWarnings("unchecked")
-        var before = (Map<String, Object>) entry.metadata().get("before");
-        @SuppressWarnings("unchecked")
-        var after = (Map<String, Object>) entry.metadata().get("after");
-        assertThat(before).containsEntry("enabled", false).containsEntry("trusted_proxies", List.of())
-                .containsEntry("zones", List.of());
-        assertThat(after).containsEntry("enabled", true).containsEntry("restrict_admins", false)
-                .containsEntry("trusted_proxies", List.of("10.0.0.5"))
-                .containsEntry("unmatched_environments", List.of("UNSET"))
-                .containsEntry("zones", List.of(Map.of("name", "dev", "cidrs", List.of("172.20.0.0/16"),
-                        "environments", List.of("DEVELOPMENT"))));
-        assertThat(entry.ipAddress()).isEqualTo("172.20.0.7");
     }
 
     @Test
-    void anAuditFailureDoesNotFailTheUpdate() {
-        when(settingsService.update(eq(ORG), any(), eq(USER))).thenReturn(CHANGE);
-        doThrow(new IllegalStateException("audit down")).when(auditLogService).record(any());
+    void updateDefaultsMissingListsToEmpty() {
+        when(settingsService.update(eq(ORG), any(), eq(USER), eq(auditContext))).thenReturn(CHANGE);
         var request = new UpdateNetworkZoneSettingsRequest(false, true, null, null, null, null);
 
-        var response = adminController.update(request, authentication(ADMIN), auditContext);
+        adminController.update(request, authentication(ADMIN), auditContext);
 
-        assertThat(response.enabled()).isTrue();
         var settingsCaptor = ArgumentCaptor.forClass(NetworkZoneSettings.class);
-        verify(settingsService).update(eq(ORG), settingsCaptor.capture(), eq(USER));
+        verify(settingsService).update(eq(ORG), settingsCaptor.capture(), eq(USER), eq(auditContext));
         assertThat(settingsCaptor.getValue().zones()).isEmpty();
         assertThat(settingsCaptor.getValue().trustedProxies()).isEmpty();
     }
@@ -121,7 +95,8 @@ class NetworkZoneWebLayerTest {
     @Test
     void meClassifiesTheServletRequest() {
         var statusService = mock(NetworkZoneStatusService.class);
-        var controller = new NetworkZoneController(statusService);
+        var controller = new NetworkZoneController(statusService,
+                new NetworkZoneClientAddress(new MockEnvironment()));
         var servletRequest = new MockHttpServletRequest();
         servletRequest.setRemoteAddr("10.0.0.5");
         servletRequest.addHeader("X-Forwarded-For", "172.20.0.7");
@@ -138,6 +113,22 @@ class NetworkZoneWebLayerTest {
         assertThat(response.zone()).isEqualTo("dev");
         assertThat(response.allowedEnvironments()).containsExactly("DEVELOPMENT", "TEST");
         assertThat(response.forwardedForIgnored()).isFalse();
+    }
+
+    @Test
+    void meReportsAnUnknownPeerWhenForwardedHeadersAreAppliedWithoutThePeerValve() {
+        var statusService = mock(NetworkZoneStatusService.class);
+        var environment = new MockEnvironment().withProperty("server.forward-headers-strategy", "native");
+        var controller = new NetworkZoneController(statusService, new NetworkZoneClientAddress(environment));
+        var servletRequest = new MockHttpServletRequest();
+        servletRequest.setRemoteAddr("172.20.0.7");
+        var unknown = new NetworkZoneStatus(true, true, null, null, null, Set.of(), null);
+        when(statusService.status(null, List.of(), ADMIN)).thenReturn(unknown);
+
+        var response = controller.me(servletRequest, authentication(ADMIN));
+
+        assertThat(response.clientIp()).isNull();
+        assertThat(response.allowedEnvironments()).isEmpty();
     }
 
     @Test

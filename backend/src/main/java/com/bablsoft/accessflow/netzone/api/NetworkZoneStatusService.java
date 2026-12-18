@@ -8,7 +8,8 @@ import java.util.List;
 public interface NetworkZoneStatusService {
 
     /**
-     * @param remoteAddress the TCP peer of the request
+     * @param remoteAddress the TCP peer of the request, or {@code null} when the server cannot tell
+     *                      it for certain — then nothing is reachable
      * @param forwardedFor  every {@code X-Forwarded-For} header value, in arrival order
      * @param caller        the signed-in caller
      */

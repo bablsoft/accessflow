@@ -2376,7 +2376,7 @@ AI configuration disables help chat instead of blocking the admin — help never
 | Column | Type / Notes |
 |--------|-------------|
 | `id` | UUID PK |
-| `organization_id` | FK → `organizations` ON DELETE CASCADE, UNIQUE (one row per org) |
+| `organization_id` | UUID NOT NULL — bare UUID, no FK (the cross-module convention); `uq_network_zone_settings_organization` UNIQUE (one row per org) |
 | `enabled` | BOOLEAN NOT NULL DEFAULT FALSE — master switch; validated on enable (see below) |
 | `ai_config_id` | FK → `ai_config` **ON DELETE SET NULL**, nullable — the chat model the agent talks to. `NULL` ⇒ help chat is inert |
 | `retrieval_enabled` | BOOLEAN NOT NULL DEFAULT TRUE — when FALSE the agent answers from the generated quick-reference block instead of retrieved corpus sections. A supported state: the feature is enable-able before RAG is configured, and it is the only mode available to an install whose embedding provider cannot embed |
@@ -2504,17 +2504,17 @@ keep `retention_days` at 31 or more if the monthly budget has to be binding.
 Per-organization network-zone settings (#1423, V220) — a singleton row per org, owned by the
 `netzone` module. A request's client IP is classified into a zone (longest prefix wins), and each
 zone lists the datasource `environment` values reachable from it. `X-Forwarded-For` is read only
-when the direct peer is a trusted proxy, right to left. Off by default; the settings are compiled
+when the direct peer is a trusted proxy, right to left; a hop's port and IPv6 zone id are dropped. Off by default; the settings are compiled
 and cached per organization for 30 seconds, so another replica picks a change up within that
 window. A stored row that no longer compiles fails closed (enabled, nothing reachable).
 
 | Column | Type / Notes |
 |--------|-------------|
 | `id` | UUID PK |
-| `organization_id` | FK → `organizations` ON DELETE CASCADE, UNIQUE (one row per org) |
+| `organization_id` | UUID NOT NULL — bare UUID, no FK (the cross-module convention); `uq_network_zone_settings_organization` UNIQUE (one row per org) |
 | `enabled` | BOOLEAN NOT NULL DEFAULT FALSE — master switch |
 | `restrict_admins` | BOOLEAN NOT NULL DEFAULT TRUE — whether the zones also bind `ADMIN` and platform admins |
-| `trusted_proxies` | TEXT[] NOT NULL DEFAULT `'{}'` — IP literals or CIDR blocks whose `X-Forwarded-For` is believed (≤ 50) |
+| `trusted_proxies` | TEXT[] NOT NULL DEFAULT `'{}'` — IP literals or CIDR blocks whose `X-Forwarded-For` is believed (≤ 50); `0.0.0.0/0` and `::/0` are refused, IPv4 blocks wider than `/8` and IPv6 wider than `/32` are logged as a warning on save |
 | `zones` | JSONB NOT NULL DEFAULT `'[]'` — ordered list of `{name, cidrs, environments}`; names unique, 1–64 chars; ≤ 50 zones, ≤ 100 CIDRs each; environments ∈ `datasource_environment` values plus `UNSET` (a datasource with no environment) |
 | `unmatched_environments` | TEXT[] NOT NULL DEFAULT `'{}'` — environments reachable from an address no zone covers (empty = nothing) |
 | `updated_by` | UUID — the user who last saved (bare UUID, no FK) |
@@ -2535,7 +2535,7 @@ re-checks `enabled` — flipping it off cuts the IdP over immediately.
 | Column | Type / Notes |
 |--------|-------------|
 | `id` | UUID PK |
-| `organization_id` | FK → `organizations` ON DELETE CASCADE, UNIQUE (one row per org) |
+| `organization_id` | UUID NOT NULL — bare UUID, no FK (the cross-module convention); `uq_network_zone_settings_organization` UNIQUE (one row per org) |
 | `enabled` | BOOLEAN NOT NULL DEFAULT FALSE — master switch, checked per SCIM request |
 | `attr_email` | VARCHAR(255) NOT NULL DEFAULT `'userName'` — ∈ {`userName`, `emails.primary`} (app-enforced; HTTP 400 `SCIM_INVALID_MAPPING` otherwise) |
 | `attr_display_name` | VARCHAR(255) NOT NULL DEFAULT `'displayName'` — ∈ {`displayName`, `name.formatted`, `userName`} |

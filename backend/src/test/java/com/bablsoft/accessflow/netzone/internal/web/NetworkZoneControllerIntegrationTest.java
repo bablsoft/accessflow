@@ -172,7 +172,7 @@ class NetworkZoneControllerIntegrationTest {
 
         assertThat(result).hasStatus(200);
         assertThat(result).bodyJson().extractingPath("$.restricted").asBoolean().isTrue();
-        assertThat(result).bodyJson().extractingPath("$.client_ip").asString().isEqualTo("172.20.0.7");
+        assertThat(result).bodyJson().as("only managers see the address").doesNotHavePath("$.client_ip");
         assertThat(result).bodyJson().extractingPath("$.zone").asString().isEqualTo("dev");
         assertThat(result).bodyJson().extractingPath("$.allowed_environments").asArray()
                 .containsExactly("DEVELOPMENT", "TEST");

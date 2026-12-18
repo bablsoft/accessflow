@@ -65,6 +65,22 @@ class CidrBlockTest {
     }
 
     @Test
+    void edgeCasesOfTheLiteralGrammar() {
+        assertThat(CidrBlock.parse("1::").orElseThrow().network())
+                .isEqualTo(new byte[] {0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0});
+        assertThat(CidrBlock.parse("10.0.0.0/+8")).as("a signed prefix").isEmpty();
+        assertThat(CidrBlock.parse("10.0.0.256")).as("an octet over 255").isEmpty();
+        assertThat(CidrBlock.parse("fd00::/129")).as("an IPv6 prefix over 128").isEmpty();
+        assertThat(CidrBlock.parse("1:2:3:4:5:6:7:")).as("a trailing colon").isEmpty();
+        assertThat(CidrBlock.parse("1:2:3:4:5:6:7:8::")).as("eight groups plus ::").isEmpty();
+        assertThat(CidrBlock.parse("::1:2:3:4:5:6:7:8")).as(":: plus eight groups").isEmpty();
+        assertThat(CidrBlock.parse("10.0.0.0/008")).as("a zero-padded prefix").isEmpty();
+        assertThat(CidrBlock.parse("10.0.0.0/08")).as("a zero-padded prefix").isEmpty();
+        assertThat(CidrBlock.parse("0.0.0.0/0").orElseThrow().prefixLength()).isZero();
+        assertThat(CidrBlock.parse("10.0.0.0/8").orElseThrow().prefixLength()).isEqualTo(8);
+    }
+
+    @Test
     void rejectsHostBitsBelowThePrefix() {
         assertThat(CidrBlock.parse("10.1.2.3/8")).isEmpty();
         assertThat(CidrBlock.parse("172.20.0.1/16")).isEmpty();
