@@ -36,7 +36,19 @@ public record ResolvedApiVariables(
         return values.values();
     }
 
+    @Override
+    public String toString() {
+        return "ResolvedApiVariables[values=" + SecretRedaction.redactValues(values)
+                + ", injections=" + injections + "]";
+    }
+
     /** An auto-injection of a resolved value into a header or query parameter. */
     public record ApiVariableInjection(ApiVariableTargetType type, String key, String value) {
+
+        @Override
+        public String toString() {
+            return "ApiVariableInjection[type=" + type + ", key=" + key
+                    + ", value=" + SecretRedaction.redact(value) + "]";
+        }
     }
 }

@@ -14,4 +14,15 @@ public record RotateApiConnectorCredentialsCommand(
         String oauth2Password,
         String mtlsClientCertPem,
         String mtlsClientKey) {
+
+    @Override
+    public String toString() {
+        return "RotateApiConnectorCredentialsCommand[credentials=" + SecretRedaction.redactValues(credentials)
+                + ", oauth2ClientSecret=" + SecretRedaction.redact(oauth2ClientSecret)
+                + ", oauth2RefreshToken=" + SecretRedaction.redact(oauth2RefreshToken)
+                + ", oauth2Password=" + SecretRedaction.redact(oauth2Password)
+                + ", mtlsClientCertPem=" + mtlsClientCertPem
+                + ", mtlsClientKey=" + SecretRedaction.redact(mtlsClientKey)
+                + "]";
+    }
 }

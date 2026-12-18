@@ -175,6 +175,12 @@ lists the providers enabled in the deployment.
   the TLS context they produce are reused.
 - **mTLS.** For a referenced key only the certificate is parsed at write time; the key/certificate
   match is checked when the key is first resolved and fails closed like any other unusable material.
+- **Never in a log line (#1407).** The connector create / update / rotate-credentials requests and
+  commands, the connector-variable create / update requests and commands (`secret`) and
+  `ResolvedApiVariables` override `toString()` through `apigov.api.SecretRedaction`: each secret
+  renders as `<redacted>` (or `null` when absent) and only the keys of the `credentials` map are
+  shown, so logging one of these records or interpolating it into an exception message never
+  prints a secret. A new secret component must be added to the override.
 
 ## 2. Schema ingestion & operation catalog
 
