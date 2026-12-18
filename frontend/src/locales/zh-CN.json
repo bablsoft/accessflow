@@ -2453,6 +2453,8 @@
       "label_escalation_h": "升级时限（小时）",
       "label_nudge_h": "提醒间隔（小时）",
       "tooltip_escalation": "若在此时间内无人处理，则通知当前待处理的审核人及您的管理员。留空表示停用。升级不会改变谁有权批准。",
+      "tooltip_requires_ai": "若数据源已关闭 AI 分析，要求 AI 审核的方案会将每个查询转入人工审核：未经 AI 检查的查询绝不会被自动批准。",
+      "tooltip_auto_approve_reads": "自动批准 AI 评为 LOW 或 MEDIUM 风险的 SELECT 查询。若数据源已关闭 AI 分析，则自动批准每个 SELECT，但仅限“要求 AI 审核”处于关闭状态时。",
       "tooltip_nudge": "按此频率再次提醒尚未处理的审核人。留空表示停用。"
     },
     "groups": {

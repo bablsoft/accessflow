@@ -5249,7 +5249,7 @@ follow up with one simulation per user of interest. It is deliberately not an N-
 | `ai_outcome` | Models | Effect on the trace |
 |---|---|---|
 | `COMPLETED` | AI analysis returned a verdict | Full chain with the supplied risk signal |
-| `SKIPPED` | `datasource.ai_analysis_enabled = false` | Full chain with **no** risk signal — risk-based routing conditions evaluate to `false`, and the review plan's `auto_approve_reads` fast path cannot fire (it needs an AI verdict) |
+| `SKIPPED` | `datasource.ai_analysis_enabled = false` | Full chain with **no** risk signal — risk-based routing conditions evaluate to `false`. A review plan with `requires_ai_review=true` auto-approves nothing (`REVIEW_PLAN` reason `workflow.decision.plan.requires_ai_review`); with `false`, `requires_human_approval=false` approves and `auto_approve_reads` approves every `SELECT` (#1518) |
 | `FAILED` | AI analysis errored | Routing, the grant fast path and the review plan are all **`SKIP`** — production sends a failed analysis straight to `PENDING_REVIEW` and never routes it |
 
 `ai_outcome` defaults to `SKIPPED` when omitted. `risk_score` defaults to `-1`, which is the same
@@ -5401,7 +5401,7 @@ that did not apply is reported with `outcome: "SKIP"` rather than omitted. `outc
 | | `outcome`, `failure`, `requested_approvals`, `effective_min_approvals`, `reason`, `http_status`, `latency_ms` | a live consult only: `ALLOW` on an allow, `DENY` on a reject, `MATCH` on an escalation / required approvals, and `MATCH` on a failure — every auto-approve stage below then reports `decision_hook_suppressed: true` |
 | `GRANT_FAST_PATH` | `considered_grant_ids` | whenever grants were looked up |
 | | `grant_id`, `approver_email` | `MATCH`, and `NO_MATCH` when a covering grant was suppressed by a `BLOCK` finding |
-| `REVIEW_PLAN` | `requires_human_approval`, `auto_approve_reads`, `sql_review_suppressed`, `bytes_cap_suppressed`, `data_budget_suppressed`, `decision_hook_suppressed` | always (the `*_suppressed` keys absent on `SKIP`) |
+| `REVIEW_PLAN` | `requires_ai_review`, `requires_human_approval`, `auto_approve_reads`, `ai_outcome`, `sql_review_suppressed`, `bytes_cap_suppressed`, `data_budget_suppressed`, `decision_hook_suppressed` | always (`ai_outcome` and the `*_suppressed` keys absent on `SKIP`) |
 | | `review_plan_id`, `min_approvals_required` | only when the datasource has a review plan |
 | `ELIGIBLE_REVIEWERS` | `submitter_excluded` | always |
 | | `reviewers[]` (`user_id`, `email`, `display_name`) | when the datasource has its own reviewer assignment |

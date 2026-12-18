@@ -18,8 +18,10 @@ public enum AiOutcome {
     /**
      * Analysis was skipped because the governing resource has {@code ai_analysis_enabled = false} —
      * the datasource, the API connector or the deployment pipeline. There is no risk signal, so
-     * risk-based routing conditions evaluate to {@code false} and the query review plan's
-     * {@code auto_approve_reads} fast path cannot fire.
+     * risk-based routing conditions evaluate to {@code false}. For a query, a review plan with
+     * {@code requires_ai_review = true} auto-approves nothing (neither its
+     * {@code auto_approve_reads} nor its waived human approval); with {@code requires_ai_review =
+     * false} both apply, and {@code auto_approve_reads} approves any {@code SELECT} (#1518).
      */
     SKIPPED,
 

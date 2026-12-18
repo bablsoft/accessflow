@@ -2512,6 +2512,8 @@
       "label_escalation_h": "Escalate after (hours)",
       "label_nudge_h": "Nudge every (hours)",
       "tooltip_escalation": "Notify the reviewers the request is waiting on, plus your admins, when nobody has decided in this time. Leave empty to disable. Escalating never changes who may approve.",
+      "tooltip_requires_ai": "When AI analysis is off for the datasource, a plan that requires AI review sends every query to human review: it never auto-approves a query no AI has checked.",
+      "tooltip_auto_approve_reads": "Auto-approves SELECT queries the AI rates LOW or MEDIUM risk. When AI analysis is off for the datasource, every SELECT is auto-approved, but only if Require AI review is off.",
       "tooltip_nudge": "Re-notify reviewers who have not decided, on this cadence. Leave empty to disable."
     },
     "datasource_health": {

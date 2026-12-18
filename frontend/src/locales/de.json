@@ -2453,6 +2453,8 @@
       "label_escalation_h": "Eskalieren nach (Stunden)",
       "label_nudge_h": "Erinnern alle (Stunden)",
       "tooltip_escalation": "Benachrichtigt die zuständigen Prüfer und Ihre Administratoren, wenn in dieser Zeit niemand entschieden hat. Leer lassen zum Deaktivieren. Eine Eskalation ändert nie, wer genehmigen darf.",
+      "tooltip_requires_ai": "Ist die KI-Analyse für die Datenquelle deaktiviert, schickt ein Plan mit KI-Prüfung jede Abfrage zur manuellen Prüfung: Er genehmigt nie automatisch, was keine KI geprüft hat.",
+      "tooltip_auto_approve_reads": "Genehmigt SELECT-Abfragen automatisch, die die KI mit LOW- oder MEDIUM-Risiko bewertet. Ist die KI-Analyse für die Datenquelle deaktiviert, wird jedes SELECT automatisch genehmigt, aber nur wenn KI-Prüfung erfordern aus ist.",
       "tooltip_nudge": "Benachrichtigt Prüfende, die noch nicht entschieden haben, in diesem Takt erneut. Leer lassen zum Deaktivieren."
     },
     "groups": {

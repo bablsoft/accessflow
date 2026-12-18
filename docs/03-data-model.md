@@ -723,13 +723,13 @@ Defines an approval policy. Assigned to datasources.
 | `organization_id` | FK → `organizations` |
 | `name` | VARCHAR(255) |
 | `description` | TEXT |
-| `requires_ai_review` | BOOLEAN DEFAULT true |
+| `requires_ai_review` | BOOLEAN DEFAULT true — when the datasource has `ai_analysis_enabled=false`, `true` stops the plan from auto-approving anything (`requires_human_approval=false` and `auto_approve_reads` both send the query to review); `false` lets both apply without an AI verdict (#1518). Read by SQL query decisions only. Whether AI runs is the datasource's `ai_analysis_enabled`, not this flag |
 | `requires_human_approval` | BOOLEAN DEFAULT true |
 | `min_approvals_required` | INTEGER DEFAULT 1 |
 | `approval_timeout_hours` | INTEGER DEFAULT 24 — see *Approval timeout* below |
 | `escalation_after_hours` | INTEGER nullable (#622) — hours a request may sit in `PENDING_REVIEW` before `ReviewEscalationJob` notifies the reviewers at its **current** stage (`core.api.ReviewStages`) plus every org admin. **NULL disables escalation**, so every pre-existing plan keeps its current behaviour on upgrade. Validated to be strictly less than `approval_timeout_hours`: a longer window is auto-rejected before it can fire |
 | `nudge_interval_hours` | INTEGER nullable (#622) — hours between reminders to the reviewers at the request's **current** stage. **NULL disables nudges** |
-| `auto_approve_reads` | BOOLEAN DEFAULT false — bypass review for SELECT |
+| `auto_approve_reads` | BOOLEAN DEFAULT false — bypass review for a SELECT the AI rates LOW or MEDIUM risk; with AI off for the datasource, for every SELECT, but only when `requires_ai_review=false` (#1518) |
 | `notify_channels` | TEXT[] — values: `email` \| `slack` \| `webhook` |
 | `created_at` | TIMESTAMPTZ |
 
@@ -1268,7 +1268,7 @@ query + cadence + expiry. The parent row never leaves `APPROVED` while the serie
 derived (`recurrence_next_run_at IS NULL`), a fail-closed halt additionally sets
 `recurrence_halted_reason`, and a kill-switch cancel transitions the parent to `CANCELLED`.
 
-**Auto-approve fast path (`PENDING_AI → APPROVED` directly).** When the datasource's review plan has `auto_approve_reads=true`, a SELECT whose AI analysis returns LOW or MEDIUM risk skips `PENDING_REVIEW` entirely. HIGH/CRITICAL risk SELECTs and all non-SELECT queries still go through human review. Plans with `requires_human_approval=false` always auto-approve on AI completion. AI failure (`AiAnalysisFailedEvent`) never auto-approves — the query always lands in `PENDING_REVIEW` so a human can inspect.
+**Auto-approve fast path (`PENDING_AI → APPROVED` directly).** When the datasource's review plan has `auto_approve_reads=true`, a SELECT whose AI analysis returns LOW or MEDIUM risk skips `PENDING_REVIEW` entirely. HIGH/CRITICAL risk SELECTs and all non-SELECT queries still go through human review. Plans with `requires_human_approval=false` always auto-approve on AI completion. When the datasource has AI off (`AiAnalysisSkippedEvent`), both shortcuts apply — `auto_approve_reads` to every SELECT — only if the plan has `requires_ai_review=false`; with `true` the query goes to `PENDING_REVIEW` (#1518). AI failure (`AiAnalysisFailedEvent`) never auto-approves — the query always lands in `PENDING_REVIEW` so a human can inspect.
 
 ---
 

@@ -2453,6 +2453,8 @@
       "label_escalation_h": "Escalader après (heures)",
       "label_nudge_h": "Relancer toutes les (heures)",
       "tooltip_escalation": "Prévient les relecteurs attendus et vos administrateurs si personne n'a statué dans ce délai. Laissez vide pour désactiver. L'escalade ne change jamais qui peut approuver.",
+      "tooltip_requires_ai": "Si l'analyse IA est désactivée pour la source de données, un plan qui exige une revue IA envoie chaque requête en revue humaine : il n'approuve jamais automatiquement ce qu'aucune IA n'a vérifié.",
+      "tooltip_auto_approve_reads": "Approuve automatiquement les requêtes SELECT que l'IA juge à risque LOW ou MEDIUM. Si l'analyse IA est désactivée pour la source de données, chaque SELECT est approuvé, mais seulement si Exiger une revue IA est désactivé.",
       "tooltip_nudge": "Relance les relecteurs qui n'ont pas statué, à cette cadence. Laissez vide pour désactiver."
     },
     "groups": {

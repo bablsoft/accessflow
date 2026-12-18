@@ -67,7 +67,7 @@
       "inLanguage": "en",
       "articleSection": "Configuration",
       "datePublished": "2026-08-03",
-      "dateModified": "2026-12-17",
+      "dateModified": "2026-12-18",
       "url": "https://accessflow.io/docs/configuration/review-workflows/",
       "mainEntityOfPage": "https://accessflow.io/docs/configuration/review-workflows/",
       "image": "https://accessflow.io/og-image.png",
@@ -278,7 +278,7 @@
           </nav>
           <span class="eyebrow">Documentation</span>
           <h1>Review workflows.</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-12-17">17 December 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-12-18">18 December 2026</time></p>
         </header>
 
 <section class="docs-section">
@@ -324,14 +324,14 @@
           <ol>
             <li><strong>Open <code>/admin/review-plans</code></strong> and click <em>Add review plan</em>, or pick a built-in template from the dropdown caret next to it (<em>Strict — writes need 2 approvals</em>, <em>Lenient — reads auto-approved</em>, <em>AI-only — no human approval</em>, <em>Standard — AI + 1 reviewer</em>) to prefill the modal with sensible defaults.</li>
             <li><strong>Name and describe</strong> the policy — e.g. "Production writes — two reviewers".</li>
-            <li><strong>Pick the gates.</strong> Toggle <em>Require AI review</em> to score every query before it queues for humans; toggle <em>Require human approval</em> to demand at least one reviewer sign-off. <em>Auto-approve LOW-risk reads</em> lets <code>SELECT</code>s skip humans entirely when AI risk is below the threshold.</li>
+            <li><strong>Pick the gates.</strong> Toggle <em>Require human approval</em> to demand at least one reviewer sign-off. <em>Auto-approve LOW-risk reads</em> lets <code>SELECT</code>s skip humans when the AI rates them low or medium risk. <em>Require AI review</em> matters on datasources where AI analysis is turned off: when it is on, the plan never approves a query on its own there, because no AI has checked it.</li>
             <li><strong>Set thresholds.</strong> <em>Minimum approvals</em> is the number of distinct reviewers needed before the query advances; <em>Approval timeout (hours)</em> is when AccessFlow auto-rejects an idle <code>PENDING_REVIEW</code> query (it scans on a cadence set by <code>ACCESSFLOW_WORKFLOW_TIMEOUT_POLL_INTERVAL</code>, default <code>PT5M</code>).</li>
             <li><strong>Build the approver chain.</strong> Click <em>Add approver</em> for each stage; each row names a role (or a specific user) and a stage number. Stages advance sequentially: when a stage collects its approvals, the next stage's approvers are told it is their turn — in the notification bell, by email and in the plan's channels — and the request appears in their review queue. A single <em>REJECTED</em> decision at any stage terminates the query.</li>
           </ol>
           <h3 id="cfg-review-plan-settings">What can a review plan control?</h3>
           <p>
             A review plan is six settings plus an approver chain. Together they decide whether a
-            query needs AI scoring, how many humans must sign off, which of them, and what happens
+            query may be approved without an AI check, how many humans must sign off, which of them, and what happens
             if nobody does. Every setting below is per-plan, and a plan attaches to a datasource.
           </p>
           <div class="docs-table-wrap">
@@ -346,8 +346,8 @@
               <tbody>
                 <tr>
                   <td>Require AI review</td>
-                  <td>Every query is scored for risk before it queues for humans.</td>
-                  <td>The query skips <code>PENDING_AI</code> and goes straight to review.</td>
+                  <td>On a datasource with AI analysis turned off, every query goes to human review: the plan never approves a query no AI has checked. Whether the AI runs at all is set on the datasource.</td>
+                  <td>On a datasource with AI off, the plan's own shortcuts still apply — no human approval, and auto-approved reads — without an AI score.</td>
                 </tr>
                 <tr>
                   <td>Require human approval</td>
@@ -356,7 +356,7 @@
                 </tr>
                 <tr>
                   <td>Auto-approve LOW-risk reads</td>
-                  <td><code>SELECT</code>s below the AI risk threshold skip human approval.</td>
+                  <td><code>SELECT</code>s the AI rates low or medium risk skip human approval. On a datasource with AI off, every <code>SELECT</code> does — but only when <em>Require AI review</em> is off.</td>
                   <td>Reads queue for review like any other statement.</td>
                 </tr>
                 <tr>
@@ -406,8 +406,10 @@ APPROVED → FAILED (execution error)</pre>
             sits in <code>PENDING_REVIEW</code> past the plan's <em>approval timeout</em>, AccessFlow
             auto-rejects it (it scans on a cadence set by
             <code>ACCESSFLOW_WORKFLOW_TIMEOUT_POLL_INTERVAL</code>, default <code>PT5M</code>).
-            <em>Auto-approve reads</em> lets <code>SELECT</code>s skip human approval entirely;
-            <em>Require AI review</em> still scores the read but won't block on a human.
+            <em>Auto-approve reads</em> lets low- and medium-risk <code>SELECT</code>s skip human
+            approval entirely. On a datasource with AI analysis off there is no risk score, so a plan
+            with <em>Require AI review</em> on sends every query to a human, and a plan with it off
+            auto-approves every <code>SELECT</code>.
           </p>
           <p>
             <strong>A datasource with no review plan.</strong> Queries on it still go to review, but

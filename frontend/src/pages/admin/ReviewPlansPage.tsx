@@ -402,6 +402,7 @@ export function ReviewPlansPage() {
             <Form.Item
               name="requires_ai_review"
               label={t('admin.review_plans.label_requires_ai')}
+              tooltip={t('admin.review_plans.tooltip_requires_ai')}
               valuePropName="checked"
             >
               <Switch />
@@ -448,6 +449,7 @@ export function ReviewPlansPage() {
           <Form.Item
             name="auto_approve_reads"
             label={t('admin.review_plans.label_auto_approve_reads')}
+            tooltip={t('admin.review_plans.tooltip_auto_approve_reads')}
             valuePropName="checked"
           >
             <Switch />
