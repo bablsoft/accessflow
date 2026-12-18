@@ -357,4 +357,12 @@ class DefaultDatasourceConnectionPoolManagerTest {
         manager.forEachCachedReplicaPool((dsId, endpointId, pool) -> visited.add(endpointId));
         assertThat(visited).isEmpty();
     }
+
+    @Test
+    void labelNeverExposesAnOracleUserSlashPassword() {
+        assertThat(DefaultDatasourceConnectionPoolManager.label(
+                "jdbc:oracle:thin:scott/tiger@db:1521:ORCL"))
+                .doesNotContain("tiger")
+                .isEqualTo("jdbc:oracle:thin:scott/<redacted>@db:1521");
+    }
 }

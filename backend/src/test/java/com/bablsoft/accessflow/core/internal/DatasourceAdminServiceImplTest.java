@@ -12,6 +12,7 @@ import com.bablsoft.accessflow.core.api.DbType;
 import com.bablsoft.accessflow.core.api.DeniedShapesNotSupportedException;
 import com.bablsoft.accessflow.core.api.DriverResolutionException;
 import com.bablsoft.accessflow.core.api.IllegalDatasourcePermissionException;
+import com.bablsoft.accessflow.core.api.DatasourceUrlCredentialsException;
 import com.bablsoft.accessflow.core.api.MissingAiConfigForDatasourceException;
 import com.bablsoft.accessflow.core.api.QueryShape;
 import com.bablsoft.accessflow.core.api.ReplicaEndpointInput;
@@ -1083,6 +1084,125 @@ class DatasourceAdminServiceImplTest {
         assertThat(added.getPasswordEncrypted()).isEqualTo("ENC(new-pw)");
         assertThat(added.getPosition()).isEqualTo(1);
         verify(eventPublisher).publishEvent(new DatasourceConfigChangedEvent(datasourceId));
+    }
+
+    // #1520 — credentials in connection URLs.
+    @Test
+    void createRefusesACredentialInTheUrlOverrideBeforeTouchingTheDriver() {
+        when(datasourceRepository.existsByOrganization_IdAndNameIgnoreCase(orgId, "Graph"))
+                .thenReturn(false);
+        var command = new CreateDatasourceCommand(orgId, "Graph", DbType.NEO4J,
+                null, null, "neo4j", "svc", "pw", SslMode.DISABLE,
+                null, null, null, null, null, false, null, null, null, null,
+                "neo4j+s://svc:url-secret@graph.example.com", null, null, null);
+
+        assertThatThrownBy(() -> service.create(command))
+                .isInstanceOf(DatasourceUrlCredentialsException.class)
+                .satisfies(ex -> assertThat(((DatasourceUrlCredentialsException) ex).field())
+                        .isEqualTo("jdbc_url_override"));
+        verify(datasourceRepository, never()).save(any());
+    }
+
+    @Test
+    void createRefusesACredentialInAReadReplicaUrl() {
+        when(datasourceRepository.existsByOrganization_IdAndNameIgnoreCase(orgId, "Prod"))
+                .thenReturn(false);
+        var command = new CreateDatasourceCommand(orgId, "Prod", DbType.POSTGRESQL,
+                "db", 5432, "appdb", "svc", "pw", SslMode.DISABLE,
+                null, null, null, null, null, false, null, null, null, null, null,
+                List.of(new ReplicaEndpointInput(null, "jdbc:postgresql://r/appdb", null, null),
+                        new ReplicaEndpointInput(null,
+                                "jdbc:postgresql://r2/appdb;password=url-secret", null, null)),
+                null, null, null, null, null, null);
+
+        assertThatThrownBy(() -> service.create(command))
+                .isInstanceOf(DatasourceUrlCredentialsException.class)
+                .satisfies(ex -> assertThat(((DatasourceUrlCredentialsException) ex).field())
+                        .isEqualTo("read_replicas[1].jdbc_url"));
+    }
+
+    @Test
+    void updateKeepsAStoredOverrideEchoedInMaskedForm() {
+        var entity = buildDatasource(datasourceId, orgId, "Graph");
+        entity.setDbType(DbType.NEO4J);
+        entity.setJdbcUrlOverride("neo4j+s://svc:url-secret@graph.example.com");
+        when(datasourceRepository.findById(datasourceId)).thenReturn(Optional.of(entity));
+
+        service.update(datasourceId, orgId, new UpdateDatasourceCommand(
+                null, null, null, null, null, null, null, null, null, null, null, null,
+                null, null, null, null, "neo4j+s://svc:<redacted>@graph.example.com",
+                (List<ReplicaEndpointInput>) null, null, null, null, null, null));
+
+        assertThat(entity.getJdbcUrlOverride())
+                .isEqualTo("neo4j+s://svc:url-secret@graph.example.com");
+    }
+
+    @Test
+    void updateRefusesANewCredentialInTheOverrideAndAcceptsACleanOne() {
+        var entity = buildDatasource(datasourceId, orgId, "Graph");
+        entity.setDbType(DbType.NEO4J);
+        entity.setJdbcUrlOverride("neo4j+s://svc:url-secret@graph.example.com");
+        when(datasourceRepository.findById(datasourceId)).thenReturn(Optional.of(entity));
+
+        assertThatThrownBy(() -> service.update(datasourceId, orgId, new UpdateDatasourceCommand(
+                null, null, null, null, null, null, null, null, null, null, null, null,
+                null, null, null, null, "neo4j+s://svc:other@graph.example.com",
+                (List<ReplicaEndpointInput>) null, null, null, null, null, null)))
+                .isInstanceOf(DatasourceUrlCredentialsException.class);
+
+        service.update(datasourceId, orgId, new UpdateDatasourceCommand(
+                null, null, null, null, null, null, null, null, null, null, null, null,
+                null, null, null, null, "neo4j+s://graph.example.com",
+                (List<ReplicaEndpointInput>) null, null, null, null, null, null));
+        assertThat(entity.getJdbcUrlOverride()).isEqualTo("neo4j+s://graph.example.com");
+    }
+
+    @Test
+    void updateKeepsAMaskedReplicaEchoAndRefusesNewReplicaCredentials() {
+        var entity = buildDatasource(datasourceId, orgId, "Prod");
+        addReplica(entity, "jdbc:postgresql://replica/appdb?password=url-secret", "ru", null);
+        var replicaId = entity.getReadReplicas().get(0).getId();
+        when(datasourceRepository.findById(datasourceId)).thenReturn(Optional.of(entity));
+
+        service.update(datasourceId, orgId, new UpdateDatasourceCommand(
+                null, null, null, null, null, null, null, null, null, null, null, null,
+                null, null, null, null, null,
+                List.of(new ReplicaEndpointInput(replicaId,
+                        "jdbc:postgresql://replica/appdb?password=<redacted>", "ru", null)),
+                null, null, null, null, null));
+        assertThat(entity.getReadReplicas().get(0).getJdbcUrl())
+                .isEqualTo("jdbc:postgresql://replica/appdb?password=url-secret");
+
+        assertThatThrownBy(() -> service.update(datasourceId, orgId, new UpdateDatasourceCommand(
+                null, null, null, null, null, null, null, null, null, null, null, null,
+                null, null, null, null, null,
+                List.of(new ReplicaEndpointInput(replicaId,
+                                "jdbc:postgresql://replica/appdb?password=<redacted>", "ru", null),
+                        new ReplicaEndpointInput(null,
+                                "jdbc:postgresql://other/appdb?pwd=x", null, null)),
+                null, null, null, null, null)))
+                .isInstanceOf(DatasourceUrlCredentialsException.class)
+                .satisfies(ex -> assertThat(((DatasourceUrlCredentialsException) ex).field())
+                        .isEqualTo("read_replicas[1].jdbc_url"));
+    }
+
+    @Test
+    void storedUrlForEchoSwapsInTheStoredUrlOnlyForTheMaskedEchoOfTheNamedReplica() {
+        var entity = buildDatasource(datasourceId, orgId, "Prod");
+        var stored = "jdbc:postgresql://replica/appdb?password=url-secret";
+        var masked = "jdbc:postgresql://replica/appdb?password=<redacted>";
+        addReplica(entity, stored, "ru", null);
+        var replicaId = entity.getReadReplicas().get(0).getId();
+
+        assertThat(DatasourceAdminServiceImpl.storedUrlForEcho(entity, replicaId, masked))
+                .isEqualTo(stored);
+        assertThat(DatasourceAdminServiceImpl.storedUrlForEcho(entity, replicaId,
+                "jdbc:postgresql://other/appdb")).isEqualTo("jdbc:postgresql://other/appdb");
+        assertThat(DatasourceAdminServiceImpl.storedUrlForEcho(entity, UUID.randomUUID(), masked))
+                .isEqualTo(masked);
+        assertThat(DatasourceAdminServiceImpl.storedUrlForEcho(entity, null, masked))
+                .isEqualTo(masked);
+        assertThat(DatasourceAdminServiceImpl.storedUrlForEcho(entity, replicaId, null)).isNull();
     }
 
     @Test

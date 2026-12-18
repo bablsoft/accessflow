@@ -257,6 +257,71 @@ describe('DatasourceSettingsPage — read replica section', () => {
     expect(body.read_replicas[0]!.password).toBeUndefined();
   });
 
+  it('saves a stored replica URL echoed back in its masked form (#1520)', async () => {
+    const masked = 'jdbc:postgresql://replica:5432/app?password=<redacted>';
+    getDatasource.mockResolvedValue({
+      ...baseDs,
+      read_replicas: [{ id: 'rep-1', jdbc_url: masked, username: 'ru' }],
+    });
+    updateDatasource.mockResolvedValue(baseDs);
+
+    render(wrap(<DatasourceSettingsPage />));
+
+    await waitFor(() => expect(screen.getByLabelText('Replica JDBC URL')).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: /Save changes/i }));
+
+    await waitFor(() => expect(updateDatasource).toHaveBeenCalled());
+    const body = updateDatasource.mock.calls[0]![1] as { read_replicas: { jdbc_url: string }[] };
+    expect(body.read_replicas[0]!.jdbc_url).toBe(masked);
+  });
+
+  it('blocks saving a replica URL that carries a credential (#1520)', async () => {
+    getDatasource.mockResolvedValue({
+      ...baseDs,
+      read_replicas: [
+        { id: 'rep-1', jdbc_url: 'jdbc:postgresql://replica:5432/app', username: 'ru' },
+      ],
+    });
+    updateDatasource.mockResolvedValue(baseDs);
+
+    render(wrap(<DatasourceSettingsPage />));
+
+    await waitFor(() => expect(screen.getByLabelText('Replica JDBC URL')).toBeInTheDocument());
+    fireEvent.change(screen.getByLabelText('Replica JDBC URL'), {
+      target: { value: 'jdbc:postgresql://replica:5432/app?password=s3cret' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Save changes/i }));
+
+    expect(
+      await screen.findByText(/Don't put a password, token or other secret in the URL/i),
+    ).toBeInTheDocument();
+    expect(updateDatasource).not.toHaveBeenCalled();
+  });
+
+  it('names the saved endpoint when testing a masked replica URL with a typed password (#1520)', async () => {
+    const masked = 'jdbc:postgresql://replica:5432/app?password=<redacted>';
+    getDatasource.mockResolvedValue({
+      ...baseDs,
+      read_replicas: [{ id: 'rep-1', jdbc_url: masked, username: 'ru' }],
+    });
+    testReplicaConnection.mockResolvedValue({ ok: true, latency_ms: 5, message: null });
+
+    render(wrap(<DatasourceSettingsPage />));
+
+    await waitFor(() => expect(screen.getByLabelText('Replica JDBC URL')).toBeInTheDocument());
+    fireEvent.change(screen.getByLabelText('Replica password'), { target: { value: 'typed' } });
+    fireEvent.click(screen.getByRole('button', { name: /Test replica/i }));
+
+    await waitFor(() =>
+      expect(testReplicaConnection).toHaveBeenCalledWith('ds-1', {
+        jdbc_url: masked,
+        username: 'ru',
+        password: 'typed',
+        replica_id: 'rep-1',
+      }),
+    );
+  });
+
   it('submits an empty endpoint list after removing the last replica', async () => {
     getDatasource.mockResolvedValue({
       ...baseDs,

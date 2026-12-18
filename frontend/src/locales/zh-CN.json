@@ -1143,6 +1143,7 @@
       "field_jdbc_url": "JDBC URL",
       "field_jdbc_url_placeholder": "jdbc:vendor://host:port/database",
       "field_jdbc_url_help": "完整的 JDBC 连接字符串,将原样传递给上传的驱动。",
+      "url_contains_credentials": "请勿在 URL 中包含密码、令牌或其他机密信息——请在凭据字段中填写。",
       "dynamic_mode_notice_title": "自由格式连接模式",
       "dynamic_mode_notice_body": "此类数据库使用您上传的 JDBC 驱动。请提供完整的 JDBC URL —— AccessFlow 不会为您拼装。",
       "uploaded_vendor_label": "厂商",

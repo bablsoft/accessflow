@@ -1143,6 +1143,7 @@
       "field_jdbc_url": "JDBC-URL",
       "field_jdbc_url_placeholder": "jdbc:vendor://host:port/datenbank",
       "field_jdbc_url_help": "Vollständige JDBC-Verbindungszeichenfolge, die unverändert an den hochgeladenen Treiber übergeben wird.",
+      "url_contains_credentials": "Kein Passwort, Token oder anderes Geheimnis in die URL eintragen — verwenden Sie dafür die Anmeldedatenfelder.",
       "dynamic_mode_notice_title": "Freier Verbindungsmodus",
       "dynamic_mode_notice_body": "Dieser Datenbanktyp verwendet den hochgeladenen JDBC-Treiber. Bitte die vollständige JDBC-URL angeben – AccessFlow baut sie nicht für dich zusammen.",
       "uploaded_vendor_label": "Hersteller",

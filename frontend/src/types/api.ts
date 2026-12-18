@@ -768,7 +768,9 @@ export interface Datasource {
   text_to_sql_enabled: boolean;
   custom_driver_id: string | null;
   connector_id: string | null;
-  jdbc_url_override: string | null;
+  // Connection URLs are returned only to DATASOURCE_MANAGE holders, with any embedded credential
+  // masked as `<redacted>`; everyone else gets no override and an empty replica list (#1520).
+  jdbc_url_override?: string | null;
   read_replicas: ReadReplica[];
   local_datacenter: string | null;
   active: boolean;

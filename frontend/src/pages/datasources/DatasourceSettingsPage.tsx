@@ -128,6 +128,7 @@ import type {
 } from '@/types/api';
 import { userSelectOptions } from '@/utils/userOptions';
 import { renderUserOption } from '@/components/common/renderUserOption';
+import { noUrlCredentialsRule } from '@/utils/jdbcUrlCredentials';
 
 const SETTINGS_TABS = [
   'config',
@@ -529,8 +530,9 @@ function ConfigTab({ ds, onDelete, deletePending }: ConfigTabProps) {
         jdbc_url: row.jdbc_url ?? '',
         username: row.username ?? '',
         password,
-        // Fall back to this endpoint's stored password when none was typed.
-        replica_id: !password && row.id ? row.id : undefined,
+        // Always name a saved endpoint: the server falls back to its stored password when none is
+        // typed, and swaps its stored URL back in when the URL is the masked one it returned (#1520).
+        replica_id: row.id || undefined,
       });
     },
     onMutate: (index: number) => {
@@ -758,6 +760,14 @@ function ConfigTab({ ds, onDelete, deletePending }: ConfigTabProps) {
                             message: t('datasources.settings.replica_jdbc_url_required'),
                           },
                           { max: 2048 },
+                          ({ getFieldValue }) =>
+                            noUrlCredentialsRule(
+                              t('datasources.create.url_contains_credentials'),
+                              storedReplicaUrl(
+                                ds,
+                                getFieldValue(['read_replicas', name, 'id']) as string | undefined,
+                              ),
+                            ),
                         ]}
                       >
                         <Input
@@ -1035,6 +1045,12 @@ function ConfigTab({ ds, onDelete, deletePending }: ConfigTabProps) {
   );
 }
 
+
+// A stored replica URL echoed back unchanged (masked by the server, #1520) passes the
+// credential rule — the server keeps the stored value.
+function storedReplicaUrl(ds: Datasource, id: string | undefined): string | undefined {
+  return id ? ds.read_replicas.find((r) => r.id === id)?.jdbc_url : undefined;
+}
 
 function Grid({ children }: { children: React.ReactNode }) {
   return (

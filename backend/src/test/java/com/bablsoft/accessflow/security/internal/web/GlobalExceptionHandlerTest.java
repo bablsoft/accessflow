@@ -319,6 +319,18 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
+    void datasourceUrlCredentialsReturns422WithTheFieldAndNoValue() {
+        var pd = handler.handleDatasourceUrlCredentials(
+                new com.bablsoft.accessflow.core.api.DatasourceUrlCredentialsException(
+                        "jdbc_url_override"));
+
+        assertThat(pd.getStatus()).isEqualTo(422);
+        assertThat(pd.getProperties())
+                .containsEntry("error", "DATASOURCE_URL_CONTAINS_CREDENTIALS")
+                .containsEntry("field", "jdbc_url_override");
+    }
+
+    @Test
     void deniedColumnsNotSupportedReturns422() {
         var pd = handler.handleDeniedColumnsNotSupported(
                 new com.bablsoft.accessflow.core.api.DeniedColumnsNotSupportedException(

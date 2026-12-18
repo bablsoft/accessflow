@@ -380,6 +380,12 @@ into the connection step, which:
 - If the entry's `code` is `CUSTOM`, switches the connection form into **dynamic mode**: the
   host / port / database fields are replaced with a single `JDBC URL` textarea bound to
   `jdbc_url_override`. `JdbcUrlPreview` is suppressed (the URL is the URL).
+- Every URL-carrying field (the dynamic-mode JDBC URL, the Snowflake URL override, the Neo4j Bolt
+  URI, the DynamoDB / BigQuery endpoints, the Databricks warehouse path, and the settings page's
+  replica URLs) carries
+  `noUrlCredentialsRule` from `src/utils/jdbcUrlCredentials.ts`, the client mirror of the backend's
+  credential detector (#1520). A replica URL equal to the value it was loaded with — the server's
+  `<redacted>` form of a stored URL — passes, because the server keeps the stored value on that echo.
 
 When no uploaded drivers exist, the Custom drivers group renders a single help row with a deep
 link to `/admin/drivers` so admins can upload one without abandoning the wizard. The selector

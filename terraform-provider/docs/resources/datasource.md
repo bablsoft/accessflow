@@ -53,7 +53,7 @@ variable "prod_postgres_password" {
 - `database_name` (String)
 - `environment` (String) `DEVELOPMENT`, `TEST`, `STAGING`, or `PRODUCTION`. Selects the SQL-review ruleset bound to that environment (`accessflow_sql_review_ruleset`); omit to fall through to the organization-wide default ruleset.
 - `host` (String)
-- `jdbc_url_override` (String)
+- `jdbc_url_override` (String) Connection URL for an uploaded-driver `CUSTOM` datasource (also the optional URL / endpoint override of Neo4j, Snowflake, BigQuery and DynamoDB, and the required warehouse HTTP path of Databricks). Must not carry a credential — put the password in `password`; a URL with one is refused with `DATASOURCE_URL_CONTAINS_CREDENTIALS`. The API returns any credential stored before that rule as `<redacted>`.
 - `local_datacenter` (String) Required for Cassandra/ScyllaDB datasources.
 - `max_rows_per_query` (Number)
 - `password` (String, Sensitive) Write-only. Never returned by the API, so changes are applied but not detected as drift.
