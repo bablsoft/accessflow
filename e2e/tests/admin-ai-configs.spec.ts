@@ -751,6 +751,7 @@ test.describe.serial('/admin/ai-configs — wizard, list, edit, test, delete', (
 
     await page.getByRole('button', { name: /Ollama/ }).click();
     await page.getByLabel('Configuration name').fill(DUPLICATE_NAME);
+    await page.getByLabel('Model').fill('llama3.1:70b');
 
     const createResponsePromise = page.waitForResponse(
       (r) =>
