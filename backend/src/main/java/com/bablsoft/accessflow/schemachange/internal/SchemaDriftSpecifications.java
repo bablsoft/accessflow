@@ -4,10 +4,14 @@ import com.bablsoft.accessflow.schemachange.api.SchemaDriftFindingListFilter;
 import com.bablsoft.accessflow.schemachange.api.SchemaDriftScanListFilter;
 import com.bablsoft.accessflow.schemachange.internal.persistence.entity.SchemaDriftFindingEntity;
 import com.bablsoft.accessflow.schemachange.internal.persistence.entity.SchemaDriftScanEntity;
+import jakarta.persistence.criteria.CriteriaBuilder;
+import jakarta.persistence.criteria.Expression;
+import jakarta.persistence.criteria.Join;
 import jakarta.persistence.criteria.Predicate;
 import org.springframework.data.jpa.domain.Specification;
 
 import java.util.ArrayList;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -32,6 +36,9 @@ final class SchemaDriftSpecifications {
             if (filter != null && filter.environmentId() != null) {
                 predicates.add(cb.equal(root.get("environmentId"), filter.environmentId()));
             }
+            if (filter != null && filter.datasourceIds() != null) {
+                predicates.add(inDatasources(cb, root.get("datasourceId"), filter.datasourceIds()));
+            }
             return cb.and(predicates.toArray(new Predicate[0]));
         };
     }
@@ -48,13 +55,26 @@ final class SchemaDriftSpecifications {
             if (filter != null && filter.status() != null) {
                 predicates.add(cb.equal(root.get("status"), filter.status()));
             }
+            Join<SchemaDriftFindingEntity, SchemaDriftScanEntity> scan = null;
             if (filter != null && filter.pipelineId() != null) {
                 // Joined through the owning scan rather than resolved through deploygov: findings
                 // outlive the environments they name (bare UUID, no FK), and the join keeps them
                 // visible after an environment is deleted.
-                predicates.add(cb.equal(root.join("scan").get("pipelineId"), filter.pipelineId()));
+                scan = root.join("scan");
+                predicates.add(cb.equal(scan.get("pipelineId"), filter.pipelineId()));
+            }
+            if (filter != null && filter.datasourceIds() != null) {
+                // The datasource the finding was last observed on, which is what its values describe.
+                if (scan == null) {
+                    scan = root.join("scan");
+                }
+                predicates.add(inDatasources(cb, scan.get("datasourceId"), filter.datasourceIds()));
             }
             return cb.and(predicates.toArray(new Predicate[0]));
         };
+    }
+
+    private static Predicate inDatasources(CriteriaBuilder cb, Expression<UUID> datasourceId, Set<UUID> ids) {
+        return ids.isEmpty() ? cb.disjunction() : datasourceId.in(ids);
     }
 }

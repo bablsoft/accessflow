@@ -1497,18 +1497,26 @@ AccessFlow instance serves both. Settings live in `network_zone_settings` and ar
   the five per-datasource policy services (masking, row security, export, row limit, data
   budget), data classification, datasource reviewers, `RequestGroupService` and
   `GroupReviewService`, retention policies and erasure requests, JIT access requests and their
-  review, sensitive-data discovery findings and the break-glass log.
+  review, sensitive-data discovery findings, the break-glass log, schema drift (#1535 — scans
+  and findings are listed only for reachable datasources, and starting a scan or acknowledging a
+  finding of an unreachable one answers 404) and schema change promotions (reading, starting
+  and cancelling a promotion; a promotion carries a post-apply snapshot of its target schema, and
+  promotions to an unreachable datasource are left out of a change set's promotion list; the
+  change set's ladder keeps each rung's state but hides the promotion behind it).
 - **How a call is decided.** Arguments are read by name: a `datasourceId`, `queryRequestId` or
-  `requestGroupId` (and per service an `id`, `policyId`, `requestId`, `accessRequestId`, `eventId`
-  or `parentId`), in a parameter or inside a command record, is resolved to the datasources it
-  touches. `NetworkZoneNamingConventionTest` fails the build when a checked method takes an id
+  `requestGroupId` (and per service an `id`, `policyId`, `requestId`, `accessRequestId`, `eventId`,
+  `parentId`, `findingId`, `promotionId` or deployment `environmentId`), in a parameter or inside a
+  command record, is resolved to the datasources it touches. A drift finding resolves to the
+  datasource of the scan that last observed it, and a deployment environment to the datasource it
+  binds. `NetworkZoneNamingConventionTest` fails the build when a checked method takes an id
   the guard does not read and the rule table does not list as ignored, so a renamed parameter
   cannot silently skip the check. A request group is in zone only when every query member is. Out
   of zone, a call answers exactly like a missing record: `Optional.empty()`, `false`, or the
   owning module's not-found error, so the client gets **404, never 403** and the zone does not
   reveal which records exist. An unknown id, or one from another organization, is denied.
-- **Lists.** Query lists, request-group lists and the review queue are narrowed inside the
-  database query itself, so their totals and pages are exact. Other results are filtered after the
+- **Lists.** Query lists, request-group lists, the review queue and the schema drift scan and
+  finding lists are narrowed inside the database query itself, so their totals and pages are
+  exact. Other results are filtered after the
   call; a filtered page is rebuilt from the whole result inside one read-only transaction (at most
   5,000 rows, and a WARN is logged when that cap truncates it), so its totals never count what was
   removed. This covers organization-wide lists too (datasources, the review queues of groups,
@@ -1542,9 +1550,13 @@ AccessFlow instance serves both. Settings live in `network_zone_settings` and ar
 - **Not covered.** The guard sees only the services above. These read datasource-scoped data
   through their own paths and are **not** restricted by a zone: behavior anomalies, access
   attestation campaigns, AI query explanations, deployment pipelines bound to a datasource,
-  dashboards, schema change sets, and schema drift — drift scans and findings can be listed, and
-  a finding acknowledged, from any network (a finding carries the object path and the expected
-  and actual values of the target schema; only starting a scan is bound to the zone). Saved query
+  dashboards, and schema change sets — a change set's statements are authored DDL rather than
+  data read from a datasource, and it spans every environment of its pipeline, so it can be
+  listed, read and edited from any network; promoting it to an environment is bound to the zone
+  of that environment's datasource. A drift finding is judged by the datasource it was observed
+  on, not by its baseline: under the previous-environment and baseline-environment baselines its
+  expected value is another environment's schema, which a reachable finding shows even when that
+  environment's datasource is out of zone (a scan does not record the baseline datasource). Saved query
   templates are not restricted either: a template names a datasource and holds SQL text, and it
   can be read and edited from any network, though running it is bound to the zone like any other
   query. Messages the server pushes over `/ws` are not filtered: a reviewer's open sessions receive

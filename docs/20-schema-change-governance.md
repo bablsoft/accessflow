@@ -650,6 +650,21 @@ no query grant on. That is deliberate — the permission governs schema across t
 it is worth knowing before granting it to a custom role. Promotion is
 the only path with a per-datasource check (`can_ddl`, §6).
 
+When the organization has network zones on, drift and promotions follow the caller's zone (#1535,
+[07-security.md → Network zones](07-security.md#network-zones-1423)): scans and findings of a
+datasource the zone does not reach are left out of the lists (in the query, so totals are exact),
+and starting a scan of its environment, acknowledging one of its findings, or reading, starting or
+cancelling a promotion to it answers 404. Such promotions are also left out of a change set's
+promotion list. The ladder still shows each rung's state (applied, in progress), so it keeps
+previewing the gate, but not the promotion behind it, so a rung can read *applied* with no
+promotion to open. A finding is judged by the datasource of the scan that
+last observed it. Change sets themselves are not zone-bound: their statements are authored DDL, not
+data read from a datasource. One gap remains: under the `PREVIOUS_ENVIRONMENT` and
+`BASELINE_ENVIRONMENT` baselines a finding's expected value is the *baseline* environment's schema,
+and a scan does not record which datasource that was, so the zone judges a finding by its target
+alone. A reachable environment compared against an unreachable one still shows the unreachable
+schema's column types.
+
 ### Known gaps
 
 - **No retention on scans or findings.** Scan rows accumulate; a resolved finding is kept

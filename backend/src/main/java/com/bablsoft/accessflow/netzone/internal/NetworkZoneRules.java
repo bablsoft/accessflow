@@ -20,6 +20,8 @@ import com.bablsoft.accessflow.lifecycle.api.ErasureReviewService;
 import com.bablsoft.accessflow.lifecycle.api.RetentionPolicyService;
 import com.bablsoft.accessflow.requestgroups.api.GroupReviewService;
 import com.bablsoft.accessflow.requestgroups.api.RequestGroupService;
+import com.bablsoft.accessflow.schemachange.api.SchemaChangePromotionService;
+import com.bablsoft.accessflow.schemachange.api.SchemaDriftService;
 import com.bablsoft.accessflow.workflow.api.BreakGlassAdminService;
 import com.bablsoft.accessflow.workflow.api.QuerySnapshotService;
 
@@ -44,8 +46,9 @@ final class NetworkZoneRules {
         /** Deny on any out-of-zone reference in the arguments, and filter the result. */
         CHECKED,
         /**
-         * Rewrite the list filter argument ({@code QueryListFilter}, {@code RequestGroupListFilter})
-         * to the datasources the zone reaches, so paging and counts come from the query itself.
+         * Rewrite the list filter argument ({@code QueryListFilter}, {@code RequestGroupListFilter},
+         * the schema drift scan and finding filters) to the datasources the zone reaches, so paging
+         * and counts come from the query itself.
          */
         LIST_FILTER,
         /** Pass the datasources the zone reaches into the reviewer queue query. */
@@ -81,7 +84,10 @@ final class NetworkZoneRules {
             // API connectors, not datasources.
             Stream.of("apiConnectorId", "connectorId"),
             // A query excluded from a lookup that is already scoped by the datasource it names.
-            Stream.of("excludeQueryId", "excludingQueryId"))
+            Stream.of("excludeQueryId", "excludingQueryId"),
+            // A schema change set spans its pipeline's whole ladder; what a promotion call touches is
+            // named by its environmentId or promotionId.
+            Stream.of("changeSetId"))
             .flatMap(names -> names)
             .collect(Collectors.toUnmodifiableSet());
 
@@ -157,6 +163,15 @@ final class NetworkZoneRules {
         guard(DiscoveryFindingService.class, Map.of(), Map.of(), checked("find", "decide"));
         guard(BreakGlassAdminService.class, Map.of("eventId", ReferenceKind.BREAK_GLASS_EVENT), Map.of(),
                 checked("list", "get", "acknowledge"));
+        guard(SchemaDriftService.class,
+                Map.of("environmentId", ReferenceKind.DEPLOYMENT_ENVIRONMENT,
+                        "findingId", ReferenceKind.SCHEMA_DRIFT_FINDING), Map.of(),
+                // Narrowed to the scans and findings of datasources the zone reaches.
+                rule(Rule.LIST_FILTER, "listScans", "listFindings"),
+                checked("scanNow", "acknowledge"));
+        guard(SchemaChangePromotionService.class, Map.of("promotionId", ReferenceKind.SCHEMA_CHANGE_PROMOTION),
+                Map.of("environmentId", ReferenceKind.DEPLOYMENT_ENVIRONMENT),
+                checked("promote", "get", "listForChangeSet", "cancel"));
         guard(AccessReviewService.class, accessRequestId, Map.of(),
                 checked("listPendingForReviewer", "approve", "reject"),
                 // Taking access away must work from any network.

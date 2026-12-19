@@ -23,6 +23,10 @@ import com.bablsoft.accessflow.requestgroups.api.RequestGroupItemView;
 import com.bablsoft.accessflow.requestgroups.api.RequestGroupNotFoundException;
 import com.bablsoft.accessflow.requestgroups.api.RequestGroupService;
 import com.bablsoft.accessflow.requestgroups.api.RequestGroupView;
+import com.bablsoft.accessflow.schemachange.api.SchemaChangeEnvironmentNotFoundException;
+import com.bablsoft.accessflow.schemachange.api.SchemaChangePromotionNotFoundException;
+import com.bablsoft.accessflow.schemachange.api.SchemaChangeZoneLookupService;
+import com.bablsoft.accessflow.schemachange.api.SchemaDriftFindingNotFoundException;
 import com.bablsoft.accessflow.workflow.api.BreakGlassAdminService;
 import com.bablsoft.accessflow.workflow.api.BreakGlassEventNotFoundException;
 import com.bablsoft.accessflow.workflow.api.BreakGlassEventView;
@@ -58,13 +62,15 @@ class NetworkZoneAccessTest {
     private final ErasureRequestService erasure = mock(ErasureRequestService.class);
     private final AccessRequestLookupService accessRequests = mock(AccessRequestLookupService.class);
     private final BreakGlassAdminService breakGlass = mock(BreakGlassAdminService.class);
+    private final SchemaChangeZoneLookupService schemaChanges = mock(SchemaChangeZoneLookupService.class);
     private NetworkZoneAccess access;
     private ActiveZone zone;
 
     @BeforeEach
     void setUp() {
         access = new NetworkZoneAccess(provider(datasources), provider(queries), provider(groups),
-                provider(retention), provider(erasure), provider(accessRequests), provider(breakGlass));
+                provider(retention), provider(erasure), provider(accessRequests), provider(breakGlass),
+                provider(schemaChanges));
         zone = new ActiveZone(new NetworkZoneDecision("172.20.0.1", "dev", Set.of("DEVELOPMENT")), ORG, USER,
                 new HashMap<>());
         when(datasources.findScope(DEV_DS)).thenReturn(Optional.of(
@@ -222,6 +228,55 @@ class NetworkZoneAccessTest {
         assertThat(denial.toException()).isInstanceOf(BreakGlassEventNotFoundException.class);
         assertThat(access.firstDenial(zone, refs(ReferenceKind.BREAK_GLASS_EVENT, apiEvent))).isNull();
         assertThat(access.firstDenial(zone, refs(ReferenceKind.BREAK_GLASS_EVENT, missing))).isNotNull();
+    }
+
+    @Test
+    void deploymentEnvironmentsResolveToTheDatasourceTheyBind() {
+        var prodEnvironment = UUID.randomUUID();
+        var devEnvironment = UUID.randomUUID();
+        var unbound = UUID.randomUUID();
+        var missing = UUID.randomUUID();
+        when(schemaChanges.findEnvironmentDatasources(ORG, prodEnvironment)).thenReturn(Optional.of(Set.of(PROD_DS)));
+        when(schemaChanges.findEnvironmentDatasources(ORG, devEnvironment)).thenReturn(Optional.of(Set.of(DEV_DS)));
+        when(schemaChanges.findEnvironmentDatasources(ORG, unbound)).thenReturn(Optional.of(Set.of()));
+        when(schemaChanges.findEnvironmentDatasources(ORG, missing)).thenReturn(Optional.empty());
+
+        var denial = access.firstDenial(zone, refs(ReferenceKind.DEPLOYMENT_ENVIRONMENT, prodEnvironment));
+
+        assertThat(denial).isEqualTo(new Denial(ReferenceKind.DEPLOYMENT_ENVIRONMENT, prodEnvironment, null));
+        assertThat(denial.toException()).isInstanceOf(SchemaChangeEnvironmentNotFoundException.class);
+        assertThat(access.firstDenial(zone, refs(ReferenceKind.DEPLOYMENT_ENVIRONMENT, devEnvironment))).isNull();
+        assertThat(access.firstDenial(zone, refs(ReferenceKind.DEPLOYMENT_ENVIRONMENT, unbound))).isNull();
+        assertThat(access.firstDenial(zone, refs(ReferenceKind.DEPLOYMENT_ENVIRONMENT, missing))).isNotNull();
+    }
+
+    @Test
+    void driftFindingsResolveToTheDatasourceOfTheirScan() {
+        var prodFinding = UUID.randomUUID();
+        var devFinding = UUID.randomUUID();
+        var missing = UUID.randomUUID();
+        when(schemaChanges.findDriftFindingDatasources(ORG, prodFinding)).thenReturn(Optional.of(Set.of(PROD_DS)));
+        when(schemaChanges.findDriftFindingDatasources(ORG, devFinding)).thenReturn(Optional.of(Set.of(DEV_DS)));
+        when(schemaChanges.findDriftFindingDatasources(ORG, missing)).thenReturn(Optional.empty());
+
+        var denial = access.firstDenial(zone, refs(ReferenceKind.SCHEMA_DRIFT_FINDING, prodFinding));
+
+        assertThat(denial.toException()).isInstanceOf(SchemaDriftFindingNotFoundException.class);
+        assertThat(access.firstDenial(zone, refs(ReferenceKind.SCHEMA_DRIFT_FINDING, devFinding))).isNull();
+        assertThat(access.firstDenial(zone, refs(ReferenceKind.SCHEMA_DRIFT_FINDING, missing))).isNotNull();
+    }
+
+    @Test
+    void promotionsResolveToTheirTargetDatasource() {
+        var prodPromotion = UUID.randomUUID();
+        var devPromotion = UUID.randomUUID();
+        when(schemaChanges.findPromotionDatasources(ORG, prodPromotion)).thenReturn(Optional.of(Set.of(PROD_DS)));
+        when(schemaChanges.findPromotionDatasources(ORG, devPromotion)).thenReturn(Optional.of(Set.of(DEV_DS)));
+
+        var denial = access.firstDenial(zone, refs(ReferenceKind.SCHEMA_CHANGE_PROMOTION, prodPromotion));
+
+        assertThat(denial.toException()).isInstanceOf(SchemaChangePromotionNotFoundException.class);
+        assertThat(access.firstDenial(zone, refs(ReferenceKind.SCHEMA_CHANGE_PROMOTION, devPromotion))).isNull();
     }
 
     private static References refs(ReferenceKind kind, UUID id) {

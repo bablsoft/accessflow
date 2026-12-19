@@ -64,6 +64,7 @@ class NetworkZoneEnforcementIntegrationTest {
 
     private static final String DEV_IP = "172.20.0.7";
     private static final String PROD_IP = "172.30.0.7";
+    private static final String UNMATCHED_IP = "10.99.0.7";
 
     @Autowired WebApplicationContext context;
     @Autowired OrganizationRepository organizationRepository;
@@ -219,6 +220,56 @@ class NetworkZoneEnforcementIntegrationTest {
         assertThat(post(base + "/bulk-decision", DEV_IP, dismiss)).hasStatus(404);
         assertThat(findingStatus(findingId)).isEqualTo("PENDING");
         assertThat(contentOf(get(base, PROD_IP))).contains(findingId.toString());
+    }
+
+    @Test
+    void schemaDriftOfAnOutOfZoneDatasourceCannotBeListedOrAcknowledged() {
+        var prodFinding = saveDriftFinding(prodDatasource);
+        var devFinding = saveDriftFinding(devDatasource);
+        enableZones(true);
+
+        var scans = contentOf(get("/api/v1/schema-drift/scans", DEV_IP));
+        assertThat(scans).contains(devDatasource.getId().toString())
+                .doesNotContain(prodDatasource.getId().toString());
+        var findings = contentOf(get("/api/v1/schema-drift/findings", DEV_IP));
+        assertThat(findings).contains(devFinding.toString()).doesNotContain(prodFinding.toString())
+                .contains("\"total_elements\":1");
+        assertThat(post("/api/v1/schema-drift/findings/" + prodFinding + "/acknowledge", DEV_IP, "{}"))
+                .hasStatus(404);
+        assertThat(driftFindingStatus(prodFinding)).isEqualTo("OPEN");
+
+        assertThat(contentOf(get("/api/v1/schema-drift/findings", PROD_IP))).contains(prodFinding.toString());
+        assertThat(post("/api/v1/schema-drift/findings/" + prodFinding + "/acknowledge", PROD_IP, "{}"))
+                .hasStatus(200);
+        assertThat(driftFindingStatus(prodFinding)).isEqualTo("ACKNOWLEDGED");
+    }
+
+    @Test
+    void anAddressThatReachesNothingListsNoSchemaDrift() {
+        saveDriftFinding(devDatasource);
+        enableZones(true);
+
+        assertThat(contentOf(get("/api/v1/schema-drift/findings", UNMATCHED_IP)))
+                .contains("\"total_elements\":0");
+        assertThat(contentOf(get("/api/v1/schema-drift/scans", UNMATCHED_IP)))
+                .contains("\"total_elements\":0");
+    }
+
+    @Test
+    void aSchemaChangePromotionOfAnOutOfZoneDatasourceLooksLikeItDoesNotExist() {
+        var changeSetId = saveChangeSet();
+        var prodPromotion = savePromotion(changeSetId, prodDatasource);
+        var devPromotion = savePromotion(changeSetId, devDatasource);
+        enableZones(true);
+
+        assertThat(get("/api/v1/schema-change-promotions/" + prodPromotion, DEV_IP)).hasStatus(404);
+        assertThat(post("/api/v1/schema-change-promotions/" + prodPromotion + "/cancel", DEV_IP, "{}"))
+                .hasStatus(404);
+        // A promotion names its request group too; resolving it must not turn an in-zone read into an error.
+        assertThat(get("/api/v1/schema-change-promotions/" + devPromotion, DEV_IP)).hasStatus(200);
+        assertThat(contentOf(get("/api/v1/schema-change-sets/" + changeSetId + "/promotions", DEV_IP)))
+                .contains(devPromotion.toString()).doesNotContain(prodPromotion.toString());
+        assertThat(get("/api/v1/schema-change-promotions/" + prodPromotion, PROD_IP)).hasStatus(200);
     }
 
     @Test
@@ -456,6 +507,54 @@ class NetworkZoneEnforcementIntegrationTest {
                 String.class, findingId);
     }
 
+    private UUID saveDriftFinding(DatasourceEntity datasource) {
+        var scanId = UUID.randomUUID();
+        jdbcTemplate.update("""
+                INSERT INTO schema_drift_scans (id, organization_id, pipeline_id, environment_id, datasource_id,
+                    baseline, finished_at, findings_count)
+                VALUES (?, ?, ?, ?, ?, 'PREVIOUS_ENVIRONMENT'::schema_drift_baseline, now(), 1)
+                """, scanId, org.getId(), UUID.randomUUID(), UUID.randomUUID(), datasource.getId());
+        var findingId = UUID.randomUUID();
+        jdbcTemplate.update("""
+                INSERT INTO schema_drift_findings (id, organization_id, scan_id, environment_id, object_path,
+                    finding_kind, expected_value, actual_value)
+                SELECT ?, organization_id, id, environment_id, 'public.orders.status',
+                    'TYPE_MISMATCH'::schema_drift_finding_kind, 'varchar(20)', 'text'
+                FROM schema_drift_scans WHERE id = ?
+                """, findingId, scanId);
+        return findingId;
+    }
+
+    private String driftFindingStatus(UUID findingId) {
+        return jdbcTemplate.queryForObject("SELECT status::text FROM schema_drift_findings WHERE id = ?",
+                String.class, findingId);
+    }
+
+    private UUID saveChangeSet() {
+        var changeSetId = UUID.randomUUID();
+        jdbcTemplate.update("""
+                INSERT INTO schema_change_sets (id, organization_id, pipeline_id, name)
+                VALUES (?, ?, ?, 'add-status-index')
+                """, changeSetId, org.getId(), UUID.randomUUID());
+        return changeSetId;
+    }
+
+    private UUID savePromotion(UUID changeSetId, DatasourceEntity datasource) {
+        var groupId = UUID.randomUUID();
+        jdbcTemplate.update("""
+                INSERT INTO request_groups (id, organization_id, name, status, submitted_by)
+                VALUES (?, ?, 'schema change', 'PENDING_REVIEW'::request_group_status, ?)
+                """, groupId, org.getId(), admin.getId());
+        var promotionId = UUID.randomUUID();
+        jdbcTemplate.update("""
+                INSERT INTO schema_change_set_promotions (id, organization_id, change_set_id, environment_id,
+                    datasource_id, request_group_id, status, statements_checksum)
+                VALUES (?, ?, ?, ?, ?, ?, 'IN_REVIEW'::schema_change_promotion_status, ?)
+                """, promotionId, org.getId(), changeSetId, UUID.randomUUID(), datasource.getId(), groupId,
+                "0".repeat(64));
+        return promotionId;
+    }
+
     private UUID saveBreakGlassEvent(DatasourceEntity datasource, UserEntity submitter) {
         var queryId = saveExecutedSelect(datasource, submitter);
         var id = UUID.randomUUID();
@@ -515,6 +614,8 @@ class NetworkZoneEnforcementIntegrationTest {
 
     private void cleanUp() {
         jdbcTemplate.execute("TRUNCATE query_requests, request_groups CASCADE");
+        // No foreign key to organizations: bare ids, removed explicitly.
+        jdbcTemplate.execute("TRUNCATE schema_drift_scans, schema_change_sets CASCADE");
         settingsRepository.deleteAll();
         jdbcTemplate.execute("TRUNCATE api_keys CASCADE");
         permissionRepository.deleteAll();

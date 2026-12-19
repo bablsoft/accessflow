@@ -24,6 +24,12 @@ import com.bablsoft.accessflow.netzone.api.NetworkZoneIncompleteScopeException;
 import com.bablsoft.accessflow.netzone.internal.NetworkZoneRequestContext.ActiveZone;
 import com.bablsoft.accessflow.requestgroups.api.RequestGroupListFilter;
 import com.bablsoft.accessflow.requestgroups.api.RequestGroupService;
+import com.bablsoft.accessflow.schemachange.api.SchemaChangeZoneLookupService;
+import com.bablsoft.accessflow.schemachange.api.SchemaDriftFindingListFilter;
+import com.bablsoft.accessflow.schemachange.api.SchemaDriftFindingNotFoundException;
+import com.bablsoft.accessflow.schemachange.api.SchemaDriftFindingStatus;
+import com.bablsoft.accessflow.schemachange.api.SchemaDriftScanListFilter;
+import com.bablsoft.accessflow.schemachange.api.SchemaDriftService;
 import com.bablsoft.accessflow.workflow.api.BreakGlassAdminService;
 import com.bablsoft.accessflow.workflow.api.QuerySnapshotService;
 import org.junit.jupiter.api.BeforeEach;
@@ -60,13 +66,15 @@ class NetworkZoneGuardTest {
     private final QueryRequestLookupService queries = mock(QueryRequestLookupService.class);
     private final DatasourceAdminService datasources = mock(DatasourceAdminService.class);
     private final DatasourceUserPermissionLookupService permissions = mock(DatasourceUserPermissionLookupService.class);
+    private final SchemaChangeZoneLookupService schemaChanges = mock(SchemaChangeZoneLookupService.class);
     private NetworkZoneGuard guard;
 
     @BeforeEach
     void setUp() {
         var access = new NetworkZoneAccess(provider(lookup), provider(queries), provider(mock(RequestGroupService.class)),
                 provider(mock(RetentionPolicyService.class)), provider(mock(ErasureRequestService.class)),
-                provider(mock(AccessRequestLookupService.class)), provider(mock(BreakGlassAdminService.class)));
+                provider(mock(AccessRequestLookupService.class)), provider(mock(BreakGlassAdminService.class)),
+                provider(schemaChanges));
         guard = new NetworkZoneGuard(context, access, provider(queries), mock(PlatformTransactionManager.class),
                 new NetworkZoneDenialLog());
         when(context.current()).thenReturn(Optional.of(new ActiveZone(
@@ -306,6 +314,43 @@ class NetworkZoneGuardTest {
 
         assertThat(((RequestGroupListFilter) args[0]).datasourceIds()).containsExactly(DEV_DS);
         verify(inv).proceed();
+    }
+
+    @Test
+    void driftScanListsAreRestrictedInTheFilter() throws Throwable {
+        Object[] args = {ORG, new SchemaDriftScanListFilter(null, null), PageRequest.of(0, 20)};
+        var inv = invocation(mock(SchemaDriftService.class), method(SchemaDriftService.class, "listScans"), null, args);
+
+        guard.invoke(inv);
+
+        assertThat(((SchemaDriftScanListFilter) args[1]).datasourceIds()).containsExactly(DEV_DS);
+        verify(inv).proceed();
+    }
+
+    @Test
+    void driftFindingListsAreRestrictedInTheFilter() throws Throwable {
+        Object[] args = {ORG, new SchemaDriftFindingListFilter(null, null, SchemaDriftFindingStatus.OPEN),
+                PageRequest.of(0, 20)};
+        var inv = invocation(mock(SchemaDriftService.class), method(SchemaDriftService.class, "listFindings"), null,
+                args);
+
+        guard.invoke(inv);
+
+        var restricted = (SchemaDriftFindingListFilter) args[1];
+        assertThat(restricted.datasourceIds()).containsExactly(DEV_DS);
+        assertThat(restricted.status()).isEqualTo(SchemaDriftFindingStatus.OPEN);
+        verify(inv).proceed();
+    }
+
+    @Test
+    void anOutOfZoneDriftFindingCannotBeAcknowledged() throws Throwable {
+        var findingId = UUID.randomUUID();
+        when(schemaChanges.findDriftFindingDatasources(ORG, findingId)).thenReturn(Optional.of(Set.of(PROD_DS)));
+        var inv = invocation(mock(SchemaDriftService.class), method(SchemaDriftService.class, "acknowledge"), null,
+                ORG, USER, findingId);
+
+        assertThatThrownBy(() -> guard.invoke(inv)).isInstanceOf(SchemaDriftFindingNotFoundException.class);
+        verify(inv, never()).proceed();
     }
 
     @Test

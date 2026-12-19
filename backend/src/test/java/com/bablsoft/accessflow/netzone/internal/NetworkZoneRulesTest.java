@@ -3,6 +3,8 @@ package com.bablsoft.accessflow.netzone.internal;
 import com.bablsoft.accessflow.core.api.DatasourceAdminService;
 import com.bablsoft.accessflow.core.api.QueryRequestLookupService;
 import com.bablsoft.accessflow.netzone.internal.NetworkZoneRules.Rule;
+import com.bablsoft.accessflow.schemachange.api.SchemaChangePromotionService;
+import com.bablsoft.accessflow.schemachange.api.SchemaDriftService;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Method;
@@ -63,6 +65,13 @@ class NetworkZoneRulesTest {
         assertThat(NetworkZoneRules.parameterNames(QueryRequestLookupService.class))
                 .containsEntry("parentId", ReferenceKind.QUERY_REQUEST);
         assertThat(NetworkZoneRules.componentNames(DatasourceAdminService.class)).isEmpty();
+        assertThat(NetworkZoneRules.parameterNames(SchemaDriftService.class))
+                .containsEntry("environmentId", ReferenceKind.DEPLOYMENT_ENVIRONMENT)
+                .containsEntry("findingId", ReferenceKind.SCHEMA_DRIFT_FINDING);
+        assertThat(NetworkZoneRules.parameterNames(SchemaChangePromotionService.class))
+                .containsEntry("promotionId", ReferenceKind.SCHEMA_CHANGE_PROMOTION);
+        assertThat(NetworkZoneRules.componentNames(SchemaChangePromotionService.class))
+                .containsEntry("environmentId", ReferenceKind.DEPLOYMENT_ENVIRONMENT);
         assertThat(NetworkZoneRules.parameterNames(UUID.class)).isEmpty();
         assertThat(NetworkZoneRules.rule(UUID.class, UUID.class.getMethod("toString"))).isNull();
         assertThat(NetworkZoneRules.rule(DatasourceAdminService.class, Arrays.stream(

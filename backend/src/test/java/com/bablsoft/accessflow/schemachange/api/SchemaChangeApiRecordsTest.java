@@ -9,6 +9,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -167,7 +168,25 @@ class SchemaChangeApiRecordsTest {
                 SchemaDriftFindingStatus.ACKNOWLEDGED);
         assertThat(findings.status()).isEqualTo(SchemaDriftFindingStatus.ACKNOWLEDGED);
         assertThat(SchemaDriftFindingListFilter.unfiltered())
-                .extracting("pipelineId", "environmentId", "status").containsOnlyNulls();
+                .extracting("pipelineId", "environmentId", "status", "datasourceIds").containsOnlyNulls();
+    }
+
+    @Test
+    void theDriftListFiltersNarrowToTheReachableDatasources() {
+        var reachable = UUID.randomUUID();
+        var other = UUID.randomUUID();
+
+        var scans = new SchemaDriftScanListFilter(null, null).restrictedTo(Set.of(reachable));
+        assertThat(scans.datasourceIds()).containsExactly(reachable);
+        assertThat(new SchemaDriftScanListFilter(null, null, Set.of(reachable, other))
+                .restrictedTo(Set.of(other)).datasourceIds()).containsExactly(other);
+
+        var findings = new SchemaDriftFindingListFilter(null, null, SchemaDriftFindingStatus.OPEN)
+                .restrictedTo(Set.of(reachable));
+        assertThat(findings.datasourceIds()).containsExactly(reachable);
+        assertThat(findings.status()).isEqualTo(SchemaDriftFindingStatus.OPEN);
+        assertThat(new SchemaDriftFindingListFilter(null, null, null, Set.of(other))
+                .restrictedTo(Set.of(reachable)).datasourceIds()).isEmpty();
     }
 
     @Test

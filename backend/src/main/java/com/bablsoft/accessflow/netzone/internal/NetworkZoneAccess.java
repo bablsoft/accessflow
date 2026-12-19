@@ -17,6 +17,10 @@ import com.bablsoft.accessflow.netzone.internal.NetworkZoneRequestContext.Active
 import com.bablsoft.accessflow.requestgroups.api.RequestGroupItemView;
 import com.bablsoft.accessflow.requestgroups.api.RequestGroupNotFoundException;
 import com.bablsoft.accessflow.requestgroups.api.RequestGroupService;
+import com.bablsoft.accessflow.schemachange.api.SchemaChangeEnvironmentNotFoundException;
+import com.bablsoft.accessflow.schemachange.api.SchemaChangePromotionNotFoundException;
+import com.bablsoft.accessflow.schemachange.api.SchemaChangeZoneLookupService;
+import com.bablsoft.accessflow.schemachange.api.SchemaDriftFindingNotFoundException;
 import com.bablsoft.accessflow.workflow.api.BreakGlassAdminService;
 import com.bablsoft.accessflow.workflow.api.BreakGlassEventNotFoundException;
 import org.springframework.beans.factory.ObjectProvider;
@@ -48,6 +52,7 @@ class NetworkZoneAccess {
     private final ObjectProvider<ErasureRequestService> erasureRequests;
     private final ObjectProvider<AccessRequestLookupService> accessRequests;
     private final ObjectProvider<BreakGlassAdminService> breakGlassEvents;
+    private final ObjectProvider<SchemaChangeZoneLookupService> schemaChanges;
 
     NetworkZoneAccess(ObjectProvider<DatasourceLookupService> datasources,
                       ObjectProvider<QueryRequestLookupService> queries,
@@ -55,7 +60,8 @@ class NetworkZoneAccess {
                       ObjectProvider<RetentionPolicyService> retentionPolicies,
                       ObjectProvider<ErasureRequestService> erasureRequests,
                       ObjectProvider<AccessRequestLookupService> accessRequests,
-                      ObjectProvider<BreakGlassAdminService> breakGlassEvents) {
+                      ObjectProvider<BreakGlassAdminService> breakGlassEvents,
+                      ObjectProvider<SchemaChangeZoneLookupService> schemaChanges) {
         this.datasources = datasources;
         this.queries = queries;
         this.groups = groups;
@@ -63,6 +69,7 @@ class NetworkZoneAccess {
         this.erasureRequests = erasureRequests;
         this.accessRequests = accessRequests;
         this.breakGlassEvents = breakGlassEvents;
+        this.schemaChanges = schemaChanges;
     }
 
     /** Why a set of references is out of zone, or {@code null} when every one is reachable. */
@@ -149,6 +156,13 @@ class NetworkZoneAccess {
                     var event = breakGlassEvents.getObject().get(organizationId, ref.id());
                     yield Optional.of(event.datasourceId() == null ? Set.<UUID>of() : Set.of(event.datasourceId()));
                 }
+                // An environment that binds no datasource touches none; the service answers for it.
+                case DEPLOYMENT_ENVIRONMENT -> schemaChanges.getObject()
+                        .findEnvironmentDatasources(organizationId, ref.id());
+                case SCHEMA_DRIFT_FINDING -> schemaChanges.getObject()
+                        .findDriftFindingDatasources(organizationId, ref.id());
+                case SCHEMA_CHANGE_PROMOTION -> schemaChanges.getObject()
+                        .findPromotionDatasources(organizationId, ref.id());
             };
         } catch (RequestGroupNotFoundException | RetentionPolicyNotFoundException
                  | DeletionRequestNotFoundException | BreakGlassEventNotFoundException ex) {
@@ -186,6 +200,9 @@ class NetworkZoneAccess {
                 case ERASURE_REQUEST -> new DeletionRequestNotFoundException(id);
                 case ACCESS_REQUEST -> new AccessRequestNotFoundException(id);
                 case BREAK_GLASS_EVENT -> new BreakGlassEventNotFoundException(id);
+                case DEPLOYMENT_ENVIRONMENT -> new SchemaChangeEnvironmentNotFoundException(id);
+                case SCHEMA_DRIFT_FINDING -> new SchemaDriftFindingNotFoundException(id);
+                case SCHEMA_CHANGE_PROMOTION -> new SchemaChangePromotionNotFoundException(id);
             };
         }
     }

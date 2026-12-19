@@ -3464,9 +3464,14 @@ policy — what is guarded, what is deliberately not, and what is not covered ye
   `NetworkZoneAccess` resolves them to datasource environments through the owning modules' `api`
   lookups. Out of zone the guard answers like a missing record (`Optional.empty()`, `false`, the
   module's not-found exception); results are filtered, and a filtered page is rebuilt inside one
-  read-only transaction. Query lists, request-group lists and the review queue are narrowed in the
-  query itself (`QueryListFilter.datasourceIds`, `RequestGroupListFilter.datasourceIds`,
-  `QueryRequestLookupService.findPendingForReviewer` with a datasource set). Reports and the query
+  read-only transaction. Query lists, request-group lists, the review queue and the schema drift
+  lists are narrowed in the query itself (`QueryListFilter.datasourceIds`,
+  `RequestGroupListFilter.datasourceIds`, `QueryRequestLookupService.findPendingForReviewer` with a
+  datasource set, `SchemaDriftScanListFilter.datasourceIds` and
+  `SchemaDriftFindingListFilter.datasourceIds` — a finding is filtered on its owning scan's `datasource_id`). Drift findings, schema change
+  promotions and deployment environments are resolved through the narrow
+  `schemachange.api.SchemaChangeZoneLookupService` (#1535), so `netzone` never reads `schemachange`
+  or `deploygov` internals; change-set reads are deliberately not guarded. Reports and the query
   CSV export are complete-or-refused (`NetworkZoneIncompleteScopeException`, 403
   `NETWORK_ZONE_INCOMPLETE_SCOPE`). `NetworkZoneNamingConventionTest` checks that every id a checked
   method takes is read or explicitly ignored. Denials are logged by `NetworkZoneDenialLog`, at most
