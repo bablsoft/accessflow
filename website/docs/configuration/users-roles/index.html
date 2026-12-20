@@ -67,7 +67,7 @@
       "inLanguage": "en",
       "articleSection": "Configuration",
       "datePublished": "2026-08-03",
-      "dateModified": "2026-12-18",
+      "dateModified": "2026-12-20",
       "url": "https://accessflow.io/docs/configuration/users-roles/",
       "mainEntityOfPage": "https://accessflow.io/docs/configuration/users-roles/",
       "image": "https://accessflow.io/og-image.png",
@@ -278,7 +278,7 @@
           </nav>
           <span class="eyebrow">Documentation</span>
           <h1>Users, roles & organizations.</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-12-18">18 December 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-12-20">20 December 2026</time></p>
         </header>
 
 <section class="docs-section">
@@ -812,7 +812,8 @@
             With network zones, one AccessFlow instance serves both: a request from the development
             network reaches only development and test datasources, and production datasources are only
             reachable from the operations network. On the pages and APIs zones cover — datasources, queries,
-            reviews, request groups and the policies attached to a datasource — a datasource outside
+            reviews, request groups, the policies attached to a datasource, schema drift findings and
+            schema change promotions — a datasource outside
             your zone behaves as if it does not exist: it is missing from lists, and opening it or one
             of its queries answers <em>not found</em>, through the API as well as the app. A few other
             areas are not covered yet (see <em>Limits</em> below). Zones are off by default.
@@ -861,9 +862,11 @@
             actually sits on, so a production database labelled <em>Development</em> is reachable from
             the development zone. Some areas are not restricted by a zone at all and can be read from any
             network: dashboards, behavior anomalies, access reviews, AI query explanations, deployment
-            pipelines, schema change sets (including their statements), schema drift findings
-            (including the expected and actual schema) and saved query templates (including their SQL
-            — running one is still bound to the zone). Live in-app updates are not filtered either.
+            pipelines, schema change sets (including their statements — promoting one is still bound
+            to the zone) and saved query templates (including their SQL — running one is still bound
+            to the zone). A schema drift finding is hidden when its own datasource is outside your zone,
+            but its expected schema may belong to another environment that is outside the zone.
+            Live in-app updates are not filtered either.
             Data-budget usage, the grant-usage report, the notification inbox and the audit log show
             datasource names, though never query results. An administrator who can manage zones can
             also change them from anywhere. Treat zones as a guard

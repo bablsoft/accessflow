@@ -8,6 +8,8 @@ import com.bablsoft.accessflow.netzone.api.NetworkZoneIncompleteScopeException;
 import com.bablsoft.accessflow.netzone.internal.NetworkZoneRequestContext.ActiveZone;
 import com.bablsoft.accessflow.netzone.internal.NetworkZoneRules.Rule;
 import com.bablsoft.accessflow.requestgroups.api.RequestGroupListFilter;
+import com.bablsoft.accessflow.schemachange.api.SchemaDriftFindingListFilter;
+import com.bablsoft.accessflow.schemachange.api.SchemaDriftScanListFilter;
 import lombok.extern.slf4j.Slf4j;
 import org.aopalliance.intercept.MethodInterceptor;
 import org.aopalliance.intercept.MethodInvocation;
@@ -268,6 +270,16 @@ class NetworkZoneGuard implements MethodInterceptor {
                     return invocation.proceed();
                 }
                 case RequestGroupListFilter filter -> {
+                    args[i] = filter.restrictedTo(reachable);
+                    proxyInvocation.setArguments(args);
+                    return invocation.proceed();
+                }
+                case SchemaDriftScanListFilter filter -> {
+                    args[i] = filter.restrictedTo(reachable);
+                    proxyInvocation.setArguments(args);
+                    return invocation.proceed();
+                }
+                case SchemaDriftFindingListFilter filter -> {
                     args[i] = filter.restrictedTo(reachable);
                     proxyInvocation.setArguments(args);
                     return invocation.proceed();

@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "corpusVersion": "2470521de76f",
-  "generatedAt": "2026-12-18T13:48:31.422Z",
-  "sourceCommit": "0d77539b8b90f2143d819dee799ffab4936b9a26",
+  "corpusVersion": "78809f6dc998",
+  "generatedAt": "2026-12-19T22:15:52.341Z",
+  "sourceCommit": "6ae6cd1d228ac925556cb72cfb07ab8da667efab",
   "chunkCount": 648,
-  "sha256": "2470521de76f49e548f1aa354e639522f4ae9bc15ae1367a1a892c2a2ed9f4a2",
+  "sha256": "78809f6dc998e490c8c9dc55f8e3f45ece541f96f3b0b879d55d533aa7e15ef7",
   "quickReferenceSha256": "27def3a4827dceb94fae3fbc0dc282bf485be74cad000a8ba1bab50b6b049547",
   "sources": [
     {
@@ -229,7 +229,7 @@
       "url": "https://accessflow.io/docs/configuration/users-roles/",
       "section": "Reference",
       "chunks": 17,
-      "sha256": "9a5c0dbea5e095a5202b4df795ffab26cdf923c4b186c697b6d31abcdec5cf1d"
+      "sha256": "c136e7fcee31aead007ace77adb70a250af2395e8403d4d660438367a2c0bf0e"
     },
     {
       "path": "website/docs/guides/ai-analysis/index.html",
@@ -405,7 +405,7 @@
       "url": "https://accessflow.io/security/",
       "section": "Security",
       "chunks": 11,
-      "sha256": "e3ad1894d83625c4a371ed540bc85ec1df5b451de4aca7d21a7aafb108ae9bd1"
+      "sha256": "dd7ce7bd7ee8ec4decca31b41b14637455ed6b7374aac95ec3bbf84baded5123"
     },
     {
       "path": "website/use-cases/index.html",

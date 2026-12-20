@@ -14,6 +14,8 @@ import jakarta.persistence.criteria.Root;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.util.Collection;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -22,6 +24,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -45,6 +48,8 @@ class SchemaDriftSpecificationsTest {
     private Path idPath;
     private Join scanJoin;
     private Path joinedPipelineIdPath;
+    private Path datasourceIdPath;
+    private Path joinedDatasourceIdPath;
 
     @BeforeEach
     void setUp() {
@@ -61,6 +66,8 @@ class SchemaDriftSpecificationsTest {
         idPath = mock(Path.class);
         scanJoin = mock(Join.class);
         joinedPipelineIdPath = mock(Path.class);
+        datasourceIdPath = mock(Path.class);
+        joinedDatasourceIdPath = mock(Path.class);
 
         when(root.get("organizationId")).thenReturn(orgIdPath);
         lenient().when(root.get("pipelineId")).thenReturn(pipelineIdPath);
@@ -71,6 +78,11 @@ class SchemaDriftSpecificationsTest {
         when(root.get("id")).thenReturn(idPath);
         lenient().when(root.join("scan")).thenReturn(scanJoin);
         lenient().when(scanJoin.get("pipelineId")).thenReturn(joinedPipelineIdPath);
+        lenient().when(root.get("datasourceId")).thenReturn(datasourceIdPath);
+        lenient().when(scanJoin.get("datasourceId")).thenReturn(joinedDatasourceIdPath);
+        lenient().when(datasourceIdPath.in(any(Collection.class))).thenReturn(predicate);
+        lenient().when(joinedDatasourceIdPath.in(any(Collection.class))).thenReturn(predicate);
+        lenient().when(cb.disjunction()).thenReturn(predicate);
         when(cb.desc(any(Expression.class))).thenReturn(mock(Order.class));
         when(cb.asc(any(Expression.class))).thenReturn(mock(Order.class));
         lenient().when(cb.equal(any(Expression.class), any(Object.class))).thenReturn(predicate);
@@ -169,5 +181,48 @@ class SchemaDriftSpecificationsTest {
         // and the join keeps them visible after one is deleted.
         verify(root).join("scan");
         verify(cb).equal(joinedPipelineIdPath, pipelineId);
+    }
+
+    // --- network zone restriction (#1535) -----------------------------------------------------------
+
+    @Test
+    void aZoneRestrictedScanFilterKeepsOnlyTheReachableDatasources() {
+        var datasourceId = UUID.randomUUID();
+        SchemaDriftSpecifications.scans(organizationId,
+                        new SchemaDriftScanListFilter(null, null, Set.of(datasourceId)))
+                .toPredicate(root, cq, cb);
+
+        verify(datasourceIdPath).in(Set.of(datasourceId));
+    }
+
+    @Test
+    void anEmptyScanRestrictionListsNothing() {
+        SchemaDriftSpecifications.scans(organizationId, new SchemaDriftScanListFilter(null, null, Set.of()))
+                .toPredicate(root, cq, cb);
+
+        verify(cb).disjunction();
+        verify(datasourceIdPath, never()).in(any(Collection.class));
+    }
+
+    @Test
+    void aZoneRestrictedFindingFilterReadsTheDatasourceOfTheOwningScan() {
+        var datasourceId = UUID.randomUUID();
+        SchemaDriftSpecifications.findings(organizationId,
+                        new SchemaDriftFindingListFilter(null, null, null, Set.of(datasourceId)))
+                .toPredicate(root, cq, cb);
+
+        verify(root).join("scan");
+        verify(joinedDatasourceIdPath).in(Set.of(datasourceId));
+    }
+
+    @Test
+    void thePipelineFilterAndTheZoneRestrictionShareOneJoin() {
+        SchemaDriftSpecifications.findings(organizationId,
+                        new SchemaDriftFindingListFilter(pipelineId, null, null, Set.of()))
+                .toPredicate(root, cq, cb);
+
+        verify(root, times(1)).join("scan");
+        verify(cb).equal(joinedPipelineIdPath, pipelineId);
+        verify(cb).disjunction();
     }
 }

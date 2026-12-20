@@ -14,6 +14,7 @@ import com.bablsoft.accessflow.schemachange.api.SchemaChangeLadderService;
 import com.bablsoft.accessflow.schemachange.api.SchemaChangeLadderView;
 import com.bablsoft.accessflow.schemachange.api.SchemaChangePipelineEnvironmentView;
 import com.bablsoft.accessflow.schemachange.api.SchemaChangePipelineView;
+import com.bablsoft.accessflow.schemachange.api.SchemaChangePromotionService;
 import com.bablsoft.accessflow.schemachange.api.SchemaChangePromotionStatus;
 import com.bablsoft.accessflow.schemachange.api.SchemaChangePromotionView;
 import com.bablsoft.accessflow.schemachange.api.SchemaChangeSetNotFoundException;
@@ -34,6 +35,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
 
 /**
  * Previews the promotion gate per environment (#883) so the UI can say why a rung is blocked
@@ -54,6 +56,7 @@ class DefaultSchemaChangeLadderService implements SchemaChangeLadderService {
     private final DeploymentEnvironmentLookupService environmentLookupService;
     private final DeploymentFreezeLookupService freezeLookupService;
     private final DatasourceAdminService datasourceAdminService;
+    private final SchemaChangePromotionService promotionService;
 
     @Override
     @Transactional(readOnly = true)
@@ -84,6 +87,11 @@ class DefaultSchemaChangeLadderService implements SchemaChangeLadderService {
                 .orElseThrow(() -> new SchemaChangeSetNotFoundException(changeSetId));
         var environments = environmentLookupService.listByPipeline(changeSet.getPipelineId());
         var promotions = promotionRepository.findAllByChangeSet_IdOrderBySubmittedAtDesc(changeSetId);
+        // Rung states come from every promotion, so the preview matches the gate; a promotion's own
+        // details are shown only when the caller may read it, through the zone-guarded service (#1535).
+        var readable = promotionService.listForChangeSet(organizationId, changeSetId).stream()
+                .map(SchemaChangePromotionView::id)
+                .collect(Collectors.toUnmodifiableSet());
 
         var latest = new HashMap<UUID, SchemaChangeSetPromotionEntity>();
         var open = new HashSet<UUID>();
@@ -106,7 +114,7 @@ class DefaultSchemaChangeLadderService implements SchemaChangeLadderService {
                 key -> datasourceExists(organizationId, key));
         var rungs = environments.stream()
                 .map(e -> rung(organizationId, changeSet, e, environments, latest, open, applied, ladderValid, names,
-                        datasourceExists))
+                        datasourceExists, readable))
                 .toList();
         return new SchemaChangeLadderView(changeSetId, changeSet.getPipelineId(), rungs);
     }
@@ -117,9 +125,11 @@ class DefaultSchemaChangeLadderService implements SchemaChangeLadderService {
                                             List<DeploymentEnvironmentView> ladder,
                                             Map<UUID, SchemaChangeSetPromotionEntity> latest, Set<UUID> open,
                                             Set<UUID> applied, boolean ladderValid, Map<UUID, String> names,
-                                            Predicate<UUID> datasourceExists) {
+                                            Predicate<UUID> datasourceExists, Set<UUID> readable) {
         var newest = latest.get(environment.id());
-        var promotionView = newest == null ? null : withoutSnapshot(newest, names.get(environment.id()));
+        var promotionView = newest == null || !readable.contains(newest.getId())
+                ? null
+                : withoutSnapshot(newest, names.get(environment.id()));
         if (open.contains(environment.id())) {
             return state(environment, promotionView, SchemaChangeLadderRungState.IN_PROGRESS);
         }

@@ -65,7 +65,7 @@
         "inLanguage": "en",
         "articleSection": "Security",
         "datePublished": "2026-08-29",
-        "dateModified": "2026-12-18",
+        "dateModified": "2026-12-20",
         "url": "https://accessflow.io/security/",
         "mainEntityOfPage": "https://accessflow.io/security/",
         "image": "https://accessflow.io/og-image.png",
@@ -398,7 +398,7 @@
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18a14 14 0 0 1 0-18"/></svg>
               </div>
               <h3>Network zones for separated networks</h3>
-              <p>Where the development and production networks are kept apart, the network someone connects from can decide what they reach. An admin maps ranges of IP addresses to datasource environments — the development network to development and test, the operations network to staging and production — and on the datasource, query and review pages a datasource outside the caller's zone looks missing, in the app and through the API alike. The client address is taken from a forwarded header only when it arrives through a proxy you listed as trusted, so it cannot be faked. Zones follow each datasource's environment label, not where the database really sits, and some areas (dashboards, schema changes, saved templates, the audit log) are not restricted yet — treat them as a guard against mistakes and people on the wrong network, not a wall an administrator cannot cross. Off by default. <a class="prose-link" href="/docs/configuration/users-roles/#cfg-network-zones">Network zones docs →</a></p>
+              <p>Where the development and production networks are kept apart, the network someone connects from can decide what they reach. An admin maps ranges of IP addresses to datasource environments — the development network to development and test, the operations network to staging and production — and on the datasource, query and review pages a datasource outside the caller's zone looks missing, in the app and through the API alike. The client address is taken from a forwarded header only when it arrives through a proxy you listed as trusted, so it cannot be faked. Zones follow each datasource's environment label, not where the database really sits, and some areas (dashboards, schema change sets, saved templates, the audit log) are not restricted yet — treat them as a guard against mistakes and people on the wrong network, not a wall an administrator cannot cross. Off by default. <a class="prose-link" href="/docs/configuration/users-roles/#cfg-network-zones">Network zones docs →</a></p>
               <span class="tag">IP address ranges · Per-environment visibility · Trusted proxies · Optional for admins</span>
             </div>
           </div>

@@ -15,7 +15,9 @@ import com.bablsoft.accessflow.deploygov.api.PipelineProvider;
 import com.bablsoft.accessflow.schemachange.api.SchemaChangeLadderBlocker;
 import com.bablsoft.accessflow.schemachange.api.SchemaChangeLadderRungState;
 import com.bablsoft.accessflow.schemachange.api.SchemaChangeLadderRungView;
+import com.bablsoft.accessflow.schemachange.api.SchemaChangePromotionService;
 import com.bablsoft.accessflow.schemachange.api.SchemaChangePromotionStatus;
+import com.bablsoft.accessflow.schemachange.api.SchemaChangePromotionView;
 import com.bablsoft.accessflow.schemachange.api.SchemaChangeSetNotFoundException;
 import com.bablsoft.accessflow.schemachange.api.SchemaChangeSetStatus;
 import com.bablsoft.accessflow.schemachange.internal.persistence.entity.SchemaChangeSetEntity;
@@ -57,6 +59,8 @@ class DefaultSchemaChangeLadderServiceTest {
     private DeploymentFreezeLookupService freezeLookupService;
     @Mock
     private DatasourceAdminService datasourceAdminService;
+    @Mock
+    private SchemaChangePromotionService promotionService;
 
     private DefaultSchemaChangeLadderService service;
 
@@ -71,7 +75,8 @@ class DefaultSchemaChangeLadderServiceTest {
     @BeforeEach
     void setUp() {
         service = new DefaultSchemaChangeLadderService(changeSetRepository, promotionRepository,
-                pipelineAdminService, environmentLookupService, freezeLookupService, datasourceAdminService);
+                pipelineAdminService, environmentLookupService, freezeLookupService, datasourceAdminService,
+                promotionService);
     }
 
     @Test
@@ -141,6 +146,21 @@ class DefaultSchemaChangeLadderServiceTest {
         assertThat(rungs.get(1).blocker()).isEqualTo(SchemaChangeLadderBlocker.NO_DATASOURCE);
         assertThat(rungs.get(2).state()).isEqualTo(SchemaChangeLadderRungState.IN_PROGRESS);
         assertThat(rungs.get(3).blockingEnvironmentName()).isEqualTo("staging");
+    }
+
+    @Test
+    void aPromotionTheCallerCannotReadKeepsItsRungStateButHidesItsDetails() {
+        givenChangeSet(SchemaChangeSetStatus.ACTIVE, "c".repeat(64));
+        givenLadder(env(devId, "dev", 0, UUID.randomUUID()), env(prodId, "prod", 1, UUID.randomUUID()));
+        var dev = promotion(devId, SchemaChangePromotionStatus.APPLIED);
+        var prod = promotion(prodId, SchemaChangePromotionStatus.APPLIED);
+        givenPromotions(List.of(prod, dev), List.of(dev));
+
+        var rungs = service.ladder(organizationId, changeSetId).rungs();
+
+        assertThat(rungs.get(0).latestPromotion().id()).isEqualTo(dev.getId());
+        assertThat(rungs.get(1).state()).isEqualTo(SchemaChangeLadderRungState.APPLIED);
+        assertThat(rungs.get(1).latestPromotion()).isNull();
     }
 
     @Test
@@ -241,8 +261,21 @@ class DefaultSchemaChangeLadderServiceTest {
     }
 
     private void givenPromotions(SchemaChangeSetPromotionEntity... promotions) {
+        givenPromotions(List.of(promotions), List.of(promotions));
+    }
+
+    /** {@code readable} are the promotions the zone-guarded promotion service hands back. */
+    private void givenPromotions(List<SchemaChangeSetPromotionEntity> all,
+                                 List<SchemaChangeSetPromotionEntity> readable) {
         when(promotionRepository.findAllByChangeSet_IdOrderBySubmittedAtDesc(changeSetId))
-                .thenReturn(new ArrayList<>(List.of(promotions)));
+                .thenReturn(new ArrayList<>(all));
+        var views = new ArrayList<SchemaChangePromotionView>();
+        for (var p : readable) {
+            var view = org.mockito.Mockito.mock(SchemaChangePromotionView.class);
+            when(view.id()).thenReturn(p.getId());
+            views.add(view);
+        }
+        when(promotionService.listForChangeSet(organizationId, changeSetId)).thenReturn(views);
     }
 
     private SchemaChangeSetPromotionEntity promotion(UUID environmentId, SchemaChangePromotionStatus status) {
