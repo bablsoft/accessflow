@@ -8977,6 +8977,17 @@ not a 404 — the endpoint is idempotent.
 
 Clients receive real-time updates for their own queries and (for reviewers) the queries in their review queue. A query detail page additionally *watches* the query it shows — see [Query watch](#query-watch-1366) — so a reader who is neither the submitter nor a reviewer still sees it change.
 
+**Network zones (#1423, #1536).** When the organization enforces network zones, each push is decided
+per socket by the network the socket was opened from. `query.*`, `review.*`, `ai.analysis_complete`,
+`collab.*`, `access_request.*`, `request_group.*` and `schema_change_promotion.status_changed` reach
+only the sockets whose zone reaches every datasource the record touches; another socket of the same
+user opened inside the zone still receives them. `notification.created`, `anomaly.detected`,
+`attestation.campaign_opened` and `deployment.status_changed` are not filtered. A collaboration room
+re-checks a member's zone, at most every 30 seconds per member, whenever a frame is relayed to or
+from it; a member whose zone no longer reaches the query (the settings changed) is then removed with
+`collab.denied` (`reason` `NOT_PERMITTED`, as for any refused join) and is never relayed another
+frame. Its query watches are kept but receive nothing while out of zone.
+
 | Event | Description | Payload Fields |
 |-------|-------------|----------------|
 | `query.status_changed` | Query request changes status. Sent to the submitter on every transition, and to every session watching the query. A transition into or out of `PENDING_REVIEW` also goes to every active reviewer the review plan names at any stage and to the delegates covering them (#1366), so a review queue drops a query that was cancelled, timed out or resolved by a ticket | `query_id`, `old_status`, `new_status` |
@@ -8993,7 +9004,7 @@ Clients receive real-time updates for their own queries and (for reviewers) the 
 | `collab.presence` | A query's collaboration room roster changed (someone joined/left) — sent to the other members | `query_id`, `participants[]` |
 | `collab.sync` | Relayed, opaque Yjs document update (base64) from a co-author | `query_id`, `from_user_id`, `update` |
 | `collab.awareness` | Relayed, opaque Yjs awareness update (base64) — remote cursors/selections | `query_id`, `from_user_id`, `update` |
-| `collab.denied` | A `collab.join` was rejected (not an authorized co-author, or the query is not in a co-authorable state) | `query_id`, `reason` |
+| `collab.denied` | A `collab.join` was rejected (not an authorized co-author, the query is not in a co-authorable state, or the socket's network zone does not reach its datasource), or a member was removed from the room because its network zone no longer reaches it (#1536) | `query_id`, `reason` |
 | `collab.comment` | An inline comment thread on a query changed (created/replied/resolved/reopened) — clients refetch | `query_id`, `comment_id`, `change_type`, `actor_id` |
 | `anomaly.detected` | A behavioural anomaly was flagged (UBA, AF-383) — pushed to org admins and the subject user | `anomaly_id`, `user_id`, `datasource_id`, `feature`, `score` |
 | `attestation.campaign_opened` | An access-recertification campaign opened (AF-384) — pushed to its eligible reviewers and org admins | `campaign_id`, `name`, `due_at` |

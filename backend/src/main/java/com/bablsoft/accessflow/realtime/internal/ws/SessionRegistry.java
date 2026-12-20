@@ -1,5 +1,7 @@
 package com.bablsoft.accessflow.realtime.internal.ws;
 
+import com.bablsoft.accessflow.netzone.api.NetworkZoneSubject;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.TextMessage;
@@ -21,9 +23,11 @@ import java.util.concurrent.CopyOnWriteArraySet;
  * {@code send} at a time; we synchronize on the session for that reason.
  */
 @Component
+@RequiredArgsConstructor
 @Slf4j
 public class SessionRegistry {
 
+    private final SessionNetworkZone networkZone;
     private final ConcurrentMap<UUID, Set<WebSocketSession>> sessionsByUser = new ConcurrentHashMap<>();
 
     public void register(UUID userId, WebSocketSession session) {
@@ -58,14 +62,37 @@ public class SessionRegistry {
         }
     }
 
+    /**
+     * Sends {@code payload} to the sessions of {@code userId} whose network zone reaches
+     * {@code subject} (#1536). Another session of the same user opened from a network that does
+     * still receives it.
+     */
+    public void sendToUser(UUID userId, String payload, NetworkZoneSubject subject) {
+        var sessions = sessionsByUser.get(userId);
+        if (sessions == null || sessions.isEmpty()) {
+            return;
+        }
+        for (var session : sessions) {
+            if (networkZone.reaches(session, subject)) {
+                sendOne(userId, session, payload);
+            }
+        }
+    }
+
     public int sessionCount(UUID userId) {
         var sessions = sessionsByUser.get(userId);
         return sessions == null ? 0 : sessions.size();
     }
 
-    /** Sends {@code payload} to one session of {@code userId}, under the same failure handling. */
-    public void sendToSession(UUID userId, WebSocketSession session, String payload) {
-        sendOne(userId, session, payload);
+    /**
+     * Sends {@code payload} to one session of {@code userId}, under the same failure handling, when
+     * the session's network zone reaches {@code subject}.
+     */
+    public void sendToSession(UUID userId, WebSocketSession session, String payload,
+                              NetworkZoneSubject subject) {
+        if (networkZone.reaches(session, subject)) {
+            sendOne(userId, session, payload);
+        }
     }
 
     private void sendOne(UUID userId, WebSocketSession session, String payload) {

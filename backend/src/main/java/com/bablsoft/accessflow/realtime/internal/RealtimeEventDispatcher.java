@@ -28,6 +28,7 @@ import com.bablsoft.accessflow.core.events.QueryReadyForReviewEvent;
 import com.bablsoft.accessflow.core.events.QueryReviewStageAdvancedEvent;
 import com.bablsoft.accessflow.core.events.QueryStatusChangedEvent;
 import com.bablsoft.accessflow.deploygov.events.DeploymentStatusChangedEvent;
+import com.bablsoft.accessflow.netzone.api.NetworkZoneSubject;
 import com.bablsoft.accessflow.notifications.api.UserNotificationLookupService;
 import com.bablsoft.accessflow.notifications.events.UserNotificationCreatedEvent;
 import com.bablsoft.accessflow.realtime.internal.ws.QueryWatchRegistry;
@@ -60,7 +61,10 @@ import java.util.UUID;
  * source event builds the spec-shaped envelope (see {@code docs/04-api-spec.md}) and pushes
  * it to the targeted users via {@link SessionRegistry}. Each handler swallows its own
  * exceptions so a transient WS or lookup failure never propagates back to the publishing
- * transaction.
+ * transaction. A push about a query, request group, access request or schema change promotion
+ * names that record as its {@link NetworkZoneSubject}, so it reaches only the sessions whose
+ * network zone reaches the record's datasources (#1536). The rest go to every session of the
+ * recipient; they are listed as not filtered under docs/07-security.md, Network zones, Not covered.
  */
 @Component
 @Slf4j
@@ -141,7 +145,8 @@ class RealtimeEventDispatcher {
             data.put("old_status", event.oldStatus().name());
             data.put("new_status", event.newStatus().name());
             var envelope = serialize("query.status_changed", data);
-            sessionRegistry.sendToUser(event.submitterId(), envelope);
+            var subject = NetworkZoneSubject.query(event.queryRequestId());
+            sessionRegistry.sendToUser(event.submitterId(), envelope, subject);
             Set<UUID> pushed = new HashSet<>();
             pushed.add(event.submitterId());
             // A review queue changes only when a query enters or leaves PENDING_REVIEW, so only
@@ -154,7 +159,7 @@ class RealtimeEventDispatcher {
                         .orElseGet(Set::of)
                         .forEach(userId -> {
                             if (pushed.add(userId)) {
-                                sessionRegistry.sendToUser(userId, envelope);
+                                sessionRegistry.sendToUser(userId, envelope, subject);
                             }
                         });
             }
@@ -180,7 +185,8 @@ class RealtimeEventDispatcher {
             data.put("request_group_id", event.requestGroupId().toString());
             data.put("old_status", event.oldStatus().name());
             data.put("new_status", event.newStatus().name());
-            sendTo(event.submitterId(), "request_group.status_changed", data);
+            sendTo(event.submitterId(), "request_group.status_changed", data,
+                    NetworkZoneSubject.requestGroup(event.requestGroupId()));
         });
     }
 
@@ -201,7 +207,8 @@ class RealtimeEventDispatcher {
                 data.put("old_status", event.oldStatus().name());
             }
             data.put("new_status", event.newStatus().name());
-            sendTo(event.promotedBy(), "schema_change_promotion.status_changed", data);
+            sendTo(event.promotedBy(), "schema_change_promotion.status_changed", data,
+                    NetworkZoneSubject.schemaChangePromotion(event.promotionId()));
         });
     }
 
@@ -213,7 +220,8 @@ class RealtimeEventDispatcher {
             data.put("item_id", event.itemId().toString());
             data.put("sequence_order", event.sequenceOrder());
             data.put("status", event.status().name());
-            sendTo(event.submitterId(), "request_group.item_executed", data);
+            sendTo(event.submitterId(), "request_group.item_executed", data,
+                    NetworkZoneSubject.requestGroup(event.requestGroupId()));
         });
     }
 
@@ -234,7 +242,8 @@ class RealtimeEventDispatcher {
                 data.putNull("rows_affected");
             }
             data.put("duration_ms", event.durationMs());
-            sendTo(snapshot.submittedByUserId(), "query.executed", data);
+            sendTo(snapshot.submittedByUserId(), "query.executed", data,
+                    NetworkZoneSubject.query(event.queryRequestId()));
         });
     }
 
@@ -255,7 +264,8 @@ class RealtimeEventDispatcher {
             } else {
                 data.putNull("risk_score");
             }
-            sendTo(snapshot.submittedByUserId(), "ai.analysis_complete", data);
+            sendTo(snapshot.submittedByUserId(), "ai.analysis_complete", data,
+                    NetworkZoneSubject.query(event.queryRequestId()));
         });
     }
 
@@ -278,7 +288,8 @@ class RealtimeEventDispatcher {
             ObjectNode data = objectMapper.createObjectNode();
             data.put("query_id", queryRequestId.toString());
             data.put("supported", supported);
-            sendTo(snapshot.submittedByUserId(), "query.estimate_complete", data);
+            sendTo(snapshot.submittedByUserId(), "query.estimate_complete", data,
+                    NetworkZoneSubject.query(queryRequestId));
         });
     }
 
@@ -308,8 +319,9 @@ class RealtimeEventDispatcher {
             var envelope = serialize("query.prediction_complete", data);
             // planReviewers already excludes the submitter, which is exactly the recipient set we
             // want here — no explicit add.
+            var subject = NetworkZoneSubject.query(snapshot.id());
             for (var userId : planReviewers(snapshot, true)) {
-                sessionRegistry.sendToUser(userId, envelope);
+                sessionRegistry.sendToUser(userId, envelope, subject);
             }
         });
     }
@@ -369,8 +381,9 @@ class RealtimeEventDispatcher {
             data.putNull("datasource");
         }
         var envelope = serialize("review.new_request", data);
+        var subject = NetworkZoneSubject.query(snapshot.id());
         for (var reviewerId : reviewers) {
-            sessionRegistry.sendToUser(reviewerId, envelope);
+            sessionRegistry.sendToUser(reviewerId, envelope, subject);
         }
     }
 
@@ -420,12 +433,13 @@ class RealtimeEventDispatcher {
             } else {
                 data.putNull("comment");
             }
+            var subject = NetworkZoneSubject.query(event.queryRequestId());
             // Submitter first: a failing audience lookup below must not cost them their push.
-            sendTo(event.submitterId(), "review.decision_made", data);
+            sendTo(event.submitterId(), "review.decision_made", data, subject);
             Set<UUID> pushed = new HashSet<>(queryRequestLookupService.findById(event.queryRequestId())
                     .map(this::queueAudience)
                     .orElseGet(Set::of));
-            pushed.forEach(userId -> sessionRegistry.sendToUser(userId, trigger));
+            pushed.forEach(userId -> sessionRegistry.sendToUser(userId, trigger, subject));
             pushed.add(event.submitterId());
             sendToWatchers(event.queryRequestId(), trigger, pushed);
         });
@@ -443,8 +457,9 @@ class RealtimeEventDispatcher {
             data.put("access_request_id", event.accessRequestId().toString());
             data.put("requester_id", event.requesterId().toString());
             var envelope = serialize("access_request.created", data);
+            var subject = NetworkZoneSubject.accessRequest(event.accessRequestId());
             for (var reviewerId : recipients) {
-                sessionRegistry.sendToUser(reviewerId, envelope);
+                sessionRegistry.sendToUser(reviewerId, envelope, subject);
             }
         });
     }
@@ -458,8 +473,9 @@ class RealtimeEventDispatcher {
             data.put("change_type", event.changeType().name());
             data.put("actor_id", event.actorId().toString());
             var envelope = serialize("collab.comment", data);
+            var subject = NetworkZoneSubject.query(event.queryRequestId());
             for (var userId : event.recipientIds()) {
-                sessionRegistry.sendToUser(userId, envelope);
+                sessionRegistry.sendToUser(userId, envelope, subject);
             }
         });
     }
@@ -471,7 +487,8 @@ class RealtimeEventDispatcher {
             data.put("access_request_id", event.accessRequestId().toString());
             data.put("old_status", event.oldStatus().name());
             data.put("new_status", event.newStatus().name());
-            sendTo(event.requesterId(), "access_request.status_changed", data);
+            sendTo(event.requesterId(), "access_request.status_changed", data,
+                    NetworkZoneSubject.accessRequest(event.accessRequestId()));
         });
     }
 
@@ -527,6 +544,10 @@ class RealtimeEventDispatcher {
         sessionRegistry.sendToUser(userId, envelope);
     }
 
+    private void sendTo(UUID userId, String eventName, ObjectNode data, NetworkZoneSubject subject) {
+        sessionRegistry.sendToUser(userId, serialize(eventName, data), subject);
+    }
+
     private String serialize(String eventName, ObjectNode data) {
         ObjectNode envelope = objectMapper.createObjectNode();
         envelope.put("event", eventName);
@@ -553,11 +574,12 @@ class RealtimeEventDispatcher {
     }
 
     /**
-     * Pushes to the sessions watching the query, skipping users already reached by id and users
-     * who are no longer active.
+     * Pushes to the sessions watching the query, skipping users already reached by id, users who
+     * are no longer active, and sessions whose network zone does not reach the query.
      */
     private void sendToWatchers(UUID queryId, String payload, Set<UUID> alreadyPushed) {
         Map<UUID, Boolean> active = new HashMap<>();
+        var subject = NetworkZoneSubject.query(queryId);
         for (var watcher : queryWatchRegistry.watchers(queryId)) {
             if (alreadyPushed.contains(watcher.userId())) {
                 continue;
@@ -566,7 +588,7 @@ class RealtimeEventDispatcher {
             // keep receiving triggers for as long as their socket stays open.
             if (active.computeIfAbsent(watcher.userId(), id -> userQueryService.findById(id)
                     .map(UserView::active).orElse(false))) {
-                sessionRegistry.sendToSession(watcher.userId(), watcher.session(), payload);
+                sessionRegistry.sendToSession(watcher.userId(), watcher.session(), payload, subject);
             }
         }
     }

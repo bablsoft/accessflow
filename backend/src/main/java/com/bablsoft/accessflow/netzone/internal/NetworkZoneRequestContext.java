@@ -3,6 +3,7 @@ package com.bablsoft.accessflow.netzone.internal;
 import com.bablsoft.accessflow.netzone.api.NetworkZoneClient;
 import com.bablsoft.accessflow.netzone.api.NetworkZoneConnectionService;
 import com.bablsoft.accessflow.netzone.api.NetworkZoneDecision;
+import com.bablsoft.accessflow.netzone.api.NetworkZoneSubject;
 import com.bablsoft.accessflow.security.api.JwtClaims;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
@@ -32,11 +33,13 @@ class NetworkZoneRequestContext implements NetworkZoneConnectionService {
 
     private final DefaultNetworkZoneSettingsService settingsService;
     private final NetworkZoneClientAddress clientAddress;
+    private final NetworkZoneAccess access;
 
     NetworkZoneRequestContext(DefaultNetworkZoneSettingsService settingsService,
-                              NetworkZoneClientAddress clientAddress) {
+                              NetworkZoneClientAddress clientAddress, NetworkZoneAccess access) {
         this.settingsService = settingsService;
         this.clientAddress = clientAddress;
+        this.access = access;
     }
 
     Optional<ActiveZone> current() {
@@ -102,6 +105,23 @@ class NetworkZoneRequestContext implements NetworkZoneConnectionService {
                 CONNECTION.set(previous);
             }
         }
+    }
+
+    @Override
+    public boolean reaches(NetworkZoneClient client, JwtClaims claims, NetworkZoneSubject subject) {
+        var references = new References();
+        references.add(referenceKind(subject.kind()), subject.id());
+        return callAs(client, claims, () -> current().map(zone -> access.allows(zone, references)).orElse(true));
+    }
+
+    static ReferenceKind referenceKind(NetworkZoneSubject.Kind kind) {
+        return switch (kind) {
+            case DATASOURCE -> ReferenceKind.DATASOURCE;
+            case QUERY_REQUEST -> ReferenceKind.QUERY_REQUEST;
+            case REQUEST_GROUP -> ReferenceKind.REQUEST_GROUP;
+            case ACCESS_REQUEST -> ReferenceKind.ACCESS_REQUEST;
+            case SCHEMA_CHANGE_PROMOTION -> ReferenceKind.SCHEMA_CHANGE_PROMOTION;
+        };
     }
 
     private record Connection(NetworkZoneClient client, JwtClaims claims, Map<String, Object> scratch) {

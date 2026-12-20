@@ -866,7 +866,12 @@
             to the zone) and saved query templates (including their SQL — running one is still bound
             to the zone). A schema drift finding is hidden when its own datasource is outside your zone,
             but its expected schema may belong to another environment that is outside the zone.
-            Live in-app updates are not filtered either.
+            Live in-app updates follow the network each browser tab connected from. A tab opened
+            outside the zone gets no live updates about a datasource the zone does not reach; a tab
+            the same person opened inside the zone still gets them. When a zone change takes a
+            datasource away, a tab in a shared editing session on it stops receiving edits within about
+            a minute. Live notification badges, anomaly alerts, access-review and deployment updates
+            are not filtered.
             Data-budget usage, the grant-usage report, the notification inbox and the audit log show
             datasource names, though never query results. An administrator who can manage zones can
             also change them from anywhere. Treat zones as a guard

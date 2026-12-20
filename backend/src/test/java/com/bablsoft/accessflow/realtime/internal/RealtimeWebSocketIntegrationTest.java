@@ -3,6 +3,7 @@ package com.bablsoft.accessflow.realtime.internal;
 import com.bablsoft.accessflow.TestcontainersConfig;
 import com.bablsoft.accessflow.core.api.AuthProviderType;
 import com.bablsoft.accessflow.core.api.CredentialEncryptionService;
+import com.bablsoft.accessflow.core.api.DatasourceEnvironment;
 import com.bablsoft.accessflow.core.api.DbType;
 import com.bablsoft.accessflow.core.api.DecisionType;
 import com.bablsoft.accessflow.core.api.QueryStatus;
@@ -26,6 +27,10 @@ import com.bablsoft.accessflow.core.internal.persistence.repo.ReviewDelegationRe
 import com.bablsoft.accessflow.core.internal.persistence.repo.ReviewPlanApproverRepository;
 import com.bablsoft.accessflow.core.internal.persistence.repo.ReviewPlanRepository;
 import com.bablsoft.accessflow.core.internal.persistence.repo.UserRepository;
+import com.bablsoft.accessflow.netzone.api.NetworkZoneRule;
+import com.bablsoft.accessflow.netzone.api.NetworkZoneSettings;
+import com.bablsoft.accessflow.netzone.api.NetworkZoneSettingsService;
+import com.bablsoft.accessflow.netzone.internal.persistence.repo.NetworkZoneSettingsRepository;
 import com.bablsoft.accessflow.security.internal.jwt.JwtService;
 import com.bablsoft.accessflow.workflow.events.ReviewDecisionMadeEvent;
 import org.junit.jupiter.api.AfterEach;
@@ -40,14 +45,18 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketHandler;
+import org.springframework.web.socket.WebSocketHttpHeaders;
 import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.client.standard.StandardWebSocketClient;
 import org.springframework.web.socket.handler.AbstractWebSocketHandler;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
+import java.net.URI;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
@@ -73,16 +82,25 @@ class RealtimeWebSocketIntegrationTest {
     @Autowired CredentialEncryptionService encryptionService;
     @Autowired ObjectMapper objectMapper;
     @Autowired PlatformTransactionManager transactionManager;
+    @Autowired NetworkZoneSettingsService networkZoneSettingsService;
+    @Autowired NetworkZoneSettingsRepository networkZoneSettingsRepository;
 
     private final BlockingQueue<String> received = new ArrayBlockingQueue<>(8);
     private WebSocketSession session;
+    private final List<WebSocketSession> zoneSessions = new ArrayList<>();
 
     @AfterEach
     void cleanup() throws Exception {
         if (session != null && session.isOpen()) {
             session.close(CloseStatus.NORMAL);
         }
+        for (var zoneSession : zoneSessions) {
+            if (zoneSession.isOpen()) {
+                zoneSession.close(CloseStatus.NORMAL);
+            }
+        }
         // Order matters: child rows before parents to satisfy FK constraints.
+        networkZoneSettingsRepository.deleteAll();
         reviewDelegationRepository.deleteAll();
         queryRequestRepository.deleteAll();
         datasourceRepository.deleteAll();
@@ -278,6 +296,113 @@ class RealtimeWebSocketIntegrationTest {
         assertThat(envelope.get("data").has("reviewer")).isFalse();
     }
 
+    @Test
+    void pushesAboutAnOutOfZoneDatasourceReachOnlyTheSessionOpenedInsideTheZone() throws Exception {
+        var org = persistOrganization();
+        var submitter = persistUser(org, "submitter-" + UUID.randomUUID() + "@example.com",
+                UserRoleType.ANALYST);
+        var reviewer = persistUser(org, "reviewer-" + UUID.randomUUID() + "@example.com",
+                UserRoleType.REVIEWER);
+        var plan = persistReviewPlan(org);
+        persistReviewPlanApprover(plan, reviewer, 1);
+        var datasource = persistDatasource(org, plan, DatasourceEnvironment.PRODUCTION);
+        var query = persistQueryRequest(datasource, submitter);
+        enableZones(org, reviewer);
+        var token = jwtService.generateAccessToken(toUserView(reviewer));
+        var inZone = new ArrayBlockingQueue<String>(16);
+        var outOfZone = new ArrayBlockingQueue<String>(16);
+        openZoneSession(token, PROD_CLIENT, inZone);
+        openZoneSession(token, DEV_CLIENT, outOfZone);
+        TimeUnit.MILLISECONDS.sleep(200);
+
+        new TransactionTemplate(transactionManager).executeWithoutResult(status ->
+                eventPublisher.publishEvent(new QueryReadyForReviewEvent(query.getId())));
+        new TransactionTemplate(transactionManager).executeWithoutResult(status ->
+                eventPublisher.publishEvent(new QueryStatusChangedEvent(query.getId(), submitter.getId(),
+                        QueryStatus.PENDING_REVIEW, QueryStatus.CANCELLED)));
+
+        assertThat(pollForEvent(inZone, "review.new_request", 5)).isNotNull();
+        assertThat(pollForEvent(inZone, "query.status_changed", 5)).isNotNull();
+        // Give the out-of-zone session the same chance; only unscoped pushes may reach it.
+        TimeUnit.MILLISECONDS.sleep(500);
+        assertThat(eventNames(outOfZone)).doesNotContain("review.new_request", "query.status_changed");
+    }
+
+    @Test
+    void aCollaborationJoinFromOutsideTheZoneIsDenied() throws Exception {
+        var org = persistOrganization();
+        var submitter = persistUser(org, "submitter-" + UUID.randomUUID() + "@example.com",
+                UserRoleType.ANALYST);
+        var reviewer = persistUser(org, "reviewer-" + UUID.randomUUID() + "@example.com",
+                UserRoleType.REVIEWER);
+        var plan = persistReviewPlan(org);
+        persistReviewPlanApprover(plan, reviewer, 1);
+        var query = persistQueryRequest(persistDatasource(org, plan, DatasourceEnvironment.PRODUCTION), submitter);
+        enableZones(org, reviewer);
+        var token = jwtService.generateAccessToken(toUserView(reviewer));
+        var inZone = new ArrayBlockingQueue<String>(16);
+        var outOfZone = new ArrayBlockingQueue<String>(16);
+        var inZoneSession = openZoneSession(token, PROD_CLIENT, inZone);
+        var outOfZoneSession = openZoneSession(token, DEV_CLIENT, outOfZone);
+        var join = "{\"type\":\"collab.join\",\"query_id\":\"" + query.getId() + "\"}";
+
+        inZoneSession.sendMessage(new TextMessage(join));
+        assertThat(pollForEvent(inZone, "collab.joined", 5)).isNotNull();
+        outOfZoneSession.sendMessage(new TextMessage(join));
+        assertThat(pollForEvent(outOfZone, "collab.denied", 5)).isNotNull();
+
+        inZoneSession.sendMessage(new TextMessage("{\"type\":\"collab.sync\",\"query_id\":\""
+                + query.getId() + "\",\"update\":\"AQID\"}"));
+        TimeUnit.MILLISECONDS.sleep(500);
+        assertThat(eventNames(outOfZone)).doesNotContain("collab.sync");
+    }
+
+    private static final String PROD_CLIENT = "172.30.0.10";
+    private static final String DEV_CLIENT = "172.20.0.10";
+
+    /** The test client connects from loopback, trusted as a proxy, so X-Forwarded-For names the network. */
+    private void enableZones(OrganizationEntity org, UserEntity actor) {
+        networkZoneSettingsService.update(org.getId(), new NetworkZoneSettings(true, true,
+                List.of("127.0.0.1"),
+                List.of(new NetworkZoneRule("dev", List.of("172.20.0.0/16"), List.of("DEVELOPMENT")),
+                        new NetworkZoneRule("prod", List.of("172.30.0.0/16"), List.of("PRODUCTION"))),
+                List.of(), null, null), actor.getId(), null);
+    }
+
+    private WebSocketSession openZoneSession(String token, String forwardedFor, BlockingQueue<String> inbox)
+            throws Exception {
+        var headers = new WebSocketHttpHeaders();
+        headers.add("X-Forwarded-For", forwardedFor);
+        var opened = new StandardWebSocketClient().execute(new QueueHandler(inbox), headers,
+                URI.create("ws://127.0.0.1:" + port + "/ws?token=" + token)).get(5, TimeUnit.SECONDS);
+        zoneSessions.add(opened);
+        return opened;
+    }
+
+    private JsonNode pollForEvent(BlockingQueue<String> inbox, String expectedEvent, long timeoutSeconds)
+            throws Exception {
+        var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(timeoutSeconds);
+        while (System.nanoTime() < deadline) {
+            var raw = inbox.poll(deadline - System.nanoTime(), TimeUnit.NANOSECONDS);
+            if (raw == null) {
+                return null;
+            }
+            var envelope = objectMapper.readTree(raw);
+            if (expectedEvent.equals(envelope.get("event").asString())) {
+                return envelope;
+            }
+        }
+        return null;
+    }
+
+    private List<String> eventNames(BlockingQueue<String> inbox) {
+        var names = new ArrayList<String>();
+        for (var raw : inbox) {
+            names.add(objectMapper.readTree(raw).get("event").asString());
+        }
+        return names;
+    }
+
     private void watch(UUID queryId) throws Exception {
         TimeUnit.MILLISECONDS.sleep(200);
         session.sendMessage(new TextMessage(
@@ -362,7 +487,13 @@ class RealtimeWebSocketIntegrationTest {
     }
 
     private DatasourceEntity persistDatasource(OrganizationEntity org, ReviewPlanEntity plan) {
+        return persistDatasource(org, plan, null);
+    }
+
+    private DatasourceEntity persistDatasource(OrganizationEntity org, ReviewPlanEntity plan,
+                                               DatasourceEnvironment environment) {
         var ds = new DatasourceEntity();
+        ds.setEnvironment(environment);
         ds.setId(UUID.randomUUID());
         ds.setOrganization(org);
         ds.setName("orders-prod");
@@ -403,6 +534,19 @@ class RealtimeWebSocketIntegrationTest {
 
     private WebSocketHandler silentHandler() {
         return new AbstractWebSocketHandler() {};
+    }
+
+    private static final class QueueHandler extends AbstractWebSocketHandler {
+        private final BlockingQueue<String> inbox;
+
+        QueueHandler(BlockingQueue<String> inbox) {
+            this.inbox = inbox;
+        }
+
+        @Override
+        protected void handleTextMessage(WebSocketSession session, TextMessage message) {
+            inbox.offer(message.getPayload());
+        }
     }
 
     private final class TextHandler extends AbstractWebSocketHandler {
