@@ -8210,13 +8210,21 @@ zone-restricted request is denied (see `docs/09-deployment.md`).
   ],
   "unmatched_environments": [],
   "updated_at": "2026-12-16T09:00:00Z",
-  "version": 3
+  "version": 3,
+  "warnings": []
 }
 ```
 
+`warnings` lists accepted settings that deserve the admin's attention (#1539), each
+`{ "code", "value" }`; today the only code is `TRUSTED_PROXY_BROAD` — a trusted-proxy entry (the
+`value`) wider than IPv4 `/8` or IPv6 `/32`, which lets any host in it choose a client address.
+The client localises the text from `code`. Always present (empty when there is nothing to warn
+about).
+
 #### PUT /admin/network-zones *(`NETWORK_ZONE_MANAGE`)*
 
-Replaces the settings (upsert). Body has the shape of the GET response without `updated_at`.
+Replaces the settings (upsert). Body has the shape of the GET response without `updated_at` and `warnings` (both response-only;
+sent back, they are ignored).
 `version` must be the value last read, and omitted (or null) when the GET returned the defaults;
 anything else — including a first save that lost a race with another — is
 `409 NETWORK_ZONE_SETTINGS_CONCURRENT_UPDATE`, and the caller re-reads before saving again.
@@ -8227,7 +8235,8 @@ de-duplicated and environments upper-cased. Environments are `datasource_environ
 Validation (400): ≤ 50 trusted proxies, ≤ 50 zones, ≤ 100 CIDRs per zone, ≤ 5 environments per
 list, entries ≤ 64 chars (environment names ≤ 32), zone name 1–64 chars.
 
-**Response 200:** the saved settings with the new `version`. The
+**Response 200:** the saved settings with the new `version` and their `warnings` (shape as in the
+GET; e.g. `[{ "code": "TRUSTED_PROXY_BROAD", "value": "10.0.0.0/7" }]`). The
 `NETWORK_ZONE_SETTINGS_UPDATED` audit row, carrying the whole configuration before and after, is
 written before the save commits: if it cannot be written, nothing is saved.
 **Response 409:** `error = NETWORK_ZONE_SETTINGS_CONCURRENT_UPDATE`.
@@ -8237,9 +8246,11 @@ written before the save commits: if it cannot be written, nothing is saved.
 only — dotted-quad IPv4 or RFC 4291 IPv6; a host name, a short form such as `10.0.0`, a
 zero-padded prefix (`/008`) and a block with host bits set below the prefix (`10.1.2.3/8`) are all
 `INVALID_CIDR`, and nothing is ever resolved. `::ffff:a.b.c.d` is read as the IPv4 address.
-`DUPLICATE_CIDR` is the same block listed in two zones. `TRUSTED_PROXY_TOO_BROAD` is a trusted
-proxy of `0.0.0.0/0` or `::/0`, which would let any client choose its own zone; IPv4 blocks wider
-than `/8` and IPv6 wider than `/32` are accepted but logged as a warning.
+`DUPLICATE_CIDR` is the same block listed in two zones. `TRUSTED_PROXY_TOO_BROAD` is a set of
+trusted proxies that together cover every IPv4 or every IPv6 address — `0.0.0.0/0`, `::/0`, or a
+split such as `0.0.0.0/1` plus `128.0.0.0/1` — which would let any client choose its own zone
+(#1539); `value` is then the covering entries joined by `", "`. IPv4 blocks wider than `/8` and
+IPv6 wider than `/32` are accepted and returned in `warnings`.
 
 #### GET /network-zone/me *(any signed-in user)*
 

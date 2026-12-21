@@ -144,3 +144,28 @@ export function longestPrefixMatch<T extends { cidrs: string[] }>(ip: string, en
   }
   return best;
 }
+
+/**
+ * Whether the entries of one family together cover every IPv4 or every IPv6 address, the server's
+ * `TRUSTED_PROXY_TOO_BROAD` rule (netzone CompiledNetworkZones, #1539). Two CIDR blocks either nest
+ * or are disjoint, so after dropping every block another one contains, the rest add up exactly.
+ * Invalid entries are skipped (the CIDR rule reports them).
+ */
+export function coversEveryAddress(values: readonly string[]): boolean {
+  const blocks = values.map(parseCidr).filter((cidr): cidr is Cidr => cidr !== null);
+  return [IPV4_BYTES, IPV6_GROUPS * 2].some((family) => {
+    let covered = 0n;
+    blocks.forEach((block, i) => {
+      if (block.address.length !== family) return;
+      const nested = blocks.some(
+        (other, j) =>
+          j !== i &&
+          other.address.length === family &&
+          contains(other, block.address) &&
+          (other.prefix < block.prefix || (other.prefix === block.prefix && j < i)),
+      );
+      if (!nested) covered += 1n << BigInt(family * 8 - block.prefix);
+    });
+    return covered === 1n << BigInt(family * 8);
+  });
+}

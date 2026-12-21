@@ -4,8 +4,10 @@ import com.bablsoft.accessflow.core.api.DatasourceEnvironment;
 import com.bablsoft.accessflow.netzone.api.NetworkZoneDecision;
 import com.bablsoft.accessflow.netzone.api.NetworkZoneSettings;
 import com.bablsoft.accessflow.netzone.api.NetworkZoneSettingsInvalidException;
+import com.bablsoft.accessflow.netzone.api.NetworkZoneSettingsWarning;
 import com.bablsoft.accessflow.security.api.JwtClaims;
 
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -27,7 +29,8 @@ final class CompiledNetworkZones {
     static final String DUPLICATE_ZONE_NAME = "DUPLICATE_ZONE_NAME";
     static final String DUPLICATE_CIDR = "DUPLICATE_CIDR";
     static final String TRUSTED_PROXY_TOO_BROAD = "TRUSTED_PROXY_TOO_BROAD";
-    /** Trusted-proxy blocks wider than this are accepted but logged: they trust a lot of hosts. */
+    static final String TRUSTED_PROXY_BROAD = "TRUSTED_PROXY_BROAD";
+    /** Trusted-proxy blocks wider than this are accepted with a warning: they trust a lot of hosts. */
     static final int BROAD_IPV4_PREFIX = 8;
     static final int BROAD_IPV6_PREFIX = 32;
     private static final int MAX_ZONE_NAME = 64;
@@ -46,7 +49,9 @@ final class CompiledNetworkZones {
     }
 
     static CompiledNetworkZones compile(NetworkZoneSettings settings) {
-        var proxies = settings.trustedProxies().stream().map(CompiledNetworkZones::parseTrustedProxy).toList();
+        var proxies = settings.trustedProxies().stream().map(CompiledNetworkZones::parseCidr).toList();
+        rejectFullCoverage(settings.trustedProxies(), proxies, 4);
+        rejectFullCoverage(settings.trustedProxies(), proxies, 16);
         var rules = new ArrayList<ZoneRule>();
         var names = new HashSet<String>();
         var owners = new HashMap<CidrBlock, String>();
@@ -91,17 +96,17 @@ final class CompiledNetworkZones {
         return enabled() && (restrictAdmins() || !AdminCheck.isAdmin(caller));
     }
 
-    /** The trusted-proxy entries wide enough to deserve a warning when they are saved. */
-    List<String> broadTrustedProxies() {
-        var broad = new ArrayList<String>();
+    /** The trusted-proxy entries wide enough to deserve a warning, in list order. */
+    List<NetworkZoneSettingsWarning> warnings() {
+        var warnings = new ArrayList<NetworkZoneSettingsWarning>();
         for (int i = 0; i < trustedProxies.size(); i++) {
             var block = trustedProxies.get(i);
             int limit = block.network().length == 4 ? BROAD_IPV4_PREFIX : BROAD_IPV6_PREFIX;
             if (block.prefixLength() < limit) {
-                broad.add(settings.trustedProxies().get(i));
+                warnings.add(new NetworkZoneSettingsWarning(TRUSTED_PROXY_BROAD, settings.trustedProxies().get(i)));
             }
         }
-        return broad;
+        return List.copyOf(warnings);
     }
 
     /**
@@ -203,13 +208,40 @@ final class CompiledNetworkZones {
         return address != null && trustedProxies.stream().anyMatch(b -> b.contains(address));
     }
 
-    /** A trusted proxy that covers every address would let any client choose its own zone. */
-    private static CidrBlock parseTrustedProxy(String cidr) {
-        var block = parseCidr(cidr);
-        if (block.prefixLength() == 0) {
-            throw new NetworkZoneSettingsInvalidException(TRUSTED_PROXY_TOO_BROAD, cidr);
+    /**
+     * Trusted proxies that together cover every address of one family would let any client choose
+     * its own zone — one {@code /0}, or the same space split into pieces ({@code 0.0.0.0/1} plus
+     * {@code 128.0.0.0/1}). Two CIDR blocks either nest or are disjoint, so after dropping every
+     * block another one contains, the sizes of the rest add up to the space they cover.
+     */
+    private static void rejectFullCoverage(List<String> entries, List<CidrBlock> blocks, int family) {
+        var covering = new ArrayList<String>();
+        var covered = BigInteger.ZERO;
+        for (int i = 0; i < blocks.size(); i++) {
+            var block = blocks.get(i);
+            if (block.network().length != family || containedInAnother(blocks, i)) {
+                continue;
+            }
+            covering.add(entries.get(i));
+            covered = covered.add(BigInteger.ONE.shiftLeft(family * 8 - block.prefixLength()));
         }
-        return block;
+        if (covered.equals(BigInteger.ONE.shiftLeft(family * 8))) {
+            throw new NetworkZoneSettingsInvalidException(TRUSTED_PROXY_TOO_BROAD, String.join(", ", covering));
+        }
+    }
+
+    /** Whether block {@code i} lies inside another listed block (an equal block counts only once). */
+    private static boolean containedInAnother(List<CidrBlock> blocks, int i) {
+        var block = blocks.get(i);
+        for (int j = 0; j < blocks.size(); j++) {
+            var other = blocks.get(j);
+            if (j != i && other.network().length == block.network().length
+                    && other.contains(block.network())
+                    && (other.prefixLength() < block.prefixLength() || (other.equals(block) && j < i))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static CidrBlock parseCidr(String cidr) {

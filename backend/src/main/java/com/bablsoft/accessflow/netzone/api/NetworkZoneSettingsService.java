@@ -1,6 +1,7 @@
 package com.bablsoft.accessflow.netzone.api;
 
 import com.bablsoft.accessflow.audit.api.RequestAuditContext;
+import java.util.List;
 import java.util.UUID;
 
 /** Reads and replaces an organization's network-zone settings. */
@@ -15,13 +16,17 @@ public interface NetworkZoneSettingsService {
      * The {@code NETWORK_ZONE_SETTINGS_UPDATED} audit row is written in the same transaction: if it
      * cannot be written, nothing is saved.
      *
-     * @return the settings before and after the write, for the audit trail
+     * @return the settings before and after the write, for the audit trail, and the warnings about
+     *         the saved settings
      * @throws NetworkZoneSettingsInvalidException on a malformed CIDR, unknown environment, a
-     *         blank / duplicate zone name, a CIDR used by two zones, or a trusted proxy that covers
-     *         every address
+     *         blank / duplicate zone name, a CIDR used by two zones, or trusted proxies that together
+     *         cover every IPv4 or every IPv6 address
      * @throws NetworkZoneSettingsConcurrentUpdateException when the stored version is not the one
      *         read, or a concurrent first save won
      */
     NetworkZoneSettingsChange update(UUID organizationId, NetworkZoneSettings settings, UUID actorUserId,
                                      RequestAuditContext auditContext);
+
+    /** Warnings about accepted settings (empty when they do not compile). */
+    List<NetworkZoneSettingsWarning> warnings(NetworkZoneSettings settings);
 }

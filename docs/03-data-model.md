@@ -2516,7 +2516,7 @@ window. A stored row that no longer compiles fails closed (enabled, nothing reac
 | `organization_id` | UUID NOT NULL — bare UUID, no FK (the cross-module convention); `uq_network_zone_settings_organization` UNIQUE (one row per org) |
 | `enabled` | BOOLEAN NOT NULL DEFAULT FALSE — master switch |
 | `restrict_admins` | BOOLEAN NOT NULL DEFAULT TRUE — whether the zones also bind `ADMIN` and platform admins |
-| `trusted_proxies` | TEXT[] NOT NULL DEFAULT `'{}'` — IP literals or CIDR blocks whose `X-Forwarded-For` is believed (≤ 50); `0.0.0.0/0` and `::/0` are refused, IPv4 blocks wider than `/8` and IPv6 wider than `/32` are logged as a warning on save |
+| `trusted_proxies` | TEXT[] NOT NULL DEFAULT `'{}'` — IP literals or CIDR blocks whose `X-Forwarded-For` is believed (≤ 50); entries that together cover every IPv4 or every IPv6 address (`0.0.0.0/0`, or `0.0.0.0/1` + `128.0.0.0/1`) are refused (#1539); IPv4 blocks wider than `/8` and IPv6 wider than `/32` are accepted and reported as `TRUSTED_PROXY_BROAD` warnings in the API response |
 | `zones` | JSONB NOT NULL DEFAULT `'[]'` — ordered list of `{name, cidrs, environments}`; names unique, 1–64 chars; ≤ 50 zones, ≤ 100 CIDRs each; environments ∈ `datasource_environment` values plus `UNSET` (a datasource with no environment) |
 | `unmatched_environments` | TEXT[] NOT NULL DEFAULT `'{}'` — environments reachable from an address no zone covers (empty = nothing) |
 | `updated_by` | UUID — the user who last saved (bare UUID, no FK) |

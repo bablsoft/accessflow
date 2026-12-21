@@ -5,6 +5,7 @@ import com.bablsoft.accessflow.core.api.UserRoleType;
 import com.bablsoft.accessflow.netzone.api.NetworkZoneRule;
 import com.bablsoft.accessflow.netzone.api.NetworkZoneSettings;
 import com.bablsoft.accessflow.netzone.api.NetworkZoneSettingsChange;
+import com.bablsoft.accessflow.netzone.api.NetworkZoneSettingsWarning;
 import com.bablsoft.accessflow.netzone.api.NetworkZoneSettingsConcurrentUpdateException;
 import com.bablsoft.accessflow.netzone.api.NetworkZoneSettingsInvalidException;
 import com.bablsoft.accessflow.netzone.api.NetworkZoneSettingsService;
@@ -41,7 +42,8 @@ class NetworkZoneWebLayerTest {
             List.of(new NetworkZoneRule("dev", List.of("172.20.0.0/16"), List.of("DEVELOPMENT"))),
             List.of("UNSET"), Instant.parse("2026-12-15T00:00:00Z"), 2L);
     private static final NetworkZoneSettingsChange CHANGE =
-            new NetworkZoneSettingsChange(NetworkZoneSettings.defaults(), SAVED);
+            new NetworkZoneSettingsChange(NetworkZoneSettings.defaults(), SAVED,
+                    List.of(new NetworkZoneSettingsWarning("TRUSTED_PROXY_BROAD", "10.0.0.0/7")));
 
     private final NetworkZoneSettingsService settingsService = mock(NetworkZoneSettingsService.class);
     private final AdminNetworkZoneController adminController = new AdminNetworkZoneController(settingsService);
@@ -50,6 +52,7 @@ class NetworkZoneWebLayerTest {
     @Test
     void getMapsTheStoredSettings() {
         when(settingsService.get(ORG)).thenReturn(SAVED);
+        when(settingsService.warnings(SAVED)).thenReturn(List.of());
 
         var response = adminController.get(authentication(ADMIN));
 
@@ -61,6 +64,7 @@ class NetworkZoneWebLayerTest {
         assertThat(response.unmatchedEnvironments()).containsExactly("UNSET");
         assertThat(response.updatedAt()).isEqualTo(SAVED.updatedAt());
         assertThat(response.version()).isEqualTo(2L);
+        assertThat(response.warnings()).isEmpty();
     }
 
     @Test
@@ -73,6 +77,8 @@ class NetworkZoneWebLayerTest {
         var response = adminController.update(request, authentication(ADMIN), auditContext);
 
         assertThat(response.zones()).hasSize(1);
+        assertThat(response.warnings()).containsExactly(
+                new NetworkZoneSettingsResponse.Warning("TRUSTED_PROXY_BROAD", "10.0.0.0/7"));
         var settingsCaptor = ArgumentCaptor.forClass(NetworkZoneSettings.class);
         verify(settingsService).update(eq(ORG), settingsCaptor.capture(), eq(USER), eq(auditContext));
         assertThat(settingsCaptor.getValue().zones().getFirst().name()).isEqualTo("dev");

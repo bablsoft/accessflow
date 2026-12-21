@@ -4,6 +4,7 @@ import com.bablsoft.accessflow.core.api.DatasourceEnvironment;
 import com.bablsoft.accessflow.netzone.api.NetworkZoneRule;
 import com.bablsoft.accessflow.netzone.api.NetworkZoneSettings;
 import com.bablsoft.accessflow.netzone.api.NetworkZoneSettingsInvalidException;
+import com.bablsoft.accessflow.netzone.api.NetworkZoneSettingsWarning;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -168,11 +169,45 @@ class CompiledNetworkZonesTest {
     }
 
     @Test
+    void refusesTrustedProxiesThatTogetherCoverEveryAddress() {
+        assertTooBroad(List.of("0.0.0.0/1", "128.0.0.0/1"), "0.0.0.0/1, 128.0.0.0/1");
+        assertTooBroad(List.of("::/1", "8000::/1"), "::/1, 8000::/1");
+        assertTooBroad(List.of("0.0.0.0/1", "128.0.0.0/2", "192.0.0.0/2"), "0.0.0.0/1, 128.0.0.0/2, 192.0.0.0/2");
+        // Blocks inside another one (and the same block written twice) are counted once.
+        assertTooBroad(List.of("10.0.0.0/8", "0.0.0.0/1", "10.0.0.5", "128.0.0.0/1", "128.0.0.0/1"),
+                "0.0.0.0/1, 128.0.0.0/1");
+        assertTooBroad(List.of(PROXY, "0.0.0.0/0"), "0.0.0.0/0");
+        // An IPv4-mapped IPv6 block is an IPv4 block, and an equal spelling is counted once.
+        assertTooBroad(List.of("::ffff:0.0.0.0/1", "128.0.0.0/1"), "::ffff:0.0.0.0/1, 128.0.0.0/1");
+        assertTooBroad(List.of("0.0.0.0/1", "::ffff:0.0.0.0/1", "128.0.0.0/1"), "0.0.0.0/1, 128.0.0.0/1");
+    }
+
+    @Test
+    void acceptsTrustedProxiesThatLeaveAddressesUncovered() {
+        var zones = zones(List.of("0.0.0.0/1", "128.0.0.0/2", "192.0.0.0/3", "0.0.0.0/2"), List.of(), List.of());
+        assertThat(zones.warnings()).hasSize(4);
+
+        // Each family on its own: half of IPv4 plus half of IPv6 covers neither.
+        zones(List.of("0.0.0.0/1", "8000::/1"), List.of(), List.of());
+    }
+
+    @Test
     void listsVeryBroadTrustedProxiesForAWarning() {
         var zones = zones(List.of("10.0.0.0/8", "10.0.0.0/7", "fd00::/32", "fd00::/31", PROXY), List.of(),
                 List.of());
 
-        assertThat(zones.broadTrustedProxies()).containsExactly("10.0.0.0/7", "fd00::/31");
+        assertThat(zones.warnings()).containsExactly(
+                new NetworkZoneSettingsWarning(CompiledNetworkZones.TRUSTED_PROXY_BROAD, "10.0.0.0/7"),
+                new NetworkZoneSettingsWarning(CompiledNetworkZones.TRUSTED_PROXY_BROAD, "fd00::/31"));
+        assertThat(zones(List.of(PROXY), List.of(), List.of()).warnings()).isEmpty();
+    }
+
+    private static void assertTooBroad(List<String> proxies, String value) {
+        assertThatThrownBy(() -> zones(proxies, List.of(), List.of()))
+                .isInstanceOfSatisfying(NetworkZoneSettingsInvalidException.class, ex -> {
+                    assertThat(ex.code()).isEqualTo(CompiledNetworkZones.TRUSTED_PROXY_TOO_BROAD);
+                    assertThat(ex.value()).isEqualTo(value);
+                });
     }
 
     @Test

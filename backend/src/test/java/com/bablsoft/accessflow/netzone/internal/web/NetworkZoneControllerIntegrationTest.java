@@ -79,6 +79,35 @@ class NetworkZoneControllerIntegrationTest {
         assertThat(result).bodyJson().extractingPath("$.restrict_admins").asBoolean().isTrue();
         assertThat(result).bodyJson().extractingPath("$.zones").asArray().isEmpty();
         assertThat(result).bodyJson().doesNotHavePath("$.version");
+        assertThat(result).bodyJson().extractingPath("$.warnings").asArray().isEmpty();
+    }
+
+    @Test
+    void aVeryBroadTrustedProxyIsSavedWithAWarningOnPutAndGet() {
+        var result = put(adminToken, """
+                {"enabled":false,"restrict_admins":true,"trusted_proxies":["10.0.0.0/7"]}
+                """);
+
+        assertThat(result).hasStatus(200);
+        assertThat(result).bodyJson().extractingPath("$.warnings[0].code").asString()
+                .isEqualTo("TRUSTED_PROXY_BROAD");
+        assertThat(result).bodyJson().extractingPath("$.warnings[0].value").asString().isEqualTo("10.0.0.0/7");
+        var reread = mvc.get().uri("/api/v1/admin/network-zones")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                .exchange();
+        assertThat(reread).bodyJson().extractingPath("$.warnings[0].value").asString().isEqualTo("10.0.0.0/7");
+    }
+
+    @Test
+    void trustedProxiesThatTogetherCoverEveryAddressAreRejected() {
+        var result = put(adminToken, """
+                {"enabled":false,"restrict_admins":true,"trusted_proxies":["0.0.0.0/1","128.0.0.0/1"]}
+                """);
+
+        assertThat(result).hasStatus(422);
+        assertThat(result).bodyJson().extractingPath("$.reason").asString().isEqualTo("TRUSTED_PROXY_TOO_BROAD");
+        assertThat(result).bodyJson().extractingPath("$.value").asString().isEqualTo("0.0.0.0/1, 128.0.0.0/1");
+        assertThat(settingsRepository.findByOrganizationId(org.getId())).isEmpty();
     }
 
     @Test

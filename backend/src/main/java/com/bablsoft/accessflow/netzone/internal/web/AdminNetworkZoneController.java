@@ -30,29 +30,30 @@ class AdminNetworkZoneController {
 
     @GetMapping
     @Operation(summary = "Return the organization's network-zone settings")
-    @ApiResponse(responseCode = "200", description = "Current settings (defaults when never saved)")
+    @ApiResponse(responseCode = "200", description = "Current settings (defaults when never saved) with any warnings")
     @ApiResponse(responseCode = "403", description = "Caller lacks NETWORK_ZONE_MANAGE")
     NetworkZoneSettingsResponse get(Authentication authentication) {
         var caller = (JwtClaims) authentication.getPrincipal();
-        return NetworkZoneSettingsResponse.from(settingsService.get(caller.organizationId()));
+        var settings = settingsService.get(caller.organizationId());
+        return NetworkZoneSettingsResponse.from(settings, settingsService.warnings(settings));
     }
 
     @PutMapping
     @Operation(summary = "Replace the organization's network-zone settings")
     @ApiResponse(responseCode = "200", description = "Saved and audited; applies on this replica once committed, "
-            + "on other replicas within 30 seconds")
+            + "on other replicas within 30 seconds. Very broad trusted proxies come back in warnings")
     @ApiResponse(responseCode = "400", description = "Request body failed validation")
     @ApiResponse(responseCode = "403", description = "Caller lacks NETWORK_ZONE_MANAGE")
     @ApiResponse(responseCode = "409", description = "Stale version: the settings changed since they were read")
     @ApiResponse(responseCode = "422",
             description = "Malformed CIDR, unknown environment, bad zone name, a CIDR shared by two zones "
-                    + "or a trusted proxy covering every address")
+                    + "or trusted proxies that together cover every IPv4 or IPv6 address")
     NetworkZoneSettingsResponse update(@Valid @RequestBody UpdateNetworkZoneSettingsRequest request,
                                        Authentication authentication,
                                        RequestAuditContext auditContext) {
         var caller = (JwtClaims) authentication.getPrincipal();
         var change = settingsService.update(caller.organizationId(), request.toSettings(), caller.userId(),
                 auditContext);
-        return NetworkZoneSettingsResponse.from(change.current());
+        return NetworkZoneSettingsResponse.from(change.current(), change.warnings());
     }
 }

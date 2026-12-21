@@ -1,5 +1,11 @@
 package com.bablsoft.accessflow.netzone.api;
 
-/** One accepted settings write: what was stored before it and what is stored now. */
-public record NetworkZoneSettingsChange(NetworkZoneSettings previous, NetworkZoneSettings current) {
+import java.util.List;
+
+/**
+ * One accepted settings write: what was stored before it, what is stored now, and what in the
+ * stored settings deserves a warning.
+ */
+public record NetworkZoneSettingsChange(NetworkZoneSettings previous, NetworkZoneSettings current,
+                                        List<NetworkZoneSettingsWarning> warnings) {
 }

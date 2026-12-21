@@ -17,7 +17,7 @@ import {
 import { DATASOURCE_ENVIRONMENTS, datasourceEnvironmentLabel } from '@/utils/enumLabels';
 import { adminErrorMessage } from '@/utils/apiErrors';
 import { showApiError } from '@/utils/showApiError';
-import { isAddressOrCidr, javaTrim, longestPrefixMatch } from '@/utils/ipAddress';
+import { coversEveryAddress, isAddressOrCidr, javaTrim, longestPrefixMatch } from '@/utils/ipAddress';
 import { useAuthStore } from '@/store/authStore';
 import type { AuthUser } from '@/api/auth';
 import type { NetworkZoneEnvironment, NetworkZoneSettings } from '@/types/api';
@@ -194,6 +194,14 @@ export function NetworkZonesPage() {
         ? Promise.resolve()
         : Promise.reject(new Error(t('admin.network_zones.rule_cidr_invalid'))),
   };
+  // The server's TRUSTED_PROXY_TOO_BROAD rule: trusted proxies that together cover every IPv4 or
+  // every IPv6 address would let any client choose its own zone.
+  const proxyCoverageRule = {
+    validator: (_: unknown, values: string[] | undefined) =>
+      coversEveryAddress(values ?? [])
+        ? Promise.reject(new Error(t('admin.network_zones.rule_proxy_too_broad')))
+        : Promise.resolve(),
+  };
   const maxItems = (max: number) => ({
     validator: (_: unknown, values: unknown[] | undefined) =>
       (values ?? []).length <= max
@@ -202,6 +210,8 @@ export function NetworkZonesPage() {
   });
 
   const me = meQuery.data;
+  // Warnings describe the saved settings (the server computes them), so they update on save.
+  const proxyWarnings = (settingsQuery.data.warnings ?? []).filter((w) => w.code === 'TRUSTED_PROXY_BROAD');
 
   return (
     <Page>
@@ -272,7 +282,7 @@ export function NetworkZonesPage() {
               name="trusted_proxies"
               label={t('admin.network_zones.label_trusted_proxies')}
               extra={t('admin.network_zones.help_trusted_proxies')}
-              rules={[cidrRule, maxItems(MAX_PROXIES)]}
+              rules={[cidrRule, proxyCoverageRule, maxItems(MAX_PROXIES)]}
             >
               <Select
                 mode="tags"
@@ -282,6 +292,21 @@ export function NetworkZonesPage() {
                 aria-label={t('admin.network_zones.label_trusted_proxies')}
               />
             </Form.Item>
+            {proxyWarnings.length > 0 && (
+              <Alert
+                type="warning"
+                showIcon
+                data-testid="network-zone-proxy-warnings"
+                title={t('admin.network_zones.warnings_title')}
+                description={
+                  <ul className="u-m-0">
+                    {proxyWarnings.map((w) => (
+                      <li key={w.value}>{t('admin.network_zones.warning_trusted_proxy_broad', { value: w.value })}</li>
+                    ))}
+                  </ul>
+                }
+              />
+            )}
           </Section>
 
           <Section title={t('admin.network_zones.zones_title')}>

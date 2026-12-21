@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isAddressOrCidr, javaTrim, longestPrefixMatch, parseIpAddress } from './ipAddress';
+import { coversEveryAddress, isAddressOrCidr, javaTrim, longestPrefixMatch, parseIpAddress } from './ipAddress';
 
 describe('parseIpAddress', () => {
   it('reads dotted-quad IPv4 only', () => {
@@ -93,5 +93,27 @@ describe('longestPrefixMatch', () => {
     expect(longestPrefixMatch('198.51.100.7', zones)).toBeNull();
     expect(longestPrefixMatch('nope', zones)).toBeNull();
     expect(longestPrefixMatch('10.0.0.1', [{ cidrs: ['10.0.0.1'] }])).not.toBeNull();
+  });
+});
+
+describe('coversEveryAddress', () => {
+  it('flags a /0 and any split of one family that covers everything', () => {
+    expect(coversEveryAddress(['0.0.0.0/0'])).toBe(true);
+    expect(coversEveryAddress(['::/0'])).toBe(true);
+    expect(coversEveryAddress(['0.0.0.0/1', '128.0.0.0/1'])).toBe(true);
+    expect(coversEveryAddress(['::/1', '8000::/1'])).toBe(true);
+    expect(coversEveryAddress(['0.0.0.0/1', '128.0.0.0/2', '192.0.0.0/2'])).toBe(true);
+  });
+
+  it('counts nested and repeated blocks once', () => {
+    expect(coversEveryAddress(['10.0.0.0/8', '0.0.0.0/1', '128.0.0.0/1', '128.0.0.0/1'])).toBe(true);
+    expect(coversEveryAddress(['0.0.0.0/1', '0.0.0.0/1', '10.0.0.0/8'])).toBe(false);
+  });
+
+  it('accepts sets that leave addresses uncovered, per family', () => {
+    expect(coversEveryAddress([])).toBe(false);
+    expect(coversEveryAddress(['0.0.0.0/1', '128.0.0.0/2', '192.0.0.0/3'])).toBe(false);
+    expect(coversEveryAddress(['0.0.0.0/1', '8000::/1'])).toBe(false);
+    expect(coversEveryAddress(['nope', '10.0.0.0/7'])).toBe(false);
   });
 });
