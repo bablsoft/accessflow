@@ -1543,6 +1543,11 @@ AccessFlow instance serves both. Settings live in `network_zone_settings` and ar
   relays an edit to or from it, at most every 30 seconds per member, and evicts a member that is no
   longer in zone with `collab.denied`; the check runs only when a frame flows, so a member of an
   idle room is evicted on the next relay. A push that cannot be decided is not sent to that socket.
+- **API keys and MCP.** A request authenticated with an API key is bound like a session. So are
+  MCP tool calls: the stateless transport runs each tool on the request thread, so a tool reaching
+  an out-of-zone datasource answers like a missing record.
+- **Execution.** Executing an approved query or request group, and a break-glass execution, are
+  bound like every other write: from the wrong network they answer 404 and nothing runs.
 - **Deliberately not guarded.** Only removing a person's standing access is allowed from any
   network: revoking a user or group grant, revoking a JIT grant and removing a datasource
   reviewer. Taking access away must never depend on where the administrator sits. Every other

@@ -364,7 +364,7 @@ class NetworkZoneEnforcementIntegrationTest {
     }
 
     @Test
-    void aWebSocketFrameIsClassifiedByTheAddressOfItsUpgradeRequest() {
+    void callAsClassifiesByTheGivenClient() {
         enableZones(true);
         var claims = JwtClaims.forSystemRole(admin.getId(), admin.getEmail(), UserRoleType.ADMIN, org.getId());
         var fromDev = new NetworkZoneClient(DEV_IP, List.of());
@@ -376,6 +376,50 @@ class NetworkZoneEnforcementIntegrationTest {
         assertThat(networkZones.callAs(fromProd, claims,
                 () -> datasourceAdminService.getForAdmin(prodDatasource.getId(), org.getId())).name())
                 .isEqualTo("prod-orders");
+    }
+
+    // The datasources point at nope.invalid: anything that actually ran would end FAILED.
+    @Test
+    void anApprovedQueryOfAnOutOfZoneDatasourceCannotBeExecuted() {
+        var queryId = saveApproved(prodDatasource);
+        enableZones(true);
+
+        assertThat(get("/api/v1/queries/" + queryId, PROD_IP)).as("readable inside the zone").hasStatus(200);
+        assertThat(post("/api/v1/queries/" + queryId + "/execute", DEV_IP, "{}")).hasStatus(404);
+        var stored = queryRequestRepository.findById(queryId).orElseThrow();
+        assertThat(stored.getStatus()).isEqualTo(QueryStatus.APPROVED);
+        assertThat(stored.getExecutionStartedAt()).isNull();
+    }
+
+    @Test
+    void anApprovedRequestGroupTouchingAnOutOfZoneDatasourceCannotBeExecuted() {
+        var groupId = saveApprovedGroup(prodDatasource);
+        enableZones(true);
+
+        assertThat(get("/api/v1/request-groups/" + groupId, PROD_IP)).as("readable inside the zone").hasStatus(200);
+        assertThat(post("/api/v1/request-groups/" + groupId + "/execute", DEV_IP, "{}")).hasStatus(404);
+        assertThat(jdbcTemplate.queryForObject("SELECT status::text FROM request_groups WHERE id = ?",
+                String.class, groupId)).isEqualTo("APPROVED");
+        assertThat(jdbcTemplate.queryForObject("SELECT status::text FROM request_group_items WHERE group_id = ?",
+                String.class, groupId)).isEqualTo("PENDING");
+    }
+
+    @Test
+    void breakGlassOnAnOutOfZoneDatasourceIsRefusedBeforeAnythingIsRecorded() {
+        grant(admin, prodDatasource, true);
+        enableZones(true);
+        var body = "{\"datasource_id\":\"" + prodDatasource.getId()
+                + "\",\"sql\":\"SELECT 1\",\"justification\":\"outage\"}";
+
+        var refused = post("/api/v1/queries/break-glass", DEV_IP, body);
+        assertThat(refused).hasStatus(404);
+        assertThat(contentOf(refused)).contains("DATASOURCE_NOT_FOUND");
+        assertThat(get("/api/v1/datasources/" + prodDatasource.getId(), PROD_IP)).as("visible inside the zone")
+                .hasStatus(200);
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM query_requests WHERE datasource_id = ?",
+                Integer.class, prodDatasource.getId())).isZero();
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM break_glass_events WHERE datasource_id = ?",
+                Integer.class, prodDatasource.getId())).isZero();
     }
 
     @Test
@@ -467,13 +511,47 @@ class NetworkZoneEnforcementIntegrationTest {
     }
 
     private void grantRead(UserEntity user, DatasourceEntity datasource) {
+        grant(user, datasource, false);
+    }
+
+    private void grant(UserEntity user, DatasourceEntity datasource, boolean breakGlass) {
         var permission = new DatasourceUserPermissionEntity();
         permission.setId(UUID.randomUUID());
         permission.setDatasource(datasource);
         permission.setUser(user);
         permission.setCanRead(true);
+        permission.setCanBreakGlass(breakGlass);
         permission.setCreatedBy(admin);
         permissionRepository.save(permission);
+    }
+
+    private UUID saveApproved(DatasourceEntity datasource) {
+        var query = new QueryRequestEntity();
+        query.setId(UUID.randomUUID());
+        query.setDatasource(datasource);
+        query.setSubmittedBy(admin);
+        query.setSqlText("SELECT id FROM orders");
+        query.setQueryType(QueryType.SELECT);
+        query.setStatus(QueryStatus.APPROVED);
+        query.setSubmissionReason(SubmissionReason.USER_SUBMITTED);
+        query.setCreatedAt(Instant.now());
+        query.setUpdatedAt(Instant.now());
+        queryRequestRepository.save(query);
+        return query.getId();
+    }
+
+    private UUID saveApprovedGroup(DatasourceEntity datasource) {
+        var groupId = UUID.randomUUID();
+        jdbcTemplate.update("""
+                INSERT INTO request_groups (id, organization_id, name, status, submitted_by)
+                VALUES (?, ?, 'prod bundle', 'APPROVED'::request_group_status, ?)
+                """, groupId, org.getId(), admin.getId());
+        jdbcTemplate.update("""
+                INSERT INTO request_group_items (id, group_id, sequence_order, target_kind, datasource_id,
+                    sql_text, query_type)
+                VALUES (?, ?, 0, 'QUERY'::request_group_target_kind, ?, 'SELECT 1', 'SELECT'::query_type)
+                """, UUID.randomUUID(), groupId, datasource.getId());
+        return groupId;
     }
 
     private UUID savePendingReview(DatasourceEntity datasource, UserEntity submitter) {

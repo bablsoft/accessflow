@@ -14,6 +14,9 @@ import org.junit.jupiter.api.Test;
 import org.springframework.boot.tomcat.servlet.TomcatServletWebServerFactory;
 
 import java.io.IOException;
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
@@ -71,6 +74,48 @@ class NetworkZoneTomcatConfigurationTest {
                         false, remoteIp.isAsyncSupported());
     }
 
+    /**
+     * {@code copyOf} hand-copies each property. A setter a later Tomcat adds to RemoteIpValve, with no
+     * copy line, would silently reset that property to its default on every request; this fails instead.
+     */
+    @Test
+    void copyOfCopiesEverySetterOfRemoteIpValve() throws ReflectiveOperationException {
+        var setters = new ArrayList<Method>();
+        for (var method : RemoteIpValve.class.getDeclaredMethods()) {
+            if (Modifier.isPublic(method.getModifiers()) && !Modifier.isStatic(method.getModifiers())
+                    && method.getName().startsWith("set") && method.getParameterCount() == 1) {
+                setters.add(method);
+            }
+        }
+        setters.add(ValveBase.class.getMethod("setAsyncSupported", boolean.class));
+        assertThat(setters).hasSizeGreaterThan(10);
+
+        var source = new RemoteIpValve();
+        var distinct = 1000;
+        for (var setter : setters) {
+            var getter = getterFor(setter);
+            setter.invoke(source, distinctValue(setter, getter.invoke(source), distinct++));
+        }
+        var copy = NetworkZoneTomcatConfiguration.copyOf(source);
+
+        for (var setter : setters) {
+            var getter = getterFor(setter);
+            assertThat(getter.invoke(copy)).as(setter.getName() + " is copied").isEqualTo(getter.invoke(source));
+        }
+    }
+
+    @Test
+    void aCidrProxyListSurvivesTheCopy() {
+        var source = new RemoteIpValve();
+        source.setInternalProxies("10.0.0.0/8, 192.168.0.0/16");
+        source.setTrustedProxies("172.16.0.0/12");
+
+        var copy = NetworkZoneTomcatConfiguration.copyOf(source);
+
+        assertThat(copy.getInternalProxies()).isEqualTo(source.getInternalProxies()).contains("192.168.0.0/16");
+        assertThat(copy.getTrustedProxies()).isEqualTo(source.getTrustedProxies()).contains("172.16.0.0/12");
+    }
+
     @Test
     void withoutRemoteIpValveThePeerValveIsSimplyAdded() {
         var engine = new StandardEngine();
@@ -106,6 +151,36 @@ class NetworkZoneTomcatConfigurationTest {
         verify(request).setAttribute(NetworkZoneClientAddress.FORWARDED_FOR_ATTRIBUTE,
                 List.of("172.30.0.9", "172.20.0.7"));
         verify(next).invoke(request, response);
+    }
+
+    private static Method getterFor(Method setter) {
+        var property = setter.getName().substring(3);
+        for (var prefix : List.of("get", "is")) {
+            try {
+                return setter.getDeclaringClass().getMethod(prefix + property);
+            } catch (NoSuchMethodException ignored) {
+                // try the next prefix
+            }
+        }
+        throw new AssertionError("No getter for " + setter + "; copyOf cannot copy it");
+    }
+
+    private static Object distinctValue(Method setter, Object current, int distinct) {
+        var type = setter.getParameterTypes()[0];
+        if (type == boolean.class) {
+            return !((Boolean) current);
+        }
+        if (type == int.class) {
+            return distinct;
+        }
+        if (type == String.class) {
+            return switch (setter.getName()) {
+                case "setInternalProxies" -> "10.1.0.0/16";
+                case "setTrustedProxies" -> "10.2.0.0/16";
+                default -> "X-Value-" + distinct;
+            };
+        }
+        throw new AssertionError("Unexpected setter type on " + setter + "; extend this test and copyOf");
     }
 
     private static List<Valve> installedValves(StandardEngine engine) {
