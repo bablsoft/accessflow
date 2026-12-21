@@ -486,7 +486,7 @@ resource <span class="c-str">"accessflow_datasource"</span> <span class="c-str">
             scoped to the CI origin. With <code>execute: "false"</code> (GitLab:
             <code>AF_EXECUTE: "false"</code>) it instead waits for <code>APPROVED</code> and stops
             there without running the query, so a deployment can ship it — see
-            <a href="#iac-deployment-gate">shipping migrations with a release</a> below.
+            <a href="#iac-deployment-migrations">shipping migrations with a release</a> below.
           </p>
           <p>
             On GitLab, <code>include:</code> the
@@ -560,7 +560,7 @@ resource <span class="c-str">"accessflow_datasource"</span> <span class="c-str">
             <code>verificationTimeout</code>.
           </p>
           <p>
-            <strong>Shipping migrations with a release.</strong> A release can carry the governed
+            <strong id="iac-deployment-migrations">Shipping migrations with a release.</strong> A release can carry the governed
             queries it depends on. Submit each migration with <code>run-query</code> and
             <code>execute: "false"</code>, then pass the query ids to the gate step in the order they
             must run: <code>query-request-ids</code> (comma-separated) and

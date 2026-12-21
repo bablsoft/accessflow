@@ -648,7 +648,9 @@ async function seedData() {
   }
 
   // #1029 — a deployment that ships its migrations, for the Linked changes card. Its own pipeline,
-  // so the environment's datasource binding never shows up in the checkout pipeline's figures.
+  // so the environment's datasource binding never shows up in the checkout pipeline's figures. Its
+  // rows do appear org-wide: the three migrations in the queries list (the pending one in the
+  // reviewer's queue too), and the deployment and pipeline in the deployment lists.
   // The admin submits the queries and triggers the deployment (a link must be visible to the
   // triggering key); the reviewer approves two, so the card reads "2 of 3 ready". Never executed:
   // the datasource is the stack's own database.
@@ -1178,7 +1180,7 @@ async function prepDeploymentLinkedChanges(page: Page, requestId: string) {
       }
       box = box.parentElement;
     }
-    const scroller = box ?? (document.scrollingElement as HTMLElement);
+    const scroller = box ?? document.scrollingElement ?? document.documentElement;
     const delta = el.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
     scroller.scrollBy(0, delta - 180);
   });
