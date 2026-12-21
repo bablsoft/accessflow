@@ -1866,8 +1866,10 @@ posture as the query proxy:
   user/pass, custom header) a connector's auth material is supplied as a credential map,
   serialized and AES-256-GCM encrypted via `CredentialEncryptionService` into
   `api_connectors.auth_credentials_encrypted`. The column is `@JsonIgnore`; read DTOs expose only
-  `auth_method` + a `has_credentials` boolean — the secret is never returned. It is decrypted only
-  inside `ApiExecutionService` at call time and passed straight to the outbound HTTP client.
+  `auth_method` + a `has_credentials` boolean — the secret is never returned. On the call path it is
+  decrypted inside `ApiExecutionService` at call time and passed straight to the outbound HTTP
+  client; test connection and the credential-age check also decrypt the blob, only to find and
+  resolve secret references, and never send or return a value.
   OAuth2 secrets and the mTLS key have their own encrypted columns (the two bullets below). Any of
   these secrets may be a secret reference instead of a value — see
   [External secret stores](#external-secret-stores-af-448) → *API connectors (#1018)*.

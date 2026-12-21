@@ -187,7 +187,7 @@ Every write-only connector secret — each value of the `credentials` map, `oaut
 `oauth2_refresh_token`, `oauth2_password` and `mtls_client_key` — may be an external secret
 reference instead of a literal: `vault:<mount>/<path>#<field>`, `aws:<name-or-arn>[#jsonField]` or
 `azure:<secret-name>`, with exactly the grammar and validation datasources got in AF-448 (see
-[docs/07-security.md → External secret stores](07-security.md)). `GET /api-connectors/secret-providers`
+[docs/07-security.md → External secret stores](07-security.md#external-secret-stores-af-448)). `GET /api-connectors/secret-providers`
 lists the providers enabled in the deployment.
 
 - **Storage.** A reference is validated on create/update (`400 INVALID_SECRET_REFERENCE` /
@@ -223,7 +223,8 @@ AccessFlow tracks how old a connector's secrets are, warns once when they pass a
 offers one audited call to replace them.
 
 - **The stamp.** `credentials_rotated_at` is when the connector's secrets were last set: on create
-  when any secret is supplied, on update when a non-blank secret is sent, and on rotate. Clearing a
+  when any secret is supplied, on update when a secret is sent (a `credentials` map on a connector
+  with an auth method, or a non-blank OAuth2 secret or mTLS key), and on rotate. Clearing a
   secret does not restamp, so the remaining ones never look fresher than they are. It is a stamp,
   not a history.
 - **Stale.** The read view's `credentials_stale` is computed at read time and is `true` only when

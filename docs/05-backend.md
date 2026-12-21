@@ -5748,7 +5748,7 @@ read side is `GET /api-connectors/{id}/health` (admin-only).
 ### Connector auth material (epic #1016)
 
 A connector's auth material is one of three things: the static `credentials` map, the OAuth2
-secrets, or an mTLS certificate and key. The three subsections below cover how the mTLS material
+secrets, or an mTLS certificate and key. The two subsections below cover how the mTLS material
 becomes an `SSLContext`, and how the age of any of them is tracked and rotated; secret-store
 references for all three are under
 [Datasource credential resolution](#datasource-credential-resolution-af-448) → *API connector secrets (#1018)*. Nothing here
