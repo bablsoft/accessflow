@@ -56,7 +56,9 @@ import java.net.URI;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
@@ -321,8 +323,9 @@ class RealtimeWebSocketIntegrationTest {
                 eventPublisher.publishEvent(new QueryStatusChangedEvent(query.getId(), submitter.getId(),
                         QueryStatus.PENDING_REVIEW, QueryStatus.CANCELLED)));
 
-        assertThat(pollForEvent(inZone, "review.new_request", 5)).isNotNull();
-        assertThat(pollForEvent(inZone, "query.status_changed", 5)).isNotNull();
+        // The two pushes come from independent async listeners, so either may arrive first.
+        assertThat(pollForEvents(inZone, Set.of("review.new_request", "query.status_changed"), 5))
+                .containsExactlyInAnyOrder("review.new_request", "query.status_changed");
         // Give the out-of-zone session the same chance; only unscoped pushes may reach it.
         TimeUnit.MILLISECONDS.sleep(500);
         assertThat(eventNames(outOfZone)).doesNotContain("review.new_request", "query.status_changed");
@@ -438,6 +441,23 @@ class RealtimeWebSocketIntegrationTest {
             }
         }
         return null;
+    }
+
+    private Set<String> pollForEvents(BlockingQueue<String> inbox, Set<String> expected,
+                                      long timeoutSeconds) throws Exception {
+        var seen = new HashSet<String>();
+        var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(timeoutSeconds);
+        while (!seen.containsAll(expected) && System.nanoTime() < deadline) {
+            var raw = inbox.poll(deadline - System.nanoTime(), TimeUnit.NANOSECONDS);
+            if (raw == null) {
+                break;
+            }
+            var event = objectMapper.readTree(raw).get("event").asString();
+            if (expected.contains(event)) {
+                seen.add(event);
+            }
+        }
+        return seen;
     }
 
     private List<String> eventNames(BlockingQueue<String> inbox) {

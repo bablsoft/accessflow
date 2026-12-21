@@ -39,7 +39,8 @@ class DefaultAiAnalysisPersistenceServiceTest {
         var queryRequestId = UUID.randomUUID();
         var queryRequest = new QueryRequestEntity();
         queryRequest.setId(queryRequestId);
-        when(queryRequestRepository.findById(queryRequestId)).thenReturn(Optional.of(queryRequest));
+        when(queryRequestRepository.existsById(queryRequestId)).thenReturn(true);
+        when(queryRequestRepository.getReferenceById(queryRequestId)).thenReturn(queryRequest);
         when(aiAnalysisRepository.save(any(AiAnalysisEntity.class))).thenAnswer(inv -> inv.getArgument(0));
 
         var command = new PersistAiAnalysisCommand(
@@ -68,7 +69,8 @@ class DefaultAiAnalysisPersistenceServiceTest {
         assertThat(saved.isFailed()).isFalse();
         assertThat(saved.getErrorMessage()).isNull();
         assertThat(saved.getCreatedAt()).isNotNull();
-        assertThat(queryRequest.getAiAnalysisId()).isEqualTo(id);
+        org.mockito.Mockito.verify(queryRequestRepository).linkAiAnalysis(queryRequestId, id);
+        org.mockito.Mockito.verify(queryRequestRepository, org.mockito.Mockito.never()).findById(any());
     }
 
     @Test
@@ -76,7 +78,8 @@ class DefaultAiAnalysisPersistenceServiceTest {
         var queryRequestId = UUID.randomUUID();
         var queryRequest = new QueryRequestEntity();
         queryRequest.setId(queryRequestId);
-        when(queryRequestRepository.findById(queryRequestId)).thenReturn(Optional.of(queryRequest));
+        when(queryRequestRepository.existsById(queryRequestId)).thenReturn(true);
+        when(queryRequestRepository.getReferenceById(queryRequestId)).thenReturn(queryRequest);
         when(aiAnalysisRepository.save(any(AiAnalysisEntity.class))).thenAnswer(inv -> inv.getArgument(0));
 
         var command = new PersistAiAnalysisCommand(
@@ -109,7 +112,8 @@ class DefaultAiAnalysisPersistenceServiceTest {
         var queryRequestId = UUID.randomUUID();
         var queryRequest = new QueryRequestEntity();
         queryRequest.setId(queryRequestId);
-        when(queryRequestRepository.findById(queryRequestId)).thenReturn(Optional.of(queryRequest));
+        when(queryRequestRepository.existsById(queryRequestId)).thenReturn(true);
+        when(queryRequestRepository.getReferenceById(queryRequestId)).thenReturn(queryRequest);
         when(aiAnalysisRepository.save(any(AiAnalysisEntity.class))).thenAnswer(inv -> inv.getArgument(0));
 
         var command = new PersistAiAnalysisCommand(
@@ -169,7 +173,7 @@ class DefaultAiAnalysisPersistenceServiceTest {
     @Test
     void persistThrowsWhenQueryRequestMissing() {
         var queryRequestId = UUID.randomUUID();
-        when(queryRequestRepository.findById(queryRequestId)).thenReturn(Optional.empty());
+        when(queryRequestRepository.existsById(queryRequestId)).thenReturn(false);
 
         var command = new PersistAiAnalysisCommand(
                 AiProviderType.ANTHROPIC, "model", 0, RiskLevel.LOW, "ok", "[]", "[]", false, null, 0, 0,

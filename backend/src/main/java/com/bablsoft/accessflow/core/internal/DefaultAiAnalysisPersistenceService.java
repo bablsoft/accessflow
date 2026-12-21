@@ -26,13 +26,13 @@ class DefaultAiAnalysisPersistenceService implements AiAnalysisPersistenceServic
     @Override
     @Transactional
     public UUID persist(UUID queryRequestId, PersistAiAnalysisCommand command) {
-        var queryRequest = queryRequestRepository.findById(queryRequestId)
-                .orElseThrow(() -> new IllegalStateException(
-                        "Query request not found: " + queryRequestId));
+        if (!queryRequestRepository.existsById(queryRequestId)) {
+            throw new IllegalStateException("Query request not found: " + queryRequestId);
+        }
         var entity = newAnalysis(command);
-        entity.setQueryRequest(queryRequest);
+        entity.setQueryRequest(queryRequestRepository.getReferenceById(queryRequestId));
         var saved = aiAnalysisRepository.save(entity);
-        queryRequest.setAiAnalysisId(saved.getId());
+        queryRequestRepository.linkAiAnalysis(queryRequestId, saved.getId());
         persistModelResults(saved.getId(), command);
         return saved.getId();
     }

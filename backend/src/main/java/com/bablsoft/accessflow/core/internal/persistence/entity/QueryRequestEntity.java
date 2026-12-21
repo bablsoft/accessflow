@@ -19,6 +19,7 @@ import jakarta.persistence.Version;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.hibernate.annotations.DynamicUpdate;
 import org.hibernate.annotations.JdbcType;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.dialect.type.PostgreSQLEnumJdbcType;
@@ -29,6 +30,9 @@ import java.util.UUID;
 
 @Entity
 @Table(name = "query_requests")
+// Only changed columns are written, so a save from a stale copy cannot null out a link column
+// (ai_analysis_id, query_estimate_id) that a concurrent listener has just set.
+@DynamicUpdate
 @Getter
 @Setter
 @NoArgsConstructor
