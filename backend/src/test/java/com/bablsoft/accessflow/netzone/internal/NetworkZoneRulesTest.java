@@ -79,6 +79,18 @@ class NetworkZoneRulesTest {
                 .findFirst().orElseThrow())).isEqualTo(Rule.EXEMPT);
     }
 
+    /** A result's own id is ignored apart from an argument named the same. */
+    @Test
+    void ignoredIdsAreKeptApartForArgumentsAndResults() {
+        assertThat(NetworkZoneRules.ignoredArgumentIds(QueryRequestLookupService.class))
+                .contains("organizationId", "excludeQueryId").doesNotContain("id");
+        assertThat(NetworkZoneRules.ignoredResultIds(QueryRequestLookupService.class))
+                .contains("organizationId", "id").doesNotContain("excludeQueryId");
+        assertThat(NetworkZoneRules.ignoredArgumentIds(UUID.class)).isEqualTo(NetworkZoneRules.PRINCIPAL_IDS);
+        assertThat(NetworkZoneRules.ignoredResultIds(UUID.class)).isEqualTo(NetworkZoneRules.PRINCIPAL_IDS);
+        assertThat(NetworkZoneRules.PRINCIPAL_IDS).doesNotContain("id", "groupId", "policyId");
+    }
+
     /** An overload never inherits its sibling's rule: each is keyed by its parameter count. */
     @Test
     void overloadsAreClassifiedOneByOne() {

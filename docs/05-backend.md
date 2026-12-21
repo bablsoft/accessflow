@@ -3477,8 +3477,21 @@ policy — what is guarded, what is deliberately not, and what is not covered ye
   `schemachange.api.SchemaChangeZoneLookupService` (#1535), so `netzone` never reads `schemachange`
   or `deploygov` internals; change-set reads are deliberately not guarded. Reports and the query
   CSV export are complete-or-refused (`NetworkZoneIncompleteScopeException`, 403
-  `NETWORK_ZONE_INCOMPLETE_SCOPE`). `NetworkZoneNamingConventionTest` checks that every id a checked
-  method takes is read or explicitly ignored. Denials are logged by `NetworkZoneDenialLog`, at most
+  `NETWORK_ZONE_INCOMPLETE_SCOPE`). A list, optional or map passes the name of the parameter or
+  component that holds it to its elements, so `List<UUID> datasourceId` is read like a single id;
+  a plural name such as `datasourceIds` is not a name the guard reads.
+  `NetworkZoneRules` keeps a shared set of principal names (the caller, the organization, people
+  and user groups) plus, per interface, separate sets of ignored argument and result names, so a
+  result's own `id` never hides a new `UUID id` parameter.
+  `NetworkZoneNamingConventionTest` fails the build when a checked method:
+  takes or returns an id (records, collections, optionals, maps and `PageResponse` content
+  included) that is neither read nor ignored for that interface; carries ids deeper than the
+  guard's walk reaches, or behind a type the test cannot resolve (`Object`, a wildcard, an unbound
+  type variable, a sealed interface), so it fails closed; takes an array of ids or records, which
+  the guard does not walk; returns a type the guard cannot filter (a top-level `Map` included); or
+  carries no readable reference at all. It also checks that the short reviewer-queue overload takes the full one's
+  parameters minus `datasourceIds`, in the same order, since the guard finds that parameter by
+  name and builds the full call from the short one. Denials are logged by `NetworkZoneDenialLog`, at most
   one WARN line every 10 seconds.
 - **Status.** `GET /network-zone/me` returns the caller's classification; managers also get the TCP
   peer and `forwarded_for_ignored`, which the admin page uses to suggest a missing trusted proxy.

@@ -1508,9 +1508,12 @@ AccessFlow instance serves both. Settings live in `network_zone_settings` and ar
   `parentId`, `findingId`, `promotionId` or deployment `environmentId`), in a parameter or inside a
   command record, is resolved to the datasources it touches. A drift finding resolves to the
   datasource of the scan that last observed it, and a deployment environment to the datasource it
-  binds. `NetworkZoneNamingConventionTest` fails the build when a checked method takes an id
-  the guard does not read and the rule table does not list as ignored, so a renamed parameter
-  cannot silently skip the check. A request group is in zone only when every query member is. Out
+  binds. An id inside a list, optional or map is read under the name of the parameter or
+  component that holds it. `NetworkZoneNamingConventionTest` fails the build when a checked
+  method takes or returns an id the guard does not read and the rule table does not list as
+  ignored for that service (arguments and results separately), or when a checked method carries
+  no reference the guard can read at all, so a renamed parameter or result field cannot silently
+  skip the check. A request group is in zone only when every query member is. Out
   of zone, a call answers exactly like a missing record: `Optional.empty()`, `false`, or the
   owning module's not-found error, so the client gets **404, never 403** and the zone does not
   reveal which records exist. An unknown id, or one from another organization, is denied.

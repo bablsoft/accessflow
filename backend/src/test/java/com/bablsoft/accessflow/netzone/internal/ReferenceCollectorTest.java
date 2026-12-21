@@ -115,6 +115,61 @@ class ReferenceCollectorTest {
     }
 
     @Test
+    void aContainerPassesItsNameToItsElements() {
+        var other = UUID.randomUUID();
+        var out = new References();
+        ReferenceCollector.collectArgument("datasourceId", List.of(ID, other), Map.of(), Map.of(), out);
+        ReferenceCollector.collectArgument("queryRequestId", Optional.of(ID), Map.of(), Map.of(), out);
+        ReferenceCollector.collectArgument("organizationId", List.of(UUID.randomUUID()), Map.of(), Map.of(), out);
+
+        assertThat(out.refs()).containsExactly(new References.Ref(ReferenceKind.DATASOURCE, ID),
+                new References.Ref(ReferenceKind.DATASOURCE, other),
+                new References.Ref(ReferenceKind.QUERY_REQUEST, ID));
+    }
+
+    @Test
+    void mapsAreReadKeysAndValuesUnderTheirName() {
+        record Holder(Map<UUID, String> datasourceId, Map<String, DatasourceRef> byName) {
+        }
+        var other = UUID.randomUUID();
+
+        var out = ReferenceCollector.collectResult(new Holder(Map.of(ID, "x"), Map.of("y", new DatasourceRef(other, "y"))));
+
+        assertThat(out.refs()).containsExactlyInAnyOrder(new References.Ref(ReferenceKind.DATASOURCE, ID),
+                new References.Ref(ReferenceKind.DATASOURCE, other));
+    }
+
+    @Test
+    void idsInRecordCollectionsAreReadByComponentName() {
+        record Command(List<UUID> datasourceId, Optional<UUID> requestGroupId) {
+        }
+        var out = new References();
+
+        ReferenceCollector.collectArgument("command", new Command(List.of(ID), Optional.of(ID)), Map.of(), Map.of(),
+                out);
+
+        assertThat(out.refs()).containsExactly(new References.Ref(ReferenceKind.DATASOURCE, ID),
+                new References.Ref(ReferenceKind.REQUEST_GROUP, ID));
+    }
+
+    @Test
+    void anUnnamedIdCarriesNothing() {
+        assertThat(ReferenceCollector.collectResult(ID).isEmpty()).isTrue();
+        assertThat(ReferenceCollector.collectResult(List.of(ID)).isEmpty()).isTrue();
+    }
+
+    @Test
+    void theDeepestRecordStillYieldsItsIds() {
+        Object value = new DatasourceRef(ID, "deep");
+        for (int i = 0; i < 5; i++) {
+            value = List.of(value);
+        }
+
+        assertThat(ReferenceCollector.collectResult(value).refs())
+                .containsExactly(new References.Ref(ReferenceKind.DATASOURCE, ID));
+    }
+
+    @Test
     void nestingIsBounded() {
         Object value = new DatasourceRef(ID, "deep");
         for (int i = 0; i < 20; i++) {

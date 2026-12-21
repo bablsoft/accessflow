@@ -28,12 +28,11 @@ import com.bablsoft.accessflow.workflow.api.QuerySnapshotService;
 import java.lang.reflect.Method;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
 /**
  * Every method of every guarded service, and what the guard does with it. A method missing here
@@ -65,38 +64,30 @@ final class NetworkZoneRules {
     }
 
     /**
-     * {@code UUID} names in the arguments of checked methods that never point at datasource-scoped
-     * data: the caller, the organization, and ids whose record the call reaches through one of
-     * the names the guard does read. {@code NetworkZoneNamingConventionTest} fails the build on
-     * any other name, so a new reference is classified before it can pass unseen.
+     * {@code UUID} names that never point at datasource-scoped data on any guarded interface: the
+     * caller, the organization, and people or user groups named as actors or audiences. Every other
+     * name the guard does not read is ignored per interface, separately for arguments and results
+     * ({@link #ignoredArgumentIds}, {@link #ignoredResultIds}); {@code NetworkZoneNamingConventionTest}
+     * fails the build on any other name, so a new reference is classified before it can pass unseen.
      */
-    static final Set<String> IGNORED_IDS = Stream.of(
-            // The caller, the organization, and people or groups named as actors or audiences.
-            Stream.of("organizationId", "userId", "actorId", "actorUserId", "callerUserId", "createdBy",
-                    "grantedByUserId", "onBehalfOfUserId", "requestedBy", "requesterId", "reviewerId",
-                    "submittedByUserId", "submitterId", "submitterUserId", "groupId", "appliesToGroupIds",
-                    "appliesToUserIds", "revealToGroupIds", "revealToUserIds"),
-            // Children of the datasourceId in the same call; each service refuses a child of
-            // another datasource (policy, budget, tag, replica, discovery finding).
-            Stream.of("policyId", "budgetId", "tagId", "replicaId", "id", "findingIds"),
-            // Org-level configuration a datasource points at, not datasource-scoped data.
-            Stream.of("aiConfigId", "reviewPlanId", "customDriverId", "accessGrantRequestId"),
-            // API connectors, not datasources.
-            Stream.of("apiConnectorId", "connectorId"),
-            // A query excluded from a lookup that is already scoped by the datasource it names.
-            Stream.of("excludeQueryId", "excludingQueryId"),
-            // A schema change set spans its pipeline's whole ladder; what a promotion call touches is
-            // named by its environmentId or promotionId.
-            Stream.of("changeSetId"))
-            .flatMap(names -> names)
-            .collect(Collectors.toUnmodifiableSet());
+    static final Set<String> PRINCIPAL_IDS = Set.of("organizationId", "userId", "actorId", "actorUserId",
+            "callerUserId", "createdBy", "grantedByUserId", "onBehalfOfUserId", "requestedBy", "requesterId",
+            "reviewerId", "submittedByUserId", "submitterId", "submitterUserId", "submittedBy", "decidedBy",
+            "promotedBy", "reviewedByUserId", "appliesToGroupIds", "appliesToUserIds", "revealToGroupIds",
+            "revealToUserIds");
 
     private static final Map<Class<?>, Map<String, Rule>> RULES = new LinkedHashMap<>();
     private static final Map<Class<?>, Map<String, ReferenceKind>> PARAMETER_NAMES = new HashMap<>();
     private static final Map<Class<?>, Map<String, ReferenceKind>> COMPONENT_NAMES = new HashMap<>();
+    private static final Map<Class<?>, Ignored> IGNORED_IDS = new HashMap<>();
 
     static {
         guard(DatasourceAdminService.class, Map.of("id", ReferenceKind.DATASOURCE), Map.of(),
+                // A user group granted access, a pending grant request, a read replica (its own id in a
+                // command or result), and org-level configuration the datasource points at.
+                ignore(Set.of("groupId", "accessGrantRequestId", "replicaId", "id", "aiConfigId", "reviewPlanId",
+                                "customDriverId"),
+                        Set.of("id", "groupId", "aiConfigId", "reviewPlanId", "customDriverId")),
                 checked("listForAdmin", "listForUser", "getForAdmin", "getForUser", "isVisibleToUser",
                         "create", "update", "deactivate", "test", "testReplica", "introspectSchema",
                         "introspectSchemaForSystem", "listPermissions", "grantPermission",
@@ -104,6 +95,9 @@ final class NetworkZoneRules {
                 // Taking access away must work from any network.
                 exempt("revokePermission", "revokeGroupPermission"));
         guard(DatasourceLookupService.class, Map.of(), Map.of(),
+                // A replica's own id and org-level configuration on the connection descriptor.
+                ignore(Set.of(),
+                        Set.of("id", "aiConfigId", "customDriverId")),
                 // The connection descriptor every execution path resolves.
                 checked("findById"),
                 // Names for views, org-wide integrity checks (AI config in use), and the guard's
@@ -112,11 +106,18 @@ final class NetworkZoneRules {
                         "countsByAiConfigIds", "findActiveAiAnalysisAiConfigIdsByOrganization",
                         "findByCredentialReference", "findScope", "findScopesByOrganization"));
         guard(DatasourceUserPermissionLookupService.class, Map.of(), Map.of(),
+                // Permission rows: their own id, and the grant or user group they come from.
+                ignore(Set.of(),
+                        Set.of("id", "sourceId", "groupId", "accessGrantRequestId")),
                 checked("findFor", "findDirectFor", "findContributions", "findContributionsForDatasource",
                         "findBreakGlassContributionsForOrganization", "findBreakGlassEligible"),
                 // Pure merge of contributions that were read through the guarded methods.
                 exempt("mergeContributions"));
         guard(QueryRequestLookupService.class, Map.of("parentId", ReferenceKind.QUERY_REQUEST), Map.of(),
+                // A query excluded from a lookup scoped by the datasource it names; on the result, the
+                // query's own id, its other runs, its AI analysis and the grant that approved it.
+                ignore(Set.of("excludeQueryId", "excludingQueryId"),
+                        Set.of("id", "aiAnalysisId", "approvedByGrantId", "previousRunId", "recurringParentId")),
                 checked("findById", "findCreatedAt", "findPendingReview", "findLastApprovalInstant",
                         "findOccurrences", "findDetailById", "findPreviousRunId"),
                 // The list and the policy simulations read what the zone may see.
@@ -128,51 +129,108 @@ final class NetworkZoneRules {
                 // Scheduler id scans; they never run on a client request.
                 exempt("findTimedOutPendingReviewIds", "findEscalationDueIds", "findNudgeDueIds",
                         "findScheduledDueIds", "findRecurringDueIds", "findStrandedExecutionIds"));
-        guard(QueryResultPersistenceService.class, Map.of(), Map.of(), checked("save", "find"));
+        guard(QueryResultPersistenceService.class, Map.of(), Map.of(), ignore(Set.of(), Set.of()),
+                checked("save", "find"));
+        // A policy or budget is a child of the datasourceId named in the same call (each service
+        // refuses one of another datasource); its own id comes back on the result.
         for (var policyService : List.of(MaskingPolicyAdminService.class, RowSecurityPolicyAdminService.class,
-                ExportPolicyAdminService.class, RowLimitPolicyAdminService.class, DataBudgetAdminService.class)) {
-            guard(policyService, Map.of(), Map.of(), checked("listForDatasource", "create", "update", "delete"));
+                ExportPolicyAdminService.class, RowLimitPolicyAdminService.class)) {
+            guard(policyService, Map.of(), Map.of(), ignore(Set.of("policyId"), Set.of("id")),
+                    checked("listForDatasource", "create", "update", "delete"));
         }
+        guard(DataBudgetAdminService.class, Map.of(), Map.of(), ignore(Set.of("budgetId"), Set.of("id")),
+                checked("listForDatasource", "create", "update", "delete"));
         guard(DataClassificationAdminService.class, Map.of(), Map.of(),
+                // A tag of the datasourceId in the same call; its own id on the result.
+                ignore(Set.of("tagId"),
+                        Set.of("id")),
                 checked("listForDatasource", "create", "delete", "previewDerivation", "listForOrganization"));
         guard(DatasourceReviewerService.class, Map.of(), Map.of(),
+                // The user group assigned as reviewer; the assignment's own id.
+                ignore(Set.of("groupId"),
+                        Set.of("id", "groupId")),
                 checked("listForDatasource", "add"),
                 // Taking a reviewer assignment away must work from any network.
                 exempt("remove"));
         guard(QuerySnapshotService.class, Map.of(), Map.of(),
+                // The snapshot's own id; it names its query and datasource.
+                ignore(Set.of(),
+                        Set.of("id")),
                 checked("recordOnExecution", "find"),
                 // Signed compliance reports.
                 rule(Rule.COMPLETE_OR_REFUSE, "findForPeriod"));
         guard(RequestGroupService.class, Map.of("id", ReferenceKind.REQUEST_GROUP), Map.of(),
+                // API-call members name connectors, not datasources; the group's, members' and decisions'
+                // own ids and the AI analyses on the result.
+                ignore(Set.of("apiConnectorId"),
+                        Set.of("id", "aiAnalysisId", "apiConnectorId")),
                 checked("createDraft", "updateDraft", "submit", "get", "getDetail", "deleteDraft",
                         "cancel", "execute"),
                 rule(Rule.LIST_FILTER, "list"));
-        guard(GroupReviewService.class, Map.of(), Map.of(), checked("listPending", "approve", "reject"));
+        guard(GroupReviewService.class, Map.of(), Map.of(),
+                // The decision row a review creates.
+                ignore(Set.of(),
+                        Set.of("decisionId")),
+                checked("listPending", "approve", "reject"));
         var policyId = Map.of("policyId", ReferenceKind.RETENTION_POLICY);
         guard(RetentionPolicyService.class, policyId, policyId,
+                // The policy's own id on the result; arguments name it policyId.
+                ignore(Set.of(),
+                        Set.of("id")),
                 checked("create", "update", "get", "list", "delete", "preview"));
         var requestId = Map.of("requestId", ReferenceKind.ERASURE_REQUEST);
-        guard(ErasureRequestService.class, requestId, Map.of(), checked("submit", "listMine", "get", "cancel"));
-        guard(ErasureReviewService.class, requestId, Map.of(), checked("listPending", "approve", "reject"));
+        guard(ErasureRequestService.class, requestId, Map.of(),
+                // The request's own id and its AI scope analysis.
+                ignore(Set.of(),
+                        Set.of("id", "aiScopeAnalysisId")),
+                checked("submit", "listMine", "get", "cancel"));
+        guard(ErasureReviewService.class, requestId, Map.of(),
+                // The request's own id and its AI scope analysis.
+                ignore(Set.of(),
+                        Set.of("id", "aiScopeAnalysisId")),
+                checked("listPending", "approve", "reject"));
         var accessRequestId = Map.of("accessRequestId", ReferenceKind.ACCESS_REQUEST);
         guard(AccessRequestService.class, accessRequestId, Map.of(),
+                // API connectors, not datasources; the request's own id and the permission it granted.
+                ignore(Set.of("connectorId"),
+                        Set.of("id", "connectorId", "grantedPermissionId")),
                 checked("submit", "listMine", "cancel", "listRequestableDatasources",
                         "introspectRequestableDatasourceSchema"),
                 // API connectors, not datasources.
                 exempt("listRequestableConnectors", "listRequestableConnectorOperations"));
-        guard(DiscoveryFindingService.class, Map.of(), Map.of(), checked("find", "decide"));
+        guard(DiscoveryFindingService.class, Map.of(), Map.of(),
+                // Findings of the datasourceId in the same call (the service refuses another datasource's);
+                // their own ids on the result.
+                ignore(Set.of("findingIds"),
+                        Set.of("id", "findingId")),
+                checked("find", "decide"));
         guard(BreakGlassAdminService.class, Map.of("eventId", ReferenceKind.BREAK_GLASS_EVENT), Map.of(),
+                // API and deployment break-glass events name requests, connectors and pipelines, not
+                // datasources; the event's own id.
+                ignore(Set.of(),
+                        Set.of("id", "apiRequestId", "connectorId", "deploymentRequestId", "pipelineId")),
                 checked("list", "get", "acknowledge"));
         guard(SchemaDriftService.class,
                 Map.of("environmentId", ReferenceKind.DEPLOYMENT_ENVIRONMENT,
                         "findingId", ReferenceKind.SCHEMA_DRIFT_FINDING), Map.of(),
+                // A scan's or finding's own id, pipeline and environment on the result; each names its
+                // datasource.
+                ignore(Set.of(),
+                        Set.of("id", "environmentId", "pipelineId", "scanId")),
                 // Narrowed to the scans and findings of datasources the zone reaches.
                 rule(Rule.LIST_FILTER, "listScans", "listFindings"),
                 checked("scanNow", "acknowledge"));
         guard(SchemaChangePromotionService.class, Map.of("promotionId", ReferenceKind.SCHEMA_CHANGE_PROMOTION),
                 Map.of("environmentId", ReferenceKind.DEPLOYMENT_ENVIRONMENT),
+                // A change set spans its pipeline's whole ladder; what a promotion call touches is named by
+                // its environmentId or promotionId. A promotion's own id, set and environment on the result.
+                ignore(Set.of("changeSetId"),
+                        Set.of("id", "changeSetId", "environmentId")),
                 checked("promote", "get", "listForChangeSet", "cancel"));
         guard(AccessReviewService.class, accessRequestId, Map.of(),
+                // API connectors, not datasources; the request's own id and the decision row.
+                ignore(Set.of(),
+                        Set.of("id", "connectorId", "decisionId")),
                 checked("listPendingForReviewer", "approve", "reject"),
                 // Taking access away must work from any network.
                 exempt("revoke"));
@@ -218,14 +276,40 @@ final class NetworkZoneRules {
         return COMPONENT_NAMES.getOrDefault(type, Map.of());
     }
 
+    /** {@code UUID} names in the arguments of {@code type}'s checked methods the guard does not read. */
+    static Set<String> ignoredArgumentIds(Class<?> type) {
+        return withPrincipals(IGNORED_IDS.containsKey(type) ? IGNORED_IDS.get(type).arguments() : Set.of());
+    }
+
+    /** {@code UUID} names in the results of {@code type}'s checked methods the guard does not read. */
+    static Set<String> ignoredResultIds(Class<?> type) {
+        return withPrincipals(IGNORED_IDS.containsKey(type) ? IGNORED_IDS.get(type).results() : Set.of());
+    }
+
+    private static Set<String> withPrincipals(Set<String> names) {
+        var ignored = new HashSet<>(PRINCIPAL_IDS);
+        ignored.addAll(names);
+        return Set.copyOf(ignored);
+    }
+
     @SafeVarargs
     private static void guard(Class<?> type, Map<String, ReferenceKind> parameterNames,
-                              Map<String, ReferenceKind> componentNames, Map<String, Rule>... rules) {
+                              Map<String, ReferenceKind> componentNames, Ignored ignored,
+                              Map<String, Rule>... rules) {
         var merged = new HashMap<String, Rule>();
         Arrays.stream(rules).forEach(merged::putAll);
         RULES.put(type, Map.copyOf(merged));
         PARAMETER_NAMES.put(type, parameterNames);
         COMPONENT_NAMES.put(type, componentNames);
+        IGNORED_IDS.put(type, ignored);
+    }
+
+    private static Ignored ignore(Set<String> arguments, Set<String> results) {
+        return new Ignored(arguments, results);
+    }
+
+    /** The names one interface ignores, kept apart so a result's own {@code id} never hides an argument. */
+    private record Ignored(Set<String> arguments, Set<String> results) {
     }
 
     private static Map<String, Rule> checked(String... names) {
