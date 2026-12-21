@@ -3453,8 +3453,12 @@ policy — what is guarded, what is deliberately not, and what is not covered ye
   reads that record, so `server.forward-headers-strategy` keeps its usual meaning (see
   [09-deployment.md](09-deployment.md)). A `/ws` connection is classified by the address of its
   upgrade request, captured at the handshake and applied to every frame through
-  `NetworkZoneConnectionService.callAs`. Off the request thread (and outside such a call) there is
-  no decision and nothing is restricted.
+  `NetworkZoneConnectionService.callAs`. Server pushes are decided per socket through
+  `NetworkZoneConnectionService.reaches(client, claims, NetworkZoneSubject)` (#1536), which runs
+  the guard's own `NetworkZoneAccess` resolution for a datasource, query, request group, access
+  request or schema change promotion as that socket's client — so an unresolvable subject or one of
+  another organization is out of zone, and a user no zone restricts costs no lookup. Off the request
+  thread (and outside such a call) there is no decision and nothing is restricted.
 - **Enforcement.** `NetworkZoneAdvisingPostProcessor` wraps the guarded module services with
   `NetworkZoneGuard`, so no guarded module depends on `netzone`. `NetworkZoneRules` classifies every
   method of every guarded interface (checked, list filter, review-queue filter, complete-or-refuse,
@@ -5002,7 +5006,7 @@ Two groups are eligible to see a query change but are not named by its plan, and
 
 **Read-all viewers** (`QUERY_VIEW_ALL` holders outside the plan) are reached only while they look at the query. The detail page sends `query.watch`; `RealtimeWebSocketHandler` parses each inbound frame once and routes `query.watch` / `query.unwatch` to `QueryWatchCoordinator`, everything else to `CollaborationCoordinator`. The coordinator admits a watch through `workflow.api.QueryReadAccessService.canRead` — the organization check plus `isReadableBy`, the submitter-or-`QUERY_VIEW_ALL` rule that `QueryReadController`'s three read endpoints also call — and records it in `QueryWatchRegistry` (`queryId → sessions`, capped at 50 watches per session, evicted on unwatch and on socket close). It never replies: a refused watch must look like an unknown query. The dispatcher then sends the bare trigger to each watching session whose user was not already reached by id, through `SessionRegistry.sendToSession`. Watchers get every status transition, since an open page shows the status itself.
 
-A watch is authorised once, with the permissions in the handshake token. Per event the dispatcher re-checks only that the watching user is still active; a user who lost `QUERY_VIEW_ALL` keeps receiving the bare trigger for queries they already watched until their socket closes, and nothing closes a socket when its token expires. That is accepted: the payload is `query_id` plus a status or decision, for a query the user could read when they opened it. The registry is per-node and in-memory like the session registry and collaboration rooms, so the multi-replica caveat under "Real-time collaboration relay" below (sticky sessions, or a single `/ws` replica) applies to watches too.
+A watch is authorised once, with the permissions in the handshake token. Per event the dispatcher re-checks that the watching user is still active and that the watching socket's network zone still reaches the query (#1536 — an out-of-zone watcher is skipped, its watch kept); a user who lost `QUERY_VIEW_ALL` keeps receiving the bare trigger for queries they already watched until their socket closes, and nothing closes a socket when its token expires. That is accepted: the payload is `query_id` plus a status or decision, for a query the user could read when they opened it. The registry is per-node and in-memory like the session registry and collaboration rooms, so the multi-replica caveat under "Real-time collaboration relay" below (sticky sessions, or a single `/ws` replica) applies to watches too.
 
 API requests have a counterpart, `apigov.internal.ApiReviewProgressService` (#1360), feeding `review_progress` on `GET /api-requests/{id}` — single-stage, and with no realtime push. See [docs/17-api-governance.md](17-api-governance.md) §4.
 
@@ -5042,7 +5046,8 @@ For collaborative editing of a query that is in review, the `/ws` channel become
 `query.unwatch` frames go to `QueryWatchCoordinator` — see "Queue audience and query watch") to
 `realtime/internal/ws/CollaborationCoordinator`, which:
 
-1. **Authorizes joins** through `workflow.api.QueryCollaborationAccessService` — a single source of truth
+1. **Authorizes joins** through `workflow.api.QueryCollaborationAccessService` and the socket's
+   network zone (`SessionNetworkZone`, #1536) — a single source of truth
    for "who may co-author this query": the submitter, an eligible reviewer (review-plan approver in
    datasource scope), or an admin, while the query is co-authorable (`PENDING_REVIEW`; the submitter may
    also co-author while `PENDING_AI`). This centralizes the reviewer-eligibility logic the review path and
@@ -5057,6 +5062,11 @@ For collaborative editing of a query that is in review, the `/ws` channel become
    Late-joiner state is handled client-side: the first joiner of a fresh room seeds the shared document
    from the query's SQL (signalled by `seed` on `collab.joined`); peers exchange full state on each
    presence change.
+4. **Re-checks the network zone** of each member before relaying a frame to or from it (#1536). A
+   positive check is kept per (session, query) for `ZONE_RECHECK` (30 s, on top of the settings cache on
+   a replica that did not apply the change) so
+   awareness traffic does not resolve the query on every cursor move; a member that is no longer in
+   zone is evicted from the room with `collab.denied` and the survivors get `collab.presence`.
 
 **Approval safety.** Live edits are an ephemeral shared buffer — the backend never mutates the query's
 `sql_text` under review. Committing the co-authored SQL goes through the existing `POST /api/v1/queries`

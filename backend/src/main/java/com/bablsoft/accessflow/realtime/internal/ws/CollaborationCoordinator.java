@@ -1,5 +1,6 @@
 package com.bablsoft.accessflow.realtime.internal.ws;
 
+import com.bablsoft.accessflow.netzone.api.NetworkZoneSubject;
 import com.bablsoft.accessflow.realtime.internal.ws.CollaborationRoomRegistry.JoinResult;
 import com.bablsoft.accessflow.realtime.internal.ws.CollaborationRoomRegistry.Member;
 import com.bablsoft.accessflow.security.api.JwtClaims;
@@ -16,9 +17,13 @@ import tools.jackson.databind.node.ObjectNode;
 
 import java.io.IOException;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Server side of the bidirectional collaboration protocol over {@code /ws}. Parses inbound client
@@ -28,6 +33,14 @@ import java.util.UUID;
  * verbatim. Late-joiner state convergence is handled client-side: the first joiner of a fresh room
  * seeds the document from the query's SQL (signalled by {@code seed}), peers exchange full state on
  * presence change. See {@code docs/05-backend.md}.
+ *
+ * <p>Every member is re-checked against the network zone of the socket it joined from before a
+ * frame is relayed to it or from it (#1536); a member whose zone no longer reaches the query's
+ * datasource is evicted with {@code collab.denied} and the room is told the roster changed. A
+ * positive check is remembered for {@link #ZONE_RECHECK} so cursor traffic does not re-resolve it
+ * on every frame. Checks run only when a frame flows; on a replica that did not apply a settings
+ * change the window adds to that replica's settings cache (30 s), so a member can stay trusted for
+ * up to about a minute after zones are tightened.
  */
 @Component
 @Slf4j
@@ -40,25 +53,30 @@ public class CollaborationCoordinator {
             "#7c3aed", "#0891b2", "#db2777", "#65a30d"
     };
 
+    static final Duration ZONE_RECHECK = Duration.ofSeconds(30);
+
     private final CollaborationRoomRegistry roomRegistry;
     private final QueryCollaborationAccessService collaborationAccessService;
     private final ObjectMapper objectMapper;
+    private final SessionNetworkZone networkZone;
     private final Clock clock;
+    private final Map<ZoneCheckKey, Instant> zoneVerifiedUntil = new ConcurrentHashMap<>();
 
     @Autowired
     public CollaborationCoordinator(CollaborationRoomRegistry roomRegistry,
                                     QueryCollaborationAccessService collaborationAccessService,
-                                    ObjectMapper objectMapper) {
-        this(roomRegistry, collaborationAccessService, objectMapper, Clock.systemUTC());
+                                    ObjectMapper objectMapper, SessionNetworkZone networkZone) {
+        this(roomRegistry, collaborationAccessService, objectMapper, networkZone, Clock.systemUTC());
     }
 
     // Package-private constructor for tests that need a fixed clock.
     CollaborationCoordinator(CollaborationRoomRegistry roomRegistry,
                              QueryCollaborationAccessService collaborationAccessService,
-                             ObjectMapper objectMapper, Clock clock) {
+                             ObjectMapper objectMapper, SessionNetworkZone networkZone, Clock clock) {
         this.roomRegistry = roomRegistry;
         this.collaborationAccessService = collaborationAccessService;
         this.objectMapper = objectMapper;
+        this.networkZone = networkZone;
         this.clock = clock;
     }
 
@@ -91,6 +109,12 @@ public class CollaborationCoordinator {
 
     /** Evicts a closed session from every room and notifies the survivors. */
     public void onSessionClosed(WebSocketSession session) {
+        // By session id, not by the rooms left: a failed relay may already have dropped the rooms.
+        // Expired checks go too, so one a racing relay re-added for an already closed session is
+        // dropped at the next close.
+        var now = Instant.now(clock);
+        zoneVerifiedUntil.entrySet().removeIf(entry -> entry.getKey().sessionId().equals(session.getId())
+                || !now.isBefore(entry.getValue()));
         for (var queryId : roomRegistry.removeSession(session)) {
             broadcastPresence(queryId, session.getId());
         }
@@ -102,7 +126,7 @@ public class CollaborationCoordinator {
         }
         var identity = collaborationAccessService.resolveParticipant(queryId, claims.userId(),
                 claims.organizationId(), claims.roleName(), claims.permissions()).orElse(null);
-        if (identity == null) {
+        if (identity == null || !inZone(session, queryId)) {
             sendDenied(session, queryId);
             return;
         }
@@ -132,12 +156,18 @@ public class CollaborationCoordinator {
             return;
         }
         roomRegistry.leave(queryId, session);
+        zoneVerifiedUntil.remove(new ZoneCheckKey(session.getId(), queryId));
         broadcastPresence(queryId, session.getId());
     }
 
     private void relay(WebSocketSession session, JwtClaims claims, JsonNode node, String eventName) {
         var queryId = queryId(node);
         if (queryId == null || !roomRegistry.isMember(queryId, session)) {
+            return;
+        }
+        if (!inZone(session, queryId)) {
+            evict(session, queryId);
+            broadcastPresence(queryId, session.getId());
             return;
         }
         var update = text(node, "update");
@@ -151,12 +181,18 @@ public class CollaborationCoordinator {
         data.put("update", update);
         envelope.set("data", data);
         var json = envelope.toString();
-        for (var peer : roomRegistry.sessionsExcept(queryId, session.getId())) {
+        var peers = peersInZone(queryId, session.getId());
+        for (var peer : peers.reachable()) {
             send(peer, json);
+        }
+        if (peers.evicted()) {
+            broadcastPresence(queryId, null);
         }
     }
 
     private void broadcastPresence(UUID queryId, String excludedSessionId) {
+        // Evict first, so the roster the survivors see no longer lists who was dropped.
+        var peers = peersInZone(queryId, excludedSessionId);
         var roster = roomRegistry.roster(queryId);
         var envelope = newEnvelope("collab.presence");
         var data = objectMapper.createObjectNode();
@@ -164,9 +200,50 @@ public class CollaborationCoordinator {
         data.set("participants", participantsArray(roster));
         envelope.set("data", data);
         var json = envelope.toString();
-        for (var peer : roomRegistry.sessionsExcept(queryId, excludedSessionId)) {
+        for (var peer : peers.reachable()) {
             send(peer, json);
         }
+    }
+
+    /**
+     * The room's sessions other than {@code excludedSessionId} (all of them when {@code null})
+     * whose zone still reaches the query; the others are evicted on the way.
+     */
+    private Peers peersInZone(UUID queryId, String excludedSessionId) {
+        var reachable = new ArrayList<WebSocketSession>();
+        var evicted = false;
+        for (var peer : roomRegistry.sessionsExcept(queryId, excludedSessionId)) {
+            if (inZone(peer, queryId)) {
+                reachable.add(peer);
+            } else {
+                evict(peer, queryId);
+                evicted = true;
+            }
+        }
+        return new Peers(reachable, evicted);
+    }
+
+    private boolean inZone(WebSocketSession session, UUID queryId) {
+        var key = new ZoneCheckKey(session.getId(), queryId);
+        var now = Instant.now(clock);
+        var verifiedUntil = zoneVerifiedUntil.get(key);
+        if (verifiedUntil != null && now.isBefore(verifiedUntil)) {
+            return true;
+        }
+        if (networkZone.reaches(session, NetworkZoneSubject.query(queryId))) {
+            zoneVerifiedUntil.put(key, now.plus(ZONE_RECHECK));
+            return true;
+        }
+        zoneVerifiedUntil.remove(key);
+        return false;
+    }
+
+    private void evict(WebSocketSession session, UUID queryId) {
+        log.debug("Evicting session {} from collaboration on {}: outside its network zone",
+                session.getId(), queryId);
+        roomRegistry.leave(queryId, session);
+        zoneVerifiedUntil.remove(new ZoneCheckKey(session.getId(), queryId));
+        sendDenied(session, queryId);
     }
 
     private void sendDenied(WebSocketSession session, UUID queryId) {
@@ -216,6 +293,12 @@ public class CollaborationCoordinator {
 
     private static String colorFor(UUID userId) {
         return PALETTE[Math.floorMod(userId.hashCode(), PALETTE.length)];
+    }
+
+    private record ZoneCheckKey(String sessionId, UUID queryId) {
+    }
+
+    private record Peers(List<WebSocketSession> reachable, boolean evicted) {
     }
 
     private void send(WebSocketSession session, String payload) {

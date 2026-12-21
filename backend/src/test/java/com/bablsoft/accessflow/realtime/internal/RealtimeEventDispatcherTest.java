@@ -1,7 +1,13 @@
 package com.bablsoft.accessflow.realtime.internal;
 
 import com.bablsoft.accessflow.core.events.QueryReviewStageAdvancedEvent;
+import com.bablsoft.accessflow.access.api.AccessGrantStatus;
 import com.bablsoft.accessflow.access.api.AccessRequestLookupService;
+import com.bablsoft.accessflow.access.events.AccessRequestStatusChangedEvent;
+import com.bablsoft.accessflow.access.events.AccessRequestSubmittedEvent;
+import com.bablsoft.accessflow.core.events.AnomalyDetectedEvent;
+import com.bablsoft.accessflow.workflow.events.CommentChangeType;
+import com.bablsoft.accessflow.workflow.events.QueryCommentChangedEvent;
 import com.bablsoft.accessflow.attestation.api.AttestationCampaignLookupService;
 import com.bablsoft.accessflow.core.api.AiAnalysisLookupService;
 import com.bablsoft.accessflow.core.api.AiAnalysisSummaryView;
@@ -35,6 +41,7 @@ import com.bablsoft.accessflow.requestgroups.events.RequestGroupItemExecutedEven
 import com.bablsoft.accessflow.requestgroups.events.RequestGroupStatusChangedEvent;
 import com.bablsoft.accessflow.schemachange.api.SchemaChangePromotionStatus;
 import com.bablsoft.accessflow.schemachange.events.SchemaChangePromotionStatusChangedEvent;
+import com.bablsoft.accessflow.netzone.api.NetworkZoneSubject;
 import com.bablsoft.accessflow.notifications.api.NotificationEventType;
 import com.bablsoft.accessflow.notifications.api.UserNotificationLookupService;
 import com.bablsoft.accessflow.notifications.api.UserNotificationView;
@@ -124,6 +131,7 @@ class RealtimeEventDispatcherTest {
         assertThat(data.get("query_id").asString()).isEqualTo(queryId.toString());
         assertThat(data.get("old_status").asString()).isEqualTo("PENDING_AI");
         assertThat(data.get("new_status").asString()).isEqualTo("PENDING_REVIEW");
+        assertThat(subjectOf(submitterId)).isEqualTo(NetworkZoneSubject.query(queryId));
     }
 
     @Test
@@ -137,6 +145,7 @@ class RealtimeEventDispatcherTest {
         assertThat(envelope.get("timestamp").asString()).isEqualTo("2026-05-07T10:00:00Z");
         var data = envelope.get("data");
         assertThat(data.get("deployment_request_id").asString()).isEqualTo(deploymentRequestId.toString());
+        assertThat(subjectOf(submitterId)).isNull();
         assertThat(data.get("old_status").asString()).isEqualTo("PENDING_REVIEW");
         assertThat(data.get("new_status").asString()).isEqualTo("APPROVED");
     }
@@ -149,6 +158,7 @@ class RealtimeEventDispatcherTest {
 
         var envelope = captureEnvelope(submitterId);
         assertThat(envelope.get("event").asString()).isEqualTo("request_group.status_changed");
+        assertThat(subjectOf(submitterId)).isEqualTo(NetworkZoneSubject.requestGroup(groupId));
         var data = envelope.get("data");
         assertThat(data.get("request_group_id").asString()).isEqualTo(groupId.toString());
         assertThat(data.get("old_status").asString()).isEqualTo("PENDING_REVIEW");
@@ -166,6 +176,7 @@ class RealtimeEventDispatcherTest {
 
         var envelope = captureEnvelope(submitterId);
         assertThat(envelope.get("event").asString()).isEqualTo("schema_change_promotion.status_changed");
+        assertThat(subjectOf(submitterId)).isEqualTo(NetworkZoneSubject.schemaChangePromotion(promotionId));
         var data = envelope.get("data");
         assertThat(data.get("promotion_id").asString()).isEqualTo(promotionId.toString());
         assertThat(data.get("change_set_id").asString()).isEqualTo(changeSetId.toString());
@@ -218,6 +229,7 @@ class RealtimeEventDispatcherTest {
 
         var envelope = captureEnvelope(submitterId);
         assertThat(envelope.get("event").asString()).isEqualTo("query.executed");
+        assertThat(subjectOf(submitterId)).isEqualTo(NetworkZoneSubject.query(queryId));
         var data = envelope.get("data");
         assertThat(data.get("rows_affected").asLong()).isEqualTo(42L);
         assertThat(data.get("duration_ms").asLong()).isEqualTo(1234L);
@@ -256,6 +268,7 @@ class RealtimeEventDispatcherTest {
 
         var envelope = captureEnvelope(submitterId);
         assertThat(envelope.get("event").asString()).isEqualTo("ai.analysis_complete");
+        assertThat(subjectOf(submitterId)).isEqualTo(NetworkZoneSubject.query(queryId));
         assertThat(envelope.get("data").get("risk_level").asString()).isEqualTo("MEDIUM");
         assertThat(envelope.get("data").get("risk_score").asInt()).isEqualTo(55);
     }
@@ -278,10 +291,8 @@ class RealtimeEventDispatcherTest {
 
         dispatcher.onQueryReadyForReview(new QueryReadyForReviewEvent(queryId));
 
-        var captor = ArgumentCaptor.forClass(String.class);
-        verify(sessionRegistry).sendToUser(org.mockito.ArgumentMatchers.eq(reviewerId),
-                captor.capture());
-        var envelope = objectMapper.readTree(captor.getValue());
+        var envelope = captureEnvelope(reviewerId);
+        assertThat(subjectOf(reviewerId)).isEqualTo(NetworkZoneSubject.query(queryId));
         assertThat(envelope.get("event").asString()).isEqualTo("review.new_request");
         var data = envelope.get("data");
         assertThat(data.get("query_id").asString()).isEqualTo(queryId.toString());
@@ -319,14 +330,19 @@ class RealtimeEventDispatcherTest {
 
         dispatcher.onQueryReadyForReview(new QueryReadyForReviewEvent(queryId));
 
-        verify(sessionRegistry).sendToUser(org.mockito.ArgumentMatchers.eq(admin),
-                org.mockito.ArgumentMatchers.anyString());
+        captureEnvelope(admin);
         verify(sessionRegistry, never()).sendToUser(org.mockito.ArgumentMatchers.eq(overrideOnly),
                 org.mockito.ArgumentMatchers.anyString());
+        verify(sessionRegistry, never()).sendToUser(org.mockito.ArgumentMatchers.eq(overrideOnly),
+                org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any());
         verify(sessionRegistry, never()).sendToUser(org.mockito.ArgumentMatchers.eq(inactiveAdmin),
                 org.mockito.ArgumentMatchers.anyString());
+        verify(sessionRegistry, never()).sendToUser(org.mockito.ArgumentMatchers.eq(inactiveAdmin),
+                org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any());
         verify(sessionRegistry, never()).sendToUser(org.mockito.ArgumentMatchers.eq(submitterId),
                 org.mockito.ArgumentMatchers.anyString());
+        verify(sessionRegistry, never()).sendToUser(org.mockito.ArgumentMatchers.eq(submitterId),
+                org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any());
     }
 
     @Test
@@ -345,6 +361,9 @@ class RealtimeEventDispatcherTest {
 
         verify(sessionRegistry, never()).sendToUser(org.mockito.ArgumentMatchers.eq(submitterId),
                 org.mockito.ArgumentMatchers.anyString());
+
+        verify(sessionRegistry, never()).sendToUser(org.mockito.ArgumentMatchers.eq(submitterId),
+                org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any());
     }
 
     @Test
@@ -406,6 +425,8 @@ class RealtimeEventDispatcherTest {
         assertThat(submitterData.get("reviewer").asString()).isEqualTo("rev@example.com");
         verify(sessionRegistry, never()).sendToUser(org.mockito.ArgumentMatchers.eq(inactive),
                 org.mockito.ArgumentMatchers.anyString());
+        verify(sessionRegistry, never()).sendToUser(org.mockito.ArgumentMatchers.eq(inactive),
+                org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any());
     }
 
     @Test
@@ -441,17 +462,18 @@ class RealtimeEventDispatcherTest {
         assertThat(delegateData.has("comment")).isFalse();
         assertThat(delegateData.has("reviewer")).isFalse();
         var captor = ArgumentCaptor.forClass(String.class);
-        verify(sessionRegistry).sendToSession(eq(watcher), eq(watcherSession), captor.capture());
+        verify(sessionRegistry).sendToSession(eq(watcher), eq(watcherSession), captor.capture(),
+                eq(NetworkZoneSubject.query(queryId)));
         var watcherData = objectMapper.readTree(captor.getValue()).get("data");
         assertThat(watcherData.get("query_id").asString()).isEqualTo(queryId.toString());
         assertThat(watcherData.has("comment")).isFalse();
         assertThat(watcherData.has("reviewer")).isFalse();
         // Already reached by user id: no second copy through their watch, and the submitter —
         // even when named as someone's delegate — gets the one full payload.
-        verify(sessionRegistry, never()).sendToSession(eq(reviewerId), any(), anyString());
-        verify(sessionRegistry, never()).sendToSession(eq(submitterId), any(), anyString());
+        verify(sessionRegistry, never()).sendToSession(eq(reviewerId), any(), anyString(), any());
+        verify(sessionRegistry, never()).sendToSession(eq(submitterId), any(), anyString(), any());
         // Deactivated since they started watching.
-        verify(sessionRegistry, never()).sendToSession(eq(deactivated), any(), anyString());
+        verify(sessionRegistry, never()).sendToSession(eq(deactivated), any(), anyString(), any());
         assertThat(captureEnvelope(submitterId).get("data").get("comment").asString())
                 .isEqualTo("private note");
     }
@@ -501,10 +523,11 @@ class RealtimeEventDispatcherTest {
 
         captureEnvelope(submitterId);
         var captor = ArgumentCaptor.forClass(String.class);
-        verify(sessionRegistry).sendToSession(eq(watcher), eq(watcherSession), captor.capture());
+        verify(sessionRegistry).sendToSession(eq(watcher), eq(watcherSession), captor.capture(),
+                eq(NetworkZoneSubject.query(queryId)));
         assertThat(objectMapper.readTree(captor.getValue()).get("data").get("new_status").asString())
                 .isEqualTo("EXECUTED");
-        verify(sessionRegistry, never()).sendToSession(eq(submitterId), any(), anyString());
+        verify(sessionRegistry, never()).sendToSession(eq(submitterId), any(), anyString(), any());
         verifyNoInteractions(queryRequestLookupService, reviewDelegationLookupService);
     }
 
@@ -540,6 +563,56 @@ class RealtimeEventDispatcherTest {
         assertThat(data.get("event_type").asString()).isEqualTo("QUERY_APPROVED");
         assertThat(data.get("query_id").asString()).isEqualTo(queryId.toString());
         assertThat(data.get("created_at").asString()).isEqualTo("2026-05-08T09:00:00Z");
+    }
+
+    @Test
+    void accessRequestPushesAreScopedToTheAccessRequest() throws Exception {
+        var accessRequestId = UUID.randomUUID();
+        var requesterId = UUID.randomUUID();
+        when(accessRequestLookupService.findReviewerRecipients(accessRequestId)).thenReturn(Set.of(reviewerId));
+
+        dispatcher.onAccessRequestSubmitted(new AccessRequestSubmittedEvent(accessRequestId, requesterId));
+        dispatcher.onAccessRequestStatusChanged(new AccessRequestStatusChangedEvent(accessRequestId, requesterId,
+                AccessGrantStatus.PENDING, AccessGrantStatus.APPROVED));
+
+        assertThat(captureEnvelope(reviewerId).get("event").asString()).isEqualTo("access_request.created");
+        assertThat(subjectOf(reviewerId)).isEqualTo(NetworkZoneSubject.accessRequest(accessRequestId));
+        assertThat(captureEnvelope(requesterId).get("event").asString())
+                .isEqualTo("access_request.status_changed");
+        assertThat(subjectOf(requesterId)).isEqualTo(NetworkZoneSubject.accessRequest(accessRequestId));
+    }
+
+    @Test
+    void anAccessRequestWithoutReviewersPushesNothing() {
+        var accessRequestId = UUID.randomUUID();
+        when(accessRequestLookupService.findReviewerRecipients(accessRequestId)).thenReturn(Set.of());
+
+        dispatcher.onAccessRequestSubmitted(new AccessRequestSubmittedEvent(accessRequestId, UUID.randomUUID()));
+
+        verifyNoInteractions(sessionRegistry);
+    }
+
+    @Test
+    void aCommentChangeIsScopedToTheQuery() throws Exception {
+        dispatcher.onQueryCommentChanged(new QueryCommentChangedEvent(queryId, UUID.randomUUID(),
+                CommentChangeType.ADDED, submitterId, Set.of(reviewerId)));
+
+        assertThat(captureEnvelope(reviewerId).get("event").asString()).isEqualTo("collab.comment");
+        assertThat(subjectOf(reviewerId)).isEqualTo(NetworkZoneSubject.query(queryId));
+    }
+
+    @Test
+    void anAnomalyGoesToAdminsAndTheSubjectUnscoped() throws Exception {
+        var admin = UUID.randomUUID();
+        when(userQueryService.findByOrganizationAndRole(organizationId, UserRoleType.ADMIN))
+                .thenReturn(List.of(activeUser(admin, "admin@example.com")));
+
+        dispatcher.onAnomalyDetected(new AnomalyDetectedEvent(UUID.randomUUID(), organizationId, submitterId,
+                datasourceId, "rows", 3.5));
+
+        assertThat(captureEnvelope(admin).get("event").asString()).isEqualTo("anomaly.detected");
+        assertThat(subjectOf(admin)).isNull();
+        assertThat(subjectOf(submitterId)).isNull();
     }
 
     @Test
@@ -636,6 +709,8 @@ class RealtimeEventDispatcherTest {
         assertThat(reviewerEnvelope.get("data").get("probability").asDouble()).isEqualTo(0.78);
         verify(sessionRegistry, never()).sendToUser(org.mockito.ArgumentMatchers.eq(submitterId),
                 org.mockito.ArgumentMatchers.anyString());
+        verify(sessionRegistry, never()).sendToUser(org.mockito.ArgumentMatchers.eq(submitterId),
+                org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any());
     }
 
     /** Skipped and failed sentinel rows still notify — the client refetches and renders the reason. */
@@ -668,6 +743,9 @@ class RealtimeEventDispatcherTest {
 
         verify(sessionRegistry, never()).sendToUser(org.mockito.ArgumentMatchers.any(),
                 org.mockito.ArgumentMatchers.anyString());
+
+        verify(sessionRegistry, never()).sendToUser(org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any());
     }
 
     @Test
@@ -692,10 +770,23 @@ class RealtimeEventDispatcherTest {
     }
 
     private JsonNode captureEnvelope(UUID userId) throws Exception {
-        var captor = ArgumentCaptor.forClass(String.class);
-        verify(sessionRegistry).sendToUser(org.mockito.ArgumentMatchers.eq(userId),
-                captor.capture());
-        return objectMapper.readTree(captor.getValue());
+        return objectMapper.readTree((String) sendToUser(userId).getArgument(1));
+    }
+
+    /** The zone subject the single push to {@code userId} was scoped to; {@code null} when unscoped. */
+    private NetworkZoneSubject subjectOf(UUID userId) {
+        var invocation = sendToUser(userId);
+        return invocation.getArguments().length == 3 ? (NetworkZoneSubject) invocation.getArgument(2) : null;
+    }
+
+    /** The one {@code sendToUser} call, of either overload, addressed to {@code userId}. */
+    private org.mockito.invocation.Invocation sendToUser(UUID userId) {
+        var calls = org.mockito.Mockito.mockingDetails(sessionRegistry).getInvocations().stream()
+                .filter(i -> i.getMethod().getName().equals("sendToUser"))
+                .filter(i -> userId.equals(i.getArgument(0)))
+                .toList();
+        assertThat(calls).hasSize(1);
+        return calls.get(0);
     }
 
     private void stubPlanWithReviewer() {
@@ -764,6 +855,8 @@ class RealtimeEventDispatcherTest {
         for (var other : List.of(reviewerId, stageThree, submitterId)) {
             verify(sessionRegistry, never()).sendToUser(org.mockito.ArgumentMatchers.eq(other),
                     org.mockito.ArgumentMatchers.anyString());
+            verify(sessionRegistry, never()).sendToUser(org.mockito.ArgumentMatchers.eq(other),
+                    org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any());
         }
     }
 
@@ -785,6 +878,9 @@ class RealtimeEventDispatcherTest {
 
         verify(sessionRegistry, never()).sendToUser(org.mockito.ArgumentMatchers.any(),
                 org.mockito.ArgumentMatchers.anyString());
+
+        verify(sessionRegistry, never()).sendToUser(org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any());
     }
 
     @Test
@@ -806,5 +902,8 @@ class RealtimeEventDispatcherTest {
 
         verify(sessionRegistry, never()).sendToUser(org.mockito.ArgumentMatchers.any(),
                 org.mockito.ArgumentMatchers.anyString());
+
+        verify(sessionRegistry, never()).sendToUser(org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any());
     }
 }

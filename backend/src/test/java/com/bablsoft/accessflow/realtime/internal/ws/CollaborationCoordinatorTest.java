@@ -2,6 +2,7 @@ package com.bablsoft.accessflow.realtime.internal.ws;
 
 import com.bablsoft.accessflow.core.api.SystemRolePermissions;
 import com.bablsoft.accessflow.core.api.UserRoleType;
+import com.bablsoft.accessflow.netzone.api.NetworkZoneSubject;
 import com.bablsoft.accessflow.realtime.internal.ws.CollaborationRoomRegistry.JoinResult;
 import com.bablsoft.accessflow.realtime.internal.ws.CollaborationRoomRegistry.Member;
 import com.bablsoft.accessflow.security.api.JwtClaims;
@@ -15,8 +16,10 @@ import org.springframework.web.socket.WebSocketSession;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -28,6 +31,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -38,7 +42,8 @@ class CollaborationCoordinatorTest {
     private final QueryCollaborationAccessService accessService =
             mock(QueryCollaborationAccessService.class);
     private final ObjectMapper objectMapper = new ObjectMapper();
-    private final Clock clock = Clock.fixed(Instant.parse("2026-06-17T10:00:00Z"), ZoneOffset.UTC);
+    private final SessionNetworkZone networkZone = mock(SessionNetworkZone.class);
+    private final MutableClock clock = new MutableClock(Instant.parse("2026-06-17T10:00:00Z"));
 
     private CollaborationCoordinator coordinator;
 
@@ -50,7 +55,9 @@ class CollaborationCoordinatorTest {
 
     @BeforeEach
     void setUp() {
-        coordinator = new CollaborationCoordinator(roomRegistry, accessService, objectMapper, clock);
+        coordinator = new CollaborationCoordinator(roomRegistry, accessService, objectMapper, networkZone,
+                clock);
+        when(networkZone.reaches(any(), any())).thenReturn(true);
     }
 
     @Test
@@ -152,6 +159,104 @@ class CollaborationCoordinatorTest {
     }
 
     @Test
+    void joinFromOutsideTheZoneIsDeniedLikeAnUnauthorizedJoin() throws Exception {
+        var joiner = openSession("s1");
+        when(accessService.resolveParticipant(queryId, userId, orgId, "REVIEWER",
+                SystemRolePermissions.of(UserRoleType.REVIEWER)))
+                .thenReturn(Optional.of(new CollaboratorIdentity(userId, "Ann")));
+        when(networkZone.reaches(joiner, NetworkZoneSubject.query(queryId))).thenReturn(false);
+
+        coordinator.handle(joiner, claims, join(queryId));
+
+        assertThat(captureSend(joiner)).contains("collab.denied").contains("NOT_PERMITTED");
+        verify(roomRegistry, never()).join(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void aPeerOutsideItsZoneIsEvictedInsteadOfReceivingTheUpdate() throws Exception {
+        var sender = openSession("s1");
+        var inZone = openSession("s2");
+        var outOfZone = openSession("s3");
+        when(roomRegistry.isMember(queryId, sender)).thenReturn(true);
+        when(roomRegistry.sessionsExcept(queryId, "s1")).thenReturn(List.of(inZone, outOfZone));
+        when(roomRegistry.sessionsExcept(queryId, null)).thenReturn(List.of(sender, inZone));
+        when(networkZone.reaches(outOfZone, NetworkZoneSubject.query(queryId))).thenReturn(false);
+
+        coordinator.handle(sender, claims,
+                "{\"type\":\"collab.sync\",\"query_id\":\"" + queryId + "\",\"update\":\"AQID\"}");
+
+        assertThat(sent(outOfZone)).singleElement().asString().contains("collab.denied")
+                .doesNotContain("AQID");
+        verify(roomRegistry).leave(queryId, outOfZone);
+        assertThat(sent(inZone)).hasSize(2);
+        assertThat(sent(inZone).get(0)).contains("collab.sync");
+        assertThat(sent(inZone).get(1)).contains("collab.presence");
+        assertThat(sent(sender)).singleElement().asString().contains("collab.presence");
+    }
+
+    @Test
+    void aSenderOutsideItsZoneIsEvictedAndItsFrameDropped() throws Exception {
+        var sender = openSession("s1");
+        var peer = openSession("s2");
+        when(roomRegistry.isMember(queryId, sender)).thenReturn(true);
+        when(roomRegistry.sessionsExcept(queryId, "s1")).thenReturn(List.of(peer));
+        when(networkZone.reaches(sender, NetworkZoneSubject.query(queryId))).thenReturn(false);
+
+        coordinator.handle(sender, claims,
+                "{\"type\":\"collab.sync\",\"query_id\":\"" + queryId + "\",\"update\":\"AQID\"}");
+
+        assertThat(captureSend(sender)).contains("collab.denied");
+        verify(roomRegistry).leave(queryId, sender);
+        assertThat(captureSend(peer)).contains("collab.presence").doesNotContain("AQID");
+    }
+
+    @Test
+    void aPositiveZoneCheckIsReusedUntilTheRecheckWindowEnds() {
+        var sender = openSession("s1");
+        var peer = openSession("s2");
+        when(roomRegistry.isMember(queryId, sender)).thenReturn(true);
+        when(roomRegistry.sessionsExcept(queryId, "s1")).thenReturn(List.of(peer));
+        var frame = "{\"type\":\"collab.awareness\",\"query_id\":\"" + queryId + "\",\"update\":\"BQY=\"}";
+
+        coordinator.handle(sender, claims, frame);
+        coordinator.handle(sender, claims, frame);
+        verify(networkZone, times(1)).reaches(peer, NetworkZoneSubject.query(queryId));
+
+        clock.advance(CollaborationCoordinator.ZONE_RECHECK);
+        coordinator.handle(sender, claims, frame);
+        verify(networkZone, times(2)).reaches(peer, NetworkZoneSubject.query(queryId));
+    }
+
+    @Test
+    void leavingForgetsTheZoneCheck() {
+        var sender = openSession("s1");
+        when(roomRegistry.isMember(queryId, sender)).thenReturn(true);
+        when(roomRegistry.sessionsExcept(queryId, "s1")).thenReturn(List.of());
+        var frame = "{\"type\":\"collab.awareness\",\"query_id\":\"" + queryId + "\",\"update\":\"BQY=\"}";
+
+        coordinator.handle(sender, claims, frame);
+        coordinator.handle(sender, claims, "{\"type\":\"collab.leave\",\"query_id\":\"" + queryId + "\"}");
+        coordinator.handle(sender, claims, frame);
+
+        verify(networkZone, times(2)).reaches(sender, NetworkZoneSubject.query(queryId));
+    }
+
+    @Test
+    void closingASessionForgetsItsChecksEvenWhenItsRoomsAreAlreadyGone() {
+        var sender = openSession("s1");
+        when(roomRegistry.isMember(queryId, sender)).thenReturn(true);
+        when(roomRegistry.sessionsExcept(queryId, "s1")).thenReturn(List.of());
+        var frame = "{\"type\":\"collab.awareness\",\"query_id\":\"" + queryId + "\",\"update\":\"BQY=\"}";
+
+        coordinator.handle(sender, claims, frame);
+        when(roomRegistry.removeSession(sender)).thenReturn(Set.of());
+        coordinator.onSessionClosed(sender);
+        coordinator.handle(sender, claims, frame);
+
+        verify(networkZone, times(2)).reaches(sender, NetworkZoneSubject.query(queryId));
+    }
+
+    @Test
     void malformedFrameIsSwallowed() {
         var sender = openSession("s1");
 
@@ -178,6 +283,41 @@ class CollaborationCoordinatorTest {
         var captor = ArgumentCaptor.forClass(TextMessage.class);
         verify(session).sendMessage(captor.capture());
         return captor.getValue().getPayload();
+    }
+
+    private static List<String> sent(WebSocketSession session) throws Exception {
+        var captor = ArgumentCaptor.forClass(TextMessage.class);
+        verify(session, org.mockito.Mockito.atLeast(0)).sendMessage(captor.capture());
+        var payloads = new ArrayList<String>();
+        captor.getAllValues().forEach(m -> payloads.add(m.getPayload()));
+        return payloads;
+    }
+
+    private static final class MutableClock extends Clock {
+        private Instant now;
+
+        MutableClock(Instant now) {
+            this.now = now;
+        }
+
+        void advance(Duration duration) {
+            now = now.plus(duration);
+        }
+
+        @Override
+        public ZoneOffset getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(java.time.ZoneId zone) {
+            return this;
+        }
+
+        @Override
+        public Instant instant() {
+            return now;
+        }
     }
 
     private static WebSocketSession openSession(String id) {

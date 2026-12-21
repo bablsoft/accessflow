@@ -23,6 +23,15 @@ public interface NetworkZoneConnectionService {
      */
     <T> T callAs(NetworkZoneClient client, JwtClaims claims, Supplier<T> action);
 
+    /**
+     * Whether a connection {@code claims} opened from {@code client} may be told about
+     * {@code subject}: {@code true} when no zone restricts the user, otherwise whether the zone
+     * reaches every datasource the subject touches. A subject that cannot be resolved, or that
+     * belongs to another organization, is not reachable. The settings are read from the same
+     * short-lived cache as requests, so a change applies to open connections within that window.
+     */
+    boolean reaches(NetworkZoneClient client, JwtClaims claims, NetworkZoneSubject subject);
+
     /** {@link #callAs(NetworkZoneClient, JwtClaims, Supplier)} for an action with no result. */
     default void runAs(NetworkZoneClient client, JwtClaims claims, Runnable action) {
         callAs(client, claims, () -> {

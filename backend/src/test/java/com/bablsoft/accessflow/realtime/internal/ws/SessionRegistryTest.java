@@ -1,5 +1,6 @@
 package com.bablsoft.accessflow.realtime.internal.ws;
 
+import com.bablsoft.accessflow.netzone.api.NetworkZoneSubject;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.web.socket.TextMessage;
@@ -18,12 +19,15 @@ import static org.mockito.Mockito.when;
 
 class SessionRegistryTest {
 
+    private final SessionNetworkZone networkZone = mock(SessionNetworkZone.class);
+    private final NetworkZoneSubject subject = NetworkZoneSubject.query(UUID.randomUUID());
     private SessionRegistry registry;
     private final UUID userId = UUID.randomUUID();
 
     @BeforeEach
     void setUp() {
-        registry = new SessionRegistry();
+        registry = new SessionRegistry(networkZone);
+        when(networkZone.reaches(any(), any())).thenReturn(true);
     }
 
     @Test
@@ -57,7 +61,7 @@ class SessionRegistryTest {
         registry.register(userId, target);
         registry.register(userId, sibling);
 
-        registry.sendToSession(userId, target, "{}");
+        registry.sendToSession(userId, target, "{}", subject);
 
         verify(target).sendMessage(any(TextMessage.class));
         verify(sibling, never()).sendMessage(any(TextMessage.class));
@@ -69,10 +73,42 @@ class SessionRegistryTest {
         when(closed.isOpen()).thenReturn(false);
         registry.register(userId, closed);
 
-        registry.sendToSession(userId, closed, "{}");
+        registry.sendToSession(userId, closed, "{}", subject);
 
         verify(closed, never()).sendMessage(any(TextMessage.class));
         assertThat(registry.sessionCount(userId)).isZero();
+    }
+
+    @Test
+    void scopedSendToUserSkipsOnlyTheSessionsOutsideTheZone() throws Exception {
+        var inZone = openSession();
+        var outOfZone = openSession();
+        registry.register(userId, inZone);
+        registry.register(userId, outOfZone);
+        when(networkZone.reaches(outOfZone, subject)).thenReturn(false);
+
+        registry.sendToUser(userId, "{}", subject);
+
+        verify(inZone).sendMessage(any(TextMessage.class));
+        verify(outOfZone, never()).sendMessage(any());
+        assertThat(registry.sessionCount(userId)).isEqualTo(2);
+    }
+
+    @Test
+    void scopedSendToUserIsNoOpWithoutSessions() {
+        registry.sendToUser(UUID.randomUUID(), "{}", subject);
+        verify(networkZone, never()).reaches(any(), any());
+    }
+
+    @Test
+    void scopedSendToSessionSkipsASessionOutsideTheZone() throws Exception {
+        var session = openSession();
+        registry.register(userId, session);
+        when(networkZone.reaches(session, subject)).thenReturn(false);
+
+        registry.sendToSession(userId, session, "{}", subject);
+
+        verify(session, never()).sendMessage(any());
     }
 
     @Test

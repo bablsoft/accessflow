@@ -1531,7 +1531,15 @@ AccessFlow instance serves both. Settings live in `network_zone_settings` and ar
   cannot reach (`UNSET` included) is refused with **403 `NETWORK_ZONE_ENVIRONMENT_NOT_REACHABLE`**.
 - **WebSocket.** `/ws` frames a client sends are classified by the address of the upgrade request,
   captured at the handshake, so a socket opened from one network keeps that network for its
-  lifetime. Messages the server pushes are not filtered by zone; see *Not covered*.
+  lifetime. Messages the server pushes are decided per socket by the same address (#1536): a push
+  about a query (status, review requests and decisions, execution, AI analysis, estimates,
+  predictions, comments), a request group, a JIT access request or a schema change promotion goes
+  only to the sockets whose zone reaches every datasource it touches, so a reviewer's tab opened
+  from the wrong network stays silent while the same reviewer's tab inside the zone still gets it.
+  A query watch is checked on every push. A collaboration room re-checks each member before it
+  relays an edit to or from it, at most every 30 seconds per member, and evicts a member that is no
+  longer in zone with `collab.denied`; the check runs only when a frame flows, so a member of an
+  idle room is evicted on the next relay. A push that cannot be decided is not sent to that socket.
 - **Deliberately not guarded.** Only removing a person's standing access is allowed from any
   network: revoking a user or group grant, revoking a JIT grant and removing a datasource
   reviewer. Taking access away must never depend on where the administrator sits. Every other
@@ -1559,10 +1567,12 @@ AccessFlow instance serves both. Settings live in `network_zone_settings` and ar
   environment's datasource is out of zone (a scan does not record the baseline datasource). Saved query
   templates are not restricted either: a template names a datasource and holds SQL text, and it
   can be read and edited from any network, though running it is bound to the zone like any other
-  query. Messages the server pushes over `/ws` are not filtered: a reviewer's open sessions receive
-  new-review notifications (datasource name, submitter) and query status changes whatever network
-  each socket was opened from, and a session already in a collaboration room keeps receiving
-  edits. These still show datasource **names** (not data) from any network: per-user data-budget
+  query. These `/ws` pushes go to every open socket of the recipient whatever its network:
+  `notification.created` (the notification's id, type, query id and time — the inbox it refreshes
+  is itself not covered), `anomaly.detected`, `attestation.campaign_opened` and
+  `deployment.status_changed`. A settings change reaches requests and pushes on other nodes only
+  after their 30-second settings cache expires; a collaboration member re-verified just before
+  that can stay trusted for up to another 30 seconds. The following still show datasource **names** (not data) from any network: per-user data-budget
   usage, the grant-usage report, the notification inbox and the audit log. None of these runs a
   query or returns its rows. Do not rely on a zone to hide them from a network.
 - **Platform administrators.** An administrator with no organization is not bound by any

@@ -48,6 +48,12 @@ class RealtimeWebSocketHandlerTest {
             zoneClients.add(client);
             return action.get();
         }
+
+        @Override
+        public boolean reaches(NetworkZoneClient client, JwtClaims claims,
+                               com.bablsoft.accessflow.netzone.api.NetworkZoneSubject subject) {
+            throw new UnsupportedOperationException();
+        }
     };
 
     @BeforeEach
