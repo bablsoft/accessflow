@@ -103,6 +103,12 @@ Pages are assembled from `src/components/layout` — never from inline flex/padd
 - [ ] Config only via `getApiBaseUrl()` / `getWsUrl()` from `src/config/runtimeConfig.ts:15`.
 - [ ] All requests through `src/api/client.ts` — never a bare `fetch`.
 - [ ] New user-facing flow → an `e2e/tests/` spec in the same PR ([e2e-spec.md](e2e-spec.md)).
+- [ ] A page under `src/pages/admin/` passes `docsAnchor` to its `PageHeader` — the *View docs*
+      link (`ScimConfigPage.tsx:208`). A new anchor needs the `id` in its `website/docs/` chapter,
+      `DOCS_ANCHOR_PAGES` and `LEGACY_DOCS_ANCHORS` ([website-drift.md](website-drift.md)), and the
+      page's e2e spec asserts the href. `config/__tests__/docs.test.ts` fails on an admin page
+      without it; its `PAGES_WITHOUT_DOCS` list is for pages with no website section yet, and
+      only shrinks.
 
 ## Anti-patterns
 

@@ -87,3 +87,45 @@ describe('docs config', () => {
     expect(stale).toEqual([]);
   });
 });
+
+// Admin pages configure something, and what they configure is documented on the website, so each
+// one carries the header's "View docs" link. An entry here means the page has no website section
+// yet: the fix is to write that section and map its anchor in DOCS_ANCHOR_PAGES, not to add a
+// line. The list may only shrink.
+const PAGES_WITHOUT_DOCS: readonly string[] = [
+  'GovernanceDomainsPage.tsx',
+  'access/AccessSimulationPage.tsx',
+  'access/OverProvisionedAccessPage.tsx',
+  'access/PrivilegedAccessPage.tsx',
+];
+
+describe('admin pages link to their docs', () => {
+  const adminPages = path.resolve(here, '../../pages/admin');
+  const sources = (readdirSync(adminPages, { recursive: true }) as string[])
+    .map((file) => file.split(path.sep).join('/'))
+    .filter((file) => file.endsWith('.tsx') && !/\.test\.tsx$|__tests__\//.test(file));
+  const read = (file: string) => readFileSync(path.join(adminPages, file), 'utf8');
+  const withHeader = sources.filter((file) => read(file).includes('<PageHeader'));
+
+  it('finds the admin pages', () => {
+    expect(withHeader.length).toBeGreaterThan(20);
+  });
+
+  it('every admin page header passes docsAnchor', () => {
+    const missing = withHeader.filter(
+      (file) => !read(file).includes('docsAnchor=') && !PAGES_WITHOUT_DOCS.includes(file),
+    );
+    expect(
+      missing,
+      'pass docsAnchor to <PageHeader>; a new anchor also needs the id in its website/docs/ ' +
+        'chapter, DOCS_ANCHOR_PAGES and LEGACY_DOCS_ANCHORS in website/app.js',
+    ).toEqual([]);
+  });
+
+  it('no exemption is stale', () => {
+    const stale = PAGES_WITHOUT_DOCS.filter(
+      (file) => !withHeader.includes(file) || read(file).includes('docsAnchor='),
+    );
+    expect(stale).toEqual([]);
+  });
+});

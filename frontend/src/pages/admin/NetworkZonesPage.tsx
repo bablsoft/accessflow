@@ -231,7 +231,11 @@ export function NetworkZonesPage() {
 
   return (
     <Page>
-      <PageHeader title={t('admin.network_zones.title')} subtitle={t('admin.network_zones.subtitle')} />
+      <PageHeader
+        title={t('admin.network_zones.title')}
+        subtitle={t('admin.network_zones.subtitle')}
+        docsAnchor="cfg-network-zones"
+      />
       <PageBody width="form">
         <p className="muted u-max-w-text">{t('admin.network_zones.description')}</p>
 

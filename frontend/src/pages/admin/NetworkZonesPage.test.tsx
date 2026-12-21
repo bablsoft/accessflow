@@ -82,6 +82,18 @@ describe('NetworkZonesPage', () => {
     await i18n.changeLanguage('en');
   });
 
+  it('links the page header to the network zones docs section', async () => {
+    getSettings.mockResolvedValue(saved);
+    getMe.mockResolvedValue(me);
+    const { container } = renderPage();
+
+    await screen.findByText('172.20.0.7');
+    expect(container.querySelector('a.af-page-docs-link')).toHaveAttribute(
+      'href',
+      'https://accessflow.io/docs/configuration/users-roles/#cfg-network-zones',
+    );
+  });
+
   it('shows the current connection and the saved zones', async () => {
     getSettings.mockResolvedValue(saved);
     getMe.mockResolvedValue(me);

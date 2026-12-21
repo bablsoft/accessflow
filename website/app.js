@@ -393,6 +393,7 @@
       'cfg-job-monitoring': '/docs/configuration/users-roles/',
       'cfg-roles': '/docs/configuration/users-roles/',
       'cfg-service-accounts': '/docs/configuration/users-roles/',
+      'cfg-network-zones': '/docs/configuration/users-roles/',
       'cfg-users': '/docs/configuration/users-roles/',
       'iac': '/docs/iac/',
       'iac-ci': '/docs/iac/',

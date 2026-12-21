@@ -769,7 +769,8 @@ Each line is a hard rule. Where a pattern file expands on it, follow the arrow.
   user-facing flow → `patterns/e2e-spec.md`.
 - `website/` + its `sitemap.xml` `<lastmod>` and JSON-LD `dateModified`, and the
   `frontend/src/config/docs.ts` ↔ `website/app.js` anchor contract →
-  `patterns/website-drift.md`.
+  `patterns/website-drift.md`. Every `frontend/src/pages/admin/` page header passes `docsAnchor`
+  (the *View docs* link) — `docs.test.ts` fails on a new admin page without one.
 - `docs/09-deployment.md`, when you add a config knob.
 - `help-corpus/`, when you edit `website/**`, `docs/09-deployment.md`, `frontend/src/App.tsx`,
   `frontend/src/locales/en.json`, `frontend/src/components/common/Sidebar.tsx`,
