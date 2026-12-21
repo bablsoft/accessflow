@@ -64,7 +64,7 @@
         "articleSection": "Features",
         "inLanguage": "en",
         "datePublished": "2026-08-30",
-        "dateModified": "2026-12-16",
+        "dateModified": "2026-12-21",
         "url": "https://accessflow.io/features/deployment-governance/",
         "mainEntityOfPage": "https://accessflow.io/features/deployment-governance/",
         "image": "https://accessflow.io/og-image.png",
@@ -208,6 +208,7 @@
             <a href="#verification">Did the release actually work?</a>
             <a href="#versions">Which version is where</a>
             <a href="#metrics">How your releases are doing</a>
+            <a href="#migrations">Shipping the migrations with the release</a>
             <a href="#schema-changes">Schema changes, environment by environment</a>
             <a href="#ci">One step in your pipeline</a>
             <p class="docs-toc-label">More capabilities</p>
@@ -262,7 +263,7 @@
           <h2>The gate is fail-closed by construction</h2>
           <p>A CI job opens a request by calling AccessFlow with an ordinary API key — no deployment-specific token. The key should belong to a service account, an identity of its own that can never sign in; whoever owns the key is the submitter, which is what makes the self-approval ban meaningful for a machine-triggered release. When the pipeline names the engineer who started it, that engineer cannot approve the release either. The trigger is idempotent on the CI run id at the database level, so a retried step never opens a second review.</p>
           <p>From there the request behaves like any other: the AI analyzer scores the release metadata, routing policies keyed on environment, provider, version glob, risk or time window can auto-approve, auto-reject or raise the approval bar, and reviewers decide in the UI — from the shared review queue, or from the deployment's own page once they have read its version, commit and justification. Review is single-stage, a rejection is immediately terminal, and self-approval is refused first and always — including for the submitting API key's owner, and including for an admin. Where the resolved review plan names approvers, only those users may decide.</p>
-          <p>The job then polls one endpoint and branches on one field. A release is releasable only when all of these hold: the request is exactly approved, no freeze window is active, any scheduled time has already passed, and — where the environment requires a change ticket — that ticket has been approved in ServiceNow or Jira. Everything else answers <em>not releasable</em> — a pending request, a rejected one, an unknown pipeline or version, a caller who may not see the request, and any internal error at all. A failure to evaluate degrades to a refusal, never to an accidental yes.</p>
+          <p>The job then polls one endpoint and branches on one field. A release is releasable only when all of these hold: the request is exactly approved, no freeze window is active, any scheduled time has already passed, every database change shipped with the release has been approved or has already run, and — where the environment requires a change ticket — that ticket has been approved in ServiceNow or Jira. Everything else answers <em>not releasable</em> — a pending request, a rejected one, an unknown pipeline or version, a caller who may not see the request, and any internal error at all. A failure to evaluate degrades to a refusal, never to an accidental yes.</p>
           <p>The change ticket is opened for you. Give a ServiceNow or Jira channel the <em>deployment submitted</em> trigger, then turn on <em>Change ticket</em> for an environment: each deployment to it gets its own ticket as soon as it enters review or is approved automatically. Emergency break-glass deploys skip the ticket, and are recorded as having skipped it.</p>
           <p>For AccessFlow to see the verdict, add a rule in ServiceNow or Jira that reports status changes back to it. You then choose whether the ticket's answer also decides the deployment, or only unlocks the release once an AccessFlow reviewer has approved it too. Without that rule, a release to that environment never unlocks.</p>
           <p>Two limits. AccessFlow never closes the ticket for you. And it records the name of whoever approved the ticket, but cannot match it to an AccessFlow user — so if the person who asked for the deployment must not approve their own change, let only AccessFlow reviewers decide.</p>
@@ -310,6 +311,22 @@
           <p>Because every release already passes through the gate, AccessFlow can tell you how delivery is going without another tool: how often you deploy, how long a change takes to reach an environment, how many deploys fail or are rolled back, how long it takes to recover, and how long releases wait for approval — the four DORA (DevOps Research and Assessment) delivery measures plus the approval half your auditors ask about. The numbers come from the requests themselves, worked out when you look rather than collected by a background job, per pipeline and per environment, over any period up to a year.</p>
           <p>Lead time is only as honest as its starting point. If your pipeline sends the commit time along with the release, lead time runs from the commit; if not, it runs from the moment the release was requested, and the page says which. Failures count only once the pipeline reports them, and the page tells you how many releases never reported an outcome, so a quiet pipeline is not mistaken for a perfect one.</p>
           <p>The same figures leave as a signed report an auditor can verify on their own, one line per pipeline and environment. And because a review nobody looks at hurts approval time, a review plan can set reminders for the reviewers who have not answered and, after a set number of hours, an escalation to your admins — and to on-call paging, if you route stalled reviews there — while the person who asked can still never approve their own release, and nobody new gains the right to approve. <a href="/docs/configuration/review-workflows/#cfg-deployment-pipelines">Deployment pipeline docs →</a></p>
+        </section>
+
+        <section class="docs-section scroll-pad" id="migrations">
+          <h2>Shipping the migrations with the release</h2>
+          <p>New code often needs a new column. Instead of running the migration by hand and hoping it happened first, the pipeline sends each migration to AccessFlow as an ordinary query, then names those queries when it asks to deploy. AccessFlow accepts only changes the pipeline is allowed to see, that write or change structure rather than read, that have not been rejected, cancelled, timed out or already failed, and that are aimed at the database the target environment runs on — a production release can never carry a migration meant for staging.</p>
+          <p>Each migration keeps its own review. Approving the release does not approve them, and an emergency deploy does not skip them: the deployment waits until every migration it ships has been approved or has already run. When the release goes ahead, the pipeline can ask AccessFlow to run the approved migrations in the order it listed them, through the same checks as any other query. If one fails, the release is marked as failed and the rest are left alone. Nothing is undone automatically: a statement that already ran stays applied.</p>
+          <p>The release's risk review reads the migration SQL and what the earlier review of each query said, so a risky migration shows up in the release's score as well. The deployment page lists what it ships and how many are ready; each query's page names the releases that carry it. Every ready-made pipeline step accepts the list, and a complete example workflow submits a folder of migrations and hands them to the release. <a href="/docs/guides/deployment-approval/#guide-deployment-migrations">Shipping migrations with a release →</a></p>
+          <figure class="docs-figure">
+            <picture>
+              <source srcset="/images/docs/deployment-linked-changes-light.webp" media="(prefers-color-scheme: light)" />
+              <img src="/images/docs/deployment-linked-changes-dark.webp"
+                   alt="A deployment request waiting for review, with a Linked changes card reading 2 of 3 ready: two DDL migrations already approved and an UPDATE still pending review, each on the environment&#39;s database with a link to its query, and a note that the release stays closed until the last one is approved or has run."
+                   loading="lazy" width="1440" height="900" />
+            </picture>
+            <figcaption>The <em>Linked changes</em> card on <code>/deployments/&lt;id&gt;</code> — the release cannot go out until the third migration is approved.</figcaption>
+          </figure>
         </section>
 
         <section class="docs-section scroll-pad" id="schema-changes">

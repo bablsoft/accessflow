@@ -2773,6 +2773,14 @@ The `GET /queries/{id}` response surfaces the active plan via `review_plan_name`
 - Like the timeout path, **no `review_decisions` row is inserted** — there is no reviewer; the trail is the audit rows (`TICKET_STATUS_SYNCED` from the webhook + the auto-decision `QUERY_APPROVED`/`QUERY_REJECTED` row).
 - **Deployments (#992).** `applyDeploymentTicketDecision(deploymentRequestId, organizationId, APPROVE | REJECT, DeploymentTicketProvenance)` maps the verdict onto `core.api.DecisionType` and delegates to `deploygov.api.DeploymentExternalDecisionService` (`DefaultDeploymentExternalDecisionService`) — the façade lives in `workflow` because `workflow` already depends on `deploygov`, and the reverse import would be a cycle. The deploygov side loads the request under a row lock (`findByIdForUpdate`, so a concurrent manual decision either commits first and is seen, or loses its own version check — the ticket path never audits a decision that then fails to commit), returns `false` for a missing row, another organization, or a status other than `PENDING_REVIEW`, applies the transition through `DeploymentRequestStateService.apply` (an `IllegalDeploymentRequestStateException` is the lost race → `false`), writes `DEPLOYMENT_APPROVED` / `DEPLOYMENT_REJECTED` with a null actor and `trigger=ticket`, `ticket_system`, `external_key`, `channel_id`, `actor`, `pipeline_id`, `version`, and publishes `DeploymentDecidedEvent(id, status, "ticket:<SYSTEM>:<external_key>")`. No `deployment_review_decisions` row is written. The `deployment_tickets.decision` stamp is written by the inbound service on every verified callback, before and independent of this path.
 
+**The same arrow, the other way: linked queries (#1032).** Because `workflow` already depends on
+`deploygov` (this façade and `DeploymentBreakGlassReviewListener`), `deploygov` can never call into
+`workflow` to execute a deployment's linked queries. The contract sits in `core.api` instead:
+`LinkedQueryExecutionService.executeLinked(queryRequestId, trigger)`, implemented in `workflow` by
+`DefaultLinkedQueryExecutionService` over `DefaultQueryLifecycleService.executeLinked`. `deploygov`
+injects only the `core.api` interface — see [Deployment Governance](#deployment-governance-deploygov-module-epic-682)
+and [docs/18 §8b](18-deployment-governance.md#8b-linked-database-changes-epic-1029).
+
 Ticket **creation** is the notifications module's job (`TicketingNotificationStrategy` and its ServiceNow / Jira subclasses); the persisted links live in core (`query_tickets`, `core.api.QueryTicketService`) so `QueryReadController` can embed them as `linked_tickets` in the query detail response without a workflow → notifications dependency. Deployment change tickets (#991) take the same strategy path but persist through `deploygov.api.DeploymentTicketService` into `deployment_tickets` — one per `(channel, deployment)`, opened at the first of `DEPLOYMENT_SUBMITTED` / `DEPLOYMENT_APPROVED` when the environment has `change_ticket_required` and the channel carries the `DEPLOYMENT_SUBMITTED` trigger; `notifications` never imports `deploygov.internal`.
 
 ### Query result diffing (AF-361)
@@ -6222,11 +6230,13 @@ with a **null actor** and a `trigger` naming the mechanism — `routing` (+ `pol
 .markTimedOut` writes `DEPLOYMENT_TIMED_OUT` (`trigger=timeout`), `markVerificationFailed` writes
 `DEPLOYMENT_VERIFICATION_FAILED` (`trigger=verification`, + `check` when one breached, `detail` — #1026;
 `trigger=pipeline_sample` with the pushing caller as the actor when a pipeline-pushed sample breached — #1331),
-and the cancel endpoint writes
+`DeploymentExecutionRecorder` writes `DEPLOYMENT_LINKED_QUERY_FAILED` (`trigger=linked_query`, +
+`query_request_id`, `sequence_order`, `query_status` — #1032) when a linked query run at
+confirmation did not end `EXECUTED`, and the cancel endpoint writes
 `DEPLOYMENT_CANCELLED` (controller layer, IP + user-agent, only after the service accepts).
 These join the pre-#695 rows: `DEPLOYMENT_BREAK_GLASS_EXECUTED` (#692, an AF-385 compensating
-control), and the #693 machine contract — `DEPLOYMENT_EXECUTED` (`trigger=pipeline`) on
-confirm-execution, `DEPLOYMENT_OUTCOME_REPORTED` on the first outcome report, and
+control), and the #693 machine contract — `DEPLOYMENT_EXECUTED` (`trigger=pipeline`; +
+`linked_queries_executed` when the confirmation ran linked queries, #1032) on confirm-execution, `DEPLOYMENT_OUTCOME_REPORTED` on the first outcome report, and
 `DEPLOYMENT_ROLLBACK_REVIEWED` on a rollback acknowledgment. Deployment break-glass retro-review
 acknowledgments on the AF-385 worklist now audit as `DEPLOYMENT_BREAK_GLASS_REVIEWED` (API
 targets as `API_BREAK_GLASS_REVIEWED`) instead of the generic `BREAK_GLASS_REVIEWED`.

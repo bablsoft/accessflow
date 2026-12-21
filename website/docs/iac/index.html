@@ -67,7 +67,7 @@
       "inLanguage": "en",
       "articleSection": "Infrastructure as Code",
       "datePublished": "2026-08-03",
-      "dateModified": "2026-12-16",
+      "dateModified": "2026-12-21",
       "url": "https://accessflow.io/docs/iac/",
       "mainEntityOfPage": "https://accessflow.io/docs/iac/",
       "image": "https://accessflow.io/og-image.png",
@@ -272,7 +272,7 @@
           </nav>
           <span class="eyebrow">Documentation</span>
           <h1>Infrastructure as Code.</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-12-16">16 December 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-12-21">21 December 2026</time></p>
         </header>
 
 <section id="iac" class="docs-section">
@@ -483,7 +483,10 @@ resource <span class="c-str">"accessflow_datasource"</span> <span class="c-str">
             query breaks the build rather than passing silently. For unattended execution, pair it
             with an <code>AUTO_APPROVE</code>
             <a href="/docs/configuration/review-workflows/#cfg-routing-policies">routing policy</a>
-            scoped to the CI origin.
+            scoped to the CI origin. With <code>execute: "false"</code> (GitLab:
+            <code>AF_EXECUTE: "false"</code>) it instead waits for <code>APPROVED</code> and stops
+            there without running the query, so a deployment can ship it — see
+            <a href="#iac-deployment-migrations">shipping migrations with a release</a> below.
           </p>
           <p>
             On GitLab, <code>include:</code> the
@@ -555,6 +558,25 @@ resource <span class="c-str">"accessflow_datasource"</span> <span class="c-str">
             period, or a healthy release fails while its checks are still running. GitLab uses <code>AF_WAIT_FOR_VERIFICATION</code> /
             <code>AF_VERIFICATION_TIMEOUT</code>, Azure <code>waitForVerification</code> /
             <code>verificationTimeout</code>.
+          </p>
+          <p>
+            <strong id="iac-deployment-migrations">Shipping migrations with a release.</strong> A release can carry the governed
+            queries it depends on. Submit each migration with <code>run-query</code> and
+            <code>execute: "false"</code>, then pass the query ids to the gate step in the order they
+            must run: <code>query-request-ids</code> (comma-separated) and
+            <code>execute-linked-queries: "true"</code> on the GitHub action,
+            <code>AF_QUERY_REQUEST_IDS</code> / <code>AF_EXECUTE_LINKED_QUERIES</code> on GitLab,
+            <code>queryRequestIds</code> / <code>executeLinkedQueries</code> on Azure, and
+            <code>query_request_ids</code> plus a confirmation body of
+            <code>{"execute_linked_queries": true}</code> in the curl walkthrough. The gate waits until
+            every linked query is approved (the GitHub action exposes this as the
+            <code>linked-queries-ready</code> output), and with the flag AccessFlow runs them, in
+            order, when the release is confirmed; the first one that fails marks the release failed
+            and fails the job, and nothing is rolled back. Each query must be visible to the
+            triggering key, write or change structure, and target the datasource bound to the
+            environment, at most 50 per release. A full workflow is
+            <a href="https://github.com/bablsoft/accessflow/blob/main/ci-templates/examples/github-migrations-workflow.yml">ci-templates/examples/github-migrations-workflow.yml</a>.
+            <a href="/docs/guides/deployment-approval/#guide-deployment-migrations">Step-by-step in the deployment guide →</a>
           </p>
           <p>
             <strong>Reporting canary steps and smoke tests.</strong> While the environment is

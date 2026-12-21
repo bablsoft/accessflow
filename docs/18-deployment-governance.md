@@ -47,8 +47,9 @@ com.bablsoft.accessflow.deploygov/
 │                # (incl. DeploymentTicketService + DeploymentExternalDecisionService, #990/#992,
 │                # DeploymentMetricsService, #984), DeploymentMetricsFilter + metrics views,
 │                # view + command records (DeploymentTicketView, RecordDeploymentTicketCommand,
-│                # DeploymentTicketProvenance),
-│                # the exception hierarchy (JDK + project types only)
+│                # DeploymentTicketProvenance, DeploymentLinkedQueryView — #1030),
+│                # the exception hierarchy incl. the four DeploymentLinkedQuer* exceptions
+│                # (#1031/#1032) (JDK + project types only)
 ├── events/      # DeploymentSubmitted/AnalysisCompleted/AnalysisSkipped/AnalysisFailed/
 │                # StatusChanged/Decided/BreakGlassExecuted/OutcomeReported/ReleasableEvent,
 │                # ReviewEscalated/ReviewNudged (#985)
@@ -56,7 +57,9 @@ com.bablsoft.accessflow.deploygov/
     ├── Default*Service (one per api/ interface), DeploymentRequestStateService,
     │   DeploymentReviewStateMachine, EffectiveDeploymentPermissionResolver,
     │   FreezeWindowEvaluator, DeploymentAnalysisListener, DeploygovAuditWriter,
-    │   DeploymentVersionTrackerService (module-private, #741)
+    │   DeploymentVersionTrackerService (module-private, #741),
+    │   DeploymentRequestInserter (REQUIRES_NEW insert; since #1031 also the request's links),
+    │   DeploymentExecutionRecorder (row-locked confirm writes around the linked-query run, #1032)
     ├── persistence/{entity,repo}/   # DeploymentPipelineEntity, DeploymentEnvironmentEntity,
     │                                # DeploymentFreezeWindowEntity, DeploymentRequestEntity,
     │                                # DeploymentReviewDecisionEntity, DeploymentRollbackReviewEntity,
@@ -125,7 +128,9 @@ once, to `0, 1, 2, …` in their previous `(sort_order, name)` order. An environ
 the **datasource** its schema changes land on (`datasource_id`, validated inside the pipeline's
 organization — a cross-org id reads as `404`); left empty it is a deploy-only environment and
 nothing about deployments changes. Neither the gate, approval, routing nor version tracking reads
-the binding — it exists for the promotion ladder a schema change set will walk, and a
+the binding — it exists for the promotion ladder a schema change set will walk, and for the
+trigger's check that a [linked query](#8b-linked-database-changes-epic-1029) targets the
+environment's datasource (#1031); a
 `deploygov.api` lookup (`DeploymentEnvironmentLookupService`, plus `DeploymentFreezeLookupService`
 for freeze windows) exposes both to other modules without touching `deploygov.internal`.
 
@@ -249,7 +254,8 @@ records `linked_query_count` and `linked_query_ids`. The trigger, detail, `confi
 `outcome` responses carry `linked_queries`, read live from each query (a deleted query keeps its
 entry with no status); the list always returns `[]`. The gate read carries the same array beside
 `linked_queries_ready` (#1032), and the gate waits for the links — see
-[§5](#5-the-deployment-gate).
+[§5](#5-the-deployment-gate). The end-to-end lifecycle is
+[§8b](#8b-linked-database-changes-epic-1029).
 
 **Visibility of the resulting request** is a predicate, not a role: the submitter, an effective
 `can_trigger` holder, `DEPLOYMENT_REVIEW`, or `QUERY_ADMIN`. Everything else reads `404`. A
@@ -296,7 +302,8 @@ linked query already rated `HIGH` / `CRITICAL`, a `DDL` link against a productio
 environment, and a deployment that ships no linked query although its metadata mentions migrations
 as elevated risk. A lookup failure while rendering never fails the analysis — the section becomes
 `(linked changes could not be loaded)` and the deployment is scored on everything else. `ai` never
-learns what a link is: the section is assembled in `deploygov` through `core.api` and passed as text.
+learns what a link is: the section is assembled in `deploygov` through `core.api` and passed as text
+(lifecycle: [§8b](#8b-linked-database-changes-epic-1029)).
 
 **AI failure fails safe.** A provider outage, a malformed response, or a disabled analyzer never
 blocks a deployment and never decides one: `DeploymentAnalysisFailedEvent` forces human review, and
@@ -476,7 +483,7 @@ rejected, failed or deleted. The statuses are read live from the queries inside 
 fail-closed wrapper, so a failed lookup answers *not releasable*. **Break-glass does not skip it**:
 an emergency deployment still waits for its linked queries, and a query needs its own break-glass to
 bypass review. The gate response carries `linked_queries_ready` and `linked_queries`, so a waiting
-job can log which query it waits for.
+job can log which query it waits for. The overview is [§8b](#8b-linked-database-changes-epic-1029).
 
 **Seeing the links in the UI (#1035).** The deployment page lists the links in a *Linked changes*
 card — sequence, query type, datasource, live status and a link to each query, under an "N of M
@@ -818,6 +825,82 @@ carries `verification_status` and `verification_detail`.
 
 ---
 
+## 8b. Linked database changes (epic #1029)
+
+A release often depends on a schema change: the new code expects a column the migration adds.
+Linked database changes let a deployment request name the governed **query requests** it ships, so
+the release waits until each of them is approved and AccessFlow can run them, in order, at the
+moment the pipeline proceeds. The migrations go through the same review as any other query; the
+deployment adds ordering and a gate, never a shortcut. This section is the overview — each step
+links to the section that owns its contract.
+
+**Scope.** Only query requests can be linked. Schema change sets ([docs/20](20-schema-change-governance.md),
+epic #870) are not; linking them later would add a second nullable column to the link table rather
+than change this one.
+
+**The lifecycle, end to end.**
+
+1. **Submit the migrations.** CI submits each statement through the query API as usual — the
+   `run-query` action with `execute: "false"` waits for `APPROVED` and stops there
+   ([§9](#9-ci-wrappers--service-account-setup), #1034). Each query is reviewed under its
+   datasource's own review plan.
+2. **Trigger the deployment with the ids.** `query_request_ids` on `POST /deployment-requests`,
+   ordered, at most 50, distinct ([§2](#2-triggering-a-deployment-from-ci), #1031). The links are
+   stored once in `deployment_request_queries` with their `sequence_order` (the list position) and
+   never change. Validation, in list order after the trigger grant:
+
+   | Check | Failure |
+   |---|---|
+   | exists, same organization, visible to the caller (submitter, or `QUERY_VIEW_ALL`) | `404 DEPLOYMENT_LINKED_QUERY_NOT_FOUND` — unknown and hidden are indistinguishable |
+   | `INSERT`, `UPDATE`, `DELETE` or `DDL` | `422 DEPLOYMENT_LINKED_QUERY_INVALID`, `reason: "query_type"` |
+   | not `CANCELLED`, `REJECTED`, `TIMED_OUT` or `FAILED` | `422 …`, `reason: "status"` |
+   | the environment binds a datasource ([§1](#1-pipelines-environments--trigger-grants), #877) | `422 …`, `reason: "environment_unbound"` |
+   | the query targets that datasource | `422 …`, `reason: "datasource_mismatch"` |
+
+   A replay of the same CI run with a different set of ids is
+   `409 DEPLOYMENT_LINKED_QUERIES_REPLAY_MISMATCH`; the same set (in any order) is the usual `200`
+   replay, never re-validated. `DEPLOYMENT_SUBMITTED` records `linked_query_count` and
+   `linked_query_ids`.
+3. **AI analysis sees the SQL.** The deployment analyzer receives each link's SQL, status and the
+   query's own earlier verdict as a *Linked database changes* prompt section
+   ([§3](#3-ai-release-risk-analysis--routing), #1033).
+4. **Reviews stay separate.** Approving the deployment never approves a linked query, and
+   break-glass on the deployment never force-approves one: each query keeps its own review.
+5. **The gate waits.** A fifth conjunct, `linked_queries_ready`, is true only when every link is
+   `APPROVED` or `EXECUTED`, read live from the queries; break-glass does not skip it. The gate
+   response lists `linked_queries` so a waiting job can log what it waits for
+   ([§5](#5-the-deployment-gate), #1032).
+6. **Running them.** Approval never executes a linked query. The pipeline either runs them itself
+   and confirms with no body, or confirms with `{ "execute_linked_queries": true }` and AccessFlow
+   runs every still-`APPROVED` link in `sequence_order` before `APPROVED → EXECUTED`
+   ([§5 → Running the linked queries at confirmation](#5-the-deployment-gate)):
+   - the first link that does not end `EXECUTED` moves the deployment to `FAILED`, writes a
+     null-actor `DEPLOYMENT_LINKED_QUERY_FAILED` row (`trigger = linked_query`,
+     `query_request_id`, `sequence_order`, `query_status`) and answers
+     `409 DEPLOYMENT_LINKED_QUERY_FAILED`; later links are left untouched and **nothing is rolled
+     back** — statements that already ran stay applied;
+   - a link that is still `APPROVED` but cannot run yet (scheduled for later, a recurring series, or
+     claimed by another execution) is a retryable `409 DEPLOYMENT_NOT_RELEASABLE` that changes
+     nothing;
+   - a second confirmation while one is running answers `409 DEPLOYMENT_CONFIRMATION_IN_PROGRESS`;
+   - on success `DEPLOYMENT_EXECUTED` records `linked_queries_executed`, and each query carries its
+     own `QUERY_EXECUTED` row with `trigger = linked_query`.
+
+**Why a `core.api` interface.** `workflow` already depends on `deploygov` (ticket-driven deployment
+decisions and the deployment break-glass retro-review), so `deploygov` cannot call `workflow` to
+execute a query without a module cycle. The contract is `core.api.LinkedQueryExecutionService`;
+`workflow` implements it in `DefaultLinkedQueryExecutionService` over the same execution path a
+scheduled run uses, with the query's submitter as the actor. `deploygov` writes its own state in
+short row-locked transactions (`DeploymentExecutionRecorder`) and holds no transaction while a
+customer database runs a statement.
+
+**In the web app** (#1035). The deployment page shows a *Linked changes* card — each link's order,
+type, datasource and live status, an "N of M ready" count, and the links that are not ready or never
+can be. Each query's page shows a *Ships in deployment* callout listing the deployment requests that
+link it, read through `GET /deployment-requests?query_request_id=`. Both are display only.
+
+---
+
 ## 9. CI wrappers & service-account setup
 
 Every provider integration follows the same four beats — **submit idempotently by run id → poll the
@@ -852,7 +935,8 @@ extracted from their YAML (`extract-template-scripts.py`) and run — and shellc
 same double by `ci-templates-test.sh`.
 
 **Linked query requests (#1034).** Every gate wrapper can ship governed query requests with the
-deployment ([§2](#2-triggering-a-deployment-from-ci) has the rules a link must pass):
+deployment ([§2](#2-triggering-a-deployment-from-ci) has the rules a link must pass,
+[§8b](#8b-linked-database-changes-epic-1029) the whole lifecycle):
 
 | Wrapper | Ids (comma-separated UUIDs, execution order) | Run them at confirmation |
 |---|---|---|
@@ -1152,7 +1236,10 @@ Every transition lands in the INSERT-only `audit_log`: `DEPLOYMENT_SUBMITTED`,
 `deployment_request` and `deployment_rollback_review`. Change tickets add `TICKET_CREATED` and
 `TICKET_STATUS_SYNCED` rows over the `deployment_ticket` resource type (#991, #992), and on a
 `change_ticket_required` environment `DEPLOYMENT_EXECUTED` also carries `change_ticket_required`
-plus `change_ticket_key` — or `change_ticket_bypassed = break_glass` (#993). Reviewer decisions are audited **per
+plus `change_ticket_key` — or `change_ticket_bypassed = break_glass` (#993). A deployment that
+ships [linked query requests](#8b-linked-database-changes-epic-1029) records `linked_query_count` and
+`linked_query_ids` on `DEPLOYMENT_SUBMITTED` (#1031) and `linked_queries_executed` on
+`DEPLOYMENT_EXECUTED` (#1032). Reviewer decisions are audited **per
 verdict, before quorum**, so the record shows who decided what and when, not merely the outcome.
 System-attributed rows carry a **null actor** plus a `trigger` key naming the mechanism —
 `routing` (with `policy_id`), `environment_policy`, `freeze` (with `freeze_window_id`), `timeout`,

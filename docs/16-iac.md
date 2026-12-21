@@ -335,8 +335,9 @@ confirmation; a linked query that fails fails the deployment and the job. Produc
 [`ci-templates/examples/github-migrations-workflow.yml`](../ci-templates/examples/github-migrations-workflow.yml)
 is the full recipe for a directory of migrations (at most 50 links per deployment). The rules a
 link must pass are in [18-deployment-governance.md](18-deployment-governance.md) §2 — visible to the
-triggering key, a write or DDL query on the environment's bound datasource — and the wrapper
-behaviour in §9.
+triggering key, a write or DDL query on the environment's bound datasource — the wrapper
+behaviour in §9, and the end-to-end lifecycle in
+[§8b](18-deployment-governance.md#8b-linked-database-changes-epic-1029).
 
 **Waiting for post-deployment verification (#1028, epic #1022).** When an environment verifies
 releases after they ship, the outcome action can stay on the job until the verdict is in: set

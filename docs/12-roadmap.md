@@ -294,6 +294,14 @@
 
 ---
 
+## v2.10 🚧 in progress
+
+**Theme:** Deployments carry their changes — linked query requests, connector mTLS and secret-store auth.
+
+- **Linked database changes for deployments** — a deployment can name the governed query requests it ships, typically the migrations its new code needs. The CI job submits each migration as a normal query (the `run-query` action can now stop at `APPROVED` instead of running it), then triggers the deployment with the query ids in execution order; AccessFlow checks that each one is visible to the caller, is a write or DDL statement, is still live and targets the environment's bound datasource. Each migration keeps its own review — approving the deployment never approves them — and the fail-closed deployment gate gains a fifth condition: it opens only once every linked query is approved or has run, with no break-glass exemption. The release-risk analysis reads the linked SQL and each query's own earlier verdict. At confirmation the pipeline can ask AccessFlow to run the approved migrations in order through the query's normal execution path; the first one that fails marks the deployment failed and stops, with nothing rolled back. The deployment page shows a *Linked changes* card and each query a *Ships in deployment* callout, and every CI wrapper (GitHub Action, GitLab and Azure templates, plain curl) accepts the ids, with a full migrations workflow example (epic #1029 — #1030–#1036) — see [docs/18-deployment-governance.md](18-deployment-governance.md#8b-linked-database-changes-epic-1029)
+
+---
+
 ## Backlog / Unscheduled
 
 **Theme:** Candidate features not yet scheduled into a milestone.

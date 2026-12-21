@@ -513,10 +513,12 @@ async function seedData() {
     pipelineId: string | null;
     requestId: string | null;
     verificationRequestId: string | null;
+    linkedRequestId: string | null;
   } = {
     pipelineId: null,
     requestId: null,
     verificationRequestId: null,
+    linkedRequestId: null,
   };
   try {
     const pipeline = await createDeploymentPipelineViaApi(api, adminToken, {
@@ -645,6 +647,58 @@ async function seedData() {
     }
   }
 
+  // #1029 — a deployment that ships its migrations, for the Linked changes card. Its own pipeline,
+  // so the environment's datasource binding never shows up in the checkout pipeline's figures. Its
+  // rows do appear org-wide: the three migrations in the queries list (the pending one in the
+  // reviewer's queue too), and the deployment and pipeline in the deployment lists.
+  // The admin submits the queries and triggers the deployment (a link must be visible to the
+  // triggering key); the reviewer approves two, so the card reads "2 of 3 ready". Never executed:
+  // the datasource is the stack's own database.
+  try {
+    const orders = await createDeploymentPipelineViaApi(api, adminToken, {
+      name: `Orders service ${RUN_SUFFIX}`,
+      provider: 'GITHUB_ACTIONS',
+      repositoryUrl: 'https://github.com/acme/orders-service',
+    });
+    await createDeploymentEnvironmentViaApi(api, adminToken, orders.id, {
+      name: 'production',
+      tags: ['prod', 'eu-west'],
+      requiredApprovals: 1,
+      requireReview: true,
+      datasourceId: ds.id,
+    });
+    const migrations = [
+      'ALTER TABLE orders ADD COLUMN retry_count INTEGER NOT NULL DEFAULT 0',
+      'CREATE INDEX idx_orders_retry_count ON orders (retry_count)',
+      "UPDATE orders SET retry_count = 1 WHERE status = 'PAYMENT_RETRY'",
+    ];
+    const linkedIds: string[] = [];
+    for (const sql of migrations) {
+      const q = await submitQueryViaApi(api, adminToken, ds.id, sql, 'Migration for orders v2.3.0');
+      await waitForQueryStatus(api, adminToken, q.id, 'PENDING_REVIEW', 20_000);
+      linkedIds.push(q.id);
+    }
+    for (const id of linkedIds.slice(0, 2)) {
+      await approveQueryViaApi(api, reviewerToken, id, 'Migration reviewed.');
+    }
+    const linked = await triggerDeploymentViaApi(api, adminToken, {
+      pipelineId: orders.id,
+      environment: 'production',
+      version: 'v2.3.0',
+      externalRunId: `ci-run-${RUN_SUFFIX}-orders`,
+      commitSha: '5d8e2a17c4b93f06e1a7d2c58b4f90e3a6c17d24',
+      justification: 'Payment retries: ship the retry counter with its migrations.',
+      queryRequestIds: linkedIds,
+    });
+    await waitForDeploymentStatus(api, adminToken, linked.id, 'PENDING_REVIEW', 20_000).catch(
+      () => {},
+    );
+    deploy.linkedRequestId = linked.id;
+    console.log(`[seed] deployment ${linked.id} with ${linkedIds.length} linked queries`);
+  } catch (e) {
+    console.warn(`  [warn] linked-changes seed: ${(e as Error).message}`);
+  }
+
   // The personalized dashboard: everything the admin's own home page shows.
   await seedDashboard({
     api,
@@ -679,6 +733,7 @@ async function seedData() {
     deploymentPipelineId: deploy.pipelineId,
     deploymentRequestId: deploy.requestId,
     verificationRequestId: deploy.verificationRequestId,
+    linkedRequestId: deploy.linkedRequestId,
     apiConnectorId,
   };
 }
@@ -1110,6 +1165,28 @@ async function prepApiConnectorLimits(page: Page, connectorId: string) {
   await page.waitForTimeout(2_500);
 }
 
+async function prepDeploymentLinkedChanges(page: Page, requestId: string) {
+  await gotoAndSettle(page, `/deployments/${requestId}`);
+  const title = page.locator('.af-surface-title', { hasText: /^Linked changes$/ }).first();
+  await title.waitFor({ state: 'visible', timeout: 15_000 });
+  // Scroll the nearest ancestor that actually scrolls (overflow auto/scroll), leaving room for
+  // the sticky page header, so the whole card is in frame.
+  await title.evaluate((el) => {
+    let box: HTMLElement | null = el.parentElement;
+    while (box) {
+      const { overflowY } = getComputedStyle(box);
+      if ((overflowY === 'auto' || overflowY === 'scroll') && box.scrollHeight > box.clientHeight) {
+        break;
+      }
+      box = box.parentElement;
+    }
+    const scroller = box ?? document.scrollingElement ?? document.documentElement;
+    const delta = el.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+    scroller.scrollBy(0, delta - 180);
+  });
+  await page.waitForTimeout(400);
+}
+
 async function prepDeploymentVerification(page: Page, requestId: string) {
   // The window is two minutes; wait for the verdict so the card shows PASSED, not RUNNING.
   const api = await pwRequest.newContext();
@@ -1296,6 +1373,7 @@ async function main() {
     deploymentPipelineId: string | null;
     deploymentRequestId: string | null;
     verificationRequestId: string | null;
+    linkedRequestId: string | null;
     apiConnectorId: string | null;
   };
   if (process.env.SKIP_SEED) {
@@ -1304,6 +1382,7 @@ async function main() {
       deploymentPipelineId: process.env.SEEDED_DEPLOYMENT_PIPELINE_ID ?? null,
       deploymentRequestId: process.env.SEEDED_DEPLOYMENT_REQUEST_ID ?? null,
       verificationRequestId: process.env.SEEDED_VERIFICATION_REQUEST_ID ?? null,
+      linkedRequestId: process.env.SEEDED_LINKED_REQUEST_ID ?? null,
       apiConnectorId: process.env.SEEDED_API_CONNECTOR_ID ?? null,
     };
     console.log(`[seed] skipped (using SEEDED_DATASOURCE_ID=${seed.datasourceId})`);
@@ -1465,6 +1544,16 @@ async function main() {
           {
             name: 'deployment-verification',
             prep: (p: Page) => prepDeploymentVerification(p, seed.verificationRequestId!),
+          },
+        ]
+      : []),
+
+    // v2.10 — linked database changes (epic #1029).
+    ...(seed.linkedRequestId
+      ? [
+          {
+            name: 'deployment-linked-changes',
+            prep: (p: Page) => prepDeploymentLinkedChanges(p, seed.linkedRequestId!),
           },
         ]
       : []),
