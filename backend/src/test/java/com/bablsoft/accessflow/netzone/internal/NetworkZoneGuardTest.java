@@ -431,6 +431,28 @@ class NetworkZoneGuardTest {
     }
 
     @Test
+    void aFailureOfTheShortReviewerQueueReachesTheCaller() throws Throwable {
+        var shortForm = QueryRequestLookupService.class.getMethod("findPendingForReviewer", UUID.class, UUID.class,
+                List.class, List.class, boolean.class, PageRequest.class);
+        var pageRequest = PageRequest.of(0, 20);
+        when(queries.findPendingForReviewer(ORG, USER, List.of(), List.of(), true, Set.of(DEV_DS), pageRequest))
+                .thenThrow(new IllegalArgumentException("bad page"))
+                .thenThrow(new AssertionError("boom"));
+
+        assertThatThrownBy(() -> guard.invoke(invocation(queries, shortForm, null, ORG, USER, List.of(), List.of(),
+                true, pageRequest))).isInstanceOf(IllegalArgumentException.class).hasMessage("bad page");
+        assertThatThrownBy(() -> guard.invoke(invocation(queries, shortForm, null, ORG, USER, List.of(), List.of(),
+                true, pageRequest))).isInstanceOf(AssertionError.class).hasMessage("boom");
+    }
+
+    @Test
+    void theReviewerQueueDatasourceSetIsFoundByName() throws Exception {
+        assertThat(NetworkZoneGuard.datasourceIdsIndex(fullPendingForReviewer())).isEqualTo(5);
+        assertThatThrownBy(() -> NetworkZoneGuard.datasourceIdsIndex(Object.class.getMethod("toString")))
+                .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
     void aMethodOfNoGuardedInterfaceIsRefused() throws Exception {
         var toString = Object.class.getMethod("toString");
 

@@ -20,8 +20,10 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
@@ -45,6 +47,8 @@ class NetworkZoneGuard implements MethodInterceptor {
 
     static final int REFETCH_PAGE_SIZE = 100;
     static final int REFETCH_MAX_PAGES = 50;
+    private static final Method FULL_REVIEWER_QUEUE = fullReviewerQueue();
+    private static final int REVIEWER_QUEUE_DATASOURCE_IDS = datasourceIdsIndex(FULL_REVIEWER_QUEUE);
 
     private final NetworkZoneRequestContext context;
     private final NetworkZoneAccess access;
@@ -294,23 +298,39 @@ class NetworkZoneGuard implements MethodInterceptor {
 
     /**
      * The short reviewer queue overload delegates to the full one inside the target, past this
-     * guard, so it is answered through the full one with the zone's datasources.
+     * guard, so it is answered through the full one with the zone's datasources: the short
+     * arguments in order, with the reachable set inserted where the full one takes
+     * {@code datasourceIds}.
      */
-    @SuppressWarnings("unchecked")
     private Object pendingForReviewerShort(MethodInvocation invocation, ActiveZone zone) {
-        var args = invocation.getArguments();
-        var reachable = access.reachableDatasourceIds(zone);
-        return GuardBypass.call(() -> queryLookup.getObject().findPendingForReviewer(
-                (UUID) args[0], (UUID) args[1], (List<UUID>) args[2], (List<String>) args[3],
-                (Boolean) args[4], reachable, (PageRequest) args[5]));
+        var args = new ArrayList<Object>(Arrays.asList(invocation.getArguments()));
+        args.add(REVIEWER_QUEUE_DATASOURCE_IDS, access.reachableDatasourceIds(zone));
+        return GuardBypass.call(() -> invokeFullReviewerQueue(args.toArray()));
+    }
+
+    private Object invokeFullReviewerQueue(Object[] args) {
+        try {
+            return FULL_REVIEWER_QUEUE.invoke(queryLookup.getObject(), args);
+        } catch (InvocationTargetException ex) {
+            if (ex.getCause() instanceof RuntimeException runtime) {
+                throw runtime;
+            }
+            if (ex.getCause() instanceof Error error) {
+                throw error;
+            }
+            throw new IllegalStateException("Reviewer queue failed", ex.getCause());
+        } catch (IllegalAccessException ex) {
+            throw new IllegalStateException("Cannot call " + FULL_REVIEWER_QUEUE, ex);
+        }
     }
 
     /** The reviewer queue is restricted in the query itself, so its paging and counts are exact. */
     @SuppressWarnings("unchecked")
     private Object pendingForReviewer(MethodInvocation invocation, ActiveZone zone) throws Throwable {
         var args = invocation.getArguments();
+        int index = REVIEWER_QUEUE_DATASOURCE_IDS;
         var reachable = access.reachableDatasourceIds(zone);
-        var requested = (Set<UUID>) args[5];
+        var requested = (Set<UUID>) args[index];
         Set<UUID> restricted;
         if (requested == null) {
             restricted = reachable;
@@ -318,9 +338,27 @@ class NetworkZoneGuard implements MethodInterceptor {
             restricted = new HashSet<>(requested);
             restricted.retainAll(reachable);
         }
-        args[5] = restricted;
+        args[index] = restricted;
         ((ProxyMethodInvocation) invocation).setArguments(args);
         return invocation.proceed();
+    }
+
+    /** Where {@code method} takes the {@code Set<UUID> datasourceIds} the reviewer queue is restricted by. */
+    static int datasourceIdsIndex(Method method) {
+        var parameters = method.getParameters();
+        for (int i = 0; i < parameters.length; i++) {
+            if ("datasourceIds".equals(parameters[i].getName()) && parameters[i].getType() == Set.class) {
+                return i;
+            }
+        }
+        throw new IllegalStateException("No datasourceIds parameter on " + method);
+    }
+
+    private static Method fullReviewerQueue() {
+        return Arrays.stream(QueryRequestLookupService.class.getMethods())
+                .filter(m -> NetworkZoneRules.rule(QueryRequestLookupService.class, m) == Rule.PENDING_FOR_REVIEWER)
+                .findFirst()
+                .orElseThrow(() -> new IllegalStateException("No full reviewer queue method"));
     }
 
     private static int indexOf(Object[] args, Class<?> type) {
