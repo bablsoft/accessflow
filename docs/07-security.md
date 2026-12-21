@@ -1626,8 +1626,10 @@ AccessFlow instance serves both. Settings live in `network_zone_settings` and ar
   up within that window.
 - **Audit.** Every save writes `NETWORK_ZONE_SETTINGS_UPDATED` before it commits, so a save whose
   audit row cannot be written is not saved. The audit log commits on its own connection, so a save
-  that then fails at commit is answered by a `NETWORK_ZONE_SETTINGS_UPDATE_REVERTED` row carrying
-  the settings that did not take effect (#1541). `GET /network-zone/me` shows a user how their
+  that is then rolled back is answered by a `NETWORK_ZONE_SETTINGS_UPDATE_REVERTED` row carrying
+  the settings that did not take effect (#1541). A commit whose outcome is unknown (the connection
+  lost at `COMMIT`) writes no row, since either answer could be false, and is logged at ERROR for
+  an operator to reconcile. `GET /network-zone/me` shows a user how their
   request was classified.
 - **Connections.** `NetworkZoneConnectionService.callAs` runs work as a client captured at a
   WebSocket handshake. It *replaces* any zone of an HTTP request on the same thread rather than

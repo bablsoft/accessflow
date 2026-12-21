@@ -249,6 +249,21 @@ class DefaultNetworkZoneSettingsServiceTest {
     }
 
     @Test
+    void aCommitOfUnknownOutcomeWritesNoRevertedRow() {
+        when(repository.findByOrganizationId(ORG)).thenReturn(Optional.empty());
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            service.update(ORG, settingsWithVersion(null), ACTOR, null);
+            TransactionSynchronizationManager.getSynchronizations()
+                    .forEach(sync -> sync.afterCompletion(TransactionSynchronization.STATUS_UNKNOWN));
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+
+        verify(auditLogService, times(1)).record(any());
+    }
+
+    @Test
     void aRevertThatCannotBeAuditedIsLoggedNotThrown() {
         when(repository.findByOrganizationId(ORG)).thenReturn(Optional.empty());
         TransactionSynchronizationManager.initSynchronization();

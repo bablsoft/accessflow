@@ -131,6 +131,7 @@ class NetworkZoneGuard implements MethodInterceptor {
         }
     }
 
+    /** Advisory: a name-prefix heuristic that only chooses whether a refused result is logged at ERROR. */
     static boolean isRead(String methodName) {
         return READ_PREFIXES.stream().anyMatch(methodName::startsWith);
     }
@@ -210,6 +211,10 @@ class NetworkZoneGuard implements MethodInterceptor {
         if (pageIndex < 0 || !(template instanceof ProxyMethodInvocation proxyInvocation)) {
             return new PageResponse<>(kept, page.page(), page.size(), kept.size(), kept.isEmpty() ? 0 : 1);
         }
+        // Known too long before any re-read: refuse without paying for 5,000 rows.
+        if (page.totalElements() > (long) REFETCH_MAX_PAGES * REFETCH_PAGE_SIZE) {
+            throw listTooLong(zone, proxyInvocation.getMethod());
+        }
         var requested = (PageRequest) args[pageIndex];
         var visible = readVisible(proxyInvocation, args, pageIndex, requested, zone);
         int size = Math.max(1, requested.size());
@@ -234,13 +239,18 @@ class NetworkZoneGuard implements MethodInterceptor {
                         return visible;
                     }
                 }
-                log.warn("Network zone filtering of {} refused: the result is longer than {} rows",
-                        proxyInvocation.getMethod(), REFETCH_MAX_PAGES * REFETCH_PAGE_SIZE);
-                throw new NetworkZoneIncompleteScopeException(true);
+                // Grew past the cap while it was being read.
+                throw listTooLong(zone, proxyInvocation.getMethod());
             });
         } catch (ProceedFailure failure) {
             throw failure.getCause();
         }
+    }
+
+    /** Refused through the per-organization denial log, so a list that stays too long cannot flood it. */
+    private NetworkZoneIncompleteScopeException listTooLong(ActiveZone zone, Method method) {
+        denialLog.record(zone, method, null);
+        return NetworkZoneIncompleteScopeException.forList();
     }
 
     private static Object proceed(MethodInvocation invocation) {

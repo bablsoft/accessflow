@@ -8239,8 +8239,9 @@ list, entries ≤ 64 chars (environment names ≤ 32), zone name 1–64 chars.
 GET; e.g. `[{ "code": "TRUSTED_PROXY_BROAD", "value": "10.0.0.0/7" }]`). The
 `NETWORK_ZONE_SETTINGS_UPDATED` audit row, carrying the whole configuration before and after, is
 written before the save commits: if it cannot be written, nothing is saved. The audit log commits
-on its own connection, so a save that then fails at commit is followed by a
-`NETWORK_ZONE_SETTINGS_UPDATE_REVERTED` row carrying the settings that did not take effect.
+on its own connection, so a save that is then rolled back is followed by a
+`NETWORK_ZONE_SETTINGS_UPDATE_REVERTED` row carrying the settings that did not take effect (a
+commit whose outcome is unknown writes no row and is logged at ERROR).
 **Response 409:** `error = NETWORK_ZONE_SETTINGS_CONCURRENT_UPDATE`.
 **Response 422:** `error = NETWORK_ZONE_SETTINGS_INVALID` with `reason` ∈ {`INVALID_CIDR`,
 `UNKNOWN_ENVIRONMENT`, `INVALID_ZONE_NAME`, `DUPLICATE_ZONE_NAME`, `DUPLICATE_CIDR`,

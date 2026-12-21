@@ -35,11 +35,11 @@ class NetworkZoneEnforcementExceptionHandler {
 
     @ExceptionHandler(NetworkZoneIncompleteScopeException.class)
     ProblemDetail handleIncompleteScope(NetworkZoneIncompleteScopeException ex) {
-        var key = ex.listTooLong() ? "error.network_zone_list_too_long" : "error.network_zone_incomplete_scope";
+        var key = ex.isListTooLong() ? "error.network_zone_list_too_long" : "error.network_zone_incomplete_scope";
         var detail = messageSource.getMessage(key, null, LocaleContextHolder.getLocale());
         var pd = ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN, detail);
         pd.setProperty("error", "NETWORK_ZONE_INCOMPLETE_SCOPE");
-        if (ex.listTooLong()) {
+        if (ex.isListTooLong()) {
             pd.setProperty("reason", "LIST_TOO_LONG");
         }
         pd.setProperty("timestamp", Instant.now());

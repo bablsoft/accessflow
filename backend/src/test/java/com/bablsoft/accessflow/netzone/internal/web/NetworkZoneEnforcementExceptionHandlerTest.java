@@ -58,7 +58,7 @@ class NetworkZoneEnforcementExceptionHandlerTest {
 
     @Test
     void aListTooLongToFilterSaysSo() {
-        var problem = handler.handleIncompleteScope(new NetworkZoneIncompleteScopeException(true));
+        var problem = handler.handleIncompleteScope(NetworkZoneIncompleteScopeException.forList());
 
         assertThat(problem.getStatus()).isEqualTo(403);
         assertThat(problem.getDetail()).isEqualTo("zu lang");

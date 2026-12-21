@@ -3472,7 +3472,9 @@ policy — what is guarded, what is deliberately not, and what is not covered ye
   nested in another listed block are dropped and the rest summed — CIDR blocks either nest or are
   disjoint, so the sum is the covered space (#1539). A block wider than IPv4 `/8` or IPv6 `/32` is
   accepted and returned as a `TRUSTED_PROXY_BROAD` warning on `GET`/`PUT` (a successful `PUT` also logs it at `WARN`).
-  `NETWORK_ZONE_MANAGE` (`V221`) guards `/admin/network-zones`.
+  `NETWORK_ZONE_MANAGE` (`V221`) guards `/admin/network-zones`. The `NETWORK_ZONE_SETTINGS_UPDATED`
+  audit row is written before the commit; an `afterCompletion` synchronization answers a rollback
+  with `NETWORK_ZONE_SETTINGS_UPDATE_REVERTED` and logs an unknown commit outcome at ERROR (#1541).
 - **Classification.** `NetworkZoneRequestContext` computes the decision once per authenticated HTTP
   request and keeps it on the request. The client address is the TCP peer unless the peer is a
   trusted proxy; then `X-Forwarded-For` is read right to left. On Tomcat,
@@ -3497,7 +3499,12 @@ policy — what is guarded, what is deliberately not, and what is not covered ye
   `NetworkZoneAccess` resolves them to datasource environments through the owning modules' `api`
   lookups. Out of zone the guard answers like a missing record (`Optional.empty()`, `false`, the
   module's not-found exception); results are filtered, and a filtered page is rebuilt inside one
-  read-only transaction. Query lists, request-group lists, the review queue and the schema drift
+  read-only transaction from at most 5,000 rows — a longer result is refused up front from the
+  page's own total (or, if it grows while being read, at the cap) with
+  `NetworkZoneIncompleteScopeException.forList()` (403 `reason=LIST_TOO_LONG`), never cut (#1541).
+  A whole collection comes back as is when nothing is removed, otherwise as an ordered copy of the
+  same kind. A write whose *result* the guard refuses has already committed (the guard sits outside
+  the transaction advisor), so it is logged at ERROR. Query lists, request-group lists, the review queue and the schema drift
   lists are narrowed in the query itself (`QueryListFilter.datasourceIds`,
   `RequestGroupListFilter.datasourceIds`, `QueryRequestLookupService.findPendingForReviewer` with a
   datasource set, `SchemaDriftScanListFilter.datasourceIds` and
@@ -3520,9 +3527,11 @@ policy — what is guarded, what is deliberately not, and what is not covered ye
   the guard does not walk; returns a type the guard cannot filter (a top-level `Map` included); or
   carries no readable reference at all. It also checks that the short reviewer-queue overload takes the full one's
   parameters minus `datasourceIds`, in the same order, since the guard finds that parameter by
-  name and builds the full call from the short one. Denials are logged by `NetworkZoneDenialLog`, at most
-  one WARN line every 10 seconds.
-- **Status.** `GET /network-zone/me` returns the caller's classification; managers also get the TCP
+  name and builds the full call from the short one. Denials (the too-long-list refusal included) are logged by
+  `NetworkZoneDenialLog`, at most one WARN line every 10 seconds per organization, with the zone name
+  sanitised; they are never audited. Service lookups are resolved once and kept (`NetworkZoneAccess.Lazy`).
+- **Status.** `GET /network-zone/me` returns the caller's classification, read by
+  `NetworkZoneStatusService.current` from the request on the current thread; managers also get the TCP
   peer and `forwarded_for_ignored`, which the admin page uses to suggest a missing trusted proxy.
 
 ## Startup bootstrap (env-driven admin config)

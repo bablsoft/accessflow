@@ -15,7 +15,8 @@ public interface NetworkZoneSettingsService {
      * the write commits and on other replicas within the compiled-settings cache lifetime (30 s).
      * The {@code NETWORK_ZONE_SETTINGS_UPDATED} audit row is written before the save commits: if it
      * cannot be written, nothing is saved. The audit log commits on its own connection, so a save
-     * that then fails at commit is followed by a {@code NETWORK_ZONE_SETTINGS_UPDATE_REVERTED} row.
+     * that is then rolled back is followed by a {@code NETWORK_ZONE_SETTINGS_UPDATE_REVERTED} row;
+     * a commit whose outcome is unknown is logged at ERROR instead.
      *
      * @return the settings before and after the write, for the audit trail, and the warnings about
      *         the saved settings

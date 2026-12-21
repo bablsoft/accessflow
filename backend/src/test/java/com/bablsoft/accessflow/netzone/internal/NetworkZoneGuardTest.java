@@ -227,19 +227,31 @@ class NetworkZoneGuardTest {
     }
 
     @Test
-    void aResultLongerThanTheReReadCapIsRefusedRatherThanCut() throws Throwable {
-        var dev = view(DEV_DS, DatasourceEnvironment.DEVELOPMENT);
+    void aResultKnownToBeLongerThanTheReReadCapIsRefusedWithoutReReading() throws Throwable {
         var prod = view(PROD_DS, DatasourceEnvironment.PRODUCTION);
         var inv = invocation(datasources, method(DatasourceAdminService.class, "listForAdmin"),
                 new PageResponse<>(List.of(prod), 0, 1, 10_000, 10_000), ORG, PageRequest.of(0, 1));
+        var template = mock(ProxyMethodInvocation.class);
+        when(inv.invocableClone()).thenReturn(template);
+
+        assertThatThrownBy(() -> guard.invoke(inv)).isInstanceOf(NetworkZoneIncompleteScopeException.class)
+                .extracting("listTooLong").isEqualTo(true);
+        verify(template, never()).invocableClone(any(), any());
+    }
+
+    @Test
+    void aResultThatGrowsPastTheCapWhileReReadIsRefusedRatherThanCut() throws Throwable {
+        var dev = view(DEV_DS, DatasourceEnvironment.DEVELOPMENT);
+        var prod = view(PROD_DS, DatasourceEnvironment.PRODUCTION);
+        var inv = invocation(datasources, method(DatasourceAdminService.class, "listForAdmin"),
+                new PageResponse<>(List.of(prod), 0, 1, 2, 2), ORG, PageRequest.of(0, 1));
         var template = mock(ProxyMethodInvocation.class);
         when(inv.invocableClone()).thenReturn(template);
         var chunk = mock(ProxyMethodInvocation.class);
         when(template.invocableClone(any(), any())).thenReturn(chunk);
         when(chunk.proceed()).thenReturn(new PageResponse<>(List.of(dev, prod), 0, 100, 10_000, 100));
 
-        assertThatThrownBy(() -> guard.invoke(inv)).isInstanceOf(NetworkZoneIncompleteScopeException.class)
-                .extracting("listTooLong").isEqualTo(true);
+        assertThatThrownBy(() -> guard.invoke(inv)).isInstanceOf(NetworkZoneIncompleteScopeException.class);
         verify(template, times(NetworkZoneGuard.REFETCH_MAX_PAGES)).invocableClone(any(), any());
     }
 

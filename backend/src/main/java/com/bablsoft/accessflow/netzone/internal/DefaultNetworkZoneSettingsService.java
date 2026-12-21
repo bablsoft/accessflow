@@ -162,7 +162,8 @@ class DefaultNetworkZoneSettingsService implements NetworkZoneSettingsService {
 
     /**
      * The audit log is append-only, so an {@code UPDATED} row for a save that rolled back is
-     * answered by a {@code REVERTED} row carrying the settings that did not take effect.
+     * answered by a {@code REVERTED} row carrying the settings that did not take effect. A commit
+     * whose outcome is unknown writes no row, since either answer could be false; it is logged.
      */
     private void recordRevertOnRollback(UUID organizationId, UUID actorUserId, RequestAuditContext auditContext,
                                         NetworkZoneSettings attempted) {
@@ -172,6 +173,13 @@ class DefaultNetworkZoneSettingsService implements NetworkZoneSettingsService {
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
             public void afterCompletion(int status) {
+                if (status == STATUS_UNKNOWN) {
+                    // The commit may or may not have landed; a REVERTED row could itself be false.
+                    log.error("Network zone settings save for organization {} by user {} ended in an unknown "
+                            + "state after its audit row was written; check whether the change took effect",
+                            organizationId, actorUserId);
+                    return;
+                }
                 if (status != STATUS_ROLLED_BACK) {
                     return;
                 }

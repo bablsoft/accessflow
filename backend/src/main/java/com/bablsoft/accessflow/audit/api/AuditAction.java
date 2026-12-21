@@ -349,5 +349,7 @@ public enum AuditAction {
 
     /** #1423: an organization's network-zone settings were replaced; carries the acting user. */
     NETWORK_ZONE_SETTINGS_UPDATED,
+
+    /** #1541: a settings save rolled back after its UPDATED row was written; carries the acting user. */
     NETWORK_ZONE_SETTINGS_UPDATE_REVERTED
 }

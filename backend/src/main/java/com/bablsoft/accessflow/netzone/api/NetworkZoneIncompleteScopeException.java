@@ -15,15 +15,19 @@ public class NetworkZoneIncompleteScopeException extends RuntimeException {
         this(false);
     }
 
-    /** {@code listTooLong}: a list too long to filter by zone, rather than a report or export. */
-    public NetworkZoneIncompleteScopeException(boolean listTooLong) {
+    /** A list too long to filter by zone, rather than a report or export. */
+    public static NetworkZoneIncompleteScopeException forList() {
+        return new NetworkZoneIncompleteScopeException(true);
+    }
+
+    private NetworkZoneIncompleteScopeException(boolean listTooLong) {
         super(listTooLong
                 ? "List is too long to filter by the caller's network zone"
                 : "Report or export covers datasources outside the caller's network zone");
         this.listTooLong = listTooLong;
     }
 
-    public boolean listTooLong() {
+    public boolean isListTooLong() {
         return listTooLong;
     }
 }
