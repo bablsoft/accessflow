@@ -215,6 +215,41 @@ describe('NetworkZonesPage', () => {
     expect(updateSettings).not.toHaveBeenCalled();
   });
 
+  it('rejects trusted proxies that together cover every address before saving', async () => {
+    getSettings.mockResolvedValue({ ...saved, enabled: false, trusted_proxies: ['0.0.0.0/1', '128.0.0.0/1'] });
+    getMe.mockResolvedValue(me);
+    renderPage();
+
+    fireEvent.click(await screen.findByRole('button', { name: /Save/ }));
+
+    expect(
+      await screen.findByText('Trusted proxies cannot together cover every IPv4 or every IPv6 address'),
+    ).toBeInTheDocument();
+    expect(updateSettings).not.toHaveBeenCalled();
+  });
+
+  it('warns about very broad trusted proxies the server reported', async () => {
+    getSettings.mockResolvedValue({ ...saved, enabled: false, trusted_proxies: [] });
+    getMe.mockResolvedValue(me);
+    updateSettings.mockResolvedValue({
+      ...saved,
+      enabled: false,
+      trusted_proxies: ['10.0.0.0/7'],
+      version: 4,
+      warnings: [{ code: 'TRUSTED_PROXY_BROAD', value: '10.0.0.0/7' }],
+    });
+    renderPage();
+
+    await screen.findByText('172.20.0.7');
+    expect(screen.queryByTestId('network-zone-proxy-warnings')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Save/ }));
+
+    const alert = await screen.findByTestId('network-zone-proxy-warnings');
+    expect(alert).toHaveTextContent('Very broad trusted proxies');
+    expect(alert).toHaveTextContent('10.0.0.0/7 is a very wide range');
+    expect(updateSettings.mock.calls[0]?.[0]).not.toHaveProperty('warnings');
+  });
+
   it('reloads the settings after a concurrent update', async () => {
     getSettings.mockResolvedValueOnce(saved).mockResolvedValue({ ...saved, version: 4, trusted_proxies: [] });
     getMe.mockResolvedValue(me);

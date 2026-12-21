@@ -67,7 +67,7 @@
       "inLanguage": "en",
       "articleSection": "Configuration",
       "datePublished": "2026-08-03",
-      "dateModified": "2026-12-20",
+      "dateModified": "2026-12-21",
       "url": "https://accessflow.io/docs/configuration/users-roles/",
       "mainEntityOfPage": "https://accessflow.io/docs/configuration/users-roles/",
       "image": "https://accessflow.io/og-image.png",
@@ -278,7 +278,7 @@
           </nav>
           <span class="eyebrow">Documentation</span>
           <h1>Users, roles & organizations.</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-12-20">20 December 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-12-21">21 December 2026</time></p>
         </header>
 
 <section class="docs-section">
@@ -834,7 +834,10 @@
               believed only from these, so nobody can fake their address by sending the header
               themselves. Every proxy hop has to be listed and has to pass the client address on; a load
               balancer that does not forward it should not be listed, or every request through it is
-              denied.</li>
+              denied. Keep the list narrow: a range wider than <code>/8</code> (IPv4) or
+              <code>/32</code> (IPv6) is saved with a warning on the page, and a list that together
+              covers every IPv4 or every IPv6 address (for example <code>0.0.0.0/1</code> plus
+              <code>128.0.0.0/1</code>) is refused.</li>
             <li><strong>Add zones.</strong> Each zone has a name, one or more client IP ranges in CIDR
               form (for example <code>10.20.0.0/16</code>), and the environments reachable from it.
               When ranges overlap, the most specific one wins. A zone with no environments reaches

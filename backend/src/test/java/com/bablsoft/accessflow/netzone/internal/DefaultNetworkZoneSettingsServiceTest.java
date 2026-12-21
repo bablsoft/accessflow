@@ -10,6 +10,7 @@ import com.bablsoft.accessflow.netzone.api.NetworkZoneRule;
 import com.bablsoft.accessflow.netzone.api.NetworkZoneSettings;
 import com.bablsoft.accessflow.netzone.api.NetworkZoneSettingsConcurrentUpdateException;
 import com.bablsoft.accessflow.netzone.api.NetworkZoneSettingsInvalidException;
+import com.bablsoft.accessflow.netzone.api.NetworkZoneSettingsWarning;
 import com.bablsoft.accessflow.netzone.internal.persistence.entity.NetworkZoneSettingsEntity;
 import com.bablsoft.accessflow.netzone.internal.persistence.repo.NetworkZoneSettingsRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -229,11 +230,27 @@ class DefaultNetworkZoneSettingsServiceTest {
         var saved = service.update(ORG, new NetworkZoneSettings(false, true, List.of("10.0.0.0/7"), List.of(),
                 List.of(), null, null), ACTOR, CTX);
         assertThat(saved.current().trustedProxies()).containsExactly("10.0.0.0/7");
+        assertThat(saved.warnings()).containsExactly(
+                new NetworkZoneSettingsWarning("TRUSTED_PROXY_BROAD", "10.0.0.0/7"));
 
         assertThatThrownBy(() -> service.update(ORG, new NetworkZoneSettings(false, true, List.of("0.0.0.0/0"),
                 List.of(), List.of(), null, null), ACTOR, CTX))
                 .isInstanceOf(NetworkZoneSettingsInvalidException.class)
                 .hasFieldOrPropertyWithValue("code", "TRUSTED_PROXY_TOO_BROAD");
+        assertThatThrownBy(() -> service.update(ORG, new NetworkZoneSettings(false, true,
+                List.of("0.0.0.0/1", " 128.0.0.0/1 "), List.of(), List.of(), null, null), ACTOR, CTX))
+                .isInstanceOf(NetworkZoneSettingsInvalidException.class)
+                .hasFieldOrPropertyWithValue("code", "TRUSTED_PROXY_TOO_BROAD")
+                .hasFieldOrPropertyWithValue("value", "0.0.0.0/1, 128.0.0.0/1");
+    }
+
+    @Test
+    void warningsAreListedForAcceptedSettingsAndEmptyForInvalidOnes() {
+        assertThat(service.warnings(new NetworkZoneSettings(false, true, List.of(" fd00::/31 ", "10.0.0.5"),
+                List.of(), List.of(), null, null)))
+                .containsExactly(new NetworkZoneSettingsWarning("TRUSTED_PROXY_BROAD", "fd00::/31"));
+        assertThat(service.warnings(new NetworkZoneSettings(false, true, List.of("not-an-address"),
+                List.of(), List.of(), null, null))).isEmpty();
     }
 
     @Test

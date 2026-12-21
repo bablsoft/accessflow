@@ -1481,7 +1481,10 @@ AccessFlow instance serves both. Settings live in `network_zone_settings` and ar
   wins. A client-supplied header from an untrusted peer is ignored, and a forged left-most hop
   behind a trusted proxy is never reached. This is deliberately stricter than the routing
   conditions above, which take the first hop and are only meant to raise scrutiny. CIDR blocks are
-  parsed as literals — a host name is refused, never resolved.
+  parsed as literals — a host name is refused, never resolved. Because a trusted proxy's header is
+  believed, trusted proxies that together cover every IPv4 or every IPv6 address (`0.0.0.0/0`, or
+  `0.0.0.0/1` plus `128.0.0.0/1`) are refused, and a block wider than IPv4 `/8` or IPv6 `/32` is
+  saved with a warning the admin page shows (#1539).
 - **Decision.** The longest matching zone prefix wins; an address no zone covers gets
   `unmatched_environments` (empty = nothing). Each zone lists datasource `environment` values, plus
   `UNSET` for a datasource with no environment. `restrict_admins` decides whether `ADMIN` and

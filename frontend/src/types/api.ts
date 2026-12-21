@@ -6433,6 +6433,13 @@ export interface NetworkZone {
   environments: NetworkZoneEnvironment[];
 }
 
+/** Accepted settings worth a look (#1539); localised client-side by `code`. */
+export interface NetworkZoneSettingsWarning {
+  /** A trusted-proxy block wider than IPv4 /8 or IPv6 /32. */
+  code: 'TRUSTED_PROXY_BROAD';
+  value: string;
+}
+
 export interface NetworkZoneSettings {
   enabled: boolean;
   restrict_admins: boolean;
@@ -6442,6 +6449,8 @@ export interface NetworkZoneSettings {
   updated_at?: string | null;
   /** Optimistic-lock token: send back what was read; a stale one answers 409. */
   version?: number | null;
+  /** Response only: warnings about the saved settings. */
+  warnings?: NetworkZoneSettingsWarning[];
 }
 
 export interface NetworkZoneStatus {

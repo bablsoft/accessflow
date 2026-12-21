@@ -86,6 +86,54 @@ test.describe.serial('/admin/network-zones — settings and classification (#142
     expect(body.zones).toEqual([{ name: 'dev', cidrs: ['10.20.0.0/16'], environments: ['DEVELOPMENT'] }]);
   });
 
+  test('warns about a very broad trusted proxy and refuses proxies covering every address (#1539)', async ({
+    page,
+  }) => {
+    await login(page, ADMIN_EMAIL, ADMIN_PASSWORD);
+    await page.goto('/admin/network-zones');
+    await waitForSettingsLoaded(page);
+
+    const proxies = page.getByLabel('Trusted proxies');
+    await proxies.fill('10.0.0.0/7');
+    await proxies.press('Enter');
+    const saved = page.waitForResponse(
+      (r) => r.request().method() === 'PUT' && SETTINGS_URL.test(r.url()),
+      { timeout: 15_000 },
+    );
+    await page.getByRole('button', { name: /Save/ }).click();
+    expect((await saved).status()).toBe(200);
+    const warnings = page.getByTestId('network-zone-proxy-warnings');
+    await expect(warnings).toBeVisible();
+    await expect(warnings).toContainText('10.0.0.0/7 is a very wide range');
+
+    // With the two halves of IPv4 listed, the proxies cover every address: the form refuses it
+    // without a round trip.
+    let puts = 0;
+    page.on('request', (r) => {
+      if (r.method() === 'PUT' && SETTINGS_URL.test(r.url())) puts += 1;
+    });
+    for (const cidr of ['0.0.0.0/1', '128.0.0.0/1']) {
+      await proxies.fill(cidr);
+      await proxies.press('Enter');
+    }
+    await page.getByRole('button', { name: /Save/ }).click();
+    await expect(
+      page.getByText('Trusted proxies cannot together cover every IPv4 or every IPv6 address'),
+    ).toBeVisible();
+    expect(puts).toBe(0);
+  });
+
+  test('refuses trusted proxies that together cover every address with a reason code', async ({ request }) => {
+    const res = await request.put(`${apiBase()}/api/v1/admin/network-zones`, {
+      headers: { Authorization: `Bearer ${adminAccessToken}` },
+      data: { enabled: false, restrict_admins: true, trusted_proxies: ['0.0.0.0/1', '128.0.0.0/1'] },
+    });
+    expect(res.status()).toBe(422);
+    const body = await res.json();
+    expect(body.reason).toBe('TRUSTED_PROXY_TOO_BROAD');
+    expect(body.value).toBe('0.0.0.0/1, 128.0.0.0/1');
+  });
+
   test('rejects a malformed CIDR with a reason code', async ({ request }) => {
     const res = await request.put(`${apiBase()}/api/v1/admin/network-zones`, {
       headers: { Authorization: `Bearer ${adminAccessToken}` },

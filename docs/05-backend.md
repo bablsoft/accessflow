@@ -3467,8 +3467,12 @@ policy — what is guarded, what is deliberately not, and what is not covered ye
   `NETWORK_ZONE_SETTINGS_CONCURRENT_UPDATE`). CIDR blocks are parsed strictly by `CidrBlock` —
   literals only, no host bits, no leading zeros — and compiled into `CompiledNetworkZones`, cached per
   organization for 30 seconds and evicted after this replica's own write commits. A row that no
-  longer compiles fails closed (enabled, nothing reachable). `NETWORK_ZONE_MANAGE` (`V221`) guards
-  `/admin/network-zones`.
+  longer compiles fails closed (enabled, nothing reachable). Trusted proxies that together cover
+  every IPv4 or every IPv6 address are refused (`TRUSTED_PROXY_TOO_BROAD`): per family, blocks
+  nested in another listed block are dropped and the rest summed — CIDR blocks either nest or are
+  disjoint, so the sum is the covered space (#1539). A block wider than IPv4 `/8` or IPv6 `/32` is
+  accepted and returned as a `TRUSTED_PROXY_BROAD` warning on `GET`/`PUT` (a successful `PUT` also logs it at `WARN`).
+  `NETWORK_ZONE_MANAGE` (`V221`) guards `/admin/network-zones`.
 - **Classification.** `NetworkZoneRequestContext` computes the decision once per authenticated HTTP
   request and keeps it on the request. The client address is the TCP peer unless the peer is a
   trusted proxy; then `X-Forwarded-For` is read right to left. On Tomcat,

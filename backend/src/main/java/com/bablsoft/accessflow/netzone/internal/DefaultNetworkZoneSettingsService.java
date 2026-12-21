@@ -11,6 +11,7 @@ import com.bablsoft.accessflow.netzone.api.NetworkZoneSettingsChange;
 import com.bablsoft.accessflow.netzone.api.NetworkZoneSettingsConcurrentUpdateException;
 import com.bablsoft.accessflow.netzone.api.NetworkZoneSettingsInvalidException;
 import com.bablsoft.accessflow.netzone.api.NetworkZoneSettingsService;
+import com.bablsoft.accessflow.netzone.api.NetworkZoneSettingsWarning;
 import com.bablsoft.accessflow.netzone.internal.persistence.entity.NetworkZoneSettingsEntity;
 import com.bablsoft.accessflow.netzone.internal.persistence.repo.NetworkZoneSettingsRepository;
 import lombok.extern.slf4j.Slf4j;
@@ -118,22 +119,34 @@ class DefaultNetworkZoneSettingsService implements NetworkZoneSettingsService {
             }
             throw ex;
         }
-        var change = new NetworkZoneSettingsChange(previous, toSettings(saved));
+        var warnings = compiled.warnings();
+        var change = new NetworkZoneSettingsChange(previous, toSettings(saved), warnings);
         // Before the commit on purpose: a change that can widen access must not commit without
         // its audit row, so a failed audit write rolls the save back. The audit log commits on its
         // own connection, so the reverse is not covered: a save that fails at commit leaves the
         // row behind for a change that did not happen.
         audit(organizationId, actorUserId, auditContext, change);
         evictAfterCommit(organizationId);
-        var broad = compiled.broadTrustedProxies();
-        if (!broad.isEmpty()) {
+        if (!warnings.isEmpty()) {
             log.warn("Organization {} trusts very broad proxy ranges {}: any host in them can choose a "
-                    + "client address for network zones", organizationId, broad);
+                    + "client address for network zones", organizationId,
+                    warnings.stream().map(NetworkZoneSettingsWarning::value).toList());
         }
         log.info("Network zone settings changed for organization {} by user {}: enabled={}, "
                         + "restrictAdmins={}, zones={}", organizationId, actorUserId,
                 normalized.enabled(), normalized.restrictAdmins(), normalized.zones().size());
         return change;
+    }
+
+    @Override
+    public List<NetworkZoneSettingsWarning> warnings(NetworkZoneSettings settings) {
+        try {
+            return CompiledNetworkZones.compile(normalize(settings)).warnings();
+        } catch (NetworkZoneSettingsInvalidException ex) {
+            // A stored row that no longer compiles already denies everything; there is no
+            // accepted configuration to warn about.
+            return List.of();
+        }
     }
 
     private void audit(UUID organizationId, UUID actorUserId, RequestAuditContext auditContext,
