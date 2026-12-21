@@ -178,7 +178,7 @@ public class DatasourceReconciler {
     }
 
     private Optional<DatasourceView> findByName(UUID organizationId, String name) {
-        var page = datasourceAdminService.listForAdmin(organizationId, PageRequest.of(0, LIST_PAGE_SIZE));
+        var page = datasourceAdminService.listForAdmin(organizationId, null, PageRequest.of(0, LIST_PAGE_SIZE));
         return page.content().stream()
                 .filter(view -> view.name().equalsIgnoreCase(name))
                 .findFirst();

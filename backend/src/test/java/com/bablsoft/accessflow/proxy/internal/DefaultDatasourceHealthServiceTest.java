@@ -60,7 +60,7 @@ class DefaultDatasourceHealthServiceTest {
     }
 
     private void stubPage(DatasourceView... views) {
-        when(datasourceAdminService.listForAdmin(any(), any()))
+        when(datasourceAdminService.listForAdmin(any(), any(), any()))
                 .thenReturn(new PageResponse<>(List.of(views), 0, 50, views.length, 1));
     }
 
@@ -161,7 +161,7 @@ class DefaultDatasourceHealthServiceTest {
     @Test
     void secondCallWithinTtlServesFromCacheWithoutRecomputing() {
         var dsId = UUID.randomUUID();
-        when(datasourceAdminService.listForAdmin(any(), any()))
+        when(datasourceAdminService.listForAdmin(any(), any(), any()))
                 .thenReturn(new PageResponse<>(List.of(view(dsId, orgId, "ds", DbType.POSTGRESQL, true)),
                         0, 50, 1, 1));
         when(queryStatsLookupService.statsFor(anyCollection(), any()))
@@ -173,7 +173,7 @@ class DefaultDatasourceHealthServiceTest {
 
         assertThat(second.content()).hasSize(1);
         // listForAdmin runs each call; the per-datasource aggregate is cached.
-        verify(datasourceAdminService, times(2)).listForAdmin(any(), any());
+        verify(datasourceAdminService, times(2)).listForAdmin(any(), any(), any());
         verify(queryStatsLookupService, times(1)).statsFor(anyCollection(), any());
         verify(poolManager, times(1)).poolStats(dsId);
     }
@@ -183,7 +183,7 @@ class DefaultDatasourceHealthServiceTest {
         var orgA = UUID.randomUUID();
         var orgB = UUID.randomUUID();
         var dsId = UUID.randomUUID();
-        when(datasourceAdminService.listForAdmin(any(), any())).thenReturn(
+        when(datasourceAdminService.listForAdmin(any(), any(), any())).thenReturn(
                 new PageResponse<>(List.of(view(dsId, orgA, "ds", DbType.POSTGRESQL, true)), 0, 50, 1, 1));
         when(queryStatsLookupService.statsFor(anyCollection(), any())).thenReturn(Map.of());
         lenient().when(poolManager.poolStats(dsId)).thenReturn(Optional.empty());

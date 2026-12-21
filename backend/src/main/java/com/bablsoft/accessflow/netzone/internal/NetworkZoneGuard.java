@@ -10,6 +10,7 @@ import com.bablsoft.accessflow.netzone.internal.NetworkZoneRules.Rule;
 import com.bablsoft.accessflow.requestgroups.api.RequestGroupListFilter;
 import com.bablsoft.accessflow.schemachange.api.SchemaDriftFindingListFilter;
 import com.bablsoft.accessflow.schemachange.api.SchemaDriftScanListFilter;
+import com.bablsoft.accessflow.workflow.api.BreakGlassEventFilter;
 import lombok.extern.slf4j.Slf4j;
 import org.aopalliance.intercept.MethodInterceptor;
 import org.aopalliance.intercept.MethodInvocation;
@@ -53,6 +54,9 @@ class NetworkZoneGuard implements MethodInterceptor {
             "preview", "introspect");
     private static final Method FULL_REVIEWER_QUEUE = fullReviewerQueue();
     private static final int REVIEWER_QUEUE_DATASOURCE_IDS = datasourceIdsIndex(FULL_REVIEWER_QUEUE);
+    /** The filter types {@link Rule#LIST_FILTER} rewrites. */
+    static final Set<Class<?>> LIST_FILTER_TYPES = Set.of(QueryListFilter.class, RequestGroupListFilter.class,
+            BreakGlassEventFilter.class, SchemaDriftScanListFilter.class, SchemaDriftFindingListFilter.class);
 
     private final NetworkZoneRequestContext context;
     private final NetworkZoneAccess access;
@@ -87,7 +91,7 @@ class NetworkZoneGuard implements MethodInterceptor {
         return switch (guarded.rule()) {
             case EXEMPT -> invocation.proceed();
             case CHECKED -> checked(invocation, guarded, zone.get());
-            case LIST_FILTER -> listFilter(invocation, zone.get());
+            case LIST_FILTER -> listFilter(invocation, guarded, zone.get());
             case PENDING_FOR_REVIEWER -> pendingForReviewer(invocation, zone.get());
             case PENDING_FOR_REVIEWER_SHORT -> pendingForReviewerShort(invocation, zone.get());
             case COMPLETE_OR_REFUSE -> completeOrRefuse(invocation, guarded, zone.get());
@@ -191,12 +195,11 @@ class NetworkZoneGuard implements MethodInterceptor {
      * zone reaches every datasource of the organization. Otherwise the
      * call is repeated over the whole result in one read-only transaction, at most
      * {@link #REFETCH_MAX_PAGES} pages of {@link #REFETCH_PAGE_SIZE}, and the requested page is cut
-     * from what the zone may see, with totals that match it. Results that can be large are
-     * restricted in their query instead ({@link Rule#LIST_FILTER}, {@link Rule#PENDING_FOR_REVIEWER}).
-     * The rest come through here, organization-wide lists included (datasources, the review
-     * queues of groups, erasure and access requests, the break-glass log, discovery findings): a
-     * result longer than the cap is refused with {@link NetworkZoneIncompleteScopeException}
-     * rather than listed in part, since a truncated list would look complete.
+     * from what the zone may see, with totals that match it. Lists that grow with the organization
+     * are restricted in their query instead ({@link Rule#LIST_FILTER},
+     * {@link Rule#PENDING_FOR_REVIEWER}); what comes through here is a user's own requests or the
+     * retention policies. A result longer than the cap is refused with {@link NetworkZoneIncompleteScopeException} rather than listed in part, since a
+     * truncated list would look complete.
      */
     private PageResponse<?> filterPage(MethodInvocation template, Object[] args, PageResponse<?> page,
                                        ActiveZone zone) throws Throwable {
@@ -306,40 +309,65 @@ class NetworkZoneGuard implements MethodInterceptor {
         return null;
     }
 
-    private Object listFilter(MethodInvocation invocation, ActiveZone zone) throws Throwable {
+    /**
+     * Narrows the list filter argument, or failing that the {@code Set<UUID> datasourceIds}
+     * parameter, to the datasources the zone reaches, so the query itself pages and counts only
+     * what the zone may see. A method with neither is refused rather than run unrestricted.
+     */
+    private Object listFilter(MethodInvocation invocation, GuardedMethod guarded, ActiveZone zone) throws Throwable {
         var args = invocation.getArguments();
         if (!(invocation instanceof ProxyMethodInvocation proxyInvocation)) {
             throw new IllegalStateException("Cannot restrict " + invocation.getMethod());
         }
         var reachable = access.reachableDatasourceIds(zone);
+        int index = restrictedArgument(guarded.declared(), args);
+        args[index] = restrict(args[index], reachable);
+        proxyInvocation.setArguments(args);
+        return invocation.proceed();
+    }
+
+    /** Where the list of {@code method} is restricted: its filter argument, else {@code datasourceIds}. */
+    static int restrictedArgument(Method method, Object[] args) {
         for (int i = 0; i < args.length; i++) {
-            switch (args[i]) {
-                case QueryListFilter filter -> {
-                    args[i] = filter.restrictedTo(reachable);
-                    proxyInvocation.setArguments(args);
-                    return invocation.proceed();
-                }
-                case RequestGroupListFilter filter -> {
-                    args[i] = filter.restrictedTo(reachable);
-                    proxyInvocation.setArguments(args);
-                    return invocation.proceed();
-                }
-                case SchemaDriftScanListFilter filter -> {
-                    args[i] = filter.restrictedTo(reachable);
-                    proxyInvocation.setArguments(args);
-                    return invocation.proceed();
-                }
-                case SchemaDriftFindingListFilter filter -> {
-                    args[i] = filter.restrictedTo(reachable);
-                    proxyInvocation.setArguments(args);
-                    return invocation.proceed();
-                }
-                case null, default -> {
-                    // not the filter
-                }
+            if (isListFilter(args[i])) {
+                return i;
             }
         }
-        throw new IllegalStateException("No list filter to restrict on " + invocation.getMethod());
+        var parameters = method.getParameters();
+        for (int i = 0; i < parameters.length; i++) {
+            if (LIST_FILTER_TYPES.contains(parameters[i].getType())) {
+                // the filter parameter, passed as null
+                throw new IllegalStateException("No list filter to restrict on " + method);
+            }
+        }
+        return datasourceIdsIndex(method);
+    }
+
+    private static boolean isListFilter(Object arg) {
+        return arg != null && LIST_FILTER_TYPES.contains(arg.getClass());
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Object restrict(Object arg, Set<UUID> reachable) {
+        return switch (arg) {
+            case QueryListFilter filter -> filter.restrictedTo(reachable);
+            case RequestGroupListFilter filter -> filter.restrictedTo(reachable);
+            case BreakGlassEventFilter filter -> filter.restrictedTo(reachable);
+            case SchemaDriftScanListFilter filter -> filter.restrictedTo(reachable);
+            case SchemaDriftFindingListFilter filter -> filter.restrictedTo(reachable);
+            case null -> reachable;
+            case Set<?> requested -> narrowed((Set<UUID>) requested, reachable);
+            default -> throw new IllegalStateException("Cannot restrict " + arg.getClass());
+        };
+    }
+
+    private static Set<UUID> narrowed(Set<UUID> requested, Set<UUID> reachable) {
+        if (requested == null) {
+            return reachable;
+        }
+        var restricted = new HashSet<>(requested);
+        restricted.retainAll(reachable);
+        return restricted;
     }
 
     /**
@@ -375,16 +403,7 @@ class NetworkZoneGuard implements MethodInterceptor {
     private Object pendingForReviewer(MethodInvocation invocation, ActiveZone zone) throws Throwable {
         var args = invocation.getArguments();
         int index = REVIEWER_QUEUE_DATASOURCE_IDS;
-        var reachable = access.reachableDatasourceIds(zone);
-        var requested = (Set<UUID>) args[index];
-        Set<UUID> restricted;
-        if (requested == null) {
-            restricted = reachable;
-        } else {
-            restricted = new HashSet<>(requested);
-            restricted.retainAll(reachable);
-        }
-        args[index] = restricted;
+        args[index] = narrowed((Set<UUID>) args[index], access.reachableDatasourceIds(zone));
         ((ProxyMethodInvocation) invocation).setArguments(args);
         return invocation.proceed();
     }

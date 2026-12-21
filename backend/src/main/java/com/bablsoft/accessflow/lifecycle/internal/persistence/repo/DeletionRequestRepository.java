@@ -10,6 +10,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -33,6 +34,9 @@ public interface DeletionRequestRepository extends JpaRepository<DeletionRequest
 
     List<DeletionRequestEntity> findAllByOrganizationIdAndStatusOrderByCreatedAtAsc(
             UUID organizationId, ErasureStatus status);
+
+    List<DeletionRequestEntity> findAllByOrganizationIdAndStatusAndDatasourceIdInOrderByCreatedAtAsc(
+            UUID organizationId, ErasureStatus status, Collection<UUID> datasourceIds);
 
     @Query("select d.id from DeletionRequestEntity d where d.status = :status")
     List<UUID> findIdsByStatus(@Param("status") ErasureStatus status);

@@ -70,7 +70,7 @@ class RequestGroupSpecificationsTest {
         var orgId = UUID.randomUUID();
         var reviewerId = UUID.randomUUID();
 
-        var result = RequestGroupSpecifications.forPendingReview(orgId, reviewerId).toPredicate(root, cq, cb);
+        var result = RequestGroupSpecifications.forPendingReview(orgId, reviewerId, null).toPredicate(root, cq, cb);
 
         assertThat(result).isSameAs(predicate);
         verify(cq).orderBy(order);
@@ -120,5 +120,36 @@ class RequestGroupSpecificationsTest {
 
         verify(itemDatasource, never()).in(any(java.util.Collection.class));
         verify(cb).exists(subquery);
+    }
+
+    /** #1541: the review queue is narrowed in the query the same way as the group list. */
+    @Test
+    void aRestrictedReviewQueueExcludesGroupsWithAQueryMemberOutsideTheSet() {
+        var allowed = UUID.randomUUID();
+        var subquery = mock(Subquery.class);
+        var item = mock(Root.class);
+        var itemDatasource = mock(Path.class);
+        var in = mock(Predicate.class);
+        when(cq.subquery(UUID.class)).thenReturn(subquery);
+        when(subquery.from(RequestGroupItemEntity.class)).thenReturn(item);
+        when(item.get("datasourceId")).thenReturn(itemDatasource);
+        when(itemDatasource.in(Set.of(allowed))).thenReturn(in);
+        lenient().when(cb.not(any(Expression.class))).thenReturn(predicate);
+        lenient().when(cb.exists(subquery)).thenReturn(predicate);
+
+        RequestGroupSpecifications.forPendingReview(UUID.randomUUID(), UUID.randomUUID(), Set.of(allowed))
+                .toPredicate(root, cq, cb);
+
+        verify(cb).isNotNull(itemDatasource);
+        verify(cb).not(in);
+        verify(cb).exists(subquery);
+    }
+
+    @Test
+    void anUnrestrictedReviewQueueReadsNoMembers() {
+        RequestGroupSpecifications.forPendingReview(UUID.randomUUID(), UUID.randomUUID(), null)
+                .toPredicate(root, cq, cb);
+
+        verify(cq, never()).subquery(any(Class.class));
     }
 }

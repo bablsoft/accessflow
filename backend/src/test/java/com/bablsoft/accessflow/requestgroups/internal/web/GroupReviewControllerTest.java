@@ -52,7 +52,7 @@ class GroupReviewControllerTest {
     void pendingMapsPage() {
         var pending = new PendingGroupReview(groupId, "bundle", UUID.randomUUID(), "Dana", 2,
                 RiskLevel.HIGH, 80, 1, 1, Instant.now());
-        when(service.listPending(any(), any()))
+        when(service.listPending(any(), any(), any()))
                 .thenReturn(new PageResponse<>(List.of(pending), 0, 20, 1, 1));
 
         var resp = controller.pending(auth(), Pageable.ofSize(20));
@@ -60,7 +60,7 @@ class GroupReviewControllerTest {
         assertThat(resp.content()).hasSize(1);
         assertThat(resp.content().get(0).memberCount()).isEqualTo(2);
         var captor = ArgumentCaptor.forClass(ReviewerContext.class);
-        verify(service).listPending(captor.capture(), any());
+        verify(service).listPending(captor.capture(), any(), any());
         assertThat(captor.getValue().userId()).isEqualTo(userId);
         assertThat(captor.getValue().roleName()).isEqualTo("REVIEWER");
     }

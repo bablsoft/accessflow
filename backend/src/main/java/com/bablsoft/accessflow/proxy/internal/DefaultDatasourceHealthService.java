@@ -51,7 +51,7 @@ class DefaultDatasourceHealthService implements DatasourceHealthService {
     @Override
     public PageResponse<DatasourceHealthSnapshot> snapshot(UUID organizationId,
                                                            PageRequest pageRequest) {
-        var page = datasourceAdminService.listForAdmin(organizationId, pageRequest);
+        var page = datasourceAdminService.listForAdmin(organizationId, null, pageRequest);
         var cache = cacheManager.getCache(ProxyConfiguration.DATASOURCE_HEALTH_CACHE);
 
         // Serve cache hits per (org, datasource); collect the misses so a single batched stats

@@ -12,6 +12,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.context.ImportTestcontainers;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -72,6 +73,25 @@ class DeletionRequestRepositoryIntegrationTest {
         var ids = repository.findIdsByStatus(ErasureStatus.APPROVED);
 
         assertThat(ids).containsExactly(approved.getId());
+    }
+
+    @Test
+    void pendingRequestsCanBeKeptToSomeDatasources() {
+        var kept = newRequest(ErasureStatus.PENDING_REVIEW, CUTOFF);
+        var organizationId = kept.getOrganizationId();
+        repository.save(kept);
+        var otherDatasource = newRequest(ErasureStatus.PENDING_REVIEW, CUTOFF.plusSeconds(1));
+        otherDatasource.setOrganizationId(organizationId);
+        repository.save(otherDatasource);
+        var otherStatus = newRequest(ErasureStatus.APPROVED, CUTOFF);
+        otherStatus.setOrganizationId(organizationId);
+        otherStatus.setDatasourceId(kept.getDatasourceId());
+        repository.save(otherStatus);
+
+        var found = repository.findAllByOrganizationIdAndStatusAndDatasourceIdInOrderByCreatedAtAsc(
+                organizationId, ErasureStatus.PENDING_REVIEW, List.of(kept.getDatasourceId()));
+
+        assertThat(found).extracting(DeletionRequestEntity::getId).containsExactly(kept.getId());
     }
 
     private DeletionRequestEntity newRequest(ErasureStatus status, Instant updatedAt) {

@@ -48,7 +48,7 @@ class ErasureReviewController {
     @ApiResponse(responseCode = "403", description = "Caller is not a reviewer or admin")
     ErasureRequestPageResponse listPending(Authentication authentication, Pageable pageable) {
         var caller = currentClaims(authentication);
-        var page = erasureReviewService.listPending(toContext(caller),
+        var page = erasureReviewService.listPending(toContext(caller), null,
                 SpringPageableAdapter.toPageRequest(pageable));
         return ErasureRequestPageResponse.from(page);
     }

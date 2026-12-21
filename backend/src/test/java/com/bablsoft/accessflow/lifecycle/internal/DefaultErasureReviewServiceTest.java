@@ -40,6 +40,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -198,7 +199,7 @@ class DefaultErasureReviewServiceTest {
 
     @Test
     void listPendingReturnsEmptyForNonReviewer() {
-        var page = service.listPending(reviewer(UserRoleType.ANALYST), PageRequest.of(0, 20));
+        var page = service.listPending(reviewer(UserRoleType.ANALYST), null, PageRequest.of(0, 20));
         assertThat(page.content()).isEmpty();
         verify(repository, never())
                 .findAllByOrganizationIdAndStatusOrderByCreatedAtAsc(any(), any());
@@ -220,7 +221,7 @@ class DefaultErasureReviewServiceTest {
                 .thenReturn(Optional.empty());
         when(mapper.toView(actionable)).thenReturn(view());
 
-        var page = service.listPending(reviewer(UserRoleType.REVIEWER), PageRequest.of(0, 20));
+        var page = service.listPending(reviewer(UserRoleType.REVIEWER), null, PageRequest.of(0, 20));
 
         assertThat(page.content()).hasSize(1);
     }
@@ -232,9 +233,32 @@ class DefaultErasureReviewServiceTest {
                 .thenReturn(List.of(pending()));
         when(mapper.toView(any())).thenReturn(view());
 
-        var page = service.listPending(reviewer(UserRoleType.ADMIN), PageRequest.of(0, 20));
+        var page = service.listPending(reviewer(UserRoleType.ADMIN), null, PageRequest.of(0, 20));
 
         assertThat(page.content()).hasSize(1);
+    }
+
+    @Test
+    void aDatasourceRestrictionIsAppliedInTheQuery() {
+        when(repository.findAllByOrganizationIdAndStatusAndDatasourceIdInOrderByCreatedAtAsc(
+                organizationId, ErasureStatus.PENDING_REVIEW, Set.of(datasourceId)))
+                .thenReturn(List.of(pending()));
+        when(mapper.toView(any())).thenReturn(view());
+
+        var page = service.listPending(reviewer(UserRoleType.ADMIN), Set.of(datasourceId), PageRequest.of(0, 20));
+
+        assertThat(page.content()).hasSize(1);
+        assertThat(page.totalElements()).isEqualTo(1);
+        verify(repository, never()).findAllByOrganizationIdAndStatusOrderByCreatedAtAsc(any(), any());
+    }
+
+    @Test
+    void anEmptyDatasourceRestrictionListsNothingWithoutAQuery() {
+        var page = service.listPending(reviewer(UserRoleType.ADMIN), Set.of(), PageRequest.of(0, 20));
+
+        assertThat(page.content()).isEmpty();
+        assertThat(page.totalElements()).isZero();
+        verifyNoInteractions(repository);
     }
 
     @Test

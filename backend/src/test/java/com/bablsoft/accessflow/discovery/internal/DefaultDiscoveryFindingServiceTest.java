@@ -1,6 +1,7 @@
 package com.bablsoft.accessflow.discovery.internal;
 
 import com.bablsoft.accessflow.core.api.DataClassification;
+import com.bablsoft.accessflow.core.api.DatasourceNotFoundException;
 import com.bablsoft.accessflow.core.api.PageRequest;
 import com.bablsoft.accessflow.discovery.api.DiscoveryDecision;
 import com.bablsoft.accessflow.discovery.api.DiscoveryDetector;
@@ -21,13 +22,16 @@ import org.springframework.data.domain.Sort;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -69,7 +73,7 @@ class DefaultDiscoveryFindingServiceTest {
                 any(Pageable.class))).thenReturn(new PageImpl<>(List.of(finding(
                         DiscoveryFindingStatus.PENDING))));
 
-        var page = service().find(dsId, orgId, null, PageRequest.of(0, 20));
+        var page = service().find(dsId, orgId, null, null, PageRequest.of(0, 20));
 
         assertThat(page.content()).hasSize(1);
         var pageable = ArgumentCaptor.forClass(Pageable.class);
@@ -86,10 +90,27 @@ class DefaultDiscoveryFindingServiceTest {
                 .thenReturn(new PageImpl<>(List.of(),
                         org.springframework.data.domain.PageRequest.of(0, 20), 0));
 
-        var page = service().find(dsId, orgId, DiscoveryFindingStatus.PENDING,
+        var page = service().find(dsId, orgId, DiscoveryFindingStatus.PENDING, null,
                 PageRequest.of(0, 20));
 
         assertThat(page.content()).isEmpty();
+    }
+
+    @Test
+    void aDatasourceOutsideTheRestrictionIsNotFound() {
+        assertThatThrownBy(() -> service().find(dsId, orgId, null, Set.of(UUID.randomUUID()), PageRequest.of(0, 20)))
+                .isInstanceOf(DatasourceNotFoundException.class);
+        verifyNoInteractions(findingRepository);
+    }
+
+    @Test
+    void aDatasourceInsideTheRestrictionIsPaged() {
+        when(findingRepository.findAllByDatasourceIdAndOrganizationId(eq(dsId), eq(orgId), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(finding(DiscoveryFindingStatus.PENDING))));
+
+        var page = service().find(dsId, orgId, null, Set.of(dsId), PageRequest.of(0, 20));
+
+        assertThat(page.content()).hasSize(1);
     }
 
     @Test
