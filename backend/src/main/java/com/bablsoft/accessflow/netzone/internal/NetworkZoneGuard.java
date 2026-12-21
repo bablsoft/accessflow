@@ -198,8 +198,9 @@ class NetworkZoneGuard implements MethodInterceptor {
      * from what the zone may see, with totals that match it. Lists that grow with the organization
      * are restricted in their query instead ({@link Rule#LIST_FILTER},
      * {@link Rule#PENDING_FOR_REVIEWER}); what comes through here is a user's own requests or the
-     * retention policies. A result longer than the cap is refused with {@link NetworkZoneIncompleteScopeException} rather than listed in part, since a
-     * truncated list would look complete.
+     * retention policies. A result longer than the cap is refused with
+     * {@link NetworkZoneIncompleteScopeException} rather than listed in part, since a truncated list
+     * would look complete.
      */
     private PageResponse<?> filterPage(MethodInvocation template, Object[] args, PageResponse<?> page,
                                        ActiveZone zone) throws Throwable {

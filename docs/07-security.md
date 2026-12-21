@@ -1526,7 +1526,9 @@ AccessFlow instance serves both. Settings live in `network_zone_settings` and ar
   of request groups, erasure requests and JIT access requests, and the break-glass log. API
   connector access requests and API or deployment break-glass events name no datasource and are
   always listed. The discovery findings of an out-of-zone datasource answer 404, like any other
-  part of it. The remaining paged results (a user's own erasure and access requests, and the
+  part of it; filtering the break-glass log by an out-of-zone datasource returns an empty page.
+  The request-group review queue's total stays an upper bound, as it is without zones, because
+  which groups a reviewer may approve is still decided per page after the query. The remaining paged results (a user's own erasure and access requests, and the
   retention policies, a short administrative list) are filtered after the call; such a page is rebuilt
   from the whole result inside one read-only transaction, so its totals never count what was
   removed. The rebuild reads at most 5,000 rows: a longer result is **refused with 403

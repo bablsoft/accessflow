@@ -3506,13 +3506,14 @@ policy — what is guarded, what is deliberately not, and what is not covered ye
   A whole collection comes back as is when nothing is removed, otherwise as an ordered copy of the
   same kind. A write whose *result* the guard refuses has already committed (the guard sits outside
   the transaction advisor), so it is logged at ERROR. Every organization-wide list is narrowed in
-  the query itself (`Rule.LIST_FILTER`), so it pages and counts exactly and never meets the
+  the query itself (`Rule.LIST_FILTER`), so the zone never inflates its totals and it never meets the
   5,000-row cap: the guard rewrites a list filter (`QueryListFilter`, `RequestGroupListFilter`,
   `BreakGlassEventFilter`, `SchemaDriftScanListFilter`, `SchemaDriftFindingListFilter` — a drift
   finding is filtered on its owning scan's `datasource_id`) through its `restrictedTo`, otherwise
   the method's `Set<UUID> datasourceIds` parameter (null = unrestricted, empty = nothing reachable),
   found by name: `DatasourceAdminService.listForAdmin` / `listForUser`,
-  `GroupReviewService.listPending` (every query member in the set, as for the group list),
+  `GroupReviewService.listPending` (every query member in the set, as for the group list; its
+  total stays the upper bound its in-memory approver check already gives),
   `ErasureReviewService.listPending`, `AccessReviewService.listPendingForReviewer` and
   `DiscoveryFindingService.find` (#1541 follow-up). API-connector access requests and break-glass
   events without a datasource stay listed (`datasource_id IS NULL OR datasource_id IN (…)`);
