@@ -10,6 +10,7 @@ import jakarta.persistence.criteria.Root;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -65,5 +66,44 @@ class AccessRequestSpecificationsTest {
                 AccessGrantStatus.PENDING);
         spec.toPredicate(root, cq, cb);
         verify(cb).equal(statusPath, AccessGrantStatus.PENDING);
+    }
+
+    @Test
+    void pendingWithoutRestrictionReadsNoDatasource() {
+        AccessRequestSpecifications.pending(organizationId, AccessGrantStatus.PENDING, null)
+                .toPredicate(root, cq, cb);
+
+        verify(cb).equal(organizationPath, organizationId);
+        verify(cb).equal(statusPath, AccessGrantStatus.PENDING);
+        verify(root, never()).get("datasourceId");
+    }
+
+    @Test
+    void aRestrictionKeepsConnectorRequestsAndTheGivenDatasources() {
+        var datasourcePath = mock(Path.class);
+        var isNull = mock(Predicate.class);
+        var in = mock(Predicate.class);
+        var allowed = Set.of(UUID.randomUUID());
+        when(root.get("datasourceId")).thenReturn(datasourcePath);
+        when(cb.isNull(datasourcePath)).thenReturn(isNull);
+        when(datasourcePath.in(allowed)).thenReturn(in);
+
+        AccessRequestSpecifications.pending(organizationId, AccessGrantStatus.PENDING, allowed)
+                .toPredicate(root, cq, cb);
+
+        verify(cb).or(isNull, in);
+    }
+
+    @Test
+    void anEmptyRestrictionKeepsOnlyConnectorRequests() {
+        var datasourcePath = mock(Path.class);
+        when(root.get("datasourceId")).thenReturn(datasourcePath);
+
+        AccessRequestSpecifications.pending(organizationId, AccessGrantStatus.PENDING, Set.of())
+                .toPredicate(root, cq, cb);
+
+        verify(cb).isNull(datasourcePath);
+        verify(datasourcePath, never()).in(any(java.util.Collection.class));
+        verify(cb, never()).or(any(), any());
     }
 }

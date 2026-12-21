@@ -35,7 +35,7 @@ class GroupReviewController {
     @ApiResponse(responseCode = "403", description = "Caller lacks QUERY_REVIEW")
     PendingGroupReviewResponse.Page pending(Authentication authentication, Pageable pageable) {
         var caller = claims(authentication);
-        return PendingGroupReviewResponse.Page.from(groupReviewService.listPending(context(caller),
+        return PendingGroupReviewResponse.Page.from(groupReviewService.listPending(context(caller), null,
                 SpringPageableAdapter.toPageRequest(pageable)));
     }
 

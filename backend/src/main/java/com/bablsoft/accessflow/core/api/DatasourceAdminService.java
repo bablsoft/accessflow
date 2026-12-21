@@ -1,13 +1,21 @@
 package com.bablsoft.accessflow.core.api;
 
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 public interface DatasourceAdminService {
 
-    PageResponse<DatasourceView> listForAdmin(UUID organizationId, PageRequest pageRequest);
+    /**
+     * The organization's datasources. {@code datasourceIds}, when not {@code null}, keeps only
+     * those; an empty set lists none. Network zones narrow it (#1541), so the page and its counts
+     * come from the query itself.
+     */
+    PageResponse<DatasourceView> listForAdmin(UUID organizationId, Set<UUID> datasourceIds, PageRequest pageRequest);
 
-    PageResponse<DatasourceView> listForUser(UUID organizationId, UUID userId, PageRequest pageRequest);
+    /** The datasources {@code userId} may see, narrowed by {@code datasourceIds} like {@link #listForAdmin}. */
+    PageResponse<DatasourceView> listForUser(UUID organizationId, UUID userId, Set<UUID> datasourceIds,
+                                             PageRequest pageRequest);
 
     DatasourceView getForAdmin(UUID id, UUID organizationId);
 

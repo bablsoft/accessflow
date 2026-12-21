@@ -23,6 +23,8 @@ import com.bablsoft.accessflow.core.api.UserQueryService;
 import com.bablsoft.accessflow.core.api.UserRoleType;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.data.jpa.domain.Specification;
+import org.springframework.data.domain.Sort;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
@@ -40,6 +42,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
@@ -241,7 +244,7 @@ class DefaultAccessReviewServiceTest {
 
     @Test
     void listPendingReturnsEmptyForNonReviewer() {
-        var page = service.listPendingForReviewer(reviewer(UserRoleType.ANALYST),
+        var page = service.listPendingForReviewer(reviewer(UserRoleType.ANALYST), null,
                 com.bablsoft.accessflow.core.api.PageRequest.of(0, 20));
         assertThat(page.content()).isEmpty();
         verify(requestRepository, never())
@@ -265,7 +268,7 @@ class DefaultAccessReviewServiceTest {
         when(userQueryService.findById(requesterId)).thenReturn(Optional.empty());
         when(datasourceLookupService.findRef(datasourceId)).thenReturn(Optional.empty());
 
-        var page = service.listPendingForReviewer(reviewer(UserRoleType.REVIEWER),
+        var page = service.listPendingForReviewer(reviewer(UserRoleType.REVIEWER), null,
                 com.bablsoft.accessflow.core.api.PageRequest.of(0, 20));
 
         assertThat(page.content()).hasSize(1);
@@ -290,12 +293,29 @@ class DefaultAccessReviewServiceTest {
         when(userQueryService.findById(requesterId)).thenReturn(Optional.empty());
         when(datasourceLookupService.findRef(datasourceId)).thenReturn(Optional.empty());
 
-        var page = service.listPendingForReviewer(reviewer(UserRoleType.ADMIN),
+        var page = service.listPendingForReviewer(reviewer(UserRoleType.ADMIN), null,
                 com.bablsoft.accessflow.core.api.PageRequest.of(0, 20));
 
         assertThat(page.content()).hasSize(1);
         assertThat(page.content().get(0).id()).isEqualTo(requestId);
         assertThat(page.content().get(0).currentStage()).isZero();
+    }
+
+    @Test
+    void aDatasourceRestrictionIsAppliedInTheQuery() {
+        when(requestRepository.findAll(any(Specification.class), any(Sort.class))).thenReturn(List.of(pending()));
+        when(reviewPlanLookupService.findForDatasource(datasourceId)).thenReturn(Optional.empty());
+        when(stateService.listDecisions(requestId)).thenReturn(List.of());
+        when(userQueryService.findById(requesterId)).thenReturn(Optional.empty());
+        when(datasourceLookupService.findRef(datasourceId)).thenReturn(Optional.empty());
+
+        var page = service.listPendingForReviewer(reviewer(UserRoleType.ADMIN), Set.of(datasourceId),
+                com.bablsoft.accessflow.core.api.PageRequest.of(0, 20));
+
+        assertThat(page.content()).hasSize(1);
+        assertThat(page.content().get(0).id()).isEqualTo(requestId);
+        verify(requestRepository).findAll(any(Specification.class), eq(Sort.by(Sort.Direction.ASC, "createdAt")));
+        verify(requestRepository, never()).findAllByOrganizationIdAndStatusOrderByCreatedAtAsc(any(), any());
     }
 
     @Test
@@ -306,7 +326,7 @@ class DefaultAccessReviewServiceTest {
                 organizationId, AccessGrantStatus.PENDING))
                 .thenReturn(List.of(own));
 
-        var page = service.listPendingForReviewer(reviewer(UserRoleType.ADMIN),
+        var page = service.listPendingForReviewer(reviewer(UserRoleType.ADMIN), null,
                 com.bablsoft.accessflow.core.api.PageRequest.of(0, 20));
 
         assertThat(page.content()).isEmpty();
@@ -492,7 +512,7 @@ class DefaultAccessReviewServiceTest {
         when(stateService.listDecisions(requestId)).thenReturn(List.of());
         when(userQueryService.findById(requesterId)).thenReturn(Optional.empty());
 
-        var page = service.listPendingForReviewer(reviewer(UserRoleType.REVIEWER),
+        var page = service.listPendingForReviewer(reviewer(UserRoleType.REVIEWER), null,
                 com.bablsoft.accessflow.core.api.PageRequest.of(0, 20));
 
         assertThat(page.content()).hasSize(1);

@@ -2423,6 +2423,8 @@
       "confirm_you_unknown": "无法读取你自己的地址，因此无法与区域进行比对。",
       "confirm_you_exempt": "管理员不受限制，因此这不会限制你。",
       "reloaded_after_conflict": "其他人先保存了这些设置。表单现在显示其版本；请重新应用你的更改。",
+      "changed_elsewhere": "您编辑期间，另一位管理员保存了这些设置。您的更改仍保留；重新加载可查看其版本（将放弃您的更改）。",
+      "changed_elsewhere_reload": "重新加载",
       "current_unknown": "未知"
     },
     "languages": {

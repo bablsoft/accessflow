@@ -4,10 +4,14 @@ import com.bablsoft.accessflow.requestgroups.api.RequestGroupListFilter;
 import com.bablsoft.accessflow.requestgroups.api.RequestGroupStatus;
 import com.bablsoft.accessflow.requestgroups.internal.persistence.entity.RequestGroupEntity;
 import com.bablsoft.accessflow.requestgroups.internal.persistence.entity.RequestGroupItemEntity;
+import jakarta.persistence.criteria.CriteriaBuilder;
+import jakarta.persistence.criteria.CriteriaQuery;
 import jakarta.persistence.criteria.Predicate;
+import jakarta.persistence.criteria.Root;
 import org.springframework.data.jpa.domain.Specification;
 
 import java.util.ArrayList;
+import java.util.Set;
 import java.util.UUID;
 
 final class RequestGroupSpecifications {
@@ -27,18 +31,7 @@ final class RequestGroupSpecifications {
                 predicates.add(cb.equal(root.get("status"), filter.status()));
             }
             if (filter.datasourceIds() != null) {
-                // No query member may target a datasource outside the set.
-                var outside = cq.subquery(UUID.class);
-                var item = outside.from(RequestGroupItemEntity.class);
-                outside.select(item.get("id"));
-                var itemPredicates = new ArrayList<Predicate>();
-                itemPredicates.add(cb.equal(item.get("groupId"), root.get("id")));
-                itemPredicates.add(cb.isNotNull(item.get("datasourceId")));
-                if (!filter.datasourceIds().isEmpty()) {
-                    itemPredicates.add(cb.not(item.get("datasourceId").in(filter.datasourceIds())));
-                }
-                outside.where(itemPredicates.toArray(new Predicate[0]));
-                predicates.add(cb.not(cb.exists(outside)));
+                predicates.add(everyQueryMemberIn(root, cq, cb, filter.datasourceIds()));
             }
             return cb.and(predicates.toArray(new Predicate[0]));
         };
@@ -56,7 +49,8 @@ final class RequestGroupSpecifications {
      * delegators submitted, including ones the reviewer is eligible for in their own right — that
      * exclusion is per-identity and belongs in the in-memory pass.
      */
-    static Specification<RequestGroupEntity> forPendingReview(UUID organizationId, UUID reviewerId) {
+    static Specification<RequestGroupEntity> forPendingReview(UUID organizationId, UUID reviewerId,
+                                                             Set<UUID> datasourceIds) {
         return (root, cq, cb) -> {
             cq.orderBy(cb.desc(root.get("createdAt")));
             var predicates = new ArrayList<Predicate>();
@@ -67,7 +61,26 @@ final class RequestGroupSpecifications {
             predicates.add(cb.notEqual(root.get("submittedBy"), reviewerId));
             predicates.add(cb.or(cb.isNull(root.get("onBehalfOfUserId")),
                     cb.notEqual(root.get("onBehalfOfUserId"), reviewerId)));
+            if (datasourceIds != null) {
+                predicates.add(everyQueryMemberIn(root, cq, cb, datasourceIds));
+            }
             return cb.and(predicates.toArray(new Predicate[0]));
         };
+    }
+
+    /** No query member may target a datasource outside {@code datasourceIds}. */
+    private static Predicate everyQueryMemberIn(Root<RequestGroupEntity> root, CriteriaQuery<?> cq,
+                                                CriteriaBuilder cb, Set<UUID> datasourceIds) {
+        var outside = cq.subquery(UUID.class);
+        var item = outside.from(RequestGroupItemEntity.class);
+        outside.select(item.get("id"));
+        var itemPredicates = new ArrayList<Predicate>();
+        itemPredicates.add(cb.equal(item.get("groupId"), root.get("id")));
+        itemPredicates.add(cb.isNotNull(item.get("datasourceId")));
+        if (!datasourceIds.isEmpty()) {
+            itemPredicates.add(cb.not(item.get("datasourceId").in(datasourceIds)));
+        }
+        outside.where(itemPredicates.toArray(new Predicate[0]));
+        return cb.not(cb.exists(outside));
     }
 }

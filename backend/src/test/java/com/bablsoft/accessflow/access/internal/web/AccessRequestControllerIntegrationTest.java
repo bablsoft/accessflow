@@ -380,7 +380,7 @@ class AccessRequestControllerIntegrationTest {
 
     @Test
     void adminListReturns200ForReviewerAnd403ForAnalyst() {
-        when(accessReviewService.listPendingForReviewer(any(), any()))
+        when(accessReviewService.listPendingForReviewer(any(), any(), any()))
                 .thenReturn(PageResponse.empty(0, 20));
         assertThat(mvc.get().uri("/api/v1/admin/access-requests")
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + reviewerToken).exchange())

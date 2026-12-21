@@ -12,6 +12,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.context.ImportTestcontainers;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -32,6 +33,30 @@ class DefaultNetworkZoneSettingsServiceIntegrationTest {
     @Autowired NetworkZoneSettingsRepository repository;
     @Autowired OrganizationRepository organizationRepository;
     @Autowired @Qualifier("transactionManager") PlatformTransactionManager transactionManager;
+    @Autowired JdbcTemplate jdbcTemplate;
+
+    @Test
+    void aSaveRolledBackAfterItsAuditRowIsAnsweredByARevertedRow() {
+        var org = saveOrganization();
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            service.update(org, settings(), null, null);
+            status.setRollbackOnly();
+        });
+
+        assertThat(repository.findByOrganizationId(org)).isEmpty();
+        assertThat(jdbcTemplate.queryForList(
+                "select action from audit_log where resource_id = ? order by created_at, action", String.class, org))
+                .containsExactlyInAnyOrder("NETWORK_ZONE_SETTINGS_UPDATED", "NETWORK_ZONE_SETTINGS_UPDATE_REVERTED");
+    }
+
+    @Test
+    void aCommittedSaveLeavesOnlyItsUpdatedRow() {
+        var org = saveOrganization();
+        service.update(org, settings(), null, null);
+
+        assertThat(jdbcTemplate.queryForList("select action from audit_log where resource_id = ?", String.class, org))
+                .containsExactly("NETWORK_ZONE_SETTINGS_UPDATED");
+    }
 
     @Test
     void twoConcurrentFirstSavesLeaveOneRowAndTheLoserGetsAConflict() throws Exception {

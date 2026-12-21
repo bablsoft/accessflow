@@ -1,5 +1,6 @@
 package com.bablsoft.accessflow.discovery.internal;
 
+import com.bablsoft.accessflow.core.api.DatasourceNotFoundException;
 import com.bablsoft.accessflow.core.api.PageRequest;
 import com.bablsoft.accessflow.core.api.PageResponse;
 import com.bablsoft.accessflow.discovery.api.DiscoveryDecision;
@@ -16,6 +17,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 @Service
@@ -30,11 +32,14 @@ class DefaultDiscoveryFindingService implements DiscoveryFindingService {
     @Transactional(readOnly = true)
     public PageResponse<DiscoveryFindingView> find(UUID datasourceId, UUID organizationId,
                                                    DiscoveryFindingStatus status,
-                                                   PageRequest page) {
+                                                   Set<UUID> datasourceIds, PageRequest page) {
         var pageable = DiscoveryPageAdapter.toSpringPageable(page);
         if (pageable.isPaged() && pageable.getSort().isUnsorted()) {
             pageable = org.springframework.data.domain.PageRequest.of(pageable.getPageNumber(),
                     pageable.getPageSize(), Sort.by(Sort.Direction.DESC, "lastDetectedAt"));
+        }
+        if (datasourceIds != null && !datasourceIds.contains(datasourceId)) {
+            throw new DatasourceNotFoundException(datasourceId);
         }
         var result = status == null
                 ? findingRepository.findAllByDatasourceIdAndOrganizationId(datasourceId,

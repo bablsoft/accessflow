@@ -1,6 +1,9 @@
 package com.bablsoft.accessflow.netzone.internal;
 
 import com.bablsoft.accessflow.access.api.AccessRequestLookupService;
+import com.bablsoft.accessflow.access.api.AccessRequestService;
+import com.bablsoft.accessflow.access.api.AccessRequestView;
+import com.bablsoft.accessflow.access.api.AccessReviewService;
 import com.bablsoft.accessflow.core.api.CreateDatasourceCommand;
 import com.bablsoft.accessflow.core.api.DatasourceAdminService;
 import com.bablsoft.accessflow.core.api.DatasourceEnvironment;
@@ -16,12 +19,15 @@ import com.bablsoft.accessflow.core.api.QueryListFilter;
 import com.bablsoft.accessflow.core.api.QueryRequestLookupService;
 import com.bablsoft.accessflow.core.api.QueryRequestSnapshot;
 import com.bablsoft.accessflow.core.api.UpdateDatasourceCommand;
+import com.bablsoft.accessflow.discovery.api.DiscoveryFindingService;
 import com.bablsoft.accessflow.lifecycle.api.ErasureRequestService;
+import com.bablsoft.accessflow.lifecycle.api.ErasureReviewService;
 import com.bablsoft.accessflow.lifecycle.api.RetentionPolicyService;
 import com.bablsoft.accessflow.netzone.api.NetworkZoneDecision;
 import com.bablsoft.accessflow.netzone.api.NetworkZoneEnvironmentNotReachableException;
 import com.bablsoft.accessflow.netzone.api.NetworkZoneIncompleteScopeException;
 import com.bablsoft.accessflow.netzone.internal.NetworkZoneRequestContext.ActiveZone;
+import com.bablsoft.accessflow.requestgroups.api.GroupReviewService;
 import com.bablsoft.accessflow.requestgroups.api.RequestGroupListFilter;
 import com.bablsoft.accessflow.requestgroups.api.RequestGroupService;
 import com.bablsoft.accessflow.schemachange.api.SchemaChangeZoneLookupService;
@@ -31,6 +37,7 @@ import com.bablsoft.accessflow.schemachange.api.SchemaDriftFindingStatus;
 import com.bablsoft.accessflow.schemachange.api.SchemaDriftScanListFilter;
 import com.bablsoft.accessflow.schemachange.api.SchemaDriftService;
 import com.bablsoft.accessflow.workflow.api.BreakGlassAdminService;
+import com.bablsoft.accessflow.workflow.api.BreakGlassEventFilter;
 import com.bablsoft.accessflow.workflow.api.QuerySnapshotService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -40,7 +47,10 @@ import org.springframework.transaction.PlatformTransactionManager;
 
 import java.lang.reflect.Method;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -51,6 +61,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -65,6 +76,7 @@ class NetworkZoneGuardTest {
     private final DatasourceLookupService lookup = mock(DatasourceLookupService.class);
     private final QueryRequestLookupService queries = mock(QueryRequestLookupService.class);
     private final DatasourceAdminService datasources = mock(DatasourceAdminService.class);
+    private final AccessRequestService accessRequests = mock(AccessRequestService.class);
     private final DatasourceUserPermissionLookupService permissions = mock(DatasourceUserPermissionLookupService.class);
     private final SchemaChangeZoneLookupService schemaChanges = mock(SchemaChangeZoneLookupService.class);
     private NetworkZoneGuard guard;
@@ -76,7 +88,7 @@ class NetworkZoneGuardTest {
                 provider(mock(AccessRequestLookupService.class)), provider(mock(BreakGlassAdminService.class)),
                 provider(schemaChanges));
         guard = new NetworkZoneGuard(context, access, provider(queries), mock(PlatformTransactionManager.class),
-                new NetworkZoneDenialLog());
+                new NetworkZoneDenialLog(java.time.Clock.systemUTC()));
         when(context.current()).thenReturn(Optional.of(new ActiveZone(
                 new NetworkZoneDecision("172.20.0.10", "dev", Set.of("DEVELOPMENT")), ORG, USER,
                 new HashMap<>())));
@@ -199,9 +211,113 @@ class NetworkZoneGuardTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void aCollectionKeepsItsShapeWhetherOrNotAnythingIsRemoved() throws Throwable {
+        var dev = permission(DEV_DS);
+        var prod = permission(PROD_DS);
+        var findEligible = method(DatasourceUserPermissionLookupService.class, "findBreakGlassEligible");
+
+        var untouched = List.of(dev);
+        assertThat(guard.invoke(invocation(permissions, findEligible, untouched, USER))).isSameAs(untouched);
+        var untouchedSet = Set.of(dev);
+        assertThat(guard.invoke(invocation(permissions, findEligible, untouchedSet, USER))).isSameAs(untouchedSet);
+
+        var dev2 = permission(DEV_DS);
+        var ordered = new LinkedHashSet<>(List.of(dev2, prod, dev));
+        var filtered = guard.invoke(invocation(permissions, findEligible, ordered, USER));
+        assertThat(filtered).isInstanceOf(LinkedHashSet.class);
+        assertThat((Set<Object>) filtered).containsExactly(dev2, dev);
+
+        var filteredList = guard.invoke(invocation(permissions, findEligible, new ArrayList<>(List.of(prod, dev)),
+                USER));
+        assertThat(filteredList).isInstanceOf(ArrayList.class);
+        assertThat((List<Object>) filteredList).containsExactly(dev);
+    }
+
+    @Test
+    void aResultKnownToBeLongerThanTheReReadCapIsRefusedWithoutReReading() throws Throwable {
+        var prod = accessRequest(PROD_DS);
+        var inv = invocation(accessRequests, method(AccessRequestService.class, "listMine"),
+                new PageResponse<>(List.of(prod), 0, 1, 10_000, 10_000), ORG, USER, null, PageRequest.of(0, 1));
+        var template = mock(ProxyMethodInvocation.class);
+        when(inv.invocableClone()).thenReturn(template);
+
+        assertThatThrownBy(() -> guard.invoke(inv)).isInstanceOf(NetworkZoneIncompleteScopeException.class)
+                .extracting("listTooLong").isEqualTo(true);
+        verify(template, never()).invocableClone(any(), any(), any(), any());
+    }
+
+    @Test
+    void aResultThatGrowsPastTheCapWhileReReadIsRefusedRatherThanCut() throws Throwable {
+        var dev = accessRequest(DEV_DS);
+        var prod = accessRequest(PROD_DS);
+        var inv = invocation(accessRequests, method(AccessRequestService.class, "listMine"),
+                new PageResponse<>(List.of(prod), 0, 1, 2, 2), ORG, USER, null, PageRequest.of(0, 1));
+        var template = mock(ProxyMethodInvocation.class);
+        when(inv.invocableClone()).thenReturn(template);
+        var chunk = mock(ProxyMethodInvocation.class);
+        when(template.invocableClone(any(), any(), any(), any())).thenReturn(chunk);
+        when(chunk.proceed()).thenReturn(new PageResponse<>(List.of(dev, prod), 0, 100, 10_000, 100));
+
+        assertThatThrownBy(() -> guard.invoke(inv)).isInstanceOf(NetworkZoneIncompleteScopeException.class);
+        verify(template, times(NetworkZoneGuard.REFETCH_MAX_PAGES)).invocableClone(any(), any(), any(), any());
+    }
+
+    @Test
+    void aWriteWhoseResultIsRefusedIsReportedAsCommitted() throws Throwable {
+        var logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(NetworkZoneGuard.class);
+        var appender = new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            var update = invocation(datasources, method(DatasourceAdminService.class, "update"),
+                    view(PROD_DS, DatasourceEnvironment.PRODUCTION), DEV_DS, ORG, mock(UpdateDatasourceCommand.class));
+            assertThatThrownBy(() -> guard.invoke(update)).isInstanceOf(DatasourceNotFoundException.class);
+            var read = invocation(datasources, method(DatasourceAdminService.class, "getForAdmin"),
+                    view(PROD_DS, DatasourceEnvironment.PRODUCTION), DEV_DS, ORG);
+            assertThatThrownBy(() -> guard.invoke(read)).isInstanceOf(DatasourceNotFoundException.class);
+
+            assertThat(appender.list).filteredOn(e -> e.getLevel() == ch.qos.logback.classic.Level.ERROR)
+                    .singleElement()
+                    .extracting(ch.qos.logback.classic.spi.ILoggingEvent::getFormattedMessage)
+                    .asString().contains("DatasourceAdminService.update", "DATASOURCE " + PROD_DS);
+        } finally {
+            logger.detachAppender(appender);
+        }
+    }
+
+    @Test
+    void readsAreToldApartFromWritesByName() {
+        assertThat(NetworkZoneGuard.isRead("getForAdmin")).isTrue();
+        assertThat(NetworkZoneGuard.isRead("listPending")).isTrue();
+        assertThat(NetworkZoneGuard.isRead("approve")).isFalse();
+        assertThat(NetworkZoneGuard.isRead("update")).isFalse();
+    }
+
+    @Test
+    void theReviewerQueueServiceIsLookedUpOnce() throws Throwable {
+        ObjectProvider<QueryRequestLookupService> counting = provider(queries);
+        var access = new NetworkZoneAccess(provider(lookup), provider(queries), provider(mock(RequestGroupService.class)),
+                provider(mock(RetentionPolicyService.class)), provider(mock(ErasureRequestService.class)),
+                provider(mock(AccessRequestLookupService.class)), provider(mock(BreakGlassAdminService.class)),
+                provider(schemaChanges));
+        var countingGuard = new NetworkZoneGuard(context, access, counting, mock(PlatformTransactionManager.class),
+                new NetworkZoneDenialLog(java.time.Clock.systemUTC()));
+        var shortQueue = Arrays.stream(QueryRequestLookupService.class.getMethods())
+                .filter(m -> m.getName().equals("findPendingForReviewer") && m.getParameterCount() == 6)
+                .findFirst().orElseThrow();
+        var pageRequest = PageRequest.of(0, 20);
+
+        countingGuard.invoke(invocation(queries, shortQueue, null, ORG, USER, List.of(), List.of(), true, pageRequest));
+        countingGuard.invoke(invocation(queries, shortQueue, null, ORG, USER, List.of(), List.of(), true, pageRequest));
+
+        verify(counting, times(1)).getObject();
+    }
+
+    @Test
     void aPageWithNothingToRemoveIsReturnedAsIs() throws Throwable {
-        var page = new PageResponse<>(List.of(view(DEV_DS, DatasourceEnvironment.DEVELOPMENT)), 0, 20, 1, 1);
-        var inv = invocation(datasources, method(DatasourceAdminService.class, "listForAdmin"), page,
+        var page = new PageResponse<>(List.of(accessRequest(DEV_DS)), 0, 20, 1, 1);
+        var inv = invocation(accessRequests, method(AccessRequestService.class, "listMine"), page,
                 ORG, PageRequest.of(0, 20));
 
         assertThat(guard.invoke(inv)).isSameAs(page);
@@ -212,26 +328,26 @@ class NetworkZoneGuardTest {
         when(context.current()).thenReturn(Optional.of(new ActiveZone(
                 new NetworkZoneDecision("172.20.0.10", "all", Set.of("DEVELOPMENT", "PRODUCTION")), ORG, USER,
                 new HashMap<>())));
-        var page = new PageResponse<>(List.of(view(PROD_DS, DatasourceEnvironment.PRODUCTION)), 1, 1, 3, 3);
-        var inv = invocation(datasources, method(DatasourceAdminService.class, "listForAdmin"), page,
+        var page = new PageResponse<>(List.of(accessRequest(PROD_DS)), 1, 1, 3, 3);
+        var inv = invocation(accessRequests, method(AccessRequestService.class, "listMine"), page,
                 ORG, PageRequest.of(1, 1));
         var template = mock(ProxyMethodInvocation.class);
         when(inv.invocableClone()).thenReturn(template);
 
         assertThat(guard.invoke(inv)).isSameAs(page);
-        verify(template, never()).invocableClone(any(), any());
+        verify(template, never()).invocableClone(any(), any(), any(), any());
     }
 
     @Test
     void aLaterPageWithNothingRemovedIsStillRebuiltWhenTheZoneMissesADatasource() throws Throwable {
-        var dev = view(DEV_DS, DatasourceEnvironment.DEVELOPMENT);
-        var prod = view(PROD_DS, DatasourceEnvironment.PRODUCTION);
-        var inv = invocation(datasources, method(DatasourceAdminService.class, "listForAdmin"),
-                new PageResponse<>(List.of(dev), 0, 1, 2, 2), ORG, PageRequest.of(0, 1));
+        var dev = accessRequest(DEV_DS);
+        var prod = accessRequest(PROD_DS);
+        var inv = invocation(accessRequests, method(AccessRequestService.class, "listMine"),
+                new PageResponse<>(List.of(dev), 0, 1, 2, 2), ORG, USER, null, PageRequest.of(0, 1));
         var template = mock(ProxyMethodInvocation.class);
         when(inv.invocableClone()).thenReturn(template);
         var chunk = mock(ProxyMethodInvocation.class);
-        when(template.invocableClone(any(), any())).thenReturn(chunk);
+        when(template.invocableClone(any(), any(), any(), any())).thenReturn(chunk);
         when(chunk.proceed()).thenReturn(new PageResponse<>(List.of(dev, prod), 0, 100, 2, 1));
 
         var result = (PageResponse<?>) guard.invoke(inv);
@@ -243,16 +359,16 @@ class NetworkZoneGuardTest {
 
     @Test
     void aFilteredPageIsRebuiltSoItsCountsRevealNothing() throws Throwable {
-        var dev1 = view(DEV_DS, DatasourceEnvironment.DEVELOPMENT);
-        var prod = view(PROD_DS, DatasourceEnvironment.PRODUCTION);
-        var dev2 = view(DEV_DS, DatasourceEnvironment.DEVELOPMENT);
+        var dev1 = accessRequest(DEV_DS);
+        var prod = accessRequest(PROD_DS);
+        var dev2 = accessRequest(DEV_DS);
         var requested = PageRequest.of(1, 1);
-        var inv = invocation(datasources, method(DatasourceAdminService.class, "listForAdmin"),
-                new PageResponse<>(List.of(prod), 1, 1, 3, 3), ORG, requested);
+        var inv = invocation(accessRequests, method(AccessRequestService.class, "listMine"),
+                new PageResponse<>(List.of(prod), 1, 1, 3, 3), ORG, USER, null, requested);
         var template = mock(ProxyMethodInvocation.class);
         when(inv.invocableClone()).thenReturn(template);
         var chunk = mock(ProxyMethodInvocation.class);
-        when(template.invocableClone(any(), any())).thenReturn(chunk);
+        when(template.invocableClone(any(), any(), any(), any())).thenReturn(chunk);
         when(chunk.proceed()).thenReturn(new PageResponse<>(List.of(dev1, prod, dev2), 0, 100, 3, 1));
 
         var result = (PageResponse<?>) guard.invoke(inv);
@@ -261,13 +377,13 @@ class NetworkZoneGuardTest {
         assertThat(result.totalElements()).isEqualTo(2);
         assertThat(result.totalPages()).isEqualTo(2);
         assertThat(result.page()).isEqualTo(1);
-        verify(template).invocableClone(ORG, PageRequest.of(0, 100));
+        verify(template).invocableClone(ORG, USER, null, PageRequest.of(0, 100));
     }
 
     @Test
     void aPageOfAMethodWithoutPageRequestIsFilteredInPlace() throws Throwable {
-        var inv = invocation(datasources, method(DatasourceAdminService.class, "listForAdmin"),
-                new PageResponse<>(List.of(view(PROD_DS, DatasourceEnvironment.PRODUCTION)), 0, 20, 1, 1), ORG, null);
+        var inv = invocation(accessRequests, method(AccessRequestService.class, "listMine"),
+                new PageResponse<>(List.of(accessRequest(PROD_DS)), 0, 20, 1, 1), ORG, USER, null, null);
 
         var result = (PageResponse<?>) guard.invoke(inv);
 
@@ -290,13 +406,13 @@ class NetworkZoneGuardTest {
     @Test
     void aPageNumberPastTheEndNeverOverflows() throws Throwable {
         var requested = PageRequest.of(Integer.MAX_VALUE, 100);
-        var dev = view(DEV_DS, DatasourceEnvironment.DEVELOPMENT);
-        var inv = invocation(datasources, method(DatasourceAdminService.class, "listForAdmin"),
-                new PageResponse<>(List.of(), Integer.MAX_VALUE, 100, 300, 3), ORG, requested);
+        var dev = accessRequest(DEV_DS);
+        var inv = invocation(accessRequests, method(AccessRequestService.class, "listMine"),
+                new PageResponse<>(List.of(), Integer.MAX_VALUE, 100, 300, 3), ORG, USER, null, requested);
         var template = mock(ProxyMethodInvocation.class);
         when(inv.invocableClone()).thenReturn(template);
         var chunk = mock(ProxyMethodInvocation.class);
-        when(template.invocableClone(any(), any())).thenReturn(chunk);
+        when(template.invocableClone(any(), any(), any(), any())).thenReturn(chunk);
         when(chunk.proceed()).thenReturn(new PageResponse<>(List.of(dev), 0, 100, 1, 1));
 
         var result = (PageResponse<?>) guard.invoke(inv);
@@ -314,6 +430,76 @@ class NetworkZoneGuardTest {
 
         assertThat(((RequestGroupListFilter) args[0]).datasourceIds()).containsExactly(DEV_DS);
         verify(inv).proceed();
+    }
+
+    @Test
+    void datasourceListsAreRestrictedInTheQueryAndNeverRefusedForLength() throws Throwable {
+        var long_ = new PageResponse<>(List.of(view(DEV_DS, DatasourceEnvironment.DEVELOPMENT)), 0, 1, 10_000, 10_000);
+        Object[] adminArgs = {ORG, null, PageRequest.of(0, 1)};
+        var admin = invocation(datasources, method(DatasourceAdminService.class, "listForAdmin"), long_, adminArgs);
+
+        assertThat(guard.invoke(admin)).isSameAs(long_);
+        assertThat(adminArgs[1]).isEqualTo(Set.of(DEV_DS));
+        verify(admin, never()).invocableClone();
+
+        Object[] userArgs = {ORG, USER, Set.of(DEV_DS, PROD_DS), PageRequest.of(0, 20)};
+        guard.invoke(invocation(datasources, method(DatasourceAdminService.class, "listForUser"), null, userArgs));
+        assertThat(userArgs[2]).isEqualTo(Set.of(DEV_DS));
+    }
+
+    @Test
+    void reviewQueuesAreRestrictedInTheQuery() throws Throwable {
+        Object[] groupArgs = {mock(GroupReviewService.ReviewerContext.class), null, PageRequest.of(0, 20)};
+        guard.invoke(invocation(mock(GroupReviewService.class), method(GroupReviewService.class, "listPending"),
+                null, groupArgs));
+        assertThat(groupArgs[1]).isEqualTo(Set.of(DEV_DS));
+
+        Object[] erasureArgs = {mock(ErasureReviewService.ReviewerContext.class), null, PageRequest.of(0, 20)};
+        guard.invoke(invocation(mock(ErasureReviewService.class), method(ErasureReviewService.class, "listPending"),
+                null, erasureArgs));
+        assertThat(erasureArgs[1]).isEqualTo(Set.of(DEV_DS));
+
+        Object[] accessArgs = {mock(AccessReviewService.ReviewerContext.class), Set.of(PROD_DS), PageRequest.of(0, 20)};
+        var access = invocation(mock(AccessReviewService.class),
+                method(AccessReviewService.class, "listPendingForReviewer"), null, accessArgs);
+        guard.invoke(access);
+        assertThat(accessArgs[1]).isEqualTo(Set.of());
+        verify(access).proceed();
+    }
+
+    @Test
+    void theBreakGlassLogIsRestrictedInTheFilter() throws Throwable {
+        Object[] args = {ORG, BreakGlassEventFilter.empty(), PageRequest.of(0, 20)};
+        guard.invoke(invocation(mock(BreakGlassAdminService.class), method(BreakGlassAdminService.class, "list"),
+                null, args));
+
+        assertThat(((BreakGlassEventFilter) args[1]).datasourceIds()).containsExactly(DEV_DS);
+    }
+
+    @Test
+    void discoveryFindingsAreRestrictedInTheCallRatherThanCheckedByArgument() throws Throwable {
+        Object[] args = {PROD_DS, ORG, null, null, PageRequest.of(0, 20)};
+        var inv = invocation(mock(DiscoveryFindingService.class), method(DiscoveryFindingService.class, "find"),
+                null, args);
+
+        guard.invoke(inv);
+
+        // The service answers the out-of-zone datasource itself, with its not-found error.
+        assertThat(args[3]).isEqualTo(Set.of(DEV_DS));
+        verify(inv).proceed();
+    }
+
+    @Test
+    void theRestrictedArgumentIsTheFilterElseDatasourceIds() throws Exception {
+        var findForOrganization = method(QueryRequestLookupService.class, "findForOrganization");
+        var filter = new QueryListFilter(ORG, null, null, null, null, null, null, null);
+        assertThat(NetworkZoneGuard.restrictedArgument(findForOrganization, new Object[] {filter, null})).isZero();
+        assertThatThrownBy(() -> NetworkZoneGuard.restrictedArgument(findForOrganization, new Object[] {null, null}))
+                .isInstanceOf(IllegalStateException.class);
+        assertThat(NetworkZoneGuard.restrictedArgument(method(DatasourceAdminService.class, "listForAdmin"),
+                new Object[] {ORG, null, null})).isEqualTo(1);
+        assertThatThrownBy(() -> NetworkZoneGuard.restrictedArgument(Object.class.getMethod("toString"),
+                new Object[0])).isInstanceOf(IllegalStateException.class);
     }
 
     @Test
@@ -504,6 +690,12 @@ class NetworkZoneGuardTest {
             }
         }
         throw new IllegalArgumentException(name);
+    }
+
+    private static AccessRequestView accessRequest(UUID datasourceId) {
+        var view = mock(AccessRequestView.class);
+        when(view.datasourceId()).thenReturn(datasourceId);
+        return view;
     }
 
     private static DatasourceView view(UUID id, DatasourceEnvironment environment) {

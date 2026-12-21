@@ -21,6 +21,7 @@ class NetworkZoneEnforcementExceptionHandlerTest {
     void setUp() {
         messages.addMessage("error.network_zone_environment_not_reachable", Locale.GERMAN, "nicht erreichbar: {0}");
         messages.addMessage("error.network_zone_incomplete_scope", Locale.GERMAN, "unvollständig");
+        messages.addMessage("error.network_zone_list_too_long", Locale.GERMAN, "zu lang");
         LocaleContextHolder.setLocale(Locale.GERMAN);
     }
 
@@ -51,6 +52,18 @@ class NetworkZoneEnforcementExceptionHandlerTest {
         assertThat(problem.getProperties())
                 .containsEntry("error", "NETWORK_ZONE_INCOMPLETE_SCOPE")
                 .containsKey("timestamp")
-                .doesNotContainKey("environment");
+                .doesNotContainKey("environment")
+                .doesNotContainKey("reason");
+    }
+
+    @Test
+    void aListTooLongToFilterSaysSo() {
+        var problem = handler.handleIncompleteScope(NetworkZoneIncompleteScopeException.forList());
+
+        assertThat(problem.getStatus()).isEqualTo(403);
+        assertThat(problem.getDetail()).isEqualTo("zu lang");
+        assertThat(problem.getProperties())
+                .containsEntry("error", "NETWORK_ZONE_INCOMPLETE_SCOPE")
+                .containsEntry("reason", "LIST_TOO_LONG");
     }
 }

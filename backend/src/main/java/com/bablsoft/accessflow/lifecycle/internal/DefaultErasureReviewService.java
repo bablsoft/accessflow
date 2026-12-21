@@ -25,6 +25,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -49,15 +50,17 @@ class DefaultErasureReviewService implements ErasureReviewService {
 
     @Override
     @Transactional(readOnly = true)
-    public PageResponse<ErasureRequestView> listPending(ReviewerContext context,
+    public PageResponse<ErasureRequestView> listPending(ReviewerContext context, Set<UUID> datasourceIds,
                                                         PageRequest pageRequest) {
-        if (!has(context, Permission.ERASURE_REVIEW)) {
+        if (!has(context, Permission.ERASURE_REVIEW) || (datasourceIds != null && datasourceIds.isEmpty())) {
             return PageResponse.empty(pageRequest.page(), pageRequest.size());
         }
-        var actionable = repository
-                .findAllByOrganizationIdAndStatusOrderByCreatedAtAsc(
+        var pending = datasourceIds == null
+                ? repository.findAllByOrganizationIdAndStatusOrderByCreatedAtAsc(
                         context.organizationId(), ErasureStatus.PENDING_REVIEW)
-                .stream()
+                : repository.findAllByOrganizationIdAndStatusAndDatasourceIdInOrderByCreatedAtAsc(
+                        context.organizationId(), ErasureStatus.PENDING_REVIEW, datasourceIds);
+        var actionable = pending.stream()
                 .filter(entity -> isCurrentlyActionable(entity, context))
                 .map(mapper::toView)
                 .toList();

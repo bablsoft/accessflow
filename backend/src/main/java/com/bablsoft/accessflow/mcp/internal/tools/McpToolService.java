@@ -63,8 +63,8 @@ public class McpToolService {
         var claims = currentUser.requireClaims();
         var pageRequest = pageRequest(page, size);
         var result = currentUser.isAdmin()
-                ? datasourceAdminService.listForAdmin(claims.organizationId(), pageRequest)
-                : datasourceAdminService.listForUser(claims.organizationId(), claims.userId(), pageRequest);
+                ? datasourceAdminService.listForAdmin(claims.organizationId(), null, pageRequest)
+                : datasourceAdminService.listForUser(claims.organizationId(), claims.userId(), null, pageRequest);
         return McpPage.from(result, McpDatasourceSummary::from);
     }
 

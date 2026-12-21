@@ -4,6 +4,7 @@ import com.bablsoft.accessflow.core.api.PageRequest;
 import com.bablsoft.accessflow.core.api.PageResponse;
 
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -15,10 +16,13 @@ public interface DiscoveryFindingService {
 
     /**
      * Pages the datasource's findings, newest detection first, optionally filtered by status
-     * ({@code null} = all).
+     * ({@code null} = all). {@code datasourceIds}, when not {@code null}, is the set the caller may
+     * read: a {@code datasourceId} outside it is a {@code DatasourceNotFoundException}. Network zones
+     * narrow it (#1541).
      */
     PageResponse<DiscoveryFindingView> find(UUID datasourceId, UUID organizationId,
-                                            DiscoveryFindingStatus status, PageRequest page);
+                                            DiscoveryFindingStatus status, Set<UUID> datasourceIds,
+                                            PageRequest page);
 
     /**
      * Applies the decision to each finding independently (partial success — one bad row never

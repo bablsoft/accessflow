@@ -45,9 +45,11 @@ final class NetworkZoneRules {
         /** Deny on any out-of-zone reference in the arguments, and filter the result. */
         CHECKED,
         /**
-         * Rewrite the list filter argument ({@code QueryListFilter}, {@code RequestGroupListFilter},
-         * the schema drift scan and finding filters) to the datasources the zone reaches, so paging
-         * and counts come from the query itself.
+         * Narrow the list to the datasources the zone reaches, so paging and counts come from the
+         * query itself: the list filter argument ({@code QueryListFilter},
+         * {@code RequestGroupListFilter}, {@code BreakGlassEventFilter}, the schema drift scan and
+         * finding filters) is rewritten, otherwise the method's {@code Set<UUID> datasourceIds}
+         * parameter is.
          */
         LIST_FILTER,
         /** Pass the datasources the zone reaches into the reviewer queue query. */
@@ -88,7 +90,9 @@ final class NetworkZoneRules {
                 ignore(Set.of("groupId", "accessGrantRequestId", "replicaId", "id", "aiConfigId", "reviewPlanId",
                                 "customDriverId"),
                         Set.of("id", "groupId", "aiConfigId", "reviewPlanId", "customDriverId")),
-                checked("listForAdmin", "listForUser", "getForAdmin", "getForUser", "isVisibleToUser",
+                // Narrowed in the query to the datasources the zone reaches.
+                rule(Rule.LIST_FILTER, "listForAdmin", "listForUser"),
+                checked("getForAdmin", "getForUser", "isVisibleToUser",
                         "create", "update", "deactivate", "test", "testReplica", "introspectSchema",
                         "introspectSchemaForSystem", "listPermissions", "grantPermission",
                         "listGroupPermissions", "grantGroupPermission"),
@@ -171,7 +175,8 @@ final class NetworkZoneRules {
                 // The decision row a review creates.
                 ignore(Set.of(),
                         Set.of("decisionId")),
-                checked("listPending", "approve", "reject"));
+                rule(Rule.LIST_FILTER, "listPending"),
+                checked("approve", "reject"));
         var policyId = Map.of("policyId", ReferenceKind.RETENTION_POLICY);
         guard(RetentionPolicyService.class, policyId, policyId,
                 // The policy's own id on the result; arguments name it policyId.
@@ -188,7 +193,8 @@ final class NetworkZoneRules {
                 // The request's own id and its AI scope analysis.
                 ignore(Set.of(),
                         Set.of("id", "aiScopeAnalysisId")),
-                checked("listPending", "approve", "reject"));
+                rule(Rule.LIST_FILTER, "listPending"),
+                checked("approve", "reject"));
         var accessRequestId = Map.of("accessRequestId", ReferenceKind.ACCESS_REQUEST);
         guard(AccessRequestService.class, accessRequestId, Map.of(),
                 // API connectors, not datasources; the request's own id and the permission it granted.
@@ -203,13 +209,16 @@ final class NetworkZoneRules {
                 // their own ids on the result.
                 ignore(Set.of("findingIds"),
                         Set.of("id", "findingId")),
-                checked("find", "decide"));
+                // The service answers a datasource outside the zone with its not-found error.
+                rule(Rule.LIST_FILTER, "find"),
+                checked("decide"));
         guard(BreakGlassAdminService.class, Map.of("eventId", ReferenceKind.BREAK_GLASS_EVENT), Map.of(),
                 // API and deployment break-glass events name requests, connectors and pipelines, not
                 // datasources; the event's own id.
                 ignore(Set.of(),
                         Set.of("id", "apiRequestId", "connectorId", "deploymentRequestId", "pipelineId")),
-                checked("list", "get", "acknowledge"));
+                rule(Rule.LIST_FILTER, "list"),
+                checked("get", "acknowledge"));
         guard(SchemaDriftService.class,
                 Map.of("environmentId", ReferenceKind.DEPLOYMENT_ENVIRONMENT,
                         "findingId", ReferenceKind.SCHEMA_DRIFT_FINDING), Map.of(),
@@ -231,7 +240,8 @@ final class NetworkZoneRules {
                 // API connectors, not datasources; the request's own id and the decision row.
                 ignore(Set.of(),
                         Set.of("id", "connectorId", "decisionId")),
-                checked("listPendingForReviewer", "approve", "reject"),
+                rule(Rule.LIST_FILTER, "listPendingForReviewer"),
+                checked("approve", "reject"),
                 // Taking access away must work from any network.
                 exempt("revoke"));
     }

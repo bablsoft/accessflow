@@ -85,7 +85,7 @@ class DefaultComplianceReportServiceTest {
                 lifecycleRunLookupService, pipelineAdminService, environmentLookupService,
                 deploymentMetricsService, properties,
                 clock);
-        lenient().when(datasourceAdminService.listForAdmin(eq(orgId), any()))
+        lenient().when(datasourceAdminService.listForAdmin(eq(orgId), any(), any()))
                 .thenReturn(PageResponse.empty(0, 1000));
         lenient().when(userAdminService.findByIds(eq(orgId), any()))
                 .thenReturn(Map.of(userId, user()));

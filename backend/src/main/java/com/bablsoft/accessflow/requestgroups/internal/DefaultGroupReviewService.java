@@ -34,6 +34,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.List;
 import java.util.Optional;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 @Service
@@ -51,10 +52,12 @@ public class DefaultGroupReviewService implements GroupReviewService {
 
     @Override
     @Transactional(readOnly = true)
-    public PageResponse<PendingGroupReview> listPending(ReviewerContext context, PageRequest pageRequest) {
+    public PageResponse<PendingGroupReview> listPending(ReviewerContext context, Set<UUID> datasourceIds,
+                                                        PageRequest pageRequest) {
         var pageable = Pageable.ofSize(Math.max(1, pageRequest.size())).withPage(pageRequest.page());
         var page = groupRepository.findAll(
-                RequestGroupSpecifications.forPendingReview(context.organizationId(), context.userId()),
+                RequestGroupSpecifications.forPendingReview(context.organizationId(), context.userId(),
+                        datasourceIds),
                 pageable);
         // The specification is an over-approximation — it knows nothing about approver rules, which
         // are a union over each member's review plan and cannot be expressed as a flat predicate.

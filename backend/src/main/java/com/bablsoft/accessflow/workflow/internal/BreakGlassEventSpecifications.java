@@ -25,6 +25,13 @@ final class BreakGlassEventSpecifications {
             if (filter.datasourceId() != null) {
                 predicates.add(cb.equal(root.get("datasourceId"), filter.datasourceId()));
             }
+            if (filter.datasourceIds() != null) {
+                // API and deployment events name no datasource and are always kept.
+                predicates.add(filter.datasourceIds().isEmpty()
+                        ? cb.isNull(root.get("datasourceId"))
+                        : cb.or(cb.isNull(root.get("datasourceId")),
+                                root.get("datasourceId").in(filter.datasourceIds())));
+            }
             if (filter.submittedByUserId() != null) {
                 predicates.add(cb.equal(root.get("submittedBy"), filter.submittedByUserId()));
             }

@@ -20,8 +20,11 @@ public interface ErasureReviewService {
     /**
      * Lists requests the caller can currently act on: admins see every pending request (excluding
      * their own); a plan-eligible reviewer sees requests routed to them at the current stage.
+     * {@code datasourceIds}, when not {@code null}, keeps only requests against those datasources;
+     * an empty set lists none. Network zones narrow it (#1541).
      */
-    PageResponse<ErasureRequestView> listPending(ReviewerContext context, PageRequest pageRequest);
+    PageResponse<ErasureRequestView> listPending(ReviewerContext context, Set<UUID> datasourceIds,
+                                                 PageRequest pageRequest);
 
     ErasureRequestView approve(UUID requestId, ReviewerContext reviewer, String comment);
 

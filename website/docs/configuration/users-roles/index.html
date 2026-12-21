@@ -851,7 +851,10 @@
               stays reachable, so a mistake can always be fixed.</li>
             <li><strong>Turn it on.</strong> Switch on <em>Enforce network zones</em> and save; the page
               asks you to confirm before zones take effect. If the change would limit your own access, the page tells you what you will still reach before it
-              saves. Every save is recorded in the audit log.</li>
+              saves. Every save is recorded in the audit log. If another administrator saves the
+              settings while you are editing, the page keeps your edits and offers to reload theirs.
+              Saving on top of their change is refused: the page then loads their version, and you
+              apply your edits again.</li>
           </ol>
           <p>
             <strong>What zones do not change.</strong> Scheduled and recurring runs, AI analysis and
@@ -861,7 +864,12 @@
             that reaches every datasource; from anywhere else, scope them to one datasource.
           </p>
           <p>
-            <strong>Limits.</strong> Zones follow the environment label, not the network a database
+            <strong>Limits.</strong> Some lists are filtered by zone after they are read: the
+            datasource list, the review queues of request groups, erasure and access requests, the
+            break-glass log, and discovery findings. When one of these holds more than 5,000 entries
+            across the whole organization, before your zone is applied, it is refused instead of being
+            shown in part, even if your zone would leave only a few. Narrow it with a filter, or open
+            it from a network that reaches every datasource. Zones follow the environment label, not the network a database
             actually sits on, so a production database labelled <em>Development</em> is reachable from
             the development zone. Some areas are not restricted by a zone at all and can be read from any
             network: dashboards, behavior anomalies, access reviews, AI query explanations, deployment

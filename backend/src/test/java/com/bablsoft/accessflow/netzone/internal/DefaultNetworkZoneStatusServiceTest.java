@@ -1,6 +1,8 @@
 package com.bablsoft.accessflow.netzone.internal;
 
 import com.bablsoft.accessflow.core.api.UserRoleType;
+import com.bablsoft.accessflow.netzone.api.NetworkZoneClient;
+import com.bablsoft.accessflow.netzone.api.NetworkZoneConnectionService;
 import com.bablsoft.accessflow.security.api.JwtClaims;
 import org.junit.jupiter.api.Test;
 
@@ -16,7 +18,32 @@ import static org.mockito.Mockito.when;
 class DefaultNetworkZoneStatusServiceTest {
 
     private final DefaultNetworkZoneSettingsService settings = mock(DefaultNetworkZoneSettingsService.class);
-    private final DefaultNetworkZoneStatusService service = new DefaultNetworkZoneStatusService(settings);
+    private final NetworkZoneConnectionService connections = mock(NetworkZoneConnectionService.class);
+    private final DefaultNetworkZoneStatusService service = new DefaultNetworkZoneStatusService(settings, connections);
+
+    @Test
+    void currentClassifiesTheClientOfTheRequestOnThisThread() {
+        when(settings.compiled(any())).thenReturn(TestZones.compiled(true, false));
+        when(connections.currentClient()).thenReturn(
+                new NetworkZoneClient(TestZones.PROXY, List.of(TestZones.DEV_IP)));
+
+        var admin = service.current(claims(UserRoleType.ADMIN));
+
+        assertThat(admin.remoteAddress()).isEqualTo(TestZones.PROXY);
+        assertThat(admin.clientIp()).isEqualTo(TestZones.DEV_IP);
+        assertThat(admin.zone()).isEqualTo("dev");
+    }
+
+    @Test
+    void currentWithAnUnreadablePeerReachesNothing() {
+        when(settings.compiled(any())).thenReturn(TestZones.compiled(true, true));
+        when(connections.currentClient()).thenReturn(new NetworkZoneClient(null, List.of()));
+
+        var admin = service.current(claims(UserRoleType.ADMIN));
+
+        assertThat(admin.clientIp()).isNull();
+        assertThat(admin.allowedEnvironments()).isEmpty();
+    }
 
     @Test
     void reportsTheResolvedClientAndWhetherTheRestrictionApplies() {

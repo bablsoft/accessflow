@@ -2423,6 +2423,8 @@
       "confirm_you_unknown": "Ihre eigene Adresse konnte nicht gelesen werden und lässt sich daher nicht mit den Zonen abgleichen.",
       "confirm_you_exempt": "Administratoren sind nicht eingeschränkt, daher betrifft Sie dies nicht.",
       "reloaded_after_conflict": "Jemand anderes hat diese Einstellungen zuerst gespeichert. Das Formular zeigt jetzt dessen Version; wenden Sie Ihre Änderungen erneut an.",
+      "changed_elsewhere": "Ein anderer Administrator hat diese Einstellungen gespeichert, während Sie sie bearbeitet haben. Ihre Änderungen bleiben erhalten; laden Sie neu, um die gespeicherte Version zu sehen (Ihre Änderungen gehen dabei verloren).",
+      "changed_elsewhere_reload": "Neu laden",
       "current_unknown": "Unbekannt"
     },
     "languages": {

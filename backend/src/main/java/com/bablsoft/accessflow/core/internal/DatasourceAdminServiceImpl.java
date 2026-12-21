@@ -71,6 +71,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.MessageSource;
 import org.springframework.context.i18n.LocaleContextHolder;
+import org.springframework.data.domain.Page;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -124,7 +125,8 @@ class DatasourceAdminServiceImpl implements DatasourceAdminService {
 
     @Override
     @Transactional(readOnly = true)
-    public PageResponse<DatasourceView> listForAdmin(UUID organizationId, PageRequest pageRequest) {
+    public PageResponse<DatasourceView> listForAdmin(UUID organizationId, Set<UUID> datasourceIds,
+                                                     PageRequest pageRequest) {
         // Default to newest-first when the caller specifies no sort — without it the
         // page order is unspecified heap order, so a freshly created datasource can
         // land on any page (the health dashboard reads only page 0).
@@ -132,18 +134,33 @@ class DatasourceAdminServiceImpl implements DatasourceAdminService {
                 ? new PageRequest(pageRequest.page(), pageRequest.size(),
                         List.of(SortOrder.desc("createdAt")))
                 : pageRequest;
-        var page = datasourceRepository.findAllByOrganization_Id(
-                organizationId, PageAdapter.toSpringPageable(effective));
-        return PageAdapter.toPageResponse(page.map(this::toView));
+        var pageable = PageAdapter.toSpringPageable(effective);
+        if (datasourceIds == null) {
+            return PageAdapter.toPageResponse(
+                    datasourceRepository.findAllByOrganization_Id(organizationId, pageable).map(this::toView));
+        }
+        if (datasourceIds.isEmpty()) {
+            return PageAdapter.toPageResponse(Page.<DatasourceEntity>empty(pageable).map(this::toView));
+        }
+        return PageAdapter.toPageResponse(datasourceRepository
+                .findAllByOrganization_IdAndIdIn(organizationId, datasourceIds, pageable).map(this::toView));
     }
 
     @Override
     @Transactional(readOnly = true)
-    public PageResponse<DatasourceView> listForUser(UUID organizationId, UUID userId,
+    public PageResponse<DatasourceView> listForUser(UUID organizationId, UUID userId, Set<UUID> datasourceIds,
                                                     PageRequest pageRequest) {
-        var page = datasourceRepository.findAllVisibleToUser(
-                organizationId, userId, Instant.now(), PageAdapter.toSpringPageable(pageRequest));
-        return PageAdapter.toPageResponse(page.map(this::toView));
+        var pageable = PageAdapter.toSpringPageable(pageRequest);
+        if (datasourceIds == null) {
+            return PageAdapter.toPageResponse(datasourceRepository
+                    .findAllVisibleToUser(organizationId, userId, Instant.now(), pageable).map(this::toView));
+        }
+        if (datasourceIds.isEmpty()) {
+            return PageAdapter.toPageResponse(Page.<DatasourceEntity>empty(pageable).map(this::toView));
+        }
+        return PageAdapter.toPageResponse(datasourceRepository
+                .findAllVisibleToUserAmong(organizationId, userId, datasourceIds, Instant.now(), pageable)
+                .map(this::toView));
     }
 
     @Override

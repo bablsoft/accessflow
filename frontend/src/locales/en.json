@@ -2482,6 +2482,8 @@
       "confirm_you_unknown": "Your own address could not be read, so it cannot be checked against the zones.",
       "confirm_you_exempt": "Administrators are not restricted, so this does not limit you.",
       "reloaded_after_conflict": "Someone else saved these settings first. The form now shows their version; reapply your changes.",
+      "changed_elsewhere": "Another administrator saved these settings while you were editing. Your changes are kept; reload to see theirs (this discards your changes).",
+      "changed_elsewhere_reload": "Reload",
       "current_unknown": "Unknown"
     },
     "languages": {

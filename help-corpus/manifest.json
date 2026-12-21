@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "corpusVersion": "40d0a009cc29",
-  "generatedAt": "2026-12-21T11:01:21.754Z",
-  "sourceCommit": "d6b2fb32f919b7761881106afb009bf62e148b24",
-  "chunkCount": 648,
-  "sha256": "40d0a009cc2957bce818981cf5d39be707e721dc21a6ab75b5be7b4d01f6a1e2",
+  "corpusVersion": "66aac624962b",
+  "generatedAt": "2026-12-21T12:38:21.601Z",
+  "sourceCommit": "2e92831d1ccaa12d93c6f1a1e163c0d45434e987",
+  "chunkCount": 649,
+  "sha256": "66aac624962b497b9630adf7dcb659841c1f61207663c333aaa8ec637a415d96",
   "quickReferenceSha256": "27def3a4827dceb94fae3fbc0dc282bf485be74cad000a8ba1bab50b6b049547",
   "sources": [
     {
@@ -228,8 +228,8 @@
       "title": "Users, roles & organizations",
       "url": "https://accessflow.io/docs/configuration/users-roles/",
       "section": "Reference",
-      "chunks": 17,
-      "sha256": "a3e4e671cde835ba15c6199fa62fe231f485686f33e4373d7c3d30736f6ff1b2"
+      "chunks": 18,
+      "sha256": "79b4271fae455cbe1eb22ac2c19eb0cf353a103e5f9f2661165fa3f9386c83ea"
     },
     {
       "path": "website/docs/guides/ai-analysis/index.html",
@@ -429,7 +429,7 @@
       "url": "https://accessflow.io/docs/",
       "section": "Navigation",
       "chunks": 9,
-      "sha256": "7085b750506a02ee0fdf83edcc03ab2ee693539d4ebd8f828096d44c187202d0"
+      "sha256": "576b18218efe78cf6eab165f1d8e96a82c2b81a4471b7288bd2cff4564baf629"
     }
   ]
 }

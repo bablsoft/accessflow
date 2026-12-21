@@ -212,6 +212,74 @@ class DefaultNetworkZoneSettingsServiceTest {
     }
 
     @Test
+    void aSaveThatRollsBackAfterItsAuditRowIsRecordedAsReverted() {
+        when(repository.findByOrganizationId(ORG)).thenReturn(Optional.empty());
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            service.update(ORG, settingsWithVersion(null), ACTOR, CTX);
+            TransactionSynchronizationManager.getSynchronizations()
+                    .forEach(sync -> sync.afterCompletion(TransactionSynchronization.STATUS_ROLLED_BACK));
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+
+        var captor = ArgumentCaptor.forClass(AuditEntry.class);
+        verify(auditLogService, times(2)).record(captor.capture());
+        var reverted = captor.getAllValues().get(1);
+        assertThat(reverted.action()).isEqualTo(AuditAction.NETWORK_ZONE_SETTINGS_UPDATE_REVERTED);
+        assertThat(reverted.resourceId()).isEqualTo(ORG);
+        assertThat(reverted.actorId()).isEqualTo(ACTOR);
+        assertThat(reverted.ipAddress()).isEqualTo("172.20.0.7");
+        assertThat(reverted.metadata()).containsKey("attempted");
+    }
+
+    @Test
+    void aCommittedSaveIsNotRecordedAsReverted() {
+        when(repository.findByOrganizationId(ORG)).thenReturn(Optional.empty());
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            service.update(ORG, settingsWithVersion(null), ACTOR, null);
+            TransactionSynchronizationManager.getSynchronizations()
+                    .forEach(sync -> sync.afterCompletion(TransactionSynchronization.STATUS_COMMITTED));
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+
+        verify(auditLogService, times(1)).record(any());
+    }
+
+    @Test
+    void aCommitOfUnknownOutcomeWritesNoRevertedRow() {
+        when(repository.findByOrganizationId(ORG)).thenReturn(Optional.empty());
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            service.update(ORG, settingsWithVersion(null), ACTOR, null);
+            TransactionSynchronizationManager.getSynchronizations()
+                    .forEach(sync -> sync.afterCompletion(TransactionSynchronization.STATUS_UNKNOWN));
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+
+        verify(auditLogService, times(1)).record(any());
+    }
+
+    @Test
+    void aRevertThatCannotBeAuditedIsLoggedNotThrown() {
+        when(repository.findByOrganizationId(ORG)).thenReturn(Optional.empty());
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            service.update(ORG, settingsWithVersion(null), ACTOR, null);
+            when(auditLogService.record(any())).thenThrow(new IllegalStateException("audit database down"));
+            TransactionSynchronizationManager.getSynchronizations()
+                    .forEach(sync -> sync.afterCompletion(TransactionSynchronization.STATUS_ROLLED_BACK));
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+
+        verify(auditLogService, times(2)).record(any());
+    }
+
+    @Test
     void aMissingAuditContextIsRecordedWithoutAddress() {
         when(repository.findByOrganizationId(ORG)).thenReturn(Optional.empty());
 

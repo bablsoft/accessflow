@@ -189,7 +189,7 @@ class DefaultGroupReviewServiceTest {
                 .thenReturn(java.util.List.of(new com.bablsoft.accessflow.requestgroups.internal.persistence.entity.RequestGroupItemEntity()));
         when(userQueryService.findById(submitterId)).thenReturn(java.util.Optional.empty());
 
-        var page = service.listPending(adminContext(), com.bablsoft.accessflow.core.api.PageRequest.of(0, 20));
+        var page = service.listPending(adminContext(), null, com.bablsoft.accessflow.core.api.PageRequest.of(0, 20));
 
         assertThat(page.content()).hasSize(1);
         assertThat(page.content().get(0).name()).isEqualTo("bundle");
@@ -244,7 +244,7 @@ class DefaultGroupReviewServiceTest {
                 org.mockito.ArgumentMatchers.any(org.springframework.data.domain.Pageable.class)))
                 .thenReturn(new org.springframework.data.domain.PageImpl<>(java.util.List.of(group)));
 
-        var page = service.listPending(analystContext,
+        var page = service.listPending(analystContext, null,
                 com.bablsoft.accessflow.core.api.PageRequest.of(0, 20));
 
         assertThat(page.content()).isEmpty();
@@ -266,7 +266,7 @@ class DefaultGroupReviewServiceTest {
                 new GroupReviewPlanResolver.GroupReviewResolution(true, 1,
                         java.util.Set.of(), java.util.Set.of("ADMIN")));
 
-        var page = service.listPending(reviewerContext,
+        var page = service.listPending(reviewerContext, null,
                 com.bablsoft.accessflow.core.api.PageRequest.of(0, 20));
 
         assertThat(page.content()).isEmpty();
@@ -449,7 +449,7 @@ class DefaultGroupReviewServiceTest {
                 .thenReturn(java.util.List.of(delegation(null, null)));
         when(userQueryService.findById(submitterId)).thenReturn(Optional.empty());
 
-        assertThat(service.listPending(reviewerContext,
+        assertThat(service.listPending(reviewerContext, null,
                 com.bablsoft.accessflow.core.api.PageRequest.of(0, 20)).content()).hasSize(1);
     }
 

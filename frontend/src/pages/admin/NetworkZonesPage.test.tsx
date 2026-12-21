@@ -37,7 +37,7 @@ function renderPage() {
       </App>
     </QueryClientProvider>
   );
-  return render(<NetworkZonesPage />, { wrapper });
+  return { client, ...render(<NetworkZonesPage />, { wrapper }) };
 }
 
 const saved: NetworkZoneSettings = {
@@ -458,6 +458,69 @@ describe('NetworkZonesPage', () => {
     await waitFor(() => expect(updateSettings).toHaveBeenCalledTimes(2));
     expect(updateSettings.mock.calls[0]?.[0]).toMatchObject({ version: 3 });
     expect(updateSettings.mock.calls[1]?.[0]).toMatchObject({ version: 4, trusted_proxies: ['10.0.0.9'] });
+  });
+
+  it('keeps unsaved edits when another admin saves, and reloads only on request', async () => {
+    getSettings
+      .mockResolvedValueOnce(saved)
+      .mockResolvedValue({
+        ...saved,
+        version: 4,
+        zones: [{ name: 'ops', cidrs: ['172.40.0.0/16'], environments: ['STAGING'] }],
+      });
+    getMe.mockResolvedValue(me);
+    const { client } = renderPage();
+
+    fireEvent.change(await screen.findByDisplayValue('prod'), { target: { value: 'production' } });
+    await client.invalidateQueries({ queryKey: ['networkZones'] });
+
+    expect(await screen.findByText(/Another administrator saved these settings/)).toBeInTheDocument();
+    expect(screen.getByDisplayValue('production')).toBeInTheDocument();
+    expect(screen.queryByDisplayValue('ops')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reload' }));
+
+    expect(await screen.findByDisplayValue('ops')).toBeInTheDocument();
+    expect(screen.queryByDisplayValue('production')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Another administrator saved these settings/)).not.toBeInTheDocument();
+  });
+
+  it('saves edits made before another admin saved with the version they were built on', async () => {
+    getSettings
+      .mockResolvedValueOnce({ ...saved, enabled: false })
+      .mockResolvedValue({ ...saved, enabled: false, version: 4, trusted_proxies: ['10.0.0.9'] });
+    getMe.mockResolvedValue(me);
+    updateSettings.mockRejectedValueOnce(
+      problem(409, { error: 'NETWORK_ZONE_SETTINGS_CONCURRENT_UPDATE', detail: 'Changed elsewhere.' }),
+    );
+    const { client } = renderPage();
+
+    fireEvent.change(await screen.findByDisplayValue('prod'), { target: { value: 'production' } });
+    await client.invalidateQueries({ queryKey: ['networkZones'] });
+    expect(await screen.findByText(/Another administrator saved these settings/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Save/ }));
+
+    await waitFor(() => expect(updateSettings).toHaveBeenCalledTimes(1));
+    expect(updateSettings.mock.calls[0]?.[0]).toMatchObject({ version: 3 });
+    expect(await screen.findByText('10.0.0.9')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.queryByText(/Another administrator saved these settings/)).not.toBeInTheDocument(),
+    );
+  });
+
+  it('applies a background refetch straight away while the form is clean', async () => {
+    getSettings
+      .mockResolvedValueOnce(saved)
+      .mockResolvedValue({ ...saved, version: 4, trusted_proxies: ['10.0.0.9'] });
+    getMe.mockResolvedValue(me);
+    const { client } = renderPage();
+
+    expect(await screen.findByDisplayValue('prod')).toBeInTheDocument();
+    await client.invalidateQueries({ queryKey: ['networkZones'] });
+
+    expect(await screen.findByText('10.0.0.9')).toBeInTheDocument();
+    expect(screen.queryByText(/Another administrator saved these settings/)).not.toBeInTheDocument();
   });
 
   it('renders in Korean', async () => {

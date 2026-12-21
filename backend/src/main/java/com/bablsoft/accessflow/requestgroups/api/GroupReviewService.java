@@ -18,7 +18,13 @@ import java.util.UUID;
  */
 public interface GroupReviewService {
 
-    PageResponse<PendingGroupReview> listPending(ReviewerContext context, PageRequest pageRequest);
+    /**
+     * {@code datasourceIds}, when not {@code null}, keeps only groups whose every query member
+     * targets one of them; an empty set keeps only groups without query members. Network zones
+     * narrow it (#1541).
+     */
+    PageResponse<PendingGroupReview> listPending(ReviewerContext context, Set<UUID> datasourceIds,
+                                                 PageRequest pageRequest);
 
     DecisionOutcome approve(UUID requestGroupId, ReviewerContext context, String comment);
 

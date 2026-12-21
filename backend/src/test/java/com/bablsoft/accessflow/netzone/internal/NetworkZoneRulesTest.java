@@ -110,4 +110,26 @@ class NetworkZoneRulesTest {
         assertThat(NetworkZoneRules.rule(QueryRequestLookupService.class, shortQueue))
                 .isEqualTo(Rule.PENDING_FOR_REVIEWER_SHORT);
     }
+
+    /**
+     * A list filtered in the query must give the guard something to narrow: a filter type it
+     * rewrites, or a {@code Set<UUID> datasourceIds} parameter. Otherwise it would fail only at run
+     * time, on the first zone-bound call.
+     */
+    @Test
+    void everyListFilterMethodHasSomethingToNarrow() {
+        for (var type : NetworkZoneRules.guarded()) {
+            for (var method : type.getMethods()) {
+                if (NetworkZoneRules.rule(type, method) != Rule.LIST_FILTER) {
+                    continue;
+                }
+                boolean filter = Arrays.stream(method.getParameterTypes())
+                        .anyMatch(NetworkZoneGuard.LIST_FILTER_TYPES::contains);
+                if (!filter) {
+                    assertThat(NetworkZoneGuard.datasourceIdsIndex(method))
+                            .as("%s.%s", type.getSimpleName(), method.getName()).isNotNegative();
+                }
+            }
+        }
+    }
 }

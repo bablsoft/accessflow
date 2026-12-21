@@ -82,24 +82,24 @@ class McpToolServiceTest {
     @Test
     void list_datasources_uses_user_scoped_lookup_for_non_admin() {
         var view = newDatasourceView();
-        when(datasourceAdminService.listForUser(any(), any(), any())).thenReturn(
+        when(datasourceAdminService.listForUser(any(), any(), any(), any())).thenReturn(
                 new PageResponse<>(List.of(view), 0, 20, 1, 1));
 
         var page = tools.listDatasources(0, 20);
 
         assertThat(page.items()).hasSize(1);
         assertThat(page.items().get(0).id()).isEqualTo(view.id());
-        verify(datasourceAdminService).listForUser(orgId, userId,
+        verify(datasourceAdminService).listForUser(orgId, userId, null,
                 com.bablsoft.accessflow.core.api.PageRequest.of(0, 20));
     }
 
     @Test
     void list_datasources_uses_admin_lookup_for_admin() {
         authenticateAs(UserRoleType.ADMIN);
-        when(datasourceAdminService.listForAdmin(any(), any())).thenReturn(
+        when(datasourceAdminService.listForAdmin(any(), any(), any())).thenReturn(
                 new PageResponse<>(List.of(), 0, 20, 0, 0));
         tools.listDatasources(null, null);
-        verify(datasourceAdminService).listForAdmin(orgId,
+        verify(datasourceAdminService).listForAdmin(orgId, null,
                 com.bablsoft.accessflow.core.api.PageRequest.of(0, 20));
     }
 

@@ -13,8 +13,10 @@ public interface NetworkZoneSettingsService {
      * Validates and replaces the settings. {@code settings.version()} must be the version last read
      * ({@code null} when the organization never saved any). The change applies on this replica once
      * the write commits and on other replicas within the compiled-settings cache lifetime (30 s).
-     * The {@code NETWORK_ZONE_SETTINGS_UPDATED} audit row is written in the same transaction: if it
-     * cannot be written, nothing is saved.
+     * The {@code NETWORK_ZONE_SETTINGS_UPDATED} audit row is written before the save commits: if it
+     * cannot be written, nothing is saved. The audit log commits on its own connection, so a save
+     * that is then rolled back is followed by a {@code NETWORK_ZONE_SETTINGS_UPDATE_REVERTED} row;
+     * a commit whose outcome is unknown is logged at ERROR instead.
      *
      * @return the settings before and after the write, for the audit trail, and the warnings about
      *         the saved settings

@@ -2423,6 +2423,8 @@
       "confirm_you_unknown": "Votre propre adresse n’a pas pu être lue ; elle ne peut donc pas être comparée aux zones.",
       "confirm_you_exempt": "Les administrateurs ne sont pas restreints ; cela ne vous limite donc pas.",
       "reloaded_after_conflict": "Quelqu’un d’autre a enregistré ces paramètres avant vous. Le formulaire affiche maintenant sa version ; réappliquez vos modifications.",
+      "changed_elsewhere": "Un autre administrateur a enregistré ces paramètres pendant votre modification. Vos changements sont conservés ; rechargez pour voir les siens (cela annule vos changements).",
+      "changed_elsewhere_reload": "Recharger",
       "current_unknown": "Inconnue"
     },
     "languages": {
