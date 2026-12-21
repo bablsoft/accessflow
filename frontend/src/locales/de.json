@@ -2215,10 +2215,10 @@
       "subtitle": "Konfigurieren Sie einen oder mehrere OAuth-2.0-/OIDC-Anbieter, damit sich Benutzer mit ihren bestehenden Konten anmelden können.",
       "setup_intro_title": "{{provider}} einrichten",
       "setup_intro": {
-        "google": "Öffnen Sie die <console>Google Cloud Console &rarr; APIs &amp; Dienste &rarr; Anmeldedaten</console>, erstellen Sie eine OAuth-2.0-Client-ID vom Typ \"Webanwendung\" und fügen Sie die unten stehende Redirect-URI in \"Autorisierte Redirect-URIs\" ein.",
-        "github": "Öffnen Sie <console>GitHub &rarr; Settings &rarr; Developer settings &rarr; OAuth Apps</console>, klicken Sie auf \"New OAuth App\" und fügen Sie die unten stehende Redirect-URI in \"Authorization callback URL\" ein.",
-        "microsoft": "Öffnen Sie das <console>Microsoft Entra Admin Center &rarr; App-Registrierungen</console>, registrieren Sie eine neue Anwendung und fügen Sie unter Authentifizierung &rarr; Redirect-URIs einen Web-Plattform-Eintrag mit der unten stehenden URI hinzu. Die Tenant ID finden Sie auf der Übersichtsseite der App.",
-        "gitlab": "Öffnen Sie <console>GitLab &rarr; User Settings &rarr; Applications</console> (oder Admin Area &rarr; Applications für eine organisationsweite Anwendung) und fügen Sie die unten stehende Redirect-URI in \"Redirect URI\" ein.",
+        "google": "Öffnen Sie die <console>Google Cloud Console → APIs & Dienste → Anmeldedaten</console>, erstellen Sie eine OAuth-2.0-Client-ID vom Typ \"Webanwendung\" und fügen Sie die unten stehende Redirect-URI in \"Autorisierte Redirect-URIs\" ein.",
+        "github": "Öffnen Sie <console>GitHub → Settings → Developer settings → OAuth Apps</console>, klicken Sie auf \"New OAuth App\" und fügen Sie die unten stehende Redirect-URI in \"Authorization callback URL\" ein.",
+        "microsoft": "Öffnen Sie das <console>Microsoft Entra Admin Center → App-Registrierungen</console>, registrieren Sie eine neue Anwendung und fügen Sie unter Authentifizierung → Redirect-URIs einen Web-Plattform-Eintrag mit der unten stehenden URI hinzu. Die Tenant ID finden Sie auf der Übersichtsseite der App.",
+        "gitlab": "Öffnen Sie <console>GitLab → User Settings → Applications</console> (oder Admin Area → Applications für eine organisationsweite Anwendung) und fügen Sie die unten stehende Redirect-URI in \"Redirect URI\" ein.",
         "oidc": "Registrieren Sie einen neuen OAuth-2.0-/OIDC-Client bei Ihrem Identitätsanbieter (Keycloak, Auth0, Okta, Authentik, Zitadel usw.). Verwenden Sie die unten stehende Redirect-URI als erlaubten Callback. Tragen Sie anschließend die Endpunkt-URLs Ihres Anbieters in die folgenden Felder ein – die meisten IdPs veröffentlichen sie unter /.well-known/openid-configuration.",
         "github_enterprise": "Öffnen Sie auf Ihrem selbst gehosteten GitHub Enterprise Server Ihr Profil → Settings → Developer settings → OAuth Apps, registrieren Sie eine neue App und fügen Sie die unten stehende Redirect-URI in \"Authorization callback URL\" ein. Geben Sie anschließend die Basis-URL Ihrer Instanz ein.",
         "gitlab_enterprise": "Öffnen Sie auf Ihrer selbstverwalteten GitLab-Instanz User Settings → Applications (oder Admin Area → Applications für eine instanzweite Anwendung), registrieren Sie eine neue Anwendung mit der unten stehenden Redirect-URI und fordern Sie die Scopes openid, email, profile an. Geben Sie anschließend die Basis-URL Ihrer Instanz ein."
@@ -2271,7 +2271,7 @@
       "client_secret_tooltip": {
         "google": "Klicken Sie in Google Cloud auf \"Anmeldedaten erstellen\" und laden Sie das Secret herunter – es wird nur einmal angezeigt.",
         "github": "Erzeugen Sie auf der GitHub-OAuth-App-Seite ein neues Client-Secret. Kopieren Sie es sofort; GitHub zeigt es nicht erneut an.",
-        "microsoft": "Erstellen Sie unter Zertifikate &amp; Geheimnisse ein neues Client Secret. Kopieren Sie den \"Wert\" (nicht die Secret-ID).",
+        "microsoft": "Erstellen Sie unter Zertifikate & Geheimnisse ein neues Client Secret. Kopieren Sie den \"Wert\" (nicht die Secret-ID).",
         "gitlab": "Wird einmalig direkt nach der Erstellung auf der Anwendungsseite unter \"Secret\" angezeigt.",
         "oidc": "Das OIDC-Client-Secret, das Ihr Identitätsanbieter bei der Registrierung des Clients ausgegeben hat.",
         "github_enterprise": "Das für Ihre GitHub Enterprise OAuth App erstellte Client Secret. Kopieren Sie es sofort – es wird nur einmal angezeigt.",

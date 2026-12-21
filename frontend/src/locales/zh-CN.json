@@ -2215,10 +2215,10 @@
       "subtitle": "配置一个或多个 OAuth 2.0 / OIDC 服务商,以便用户使用现有账户登录。",
       "setup_intro_title": "配置 {{provider}}",
       "setup_intro": {
-        "google": "打开 <console>Google Cloud Console &rarr; APIs &amp; Services &rarr; Credentials</console>,创建类型为 “Web application” 的 OAuth 2.0 Client ID,并将下方的重定向 URI 粘贴到 “Authorized redirect URIs”。",
-        "github": "打开 <console>GitHub &rarr; Settings &rarr; Developer settings &rarr; OAuth Apps</console>,点击 “New OAuth App”,将下方的重定向 URI 粘贴到 “Authorization callback URL”。",
-        "microsoft": "打开 <console>Microsoft Entra 管理中心 &rarr; App registrations</console>,注册新应用,在 Authentication &rarr; Redirect URIs 下添加一个使用下方 URI 的 Web 平台条目。Tenant ID 可在应用的“概述”页获取。",
-        "gitlab": "打开 <console>GitLab &rarr; User Settings &rarr; Applications</console>(组织级应用请使用 Admin Area &rarr; Applications),将下方的重定向 URI 粘贴到 “Redirect URI”。",
+        "google": "打开 <console>Google Cloud Console → APIs & Services → Credentials</console>,创建类型为 “Web application” 的 OAuth 2.0 Client ID,并将下方的重定向 URI 粘贴到 “Authorized redirect URIs”。",
+        "github": "打开 <console>GitHub → Settings → Developer settings → OAuth Apps</console>,点击 “New OAuth App”,将下方的重定向 URI 粘贴到 “Authorization callback URL”。",
+        "microsoft": "打开 <console>Microsoft Entra 管理中心 → App registrations</console>,注册新应用,在 Authentication → Redirect URIs 下添加一个使用下方 URI 的 Web 平台条目。Tenant ID 可在应用的“概述”页获取。",
+        "gitlab": "打开 <console>GitLab → User Settings → Applications</console>(组织级应用请使用 Admin Area → Applications),将下方的重定向 URI 粘贴到 “Redirect URI”。",
         "oidc": "在您的身份提供商（Keycloak、Auth0、Okta、Authentik、Zitadel 等）中注册一个新的 OAuth 2.0 / OIDC 客户端。将下方的重定向 URI 用作允许的回调。然后将您提供商的端点 URL 粘贴到下面的字段中——大多数 IdP 会在 /.well-known/openid-configuration 上发布它们。",
         "github_enterprise": "在您自托管的 GitHub Enterprise Server 上，打开您的个人资料 → Settings → Developer settings → OAuth Apps，注册一个新应用，并将下面的 Redirect URI 粘贴到 \"Authorization callback URL\"。然后在下面输入您实例的基础 URL。",
         "gitlab_enterprise": "在您自管理的 GitLab 实例上，打开 User Settings → Applications（或 Admin Area → Applications 用于实例级应用），注册一个新应用并使用下面的 Redirect URI，请求 openid、email、profile 范围。然后在下面输入您实例的基础 URL。"
