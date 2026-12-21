@@ -485,6 +485,30 @@ describe('NetworkZonesPage', () => {
     expect(screen.queryByText(/Another administrator saved these settings/)).not.toBeInTheDocument();
   });
 
+  it('saves edits made before another admin saved with the version they were built on', async () => {
+    getSettings
+      .mockResolvedValueOnce({ ...saved, enabled: false })
+      .mockResolvedValue({ ...saved, enabled: false, version: 4, trusted_proxies: ['10.0.0.9'] });
+    getMe.mockResolvedValue(me);
+    updateSettings.mockRejectedValueOnce(
+      problem(409, { error: 'NETWORK_ZONE_SETTINGS_CONCURRENT_UPDATE', detail: 'Changed elsewhere.' }),
+    );
+    const { client } = renderPage();
+
+    fireEvent.change(await screen.findByDisplayValue('prod'), { target: { value: 'production' } });
+    await client.invalidateQueries({ queryKey: ['networkZones'] });
+    expect(await screen.findByText(/Another administrator saved these settings/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Save/ }));
+
+    await waitFor(() => expect(updateSettings).toHaveBeenCalledTimes(1));
+    expect(updateSettings.mock.calls[0]?.[0]).toMatchObject({ version: 3 });
+    expect(await screen.findByText('10.0.0.9')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.queryByText(/Another administrator saved these settings/)).not.toBeInTheDocument(),
+    );
+  });
+
   it('applies a background refetch straight away while the form is clean', async () => {
     getSettings
       .mockResolvedValueOnce(saved)

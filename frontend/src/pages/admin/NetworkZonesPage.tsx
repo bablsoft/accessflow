@@ -52,7 +52,8 @@ export function NetworkZonesPage() {
 
   // Server data reaches the form only while it holds no unsaved edits. A newer copy that arrives
   // mid-edit (another admin saved) is held back and announced, so typed changes are never replaced
-  // silently; it is applied once the form is clean again (reload, save, or a 409 reload).
+  // silently; it is applied once the form is clean again (reload, save, or a 409 reload). A save
+  // meanwhile carries the applied copy's version, so it answers 409 instead of overwriting.
   const appliedRef = useRef<NetworkZoneSettings | undefined>(undefined);
   const [changedElsewhere, setChangedElsewhere] = useState(false);
   useEffect(() => {
@@ -154,15 +155,17 @@ export function NetworkZonesPage() {
   };
 
   const save = (values: NetworkZoneSettings) => {
+    // The copy the form was built on, not a newer one held back while editing: saving on top of
+    // a held-back copy must answer 409 rather than overwrite another admin's change.
+    const saved = appliedRef.current ?? settingsQuery.data;
     const payload: NetworkZoneSettings = {
       enabled: values.enabled,
       restrict_admins: values.restrict_admins,
       trusted_proxies: values.trusted_proxies ?? [],
       zones: (values.zones ?? []).map((zone) => ({ ...zone, environments: zone.environments ?? [] })),
       unmatched_environments: values.unmatched_environments ?? [],
-      version: settingsQuery.data?.version ?? null,
+      version: saved?.version ?? null,
     };
-    const saved = settingsQuery.data;
     if (saved && lockingChange(saved, payload)) {
       const turningOn = !saved.enabled;
       modal.confirm({

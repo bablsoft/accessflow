@@ -1529,8 +1529,9 @@ AccessFlow instance serves both. Settings live in `network_zone_settings` and ar
   The rebuild reads at most 5,000 rows: a longer result is **refused with 403
   `NETWORK_ZONE_INCOMPLETE_SCOPE`** (and a WARN), never listed in part, because a cut list would
   look complete (#1541). A zone that reaches every datasource of the organization skips the
-  rebuild. A list returned whole (not a page) keeps its kind and order when rows are removed — a
-  set stays an ordered set. Plain lists and sets come back unchanged when nothing is removed.
+  rebuild. A collection returned whole (not a page) comes back unchanged when nothing is removed;
+  when rows are removed, a set comes back as an ordered set and any other collection as a list,
+  each in its original order.
 - **Reports and exports.** A report or export over a period (the compliance reports and the
   query CSV export) is either complete or refused: when it is not scoped to a datasource, it runs
   only if the zone reaches every datasource of the organization, and otherwise answers **403

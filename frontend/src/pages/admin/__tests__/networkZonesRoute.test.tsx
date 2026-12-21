@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useAuthStore } from '@/store/authStore';
 import { useSetupStore } from '@/store/setupStore';
 import type { AuthUser } from '@/api/auth';
+import { App } from '@/App';
 
 vi.mock('@/layouts/AppLayout', () => ({ AppLayout: () => <Outlet /> }));
 vi.mock('@/pages/admin/NetworkZonesPage', () => ({
@@ -12,7 +13,6 @@ vi.mock('@/pages/admin/NetworkZonesPage', () => ({
   NetworkZonesPage: () => <p>network zones page</p>,
 }));
 
-const { App } = await import('@/App');
 
 function Location() {
   return <output data-testid="location">{useLocation().pathname}</output>;
