@@ -5745,6 +5745,18 @@ The admin `POST /api-connectors/{id}/test` stays separate. It keeps its OAuth2 t
 never writes history or touches the streak — a manual success must not mask a real outage. The
 read side is `GET /api-connectors/{id}/health` (admin-only).
 
+### Connector auth material (epic #1016)
+
+A connector's auth material is one of three things: the static `credentials` map, the OAuth2
+secrets, or an mTLS certificate and key. The two subsections below cover how the mTLS material
+becomes an `SSLContext`, and how the age of any of them is tracked and rotated; secret-store
+references for all three are under
+[Datasource credential resolution](#datasource-credential-resolution-af-448) → *API connector secrets (#1018)*. Nothing here
+needs a cross-replica eviction bus: the `SSLContext` cache is per JVM and validated on every use by
+a hash of the stored material, so each replica notices an edit on its own next call, and
+`accessflow.apigov.mtls-context-ttl` bounds what the hash cannot see (a rotation behind an
+unchanged secret reference).
+
 ### mTLS client certificates (#1017, epic #1016)
 
 An `MTLS` connector stores its PEM certificate chain (leaf first) in `mtls_client_cert_pem` and its

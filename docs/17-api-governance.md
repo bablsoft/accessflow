@@ -15,7 +15,8 @@ reinventing them.
 > (submit → AI risk → routing → human review → guarded execution with response masking + snapshot,
 > text-to-API, break-glass, scheduled execution, per-connector rate limits and call budgets). The gRPC connector accepts registration, schema
 > upload, and review, but **call execution** for gRPC is not yet wired (REST / SOAP / GraphQL execute
-> over the JDK HTTP client); a gRPC execution attempt returns a clear error.
+> over the JDK HTTP client); a gRPC execution attempt returns a clear error, and mTLS is not presented
+> on the gRPC probe.
 
 ---
 
@@ -66,26 +67,28 @@ JDK + project types (enforced by `ApiPackageDependencyTest`).
 An admin registers an **API connector**: `name` (unique per org), `protocol`
 (`REST`/`SOAP`/`GRAPHQL`/`GRPC`), `base_url`, optional `default_headers`, per-call `timeout_ms`,
 `tls_verify`, and an `auth_method`
-(`NONE`/`API_KEY`/`BEARER_TOKEN`/`BASIC`/`OAUTH2_CLIENT_CREDENTIALS`/`CUSTOM_HEADER`/`MTLS`). The
-auth secret is supplied as a `credentials` map, serialized and **AES-256-GCM encrypted** via
-`core.api.CredentialEncryptionService`, stored in `auth_credentials_encrypted`, `@JsonIgnore`, and
-**never returned** — read views expose only `auth_method` + a `has_credentials` flag.
+(`NONE`/`API_KEY`/`BEARER_TOKEN`/`BASIC`/`OAUTH2_CLIENT_CREDENTIALS`/`CUSTOM_HEADER`/`MTLS`). Where
+the auth material lives depends on the method:
 
-Connector secrets are also kept out of log lines (#1407). Every record that carries one — the
-connector create / update / rotate-credentials requests and commands, the connector-variable
-create / update requests and commands, and the records that hold live material at execution time
-(`ResolvedApiVariables`, `ApiVariableRequestContext`, the outbound `ApiCallRequest` and the OAuth2
-token response) — overrides `toString()` through `apigov.api.SecretRedaction`. Maps (`credentials`,
-`ResolvedApiVariables.values`, the outbound headers and query parameters) print their keys with every
-value masked; `oauth2_client_secret`, `oauth2_refresh_token`, `oauth2_password`, `mtls_client_key`,
-the variable `secret`, each injected variable value, the outbound body and form fields and the
-access token print as `<redacted>` (`null` when absent). Other fields, such as `default_headers` on
-the admin records, print as given. A new secret component goes into the override **and** into the
-secret set its record passes to `assertRedacts` in `ApiConnectorSecretRecordsToStringTest` /
-`ApiConnectorSecretRequestsToStringTest`; the test only checks the components it is told are secret.
+**Static credentials.** The four header-based methods take a `credentials` map, serialized and
+**AES-256-GCM encrypted** via `core.api.CredentialEncryptionService` as one blob in
+`auth_credentials_encrypted`, `@JsonIgnore`, and **never returned** — read views expose only
+`auth_method` + a `has_credentials` flag. The keys `ApiConnectorAuthApplier` reads are:
 
-`MTLS` connectors (#1017) carry a PEM client certificate (leaf then chain) and a PEM private key
-(PKCS#8 RSA/EC or PKCS#1 RSA) in two dedicated columns — the certificate as given, the key
+| `auth_method` | `credentials` keys | Header sent |
+|---|---|---|
+| `API_KEY` | `header-name` (default `X-API-Key`), `api-key` | `<header-name>: <api-key>` |
+| `BEARER_TOKEN` | `token` | `Authorization: Bearer <token>` |
+| `BASIC` | `username`, `password` | `Authorization: Basic <base64(username:password)>` |
+| `CUSTOM_HEADER` | `header-name` (default `X-Auth`), `header-value` | `<header-name>: <header-value>` |
+
+**OAuth2 secrets.** `OAUTH2_CLIENT_CREDENTIALS` does not use the `credentials` map. Its client
+secret, refresh token and resource-owner password each have their own encrypted column, and read
+views expose only `oauth2_*_configured` booleans — see
+[OAuth2 token sourcing](#oauth2-token-sourcing-af-500--506) below.
+
+**mTLS material (#1017).** `MTLS` connectors carry a PEM client certificate (leaf then chain) and a
+PEM private key (PKCS#8 RSA/EC or PKCS#1 RSA) in two dedicated columns — the certificate as given, the key
 AES-256-GCM encrypted and never returned. The read view exposes `mtls_configured`,
 `mtls_cert_subject`, `mtls_cert_fingerprint_sha256` and `mtls_cert_not_after`.
 `ApiConnectorSslContextProvider` builds one `SSLContext` per connector, cached per JVM and validated
@@ -102,6 +105,24 @@ with the platform's default trust store and no client certificate, so the certif
 unrelated host. A same-origin fetch on an `MTLS` connector without material fails closed with
 `422 API_SCHEMA_FETCH_ERROR`. The OAuth2 token endpoint and the gRPC TCP probe stay
 certificate-less. `tls_verify = false` is honoured for every HTTP connector.
+The certificate's expiry is display data only: the read view returns `mtls_cert_not_after` and the
+settings screen warns within 30 days, but nothing notifies on it.
+
+Any of these secrets may instead be a [secret-store reference](#secret-store-references-1018), and
+their age is tracked — see [Credential age and rotation](#credential-age-and-rotation-1019).
+
+Connector secrets are also kept out of log lines (#1407). Every record that carries one — the
+connector create / update / rotate-credentials requests and commands, the connector-variable
+create / update requests and commands, and the records that hold live material at execution time
+(`ResolvedApiVariables`, `ApiVariableRequestContext`, the outbound `ApiCallRequest` and the OAuth2
+token response) — overrides `toString()` through `apigov.api.SecretRedaction`. Maps (`credentials`,
+`ResolvedApiVariables.values`, the outbound headers and query parameters) print their keys with every
+value masked; `oauth2_client_secret`, `oauth2_refresh_token`, `oauth2_password`, `mtls_client_key`,
+the variable `secret`, each injected variable value, the outbound body and form fields and the
+access token print as `<redacted>` (`null` when absent). Other fields, such as `default_headers` on
+the admin records, print as given. A new secret component goes into the override **and** into the
+secret set its record passes to `assertRedacts` in `ApiConnectorSecretRecordsToStringTest` /
+`ApiConnectorSecretRequestsToStringTest`; the test only checks the components it is told are secret.
 
 Governance config per connector: `review_plan_id`, `ai_analysis_enabled` + `ai_config_id`,
 `text_to_api_enabled`, `require_review_reads` / `require_review_writes` (map safe vs mutating methods
@@ -110,12 +131,19 @@ cap is the min of this and the system-wide `ACCESSFLOW_APIGOV_MAX_RESPONSE_BYTES
 
 **Test connection** (`POST /api-connectors/{id}/test`) probes reachability without invoking an
 operation: an HTTP GET to the base URL for REST/SOAP/GraphQL (any HTTP response = reachable), a TCP
-connect for gRPC. No connector auth is injected — **except** for `OAUTH2_CLIENT_CREDENTIALS`
-connectors, where the test additionally performs a live token fetch so a misconfigured token
-endpoint / credentials surface at setup time.
+connect for gRPC. The static `credentials` are never sent on the probe, but the test exercises the
+rest of the connector's auth so a misconfiguration surfaces at setup time:
+
+- `OAUTH2_CLIENT_CREDENTIALS` — a live token fetch first; a failure is the test result.
+- A `credentials` value that is a secret reference is resolved; the first one that does not resolve
+  fails the test, naming the provider, and nothing is probed.
+- `MTLS` (and `tls_verify = false`) — the HTTP probe uses the connector's `SSLContext`, so the
+  client certificate is presented. An `MTLS` connector without usable material fails the test rather
+  than probing without it. The gRPC TCP connect carries no TLS, so no certificate.
 
 CRUD is admin-gated and org-scoped; every mutation writes an audit row
-(`API_CONNECTOR_CREATED`/`_UPDATED`/`_DELETED`).
+(`API_CONNECTOR_CREATED`/`_UPDATED`/`_DELETED`, and `API_CONNECTOR_CREDENTIALS_ROTATED` for the
+rotate endpoint). Resolving a secret reference is audited too — see below.
 
 **Scheduled health (#894).** A connector can also be probed on a timer — set
 `health_check_interval_minutes` — and is marked `UNHEALTHY` after enough consecutive failures, which
@@ -158,8 +186,8 @@ encrypted, `@JsonIgnore`, never-returned secrets `oauth2_client_secret_encrypted
 Every write-only connector secret — each value of the `credentials` map, `oauth2_client_secret`,
 `oauth2_refresh_token`, `oauth2_password` and `mtls_client_key` — may be an external secret
 reference instead of a literal: `vault:<mount>/<path>#<field>`, `aws:<name-or-arn>[#jsonField]` or
-`azure:<secret-name>`, with exactly the datasource grammar and validation (AF-448, see
-[docs/07-security.md → External secret stores](07-security.md)). `GET /api-connectors/secret-providers`
+`azure:<secret-name>`, with exactly the grammar and validation datasources got in AF-448 (see
+[docs/07-security.md → External secret stores](07-security.md#external-secret-stores-af-448)). `GET /api-connectors/secret-providers`
 lists the providers enabled in the deployment.
 
 - **Storage.** A reference is validated on create/update (`400 INVALID_SECRET_REFERENCE` /
@@ -188,6 +216,39 @@ lists the providers enabled in the deployment.
   the TLS context they produce are reused.
 - **mTLS.** For a referenced key only the certificate is parsed at write time; the key/certificate
   match is checked when the key is first resolved and fails closed like any other unusable material.
+
+### Credential age and rotation (#1019)
+
+AccessFlow tracks how old a connector's secrets are, warns once when they pass a maximum age, and
+offers one audited call to replace them.
+
+- **The stamp.** `credentials_rotated_at` is when the connector's secrets were last set: on create
+  when any secret is supplied, on update when a secret is sent (a `credentials` map on a connector
+  with an auth method, or a non-blank OAuth2 secret or mTLS key), and on rotate. Clearing a
+  secret does not restamp, so the remaining ones never look fresher than they are. It is a stamp,
+  not a history.
+- **Stale.** The read view's `credentials_stale` is computed at read time and is `true` only when
+  all three hold: `auth_method` is not `NONE`, `credentials_rotated_at` is older than
+  `ACCESSFLOW_APIGOV_SECRET_MAX_AGE` (default `P90D`), and the connector holds at least one secret
+  AccessFlow itself stores. A connector whose secrets are all secret references is never stale —
+  the secret store owns their rotation.
+- **The warning.** `ApiConnectorSecretAgeJob` ticks every
+  `ACCESSFLOW_APIGOV_SECRET_AGE_CHECK_INTERVAL` (default `PT24H`) and publishes one
+  `API_CONNECTOR_SECRET_STALE` notification per stale episode to every active org admin; the next
+  secret change re-arms it. It is a warning: no PagerDuty trigger, no ticket, and no request path
+  reads the flag — a stale connector keeps working.
+- **Rotate.** `POST /api-connectors/{id}/rotate-credentials` (`API_CONNECTOR_MANAGE`) replaces
+  secrets and nothing else: any of `credentials`, the OAuth2 secrets, and the mTLS certificate and
+  key. Blank fields are ignored (clearing a secret stays on `PUT`); a request that names no secret
+  is `422 API_CONNECTOR_ROTATION_EMPTY`. The create/update storage rules apply — encryption or a
+  validated secret reference, the mTLS pair check — and the cached OAuth2 token and mTLS
+  `SSLContext` are evicted, so the next call uses the new material.
+- **Audit.** `API_CONNECTOR_CREDENTIALS_ROTATED`, carrying the names of the rotated fields only —
+  never a value.
+
+Certificate expiry is separate from secret age and has no notification of its own. Request and
+response shapes are in [docs/04-api-spec.md](04-api-spec.md); the stamp's write path and the job's
+once-per-episode guard are in [docs/05-backend.md](05-backend.md).
 
 ## 2. Schema ingestion & operation catalog
 

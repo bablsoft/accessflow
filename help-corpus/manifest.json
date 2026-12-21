@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "corpusVersion": "efa246b1823a",
-  "generatedAt": "2026-12-21T13:57:58.794Z",
-  "sourceCommit": "5ac1500d41b2cca5e7e03776c7b428ed4a9a8292",
-  "chunkCount": 653,
-  "sha256": "efa246b1823a10601c1af4a54f55ce408e4748460e0e6151abdbc0717ca8340d",
+  "corpusVersion": "5e733934df60",
+  "generatedAt": "2026-12-21T14:33:12.395Z",
+  "sourceCommit": "096e321344566b58f6c0c8046de1568b16306f2a",
+  "chunkCount": 654,
+  "sha256": "5e733934df60b06904a4c75c05d7857ae0c8c0abfa2e8fbe07bd606219c1af51",
   "quickReferenceSha256": "27def3a4827dceb94fae3fbc0dc282bf485be74cad000a8ba1bab50b6b049547",
   "sources": [
     {
@@ -197,7 +197,7 @@
       "url": "https://accessflow.io/docs/configuration/connectors/",
       "section": "Reference",
       "chunks": 16,
-      "sha256": "ff8903dc394c484ad994124fb583a03b1371f1519f0a9bd1e952b355c46e3601"
+      "sha256": "945b0ff7617b24bc1fad0f2560c5a7061f02c60b40ada101636e4dd22164c3f3"
     },
     {
       "path": "website/docs/configuration/datasources/index.html",
@@ -364,8 +364,8 @@
       "title": "API access governance for REST, SOAP, GraphQL and gRPC",
       "url": "https://accessflow.io/features/api-access-governance/",
       "section": "Features",
-      "chunks": 6,
-      "sha256": "340c3d417fbcb9145ce7c35388ab0589c78f3350f83c7effb2cb4592e514125d"
+      "chunks": 7,
+      "sha256": "68e2da7415deea30bf3b504d48042ad08de4cee1e5b4f26cacc63d4f2d0256f3"
     },
     {
       "path": "website/features/database-access-governance/index.html",
@@ -389,7 +389,7 @@
       "url": "https://accessflow.io/features/",
       "section": "Features",
       "chunks": 17,
-      "sha256": "7c162721f4075da8740a1a30c79c3cbca718aeeb1797cbebf5ca011ec1cb96c4"
+      "sha256": "9ebb062b605ba646ceaf74cd092760bf146083876e6398c51cd25042e6dc4ad8"
     },
     {
       "path": "website/index.html",

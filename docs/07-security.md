@@ -1862,12 +1862,17 @@ Semantics and guarantees:
 The `apigov` module governs outbound API calls (REST / SOAP / GraphQL / gRPC) with the same security
 posture as the query proxy:
 
-- **Auth-secret encryption.** A connector's auth material is supplied as a credential map
-  (API key, bearer token, basic user/pass, OAuth2 client-credentials, custom header, or mTLS),
+- **Auth-secret encryption.** For the header-based methods (API key, bearer token, basic
+  user/pass, custom header) a connector's auth material is supplied as a credential map,
   serialized and AES-256-GCM encrypted via `CredentialEncryptionService` into
   `api_connectors.auth_credentials_encrypted`. The column is `@JsonIgnore`; read DTOs expose only
-  `auth_method` + a `has_credentials` boolean — the secret is never returned. It is decrypted only
-  inside `ApiExecutionService` at call time and passed straight to the outbound HTTP client.
+  `auth_method` + a `has_credentials` boolean — the secret is never returned. On the call path it is
+  decrypted inside `ApiExecutionService` at call time and passed straight to the outbound HTTP
+  client; test connection and the credential-age check also decrypt the blob, only to find and
+  resolve secret references, and never send or return a value.
+  OAuth2 secrets and the mTLS key have their own encrypted columns (the two bullets below). Any of
+  these secrets may be a secret reference instead of a value — see
+  [External secret stores](#external-secret-stores-af-448) → *API connectors (#1018)*.
 - **Supported auth methods** (`api_auth_method`): `NONE`, `API_KEY`, `BEARER_TOKEN`, `BASIC`,
   `OAUTH2_CLIENT_CREDENTIALS`, `CUSTOM_HEADER`, `MTLS`.
 - **mTLS client certificates (#1017).** An `MTLS` connector stores its PEM certificate chain in
@@ -1885,6 +1890,15 @@ posture as the query proxy:
   without material fails closed (`422 API_SCHEMA_FETCH_ERROR`, a recorded refresh error). mTLS does
   not cover the OAuth2 token endpoint or the gRPC TCP probe. `tls_verify = false` is honoured for every HTTP connector (no certificate or hostname
   verification, one `WARN` per context build).
+- **Credential age and rotation (#1019).** `credentials_rotated_at` records when a connector's
+  secrets were last set, and the `API_CONNECTOR_SECRET_STALE` warning fires once per episode when
+  secrets AccessFlow stores are older than `ACCESSFLOW_APIGOV_SECRET_MAX_AGE`. It is advisory: no
+  request path reads it, a stale connector keeps working, and it has no PagerDuty trigger. Secrets
+  held only as references are never stale. `POST /api-connectors/{id}/rotate-credentials` replaces
+  secrets in one call, evicts the cached OAuth2 token and TLS context, and is audited as
+  `API_CONNECTOR_CREDENTIALS_ROTATED` with the rotated field names only — never a value.
+  Certificate expiry is shown on the read view (`mtls_cert_not_after`) but has no notification of
+  its own.
 - **Outbound OAuth2 token sourcing (#506).** For `OAUTH2_CLIENT_CREDENTIALS` connectors, AccessFlow
   fetches/caches/refreshes the upstream access token itself (grant types `CLIENT_CREDENTIALS` /
   `REFRESH_TOKEN` / `PASSWORD`; client auth `CLIENT_SECRET_BASIC` / `CLIENT_SECRET_POST`). The client

@@ -9142,7 +9142,7 @@ camelCase.
 |--------|------|-------------|
 | `GET` | `/api-connectors` | List connectors. Admins see all org connectors; other roles see only connectors they hold an active permission on. Paginated. |
 | `GET` | `/api-connectors/secret-providers` | **Admin** (`API_CONNECTOR_MANAGE`). External secret-store providers enabled in this deployment (#1018) — see the response section below. A literal path, never routed as `/{id}`. |
-| `GET` | `/api-connectors/{id}` | Get one connector (admin: any; others: must be granted). Secrets never returned — only `auth_method` + `has_credentials`. |
+| `GET` | `/api-connectors/{id}` | Get one connector (admin: any; others: must be granted). Secrets never returned — only `auth_method` + `has_credentials`, the `oauth2_*_configured` booleans, the mTLS summary (`mtls_configured`, `mtls_cert_subject`, `mtls_cert_fingerprint_sha256`, `mtls_cert_not_after`) and the age fields `credentials_rotated_at` / `credentials_stale`. |
 | `POST` | `/api-connectors` | **Admin.** Create a connector (`201`). Auth secret (if any) is AES-256-GCM encrypted at rest, or stored as a secret reference (#1018). |
 | `PUT` | `/api-connectors/{id}` | **Admin.** Update a connector. Omitting `credentials` leaves the stored secret unchanged. |
 | `DELETE` | `/api-connectors/{id}` | **Admin.** Delete a connector (`204`), cascading its schemas and permissions. |
