@@ -79,6 +79,46 @@ const onRefreshFailure = () => {
   }
 };
 
+const isJsonContentType = (type: string | undefined): boolean =>
+  !!type && /[/+]json\b/i.test(type);
+
+/**
+ * A `responseType: 'blob'` request receives its RFC 9457 error body as a Blob, which hides
+ * `detail` / `error` from every extractor in `utils/apiErrors.ts`. Returns the parsed object when
+ * the Blob (or, failing its own type, the response's content-type) is JSON; otherwise null.
+ */
+export async function parseBlobErrorBody(
+  data: unknown,
+  contentType?: string,
+): Promise<Record<string, unknown> | null> {
+  if (!(data instanceof Blob)) return null;
+  if (!isJsonContentType(data.type || contentType)) return null;
+  try {
+    const parsed: unknown = JSON.parse(await data.text());
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+apiClient.interceptors.response.use(
+  (response) => response,
+  async (error: AxiosError) => {
+    const response = error.response;
+    if (response?.data instanceof Blob) {
+      const header = response.headers?.['content-type'];
+      const parsed = await parseBlobErrorBody(
+        response.data,
+        typeof header === 'string' ? header : undefined,
+      );
+      if (parsed) response.data = parsed;
+    }
+    return Promise.reject(error);
+  },
+);
+
 apiClient.interceptors.response.use(
   (response) => response,
   async (error: AxiosError) => {

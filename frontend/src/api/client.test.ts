@@ -19,12 +19,14 @@ vi.mock('@/utils/navigationBridge', () => ({
   getNavigate: () => getNavigate(),
 }));
 
-import { apiBaseUrl, apiClient } from './client';
+import { apiBaseUrl, apiClient, parseBlobErrorBody } from './client';
 import { useAuthStore } from '@/store/authStore';
+import { apiErrorMessage } from '@/utils/apiErrors';
 
 interface MockResponse {
   status: number;
   data?: unknown;
+  headers?: Record<string, string>;
 }
 
 const adapterResponses: Array<MockResponse | ((cfg: AxiosRequestConfig) => MockResponse)> = [];
@@ -41,7 +43,7 @@ apiClient.defaults.adapter = (config: AxiosRequestConfig) => {
     data: resolved.data,
     status: resolved.status,
     statusText: '',
-    headers: {},
+    headers: resolved.headers ?? {},
     config: config as AxiosResponse['config'],
   };
   if (resolved.status >= 400) {
@@ -209,6 +211,82 @@ describe('api/client interceptors', () => {
       response: { status: 401 },
     });
     expect(refresh).not.toHaveBeenCalled();
+  });
+
+  describe('blob error bodies (#1540)', () => {
+    const problem = {
+      type: 'about:blank',
+      title: 'Forbidden',
+      status: 403,
+      detail: 'Scope the export to a datasource your network zone reaches.',
+      error: 'NETWORK_ZONE_INCOMPLETE_SCOPE',
+    };
+    const problemBlob = () =>
+      new Blob([JSON.stringify(problem)], { type: 'application/problem+json' });
+
+    it('parses a problem+json Blob so the server detail reaches apiErrorMessage', async () => {
+      adapterResponses.push({ status: 403, data: problemBlob() });
+      const err = await apiClient
+        .get('/api/v1/queries/export.csv', { responseType: 'blob' })
+        .catch((e: unknown) => e);
+      expect(apiErrorMessage(err, () => 'fallback')).toBe(problem.detail);
+      expect((err as { response: { data: unknown } }).response.data).toEqual(problem);
+    });
+
+    it('parses an untyped Blob using the response content-type header', async () => {
+      adapterResponses.push({
+        status: 403,
+        data: new Blob([JSON.stringify(problem)]),
+        headers: { 'content-type': 'application/problem+json' },
+      });
+      const err = await apiClient
+        .get('/api/v1/queries/export.csv', { responseType: 'blob' })
+        .catch((e: unknown) => e);
+      expect(apiErrorMessage(err, () => 'fallback')).toBe(problem.detail);
+    });
+
+    it('leaves a non-JSON Blob error body untouched', async () => {
+      const csv = new Blob(['a,b'], { type: 'text/csv' });
+      adapterResponses.push({ status: 500, data: csv });
+      const err = await apiClient
+        .get('/api/v1/queries/export.csv', { responseType: 'blob' })
+        .catch((e: unknown) => e);
+      expect((err as { response: { data: unknown } }).response.data).toBe(csv);
+    });
+
+    it('leaves a malformed JSON Blob error body untouched', async () => {
+      const broken = new Blob(['{not json'], { type: 'application/json' });
+      adapterResponses.push({ status: 400, data: broken });
+      const err = await apiClient
+        .get('/api/v1/queries/export.csv', { responseType: 'blob' })
+        .catch((e: unknown) => e);
+      expect((err as { response: { data: unknown } }).response.data).toBe(broken);
+    });
+
+    it('does not block refresh-and-replay on a 401 with a Blob body', async () => {
+      useAuthStore.getState().setSession({ ...sessionPayload, access_token: 'stale' });
+      refresh.mockResolvedValueOnce(sessionPayload);
+      adapterResponses.push({ status: 401, data: problemBlob() });
+      adapterResponses.push({ status: 200, data: new Blob(['a,b'], { type: 'text/csv' }) });
+      const result = await apiClient.get('/api/v1/queries/export.csv', { responseType: 'blob' });
+      expect(refresh).toHaveBeenCalledTimes(1);
+      expect(result.data).toBeInstanceOf(Blob);
+    });
+
+    it('parseBlobErrorBody returns null for non-Blob, non-JSON, and empty bodies', async () => {
+      expect(await parseBlobErrorBody({ detail: 'x' })).toBeNull();
+      expect(await parseBlobErrorBody(new Blob(['x'], { type: 'text/plain' }))).toBeNull();
+      expect(await parseBlobErrorBody(new Blob([''], { type: 'application/json' }))).toBeNull();
+      expect(await parseBlobErrorBody(new Blob(['[1]'], { type: 'application/json' }))).toBeNull();
+    });
+
+    it('parseBlobErrorBody falls back to the response content-type when the Blob has none', async () => {
+      const untyped = new Blob([JSON.stringify(problem)]);
+      expect(await parseBlobErrorBody(untyped)).toBeNull();
+      expect(await parseBlobErrorBody(untyped, 'application/problem+json; charset=utf-8')).toEqual(
+        problem,
+      );
+    });
   });
 
   it('apiBaseUrl() prefers window.__APP_CONFIG__.apiBaseUrl', () => {
