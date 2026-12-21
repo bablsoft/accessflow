@@ -67,7 +67,7 @@
       "inLanguage": "en",
       "articleSection": "Configuration",
       "datePublished": "2026-08-03",
-      "dateModified": "2026-12-16",
+      "dateModified": "2026-12-21",
       "url": "https://accessflow.io/docs/configuration/connectors/",
       "mainEntityOfPage": "https://accessflow.io/docs/configuration/connectors/",
       "image": "https://accessflow.io/og-image.png",
@@ -272,7 +272,7 @@
           </nav>
           <span class="eyebrow">Documentation</span>
           <h1>Connectors.</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-12-16">16 December 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-12-21">21 December 2026</time></p>
         </header>
 
 <section class="docs-section">
@@ -395,15 +395,25 @@
             <em>OAuth2 client-credentials</em>, <em>Custom header</em>, or <em>mTLS</em> (a client
             certificate and private key). Each method shows its own fields: a header name and key, a
             token, a username and password, a header name and value, or, for mTLS, a PEM certificate
-            and key pasted as a pair. Secrets are AES-256-GCM encrypted at rest and never returned.
+            and key pasted as a pair. Secrets are AES-256-GCM encrypted at rest and never returned
+            (or kept in your own secrets manager — see <em>Secrets from your vault</em> below).
             A stored secret shows only as <em>Configured</em>, and leaving its field blank keeps it.
             A key or password is saved together with its header name or username, so changing one
             means filling in all of that credential's fields again.
             For mTLS the settings screen shows the certificate's subject, fingerprint and expiry
-            date, and warns when it expires within 30 days. The settings screen also shows when the
+            date, and warns when it expires within 30 days. That warning appears only on this
+            screen: AccessFlow does not send a notification when a certificate is about to expire.
+            The certificate is sent on governed calls, on <em>Test connection</em> and on the
+            scheduled health check, but not to an OAuth2 token endpoint and not on the gRPC
+            connection check; a connector set to mTLS without a certificate refuses to call rather
+            than calling without one. The settings screen also shows when the
             secrets were last rotated. <em>Rotate credentials</em> replaces them in one step, and
-            secrets older than the configured maximum age (90 days by default) get a <em>Stale</em>
-            tag. Secrets held only as secret references never go stale. For <em>OAuth2 client-credentials</em>,
+            secrets older than the maximum age (90 days by default; operators change it with
+            <code>ACCESSFLOW_APIGOV_SECRET_MAX_AGE</code>) get a <em>Stale</em>
+            tag and one notification to admins. The check runs once a day by default
+            (<code>ACCESSFLOW_APIGOV_SECRET_AGE_CHECK_INTERVAL</code>). A stale connector keeps
+            working, and the warning never pages anyone. Secrets held only as secret references
+            never go stale. For <em>OAuth2 client-credentials</em>,
             AccessFlow fetches, caches, and refreshes the upstream access token itself — configure the
             token endpoint, client ID/secret, scopes, audience, grant type (client-credentials,
             refresh-token, or resource-owner password), and client-auth method (Basic header or POST
@@ -431,7 +441,9 @@
             toggle, require-review-on-reads/writes, and the max response size (default 10&nbsp;MiB —
             the full response is stored and downloadable up to this cap, with only a bounded preview
             shown inline). A <em>Test connection</em>
-            button probes reachability (and, for OAuth2 connectors, exercises the token fetch).
+            button probes reachability. It also requests a token for an OAuth2 connector, presents
+            the client certificate for an mTLS connector, and fetches any secret references, so a
+            wrong setting shows up before the first real call.
           </p>
           <p>
             <strong>Secrets from your vault.</strong> When an external secrets manager is enabled, any
@@ -442,7 +454,8 @@
             AccessFlow stores only the reference and fetches the secret each time it needs it: an API
             key or token on every call, an OAuth 2.0 secret whenever it requests a new access token,
             and the mTLS key when it rebuilds the TLS connection settings (every 15 minutes by
-            default). <em>Test connection</em> fetches them too, so a wrong path shows up there. Every
+            default; operators change it with <code>ACCESSFLOW_APIGOV_MTLS_CONTEXT_TTL</code>).
+            Nothing fetched is kept between uses. <em>Test connection</em> fetches them too, so a wrong path shows up there. Every
             fetch is recorded in the audit log against the connector. You type references into the
             same secret fields as plain values. Each field shows the reference format for the stores
             that are enabled, and refuses a reference to a store that is not.
