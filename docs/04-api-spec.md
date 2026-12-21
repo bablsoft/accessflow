@@ -10130,8 +10130,10 @@ instant passes, and the submitter may still cancel until then), `breakGlass` (bo
 validation error), `queryRequestIds` (wire `query_request_ids`; ordered, ≤ 50, distinct — see
 below).
 
-**Linked query requests on the trigger (#1031, epic #1029).** `queryRequestIds` (wire name
-`query_request_ids`) names, in order,
+**Linked query requests on the trigger (#1031, epic #1029).** The end-to-end lifecycle — trigger,
+analysis, gate, execution at confirmation — is
+[18-deployment-governance.md → §8b](18-deployment-governance.md#8b-linked-database-changes-epic-1029).
+`queryRequestIds` (wire name `query_request_ids`) names, in order,
 the governed query requests the deployment ships. The links are written once, at trigger time, and
 are **immutable**: there is no endpoint that edits them. Every id is checked after the trigger grant
 and in list order; the first failing id is reported, with the id in the problem `detail` (and, on

@@ -67,7 +67,7 @@
       "inLanguage": "en",
       "articleSection": "Guides",
       "datePublished": "2026-09-01",
-      "dateModified": "2026-12-17",
+      "dateModified": "2026-12-21",
       "url": "https://accessflow.io/docs/guides/deployment-approval/",
       "mainEntityOfPage": "https://accessflow.io/docs/guides/deployment-approval/",
       "image": "https://accessflow.io/og-image.png",
@@ -285,7 +285,7 @@
           </nav>
           <span class="eyebrow">Guides</span>
           <h1>Gate a deployment pipeline.</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-12-17">17 December 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-12-21">21 December 2026</time></p>
         </header>
 
 <section class="docs-section">
@@ -771,6 +771,84 @@
             described in the <a href="/docs/iac/#iac-deployment-gate">CI gate reference</a>. An
             environment that does not verify releases simply skips the step with a warning.
           </p>
+          <h3 id="guide-deployment-migrations">Ship the migrations with the release</h3>
+          <p>
+            If a release needs a database change — a new column, a new index — let the pipeline
+            send each migration to AccessFlow as an ordinary query and hand the list to the
+            release. Every migration is reviewed on its own, the release waits until all of them
+            are approved, and AccessFlow runs them, in order, at the moment the release goes ahead.
+          </p>
+          <ol>
+            <li><strong>Give the environment its database.</strong> On the pipeline's
+              <strong>Environments</strong> tab, edit <code>production</code> and set
+              <strong>Database</strong> to the datasource it runs on. A release can only carry
+              migrations aimed at that datasource.</li>
+            <li><strong>Let the service account write there.</strong> Grant it permission to write
+              or change structure on that datasource, the same way you grant any user access.</li>
+            <li><strong>Submit each migration without running it.</strong> The
+              <code>run-query</code> step with <code>execute: "false"</code> waits until a reviewer
+              approves the query, then stops; it never runs it.</li>
+            <li><strong>Pass the ids to the gate.</strong> List them in the order they must run.</li>
+          </ol>
+          <div class="code-block">
+            <div class="code-block-head">
+              <span class="mono">.github/workflows/deploy.yml</span>
+              <button class="copy-btn" type="button" aria-label="Copy to clipboard">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1"/><path d="M3 11V3a1 1 0 0 1 1-1h8"/></svg>
+                <span data-copy-label>copy</span>
+              </button>
+            </div>
+<pre>- id: migration
+  uses: bablsoft/accessflow/.github/actions/run-query@v1
+  with:
+    endpoint: <span class="c-str">https://accessflow.example.com</span>
+    api-key: ${{ secrets.ACCESSFLOW_API_KEY }}
+    datasource-id: ${{ vars.PROD_DATASOURCE_ID }}
+    sql: ${{ steps.read.outputs.sql }}
+    execute: <span class="c-str">"false"</span>
+    timeout-seconds: <span class="c-str">"3600"</span>
+- id: gate
+  uses: bablsoft/accessflow/.github/actions/deployment-gate@v1
+  with:
+    <span class="c-com"># … the inputs from step 7 …</span>
+    query-request-ids: ${{ steps.migration.outputs.query-id }}
+    execute-linked-queries: <span class="c-str">"true"</span>
+</pre>
+          </div>
+          <ul>
+            <li><strong>Use one key for both.</strong> The release can only carry queries the
+              triggering key can see, so the simplest setup submits the migrations and triggers the
+              release with the same service account.</li>
+            <li><strong>Approving the release approves nothing else.</strong> Each migration keeps
+              its own review, under its datasource's review plan. The job keeps waiting, and logs
+              the ids it is waiting for, until every one is approved.</li>
+            <li><strong>A failed migration fails the release.</strong> AccessFlow stops at the first
+              migration that does not succeed, marks the release as failed and fails the job.
+              Migrations after it are not run; the ones before it stay applied, because nothing is
+              rolled back.</li>
+            <li><strong>Re-run failed jobs, not all jobs.</strong> Re-running every job submits new
+              queries under the same run, and AccessFlow refuses a release whose list of
+              migrations changed.</li>
+          </ul>
+          <p>
+            For a whole folder of migrations, copy
+            <a href="https://github.com/bablsoft/accessflow/blob/main/ci-templates/examples/github-migrations-workflow.yml">the
+            example migrations workflow</a>: it submits every <code>.sql</code> file under
+            <code>db/migrations/</code> in parallel and passes the ids to the gate in file-name
+            order, at most 50 per release. GitLab CI and Azure Pipelines take the same list — see
+            the <a href="/docs/iac/#iac-deployment-gate">CI gate reference</a>. On the release's
+            page, the <strong>Linked changes</strong> card shows each migration and how many are
+            ready.
+          </p>
+          <figure class="docs-figure">
+            <picture>
+              <source srcset="/images/docs/deployment-linked-changes-light.webp" media="(prefers-color-scheme: light)" />
+              <img src="/images/docs/deployment-linked-changes-dark.webp"
+                   alt="A deployment page with a Linked changes card reading 2 of 3 ready: two DDL migrations approved and an UPDATE still pending review, each with a link to its query, under a note that the release stays closed until the last one is approved or has run."
+                   loading="lazy" width="1440" height="900" />
+            </picture>
+            <figcaption>The <strong>Linked changes</strong> card — this release waits for its third migration.</figcaption>
+          </figure>
           <h3>If the job fails instead</h3>
           <ul>
             <li><strong>The gate returns 404.</strong> The key cannot see that request — usually a

@@ -3308,7 +3308,7 @@ live.
 |--------|------|-------|
 | `id` | UUID PK | |
 | `deployment_request_id` | UUID NOT NULL, FK → `deployment_requests` `ON DELETE CASCADE` | |
-| `query_request_id` | UUID NOT NULL | Bare UUID, no FK (the V149 cross-module convention) — the link survives the deletion of the query it names. |
+| `query_request_id` | UUID NOT NULL | The linked [`query_requests`](#query_requests) row. Bare UUID, no FK (the V149 cross-module convention) — the link survives the deletion of the query it names. |
 | `organization_id` | UUID NOT NULL | Bare UUID. |
 | `sequence_order` | INTEGER NOT NULL | 0-based position in the trigger's `queryRequestIds`. |
 | `created_at` | TIMESTAMPTZ NOT NULL DEFAULT `CURRENT_TIMESTAMP` | |
@@ -3322,7 +3322,8 @@ query side; the pair constraint already indexes the deployment side.
 **The query's status is never stored here**, and neither is its SQL: readers resolve both live
 through `core.api.QueryRequestLookupService`. A denormalised status would go stale the moment the
 query moved on, and a gate reading it would lie. The gate (#1032) reads them exactly that way: it
-releases only when every linked query is `APPROVED` or `EXECUTED` at the moment it is asked.
+releases only when every linked query is `APPROVED` or `EXECUTED` at the moment it is asked. The lifecycle is
+[18-deployment-governance.md → §8b](18-deployment-governance.md#8b-linked-database-changes-epic-1029).
 
 ### deployment_verifications
 
