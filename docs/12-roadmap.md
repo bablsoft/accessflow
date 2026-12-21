@@ -294,7 +294,7 @@
 
 ---
 
-## v2.10 🚧 in progress
+## v2.10 ✅ released
 
 **Theme:** Deployments carry their changes — linked query requests, connector mTLS and secret-store auth.
 

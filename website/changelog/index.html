@@ -65,7 +65,7 @@
         "description": "What each AccessFlow release added, newest first — one stable link per version, from v1.0 onward. The page a self-hosted install's update hint opens.",
         "inLanguage": "en",
         "datePublished": "2026-09-03",
-        "dateModified": "2026-12-09",
+        "dateModified": "2026-12-21",
         "url": "https://accessflow.io/changelog/",
         "image": "https://accessflow.io/og-image.png",
         "isPartOf": { "@id": "https://accessflow.io/#website" },
@@ -200,6 +200,7 @@
           <summary>On this page</summary>
           <nav class="docs-toc">
             <p class="docs-toc-label">Releases</p>
+            <a href="#v2-10-0">v2.10.0</a>
             <a href="#v2-9-0">v2.9.0</a>
             <a href="#v2-8-0">v2.8.0</a>
             <a href="#v2-7-0">v2.7.0</a>
@@ -252,6 +253,18 @@
             <a href="/roadmap/" class="btn btn-ghost">What's planned next</a>
           </div>
         </header>
+
+        <section class="docs-section scroll-pad" id="v2-10-0">
+          <h2>v2.10.0 — Deployments carry their changes: linked query requests, connector mTLS and secret-store auth</h2>
+          <p class="changelog-meta">
+            Released <time datetime="2026-12-21">21 December 2026</time> ·
+            <a href="https://github.com/bablsoft/accessflow/releases/tag/v2.10.0">Release on GitHub</a>
+          </p>
+          <ul>
+            <li><strong>Ship a release together with its database changes.</strong> A deployment can now name the governed queries it depends on — typically the migrations its new code needs. Your CI job submits each migration as a normal query (the run-query step can now stop once it is approved instead of running it), then triggers the deployment with those queries in the order they should run. AccessFlow checks that you can see each one, that it changes data or schema, that it is still open and that it targets the environment's database. Every migration keeps its own review — approving the deployment never approves them — and the deployment gate stays closed until each one is approved or has run, break-glass included. The release-risk analysis reads the linked SQL and each query's earlier verdict. When the pipeline confirms the release it can ask AccessFlow to run the approved migrations in order; the first one that fails marks the deployment failed and stops, with nothing rolled back. The deployment page lists the linked changes, each query shows which deployment ships it, and every CI integration accepts the query ids, with a full migrations workflow example.</li>
+            <li><strong>Complete authentication for API connectors.</strong> Mutual TLS now works end to end: paste a client certificate and key, and the governed call, Test connection, the scheduled health check and a schema download from the same server all present it. A connector set to mutual TLS without a certificate refuses to call instead of calling without one. Any connector secret — an API key, a token, a password, an OAuth2 client secret or the TLS key — can point at HashiCorp Vault, AWS Secrets Manager or Azure Key Vault and is fetched from there whenever it is needed, never stored by AccessFlow, with each lookup audited. Secrets AccessFlow does store are tracked by age: past a maximum (90 days by default) they are tagged Stale and admins get one warning, and a Rotate credentials action replaces them in a single audited step. The client certificate is not sent to the OAuth2 token endpoint or on the gRPC health check, and certificate expiry is shown but not notified.</li>
+          </ul>
+        </section>
 
         <section class="docs-section scroll-pad" id="v2-9-0">
           <h2>v2.9.0 — Connector operations &amp; post-deploy verification: API schema drift and health, rate limits &amp; budgets, a deployment verification gate, wider MySQL and MongoDB query support, a reworked web app</h2>
@@ -613,7 +626,7 @@
             <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" /></svg>
           </a>
         </span>
-        <span class="status"><span class="status-dot" aria-hidden="true"></span> v2.9 generally available</span>
+        <span class="status"><span class="status-dot" aria-hidden="true"></span> v2.10 generally available</span>
       </div>
     </div>
   </footer>

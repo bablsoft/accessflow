@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "corpusVersion": "5e733934df60",
-  "generatedAt": "2026-12-21T14:33:12.395Z",
-  "sourceCommit": "096e321344566b58f6c0c8046de1568b16306f2a",
+  "corpusVersion": "aeb15d49dd6c",
+  "generatedAt": "2026-12-21T15:22:09.267Z",
+  "sourceCommit": "b226acbf395effd4fe202d731d518c3c3cf9cb94",
   "chunkCount": 654,
-  "sha256": "5e733934df60b06904a4c75c05d7857ae0c8c0abfa2e8fbe07bd606219c1af51",
+  "sha256": "aeb15d49dd6cf2508f94b94a753b306255cf9c73e45a9ab865d0d149cec55718",
   "quickReferenceSha256": "27def3a4827dceb94fae3fbc0dc282bf485be74cad000a8ba1bab50b6b049547",
   "sources": [
     {
@@ -13,7 +13,7 @@
       "url": "https://accessflow.io/ai-agents/",
       "section": "AI agents",
       "chunks": 21,
-      "sha256": "467b517ee7e94ec3a2438cc4a457f7a295925386a12f5caf7168b48b0904f86f"
+      "sha256": "35c278465b6cddb1d06d0d0c49e27c51f28ba0521ee4346f21e31f0a88d446db"
     },
     {
       "path": "website/connectors/bigquery/index.html",
@@ -21,7 +21,7 @@
       "url": "https://accessflow.io/connectors/bigquery/",
       "section": "Connectors",
       "chunks": 7,
-      "sha256": "73984c90aac749b05db3426ffb7ab458aac0739f752f303ce360d729af8b8720"
+      "sha256": "d794d4fe870d593aa9d162cf7eeeb47a08c280ef655f1e4f6620e795193b394e"
     },
     {
       "path": "website/connectors/cassandra/index.html",
@@ -29,7 +29,7 @@
       "url": "https://accessflow.io/connectors/cassandra/",
       "section": "Connectors",
       "chunks": 7,
-      "sha256": "a2363355353856291c4975d6e492a964903bd027450e81791f17fadc43db2612"
+      "sha256": "eb349fd6006ee1ab29a7099a3e698879c0edaf15ad7ab78b9c4babbb94e4438d"
     },
     {
       "path": "website/connectors/clickhouse/index.html",
@@ -37,7 +37,7 @@
       "url": "https://accessflow.io/connectors/clickhouse/",
       "section": "Connectors",
       "chunks": 7,
-      "sha256": "f1fc0de6341a486bc063bb40dd59c1b52b65a1afa9304da4bf44713e811f7583"
+      "sha256": "c1af94ca611f76e3c03143e9add0eafce57c1f2acf144056ee50df8c9bf8c144"
     },
     {
       "path": "website/connectors/couchbase/index.html",
@@ -45,7 +45,7 @@
       "url": "https://accessflow.io/connectors/couchbase/",
       "section": "Connectors",
       "chunks": 7,
-      "sha256": "81463c79a2ea8b8701ba0dfcb4afa8e4601e6846cfdb1b0cdb250cca5fce7921"
+      "sha256": "da2a4845b63edd14cf6b70b04bf05b31d8a3689ea2658df66e66dcc6234c58ad"
     },
     {
       "path": "website/connectors/databricks/index.html",
@@ -53,7 +53,7 @@
       "url": "https://accessflow.io/connectors/databricks/",
       "section": "Connectors",
       "chunks": 7,
-      "sha256": "714ad1bbdc1f6fc6c1d13993e602322e4aef06d3bc6384e76e9c2799e9590305"
+      "sha256": "838fbb0d799c1b786ddcecf2d18bcb9001ebeb17d0e71de41d4e692d8851f677"
     },
     {
       "path": "website/connectors/dynamodb/index.html",
@@ -61,7 +61,7 @@
       "url": "https://accessflow.io/connectors/dynamodb/",
       "section": "Connectors",
       "chunks": 7,
-      "sha256": "89d5a33351031367aca7aa6683f3ec1cc99cd668f8c1f9cdd9d404daadb5906c"
+      "sha256": "8e335eb1c22f8a39ca5bfd05c17be02313ad515000053e7292f1074b3ca2a998"
     },
     {
       "path": "website/connectors/elasticsearch/index.html",
@@ -69,7 +69,7 @@
       "url": "https://accessflow.io/connectors/elasticsearch/",
       "section": "Connectors",
       "chunks": 7,
-      "sha256": "56d7ed077fc831c08dc87ba9f7b1c7354187642b662a5a4cee167d5b103484e2"
+      "sha256": "3963a0aa9d390ef462b3371077f0fcbdbf1322789013254c431ffbc852e97202"
     },
     {
       "path": "website/connectors/index.html",
@@ -77,7 +77,7 @@
       "url": "https://accessflow.io/connectors/",
       "section": "Connectors",
       "chunks": 10,
-      "sha256": "8e03f348e87519e5afd2d72e3ea11970855f5382ee03b6314e0a62710c698517"
+      "sha256": "e0173c5a920fa5e915922f4667a12d556aafe75a451fbc316ce813202dcfa511"
     },
     {
       "path": "website/connectors/mariadb/index.html",
@@ -85,7 +85,7 @@
       "url": "https://accessflow.io/connectors/mariadb/",
       "section": "Connectors",
       "chunks": 7,
-      "sha256": "e46575b5cf4238434fbae76905833775adae2e29dcdb3c7ed36efb9c733c8ae0"
+      "sha256": "1cc4a5d027f695709ad2478c7d9b778ca33b2f82d0253eb23105c5c2819cedf1"
     },
     {
       "path": "website/connectors/mongodb/index.html",
@@ -93,7 +93,7 @@
       "url": "https://accessflow.io/connectors/mongodb/",
       "section": "Connectors",
       "chunks": 9,
-      "sha256": "6e9351836286af04ce8244df6bf22326b8439e2c57978c6aede5b80058dfcf76"
+      "sha256": "f9297c0704bf260d4c9f26920be39cc64764a6dd15fcd43de39812c6a4467dc9"
     },
     {
       "path": "website/connectors/mssql/index.html",
@@ -101,7 +101,7 @@
       "url": "https://accessflow.io/connectors/mssql/",
       "section": "Connectors",
       "chunks": 8,
-      "sha256": "66e827aba8a67e76efeea0d1d47cc10a683006fb3cad9adb7c973b03ea3a1d3f"
+      "sha256": "d1ca07189db41655917e8a5f2616f858b5af345dd33475b5cf398dcbd5f7339f"
     },
     {
       "path": "website/connectors/mysql/index.html",
@@ -109,7 +109,7 @@
       "url": "https://accessflow.io/connectors/mysql/",
       "section": "Connectors",
       "chunks": 7,
-      "sha256": "d932442a2fd714abf930b1a05091676dbda3b5eb5d278da00ffa0d8de5fe9ad3"
+      "sha256": "9116c184b40c43753ee216bfc00dad8cff5f5ff97d4ae007e031c6a1125e34a9"
     },
     {
       "path": "website/connectors/neo4j/index.html",
@@ -117,7 +117,7 @@
       "url": "https://accessflow.io/connectors/neo4j/",
       "section": "Connectors",
       "chunks": 7,
-      "sha256": "00193491d98ef80a92d5faba3192d86d766593b53778b3859210f26acacf2b38"
+      "sha256": "314e90467bb2009f1d86c9a367e43183e144e57111747c70e14636450a90a64c"
     },
     {
       "path": "website/connectors/opensearch/index.html",
@@ -125,7 +125,7 @@
       "url": "https://accessflow.io/connectors/opensearch/",
       "section": "Connectors",
       "chunks": 8,
-      "sha256": "351f900c5455f41e387b1cad603caa8d11e352b01e0d114bbd31113b4cd53435"
+      "sha256": "95ae8f80d7dbc6eda55cd2e291a438482917b093f06fb3eb6444b2bcabc94923"
     },
     {
       "path": "website/connectors/oracle/index.html",
@@ -133,7 +133,7 @@
       "url": "https://accessflow.io/connectors/oracle/",
       "section": "Connectors",
       "chunks": 7,
-      "sha256": "bb3e39bd34e63f559161bcd33ac57c173a20ea4967f5f991e457b6bf67f750c0"
+      "sha256": "0c453fb6fa6936cc377c6a46018a8f41293c0fc9638c0f6b704a492e2f616804"
     },
     {
       "path": "website/connectors/postgresql/index.html",
@@ -141,7 +141,7 @@
       "url": "https://accessflow.io/connectors/postgresql/",
       "section": "Connectors",
       "chunks": 7,
-      "sha256": "9811da5421702c8703e339c745b209eaf434dfda69c5d7544e91cb255be0e6a3"
+      "sha256": "0450c777636763bf8724b7e8ef60fe6d2534c09a7a967aa12f2c675fb2a83382"
     },
     {
       "path": "website/connectors/redis/index.html",
@@ -149,7 +149,7 @@
       "url": "https://accessflow.io/connectors/redis/",
       "section": "Connectors",
       "chunks": 7,
-      "sha256": "042bf4fb59222983b9debde0ce74be80bee04a7af4ba56977dd64a5b92ac778b"
+      "sha256": "adda4469b7fb85ba3fc68167b229e85093fd9ea581b39af37bc4f9db71dc98bc"
     },
     {
       "path": "website/connectors/scylladb/index.html",
@@ -157,7 +157,7 @@
       "url": "https://accessflow.io/connectors/scylladb/",
       "section": "Connectors",
       "chunks": 8,
-      "sha256": "d75896c3555acdc6bb9d4a604611ce2e3f534be76b735c915222830de062cfa2"
+      "sha256": "74c952f5085429493027bf05a99e3fcd842f25f082bb9943cb7c4456fd22a2a9"
     },
     {
       "path": "website/connectors/snowflake/index.html",
@@ -165,7 +165,7 @@
       "url": "https://accessflow.io/connectors/snowflake/",
       "section": "Connectors",
       "chunks": 7,
-      "sha256": "88d9e95a990de3258dfc6265455dba870f3a770db7fe552d9ba12ac52af3b94d"
+      "sha256": "c8973ec15cd8c79a7f1c38acd5ce315b078535a5cfe313ad0b2f1ce95569b980"
     },
     {
       "path": "website/docs/configuration/ai/index.html",
@@ -173,7 +173,7 @@
       "url": "https://accessflow.io/docs/configuration/ai/",
       "section": "Reference",
       "chunks": 14,
-      "sha256": "bc8eedda9d48780ffb237a4d866e58efd0a24175c495f47f1c710ea2d96c820d"
+      "sha256": "d0c369d86600adf5ba26286ad3992935ef557ea05e61c9c62baf2c0448534fca"
     },
     {
       "path": "website/docs/configuration/audit-compliance/index.html",
@@ -181,7 +181,7 @@
       "url": "https://accessflow.io/docs/configuration/audit-compliance/",
       "section": "Reference",
       "chunks": 8,
-      "sha256": "232a92ef4281685718a170975214258ff1c60b3259eaaf8a70f0fefb68c3756c"
+      "sha256": "b70eae92aee715195d091cc6317a62cdddd66f43d2d44d83f1077c77e474a64d"
     },
     {
       "path": "website/docs/configuration/auth/index.html",
@@ -189,7 +189,7 @@
       "url": "https://accessflow.io/docs/configuration/auth/",
       "section": "Reference",
       "chunks": 6,
-      "sha256": "412bc6d5e840fe4afe6559a1cfa0e33e6844be1a362cf143624c4accaba85523"
+      "sha256": "39728601dd6194dc28951674bf8fd73766319743587edbd60b9d9d172fd7ad4b"
     },
     {
       "path": "website/docs/configuration/connectors/index.html",
@@ -197,7 +197,7 @@
       "url": "https://accessflow.io/docs/configuration/connectors/",
       "section": "Reference",
       "chunks": 16,
-      "sha256": "945b0ff7617b24bc1fad0f2560c5a7061f02c60b40ada101636e4dd22164c3f3"
+      "sha256": "42dccbe62430e067e4838328506586139fae464ad70dc88109059cf238e2e0e8"
     },
     {
       "path": "website/docs/configuration/datasources/index.html",
@@ -205,7 +205,7 @@
       "url": "https://accessflow.io/docs/configuration/datasources/",
       "section": "Reference",
       "chunks": 20,
-      "sha256": "a76e535189b40d0b163a036bfa4f5359f707bb1d0c2ffa9548213bb07eba40ea"
+      "sha256": "178172bb069574d9290dd4110215ef7f934a83afa390ec6da8f84aab17b44f6e"
     },
     {
       "path": "website/docs/configuration/notifications/index.html",
@@ -213,7 +213,7 @@
       "url": "https://accessflow.io/docs/configuration/notifications/",
       "section": "Reference",
       "chunks": 6,
-      "sha256": "4e601ae8fa0ed063944784cc49ba7b1d36ff63919fb68b5ea134a875d8bd3584"
+      "sha256": "cb3fe6ff3f33cefd6763241c5bb3a3c26c2c750c983fbf7a238c8f4b53c0107d"
     },
     {
       "path": "website/docs/configuration/review-workflows/index.html",
@@ -221,7 +221,7 @@
       "url": "https://accessflow.io/docs/configuration/review-workflows/",
       "section": "Reference",
       "chunks": 30,
-      "sha256": "7d2d5a239c4886424149119f316c3f74aea8c7093c0f7e8c278e2a1d66dba783"
+      "sha256": "ad746e5e6758dea4744bd221778de72690585c847d20449779ca8dc7ba3dd4c5"
     },
     {
       "path": "website/docs/configuration/users-roles/index.html",
@@ -229,7 +229,7 @@
       "url": "https://accessflow.io/docs/configuration/users-roles/",
       "section": "Reference",
       "chunks": 18,
-      "sha256": "79b4271fae455cbe1eb22ac2c19eb0cf353a103e5f9f2661165fa3f9386c83ea"
+      "sha256": "f374ea8a46e00a7cfb8f6cc70cadb9928fe094c5d2b4ab67f5cb1cfcd35bed66"
     },
     {
       "path": "website/docs/guides/ai-analysis/index.html",
@@ -237,7 +237,7 @@
       "url": "https://accessflow.io/docs/guides/ai-analysis/",
       "section": "Guides",
       "chunks": 8,
-      "sha256": "32a8a376d2b450bc295fa3de7ea7a5058ccfa051d775099be354926532f78cde"
+      "sha256": "87f59f7afe3de47b3efa801fdb6af7f303fd43fc6ab58630c22ab1a595578000"
     },
     {
       "path": "website/docs/guides/api-governance/index.html",
@@ -245,7 +245,7 @@
       "url": "https://accessflow.io/docs/guides/api-governance/",
       "section": "Guides",
       "chunks": 12,
-      "sha256": "08828c45f705fefb92d2ef97c2438de764c9119ff8f3521e70d2f379502e7a8e"
+      "sha256": "8c8d9a62a972664bf02c22027cf0a2d99265518fee7851f945dff903c3d5715c"
     },
     {
       "path": "website/docs/guides/datasource/index.html",
@@ -253,7 +253,7 @@
       "url": "https://accessflow.io/docs/guides/datasource/",
       "section": "Guides",
       "chunks": 9,
-      "sha256": "dd5261d69a96cb2179b32629cb7415232f2ce66d9af771262498d68dc40cc74c"
+      "sha256": "1d0a562d3ca38064bba2898040c48802a850aa7828ff83f2ed9aa40211dfb212"
     },
     {
       "path": "website/docs/guides/deployment-approval/index.html",
@@ -261,7 +261,7 @@
       "url": "https://accessflow.io/docs/guides/deployment-approval/",
       "section": "Guides",
       "chunks": 19,
-      "sha256": "beb75460dbfe5a7ddcf1f9255c47aefa2293a9d341017840e40f0b19e0b1f6a5"
+      "sha256": "9f1f8c1021472ef011133492387b60cc4765cc93c6aaa0f6dc1193604b590d42"
     },
     {
       "path": "website/docs/guides/first-query/index.html",
@@ -269,7 +269,7 @@
       "url": "https://accessflow.io/docs/guides/first-query/",
       "section": "Guides",
       "chunks": 9,
-      "sha256": "51dc66e04469998620386b0161e3e3f1c1af4472769ae4f3de9303701b62aa90"
+      "sha256": "1bd93ba84c13aa31caea68deafd1a5cc389d53555c36cdaeb1399e851dcb41f5"
     },
     {
       "path": "website/docs/guides/help-assistant/index.html",
@@ -277,7 +277,7 @@
       "url": "https://accessflow.io/docs/guides/help-assistant/",
       "section": "Guides",
       "chunks": 14,
-      "sha256": "0cc15715e8050d0adf78dfae429415c2f534cdacfb73dd3fb90ec4c105fde35d"
+      "sha256": "6b0e02b1f71f5a8f81aac354ecbec538b84eb8af0309d8bf6c42aab57b1590b1"
     },
     {
       "path": "website/docs/guides/index.html",
@@ -285,7 +285,7 @@
       "url": "https://accessflow.io/docs/guides/",
       "section": "Guides",
       "chunks": 3,
-      "sha256": "ea3af99abf3fb6cab614772c4d350bf2c64f4c4710f45db463ec1c5124670e7b"
+      "sha256": "7574ac704573e434bbdc8faefed74d4dea78a688d1ae5f28bf716db465c5267b"
     },
     {
       "path": "website/docs/guides/notifications/index.html",
@@ -293,7 +293,7 @@
       "url": "https://accessflow.io/docs/guides/notifications/",
       "section": "Guides",
       "chunks": 7,
-      "sha256": "63034b9cc08f669a035861717303807fe57c78f76d42f390068f2a79fb2641ab"
+      "sha256": "f8f7a912d58e50a39b05c322d211711fc89d4a7f9c620739ff10398bbfed7f7d"
     },
     {
       "path": "website/docs/guides/sso/index.html",
@@ -301,7 +301,7 @@
       "url": "https://accessflow.io/docs/guides/sso/",
       "section": "Guides",
       "chunks": 6,
-      "sha256": "bcc820416ecc04d663e69784f284db113af7fc5d3d9b668fb1cc959a3a16735d"
+      "sha256": "0813c5a7d9d628e4cb99b12de38d3307a2de0cddaf741ba9dcf986f717b74a64"
     },
     {
       "path": "website/docs/guides/team/index.html",
@@ -309,7 +309,7 @@
       "url": "https://accessflow.io/docs/guides/team/",
       "section": "Guides",
       "chunks": 9,
-      "sha256": "12476996e88e02de40307a6f845ceda3226bf9ea177c0e7d5017dac84bed4987"
+      "sha256": "1c8ad551bdd5a833dc2cbbc28499f559b32e7a6e1a879abbfecce6f4d6c51b54"
     },
     {
       "path": "website/docs/guides/terraform/index.html",
@@ -317,7 +317,7 @@
       "url": "https://accessflow.io/docs/guides/terraform/",
       "section": "Guides",
       "chunks": 8,
-      "sha256": "a32d281f3f7f36e7fb04048b8d8fb58f1b8bd27b13934ebaea038c91aec82d11"
+      "sha256": "aab1a17c3430788138675c3f9e4f17a2f41d491b2d94f49fe2baa0b2caf5d459"
     },
     {
       "path": "website/docs/iac/index.html",
@@ -325,7 +325,7 @@
       "url": "https://accessflow.io/docs/iac/",
       "section": "Reference",
       "chunks": 11,
-      "sha256": "bded51d2e75f12e387466b905050ca677d2286b52efd47d57a256b7ffa2bcd06"
+      "sha256": "c6ca39b5ec537ca5588162051aef48cc4089a99e0d38c7c72f47dc0043e511e9"
     },
     {
       "path": "website/docs/index.html",
@@ -333,7 +333,7 @@
       "url": "https://accessflow.io/docs/",
       "section": "Documentation",
       "chunks": 15,
-      "sha256": "dff30fffc1e4f9ca44d66700d68479a6509a856ee27c778925d70e7aa43be62e"
+      "sha256": "8afae8c0f1fbd661a6f5f003b98f7f0e3562ae50e44173d2a8185a08934369f5"
     },
     {
       "path": "website/docs/install/index.html",
@@ -341,7 +341,7 @@
       "url": "https://accessflow.io/docs/install/",
       "section": "Documentation",
       "chunks": 13,
-      "sha256": "c54c71b26fa5260f71af763183bdfeda98cb4c2c49ef0fe6382a15ced95c3063"
+      "sha256": "b2fc5b8a9c3a704c06694e15afccbe57fdad72ee37c00248521d69c45ceea832"
     },
     {
       "path": "website/docs/integrations/index.html",
@@ -349,7 +349,7 @@
       "url": "https://accessflow.io/docs/integrations/",
       "section": "Reference",
       "chunks": 12,
-      "sha256": "75abf593ccb3d6e9093e129a89c6f5b42a48d6b5360659a3d02508688de6034b"
+      "sha256": "ebe410d70f133bdf454d33a61c1eaaa9d303060b95093451904e3ddaabbe55c4"
     },
     {
       "path": "website/docs/workflows/index.html",
@@ -357,7 +357,7 @@
       "url": "https://accessflow.io/docs/workflows/",
       "section": "Reference",
       "chunks": 14,
-      "sha256": "07caf98588a0b95434d1e6fe8b2c9c8a7cfe509ee49af196a35b844537a62c16"
+      "sha256": "bd846189b2c09345c69fa96c72df876c0541951a5bd5f5f62931ae5173515132"
     },
     {
       "path": "website/features/api-access-governance/index.html",
@@ -365,7 +365,7 @@
       "url": "https://accessflow.io/features/api-access-governance/",
       "section": "Features",
       "chunks": 7,
-      "sha256": "68e2da7415deea30bf3b504d48042ad08de4cee1e5b4f26cacc63d4f2d0256f3"
+      "sha256": "5ea7dce074e615df10cc62b507f5e72b0159b87f3e21395083dafa03767306ef"
     },
     {
       "path": "website/features/database-access-governance/index.html",
@@ -373,7 +373,7 @@
       "url": "https://accessflow.io/features/database-access-governance/",
       "section": "Features",
       "chunks": 17,
-      "sha256": "ad8438a8eb87cce9ae56662d85c23a781914ec69d656ca9cfdc3277d1723ccbd"
+      "sha256": "7d02ed23ade51d9439ab4bab867625c634aa8c490bc6dac2b4b6f68445db6960"
     },
     {
       "path": "website/features/deployment-governance/index.html",
@@ -381,7 +381,7 @@
       "url": "https://accessflow.io/features/deployment-governance/",
       "section": "Features",
       "chunks": 12,
-      "sha256": "7bbcb59ff4993b864996d7807eac2649b368f79b4385bc21e8bcefcb1df01bff"
+      "sha256": "d1ccb50b4413bc2b2a9e6166ac9a77bb8b420f9128313513f0e1570d8f9f31df"
     },
     {
       "path": "website/features/index.html",
@@ -389,7 +389,7 @@
       "url": "https://accessflow.io/features/",
       "section": "Features",
       "chunks": 17,
-      "sha256": "9ebb062b605ba646ceaf74cd092760bf146083876e6398c51cd25042e6dc4ad8"
+      "sha256": "ee16bae4162f5198487c44a7b5556e99a27012e56520c3b24e2f6b27791a1748"
     },
     {
       "path": "website/index.html",
@@ -397,7 +397,7 @@
       "url": "https://accessflow.io/",
       "section": "Overview",
       "chunks": 19,
-      "sha256": "0c82c6fa7262d2e8360e95b99a432cf17f0d69926b3d2fb257bd9bb4bb81fecc"
+      "sha256": "d0f5095bdd6576059d86ce0e0f1dec3485a392ac1d8dcbd3e77959d5e2b4d4d3"
     },
     {
       "path": "website/security/index.html",
@@ -405,7 +405,7 @@
       "url": "https://accessflow.io/security/",
       "section": "Security",
       "chunks": 11,
-      "sha256": "dd7ce7bd7ee8ec4decca31b41b14637455ed6b7374aac95ec3bbf84baded5123"
+      "sha256": "d1fa079cde709e445c7625b337d8d677825074f89d456c97ca7bba4ae4f11208"
     },
     {
       "path": "website/use-cases/index.html",
@@ -413,7 +413,7 @@
       "url": "https://accessflow.io/use-cases/",
       "section": "Use cases",
       "chunks": 8,
-      "sha256": "d74111b16c76b74273c90001d2e4ec18192059788bec3a1ac166923b24904534"
+      "sha256": "6ab688a294ec67a0f17ae66abccea695f89c5a630bbce323b87e476ae01bd833"
     },
     {
       "path": "docs/09-deployment.md",
