@@ -9,6 +9,7 @@ import com.bablsoft.accessflow.core.internal.persistence.repo.QueryEstimateRepos
 import com.bablsoft.accessflow.core.internal.persistence.repo.QueryRequestRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
@@ -23,19 +24,23 @@ class DefaultQueryEstimateService implements QueryEstimatePersistenceService,
     private final QueryEstimateRepository queryEstimateRepository;
     private final QueryRequestRepository queryRequestRepository;
 
+    /**
+     * Its own transaction: the submission's estimate listener and the AI analyzer both insert the
+     * estimate, and the loser's unique-key violation must fail only this insert, not the caller.
+     */
     @Override
-    @Transactional
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public UUID persist(UUID queryRequestId, PersistQueryEstimateCommand command) {
         var existing = queryEstimateRepository.findByQueryRequestId(queryRequestId);
         if (existing.isPresent()) {
             return existing.get().getId();
         }
-        var queryRequest = queryRequestRepository.findById(queryRequestId)
-                .orElseThrow(() -> new IllegalStateException(
-                        "Query request not found: " + queryRequestId));
+        if (!queryRequestRepository.existsById(queryRequestId)) {
+            throw new IllegalStateException("Query request not found: " + queryRequestId);
+        }
         var entity = new QueryEstimateEntity();
         entity.setId(UUID.randomUUID());
-        entity.setQueryRequest(queryRequest);
+        entity.setQueryRequest(queryRequestRepository.getReferenceById(queryRequestId));
         entity.setEngineId(command.engineId());
         entity.setQueryType(command.queryType());
         entity.setSupported(command.supported());
@@ -51,8 +56,8 @@ class DefaultQueryEstimateService implements QueryEstimatePersistenceService,
         entity.setErrorMessage(command.errorMessage());
         entity.setDurationMs(command.durationMs());
         entity.setCreatedAt(Instant.now());
-        var saved = queryEstimateRepository.save(entity);
-        queryRequest.setQueryEstimateId(saved.getId());
+        var saved = queryEstimateRepository.saveAndFlush(entity);
+        queryRequestRepository.linkQueryEstimate(queryRequestId, saved.getId());
         return saved.getId();
     }
 

@@ -9,6 +9,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -400,4 +401,14 @@ public interface QueryRequestRepository
         return findSuggestionCorpusRows(datasourceId, since, SUGGESTION_CORPUS_STATUSES,
                 SUGGESTION_CORPUS_EXCLUDED_REASONS, pageable);
     }
+
+    // The AI and cost-estimate listeners run concurrently: linking with a targeted update, not a
+    // version-checked save of the whole row, keeps either from failing on the other's write.
+    @Modifying(flushAutomatically = true)
+    @Query("update QueryRequestEntity q set q.aiAnalysisId = :analysisId where q.id = :id")
+    int linkAiAnalysis(@Param("id") UUID queryRequestId, @Param("analysisId") UUID analysisId);
+
+    @Modifying(flushAutomatically = true)
+    @Query("update QueryRequestEntity q set q.queryEstimateId = :estimateId where q.id = :id")
+    int linkQueryEstimate(@Param("id") UUID queryRequestId, @Param("estimateId") UUID estimateId);
 }

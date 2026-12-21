@@ -127,8 +127,10 @@ class AiAnalysisListenerIntegrationTest {
     void cleanup() {
         // Break the circular FK between query_requests.ai_analysis_id and ai_analyses.id
         jdbcTemplate.update("UPDATE query_requests SET ai_analysis_id = NULL");
-        aiAnalysisRepository.deleteAll();
-        queryRequestRepository.deleteAll();
+        aiAnalysisRepository.deleteAllInBatch();
+        // In batch: the async workflow listeners may still be moving the query along, so an
+        // entity delete would fail its version check.
+        queryRequestRepository.deleteAllInBatch();
         datasourceRepository.deleteAll();
         aiConfigRepository.deleteAll();
         userRepository.deleteAll();

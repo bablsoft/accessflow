@@ -14,6 +14,7 @@ import com.bablsoft.accessflow.core.internal.persistence.repo.OrganizationReposi
 import com.bablsoft.accessflow.core.internal.persistence.repo.UserRepository;
 import com.bablsoft.accessflow.proxy.api.DatasourceConnectionPoolManager;
 import com.zaxxer.hikari.HikariDataSource;
+import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -24,6 +25,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.context.ImportTestcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
+import java.time.Duration;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -90,7 +92,8 @@ class DatasourcePoolEvictionListenerIntegrationTest {
                 null, 5, null, null, null, null, null, null, null, null, null,
                 null, null, null, null));
 
-        assertThat(pool.isClosed()).isTrue();
+        // The eviction listener runs asynchronously after the update commits.
+        Awaitility.await().atMost(Duration.ofSeconds(10)).until(pool::isClosed);
         var fresh = manager.resolve(ds.getId());
         assertThat(fresh).isNotSameAs(pool);
         manager.evict(ds.getId());
@@ -104,7 +107,7 @@ class DatasourcePoolEvictionListenerIntegrationTest {
 
         adminService.deactivate(ds.getId(), org.getId());
 
-        assertThat(pool.isClosed()).isTrue();
+        Awaitility.await().atMost(Duration.ofSeconds(10)).until(pool::isClosed);
     }
 
     private DatasourceEntity saveDatasource(boolean active) {

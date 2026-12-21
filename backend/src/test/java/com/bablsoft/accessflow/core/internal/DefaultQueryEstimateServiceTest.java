@@ -43,14 +43,15 @@ class DefaultQueryEstimateServiceTest {
         queryRequest.setId(queryRequestId);
         when(queryEstimateRepository.findByQueryRequestId(queryRequestId))
                 .thenReturn(Optional.empty());
-        when(queryRequestRepository.findById(queryRequestId)).thenReturn(Optional.of(queryRequest));
-        when(queryEstimateRepository.save(any(QueryEstimateEntity.class)))
+        when(queryRequestRepository.existsById(queryRequestId)).thenReturn(true);
+        when(queryRequestRepository.getReferenceById(queryRequestId)).thenReturn(queryRequest);
+        when(queryEstimateRepository.saveAndFlush(any(QueryEstimateEntity.class)))
                 .thenAnswer(inv -> inv.getArgument(0));
 
         var id = service.persist(queryRequestId, command());
 
         var captor = ArgumentCaptor.forClass(QueryEstimateEntity.class);
-        verify(queryEstimateRepository).save(captor.capture());
+        verify(queryEstimateRepository).saveAndFlush(captor.capture());
         var saved = captor.getValue();
         assertThat(saved.getId()).isEqualTo(id);
         assertThat(saved.getQueryRequest()).isSameAs(queryRequest);
@@ -65,7 +66,8 @@ class DefaultQueryEstimateServiceTest {
         assertThat(saved.getRawPlan()).isEqualTo("[raw]");
         assertThat(saved.isFailed()).isFalse();
         assertThat(saved.getDurationMs()).isEqualTo(12);
-        assertThat(queryRequest.getQueryEstimateId()).isEqualTo(id);
+        verify(queryRequestRepository).linkQueryEstimate(queryRequestId, id);
+        verify(queryRequestRepository, never()).findById(any());
     }
 
     @Test
@@ -79,7 +81,8 @@ class DefaultQueryEstimateServiceTest {
         var id = service.persist(queryRequestId, command());
 
         assertThat(id).isEqualTo(existing.getId());
-        verify(queryEstimateRepository, never()).save(any());
+        verify(queryEstimateRepository, never()).saveAndFlush(any());
+        verify(queryRequestRepository, never()).linkQueryEstimate(any(), any());
     }
 
     @Test
@@ -87,7 +90,7 @@ class DefaultQueryEstimateServiceTest {
         var queryRequestId = UUID.randomUUID();
         when(queryEstimateRepository.findByQueryRequestId(queryRequestId))
                 .thenReturn(Optional.empty());
-        when(queryRequestRepository.findById(queryRequestId)).thenReturn(Optional.empty());
+        when(queryRequestRepository.existsById(queryRequestId)).thenReturn(false);
 
         assertThatThrownBy(() -> service.persist(queryRequestId, command()))
                 .isInstanceOf(IllegalStateException.class);

@@ -193,6 +193,31 @@ already handles GitHub `/user/orgs`, GitLab / Microsoft / OIDC `groups` claim, e
 allowlist checks and group sync share one resolution path. Failures during sync are logged
 at ERROR but do not block the login itself.
 
+### Asynchronous event listeners
+
+`scheduling/internal/AsyncConfiguration` carries the application's one `@EnableAsync`, so every
+`@ApplicationModuleListener` (`@Async` + `@Transactional(REQUIRES_NEW)` + after-commit) and every
+explicit `@Async` method runs on its own virtual thread (`async-*`), with the tracing context
+propagated. The security context, the request attributes and the network-zone binding are **not**
+propagated: a listener acts as the system, never as the request's user.
+
+Before it existed (until the E2E pool-exhaustion fix) nothing enabled async, since Spring
+Modulith's own `@EnableAsync` ships in `spring-modulith-events-core`, which is not on the classpath.
+Every listener ran inline in its publisher's after-commit callback, and each link of a listener chain
+opened a `REQUIRES_NEW` transaction while the enclosing ones still held their pool connection. A
+query submission (submit → AI listener → state machine → notification → realtime push) held five
+application-pool connections at once, so a few concurrent submissions exhausted `HikariPool-1`.
+Do not remove the configuration: nothing else turns async on, and `AsyncListenerIntegrationTest`
+fails without it.
+
+Running for real, the listeners of one event run concurrently. Two consequences are handled at the
+source: `QueryRequestEntity` is `@DynamicUpdate`, and the AI-analysis and cost-estimate links
+(`ai_analysis_id`, `query_estimate_id`) are written with targeted updates
+(`QueryRequestRepository.linkAiAnalysis` / `linkQueryEstimate`) rather than version-checked saves
+of the whole row, so neither listener fails on the other's write and a stale save cannot null a
+link out. The estimate insert runs in its own transaction, so the loser of the insert race fails
+only that insert.
+
 ---
 
 ## Query Proxy Engine
