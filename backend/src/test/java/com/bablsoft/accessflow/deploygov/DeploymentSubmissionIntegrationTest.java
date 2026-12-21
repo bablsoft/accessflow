@@ -97,7 +97,9 @@ class DeploymentSubmissionIntegrationTest {
     // integration test's userRepository.deleteAll() does not trip an FK.
     @AfterEach
     void cleanup() {
-        requestRepository.deleteAll();
+        // In batch: an async listener may still be updating a request, which would fail an
+        // entity delete's version check.
+        requestRepository.deleteAllInBatch();
         // #1031 rows: the links cascade with their request; the seeded queries and datasources are
         // removed by id so another test class's rows in the shared DB are left alone.
         queryRequestRepository.deleteAllById(seededQueryIds);
