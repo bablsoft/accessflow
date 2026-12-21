@@ -205,6 +205,10 @@ names both `application/json` and `text/event-stream`; real MCP clients send bot
   - `validate_sql` only parses; it never executes or runs AI analysis. It needs the datasource to be
     visible to the caller (to pick the engine dialect) and reuses the schema introspection the caller
     is already permitted to read for its best-effort mismatch check.
+- **Network zones (#1423).** When the organization ties datasources to networks, a tool call is
+  judged by the address the agent connects from, like any API request: a datasource, query or
+  result outside that network's zone answers *not found*, and an execution there runs nothing.
+  See [07-security.md → Network zones](07-security.md#network-zones-1423).
 - **Tool allow-list (#872).** A service account's `mcp_tool_allow_list` (set from
   `/admin/service-accounts`, #871 — since #875 a checkbox list on the account's **MCP tools**
   tab, built from `GET /admin/service-accounts/mcp-tools`, which serves this enum's wire names)

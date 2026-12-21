@@ -357,6 +357,49 @@ class RealtimeWebSocketIntegrationTest {
         assertThat(eventNames(outOfZone)).doesNotContain("collab.sync");
     }
 
+    /**
+     * No trusted proxy, so the zone can only come from the TCP peer the valve recorded during the
+     * real upgrade. Were that peer null, every push would be denied and the PROD trigger would not
+     * arrive either.
+     */
+    @Test
+    void aWatchedQueryIsPushedOnlyWhenTheSocketPeerIsInZone() throws Exception {
+        var org = persistOrganization();
+        var submitter = persistUser(org, "submitter-" + UUID.randomUUID() + "@example.com",
+                UserRoleType.ANALYST);
+        // Holds QUERY_VIEW_ALL through the system role, so a watch is all it needs.
+        var viewer = persistUser(org, "viewer-" + UUID.randomUUID() + "@example.com",
+                UserRoleType.REVIEWER);
+        var prodQuery = persistQueryRequest(persistDatasource(org, null, DatasourceEnvironment.PRODUCTION, "orders-prod"),
+                submitter);
+        var devQuery = persistQueryRequest(persistDatasource(org, null, DatasourceEnvironment.DEVELOPMENT, "orders-dev"),
+                submitter);
+        networkZoneSettingsService.update(org.getId(), new NetworkZoneSettings(true, true, List.of(),
+                List.of(new NetworkZoneRule("local", List.of("127.0.0.0/8"), List.of("PRODUCTION"))),
+                List.of(), null, null), viewer.getId(), null);
+        var inbox = new ArrayBlockingQueue<String>(16);
+        var socket = openZoneSession(jwtService.generateAccessToken(toUserView(viewer)), null, inbox);
+        TimeUnit.MILLISECONDS.sleep(200);
+        // Dev first: the PROD push arriving then implies the earlier dev watch frame was handled too.
+        for (var queryId : List.of(devQuery.getId(), prodQuery.getId())) {
+            socket.sendMessage(new TextMessage("{\"type\":\"query.watch\",\"query_id\":\"" + queryId + "\"}"));
+        }
+        TimeUnit.MILLISECONDS.sleep(300);
+
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            eventPublisher.publishEvent(new QueryStatusChangedEvent(devQuery.getId(), submitter.getId(),
+                    QueryStatus.APPROVED, QueryStatus.EXECUTED));
+            eventPublisher.publishEvent(new QueryStatusChangedEvent(prodQuery.getId(), submitter.getId(),
+                    QueryStatus.APPROVED, QueryStatus.EXECUTED));
+        });
+
+        var pushed = pollForEvent(inbox, "query.status_changed", 5);
+        assertThat(pushed).as("the PROD trigger reaches an in-zone socket").isNotNull();
+        assertThat(pushed.get("data").get("query_id").asString()).isEqualTo(prodQuery.getId().toString());
+        TimeUnit.MILLISECONDS.sleep(500);
+        assertThat(inbox).noneMatch(raw -> raw.contains(devQuery.getId().toString()));
+    }
+
     private static final String PROD_CLIENT = "172.30.0.10";
     private static final String DEV_CLIENT = "172.20.0.10";
 
@@ -372,7 +415,9 @@ class RealtimeWebSocketIntegrationTest {
     private WebSocketSession openZoneSession(String token, String forwardedFor, BlockingQueue<String> inbox)
             throws Exception {
         var headers = new WebSocketHttpHeaders();
-        headers.add("X-Forwarded-For", forwardedFor);
+        if (forwardedFor != null) {
+            headers.add("X-Forwarded-For", forwardedFor);
+        }
         var opened = new StandardWebSocketClient().execute(new QueueHandler(inbox), headers,
                 URI.create("ws://127.0.0.1:" + port + "/ws?token=" + token)).get(5, TimeUnit.SECONDS);
         zoneSessions.add(opened);
@@ -492,11 +537,16 @@ class RealtimeWebSocketIntegrationTest {
 
     private DatasourceEntity persistDatasource(OrganizationEntity org, ReviewPlanEntity plan,
                                                DatasourceEnvironment environment) {
+        return persistDatasource(org, plan, environment, "orders-prod");
+    }
+
+    private DatasourceEntity persistDatasource(OrganizationEntity org, ReviewPlanEntity plan,
+                                               DatasourceEnvironment environment, String name) {
         var ds = new DatasourceEntity();
         ds.setEnvironment(environment);
         ds.setId(UUID.randomUUID());
         ds.setOrganization(org);
-        ds.setName("orders-prod");
+        ds.setName(name);
         ds.setDbType(DbType.POSTGRESQL);
         ds.setHost("nope.invalid");
         ds.setPort(65000);
