@@ -3498,17 +3498,30 @@ policy — what is guarded, what is deliberately not, and what is not covered ye
   interface gains a method without a rule. `ReferenceCollector` reads the ids from the arguments and
   `NetworkZoneAccess` resolves them to datasource environments through the owning modules' `api`
   lookups. Out of zone the guard answers like a missing record (`Optional.empty()`, `false`, the
-  module's not-found exception); results are filtered, and a filtered page is rebuilt inside one
-  read-only transaction from at most 5,000 rows — a longer result is refused up front from the
+  module's not-found exception); results of checked methods are filtered, and a filtered page (a user's
+  own erasure and access requests, retention policies) is rebuilt inside one read-only transaction from at most
+  5,000 rows — a longer result is refused up front from the
   page's own total (or, if it grows while being read, at the cap) with
   `NetworkZoneIncompleteScopeException.forList()` (403 `reason=LIST_TOO_LONG`), never cut (#1541).
   A whole collection comes back as is when nothing is removed, otherwise as an ordered copy of the
   same kind. A write whose *result* the guard refuses has already committed (the guard sits outside
-  the transaction advisor), so it is logged at ERROR. Query lists, request-group lists, the review queue and the schema drift
-  lists are narrowed in the query itself (`QueryListFilter.datasourceIds`,
-  `RequestGroupListFilter.datasourceIds`, `QueryRequestLookupService.findPendingForReviewer` with a
-  datasource set, `SchemaDriftScanListFilter.datasourceIds` and
-  `SchemaDriftFindingListFilter.datasourceIds` — a finding is filtered on its owning scan's `datasource_id`). Drift findings, schema change
+  the transaction advisor), so it is logged at ERROR. Every organization-wide list is narrowed in
+  the query itself (`Rule.LIST_FILTER`), so the zone never inflates its totals and it never meets the
+  5,000-row cap: the guard rewrites a list filter (`QueryListFilter`, `RequestGroupListFilter`,
+  `BreakGlassEventFilter`, `SchemaDriftScanListFilter`, `SchemaDriftFindingListFilter` — a drift
+  finding is filtered on its owning scan's `datasource_id`) through its `restrictedTo`, otherwise
+  the method's `Set<UUID> datasourceIds` parameter (null = unrestricted, empty = nothing reachable),
+  found by name: `DatasourceAdminService.listForAdmin` / `listForUser`,
+  `GroupReviewService.listPending` (every query member in the set, as for the group list; its
+  total stays the upper bound its in-memory approver check already gives),
+  `ErasureReviewService.listPending`, `AccessReviewService.listPendingForReviewer` and
+  `DiscoveryFindingService.find` (#1541 follow-up). API-connector access requests and break-glass
+  events without a datasource stay listed (`datasource_id IS NULL OR datasource_id IN (…)`);
+  `find` answers a datasource outside the set with `DatasourceNotFoundException`. Callers outside
+  the guard pass `null`. `NetworkZoneRulesTest` fails when a `LIST_FILTER` method has neither a
+  filter type nor a `datasourceIds` parameter, and the guard refuses a null filter. The query
+  review queue is narrowed through `QueryRequestLookupService.findPendingForReviewer` with a
+  datasource set. Drift findings, schema change
   promotions and deployment environments are resolved through the narrow
   `schemachange.api.SchemaChangeZoneLookupService` (#1535), so `netzone` never reads `schemachange`
   or `deploygov` internals; change-set reads are deliberately not guarded. Reports and the query

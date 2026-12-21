@@ -27,11 +27,13 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.MessageSource;
 import org.springframework.context.i18n.LocaleContextHolder;
+import org.springframework.data.domain.Sort;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 @Service
@@ -53,13 +55,17 @@ class DefaultAccessReviewService implements AccessReviewService {
     @Override
     @Transactional(readOnly = true)
     public PageResponse<PendingAccessRequest> listPendingForReviewer(ReviewerContext context,
+                                                                     Set<UUID> datasourceIds,
                                                                      PageRequest pageRequest) {
         if (!has(context, Permission.ACCESS_REQUEST_REVIEW)) {
             return PageResponse.empty(pageRequest.page(), pageRequest.size());
         }
-        var actionable = requestRepository
-                .findAllByOrganizationIdAndStatusOrderByCreatedAtAsc(
+        var pending = datasourceIds == null
+                ? requestRepository.findAllByOrganizationIdAndStatusOrderByCreatedAtAsc(
                         context.organizationId(), AccessGrantStatus.PENDING)
+                : requestRepository.findAll(AccessRequestSpecifications.pending(context.organizationId(),
+                        AccessGrantStatus.PENDING, datasourceIds), Sort.by(Sort.Direction.ASC, "createdAt"));
+        var actionable = pending
                 .stream()
                 .filter(entity -> isCurrentlyActionable(entity, context))
                 .map(this::toPendingAccessRequest)

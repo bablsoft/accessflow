@@ -281,10 +281,28 @@ class NetworkZoneEnforcementIntegrationTest {
 
         assertThat(get("/api/v1/admin/break-glass/" + eventId, DEV_IP)).hasStatus(404);
         assertThat(post(acknowledge, DEV_IP, "{}")).hasStatus(404);
-        assertThat(contentOf(get("/api/v1/admin/break-glass", DEV_IP))).doesNotContain(eventId.toString());
+        assertThat(contentOf(get("/api/v1/admin/break-glass", DEV_IP))).doesNotContain(eventId.toString())
+                .contains("\"total_elements\":0");
+        assertThat(contentOf(get("/api/v1/admin/break-glass", PROD_IP))).contains(eventId.toString())
+                .contains("\"total_elements\":1");
         assertThat(breakGlassStatus(eventId)).isEqualTo("PENDING_REVIEW");
         assertThat(post(acknowledge, PROD_IP, "{}")).hasStatus(200);
         assertThat(breakGlassStatus(eventId)).isEqualTo("REVIEWED");
+    }
+
+    @Test
+    void theAccessRequestQueueIsNarrowedInTheQueryAndKeepsConnectorRequests() {
+        var analyst = saveUser("analyst@example.com", UserRoleType.ANALYST);
+        var devRequest = savePendingAccessRequest(analyst, devDatasource.getId(), null);
+        var prodRequest = savePendingAccessRequest(analyst, prodDatasource.getId(), null);
+        var connectorRequest = savePendingAccessRequest(analyst, null, UUID.randomUUID());
+        enableZones(true);
+
+        var queue = contentOf(get("/api/v1/admin/access-requests?size=1&page=0", DEV_IP))
+                + contentOf(get("/api/v1/admin/access-requests?size=1&page=1", DEV_IP));
+
+        assertThat(queue).contains(devRequest.toString(), connectorRequest.toString())
+                .doesNotContain(prodRequest.toString()).contains("\"total_elements\":2");
     }
 
     @Test
@@ -644,6 +662,17 @@ class NetworkZoneEnforcementIntegrationTest {
         return id;
     }
 
+    private UUID savePendingAccessRequest(UserEntity requester, UUID datasourceId, UUID connectorId) {
+        var id = UUID.randomUUID();
+        // connector_id is a bare UUID, so a connector request needs no api_connectors row.
+        jdbcTemplate.update("""
+                INSERT INTO access_grant_request (id, organization_id, requester_id, datasource_id, connector_id,
+                    can_read, requested_duration, status)
+                VALUES (?, ?, ?, ?, ?, true, 'PT4H', 'PENDING'::access_grant_status)
+                """, id, org.getId(), requester.getId(), datasourceId, connectorId);
+        return id;
+    }
+
     private String breakGlassStatus(UUID eventId) {
         return jdbcTemplate.queryForObject("SELECT status::text FROM break_glass_events WHERE id = ?",
                 String.class, eventId);
@@ -691,7 +720,7 @@ class NetworkZoneEnforcementIntegrationTest {
     }
 
     private void cleanUp() {
-        jdbcTemplate.execute("TRUNCATE query_requests, request_groups CASCADE");
+        jdbcTemplate.execute("TRUNCATE query_requests, request_groups, access_grant_request CASCADE");
         // No foreign key to organizations: bare ids, removed explicitly.
         jdbcTemplate.execute("TRUNCATE schema_drift_scans, schema_change_sets CASCADE");
         settingsRepository.deleteAll();

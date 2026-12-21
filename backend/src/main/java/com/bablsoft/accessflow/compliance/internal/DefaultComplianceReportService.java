@@ -265,7 +265,7 @@ class DefaultComplianceReportService implements ComplianceReportService {
     private Map<UUID, String> datasourceNames(UUID organizationId) {
         Map<UUID, String> names = new LinkedHashMap<>();
         for (DatasourceView ds : datasourceAdminService
-                .listForAdmin(organizationId, PageRequest.of(0, DATASOURCE_NAME_PAGE_SIZE)).content()) {
+                .listForAdmin(organizationId, null, PageRequest.of(0, DATASOURCE_NAME_PAGE_SIZE)).content()) {
             names.put(ds.id(), ds.name());
         }
         return names;

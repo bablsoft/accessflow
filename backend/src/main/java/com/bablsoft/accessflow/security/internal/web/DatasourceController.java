@@ -131,8 +131,8 @@ class DatasourceController {
         var caller = currentClaims(authentication);
         var pageRequest = SpringPageableAdapter.toPageRequest(pageable);
         var page = isAdmin(caller)
-                ? datasourceAdminService.listForAdmin(caller.organizationId(), pageRequest)
-                : datasourceAdminService.listForUser(caller.organizationId(), caller.userId(),
+                ? datasourceAdminService.listForAdmin(caller.organizationId(), null, pageRequest)
+                : datasourceAdminService.listForUser(caller.organizationId(), caller.userId(), null,
                         pageRequest);
         var includeUrls = canManageDatasources(caller);
         return DatasourcePageResponse.from(

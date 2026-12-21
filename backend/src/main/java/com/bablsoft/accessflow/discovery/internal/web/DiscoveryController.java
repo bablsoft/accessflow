@@ -76,7 +76,7 @@ class DiscoveryController {
                                               DiscoveryFindingStatus status,
                                               Authentication authentication, Pageable pageable) {
         var caller = currentClaims(authentication);
-        var page = findingService.find(datasourceId, caller.organizationId(), status,
+        var page = findingService.find(datasourceId, caller.organizationId(), status, null,
                 SpringPageableAdapter.toPageRequest(pageable));
         return DiscoveryFindingPageResponse.from(page);
     }

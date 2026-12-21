@@ -17,7 +17,13 @@ import java.util.UUID;
  */
 public interface AccessReviewService {
 
+    /**
+     * {@code datasourceIds}, when not {@code null}, keeps datasource requests against those
+     * datasources (API-connector requests are always kept); an empty set keeps only connector
+     * requests. Network zones narrow it (#1541).
+     */
     PageResponse<PendingAccessRequest> listPendingForReviewer(ReviewerContext context,
+                                                              Set<UUID> datasourceIds,
                                                               PageRequest pageRequest);
 
     DecisionOutcome approve(UUID accessRequestId, ReviewerContext context, String comment);

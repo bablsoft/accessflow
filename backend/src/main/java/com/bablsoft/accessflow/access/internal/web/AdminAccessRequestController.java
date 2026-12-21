@@ -41,7 +41,7 @@ class AdminAccessRequestController {
     @ApiResponse(responseCode = "403", description = "Caller is not a reviewer")
     PendingAccessRequestsPageResponse listPending(Authentication authentication, Pageable pageable) {
         var caller = currentClaims(authentication);
-        var page = accessReviewService.listPendingForReviewer(toContext(caller),
+        var page = accessReviewService.listPendingForReviewer(toContext(caller), null,
                 SpringPageableAdapter.toPageRequest(pageable));
         return PendingAccessRequestsPageResponse.from(page);
     }

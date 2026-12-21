@@ -31,6 +31,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -76,7 +77,7 @@ class DatasourceReconcilerTest {
         var newId = UUID.randomUUID();
         var planId = UUID.randomUUID();
         var aiId = UUID.randomUUID();
-        when(datasourceAdminService.listForAdmin(eq(ORG_ID), any(PageRequest.class)))
+        when(datasourceAdminService.listForAdmin(eq(ORG_ID), isNull(), any(PageRequest.class)))
                 .thenReturn(new PageResponse<>(List.of(), 0, 500, 0, 0));
         when(datasourceAdminService.create(any(CreateDatasourceCommand.class)))
                 .thenAnswer(inv -> view(newId, "prod-pg"));
@@ -97,7 +98,7 @@ class DatasourceReconcilerTest {
     @Test
     void updatesWhenNameMatches() {
         var existingId = UUID.randomUUID();
-        when(datasourceAdminService.listForAdmin(eq(ORG_ID), any(PageRequest.class)))
+        when(datasourceAdminService.listForAdmin(eq(ORG_ID), isNull(), any(PageRequest.class)))
                 .thenReturn(new PageResponse<>(List.of(view(existingId, "prod-pg")), 0, 500, 0, 1));
         when(datasourceAdminService.update(eq(existingId), eq(ORG_ID),
                 any(UpdateDatasourceCommand.class)))
@@ -112,7 +113,7 @@ class DatasourceReconcilerTest {
     @Test
     void skipsUpdateAndEventWhenFingerprintMatches() {
         var existingId = UUID.randomUUID();
-        when(datasourceAdminService.listForAdmin(eq(ORG_ID), any(PageRequest.class)))
+        when(datasourceAdminService.listForAdmin(eq(ORG_ID), isNull(), any(PageRequest.class)))
                 .thenReturn(new PageResponse<>(List.of(view(existingId, "prod-pg")), 0, 500, 0, 1));
         when(fingerprinter.fingerprint(any())).thenReturn("matching-fp");
         when(stateTracker.findFingerprint(ORG_ID, BootstrapResourceType.DATASOURCE, existingId))
@@ -128,7 +129,7 @@ class DatasourceReconcilerTest {
     @Test
     void publishesEventOnCreate() {
         var newId = UUID.randomUUID();
-        when(datasourceAdminService.listForAdmin(eq(ORG_ID), any(PageRequest.class)))
+        when(datasourceAdminService.listForAdmin(eq(ORG_ID), isNull(), any(PageRequest.class)))
                 .thenReturn(new PageResponse<>(List.of(), 0, 500, 0, 0));
         when(datasourceAdminService.create(any(CreateDatasourceCommand.class)))
                 .thenAnswer(inv -> view(newId, "prod-pg"));

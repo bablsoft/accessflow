@@ -34,6 +34,9 @@ public interface DatasourceRepository extends JpaRepository<DatasourceEntity, UU
 
     Page<DatasourceEntity> findAllByOrganization_Id(UUID organizationId, Pageable pageable);
 
+    Page<DatasourceEntity> findAllByOrganization_IdAndIdIn(UUID organizationId, Collection<UUID> ids,
+                                                           Pageable pageable);
+
     List<DatasourceEntity> findAllByOrganization_IdAndActiveTrue(UUID organizationId);
 
     long countByOrganization_Id(UUID organizationId);
@@ -100,6 +103,30 @@ public interface DatasourceRepository extends JpaRepository<DatasourceEntity, UU
                                                 @Param("userId") UUID userId,
                                                 @Param("now") Instant now,
                                                 Pageable pageable);
+
+    /** {@link #findAllVisibleToUser}, kept to {@code datasourceIds} (never empty). */
+    @Query("""
+            select d from DatasourceEntity d
+             where d.organization.id = :orgId
+               and d.id in :datasourceIds
+               and (
+                 exists (
+                     select 1 from DatasourceUserPermissionEntity p
+                      where p.datasource = d and p.user.id = :userId
+                        and (p.expiresAt is null or p.expiresAt > :now))
+                 or exists (
+                     select 1 from DatasourceGroupPermissionEntity gp
+                      where gp.datasource = d
+                        and (gp.expiresAt is null or gp.expiresAt > :now)
+                        and gp.group.id in (
+                            select m.group.id from UserGroupMembershipEntity m
+                             where m.user.id = :userId)))
+            """)
+    Page<DatasourceEntity> findAllVisibleToUserAmong(@Param("orgId") UUID orgId,
+                                                     @Param("userId") UUID userId,
+                                                     @Param("datasourceIds") Collection<UUID> datasourceIds,
+                                                     @Param("now") Instant now,
+                                                     Pageable pageable);
 
     @Query("""
             select (count(d) > 0) from DatasourceEntity d

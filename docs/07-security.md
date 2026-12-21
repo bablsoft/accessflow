@@ -1520,13 +1520,18 @@ AccessFlow instance serves both. Settings live in `network_zone_settings` and ar
   of zone, a call answers exactly like a missing record: `Optional.empty()`, `false`, or the
   owning module's not-found error, so the client gets **404, never 403** and the zone does not
   reveal which records exist. An unknown id, or one from another organization, is denied.
-- **Lists.** Query lists, request-group lists, the review queue and the schema drift scan and
-  finding lists are narrowed inside the database query itself, so their totals and pages are
-  exact. Other results are filtered after the
-  call; a filtered page is rebuilt from the whole result inside one read-only transaction, so its
-  totals never count what was removed. This covers organization-wide lists too (datasources, the
-  review queues of groups, erasure and access requests, the break-glass log, discovery findings).
-  The rebuild reads at most 5,000 rows: a longer result is **refused with 403
+- **Lists.** Every organization-wide list is narrowed inside the database query itself, so its
+  totals and pages are exact however long it is: query lists, request-group lists, the query
+  review queue, the schema drift scan and finding lists, the datasource list, the review queues
+  of request groups, erasure requests and JIT access requests, and the break-glass log. API
+  connector access requests and API or deployment break-glass events name no datasource and are
+  always listed. The discovery findings of an out-of-zone datasource answer 404, like any other
+  part of it; filtering the break-glass log by an out-of-zone datasource returns an empty page.
+  The request-group review queue's total stays an upper bound, as it is without zones, because
+  which groups a reviewer may approve is still decided per page after the query. The remaining paged results (a user's own erasure and access requests, and the
+  retention policies, a short administrative list) are filtered after the call; such a page is rebuilt
+  from the whole result inside one read-only transaction, so its totals never count what was
+  removed. The rebuild reads at most 5,000 rows: a longer result is **refused with 403
   `NETWORK_ZONE_INCOMPLETE_SCOPE`** (and a WARN), never listed in part, because a cut list would
   look complete (#1541). A zone that reaches every datasource of the organization skips the
   rebuild. A collection returned whole (not a page) comes back unchanged when nothing is removed;

@@ -43,6 +43,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -52,6 +53,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -89,6 +91,63 @@ class DatasourceAdminServiceImplTest {
     private final UUID adminId = UUID.randomUUID();
 
     @Test
+    void listForAdminKeepsToTheGivenDatasourcesInTheQuery() {
+        var allowed = Set.of(UUID.randomUUID());
+        when(datasourceRepository.findAllByOrganization_IdAndIdIn(eq(orgId), eq(allowed),
+                any(org.springframework.data.domain.Pageable.class)))
+                .thenAnswer(inv -> new org.springframework.data.domain.PageImpl<DatasourceEntity>(List.of(), inv.getArgument(2), 0));
+
+        var page = service.listForAdmin(orgId, allowed, com.bablsoft.accessflow.core.api.PageRequest.of(0, 20));
+
+        assertThat(page.content()).isEmpty();
+        verify(datasourceRepository, never()).findAllByOrganization_Id(any(),
+                any(org.springframework.data.domain.Pageable.class));
+    }
+
+    @Test
+    void listForAdminWithAnEmptyRestrictionReadsNothing() {
+        var page = service.listForAdmin(orgId, Set.of(), com.bablsoft.accessflow.core.api.PageRequest.of(0, 20));
+
+        assertThat(page.content()).isEmpty();
+        assertThat(page.totalElements()).isZero();
+        verifyNoInteractions(datasourceRepository);
+    }
+
+    @Test
+    void listForUserReadsEveryVisibleDatasourceWithoutARestriction() {
+        var userId = UUID.randomUUID();
+        when(datasourceRepository.findAllVisibleToUser(eq(orgId), eq(userId), any(Instant.class),
+                any(org.springframework.data.domain.Pageable.class)))
+                .thenAnswer(inv -> new org.springframework.data.domain.PageImpl<DatasourceEntity>(List.of(), inv.getArgument(3), 0));
+
+        service.listForUser(orgId, userId, null, com.bablsoft.accessflow.core.api.PageRequest.of(0, 20));
+
+        verify(datasourceRepository, never()).findAllVisibleToUserAmong(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void listForUserKeepsToTheGivenDatasourcesInTheQuery() {
+        var userId = UUID.randomUUID();
+        var allowed = Set.of(UUID.randomUUID());
+        when(datasourceRepository.findAllVisibleToUserAmong(eq(orgId), eq(userId), eq(allowed), any(Instant.class),
+                any(org.springframework.data.domain.Pageable.class)))
+                .thenAnswer(inv -> new org.springframework.data.domain.PageImpl<DatasourceEntity>(List.of(), inv.getArgument(4), 0));
+
+        service.listForUser(orgId, userId, allowed, com.bablsoft.accessflow.core.api.PageRequest.of(0, 20));
+
+        verify(datasourceRepository, never()).findAllVisibleToUser(any(), any(), any(), any());
+    }
+
+    @Test
+    void listForUserWithAnEmptyRestrictionReadsNothing() {
+        var page = service.listForUser(orgId, UUID.randomUUID(), Set.of(),
+                com.bablsoft.accessflow.core.api.PageRequest.of(0, 20));
+
+        assertThat(page.totalElements()).isZero();
+        verifyNoInteractions(datasourceRepository);
+    }
+
+    @Test
     void listForAdminDefaultsToNewestFirstWhenNoSortRequested() {
         // Without a default sort the page order is unspecified heap order, and the
         // datasource-health dashboard (which reads only page 0) misses fresh rows.
@@ -99,7 +158,7 @@ class DatasourceAdminServiceImplTest {
                         com.bablsoft.accessflow.core.internal.persistence.entity.DatasourceEntity>(
                         java.util.List.of(), inv.getArgument(1), 0));
 
-        service.listForAdmin(orgId, com.bablsoft.accessflow.core.api.PageRequest.of(0, 50));
+        service.listForAdmin(orgId, null, com.bablsoft.accessflow.core.api.PageRequest.of(0, 50));
 
         var pageableCaptor = org.mockito.ArgumentCaptor.forClass(
                 org.springframework.data.domain.Pageable.class);
