@@ -43,7 +43,7 @@ accessflow-ui/
 │       └── generic.svg             # AccessFlow original — fallback for UNAVAILABLE / unknown type
 ├── src/
 │   ├── api/                        # Axios client instances, one per domain
-│   │   ├── client.ts               # Base Axios instance with JWT interceptor
+│   │   ├── client.ts               # Base Axios instance with JWT + blob-error-body interceptors
 │   │   ├── queries.ts              # Query request API calls
 │   │   ├── datasources.ts          # Datasource API calls
 │   │   ├── datasourceTypes.ts      # GET /datasources/types — wizard metadata
@@ -1192,6 +1192,14 @@ no dedicated handler — the shared `apiErrorMessage(err, () => t('...generic'))
 the caller's generic fallback when the envelope carries neither. Anti-patterns to avoid:
 `onError: () => message.error(t('...'))` (discards `err`, so `detail` is lost) and passing a static
 `() => t('...')` builder to `showApiError` (same — use `(e) => apiErrorMessage(e, () => t('...'))`).
+
+Every request made with `responseType: 'blob'` (the CSV / PDF exports, the result export, attestation
+evidence, the API-response download) receives their error body as a `Blob`. A response interceptor in
+`src/api/client.ts` (`parseBlobErrorBody`, #1540) replaces a Blob whose type — or, when the Blob is
+untyped, the response's `Content-Type` — is `…/json` or `…+json` with the parsed object before any other
+handler runs, so the same extractors see `detail` and `error` — for
+example the 403 `NETWORK_ZONE_INCOMPLETE_SCOPE` explanation on an unscoped query export. A non-JSON or
+malformed body is left untouched.
 
 ### WebSocket Hook
 

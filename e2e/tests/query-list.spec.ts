@@ -380,6 +380,36 @@ test.describe.serial('query list filters + CSV export on /queries', () => {
     );
   });
 
+  test('a refused CSV export shows the server detail, not the axios status line (#1540)', async ({
+    page,
+  }) => {
+    // The export is a responseType:'blob' request, so its problem body arrives as a Blob.
+    // Stubbed rather than a real network zone so the shared e2e admin is never zone-restricted.
+    const detail =
+      'Your network zone does not reach every datasource. Filter the export by a datasource.';
+    await page.route('**/api/v1/queries/export.csv**', (route) =>
+      route.fulfill({
+        status: 403,
+        contentType: 'application/problem+json',
+        body: JSON.stringify({
+          type: 'about:blank',
+          title: 'Forbidden',
+          status: 403,
+          detail,
+          error: 'NETWORK_ZONE_INCOMPLETE_SCOPE',
+        }),
+      }),
+    );
+
+    await login(page);
+    await page.goto('/queries');
+    await waitForListReady(page);
+    await page.getByRole('button', { name: 'Export CSV' }).click();
+
+    await expect(page.getByText(detail)).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText(/Request failed with status code/)).toHaveCount(0);
+  });
+
   test('empty list renders AntD No data empty state', async ({ page }) => {
     // Stub the list GET to return an empty paginated page. The export
     // endpoint and other routes fall through to the real backend.
