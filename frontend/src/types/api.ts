@@ -6460,7 +6460,8 @@ export interface NetworkZoneStatus {
   remote_address?: string | null;
   /** The classified address — only for NETWORK_ZONE_MANAGE holders, absent when the peer cannot be read. */
   client_ip?: string | null;
-  zone: string | null;
+  /** The matched zone — absent (omitted) when none matched or the classification is not shown. */
+  zone?: string | null;
   allowed_environments: NetworkZoneEnvironment[];
   /** True when an X-Forwarded-For header arrived from a peer that is not a trusted proxy (managers only). */
   forwarded_for_ignored?: boolean | null;

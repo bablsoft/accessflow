@@ -91,6 +91,7 @@ class NetworkZoneRequestContext implements NetworkZoneConnectionService {
         return new NetworkZoneClient(null, List.of());
     }
 
+    /** Replaces, not narrows, the zone of a request on this thread; see the interface. */
     @Override
     public <T> T callAs(NetworkZoneClient client, JwtClaims claims, Supplier<T> action) {
         var previous = CONNECTION.get();

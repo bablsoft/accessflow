@@ -19,7 +19,9 @@ public interface NetworkZoneConnectionService {
 
     /**
      * Runs {@code action} with zones applied as if {@code claims} had made the call from
-     * {@code client}. A {@code null} client is treated as an unknown network.
+     * {@code client}. A {@code null} client is treated as an unknown network. The zone of an HTTP
+     * request on the current thread is replaced for the duration, not narrowed: only call this
+     * where no request is in flight, as {@code realtime} does for WebSocket frames.
      */
     <T> T callAs(NetworkZoneClient client, JwtClaims claims, Supplier<T> action);
 

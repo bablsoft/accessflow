@@ -851,14 +851,18 @@
               stays reachable, so a mistake can always be fixed.</li>
             <li><strong>Turn it on.</strong> Switch on <em>Enforce network zones</em> and save; the page
               asks you to confirm before zones take effect. If the change would limit your own access, the page tells you what you will still reach before it
-              saves. Every save is recorded in the audit log.</li>
+              saves. Every save is recorded in the audit log. If another administrator saves the
+              settings while you are editing, the page keeps your edits and offers to reload theirs
+              instead of overwriting what you typed.</li>
           </ol>
           <p>
             <strong>What zones do not change.</strong> Scheduled and recurring runs, AI analysis and
             notifications have no client network, so a query approved from the right network still runs
             on schedule. Removing someone's access — revoking a grant or removing a reviewer — works
             from any network. Reports and exports that span the whole organization run only from a zone
-            that reaches every datasource; from anywhere else, scope them to one datasource.
+            that reaches every datasource; from anywhere else, scope them to one datasource. A very
+            long list (more than 5,000 entries) that a zone has to filter is refused rather than shown
+            in part; narrow it with a filter, or open it from a network that reaches every datasource.
           </p>
           <p>
             <strong>Limits.</strong> Zones follow the environment label, not the network a database

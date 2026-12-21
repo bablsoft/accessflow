@@ -43,6 +43,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -89,6 +90,32 @@ class NetworkZoneAccessTest {
         assertThat(access.allowsDatasource(zone, FOREIGN_DS)).isFalse();
         assertThat(access.allowsDatasource(zone, UUID.randomUUID())).isFalse();
         verify(datasources, times(1)).findScope(DEV_DS);
+    }
+
+    @Test
+    void eachServiceIsLookedUpOnceAcrossRequests() {
+        ObjectProvider<DatasourceLookupService> counting = provider(datasources);
+        var memoised = new NetworkZoneAccess(counting, provider(queries), provider(groups), provider(retention),
+                provider(erasure), provider(accessRequests), provider(breakGlass), provider(schemaChanges));
+
+        for (int i = 0; i < 3; i++) {
+            var request = new ActiveZone(zone.decision(), ORG, USER, new HashMap<>());
+            memoised.allowsDatasource(request, DEV_DS);
+            memoised.allowsDatasource(request, PROD_DS);
+        }
+
+        verify(counting, times(1)).getObject();
+    }
+
+    @Test
+    void aLazyBeanIsNotResolvedUntilFirstUse() {
+        ObjectProvider<DatasourceLookupService> counting = provider(datasources);
+        var lazy = new NetworkZoneAccess.Lazy<>(counting);
+
+        verify(counting, never()).getObject();
+        assertThat(lazy.get()).isSameAs(datasources);
+        assertThat(lazy.get()).isSameAs(datasources);
+        verify(counting, times(1)).getObject();
     }
 
     @Test

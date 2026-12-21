@@ -11,13 +11,10 @@ import com.bablsoft.accessflow.netzone.api.NetworkZoneSettingsInvalidException;
 import com.bablsoft.accessflow.netzone.api.NetworkZoneSettingsService;
 import com.bablsoft.accessflow.netzone.api.NetworkZoneStatus;
 import com.bablsoft.accessflow.netzone.api.NetworkZoneStatusService;
-import com.bablsoft.accessflow.netzone.internal.NetworkZoneClientAddress;
 import com.bablsoft.accessflow.security.api.JwtClaims;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.context.support.StaticMessageSource;
-import org.springframework.mock.env.MockEnvironment;
-import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 
 import java.time.Instant;
@@ -99,18 +96,14 @@ class NetworkZoneWebLayerTest {
     }
 
     @Test
-    void meClassifiesTheServletRequest() {
+    void meMapsTheClassificationOfTheCurrentRequest() {
         var statusService = mock(NetworkZoneStatusService.class);
-        var controller = new NetworkZoneController(statusService,
-                new NetworkZoneClientAddress(new MockEnvironment()));
-        var servletRequest = new MockHttpServletRequest();
-        servletRequest.setRemoteAddr("10.0.0.5");
-        servletRequest.addHeader("X-Forwarded-For", "172.20.0.7");
-        when(statusService.status("10.0.0.5", List.of("172.20.0.7"), ADMIN)).thenReturn(
+        var controller = new NetworkZoneController(statusService);
+        when(statusService.current(ADMIN)).thenReturn(
                 new NetworkZoneStatus(true, true, "10.0.0.5", "172.20.0.7", "dev", Set.of("TEST", "DEVELOPMENT"),
                         false));
 
-        var response = controller.me(servletRequest, authentication(ADMIN));
+        var response = controller.me(authentication(ADMIN));
 
         assertThat(response.enabled()).isTrue();
         assertThat(response.restricted()).isTrue();
@@ -119,22 +112,6 @@ class NetworkZoneWebLayerTest {
         assertThat(response.zone()).isEqualTo("dev");
         assertThat(response.allowedEnvironments()).containsExactly("DEVELOPMENT", "TEST");
         assertThat(response.forwardedForIgnored()).isFalse();
-    }
-
-    @Test
-    void meReportsAnUnknownPeerWhenForwardedHeadersAreAppliedWithoutThePeerValve() {
-        var statusService = mock(NetworkZoneStatusService.class);
-        var environment = new MockEnvironment().withProperty("server.forward-headers-strategy", "native");
-        var controller = new NetworkZoneController(statusService, new NetworkZoneClientAddress(environment));
-        var servletRequest = new MockHttpServletRequest();
-        servletRequest.setRemoteAddr("172.20.0.7");
-        var unknown = new NetworkZoneStatus(true, true, null, null, null, Set.of(), null);
-        when(statusService.status(null, List.of(), ADMIN)).thenReturn(unknown);
-
-        var response = controller.me(servletRequest, authentication(ADMIN));
-
-        assertThat(response.clientIp()).isNull();
-        assertThat(response.allowedEnvironments()).isEmpty();
     }
 
     @Test

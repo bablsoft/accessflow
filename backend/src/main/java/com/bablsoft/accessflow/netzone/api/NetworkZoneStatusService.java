@@ -14,4 +14,7 @@ public interface NetworkZoneStatusService {
      * @param caller        the signed-in caller
      */
     NetworkZoneStatus status(String remoteAddress, List<String> forwardedFor, JwtClaims caller);
+
+    /** {@link #status} for the HTTP request on the current thread, read as zone enforcement reads it. */
+    NetworkZoneStatus current(JwtClaims caller);
 }

@@ -26,12 +26,14 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Supplier;
 
 /**
  * Enforces the caller's network zone on every method of the services in {@link NetworkZoneRules}.
@@ -47,12 +49,14 @@ class NetworkZoneGuard implements MethodInterceptor {
 
     static final int REFETCH_PAGE_SIZE = 100;
     static final int REFETCH_MAX_PAGES = 50;
+    private static final List<String> READ_PREFIXES = List.of("get", "find", "list", "is", "count", "stream",
+            "preview", "introspect");
     private static final Method FULL_REVIEWER_QUEUE = fullReviewerQueue();
     private static final int REVIEWER_QUEUE_DATASOURCE_IDS = datasourceIdsIndex(FULL_REVIEWER_QUEUE);
 
     private final NetworkZoneRequestContext context;
     private final NetworkZoneAccess access;
-    private final ObjectProvider<QueryRequestLookupService> queryLookup;
+    private final NetworkZoneAccess.Lazy<QueryRequestLookupService> queryLookup;
     private final TransactionTemplate readOnly;
     private final NetworkZoneDenialLog denialLog;
     private final Map<Method, GuardedMethod> methods = new ConcurrentHashMap<>();
@@ -63,7 +67,7 @@ class NetworkZoneGuard implements MethodInterceptor {
                      NetworkZoneDenialLog denialLog) {
         this.context = context;
         this.access = access;
-        this.queryLookup = queryLookup;
+        this.queryLookup = new NetworkZoneAccess.Lazy<>(queryLookup);
         this.readOnly = new TransactionTemplate(transactionManager);
         this.readOnly.setReadOnly(true);
         this.denialLog = denialLog;
@@ -104,15 +108,31 @@ class NetworkZoneGuard implements MethodInterceptor {
             denialLog.record(zone, guarded.declared(), denial);
             return denied(guarded.declared().getReturnType(), denial);
         }
-        // The guard sits outside the transaction advisor, so a record refused after the call has
-        // already been committed. That is only safe because every write names what it touches in
-        // its arguments, which are checked above; a result check is a second line for reads.
         // A clone taken before proceeding still sits at this interceptor, so a page re-read
         // through it passes the rest of the chain (transactions included).
         var template = PageResponse.class.isAssignableFrom(guarded.declared().getReturnType())
                 && invocation instanceof ProxyMethodInvocation proxyInvocation
                 ? proxyInvocation.invocableClone() : null;
-        return filterResult(template, invocation.getArguments(), invocation.proceed(), zone);
+        return filterResult(guarded.declared(), template, invocation.getArguments(), invocation.proceed(), zone);
+    }
+
+    /**
+     * The guard sits outside the transaction advisor, so a result refused after a write has
+     * already been committed. That is only safe because every write names what it touches in its
+     * arguments, which are checked before the call; the result check is a second line for reads.
+     * A write refused here means an argument check missed a reference, so it is logged loudly
+     * rather than passing as an ordinary denial.
+     */
+    private static void reportCommittedWrite(Method declared, NetworkZoneAccess.Denial denial) {
+        if (!isRead(declared.getName())) {
+            log.error("Network zone refused the result of {}.{} after it ran: its arguments did not name "
+                            + "{} {}, so the change was committed",
+                    declared.getDeclaringClass().getSimpleName(), declared.getName(), denial.kind(), denial.id());
+        }
+    }
+
+    static boolean isRead(String methodName) {
+        return READ_PREFIXES.stream().anyMatch(methodName::startsWith);
     }
 
     private static Object denied(Class<?> returnType, NetworkZoneAccess.Denial denial) {
@@ -125,25 +145,40 @@ class NetworkZoneGuard implements MethodInterceptor {
         throw denial.toException();
     }
 
-    private Object filterResult(MethodInvocation template, Object[] args, Object result, ActiveZone zone)
-            throws Throwable {
+    private Object filterResult(Method declared, MethodInvocation template, Object[] args, Object result,
+                                ActiveZone zone) throws Throwable {
         return switch (result) {
             case null -> null;
             case Optional<?> optional -> optional.filter(v -> allows(zone, v));
             case PageResponse<?> page -> filterPage(template, args, page, zone);
-            case List<?> list -> list.stream().filter(v -> allows(zone, v)).toList();
-            case Set<?> set -> Set.copyOf(set.stream().filter(v -> allows(zone, v)).toList());
-            case Collection<?> collection -> collection.stream().filter(v -> allows(zone, v)).toList();
+            case List<?> list -> filterCollection(list, zone, ArrayList::new);
+            case Set<?> set -> filterCollection(set, zone, LinkedHashSet::new);
+            case Collection<?> collection -> filterCollection(collection, zone, ArrayList::new);
             case Record record -> {
                 var denial = access.firstDenial(zone, ReferenceCollector.collectResult(record));
                 if (denial != null) {
                     denialLog.record(zone, null, denial);
+                    reportCommittedWrite(declared, denial);
                     throw denial.toException();
                 }
                 yield record;
             }
             default -> result;
         };
+    }
+
+    /**
+     * The collection itself when nothing is out of zone, otherwise a mutable copy of the same kind
+     * in the same order, so a caller sees one shape whether or not a zone is active.
+     */
+    private <C extends Collection<?>> Object filterCollection(C values, ActiveZone zone,
+                                                             Supplier<Collection<Object>> copy) {
+        if (values.stream().allMatch(v -> allows(zone, v))) {
+            return values;
+        }
+        var kept = copy.get();
+        values.stream().filter(v -> allows(zone, v)).forEach(kept::add);
+        return kept;
     }
 
     private boolean allows(ActiveZone zone, Object value) {
@@ -158,8 +193,9 @@ class NetworkZoneGuard implements MethodInterceptor {
      * from what the zone may see, with totals that match it. Results that can be large are
      * restricted in their query instead ({@link Rule#LIST_FILTER}, {@link Rule#PENDING_FOR_REVIEWER}).
      * The rest come through here, organization-wide lists included (datasources, the review
-     * queues of groups, erasure and access requests, the break-glass log): rows past the cap are
-     * not listed, and that is logged.
+     * queues of groups, erasure and access requests, the break-glass log, discovery findings): a
+     * result longer than the cap is refused with {@link NetworkZoneIncompleteScopeException}
+     * rather than listed in part, since a truncated list would look complete.
      */
     private PageResponse<?> filterPage(MethodInvocation template, Object[] args, PageResponse<?> page,
                                        ActiveZone zone) throws Throwable {
@@ -198,9 +234,9 @@ class NetworkZoneGuard implements MethodInterceptor {
                         return visible;
                     }
                 }
-                log.warn("Network zone filtering of {} stopped after {} rows; later rows are not listed",
+                log.warn("Network zone filtering of {} refused: the result is longer than {} rows",
                         proxyInvocation.getMethod(), REFETCH_MAX_PAGES * REFETCH_PAGE_SIZE);
-                return visible;
+                throw new NetworkZoneIncompleteScopeException(true);
             });
         } catch (ProceedFailure failure) {
             throw failure.getCause();
@@ -310,7 +346,7 @@ class NetworkZoneGuard implements MethodInterceptor {
 
     private Object invokeFullReviewerQueue(Object[] args) {
         try {
-            return FULL_REVIEWER_QUEUE.invoke(queryLookup.getObject(), args);
+            return FULL_REVIEWER_QUEUE.invoke(queryLookup.get(), args);
         } catch (InvocationTargetException ex) {
             if (ex.getCause() instanceof RuntimeException runtime) {
                 throw runtime;

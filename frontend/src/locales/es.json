@@ -2423,6 +2423,8 @@
       "confirm_you_unknown": "No se pudo leer su propia dirección, así que no se puede comprobar con las zonas.",
       "confirm_you_exempt": "Los administradores no están restringidos, así que esto no le limita.",
       "reloaded_after_conflict": "Otra persona guardó esta configuración antes. El formulario muestra ahora su versión; vuelva a aplicar sus cambios.",
+      "changed_elsewhere": "Otro administrador guardó esta configuración mientras usted la editaba. Sus cambios se conservan; recargue para ver los suyos (esto descarta sus cambios).",
+      "changed_elsewhere_reload": "Recargar",
       "current_unknown": "Desconocida"
     },
     "languages": {

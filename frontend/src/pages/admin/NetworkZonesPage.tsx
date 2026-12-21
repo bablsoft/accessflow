@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Alert, App, Button, Descriptions, Form, Input, Select, Skeleton, Space, Switch, Tag } from 'antd';
 import { CheckOutlined, DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import axios from 'axios';
@@ -50,9 +50,22 @@ export function NetworkZonesPage() {
   });
   const meQuery = useQuery({ queryKey: networkZoneKeys.me(), queryFn: getMyNetworkZone });
 
+  // Server data reaches the form only while it holds no unsaved edits. A newer copy that arrives
+  // mid-edit (another admin saved) is held back and announced, so typed changes are never replaced
+  // silently; it is applied once the form is clean again (reload, save, or a 409 reload).
+  const appliedRef = useRef<NetworkZoneSettings | undefined>(undefined);
+  const [changedElsewhere, setChangedElsewhere] = useState(false);
   useEffect(() => {
-    if (settingsQuery.data) form.setFieldsValue(settingsQuery.data);
-  }, [settingsQuery.data, form]);
+    const data = settingsQuery.data;
+    if (!data || data === appliedRef.current) return;
+    if (dirty && appliedRef.current) {
+      setChangedElsewhere(true);
+      return;
+    }
+    form.setFieldsValue(data);
+    appliedRef.current = data;
+    setChangedElsewhere(false);
+  }, [settingsQuery.data, dirty, form]);
 
   const environmentLabel = (env: NetworkZoneEnvironment) =>
     env === 'UNSET' ? t('admin.network_zones.env_unset') : datasourceEnvironmentLabel(t, env);
@@ -257,6 +270,19 @@ export function NetworkZonesPage() {
           onValuesChange={markDirty}
           onFinish={save}
         >
+          {changedElsewhere && (
+            <Alert
+              type="warning"
+              showIcon
+              className="u-mb-4"
+              title={t('admin.network_zones.changed_elsewhere')}
+              action={
+                <Button size="small" onClick={markClean}>
+                  {t('admin.network_zones.changed_elsewhere_reload')}
+                </Button>
+              }
+            />
+          )}
           <Section title={t('admin.network_zones.title')}>
             <Form.Item
               name="enabled"

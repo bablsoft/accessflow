@@ -32,7 +32,7 @@ class NetworkZoneRequestContextTest {
     private final DefaultNetworkZoneSettingsService settings = mock(DefaultNetworkZoneSettingsService.class);
     private final NetworkZoneAccess access = mock(NetworkZoneAccess.class);
     private final NetworkZoneRequestContext context = new NetworkZoneRequestContext(settings,
-            new NetworkZoneClientAddress(new MockEnvironment()), access);
+            new NetworkZoneClientAddress(new MockEnvironment(), java.time.Clock.systemUTC()), access);
 
     @AfterEach
     void clear() {

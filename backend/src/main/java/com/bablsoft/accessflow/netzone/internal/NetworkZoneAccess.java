@@ -32,12 +32,15 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 
 /**
  * Resolves references to the datasources they touch and decides them against the caller's zone.
  * Lookups are cached on the request, so a page of results touching the same datasources costs one
- * read per datasource. A reference that cannot be resolved, or that resolves to another
+ * read per datasource. Each service is looked up on first use and kept, so the guard never forces
+ * the services it reads to be created before they are proxied, and never pays for a bean-factory
+ * lookup again. A reference that cannot be resolved, or that resolves to another
  * organization, is denied.
  */
 @Component
@@ -45,14 +48,14 @@ class NetworkZoneAccess {
 
     private static final String CACHE_ATTRIBUTE = NetworkZoneAccess.class.getName() + ".cache";
 
-    private final ObjectProvider<DatasourceLookupService> datasources;
-    private final ObjectProvider<QueryRequestLookupService> queries;
-    private final ObjectProvider<RequestGroupService> groups;
-    private final ObjectProvider<RetentionPolicyService> retentionPolicies;
-    private final ObjectProvider<ErasureRequestService> erasureRequests;
-    private final ObjectProvider<AccessRequestLookupService> accessRequests;
-    private final ObjectProvider<BreakGlassAdminService> breakGlassEvents;
-    private final ObjectProvider<SchemaChangeZoneLookupService> schemaChanges;
+    private final Lazy<DatasourceLookupService> datasources;
+    private final Lazy<QueryRequestLookupService> queries;
+    private final Lazy<RequestGroupService> groups;
+    private final Lazy<RetentionPolicyService> retentionPolicies;
+    private final Lazy<ErasureRequestService> erasureRequests;
+    private final Lazy<AccessRequestLookupService> accessRequests;
+    private final Lazy<BreakGlassAdminService> breakGlassEvents;
+    private final Lazy<SchemaChangeZoneLookupService> schemaChanges;
 
     NetworkZoneAccess(ObjectProvider<DatasourceLookupService> datasources,
                       ObjectProvider<QueryRequestLookupService> queries,
@@ -62,14 +65,14 @@ class NetworkZoneAccess {
                       ObjectProvider<AccessRequestLookupService> accessRequests,
                       ObjectProvider<BreakGlassAdminService> breakGlassEvents,
                       ObjectProvider<SchemaChangeZoneLookupService> schemaChanges) {
-        this.datasources = datasources;
-        this.queries = queries;
-        this.groups = groups;
-        this.retentionPolicies = retentionPolicies;
-        this.erasureRequests = erasureRequests;
-        this.accessRequests = accessRequests;
-        this.breakGlassEvents = breakGlassEvents;
-        this.schemaChanges = schemaChanges;
+        this.datasources = new Lazy<>(datasources);
+        this.queries = new Lazy<>(queries);
+        this.groups = new Lazy<>(groups);
+        this.retentionPolicies = new Lazy<>(retentionPolicies);
+        this.erasureRequests = new Lazy<>(erasureRequests);
+        this.accessRequests = new Lazy<>(accessRequests);
+        this.breakGlassEvents = new Lazy<>(breakGlassEvents);
+        this.schemaChanges = new Lazy<>(schemaChanges);
     }
 
     /** Why a set of references is out of zone, or {@code null} when every one is reachable. */
@@ -100,7 +103,7 @@ class NetworkZoneAccess {
     Set<UUID> reachableDatasourceIds(ActiveZone zone) {
         var cache = cache(zone);
         if (cache.reachable == null) {
-            var scopes = GuardBypass.call(() -> datasources.getObject().findScopesByOrganization(zone.organizationId()));
+            var scopes = GuardBypass.call(() -> datasources.get().findScopesByOrganization(zone.organizationId()));
             scopes.forEach(scope -> cache.scopes.put(scope.id(), Optional.of(scope)));
             cache.organizationSize = scopes.size();
             cache.reachable = scopes.stream()
@@ -119,7 +122,7 @@ class NetworkZoneAccess {
 
     boolean allowsDatasource(ActiveZone zone, UUID datasourceId) {
         var scope = cache(zone).scopes.computeIfAbsent(datasourceId,
-                id -> GuardBypass.call(() -> datasources.getObject().findScope(id)));
+                id -> GuardBypass.call(() -> datasources.get().findScope(id)));
         return scope.filter(s -> Objects.equals(s.organizationId(), zone.organizationId()))
                 .map(s -> zone.decision().allows(s.environment()))
                 .orElse(false);
@@ -137,31 +140,31 @@ class NetworkZoneAccess {
         try {
             return switch (ref.kind()) {
                 case DATASOURCE -> Optional.of(Set.of(ref.id()));
-                case QUERY_REQUEST -> queries.getObject().findById(ref.id())
+                case QUERY_REQUEST -> queries.get().findById(ref.id())
                         .map(q -> Set.of(q.datasourceId()));
-                case REQUEST_GROUP -> Optional.of(groups.getObject()
+                case REQUEST_GROUP -> Optional.of(groups.get()
                         .get(ref.id(), organizationId, zone.userId(), true).items().stream()
                         .map(RequestGroupItemView::datasourceId)
                         .filter(Objects::nonNull)
                         .collect(Collectors.toUnmodifiableSet()));
                 case RETENTION_POLICY -> Optional.of(Set.of(
-                        retentionPolicies.getObject().get(ref.id(), organizationId).datasourceId()));
+                        retentionPolicies.get().get(ref.id(), organizationId).datasourceId()));
                 case ERASURE_REQUEST -> Optional.of(Set.of(
-                        erasureRequests.getObject().get(ref.id(), organizationId).datasourceId()));
-                case ACCESS_REQUEST -> accessRequests.getObject().findById(ref.id())
+                        erasureRequests.get().get(ref.id(), organizationId).datasourceId()));
+                case ACCESS_REQUEST -> accessRequests.get().findById(ref.id())
                         .filter(a -> Objects.equals(a.organizationId(), organizationId))
                         .map(a -> a.datasourceId() == null ? Set.<UUID>of() : Set.of(a.datasourceId()));
                 case BREAK_GLASS_EVENT -> {
                     // API and deployment break-glass rows touch no datasource.
-                    var event = breakGlassEvents.getObject().get(organizationId, ref.id());
+                    var event = breakGlassEvents.get().get(organizationId, ref.id());
                     yield Optional.of(event.datasourceId() == null ? Set.<UUID>of() : Set.of(event.datasourceId()));
                 }
                 // An environment that binds no datasource touches none; the service answers for it.
-                case DEPLOYMENT_ENVIRONMENT -> schemaChanges.getObject()
+                case DEPLOYMENT_ENVIRONMENT -> schemaChanges.get()
                         .findEnvironmentDatasources(organizationId, ref.id());
-                case SCHEMA_DRIFT_FINDING -> schemaChanges.getObject()
+                case SCHEMA_DRIFT_FINDING -> schemaChanges.get()
                         .findDriftFindingDatasources(organizationId, ref.id());
-                case SCHEMA_CHANGE_PROMOTION -> schemaChanges.getObject()
+                case SCHEMA_CHANGE_PROMOTION -> schemaChanges.get()
                         .findPromotionDatasources(organizationId, ref.id());
             };
         } catch (RequestGroupNotFoundException | RetentionPolicyNotFoundException
@@ -204,6 +207,26 @@ class NetworkZoneAccess {
                 case SCHEMA_DRIFT_FINDING -> new SchemaDriftFindingNotFoundException(id);
                 case SCHEMA_CHANGE_PROMOTION -> new SchemaChangePromotionNotFoundException(id);
             };
+        }
+    }
+
+    /** A bean resolved from its provider on first use and kept. */
+    static final class Lazy<T> {
+
+        private final ObjectProvider<T> provider;
+        private final AtomicReference<T> resolved = new AtomicReference<>();
+
+        Lazy(ObjectProvider<T> provider) {
+            this.provider = provider;
+        }
+
+        T get() {
+            var current = resolved.get();
+            if (current == null) {
+                current = provider.getObject();
+                resolved.compareAndSet(null, current);
+            }
+            return current;
         }
     }
 }

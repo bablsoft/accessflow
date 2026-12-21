@@ -8238,7 +8238,9 @@ list, entries ≤ 64 chars (environment names ≤ 32), zone name 1–64 chars.
 **Response 200:** the saved settings with the new `version` and their `warnings` (shape as in the
 GET; e.g. `[{ "code": "TRUSTED_PROXY_BROAD", "value": "10.0.0.0/7" }]`). The
 `NETWORK_ZONE_SETTINGS_UPDATED` audit row, carrying the whole configuration before and after, is
-written before the save commits: if it cannot be written, nothing is saved.
+written before the save commits: if it cannot be written, nothing is saved. The audit log commits
+on its own connection, so a save that then fails at commit is followed by a
+`NETWORK_ZONE_SETTINGS_UPDATE_REVERTED` row carrying the settings that did not take effect.
 **Response 409:** `error = NETWORK_ZONE_SETTINGS_CONCURRENT_UPDATE`.
 **Response 422:** `error = NETWORK_ZONE_SETTINGS_INVALID` with `reason` ∈ {`INVALID_CIDR`,
 `UNKNOWN_ENVIRONMENT`, `INVALID_ZONE_NAME`, `DUPLICATE_ZONE_NAME`, `DUPLICATE_CIDR`,
@@ -8306,6 +8308,19 @@ otherwise it answers the following, and the caller scopes it to a reachable data
   "status": 403,
   "error": "NETWORK_ZONE_INCOMPLETE_SCOPE",
   "detail": "This report or export covers datasources your network zone cannot reach. Narrow it to reachable datasources, or run it from a network that reaches them all."
+}
+```
+
+A list the zone has to filter after the fact (the datasource list, the review queues of groups,
+erasure and access requests, the break-glass log, discovery findings) is rebuilt from at most
+5,000 rows. A longer one is refused rather than cut, with the same `error` and a `reason`:
+
+```json
+{
+  "status": 403,
+  "error": "NETWORK_ZONE_INCOMPLETE_SCOPE",
+  "reason": "LIST_TOO_LONG",
+  "detail": "This list is too long to filter by your network zone. Narrow it with a filter, or open it from a network that reaches every datasource."
 }
 ```
 

@@ -40,7 +40,10 @@ import org.springframework.transaction.PlatformTransactionManager;
 
 import java.lang.reflect.Method;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -51,6 +54,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -76,7 +80,7 @@ class NetworkZoneGuardTest {
                 provider(mock(AccessRequestLookupService.class)), provider(mock(BreakGlassAdminService.class)),
                 provider(schemaChanges));
         guard = new NetworkZoneGuard(context, access, provider(queries), mock(PlatformTransactionManager.class),
-                new NetworkZoneDenialLog());
+                new NetworkZoneDenialLog(java.time.Clock.systemUTC()));
         when(context.current()).thenReturn(Optional.of(new ActiveZone(
                 new NetworkZoneDecision("172.20.0.10", "dev", Set.of("DEVELOPMENT")), ORG, USER,
                 new HashMap<>())));
@@ -196,6 +200,98 @@ class NetworkZoneGuardTest {
 
         var none = invocation(datasources, method(DatasourceAdminService.class, "getForAdmin"), null, DEV_DS, ORG);
         assertThat(guard.invoke(none)).isNull();
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void aCollectionKeepsItsShapeWhetherOrNotAnythingIsRemoved() throws Throwable {
+        var dev = permission(DEV_DS);
+        var prod = permission(PROD_DS);
+        var findEligible = method(DatasourceUserPermissionLookupService.class, "findBreakGlassEligible");
+
+        var untouched = List.of(dev);
+        assertThat(guard.invoke(invocation(permissions, findEligible, untouched, USER))).isSameAs(untouched);
+        var untouchedSet = Set.of(dev);
+        assertThat(guard.invoke(invocation(permissions, findEligible, untouchedSet, USER))).isSameAs(untouchedSet);
+
+        var dev2 = permission(DEV_DS);
+        var ordered = new LinkedHashSet<>(List.of(dev2, prod, dev));
+        var filtered = guard.invoke(invocation(permissions, findEligible, ordered, USER));
+        assertThat(filtered).isInstanceOf(LinkedHashSet.class);
+        assertThat((Set<Object>) filtered).containsExactly(dev2, dev);
+
+        var filteredList = guard.invoke(invocation(permissions, findEligible, new ArrayList<>(List.of(prod, dev)),
+                USER));
+        assertThat(filteredList).isInstanceOf(ArrayList.class);
+        assertThat((List<Object>) filteredList).containsExactly(dev);
+    }
+
+    @Test
+    void aResultLongerThanTheReReadCapIsRefusedRatherThanCut() throws Throwable {
+        var dev = view(DEV_DS, DatasourceEnvironment.DEVELOPMENT);
+        var prod = view(PROD_DS, DatasourceEnvironment.PRODUCTION);
+        var inv = invocation(datasources, method(DatasourceAdminService.class, "listForAdmin"),
+                new PageResponse<>(List.of(prod), 0, 1, 10_000, 10_000), ORG, PageRequest.of(0, 1));
+        var template = mock(ProxyMethodInvocation.class);
+        when(inv.invocableClone()).thenReturn(template);
+        var chunk = mock(ProxyMethodInvocation.class);
+        when(template.invocableClone(any(), any())).thenReturn(chunk);
+        when(chunk.proceed()).thenReturn(new PageResponse<>(List.of(dev, prod), 0, 100, 10_000, 100));
+
+        assertThatThrownBy(() -> guard.invoke(inv)).isInstanceOf(NetworkZoneIncompleteScopeException.class)
+                .extracting("listTooLong").isEqualTo(true);
+        verify(template, times(NetworkZoneGuard.REFETCH_MAX_PAGES)).invocableClone(any(), any());
+    }
+
+    @Test
+    void aWriteWhoseResultIsRefusedIsReportedAsCommitted() throws Throwable {
+        var logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(NetworkZoneGuard.class);
+        var appender = new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            var update = invocation(datasources, method(DatasourceAdminService.class, "update"),
+                    view(PROD_DS, DatasourceEnvironment.PRODUCTION), DEV_DS, ORG, mock(UpdateDatasourceCommand.class));
+            assertThatThrownBy(() -> guard.invoke(update)).isInstanceOf(DatasourceNotFoundException.class);
+            var read = invocation(datasources, method(DatasourceAdminService.class, "getForAdmin"),
+                    view(PROD_DS, DatasourceEnvironment.PRODUCTION), DEV_DS, ORG);
+            assertThatThrownBy(() -> guard.invoke(read)).isInstanceOf(DatasourceNotFoundException.class);
+
+            assertThat(appender.list).filteredOn(e -> e.getLevel() == ch.qos.logback.classic.Level.ERROR)
+                    .singleElement()
+                    .extracting(ch.qos.logback.classic.spi.ILoggingEvent::getFormattedMessage)
+                    .asString().contains("DatasourceAdminService.update", "DATASOURCE " + PROD_DS);
+        } finally {
+            logger.detachAppender(appender);
+        }
+    }
+
+    @Test
+    void readsAreToldApartFromWritesByName() {
+        assertThat(NetworkZoneGuard.isRead("getForAdmin")).isTrue();
+        assertThat(NetworkZoneGuard.isRead("listPending")).isTrue();
+        assertThat(NetworkZoneGuard.isRead("approve")).isFalse();
+        assertThat(NetworkZoneGuard.isRead("update")).isFalse();
+    }
+
+    @Test
+    void theReviewerQueueServiceIsLookedUpOnce() throws Throwable {
+        ObjectProvider<QueryRequestLookupService> counting = provider(queries);
+        var access = new NetworkZoneAccess(provider(lookup), provider(queries), provider(mock(RequestGroupService.class)),
+                provider(mock(RetentionPolicyService.class)), provider(mock(ErasureRequestService.class)),
+                provider(mock(AccessRequestLookupService.class)), provider(mock(BreakGlassAdminService.class)),
+                provider(schemaChanges));
+        var countingGuard = new NetworkZoneGuard(context, access, counting, mock(PlatformTransactionManager.class),
+                new NetworkZoneDenialLog(java.time.Clock.systemUTC()));
+        var shortQueue = Arrays.stream(QueryRequestLookupService.class.getMethods())
+                .filter(m -> m.getName().equals("findPendingForReviewer") && m.getParameterCount() == 6)
+                .findFirst().orElseThrow();
+        var pageRequest = PageRequest.of(0, 20);
+
+        countingGuard.invoke(invocation(queries, shortQueue, null, ORG, USER, List.of(), List.of(), true, pageRequest));
+        countingGuard.invoke(invocation(queries, shortQueue, null, ORG, USER, List.of(), List.of(), true, pageRequest));
+
+        verify(counting, times(1)).getObject();
     }
 
     @Test

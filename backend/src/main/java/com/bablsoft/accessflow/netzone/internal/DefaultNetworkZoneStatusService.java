@@ -1,6 +1,7 @@
 package com.bablsoft.accessflow.netzone.internal;
 
 import com.bablsoft.accessflow.core.api.Permission;
+import com.bablsoft.accessflow.netzone.api.NetworkZoneConnectionService;
 import com.bablsoft.accessflow.netzone.api.NetworkZoneStatus;
 import com.bablsoft.accessflow.netzone.api.NetworkZoneStatusService;
 import com.bablsoft.accessflow.security.api.JwtClaims;
@@ -20,9 +21,18 @@ import java.util.Set;
 class DefaultNetworkZoneStatusService implements NetworkZoneStatusService {
 
     private final DefaultNetworkZoneSettingsService settingsService;
+    private final NetworkZoneConnectionService connections;
 
-    DefaultNetworkZoneStatusService(DefaultNetworkZoneSettingsService settingsService) {
+    DefaultNetworkZoneStatusService(DefaultNetworkZoneSettingsService settingsService,
+                                    NetworkZoneConnectionService connections) {
         this.settingsService = settingsService;
+        this.connections = connections;
+    }
+
+    @Override
+    public NetworkZoneStatus current(JwtClaims caller) {
+        var client = connections.currentClient();
+        return status(client.peer(), client.forwardedFor(), caller);
     }
 
     @Override

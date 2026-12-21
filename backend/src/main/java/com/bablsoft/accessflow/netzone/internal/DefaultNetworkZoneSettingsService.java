@@ -123,9 +123,9 @@ class DefaultNetworkZoneSettingsService implements NetworkZoneSettingsService {
         var change = new NetworkZoneSettingsChange(previous, toSettings(saved), warnings);
         // Before the commit on purpose: a change that can widen access must not commit without
         // its audit row, so a failed audit write rolls the save back. The audit log commits on its
-        // own connection, so the reverse is not covered: a save that fails at commit leaves the
-        // row behind for a change that did not happen.
+        // own connection, so a save that then fails at commit is recorded as reverted.
         audit(organizationId, actorUserId, auditContext, change);
+        recordRevertOnRollback(organizationId, actorUserId, auditContext, change.current());
         evictAfterCommit(organizationId);
         if (!warnings.isEmpty()) {
             log.warn("Organization {} trusts very broad proxy ranges {}: any host in them can choose a "
@@ -158,6 +158,37 @@ class DefaultNetworkZoneSettingsService implements NetworkZoneSettingsService {
                 AuditResourceType.NETWORK_ZONE_SETTINGS, organizationId, organizationId, actorUserId, metadata,
                 auditContext == null ? null : auditContext.ipAddress(),
                 auditContext == null ? null : auditContext.userAgent()));
+    }
+
+    /**
+     * The audit log is append-only, so an {@code UPDATED} row for a save that rolled back is
+     * answered by a {@code REVERTED} row carrying the settings that did not take effect.
+     */
+    private void recordRevertOnRollback(UUID organizationId, UUID actorUserId, RequestAuditContext auditContext,
+                                        NetworkZoneSettings attempted) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCompletion(int status) {
+                if (status != STATUS_ROLLED_BACK) {
+                    return;
+                }
+                Map<String, Object> metadata = new HashMap<>();
+                metadata.put("attempted", snapshot(attempted));
+                try {
+                    auditLogService.record(new AuditEntry(AuditAction.NETWORK_ZONE_SETTINGS_UPDATE_REVERTED,
+                            AuditResourceType.NETWORK_ZONE_SETTINGS, organizationId, organizationId, actorUserId,
+                            metadata, auditContext == null ? null : auditContext.ipAddress(),
+                            auditContext == null ? null : auditContext.userAgent()));
+                } catch (RuntimeException ex) {
+                    // Nothing can be rolled back any more; the caller already sees the failed save.
+                    log.error("Network zone settings save for organization {} rolled back after its audit "
+                            + "row was written, and the revert could not be audited", organizationId, ex);
+                }
+            }
+        });
     }
 
     /** The whole effective configuration, so the audit trail can say who widened or narrowed what. */

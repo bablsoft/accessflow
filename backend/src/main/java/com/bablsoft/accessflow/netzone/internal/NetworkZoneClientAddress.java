@@ -7,10 +7,15 @@ import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
 
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Reads where a request came from in a way no forwarded-header processing in front of the
@@ -29,10 +34,17 @@ public class NetworkZoneClientAddress {
     public static final String PEER_ATTRIBUTE = NetworkZoneClientAddress.class.getName() + ".peer";
     public static final String FORWARDED_FOR_ATTRIBUTE = NetworkZoneClientAddress.class.getName() + ".forwardedFor";
 
-    private final boolean remoteAddrIsPeer;
+    /** At most one "cannot read the client address" line per interval; it fires on every request. */
+    static final Duration WARN_INTERVAL = Duration.ofMinutes(1);
 
-    public NetworkZoneClientAddress(Environment environment) {
+    private final boolean remoteAddrIsPeer;
+    private final Clock clock;
+    private final AtomicReference<Instant> lastWarned = new AtomicReference<>(Instant.MIN);
+    private final AtomicLong suppressedWarnings = new AtomicLong();
+
+    public NetworkZoneClientAddress(Environment environment, Clock clock) {
         this.remoteAddrIsPeer = remoteAddrIsPeer(environment);
+        this.clock = clock;
     }
 
     /** What the request carried, or empty when the socket peer cannot be known for certain. */
@@ -44,9 +56,20 @@ public class NetworkZoneClientAddress {
             return Optional.of(new Observed(request.getRemoteAddr(),
                     Collections.list(request.getHeaders(FORWARDED_FOR))));
         }
-        log.warn("Network zones cannot read the client address: forwarded headers are applied in front "
-                + "of the application and the Tomcat peer valve did not run; denying by zone");
+        warnUnreadable();
         return Optional.empty();
+    }
+
+    private void warnUnreadable() {
+        var now = clock.instant();
+        var previous = lastWarned.get();
+        if (previous.plus(WARN_INTERVAL).isAfter(now) || !lastWarned.compareAndSet(previous, now)) {
+            suppressedWarnings.incrementAndGet();
+            return;
+        }
+        log.warn("Network zones cannot read the client address: forwarded headers are applied in front "
+                + "of the application and the Tomcat peer valve did not run; denying by zone ({} earlier "
+                + "occurrences not logged)", suppressedWarnings.getAndSet(0));
     }
 
     /** Whether {@code getRemoteAddr()} is the socket peer under this configuration. */

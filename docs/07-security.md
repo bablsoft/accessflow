@@ -1523,11 +1523,14 @@ AccessFlow instance serves both. Settings live in `network_zone_settings` and ar
 - **Lists.** Query lists, request-group lists, the review queue and the schema drift scan and
   finding lists are narrowed inside the database query itself, so their totals and pages are
   exact. Other results are filtered after the
-  call; a filtered page is rebuilt from the whole result inside one read-only transaction (at most
-  5,000 rows, and a WARN is logged when that cap truncates it), so its totals never count what was
-  removed. This covers organization-wide lists too (datasources, the review queues of groups,
-  erasure and access requests, the break-glass log), so rows past the cap are not listed for a
-  zone-bound caller. A zone that reaches every datasource of the organization skips the rebuild.
+  call; a filtered page is rebuilt from the whole result inside one read-only transaction, so its
+  totals never count what was removed. This covers organization-wide lists too (datasources, the
+  review queues of groups, erasure and access requests, the break-glass log, discovery findings).
+  The rebuild reads at most 5,000 rows: a longer result is **refused with 403
+  `NETWORK_ZONE_INCOMPLETE_SCOPE`** (and a WARN), never listed in part, because a cut list would
+  look complete (#1541). A zone that reaches every datasource of the organization skips the
+  rebuild. A list returned whole (not a page) keeps its kind and order when rows are removed — a
+  set stays an ordered set. Plain lists and sets come back unchanged when nothing is removed.
 - **Reports and exports.** A report or export over a period (the compliance reports and the
   query CSV export) is either complete or refused: when it is not scoped to a datasource, it runs
   only if the zone reaches every datasource of the organization, and otherwise answers **403
@@ -1563,9 +1566,18 @@ AccessFlow instance serves both. Settings live in `network_zone_settings` and ar
   permissions already read through guarded methods), the API-connector listings of JIT access
   requests (connectors, not datasources), and the scheduler's id scans, which never run on a
   client request. Some of them feed views that show datasource names; see *Not covered*.
-- **Denials are logged.** Every zone denial is logged at WARN with the user, organization, client
-  address and target, at most one line every 10 seconds; the next line says how many were left
-  out. Probing from the wrong network is therefore visible to operators.
+- **Denials are logged, not audited.** Every zone denial is logged at WARN with the user,
+  organization, client address, zone and target, at most one line every 10 seconds **per
+  organization**; the next line for that organization says how many were left out, so one
+  organization's denials never hide another's. The zone name is admin-supplied and is logged with
+  control characters replaced and its length capped. Denials deliberately write no audit row:
+  anyone on an unlisted network could otherwise fill the append-only audit log with one row per
+  probe (#1541). When the client address cannot be read at all (forwarded headers applied in
+  front of the application without the peer valve), a WARN is logged at most once a minute.
+- **Results of writes.** The guard sits outside the transaction advisor, so a result it refuses
+  has already been committed. Every write therefore names what it touches in its arguments, which
+  are checked before the call; a write whose *result* is refused means an argument was missed, and
+  it is logged at ERROR naming the method so the gap shows up in production.
 - **Not covered.** The guard sees only the services above. These read datasource-scoped data
   through their own paths and are **not** restricted by a zone: behavior anomalies, access
   attestation campaigns, AI query explanations, deployment pipelines bound to a datasource,
@@ -1611,8 +1623,14 @@ AccessFlow instance serves both. Settings live in `network_zone_settings` and ar
 - **Fail closed.** A stored settings row that no longer compiles is treated as enabled with nothing
   reachable. Settings are cached per organization for 30 seconds; another replica picks a change
   up within that window.
-- **Audit.** Every save writes `NETWORK_ZONE_SETTINGS_UPDATED`. `GET /network-zone/me` shows a
-  user how their request was classified.
+- **Audit.** Every save writes `NETWORK_ZONE_SETTINGS_UPDATED` before it commits, so a save whose
+  audit row cannot be written is not saved. The audit log commits on its own connection, so a save
+  that then fails at commit is answered by a `NETWORK_ZONE_SETTINGS_UPDATE_REVERTED` row carrying
+  the settings that did not take effect (#1541). `GET /network-zone/me` shows a user how their
+  request was classified.
+- **Connections.** `NetworkZoneConnectionService.callAs` runs work as a client captured at a
+  WebSocket handshake. It *replaces* any zone of an HTTP request on the same thread rather than
+  narrowing it, so it is only called where no request is in flight (`realtime` frame handling).
 
 ### External decision hook trust model (#945)
 
