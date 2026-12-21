@@ -55,6 +55,9 @@ sidebar, and cross-chapter links resolving. Since AF-773 that sidebar carries th
 groups — **Documentation**, **Guides**, **Reference** — so a new page under `website/docs/` has to
 be added to the right group in *every* docs page, not appended to one flat list.
 
+`docs.test.ts` also checks the app side: every page under `frontend/src/pages/admin/` that renders
+a `PageHeader` passes `docsAnchor`, unless it is on that test's `PAGES_WITHOUT_DOCS` list.
+
 **Freshness is now half-tested.** `websitePages.test.ts` asserts a page's three published
 last-modified dates agree — visible `<time datetime>`, JSON-LD `dateModified`, `sitemap.xml`
 `<lastmod>` — so moving one without the others fails CI. Nothing can verify the date is *today*;
@@ -77,6 +80,10 @@ that is still the half `.claude/hooks/website-drift.sh` warns on, and the half t
       0.8, not 0.9, which is reserved for the three hubs a visitor starts a session on), the
       remaining chapters and every individual guide 0.7, `/roadmap/` 0.6. Flattening it is the
       SEO regression nothing on the page would show you.
+- [ ] New admin page → its section in the matching `website/docs/` chapter with an `id`, that
+      anchor in `DOCS_ANCHOR_PAGES` **and** `LEGACY_DOCS_ANCHORS`, and `docsAnchor` on the page's
+      `PageHeader`. Writing the section alone leaves the page without its *View docs* link
+      (network zones shipped that way).
 - [ ] Moving a section between chapters → update `DOCS_ANCHOR_PAGES` **and** the `id` in the target
       chapter **and** `LEGACY_DOCS_ANCHORS`.
 - [ ] **Regenerate the help corpus** — `node .github/scripts/build-help-corpus.mjs` — and commit

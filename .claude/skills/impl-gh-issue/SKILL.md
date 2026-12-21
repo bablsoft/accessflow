@@ -104,6 +104,7 @@ Non-negotiable. The PR is incomplete until the matching `docs/*.md`, `README.md`
 
 - `website/index.html` — update when the change affects any of: user-facing pitch, supported databases, AI providers, authentication methods, feature list, roadmap milestones, quick-start commands, docs chapter list, tech stack versions, or top-level URLs.
 - `website/docs/index.html` — update when the change affects any of: deployment instructions, configuration entities (Review Plans, AI configs, datasources, OAuth, SAML, SMTP, notification channels, user creation), the RBAC role matrix, or operator-facing env vars.
+- A new admin page (`frontend/src/pages/admin/`) — its section in the matching `website/docs/` chapter needs an `id`, and the page's `PageHeader` passes it as `docsAnchor` so the *View docs* link appears; map the anchor in `frontend/src/config/docs.ts` and `website/app.js` (`.claude/patterns/website-drift.md`). `docs.test.ts` fails without it.
 - `website/README.md` — update the content-source map when you add new website sections or change which app/docs sources they derive from.
 
 The website has no build step — edits land directly in HTML. If you're unsure whether a change is user-visible, default to updating the website rather than skipping; a stale marketing site is a project-level rule violation (per CLAUDE.md → "Do not let `website/` drift").

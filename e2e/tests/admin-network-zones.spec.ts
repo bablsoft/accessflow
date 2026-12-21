@@ -57,6 +57,13 @@ test.describe.serial('/admin/network-zones — settings and classification (#142
     await expect(page.getByRole('heading', { level: 1, name: 'Network zones' })).toBeVisible();
     await expect(page.getByTestId('network-zone-current')).toContainText('Not restricted');
 
+    // Literal on purpose — config/__tests__/docs.test.ts checks every accessflow.io/docs URL in
+    // e2e/ against DOCS_ANCHOR_PAGES, so a moved section fails there rather than here.
+    await expect(page.getByRole('link', { name: /view docs/i })).toHaveAttribute(
+      'href',
+      'https://accessflow.io/docs/configuration/users-roles/#cfg-network-zones',
+    );
+
     await page.getByRole('button', { name: /Add zone/ }).click();
     const row = page.getByTestId('network-zone-row');
     await row.getByLabel('Name').fill('dev');
