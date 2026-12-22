@@ -2795,6 +2795,7 @@ plus the outbound-OAuth2 enums (#506) `oauth2_grant_type`
 | `budget_exceeded_notified_month` | DATE | Nullable (V206, #971). First day of the UTC month in which the budget-exhausted notification was last sent — the one-shot-per-month guard (the `deployment_requests.release_notified_at` precedent). Never settable through the connector API; the entity maps it `updatable = false` and the accrual path (#973) writes it through a targeted `UPDATE`. |
 | `credentials_rotated_at` | TIMESTAMPTZ | Nullable (V212, #1019). When the connector's secrets were last set: on create when any secret is supplied, on update when a non-blank secret is sent (clearing one does not restamp), on `POST /api-connectors/{id}/rotate-credentials`. The migration backfills `created_at` for every connector whose `auth_method <> 'NONE'`. Drives the read-time `credentials_stale` flag. The entity maps it `updatable = false`; changes go through a targeted `UPDATE` that also clears `secret_stale_notified_at`. |
 | `secret_stale_notified_at` | TIMESTAMPTZ | Nullable (V212, #1019). When the `API_CONNECTOR_SECRET_STALE` warning was sent for the current episode — the once-per-episode guard (the `release_notified_at` precedent). Stamped by `ApiConnectorSecretAgeJob` through a conditional `UPDATE … WHERE secret_stale_notified_at IS NULL AND credentials_rotated_at = <the value it evaluated>` (so a rotation that commits mid-check is never marked as warned), cleared whenever `credentials_rotated_at` moves. `updatable = false`. |
+| `pagination_defaults` | JSONB | Nullable (V222, #977). Fallback pagination config for operations with no `api_operation_pagination` row; same JSON shape as that table's `config`. `NULL` = no default strategy (every existing row). Nothing reads it until #980. |
 | `created_at` | TIMESTAMPTZ | |
 
 ## api_schemas (AF-500)
@@ -3052,13 +3053,85 @@ Governed API calls (migration V101), mirroring `query_requests`. Reuses the shar
 | `throttled_until` | TIMESTAMPTZ | Nullable (V206, #971). When an `APPROVED` request deferred by a connector rate limit may next be retried. A throttled request **stays `APPROVED`** — there is no `THROTTLED` status, and the shared `query_status` enum is untouched. Partial index `idx_api_requests_throttled ON (throttled_until) WHERE status = 'APPROVED' AND throttled_until IS NOT NULL` backs the retry scan (#972). |
 | `throttle_count` | INTEGER NOT NULL DEFAULT 0 | V206, #971. How many times the request has been deferred by a rate limit. |
 | `cost_micros` | BIGINT | Nullable (V206, #971). Snapshot of the connector's `cost_per_call_micros` charged when the request executed or failed; `NULL` = unpriced (or not run). A later price change never rewrites it. Stamped by `ApiExecutionService` (#973). |
+| `recurrence_rule` | TEXT | Nullable (V222, #977). Cadence of a recurring series, on its **parent** row: a 6-field cron expression in UTC or an ISO-8601 duration, as on `query_requests`. Nothing reads or writes the recurrence columns until #979. |
+| `recurrence_until` | TIMESTAMPTZ | Nullable (V222, #977). When the series expires. |
+| `recurrence_next_run_at` | TIMESTAMPTZ | Nullable (V222, #977). Scheduler cursor: when the next occurrence is due; `NULL` = not recurring, or a series that completed, was halted or was cancelled. Partial index `idx_api_requests_recurrence_due ON (recurrence_next_run_at) WHERE recurrence_next_run_at IS NOT NULL` backs the due scan. |
+| `recurrence_halted_reason` | TEXT | Nullable (V222, #977). Set only when a series is halted fail-closed. |
+| `recurring_parent_id` | UUID | Nullable FK → `api_requests(id)` (V222, #977). Set on **occurrence** rows: the series parent. Partial index `idx_api_requests_recurring_parent ON (recurring_parent_id, created_at DESC) WHERE recurring_parent_id IS NOT NULL` backs the occurrence history. |
 | `trace_id` / `span_id` | TEXT | W3C trace context ids generated at submit, propagated as `traceparent` on execution, and filterable (#517, AF-517). Indexed `(organization_id, trace_id)` and `(organization_id, span_id)`. |
 | `response_status_code` / `response_duration_ms` / `response_bytes` / `response_truncated` | — | Execution metadata. |
+| `pages_fetched` | INTEGER | Nullable (V222, #977). How many upstream pages were merged into the snapshot; `NULL` = the request ran as a single call. Nothing writes it until #980. |
+| `pagination_stop_reason` | TEXT | Nullable (V222, #977). Why the page loop stopped: `END` / `MAX_PAGES` / `BYTE_CAP` / `RATE_LIMIT`. `NULL` = single call. |
 | `response_snapshot` | TEXT | Size-capped, field-masked response body (immutable). |
 | `response_content_type` | TEXT | Upstream `Content-Type` of the captured response — lets the stored snapshot be downloaded in its correct format (#517). |
 | `error_message` / `submitted_ip` / `submitted_user_agent` | — | |
 | `version` | BIGINT | `@Version` optimistic lock. |
 | `created_at` / `updated_at` | TIMESTAMPTZ | |
+
+## api_operation_pagination (#977)
+
+Per-operation pagination config of an API connector (V222, epic #976), overriding
+`api_connectors.pagination_defaults`. It is its own table rather than part of
+`api_schemas.parsed_operations` because a config stored there would be lost: an upload adds a new
+`api_schemas` row that becomes the catalog, and accepting a revision overwrites the column. A row whose
+operation has left the catalog is orphaned, not an error. Nothing reads the table until #980.
+
+| Column | Type | Notes |
+|--------|------|-------|
+| `id` | UUID PK | |
+| `connector_id` | UUID | FK → `api_connectors` `ON DELETE CASCADE`. |
+| `operation_id` | TEXT NOT NULL | Operation id in the governed catalog. No FK: the catalog is JSONB. |
+| `config` | JSONB NOT NULL | The serialized `ApiPaginationConfig`: strategy (`CURSOR` / `OFFSET` / `LINK_HEADER`), cursor path and parameter, offset and limit parameters, page size, items path, max pages. |
+| `created_at` / `updated_at` | TIMESTAMPTZ | |
+
+`UNIQUE (connector_id, operation_id)` (`uq_api_operation_pagination_connector_operation`).
+
+## api_call_templates (#977)
+
+Saved API calls (V222, epic #976), the `query_templates` shape around the composition columns of
+`api_requests`. A template stores the **composition only** — never variable overrides, a
+justification, a schedule or a recurrence. Nothing reads the table until #978. Enum
+`api_call_template_visibility` (`PRIVATE` = only the owner can read it / `TEAM` = every user in the
+organization can); only the owner may change or delete a template.
+
+| Column | Type | Notes |
+|--------|------|-------|
+| `id` | UUID PK | |
+| `organization_id` | UUID | FK → `organizations` `ON DELETE CASCADE`. |
+| `owner_id` | UUID | FK → `users` `ON DELETE CASCADE`. |
+| `connector_id` | UUID | Nullable FK → `api_connectors` `ON DELETE SET NULL` — the optional pinned connector; a template outlives it. |
+| `name` | VARCHAR(128) NOT NULL | |
+| `description` | VARCHAR(1000) | Nullable. |
+| `tags` | TEXT[] NOT NULL DEFAULT `ARRAY[]::TEXT[]` | Free-form tags. |
+| `visibility` | `api_call_template_visibility` NOT NULL | |
+| `operation_id` / `verb` / `request_path` / `request_headers` / `query_params` / `body_type` / `request_content_type` / `request_body` / `form_fields` / `binary_filename` | — | Same types and defaults as on `api_requests`. |
+| `version` | BIGINT | `@Version` optimistic lock. |
+| `created_at` / `updated_at` | TIMESTAMPTZ | |
+
+Unique index `(organization_id, owner_id, LOWER(name))`: one owner cannot have two templates with
+the same case-insensitive name, but two owners can. Filter indexes on `(organization_id, owner_id)`,
+`(organization_id, visibility)` and `(organization_id, connector_id) WHERE connector_id IS NOT NULL`;
+GIN index on `tags`.
+
+## api_call_template_versions (#977)
+
+Immutable version history of `api_call_templates` (V222), the `query_template_versions` shape. Rows
+are INSERT-only. Enum `api_call_template_change_type` (`CREATED` / `UPDATED` / `RESTORED`).
+
+| Column | Type | Notes |
+|--------|------|-------|
+| `id` | UUID PK | |
+| `template_id` | UUID | FK → `api_call_templates` `ON DELETE CASCADE` — deleting a template discards its history. |
+| `organization_id` | UUID NOT NULL | Denormalised so version reads can filter by organization without a join. |
+| `version_number` | INTEGER NOT NULL | Per-template sequence starting at 1. |
+| `connector_id` | UUID | Nullable, no FK — the pinned connector at snapshot time. |
+| `name` … `binary_filename` | — | Snapshot of the template's descriptive and composition columns. The snapshot's `visibility` is history, never an access-control input. |
+| `change_type` | `api_call_template_change_type` NOT NULL | |
+| `author_id` | UUID NOT NULL | Who saved or restored. No FK, so deleting a user never rewrites a snapshot. |
+| `created_at` | TIMESTAMPTZ | |
+
+Unique index `(template_id, version_number)`, the race safety-net for `max + 1` numbering. It also
+serves the newest-first history read, so there is no separate index on `template_id`.
 
 ## api_connector_usage_daily (#971)
 

@@ -2,6 +2,8 @@ package com.bablsoft.accessflow.apigov.internal.persistence.repo;
 
 import com.bablsoft.accessflow.apigov.internal.persistence.entity.ApiRequestEntity;
 import jakarta.persistence.LockModeType;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Lock;
@@ -47,6 +49,25 @@ public interface ApiRequestRepository extends JpaRepository<ApiRequestEntity, UU
               AND throttled_until <= :now
             """, nativeQuery = true)
     List<UUID> findThrottledDueIds(@Param("now") Instant now);
+
+    // #977: due recurring-series parents, served by the partial index idx_api_requests_recurrence_due.
+    @Query(value = """
+            SELECT id FROM api_requests
+            WHERE status = 'APPROVED'::query_status
+              AND recurrence_next_run_at IS NOT NULL
+              AND recurrence_next_run_at <= :now
+            """, nativeQuery = true)
+    List<UUID> findRecurringDueIds(@Param("now") Instant now);
+
+    // #977: occurrence history of a recurring series; the caller supplies the sort via Pageable.
+    @Query("""
+            select r from ApiRequestEntity r
+             where r.recurringParentId = :parentId
+               and r.organizationId = :orgId
+            """)
+    Page<ApiRequestEntity> findOccurrences(@Param("parentId") UUID parentId,
+                                           @Param("orgId") UUID organizationId,
+                                           Pageable pageable);
 
     @Query(value = """
             SELECT id FROM api_requests

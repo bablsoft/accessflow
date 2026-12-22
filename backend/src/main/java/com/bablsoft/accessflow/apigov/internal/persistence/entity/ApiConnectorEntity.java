@@ -136,6 +136,11 @@ public class ApiConnectorEntity {
     @Column(name = "max_response_bytes", nullable = false)
     private long maxResponseBytes = 10_485_760L;
 
+    // Fallback pagination config (#977) for operations without their own row; NULL = none.
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "pagination_defaults", columnDefinition = "jsonb")
+    private String paginationDefaults;
+
     // Rate limits and budget (#971): NULL = unlimited. Not enforced until #972 / #973.
     @Column(name = "calls_per_minute")
     private Integer callsPerMinute;
