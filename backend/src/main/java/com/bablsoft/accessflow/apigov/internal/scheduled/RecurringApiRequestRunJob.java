@@ -12,7 +12,7 @@ import java.time.Clock;
 
 /**
  * Runs the due occurrence of every approved recurring API request (#979). A failure on one series is
- * logged and does not abort the batch; its cursor stays due, so the next tick tries again.
+ * logged and does not abort the batch.
  */
 @Component
 @RequiredArgsConstructor

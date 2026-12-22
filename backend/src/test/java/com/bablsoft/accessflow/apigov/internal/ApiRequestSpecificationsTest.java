@@ -115,7 +115,7 @@ class ApiRequestSpecificationsTest {
                 QueryStatus.PENDING_REVIEW, "GET", "trace-1", "span-1", from, to)).toPredicate(root, cq, cb);
 
         verify(cb).equal(orgIdPath, orgId);
-        verify(cb).isNull(recurringParentPath);
+        verify(cb, never()).isNull(recurringParentPath);
         verify(cb).equal(submittedByPath, userId);
         verify(cb).equal(connectorIdPath, connectorId);
         verify(cb).equal(statusPath, QueryStatus.PENDING_REVIEW);
@@ -135,6 +135,7 @@ class ApiRequestSpecificationsTest {
 
         verify(cb, never()).equal(eq(traceIdPath), any(Object.class));
         verify(cb, never()).equal(eq(spanIdPath), any(Object.class));
+        verify(cb).isNull(recurringParentPath);
     }
 
     @Test

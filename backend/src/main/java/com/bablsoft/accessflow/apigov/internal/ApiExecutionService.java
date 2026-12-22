@@ -174,6 +174,27 @@ public class ApiExecutionService implements ApiInlineExecutionService {
         }
     }
 
+    /**
+     * Records an occurrence of a recurring series as {@code FAILED} after an unexpected error rolled
+     * its execution back (#979). Nothing else could: no job picks the row up again, and it can be
+     * neither executed nor cancelled by hand. The call may have reached the upstream, so it is not
+     * retried, and no usage is accrued because the outcome is unknown. A no-op for any other request.
+     */
+    @Transactional
+    public void failOccurrence(UUID apiRequestId, ExecutionTrigger trigger) {
+        var request = stateService.require(apiRequestId);
+        if (request.getRecurringParentId() == null || request.getStatus() != QueryStatus.APPROVED) {
+            return;
+        }
+        var message = messageSource.getMessage("apigov.execution.unexpected_error", null,
+                LocaleContextHolder.getLocale());
+        request.setThrottledUntil(null);
+        request.setErrorMessage(message);
+        stateService.apply(request, QueryStatus.FAILED);
+        eventPublisher.publishEvent(new ApiRequestDecidedEvent(request.getId(), QueryStatus.FAILED, message));
+        auditSystemOutcome(AuditAction.API_REQUEST_FAILED, request, trigger);
+    }
+
     /** Snapshots the price on the request (a later price change never rewrites it) and accrues. */
     private void accrue(ApiConnectorEntity connector, ApiRequestEntity request, ApiUsageOutcome outcome) {
         var price = connector.getCostPerCallMicros();

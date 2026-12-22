@@ -173,7 +173,7 @@ class ApiRequestStateServiceTest {
 
         var saved = ArgumentCaptor.forClass(ApiRequestEntity.class);
         verify(repository, org.mockito.Mockito.times(2)).save(saved.capture());
-        var child = saved.getAllValues().getFirst();
+        var child = saved.getAllValues().getLast();
         assertThat(child.getId()).isEqualTo(childId).isNotEqualTo(requestId);
         assertThat(child).usingRecursiveComparison()
                 .ignoringFields("id", "submissionReason", "recurringParentId", "recurrenceRule",
@@ -258,5 +258,18 @@ class ApiRequestStateServiceTest {
         request.setRecurringParentId(UUID.randomUUID());
         assertThat(service.cancelThrottledOccurrence(requestId)).isFalse();
         verify(repository, never()).save(any());
+    }
+
+    @Test
+    void aSlotIsSkippedWhileAnEarlierOccurrenceStillWaits() {
+        var parent = series();
+        var next = AT.plusSeconds(86_400);
+        when(repository.existsByRecurringParentIdAndStatusAndThrottledUntilIsNotNull(requestId,
+                QueryStatus.APPROVED)).thenReturn(true);
+
+        assertThat(service.createRecurringOccurrence(requestId, AT, next)).isEmpty();
+
+        assertThat(parent.getRecurrenceNextRunAt()).isEqualTo(next);
+        verify(repository).save(parent);
     }
 }

@@ -500,6 +500,7 @@ up due series. For each, `ApiRecurringOccurrenceService`:
 
    | Halt reason | Cause |
    |---|---|
+   | `ORGANIZATION_DISABLED` | A platform administrator disabled the organization. |
    | `SUBMITTER_INACTIVE` | The submitter's account is inactive or gone. |
    | `CONNECTOR_INACTIVE` | The connector is inactive or gone. |
    | `OPERATION_REMOVED` | The connector has a catalog and the operation is no longer in it. |
@@ -513,27 +514,37 @@ up due series. For each, `ApiRecurringOccurrenceService`:
    change needs write access too.
 2. **Records the occurrence, then calls.** In one short transaction that locks the series, it adds the
    occurrence (`APPROVED`, `submission_reason = RECURRING`) and moves `recurrence_next_run_at` on. Only
-   then is the upstream called. If two replicas race, one wins the slot. If the process dies in between,
-   that run is lost and never repeated; its row stays `APPROVED` and nothing picks it up.
-3. **Counts the next slot from now.** Slots missed during downtime are not made up.
+   then is the upstream called. If two replicas race, one wins the slot. From here the slot is used up
+   and the run is never repeated. An unexpected error, such as credentials that cannot be decrypted or
+   an outcome that cannot be saved, ends the occurrence `FAILED`, although the call may have reached the
+   upstream. Only a process that dies at this point leaves it `APPROVED`, with nothing to pick it up.
+3. **Counts the next slot from now.** After downtime one overdue slot runs on the first tick; the others
+   are not made up.
 
-Any other error, such as a database outage, halts nothing: the slot stays due and the next tick tries
-again.
+Any other error before the occurrence is recorded, such as a database outage during the recheck, halts
+nothing: the slot stays due and the next tick tries again.
 
 **How a series ends.** After its last slot before `recurrence_until` it completes: still `APPROVED`, no
-next run, no reason. A halt also leaves it `APPROVED`, with `recurrence_halted_reason` set, and is
-**final** — nothing resumes it when the cause is fixed, so submit the request again. Its submitter or any
-`API_REQUEST_REVIEW` holder can cancel an approved series at any time.
+next run, no reason. The end is checked when the job runs, not when the slot was due, so a slot within
+one poll interval of `recurrence_until` can be skipped, and a series approved after its end never runs.
+Set the end comfortably after the last run you want. A halt also leaves it `APPROVED`, with
+`recurrence_halted_reason` set, and is **final** — nothing resumes it when the cause is fixed, so submit
+the request again. Its submitter or any `API_REQUEST_REVIEW` holder can cancel an approved series at any
+time.
 
 **Rate limits.** An occurrence over the connector's limit waits like any other throttled request
 ([§10](#throttled-requests)), with one difference: it is rechecked before the retry, because the wait can
 last until the next UTC day. If the series was cancelled or halted in the meantime, or the recheck fails,
 the occurrence is `CANCELLED` and never sent. That does not halt the series; its own next slot decides
-that.
+that. While an occurrence waits, the slots that come due are **skipped**, not queued behind it: otherwise a
+five-minute series that used up a daily limit at noon would send well over a hundred calls at midnight. An
+occurrence deferred before the series ended is still sent, even if `recurrence_until` has passed by then.
 
 A series and its occurrences cannot be executed by hand (`409`). Occurrences are left out of the request
-list and of the dashboard's recent API requests; `GET /api-requests/{id}/occurrences` returns them. There
-is no UI for recurring requests yet (#981).
+list, unless it is filtered by `trace_id` or `span_id`, and of the dashboard's recent API requests;
+`GET /api-requests/{id}/occurrences` returns them. The review queue row carries `recurrence_rule` and
+`recurrence_until`, so an API client can tell that approving it approves a series. There is no UI for
+recurring requests yet (#981): **until then the web app does not show a reviewer that a request recurs.**
 
 ### Saved call templates (#978)
 
@@ -1250,7 +1261,7 @@ the refused limit next allows a call, and `throttle_count` goes up by one. Then:
   longer passes ([§4](#recurring-requests-979)).
 - Only the **first** deferral of a request writes an `API_QUOTA_EXCEEDED` audit row (resource
   `API_REQUEST`, metadata `connector_id`, `limit_kind`, `retry_at`, `trigger`; the actor is the
-  submitter on a manual execute and empty whenever the job ran it — a scheduled run or a retry).
+  submitter on a manual execute and empty whenever a job ran it — a scheduled run, a retry or a recurring occurrence).
   Later deferrals are `DEBUG` logs — otherwise
   a request queued behind a long throttle would write an audit row every minute. A run by the job
   writes its own `API_REQUEST_EXECUTED` / `_FAILED` row ([Audit & notifications](#audit--notifications)).

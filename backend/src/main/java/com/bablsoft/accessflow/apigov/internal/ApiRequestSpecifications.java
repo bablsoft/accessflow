@@ -23,8 +23,11 @@ final class ApiRequestSpecifications {
             cq.orderBy(cb.desc(root.get("createdAt")));
             var predicates = new ArrayList<Predicate>();
             predicates.add(cb.equal(root.get("organizationId"), filter.organizationId()));
-            // Occurrences have their own endpoint; listing them would bury everything else (#979).
-            predicates.add(cb.isNull(root.get("recurringParentId")));
+            // Occurrences have their own endpoint; listing them would bury everything else (#979). A
+            // trace lookup names one call, so it still finds one.
+            if (isBlank(filter.traceId()) && isBlank(filter.spanId())) {
+                predicates.add(cb.isNull(root.get("recurringParentId")));
+            }
             if (filter.submittedByUserId() != null) {
                 predicates.add(cb.equal(root.get("submittedBy"), filter.submittedByUserId()));
             }
@@ -37,10 +40,10 @@ final class ApiRequestSpecifications {
             if (filter.verb() != null && !filter.verb().isBlank()) {
                 predicates.add(cb.equal(root.get("verb"), filter.verb()));
             }
-            if (filter.traceId() != null && !filter.traceId().isBlank()) {
+            if (!isBlank(filter.traceId())) {
                 predicates.add(cb.equal(root.get("traceId"), filter.traceId().trim()));
             }
-            if (filter.spanId() != null && !filter.spanId().isBlank()) {
+            if (!isBlank(filter.spanId())) {
                 predicates.add(cb.equal(root.get("spanId"), filter.spanId().trim()));
             }
             if (filter.from() != null) {
@@ -121,5 +124,9 @@ final class ApiRequestSpecifications {
         return cb.and(cb.notEqual(root.get("submittedBy"), userId),
                 cb.or(cb.isNull(root.get("onBehalfOfUserId")),
                         cb.notEqual(root.get("onBehalfOfUserId"), userId)));
+    }
+
+    private static boolean isBlank(String value) {
+        return value == null || value.isBlank();
     }
 }

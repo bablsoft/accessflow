@@ -54,7 +54,19 @@ public class ApiRequestRunJob {
                         ex.throttledUntil());
             } catch (RuntimeException ex) {
                 log.error("Failed to fire {} API request {}", trigger, id, ex);
+                if (trigger == ExecutionTrigger.QUOTA_RETRY) {
+                    failOccurrence(id);
+                }
             }
+        }
+    }
+
+    /** An occurrence of a recurring series is never repeated, so an unexpected error ends it (#979). */
+    private void failOccurrence(UUID id) {
+        try {
+            executionService.failOccurrence(id, ExecutionTrigger.QUOTA_RETRY);
+        } catch (RuntimeException ex) {
+            log.error("Failed to record the failure of API request {}", id, ex);
         }
     }
 }

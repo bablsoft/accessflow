@@ -12,6 +12,7 @@ import com.bablsoft.accessflow.audit.api.AuditAction;
 import com.bablsoft.accessflow.audit.api.AuditEntry;
 import com.bablsoft.accessflow.audit.api.AuditLogService;
 import com.bablsoft.accessflow.audit.api.AuditResourceType;
+import com.bablsoft.accessflow.core.api.OrganizationLookupService;
 import com.bablsoft.accessflow.core.api.Permission;
 import com.bablsoft.accessflow.core.api.QueryStatus;
 import com.bablsoft.accessflow.core.api.RecurrenceRuleService;
@@ -44,6 +45,7 @@ public class ApiRecurringOccurrenceService {
 
     /** Why a series was halted; the name is stored as {@code recurrence_halted_reason}. */
     enum HaltReason {
+        ORGANIZATION_DISABLED,
         SUBMITTER_INACTIVE,
         CONNECTOR_INACTIVE,
         PERMISSION_LOST,
@@ -58,6 +60,7 @@ public class ApiRecurringOccurrenceService {
     private final ApiExecutionService executionService;
     private final ApiRequestAccessGuard accessGuard;
     private final ApiConnectorUsageService usageService;
+    private final OrganizationLookupService organizationLookupService;
     private final UserQueryService userQueryService;
     private final RolePermissionResolver rolePermissionResolver;
     private final RecurrenceRuleService recurrenceRuleService;
@@ -66,7 +69,8 @@ public class ApiRecurringOccurrenceService {
 
     /**
      * Runs the due occurrence of one series, or halts or completes it. Only a deterministic failure
-     * halts; anything else propagates with the cursor still due, so the next tick tries again.
+     * halts. Any other error before the occurrence is recorded propagates with the cursor still due, so
+     * the next tick tries again; after that, the occurrence is recorded as failed.
      */
     public void executeRecurringOccurrence(UUID parentId) {
         var parent = stateService.require(parentId);
@@ -97,7 +101,8 @@ public class ApiRecurringOccurrenceService {
         }
         var childId = stateService.createRecurringOccurrence(parentId, due, next).orElse(null);
         if (childId == null) {
-            log.debug("Recurring API request {} skipped: its cursor moved", parentId);
+            log.debug("Recurring API request {} skipped: its cursor moved, or an earlier occurrence is still "
+                    + "waiting on a rate limit", parentId);
             return;
         }
         try {
@@ -106,6 +111,9 @@ public class ApiRecurringOccurrenceService {
             // The occurrence stays APPROVED and ApiRequestRunJob retries it, through admitRetry.
             log.debug("Occurrence {} of recurring API request {} throttled ({}), retry at {}", childId,
                     parentId, ex.limitKind(), ex.throttledUntil());
+        } catch (RuntimeException ex) {
+            log.error("Occurrence {} of recurring API request {} failed unexpectedly", childId, parentId, ex);
+            executionService.failOccurrence(childId, ExecutionTrigger.RECURRING);
         }
     }
 
@@ -146,6 +154,9 @@ public class ApiRecurringOccurrenceService {
     }
 
     private Optional<HaltReason> recheck(ApiRequestEntity request) {
+        if (organizationLookupService.isDisabled(request.getOrganizationId())) {
+            return Optional.of(HaltReason.ORGANIZATION_DISABLED);
+        }
         var submitter = userQueryService.findById(request.getSubmittedBy())
                 .filter(UserView::active).orElse(null);
         if (submitter == null) {

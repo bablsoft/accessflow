@@ -26,6 +26,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -123,5 +124,26 @@ class ApiRequestRunJobTest {
         verify(executionService).execute(scheduled, ExecutionTrigger.SCHEDULED);
         verify(executionService, never()).execute(refused, ExecutionTrigger.QUOTA_RETRY);
         verify(occurrenceService, never()).admitRetry(scheduled);
+    }
+
+    @Test
+    void anUnexpectedRetryErrorIsHandedOnAndDoesNotStopTheBatch() {
+        var scheduled = UUID.randomUUID();
+        var failing = UUID.randomUUID();
+        var next = UUID.randomUUID();
+        when(requestRepository.findScheduledDueIds(NOW)).thenReturn(List.of(scheduled));
+        when(requestRepository.findThrottledDueIds(NOW)).thenReturn(List.of(failing, next));
+        when(executionService.execute(scheduled, ExecutionTrigger.SCHEDULED))
+                .thenThrow(new IllegalStateException("boom"));
+        when(executionService.execute(failing, ExecutionTrigger.QUOTA_RETRY))
+                .thenThrow(new IllegalStateException("boom"));
+        doThrow(new IllegalStateException("database down")).when(executionService)
+                .failOccurrence(failing, ExecutionTrigger.QUOTA_RETRY);
+
+        job.run();
+
+        verify(executionService).failOccurrence(failing, ExecutionTrigger.QUOTA_RETRY);
+        verify(executionService, never()).failOccurrence(scheduled, ExecutionTrigger.SCHEDULED);
+        verify(executionService).execute(next, ExecutionTrigger.QUOTA_RETRY);
     }
 }

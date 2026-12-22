@@ -9617,7 +9617,7 @@ covers exactly what will execute.
 | Method | Path | Description |
 |--------|------|-------------|
 | `POST` | `/api-requests` | Submit a governed API call (`202`): `connector_id`, `operation_id?`, `verb`, `request_path`, `request_headers?`, `query_params?` (#517), `body_type?` (`NONE`/`RAW`/`FORM_DATA`/`FORM_URLENCODED`/`BINARY`, default `RAW`; #517), `request_content_type?` (for `RAW`), `request_body?` (raw text or base64 for `BINARY`), `form_fields?` (`[{key,type,value,filename,content_type}]` for form bodies; file parts base64), `binary_filename?`, `variable_overrides?` (AF-613; per-request values for connector variables marked `overridable` — requires `can_override_variables` on the connector grant, max 32 entries, each bounded by `ACCESSFLOW_APIGOV_MAX_VARIABLE_VALUE_BYTES` and rejected if it contains CR/LF/NUL; a name outside the connector's overridable set is `422` with a uniform message so the set cannot be enumerated), `justification?`, `scheduled_for?`, `recurrence_rule?` + `recurrence_until?` (a recurring series, #979 — [see below](#recurring-api-requests-979)), `submission_reason?` (`EMERGENCY_ACCESS` = break-glass; `RECURRING` is reserved for occurrences and answers `403`). The total encoded body is capped by `ACCESSFLOW_APIGOV_MAX_REQUEST_BODY_BYTES` (`422` when exceeded). `request_path` is normally relative to the connector's `base_url`; an absolute one (`http://` / `https://`) must keep the base URL's scheme, host and port, or the call is refused with `422 API_REQUEST_PATH_NOT_ALLOWED` (#1523) — the connector's credentials, mTLS client certificate and TLS settings go wherever the call goes. An absolute path whose authority does not parse or contains a `{{…}}` placeholder is refused the same way. A W3C `trace_id`/`span_id` is generated. Runs AI → routing → review. |
-| `GET` | `/api-requests` | List requests (admins see all; others their own). Paginated. The occurrences of a recurring series are left out; read them through `/api-requests/{id}/occurrences` (#979). Optional filters: `status`, `connector_id`, `verb`, `submitted_by` (admin-only, #517), `trace_id`, `span_id` (#517), `from`, `to` (ISO-8601 instants; `from` inclusive, `to` exclusive). The response carries `submitted_by_email`, `body_type`, `trace_id`, `span_id`, and `response_content_type`. |
+| `GET` | `/api-requests` | List requests (admins see all; others their own). Paginated. The occurrences of a recurring series are left out; read them through `/api-requests/{id}/occurrences`, or filter by `trace_id` / `span_id` (#979). Optional filters: `status`, `connector_id`, `verb`, `submitted_by` (admin-only, #517), `trace_id`, `span_id` (#517), `from`, `to` (ISO-8601 instants; `from` inclusive, `to` exclusive). The response carries `submitted_by_email`, `body_type`, `trace_id`, `span_id`, and `response_content_type`. |
 | `GET` | `/api-requests/{id}` | Get a request with its (masked) response snapshot + review decisions — each naming its reviewer — and, while `PENDING_REVIEW`, a `review_progress` block (#1360, [see below](#get-api-requestsid--review-decisions-and-progress)). Readable by the **submitter, a REVIEWER, or an ADMIN** in the org (parity with query detail / "View all query history"); anyone else gets `404`. The view also returns three read-only fields (#971): `throttled_until` (when a rate-limited `APPROVED` request may next run; absent when not throttled), `throttle_count` and `cost_micros` (the charge recorded on execution; absent when not charged), and the five recurrence fields of [a recurring series](#recurring-api-requests-979) (#979; absent when not recurring). |
 | `GET` | `/api-requests/{id}/occurrences` | The occurrences of a recurring series (#979), newest first, paginated. Readable by whoever may read the series; anyone else gets `404`. [See below](#recurring-api-requests-979). |
 | `GET` | `/api-requests/{id}/response` | Download the full stored (masked, size-capped) response snapshot as an attachment in its captured `Content-Type` (#517). Same access guard as the detail endpoint (submitter / REVIEWER / ADMIN); `409` if no response is stored. |
@@ -9648,7 +9648,9 @@ occurrence per slot.
 - `recurrence_rule` (max 255 characters) is a **6-field cron expression in UTC**, or an **ISO-8601
   duration** (`"PT6H"`) counted from submission and then from each run. A series approved after its
   first slot runs on the next job tick.
-- `recurrence_until` is required with a rule and must be in the future.
+- `recurrence_until` is required with a rule, is refused without one, and must be in the future. Set it a
+  few minutes after the last run you want: the job completes a series it finds past its end, even if the
+  last slot has not run.
 - Occurrences must be at least `ACCESSFLOW_APIGOV_RECURRENCE_MIN_INTERVAL` apart (default 5 minutes).
 - A series cannot also have `scheduled_for` and cannot be break-glass.
 
@@ -9656,18 +9658,20 @@ A violation of these rules answers `400` with `error: API_RECURRENCE_INVALID`. A
 limit, or an end that is not in the future, fails request validation first with the usual `400`.
 
 The series **stays `APPROVED`**. Each slot adds a child request with `submission_reason: RECURRING` and
-`recurring_parent_id`, which ends `EXECUTED` or `FAILED`. Missed slots are not made up. Routing policies
-are **not** evaluated again for an occurrence, but the submitter, their permission, the connector, the
-operation and the monthly budget are: see
+`recurring_parent_id`, which ends `EXECUTED` or `FAILED`, or `CANCELLED` if it was rate-limited and no
+longer passed the recheck before its retry. After downtime one overdue slot runs; the others are not made
+up, and slots due while an occurrence waits on a rate limit are skipped. Routing policies are **not**
+evaluated again for an occurrence, but the organization, the submitter, their permission, the connector,
+the operation and the monthly budget are: see
 [docs/17 → "Recurring requests"](17-api-governance.md#recurring-requests-979).
 
 Fields on the request view, each absent when it does not apply:
 
 | Field | On | Meaning |
 |---|---|---|
-| `recurrence_rule` / `recurrence_until` | series | As submitted. |
+| `recurrence_rule` / `recurrence_until` | series | As submitted. Also on its `GET /api-reviews` queue row. |
 | `recurrence_next_run_at` | series | The next slot. Absent once the series has completed, halted or been cancelled. |
-| `recurrence_halted_reason` | series | Why it was halted, as a stable code: `SUBMITTER_INACTIVE`, `CONNECTOR_INACTIVE`, `PERMISSION_LOST`, `PERMISSION_EXPIRED`, `OPERATION_REMOVED`, `BUDGET_EXHAUSTED`, `RULE_INVALID`. A halt is final: submit the request again. |
+| `recurrence_halted_reason` | series | Why it was halted, as a stable code: `ORGANIZATION_DISABLED`, `SUBMITTER_INACTIVE`, `CONNECTOR_INACTIVE`, `PERMISSION_LOST`, `PERMISSION_EXPIRED`, `OPERATION_REMOVED`, `BUDGET_EXHAUSTED`, `RULE_INVALID`. A halt is final: submit the request again. |
 | `recurring_parent_id` | occurrence | The series it belongs to. |
 
 `APPROVED` without `recurrence_next_run_at` and without a halt reason means the series has completed.
@@ -9804,7 +9808,7 @@ The diff reads the stored snapshots only — it never calls the upstream API, ne
 
 | Method | Path | Description |
 |--------|------|-------------|
-| `GET` | `/api-reviews` | **Reviewer/Admin.** List API requests awaiting review. Paginated. Optional filters: `connector_id`, `verb`. Excludes the caller's own submissions (self-approval is forbidden). |
+| `GET` | `/api-reviews` | **Reviewer/Admin.** List API requests awaiting review. Paginated. Optional filters: `connector_id`, `verb`. Excludes the caller's own submissions (self-approval is forbidden). A row for a recurring series carries `recurrence_rule` and `recurrence_until` (#979): approving it approves every occurrence. |
 | `POST` | `/api-reviews/{id}/approve` | **Reviewer/Admin.** Approve (`{comment?}`). The submitter can never self-approve. |
 | `POST` | `/api-reviews/{id}/reject` | **Reviewer/Admin.** Reject (`{comment?}`). |
 
@@ -11372,7 +11376,7 @@ The following codes are returned in addition to the per-endpoint codes documente
 | `API_CONNECTION_TEST_FAILED` | 502 | The connectivity probe failed (`reason` carries detail). |
 | `API_REQUEST_NOT_FOUND` | 404 | Unknown API request id, or not visible to the caller. |
 | `API_REQUEST_INVALID_STATE` | 409 | The request is not in a state that allows the action (`currentStatus`). |
-| `API_RECURRENCE_INVALID` | 400 | The recurrence of a submitted API request is unusable (#979): bad rule, missing or past end, too short an interval, no occurrence before the end, or combined with `scheduled_for` or break-glass. `detail` is localized. |
+| `API_RECURRENCE_INVALID` | 400 | The recurrence of a submitted API request is unusable (#979): bad rule, an end without a rule or a rule without an end, too short an interval, no occurrence before the end, or combined with `scheduled_for` or break-glass. `detail` is localized. |
 | `API_REQUEST_SELF_APPROVAL` | 403 | The submitter attempted to approve their own request. |
 | `API_REQUEST_PERMISSION_DENIED` | 403 | Caller lacks read/write/break-glass on the connector. |
 | `API_REQUEST_VALIDATION_ERROR` | 422 | The call failed validation against the connector schema (`reason`). |

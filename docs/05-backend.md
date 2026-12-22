@@ -5468,7 +5468,10 @@ series, compares `recurrence_next_run_at` with the value the caller saw, inserts
 moves the cursor in one short transaction that commits before the upstream call. That row lock, not
 ShedLock, is what stops a slot running twice. The recheck goes through `ApiRequestAccessGuard`, which
 submission uses too, so the two cannot drift apart; a deterministic failure halts the series
-(`RECURRING_API_SERIES_HALTED`, no actor) and any other exception propagates with the slot still due.
+(`RECURRING_API_SERIES_HALTED`, no actor) and any other exception propagates with the slot still due. Once
+the child is recorded, an unexpected exception goes to `ApiExecutionService.failOccurrence`, which records it
+`FAILED` in a new transaction: no job would pick that row up again. A slot that comes due while an earlier
+occurrence is still throttled is skipped, so a daily limit cannot build a backlog.
 `ApiRequestRunJob` asks `admitRetry` before it retries a throttled request, which rechecks occurrences
 and passes everything else. `cancel` loads the row under the same lock, so it cannot lose to the job. See
 [docs/17 → "Recurring requests"](17-api-governance.md#recurring-requests-979).

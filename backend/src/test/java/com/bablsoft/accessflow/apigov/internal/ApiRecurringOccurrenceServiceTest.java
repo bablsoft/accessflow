@@ -16,6 +16,7 @@ import com.bablsoft.accessflow.audit.api.AuditEntry;
 import com.bablsoft.accessflow.audit.api.AuditLogService;
 import com.bablsoft.accessflow.audit.api.AuditResourceType;
 import com.bablsoft.accessflow.core.api.AuthProviderType;
+import com.bablsoft.accessflow.core.api.OrganizationLookupService;
 import com.bablsoft.accessflow.core.api.Permission;
 import com.bablsoft.accessflow.core.api.QueryStatus;
 import com.bablsoft.accessflow.core.api.RolePermissionResolver;
@@ -61,6 +62,7 @@ class ApiRecurringOccurrenceServiceTest {
     @Mock private EffectiveApiConnectorPermissionResolver permissionResolver;
     @Mock private ApiSchemaService schemaService;
     @Mock private ApiConnectorUsageService usageService;
+    @Mock private OrganizationLookupService organizationLookupService;
     @Mock private UserQueryService userQueryService;
     @Mock private RolePermissionResolver rolePermissionResolver;
     @Mock private AuditLogService auditLogService;
@@ -76,8 +78,8 @@ class ApiRecurringOccurrenceServiceTest {
     @BeforeEach
     void setUp() {
         service = new ApiRecurringOccurrenceService(connectorRepository, stateService, executionService,
-                new ApiRequestAccessGuard(permissionResolver, schemaService), usageService, userQueryService,
-                rolePermissionResolver, new DefaultRecurrenceRuleService(), auditLogService,
+                new ApiRequestAccessGuard(permissionResolver, schemaService), usageService,
+                organizationLookupService, userQueryService, rolePermissionResolver, new DefaultRecurrenceRuleService(), auditLogService,
                 Clock.fixed(NOW, ZoneOffset.UTC));
         connector = new ApiConnectorEntity();
         connector.setId(UUID.randomUUID());
@@ -211,7 +213,13 @@ class ApiRecurringOccurrenceServiceTest {
     }
 
     @Test
-    void haltsWhenTheSubmitterIsInactiveOrGone() {
+    void haltsWhenTheOrganizationIsDisabled() {
+        when(organizationLookupService.isDisabled(orgId)).thenReturn(true);
+        assertHalts("ORGANIZATION_DISABLED");
+    }
+
+    @Test
+    void haltsWhenTheSubmitterIsInactive() {
         givenSubmitter(false);
         assertHalts("SUBMITTER_INACTIVE");
     }
@@ -363,6 +371,16 @@ class ApiRecurringOccurrenceServiceTest {
         assertThatThrownBy(this::run).isInstanceOf(IllegalStateException.class);
         verify(stateService, never()).endRecurrence(any(), any(), any());
         assertNothingRan();
+    }
+
+    @Test
+    void anUnexpectedErrorDuringTheCallFailsTheOccurrence() {
+        when(executionService.execute(childId, ExecutionTrigger.RECURRING))
+                .thenThrow(new IllegalStateException("credentials cannot be decrypted"));
+
+        assertRuns();
+
+        verify(executionService).failOccurrence(childId, ExecutionTrigger.RECURRING);
     }
 
     private ApiRequestEntity occurrence() {

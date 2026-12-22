@@ -82,6 +82,10 @@ public class ApiRequestStateService {
      * the parent is no longer {@code APPROVED} or its cursor moved since the caller read it: a
      * cancel, a halt or another replica got there first.
      *
+     * <p>Also empty, with the cursor moved, while an earlier occurrence still waits on a rate limit.
+     * Otherwise a frequent series over a daily limit would queue one call per slot and send them all
+     * when the limit resets.
+     *
      * <p>No submitted event: the parent's approval covers the occurrence.
      */
     @Transactional
@@ -91,10 +95,14 @@ public class ApiRequestStateService {
         if (parent == null) {
             return Optional.empty();
         }
-        var child = occurrenceOf(parent);
-        repository.save(child);
         parent.setRecurrenceNextRunAt(nextRunAt);
         repository.save(parent);
+        if (repository.existsByRecurringParentIdAndStatusAndThrottledUntilIsNotNull(parentId,
+                QueryStatus.APPROVED)) {
+            return Optional.empty();
+        }
+        var child = occurrenceOf(parent);
+        repository.save(child);
         return Optional.of(child.getId());
     }
 

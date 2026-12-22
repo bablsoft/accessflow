@@ -2,6 +2,7 @@ package com.bablsoft.accessflow.apigov.internal.web;
 
 import com.bablsoft.accessflow.PermissiveOutboundTargetGuardConfig;
 import com.bablsoft.accessflow.TestcontainersConfig;
+import com.bablsoft.accessflow.apigov.api.ApiAuthMethod;
 import com.bablsoft.accessflow.apigov.api.ApiProtocol;
 import com.bablsoft.accessflow.apigov.internal.ApiRecurringOccurrenceService;
 import com.bablsoft.accessflow.apigov.internal.persistence.entity.ApiConnectorEntity;
@@ -10,6 +11,7 @@ import com.bablsoft.accessflow.apigov.internal.persistence.entity.ApiRequestEnti
 import com.bablsoft.accessflow.apigov.internal.persistence.repo.ApiConnectorRepository;
 import com.bablsoft.accessflow.apigov.internal.persistence.repo.ApiConnectorUserPermissionRepository;
 import com.bablsoft.accessflow.apigov.internal.persistence.repo.ApiRequestRepository;
+import com.bablsoft.accessflow.apigov.internal.scheduled.RecurringApiRequestRunJob;
 import com.bablsoft.accessflow.core.api.AuthProviderType;
 import com.bablsoft.accessflow.core.api.QueryStatus;
 import com.bablsoft.accessflow.core.api.SubmissionReason;
@@ -35,9 +37,11 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.context.WebApplicationContext;
 
 import java.net.InetSocketAddress;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -46,17 +50,19 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 
 /**
- * A recurring API request end to end (#979), against a stub upstream. The occurrence service is driven
- * directly, not through the job: the job drains every due series in the shared database.
+ * A recurring API request end to end (#979), against a stub upstream. The job is built by hand where a
+ * test needs it, so its ShedLock cannot skip the run.
  */
 @SpringBootTest
 @ImportTestcontainers(TestcontainersConfig.class)
@@ -73,6 +79,9 @@ class RecurringApiRequestIntegrationTest {
     @Autowired StringRedisTemplate redisTemplate;
     @Autowired JwtService jwtService;
     @Autowired JdbcTemplate jdbcTemplate;
+
+    @Autowired TransactionTemplate transactionTemplate;
+    @Autowired Clock clock;
 
     private final AtomicInteger upstreamCalls = new AtomicInteger();
 
@@ -131,6 +140,8 @@ class RecurringApiRequestIntegrationTest {
         var orgId = org.getId();
         jdbcTemplate.update("delete from audit_log where organization_id = ?", orgId);
         jdbcTemplate.update("delete from user_notifications where organization_id = ?", orgId);
+        jdbcTemplate.update("delete from api_review_decisions where api_request_id in "
+                + "(select id from api_requests where organization_id = ?)", orgId);
         // Occurrences reference their parent.
         jdbcTemplate.update("delete from api_requests where organization_id = ? and recurring_parent_id is not null",
                 orgId);
@@ -168,6 +179,79 @@ class RecurringApiRequestIntegrationTest {
     }
 
     @Test
+    void aSubmittedAndReviewedSeriesIsRunByTheJobUntilTheGrantIsRevoked() {
+        connector.setRequireReviewReads(true);
+        connectorRepository.save(connector);
+        assertThat(submit("PT6H", Instant.now().plus(Duration.ofDays(30)))).hasStatus(202);
+        var parent = onlySeries();
+        await().atMost(Duration.ofSeconds(20)).untilAsserted(() ->
+                assertThat(reload(parent).getStatus()).isEqualTo(QueryStatus.PENDING_REVIEW));
+
+        assertThat(get("/api/v1/api-reviews", reviewer)).bodyJson()
+                .extractingPath("$.content[0].recurrence_rule").asString().isEqualTo("PT6H");
+        assertThat(post("/api/v1/api-reviews/" + parent.getId() + "/approve", reviewer, "{}")).hasStatusOk();
+        assertThat(reload(parent).getRecurrenceNextRunAt()).isEqualTo(parent.getRecurrenceNextRunAt());
+
+        makeDue(parent);
+        job().run();
+        makeDue(parent);
+        job().run();
+        assertThat(occurrencesOf(parent)).hasSize(2)
+                .allSatisfy(o -> assertThat(o.getStatus()).isEqualTo(QueryStatus.EXECUTED));
+
+        permissionRepository.deleteAll(permissionRepository.findByConnectorId(connector.getId()));
+        makeDue(parent);
+        job().run();
+        assertThat(upstreamCalls).hasValue(2);
+        assertThat(reload(parent).getStatus()).isEqualTo(QueryStatus.APPROVED);
+        assertThat(reload(parent).getRecurrenceHaltedReason()).isEqualTo("PERMISSION_LOST");
+        assertThat(auditRows("RECURRING_API_SERIES_HALTED")).hasSize(1);
+    }
+
+    @Test
+    void anUnexpectedErrorRecordsTheOccurrenceAsFailed() {
+        connector.setAuthMethod(ApiAuthMethod.BEARER_TOKEN);
+        connector.setAuthCredentialsEncrypted("not a ciphertext");
+        connectorRepository.save(connector);
+        var parent = saveSeries("P1D");
+
+        occurrenceService.executeRecurringOccurrence(parent.getId());
+
+        assertThat(occurrencesOf(parent)).singleElement().satisfies(o -> {
+            assertThat(o.getStatus()).isEqualTo(QueryStatus.FAILED);
+            assertThat(o.getErrorMessage()).isNotBlank();
+        });
+        assertThat(reload(parent).getRecurrenceNextRunAt()).isAfter(Instant.now());
+        assertThat(auditRows("API_REQUEST_FAILED")).hasSize(1);
+        assertThat(upstreamCalls).hasValue(0);
+    }
+
+    @Test
+    void aCancelThatMeetsARunningTickWaitsForItAndStillStopsTheSeries() throws Exception {
+        var parent = saveSeries("P1D");
+        var locked = new CountDownLatch(1);
+        try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            var tick = pool.submit(() -> transactionTemplate.executeWithoutResult(tx -> {
+                var row = requestRepository.findByIdForUpdate(parent.getId()).orElseThrow();
+                row.setRecurrenceNextRunAt(Instant.now().plus(Duration.ofDays(1)));
+                locked.countDown();
+                try {
+                    Thread.sleep(500);
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                }
+            }));
+            locked.await();
+
+            assertThat(cancel(parent, analyst)).hasStatus(204);
+            tick.get();
+        }
+
+        assertThat(reload(parent).getStatus()).isEqualTo(QueryStatus.CANCELLED);
+        assertThat(reload(parent).getRecurrenceNextRunAt()).isNull();
+    }
+
+    @Test
     void revokingTheGrantHaltsTheSeriesForGood() {
         var parent = saveSeries("P1D");
         permissionRepository.deleteAll(permissionRepository.findByConnectorId(connector.getId()));
@@ -201,6 +285,12 @@ class RecurringApiRequestIntegrationTest {
         assertThat(throttled.getStatus()).isEqualTo(QueryStatus.APPROVED);
         assertThat(throttled.getThrottledUntil()).isNotNull();
         assertThat(occurrenceService.admitRetry(throttled.getId())).isTrue();
+
+        // The next slot is skipped, not queued behind the waiting one.
+        makeDue(parent);
+        occurrenceService.executeRecurringOccurrence(parent.getId());
+        assertThat(occurrencesOf(parent)).hasSize(1);
+        assertThat(reload(parent).getRecurrenceNextRunAt()).isAfter(Instant.now());
 
         assertThat(cancel(parent, otherAnalyst)).hasStatus(403);
         assertThat(cancel(parent, reviewer)).hasStatus(204);
@@ -275,6 +365,21 @@ class RecurringApiRequestIntegrationTest {
         var refused = submit("PT1M", until);
         assertThat(refused).hasStatus(400);
         assertThat(refused).bodyJson().extractingPath("$.error").asString().isEqualTo("API_RECURRENCE_INVALID");
+    }
+
+    private RecurringApiRequestRunJob job() {
+        return new RecurringApiRequestRunJob(requestRepository, occurrenceService, clock);
+    }
+
+    private void makeDue(ApiRequestEntity parent) {
+        jdbcTemplate.update("update api_requests set recurrence_next_run_at = now() - interval '1 second' "
+                + "where id = ?", parent.getId());
+    }
+
+    private ApiRequestEntity onlySeries() {
+        var id = jdbcTemplate.queryForObject("select id from api_requests where organization_id = ?",
+                UUID.class, org.getId());
+        return requestRepository.findById(id).orElseThrow();
     }
 
     private MvcTestResult submit(String rule, Instant until) {
