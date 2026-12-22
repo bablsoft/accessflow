@@ -64,7 +64,7 @@ fi
   && warn "bare fetch() — all requests go through src/api/client.ts, which owns withCredentials, the baseURL and the 401 refresh interceptor."
 
 # Raw colour literals, but only the ones that are actually violations. Measured:
-# a naive rule fires on 15 files, nearly all legitimate — `var(--af-token, #fallback)`
+# a naive rule fires on 15 files, nearly all legitimate — `var(--token, #fallback)`
 # fallbacks and neutral rgba(0,0,0,a) shadows/scrims. Strip both, plus .css files
 # (component stylesheets legitimately carry shadows), before matching.
 if [ "$IS_TOKENS" = 0 ]; then
@@ -75,7 +75,7 @@ if [ "$IS_TOKENS" = 0 ]; then
         | sed -E 's/var\(--[A-Za-z0-9_-]+,[^)]*\)//g' \
         | sed -E 's/rgba?\([[:space:]]*(0[[:space:]]*,[[:space:]]*0[[:space:]]*,[[:space:]]*0|255[[:space:]]*,[[:space:]]*255[[:space:]]*,[[:space:]]*255)[^)]*\)//g' \
         | grep -E '#[0-9a-fA-F]{6}([^0-9a-fA-F]|$)|rgba?\([[:space:]]*[0-9]' || true)"
-      [ -n "$COLORS" ] && warn "raw colour literal — use an --af-* token (src/utils/antdTheme.ts); status/risk colours live in src/utils/{statusColors,riskColors}.ts. Found: $(printf '%s' "$COLORS" | head -1 | sed 's/^[[:space:]]*//' | cut -c1-70)"
+      [ -n "$COLORS" ] && warn "raw colour literal — use a token from src/styles/tokens.css (--bg, --fg-*, --accent, --danger; unprefixed); status/risk colours live in src/utils/{statusColors,riskColors}.ts. Found: $(printf '%s' "$COLORS" | head -1 | sed 's/^[[:space:]]*//' | cut -c1-70)"
       ;;
   esac
 fi
@@ -88,5 +88,18 @@ has '\{[[:space:]]*value:[[:space:]]*.[A-Z_]{3,}.,[[:space:]]*label:[[:space:]]*
 
 has 'target="_blank"' && ! has 'rel="noopener' \
   && warn 'target="_blank" without rel="noopener noreferrer"'
+
+# A click handler on a non-interactive element, single-line tags only (a multi-line tag is the
+# reviewer's to catch). Measured: 3 existing hits, all `onClick={(e) => e.stopPropagation()}`
+# wrappers, which are not interactions — filtered out, leaving zero.
+CLICKABLE="$(printf '%s' "$CODE" | grep -E '<(div|span|li|tr|td|p)[[:space:]][^>]*onClick=' \
+             | grep -vE 'stopPropagation|role=' || true)"
+[ -n "$CLICKABLE" ] && warn "onClick on a non-interactive element — unreachable by keyboard. Use a <button>/<Link>, DataTable's onRowActivate, or add role + tabIndex={0} + an Enter/Space handler. See .claude/patterns/frontend-a11y.md."
+
+# A suppression with no rule name switches every rule off for that line or file. Matched on the
+# raw content (CODE has whole-line comments stripped). Measured: zero today — the 14 existing
+# eslint-disable comments all name their rule.
+BLANKET="$(printf '%s' "$CONTENT" | grep -E 'eslint-disable(-next-line|-line)?[[:space:]]*(\*/)?[[:space:]]*$' || true)"
+[ -n "$BLANKET" ] && warn "eslint-disable with no rule name turns every rule off — name the one rule and add \`-- <why>\`."
 
 hook_finish "frontend-conventions" "Reference: .claude/patterns/frontend-page.md"

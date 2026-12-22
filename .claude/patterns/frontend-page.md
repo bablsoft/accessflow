@@ -3,7 +3,7 @@
 **When to use:** A new route, page, or tab; or any new server data appearing in the UI.
 **Canonical example:** `frontend/src/api/discovery.ts:19` (the `discoveryKeys` factory) consumed at `frontend/src/components/datasources/DiscoveryTab.tsx:68`
 **Tests:** `frontend/src/pages/dashboard/DashboardPage.test.tsx`, `frontend/src/api/reviewPlans.test.ts`
-**Related:** [frontend-form.md](frontend-form.md), [e2e-spec.md](e2e-spec.md), `docs/06-frontend.md`
+**Related:** [frontend-form.md](frontend-form.md), [frontend-a11y.md](frontend-a11y.md), [e2e-spec.md](e2e-spec.md), `docs/06-frontend.md`
 
 ## Shape
 
@@ -128,7 +128,8 @@ Pages are assembled from `src/components/layout` — never from inline flex/padd
   (Zustand); the refresh token is an `HttpOnly` cookie the frontend never reads.
 - **Catching 401 in a component** → the Axios interceptor owns refresh-and-retry.
 - **`as any` to silence a type error** → `strict: true` is load-bearing; fix the type.
-- **A raw hex colour** → use the `--af-*` tokens; status/risk colours live in
+- **A raw hex colour** → use the tokens in `src/styles/tokens.css` (`--bg`, `--fg-*`, `--accent`,
+  `--danger` — unprefixed; a `var(--af-…)` colour resolves to nothing); status/risk colours live in
   `src/utils/statusColors.ts` and `riskColors.ts`.
 
 ## Extending

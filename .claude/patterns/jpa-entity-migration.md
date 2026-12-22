@@ -62,6 +62,46 @@ ALTER TYPE db_type ADD VALUE IF NOT EXISTS 'DATABRICKS';
 executeInTransaction=false
 ```
 
+### Changing a table that already has rows
+
+Migrations run at application start, while the previous version's pods are still serving. On a
+table that grows with usage — `audit_log`, `query_requests`, `api_requests`,
+`deployment_requests`, `review_decisions`, `user_notifications`, `query_snapshots`,
+`ai_analyses` — a statement that is instant on a test database can hold a lock for as long as it
+takes to read every row.
+
+| Statement | What it does on a populated table | Use instead |
+|---|---|---|
+| `CREATE INDEX` | blocks every insert, update and delete on the table until the build ends | accept it and say so in the header comment, or build it `CONCURRENTLY` (below) |
+| `ADD CONSTRAINT … FOREIGN KEY` / `CHECK` | validates every existing row while holding its lock | `ADD CONSTRAINT … NOT VALID`, then `VALIDATE CONSTRAINT` in the next statement — validation does not block writes |
+| `ADD COLUMN … DEFAULT <volatile>` (`gen_random_uuid()`, `clock_timestamp()`) | rewrites the whole table | add the column nullable, backfill, then set the default; a constant or `now()` default is not a rewrite |
+| `UPDATE` of every row beside DDL | one long transaction holding the DDL's lock until the last row is written | a migration of its own, after the DDL |
+
+A plain `CREATE INDEX` is how every index on an existing table has been added so far (53 of them,
+`query_requests` and `api_requests` the most frequent targets), and it is a reasonable choice for
+a table that stays small. Decide it; do not default into it.
+
+**`CREATE INDEX CONCURRENTLY` has two prerequisites, and the second is not met in this repo yet:**
+
+1. The `.sql.conf` sidecar with `executeInTransaction=false` — Postgres refuses `CONCURRENTLY`
+   inside a transaction block. Give the index a file of its own: without a transaction, a
+   failure leaves every earlier statement in the file applied.
+2. `spring.flyway.postgresql.transactional-lock: false` in `application.yml`. Flyway takes a
+   transactional advisory lock by default, a concurrent build waits for other transactions, and
+   Flyway's documentation says the setting "should be set to `false`" for
+   `CREATE INDEX CONCURRENTLY`. No migration here uses `CONCURRENTLY` and the setting is unset —
+   the combination has never run in this codebase — so the first one must add the setting in the
+   same change and prove under Testcontainers that the migration completes rather than hangs.
+
+A concurrent build that fails leaves an *invalid* index behind: ignored by queries, still paid
+for on every write. So the file is two statements — `DROP INDEX CONCURRENTLY IF EXISTS <name>;`
+then `CREATE INDEX CONCURRENTLY <name> …;` — never a lone `CREATE … IF NOT EXISTS`, which on a
+retry sees the invalid index and skips the rebuild.
+
+A foreign-key column gets an index when the table is filtered or joined on it, or when the parent
+row can be deleted — Postgres does not create one, and `ON DELETE CASCADE` then scans the child
+table once per deleted parent.
+
 ## Required (acceptance checklist)
 
 - [ ] Class name ends in `Entity`, lives in `<module>/internal/persistence/entity/`, `UUID` PK,
@@ -77,6 +117,12 @@ executeInTransaction=false
       `ls backend/src/main/resources/db/migration | sed -n 's/^V\([0-9]*\)__.*/\1/p' | sort -rn | head -1`
 - [ ] Every added column is **nullable or has a DEFAULT** (zero-downtime deploys).
 - [ ] `ALTER TYPE … ADD VALUE` has its `.sql.conf` sidecar with `executeInTransaction=false`.
+- [ ] A new index, constraint or full-table `UPDATE` on a table that grows with usage: the lock it
+      takes was considered, and the choice is stated in the migration's header comment (see
+      "Changing a table that already has rows").
+- [ ] `CREATE INDEX CONCURRENTLY` has a file of its own (with its `DROP INDEX CONCURRENTLY
+      IF EXISTS`), has its sidecar, and `spring.flyway.postgresql.transactional-lock` is `false`.
+- [ ] A new foreign-key column that is filtered, joined or cascaded on has an index.
 - [ ] `docs/03-data-model.md` updated in the same commit.
 
 ## Anti-patterns
@@ -92,6 +138,13 @@ executeInTransaction=false
   `varchar` and Postgres rejects the implicit cast to the enum type.
 - **`ADD COLUMN … NOT NULL` with no DEFAULT** → the migration fails on any non-empty table, and
   breaks rolling deploys where old pods still insert without the column.
+- **`CREATE INDEX CONCURRENTLY` with only the sidecar** → Flyway's default transactional lock is
+  still on, which Flyway documents as unsupported for this statement; the reported symptom is a
+  migrate that never returns, so the application does not finish starting. Untested here — prove
+  it either way before relying on it.
+- **A blocking `CREATE INDEX` on `audit_log` or `query_requests`, undiscussed** → instant in CI,
+  and on a large installation every query submission and audit write stalls for the length of the
+  build during the upgrade.
 - **`spring.jpa.hibernate.ddl-auto` anything but `validate`** → outside Testcontainers this
   silently diverges the schema from the migration history.
 - **Two branches both claiming `V130`** → Flyway refuses to start on duplicate versions. Re-check

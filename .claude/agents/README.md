@@ -1,12 +1,12 @@
 # Agents
 
-Seven read-only agents that explain a change and give it a second opinion. They are dispatched by
+Eight read-only agents that explain a change and give it a second opinion. They are dispatched by
 [`impl-gh-issue`](../skills/impl-gh-issue/SKILL.md) at step 5b (and
 [`add-engine`](../skills/add-engine/SKILL.md) at step 13) before a change becomes a PR, and by
 [`review-gh-pr`](../skills/review-gh-pr/SKILL.md) against a PR that already exists: `af-reviewer`
 and `af-security-reviewer` always run; the stack specialists run when their paths are touched;
 `af-verifier` runs pre-PR always and post-PR only under `--verify`; `af-pr-summarizer` runs
-whenever a human is about to read the result. All seven work standalone on any branch.
+whenever a human is about to read the result. All eight work standalone on any branch.
 
 | Agent | Job | Tools |
 |---|---|---|
@@ -16,6 +16,7 @@ whenever a human is about to read the result. All seven work standalone on any b
 | [`af-security-reviewer`](af-security-reviewer.md) | Security specialist, whole repo but security lens only: proxy bypass, row security failing open, self-approval and tenant scoping, credential handling, the auth surface, SSRF, audit tamper-evidence, plugin supply chain. Same output format. | Read, Grep, Glob, Bash |
 | [`af-java-reviewer`](af-java-reviewer.md) | Backend/engine code specialist (`backend/**`, `engines/**`): CLAUDE.md backend rules + the backend/engine [`patterns/`](../patterns/) checklists, incl. test parity. Same output format. | Read, Grep, Glob, Bash |
 | [`af-frontend-reviewer`](af-frontend-reviewer.md) | Frontend/e2e code specialist (`frontend/**`, `e2e/**`): the frontend non-negotiables + the frontend/e2e [`patterns/`](../patterns/) checklists, incl. e2e selector drift. Same output format. | Read, Grep, Glob, Bash |
+| [`af-infra-reviewer`](af-infra-reviewer.md) | Infrastructure-as-code specialist (`terraform-provider/**`, `charts/**`): idiomatic Go error and context handling, the provider's own resource conventions from `docs/16-iac.md`, and the chart's workload, secret and values conventions. Same output format. | Read, Grep, Glob, Bash |
 | [`af-content-reviewer`](af-content-reviewer.md) | Docs/website content specialist (`docs/**`, `website/**`, `README.md`): claims checked against `website/README.md`'s content-source map, readability, and the SEO surface the website tests do not cover. Same output format. | Read, Grep, Glob, Bash |
 
 ## Why neither has an Edit tool
@@ -40,8 +41,8 @@ check against rather than only taste.
 
 The review side splits once more, by ownership rather than stack size: the **specialists own
 correctness within their territory** (`af-java-reviewer` for `backend/`+`engines/`,
-`af-frontend-reviewer` for `frontend/`+`e2e/`, `af-content-reviewer` for
-`docs/`+`website/`+`README.md`), while **`af-reviewer` owns everything that spans files, stacks, or
+`af-frontend-reviewer` for `frontend/`+`e2e/`, `af-infra-reviewer` for
+`terraform-provider/`+`charts/`, `af-content-reviewer` for `docs/`+`website/`+`README.md`), while **`af-reviewer` owns everything that spans files, stacks, or
 artifacts** — fan-out completeness, drift, locale parity, validation parity. Every finding thus has
 exactly one natural owner; when two reviewers still report the same `path:line`, the dispatching
 skill keeps the specialist's version.
@@ -110,3 +111,16 @@ agent's body has the same constraint. Restart, then dispatch.
   give it Edit or Write and do not rely on telling it not to.
 - Say what it must *not* do as explicitly as what it must — the failure mode for a review agent is
   padding its findings to look thorough, and for a verifier it is claiming an unearned pass.
+
+## Provenance
+
+Some review axes were adapted from [affaan-m/ECC](https://github.com/affaan-m/ECC) (MIT) at commit
+`40de59a`, rewritten against this repo's conventions — nothing from ECC is installed or executed
+here, and anything that conflicted with `CLAUDE.md` was left out.
+
+| Here | ECC source |
+|---|---|
+| `af-infra-reviewer` — Go and Helm axes | `agents/go-reviewer.md`, `skills/golang-patterns`, `skills/kubernetes-patterns` |
+| `af-frontend-reviewer` — accessibility axis | `skills/frontend-a11y`, `agents/a11y-architect.md` |
+| `af-java-reviewer`, `af-frontend-reviewer` — failure-handling axes | `agents/silent-failure-hunter.md` |
+| `af-java-reviewer` — migration lock checks | `skills/database-migrations`, `agents/database-reviewer.md` |

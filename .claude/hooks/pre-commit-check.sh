@@ -93,6 +93,10 @@ DUP="$(printf '%s\n' "$STAGED" | grep -oE 'db/migration/V[0-9]+__' | sed 's/.*V\
 staged '^frontend/src/(pages|components)/' && ! staged '^e2e/tests/' \
   && warn "frontend pages/components staged with no e2e/tests/ change — the default is to add or update a spec (.claude/patterns/e2e-spec.md)"
 
+# A staged change to a file that defines a quality gate should be deliberate and explained.
+GATES="$(printf '%s\n' "$STAGED" | grep -E '^(backend/checkstyle\.xml|frontend/eslint\.config\.[a-z]+|frontend/tsconfig[^/]*\.json|e2e/tsconfig[^/]*\.json|terraform-provider/\.golangci\.yml)$' || true)"
+[ -n "$GATES" ] && warn "a gate definition is staged ($(printf '%s' "$GATES" | paste -sd' ' -)) — say in the commit message what changed in the gate and why"
+
 # Branch naming.
 BRANCH="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo '')"
 case "$BRANCH" in

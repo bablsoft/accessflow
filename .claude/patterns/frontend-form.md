@@ -5,7 +5,7 @@ or remove a Bean Validation constraint on the backend request DTO it submits to.
 **Canonical example (backend):** `backend/src/main/java/com/bablsoft/accessflow/security/internal/web/model/UpdateReviewPlanRequest.java:10`
 **Canonical example (frontend):** `frontend/src/pages/admin/ReviewPlansPage.tsx:373`
 **Tests:** `frontend/src/pages/admin/ReviewPlansPage.test.tsx`; backend half in the module's `*WebModelsTest.java`
-**Related:** [rest-controller.md](rest-controller.md), [frontend-page.md](frontend-page.md), [backend-i18n.md](backend-i18n.md)
+**Related:** [rest-controller.md](rest-controller.md), [frontend-page.md](frontend-page.md), [frontend-a11y.md](frontend-a11y.md), [backend-i18n.md](backend-i18n.md)
 
 ## Shape
 

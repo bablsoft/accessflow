@@ -45,7 +45,7 @@ Run **only** what the touched paths imply. Note what you skipped and why.
 | `backend/src/main/resources/i18n/**` | add `MessagesParityTest` |
 | any `backend/**` | `mvn -q -f backend/pom.xml spotless:check` and `checkstyle:check` |
 | `backend/**` (substantive logic) | `mvn -f backend/pom.xml verify -Pcoverage` — **slow**; say so before starting, and prefer targeted `-Dtest=` when the change is narrow |
-| `backend/src/main/resources/db/migration/**` | check the version is `max+1`, that an `ALTER TYPE … ADD VALUE` has its `.sql.conf` sidecar, and that no already-released migration was modified (`git diff $(git merge-base HEAD origin/main)...HEAD -- <path>`) |
+| `backend/src/main/resources/db/migration/**` | check the version is `max+1`, that an `ALTER TYPE … ADD VALUE` or a `CREATE INDEX CONCURRENTLY` has its `.sql.conf` sidecar (and, for `CONCURRENTLY`, that `backend/src/main/resources/application.yml` sets `spring.flyway.postgresql.transactional-lock: false`), and that no already-released migration was modified (`git diff $(git merge-base HEAD origin/main)...HEAD -- <path>`) |
 | `engines/<id>/**` | `mvn -f backend/pom.xml install -DskipTests` then `mvn -q -f engines/<id>/pom.xml clean verify` then `node .github/scripts/check-engine-pins.mjs <id>` |
 | `connectors/**` | `node .github/scripts/validate-connectors.mjs` |
 | `frontend/src/**` | `cd frontend && npm run lint && npm run typecheck && npm run test:coverage && npm run build` — **run `build` too**, it enforces `noUncheckedIndexedAccess` on test files and is stricter than `typecheck` |

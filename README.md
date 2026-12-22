@@ -338,7 +338,7 @@ accessflow/
 
 ## Testing & Quality Gates
 
-Both halves of the codebase ship with strict coverage gates enforced by CI.
+Both halves of the codebase are built and tested in CI. The frontend enforces its coverage thresholds; the backend reports coverage against the same target.
 
 **Backend:**
 
@@ -348,7 +348,7 @@ mvn verify -Pcoverage                        # full build + tests + JaCoCo cover
 mvn test -Dtest=ApplicationModulesTest       # Spring Modulith boundary check
 ```
 
-JaCoCo enforces ≥ 90 % line coverage; the `ApiPackageDependencyTest` ArchUnit check refuses third-party imports inside any `<module>/api/` package; `ApplicationModulesTest` refuses cross-module reaches into `internal/` packages.
+JaCoCo reports coverage against a ≥ 90 % line target (posted on each pull request; the build does not fail below it); the `ApiPackageDependencyTest` ArchUnit check refuses third-party imports inside any `<module>/api/` package; `ApplicationModulesTest` refuses cross-module reaches into `internal/` packages.
 
 **Frontend:**
 

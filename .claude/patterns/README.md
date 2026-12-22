@@ -68,6 +68,7 @@ move rarely, and a stale line number still lands the reader in the right file.
 |---|---|---|
 | Frontend page | A new route/page/tab, or new server data in the UI | [frontend-page.md](frontend-page.md) |
 | Frontend form | Any AntD `Form` that posts to the API — and any backend DTO constraint change | [frontend-form.md](frontend-form.md) |
+| Frontend accessibility | Any new or changed interactive UI — a clickable element, an icon-only control, a status indicator, an animation | [frontend-a11y.md](frontend-a11y.md) |
 | E2E spec | A new user-facing flow, or a change to a selector a spec uses | [e2e-spec.md](e2e-spec.md) |
 | Website drift | Any `website/` edit, or an app change that alters the public pitch or docs | [website-drift.md](website-drift.md) |
 
@@ -102,6 +103,17 @@ disagreement.
 | `backend/src/test/java/com/bablsoft/accessflow/TestcontainersConfig.java` | backend-test-parity |
 | `engines/redis/` + `connectors/redis/connector.json` + `docs/15-engine-sdk.md` | engine-plugin |
 | `backend/checkstyle.xml` + `.claude/hooks/` | all of them (edit-time enforcement) |
+
+## Provenance
+
+Parts of two patterns were adapted from [affaan-m/ECC](https://github.com/affaan-m/ECC) (MIT) at
+commit `40de59a` and rewritten against this codebase — the canonical examples, the Ant Design and
+Flyway specifics and the anti-patterns are this repo's own. Nothing from ECC is installed or run.
+
+| Pattern | ECC source |
+|---|---|
+| [frontend-a11y.md](frontend-a11y.md) | `skills/frontend-a11y`, the WCAG 2.2 checklist in `agents/a11y-architect.md` |
+| [jpa-entity-migration.md](jpa-entity-migration.md) → "Changing a table that already has rows" | `skills/database-migrations`, `skills/postgres-patterns`, `agents/database-reviewer.md` |
 
 ## Non-patterns
 

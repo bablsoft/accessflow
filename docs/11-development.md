@@ -107,7 +107,7 @@ Two consequences for a test author. **Never wait for a job to tick** — drive t
 
 Only if you must autowire the **job bean** itself, override the `lockProvider` bean with a no-op. `SchedulerLockConfiguration` is deliberately *not* gated, so the advice stays live, and the lock is keyed by job name alone against one Redis shared by the whole run — so invocations of the same job collide *across* test classes, not just within one, and `lockAtLeastFor` turns the next call into a silent no-op that leaves the test asserting stale state. Weigh it against the cost: the override needs a `@TestConfiguration` plus `spring.main.allow-bean-definition-overriding=true`, both context-cache-key components, so it buys the class a private Spring context (see the `maxSize` ceiling in [`backend/pom.xml`](../backend/pom.xml)). [`QueryTimeoutJobIntegrationTest`](../backend/src/test/java/com/bablsoft/accessflow/workflow/internal/scheduled/QueryTimeoutJobIntegrationTest.java) is the only test in the suite that needs it.
 
-**Coverage target:** ≥90% line coverage (≥80% branches), enforced by JaCoCo across the single backend module. See CLAUDE.md → Testing for the coverage-parity rule.
+**Coverage target:** ≥90% line coverage (≥80% branches) across the single backend module. JaCoCo measures it under `-Pcoverage` and CI posts the figure on the pull request, but the build has no JaCoCo `check` goal — falling below the target does not fail it, so the target is held in review. See CLAUDE.md → Testing for the coverage-parity rule.
 
 ```bash
 # Run all backend tests
@@ -347,7 +347,7 @@ GitHub branch protection doesn't support "conditional required status checks" �
 | Job | Runs when | What it does |
 |-----|-----------|--------------|
 | `changes` | always | Runs `dorny/paths-filter@v4` once, exporting one output per area based on the PR diff (and on the workflow file itself, so CI-config-only changes still exercise every area). |
-| `backend` | `needs.changes.outputs.backend == 'true'` | Java 25 + Maven `verify -Pcoverage`, JaCoCo gate, JUnit reporter. |
+| `backend` | `needs.changes.outputs.backend == 'true'` | Java 25 + Maven `verify -Pcoverage`, JaCoCo coverage report (posted on the PR, not a gate), JUnit reporter. |
 | `frontend` | `needs.changes.outputs.frontend == 'true'` | Node 24 + `npm run lint && npm run typecheck && npm run test:coverage && npm run build`. |
 | `helm` | `needs.changes.outputs.helm == 'true'` | `helm dependency update` + `helm lint charts/accessflow` + three `helm template` renders (defaults, external Postgres/Redis, bootstrap fixture). |
 | `help-corpus` | `needs.changes.outputs.help-corpus == 'true'` | Re-runs `node .github/scripts/build-help-corpus.mjs` and fails when `help-corpus/` no longer matches the documentation it is generated from. Its paths filter also watches `frontend/src/App.tsx`, `frontend/src/locales/en.json`, `frontend/src/components/common/Sidebar.tsx` and `frontend/src/utils/reviewHubTabs.ts`, because the bundle's menu labels and control names are derived from them (#925) — renaming a menu entry fails this job until the bundle is regenerated. |

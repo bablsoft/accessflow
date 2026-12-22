@@ -463,8 +463,8 @@ For non-periodic critical sections use `scheduling.api.DistributedLockService`.
 | Module | `*ModuleTest.java` | `@ApplicationModuleTest` | Single module isolation |
 | Architecture | `ApplicationModulesTest`, `ApiPackageDependencyTest` | Modulith + ArchUnit | Boundary + api/ purity |
 
-**Coverage ≥ 90% lines / ≥ 80% branches**, and **every concrete class ships its own test in the
-same change** — do not assume coverage arrives from callers, because controller tests
+**Coverage ≥ 90% lines / ≥ 80% branches** (a target the backend build reports but does not
+enforce), and **every concrete class ships its own test in the same change** — do not assume coverage arrives from callers, because controller tests
 `@MockitoBean` the service so the implementation never runs. Use the shared
 `TestcontainersConfig` (it provisions the audit role and pgvector); **never H2**.
 
@@ -478,7 +478,7 @@ same change** — do not assume coverage arrives from callers, because controlle
 |--------|---------|
 | `spring-boot-maven-plugin` | Packaging & running |
 | `maven-surefire-plugin` | **All** tests — `*Test.java` and `*IntegrationTest.java` alike, in one fork (there is no failsafe plugin) |
-| `jacoco-maven-plugin` | Coverage enforcement (90% minimum, build fails below) |
+| `jacoco-maven-plugin` | Coverage **report** under `-Pcoverage` — it has no `check` goal, so nothing fails the build below the 90% / 80% target; CI posts the figure on the PR |
 | `maven-compiler-plugin` | Java 25, enable preview features if used |
 
 ### Dependency Management
@@ -525,7 +525,8 @@ React 19 / Vite / TypeScript SPA at `frontend/`, with real API wiring throughout
 through `src/api/client.ts`). `src/mocks/` is test-only. Full reference: `docs/06-frontend.md`.
 
 > Writing a page or a form? Read `.claude/patterns/frontend-page.md` and
-> `.claude/patterns/frontend-form.md`. Touching a covered flow? `.claude/patterns/e2e-spec.md`.
+> `.claude/patterns/frontend-form.md`. Adding anything a user clicks, or a status indicator?
+> `.claude/patterns/frontend-a11y.md`. Touching a covered flow? `.claude/patterns/e2e-spec.md`.
 ### Tech Stack (required libraries — version: always latest stable)
 
 For all frontend dependencies, pin to the **latest stable** version available on npm at the time of `npm install`. Re-verify with `npm view <pkg> version` before adding or upgrading. If a newer major has shipped since the last check, prefer it unless a specific incompatibility is documented in the same change. Do not substitute the libraries themselves — but always take the newest stable major of each.
