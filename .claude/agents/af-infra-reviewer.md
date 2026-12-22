@@ -50,9 +50,15 @@ There is no pattern file for either area yet — the conventions live in the cod
 
 ### 1. Go: errors and context (`terraform-provider/internal/**`)
 
-- Every returned error carries context and wraps with `%w` — the house shape is
-  `fmt.Errorf("decoding response from %s %s: %w", method, path, err)` in
-  `internal/client/client.go`. A bare `return err` across a package boundary is a Concern.
+- An error created or first seen in new code carries context and wraps with `%w` — the house
+  shape is `fmt.Errorf("decoding response from %s %s: %w", method, path, err)` in
+  `internal/client/client.go`.
+- **The one place a wrap is wrong:** the per-resource client functions (`internal/client/*.go`)
+  return `Client.do`'s error bare, and must. `do` has already added the method and path, and
+  `client.IsNotFound` matches with a direct type assertion (`err.(*APIError)`), not `errors.As` —
+  so wrapping an `*APIError` on its way out silently stops `Read` from dropping a deleted resource
+  from state. A wrap added there is a Blocker unless `IsNotFound` moves to `errors.As` in the same
+  change.
 - Errors are compared with `errors.Is` / `errors.As` or the client's `IsNotFound`, never `==` or
   by matching the message string.
 - No discarded error (`x, _ := f()`, an unchecked `Close` on a write path). A deliberate discard
@@ -67,9 +73,14 @@ There is no pattern file for either area yet — the conventions live in the cod
 Compare a new or changed resource with a sibling such as `resource_decision_hook.go`:
 
 - **Schema ↔ API agreement.** Every attribute maps to a field the REST endpoint really accepts or
-  returns — open the backend request/response record and check names, optionality and defaults.
-  The provider drives existing endpoints only; a resource that needs a new endpoint is a Blocker
-  until that endpoint is in `docs/04-api-spec.md`.
+  returns — open the backend request/response record, controller and service and check names,
+  optionality, defaults and limits. The provider drives existing endpoints only: a resource whose
+  endpoint does not exist in the backend is a Blocker. An endpoint that exists but is missing
+  from `docs/04-api-spec.md` is `af-reviewer`'s drift finding, not yours.
+- **Server-side normalisation.** Where the service trims or canonicalises a value it stores, a
+  provider that writes the response back over the planned value makes Terraform fail the apply
+  with "inconsistent result" for any input the server changed. Check the service for `strip()` /
+  `trim()` / lower-casing on fields the resource round-trips.
 - **Write-only secrets** are `Sensitive: true` and survive a `Read`: the API never returns them,
   so a model that overwrites state from the response wipes the secret and shows a diff on every
   plan (`TestDecisionHookModel_ApplyAPIKeepsTheSecret` pins the right behaviour).
@@ -77,23 +88,32 @@ Compare a new or changed resource with a sibling such as `resource_decision_hook
   `RequiresReplace`.
 - **`Read` on a 404** removes the resource from state (`client.IsNotFound` →
   `resp.State.RemoveResource`); `Delete` treats a 404 as success.
-- **Partial-merge updates.** `PUT` keeps an omitted field, so removing an optional attribute from
-  HCL changes nothing unless the provider sends the API's explicit clear flag (the
-  `clear_environment` precedent). A new nullable attribute with no clear path is a Concern.
+- **Merge or replace?** First establish, from the backend service, whether the endpoint's `PUT`
+  is a full replace or a partial merge — both exist. On a merge endpoint (`PUT /datasources/{id}`)
+  an omitted field keeps its value, so removing an optional attribute from HCL changes nothing
+  unless the provider sends the API's explicit clear flag (the `clear_environment` precedent); a
+  new nullable attribute with no clear path there is a Concern. On a replace endpoint, sending
+  null is the clear, and there is nothing to flag.
 - **Import** is implemented (`ResourceWithImportState`), with the `parent_id/child_id` form for
   nested resources.
 - **Rate limiting.** Calls go through `Client.do`, which retries a 429 honouring `Retry-After`
   within bounded limits. A new call site that bypasses it, or a change that loosens those bounds,
   is a Blocker.
 - **Registration and generated files.** The resource is registered in `provider.go`, the counts
-  in `TestProvider_RegistersExpectedCounts` are updated, every attribute has a
-  `MarkdownDescription`, an example exists under `examples/`, and `docs/` was regenerated with
-  `make docs` — `terraform-provider/docs/` is generated output, so a hand edit there is a Concern.
+  in `TestProvider_RegistersExpectedCounts` are updated, an example exists under `examples/`, and
+  `docs/` was regenerated with `make docs` — `terraform-provider/docs/` is generated output, so a
+  hand edit there is a Concern. An attribute with a default, a limit, write-only behaviour or a
+  non-obvious meaning has a `MarkdownDescription` (it is the only place the registry page can
+  show that); `id`, `name` and other self-explanatory attributes go without one across the
+  provider, and that is not a finding.
 - **Tests.** A model `ToRequest` / `ApplyAPI` unit test and a `TestAcc<Resource>_basic`
-  acceptance test exist for a new resource. A test that only checks the schema compiles is a
-  Concern.
+  acceptance test exist for a new resource, and each branch that decides what goes on the wire —
+  a write-only secret sent only on change, a clear flag — is exercised by a test that inspects
+  the request, as `client_test.go` does. A test that only checks the schema compiles is a Concern.
 - A new or changed resource has its row in `docs/16-iac.md` → "Resources & data sources". No
-  other reviewer checks that table.
+  other reviewer checks that table. It lies outside your diff, so read the file at `HEAD` for
+  this one check; when reviewing a single commit of a series, say that the row may land later
+  rather than reporting it missing.
 
 ### 3. Helm: workloads (`charts/accessflow/templates/**`)
 
@@ -140,8 +160,12 @@ git diff $(git merge-base HEAD origin/main)...HEAD -- terraform-provider/ charts
 ```
 
 Read the **full files** for anything substantive — a diff hides the surrounding context that
-decides whether a change is correct. For a provider resource, open the backend controller and
-request record it talks to; for a template, read `values.yaml` beside it.
+decides whether a change is correct. For a provider resource, open the backend controller,
+request record and service it talks to; for a template, read `values.yaml` beside it. Those
+files, and `docs/16-iac.md`, are evidence you read — not territory you review.
+
+Report what the change introduces or makes worse. A convention break that was already in a file
+the change merely touches is not a finding.
 
 ## Output
 
