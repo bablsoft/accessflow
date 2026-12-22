@@ -93,4 +93,15 @@ fi
 has 'System\.(out|err)\.print|\.printStackTrace\(\)' && warn "use SLF4J (LoggerFactory.getLogger), never System.out / printStackTrace"
 has 'message[[:space:]]*=[[:space:]]*"[^{]' && warn "Bean Validation message must be \"{key}\" referencing i18n/messages.properties, and the key must exist in all seven locale files"
 
+# ---- B9 inline suppressions ---------------------------------------------------
+# Measured: 20 main-source files carry @SuppressWarnings and 19 of the annotations are
+# "unchecked" / "deprecation" — generics and third-party API reality, not a silenced gate.
+# Filtering those leaves three Sonar suppressions repo-wide. The comment markers are matched on
+# the raw content, because CODE has whole-line comments stripped; none exists today.
+SUPPRESSED="$(printf '%s' "$CODE" | grep -E '@SuppressWarnings\(' \
+              | grep -vE '"(unchecked|deprecation|rawtypes)"' || true)"
+[ -n "$SUPPRESSED" ] && warn "@SuppressWarnings for something other than unchecked/deprecation — fix what the rule reports, or say in a comment why it cannot be fixed"
+MARKERS="$(printf '%s' "$CONTENT" | grep -E 'CHECKSTYLE:OFF|NOSONAR|NOPMD' || true)"
+[ -n "$MARKERS" ] && warn "CHECKSTYLE:OFF / NOSONAR / NOPMD switches a gate off for this code — fix what it reports instead (see gate-config-guard.sh for the same rule on the config files)"
+
 hook_finish "backend-conventions" "Reference: .claude/patterns/README.md"

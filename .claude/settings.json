@@ -82,6 +82,10 @@
           {
             "type": "command",
             "command": ".claude/hooks/website-drift.sh"
+          },
+          {
+            "type": "command",
+            "command": ".claude/hooks/gate-config-guard.sh"
           }
         ]
       },

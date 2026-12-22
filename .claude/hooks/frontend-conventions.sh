@@ -96,4 +96,10 @@ CLICKABLE="$(printf '%s' "$CODE" | grep -E '<(div|span|li|tr|td|p)[[:space:]][^>
              | grep -vE 'stopPropagation|role=' || true)"
 [ -n "$CLICKABLE" ] && warn "onClick on a non-interactive element — unreachable by keyboard. Use a <button>/<Link>, DataTable's onRowActivate, or add role + tabIndex={0} + an Enter/Space handler. See .claude/patterns/frontend-a11y.md."
 
+# A suppression with no rule name switches every rule off for that line or file. Matched on the
+# raw content (CODE has whole-line comments stripped). Measured: zero today — the 14 existing
+# eslint-disable comments all name their rule.
+BLANKET="$(printf '%s' "$CONTENT" | grep -E 'eslint-disable(-next-line|-line)?[[:space:]]*(\*/)?[[:space:]]*$' || true)"
+[ -n "$BLANKET" ] && warn "eslint-disable with no rule name turns every rule off — name the one rule and add \`-- <why>\`."
+
 hook_finish "frontend-conventions" "Reference: .claude/patterns/frontend-page.md"

@@ -7,15 +7,16 @@ surface in production or not at all.
 | Hook | Fires on | What it catches |
 |---|---|---|
 | `flyway-guard.sh` | `Write\|Edit` on `db/migration/**` | Editing a migration that already shipped (Flyway checksums it — every existing deployment then fails to start). Plus version collisions, missing `.sql.conf` sidecars, `ADD COLUMN` without DEFAULT/NULL, a blocking `CREATE INDEX` on a table that grows with usage, and `CREATE INDEX CONCURRENTLY` without its sidecar or Flyway's transactional lock turned off. |
-| `backend-conventions.sh` | `Write\|Edit` on `backend/**` + `engines/*/**` `.java` | `@Scheduled` without `@SchedulerLock` (runs once per replica per tick), `@Autowired` on a field, legacy `com.fasterxml.jackson.databind`, third-party imports in a module `api/`, misplaced entities, missing sibling tests. |
-| `frontend-conventions.sh` | `Write\|Edit` on `frontend/src/**` | JWT in web storage, `dangerouslySetInnerHTML`/`eval`, `as any`, `import.meta.env` outside `config/`, bare `fetch`, raw colour literals, `onError` that discards the server detail, inlined enum labels, `onClick` on a non-interactive element. |
+| `backend-conventions.sh` | `Write\|Edit` on `backend/**` + `engines/*/**` `.java` | `@Scheduled` without `@SchedulerLock` (runs once per replica per tick), `@Autowired` on a field, legacy `com.fasterxml.jackson.databind`, third-party imports in a module `api/`, misplaced entities, missing sibling tests, `@SuppressWarnings` beyond unchecked/deprecation, `CHECKSTYLE:OFF` / `NOSONAR`. |
+| `frontend-conventions.sh` | `Write\|Edit` on `frontend/src/**` | JWT in web storage, `dangerouslySetInnerHTML`/`eval`, `as any`, `import.meta.env` outside `config/`, bare `fetch`, raw colour literals, `onError` that discards the server detail, inlined enum labels, `onClick` on a non-interactive element, an `eslint-disable` with no rule name. |
 | `website-drift.sh` | `Write\|Edit` on `website/**.html` | Stale `sitemap.xml` `<lastmod>` and JSON-LD `dateModified` — `websitePages.test.ts` checks the three date copies agree, never that they are current, and this is that missing half. Plus retired `HowTo`/`FAQPage` schema. |
-| `pre-commit-check.sh` | `Bash` containing `git commit` | The "same commit set" rules: an i18n key missing from any of the seven locale files, an engine version bump without its re-pinned `connector.json`, `website/*.html` without the sitemap bump, an enum migration without its `.sql.conf`, duplicate migration versions, frontend changes with no e2e spec, off-convention branch names. **Blocks** a staged `settings.local.json`, `.env`, or key file. Text-only — no compilation. |
+| `gate-config-guard.sh` | `Write\|Edit` on `checkstyle.xml`, `eslint.config.*`, `tsconfig*.json`, `.golangci.yml`, and the gate lines of `pom.xml` / `vite.config.ts` | An edit that changes a quality gate instead of the code it reports on: a dropped Checkstyle module, an ESLint rule switched off, a relaxed `strict`, a lowered coverage threshold, `failsOnError` or a `skip` flag. Never blocks — changing a gate is sometimes the task — it asks for the reason to be written down. |
+| `pre-commit-check.sh` | `Bash` containing `git commit` | The "same commit set" rules: an i18n key missing from any of the seven locale files, an engine version bump without its re-pinned `connector.json`, `website/*.html` without the sitemap bump, an enum migration without its `.sql.conf`, duplicate migration versions, frontend changes with no e2e spec, off-convention branch names. **Blocks** a staged `settings.local.json`, `.env`, or key file. Reminds when a gate definition is staged. Text-only — no compilation. |
 | `mvn-guard.sh` | `Bash` containing `./mvnw` | There is no Maven wrapper in this repo. Blocks with the correct `mvn -f backend/pom.xml …` translation. |
 
 ## Enforcement
 
-Everything except `mvn-guard` is **advisory by default**. Rules marked `block()` print
+Everything except `mvn-guard` is **advisory by default**, and `gate-config-guard` only ever warns. Rules marked `block()` print
 `WOULD BLOCK (advisory until ACCESSFLOW_HOOKS_ENFORCE=1)` and exit 0. Set
 
 ```bash
@@ -89,3 +90,4 @@ this repo; no ECC code is copied, installed or run.
 | Rule | ECC source of the idea |
 |---|---|
 | `flyway-guard.sh` — index locks on growing tables | `skills/database-migrations` |
+| `gate-config-guard.sh`, and the suppression rules in the two convention hooks | `scripts/hooks/config-protection.js` |
