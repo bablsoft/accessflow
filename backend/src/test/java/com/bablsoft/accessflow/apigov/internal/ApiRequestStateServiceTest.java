@@ -1,10 +1,13 @@
 package com.bablsoft.accessflow.apigov.internal;
 
+import com.bablsoft.accessflow.apigov.api.ApiBodyType;
+import com.bablsoft.accessflow.apigov.events.ApiRequestStatusChangedEvent;
 import com.bablsoft.accessflow.apigov.events.ApiReviewEscalatedEvent;
 import com.bablsoft.accessflow.apigov.events.ApiReviewNudgedEvent;
 import com.bablsoft.accessflow.apigov.internal.persistence.entity.ApiRequestEntity;
 import com.bablsoft.accessflow.apigov.internal.persistence.repo.ApiRequestRepository;
 import com.bablsoft.accessflow.core.api.QueryStatus;
+import com.bablsoft.accessflow.core.api.SubmissionReason;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -129,5 +132,131 @@ class ApiRequestStateServiceTest {
 
         assertThat(request.getLastNudgedAt()).isNull();
         verify(eventPublisher, never()).publishEvent(any());
+    }
+
+    private ApiRequestEntity series() {
+        request.setStatus(QueryStatus.APPROVED);
+        request.setConnectorId(UUID.randomUUID());
+        request.setOrganizationId(UUID.randomUUID());
+        request.setSubmittedBy(UUID.randomUUID());
+        request.setOnBehalfOfUserId(UUID.randomUUID());
+        request.setOperationId("createCharge");
+        request.setVerb("POST");
+        request.setRequestPath("/charges");
+        request.setRequestHeaders("{\"X-A\":\"1\"}");
+        request.setQueryParams("{\"q\":\"1\"}");
+        request.setBodyType(ApiBodyType.BINARY);
+        request.setRequestContentType("application/pdf");
+        request.setRequestBody("AAAA");
+        request.setFormFields("[{\"key\":\"a\"}]");
+        request.setBinaryFilename("a.pdf");
+        request.setVariableOverrides("{\"tenant\":\"eu\"}");
+        request.setWrite(true);
+        request.setJustification("weekly export");
+        request.setRequiredApprovals(2);
+        request.setTraceId("parent-trace");
+        request.setSpanId("parent-span");
+        request.setAiAnalysisId(UUID.randomUUID());
+        request.setRecurrenceRule("P1D");
+        request.setRecurrenceUntil(AT.plusSeconds(864_000));
+        request.setRecurrenceNextRunAt(AT);
+        when(repository.findByIdForUpdate(requestId)).thenReturn(Optional.of(request));
+        return request;
+    }
+
+    @Test
+    void occurrenceCopiesTheApprovedCallAndMovesTheCursor() {
+        var parent = series();
+        var next = AT.plusSeconds(86_400);
+
+        var childId = service.createRecurringOccurrence(requestId, AT, next).orElseThrow();
+
+        var saved = ArgumentCaptor.forClass(ApiRequestEntity.class);
+        verify(repository, org.mockito.Mockito.times(2)).save(saved.capture());
+        var child = saved.getAllValues().getFirst();
+        assertThat(child.getId()).isEqualTo(childId).isNotEqualTo(requestId);
+        assertThat(child).usingRecursiveComparison()
+                .ignoringFields("id", "submissionReason", "recurringParentId", "recurrenceRule",
+                        "recurrenceUntil", "recurrenceNextRunAt", "traceId", "spanId", "aiAnalysisId",
+                        "createdAt", "updatedAt")
+                .isEqualTo(parent);
+        assertThat(child.getStatus()).isEqualTo(QueryStatus.APPROVED);
+        assertThat(child.getSubmissionReason()).isEqualTo(SubmissionReason.RECURRING);
+        assertThat(child.getRecurringParentId()).isEqualTo(requestId);
+        assertThat(child.getRecurrenceRule()).isNull();
+        assertThat(child.getRecurrenceNextRunAt()).isNull();
+        assertThat(child.getTraceId()).isNotBlank().isNotEqualTo("parent-trace");
+        assertThat(child.getSpanId()).isNotBlank().isNotEqualTo("parent-span");
+        assertThat(parent.getRecurrenceNextRunAt()).isEqualTo(next);
+        assertThat(parent.getStatus()).isEqualTo(QueryStatus.APPROVED);
+        verify(eventPublisher, never()).publishEvent(any(Object.class));
+    }
+
+    @Test
+    void theLastOccurrenceClearsTheCursor() {
+        var parent = series();
+
+        assertThat(service.createRecurringOccurrence(requestId, AT, null)).isPresent();
+
+        assertThat(parent.getRecurrenceNextRunAt()).isNull();
+        assertThat(parent.getRecurrenceHaltedReason()).isNull();
+    }
+
+    @Test
+    void aSeriesThatMovedOnGetsNoOccurrenceAndIsNotEnded() {
+        var parent = series();
+
+        assertThat(service.createRecurringOccurrence(requestId, AT.minusSeconds(1), null)).isEmpty();
+        assertThat(service.endRecurrence(requestId, AT.minusSeconds(1), "PERMISSION_LOST")).isFalse();
+        assertThat(parent.getRecurrenceNextRunAt()).isEqualTo(AT);
+
+        parent.setStatus(QueryStatus.CANCELLED);
+        assertThat(service.createRecurringOccurrence(requestId, AT, null)).isEmpty();
+
+        parent.setStatus(QueryStatus.APPROVED);
+        parent.setRecurrenceNextRunAt(null);
+        assertThat(service.createRecurringOccurrence(requestId, AT, null)).isEmpty();
+        verify(repository, never()).save(any());
+    }
+
+    @Test
+    void endRecurrenceStoresTheHaltReasonAndKeepsTheStatus() {
+        var parent = series();
+
+        assertThat(service.endRecurrence(requestId, AT, "PERMISSION_LOST")).isTrue();
+
+        assertThat(parent.getRecurrenceNextRunAt()).isNull();
+        assertThat(parent.getRecurrenceHaltedReason()).isEqualTo("PERMISSION_LOST");
+        assertThat(parent.getStatus()).isEqualTo(QueryStatus.APPROVED);
+        verify(repository).save(parent);
+    }
+
+    @Test
+    void cancelThrottledOccurrenceCancelsAndPublishes() {
+        request.setStatus(QueryStatus.APPROVED);
+        request.setRecurringParentId(UUID.randomUUID());
+        request.setThrottledUntil(AT);
+        when(repository.findByIdForUpdate(requestId)).thenReturn(Optional.of(request));
+
+        assertThat(service.cancelThrottledOccurrence(requestId)).isTrue();
+
+        assertThat(request.getStatus()).isEqualTo(QueryStatus.CANCELLED);
+        assertThat(request.getThrottledUntil()).isNull();
+        verify(eventPublisher).publishEvent(any(ApiRequestStatusChangedEvent.class));
+    }
+
+    @Test
+    void cancelThrottledOccurrenceLeavesAnythingElseAlone() {
+        when(repository.findByIdForUpdate(requestId)).thenReturn(Optional.empty());
+        assertThat(service.cancelThrottledOccurrence(requestId)).isFalse();
+
+        when(repository.findByIdForUpdate(requestId)).thenReturn(Optional.of(request));
+        request.setStatus(QueryStatus.EXECUTED);
+        assertThat(service.cancelThrottledOccurrence(requestId)).isFalse();
+        request.setStatus(QueryStatus.APPROVED);
+        assertThat(service.cancelThrottledOccurrence(requestId)).isFalse();
+        request.setRecurringParentId(UUID.randomUUID());
+        assertThat(service.cancelThrottledOccurrence(requestId)).isFalse();
+        verify(repository, never()).save(any());
     }
 }

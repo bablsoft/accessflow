@@ -19,6 +19,7 @@ public interface ApiRequestService {
     /**
      * Lists governed API requests matching {@code filter}. Admins pass a filter with a {@code null}
      * {@code submittedByUserId} to see the whole organization; everyone else sets it to their own id.
+     * Occurrences of a recurring series are left out; see {@link #listOccurrences}.
      */
     PageResponse<ApiRequestView> list(ApiRequestListFilter filter, PageRequest pageRequest);
 
@@ -30,10 +31,28 @@ public interface ApiRequestService {
     ApiRequestView get(UUID id, UUID organizationId, UUID userId,
                        Set<Permission> callerPermissions);
 
-    /** Submitter cancels a request that is still pending (or APPROVED + scheduled, not yet run). */
-    void cancel(UUID id, UUID organizationId, UUID userId);
+    /**
+     * The executed occurrences of a recurring request (#979), newest first; empty for any other
+     * request. Same access guard as {@link #get}, applied to the series parent.
+     */
+    PageResponse<ApiRequestView> listOccurrences(UUID id, UUID organizationId, UUID userId,
+                                                 Set<Permission> callerPermissions,
+                                                 PageRequest pageRequest);
 
-    /** Submitter triggers execution of an APPROVED request (synchronous; deferred runs use the job). */
+    /**
+     * Submitter cancels a request that is still pending, or APPROVED but waiting to run. An approved
+     * recurring series may also be stopped by any {@code API_REQUEST_REVIEW} holder (#979).
+     */
+    void cancel(CancelCommand command);
+
+    record CancelCommand(UUID id, UUID organizationId, UUID userId, Set<Permission> callerPermissions,
+                         String ipAddress, String userAgent) {
+    }
+
+    /**
+     * Submitter triggers execution of an APPROVED request (synchronous; deferred runs use the job).
+     * A recurring series and its occurrences are run by the job only.
+     */
     ApiRequestView execute(UUID id, UUID organizationId, UUID userId, boolean admin);
 
     /**

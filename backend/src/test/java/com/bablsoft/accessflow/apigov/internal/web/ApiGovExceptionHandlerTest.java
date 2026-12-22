@@ -23,6 +23,7 @@ import com.bablsoft.accessflow.apigov.api.ApiSchemaRevisionAlreadyAcceptedExcept
 import com.bablsoft.accessflow.apigov.api.ApiSchemaRevisionNotFoundException;
 import com.bablsoft.accessflow.apigov.api.ApiSchemaParseException;
 import com.bablsoft.accessflow.apigov.api.DuplicateApiConnectorNameException;
+import com.bablsoft.accessflow.apigov.api.InvalidApiRecurrenceRuleException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.MessageSource;
@@ -55,6 +56,13 @@ class ApiGovExceptionHandlerTest {
         assertThat(pd.getStatus()).isEqualTo(422);
         assertThat(pd.getDetail()).isEqualTo("error.api_request_path_not_allowed");
         assertThat(pd.getProperties()).containsEntry("error", "API_REQUEST_PATH_NOT_ALLOWED");
+    }
+
+    @Test
+    void invalidRecurrenceIs400WithTheResolvedMessage() {
+        var pd = handler.handleInvalidRecurrence(new InvalidApiRecurrenceRuleException("too short"));
+
+        assertProblem(pd, HttpStatus.BAD_REQUEST, "too short", "API_RECURRENCE_INVALID");
     }
 
     @Test

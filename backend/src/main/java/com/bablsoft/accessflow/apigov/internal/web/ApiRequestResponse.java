@@ -54,7 +54,12 @@ public record ApiRequestResponse(
         int throttleCount,
         Long costMicros,
         /** Approval progress (#1360); present only on the detail of a request in review. */
-        ReviewProgress reviewProgress) {
+        ReviewProgress reviewProgress,
+        String recurrenceRule,
+        Instant recurrenceUntil,
+        Instant recurrenceNextRunAt,
+        String recurrenceHaltedReason,
+        UUID recurringParentId) {
 
     static ApiRequestResponse from(ApiRequestView v) {
         return new ApiRequestResponse(v.id(), v.connectorId(), v.connectorName(), v.submittedBy(),
@@ -68,7 +73,9 @@ public record ApiRequestResponse(
                 v.decisions().stream().map(ReviewDecision::from).toList(),
                 v.onBehalfOfUserId(), v.onBehalfOfEmail(),
                 v.throttledUntil(), v.throttleCount(), v.costMicros(),
-                ReviewProgress.from(v.reviewProgress()));
+                ReviewProgress.from(v.reviewProgress()),
+                v.recurrenceRule(), v.recurrenceUntil(), v.recurrenceNextRunAt(),
+                v.recurrenceHaltedReason(), v.recurringParentId());
     }
 
     /** {@code role} is the role held when deciding (#1368), else the user's role now (#1360). */

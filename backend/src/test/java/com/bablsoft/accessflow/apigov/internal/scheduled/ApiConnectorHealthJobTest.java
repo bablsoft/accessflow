@@ -39,7 +39,7 @@ class ApiConnectorHealthJobTest {
 
     @BeforeEach
     void setUp() {
-        var properties = new ApigovRequestProperties(1L, 1L, 1L, 1, 1, 3, null);
+        var properties = new ApigovRequestProperties(1L, 1L, 1L, 1, 1, 3, null, null);
         job = new ApiConnectorHealthJob(connectorRepository, healthCheckRepository, healthService, properties,
                 Clock.fixed(NOW, ZoneOffset.UTC));
     }

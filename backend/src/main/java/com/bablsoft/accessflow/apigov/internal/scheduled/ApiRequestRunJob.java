@@ -3,6 +3,7 @@ package com.bablsoft.accessflow.apigov.internal.scheduled;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorQuotaExceededException;
 import com.bablsoft.accessflow.apigov.internal.ApiExecutionService;
 import com.bablsoft.accessflow.apigov.internal.ApiExecutionService.ExecutionTrigger;
+import com.bablsoft.accessflow.apigov.internal.ApiRecurringOccurrenceService;
 import com.bablsoft.accessflow.apigov.internal.persistence.repo.ApiRequestRepository;
 import lombok.RequiredArgsConstructor;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
@@ -17,7 +18,8 @@ import java.util.UUID;
 
 /**
  * Fires deferred API requests whose {@code scheduled_for} has been reached, and retries
- * rate-limited ones whose {@code throttled_until} has passed (#972). Clustered-safe via ShedLock.
+ * rate-limited ones whose {@code throttled_until} has passed (#972). An occurrence of a recurring
+ * series is re-checked before its retry (#979). Clustered-safe via ShedLock.
  * Each request executes independently; a failure on one is logged and does not abort the batch.
  */
 @Component
@@ -28,6 +30,7 @@ public class ApiRequestRunJob {
 
     private final ApiRequestRepository requestRepository;
     private final ApiExecutionService executionService;
+    private final ApiRecurringOccurrenceService occurrenceService;
     private final Clock clock;
 
     @Scheduled(fixedDelayString = "${accessflow.apigov.scheduled-run-poll-interval:PT1M}")
@@ -41,7 +44,9 @@ public class ApiRequestRunJob {
     private void drain(List<UUID> ids, ExecutionTrigger trigger) {
         for (var id : ids) {
             try {
-                executionService.execute(id, trigger);
+                if (trigger != ExecutionTrigger.QUOTA_RETRY || occurrenceService.admitRetry(id)) {
+                    executionService.execute(id, trigger);
+                }
             } catch (ApiConnectorQuotaExceededException ex) {
                 // Expected while a connector stays saturated — the request is re-stamped and retried
                 // on a later tick. Logging this at ERROR would flood the log for a long throttle.

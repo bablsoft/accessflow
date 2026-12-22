@@ -525,6 +525,12 @@ accessflow:
     # Cap on the entries returned by the structural response diff (GET /api-requests/{id}/diff, #887);
     # beyond it the diff is cut and flagged truncated.
     max-diff-entries: ${ACCESSFLOW_APIGOV_MAX_DIFF_ENTRIES:500}
+    # Cadence at which RecurringApiRequestRunJob runs the due occurrence of approved recurring API
+    # requests (#979). ShedLock makes this safe under horizontal scaling.
+    recurring-run-poll-interval: ${ACCESSFLOW_APIGOV_RECURRING_RUN_POLL_INTERVAL:PT1M}
+    # Minimum gap between two occurrences; shorter recurrence rules are rejected at submission with
+    # HTTP 400.
+    recurrence-min-interval: ${ACCESSFLOW_APIGOV_RECURRENCE_MIN_INTERVAL:PT5M}
   serviceaccounts:
     # Default grace window when an admin rotates a service account's API key (#871): the old key
     # keeps authenticating for this long after the replacement is issued.

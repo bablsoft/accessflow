@@ -6,8 +6,6 @@ import com.bablsoft.accessflow.apigov.api.ApiConnectorNotFoundException;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorQuotaExceededException;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorVariableLookupService;
 import com.bablsoft.accessflow.apigov.api.ApiFormField;
-import com.bablsoft.accessflow.apigov.api.ApiOperation;
-import com.bablsoft.accessflow.apigov.api.ApiProtocol;
 import com.bablsoft.accessflow.apigov.api.ApiRequestListFilter;
 import com.bablsoft.accessflow.apigov.api.ApiRequestNotFoundException;
 import com.bablsoft.accessflow.apigov.api.ApiRequestPathNotAllowedException;
@@ -20,6 +18,7 @@ import com.bablsoft.accessflow.apigov.api.ApiReviewDecisionView;
 import com.bablsoft.accessflow.apigov.api.ApiReviewerRef;
 import com.bablsoft.accessflow.apigov.api.ApiRequestView;
 import com.bablsoft.accessflow.apigov.api.IllegalApiRequestStateException;
+import com.bablsoft.accessflow.apigov.api.InvalidApiRecurrenceRuleException;
 import com.bablsoft.accessflow.apigov.api.SubmitApiRequestCommand;
 import com.bablsoft.accessflow.apigov.internal.client.ApiRequestOrigin;
 import com.bablsoft.accessflow.apigov.internal.config.ApigovRequestProperties;
@@ -31,7 +30,6 @@ import com.bablsoft.accessflow.apigov.internal.persistence.entity.ApiReviewDecis
 import com.bablsoft.accessflow.apigov.internal.persistence.repo.ApiConnectorRepository;
 import com.bablsoft.accessflow.apigov.internal.persistence.repo.ApiRequestRepository;
 import com.bablsoft.accessflow.apigov.internal.persistence.repo.ApiReviewDecisionRepository;
-import com.bablsoft.accessflow.apigov.api.ApiSchemaService;
 import com.bablsoft.accessflow.audit.api.AuditAction;
 import com.bablsoft.accessflow.audit.api.AuditEntry;
 import com.bablsoft.accessflow.apigov.events.ApiBreakGlassExecutedEvent;
@@ -41,19 +39,27 @@ import com.bablsoft.accessflow.core.api.AiAnalysisLookupService;
 import com.bablsoft.accessflow.core.api.PageRequest;
 import com.bablsoft.accessflow.core.api.PageResponse;
 import com.bablsoft.accessflow.core.api.QueryStatus;
+import com.bablsoft.accessflow.core.api.RecurrenceRuleService;
 import com.bablsoft.accessflow.core.api.SubmissionReason;
 import com.bablsoft.accessflow.core.api.UserQueryService;
 import com.bablsoft.accessflow.core.api.UserView;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.context.MessageSource;
+import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.DateTimeException;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -65,7 +71,6 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class DefaultApiRequestService implements ApiRequestService {
 
-    private static final Set<String> MUTATING_VERBS = Set.of("POST", "PUT", "PATCH", "DELETE");
     // A submitter overriding dozens of variables is not a real use case; the cap keeps the
     // persisted jsonb bounded and the reviewer's view readable.
     private static final int MAX_VARIABLE_OVERRIDES = 32;
@@ -74,9 +79,8 @@ public class DefaultApiRequestService implements ApiRequestService {
 
     private final ApiRequestRepository requestRepository;
     private final ApiConnectorRepository connectorRepository;
-    private final EffectiveApiConnectorPermissionResolver permissionResolver;
+    private final ApiRequestAccessGuard accessGuard;
     private final ApiReviewDecisionRepository decisionRepository;
-    private final ApiSchemaService schemaService;
     private final ApiRequestStateService stateService;
     private final ApiExecutionService executionService;
     private final AiAnalysisLookupService aiAnalysisLookupService;
@@ -87,22 +91,31 @@ public class DefaultApiRequestService implements ApiRequestService {
     private final ApplicationEventPublisher eventPublisher;
     private final ObjectMapper objectMapper;
     private final ApiReviewProgressService reviewProgressService;
+    private final RecurrenceRuleService recurrenceRuleService;
+    private final MessageSource messageSource;
+    private final Clock clock;
 
     @Override
     @Transactional
     public ApiRequestSubmissionResult submit(SubmitApiRequestCommand command) {
+        // Stamped by the recurring job only; a caller supplying it would forge an occurrence.
+        if (command.submissionReason() == SubmissionReason.RECURRING) {
+            throw new ApiRequestPermissionException("Submission reason RECURRING is system-reserved");
+        }
         var connector = connectorRepository.findByIdAndOrganizationId(command.connectorId(), command.organizationId())
                 .orElseThrow(() -> new ApiConnectorNotFoundException(command.connectorId()));
         if (!connector.isActive()) {
             throw new ApiRequestValidationException("Connector is inactive");
         }
-        boolean write = classifyWrite(connector, command.organizationId(), command.operationId(), command.verb());
+        var firstRunAt = validateRecurrence(command);
+        boolean write = accessGuard.classifyWrite(connector, command.operationId(), command.verb());
         boolean breakGlass = command.submissionReason() == SubmissionReason.EMERGENCY_ACCESS;
-        var permission = enforcePermission(connector, command, write, breakGlass);
+        var permission = accessGuard.requirePermission(connector, command.submitterUserId(),
+                command.admin(), command.operationId(), write, breakGlass);
         if (!ApiRequestOrigin.isAllowedPath(connector.getBaseUrl(), command.requestPath())) {
             throw new ApiRequestPathNotAllowedException();
         }
-        validateAgainstSchema(connector, command);
+        accessGuard.requireOperationInCatalog(connector, command.operationId());
         var bodyType = command.bodyType() == null ? ApiBodyType.RAW : command.bodyType();
         ApiRequestCompositionRules.enforceBodySize(bodyType, command.requestBody(), command.formFields(),
                 requestProperties.maxRequestBodyBytes());
@@ -130,6 +143,11 @@ public class DefaultApiRequestService implements ApiRequestService {
         entity.setWrite(write);
         entity.setJustification(command.justification());
         entity.setScheduledFor(command.scheduledFor());
+        if (firstRunAt != null) {
+            entity.setRecurrenceRule(command.recurrenceRule().trim());
+            entity.setRecurrenceUntil(command.recurrenceUntil());
+            entity.setRecurrenceNextRunAt(firstRunAt);
+        }
         entity.setSubmissionReason(command.submissionReason() != null
                 ? command.submissionReason() : SubmissionReason.USER_SUBMITTED);
         entity.setSubmittedIp(command.submittedIp());
@@ -151,6 +169,10 @@ public class DefaultApiRequestService implements ApiRequestService {
             metadata.put("original_api_request_id", command.replayOf().originalApiRequestId().toString());
             metadata.put("dropped_variable_override_count",
                     command.replayOf().droppedVariableOverrideCount());
+        }
+        if (firstRunAt != null) {
+            metadata.put("recurrence_rule", entity.getRecurrenceRule());
+            metadata.put("recurrence_until", entity.getRecurrenceUntil().toString());
         }
         audit(AuditAction.API_REQUEST_SUBMITTED, entity, command.submittedIp(), command.submittedUserAgent(),
                 metadata);
@@ -195,22 +217,48 @@ public class DefaultApiRequestService implements ApiRequestService {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public PageResponse<ApiRequestView> listOccurrences(UUID id, UUID organizationId, UUID userId,
+                                                        Set<Permission> callerPermissions,
+                                                        PageRequest pageRequest) {
+        var parent = require(id, organizationId);
+        if (!ApiRequestVisibility.canView(parent, userId, callerPermissions)) {
+            throw new ApiRequestNotFoundException(id);
+        }
+        var newestFirst = org.springframework.data.domain.PageRequest.of(pageRequest.page(),
+                pageRequest.size(), Sort.by(Sort.Direction.DESC, "createdAt"));
+        return toPage(requestRepository.findOccurrences(id, organizationId, newestFirst));
+    }
+
+    @Override
     @Transactional
-    public void cancel(UUID id, UUID organizationId, UUID userId) {
-        var entity = require(id, organizationId);
-        if (!entity.getSubmittedBy().equals(userId)) {
+    public void cancel(CancelCommand command) {
+        // Locked first: a recurring job tick moves the parent's cursor, and the kill-switch must
+        // wait for it rather than fail on the version.
+        var entity = requestRepository.findByIdForUpdate(command.id())
+                .filter(r -> r.getOrganizationId().equals(command.organizationId()))
+                .orElseThrow(() -> new ApiRequestNotFoundException(command.id()));
+        boolean submitter = entity.getSubmittedBy().equals(command.userId());
+        boolean pending = entity.getStatus() == QueryStatus.PENDING_AI
+                || entity.getStatus() == QueryStatus.PENDING_REVIEW;
+        boolean series = entity.getRecurrenceRule() != null;
+        // Kill-switch (#979): any API reviewer may stop an approved series. While it is still
+        // pending they decide on it instead, so cancelling stays with the submitter.
+        boolean reviewerMayStop = series && !pending && command.callerPermissions() != null
+                && command.callerPermissions().contains(Permission.API_REQUEST_REVIEW);
+        if (!submitter && !reviewerMayStop) {
             throw new ApiRequestPermissionException("Only the submitter can cancel an API request");
         }
-        boolean cancellable = entity.getStatus() == QueryStatus.PENDING_AI
-                || entity.getStatus() == QueryStatus.PENDING_REVIEW
-                || (entity.getStatus() == QueryStatus.APPROVED
-                        && (entity.getScheduledFor() != null || entity.getThrottledUntil() != null));
+        boolean cancellable = pending || (entity.getStatus() == QueryStatus.APPROVED
+                && (entity.getScheduledFor() != null || entity.getThrottledUntil() != null || series));
         if (!cancellable) {
             throw new IllegalApiRequestStateException(entity.getStatus(), "API request cannot be cancelled");
         }
         entity.setThrottledUntil(null);
+        entity.setRecurrenceNextRunAt(null);
         stateService.apply(entity, QueryStatus.CANCELLED);
-        audit(AuditAction.API_REQUEST_CANCELLED, entity, null, null, Map.of());
+        recordAudit(AuditAction.API_REQUEST_CANCELLED, entity, command.userId(), command.ipAddress(),
+                command.userAgent(), submitter ? Map.of() : Map.of("cancelled_by_reviewer", true));
     }
 
     @Override
@@ -221,6 +269,12 @@ public class DefaultApiRequestService implements ApiRequestService {
         var entity = require(id, organizationId);
         if (!admin && !entity.getSubmittedBy().equals(userId)) {
             throw new ApiRequestPermissionException("Only the submitter can execute an API request");
+        }
+        // A series parent must stay APPROVED while the series lives, and an occurrence is run by the
+        // jobs, which re-check the submitter's access first (#979).
+        if (entity.getRecurrenceRule() != null || entity.getRecurringParentId() != null) {
+            throw new IllegalApiRequestStateException(entity.getStatus(),
+                    "A recurring API request cannot be executed manually");
         }
         var executed = executionService.execute(id);
         audit(AuditAction.API_REQUEST_EXECUTED, executed, null, null, executedMetadata(executed));
@@ -237,57 +291,54 @@ public class DefaultApiRequestService implements ApiRequestService {
         return metadata;
     }
 
-    private ResolvedApiConnectorPermission enforcePermission(ApiConnectorEntity connector,
-                                                             SubmitApiRequestCommand command, boolean write,
-                                                             boolean breakGlass) {
-        // Effective permission = union of the submitter's direct grant and every group grant (AF-530).
-        var permission = permissionResolver.resolve(connector.getId(), command.submitterUserId())
-                .orElse(null);
-        if (command.admin() && !breakGlass) {
-            return permission;
-        }
-        if (permission == null) {
-            throw new ApiRequestPermissionException("No active permission on this connector");
-        }
-        if (breakGlass) {
-            return permission;
-        }
-        if (write && !permission.canWrite()) {
-            throw new ApiRequestPermissionException("Write access not granted on this connector");
-        }
-        if (!write && !permission.canRead()) {
-            throw new ApiRequestPermissionException("Read access not granted on this connector");
-        }
-        var allowed = permission.allowedOperations();
-        if (!allowed.isEmpty() && command.operationId() != null
-                && !allowed.contains(command.operationId())) {
-            throw new ApiRequestPermissionException("Operation not in your allow-list for this connector");
-        }
-        return permission;
-    }
-
-    private void validateAgainstSchema(ApiConnectorEntity connector, SubmitApiRequestCommand command) {
-        if (command.operationId() == null) {
-            return;
-        }
-        ApiRequestCompositionRules.requireInCatalog(command.operationId(),
-                schemaService.listOperations(connector.getId(), connector.getOrganizationId()));
-    }
-
-    private boolean classifyWrite(ApiConnectorEntity connector, UUID organizationId, String operationId,
-                                  String verb) {
-        if (operationId != null) {
-            var ops = schemaService.listOperations(connector.getId(), organizationId);
-            var match = ops.stream().filter(o -> operationId.equals(o.operationId())).findFirst();
-            if (match.isPresent()) {
-                return match.map(ApiOperation::write).orElse(true);
+    /**
+     * Validates the #979 recurrence definition and returns the first {@code recurrence_next_run_at}
+     * ({@code null} for a single call). The cursor may predate approval: the job only picks up
+     * {@code APPROVED} rows, so a stale first run fires on the first tick after approval.
+     */
+    private Instant validateRecurrence(SubmitApiRequestCommand command) {
+        var rule = command.recurrenceRule();
+        if (rule == null || rule.isBlank()) {
+            if (command.recurrenceUntil() != null) {
+                throw recurrenceError("rule_required");
             }
+            return null;
         }
-        if (connector.getProtocol() == ApiProtocol.REST) {
-            return verb != null && MUTATING_VERBS.contains(verb.toUpperCase());
+        if (command.submissionReason() == SubmissionReason.EMERGENCY_ACCESS) {
+            throw recurrenceError("break_glass");
         }
-        // SOAP/GraphQL/gRPC without a matching operation: treat as write (fail-safe to review).
-        return true;
+        if (command.scheduledFor() != null) {
+            throw recurrenceError("scheduled_for_exclusive");
+        }
+        if (command.recurrenceUntil() == null) {
+            throw recurrenceError("until_required");
+        }
+        var now = clock.instant();
+        if (!command.recurrenceUntil().isAfter(now)) {
+            throw recurrenceError("until_not_future");
+        }
+        Duration gap;
+        Instant first;
+        try {
+            gap = recurrenceRuleService.minGap(rule, now);
+            first = recurrenceRuleService.firstAfter(rule, now);
+        } catch (IllegalArgumentException | DateTimeException | ArithmeticException ex) {
+            // The last two: a well-formed duration too large to add to an instant.
+            throw recurrenceError("rule_invalid");
+        }
+        var minInterval = requestProperties.recurrenceMinInterval();
+        if (gap != null && gap.compareTo(minInterval) < 0) {
+            throw recurrenceError("interval_too_short", minInterval.toString());
+        }
+        if (first == null || first.isAfter(command.recurrenceUntil())) {
+            throw recurrenceError("no_occurrence_before_until");
+        }
+        return first;
+    }
+
+    private InvalidApiRecurrenceRuleException recurrenceError(String key, Object... args) {
+        return new InvalidApiRecurrenceRuleException(messageSource.getMessage(
+                "error.api_request.recurrence_" + key, args, LocaleContextHolder.getLocale()));
     }
 
     private ApiRequestEntity require(UUID id, UUID organizationId) {
@@ -297,6 +348,11 @@ public class DefaultApiRequestService implements ApiRequestService {
 
     private void audit(AuditAction action, ApiRequestEntity entity, String ip, String userAgent,
                        Map<String, Object> extra) {
+        recordAudit(action, entity, entity.getSubmittedBy(), ip, userAgent, extra);
+    }
+
+    private void recordAudit(AuditAction action, ApiRequestEntity entity, UUID actorId, String ip,
+                             String userAgent, Map<String, Object> extra) {
         var metadata = new HashMap<String, Object>(extra);
         metadata.put("connector_id", entity.getConnectorId().toString());
         metadata.put("path", entity.getRequestPath());
@@ -308,7 +364,7 @@ public class DefaultApiRequestService implements ApiRequestService {
         }
         try {
             auditLogService.record(new AuditEntry(action, AuditResourceType.API_REQUEST, entity.getId(),
-                    entity.getOrganizationId(), entity.getSubmittedBy(), metadata, ip, userAgent));
+                    entity.getOrganizationId(), actorId, metadata, ip, userAgent));
         } catch (RuntimeException ignored) {
             // Audit must never fail the request flow.
         }
@@ -359,7 +415,8 @@ public class DefaultApiRequestService implements ApiRequestService {
                 e.getResponseBytes(), e.isResponseTruncated(), snapshotPreview, previewTruncated,
                 e.getResponseContentType(), e.getErrorMessage(), e.getCreatedAt(), decisions,
                 e.getOnBehalfOfUserId(), onBehalfOfEmail, e.getThrottledUntil(), e.getThrottleCount(),
-                e.getCostMicros(), reviewProgress);
+                e.getCostMicros(), reviewProgress, e.getRecurrenceRule(), e.getRecurrenceUntil(),
+                e.getRecurrenceNextRunAt(), e.getRecurrenceHaltedReason(), e.getRecurringParentId());
     }
 
     private List<ApiReviewDecisionView> decisionViews(List<ApiReviewDecisionEntity> decisions) {
@@ -459,10 +516,7 @@ public class DefaultApiRequestService implements ApiRequestService {
         if (overrides == null || overrides.isEmpty()) {
             return Map.of();
         }
-        if (permission == null || !permission.canOverrideVariables()) {
-            throw new ApiRequestPermissionException(
-                    "Variable overrides are not permitted for this connector");
-        }
+        accessGuard.requireOverrideCapability(permission);
         if (overrides.size() > MAX_VARIABLE_OVERRIDES) {
             throw new ApiRequestValidationException(
                     "At most " + MAX_VARIABLE_OVERRIDES + " variable overrides may be supplied");

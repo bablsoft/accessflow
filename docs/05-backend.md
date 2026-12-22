@@ -2841,6 +2841,7 @@ This makes horizontal scaling safe: when the AccessFlow backend runs as multiple
 | `AttestationCampaignOpenJob` | attestation | `attestationCampaignOpenJob` | `accessflow.attestation.open-poll-interval` | `PT5M` |
 | `AttestationCampaignCloseJob` | attestation | `attestationCampaignCloseJob` | `accessflow.attestation.close-poll-interval` | `PT5M` |
 | `ApiRequestRunJob` | apigov | `apiRequestRunJob` | `accessflow.apigov.scheduled-run-poll-interval` | `PT1M` |
+| `RecurringApiRequestRunJob` | apigov | `recurringApiRequestRunJob` | `accessflow.apigov.recurring-run-poll-interval` | `PT1M` |
 | `ApiRequestTimeoutJob` | apigov | `apiRequestTimeoutJob` | `accessflow.apigov.timeout-poll-interval` | `PT5M` |
 | `RetentionPolicyScanJob` | lifecycle | `retentionPolicyScanJob` | `accessflow.lifecycle.policy-scan-interval` | `PT1H` |
 | `RetentionPolicyExecutionJob` | lifecycle | `retentionPolicyExecutionJob` | `accessflow.lifecycle.policy-execution-interval` | `PT5M` |
@@ -5458,6 +5459,20 @@ the tag filter uses the correct `array_position(…) > 0`. Update, delete and re
 row, which also serializes version numbering. See
 [docs/17 → "Saved call templates"](17-api-governance.md#saved-call-templates-978).
 
+**Recurring API requests (#979).** `RecurringApiRequestRunJob` drains `findRecurringDueIds` (served by
+`idx_api_requests_recurrence_due`) into `ApiRecurringOccurrenceService.executeRecurringOccurrence`, the
+API counterpart of `QueryLifecycleService.executeRecurringOccurrence` above. The rule parser moved from
+`workflow` to `core` (`core.api.RecurrenceRuleService`), because `apigov` must not import `workflow`. The
+service is deliberately not `@Transactional`: `ApiRequestStateService.createRecurringOccurrence` locks the
+series, compares `recurrence_next_run_at` with the value the caller saw, inserts the `APPROVED` child and
+moves the cursor in one short transaction that commits before the upstream call. That row lock, not
+ShedLock, is what stops a slot running twice. The recheck goes through `ApiRequestAccessGuard`, which
+submission uses too, so the two cannot drift apart; a deterministic failure halts the series
+(`RECURRING_API_SERIES_HALTED`, no actor) and any other exception propagates with the slot still due.
+`ApiRequestRunJob` asks `admitRetry` before it retries a throttled request, which rechecks occurrences
+and passes everything else. `cancel` loads the row under the same lock, so it cannot lose to the job. See
+[docs/17 → "Recurring requests"](17-api-governance.md#recurring-requests-979).
+
 **Connector rate limits, cost and budget (epic #970).** Three controls, each at a different point
 of the pipeline. (1) **Rate limit, at execution** — `ApiExecutionService` asks
 `ApiConnectorRateLimiter` before any upstream call, on the synchronous, job and inline (request-group)
@@ -5480,7 +5495,8 @@ spend as a percentage of `monthly_budget_micros` (`budgetUsedPercent`) is read b
 `budgetExhausted` / `minBudgetUsedPercent` match on it. When spend first reaches the budget,
 `markBudgetExceededNotified` (a conditional `UPDATE` of `budget_exceeded_notified_month`) lets exactly
 one caller publish `ApiConnectorBudgetExceededEvent` per UTC month, delivered as
-`API_CONNECTOR_BUDGET_EXCEEDED`. The budget never blocks execution. No job or property was added. See
+`API_CONNECTOR_BUDGET_EXCEEDED`. The budget never blocks execution, except that a used-up one halts a
+recurring series at its next slot (#979). No job or property was added. See
 [docs/17 §10](17-api-governance.md#10-rate-limits-quotas--call-budgets-epic-970).
 
 **Operation import filter (AF-614).** Real-world OpenAPI documents carry operations nobody should

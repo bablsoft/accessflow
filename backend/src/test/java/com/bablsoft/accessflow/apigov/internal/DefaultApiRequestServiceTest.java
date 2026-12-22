@@ -2,10 +2,14 @@ package com.bablsoft.accessflow.apigov.internal;
 
 import com.bablsoft.accessflow.apigov.api.ApiBodyType;
 import com.bablsoft.accessflow.apigov.api.ApiProtocol;
+import com.bablsoft.accessflow.apigov.api.ApiRequestNotFoundException;
 import com.bablsoft.accessflow.apigov.api.ApiRequestPathNotAllowedException;
 import com.bablsoft.accessflow.apigov.api.ApiRequestPermissionException;
 import com.bablsoft.accessflow.apigov.api.ApiOperation;
+import com.bablsoft.accessflow.apigov.api.ApiRequestService;
 import com.bablsoft.accessflow.apigov.api.ApiRequestValidationException;
+import com.bablsoft.accessflow.apigov.api.IllegalApiRequestStateException;
+import com.bablsoft.accessflow.apigov.api.InvalidApiRecurrenceRuleException;
 import com.bablsoft.accessflow.apigov.api.SubmitApiRequestCommand;
 import com.bablsoft.accessflow.apigov.internal.config.ApigovRequestProperties;
 import com.bablsoft.accessflow.apigov.events.ApiBreakGlassExecutedEvent;
@@ -19,27 +23,40 @@ import com.bablsoft.accessflow.apigov.internal.persistence.repo.ApiReviewDecisio
 import com.bablsoft.accessflow.apigov.api.ApiSchemaService;
 import com.bablsoft.accessflow.audit.api.AuditLogService;
 import com.bablsoft.accessflow.core.api.AiAnalysisLookupService;
+import com.bablsoft.accessflow.core.api.Permission;
 import com.bablsoft.accessflow.core.api.QueryStatus;
 import com.bablsoft.accessflow.core.api.SubmissionReason;
 import com.bablsoft.accessflow.core.api.SystemRolePermissions;
 import com.bablsoft.accessflow.core.api.UserQueryService;
 import com.bablsoft.accessflow.core.api.UserRoleType;
 import com.bablsoft.accessflow.core.api.UserView;
+import com.bablsoft.accessflow.core.internal.DefaultRecurrenceRuleService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.context.MessageSource;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -64,6 +81,11 @@ class DefaultApiRequestServiceTest {
     @Mock private com.bablsoft.accessflow.apigov.api.ApiConnectorVariableLookupService
             variableLookupService;
 
+    @Mock private MessageSource messageSource;
+
+    private static final Instant NOW = Instant.parse("2026-12-21T09:00:00Z");
+
+    private ApiRequestAccessGuard accessGuard;
     private DefaultApiRequestService service;
 
     private final UUID orgId = UUID.randomUUID();
@@ -72,11 +94,14 @@ class DefaultApiRequestServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new DefaultApiRequestService(requestRepository, connectorRepository, permissionResolver,
-                decisionRepository, schemaService, stateService, executionService,
+        accessGuard = new ApiRequestAccessGuard(permissionResolver, schemaService);
+        lenient().when(messageSource.getMessage(any(String.class), any(), any())).thenAnswer(i -> i.getArgument(0));
+        service = new DefaultApiRequestService(requestRepository, connectorRepository, accessGuard,
+                decisionRepository, stateService, executionService,
                 aiAnalysisLookupService, userQueryService, variableLookupService,
-                new ApigovRequestProperties(5_242_880L, 10_485_760L, 65_536L, 8192, 500, 0, null),
-                auditLogService, eventPublisher, JsonMapper.builder().build(), reviewProgressService);
+                new ApigovRequestProperties(5_242_880L, 10_485_760L, 65_536L, 8192, 500, 0, null, null),
+                auditLogService, eventPublisher, JsonMapper.builder().build(), reviewProgressService,
+                new DefaultRecurrenceRuleService(), messageSource, Clock.fixed(NOW, ZoneOffset.UTC));
         lenient().when(reviewProgressService.forRequest(any(), any())).thenReturn(Optional.empty());
         lenient().when(schemaService.listOperations(any(), any())).thenReturn(List.of());
         lenient().when(userQueryService.findById(any())).thenReturn(Optional.empty());
@@ -244,9 +269,9 @@ class DefaultApiRequestServiceTest {
         e.setOrganizationId(orgId);
         e.setSubmittedBy(UUID.randomUUID());
         e.setStatus(QueryStatus.PENDING_REVIEW);
-        when(requestRepository.findByIdAndOrganizationId(e.getId(), orgId)).thenReturn(Optional.of(e));
+        when(requestRepository.findByIdForUpdate(e.getId())).thenReturn(Optional.of(e));
 
-        assertThatThrownBy(() -> service.cancel(e.getId(), orgId, userId))
+        assertThatThrownBy(() -> service.cancel(cancel(e, Set.of())))
                 .isInstanceOf(ApiRequestPermissionException.class);
     }
 
@@ -254,9 +279,9 @@ class DefaultApiRequestServiceTest {
     void submitterCanCancelAThrottledApprovedRequest() {
         var e = persisted(QueryStatus.APPROVED);
         e.setThrottledUntil(java.time.Instant.parse("2026-11-09T10:00:20Z"));
-        when(requestRepository.findByIdAndOrganizationId(e.getId(), orgId)).thenReturn(Optional.of(e));
+        when(requestRepository.findByIdForUpdate(e.getId())).thenReturn(Optional.of(e));
 
-        service.cancel(e.getId(), orgId, userId);
+        service.cancel(cancel(e, Set.of()));
 
         verify(stateService).apply(e, QueryStatus.CANCELLED);
         assertThat(e.getThrottledUntil()).isNull();
@@ -265,9 +290,9 @@ class DefaultApiRequestServiceTest {
     @Test
     void approvedRequestNeitherScheduledNorThrottledCannotBeCancelled() {
         var e = persisted(QueryStatus.APPROVED);
-        when(requestRepository.findByIdAndOrganizationId(e.getId(), orgId)).thenReturn(Optional.of(e));
+        when(requestRepository.findByIdForUpdate(e.getId())).thenReturn(Optional.of(e));
 
-        assertThatThrownBy(() -> service.cancel(e.getId(), orgId, userId))
+        assertThatThrownBy(() -> service.cancel(cancel(e, Set.of())))
                 .isInstanceOf(com.bablsoft.accessflow.apigov.api.IllegalApiRequestStateException.class);
     }
 
@@ -478,11 +503,12 @@ class DefaultApiRequestServiceTest {
 
     @Test
     void detailViewSlicesSnapshotToPreviewWhileDownloadKeepsFullBody() {
-        service = new DefaultApiRequestService(requestRepository, connectorRepository, permissionResolver,
-                decisionRepository, schemaService, stateService, executionService,
+        service = new DefaultApiRequestService(requestRepository, connectorRepository, accessGuard,
+                decisionRepository, stateService, executionService,
                 aiAnalysisLookupService, userQueryService, variableLookupService,
-                new ApigovRequestProperties(5_242_880L, 10_485_760L, 8L, 8192, 500, 0, null),
-                auditLogService, eventPublisher, JsonMapper.builder().build(), reviewProgressService);
+                new ApigovRequestProperties(5_242_880L, 10_485_760L, 8L, 8192, 500, 0, null, null),
+                auditLogService, eventPublisher, JsonMapper.builder().build(), reviewProgressService,
+                new DefaultRecurrenceRuleService(), messageSource, Clock.fixed(NOW, ZoneOffset.UTC));
         lenient().when(schemaService.listOperations(any(), any())).thenReturn(List.of());
         var full = "0123456789ABCDEF"; // 16 chars, longer than the 8-char preview budget
         var e = persisted(QueryStatus.EXECUTED);
@@ -546,11 +572,12 @@ class DefaultApiRequestServiceTest {
 
     @Test
     void submitRejectsBodyOverSizeCap() {
-        service = new DefaultApiRequestService(requestRepository, connectorRepository, permissionResolver,
-                decisionRepository, schemaService, stateService, executionService,
+        service = new DefaultApiRequestService(requestRepository, connectorRepository, accessGuard,
+                decisionRepository, stateService, executionService,
                 aiAnalysisLookupService, userQueryService, variableLookupService,
-                new ApigovRequestProperties(4L, 10_485_760L, 65_536L, 8192, 500, 0, null),
-                auditLogService, eventPublisher, JsonMapper.builder().build(), reviewProgressService);
+                new ApigovRequestProperties(4L, 10_485_760L, 65_536L, 8192, 500, 0, null, null),
+                auditLogService, eventPublisher, JsonMapper.builder().build(), reviewProgressService,
+                new DefaultRecurrenceRuleService(), messageSource, Clock.fixed(NOW, ZoneOffset.UTC));
         lenient().when(schemaService.listOperations(any(), any())).thenReturn(List.of());
         when(connectorRepository.findByIdAndOrganizationId(connectorId, orgId)).thenReturn(Optional.of(connector()));
         when(permissionResolver.resolve(connectorId, userId))
@@ -802,5 +829,237 @@ class DefaultApiRequestServiceTest {
         verify(auditLogService).record(captor.capture());
         assertThat(captor.getValue().metadata())
                 .doesNotContainKeys("trigger", "original_api_request_id", "dropped_variable_override_count");
+    }
+
+    private static final Instant UNTIL = Instant.parse("2026-12-31T00:00:00Z");
+
+    private ApiRequestService.CancelCommand cancel(ApiRequestEntity e, Set<Permission> permissions) {
+        return new ApiRequestService.CancelCommand(e.getId(), orgId, userId, permissions, "9.9.9.9", "cancel-ua");
+    }
+
+    private SubmitApiRequestCommand recurring(String rule, Instant until, Instant scheduledFor,
+                                              SubmissionReason reason) {
+        return new SubmitApiRequestCommand(connectorId, orgId, userId, false, null, "GET", "/charges",
+                null, null, ApiBodyType.RAW, null, null, null, null, java.util.Map.of(), "need", scheduledFor,
+                reason, "1.2.3.4", "ua", null, null, rule, until);
+    }
+
+    static Stream<Arguments> unusableRecurrences() {
+        var later = NOW.plusSeconds(3600);
+        return Stream.of(
+                Arguments.of("rule_required", null, UNTIL, null, null),
+                Arguments.of("rule_required", " ", UNTIL, null, null),
+                Arguments.of("break_glass", "P1D", UNTIL, null, SubmissionReason.EMERGENCY_ACCESS),
+                Arguments.of("scheduled_for_exclusive", "P1D", UNTIL, later, null),
+                Arguments.of("until_required", "P1D", null, null, null),
+                Arguments.of("until_not_future", "P1D", NOW, null, null),
+                Arguments.of("rule_invalid", "every monday", UNTIL, null, null),
+                Arguments.of("rule_invalid", "Pxyz", UNTIL, null, null),
+                Arguments.of("rule_invalid", "P106751991167300D", UNTIL, null, null),
+                Arguments.of("interval_too_short", "PT4M59S", UNTIL, null, null),
+                Arguments.of("interval_too_short", "0 0,1 8 * * *", UNTIL, null, null),
+                Arguments.of("no_occurrence_before_until", "P30D", UNTIL, null, null),
+                Arguments.of("no_occurrence_before_until", "0 0 0 30 2 *", UNTIL, null, null));
+    }
+
+    @ParameterizedTest
+    @MethodSource("unusableRecurrences")
+    void submitRejectsAnUnusableRecurrence(String key, String rule, Instant until, Instant scheduledFor,
+                                           SubmissionReason reason) {
+        when(connectorRepository.findByIdAndOrganizationId(connectorId, orgId)).thenReturn(Optional.of(connector()));
+
+        assertThatThrownBy(() -> service.submit(recurring(rule, until, scheduledFor, reason)))
+                .isInstanceOf(InvalidApiRecurrenceRuleException.class)
+                .hasMessage("error.api_request.recurrence_" + key);
+        verify(requestRepository, never()).save(any());
+        verify(executionService, never()).execute(any());
+    }
+
+    @Test
+    void submitPersistsTheSeriesAndItsFirstRun() {
+        when(connectorRepository.findByIdAndOrganizationId(connectorId, orgId)).thenReturn(Optional.of(connector()));
+        when(permissionResolver.resolve(connectorId, userId)).thenReturn(Optional.of(permission(true, false, false)));
+
+        // 2026-12-21 is a Monday, 09:00 UTC, so the next 08:00 is a week away.
+        service.submit(recurring(" 0 0 8 * * MON ", UNTIL, null, null));
+
+        var saved = ArgumentCaptor.forClass(ApiRequestEntity.class);
+        verify(requestRepository).save(saved.capture());
+        assertThat(saved.getValue().getRecurrenceRule()).isEqualTo("0 0 8 * * MON");
+        assertThat(saved.getValue().getRecurrenceUntil()).isEqualTo(UNTIL);
+        assertThat(saved.getValue().getRecurrenceNextRunAt()).isEqualTo(Instant.parse("2026-12-28T08:00:00Z"));
+        assertThat(saved.getValue().getStatus()).isEqualTo(QueryStatus.PENDING_AI);
+        assertThat(auditEntry().metadata()).containsEntry("recurrence_rule", "0 0 8 * * MON")
+                .containsEntry("recurrence_until", UNTIL.toString());
+    }
+
+    @Test
+    void submitWithoutRecurrenceLeavesTheSeriesColumnsEmpty() {
+        when(connectorRepository.findByIdAndOrganizationId(connectorId, orgId)).thenReturn(Optional.of(connector()));
+        when(permissionResolver.resolve(connectorId, userId)).thenReturn(Optional.of(permission(true, false, false)));
+
+        service.submit(recurring(" ", null, null, null));
+
+        var saved = ArgumentCaptor.forClass(ApiRequestEntity.class);
+        verify(requestRepository).save(saved.capture());
+        assertThat(saved.getValue().getRecurrenceRule()).isNull();
+        assertThat(saved.getValue().getRecurrenceNextRunAt()).isNull();
+        assertThat(auditEntry().metadata()).doesNotContainKey("recurrence_rule");
+    }
+
+    @Test
+    void submitRefusesTheSystemReservedRecurringReason() {
+        assertThatThrownBy(() -> service.submit(recurring(null, null, null, SubmissionReason.RECURRING)))
+                .isInstanceOf(ApiRequestPermissionException.class);
+        verify(requestRepository, never()).save(any());
+    }
+
+    private ApiRequestEntity series(UUID submitter, QueryStatus status) {
+        var e = persisted(status);
+        e.setSubmittedBy(submitter);
+        e.setRecurrenceRule("P1D");
+        e.setRecurrenceUntil(UNTIL);
+        e.setRecurrenceNextRunAt(NOW);
+        lenient().when(requestRepository.findByIdForUpdate(e.getId())).thenReturn(Optional.of(e));
+        lenient().when(requestRepository.findByIdAndOrganizationId(e.getId(), orgId)).thenReturn(Optional.of(e));
+        return e;
+    }
+
+    private com.bablsoft.accessflow.audit.api.AuditEntry auditEntry() {
+        var captor = ArgumentCaptor.forClass(com.bablsoft.accessflow.audit.api.AuditEntry.class);
+        verify(auditLogService).record(captor.capture());
+        return captor.getValue();
+    }
+
+    @Test
+    void submitterCancelsAnApprovedSeries() {
+        var e = series(userId, QueryStatus.APPROVED);
+
+        service.cancel(cancel(e, Set.of()));
+
+        verify(stateService).apply(e, QueryStatus.CANCELLED);
+        assertThat(e.getRecurrenceNextRunAt()).isNull();
+        assertThat(auditEntry().metadata()).doesNotContainKey("cancelled_by_reviewer");
+    }
+
+    @Test
+    void aReviewerStopsSomeoneElsesApprovedSeriesAndIsTheAuditActor() {
+        var e = series(UUID.randomUUID(), QueryStatus.APPROVED);
+
+        service.cancel(cancel(e, Set.of(Permission.API_REQUEST_REVIEW)));
+
+        verify(stateService).apply(e, QueryStatus.CANCELLED);
+        assertThat(e.getRecurrenceNextRunAt()).isNull();
+        var entry = auditEntry();
+        assertThat(entry.actorId()).isEqualTo(userId);
+        assertThat(entry.ipAddress()).isEqualTo("9.9.9.9");
+        assertThat(entry.metadata()).containsEntry("cancelled_by_reviewer", true);
+    }
+
+    @Test
+    void aNonReviewerCannotStopSomeoneElsesSeries() {
+        var e = series(UUID.randomUUID(), QueryStatus.APPROVED);
+
+        assertThatThrownBy(() -> service.cancel(cancel(e, Set.of(Permission.QUERY_VIEW_ALL))))
+                .isInstanceOf(ApiRequestPermissionException.class);
+        assertThatThrownBy(() -> service.cancel(cancel(e, null)))
+                .isInstanceOf(ApiRequestPermissionException.class);
+        verify(stateService, never()).apply(any(), any());
+    }
+
+    @Test
+    void aReviewerDecidesOnAPendingSeriesInsteadOfCancellingIt() {
+        var e = series(UUID.randomUUID(), QueryStatus.PENDING_REVIEW);
+
+        assertThatThrownBy(() -> service.cancel(cancel(e, Set.of(Permission.API_REQUEST_REVIEW))))
+                .isInstanceOf(ApiRequestPermissionException.class);
+    }
+
+    @Test
+    void aReviewerCannotCancelAnOrdinaryRequest() {
+        var e = persisted(QueryStatus.APPROVED);
+        e.setSubmittedBy(UUID.randomUUID());
+        e.setScheduledFor(UNTIL);
+        when(requestRepository.findByIdForUpdate(e.getId())).thenReturn(Optional.of(e));
+
+        assertThatThrownBy(() -> service.cancel(cancel(e, Set.of(Permission.API_REQUEST_REVIEW))))
+                .isInstanceOf(ApiRequestPermissionException.class);
+    }
+
+    @Test
+    void stoppingAnAlreadyCancelledSeriesIsAConflict() {
+        var e = series(UUID.randomUUID(), QueryStatus.CANCELLED);
+
+        assertThatThrownBy(() -> service.cancel(cancel(e, Set.of(Permission.API_REQUEST_REVIEW))))
+                .isInstanceOf(IllegalApiRequestStateException.class);
+    }
+
+    @Test
+    void cancelHidesAnotherOrganizationsRequest() {
+        var e = series(userId, QueryStatus.APPROVED);
+        e.setOrganizationId(UUID.randomUUID());
+
+        assertThatThrownBy(() -> service.cancel(cancel(e, Set.of(Permission.API_REQUEST_REVIEW))))
+                .isInstanceOf(ApiRequestNotFoundException.class);
+    }
+
+    @Test
+    void aSeriesParentAndAnOccurrenceCannotBeExecutedManually() {
+        var parent = series(userId, QueryStatus.APPROVED);
+        var occurrence = persisted(QueryStatus.APPROVED);
+        occurrence.setRecurringParentId(parent.getId());
+        when(requestRepository.findByIdAndOrganizationId(occurrence.getId(), orgId))
+                .thenReturn(Optional.of(occurrence));
+
+        assertThatThrownBy(() -> service.execute(parent.getId(), orgId, userId, true))
+                .isInstanceOf(IllegalApiRequestStateException.class);
+        assertThatThrownBy(() -> service.execute(occurrence.getId(), orgId, userId, true))
+                .isInstanceOf(IllegalApiRequestStateException.class);
+        verify(executionService, never()).execute(any());
+    }
+
+    @Test
+    void occurrencesArePagedNewestFirst() {
+        var parent = series(userId, QueryStatus.APPROVED);
+        var occurrence = persisted(QueryStatus.EXECUTED);
+        occurrence.setRecurringParentId(parent.getId());
+        var pageable = ArgumentCaptor.forClass(org.springframework.data.domain.Pageable.class);
+        when(requestRepository.findOccurrences(eq(parent.getId()), eq(orgId), pageable.capture()))
+                .thenReturn(new org.springframework.data.domain.PageImpl<>(List.of(occurrence)));
+
+        var page = service.listOccurrences(parent.getId(), orgId, userId, Set.of(),
+                com.bablsoft.accessflow.core.api.PageRequest.of(2, 5));
+
+        assertThat(page.content()).singleElement().satisfies(v ->
+                assertThat(v.recurringParentId()).isEqualTo(parent.getId()));
+        assertThat(pageable.getValue()).isEqualTo(org.springframework.data.domain.PageRequest.of(2, 5,
+                org.springframework.data.domain.Sort.by("createdAt").descending()));
+    }
+
+    @Test
+    void occurrencesOfSomeoneElsesSeriesNeedQueryViewAll() {
+        var parent = series(UUID.randomUUID(), QueryStatus.APPROVED);
+        var page = com.bablsoft.accessflow.core.api.PageRequest.of(0, 20);
+        when(requestRepository.findOccurrences(any(), any(), any()))
+                .thenReturn(org.springframework.data.domain.Page.empty());
+
+        assertThatThrownBy(() -> service.listOccurrences(parent.getId(), orgId, userId, Set.of(), page))
+                .isInstanceOf(ApiRequestNotFoundException.class);
+        assertThat(service.listOccurrences(parent.getId(), orgId, userId,
+                Set.of(Permission.QUERY_VIEW_ALL), page).content()).isEmpty();
+    }
+
+    @Test
+    void detailCarriesTheSeriesFields() {
+        var e = series(userId, QueryStatus.APPROVED);
+        e.setRecurrenceHaltedReason("CONNECTOR_INACTIVE");
+
+        var view = service.get(e.getId(), orgId, userId, Set.of());
+
+        assertThat(view.recurrenceRule()).isEqualTo("P1D");
+        assertThat(view.recurrenceUntil()).isEqualTo(UNTIL);
+        assertThat(view.recurrenceNextRunAt()).isEqualTo(NOW);
+        assertThat(view.recurrenceHaltedReason()).isEqualTo("CONNECTOR_INACTIVE");
+        assertThat(view.recurringParentId()).isNull();
     }
 }

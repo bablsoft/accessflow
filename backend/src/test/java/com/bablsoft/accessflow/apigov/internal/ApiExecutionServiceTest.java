@@ -96,7 +96,7 @@ class ApiExecutionServiceTest {
                 encryptionService, authApplier, oauth2TokenService, executor, responseMasker,
                 maskingResolutionService, stateService,
                 eventPublisher, JsonMapper.builder().build(), variableResolutionService,
-                new ApigovRequestProperties(5_242_880L, 8_000_000L, 65_536L, 8192, 500, 0, null),
+                new ApigovRequestProperties(5_242_880L, 8_000_000L, 65_536L, 8192, 500, 0, null, null),
                 rateLimiter, auditLogService, clock, usageService, sslContextProvider, messageSource,
                 secretResolutionService);
         lenient().when(secretResolutionService.isReference(any()))
@@ -519,7 +519,7 @@ class ApiExecutionServiceTest {
                 encryptionService, authApplier, oauth2TokenService, realExecutor, responseMasker,
                 maskingResolutionService, stateService,
                 eventPublisher, JsonMapper.builder().build(), variableResolutionService,
-                new ApigovRequestProperties(5_242_880L, 8_000_000L, 65_536L, 8192, 500, 0, null),
+                new ApigovRequestProperties(5_242_880L, 8_000_000L, 65_536L, 8192, 500, 0, null, null),
                 rateLimiter, auditLogService, clock, usageService, sslContextProvider, messageSource,
                 secretResolutionService);
         var entity = approved();
@@ -730,6 +730,24 @@ class ApiExecutionServiceTest {
         assertThat(captor.getValue().actorId()).isEqualTo(userId);
         assertThat(captor.getValue().metadata()).containsEntry("trigger", "quota_retry")
                 .containsEntry("operation_id", "listThings");
+    }
+
+    @Test
+    void anOccurrencesOutcomeRowNamesItsSeries() {
+        var parentId = UUID.randomUUID();
+        var entity = approved();
+        entity.setRecurringParentId(parentId);
+        when(stateService.require(requestId)).thenReturn(entity);
+        when(connectorRepository.findById(connectorId)).thenReturn(Optional.of(connector()));
+        stubSuccessfulCall();
+
+        service.execute(requestId, ExecutionTrigger.RECURRING);
+
+        var captor = org.mockito.ArgumentCaptor.forClass(AuditEntry.class);
+        verify(auditLogService).record(captor.capture());
+        assertThat(captor.getValue().action()).isEqualTo(AuditAction.API_REQUEST_EXECUTED);
+        assertThat(captor.getValue().metadata()).containsEntry("trigger", "recurring")
+                .containsEntry("recurring_parent_id", parentId.toString());
     }
 
     @Test

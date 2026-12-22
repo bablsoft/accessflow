@@ -18,12 +18,14 @@ import java.time.Duration;
  * {@code maxDiffEntries} caps the entries returned by the response diff (#887).
  * {@code healthFailureThreshold} is the consecutive scheduled-probe failure count that flips a
  * connector to {@code UNHEALTHY}, and {@code healthHistoryRetention} bounds the probe history (#894).
+ * {@code recurrenceMinInterval} is the shortest gap a recurring request may have (#979).
  */
 @ConfigurationProperties("accessflow.apigov")
 public record ApigovRequestProperties(long maxRequestBodyBytes, long maxResponseBytes,
                                       long responsePreviewBytes, int maxVariableValueBytes,
                                       int maxDiffEntries, int healthFailureThreshold,
-                                      Duration healthHistoryRetention) {
+                                      Duration healthHistoryRetention,
+                                      Duration recurrenceMinInterval) {
 
     public ApigovRequestProperties {
         if (maxRequestBodyBytes <= 0) {
@@ -47,6 +49,10 @@ public record ApigovRequestProperties(long maxRequestBodyBytes, long maxResponse
         if (healthHistoryRetention == null || healthHistoryRetention.isNegative()
                 || healthHistoryRetention.isZero()) {
             healthHistoryRetention = Duration.ofDays(7);
+        }
+        if (recurrenceMinInterval == null || recurrenceMinInterval.isNegative()
+                || recurrenceMinInterval.isZero()) {
+            recurrenceMinInterval = Duration.ofMinutes(5);
         }
     }
 }

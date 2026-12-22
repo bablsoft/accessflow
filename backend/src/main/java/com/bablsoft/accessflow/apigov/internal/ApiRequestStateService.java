@@ -7,12 +7,14 @@ import com.bablsoft.accessflow.apigov.events.ApiReviewNudgedEvent;
 import com.bablsoft.accessflow.apigov.internal.persistence.entity.ApiRequestEntity;
 import com.bablsoft.accessflow.apigov.internal.persistence.repo.ApiRequestRepository;
 import com.bablsoft.accessflow.core.api.QueryStatus;
+import com.bablsoft.accessflow.core.api.SubmissionReason;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -72,5 +74,92 @@ public class ApiRequestStateService {
         repository.save(entity);
         eventPublisher.publishEvent(new ApiReviewNudgedEvent(apiRequestId));
         return true;
+    }
+
+    /**
+     * Inserts the next occurrence of a recurring series and moves the parent's cursor in the same
+     * transaction (#979), so a crash after this point loses a run instead of repeating it. Empty when
+     * the parent is no longer {@code APPROVED} or its cursor moved since the caller read it: a
+     * cancel, a halt or another replica got there first.
+     *
+     * <p>No submitted event: the parent's approval covers the occurrence.
+     */
+    @Transactional
+    public Optional<UUID> createRecurringOccurrence(UUID parentId, Instant expectedNextRunAt,
+                                                    Instant nextRunAt) {
+        var parent = lockSeries(parentId, expectedNextRunAt).orElse(null);
+        if (parent == null) {
+            return Optional.empty();
+        }
+        var child = occurrenceOf(parent);
+        repository.save(child);
+        parent.setRecurrenceNextRunAt(nextRunAt);
+        repository.save(parent);
+        return Optional.of(child.getId());
+    }
+
+    /**
+     * Ends a recurring series without changing its status: completed when {@code haltedReason} is
+     * null, halted otherwise. False when the series moved on since the caller read its cursor.
+     */
+    @Transactional
+    public boolean endRecurrence(UUID parentId, Instant expectedNextRunAt, String haltedReason) {
+        var parent = lockSeries(parentId, expectedNextRunAt).orElse(null);
+        if (parent == null) {
+            return false;
+        }
+        parent.setRecurrenceNextRunAt(null);
+        parent.setRecurrenceHaltedReason(haltedReason);
+        repository.save(parent);
+        return true;
+    }
+
+    /** Cancels an occurrence still waiting on a rate limit; false when it is no longer waiting. */
+    @Transactional
+    public boolean cancelThrottledOccurrence(UUID occurrenceId) {
+        var occurrence = repository.findByIdForUpdate(occurrenceId).orElse(null);
+        if (occurrence == null || occurrence.getStatus() != QueryStatus.APPROVED
+                || occurrence.getRecurringParentId() == null || occurrence.getThrottledUntil() == null) {
+            return false;
+        }
+        occurrence.setThrottledUntil(null);
+        apply(occurrence, QueryStatus.CANCELLED);
+        return true;
+    }
+
+    private Optional<ApiRequestEntity> lockSeries(UUID parentId, Instant expectedNextRunAt) {
+        return repository.findByIdForUpdate(parentId)
+                .filter(p -> p.getStatus() == QueryStatus.APPROVED)
+                .filter(p -> p.getRecurrenceNextRunAt() != null
+                        && p.getRecurrenceNextRunAt().equals(expectedNextRunAt));
+    }
+
+    private static ApiRequestEntity occurrenceOf(ApiRequestEntity parent) {
+        var child = new ApiRequestEntity();
+        child.setId(UUID.randomUUID());
+        child.setConnectorId(parent.getConnectorId());
+        child.setOrganizationId(parent.getOrganizationId());
+        child.setSubmittedBy(parent.getSubmittedBy());
+        child.setOnBehalfOfUserId(parent.getOnBehalfOfUserId());
+        child.setOperationId(parent.getOperationId());
+        child.setVerb(parent.getVerb());
+        child.setRequestPath(parent.getRequestPath());
+        child.setRequestHeaders(parent.getRequestHeaders());
+        child.setQueryParams(parent.getQueryParams());
+        child.setBodyType(parent.getBodyType());
+        child.setRequestContentType(parent.getRequestContentType());
+        child.setRequestBody(parent.getRequestBody());
+        child.setFormFields(parent.getFormFields());
+        child.setBinaryFilename(parent.getBinaryFilename());
+        child.setVariableOverrides(parent.getVariableOverrides());
+        child.setWrite(parent.isWrite());
+        child.setJustification(parent.getJustification());
+        child.setRequiredApprovals(parent.getRequiredApprovals());
+        child.setTraceId(TraceContext.newTraceId());
+        child.setSpanId(TraceContext.newSpanId());
+        child.setStatus(QueryStatus.APPROVED);
+        child.setSubmissionReason(SubmissionReason.RECURRING);
+        child.setRecurringParentId(parent.getId());
+        return child;
     }
 }

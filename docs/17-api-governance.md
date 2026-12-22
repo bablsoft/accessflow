@@ -13,7 +13,7 @@ reinventing them.
 > **Delivery status.** Both halves are now implemented: the **foundation** (connector management,
 > schema ingestion + operation catalog, per-user permissions) and the governed-call **pipeline**
 > (submit → AI risk → routing → human review → guarded execution with response masking + snapshot,
-> text-to-API, break-glass, scheduled execution, per-connector rate limits and call budgets). The gRPC connector accepts registration, schema
+> text-to-API, break-glass, scheduled and recurring execution, per-connector rate limits and call budgets). The gRPC connector accepts registration, schema
 > upload, and review, but **call execution** for gRPC is not yet wired (REST / SOAP / GraphQL execute
 > over the JDK HTTP client); a gRPC execution attempt returns a clear error, and mTLS is not presented
 > on the gRPC probe.
@@ -42,6 +42,8 @@ com.bablsoft.accessflow.apigov/
     ├── DefaultApiCallTemplateService,   # saved call templates and their versions (§4)
     │   DefaultApiCallTemplateVersioningService
     ├── ApiRequestCompositionRules       # body-size + catalog checks shared by submission and templates
+    ├── ApiRequestAccessGuard            # permission + write classification, shared by submit and recheck
+    ├── ApiRecurringOccurrenceService    # recheck, run or halt one slot of a recurring series (§4)
     ├── DefaultApiResponseDiffService,   # structural diff of two stored response snapshots (§8)
     │   ApiResponseStructuralDiffer      #   pure JSON / XML differ
     ├── SecureXmlParsers                 # the one hardened XML parser — masking and the diff
@@ -54,7 +56,8 @@ com.bablsoft.accessflow.apigov/
     ├── client/      # ApiCallExecutor (REST/SOAP/GraphQL over the JDK HTTP client; gRPC not yet wired),
     │                # ApiConnectorAuthApplier, ApiConnectorProber (test connection + scheduled health)
     ├── scheduled/   # ApiSchemaRefreshJob, ApiConnectorHealthJob (§9); ApiRequestRunJob (scheduled
-    │                # runs + throttled retries, §10), ApiRequestTimeoutJob, ApiReviewEscalationJob
+    │                # runs + throttled retries, §10), RecurringApiRequestRunJob (§4),
+    │                # ApiRequestTimeoutJob, ApiReviewEscalationJob
     └── web/         # ApiConnectorController, ApiSchemaController, ApiCallTemplateController,
                      # DTOs, exception handler, audit writer
 ```
@@ -476,6 +479,61 @@ scoped policies.
 
 Check a policy before relying on it: the **Simulate** tab ([§7](#7-decision-trace-af-967)) walks a
 hypothetical call through every policy in order and marks the one that decides.
+
+### Recurring requests (#979)
+
+A request submitted with `recurrence_rule` and `recurrence_until` is a **series**: a reviewer approves
+the call, its cadence and its end once, and AccessFlow then makes the call on every slot. It is the API
+counterpart of recurring queries (#627) and shares their rule parser, `core.api.RecurrenceRuleService`.
+Fields and validation are in
+[docs/04 → "Recurring API requests"](04-api-spec.md#recurring-api-requests-979).
+
+**Approving the series approves every occurrence.** Routing policies, AI analysis and human review run
+once, on the series. A routing policy added later does not affect a series already approved; to stop one,
+cancel it.
+
+`RecurringApiRequestRunJob` (`ACCESSFLOW_APIGOV_RECURRING_RUN_POLL_INTERVAL`, default one minute) picks
+up due series. For each, `ApiRecurringOccurrenceService`:
+
+1. **Rechecks, and fails closed.** `ApiRequestAccessGuard` applies the same permission rules as
+   submission, against current state. The first check that fails halts the series:
+
+   | Halt reason | Cause |
+   |---|---|
+   | `SUBMITTER_INACTIVE` | The submitter's account is inactive or gone. |
+   | `CONNECTOR_INACTIVE` | The connector is inactive or gone. |
+   | `OPERATION_REMOVED` | The connector has a catalog and the operation is no longer in it. |
+   | `PERMISSION_EXPIRED` | The submitter's grants on the connector have all expired. |
+   | `PERMISSION_LOST` | There is no grant, or it no longer covers the call: read or write, the operation, or variable overrides. |
+   | `BUDGET_EXHAUSTED` | The connector's monthly budget is used up. |
+   | `RULE_INVALID` | The stored rule can no longer be evaluated. |
+
+   Admin status is read from the submitter's current role, so a demoted admin needs a grant. A call
+   approved as a write is still checked as one even if the catalog now calls it a read, and the reverse
+   change needs write access too.
+2. **Records the occurrence, then calls.** In one short transaction that locks the series, it adds the
+   occurrence (`APPROVED`, `submission_reason = RECURRING`) and moves `recurrence_next_run_at` on. Only
+   then is the upstream called. If two replicas race, one wins the slot. If the process dies in between,
+   that run is lost and never repeated; its row stays `APPROVED` and nothing picks it up.
+3. **Counts the next slot from now.** Slots missed during downtime are not made up.
+
+Any other error, such as a database outage, halts nothing: the slot stays due and the next tick tries
+again.
+
+**How a series ends.** After its last slot before `recurrence_until` it completes: still `APPROVED`, no
+next run, no reason. A halt also leaves it `APPROVED`, with `recurrence_halted_reason` set, and is
+**final** — nothing resumes it when the cause is fixed, so submit the request again. Its submitter or any
+`API_REQUEST_REVIEW` holder can cancel an approved series at any time.
+
+**Rate limits.** An occurrence over the connector's limit waits like any other throttled request
+([§10](#throttled-requests)), with one difference: it is rechecked before the retry, because the wait can
+last until the next UTC day. If the series was cancelled or halted in the meantime, or the recheck fails,
+the occurrence is `CANCELLED` and never sent. That does not halt the series; its own next slot decides
+that.
+
+A series and its occurrences cannot be executed by hand (`409`). Occurrences are left out of the request
+list and of the dashboard's recent API requests; `GET /api-requests/{id}/occurrences` returns them. There
+is no UI for recurring requests yet (#981).
 
 ### Saved call templates (#978)
 
@@ -1101,9 +1159,10 @@ budget**. Two of their properties are deliberate and easy to misread, so they co
 
 - **The rate limiter fails open.** If Redis is unreachable, governed calls run unmetered. A rate
   limit protects the upstream from load; it is not an authorization control.
-- **The budget never blocks.** Reaching it notifies admins and becomes a routing fact; the budget
-  itself never refuses a call. Only a routing policy an admin writes on that fact can reject new
-  submissions.
+- **The budget never blocks a request someone decided on.** Reaching it notifies admins and becomes a
+  routing fact; only a routing policy an admin writes on that fact can reject new submissions. The one
+  exception is a [recurring series](#recurring-requests-979): nobody decides on its individual
+  occurrences, so a used-up budget halts it (#979).
 
 Internals are in [docs/05-backend.md](05-backend.md#api-access-governance-apigov-module-af-500),
 endpoints in [docs/04-api-spec.md](04-api-spec.md#connectors), columns in
@@ -1187,6 +1246,8 @@ the refused limit next allows a call, and `throttle_count` goes up by one. Then:
   throttled again just moves `throttled_until` forward.
 - When a run gets through, `throttled_until` is cleared; `throttle_count` stays as history.
 - The submitter can cancel a throttled request exactly like a scheduled one.
+- A throttled occurrence of a recurring series is rechecked before its retry, and cancelled if it no
+  longer passes ([§4](#recurring-requests-979)).
 - Only the **first** deferral of a request writes an `API_QUOTA_EXCEEDED` audit row (resource
   `API_REQUEST`, metadata `connector_id`, `limit_kind`, `retry_at`, `trigger`; the actor is the
   submitter on a manual execute and empty whenever the job ran it — a scheduled run or a retry).
@@ -1256,9 +1317,10 @@ a `QUERY_ADMIN` holder (the system `ADMIN` role, or a custom role carrying it); 
 
 ### Monthly budget
 
-A budget is an accounting signal, not a safety control, and **it never blocks a call**: refusing
+A budget is an accounting signal, not a safety control, and **it does not block a call** — refusing
 reviewed, approved work at month end over a number an admin typed would do more harm than the
-overrun. Reaching it does two things.
+overrun — except that it halts a [recurring series](#recurring-requests-979) at its next slot, with
+`BUDGET_EXHAUSTED`. Reaching it does two more things.
 
 1. **One notification a month.** When month-to-date spend first reaches `monthly_budget_micros`,
    `API_CONNECTOR_BUDGET_EXCEEDED` goes to every active org admin on every active channel — never a
@@ -1282,7 +1344,8 @@ An admin who wants a hard stop writes an `AUTO_REJECT` policy on `budgetExhauste
 
 - it rejects **new submissions** only. The percentage is read when a request is routed, so requests
   approved earlier (scheduled, or waiting out a throttle), break-glass calls and request-group API
-  members still run and still accrue — it is not a spend cap;
+  members still run and still accrue — it is not a spend cap. Recurring series are halted by the used-up
+  budget itself, with or without a policy;
 - the policy is created on the connector's **Routing policies** tab (*Monthly budget: Used up*,
   action *Auto-reject*) or with `POST /admin/api-routing-policies` (#1330). There is no Terraform
   resource for it yet;
@@ -1336,9 +1399,13 @@ metadata `trigger=health`, `consecutive_failures` and the probe `message`) (reso
 row), and
 `API_REQUEST_SUBMITTED`/`_APPROVED`/`_REJECTED`/`_EXECUTED`/`_FAILED`/`_CANCELLED`/`_BREAK_GLASS_EXECUTED`
 and `API_QUOTA_EXCEEDED` (#972; first deferral only, metadata includes `connector_id`/`limit_kind`/`retry_at`/`trigger`; no actor when the job ran the request — §10)
-(resource `API_REQUEST`; a run by `ApiRequestRunJob` writes its `_EXECUTED`/`_FAILED` row itself,
-attributed to the submitter so grant-usage intelligence still counts it, with `trigger=scheduled|quota_retry`
-and the `operation_id`; a synchronous execute always writes `API_REQUEST_EXECUTED` attributed to the caller, with the outcome — `EXECUTED` or `FAILED` — in `metadata.status`, so filter on that field rather than on `API_REQUEST_FAILED` alone) — delivering the full audit of which APIs are called, how, and by whom.
+and `RECURRING_API_SERIES_HALTED` (#979; on the series, no actor, metadata `reason`, `connector_id`,
+`recurrence_rule`, `recurrence_until`)
+(resource `API_REQUEST`; a run by `ApiRequestRunJob` or `RecurringApiRequestRunJob` writes its
+`_EXECUTED`/`_FAILED` row itself, attributed to the submitter so grant-usage intelligence still counts it,
+with `trigger=scheduled|quota_retry|recurring`, the `operation_id` and, for an occurrence,
+`recurring_parent_id`; an occurrence cancelled instead of retried writes `API_REQUEST_CANCELLED` with no
+actor, `trigger=quota_retry` and the `reason`; a synchronous execute always writes `API_REQUEST_EXECUTED` attributed to the caller, with the outcome — `EXECUTED` or `FAILED` — in `metadata.status`, so filter on that field rather than on `API_REQUEST_FAILED` alone) — delivering the full audit of which APIs are called, how, and by whom.
 
 Notifications add `API_REQUEST_SUBMITTED`/`_APPROVED`/`_EXECUTED`/`_FAILED` event types. The
 notifications module's `ApiNotificationListener` consumes `ApiRequestReadyForReviewEvent` (alert
