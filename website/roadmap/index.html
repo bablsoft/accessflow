@@ -265,6 +265,7 @@
               <li>Cloud data warehouses — Snowflake, BigQuery, Databricks SQL (native auth)</li>
               <li>Per-table row limits · bytes-scanned cost caps · per-user data-volume budgets</li>
               <li>MySQL &amp; MariaDB SHOW / DESCRIBE as reads · MongoDB write batches &amp; transactions</li>
+              <li>Detailed native execution plans in dry runs</li>
             </ul>
           </div>
           <div class="rm-cell">
@@ -307,6 +308,7 @@
               <li>Effective-permission explorer — everything one person can do on a datasource, and where it comes from</li>
               <li>Custom SQL review rules — written by your own admins without code, tested on sample SQL first</li>
               <li>Network zones — which datasources a person reaches depends on the network they connect from</li>
+              <li>Approval timelines that name every approver, with progress on each review queue row</li>
             </ul>
           </div>
           <div class="rm-cell">
@@ -320,6 +322,7 @@
               <li>Per-connector rate limits &amp; monthly call budgets — a call over the limit is queued until it may run</li>
               <li>Mutual TLS client certificates · connector secrets held in Vault, AWS Secrets Manager or Azure Key Vault</li>
               <li>Stale-secret warnings and one-step, audited credential rotation</li>
+              <li>Routing policy editor · auto-accepted schema additions · recertification of API grants</li>
             </ul>
           </div>
           <div class="rm-cell">
@@ -338,6 +341,7 @@
               <li>Change tickets — an environment can wait for an approved ServiceNow or Jira ticket</li>
               <li>DORA metrics — deployment frequency, lead time, failure rate, time to restore — and review deadlines</li>
               <li>Post-deployment verification — health and Prometheus checks after a release; a breach fails it, never auto-rolls back</li>
+              <li>Pipeline-reported verification results · checks with a bearer token or secret header</li>
               <li>Linked database changes — a release names its migrations; the gate waits for each one's own approval, then can run them in order</li>
             </ul>
           </div>
@@ -412,7 +416,8 @@
             database changes: a release names the migrations it ships, the gate waits until each has passed its own
             review, and the pipeline can have AccessFlow run them in order. It also completes API
             connector authentication with mutual TLS, secrets fetched from Vault, AWS Secrets Manager
-            or Azure Key Vault, and warnings and one-step rotation for secrets that have grown old.
+            or Azure Key Vault, and warnings and one-step rotation for secrets that have grown old,
+            and names every approver on each review timeline.
           </p>
           <p>
             What shipped when, release by release, is in
