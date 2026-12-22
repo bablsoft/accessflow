@@ -64,7 +64,7 @@
         "articleSection": "Features",
         "inLanguage": "en",
         "datePublished": "2026-08-30",
-        "dateModified": "2026-10-21",
+        "dateModified": "2026-12-22",
         "url": "https://accessflow.io/features/database-access-governance/",
         "mainEntityOfPage": "https://accessflow.io/features/database-access-governance/",
         "image": "https://accessflow.io/og-image.png",
@@ -262,6 +262,8 @@
             <li><strong>Data-classification tags</strong> (PII, PCI, PHI, GDPR) attach to columns, derive masking automatically, and raise the risk score of any query that touches them.</li>
             <li><strong>Automated discovery</strong> samples column data on a schedule and proposes those tags for you — emails, card numbers, SSNs, IBANs and phone numbers are found by local checksum-verified detectors, optionally aided by your AI analyzer, which only ever sees redacted samples. An admin confirms or dismisses each proposal.</li>
           </ul>
+          <h3>Which network can reach which database</h3>
+          <p>Where the development and production networks are kept apart, one AccessFlow can still serve both. Network zones map ranges of client addresses to datasource environments, so a request from the development network sees development and test databases and nothing else, and production stays reachable only from the operations network. Outside your zone a datasource answers exactly like one that does not exist — in the app, through the API and in AI-agent tools — and running a query on it is refused the same way. Zones are off by default and follow each datasource's environment label. <a href="/docs/configuration/users-roles/#cfg-network-zones">Network zones docs →</a></p>
           <h3>Knowing the cost before approving</h3>
           <p>A reviewer approving a query they cannot estimate is guessing. Every submission carries a pre-flight cost estimate — the database's own <code>EXPLAIN</code> plan plus an exact affected-row count for updates and deletes — shown alongside the request, folded into the AI analysis, and usable in routing rules such as "escalate any full-scan <code>DELETE</code> over 100k rows". A dry-run preview shows a statement's impact without changing data; on the cloud warehouses it reports the bytes the query would scan, which is the number the bill is based on. Every executed query is kept as an exact snapshot that can be replayed in a test environment afterwards. <a href="/docs/configuration/datasources/#cfg-datasources">Datasource, masking &amp; row-security docs →</a></p>
         </section>

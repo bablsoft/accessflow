@@ -65,7 +65,7 @@
         "description": "What AccessFlow can do today, grouped by capability — and what the next milestone adds. The full roadmap, with links to the GitHub milestones.",
         "inLanguage": "en",
         "datePublished": "2026-08-30",
-        "dateModified": "2026-12-21",
+        "dateModified": "2026-12-22",
         "url": "https://accessflow.io/roadmap/",
         "image": "https://accessflow.io/og-image.png",
         "isPartOf": { "@id": "https://accessflow.io/#website" },
@@ -306,6 +306,7 @@
               <li>External policy decision hook — your own policy service can escalate or reject, never approve</li>
               <li>Effective-permission explorer — everything one person can do on a datasource, and where it comes from</li>
               <li>Custom SQL review rules — written by your own admins without code, tested on sample SQL first</li>
+              <li>Network zones — which datasources a person reaches depends on the network they connect from</li>
             </ul>
           </div>
           <div class="rm-cell">
@@ -406,8 +407,9 @@
             ships and marks it failed when they breach. It also runs MySQL and MariaDB metadata
             statements and MongoDB write batches and transactions under review, and reworks the web
             app around a command palette, faster review queues and forms that warn before unsaved
-            changes are lost. <strong>v2.10</strong> lets a deployment carry its database changes: a
-            release names the migrations it ships, the gate waits until each has passed its own
+            changes are lost. <strong>v2.10</strong> adds network zones, so the network someone connects
+            from decides which datasources they can see and act on, and lets a deployment carry its
+            database changes: a release names the migrations it ships, the gate waits until each has passed its own
             review, and the pipeline can have AccessFlow run them in order. It also completes API
             connector authentication with mutual TLS, secrets fetched from Vault, AWS Secrets Manager
             or Azure Key Vault, and warnings and one-step rotation for secrets that have grown old.

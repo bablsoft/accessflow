@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "corpusVersion": "aeb15d49dd6c",
-  "generatedAt": "2026-12-22T06:50:26.579Z",
-  "sourceCommit": "a713b8b1652389a0a1aa9b35161475b849a3f698",
-  "chunkCount": 654,
-  "sha256": "aeb15d49dd6cf2508f94b94a753b306255cf9c73e45a9ab865d0d149cec55718",
+  "corpusVersion": "4055584b6cf3",
+  "generatedAt": "2026-12-22T07:16:36.124Z",
+  "sourceCommit": "81ac38d89fd2c6737cb5fa473b6dbc2388ae2d86",
+  "chunkCount": 655,
+  "sha256": "4055584b6cf3304c70ad085b3bc64804b43ca3c2072ae38c0975cf8880f60018",
   "quickReferenceSha256": "27def3a4827dceb94fae3fbc0dc282bf485be74cad000a8ba1bab50b6b049547",
   "sources": [
     {
@@ -372,8 +372,8 @@
       "title": "Database access governance — every query reviewed before it runs",
       "url": "https://accessflow.io/features/database-access-governance/",
       "section": "Features",
-      "chunks": 17,
-      "sha256": "7d02ed23ade51d9439ab4bab867625c634aa8c490bc6dac2b4b6f68445db6960"
+      "chunks": 18,
+      "sha256": "0fa49d20cd6fbd6bbfdcf9a590f73dbb7eb44db6b719dccef5c06d3d6eba5693"
     },
     {
       "path": "website/features/deployment-governance/index.html",
@@ -397,7 +397,7 @@
       "url": "https://accessflow.io/",
       "section": "Overview",
       "chunks": 19,
-      "sha256": "d0f5095bdd6576059d86ce0e0f1dec3485a392ac1d8dcbd3e77959d5e2b4d4d3"
+      "sha256": "91a0c09225983a63ba3813f0b07ef5792561d0dc80c3b566197a93ecb06de830"
     },
     {
       "path": "website/security/index.html",
