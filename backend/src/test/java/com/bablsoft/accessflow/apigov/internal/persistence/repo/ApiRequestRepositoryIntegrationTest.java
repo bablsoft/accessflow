@@ -7,6 +7,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.context.ImportTestcontainers;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -71,6 +73,58 @@ class ApiRequestRepositoryIntegrationTest {
                 .contains(due.getId(), scheduledAndThrottled.getId())
                 .doesNotContain(later.getId(), cancelled.getId());
         assertThat(repository.findScheduledDueIds(now)).doesNotContain(scheduledAndThrottled.getId());
+    }
+
+    @Test
+    void recurringDueScanFindsApprovedParentsWhoseCursorHasPassed() {
+        var now = Instant.now().truncatedTo(ChronoUnit.MICROS);
+        var due = newRequest(QueryStatus.APPROVED);
+        due.setRecurrenceNextRunAt(now.minus(1, ChronoUnit.MINUTES));
+        var dueExactlyNow = newRequest(QueryStatus.APPROVED);
+        dueExactlyNow.setRecurrenceNextRunAt(now);
+        var future = newRequest(QueryStatus.APPROVED);
+        future.setRecurrenceNextRunAt(now.plus(1, ChronoUnit.MINUTES));
+        var noCursor = newRequest(QueryStatus.APPROVED);
+        noCursor.setRecurrenceRule("PT1H");
+        var cancelled = newRequest(QueryStatus.CANCELLED);
+        cancelled.setRecurrenceNextRunAt(now.minus(1, ChronoUnit.MINUTES));
+        repository.saveAll(java.util.List.of(due, dueExactlyNow, future, noCursor, cancelled));
+
+        assertThat(repository.findRecurringDueIds(now))
+                .contains(due.getId(), dueExactlyNow.getId())
+                .doesNotContain(future.getId(), noCursor.getId(), cancelled.getId());
+    }
+
+    @Test
+    void occurrencesAreScopedToParentAndOrganizationAndHonourThePageable() {
+        var now = Instant.now().truncatedTo(ChronoUnit.MICROS);
+        var parent = newRequest(QueryStatus.APPROVED);
+        var otherParent = newRequest(QueryStatus.APPROVED);
+        repository.saveAll(java.util.List.of(parent, otherParent));
+        var older = occurrence(parent, parent.getOrganizationId(), now.minus(2, ChronoUnit.HOURS));
+        var newer = occurrence(parent, parent.getOrganizationId(), now.minus(1, ChronoUnit.HOURS));
+        var otherOrg = occurrence(parent, UUID.randomUUID(), now);
+        var otherSeries = occurrence(otherParent, parent.getOrganizationId(), now);
+        repository.saveAll(java.util.List.of(older, newer, otherOrg, otherSeries));
+        var newestFirst = Sort.by(Sort.Direction.DESC, "createdAt");
+
+        var all = repository.findOccurrences(parent.getId(), parent.getOrganizationId(),
+                PageRequest.of(0, 10, newestFirst));
+        var secondPage = repository.findOccurrences(parent.getId(), parent.getOrganizationId(),
+                PageRequest.of(1, 1, newestFirst));
+
+        assertThat(all.getContent()).extracting(ApiRequestEntity::getId)
+                .containsExactly(newer.getId(), older.getId());
+        assertThat(secondPage.getContent()).extracting(ApiRequestEntity::getId).containsExactly(older.getId());
+        assertThat(secondPage.getTotalElements()).isEqualTo(2);
+    }
+
+    private ApiRequestEntity occurrence(ApiRequestEntity parent, UUID organizationId, Instant createdAt) {
+        var e = newRequest(QueryStatus.EXECUTED);
+        e.setOrganizationId(organizationId);
+        e.setRecurringParentId(parent.getId());
+        e.setCreatedAt(createdAt);
+        return e;
     }
 
     @Test

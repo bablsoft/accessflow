@@ -1,6 +1,7 @@
 package com.bablsoft.accessflow.apigov.internal.persistence.entity;
 
 import com.bablsoft.accessflow.apigov.api.ApiBodyType;
+import com.bablsoft.accessflow.apigov.api.ApiPaginationStopReason;
 import com.bablsoft.accessflow.core.api.QueryStatus;
 import com.bablsoft.accessflow.core.api.SubmissionReason;
 import jakarta.persistence.Column;
@@ -112,6 +113,24 @@ public class ApiRequestEntity {
     @Column(name = "scheduled_for")
     private Instant scheduledFor;
 
+    // Recurring series (#977), the query_requests shape: rule, expiry and scheduler cursor live on the
+    // parent row; an occurrence row carries only recurring_parent_id.
+    @Column(name = "recurrence_rule", columnDefinition = "text")
+    private String recurrenceRule;
+
+    @Column(name = "recurrence_until")
+    private Instant recurrenceUntil;
+
+    @Column(name = "recurrence_next_run_at")
+    private Instant recurrenceNextRunAt;
+
+    @Column(name = "recurrence_halted_reason", columnDefinition = "text")
+    private String recurrenceHaltedReason;
+
+    // Bare UUID: the DB carries the self-FK.
+    @Column(name = "recurring_parent_id")
+    private UUID recurringParentId;
+
     // Rate-limit deferral (#971): a throttled request stays APPROVED until throttled_until.
     @Column(name = "throttled_until")
     private Instant throttledUntil;
@@ -136,6 +155,14 @@ public class ApiRequestEntity {
 
     @Column(name = "response_truncated", nullable = false)
     private boolean responseTruncated = false;
+
+    // Paginated fetch (#977): both NULL when the request ran as a single call.
+    @Column(name = "pages_fetched")
+    private Integer pagesFetched;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "pagination_stop_reason", columnDefinition = "text")
+    private ApiPaginationStopReason paginationStopReason;
 
     @Column(name = "response_snapshot", columnDefinition = "text")
     private String responseSnapshot;
