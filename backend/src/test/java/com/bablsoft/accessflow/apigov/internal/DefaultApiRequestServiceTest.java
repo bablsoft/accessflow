@@ -4,6 +4,7 @@ import com.bablsoft.accessflow.apigov.api.ApiBodyType;
 import com.bablsoft.accessflow.apigov.api.ApiProtocol;
 import com.bablsoft.accessflow.apigov.api.ApiRequestPathNotAllowedException;
 import com.bablsoft.accessflow.apigov.api.ApiRequestPermissionException;
+import com.bablsoft.accessflow.apigov.api.ApiOperation;
 import com.bablsoft.accessflow.apigov.api.ApiRequestValidationException;
 import com.bablsoft.accessflow.apigov.api.SubmitApiRequestCommand;
 import com.bablsoft.accessflow.apigov.internal.config.ApigovRequestProperties;
@@ -696,6 +697,22 @@ class DefaultApiRequestServiceTest {
                 cmdWithOverrides(java.util.Map.of("nonce", "ok\r\nX-Evil: 1"))))
                 .isInstanceOf(com.bablsoft.accessflow.apigov.api.ApiRequestValidationException.class)
                 .hasMessageContaining("Invalid override value for variable nonce");
+    }
+
+    @Test
+    void submitRejectsAnOperationOutsideTheConnectorsCatalog() {
+        when(connectorRepository.findByIdAndOrganizationId(connectorId, orgId))
+                .thenReturn(Optional.of(connector()));
+        when(permissionResolver.resolve(connectorId, userId))
+                .thenReturn(Optional.of(permission(true, true, false)));
+        when(schemaService.listOperations(any(), any())).thenReturn(List.of(
+                new ApiOperation("listCharges", "GET", "/charges", null, false, null, null)));
+        var command = new SubmitApiRequestCommand(connectorId, orgId, userId, false, "gone", "GET", "/charges",
+                null, null, ApiBodyType.NONE, null, null, List.of(), null, java.util.Map.of(), "need", null,
+                SubmissionReason.USER_SUBMITTED, "1.2.3.4", "ua");
+
+        assertThatThrownBy(() -> service.submit(command)).isInstanceOf(ApiRequestValidationException.class)
+                .hasMessageContaining("'gone' is not in the connector schema");
     }
 
     @Test

@@ -5451,6 +5451,13 @@ operation structurally (JSON / XML), picking the previous run at read time; see
 Cross-module references are bare UUIDs (like `access`); `apigov.api` is JDK + project types only.
 Full design: [docs/17-api-governance.md](17-api-governance.md).
 
+**Saved call templates** (`DefaultApiCallTemplateService` + `DefaultApiCallTemplateVersioningService`
+behind `/api-call-templates`, #978) follow the query-template design above with three differences: an
+update is a full replace, the unchanged check compares decoded JSON because `jsonb` reorders keys, and
+the tag filter uses the correct `array_position(…) > 0`. Update, delete and restore lock the template
+row, which also serializes version numbering. See
+[docs/17 → "Saved call templates"](17-api-governance.md#saved-call-templates-978).
+
 **Connector rate limits, cost and budget (epic #970).** Three controls, each at a different point
 of the pipeline. (1) **Rate limit, at execution** — `ApiExecutionService` asks
 `ApiConnectorRateLimiter` before any upstream call, on the synchronous, job and inline (request-group)

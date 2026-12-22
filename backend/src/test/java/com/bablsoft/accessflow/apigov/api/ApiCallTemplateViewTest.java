@@ -21,7 +21,7 @@ class ApiCallTemplateViewTest {
                                                 Map<String, String> params, List<ApiFormField> fields) {
         return new ApiCallTemplateView(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "Ada", null,
                 "weekly", null, tags, ApiCallTemplateVisibility.TEAM, "listOrders", "GET", "/orders", headers,
-                params, ApiBodyType.NONE, null, null, fields, null, Instant.now(), Instant.now());
+                params, ApiBodyType.NONE, null, null, fields, null, 1, Instant.now(), Instant.now());
     }
 
     private static ApiCallTemplateVersionView version(List<String> tags, Map<String, String> headers,

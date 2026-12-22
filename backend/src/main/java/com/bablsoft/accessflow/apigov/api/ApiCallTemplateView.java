@@ -9,7 +9,8 @@ import java.util.UUID;
 
 /**
  * A saved API call: the composition of a request, never its variable overrides, justification,
- * schedule or recurrence. {@code connectorId} is the optional pinned connector.
+ * schedule or recurrence. {@code connectorId} is the optional pinned connector and
+ * {@code versionNumber} the latest version recorded for the template.
  */
 public record ApiCallTemplateView(
         UUID id,
@@ -31,6 +32,7 @@ public record ApiCallTemplateView(
         String requestBody,
         List<ApiFormField> formFields,
         String binaryFilename,
+        int versionNumber,
         Instant createdAt,
         Instant updatedAt) {
 
