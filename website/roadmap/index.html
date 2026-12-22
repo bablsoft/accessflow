@@ -65,7 +65,7 @@
         "description": "What AccessFlow can do today, grouped by capability — and what the next milestone adds. The full roadmap, with links to the GitHub milestones.",
         "inLanguage": "en",
         "datePublished": "2026-08-30",
-        "dateModified": "2026-12-03",
+        "dateModified": "2026-12-22",
         "url": "https://accessflow.io/roadmap/",
         "image": "https://accessflow.io/og-image.png",
         "isPartOf": { "@id": "https://accessflow.io/#website" },
@@ -244,7 +244,7 @@
         <section class="docs-section scroll-pad" id="available">
           <h2>Available now</h2>
           <p>
-            Everything in this grid is generally available today in v2.9 — self-hosted with Docker
+            Everything in this grid is generally available today in v2.10 — self-hosted with Docker
             Compose or Helm, and governed by the same review pipeline and tamper-evident audit log
             throughout. The map itself is driven by community input and adapter contributions.
           </p>
@@ -265,6 +265,7 @@
               <li>Cloud data warehouses — Snowflake, BigQuery, Databricks SQL (native auth)</li>
               <li>Per-table row limits · bytes-scanned cost caps · per-user data-volume budgets</li>
               <li>MySQL &amp; MariaDB SHOW / DESCRIBE as reads · MongoDB write batches &amp; transactions</li>
+              <li>Detailed native execution plans in dry runs</li>
             </ul>
           </div>
           <div class="rm-cell">
@@ -306,6 +307,8 @@
               <li>External policy decision hook — your own policy service can escalate or reject, never approve</li>
               <li>Effective-permission explorer — everything one person can do on a datasource, and where it comes from</li>
               <li>Custom SQL review rules — written by your own admins without code, tested on sample SQL first</li>
+              <li>Network zones — which datasources a person reaches depends on the network they connect from</li>
+              <li>Approval timelines that name every approver, with progress on each review queue row</li>
             </ul>
           </div>
           <div class="rm-cell">
@@ -317,6 +320,9 @@
               <li>Replay a finished call as a new reviewed request · compare its response with the previous run</li>
               <li>Schema drift review with admin-accepted revisions · scheduled connector health checks</li>
               <li>Per-connector rate limits &amp; monthly call budgets — a call over the limit is queued until it may run</li>
+              <li>Mutual TLS client certificates · connector secrets held in Vault, AWS Secrets Manager or Azure Key Vault</li>
+              <li>Stale-secret warnings and one-step, audited credential rotation</li>
+              <li>Routing policy editor · auto-accepted schema additions · recertification of API grants</li>
             </ul>
           </div>
           <div class="rm-cell">
@@ -335,6 +341,8 @@
               <li>Change tickets — an environment can wait for an approved ServiceNow or Jira ticket</li>
               <li>DORA metrics — deployment frequency, lead time, failure rate, time to restore — and review deadlines</li>
               <li>Post-deployment verification — health and Prometheus checks after a release; a breach fails it, never auto-rolls back</li>
+              <li>Pipeline-reported verification results · checks with a bearer token or secret header</li>
+              <li>Linked database changes — a release names its migrations; the gate waits for each one's own approval, then can run them in order</li>
             </ul>
           </div>
           <div class="rm-cell">
@@ -396,20 +404,20 @@
             does, version by version since v1.0.
           </p>
           <p>
-            The two most recent shipped themes: <strong>v2.8</strong> makes deployments accountable
-            end to end: an environment can wait for an approved ServiceNow or Jira change ticket,
-            opened automatically for each deployment, before anything is released to it; deployment
-            frequency, lead time, failure rate and time to restore are measured per pipeline and
-            exportable as signed evidence, while idle deployment reviews are escalated. It also lets a
-            finished API call be replayed as a new reviewed request and its response compared with the
-            previous run, and lets admins write SQL review rules of their own without code.
-            <strong>v2.9</strong> keeps watching after the approval: an API connector reports when its
-            schema changes and when it goes down, carries rate limits and a monthly
-            call budget, and queues a call over its limit until it may run; a
-            deployment environment checks a release with health and Prometheus probes after it ships
-            and marks it failed when they breach. It also runs MySQL and MariaDB metadata statements
-            and MongoDB write batches and transactions under review, and reworks the web app around a
-            command palette, faster review queues and forms that warn before unsaved changes are lost.
+            The two most recent shipped themes: <strong>v2.9</strong> keeps watching after the
+            approval: an API connector reports when its schema changes and when it goes down, carries
+            rate limits and a monthly call budget, and queues a call over its limit until it may run;
+            a deployment environment checks a release with health and Prometheus probes after it
+            ships and marks it failed when they breach. It also runs MySQL and MariaDB metadata
+            statements and MongoDB write batches and transactions under review, and reworks the web
+            app around a command palette, faster review queues and forms that warn before unsaved
+            changes are lost. <strong>v2.10</strong> adds network zones, so the network someone connects
+            from decides which datasources they can see and act on, and lets a deployment carry its
+            database changes: a release names the migrations it ships, the gate waits until each has passed its own
+            review, and the pipeline can have AccessFlow run them in order. It also completes API
+            connector authentication with mutual TLS, secrets fetched from Vault, AWS Secrets Manager
+            or Azure Key Vault, and warnings and one-step rotation for secrets that have grown old,
+            and names every approver on each review timeline.
           </p>
           <p>
             What shipped when, release by release, is in
@@ -524,7 +532,7 @@
             <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" /></svg>
           </a>
         </span>
-        <span class="status"><span class="status-dot" aria-hidden="true"></span> v2.9 generally available</span>
+        <span class="status"><span class="status-dot" aria-hidden="true"></span> v2.10 generally available</span>
       </div>
     </div>
   </footer>
