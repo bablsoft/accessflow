@@ -39,6 +39,9 @@ com.bablsoft.accessflow.apigov/
     ├── DefaultApiConnectorUsageService  # cost accrual, usage read, budget percentage + notice (§10)
     ├── ApiSchemaCatalogCodec            # parsed-operation / filter JSON codec for schemas and revisions
     ├── DefaultApiRequestReplayService   # replay a terminal request as a new submission (§8)
+    ├── DefaultApiCallTemplateService,   # saved call templates and their versions (§4)
+    │   DefaultApiCallTemplateVersioningService
+    ├── ApiRequestCompositionRules       # body-size + catalog checks shared by submission and templates
     ├── DefaultApiResponseDiffService,   # structural diff of two stored response snapshots (§8)
     │   ApiResponseStructuralDiffer      #   pure JSON / XML differ
     ├── SecureXmlParsers                 # the one hardened XML parser — masking and the diff
@@ -52,7 +55,8 @@ com.bablsoft.accessflow.apigov/
     │                # ApiConnectorAuthApplier, ApiConnectorProber (test connection + scheduled health)
     ├── scheduled/   # ApiSchemaRefreshJob, ApiConnectorHealthJob (§9); ApiRequestRunJob (scheduled
     │                # runs + throttled retries, §10), ApiRequestTimeoutJob, ApiReviewEscalationJob
-    └── web/         # ApiConnectorController, ApiSchemaController, DTOs, exception handler, audit writer
+    └── web/         # ApiConnectorController, ApiSchemaController, ApiCallTemplateController,
+                     # DTOs, exception handler, audit writer
 ```
 
 Cross-module references (`organization_id`, `review_plan_id`, `ai_config_id`, `created_by`,
@@ -472,6 +476,39 @@ scoped policies.
 
 Check a policy before relying on it: the **Simulate** tab ([§7](#7-decision-trace-af-967)) walks a
 hypothetical call through every policy in order and marks the one that decides.
+
+### Saved call templates (#978)
+
+A template is a saved call: the operation, verb, path, headers, query parameters and body, under a
+name and optional tags. It saves re-entering a call that someone runs every week. Loading one submits
+nothing. The call still goes through submission, AI analysis, routing and review like any other.
+Templates are available through the API only until the editor gains its own controls (#981).
+
+- **Who sees it.** Only the owner can see a `PRIVATE` template; everyone else gets `404`. A `TEAM`
+  template can be read by every user in the organization, but only the owner can change, restore or
+  delete it (`403` for others). An administrator gets no exception.
+- **What it leaves out.** Variable overrides, a justification, a schedule and a recurrence belong to
+  one submission, so a template never stores them. A request that sends one is refused with `400`
+  rather than silently losing it.
+- **The connector pin is optional.** A pinned connector must belong to the organization, and a named
+  operation must be in its catalog if it has one. The template is *not* checked against the caller's
+  grant: that happens when the call is submitted. Deleting the connector keeps the template and
+  clears the pin.
+- **Every edit is a version.** Saving identical content adds none. Restoring an old version adds a
+  new one, so history is never rewritten. A restore does not check the operation against today's
+  catalog; submission does.
+
+Two things to know before sharing a template:
+
+- **Headers and bodies are stored as typed**, and everyone in the organization can read those of a
+  `TEAM` template, including in its older versions. Never put a token or password in one. Configure
+  credentials on the connector ([§1](#1-connectors--authentication)), or compute a signature with a
+  [dynamic variable](#6-dynamic-variables-af-613). Editing a secret out does not remove it from the
+  older versions, so rotate the credential, and delete the template or make it `PRIVATE`.
+- **Restoring brings back the old visibility too.** Restoring a version that was `TEAM` shares a
+  template that has since been made `PRIVATE`.
+
+The endpoints, limits and error codes are in [docs/04](04-api-spec.md#api-call-templates-978).
 
 ## 5. Masking & classification (AF-518)
 
@@ -1286,6 +1323,9 @@ flags — never the expression or the secret),
 `API_ROUTING_POLICY_CREATED`/`_UPDATED`/`_DELETED` (#1330; resource `api_routing_policy`, not
 `API_CONNECTOR`, because an organization-wide policy belongs to no connector; metadata `name`,
 `action`, `priority`, `enabled` and, when set, `connector_id` and `required_approvals`),
+`API_CALL_TEMPLATE_CREATED`/`_UPDATED`/`_DELETED`/`_RESTORED` (#978; resource `api_call_template`;
+metadata `visibility`, `version_number`, `connector_id` when pinned, and `restored_version_id` on a
+restore — never the headers or the body),
 `API_CONNECTOR_CLASSIFICATION_TAG_ADDED`/`_REMOVED`, `API_SCHEMA_REVISION_ACCEPTED` (#893; metadata
 `schema_id`, `revision_id`, `content_hash`, `operation_count`, `total_operation_count`),
 `API_SCHEMA_DRIFT_DISMISSED` (#893; `finding_id`, written only when the finding was still `OPEN`),

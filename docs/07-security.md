@@ -1216,6 +1216,15 @@ an access boundary.
   not be scored. Writes are validated strictly (typed conditions, unknown fields
   refused, a foreign connector answered `404`) and audited as
   `API_ROUTING_POLICY_CREATED/UPDATED/DELETED` on resource `api_routing_policy`.
+- **Call templates (#978).** Creating a template at `/api-call-templates` needs `QUERY_SUBMIT_DML`;
+  the other endpoints need a signed-in user, and the service decides by ownership. Another user's
+  `PRIVATE` template, or one from another organization, is `404`; a `TEAM` template is readable
+  organization-wide and `403` on change by anyone but its owner, administrators included. Version
+  history follows the template's *current* visibility. A template grants nothing: permission, the
+  operation allow-list and the path's origin are checked when the call is submitted. Headers and
+  bodies are stored in plain text, so a credential typed into a `TEAM` template is readable by the
+  whole organization, and editing it out leaves it in the older versions. Only the owner can delete
+  the template or make it private, so rotate the credential. Credentials belong on the connector.
 - **Classification.** `api_connector_classification_tag` tags a field with
   PII/PCI/PHI/GDPR/FINANCIAL/SENSITIVE; tagging auto-derives a masking policy and raises the apigov
   AI analyzer's risk for calls to the operation (fail-safe, never lowers the LLM verdict).

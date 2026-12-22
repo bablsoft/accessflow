@@ -53,6 +53,7 @@ public enum AuditResourceType {
     API_CONNECTOR("api_connector"),
     API_ROUTING_POLICY("api_routing_policy"),
     API_REQUEST("api_request"),
+    API_CALL_TEMPLATE("api_call_template"),
     RETENTION_POLICY("retention_policy"),
     DELETION_REQUEST("deletion_request"),
     REQUEST_GROUP("request_group"),

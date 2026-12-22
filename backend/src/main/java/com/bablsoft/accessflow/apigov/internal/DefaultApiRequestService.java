@@ -54,7 +54,6 @@ import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
 import java.nio.charset.StandardCharsets;
-import java.util.Base64;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -105,7 +104,8 @@ public class DefaultApiRequestService implements ApiRequestService {
         }
         validateAgainstSchema(connector, command);
         var bodyType = command.bodyType() == null ? ApiBodyType.RAW : command.bodyType();
-        enforceBodySize(bodyType, command);
+        ApiRequestCompositionRules.enforceBodySize(bodyType, command.requestBody(), command.formFields(),
+                requestProperties.maxRequestBodyBytes());
         var variableOverrides = validateVariableOverrides(connector, command, permission);
 
         var entity = new ApiRequestEntity();
@@ -270,11 +270,8 @@ public class DefaultApiRequestService implements ApiRequestService {
         if (command.operationId() == null) {
             return;
         }
-        var ops = schemaService.listOperations(connector.getId(), connector.getOrganizationId());
-        if (!ops.isEmpty() && ops.stream().noneMatch(o -> command.operationId().equals(o.operationId()))) {
-            throw new ApiRequestValidationException(
-                    "Operation '" + command.operationId() + "' is not in the connector schema");
-        }
+        ApiRequestCompositionRules.requireInCatalog(command.operationId(),
+                schemaService.listOperations(connector.getId(), connector.getOrganizationId()));
     }
 
     private boolean classifyWrite(ApiConnectorEntity connector, UUID organizationId, String operationId,
@@ -439,20 +436,6 @@ public class DefaultApiRequestService implements ApiRequestService {
         return ".bin";
     }
 
-    private void enforceBodySize(ApiBodyType bodyType, SubmitApiRequestCommand command) {
-        long bytes = switch (bodyType) {
-            case NONE -> 0L;
-            case RAW -> command.requestBody() == null ? 0L
-                    : command.requestBody().getBytes(StandardCharsets.UTF_8).length;
-            case BINARY -> decodedLength(command.requestBody());
-            case FORM_URLENCODED, FORM_DATA -> formFieldsSize(command.formFields());
-        };
-        if (bytes > requestProperties.maxRequestBodyBytes()) {
-            throw new ApiRequestValidationException("Request body exceeds the maximum allowed size of "
-                    + requestProperties.maxRequestBodyBytes() + " bytes");
-        }
-    }
-
     /**
      * Validates the submitter's per-request connector-variable overrides (AF-613) and returns the
      * map to persist.
@@ -500,35 +483,6 @@ public class DefaultApiRequestService implements ApiRequestService {
             }
         }
         return Map.copyOf(overrides);
-    }
-
-    private static long formFieldsSize(List<ApiFormField> fields) {
-        if (fields == null) {
-            return 0L;
-        }
-        long total = 0L;
-        for (var field : fields) {
-            if (field == null) {
-                continue;
-            }
-            if (field.type() == ApiFormField.ApiFormFieldType.FILE) {
-                total += decodedLength(field.value());
-            } else if (field.value() != null) {
-                total += field.value().getBytes(StandardCharsets.UTF_8).length;
-            }
-        }
-        return total;
-    }
-
-    private static long decodedLength(String base64) {
-        if (base64 == null || base64.isBlank()) {
-            return 0L;
-        }
-        try {
-            return Base64.getDecoder().decode(base64.strip()).length;
-        } catch (IllegalArgumentException ex) {
-            throw new ApiRequestValidationException("Request body is not valid base64");
-        }
     }
 
     private String writeFormFields(List<ApiFormField> fields) {

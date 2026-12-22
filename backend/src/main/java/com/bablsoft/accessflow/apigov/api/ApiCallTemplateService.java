@@ -44,10 +44,12 @@ public interface ApiCallTemplateService {
                                UpdateApiCallTemplateCommand command);
 
     /**
+     * Deletes the template with its version history and returns it as it was.
+     *
      * @throws ApiCallTemplateNotFoundException     when missing or not visible to the caller
      * @throws ApiCallTemplateAccessDeniedException when visible but owned by someone else
      */
-    void delete(UUID id, UUID organizationId, UUID callerUserId);
+    ApiCallTemplateView delete(UUID id, UUID organizationId, UUID callerUserId);
 
     /**
      * Applies an earlier version's content to the template and records it as a new {@code RESTORED}

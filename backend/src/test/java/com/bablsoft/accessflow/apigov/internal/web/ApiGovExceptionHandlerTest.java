@@ -1,5 +1,9 @@
 package com.bablsoft.accessflow.apigov.internal.web;
 
+import com.bablsoft.accessflow.apigov.api.ApiCallTemplateAccessDeniedException;
+import com.bablsoft.accessflow.apigov.api.ApiCallTemplateNameAlreadyExistsException;
+import com.bablsoft.accessflow.apigov.api.ApiCallTemplateNotFoundException;
+import com.bablsoft.accessflow.apigov.api.ApiCallTemplateVersionNotFoundException;
 import com.bablsoft.accessflow.apigov.api.IllegalApiConnectorMtlsMaterialException;
 import com.bablsoft.accessflow.apigov.api.ApiConnectionTestException;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorLimitKind;
@@ -23,6 +27,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.MessageSource;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ProblemDetail;
 
 import java.time.Instant;
 import java.util.UUID;
@@ -57,6 +62,29 @@ class ApiGovExceptionHandlerTest {
         var pd = handler.handleConnectorNotFound(new ApiConnectorNotFoundException(UUID.randomUUID()));
         assertThat(pd.getStatus()).isEqualTo(HttpStatus.NOT_FOUND.value());
         assertThat(pd.getProperties()).containsEntry("error", "API_CONNECTOR_NOT_FOUND");
+    }
+
+    @Test
+    void callTemplateErrorsMapToTheirStatusAndCode() {
+        var id = UUID.randomUUID();
+        assertProblem(handler.handleCallTemplateNotFound(new ApiCallTemplateNotFoundException(id)),
+                HttpStatus.NOT_FOUND, "error.api_call_template_not_found", "API_CALL_TEMPLATE_NOT_FOUND");
+        assertProblem(handler.handleCallTemplateVersionNotFound(
+                        new ApiCallTemplateVersionNotFoundException(id, id)),
+                HttpStatus.NOT_FOUND, "error.api_call_template_version_not_found",
+                "API_CALL_TEMPLATE_VERSION_NOT_FOUND");
+        assertProblem(handler.handleCallTemplateAccessDenied(new ApiCallTemplateAccessDeniedException(id)),
+                HttpStatus.FORBIDDEN, "error.api_call_template_access_denied", "API_CALL_TEMPLATE_FORBIDDEN");
+        assertProblem(handler.handleCallTemplateNameConflict(
+                        new ApiCallTemplateNameAlreadyExistsException("weekly")),
+                HttpStatus.CONFLICT, "error.api_call_template_name_conflict",
+                "API_CALL_TEMPLATE_NAME_CONFLICT");
+    }
+
+    private static void assertProblem(ProblemDetail pd, HttpStatus status, String detail, String error) {
+        assertThat(pd.getStatus()).isEqualTo(status.value());
+        assertThat(pd.getDetail()).isEqualTo(detail);
+        assertThat(pd.getProperties()).containsEntry("error", error).containsKey("timestamp");
     }
 
     @Test

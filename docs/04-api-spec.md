@@ -9478,6 +9478,107 @@ Every write is audited (`API_ROUTING_POLICY_CREATED` / `_UPDATED` / `_DELETED`, 
 `api_routing_policy`). Use [`POST /admin/api-call-simulations`](#decision-traces-for-api-calls-and-deployments-af-967) to
 check what a policy does before relying on it.
 
+### API call templates (#978)
+
+Base path `/api/v1/api-call-templates`. Saved API calls a user can load back into the API editor. A
+template belongs to its creator, may be pinned to one connector, and is `PRIVATE` (only the owner sees
+it) or `TEAM` (every user in the organization can read it). Only the owner may change, restore or
+delete one. Loading a template submits nothing: the call still goes through `POST /api-requests` and
+its review. This is the API only; the editor's own controls for templates are #981.
+
+A template stores the **composition only**. Variable overrides, a justification, a schedule and a
+recurrence are never stored, and a body that carries one of them, or any other unrecognized top-level
+field, is refused with `400`. An unrecognized key inside a `form_fields` entry is ignored, as it is on
+`POST /api-requests`.
+
+Creating a template requires **`QUERY_SUBMIT_DML`**, the permission that opens the API editor. The
+other endpoints need only a signed-in user; the visibility and ownership rules decide the rest.
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/api-call-templates` | Page of the templates the caller may read: their own plus every `TEAM` template in the organization, most recently updated first. |
+| `POST` | `/api-call-templates` | Create a template owned by the caller (`201`, `Location` header). |
+| `GET` | `/api-call-templates/{id}` | Get one template. |
+| `PUT` | `/api-call-templates/{id}` | **Replace** the template (owner only): an omitted optional field is cleared, so omitting `connector_id` removes the pin. |
+| `DELETE` | `/api-call-templates/{id}` | Delete the template and its version history (`204`, owner only). |
+| `GET` | `/api-call-templates/{id}/versions` | Page of version snapshots, newest first. |
+| `GET` | `/api-call-templates/{id}/versions/{versionId}` | Get one snapshot. |
+| `POST` | `/api-call-templates/{id}/versions/{versionId}/restore` | Restore the template to an earlier version (`200` with the updated template, owner only). |
+
+**List query parameters:** `q` (case-insensitive substring of the name or description), `visibility`
+(`PRIVATE` or `TEAM`), `connector_id` (the pinned connector), `tag` (exact, case-sensitive), `page`
+(default 0) and `size` (default 20, max 100; a larger value is lowered to 100). The order is fixed, so
+`sort` is ignored here and on the version list.
+
+Body of `POST` and `PUT`:
+
+```json
+{
+  "name": "Weekly open orders",
+  "description": "Every order still open on Monday.",
+  "tags": ["finance", "weekly"],
+  "visibility": "TEAM",
+  "connector_id": "9d1f…",
+  "operation_id": "listOrders",
+  "verb": "GET",
+  "request_path": "/orders",
+  "request_headers": { "Accept": "application/json" },
+  "query_params": { "status": "open" },
+  "body_type": "NONE",
+  "request_content_type": null,
+  "request_body": null,
+  "form_fields": [],
+  "binary_filename": null
+}
+```
+
+| Field | Rule |
+|---|---|
+| `name` | Required, at most 128 characters. Trimmed. Unique per owner, ignoring case. |
+| `description` | At most 1000 characters. |
+| `tags` | At most 10, each at most 32 characters. Trimmed; blanks and duplicates are dropped. |
+| `visibility` | Required: `PRIVATE` or `TEAM`. |
+| `connector_id` | Optional. Must be a connector of the caller's organization. |
+| `operation_id` | Optional. When a connector is pinned and has an operation catalog, the operation must be in it. |
+| `verb` | Required, at most 16 characters. |
+| `request_path` | Required. |
+| `body_type` | Default `RAW`. The remaining composition fields are those of `POST /api-requests`, with the same body limit, `ACCESSFLOW_APIGOV_MAX_REQUEST_BODY_BYTES`. A body field the type does not use is stored too, and held to the same limit. |
+
+The template is checked against the connector, not against the caller's grant on it. Permission, the
+operation allow-list and the request path's origin are checked when the call is submitted.
+
+A template response echoes the body plus `id`, `organization_id`, `owner_id`, `owner_display_name`,
+`version_number` (the latest recorded version), `editable` (`true` for the owner), `created_at` and
+`updated_at`. Null fields are omitted. Remove those extra fields before sending a fetched template back
+in a `PUT`, which refuses them like any other unrecognized field.
+
+**Versions.** Creating a template records version 1. An update records the next version only when
+something changed. Saving identical content adds no version, but it still moves `updated_at` and is
+audited. Restoring applies the snapshot and records
+a new version, so history is never removed. A snapshot carries the same fields as the template, with
+`template_id`, `version_number`, `change_type` (`CREATED`, `UPDATED` or `RESTORED`), `author_id`,
+`author_display_name` and `created_at`. Access always follows the template's **current** visibility,
+never the snapshot's. Restoring applies the snapshot's visibility too, so restoring a `TEAM` version of
+a now-`PRIVATE` template shares it again. If the snapshot's connector has since been deleted, the
+template is restored without a pinned connector. The operation and the body limit are not checked again
+on a restore, so a restored template can name an operation that has since left the catalog; submitting
+it is then refused.
+
+| Error | Status | When |
+|---|---|---|
+| `API_CALL_TEMPLATE_NOT_FOUND` | 404 | No such template in the organization, **or** it is another user's `PRIVATE` template. The two are not told apart. |
+| `API_CALL_TEMPLATE_VERSION_NOT_FOUND` | 404 | The template has no such version. |
+| `FORBIDDEN` | 403 | The caller lacks `QUERY_SUBMIT_DML`, on create. |
+| `API_CALL_TEMPLATE_FORBIDDEN` | 403 | The caller can read the template but does not own it, on update, delete or restore. |
+| `API_CALL_TEMPLATE_NAME_CONFLICT` | 409 | The owner already has a template with that name, on create, rename or restore. |
+| `API_CONNECTOR_NOT_FOUND` | 404 | The pinned connector is not in the organization. |
+| `API_REQUEST_VALIDATION_ERROR` | 422 | On create or update: the operation is not in the connector's catalog, the body is over the limit, or a file or binary body is not valid base64 (`reason`). |
+| `VALIDATION_ERROR` | 400 | A field rule above is broken, a field is not recognized, or the body cannot be read. |
+
+Every write is audited as `API_CALL_TEMPLATE_CREATED` / `_UPDATED` / `_DELETED` / `_RESTORED` on
+resource `api_call_template`, with metadata `visibility`, `version_number`, `connector_id` when pinned,
+and `restored_version_id` on a restore.
+
 ### Connector variables (AF-613)
 
 Named per-connector expressions evaluated at execution time and substituted into headers, path, query

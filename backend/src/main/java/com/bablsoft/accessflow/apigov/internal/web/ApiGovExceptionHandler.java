@@ -1,5 +1,9 @@
 package com.bablsoft.accessflow.apigov.internal.web;
 
+import com.bablsoft.accessflow.apigov.api.ApiCallTemplateAccessDeniedException;
+import com.bablsoft.accessflow.apigov.api.ApiCallTemplateNameAlreadyExistsException;
+import com.bablsoft.accessflow.apigov.api.ApiCallTemplateNotFoundException;
+import com.bablsoft.accessflow.apigov.api.ApiCallTemplateVersionNotFoundException;
 import com.bablsoft.accessflow.apigov.api.ApiConnectionTestException;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorClassificationTagNotFoundException;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorMaskingPolicyNotFoundException;
@@ -268,6 +272,30 @@ class ApiGovExceptionHandler {
     ProblemDetail handleRoutingPolicyConcurrentUpdate(ApiRoutingPolicyConcurrentUpdateException ex) {
         return problem(HttpStatus.CONFLICT, msg("error.api_routing_policy_concurrent_update"),
                 "API_ROUTING_POLICY_CONCURRENT_UPDATE");
+    }
+
+    @ExceptionHandler(ApiCallTemplateNotFoundException.class)
+    ProblemDetail handleCallTemplateNotFound(ApiCallTemplateNotFoundException ex) {
+        return problem(HttpStatus.NOT_FOUND, msg("error.api_call_template_not_found"),
+                "API_CALL_TEMPLATE_NOT_FOUND");
+    }
+
+    @ExceptionHandler(ApiCallTemplateVersionNotFoundException.class)
+    ProblemDetail handleCallTemplateVersionNotFound(ApiCallTemplateVersionNotFoundException ex) {
+        return problem(HttpStatus.NOT_FOUND, msg("error.api_call_template_version_not_found"),
+                "API_CALL_TEMPLATE_VERSION_NOT_FOUND");
+    }
+
+    @ExceptionHandler(ApiCallTemplateAccessDeniedException.class)
+    ProblemDetail handleCallTemplateAccessDenied(ApiCallTemplateAccessDeniedException ex) {
+        return problem(HttpStatus.FORBIDDEN, msg("error.api_call_template_access_denied"),
+                "API_CALL_TEMPLATE_FORBIDDEN");
+    }
+
+    @ExceptionHandler(ApiCallTemplateNameAlreadyExistsException.class)
+    ProblemDetail handleCallTemplateNameConflict(ApiCallTemplateNameAlreadyExistsException ex) {
+        return problem(HttpStatus.CONFLICT, msg("error.api_call_template_name_conflict"),
+                "API_CALL_TEMPLATE_NAME_CONFLICT");
     }
 
     @ExceptionHandler(ApiConnectorClassificationTagNotFoundException.class)
