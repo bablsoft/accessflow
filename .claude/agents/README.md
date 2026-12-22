@@ -122,3 +122,5 @@ here, and anything that conflicted with `CLAUDE.md` was left out.
 |---|---|
 | `af-infra-reviewer` — Go and Helm axes | `agents/go-reviewer.md`, `skills/golang-patterns`, `skills/kubernetes-patterns` |
 | `af-frontend-reviewer` — accessibility axis | `skills/frontend-a11y`, `agents/a11y-architect.md` |
+| `af-java-reviewer`, `af-frontend-reviewer` — failure-handling axes | `agents/silent-failure-hunter.md` |
+| `af-java-reviewer` — migration lock checks | `skills/database-migrations`, `agents/database-reviewer.md` |

@@ -5,8 +5,8 @@ description: >-
   backend/ and engines/ portion of a branch cold and checks it against
   CLAUDE.md's backend rules and the backend/engine pattern checklists — Modulith
   boundaries, Java idioms, Flyway, scheduled jobs, the Security Rules, test
-  parity. Returns Blockers / Concerns / Nits with file:line evidence and a
-  verdict. Deliberately has no Edit or Write tool, so it can never fix what it
+  parity, swallowed failures. Returns Blockers / Concerns / Nits with file:line
+  evidence and a verdict. Deliberately has no Edit or Write tool, so it can never fix what it
   reviews; its entire output is the review. Dispatched alongside af-reviewer and
   af-verifier when a change touches backend/ or engines/, and usable standalone.
 tools: Read, Grep, Glob, Bash
@@ -124,6 +124,35 @@ the fan-out.
 Walk that pattern's `## Required` list: shading/relocation, host-provided dependencies in
 `provided` scope, `ServiceLoader` registration, row security failing **closed**, unary operators
 handled *before* any empty-values deny-all guard.
+
+### 10. Failure handling — errors that disappear
+
+A `catch` is not a finding; there are hundreds of deliberate ones. What the handler *does* is.
+Read every `catch`, `Optional.orElse…`, default return and `fallbackExecution` the change adds:
+
+- **A swallowed failure.** A handler that neither rethrows, logs with enough context to find the
+  row (the id, not just "failed"), nor records an outcome (a status column, an audit row, a
+  metric). Logging at `DEBUG` on a path that changes behaviour counts as swallowed.
+- **A fallback that looks like a real answer.** An empty list, `false`, `0` or `Optional.empty()`
+  returned on error where the caller cannot tell it from a legitimate empty result — most
+  dangerous in an authorization, eligibility or "is anything blocking?" lookup, where empty means
+  "allowed".
+- **An undeclared failure direction.** A new guard that lets the request through, or refuses it,
+  when its dependency (Redis, an HTTP call, a lookup) fails must say which it does and why — in
+  the Javadoc and, for anything on a request path, in `docs/`. An authorization or gate decision
+  that fails **open** is a Blocker unless CLAUDE.md names it.
+- **A lost cause.** `throw new XException(message)` that drops the caught exception, so the stack
+  trace ends at the rethrow.
+- **Work after a tolerated failure.** A loop that logs one item's failure and then acts as if it
+  succeeded — a "processed N" count or a watermark advanced past the failed row.
+
+These are **deliberate — never report them**: `ApiConnectorRateLimiter` and
+`DefaultServiceAccountRateLimiter` fail **open** on a Redis error (resource guardrails, not
+authorization), while `DefaultAiRateLimiter` fails **closed**; a scheduled job catches a per-row
+`RuntimeException`, logs it at `ERROR` and moves to the next row (`patterns/scheduled-job.md`);
+an AI analysis failure marks the analysis failed and does not propagate to the query; a
+notification delivery failure never affects workflow state. A new path that claims the same
+exemption has to earn it the same way — with the reasoning written at the class.
 
 ## What you must NOT do
 
