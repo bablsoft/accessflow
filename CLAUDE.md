@@ -525,7 +525,8 @@ React 19 / Vite / TypeScript SPA at `frontend/`, with real API wiring throughout
 through `src/api/client.ts`). `src/mocks/` is test-only. Full reference: `docs/06-frontend.md`.
 
 > Writing a page or a form? Read `.claude/patterns/frontend-page.md` and
-> `.claude/patterns/frontend-form.md`. Touching a covered flow? `.claude/patterns/e2e-spec.md`.
+> `.claude/patterns/frontend-form.md`. Adding anything a user clicks, or a status indicator?
+> `.claude/patterns/frontend-a11y.md`. Touching a covered flow? `.claude/patterns/e2e-spec.md`.
 ### Tech Stack (required libraries — version: always latest stable)
 
 For all frontend dependencies, pin to the **latest stable** version available on npm at the time of `npm install`. Re-verify with `npm view <pkg> version` before adding or upgrading. If a newer major has shipped since the last check, prefer it unless a specific incompatibility is documented in the same change. Do not substitute the libraries themselves — but always take the newest stable major of each.

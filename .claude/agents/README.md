@@ -121,3 +121,4 @@ here, and anything that conflicted with `CLAUDE.md` was left out.
 | Here | ECC source |
 |---|---|
 | `af-infra-reviewer` — Go and Helm axes | `agents/go-reviewer.md`, `skills/golang-patterns`, `skills/kubernetes-patterns` |
+| `af-frontend-reviewer` — accessibility axis | `skills/frontend-a11y`, `agents/a11y-architect.md` |

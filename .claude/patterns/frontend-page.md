@@ -3,7 +3,7 @@
 **When to use:** A new route, page, or tab; or any new server data appearing in the UI.
 **Canonical example:** `frontend/src/api/discovery.ts:19` (the `discoveryKeys` factory) consumed at `frontend/src/components/datasources/DiscoveryTab.tsx:68`
 **Tests:** `frontend/src/pages/dashboard/DashboardPage.test.tsx`, `frontend/src/api/reviewPlans.test.ts`
-**Related:** [frontend-form.md](frontend-form.md), [e2e-spec.md](e2e-spec.md), `docs/06-frontend.md`
+**Related:** [frontend-form.md](frontend-form.md), [frontend-a11y.md](frontend-a11y.md), [e2e-spec.md](e2e-spec.md), `docs/06-frontend.md`
 
 ## Shape
 

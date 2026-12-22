@@ -89,4 +89,11 @@ has '\{[[:space:]]*value:[[:space:]]*.[A-Z_]{3,}.,[[:space:]]*label:[[:space:]]*
 has 'target="_blank"' && ! has 'rel="noopener' \
   && warn 'target="_blank" without rel="noopener noreferrer"'
 
+# A click handler on a non-interactive element, single-line tags only (a multi-line tag is the
+# reviewer's to catch). Measured: 3 existing hits, all `onClick={(e) => e.stopPropagation()}`
+# wrappers, which are not interactions — filtered out, leaving zero.
+CLICKABLE="$(printf '%s' "$CODE" | grep -E '<(div|span|li|tr|td|p)[[:space:]][^>]*onClick=' \
+             | grep -vE 'stopPropagation|role=' || true)"
+[ -n "$CLICKABLE" ] && warn "onClick on a non-interactive element — unreachable by keyboard. Use a <button>/<Link>, DataTable's onRowActivate, or add role + tabIndex={0} + an Enter/Space handler. See .claude/patterns/frontend-a11y.md."
+
 hook_finish "frontend-conventions" "Reference: .claude/patterns/frontend-page.md"
