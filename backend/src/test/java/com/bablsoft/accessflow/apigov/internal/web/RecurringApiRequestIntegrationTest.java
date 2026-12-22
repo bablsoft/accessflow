@@ -26,6 +26,7 @@ import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.context.ImportTestcontainers;
@@ -37,6 +38,7 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.context.WebApplicationContext;
 
@@ -53,6 +55,7 @@ import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 
@@ -67,6 +70,7 @@ import static org.springframework.security.test.web.servlet.setup.SecurityMockMv
 @SpringBootTest
 @ImportTestcontainers(TestcontainersConfig.class)
 @Import(PermissiveOutboundTargetGuardConfig.class)
+@Timeout(60)
 class RecurringApiRequestIntegrationTest {
 
     @Autowired WebApplicationContext context;
@@ -80,7 +84,8 @@ class RecurringApiRequestIntegrationTest {
     @Autowired JwtService jwtService;
     @Autowired JdbcTemplate jdbcTemplate;
 
-    @Autowired TransactionTemplate transactionTemplate;
+    // The only TransactionTemplate bean belongs to the audit data source.
+    @Autowired PlatformTransactionManager transactionManager;
     @Autowired Clock clock;
 
     private final AtomicInteger upstreamCalls = new AtomicInteger();
@@ -231,7 +236,7 @@ class RecurringApiRequestIntegrationTest {
         var parent = saveSeries("P1D");
         var locked = new CountDownLatch(1);
         try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
-            var tick = pool.submit(() -> transactionTemplate.executeWithoutResult(tx -> {
+            var tick = pool.submit(() -> new TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
                 var row = requestRepository.findByIdForUpdate(parent.getId()).orElseThrow();
                 row.setRecurrenceNextRunAt(Instant.now().plus(Duration.ofDays(1)));
                 locked.countDown();
@@ -241,10 +246,12 @@ class RecurringApiRequestIntegrationTest {
                     Thread.currentThread().interrupt();
                 }
             }));
-            locked.await();
+            if (!locked.await(10, TimeUnit.SECONDS)) {
+                tick.get(1, TimeUnit.SECONDS);
+            }
 
             assertThat(cancel(parent, analyst)).hasStatus(204);
-            tick.get();
+            tick.get(10, TimeUnit.SECONDS);
         }
 
         assertThat(reload(parent).getStatus()).isEqualTo(QueryStatus.CANCELLED);
@@ -315,12 +322,12 @@ class RecurringApiRequestIntegrationTest {
         var barrier = new CyclicBarrier(2);
         try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
             var runs = Stream.generate(() -> pool.submit(() -> {
-                barrier.await();
+                barrier.await(10, TimeUnit.SECONDS);
                 occurrenceService.executeRecurringOccurrence(parent.getId());
                 return null;
             })).limit(2).toList();
             for (var run : runs) {
-                run.get();
+                run.get(10, TimeUnit.SECONDS);
             }
         }
 
