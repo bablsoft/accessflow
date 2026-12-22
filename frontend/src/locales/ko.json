@@ -2274,13 +2274,13 @@
       "subtitle": "사용자가 기존 계정으로 로그인할 수 있도록 OAuth 2.0 / OIDC 공급자를 하나 이상 구성하세요.",
       "setup_intro_title": "{{provider}} 설정",
       "setup_intro": {
-        "google": "<console>Google Cloud Console &rarr; API 및 서비스 &rarr; 사용자 인증 정보</console>를 열고 \"웹 애플리케이션\" 유형의 OAuth 2.0 클라이언트 ID를 만든 뒤, 아래 리디렉션 URI를 \"승인된 리디렉션 URI\"에 붙여 넣으세요.",
-        "github": "<console>GitHub &rarr; Settings &rarr; Developer settings &rarr; OAuth Apps</console>를 열고 \"New OAuth App\"을 클릭한 뒤, 아래 리디렉션 URI를 \"Authorization callback URL\"에 붙여 넣으세요.",
-        "microsoft": "<console>Microsoft Entra 관리 센터 &rarr; 앱 등록</console>을 열고 새 애플리케이션을 등록한 뒤, 인증 &rarr; 리디렉션 URI에서 아래 URI로 웹 플랫폼 항목을 추가하세요. 앱 개요 페이지에서 테넌트 ID를 확인해 두세요.",
-        "gitlab": "<console>GitLab &rarr; User Settings &rarr; Applications</console>(조직 전체 앱이면 Admin Area &rarr; Applications)를 열고 아래 리디렉션 URI를 \"Redirect URI\"에 붙여 넣으세요.",
+        "google": "<console>Google Cloud Console → API 및 서비스 → 사용자 인증 정보</console>를 열고 \"웹 애플리케이션\" 유형의 OAuth 2.0 클라이언트 ID를 만든 뒤, 아래 리디렉션 URI를 \"승인된 리디렉션 URI\"에 붙여 넣으세요.",
+        "github": "<console>GitHub → Settings → Developer settings → OAuth Apps</console>를 열고 \"New OAuth App\"을 클릭한 뒤, 아래 리디렉션 URI를 \"Authorization callback URL\"에 붙여 넣으세요.",
+        "microsoft": "<console>Microsoft Entra 관리 센터 → 앱 등록</console>을 열고 새 애플리케이션을 등록한 뒤, 인증 → 리디렉션 URI에서 아래 URI로 웹 플랫폼 항목을 추가하세요. 앱 개요 페이지에서 테넌트 ID를 확인해 두세요.",
+        "gitlab": "<console>GitLab → User Settings → Applications</console>(조직 전체 앱이면 Admin Area → Applications)를 열고 아래 리디렉션 URI를 \"Redirect URI\"에 붙여 넣으세요.",
         "oidc": "ID 공급자(Keycloak, Auth0, Okta, Authentik, Zitadel 등)에 새 OAuth 2.0 / OIDC 클라이언트를 등록하세요. 아래 리디렉션 URI를 허용된 콜백으로 사용하세요. 그런 다음 공급자의 엔드포인트 URL을 아래 필드에 붙여 넣으세요 — 대부분의 IdP는 /.well-known/openid-configuration에 게시합니다.",
-        "github_enterprise": "자체 호스팅 GitHub Enterprise Server에서 프로필 &rarr; Settings &rarr; Developer settings &rarr; OAuth Apps를 열고 새 앱을 등록한 뒤, 아래 리디렉션 URI를 \"Authorization callback URL\"에 붙여 넣으세요. 그런 다음 아래에 인스턴스의 기본 URL을 입력하세요.",
-        "gitlab_enterprise": "자체 관리 GitLab 인스턴스에서 User Settings &rarr; Applications(인스턴스 전체 앱이면 Admin Area &rarr; Applications)를 열고 아래 리디렉션 URI로 새 애플리케이션을 등록한 뒤 openid, email, profile 스코프를 요청하세요. 그런 다음 아래에 인스턴스의 기본 URL을 입력하세요."
+        "github_enterprise": "자체 호스팅 GitHub Enterprise Server에서 프로필 → Settings → Developer settings → OAuth Apps를 열고 새 앱을 등록한 뒤, 아래 리디렉션 URI를 \"Authorization callback URL\"에 붙여 넣으세요. 그런 다음 아래에 인스턴스의 기본 URL을 입력하세요.",
+        "gitlab_enterprise": "자체 관리 GitLab 인스턴스에서 User Settings → Applications(인스턴스 전체 앱이면 Admin Area → Applications)를 열고 아래 리디렉션 URI로 새 애플리케이션을 등록한 뒤 openid, email, profile 스코프를 요청하세요. 그런 다음 아래에 인스턴스의 기본 URL을 입력하세요."
       },
       "callback_url_label": "공급자에 등록할 리디렉션 URI",
       "callback_url_help": "이 URL을 그대로 공급자의 개발자 콘솔에 복사하세요. AccessFlow는 이 경로에서만 콜백을 받습니다.",
@@ -2330,7 +2330,7 @@
       "client_secret_tooltip": {
         "google": "Google Cloud에서 \"사용자 인증 정보 만들기\"를 클릭하고 시크릿을 다운로드하세요 — 한 번만 표시됩니다.",
         "github": "GitHub OAuth App 페이지에서 새 클라이언트 시크릿을 생성하세요. GitHub는 다시 보여 주지 않으므로 바로 복사하세요.",
-        "microsoft": "인증서 &amp; 암호에서 새 클라이언트 암호를 만드세요. Secret ID가 아닌 \"값\"을 복사하세요.",
+        "microsoft": "인증서 & 암호에서 새 클라이언트 암호를 만드세요. Secret ID가 아닌 \"값\"을 복사하세요.",
         "gitlab": "애플리케이션을 만든 직후 해당 페이지의 \"Secret\"에 한 번만 표시됩니다.",
         "oidc": "클라이언트를 등록할 때 ID 공급자가 발급한 OIDC 클라이언트 시크릿입니다.",
         "github_enterprise": "GitHub Enterprise Server OAuth App에 생성된 Client Secret입니다. 한 번만 표시되므로 바로 복사하세요.",

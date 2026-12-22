@@ -2215,10 +2215,10 @@
       "subtitle": "Կարգավորեք մեկ կամ ավելի OAuth 2.0 / OIDC մատակարարներ, որպեսզի օգտատերերը կարողանան մուտք գործել իրենց առկա հաշիվներով։",
       "setup_intro_title": "{{provider}}-ի կարգավորում",
       "setup_intro": {
-        "google": "Բացեք <console>Google Cloud Console &rarr; APIs &amp; Services &rarr; Credentials</console>, ստեղծեք «Web application» տիպի OAuth 2.0 Client ID և տեղադրեք ստորև բերված վերահղման URI-ն «Authorized redirect URIs» դաշտում։",
-        "github": "Բացեք <console>GitHub &rarr; Settings &rarr; Developer settings &rarr; OAuth Apps</console>, սեղմեք «New OAuth App» և տեղադրեք ստորև բերված վերահղման URI-ն «Authorization callback URL» դաշտում։",
-        "microsoft": "Բացեք <console>Microsoft Entra admin center &rarr; App registrations</console>, գրանցեք նոր հավելված և Authentication &rarr; Redirect URIs բաժնում ավելացրեք Web հարթակի գրառում ստորև բերված URI-ով։ Tenant ID-ն վերցրեք հավելվածի ակնարկի էջից։",
-        "gitlab": "Բացեք <console>GitLab &rarr; User Settings &rarr; Applications</console> (կամ Admin Area &rarr; Applications՝ կազմակերպության մակարդակի հավելվածի համար) և տեղադրեք ստորև բերված վերահղման URI-ն «Redirect URI» դաշտում։",
+        "google": "Բացեք <console>Google Cloud Console → APIs & Services → Credentials</console>, ստեղծեք «Web application» տիպի OAuth 2.0 Client ID և տեղադրեք ստորև բերված վերահղման URI-ն «Authorized redirect URIs» դաշտում։",
+        "github": "Բացեք <console>GitHub → Settings → Developer settings → OAuth Apps</console>, սեղմեք «New OAuth App» և տեղադրեք ստորև բերված վերահղման URI-ն «Authorization callback URL» դաշտում։",
+        "microsoft": "Բացեք <console>Microsoft Entra admin center → App registrations</console>, գրանցեք նոր հավելված և Authentication → Redirect URIs բաժնում ավելացրեք Web հարթակի գրառում ստորև բերված URI-ով։ Tenant ID-ն վերցրեք հավելվածի ակնարկի էջից։",
+        "gitlab": "Բացեք <console>GitLab → User Settings → Applications</console> (կամ Admin Area → Applications՝ կազմակերպության մակարդակի հավելվածի համար) և տեղադրեք ստորև բերված վերահղման URI-ն «Redirect URI» դաշտում։",
         "oidc": "Գրանցեք նոր OAuth 2.0 / OIDC հաճախորդ ձեր ինքնության մատակարարի մոտ (Keycloak, Auth0, Okta, Authentik, Zitadel և այլն)։ Օգտագործեք ստորև բերված redirect URI-ն որպես թույլատրված callback։ Այնուհետև տեղադրեք ձեր մատակարարի endpoint URL-երը ստորև բերված դաշտերում — IdP-ների մեծ մասը դրանք հրապարակում է /.well-known/openid-configuration-ում։",
         "github_enterprise": "Ձեր ինքնահյուրընկալված GitHub Enterprise Server-ում բացեք ձեր պրոֆիլը → Settings → Developer settings → OAuth Apps, գրանցեք նոր հավելված և տեղադրեք ստորև բերված Redirect URI-ն «Authorization callback URL»-ի մեջ։ Այնուհետև մուտքագրեք ձեր օրինակի հիմնական URL-ը ստորև։",
         "gitlab_enterprise": "Ձեր ինքնակառավարվող GitLab օրինակում բացեք User Settings → Applications (կամ Admin Area → Applications՝ ողջ օրինակի համար), գրանցեք նոր հավելված ստորև բերված Redirect URI-ով և պահանջեք openid, email, profile scope-երը։ Այնուհետև մուտքագրեք ձեր օրինակի հիմնական URL-ը ստորև։"
@@ -2271,7 +2271,7 @@
       "client_secret_tooltip": {
         "google": "Google Cloud-ում սեղմեք «Create credentials» և ներբեռնեք գաղտնիքը, որը ցույց է տրվում միայն մեկ անգամ։",
         "github": "Գեներացրեք նոր client secret GitHub OAuth հավելվածի էջում։ Անմիջապես պատճենեք այն, GitHub-ը այն կրկին չի ցույց տա։",
-        "microsoft": "Certificates &amp; secrets բաժնում ստեղծեք նոր Client Secret։ Պատճենեք «Value»-ն (ոչ Secret ID-ն)։",
+        "microsoft": "Certificates & secrets բաժնում ստեղծեք նոր Client Secret։ Պատճենեք «Value»-ն (ոչ Secret ID-ն)։",
         "gitlab": "Ցուցադրվում է մեկ անգամ հավելվածի ստեղծումից անմիջապես հետո՝ «Secret» դաշտում։",
         "oidc": "OIDC հաճախորդի secret, որը տրամադրվել է ձեր ինքնության մատակարարի կողմից հաճախորդը գրանցելիս։",
         "github_enterprise": "Ձեր GitHub Enterprise OAuth App-ի համար ստեղծված Client Secret-ը։ Անմիջապես պատճենեք — ցուցադրվում է միայն մեկ անգամ։",
