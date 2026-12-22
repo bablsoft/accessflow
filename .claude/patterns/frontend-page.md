@@ -128,7 +128,8 @@ Pages are assembled from `src/components/layout` — never from inline flex/padd
   (Zustand); the refresh token is an `HttpOnly` cookie the frontend never reads.
 - **Catching 401 in a component** → the Axios interceptor owns refresh-and-retry.
 - **`as any` to silence a type error** → `strict: true` is load-bearing; fix the type.
-- **A raw hex colour** → use the `--af-*` tokens; status/risk colours live in
+- **A raw hex colour** → use the tokens in `src/styles/tokens.css` (`--bg`, `--fg-*`, `--accent`,
+  `--danger` — unprefixed; a `var(--af-…)` colour resolves to nothing); status/risk colours live in
   `src/utils/statusColors.ts` and `riskColors.ts`.
 
 ## Extending

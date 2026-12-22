@@ -64,7 +64,7 @@ fi
   && warn "bare fetch() — all requests go through src/api/client.ts, which owns withCredentials, the baseURL and the 401 refresh interceptor."
 
 # Raw colour literals, but only the ones that are actually violations. Measured:
-# a naive rule fires on 15 files, nearly all legitimate — `var(--af-token, #fallback)`
+# a naive rule fires on 15 files, nearly all legitimate — `var(--token, #fallback)`
 # fallbacks and neutral rgba(0,0,0,a) shadows/scrims. Strip both, plus .css files
 # (component stylesheets legitimately carry shadows), before matching.
 if [ "$IS_TOKENS" = 0 ]; then
@@ -75,7 +75,7 @@ if [ "$IS_TOKENS" = 0 ]; then
         | sed -E 's/var\(--[A-Za-z0-9_-]+,[^)]*\)//g' \
         | sed -E 's/rgba?\([[:space:]]*(0[[:space:]]*,[[:space:]]*0[[:space:]]*,[[:space:]]*0|255[[:space:]]*,[[:space:]]*255[[:space:]]*,[[:space:]]*255)[^)]*\)//g' \
         | grep -E '#[0-9a-fA-F]{6}([^0-9a-fA-F]|$)|rgba?\([[:space:]]*[0-9]' || true)"
-      [ -n "$COLORS" ] && warn "raw colour literal — use an --af-* token (src/utils/antdTheme.ts); status/risk colours live in src/utils/{statusColors,riskColors}.ts. Found: $(printf '%s' "$COLORS" | head -1 | sed 's/^[[:space:]]*//' | cut -c1-70)"
+      [ -n "$COLORS" ] && warn "raw colour literal — use a token from src/styles/tokens.css (--bg, --fg-*, --accent, --danger; unprefixed); status/risk colours live in src/utils/{statusColors,riskColors}.ts. Found: $(printf '%s' "$COLORS" | head -1 | sed 's/^[[:space:]]*//' | cut -c1-70)"
       ;;
   esac
 fi

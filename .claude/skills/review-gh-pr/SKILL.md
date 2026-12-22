@@ -1,6 +1,6 @@
 ---
 name: review-gh-pr
-description: Review an existing AccessFlow pull request — check the head out into an isolated worktree, fan out the read-only agents (change summary, conventions, security, frontend, cross-cutting drift), explain what the PR actually does, then merge the findings into one numbered list and let you pick which ones to keep. Never posts to GitHub; renders the selected findings as markdown for you to paste. Trigger when the user says "review PR #N", "review this PR", "what does this PR do", "summarize PR #N", "security review the PR", or passes a GitHub pull-request URL.
+description: Review an existing AccessFlow pull request — check the head out into an isolated worktree, fan out the read-only agents (change summary, conventions, security, frontend, infrastructure, docs/website content, cross-cutting drift), explain what the PR actually does, then merge the findings into one numbered list and let you pick which ones to keep. Never posts to GitHub; renders the selected findings as markdown for you to paste. Trigger when the user says "review PR #N", "review this PR", "what does this PR do", "summarize PR #N", "security review the PR", or passes a GitHub pull-request URL.
 ---
 
 # Review a GitHub pull request
@@ -97,6 +97,7 @@ they run concurrently.
 | any path under `backend/` or `engines/` | **`af-java-reviewer`** — CLAUDE.md backend rules + the backend/engine pattern checklists. |
 | any path under `frontend/` or `e2e/` | **`af-frontend-reviewer`** — the frontend non-negotiables + the frontend/e2e pattern checklists. |
 | any path under `terraform-provider/` or `charts/` | **`af-infra-reviewer`** — Go error and context handling, the provider's resource conventions (`docs/16-iac.md`), and the chart's workload, secret and values conventions. |
+| any path under `docs/` or `website/`, or `README.md` | **`af-content-reviewer`** — the prose a human actually reads: claims checked against the content-source map, readability, navigation integrity, and the SEO surface the website tests do not cover. |
 | `--verify` only | **`af-verifier`** — maps touched paths onto the gates that apply and runs them. |
 
 Every agent prompt **must** carry these two overrides verbatim, because each agent's body assumes it
@@ -138,6 +139,9 @@ Collate everything into one set:
 - Two reviewers on the same `path:line` → keep one. The **specialist** beats `af-reviewer`;
   **`af-security-reviewer` beats the specialist** when both claim it, because the security framing
   is the one that decides severity.
+- On a `docs/`, `website/` or `README.md` line two reviewers can both claim, split it by question:
+  `af-content-reviewer` owns *is what was written accurate, readable and findable*; `af-reviewer`
+  owns *was the update made at all*.
 - The overall verdict is the **strictest** returned: `revise` > `approve-with-concerns` > `approve`.
 - An agent's `NOT CHECKED` items are **not** clean. Carry them into your summary as unverified.
 - **`af-pr-summarizer` contributes no findings.** Its output is the briefing in step 6, never an

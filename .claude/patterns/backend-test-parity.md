@@ -48,14 +48,15 @@ exist. A hand-rolled `PostgreSQLContainer` fails on both.
       change, not a follow-up.
 - [ ] Integration tests use `@ImportTestcontainers(TestcontainersConfig.class)`. **Never H2.**
 - [ ] Coverage ≥ 90% lines / ≥ 80% branches. The author sets the coverage of the touched class;
-      JaCoCo is only a backstop.
+      JaCoCo only reports it (`mvn verify -Pcoverage`, no `check` goal) — nothing fails the build
+      below the target, so this checklist and review are the gate.
 
 ## Anti-patterns
 
 - **Assuming coverage arrives from the caller** → this is *the* failure mode the parity rule
   exists for. Controller integration tests almost always `@MockitoBean` the service interface, so
-  the `Default*` implementation never executes. Other services mock their collaborators too. By
-  the time JaCoCo notices, the under-tested class is already merged.
+  the `Default*` implementation never executes. Other services mock their collaborators too. And
+  JaCoCo will not stop it: the backend coverage run reports and never fails the build.
 - **Rolling your own `PostgreSQLContainer`** → misses the audit role (`V38` fails) and the
   `vector` extension (`V69` fails), and you'll spend an hour on migration errors that have
   nothing to do with your change.

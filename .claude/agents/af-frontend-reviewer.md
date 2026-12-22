@@ -83,7 +83,8 @@ pointed-at source (CLAUDE.md, `docs/06-frontend.md`, the pattern file, the code)
 - Config via `getApiBaseUrl()`/`getWsUrl()` from `src/config/runtimeConfig.ts` — flag
   `import.meta.env` outside `src/config/` and any `process.env`.
 - Never `dangerouslySetInnerHTML`, `eval`, or `new Function`.
-- No hardcoded hex colours — the `--af-*` tokens, and `src/utils/{statusColors,riskColors}.ts`
+- No hardcoded hex colours — the unprefixed tokens in `src/styles/tokens.css` (`--bg`, `--fg-*`,
+  `--accent`, `--danger`; a `var(--af-…)` colour resolves to nothing), and `src/utils/{statusColors,riskColors}.ts`
   for status/risk.
 
 ### 5. Pattern checklists

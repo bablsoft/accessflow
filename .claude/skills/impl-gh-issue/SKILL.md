@@ -66,7 +66,7 @@ Resolve the numeric issue with `gh issue view <n> --json number,title,body,label
   - Schema change sets / DDL gate / promotion / drift → `20-schema-change-governance.md`
   - Aggregate / group-size disclosure, classification-driven routing → `21-aggregate-disclosure.md`
   - Service accounts / API keys / MCP allow-list / rate limit / on-behalf-of → `22-service-accounts.md`
-- Always re-skim CLAUDE.md sections relevant to the layer you're touching (Modulith rules, validation parity, i18n, scheduled-job locking, JaCoCo gate).
+- Always re-skim CLAUDE.md sections relevant to the layer you're touching (Modulith rules, validation parity, i18n, scheduled-job locking, the coverage target).
 
 ### 2. Branch
 Branch names follow `docs/11-development.md` and CLAUDE.md:
@@ -205,7 +205,7 @@ in the PR body instead.
 - [ ] `website/index.html` updated if the change affects the pitch, supported databases, AI providers, auth methods, features, roadmap, quick-start, docs chapter list, tech stack, or top-level URLs.
 - [ ] `website/docs/index.html` updated if the change affects deployment instructions, configuration entities, the RBAC role matrix, or operator-facing env vars.
 - [ ] `website/README.md` content-source map updated if new website sections were added.
-- [ ] Backend: `mvn verify` green, including `ApplicationModulesTest` and JaCoCo gate.
+- [ ] Backend: `mvn verify` green, including `ApplicationModulesTest`; touched classes meet the 90% / 80% coverage target (`-Pcoverage` reports it — nothing fails the build below it, so check the figure).
 - [ ] Frontend: lint + typecheck + `test:coverage` + build all green.
 - [ ] `e2e/tests/` updated to match: existing specs still pass against the change, and new user-facing flows (route, auth path, user-driven mutation) have a new spec — or the PR description states explicitly why one wasn't added. Specs ran locally via `npm run stack:up && npm test` when the change touched frontend or auth/setup/proxy backend code.
 - [ ] New concrete classes / pure modules have their own test files (coverage parity rule).

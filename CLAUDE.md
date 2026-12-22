@@ -463,8 +463,8 @@ For non-periodic critical sections use `scheduling.api.DistributedLockService`.
 | Module | `*ModuleTest.java` | `@ApplicationModuleTest` | Single module isolation |
 | Architecture | `ApplicationModulesTest`, `ApiPackageDependencyTest` | Modulith + ArchUnit | Boundary + api/ purity |
 
-**Coverage ≥ 90% lines / ≥ 80% branches**, and **every concrete class ships its own test in the
-same change** — do not assume coverage arrives from callers, because controller tests
+**Coverage ≥ 90% lines / ≥ 80% branches** (a target the backend build reports but does not
+enforce), and **every concrete class ships its own test in the same change** — do not assume coverage arrives from callers, because controller tests
 `@MockitoBean` the service so the implementation never runs. Use the shared
 `TestcontainersConfig` (it provisions the audit role and pgvector); **never H2**.
 
@@ -478,7 +478,7 @@ same change** — do not assume coverage arrives from callers, because controlle
 |--------|---------|
 | `spring-boot-maven-plugin` | Packaging & running |
 | `maven-surefire-plugin` | **All** tests — `*Test.java` and `*IntegrationTest.java` alike, in one fork (there is no failsafe plugin) |
-| `jacoco-maven-plugin` | Coverage enforcement (90% minimum, build fails below) |
+| `jacoco-maven-plugin` | Coverage **report** under `-Pcoverage` — it has no `check` goal, so nothing fails the build below the 90% / 80% target; CI posts the figure on the PR |
 | `maven-compiler-plugin` | Java 25, enable preview features if used |
 
 ### Dependency Management
