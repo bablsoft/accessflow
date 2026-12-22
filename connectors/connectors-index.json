@@ -1,5 +1,5 @@
 {
-  "version": "2.9.1",
+  "version": "2.10.0",
   "connectors": [
     {
       "id": "bigquery",
@@ -42,7 +42,7 @@
       "bundled": false,
       "driver": {
         "type": "url",
-        "sha256": "096ba04ff49b92d912b8af10a730f055343cd6e8453d1f2624c9a30f885fecff"
+        "sha256": "2a9659072df0fc99ebdddc4f7de09d837fd4cf66000b60a9be7983c1dcdf52b1"
       }
     },
     {
@@ -97,7 +97,7 @@
       "bundled": false,
       "driver": {
         "type": "url",
-        "sha256": "0b8b47bffdbb825d5d840e6e7c08df51f7c821b6a3852bf03e4cc92223279dda"
+        "sha256": "e9e388cacd26ac7ce3f9a09fd90ba86dc75f0563f51525d747f56e332d037ce9"
       }
     },
     {
@@ -130,7 +130,7 @@
       "bundled": false,
       "driver": {
         "type": "url",
-        "sha256": "104020f7bb67115a0a3af7fb563efae5d8b4d4f24fabd7eae9a1d41431b8f2d5"
+        "sha256": "d51d460fdac4fea65696fecc6ace42d5d167d4a4aa5ccb1000c77b29f4d17867"
       }
     },
     {
@@ -193,7 +193,7 @@
       "bundled": false,
       "driver": {
         "type": "url",
-        "sha256": "42ea70d6382e18a9a072e1ff13b02b96bf1a6fac83218edea31ef8c6f887545f"
+        "sha256": "f044e7139c4ca9310b666a757fbddce436c46103b226f1157905dfdd5db7b2eb"
       }
     }
   ]
