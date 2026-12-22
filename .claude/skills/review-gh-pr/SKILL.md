@@ -96,6 +96,7 @@ they run concurrently.
 | always | **`af-security-reviewer`** — proxy bypass, row-security failing open, self-approval and tenant scoping, credential handling, the auth surface, SSRF, audit tamper-evidence, plugin supply chain. |
 | any path under `backend/` or `engines/` | **`af-java-reviewer`** — CLAUDE.md backend rules + the backend/engine pattern checklists. |
 | any path under `frontend/` or `e2e/` | **`af-frontend-reviewer`** — the frontend non-negotiables + the frontend/e2e pattern checklists. |
+| any path under `terraform-provider/` or `charts/` | **`af-infra-reviewer`** — Go error and context handling, the provider's resource conventions (`docs/16-iac.md`), and the chart's workload, secret and values conventions. |
 | `--verify` only | **`af-verifier`** — maps touched paths onto the gates that apply and runs them. |
 
 Every agent prompt **must** carry these two overrides verbatim, because each agent's body assumes it

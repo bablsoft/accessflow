@@ -132,6 +132,7 @@ step 5.)
 | always | **`af-reviewer`** — cross-cutting: fan-out completeness tables, "same commit set" drift (docs, website, connector pins, locale parity, backend↔frontend validation parity). |
 | any path under `backend/` or `engines/` | **`af-java-reviewer`** — CLAUDE.md backend rules + the backend/engine pattern checklists. |
 | any path under `frontend/` or `e2e/` | **`af-frontend-reviewer`** — the frontend non-negotiables + the frontend/e2e pattern checklists. |
+| any path under `terraform-provider/` or `charts/` | **`af-infra-reviewer`** — Go error and context handling, the provider's resource conventions (`docs/16-iac.md`), and the chart's workload, secret and values conventions. |
 | any path under `docs/` or `website/`, or `README.md` | **`af-content-reviewer`** — the prose a human actually reads: claims checked against the content-source map, readability, and the SEO surface the website tests do not cover (title/description wording, alt and anchor text, JSON-LD semantics, and whether the three modified dates are actually current rather than merely agreed). |
 
 **Merging the reports:** collate all findings into one set. If two reviewers report the same
@@ -208,6 +209,6 @@ in the PR body instead.
 - [ ] Frontend: lint + typecheck + `test:coverage` + build all green.
 - [ ] `e2e/tests/` updated to match: existing specs still pass against the change, and new user-facing flows (route, auth path, user-driven mutation) have a new spec — or the PR description states explicitly why one wasn't added. Specs ran locally via `npm run stack:up && npm test` when the change touched frontend or auth/setup/proxy backend code.
 - [ ] New concrete classes / pure modules have their own test files (coverage parity rule).
-- [ ] `af-verifier`, `af-reviewer`, and the path-matched specialists (`af-java-reviewer` for backend/engines, `af-frontend-reviewer` for frontend/e2e, `af-content-reviewer` for docs/website/README) ran concurrently; every Blocker from any report was fixed or explicitly rebutted with reasoning, and surviving Concerns are in the PR description under **Review notes**.
+- [ ] `af-verifier`, `af-reviewer`, and the path-matched specialists (`af-java-reviewer` for backend/engines, `af-frontend-reviewer` for frontend/e2e, `af-infra-reviewer` for terraform-provider/charts, `af-content-reviewer` for docs/website/README) ran concurrently; every Blocker from any report was fixed or explicitly rebutted with reasoning, and surviving Concerns are in the PR description under **Review notes**.
 - [ ] Frontend UI change → the PR body has a `## Screenshots` section with an uploaded image of each new or changed screen (or says why there are none).
 - [ ] PR opened, links the issue, and lists touched docs **and website files** in the description.
