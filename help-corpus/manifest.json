@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "corpusVersion": "4055584b6cf3",
-  "generatedAt": "2026-12-22T07:16:36.124Z",
-  "sourceCommit": "81ac38d89fd2c6737cb5fa473b6dbc2388ae2d86",
-  "chunkCount": 655,
-  "sha256": "4055584b6cf3304c70ad085b3bc64804b43ca3c2072ae38c0975cf8880f60018",
+  "corpusVersion": "2ab39fd6ba78",
+  "generatedAt": "2026-12-22T11:31:21.364Z",
+  "sourceCommit": "45871e76676292cfb4a556cd619c50b2b2c3ff3b",
+  "chunkCount": 656,
+  "sha256": "2ab39fd6ba78485cf8dd8b630737041e75545d32b08c0d7acd65f13292a6561d",
   "quickReferenceSha256": "27def3a4827dceb94fae3fbc0dc282bf485be74cad000a8ba1bab50b6b049547",
   "sources": [
     {
@@ -196,8 +196,8 @@
       "title": "Connectors",
       "url": "https://accessflow.io/docs/configuration/connectors/",
       "section": "Reference",
-      "chunks": 16,
-      "sha256": "42dccbe62430e067e4838328506586139fae464ad70dc88109059cf238e2e0e8"
+      "chunks": 17,
+      "sha256": "d50278bb410cc61f40e23534dc182a1880575f0417544d416873b2e2ca8f0c77"
     },
     {
       "path": "website/docs/configuration/datasources/index.html",
@@ -245,7 +245,7 @@
       "url": "https://accessflow.io/docs/guides/api-governance/",
       "section": "Guides",
       "chunks": 12,
-      "sha256": "8c8d9a62a972664bf02c22027cf0a2d99265518fee7851f945dff903c3d5715c"
+      "sha256": "34540154206c93cd8bd1ba8978590bde189a76b2e90e19f730ceceba077645fc"
     },
     {
       "path": "website/docs/guides/datasource/index.html",
@@ -365,7 +365,7 @@
       "url": "https://accessflow.io/features/api-access-governance/",
       "section": "Features",
       "chunks": 7,
-      "sha256": "5ea7dce074e615df10cc62b507f5e72b0159b87f3e21395083dafa03767306ef"
+      "sha256": "b096dbb267a6bea9ff66cd2ddf9824e7b187bb9e4088e47c926c9cf3bb62acf9"
     },
     {
       "path": "website/features/database-access-governance/index.html",
@@ -421,7 +421,7 @@
       "url": "https://github.com/bablsoft/accessflow/blob/main/docs/09-deployment.md",
       "section": "Deployment",
       "chunks": 105,
-      "sha256": "ce40a85c9d971af073d13e8a9374862dbd76412fa62ec4bfa99da3dc5a0e9653"
+      "sha256": "52296b41ef9f5c6b21173e9a500fa2cd39cd4bfb4ae14c062b1b69228cf01eb2"
     },
     {
       "path": "frontend/src/components/common/Sidebar.tsx",

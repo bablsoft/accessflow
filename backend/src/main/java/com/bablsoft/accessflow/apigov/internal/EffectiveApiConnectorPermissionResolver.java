@@ -54,6 +54,22 @@ class EffectiveApiConnectorPermissionResolver {
         return Optional.of(merge(connectorId, userId, contributions));
     }
 
+    /** True when the user has a direct or group grant on the connector but every one has expired. */
+    @Transactional(readOnly = true)
+    boolean hasOnlyExpiredGrants(UUID connectorId, UUID userId) {
+        var now = Instant.now();
+        var expiries = new ArrayList<Instant>();
+        userPermissionRepository.findByConnectorIdAndUserId(connectorId, userId)
+                .ifPresent(p -> expiries.add(p.getExpiresAt()));
+        var groupIds = userGroupService.findGroupIdsForUser(userId);
+        if (!groupIds.isEmpty()) {
+            groupPermissionRepository.findByGroupIdIn(groupIds).stream()
+                    .filter(p -> p.getConnectorId().equals(connectorId))
+                    .forEach(p -> expiries.add(p.getExpiresAt()));
+        }
+        return !expiries.isEmpty() && expiries.stream().noneMatch(e -> isActive(e, now));
+    }
+
     /** The connectors a user can reach — union of direct and group grants (unexpired). */
     @Transactional(readOnly = true)
     Set<UUID> connectorIdsFor(UUID userId) {

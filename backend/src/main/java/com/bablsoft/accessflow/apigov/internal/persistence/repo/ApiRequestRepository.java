@@ -1,6 +1,7 @@
 package com.bablsoft.accessflow.apigov.internal.persistence.repo;
 
 import com.bablsoft.accessflow.apigov.internal.persistence.entity.ApiRequestEntity;
+import com.bablsoft.accessflow.core.api.QueryStatus;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -58,6 +59,10 @@ public interface ApiRequestRepository extends JpaRepository<ApiRequestEntity, UU
               AND recurrence_next_run_at <= :now
             """, nativeQuery = true)
     List<UUID> findRecurringDueIds(@Param("now") Instant now);
+
+    // #979: whether an occurrence of the series is still waiting on a rate limit.
+    boolean existsByRecurringParentIdAndStatusAndThrottledUntilIsNotNull(UUID recurringParentId,
+                                                                         QueryStatus status);
 
     // #977: occurrence history of a recurring series; the caller supplies the sort via Pageable.
     @Query("""

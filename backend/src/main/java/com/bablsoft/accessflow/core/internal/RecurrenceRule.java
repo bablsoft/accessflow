@@ -1,4 +1,4 @@
-package com.bablsoft.accessflow.workflow.internal;
+package com.bablsoft.accessflow.core.internal;
 
 import org.springframework.scheduling.support.CronExpression;
 
@@ -8,11 +8,11 @@ import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 
 /**
- * Parsed recurrence rule of a recurring query series (#627): either a fixed ISO-8601 interval
+ * Parsed recurrence rule of a recurring query (#627) or API request (#979) series: either a fixed ISO-8601 interval
  * ({@code P}/{@code p} prefix, e.g. {@code PT6H}) or a 6-field Spring cron expression evaluated in
  * <strong>UTC</strong> (e.g. {@code 0 0 8 * * MON}). Missed occurrences are never backfilled —
  * {@link #nextAfter(Instant)} always advances from the instant the caller supplies, which for the
- * recurring job is "now".
+ * recurring job is "now". Other modules reach it through {@code core.api.RecurrenceRuleService}.
  */
 sealed interface RecurrenceRule {
 

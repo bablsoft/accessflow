@@ -34,6 +34,7 @@ class ApiRequestSpecificationsTest {
 
     private Path createdAtPath;
     private Path orgIdPath;
+    private Path recurringParentPath;
     private Path submittedByPath;
     private Path onBehalfOfPath;
     private Path connectorIdPath;
@@ -52,6 +53,7 @@ class ApiRequestSpecificationsTest {
 
         createdAtPath = mock(Path.class);
         orgIdPath = mock(Path.class);
+        recurringParentPath = mock(Path.class);
         submittedByPath = mock(Path.class);
         onBehalfOfPath = mock(Path.class);
         connectorIdPath = mock(Path.class);
@@ -62,6 +64,7 @@ class ApiRequestSpecificationsTest {
 
         when(root.get("createdAt")).thenReturn(createdAtPath);
         when(root.get("organizationId")).thenReturn(orgIdPath);
+        lenient().when(root.get("recurringParentId")).thenReturn(recurringParentPath);
         when(root.get("submittedBy")).thenReturn(submittedByPath);
         lenient().when(root.get("onBehalfOfUserId")).thenReturn(onBehalfOfPath);
         when(root.get("connectorId")).thenReturn(connectorIdPath);
@@ -82,7 +85,7 @@ class ApiRequestSpecificationsTest {
     }
 
     @Test
-    void emptyFilterAddsOnlyOrgPredicateAndOrdersByCreatedAtDesc() {
+    void emptyFilterAddsOnlyOrgAndNoOccurrencePredicatesAndOrdersByCreatedAtDesc() {
         var orgId = UUID.randomUUID();
         ApiRequestSpecifications.forFilter(
                 new ApiRequestListFilter(orgId, null, null, null, null, null, null, null, null))
@@ -91,6 +94,7 @@ class ApiRequestSpecificationsTest {
         verify(cq).orderBy(order);
         verify(cb).desc(createdAtPath);
         verify(cb).equal(orgIdPath, orgId);
+        verify(cb).isNull(recurringParentPath);
         verify(cb, never()).equal(eq(submittedByPath), any(Object.class));
         verify(cb, never()).equal(eq(connectorIdPath), any(Object.class));
         verify(cb, never()).equal(eq(statusPath), any(Object.class));
@@ -111,6 +115,7 @@ class ApiRequestSpecificationsTest {
                 QueryStatus.PENDING_REVIEW, "GET", "trace-1", "span-1", from, to)).toPredicate(root, cq, cb);
 
         verify(cb).equal(orgIdPath, orgId);
+        verify(cb, never()).isNull(recurringParentPath);
         verify(cb).equal(submittedByPath, userId);
         verify(cb).equal(connectorIdPath, connectorId);
         verify(cb).equal(statusPath, QueryStatus.PENDING_REVIEW);
@@ -130,6 +135,7 @@ class ApiRequestSpecificationsTest {
 
         verify(cb, never()).equal(eq(traceIdPath), any(Object.class));
         verify(cb, never()).equal(eq(spanIdPath), any(Object.class));
+        verify(cb).isNull(recurringParentPath);
     }
 
     @Test

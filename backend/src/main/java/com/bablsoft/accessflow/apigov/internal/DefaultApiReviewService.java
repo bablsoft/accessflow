@@ -320,6 +320,7 @@ public class DefaultApiReviewService implements ApiReviewService {
                 summary != null ? summary.riskLevel() : null,
                 summary != null ? summary.riskScore() : null,
                 summary != null ? summary.summary() : null, STAGE,
-                variableOverrideCount(e.getVariableOverrides()), e.getCreatedAt(), e.getOnBehalfOfUserId());
+                variableOverrideCount(e.getVariableOverrides()), e.getCreatedAt(), e.getOnBehalfOfUserId(),
+                e.getRecurrenceRule(), e.getRecurrenceUntil());
     }
 }

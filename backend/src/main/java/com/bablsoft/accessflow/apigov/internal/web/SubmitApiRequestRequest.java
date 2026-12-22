@@ -4,8 +4,10 @@ import com.bablsoft.accessflow.apigov.api.ApiBodyType;
 import com.bablsoft.accessflow.apigov.api.ApiFormField;
 import com.bablsoft.accessflow.apigov.api.SubmitApiRequestCommand;
 import com.bablsoft.accessflow.core.api.SubmissionReason;
+import jakarta.validation.constraints.Future;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 
 import java.time.Instant;
 import java.util.List;
@@ -30,7 +32,11 @@ public record SubmitApiRequestRequest(
         Map<String, String> variableOverrides,
         String justification,
         Instant scheduledFor,
-        SubmissionReason submissionReason) {
+        SubmissionReason submissionReason,
+        @Size(max = 255, message = "{validation.recurrence_rule.max}")
+        String recurrenceRule,
+        @Future(message = "{validation.recurrence_until.future}")
+        Instant recurrenceUntil) {
 
     SubmitApiRequestCommand toCommand(UUID organizationId, UUID userId, boolean admin, String ip,
                                       String userAgent) {
@@ -42,6 +48,6 @@ public record SubmitApiRequestRequest(
         return new SubmitApiRequestCommand(connectorId, organizationId, userId, admin, operationId, verb,
                 requestPath, requestHeaders, queryParams, bodyType, requestContentType, requestBody,
                 formFields, binaryFilename, variableOverrides, justification, scheduledFor,
-                submissionReason, ip, userAgent, onBehalfOfUserId);
+                submissionReason, ip, userAgent, onBehalfOfUserId, null, recurrenceRule, recurrenceUntil);
     }
 }

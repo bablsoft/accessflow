@@ -15,6 +15,7 @@ import com.bablsoft.accessflow.core.events.QuerySubmittedEvent;
 import com.bablsoft.accessflow.proxy.api.DatasourceUnavailableException;
 import com.bablsoft.accessflow.core.api.InvalidSqlException;
 import com.bablsoft.accessflow.core.api.SqlParseResult;
+import com.bablsoft.accessflow.core.internal.DefaultRecurrenceRuleService;
 import com.bablsoft.accessflow.proxy.api.QueryParser;
 import com.bablsoft.accessflow.workflow.api.InvalidRecurrenceRuleException;
 import com.bablsoft.accessflow.workflow.api.QuerySubmissionService.SubmissionInput;
@@ -87,6 +88,7 @@ class DefaultQuerySubmissionServiceTest {
                 messageSource,
                 new com.bablsoft.accessflow.workflow.internal.config.WorkflowProperties(
                         null, null, null, null, null, null, null, null),
+                new DefaultRecurrenceRuleService(),
                 fixedClock);
     }
 

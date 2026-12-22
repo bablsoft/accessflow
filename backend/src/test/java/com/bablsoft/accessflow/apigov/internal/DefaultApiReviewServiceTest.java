@@ -211,6 +211,9 @@ class DefaultApiReviewServiceTest {
         var other = pending();
         other.setId(UUID.randomUUID());
         other.setSubmittedBy(UUID.randomUUID());
+        var until = java.time.Instant.parse("2027-01-31T00:00:00Z");
+        other.setRecurrenceRule("P7D");
+        other.setRecurrenceUntil(until);
         when(requestRepository.findAll(
                 org.mockito.ArgumentMatchers.<org.springframework.data.jpa.domain.Specification<ApiRequestEntity>>any(),
                 any(org.springframework.data.domain.Pageable.class)))
@@ -223,6 +226,8 @@ class DefaultApiReviewServiceTest {
 
         assertThat(page.content()).hasSize(1);
         assertThat(page.content().get(0).submittedByUserId()).isEqualTo(other.getSubmittedBy());
+        assertThat(page.content().get(0).recurrenceRule()).isEqualTo("P7D");
+        assertThat(page.content().get(0).recurrenceUntil()).isEqualTo(until);
     }
 
     // ------------------------------------- approver eligibility + delegation (#622)

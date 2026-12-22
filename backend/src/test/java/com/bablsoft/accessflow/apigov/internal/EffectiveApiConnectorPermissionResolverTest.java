@@ -75,6 +75,29 @@ class EffectiveApiConnectorPermissionResolverTest {
     }
 
     @Test
+    void hasOnlyExpiredGrantsTellsExpiredFromMissingAndLive() {
+        var direct = userPermission();
+        var group = groupPermission();
+        when(userPermissionRepository.findByConnectorIdAndUserId(connectorId, userId))
+                .thenReturn(java.util.Optional.empty());
+        when(userGroupService.findGroupIdsForUser(userId)).thenReturn(List.of());
+        assertThat(resolver.hasOnlyExpiredGrants(connectorId, userId)).isFalse();
+
+        direct.setExpiresAt(Instant.now().minusSeconds(60));
+        when(userPermissionRepository.findByConnectorIdAndUserId(connectorId, userId))
+                .thenReturn(java.util.Optional.of(direct));
+        assertThat(resolver.hasOnlyExpiredGrants(connectorId, userId)).isTrue();
+
+        // A live group grant means the refusal was about a capability, not the expiry.
+        when(userGroupService.findGroupIdsForUser(userId)).thenReturn(List.of(groupId));
+        when(groupPermissionRepository.findByGroupIdIn(List.of(groupId))).thenReturn(List.of(group));
+        assertThat(resolver.hasOnlyExpiredGrants(connectorId, userId)).isFalse();
+
+        group.setExpiresAt(Instant.now().minusSeconds(60));
+        assertThat(resolver.hasOnlyExpiredGrants(connectorId, userId)).isTrue();
+    }
+
+    @Test
     void resolveUnionsAllowedOperationsAndIntersectsRestrictedFields() {
         var direct = userPermission();
         direct.setCanRead(true);

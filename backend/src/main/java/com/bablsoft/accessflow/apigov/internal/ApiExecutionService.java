@@ -105,7 +105,9 @@ public class ApiExecutionService implements ApiInlineExecutionService {
         /** {@code ApiRequestRunJob} firing a request at its {@code scheduled_for}. */
         SCHEDULED("scheduled"),
         /** {@code ApiRequestRunJob} retrying a request once its {@code throttled_until} passed. */
-        QUOTA_RETRY("quota_retry");
+        QUOTA_RETRY("quota_retry"),
+        /** {@code RecurringApiRequestRunJob} running an occurrence of a series (#979). */
+        RECURRING("recurring");
 
         private final String auditValue;
 
@@ -172,6 +174,27 @@ public class ApiExecutionService implements ApiInlineExecutionService {
         }
     }
 
+    /**
+     * Records an occurrence of a recurring series as {@code FAILED} after an unexpected error rolled
+     * its execution back (#979). Nothing else could: no job picks the row up again, and it can be
+     * neither executed nor cancelled by hand. The call may have reached the upstream, so it is not
+     * retried, and no usage is accrued because the outcome is unknown. A no-op for any other request.
+     */
+    @Transactional
+    public void failOccurrence(UUID apiRequestId, ExecutionTrigger trigger) {
+        var request = stateService.require(apiRequestId);
+        if (request.getRecurringParentId() == null || request.getStatus() != QueryStatus.APPROVED) {
+            return;
+        }
+        var message = messageSource.getMessage("apigov.execution.unexpected_error", null,
+                LocaleContextHolder.getLocale());
+        request.setThrottledUntil(null);
+        request.setErrorMessage(message);
+        stateService.apply(request, QueryStatus.FAILED);
+        eventPublisher.publishEvent(new ApiRequestDecidedEvent(request.getId(), QueryStatus.FAILED, message));
+        auditSystemOutcome(AuditAction.API_REQUEST_FAILED, request, trigger);
+    }
+
     /** Snapshots the price on the request (a later price change never rewrites it) and accrues. */
     private void accrue(ApiConnectorEntity connector, ApiRequestEntity request, ApiUsageOutcome outcome) {
         var price = connector.getCostPerCallMicros();
@@ -206,7 +229,7 @@ public class ApiExecutionService implements ApiInlineExecutionService {
     }
 
     /**
-     * The run job has no caller to audit for it, so a scheduled / quota-retry run writes its own
+     * The jobs have no caller to audit for them, so a scheduled / quota-retry / recurring run writes its own
      * outcome row ({@code trigger} names the mechanism). The submitter is the actor — the
      * {@code DefaultQueryLifecycleService} scheduled-run precedent — because grant-usage intelligence
      * attributes {@code API_REQUEST_EXECUTED} rows by actor, and a null actor would make a request
@@ -223,6 +246,9 @@ public class ApiExecutionService implements ApiInlineExecutionService {
         metadata.put("trigger", trigger.auditValue());
         if (request.getOperationId() != null && !request.getOperationId().isBlank()) {
             metadata.put("operation_id", request.getOperationId());
+        }
+        if (request.getRecurringParentId() != null) {
+            metadata.put("recurring_parent_id", request.getRecurringParentId().toString());
         }
         audit(action, request, request.getSubmittedBy(), metadata);
     }

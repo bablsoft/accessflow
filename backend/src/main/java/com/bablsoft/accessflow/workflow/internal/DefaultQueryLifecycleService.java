@@ -36,6 +36,7 @@ import com.bablsoft.accessflow.core.api.QueryRequestStateService;
 import com.bablsoft.accessflow.core.api.QueryResultPersistenceService;
 import com.bablsoft.accessflow.core.api.QueryStatus;
 import com.bablsoft.accessflow.core.api.RecordExecutionCommand;
+import com.bablsoft.accessflow.core.api.RecurrenceRuleService;
 import com.bablsoft.accessflow.core.api.SqlCanonicalizer;
 import com.bablsoft.accessflow.core.api.ColumnMaskDirective;
 import com.bablsoft.accessflow.core.api.InvalidSqlException;
@@ -117,6 +118,7 @@ class DefaultQueryLifecycleService implements QueryLifecycleService {
     private final DistributedLockService distributedLockService;
     private final WorkflowProperties workflowProperties;
     private final BreakGlassEventRepository breakGlassEventRepository;
+    private final RecurrenceRuleService recurrenceRuleService;
 
     private String msg(String key) {
         return messageSource.getMessage(key, null, LocaleContextHolder.getLocale());
@@ -292,8 +294,7 @@ class DefaultQueryLifecycleService implements QueryLifecycleService {
                         parent.queryType(), parsed);
             }
             next = nextOccurrenceOrNull(parent, now);
-        } catch (AccessDeniedException | InvalidSqlException | IllegalArgumentException
-                 | java.time.format.DateTimeParseException ex) {
+        } catch (AccessDeniedException | InvalidSqlException | IllegalArgumentException ex) {
             haltSeries(parent, ex);
             return;
         }
@@ -315,7 +316,7 @@ class DefaultQueryLifecycleService implements QueryLifecycleService {
 
     /** Next cursor after {@code now}, or {@code null} when the series ends with this occurrence. */
     private Instant nextOccurrenceOrNull(QueryRequestSnapshot parent, Instant now) {
-        var next = RecurrenceRule.parse(parent.recurrenceRule()).nextAfter(now);
+        var next = recurrenceRuleService.firstAfter(parent.recurrenceRule(), now);
         if (next == null
                 || (parent.recurrenceUntil() != null && next.isAfter(parent.recurrenceUntil()))) {
             return null;

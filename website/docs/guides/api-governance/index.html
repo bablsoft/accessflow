@@ -67,7 +67,7 @@
       "inLanguage": "en",
       "articleSection": "Guides",
       "datePublished": "2026-09-01",
-      "dateModified": "2026-12-18",
+      "dateModified": "2026-12-22",
       "url": "https://accessflow.io/docs/guides/api-governance/",
       "mainEntityOfPage": "https://accessflow.io/docs/guides/api-governance/",
       "image": "https://accessflow.io/og-image.png",
@@ -283,7 +283,7 @@
           </nav>
           <span class="eyebrow">Guides</span>
           <h1>Govern an outbound API call.</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-12-18">18 December 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-12-22">22 December 2026</time></p>
         </header>
 
 <section class="docs-section">
@@ -616,7 +616,8 @@
             <li id="guide-api-budget"><strong>Tracking what an API costs</strong> — the same tab sets a
               cost per call and a monthly budget, both in plain units with no currency, and charts calls,
               failed calls and throttled calls per day against this month's spend. The budget never
-              stops calls by itself: reaching it alerts admins. To make it a hard stop, add a
+              stops one-off calls by itself: reaching it alerts admins. A recurring call is the exception; it
+              stops for good once the budget is used up. To make it a hard stop, add a
               <a href="#guide-api-routing">routing policy</a> that rejects new calls once the budget
               is used up; calls approved earlier still run.</li>
             <li id="guide-api-routing"><strong>Deciding which calls need review</strong> — the

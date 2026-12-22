@@ -1,6 +1,7 @@
 package com.bablsoft.accessflow.apigov.internal.web;
 
 import com.bablsoft.accessflow.apigov.api.SubmitApiRequestCommand;
+import com.bablsoft.accessflow.core.api.PageRequest;
 import com.bablsoft.accessflow.serviceaccounts.api.OnBehalfOfPrincipalService;
 import com.bablsoft.accessflow.apigov.api.ApiAssistService;
 import com.bablsoft.accessflow.apigov.api.ApiRequestService;
@@ -110,7 +111,7 @@ class ApiRequestControllerTest {
                 .thenReturn(view());
 
         var response = controller.submit(new SubmitApiRequestRequest(connectorId, null, "POST", "/charges",
-                null, null, null, null, "{}", null, null, java.util.Map.of(), "need", null, null),
+                null, null, null, null, "{}", null, null, java.util.Map.of(), "need", null, null, null, null),
                 auth(UserRoleType.ANALYST), auditContext);
 
         assertThat(response.id()).isEqualTo(requestId);
@@ -130,7 +131,7 @@ class ApiRequestControllerTest {
                 .thenReturn(view());
 
         controller.submit(new SubmitApiRequestRequest(connectorId, null, "POST", "/charges",
-                null, null, null, null, "{}", null, null, java.util.Map.of(), "need", null, null),
+                null, null, null, null, "{}", null, null, java.util.Map.of(), "need", null, null, null, null),
                 auth(UserRoleType.ANALYST), auditContext);
 
         var captor = ArgumentCaptor.forClass(SubmitApiRequestCommand.class);
@@ -187,8 +188,36 @@ class ApiRequestControllerTest {
 
     @Test
     void cancelDelegates() {
-        controller.cancel(requestId, auth(UserRoleType.ANALYST));
-        verify(requestService).cancel(requestId, orgId, userId);
+        controller.cancel(requestId, auth(UserRoleType.REVIEWER), auditContext);
+        verify(requestService).cancel(new ApiRequestService.CancelCommand(requestId, orgId, userId,
+                SystemRolePermissions.of(UserRoleType.REVIEWER), "1.2.3.4", "ua"));
+    }
+
+    @Test
+    void occurrencesReturnsAPage() {
+        var page = new PageRequest(1, 5, List.of());
+        when(requestService.listOccurrences(requestId, orgId, userId,
+                SystemRolePermissions.of(UserRoleType.ANALYST), page))
+                .thenReturn(new PageResponse<>(List.of(view()), 1, 5, 6, 2));
+
+        var response = controller.occurrences(requestId, auth(UserRoleType.ANALYST),
+                org.springframework.data.domain.PageRequest.of(1, 5));
+
+        assertThat(response.content()).hasSize(1);
+        assertThat(response.totalElements()).isEqualTo(6);
+    }
+
+    @Test
+    void submitForwardsTheRecurrence() {
+        var until = Instant.parse("2027-01-31T00:00:00Z");
+        var body = new SubmitApiRequestRequest(connectorId, null, "GET", "/charges", null, null, null, null,
+                null, null, null, null, "need", null, null, "P7D", until);
+
+        var command = body.toCommand(orgId, userId, false, "1.2.3.4", "ua");
+
+        assertThat(command.recurrenceRule()).isEqualTo("P7D");
+        assertThat(command.recurrenceUntil()).isEqualTo(until);
+        assertThat(command.replayOf()).isNull();
     }
 
     @Test

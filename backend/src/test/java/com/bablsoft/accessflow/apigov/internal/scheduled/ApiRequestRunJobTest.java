@@ -4,6 +4,7 @@ import com.bablsoft.accessflow.apigov.api.ApiConnectorLimitKind;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorQuotaExceededException;
 import com.bablsoft.accessflow.apigov.internal.ApiExecutionService;
 import com.bablsoft.accessflow.apigov.internal.ApiExecutionService.ExecutionTrigger;
+import com.bablsoft.accessflow.apigov.internal.ApiRecurringOccurrenceService;
 import com.bablsoft.accessflow.apigov.internal.persistence.repo.ApiRequestRepository;
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
@@ -24,6 +25,10 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -36,6 +41,8 @@ class ApiRequestRunJobTest {
     private ApiRequestRepository requestRepository;
     @Mock
     private ApiExecutionService executionService;
+    @Mock
+    private ApiRecurringOccurrenceService occurrenceService;
 
     private ApiRequestRunJob job;
     private final Logger logger = (Logger) LoggerFactory.getLogger(ApiRequestRunJob.class);
@@ -44,11 +51,13 @@ class ApiRequestRunJobTest {
 
     @BeforeEach
     void setUp() {
-        job = new ApiRequestRunJob(requestRepository, executionService, Clock.fixed(NOW, ZoneOffset.UTC));
+        job = new ApiRequestRunJob(requestRepository, executionService, occurrenceService,
+                Clock.fixed(NOW, ZoneOffset.UTC));
         previousLevel = logger.getLevel();
         logger.setLevel(Level.DEBUG);
         appender.start();
         logger.addAppender(appender);
+        lenient().when(occurrenceService.admitRetry(any())).thenReturn(true);
     }
 
     @AfterEach
@@ -100,5 +109,41 @@ class ApiRequestRunJobTest {
         verify(executionService).execute(next, ExecutionTrigger.SCHEDULED);
         verify(executionService).execute(throttled, ExecutionTrigger.QUOTA_RETRY);
         assertThat(appender.list).extracting(ILoggingEvent::getLevel).contains(Level.ERROR);
+    }
+
+    @Test
+    void aRefusedRetryIsNotExecutedAndAScheduledRunIsNotAsked() {
+        var scheduled = UUID.randomUUID();
+        var refused = UUID.randomUUID();
+        when(requestRepository.findScheduledDueIds(NOW)).thenReturn(List.of(scheduled));
+        when(requestRepository.findThrottledDueIds(NOW)).thenReturn(List.of(refused));
+        when(occurrenceService.admitRetry(refused)).thenReturn(false);
+
+        job.run();
+
+        verify(executionService).execute(scheduled, ExecutionTrigger.SCHEDULED);
+        verify(executionService, never()).execute(refused, ExecutionTrigger.QUOTA_RETRY);
+        verify(occurrenceService, never()).admitRetry(scheduled);
+    }
+
+    @Test
+    void anUnexpectedRetryErrorIsHandedOnAndDoesNotStopTheBatch() {
+        var scheduled = UUID.randomUUID();
+        var failing = UUID.randomUUID();
+        var next = UUID.randomUUID();
+        when(requestRepository.findScheduledDueIds(NOW)).thenReturn(List.of(scheduled));
+        when(requestRepository.findThrottledDueIds(NOW)).thenReturn(List.of(failing, next));
+        when(executionService.execute(scheduled, ExecutionTrigger.SCHEDULED))
+                .thenThrow(new IllegalStateException("boom"));
+        when(executionService.execute(failing, ExecutionTrigger.QUOTA_RETRY))
+                .thenThrow(new IllegalStateException("boom"));
+        doThrow(new IllegalStateException("database down")).when(executionService)
+                .failOccurrence(failing, ExecutionTrigger.QUOTA_RETRY);
+
+        job.run();
+
+        verify(executionService).failOccurrence(failing, ExecutionTrigger.QUOTA_RETRY);
+        verify(executionService, never()).failOccurrence(scheduled, ExecutionTrigger.SCHEDULED);
+        verify(executionService).execute(next, ExecutionTrigger.QUOTA_RETRY);
     }
 }
