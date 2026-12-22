@@ -6,7 +6,7 @@ surface in production or not at all.
 
 | Hook | Fires on | What it catches |
 |---|---|---|
-| `flyway-guard.sh` | `Write\|Edit` on `db/migration/**` | Editing a migration that already shipped (Flyway checksums it — every existing deployment then fails to start). Plus version collisions, missing `.sql.conf` sidecars, `ADD COLUMN` without DEFAULT/NULL. |
+| `flyway-guard.sh` | `Write\|Edit` on `db/migration/**` | Editing a migration that already shipped (Flyway checksums it — every existing deployment then fails to start). Plus version collisions, missing `.sql.conf` sidecars, `ADD COLUMN` without DEFAULT/NULL, a blocking `CREATE INDEX` on a table that grows with usage, and `CREATE INDEX CONCURRENTLY` without its sidecar or Flyway's transactional lock turned off. |
 | `backend-conventions.sh` | `Write\|Edit` on `backend/**` + `engines/*/**` `.java` | `@Scheduled` without `@SchedulerLock` (runs once per replica per tick), `@Autowired` on a field, legacy `com.fasterxml.jackson.databind`, third-party imports in a module `api/`, misplaced entities, missing sibling tests. |
 | `frontend-conventions.sh` | `Write\|Edit` on `frontend/src/**` | JWT in web storage, `dangerouslySetInnerHTML`/`eval`, `as any`, `import.meta.env` outside `config/`, bare `fetch`, raw colour literals, `onError` that discards the server detail, inlined enum labels, `onClick` on a non-interactive element. |
 | `website-drift.sh` | `Write\|Edit` on `website/**.html` | Stale `sitemap.xml` `<lastmod>` and JSON-LD `dateModified` — `websitePages.test.ts` checks the three date copies agree, never that they are current, and this is that missing half. Plus retired `HowTo`/`FAQPage` schema. |
@@ -79,3 +79,13 @@ fixed — a wedged session should be a ten-second fix, never a reason to abandon
 
 5. Prefer a handful of whole-content `grep -E` passes over a per-line loop — the backend has
    500+ line services, and a loop spawns thousands of subprocesses per edit.
+
+## Provenance
+
+Two rule ideas came from [affaan-m/ECC](https://github.com/affaan-m/ECC) (MIT) at commit
+`40de59a`. The rules themselves are written here, in this directory's bash and measured against
+this repo; no ECC code is copied, installed or run.
+
+| Rule | ECC source of the idea |
+|---|---|
+| `flyway-guard.sh` — index locks on growing tables | `skills/database-migrations` |

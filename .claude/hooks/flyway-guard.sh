@@ -70,6 +70,30 @@ if [ "${BASENAME##*.}" = "sql" ]; then
     if ! printf '%s' "$CONTENT" | head -1 | grep -qE '^[[:space:]]*--'; then
       warn "first line should be a '-- <issue>: <what and why>' comment (see V129__create_discovery.sql)"
     fi
+
+    # ---- Rules 6-7 (WARN): locks on tables that grow with usage ----------------
+    # Statements span lines, so match on the comment-stripped, flattened text. Captured into
+    # variables rather than `grep -q` in a pipeline (see README → bash traps).
+    GROWING='audit_log|query_requests|api_requests|deployment_requests|review_decisions|user_notifications|query_snapshots|ai_analyses'
+    FLAT="$(printf '%s' "$CONTENT" | sed -E 's/--.*$//' | tr '\n' ' ')"
+    INDEXES="$(printf '%s' "$FLAT" | grep -oiE 'CREATE[[:space:]]+(UNIQUE[[:space:]]+)?INDEX[^;]*' || true)"
+
+    HOT="$(printf '%s\n' "$INDEXES" | grep -viE 'CONCURRENTLY' \
+           | grep -oiE "[[:space:]]ON[[:space:]]+(ONLY[[:space:]]+)?($GROWING)[[:space:](]" \
+           | grep -oiE "($GROWING)" | tr '[:upper:]' '[:lower:]' | sort -u || true)"
+    for t in $HOT; do
+      OWN="$(printf '%s' "$FLAT" | grep -oiE "CREATE[[:space:]]+TABLE[[:space:]]+(IF[[:space:]]+NOT[[:space:]]+EXISTS[[:space:]]+)?${t}[[:space:](]" || true)"
+      [ -z "$OWN" ] && warn "CREATE INDEX on $t blocks every write to it for the length of the build, and $t grows with usage. Either say in the header comment that this is accepted, or build it CONCURRENTLY — which needs more than the sidecar (see 'Changing a table that already has rows' in the pattern)."
+    done
+
+    CIC="$(printf '%s\n' "$INDEXES" | grep -iE 'CONCURRENTLY' || true)"
+    if [ -n "$CIC" ]; then
+      [ ! -f "$MIGDIR/${BASENAME}.conf" ] \
+        && warn "CREATE INDEX CONCURRENTLY requires a sidecar ${BASENAME}.conf containing executeInTransaction=false — Postgres refuses it inside a transaction block"
+      LOCK_OFF="$(grep -E 'transactional-lock:[[:space:]]*false' backend/src/main/resources/application.yml 2>&1 || true)"
+      [ -z "$LOCK_OFF" ] \
+        && warn "CREATE INDEX CONCURRENTLY also needs spring.flyway.postgresql.transactional-lock: false in application.yml (Flyway's documented requirement); it is not set, and the combination has never run here — add it in this change and prove the migration completes under Testcontainers"
+    fi
   fi
 fi
 

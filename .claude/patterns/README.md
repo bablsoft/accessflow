@@ -113,6 +113,7 @@ Flyway specifics and the anti-patterns are this repo's own. Nothing from ECC is 
 | Pattern | ECC source |
 |---|---|
 | [frontend-a11y.md](frontend-a11y.md) | `skills/frontend-a11y`, the WCAG 2.2 checklist in `agents/a11y-architect.md` |
+| [jpa-entity-migration.md](jpa-entity-migration.md) → "Changing a table that already has rows" | `skills/database-migrations`, `skills/postgres-patterns`, `agents/database-reviewer.md` |
 
 ## Non-patterns
 

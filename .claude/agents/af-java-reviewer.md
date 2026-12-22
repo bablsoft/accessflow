@@ -71,6 +71,13 @@ pointed-at source (CLAUDE.md, the pattern file, the code) wins.
   any edit to an existing `V*.sql` is a Blocker.
 - New columns nullable or carrying a `DEFAULT`.
 - `ALTER TYPE … ADD VALUE` ships its `.sql.conf` sidecar with `executeInTransaction=false`.
+- A new index, `FOREIGN KEY` / `CHECK` constraint or full-table `UPDATE` on a table that grows
+  with usage (the pattern lists them) — the migration's header comment should say the lock was
+  considered. Silence is a Concern, not a Blocker: a blocking build is a legitimate choice.
+- `CREATE INDEX CONCURRENTLY` without its sidecar, sharing a file with unrelated statements, or
+  while `spring.flyway.postgresql.transactional-lock` is not `false` in `application.yml` is a
+  **Blocker** — the migration fails, or by Flyway's own documentation is unsupported.
+- A new foreign-key column that the change filters, joins or cascades on, with no index.
 - Entities: `*Entity` suffix, in `internal/persistence/entity/`; repos in
   `internal/persistence/repo/`; `FetchType.LAZY`; explicit `@Table`/`@Column`; PG enum
   `columnDefinition` matches the migration's type name exactly.
