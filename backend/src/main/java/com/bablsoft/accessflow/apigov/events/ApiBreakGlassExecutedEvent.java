@@ -3,8 +3,8 @@ package com.bablsoft.accessflow.apigov.events;
 import java.util.UUID;
 
 /**
- * Published synchronously after a break-glass API call has been force-approved and executed
- * (AF-500). The workflow module listens in the same transaction to open the mandatory retro-review
+ * Published synchronously in the transaction that force-approves a break-glass API call (AF-500),
+ * just before the call goes out. The workflow module listens in it to open the mandatory retro-review
  * ({@code break_glass_events}) — event-based so apigov does not depend on workflow (which would
  * close an access → apigov → workflow → access module cycle, AF-567).
  */

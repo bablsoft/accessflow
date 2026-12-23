@@ -36,7 +36,9 @@ import com.bablsoft.accessflow.apigov.api.DuplicateApiConnectorNameException;
 import com.bablsoft.accessflow.apigov.api.IllegalApiConnectorMtlsMaterialException;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorRotationEmptyException;
 import com.bablsoft.accessflow.apigov.api.IllegalApiConnectorVariableException;
+import com.bablsoft.accessflow.apigov.api.ApiRequestExecutionInProgressException;
 import com.bablsoft.accessflow.apigov.api.IllegalApiRequestStateException;
+import com.bablsoft.accessflow.apigov.api.InvalidApiPaginationConfigException;
 import com.bablsoft.accessflow.apigov.api.InvalidApiRecurrenceRuleException;
 import com.bablsoft.accessflow.apigov.api.IllegalApiUsageRangeException;
 import com.bablsoft.accessflow.apigov.api.ApiReviewerNotEligibleException;
@@ -171,6 +173,12 @@ class ApiGovExceptionHandler {
         return pd;
     }
 
+    @ExceptionHandler(ApiRequestExecutionInProgressException.class)
+    ProblemDetail handleExecutionInProgress(ApiRequestExecutionInProgressException ex) {
+        return problem(HttpStatus.CONFLICT, msg("error.api_request_execution_in_progress"),
+                "API_REQUEST_EXECUTION_IN_PROGRESS");
+    }
+
     @ExceptionHandler(SelfApprovalNotAllowedException.class)
     ProblemDetail handleSelfApproval(SelfApprovalNotAllowedException ex) {
         return problem(HttpStatus.FORBIDDEN, msg("error.api_request_self_approval"),
@@ -181,6 +189,12 @@ class ApiGovExceptionHandler {
     ProblemDetail handleReviewerNotEligible(ApiReviewerNotEligibleException ex) {
         return problem(HttpStatus.FORBIDDEN, msg("error.api_reviewer_not_eligible"),
                 "API_REVIEWER_NOT_ELIGIBLE");
+    }
+
+    @ExceptionHandler(InvalidApiPaginationConfigException.class)
+    ProblemDetail handleInvalidPagination(InvalidApiPaginationConfigException ex) {
+        // Already localized at the throw site.
+        return problem(HttpStatus.UNPROCESSABLE_CONTENT, ex.getMessage(), "API_PAGINATION_CONFIG_INVALID");
     }
 
     @ExceptionHandler(InvalidApiRecurrenceRuleException.class)

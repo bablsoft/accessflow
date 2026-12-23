@@ -66,7 +66,7 @@ class DefaultApiConnectorHealthServiceTest {
 
     @BeforeEach
     void setUp() {
-        var properties = new ApigovRequestProperties(1L, 1L, 1L, 1, 1, 3, null, null);
+        var properties = new ApigovRequestProperties(1L, 1L, 1L, 1, 1, 3, null, null, 0, null);
         service = new DefaultApiConnectorHealthService(connectorRepository, healthCheckRepository, prober,
                 auditLogService, eventPublisher, properties, Clock.fixed(NOW, ZoneOffset.UTC), transactionManager,
                 sslContextProvider, messageSource);

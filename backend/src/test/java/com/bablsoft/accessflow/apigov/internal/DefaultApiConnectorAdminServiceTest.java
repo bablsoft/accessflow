@@ -9,7 +9,10 @@ import com.bablsoft.accessflow.apigov.api.ApiConnectorHealthStatus;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorNotFoundException;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorPermissionNotFoundException;
 import com.bablsoft.accessflow.apigov.api.ApiExecutionException;
+import com.bablsoft.accessflow.apigov.api.ApiPaginationConfig;
+import com.bablsoft.accessflow.apigov.api.ApiPaginationStrategy;
 import com.bablsoft.accessflow.apigov.api.ApiProtocol;
+import com.bablsoft.accessflow.apigov.api.InvalidApiPaginationConfigException;
 import com.bablsoft.accessflow.apigov.api.CreateApiConnectorCommand;
 import com.bablsoft.accessflow.apigov.api.DuplicateApiConnectorNameException;
 import com.bablsoft.accessflow.apigov.api.GrantApiConnectorPermissionCommand;
@@ -20,6 +23,7 @@ import com.bablsoft.accessflow.apigov.api.UpdateApiConnectorPermissionCommand;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorRotationEmptyException;
 import com.bablsoft.accessflow.apigov.api.RotateApiConnectorCredentialsCommand;
 import com.bablsoft.accessflow.apigov.internal.client.ApiConnectorProber;
+import com.bablsoft.accessflow.apigov.internal.config.ApigovRequestProperties;
 import com.bablsoft.accessflow.apigov.internal.client.ApiConnectorSslContextProvider;
 import com.bablsoft.accessflow.apigov.internal.EffectiveApiConnectorPermissionResolver.ResolvedApiConnectorPermission;
 import com.bablsoft.accessflow.apigov.internal.persistence.entity.ApiConnectorEntity;
@@ -90,6 +94,8 @@ class DefaultApiConnectorAdminServiceTest {
     private static final Instant NOW = Instant.parse("2026-12-15T10:00:00Z");
     private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
 
+    private final ApiPaginationConfigCodec paginationCodec =
+            new ApiPaginationConfigCodec(JsonMapper.builder().build());
     private DefaultApiConnectorAdminService service;
 
     private final UUID orgId = UUID.randomUUID();
@@ -97,11 +103,13 @@ class DefaultApiConnectorAdminServiceTest {
 
     @BeforeEach
     void setUp() {
+        var paginationValidator = new ApiPaginationConfigValidator(
+                new ApigovRequestProperties(1L, 1L, 1L, 1, 1, 1, null, null, 0, null), messageSource);
         service = new DefaultApiConnectorAdminService(connectorRepository, schemaRepository,
                 permissionRepository, groupPermissionRepository, permissionResolver, userGroupService,
                 encryptionService, secretResolutionService, userQueryService, reviewPlanLookupService, prober,
                 sslContextProvider, oauth2TokenService, messageSource, JsonMapper.builder().build(),
-                credentialAgeService, clock, routingPolicyRepository);
+                credentialAgeService, clock, routingPolicyRepository, paginationCodec, paginationValidator);
         lenient().when(secretResolutionService.isReference(any()))
                 .thenAnswer(i -> i.getArgument(0) instanceof String v && v.startsWith("vault:"));
         lenient().when(schemaRepository.findFirstByConnectorIdOrderByCreatedAtDesc(any()))
@@ -255,7 +263,7 @@ class DefaultApiConnectorAdminServiceTest {
 
         var view = service.update(entity.getId(), orgId, new UpdateApiConnectorCommand("Renamed",
                 null, null, null, null, null, null, null, null, null, null, null, null,
-                null, null, null, null, null, null, null, null, null, null, null, null, null, false, null, null, null, null, null, null, null, null, null));
+                null, null, null, null, null, null, null, null, null, null, null, null, null, false, null, null, null, null, null, null, null, null, null, null));
 
         assertThat(view.name()).isEqualTo("Renamed");
         assertThat(view.active()).isFalse();
@@ -485,7 +493,7 @@ class DefaultApiConnectorAdminServiceTest {
         var cmd = new UpdateApiConnectorCommand(null, null, null, null, null, null, null, null,
                 null, null, "vault:secret/idp#client_secret", null, null, "vault:secret/idp#refresh", null,
                 "vault:secret/idp#password", null, null,
-                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
         service.update(entity.getId(), orgId, cmd);
 
         assertThat(entity.getOauth2ClientSecretEncrypted()).isEqualTo("vault:secret/idp#client_secret");
@@ -507,7 +515,7 @@ class DefaultApiConnectorAdminServiceTest {
 
         var cmd = new UpdateApiConnectorCommand(null, null, null, null, null, null, null, null,
                 null, null, "new-secret", null, null, null, null, null, null, null,
-                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
         service.update(entity.getId(), orgId, cmd);
 
         verify(encryptionService).encrypt("new-secret");
@@ -523,7 +531,7 @@ class DefaultApiConnectorAdminServiceTest {
 
         var cmd = new UpdateApiConnectorCommand(null, null, null, null, null, null, null, null,
                 "https://idp/new", null, null, null, null, null, null, null, null, null,
-                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
         service.update(entity.getId(), orgId, cmd);
 
         assertThat(entity.getOauth2ClientSecretEncrypted()).isEqualTo("EXISTING");
@@ -600,7 +608,7 @@ class DefaultApiConnectorAdminServiceTest {
         return new UpdateApiConnectorCommand(null, null, null, null, null, null, null, null,
                 null, null, null, null, null, null, null, null, null, null,
                 null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null,
-                cert, key);
+                cert, key, null);
     }
 
     private CreateApiConnectorCommand mtlsCreate(String cert, String key) {
@@ -1065,7 +1073,7 @@ class DefaultApiConnectorAdminServiceTest {
     private static UpdateApiConnectorCommand updateReviewPlanCommand(UUID reviewPlanId, Boolean clearReviewPlan) {
         return new UpdateApiConnectorCommand(null, null, null, null, null, null, null, null,
                 null, null, null, null, null, null, null, null, null, null,
-                reviewPlanId, clearReviewPlan, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+                reviewPlanId, clearReviewPlan, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
     }
 
     private static ReviewPlanSnapshot planSnapshot(UUID planId, UUID organizationId) {
@@ -1141,7 +1149,7 @@ class DefaultApiConnectorAdminServiceTest {
     private static UpdateApiConnectorCommand healthCommand(Integer interval, Boolean clear) {
         return new UpdateApiConnectorCommand(null, null, null, null, null, null, null, null,
                 null, null, null, null, null, null, null, null, null, null,
-                null, null, null, null, null, null, null, null, null, interval, clear, null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null, null, interval, clear, null, null, null, null, null, null, null, null);
     }
 
     @Test
@@ -1225,7 +1233,7 @@ class DefaultApiConnectorAdminServiceTest {
         return new UpdateApiConnectorCommand(null, null, null, null, null, null, null, null,
                 null, null, null, null, null, null, null, null, null, null,
                 null, null, null, null, null, null, null, null, null, null, null,
-                callsPerMinute, callsPerDay, share, cost, budget, null, null);
+                callsPerMinute, callsPerDay, share, cost, budget, null, null, null);
     }
 
     // --- Credential age and rotation (#1019) ---
@@ -1277,7 +1285,7 @@ class DefaultApiConnectorAdminServiceTest {
 
         var cmd = new UpdateApiConnectorCommand(null, null, null, null, null, null, null, null,
                 null, null, "new-secret", null, null, null, null, null, null, null,
-                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
         var view = service.update(entity.getId(), orgId, cmd);
 
         verify(connectorRepository).markCredentialsRotated(entity.getId(), NOW);
@@ -1293,7 +1301,7 @@ class DefaultApiConnectorAdminServiceTest {
 
         var cmd = new UpdateApiConnectorCommand(null, null, null, null, null, null, null, null,
                 "https://idp/new", null, null, null, null, null, null, null, null, null,
-                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
         service.update(entity.getId(), orgId, cmd);
 
         verify(connectorRepository, never()).markCredentialsRotated(any(), any());
@@ -1386,7 +1394,7 @@ class DefaultApiConnectorAdminServiceTest {
 
         var cmd = new UpdateApiConnectorCommand(null, null, null, null, null, null, null, null,
                 null, null, null, null, null, "", null, null, null, null,
-                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
         service.update(entity.getId(), orgId, cmd);
 
         assertThat(entity.getOauth2RefreshTokenEncrypted()).isNull();
@@ -1404,5 +1412,44 @@ class DefaultApiConnectorAdminServiceTest {
                 .isInstanceOf(ApiConnectorRotationEmptyException.class);
         assertThat(entity.getAuthCredentialsEncrypted()).isEqualTo("LEFTOVER");
         verify(connectorRepository, never()).markCredentialsRotated(any(), any());
+    }
+
+    // --- Pagination defaults (#980) ---
+
+    private static UpdateApiConnectorCommand paginationUpdate(ApiPaginationConfig defaults) {
+        return new UpdateApiConnectorCommand(null, null, null, null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null, defaults);
+    }
+
+    @Test
+    void updateStoresKeepsAndClearsThePaginationDefaults() {
+        var entity = persistedConnector();
+        when(connectorRepository.findByIdAndOrganizationId(entity.getId(), orgId)).thenReturn(Optional.of(entity));
+        when(connectorRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+        var link = new ApiPaginationConfig(ApiPaginationStrategy.LINK_HEADER, null, null, null, null, null,
+                " data ", 3);
+
+        var stored = service.update(entity.getId(), orgId, paginationUpdate(link));
+        assertThat(stored.paginationDefaults().strategy()).isEqualTo(ApiPaginationStrategy.LINK_HEADER);
+        assertThat(stored.paginationDefaults().itemsPath()).isEqualTo("data");
+
+        var untouched = service.update(entity.getId(), orgId, paginationUpdate(null));
+        assertThat(untouched.paginationDefaults()).isEqualTo(stored.paginationDefaults());
+
+        var cleared = service.update(entity.getId(), orgId, paginationUpdate(ApiPaginationConfig.EMPTY));
+        assertThat(cleared.paginationDefaults()).isNull();
+        assertThat(entity.getPaginationDefaults()).isNull();
+    }
+
+    @Test
+    void anIncompletePaginationDefaultIsRefused() {
+        var entity = persistedConnector();
+        when(connectorRepository.findByIdAndOrganizationId(entity.getId(), orgId)).thenReturn(Optional.of(entity));
+        var noStrategy = new ApiPaginationConfig(null, "next", null, null, null, null, null, null);
+
+        assertThatThrownBy(() -> service.update(entity.getId(), orgId, paginationUpdate(noStrategy)))
+                .isInstanceOf(InvalidApiPaginationConfigException.class);
+        verify(connectorRepository, never()).save(any());
     }
 }

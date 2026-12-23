@@ -157,7 +157,8 @@ class ApiRequestController {
     @ApiResponse(responseCode = "204", description = "Cancelled")
     @ApiResponse(responseCode = "403", description = "Caller may not cancel this request")
     @ApiResponse(responseCode = "404", description = "Request not found")
-    @ApiResponse(responseCode = "409", description = "Request is not cancellable")
+    @ApiResponse(responseCode = "409", description = "Request is not cancellable, or a run is already "
+            + "sending it (API_REQUEST_EXECUTION_IN_PROGRESS)")
     void cancel(@PathVariable UUID id, Authentication authentication, RequestAuditContext auditContext) {
         var caller = claims(authentication);
         requestService.cancel(new ApiRequestService.CancelCommand(id, caller.organizationId(),
@@ -186,7 +187,8 @@ class ApiRequestController {
     @PostMapping("/{id}/execute")
     @Operation(summary = "Execute an APPROVED API request against the upstream target")
     @ApiResponse(responseCode = "200", description = "Executed (status reflects success/failure)")
-    @ApiResponse(responseCode = "409", description = "Request is not APPROVED, or belongs to a recurring series")
+    @ApiResponse(responseCode = "409", description = "Request is not APPROVED, belongs to a recurring series, or "
+            + "another run is already sending it (API_REQUEST_EXECUTION_IN_PROGRESS)")
     @ApiResponse(responseCode = "429", description = "Connector rate limit used up; the request stays "
             + "APPROVED and is retried automatically (API_CONNECTOR_QUOTA_EXCEEDED)")
     ApiRequestResponse execute(@PathVariable UUID id, Authentication authentication) {

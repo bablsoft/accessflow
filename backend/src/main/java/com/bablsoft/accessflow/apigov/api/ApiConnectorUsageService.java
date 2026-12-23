@@ -12,8 +12,8 @@ import java.util.UUID;
 public interface ApiConnectorUsageService {
 
     /**
-     * Adds one outcome to the rollup. {@code units} multiplies the price (1 per call today; a
-     * per-page accrual passes the page count). Returns the spend accrued, in micros.
+     * Adds one outcome to the rollup. {@code units} multiplies the price (1 for a single
+     * call, the number of merged pages for a paginated one). Returns the spend accrued, in micros.
      */
     long accrue(UUID connectorId, UUID organizationId, UUID userId, ApiUsageOutcome outcome, int units);
 

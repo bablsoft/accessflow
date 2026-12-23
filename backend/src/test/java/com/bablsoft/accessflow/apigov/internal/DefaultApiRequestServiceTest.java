@@ -82,6 +82,7 @@ class DefaultApiRequestServiceTest {
             variableLookupService;
 
     @Mock private MessageSource messageSource;
+    @Mock private org.springframework.transaction.PlatformTransactionManager transactionManager;
 
     private static final Instant NOW = Instant.parse("2026-12-21T09:00:00Z");
 
@@ -99,9 +100,9 @@ class DefaultApiRequestServiceTest {
         service = new DefaultApiRequestService(requestRepository, connectorRepository, accessGuard,
                 decisionRepository, stateService, executionService,
                 aiAnalysisLookupService, userQueryService, variableLookupService,
-                new ApigovRequestProperties(5_242_880L, 10_485_760L, 65_536L, 8192, 500, 0, null, null),
+                new ApigovRequestProperties(5_242_880L, 10_485_760L, 65_536L, 8192, 500, 0, null, null, 0, null),
                 auditLogService, eventPublisher, JsonMapper.builder().build(), reviewProgressService,
-                new DefaultRecurrenceRuleService(), messageSource, Clock.fixed(NOW, ZoneOffset.UTC));
+                new DefaultRecurrenceRuleService(), messageSource, Clock.fixed(NOW, ZoneOffset.UTC), transactionManager);
         lenient().when(reviewProgressService.forRequest(any(), any())).thenReturn(Optional.empty());
         lenient().when(schemaService.listOperations(any(), any())).thenReturn(List.of());
         lenient().when(userQueryService.findById(any())).thenReturn(Optional.empty());
@@ -216,7 +217,7 @@ class DefaultApiRequestServiceTest {
         executed.setConnectorId(connectorId);
         executed.setSubmittedBy(userId);
         executed.setStatus(QueryStatus.EXECUTED);
-        when(executionService.execute(any())).thenReturn(executed);
+        when(executionService.executeBreakGlass(any(), any())).thenReturn(executed);
 
         var result = service.submit(cmd("POST", SubmissionReason.EMERGENCY_ACCESS));
 
@@ -239,7 +240,7 @@ class DefaultApiRequestServiceTest {
         executed.setConnectorId(connectorId);
         executed.setSubmittedBy(userId);
         executed.setStatus(QueryStatus.EXECUTED);
-        when(executionService.execute(any())).thenReturn(executed);
+        when(executionService.executeBreakGlass(any(), any())).thenReturn(executed);
 
         service.submit(new SubmitApiRequestCommand(connectorId, orgId, userId, false, null, "POST",
                 "/charges", null, null, ApiBodyType.RAW, "application/json", "{}", null, null,
@@ -250,6 +251,62 @@ class DefaultApiRequestServiceTest {
         verify(eventPublisher).publishEvent(captor.capture());
         assertThat(captor.getValue().submitterUserId()).isEqualTo(userId);
         assertThat(captor.getValue().onBehalfOfUserId()).isEqualTo(principalId);
+    }
+
+    @Test
+    void breakGlassCommitsTheClaimedRequestAndItsReviewBeforeTheCall() {
+        when(connectorRepository.findByIdAndOrganizationId(connectorId, orgId)).thenReturn(Optional.of(connector()));
+        when(permissionResolver.resolve(connectorId, userId))
+                .thenReturn(Optional.of(permission(true, true, true)));
+        when(requestRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+        when(executionService.executeBreakGlass(any(), any())).thenAnswer(i -> i.getArgument(0));
+
+        service.submit(cmd("POST", SubmissionReason.EMERGENCY_ACCESS));
+
+        var definition = org.mockito.ArgumentCaptor.forClass(
+                org.springframework.transaction.TransactionDefinition.class);
+        var request = org.mockito.ArgumentCaptor.forClass(ApiRequestEntity.class);
+        var order = org.mockito.Mockito.inOrder(transactionManager, eventPublisher, executionService);
+        order.verify(transactionManager).getTransaction(definition.capture());
+        order.verify(eventPublisher).publishEvent(any(ApiBreakGlassExecutedEvent.class));
+        order.verify(transactionManager).commit(any());
+        order.verify(executionService).executeBreakGlass(request.capture(), any());
+        assertThat(definition.getValue().getPropagationBehavior()).isEqualTo(
+                org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        assertThat(request.getValue().getExecutionStartedAt()).isEqualTo(NOW);
+    }
+
+    @Test
+    void breakGlassWhoseOutcomeCannotBeSavedStillLeavesItsAuditRow() {
+        when(connectorRepository.findByIdAndOrganizationId(connectorId, orgId)).thenReturn(Optional.of(connector()));
+        when(permissionResolver.resolve(connectorId, userId))
+                .thenReturn(Optional.of(permission(true, true, true)));
+        when(requestRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+        when(executionService.executeBreakGlass(any(), any())).thenThrow(new IllegalStateException("db down"));
+
+        assertThatThrownBy(() -> service.submit(cmd("POST", SubmissionReason.EMERGENCY_ACCESS)))
+                .isInstanceOf(IllegalStateException.class);
+
+        var captor = org.mockito.ArgumentCaptor.forClass(com.bablsoft.accessflow.audit.api.AuditEntry.class);
+        verify(auditLogService).record(captor.capture());
+        assertThat(captor.getValue().action()).isEqualTo(
+                com.bablsoft.accessflow.audit.api.AuditAction.API_REQUEST_BREAK_GLASS_EXECUTED);
+        assertThat(captor.getValue().metadata()).containsEntry("outcome_unknown", true);
+    }
+
+    @Test
+    void aRequestThatIsBeingSentCannotBeCancelled() {
+        var e = new ApiRequestEntity();
+        e.setId(UUID.randomUUID());
+        e.setOrganizationId(orgId);
+        e.setSubmittedBy(userId);
+        e.setStatus(QueryStatus.APPROVED);
+        e.setExecutionStartedAt(NOW);
+        when(requestRepository.findByIdForUpdate(e.getId())).thenReturn(Optional.of(e));
+
+        assertThatThrownBy(() -> service.cancel(cancel(e, Set.of()))).isInstanceOf(
+                com.bablsoft.accessflow.apigov.api.ApiRequestExecutionInProgressException.class);
+        verify(stateService, never()).apply(any(), any());
     }
 
     @Test
@@ -506,9 +563,9 @@ class DefaultApiRequestServiceTest {
         service = new DefaultApiRequestService(requestRepository, connectorRepository, accessGuard,
                 decisionRepository, stateService, executionService,
                 aiAnalysisLookupService, userQueryService, variableLookupService,
-                new ApigovRequestProperties(5_242_880L, 10_485_760L, 8L, 8192, 500, 0, null, null),
+                new ApigovRequestProperties(5_242_880L, 10_485_760L, 8L, 8192, 500, 0, null, null, 0, null),
                 auditLogService, eventPublisher, JsonMapper.builder().build(), reviewProgressService,
-                new DefaultRecurrenceRuleService(), messageSource, Clock.fixed(NOW, ZoneOffset.UTC));
+                new DefaultRecurrenceRuleService(), messageSource, Clock.fixed(NOW, ZoneOffset.UTC), transactionManager);
         lenient().when(schemaService.listOperations(any(), any())).thenReturn(List.of());
         var full = "0123456789ABCDEF"; // 16 chars, longer than the 8-char preview budget
         var e = persisted(QueryStatus.EXECUTED);
@@ -575,9 +632,9 @@ class DefaultApiRequestServiceTest {
         service = new DefaultApiRequestService(requestRepository, connectorRepository, accessGuard,
                 decisionRepository, stateService, executionService,
                 aiAnalysisLookupService, userQueryService, variableLookupService,
-                new ApigovRequestProperties(4L, 10_485_760L, 65_536L, 8192, 500, 0, null, null),
+                new ApigovRequestProperties(4L, 10_485_760L, 65_536L, 8192, 500, 0, null, null, 0, null),
                 auditLogService, eventPublisher, JsonMapper.builder().build(), reviewProgressService,
-                new DefaultRecurrenceRuleService(), messageSource, Clock.fixed(NOW, ZoneOffset.UTC));
+                new DefaultRecurrenceRuleService(), messageSource, Clock.fixed(NOW, ZoneOffset.UTC), transactionManager);
         lenient().when(schemaService.listOperations(any(), any())).thenReturn(List.of());
         when(connectorRepository.findByIdAndOrganizationId(connectorId, orgId)).thenReturn(Optional.of(connector()));
         when(permissionResolver.resolve(connectorId, userId))

@@ -19,4 +19,8 @@ public record ApiPaginationConfig(
         /** Dot-path of the item array to concatenate; null keeps whole page bodies. */
         String itemsPath,
         Integer maxPages) {
+
+    /** No field set. As a connector default it means "clear". */
+    public static final ApiPaginationConfig EMPTY =
+            new ApiPaginationConfig(null, null, null, null, null, null, null, null);
 }

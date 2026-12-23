@@ -4,7 +4,16 @@ import org.springframework.context.MessageSource;
 import com.bablsoft.accessflow.apigov.internal.client.ApiConnectorSslContextProvider;
 import com.bablsoft.accessflow.apigov.api.ApiAuthMethod;
 import com.bablsoft.accessflow.apigov.api.ApiExecutionException;
+import com.bablsoft.accessflow.apigov.api.ApiOperationPaginationAdminService;
+import com.bablsoft.accessflow.apigov.api.ApiPaginationConfig;
+import com.bablsoft.accessflow.apigov.api.ApiPaginationSource;
+import com.bablsoft.accessflow.apigov.api.ApiPaginationStopReason;
+import com.bablsoft.accessflow.apigov.api.ApiPaginationStrategy;
 import com.bablsoft.accessflow.apigov.api.ApiProtocol;
+import com.bablsoft.accessflow.apigov.api.ApiUsageOutcome;
+import com.bablsoft.accessflow.apigov.api.ResolvedApiMask;
+import com.bablsoft.accessflow.apigov.api.ResolvedApiPagination;
+import com.bablsoft.accessflow.apigov.internal.client.ApiPaginationFollower;
 import com.bablsoft.accessflow.apigov.api.IllegalApiRequestStateException;
 import com.bablsoft.accessflow.PermissiveOutboundTargetGuardConfig;
 import com.bablsoft.accessflow.apigov.internal.client.ApiCallExecutor;
@@ -81,6 +90,7 @@ class ApiExecutionServiceTest {
     @Mock private ApiConnectorSslContextProvider sslContextProvider;
     @Mock private MessageSource messageSource;
     @Mock private SecretResolutionService secretResolutionService;
+    @Mock private ApiOperationPaginationAdminService paginationService;
 
     private final Clock clock = Clock.fixed(Instant.parse("2026-11-09T10:00:00Z"), ZoneOffset.UTC);
 
@@ -92,22 +102,33 @@ class ApiExecutionServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new ApiExecutionService(requestRepository, connectorRepository, permissionResolver,
+        service = new ApiExecutionService(recorder(clock), connectorRepository, permissionResolver,
                 encryptionService, authApplier, oauth2TokenService, executor, responseMasker,
-                maskingResolutionService, stateService,
-                eventPublisher, JsonMapper.builder().build(), variableResolutionService,
-                new ApigovRequestProperties(5_242_880L, 8_000_000L, 65_536L, 8192, 500, 0, null, null),
+                maskingResolutionService, JsonMapper.builder().build(), variableResolutionService,
+                new ApigovRequestProperties(5_242_880L, 8_000_000L, 65_536L, 8192, 500, 0, null, null, 0, null),
                 rateLimiter, auditLogService, clock, usageService, sslContextProvider, messageSource,
-                secretResolutionService);
+                secretResolutionService, paginationService,
+                new ApiPaginationFollower(JsonMapper.builder().build()));
         lenient().when(secretResolutionService.isReference(any()))
                 .thenAnswer(i -> i.getArgument(0) instanceof String v && v.startsWith("vault:"));
         lenient().when(rateLimiter.tryAcquire(any(), any())).thenReturn(ApiConnectorRateLimiter.ALLOWED);
+        lenient().when(paginationService.resolve(any(), any(), any())).thenReturn(ResolvedApiPagination.NONE);
         lenient().when(maskingResolutionService.resolveApplicable(any(), any(), any()))
                 .thenReturn(java.util.List.of());
         // No connector variables configured: the resolver is a no-op and the composed call is
         // handed to the executor unchanged.
         lenient().when(variableResolutionService.resolve(any(), any(), any(), any()))
                 .thenReturn(com.bablsoft.accessflow.apigov.api.ResolvedApiVariables.empty());
+    }
+
+    /** The real recorder over mocked repositories: the two are one flow. */
+    private ApiExecutionRecorder recorder(Clock recorderClock) {
+        lenient().doAnswer(i -> {
+            i.<ApiRequestEntity>getArgument(0).setStatus(i.getArgument(1));
+            return null;
+        }).when(stateService).apply(any(), any());
+        return new ApiExecutionRecorder(stateService, requestRepository, connectorRepository, rateLimiter,
+                usageService, eventPublisher, recorderClock);
     }
 
     private ApiRequestEntity approved() {
@@ -135,14 +156,14 @@ class ApiExecutionServiceTest {
     @Test
     void executeSuccessMasksResponseAndRecordsExecuted() {
         var entity = approved();
-        when(stateService.require(requestId)).thenReturn(entity);
+        when(stateService.requireForUpdate(requestId)).thenReturn(entity);
         when(connectorRepository.findById(connectorId)).thenReturn(Optional.of(connector()));
         when(authApplier.authHeaders(any(), any(), anyInt())).thenReturn(java.util.Map.of());
-        when(executor.execute(any(ApiCallRequest.class))).thenReturn(new ApiCallResult(200, 12, 42, false, "{\"ssn\":\"x\"}", "application/json"));
+        when(executor.execute(any(ApiCallRequest.class))).thenReturn(new ApiCallResult(200, 12, 42, false, "{\"ssn\":\"x\"}", "application/json", null));
         var perm = new ResolvedApiConnectorPermission(connectorId, userId, true, false, false, false,
                 java.util.List.of(), java.util.List.of("ssn"), null);
         when(permissionResolver.resolve(connectorId, userId)).thenReturn(Optional.of(perm));
-        when(responseMasker.mask(any(), any(), any())).thenReturn("{\"ssn\":\"***\"}");
+        when(responseMasker.mask(any(), any(), any(), any())).thenReturn("{\"ssn\":\"***\"}");
 
         var result = service.execute(requestId);
 
@@ -159,14 +180,14 @@ class ApiExecutionServiceTest {
         entity.setSpanId("b7ad6b7169203331");
         var c = connector();
         c.setTraceHeaderMapping("{\"traceparent\":\"traceparent\"}");
-        when(stateService.require(requestId)).thenReturn(entity);
+        when(stateService.requireForUpdate(requestId)).thenReturn(entity);
         when(connectorRepository.findById(connectorId)).thenReturn(Optional.of(c));
         when(authApplier.authHeaders(any(), any(), anyInt())).thenReturn(java.util.Map.of());
         var captor = org.mockito.ArgumentCaptor.forClass(ApiCallRequest.class);
         when(executor.execute(captor.capture()))
-                .thenReturn(new ApiCallResult(200, 5, 2, false, "{}", "application/json"));
+                .thenReturn(new ApiCallResult(200, 5, 2, false, "{}", "application/json", null));
         when(permissionResolver.resolve(connectorId, userId)).thenReturn(Optional.empty());
-        when(responseMasker.mask(any(), any(), any())).thenReturn("{}");
+        when(responseMasker.mask(any(), any(), any(), any())).thenReturn("{}");
 
         var result = service.execute(requestId);
 
@@ -180,14 +201,14 @@ class ApiExecutionServiceTest {
         var entity = approved();
         var c = connector();
         c.setMaxResponseBytes(50_000_000L); // above the 8 MB ceiling configured in setUp
-        when(stateService.require(requestId)).thenReturn(entity);
+        when(stateService.requireForUpdate(requestId)).thenReturn(entity);
         when(connectorRepository.findById(connectorId)).thenReturn(Optional.of(c));
         when(authApplier.authHeaders(any(), any(), anyInt())).thenReturn(java.util.Map.of());
         var captor = org.mockito.ArgumentCaptor.forClass(ApiCallRequest.class);
         when(executor.execute(captor.capture()))
-                .thenReturn(new ApiCallResult(200, 5, 2, false, "{}", "application/json"));
+                .thenReturn(new ApiCallResult(200, 5, 2, false, "{}", "application/json", null));
         when(permissionResolver.resolve(connectorId, userId)).thenReturn(Optional.empty());
-        when(responseMasker.mask(any(), any(), any())).thenReturn("{}");
+        when(responseMasker.mask(any(), any(), any(), any())).thenReturn("{}");
 
         service.execute(requestId);
 
@@ -197,7 +218,7 @@ class ApiExecutionServiceTest {
     @Test
     void executeFailureRecordsFailed() {
         var entity = approved();
-        when(stateService.require(requestId)).thenReturn(entity);
+        when(stateService.requireForUpdate(requestId)).thenReturn(entity);
         when(connectorRepository.findById(connectorId)).thenReturn(Optional.of(connector()));
         lenient().when(authApplier.authHeaders(any(), any(), anyInt())).thenReturn(java.util.Map.of());
         lenient().when(permissionResolver.resolve(connectorId, userId)).thenReturn(Optional.empty());
@@ -214,7 +235,7 @@ class ApiExecutionServiceTest {
         var entity = approved();
         var c = connector();
         c.setAuthMethod(com.bablsoft.accessflow.apigov.api.ApiAuthMethod.MTLS);
-        when(stateService.require(requestId)).thenReturn(entity);
+        when(stateService.requireForUpdate(requestId)).thenReturn(entity);
         when(connectorRepository.findById(connectorId)).thenReturn(Optional.of(c));
         lenient().when(authApplier.authHeaders(any(), any(), anyInt())).thenReturn(java.util.Map.of());
         lenient().when(permissionResolver.resolve(connectorId, userId)).thenReturn(Optional.empty());
@@ -235,13 +256,13 @@ class ApiExecutionServiceTest {
         var entity = approved();
         var c = connector();
         var context = javax.net.ssl.SSLContext.getInstance("TLS");
-        when(stateService.require(requestId)).thenReturn(entity);
+        when(stateService.requireForUpdate(requestId)).thenReturn(entity);
         when(connectorRepository.findById(connectorId)).thenReturn(Optional.of(c));
         when(authApplier.authHeaders(any(), any(), anyInt())).thenReturn(java.util.Map.of());
         lenient().when(permissionResolver.resolve(connectorId, userId)).thenReturn(Optional.empty());
         when(sslContextProvider.forConnector(c)).thenReturn(context);
         var captor = org.mockito.ArgumentCaptor.forClass(ApiCallRequest.class);
-        when(executor.execute(captor.capture())).thenReturn(new ApiCallResult(200, 1, 2, false, "{}", null));
+        when(executor.execute(captor.capture())).thenReturn(new ApiCallResult(200, 1, 2, false, "{}", null, null));
 
         service.execute(requestId);
 
@@ -252,7 +273,7 @@ class ApiExecutionServiceTest {
     void executeRejectsNonApprovedRequest() {
         var entity = approved();
         entity.setStatus(QueryStatus.PENDING_REVIEW);
-        when(stateService.require(requestId)).thenReturn(entity);
+        when(stateService.requireForUpdate(requestId)).thenReturn(entity);
 
         assertThatThrownBy(() -> service.execute(requestId))
                 .isInstanceOf(IllegalApiRequestStateException.class);
@@ -263,13 +284,13 @@ class ApiExecutionServiceTest {
         var entity = approved();
         var c = connector();
         c.setAuthCredentialsEncrypted("ENC");
-        when(stateService.require(requestId)).thenReturn(entity);
+        when(stateService.requireForUpdate(requestId)).thenReturn(entity);
         when(connectorRepository.findById(connectorId)).thenReturn(Optional.of(c));
         when(encryptionService.decrypt("ENC")).thenReturn("{\"token\":\"t\"}");
         when(authApplier.authHeaders(any(), any(), anyInt())).thenReturn(java.util.Map.of("Authorization", "Bearer t"));
-        when(executor.execute(any(ApiCallRequest.class))).thenReturn(new ApiCallResult(204, 5, 0, false, "", null));
+        when(executor.execute(any(ApiCallRequest.class))).thenReturn(new ApiCallResult(204, 5, 0, false, "", null, null));
         when(permissionResolver.resolve(connectorId, userId)).thenReturn(Optional.empty());
-        when(responseMasker.mask(any(), any(), any())).thenReturn("");
+        when(responseMasker.mask(any(), any(), any(), any())).thenReturn("");
 
         service.execute(requestId);
 
@@ -288,13 +309,13 @@ class ApiExecutionServiceTest {
         when(secretResolutionService.resolveForApiConnector("vault:secret/api#token", connectorId,
                 c.getOrganizationId())).thenReturn("from-vault");
         when(authApplier.authHeaders(any(), any(), anyInt())).thenReturn(java.util.Map.of());
-        when(executor.execute(any(ApiCallRequest.class))).thenReturn(new ApiCallResult(204, 5, 0, false, "", null));
+        when(executor.execute(any(ApiCallRequest.class))).thenReturn(new ApiCallResult(204, 5, 0, false, "", null, null));
         when(permissionResolver.resolve(connectorId, userId)).thenReturn(Optional.empty());
-        when(responseMasker.mask(any(), any(), any())).thenReturn("");
+        when(responseMasker.mask(any(), any(), any(), any())).thenReturn("");
 
         for (int i = 0; i < 2; i++) {
             var entity = approved();
-            when(stateService.require(requestId)).thenReturn(entity);
+            when(stateService.requireForUpdate(requestId)).thenReturn(entity);
             service.execute(requestId);
         }
 
@@ -310,7 +331,7 @@ class ApiExecutionServiceTest {
         var c = connector();
         c.setAuthMethod(ApiAuthMethod.BEARER_TOKEN);
         c.setAuthCredentialsEncrypted("ENC");
-        when(stateService.require(requestId)).thenReturn(entity);
+        when(stateService.requireForUpdate(requestId)).thenReturn(entity);
         when(connectorRepository.findById(connectorId)).thenReturn(Optional.of(c));
         lenient().when(permissionResolver.resolve(connectorId, userId)).thenReturn(Optional.empty());
         when(encryptionService.decrypt("ENC")).thenReturn("{\"token\":\"vault:secret/api#token\"}");
@@ -331,12 +352,12 @@ class ApiExecutionServiceTest {
         var entity = approved();
         var c = connector();
         c.setAuthMethod(ApiAuthMethod.OAUTH2_CLIENT_CREDENTIALS);
-        when(stateService.require(requestId)).thenReturn(entity);
+        when(stateService.requireForUpdate(requestId)).thenReturn(entity);
         when(connectorRepository.findById(connectorId)).thenReturn(Optional.of(c));
         when(oauth2TokenService.accessToken(c)).thenReturn("tok-1");
-        when(executor.execute(any(ApiCallRequest.class))).thenReturn(new ApiCallResult(200, 5, 2, false, "{}", null));
+        when(executor.execute(any(ApiCallRequest.class))).thenReturn(new ApiCallResult(200, 5, 2, false, "{}", null, null));
         when(permissionResolver.resolve(connectorId, userId)).thenReturn(Optional.empty());
-        when(responseMasker.mask(any(), any(), any())).thenReturn("{}");
+        when(responseMasker.mask(any(), any(), any(), any())).thenReturn("{}");
 
         service.execute(requestId);
 
@@ -350,15 +371,15 @@ class ApiExecutionServiceTest {
         var entity = approved();
         var c = connector();
         c.setAuthMethod(ApiAuthMethod.OAUTH2_CLIENT_CREDENTIALS);
-        when(stateService.require(requestId)).thenReturn(entity);
+        when(stateService.requireForUpdate(requestId)).thenReturn(entity);
         when(connectorRepository.findById(connectorId)).thenReturn(Optional.of(c));
         when(oauth2TokenService.accessToken(c)).thenReturn("stale");
         when(oauth2TokenService.fetchFresh(c)).thenReturn("fresh");
         when(executor.execute(any(ApiCallRequest.class)))
-                .thenReturn(new ApiCallResult(401, 5, 0, false, "", null))
-                .thenReturn(new ApiCallResult(200, 6, 2, false, "{}", null));
+                .thenReturn(new ApiCallResult(401, 5, 0, false, "", null, null))
+                .thenReturn(new ApiCallResult(200, 6, 2, false, "{}", null, null));
         when(permissionResolver.resolve(connectorId, userId)).thenReturn(Optional.empty());
-        when(responseMasker.mask(any(), any(), any())).thenReturn("{}");
+        when(responseMasker.mask(any(), any(), any(), any())).thenReturn("{}");
 
         var result = service.execute(requestId);
 
@@ -374,13 +395,13 @@ class ApiExecutionServiceTest {
         var entity = approved();
         var c = connector();
         c.setAuthMethod(ApiAuthMethod.OAUTH2_CLIENT_CREDENTIALS);
-        when(stateService.require(requestId)).thenReturn(entity);
+        when(stateService.requireForUpdate(requestId)).thenReturn(entity);
         when(connectorRepository.findById(connectorId)).thenReturn(Optional.of(c));
         when(oauth2TokenService.accessToken(c)).thenReturn("stale");
         when(oauth2TokenService.fetchFresh(c)).thenReturn("fresh");
-        when(executor.execute(any(ApiCallRequest.class))).thenReturn(new ApiCallResult(401, 5, 0, false, "", null));
+        when(executor.execute(any(ApiCallRequest.class))).thenReturn(new ApiCallResult(401, 5, 0, false, "", null, null));
         when(permissionResolver.resolve(connectorId, userId)).thenReturn(Optional.empty());
-        when(responseMasker.mask(any(), any(), any())).thenReturn("");
+        when(responseMasker.mask(any(), any(), any(), any())).thenReturn("");
 
         var result = service.execute(requestId);
 
@@ -394,12 +415,12 @@ class ApiExecutionServiceTest {
         var entity = approved();
         var c = connector();
         c.setAuthMethod(ApiAuthMethod.BEARER_TOKEN);
-        when(stateService.require(requestId)).thenReturn(entity);
+        when(stateService.requireForUpdate(requestId)).thenReturn(entity);
         when(connectorRepository.findById(connectorId)).thenReturn(Optional.of(c));
         when(authApplier.authHeaders(any(), any(), anyInt())).thenReturn(java.util.Map.of());
-        when(executor.execute(any(ApiCallRequest.class))).thenReturn(new ApiCallResult(401, 5, 0, false, "", null));
+        when(executor.execute(any(ApiCallRequest.class))).thenReturn(new ApiCallResult(401, 5, 0, false, "", null, null));
         when(permissionResolver.resolve(connectorId, userId)).thenReturn(Optional.empty());
-        when(responseMasker.mask(any(), any(), any())).thenReturn("");
+        when(responseMasker.mask(any(), any(), any(), any())).thenReturn("");
 
         service.execute(requestId);
 
@@ -412,7 +433,7 @@ class ApiExecutionServiceTest {
         var entity = approved();
         var c = connector();
         c.setAuthMethod(ApiAuthMethod.OAUTH2_CLIENT_CREDENTIALS);
-        when(stateService.require(requestId)).thenReturn(entity);
+        when(stateService.requireForUpdate(requestId)).thenReturn(entity);
         when(connectorRepository.findById(connectorId)).thenReturn(Optional.of(c));
         when(oauth2TokenService.accessToken(c)).thenThrow(new ApiExecutionException("token boom"));
 
@@ -429,10 +450,10 @@ class ApiExecutionServiceTest {
                 .thenReturn(Optional.of(connector()));
         when(authApplier.authHeaders(any(), any(), anyInt())).thenReturn(java.util.Map.of());
         when(executor.execute(any(ApiCallRequest.class)))
-                .thenReturn(new ApiCallResult(200, 9, 5, false, "{\"ssn\":\"x\"}", "application/json"));
+                .thenReturn(new ApiCallResult(200, 9, 5, false, "{\"ssn\":\"x\"}", "application/json", null));
         when(permissionResolver.resolve(connectorId, userId))
                 .thenReturn(Optional.empty());
-        when(responseMasker.mask(any(), any(), any())).thenReturn("{\"ssn\":\"***\"}");
+        when(responseMasker.mask(any(), any(), any(), any())).thenReturn("{\"ssn\":\"***\"}");
 
         var result = service.executeInline(new ApiInlineExecutionService.ApiInlineExecutionCommand(
                 connectorId, orgId, userId, "op", "GET", "/x", null, null, ApiBodyType.RAW, null, null,
@@ -464,13 +485,13 @@ class ApiExecutionServiceTest {
         var entity = approved();
         var c = connector();
         c.setAuthMethod(ApiAuthMethod.API_KEY);
-        when(stateService.require(requestId)).thenReturn(entity);
+        when(stateService.requireForUpdate(requestId)).thenReturn(entity);
         when(connectorRepository.findById(connectorId)).thenReturn(Optional.of(c));
         when(authApplier.authHeaders(any(), any(), anyInt()))
                 .thenReturn(java.util.Map.of("Authorization", "Basic token_value"));
         lenient().when(permissionResolver.resolve(connectorId, userId)).thenReturn(Optional.empty());
         when(executor.execute(any(ApiCallRequest.class)))
-                .thenReturn(new ApiCallResult(200, 5, 2, false, "{}", "application/json"));
+                .thenReturn(new ApiCallResult(200, 5, 2, false, "{}", "application/json", null));
 
         service.execute(requestId);
 
@@ -488,7 +509,7 @@ class ApiExecutionServiceTest {
     void substitutesResolvedVariablesIntoTheOutboundCall() {
         var entity = approved();
         entity.setRequestPath("/data/{{tenant}}");
-        when(stateService.require(requestId)).thenReturn(entity);
+        when(stateService.requireForUpdate(requestId)).thenReturn(entity);
         when(connectorRepository.findById(connectorId)).thenReturn(Optional.of(connector()));
         lenient().when(authApplier.authHeaders(any(), any(), anyInt())).thenReturn(java.util.Map.of());
         lenient().when(permissionResolver.resolve(connectorId, userId)).thenReturn(Optional.empty());
@@ -496,7 +517,7 @@ class ApiExecutionServiceTest {
                 new com.bablsoft.accessflow.apigov.api.ResolvedApiVariables(
                         java.util.Map.of("tenant", "acme"), java.util.List.of()));
         when(executor.execute(any(ApiCallRequest.class)))
-                .thenReturn(new ApiCallResult(200, 5, 2, false, "{}", "application/json"));
+                .thenReturn(new ApiCallResult(200, 5, 2, false, "{}", "application/json", null));
 
         service.execute(requestId);
 
@@ -515,16 +536,16 @@ class ApiExecutionServiceTest {
         messages.setUseCodeAsDefaultMessage(true);
         ApiCallExecutor realExecutor = new ApiCallExecutor(
                 new ApiOutboundTargets(PermissiveOutboundTargetGuardConfig.GUARD, messages), messages);
-        ApiExecutionService guarded = new ApiExecutionService(requestRepository, connectorRepository, permissionResolver,
+        ApiExecutionService guarded = new ApiExecutionService(recorder(clock), connectorRepository, permissionResolver,
                 encryptionService, authApplier, oauth2TokenService, realExecutor, responseMasker,
-                maskingResolutionService, stateService,
-                eventPublisher, JsonMapper.builder().build(), variableResolutionService,
-                new ApigovRequestProperties(5_242_880L, 8_000_000L, 65_536L, 8192, 500, 0, null, null),
+                maskingResolutionService, JsonMapper.builder().build(), variableResolutionService,
+                new ApigovRequestProperties(5_242_880L, 8_000_000L, 65_536L, 8192, 500, 0, null, null, 0, null),
                 rateLimiter, auditLogService, clock, usageService, sslContextProvider, messageSource,
-                secretResolutionService);
+                secretResolutionService, paginationService,
+                new ApiPaginationFollower(JsonMapper.builder().build()));
         var entity = approved();
         entity.setRequestPath("{{target}}/x");
-        when(stateService.require(requestId)).thenReturn(entity);
+        when(stateService.requireForUpdate(requestId)).thenReturn(entity);
         when(connectorRepository.findById(connectorId)).thenReturn(Optional.of(connector()));
         lenient().when(authApplier.authHeaders(any(), any(), anyInt())).thenReturn(java.util.Map.of());
         when(variableResolutionService.resolve(any(), any(), any(), any())).thenReturn(
@@ -541,12 +562,12 @@ class ApiExecutionServiceTest {
     void passesThePersistedOverridesToTheResolver() {
         var entity = approved();
         entity.setVariableOverrides("{\"nonce\":\"fixed\"}");
-        when(stateService.require(requestId)).thenReturn(entity);
+        when(stateService.requireForUpdate(requestId)).thenReturn(entity);
         when(connectorRepository.findById(connectorId)).thenReturn(Optional.of(connector()));
         lenient().when(authApplier.authHeaders(any(), any(), anyInt())).thenReturn(java.util.Map.of());
         lenient().when(permissionResolver.resolve(connectorId, userId)).thenReturn(Optional.empty());
         when(executor.execute(any(ApiCallRequest.class)))
-                .thenReturn(new ApiCallResult(200, 5, 2, false, "{}", "application/json"));
+                .thenReturn(new ApiCallResult(200, 5, 2, false, "{}", "application/json", null));
 
         service.execute(requestId);
 
@@ -564,13 +585,13 @@ class ApiExecutionServiceTest {
         var entity = approved();
         var c = connector();
         c.setAuthMethod(ApiAuthMethod.OAUTH2_CLIENT_CREDENTIALS);
-        when(stateService.require(requestId)).thenReturn(entity);
+        when(stateService.requireForUpdate(requestId)).thenReturn(entity);
         when(connectorRepository.findById(connectorId)).thenReturn(Optional.of(c));
         when(oauth2TokenService.accessToken(c)).thenReturn("stale");
         when(oauth2TokenService.fetchFresh(c)).thenReturn("fresh");
         when(executor.execute(any(ApiCallRequest.class)))
-                .thenReturn(new ApiCallResult(401, 5, 0, false, "", null))
-                .thenReturn(new ApiCallResult(200, 5, 2, false, "{}", "application/json"));
+                .thenReturn(new ApiCallResult(401, 5, 0, false, "", null, null))
+                .thenReturn(new ApiCallResult(200, 5, 2, false, "{}", "application/json", null));
 
         service.execute(requestId);
 
@@ -589,7 +610,7 @@ class ApiExecutionServiceTest {
     @Test
     void redactsResolvedValuesFromAPersistedFailureMessage() {
         var entity = approved();
-        when(stateService.require(requestId)).thenReturn(entity);
+        when(stateService.requireForUpdate(requestId)).thenReturn(entity);
         when(connectorRepository.findById(connectorId)).thenReturn(Optional.of(connector()));
         lenient().when(authApplier.authHeaders(any(), any(), anyInt())).thenReturn(java.util.Map.of());
         lenient().when(permissionResolver.resolve(connectorId, userId)).thenReturn(Optional.empty());
@@ -622,15 +643,15 @@ class ApiExecutionServiceTest {
     private void stubSuccessfulCall() {
         when(authApplier.authHeaders(any(), any(), anyInt())).thenReturn(java.util.Map.of());
         when(executor.execute(any(ApiCallRequest.class)))
-                .thenReturn(new ApiCallResult(200, 5, 2, false, "{}", "application/json"));
+                .thenReturn(new ApiCallResult(200, 5, 2, false, "{}", "application/json", null));
         when(permissionResolver.resolve(connectorId, userId)).thenReturn(Optional.empty());
-        when(responseMasker.mask(any(), any(), any())).thenReturn("{}");
+        when(responseMasker.mask(any(), any(), any(), any())).thenReturn("{}");
     }
 
     @Test
     void throttledExecuteKeepsApprovedStampsAndAuditsOnlyTheFirstDeferral() {
         var entity = approved();
-        when(stateService.require(requestId)).thenReturn(entity);
+        when(stateService.requireForUpdate(requestId)).thenReturn(entity);
         when(connectorRepository.findById(connectorId)).thenReturn(Optional.of(connector()));
         when(rateLimiter.tryAcquire(any(), any()))
                 .thenReturn(new ApiConnectorRateLimiter.Throttled(ApiConnectorLimitKind.MINUTE, 20));
@@ -666,7 +687,7 @@ class ApiExecutionServiceTest {
     @Test
     void firstDeferralFromTheJobIsAuditedWithANullActorAndRetryAfterAtLeastOneSecond() {
         var entity = approved();
-        when(stateService.require(requestId)).thenReturn(entity);
+        when(stateService.requireForUpdate(requestId)).thenReturn(entity);
         when(connectorRepository.findById(connectorId)).thenReturn(Optional.of(connector()));
         when(rateLimiter.tryAcquire(any(), any()))
                 .thenReturn(new ApiConnectorRateLimiter.Throttled(ApiConnectorLimitKind.USER_DAY, 0));
@@ -685,7 +706,7 @@ class ApiExecutionServiceTest {
     @Test
     void auditFailureNeverFailsTheDeferral() {
         var entity = approved();
-        when(stateService.require(requestId)).thenReturn(entity);
+        when(stateService.requireForUpdate(requestId)).thenReturn(entity);
         when(connectorRepository.findById(connectorId)).thenReturn(Optional.of(connector()));
         when(rateLimiter.tryAcquire(any(), any()))
                 .thenReturn(new ApiConnectorRateLimiter.Throttled(ApiConnectorLimitKind.DAY, 60));
@@ -700,11 +721,12 @@ class ApiExecutionServiceTest {
     void breakGlassSkipsTheLimiter() {
         var entity = approved();
         entity.setSubmissionReason(SubmissionReason.EMERGENCY_ACCESS);
-        when(stateService.require(requestId)).thenReturn(entity);
+        entity.setExecutionStartedAt(clock.instant());
+        when(stateService.requireForUpdate(requestId)).thenReturn(entity);
         when(connectorRepository.findById(connectorId)).thenReturn(Optional.of(connector()));
         stubSuccessfulCall();
 
-        service.execute(requestId);
+        service.executeBreakGlass(entity, connector());
 
         verify(rateLimiter, never()).tryAcquire(any(), any());
         verify(stateService).apply(entity, QueryStatus.EXECUTED);
@@ -716,7 +738,7 @@ class ApiExecutionServiceTest {
         entity.setOperationId("listThings");
         entity.setThrottledUntil(Instant.parse("2026-11-09T09:59:00Z"));
         entity.setThrottleCount(3);
-        when(stateService.require(requestId)).thenReturn(entity);
+        when(stateService.requireForUpdate(requestId)).thenReturn(entity);
         when(connectorRepository.findById(connectorId)).thenReturn(Optional.of(connector()));
         stubSuccessfulCall();
 
@@ -737,7 +759,7 @@ class ApiExecutionServiceTest {
         var parentId = UUID.randomUUID();
         var entity = approved();
         entity.setRecurringParentId(parentId);
-        when(stateService.require(requestId)).thenReturn(entity);
+        when(stateService.requireForUpdate(requestId)).thenReturn(entity);
         when(connectorRepository.findById(connectorId)).thenReturn(Optional.of(connector()));
         stubSuccessfulCall();
 
@@ -753,7 +775,7 @@ class ApiExecutionServiceTest {
     @Test
     void scheduledFailureWritesASubmitterAttributedFailedRow() {
         var entity = approved();
-        when(stateService.require(requestId)).thenReturn(entity);
+        when(stateService.requireForUpdate(requestId)).thenReturn(entity);
         when(connectorRepository.findById(connectorId)).thenReturn(Optional.of(connector()));
         when(authApplier.authHeaders(any(), any(), anyInt())).thenReturn(java.util.Map.of());
         when(executor.execute(any(ApiCallRequest.class))).thenThrow(new ApiExecutionException("boom"));
@@ -771,7 +793,7 @@ class ApiExecutionServiceTest {
     @Test
     void synchronousExecuteLeavesTheOutcomeAuditToTheCaller() {
         var entity = approved();
-        when(stateService.require(requestId)).thenReturn(entity);
+        when(stateService.requireForUpdate(requestId)).thenReturn(entity);
         when(connectorRepository.findById(connectorId)).thenReturn(Optional.of(connector()));
         stubSuccessfulCall();
 
@@ -828,7 +850,7 @@ class ApiExecutionServiceTest {
     @Test
     void anExecutedRequestSnapshotsThePriceAndAccruesExecuted() {
         var entity = approved();
-        when(stateService.require(requestId)).thenReturn(entity);
+        when(stateService.requireForUpdate(requestId)).thenReturn(entity);
         when(connectorRepository.findById(connectorId)).thenReturn(Optional.of(pricedConnector()));
         stubSuccessfulCall();
 
@@ -841,7 +863,7 @@ class ApiExecutionServiceTest {
     @Test
     void aFailedRequestSnapshotsThePriceAndAccruesFailed() {
         var entity = approved();
-        when(stateService.require(requestId)).thenReturn(entity);
+        when(stateService.requireForUpdate(requestId)).thenReturn(entity);
         when(connectorRepository.findById(connectorId)).thenReturn(Optional.of(pricedConnector()));
         lenient().when(authApplier.authHeaders(any(), any(), anyInt())).thenReturn(java.util.Map.of());
         when(executor.execute(any(ApiCallRequest.class))).thenThrow(new ApiExecutionException("boom"));
@@ -857,7 +879,7 @@ class ApiExecutionServiceTest {
         var entity = approved();
         var free = connector();
         free.setCostPerCallMicros(0L);
-        when(stateService.require(requestId)).thenReturn(entity);
+        when(stateService.requireForUpdate(requestId)).thenReturn(entity);
         when(connectorRepository.findById(connectorId)).thenReturn(Optional.of(free));
         stubSuccessfulCall();
 
@@ -871,11 +893,12 @@ class ApiExecutionServiceTest {
     void aBreakGlassExecutionAccrues() {
         var entity = approved();
         entity.setSubmissionReason(SubmissionReason.EMERGENCY_ACCESS);
-        when(stateService.require(requestId)).thenReturn(entity);
+        entity.setExecutionStartedAt(clock.instant());
+        when(stateService.requireForUpdate(requestId)).thenReturn(entity);
         when(connectorRepository.findById(connectorId)).thenReturn(Optional.of(pricedConnector()));
         stubSuccessfulCall();
 
-        service.execute(requestId);
+        service.executeBreakGlass(entity, connector());
 
         assertThat(entity.getCostMicros()).isEqualTo(2_500L);
         verify(usageService).accrue(connectorId, entity.getOrganizationId(), userId, EXECUTED_OUTCOME, 1);
@@ -884,7 +907,7 @@ class ApiExecutionServiceTest {
     @Test
     void aThrottledExecutionAccruesThrottledAndStampsNoCost() {
         var entity = approved();
-        when(stateService.require(requestId)).thenReturn(entity);
+        when(stateService.requireForUpdate(requestId)).thenReturn(entity);
         when(connectorRepository.findById(connectorId)).thenReturn(Optional.of(pricedConnector()));
         when(rateLimiter.tryAcquire(any(), any()))
                 .thenReturn(new ApiConnectorRateLimiter.Throttled(ApiConnectorLimitKind.MINUTE, 5));
@@ -939,7 +962,7 @@ class ApiExecutionServiceTest {
         var entity = approved();
         entity.setRecurringParentId(parentId);
         entity.setThrottledUntil(Instant.parse("2026-11-09T09:59:00Z"));
-        when(stateService.require(requestId)).thenReturn(entity);
+        when(stateService.requireForUpdate(requestId)).thenReturn(entity);
         when(messageSource.getMessage(org.mockito.ArgumentMatchers.eq("apigov.execution.unexpected_error"),
                 any(), any())).thenReturn("internal error");
 
@@ -960,7 +983,7 @@ class ApiExecutionServiceTest {
     @Test
     void failOccurrenceLeavesOrdinaryAndFinishedRequestsAlone() {
         var ordinary = approved();
-        when(stateService.require(requestId)).thenReturn(ordinary);
+        when(stateService.requireForUpdate(requestId)).thenReturn(ordinary);
         service.failOccurrence(requestId, ExecutionTrigger.QUOTA_RETRY);
 
         ordinary.setRecurringParentId(UUID.randomUUID());
@@ -969,5 +992,377 @@ class ApiExecutionServiceTest {
 
         verify(stateService, never()).apply(any(), any());
         verify(auditLogService, never()).record(any());
+    }
+
+    // ---- The execution claim ----
+
+    @Test
+    void theRequestIsClaimedBeforeTheUpstreamIsCalled() {
+        var entity = approved();
+        when(stateService.requireForUpdate(requestId)).thenReturn(entity);
+        when(connectorRepository.findById(connectorId)).thenReturn(Optional.of(connector()));
+        when(authApplier.authHeaders(any(), any(), anyInt())).thenReturn(java.util.Map.of());
+        when(executor.execute(any(ApiCallRequest.class))).thenAnswer(i -> {
+            assertThat(entity.getExecutionStartedAt()).isEqualTo(clock.instant());
+            verify(requestRepository).save(entity);
+            return new ApiCallResult(200, 5, 2, false, "{}", "application/json", null);
+        });
+
+        assertThat(service.execute(requestId).getStatus()).isEqualTo(QueryStatus.EXECUTED);
+    }
+
+    @Test
+    void aClaimedRequestIsRefusedWithoutARateLimitSlotOrACall() {
+        var entity = approved();
+        entity.setExecutionStartedAt(clock.instant());
+        when(stateService.requireForUpdate(requestId)).thenReturn(entity);
+
+        assertThatThrownBy(() -> service.execute(requestId, ExecutionTrigger.SCHEDULED))
+                .isInstanceOfSatisfying(
+                        com.bablsoft.accessflow.apigov.api.ApiRequestExecutionInProgressException.class,
+                        ex -> assertThat(ex.apiRequestId()).isEqualTo(requestId));
+
+        verify(rateLimiter, never()).tryAcquire(any(), any());
+        verify(executor, never()).execute(any());
+        verify(stateService, never()).apply(any(), any());
+    }
+
+    @Test
+    void anUnexpectedErrorEndsTheRequestInsteadOfLeavingItToBeSentAgain() {
+        var entity = approved();
+        when(stateService.requireForUpdate(requestId)).thenReturn(entity);
+        when(connectorRepository.findById(connectorId)).thenReturn(Optional.of(connector()));
+        when(authApplier.authHeaders(any(), any(), anyInt())).thenReturn(java.util.Map.of());
+        when(executor.execute(any(ApiCallRequest.class))).thenThrow(new IllegalStateException("boom"));
+        when(messageSource.getMessage(org.mockito.ArgumentMatchers.eq("apigov.execution.unexpected_error"),
+                any(), any())).thenReturn("internal error");
+
+        var result = service.execute(requestId, ExecutionTrigger.SCHEDULED);
+
+        assertThat(result.getStatus()).isEqualTo(QueryStatus.FAILED);
+        assertThat(result.getErrorMessage()).isEqualTo("internal error");
+        verify(usageService).accrue(connectorId, entity.getOrganizationId(), userId, FAILED_OUTCOME, 1);
+        var captor = org.mockito.ArgumentCaptor.forClass(AuditEntry.class);
+        verify(auditLogService).record(captor.capture());
+        assertThat(captor.getValue().action()).isEqualTo(AuditAction.API_REQUEST_FAILED);
+    }
+
+    @Test
+    void anAnswerThatCannotBeSavedFailsTheRequestAndStillChargesTheCall() {
+        var entity = approved();
+        when(stateService.requireForUpdate(requestId)).thenReturn(entity);
+        when(connectorRepository.findById(connectorId)).thenReturn(Optional.of(pricedConnector()));
+        stubSuccessfulCall();
+        org.mockito.Mockito.doThrow(new IllegalStateException("db down")).when(stateService)
+                .apply(entity, QueryStatus.EXECUTED);
+        when(messageSource.getMessage(org.mockito.ArgumentMatchers.eq("apigov.execution.outcome_not_recorded"),
+                any(), any())).thenReturn("answered, not saved");
+
+        var result = service.execute(requestId);
+
+        assertThat(result.getStatus()).isEqualTo(QueryStatus.FAILED);
+        assertThat(result.getErrorMessage()).isEqualTo("answered, not saved");
+        verify(usageService).accrue(connectorId, entity.getOrganizationId(), userId, FAILED_OUTCOME, 1);
+        verify(executor, times(1)).execute(any());
+    }
+
+    @Test
+    void aResponseThatCannotBeMaskedIsNeverStored() {
+        var entity = approved();
+        when(stateService.requireForUpdate(requestId)).thenReturn(entity);
+        when(connectorRepository.findById(connectorId)).thenReturn(Optional.of(connector()));
+        when(authApplier.authHeaders(any(), any(), anyInt())).thenReturn(java.util.Map.of());
+        when(executor.execute(any(ApiCallRequest.class))).thenReturn(
+                new ApiCallResult(200, 5, 2, false, "{\"ssn\":\"raw\"}", "application/json", null));
+        when(responseMasker.mask(any(), any(), any(), any())).thenThrow(new IllegalStateException("bad mask"));
+
+        var result = service.execute(requestId);
+
+        assertThat(result.getStatus()).isEqualTo(QueryStatus.FAILED);
+        assertThat(result.getResponseSnapshot()).isNull();
+    }
+
+    @Test
+    void aRunThatEndsAfterItsRequestWasResolvedWritesNoSecondOutcome() {
+        var entity = approved();
+        when(stateService.requireForUpdate(requestId)).thenReturn(entity);
+        when(connectorRepository.findById(connectorId)).thenReturn(Optional.of(connector()));
+        when(authApplier.authHeaders(any(), any(), anyInt())).thenReturn(java.util.Map.of());
+        when(executor.execute(any(ApiCallRequest.class))).thenAnswer(i -> {
+            entity.setStatus(QueryStatus.FAILED);
+            return new ApiCallResult(200, 5, 2, false, "{}", "application/json", null);
+        });
+
+        var result = service.execute(requestId, ExecutionTrigger.SCHEDULED);
+
+        assertThat(result.getStatus()).isEqualTo(QueryStatus.FAILED);
+        verify(stateService, never()).apply(any(), any());
+        verify(auditLogService, never()).record(any());
+    }
+
+    @Test
+    void failOccurrenceLeavesAClaimedOccurrenceToItsRun() {
+        var entity = approved();
+        entity.setRecurringParentId(UUID.randomUUID());
+        entity.setExecutionStartedAt(clock.instant());
+        when(stateService.requireForUpdate(requestId)).thenReturn(entity);
+
+        service.failOccurrence(requestId, ExecutionTrigger.QUOTA_RETRY);
+
+        verify(stateService, never()).apply(any(), any());
+        verify(auditLogService, never()).record(any());
+    }
+
+    // ---- #980: paginated fetch ----
+
+    private static final String PAGE = "{\"data\":[{\"email\":\"%s@x.io\",\"n\":%d}],\"next\":%s}";
+
+    private static ApiCallResult pageOf(int n, String next) {
+        return new ApiCallResult(200, 10, 40, false, PAGE.formatted("u" + n, n, next), "application/json", null);
+    }
+
+    private static ApiPaginationConfig cursorConfig(Integer maxPages) {
+        return new ApiPaginationConfig(ApiPaginationStrategy.CURSOR, "next", "cursor", null, null, null, "data",
+                maxPages);
+    }
+
+    /** A service with the real masker and the given limits, over a paginated {@code listThings}. */
+    private ApiExecutionService paginating(Integer configMaxPages, int maxPages, Clock serviceClock) {
+        lenient().when(paginationService.resolve(any(), any(), org.mockito.ArgumentMatchers.eq("listThings")))
+                .thenReturn(new ResolvedApiPagination(cursorConfig(configMaxPages), ApiPaginationSource.OPERATION));
+        lenient().when(authApplier.authHeaders(any(), any(), anyInt())).thenReturn(java.util.Map.of());
+        lenient().when(permissionResolver.resolve(connectorId, userId)).thenReturn(Optional.empty());
+        lenient().when(maskingResolutionService.resolveApplicable(any(), any(), any())).thenReturn(java.util.List.of(
+                new ResolvedApiMask(UUID.randomUUID(), com.bablsoft.accessflow.apigov.api.ApiMaskingMatcherType.JSON_PATH,
+                        null, "data.email", com.bablsoft.accessflow.core.api.MaskingStrategy.FULL, java.util.Map.of())));
+        lenient().when(executor.execute(any(ApiCallRequest.class)))
+                .thenReturn(pageOf(1, "\"c1\""), pageOf(2, "\"c2\""), pageOf(3, "null"));
+        return new ApiExecutionService(recorder(serviceClock), connectorRepository, permissionResolver,
+                encryptionService, authApplier, oauth2TokenService, executor,
+                new ApiResponseMasker(JsonMapper.builder().build()), maskingResolutionService,
+                JsonMapper.builder().build(), variableResolutionService,
+                new ApigovRequestProperties(5_242_880L, 8_000_000L, 65_536L, 8192, 500, 0, null, null, maxPages,
+                        java.time.Duration.ofMinutes(5)),
+                rateLimiter, auditLogService, serviceClock, usageService, sslContextProvider, messageSource,
+                secretResolutionService, paginationService, new ApiPaginationFollower(JsonMapper.builder().build()));
+    }
+
+    private ApiRequestEntity paginatedRequest(ApiConnectorEntity connector) {
+        var entity = approved();
+        entity.setOperationId("listThings");
+        when(stateService.requireForUpdate(requestId)).thenReturn(entity);
+        when(connectorRepository.findById(connectorId)).thenReturn(Optional.of(connector));
+        return entity;
+    }
+
+    @Test
+    void paginatedRequestIsMergedMaskedAndChargedPerPage() {
+        var priced = connector();
+        priced.setCostPerCallMicros(1_500L);
+        var paginated = paginating(null, 50, clock);
+        var entity = paginatedRequest(priced);
+
+        var result = paginated.execute(requestId, ExecutionTrigger.SCHEDULED);
+
+        verify(stateService).apply(entity, QueryStatus.EXECUTED);
+        assertThat(result.getResponseSnapshot())
+                .isEqualTo("[{\"email\":\"***\",\"n\":1},{\"email\":\"***\",\"n\":2},{\"email\":\"***\",\"n\":3}]");
+        assertThat(result.getPagesFetched()).isEqualTo(3);
+        assertThat(result.getPaginationStopReason()).isEqualTo(ApiPaginationStopReason.END);
+        assertThat(result.isResponseTruncated()).isFalse();
+        assertThat(result.getCostMicros()).isEqualTo(4_500L);
+        verify(usageService).accrue(connectorId, entity.getOrganizationId(), userId, ApiUsageOutcome.EXECUTED, 3);
+        // One slot for the request, one for each further page.
+        verify(rateLimiter, times(3)).tryAcquire(any(), any());
+        var audit = org.mockito.ArgumentCaptor.forClass(AuditEntry.class);
+        verify(auditLogService).record(audit.capture());
+        assertThat(audit.getValue().metadata()).containsEntry("pages_fetched", 3)
+                .containsEntry("pagination_stop_reason", "END");
+    }
+
+    @Test
+    void theLowerPageCeilingWins() {
+        var paginated = paginating(2, 50, clock);
+        paginatedRequest(connector());
+        assertThat(paginated.execute(requestId).getPaginationStopReason())
+                .isEqualTo(ApiPaginationStopReason.MAX_PAGES);
+
+        var capped = paginating(40, 1, clock);
+        var entity = paginatedRequest(connector());
+        capped.execute(requestId);
+        assertThat(entity.getPagesFetched()).isEqualTo(1);
+        assertThat(entity.isResponseTruncated()).isTrue();
+    }
+
+    @Test
+    void aRateLimitedPageStopsTheRunAndKeepsTheRequestExecuted() {
+        var paginated = paginating(null, 50, clock);
+        var entity = paginatedRequest(connector());
+        when(rateLimiter.tryAcquire(any(), any())).thenReturn(ApiConnectorRateLimiter.ALLOWED,
+                new ApiConnectorRateLimiter.Throttled(ApiConnectorLimitKind.MINUTE, 20));
+
+        paginated.execute(requestId);
+
+        verify(stateService).apply(entity, QueryStatus.EXECUTED);
+        assertThat(entity.getPagesFetched()).isEqualTo(1);
+        assertThat(entity.getPaginationStopReason()).isEqualTo(ApiPaginationStopReason.RATE_LIMIT);
+        assertThat(entity.getThrottledUntil()).isNull();
+        assertThat(entity.isResponseTruncated()).isTrue();
+    }
+
+    @Test
+    void theTimeBudgetStopsTheRunWithoutSpendingARateLimitSlot() {
+        var slow = org.mockito.Mockito.mock(Clock.class);
+        var start = Instant.parse("2026-11-09T10:00:00Z");
+        var started = new java.util.concurrent.atomic.AtomicBoolean();
+        when(slow.instant()).thenAnswer(i -> started.get() ? start.plusSeconds(300) : start);
+        var paginated = paginating(null, 50, slow);
+        when(executor.execute(any(ApiCallRequest.class))).thenAnswer(i -> {
+            started.set(true);
+            return pageOf(1, "\"c1\"");
+        });
+        var entity = paginatedRequest(connector());
+
+        paginated.execute(requestId);
+
+        assertThat(entity.getPaginationStopReason()).isEqualTo(ApiPaginationStopReason.TIME_LIMIT);
+        verify(executor, times(1)).execute(any(ApiCallRequest.class));
+        verify(rateLimiter, times(1)).tryAcquire(any(), any());
+    }
+
+    @Test
+    void breakGlassPagesSkipTheLimiterToo() {
+        var paginated = paginating(null, 50, clock);
+        var entity = paginatedRequest(connector());
+        entity.setSubmissionReason(SubmissionReason.EMERGENCY_ACCESS);
+        entity.setExecutionStartedAt(clock.instant());
+
+        paginated.executeBreakGlass(entity, connector());
+
+        assertThat(entity.getPagesFetched()).isEqualTo(3);
+        verify(rateLimiter, never()).tryAcquire(any(), any());
+    }
+
+    @Test
+    void aCallWithoutAnOperationNeverPaginates() {
+        var entity = approved();
+        when(stateService.requireForUpdate(requestId)).thenReturn(entity);
+        when(connectorRepository.findById(connectorId)).thenReturn(Optional.of(connector()));
+        stubSuccessfulCall();
+
+        service.execute(requestId);
+
+        verify(paginationService, never()).resolve(any(), any(), any());
+        verify(executor, times(1)).execute(any(ApiCallRequest.class));
+        assertThat(entity.getPagesFetched()).isNull();
+        assertThat(entity.getPaginationStopReason()).isNull();
+    }
+
+    @Test
+    void anInlineCallReturnsTheMergedBodyAndAccruesEveryPage() {
+        var orgId = UUID.randomUUID();
+        var paginated = paginating(null, 50, clock);
+        when(connectorRepository.findByIdAndOrganizationId(connectorId, orgId))
+                .thenReturn(Optional.of(connector()));
+
+        var result = paginated.executeInline(new ApiInlineExecutionService.ApiInlineExecutionCommand(
+                connectorId, orgId, userId, "listThings", "GET", "/x", null, null, ApiBodyType.RAW, null, null,
+                null, null, false));
+
+        assertThat(result.success()).isTrue();
+        assertThat(result.responseSnapshot()).contains("\"n\":3").doesNotContain("@x.io");
+        verify(usageService).accrue(connectorId, orgId, userId, ApiUsageOutcome.EXECUTED, 3);
+    }
+
+    @Test
+    void aConnectorDefaultNeverRepeatsARequestThatSendsAWrite() {
+        var paginated = paginating(null, 50, clock);
+        when(paginationService.resolve(any(), any(), org.mockito.ArgumentMatchers.eq("listThings")))
+                .thenReturn(new ResolvedApiPagination(cursorConfig(null), ApiPaginationSource.CONNECTOR));
+        var entity = paginatedRequest(connector());
+        entity.setVerb("POST");
+
+        paginated.execute(requestId);
+
+        verify(executor, times(1)).execute(any(ApiCallRequest.class));
+        assertThat(entity.getPagesFetched()).isNull();
+
+        var read = paginatedRequest(connector());
+        read.setVerb("get");
+        paginated.execute(requestId);
+        assertThat(read.getPagesFetched()).isEqualTo(2);
+    }
+
+    @Test
+    void anOffsetConfigShapesPageOneAndVariablesAreReusedOnEveryPage() {
+        var paginated = paginating(null, 50, clock);
+        when(paginationService.resolve(any(), any(), org.mockito.ArgumentMatchers.eq("listThings")))
+                .thenReturn(new ResolvedApiPagination(new ApiPaginationConfig(ApiPaginationStrategy.OFFSET, null,
+                        null, "offset", "limit", 1, "data", null), ApiPaginationSource.OPERATION));
+        when(variableResolutionService.resolve(any(), any(), any(), any())).thenReturn(
+                new com.bablsoft.accessflow.apigov.api.ResolvedApiVariables(java.util.Map.of("sig", "s3cr3t"),
+                        java.util.List.of()));
+        var calls = org.mockito.ArgumentCaptor.forClass(ApiCallRequest.class);
+        when(executor.execute(calls.capture())).thenReturn(pageOf(1, "null"))
+                .thenThrow(new ApiExecutionException("refused s3cr3t"));
+        var entity = paginatedRequest(connector());
+        entity.setRequestHeaders("{\"X-Sig\":\"{{sig}}\"}");
+
+        paginated.execute(requestId);
+
+        assertThat(calls.getAllValues()).hasSize(2)
+                .allSatisfy(call -> assertThat(call.headers()).containsEntry("X-Sig", "s3cr3t"));
+        assertThat(calls.getAllValues().getFirst().queryParams()).containsEntry("offset", "0")
+                .containsEntry("limit", "1");
+        assertThat(calls.getAllValues().getLast().queryParams()).containsEntry("offset", "1");
+        assertThat(entity.getPaginationStopReason()).isEqualTo(ApiPaginationStopReason.UPSTREAM_ERROR);
+        assertThat(entity.getResponseSnapshot()).doesNotContain("s3cr3t");
+    }
+
+    @Test
+    void theMergedBodyStaysUnderTheConnectorsResponseCap() {
+        var small = connector();
+        small.setMaxResponseBytes(70);
+        var paginated = paginating(null, 50, clock);
+        var entity = paginatedRequest(small);
+
+        paginated.execute(requestId);
+
+        assertThat(entity.getPaginationStopReason()).isEqualTo(ApiPaginationStopReason.BYTE_CAP);
+        assertThat(entity.getPagesFetched()).isEqualTo(2);
+        assertThat(entity.isResponseTruncated()).isTrue();
+    }
+
+    @Test
+    void aFailedFirstPageFailsTheRequest() {
+        var paginated = paginating(null, 50, clock);
+        when(executor.execute(any(ApiCallRequest.class))).thenThrow(new ApiExecutionException("boom"));
+        var entity = paginatedRequest(connector());
+
+        paginated.execute(requestId);
+
+        verify(stateService).apply(entity, QueryStatus.FAILED);
+        assertThat(entity.getPagesFetched()).isNull();
+        verify(usageService).accrue(any(), any(), any(), org.mockito.ArgumentMatchers.eq(ApiUsageOutcome.FAILED),
+                org.mockito.ArgumentMatchers.eq(1));
+    }
+
+    @Test
+    void anOauth2ConnectorPagesWithTheRefreshedToken() {
+        var c = connector();
+        c.setAuthMethod(ApiAuthMethod.OAUTH2_CLIENT_CREDENTIALS);
+        var paginated = paginating(null, 50, clock);
+        when(oauth2TokenService.accessToken(c)).thenReturn("stale");
+        when(oauth2TokenService.fetchFresh(c)).thenReturn("fresh");
+        var calls = org.mockito.ArgumentCaptor.forClass(ApiCallRequest.class);
+        when(executor.execute(calls.capture())).thenReturn(new ApiCallResult(401, 5, 0, false, "", null, null),
+                pageOf(1, "\"c1\""), pageOf(2, "null"));
+        var entity = paginatedRequest(c);
+
+        paginated.execute(requestId);
+
+        assertThat(entity.getPagesFetched()).isEqualTo(2);
+        assertThat(calls.getAllValues()).extracting(r -> r.headers().get("Authorization"))
+                .containsExactly("Bearer stale", "Bearer fresh", "Bearer fresh");
     }
 }

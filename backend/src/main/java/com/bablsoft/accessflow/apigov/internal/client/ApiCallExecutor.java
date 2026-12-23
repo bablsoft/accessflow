@@ -51,7 +51,7 @@ public class ApiCallExecutor {
         if (request.protocol() == ApiProtocol.GRPC) {
             throw new ApiExecutionException("gRPC call execution is not yet supported");
         }
-        var url = buildUrl(request.baseUrl(), request.path(), request.queryParams());
+        var url = targetUrl(request);
         var method = httpMethod(request.protocol(), request.verb());
         var uri = URI.create(url);
         if (!ApiRequestOrigin.sameOrigin(URI.create(request.baseUrl()), uri)) {
@@ -92,7 +92,9 @@ public class ApiCallExecutor {
                     : raw.length;
             var text = new String(raw, 0, keep, StandardCharsets.UTF_8);
             var contentType = response.headers().firstValue("content-type").orElse(null);
-            return new ApiCallResult(response.statusCode(), durationMs, raw.length, truncated, text, contentType);
+            var links = response.headers().allValues("link");
+            return new ApiCallResult(response.statusCode(), durationMs, raw.length, truncated, text, contentType,
+                    links.isEmpty() ? null : String.join(", ", links));
         } catch (java.io.IOException ex) {
             throw new ApiExecutionException("API call failed: " + ex.getMessage());
         } catch (InterruptedException ex) {
@@ -232,6 +234,11 @@ public class ApiCallExecutor {
             return "POST";
         }
         return verb == null || verb.isBlank() ? "GET" : verb.toUpperCase();
+    }
+
+    /** The URL {@link #execute} calls for {@code request}, query parameters included. */
+    static String targetUrl(ApiCallRequest request) {
+        return buildUrl(request.baseUrl(), request.path(), request.queryParams());
     }
 
     private static String buildUrl(String baseUrl, String path, Map<String, String> queryParams) {

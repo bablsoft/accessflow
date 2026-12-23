@@ -2,10 +2,12 @@ package com.bablsoft.accessflow.apigov.internal.web;
 
 import com.bablsoft.accessflow.core.api.Permission;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorAdminService;
+import com.bablsoft.accessflow.apigov.api.ApiOperationPaginationAdminService;
 import com.bablsoft.accessflow.apigov.api.ApiSchemaDriftStatus;
 import com.bablsoft.accessflow.apigov.api.ApiSchemaRevisionService;
 import com.bablsoft.accessflow.apigov.api.ApiSchemaService;
 import com.bablsoft.accessflow.apigov.api.ApiSchemaView;
+import com.bablsoft.accessflow.apigov.api.ResolvedApiPagination;
 import com.bablsoft.accessflow.audit.api.AuditAction;
 import com.bablsoft.accessflow.audit.api.AuditResourceType;
 import com.bablsoft.accessflow.audit.api.RequestAuditContext;
@@ -42,6 +44,7 @@ class ApiSchemaController {
     private final ApiSchemaService schemaService;
     private final ApiSchemaRevisionService revisionService;
     private final ApiConnectorAdminService connectorService;
+    private final ApiOperationPaginationAdminService paginationService;
     private final ApiGovAuditWriter auditWriter;
 
     @PostMapping("/schemas")
@@ -129,8 +132,10 @@ class ApiSchemaController {
         if (!isAdmin(caller)) {
             connectorService.getForUser(connectorId, caller.organizationId(), caller.userId());
         }
+        var pagination = paginationService.resolveAll(connectorId, caller.organizationId());
         return schemaService.listOperations(connectorId, caller.organizationId()).stream()
-                .map(ApiOperationResponse::from)
+                .map(o -> ApiOperationResponse.from(o,
+                        pagination.getOrDefault(o.operationId(), ResolvedApiPagination.NONE)))
                 .toList();
     }
 

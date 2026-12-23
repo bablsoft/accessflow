@@ -19,13 +19,18 @@ import java.time.Duration;
  * {@code healthFailureThreshold} is the consecutive scheduled-probe failure count that flips a
  * connector to {@code UNHEALTHY}, and {@code healthHistoryRetention} bounds the probe history (#894).
  * {@code recurrenceMinInterval} is the shortest gap a recurring request may have (#979).
+ * {@code paginationMaxPages} is the ceiling on pages fetched for one paginated request, and
+ * {@code paginationMaxDuration} the time after which no further page is requested (#980). Keep the
+ * latter below eight minutes: {@code ApiRequestRunJob} starts no request it could not finish inside its
+ * ten-minute lock, so a longer budget leaves it room for one request per tick.
  */
 @ConfigurationProperties("accessflow.apigov")
 public record ApigovRequestProperties(long maxRequestBodyBytes, long maxResponseBytes,
                                       long responsePreviewBytes, int maxVariableValueBytes,
                                       int maxDiffEntries, int healthFailureThreshold,
                                       Duration healthHistoryRetention,
-                                      Duration recurrenceMinInterval) {
+                                      Duration recurrenceMinInterval,
+                                      int paginationMaxPages, Duration paginationMaxDuration) {
 
     public ApigovRequestProperties {
         if (maxRequestBodyBytes <= 0) {
@@ -53,6 +58,13 @@ public record ApigovRequestProperties(long maxRequestBodyBytes, long maxResponse
         if (recurrenceMinInterval == null || recurrenceMinInterval.isNegative()
                 || recurrenceMinInterval.isZero()) {
             recurrenceMinInterval = Duration.ofMinutes(5);
+        }
+        if (paginationMaxPages <= 0) {
+            paginationMaxPages = 50;
+        }
+        if (paginationMaxDuration == null || paginationMaxDuration.isNegative()
+                || paginationMaxDuration.isZero()) {
+            paginationMaxDuration = Duration.ofMinutes(5);
         }
     }
 }

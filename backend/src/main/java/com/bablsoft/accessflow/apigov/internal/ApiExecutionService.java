@@ -9,21 +9,25 @@ import com.bablsoft.accessflow.apigov.api.ApiConnectorVariableResolutionService;
 import com.bablsoft.accessflow.apigov.api.ApiExecutionException;
 import com.bablsoft.accessflow.apigov.api.ApiFormField;
 import com.bablsoft.accessflow.apigov.api.ApiInlineExecutionService;
+import com.bablsoft.accessflow.apigov.api.ApiRequestExecutionInProgressException;
+import com.bablsoft.accessflow.apigov.api.ApiOperationPaginationAdminService;
+import com.bablsoft.accessflow.apigov.api.ApiPaginationConfig;
+import com.bablsoft.accessflow.apigov.api.ApiPaginationSource;
+import com.bablsoft.accessflow.apigov.api.ApiPaginationStopReason;
 import com.bablsoft.accessflow.apigov.api.ApiUsageOutcome;
 import com.bablsoft.accessflow.apigov.api.ApiVariableRequestContext;
-import com.bablsoft.accessflow.apigov.api.IllegalApiRequestStateException;
 import com.bablsoft.accessflow.apigov.api.ResolvedApiMask;
 import com.bablsoft.accessflow.apigov.api.ResolvedApiVariables;
-import com.bablsoft.accessflow.apigov.events.ApiRequestDecidedEvent;
 import com.bablsoft.accessflow.apigov.internal.client.ApiCallExecutor;
 import com.bablsoft.accessflow.apigov.internal.client.ApiCallRequest;
 import com.bablsoft.accessflow.apigov.internal.client.ApiCallResult;
 import com.bablsoft.accessflow.apigov.internal.client.ApiConnectorAuthApplier;
+import com.bablsoft.accessflow.apigov.internal.client.ApiPaginationFollower;
+import com.bablsoft.accessflow.apigov.internal.client.PaginatedCallResult;
 import com.bablsoft.accessflow.apigov.internal.config.ApigovRequestProperties;
 import com.bablsoft.accessflow.apigov.internal.persistence.entity.ApiConnectorEntity;
 import com.bablsoft.accessflow.apigov.internal.persistence.entity.ApiRequestEntity;
 import com.bablsoft.accessflow.apigov.internal.persistence.repo.ApiConnectorRepository;
-import com.bablsoft.accessflow.apigov.internal.persistence.repo.ApiRequestRepository;
 import com.bablsoft.accessflow.audit.api.AuditAction;
 import com.bablsoft.accessflow.audit.api.AuditEntry;
 import com.bablsoft.accessflow.audit.api.AuditLogService;
@@ -38,22 +42,22 @@ import com.bablsoft.accessflow.core.api.SubmissionReason;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.MessageSource;
 import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
 import javax.net.ssl.SSLContext;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -63,8 +67,12 @@ import java.util.UUID;
  * outcome. Used by the submitter-triggered execute endpoint, the scheduled-run job, and break-glass.
  * Every non-break-glass execution first passes the connector rate limits (#972); a throttled request
  * stays APPROVED with {@code throttled_until} stamped and is retried by the run job.
- * Every outcome — break-glass included — accrues into the connector's usage rollup in the same
- * transaction, and an executed or failed request snapshots the price in {@code cost_micros} (#973).
+ * The request is claimed and its outcome recorded by {@link ApiExecutionRecorder}, in short transactions
+ * on either side of the upstream calls, so two overlapping runs can never both send it. Every outcome —
+ * break-glass included — accrues into the connector's usage rollup in the transaction that records it,
+ * and an executed or failed request snapshots the price in {@code cost_micros} (#973).
+ * An operation with a pagination config is fetched page by page and merged before masking (#980); each
+ * merged page counts as one call for the rate limits, the rollup and the price.
  */
 @Service
 @RequiredArgsConstructor
@@ -76,7 +84,7 @@ public class ApiExecutionService implements ApiInlineExecutionService {
     private static final TypeReference<List<ApiFormField>> FORM_FIELDS_TYPE = new TypeReference<>() {
     };
 
-    private final ApiRequestRepository requestRepository;
+    private final ApiExecutionRecorder recorder;
     private final ApiConnectorRepository connectorRepository;
     private final EffectiveApiConnectorPermissionResolver permissionResolver;
     private final CredentialEncryptionService encryptionService;
@@ -85,8 +93,6 @@ public class ApiExecutionService implements ApiInlineExecutionService {
     private final ApiCallExecutor executor;
     private final ApiResponseMasker responseMasker;
     private final ApiConnectorMaskingResolutionService maskingResolutionService;
-    private final ApiRequestStateService stateService;
-    private final ApplicationEventPublisher eventPublisher;
     private final ObjectMapper objectMapper;
     private final ApiConnectorVariableResolutionService variableResolutionService;
     private final ApigovRequestProperties requestProperties;
@@ -97,6 +103,8 @@ public class ApiExecutionService implements ApiInlineExecutionService {
     private final ApiConnectorSslContextProvider sslContextProvider;
     private final MessageSource messageSource;
     private final SecretResolutionService secretResolutionService;
+    private final ApiOperationPaginationAdminService paginationService;
+    private final ApiPaginationFollower paginationFollower;
 
     /** What started an execution — selects who writes the outcome audit row and its trigger. */
     public enum ExecutionTrigger {
@@ -120,112 +128,103 @@ public class ApiExecutionService implements ApiInlineExecutionService {
         }
     }
 
-    // noRollbackFor: a throttled request's throttled_until / throttle_count stamp and its first
-    // API_QUOTA_EXCEEDED audit row must survive the exception that reports the 429.
-    @Transactional(noRollbackFor = ApiConnectorQuotaExceededException.class)
+    /**
+     * Runs an {@code APPROVED} request. Deliberately not transactional: the claim is committed before the
+     * first upstream call, and no database connection is held while the calls run.
+     *
+     * @throws ApiRequestExecutionInProgressException another run holds the request
+     * @throws ApiConnectorQuotaExceededException     a rate limit deferred it
+     */
     public ApiRequestEntity execute(UUID apiRequestId) {
         return execute(apiRequestId, ExecutionTrigger.EXECUTE);
     }
 
-    @Transactional(noRollbackFor = ApiConnectorQuotaExceededException.class)
+    /** As {@link #execute(UUID)}, for a run that something other than the execute endpoint started. */
     public ApiRequestEntity execute(UUID apiRequestId, ExecutionTrigger trigger) {
-        var request = stateService.require(apiRequestId);
-        if (request.getStatus() != QueryStatus.APPROVED) {
-            throw new IllegalApiRequestStateException(request.getStatus(),
-                    "API request must be APPROVED to execute");
-        }
-        var connector = connectorRepository.findById(request.getConnectorId())
-                .orElseThrow(() -> new ApiExecutionException("Connector no longer exists"));
-        if (request.getSubmissionReason() != SubmissionReason.EMERGENCY_ACCESS
-                && rateLimiter.tryAcquire(connector, request.getSubmittedBy())
-                        instanceof ApiConnectorRateLimiter.Throttled throttled) {
-            usageService.accrue(connector.getId(), request.getOrganizationId(), request.getSubmittedBy(),
-                    ApiUsageOutcome.THROTTLED, 1);
-            throw defer(request, throttled, trigger);
-        }
-        // Past the limiter: the deferral is over (throttle_count stays as history).
-        request.setThrottledUntil(null);
-        try {
-            var result = invoke(connector, request);
-            var masks = resolveMasks(connector, request.getSubmittedBy());
-            var masked = responseMasker.mask(result.body(), result.contentType(), masks);
-            request.setAppliedMaskingPolicyIds(appliedPolicyIds(masks));
-            request.setResponseStatusCode(result.statusCode());
-            request.setResponseDurationMs(result.durationMs());
-            request.setResponseBytes(result.bytes());
-            request.setResponseTruncated(result.truncated());
-            request.setResponseSnapshot(masked);
-            request.setResponseContentType(result.contentType());
-            request.setErrorMessage(null);
-            accrue(connector, request, ApiUsageOutcome.EXECUTED);
-            stateService.apply(request, QueryStatus.EXECUTED);
-            eventPublisher.publishEvent(new ApiRequestDecidedEvent(request.getId(), QueryStatus.EXECUTED, null));
-            auditSystemOutcome(AuditAction.API_REQUEST_EXECUTED, request, trigger);
-            return request;
-        } catch (ApiExecutionException ex) {
-            log.warn("API request {} execution failed: {}", request.getId(), ex.getMessage());
-            request.setErrorMessage(ex.getMessage());
-            accrue(connector, request, ApiUsageOutcome.FAILED);
-            stateService.apply(request, QueryStatus.FAILED);
-            eventPublisher.publishEvent(new ApiRequestDecidedEvent(request.getId(), QueryStatus.FAILED,
-                    ex.getMessage()));
-            auditSystemOutcome(AuditAction.API_REQUEST_FAILED, request, trigger);
-            return request;
-        }
+        return switch (recorder.claim(apiRequestId)) {
+            case ApiExecutionRecorder.Claimed claimed -> run(claimed.request(), claimed.connector(), trigger);
+            case ApiExecutionRecorder.Deferred deferred -> throw deferral(deferred, trigger);
+        };
     }
 
     /**
-     * Records an occurrence of a recurring series as {@code FAILED} after an unexpected error rolled
-     * its execution back (#979). Nothing else could: no job picks the row up again, and it can be
-     * neither executed nor cancelled by hand. The call may have reached the upstream, so it is not
-     * retried, and no usage is accrued because the outcome is unknown. A no-op for any other request.
+     * Runs a break-glass request, which is committed already claimed so that nothing else can ever send
+     * it. It skips the rate limiter.
      */
-    @Transactional
-    public void failOccurrence(UUID apiRequestId, ExecutionTrigger trigger) {
-        var request = stateService.require(apiRequestId);
-        if (request.getRecurringParentId() == null || request.getStatus() != QueryStatus.APPROVED) {
-            return;
+    public ApiRequestEntity executeBreakGlass(ApiRequestEntity claimed, ApiConnectorEntity connector) {
+        return run(claimed, connector, ExecutionTrigger.EXECUTE);
+    }
+
+    private ApiRequestEntity run(ApiRequestEntity request, ApiConnectorEntity connector,
+                                 ExecutionTrigger trigger) {
+        var id = request.getId();
+        PaginatedCallResult fetched;
+        try {
+            fetched = invoke(connector, request,
+                    request.getSubmissionReason() != SubmissionReason.EMERGENCY_ACCESS);
+        } catch (ApiExecutionException ex) {
+            log.warn("API request {} execution failed: {}", id, ex.getMessage());
+            return ended(recorder.recordFailed(id, ex.getMessage(), 1), trigger);
+        } catch (RuntimeException ex) {
+            // The call may have gone out, so the request ends here instead of being tried again. It is
+            // charged as one call, like every failed attempt past the limiter.
+            log.error("API request {} failed unexpectedly", id, ex);
+            return ended(recorder.recordFailed(id, message("apigov.execution.unexpected_error"), 1), trigger);
         }
-        var message = messageSource.getMessage("apigov.execution.unexpected_error", null,
-                LocaleContextHolder.getLocale());
-        request.setThrottledUntil(null);
-        request.setErrorMessage(message);
-        stateService.apply(request, QueryStatus.FAILED);
-        eventPublisher.publishEvent(new ApiRequestDecidedEvent(request.getId(), QueryStatus.FAILED, message));
-        auditSystemOutcome(AuditAction.API_REQUEST_FAILED, request, trigger);
+        ApiExecutionRecorder.Outcome outcome;
+        try {
+            var result = fetched.merged();
+            var masks = resolveMasks(connector, request.getSubmittedBy());
+            var masked = responseMasker.mask(result.body(), result.contentType(), masks, fetched.itemsPath());
+            outcome = recorder.recordExecuted(id, fetched, masked, appliedPolicyIds(masks));
+        } catch (RuntimeException ex) {
+            // If this write fails too, the request stays claimed and StrandedApiExecutionJob ends it.
+            log.error("API request {} was answered, but its response could not be recorded", id, ex);
+            outcome = recorder.recordFailed(id, message("apigov.execution.outcome_not_recorded"),
+                    fetched.pagesFetched());
+        }
+        return ended(outcome, trigger);
     }
 
-    /** Snapshots the price on the request (a later price change never rewrites it) and accrues. */
-    private void accrue(ApiConnectorEntity connector, ApiRequestEntity request, ApiUsageOutcome outcome) {
-        var price = connector.getCostPerCallMicros();
-        request.setCostMicros(price != null && price > 0 ? price : null);
-        usageService.accrue(connector.getId(), request.getOrganizationId(), request.getSubmittedBy(),
-                outcome, 1);
+    private ApiRequestEntity ended(ApiExecutionRecorder.Outcome outcome, ExecutionTrigger trigger) {
+        if (outcome.recorded()) {
+            auditSystemOutcome(outcome.request(), trigger);
+        }
+        return outcome.request();
     }
 
-    private ApiConnectorQuotaExceededException defer(ApiRequestEntity request,
-                                                     ApiConnectorRateLimiter.Throttled throttled,
-                                                     ExecutionTrigger trigger) {
-        var retryAfter = Math.max(1, throttled.retryAfterSeconds());
-        var throttledUntil = clock.instant().plusSeconds(retryAfter);
-        boolean first = request.getThrottleCount() == 0;
-        request.setThrottledUntil(throttledUntil);
-        request.setThrottleCount(request.getThrottleCount() + 1);
-        requestRepository.save(request);
-        if (first) {
+    /**
+     * Records an occurrence of a recurring series as {@code FAILED} after an error kept it from being
+     * claimed (#979): no job picks the row up again, and it can be neither executed nor cancelled by
+     * hand. A no-op for any other request, and for an occurrence that a run has claimed.
+     */
+    public void failOccurrence(UUID apiRequestId, ExecutionTrigger trigger) {
+        ended(recorder.recordOccurrenceNotStarted(apiRequestId, message("apigov.execution.unexpected_error")),
+                trigger);
+    }
+
+    private ApiConnectorQuotaExceededException deferral(ApiExecutionRecorder.Deferred deferred,
+                                                        ExecutionTrigger trigger) {
+        var request = deferred.request();
+        var limitKind = deferred.limit().kind();
+        if (deferred.first()) {
             var metadata = new HashMap<String, Object>();
             metadata.put("connector_id", request.getConnectorId().toString());
-            metadata.put("limit_kind", throttled.kind().name());
-            metadata.put("retry_at", throttledUntil.toString());
+            metadata.put("limit_kind", limitKind.name());
+            metadata.put("retry_at", request.getThrottledUntil().toString());
             metadata.put("trigger", trigger.auditValue());
             var actor = trigger == ExecutionTrigger.EXECUTE ? request.getSubmittedBy() : null;
             audit(AuditAction.API_QUOTA_EXCEEDED, request, actor, metadata);
         } else {
-            log.debug("API request {} throttled again ({} limit), retry at {}", request.getId(),
-                    throttled.kind(), throttledUntil);
+            log.debug("API request {} throttled again ({} limit), retry at {}", request.getId(), limitKind,
+                    request.getThrottledUntil());
         }
-        return new ApiConnectorQuotaExceededException(request.getConnectorId(), throttled.kind(),
-                retryAfter, throttledUntil);
+        return new ApiConnectorQuotaExceededException(request.getConnectorId(), limitKind,
+                deferred.retryAfterSeconds(), request.getThrottledUntil());
+    }
+
+    private String message(String key) {
+        return messageSource.getMessage(key, null, LocaleContextHolder.getLocale());
     }
 
     /**
@@ -235,10 +234,12 @@ public class ApiExecutionService implements ApiInlineExecutionService {
      * attributes {@code API_REQUEST_EXECUTED} rows by actor, and a null actor would make a request
      * that ran after a 429 never count as use of the submitter's grant.
      */
-    private void auditSystemOutcome(AuditAction action, ApiRequestEntity request, ExecutionTrigger trigger) {
+    private void auditSystemOutcome(ApiRequestEntity request, ExecutionTrigger trigger) {
         if (trigger == ExecutionTrigger.EXECUTE) {
             return;
         }
+        var action = request.getStatus() == QueryStatus.EXECUTED
+                ? AuditAction.API_REQUEST_EXECUTED : AuditAction.API_REQUEST_FAILED;
         var metadata = new HashMap<String, Object>();
         metadata.put("connector_id", request.getConnectorId().toString());
         metadata.put("path", request.getRequestPath());
@@ -250,7 +251,18 @@ public class ApiExecutionService implements ApiInlineExecutionService {
         if (request.getRecurringParentId() != null) {
             metadata.put("recurring_parent_id", request.getRecurringParentId().toString());
         }
+        addPaginationMetadata(metadata, request);
         audit(action, request, request.getSubmittedBy(), metadata);
+    }
+
+    /** Page count and stop reason of a paginated run (#980); nothing for a single call. */
+    static void addPaginationMetadata(Map<String, Object> metadata, ApiRequestEntity request) {
+        if (request.getPagesFetched() != null) {
+            metadata.put("pages_fetched", request.getPagesFetched());
+        }
+        if (request.getPaginationStopReason() != null) {
+            metadata.put("pagination_stop_reason", request.getPaginationStopReason().name());
+        }
     }
 
     private void audit(AuditAction action, ApiRequestEntity request, UUID actorId, Map<String, Object> metadata) {
@@ -292,20 +304,21 @@ public class ApiExecutionService implements ApiInlineExecutionService {
             var message = "Connector " + throttled.kind() + " rate limit exceeded; retry after "
                     + throttled.retryAfterSeconds() + "s";
             log.debug("Inline API call to connector {} throttled: {}", connector.getId(), message);
-            accrueInline(connector, command, ApiUsageOutcome.THROTTLED);
+            accrueInline(connector, command, ApiUsageOutcome.THROTTLED, 1);
             return new ApiInlineExecutionResult(false, 0, null, null, false, null, null, message);
         }
         try {
-            var result = invoke(connector, transient_);
+            var fetched = invoke(connector, transient_, !command.breakGlass());
+            var result = fetched.merged();
             var masked = responseMasker.mask(result.body(), result.contentType(),
-                    resolveMasks(connector, command.userId()));
-            accrueInline(connector, command, ApiUsageOutcome.EXECUTED);
+                    resolveMasks(connector, command.userId()), fetched.itemsPath());
+            accrueInline(connector, command, ApiUsageOutcome.EXECUTED, fetched.pagesFetched());
             return new ApiInlineExecutionResult(result.statusCode() < 400, result.statusCode(),
                     result.durationMs(), result.bytes(), result.truncated(), masked,
                     result.contentType(), null);
         } catch (ApiExecutionException ex) {
             log.warn("Inline API call to connector {} failed: {}", connector.getId(), ex.getMessage());
-            accrueInline(connector, command, ApiUsageOutcome.FAILED);
+            accrueInline(connector, command, ApiUsageOutcome.FAILED, 1);
             return new ApiInlineExecutionResult(false, 0, null, null, false, null, null, ex.getMessage());
         }
     }
@@ -313,13 +326,14 @@ public class ApiExecutionService implements ApiInlineExecutionService {
     /**
      * An inline call has no enclosing transaction and its upstream call has already run, so a failed
      * accrual must not turn a delivered request-group member into a failed one — spend accounting
-     * never blocks execution. The {@code execute} path accrues inside its own transaction instead
-     * (epic #970 decision 5), where a failure rolls the outcome back with it.
+     * never blocks execution. The {@code execute} path accrues in the transaction that records the
+     * outcome instead (epic #970 decision 5), so the two cannot disagree.
      */
     private void accrueInline(ApiConnectorEntity connector, ApiInlineExecutionCommand command,
-                              ApiUsageOutcome outcome) {
+                              ApiUsageOutcome outcome, int units) {
         try {
-            usageService.accrue(connector.getId(), command.organizationId(), command.userId(), outcome, 1);
+            usageService.accrue(connector.getId(), command.organizationId(), command.userId(), outcome,
+                    units);
         } catch (RuntimeException ex) {
             log.warn("Failed to accrue {} usage for inline call to connector {}: {}", outcome,
                     connector.getId(), ex.getMessage());
@@ -330,18 +344,74 @@ public class ApiExecutionService implements ApiInlineExecutionService {
         return json == null || json.isBlank() ? "{}" : json;
     }
 
-    private ApiCallResult invoke(ApiConnectorEntity connector, ApiRequestEntity request) {
+    private PaginatedCallResult invoke(ApiConnectorEntity connector, ApiRequestEntity request,
+                                       boolean rateLimited) {
+        var pagination = paginationConfig(connector, request);
+        var deadline = clock.instant().plus(requestProperties.paginationMaxDuration());
+        var sent = invokeOnce(connector, request, pagination);
+        if (pagination == null) {
+            return PaginatedCallResult.single(sent.result());
+        }
+        // Variables resolved once, for page one: the substituted headers and body are reused, so a
+        // signature that covers the query string cannot paginate (docs/17 §4).
+        return paginationFollower.follow(pagination, sent.request(), sent.result(),
+                next -> send(next, sent.variables()),
+                () -> beforeNextPage(connector, request, rateLimited, deadline),
+                maxPages(pagination), responseCap(connector));
+    }
+
+    /** Null when the call runs as a single one. A free-form call has no operation, so it never paginates. */
+    private ApiPaginationConfig paginationConfig(ApiConnectorEntity connector, ApiRequestEntity request) {
+        if (request.getOperationId() == null || request.getOperationId().isBlank()) {
+            return null;
+        }
+        var resolved = paginationService.resolve(connector.getId(), connector.getOrganizationId(),
+                request.getOperationId());
+        // The operation id is the submitter's claim. A request that names a read but sends a POST must
+        // not be repeated because of a default; an operation's own config was a decision about it.
+        if (resolved.source() == ApiPaginationSource.CONNECTOR && !sendsGet(request)) {
+            return null;
+        }
+        return resolved.config();
+    }
+
+    private static boolean sendsGet(ApiRequestEntity request) {
+        return request.getVerb() == null || request.getVerb().isBlank()
+                || "GET".equalsIgnoreCase(request.getVerb().strip());
+    }
+
+    private int maxPages(ApiPaginationConfig pagination) {
+        var ceiling = requestProperties.paginationMaxPages();
+        return pagination.maxPages() == null ? ceiling : Math.min(pagination.maxPages(), ceiling);
+    }
+
+    /** Every further page is one more upstream call, so it needs its own rate-limit slot. */
+    private Optional<ApiPaginationStopReason> beforeNextPage(ApiConnectorEntity connector,
+                                                             ApiRequestEntity request, boolean rateLimited,
+                                                             Instant deadline) {
+        if (!clock.instant().isBefore(deadline)) {
+            return Optional.of(ApiPaginationStopReason.TIME_LIMIT);
+        }
+        if (rateLimited && rateLimiter.tryAcquire(connector, request.getSubmittedBy())
+                instanceof ApiConnectorRateLimiter.Throttled) {
+            return Optional.of(ApiPaginationStopReason.RATE_LIMIT);
+        }
+        return Optional.empty();
+    }
+
+    private SentCall invokeOnce(ApiConnectorEntity connector, ApiRequestEntity request,
+                                ApiPaginationConfig pagination) {
         var oauth2 = connector.getAuthMethod() == ApiAuthMethod.OAUTH2_CLIENT_CREDENTIALS;
         var bearer = oauth2 ? oauth2TokenService.accessToken(connector) : null;
-        var result = executeCall(connector, request, buildHeaders(connector, request, bearer));
+        var sent = executeCall(connector, request, buildHeaders(connector, request, bearer), pagination);
         // Outbound 401 on an OAuth2 connector likely means a stale cached token — evict, refresh, and
         // retry exactly once. Static-credential methods surface a 401 as-is (it's a real auth error).
-        if (oauth2 && result.statusCode() == 401) {
+        if (oauth2 && sent.result().statusCode() == 401) {
             oauth2TokenService.evict(connector.getId());
             var refreshed = oauth2TokenService.fetchFresh(connector);
-            return executeCall(connector, request, buildHeaders(connector, request, refreshed));
+            return executeCall(connector, request, buildHeaders(connector, request, refreshed), pagination);
         }
-        return result;
+        return sent;
     }
 
     private Map<String, String> buildHeaders(ApiConnectorEntity connector, ApiRequestEntity request,
@@ -371,16 +441,25 @@ public class ApiExecutionService implements ApiInlineExecutionService {
         }
     }
 
-    private ApiCallResult executeCall(ApiConnectorEntity connector, ApiRequestEntity request,
-                                      Map<String, String> headers) {
-        var responseCap = Math.min(connector.getMaxResponseBytes(), requestProperties.maxResponseBytes());
+    /** A call as it went out, with the variables substituted into it. */
+    private record SentCall(ApiCallRequest request, ApiCallResult result, ResolvedApiVariables variables) {
+    }
+
+    private long responseCap(ApiConnectorEntity connector) {
+        return Math.min(connector.getMaxResponseBytes(), requestProperties.maxResponseBytes());
+    }
+
+    private SentCall executeCall(ApiConnectorEntity connector, ApiRequestEntity request,
+                                 Map<String, String> headers, ApiPaginationConfig pagination) {
         var sslContext = sslContext(connector);
-        var raw = new ApiCallRequest(connector.getProtocol(), connector.getBaseUrl(),
+        var composed = new ApiCallRequest(connector.getProtocol(), connector.getBaseUrl(),
                 request.getVerb(), request.getRequestPath(), headers, readMap(request.getQueryParams()),
                 request.getBodyType() == null ? ApiBodyType.RAW : request.getBodyType(),
                 request.getRequestBody(), request.getRequestContentType(), readFormFields(request.getFormFields()),
-                request.getBinaryFilename(), connector.getTimeoutMs(), responseCap,
+                request.getBinaryFilename(), connector.getTimeoutMs(), responseCap(connector),
                 request.getOperationId(), sslContext);
+        // Before variables resolve, so an expression over {{request.query}} sees page one's parameters.
+        var raw = pagination == null ? composed : paginationFollower.firstPage(pagination, composed);
 
         // AF-613. Variables resolve here rather than earlier because `headers` is already final at
         // this point — connector defaults, per-request headers, trace headers and the auth header the
@@ -394,9 +473,12 @@ public class ApiExecutionService implements ApiInlineExecutionService {
         var resolved = variableResolutionService.resolve(connector.getOrganizationId(),
                 connector.getId(), context, readMap(request.getVariableOverrides()));
         var substituted = ApiRequestVariableSubstitution.apply(raw, resolved);
+        return new SentCall(substituted, send(substituted, resolved), resolved);
+    }
 
+    private ApiCallResult send(ApiCallRequest call, ResolvedApiVariables resolved) {
         try {
-            return executor.execute(substituted);
+            return executor.execute(call);
         } catch (ApiExecutionException ex) {
             // The upstream failure message can embed the substituted URI (the JDK's IOException does
             // exactly that), and api_requests.error_message is persisted and shown to reviewers. Scrub

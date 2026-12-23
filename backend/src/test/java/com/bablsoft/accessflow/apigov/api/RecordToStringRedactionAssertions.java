@@ -98,6 +98,10 @@ public final class RecordToStringRedactionAssertions {
             var constants = type.getEnumConstants();
             return constants[index % constants.length];
         }
+        // A nested record without secrets is covered by its own toString.
+        if (type.isRecord() && !secret) {
+            return null;
+        }
         throw new IllegalArgumentException("Unsupported component type " + type + " for " + name);
     }
 

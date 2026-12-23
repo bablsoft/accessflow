@@ -3,10 +3,10 @@ package com.bablsoft.accessflow.apigov.internal;
 import com.bablsoft.accessflow.core.api.Permission;
 import com.bablsoft.accessflow.apigov.api.ApiBodyType;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorNotFoundException;
-import com.bablsoft.accessflow.apigov.api.ApiConnectorQuotaExceededException;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorVariableLookupService;
 import com.bablsoft.accessflow.apigov.api.ApiFormField;
 import com.bablsoft.accessflow.apigov.api.ApiRequestListFilter;
+import com.bablsoft.accessflow.apigov.api.ApiRequestExecutionInProgressException;
 import com.bablsoft.accessflow.apigov.api.ApiRequestNotFoundException;
 import com.bablsoft.accessflow.apigov.api.ApiRequestPathNotAllowedException;
 import com.bablsoft.accessflow.apigov.api.ApiRequestPermissionException;
@@ -51,7 +51,10 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
@@ -94,10 +97,27 @@ public class DefaultApiRequestService implements ApiRequestService {
     private final RecurrenceRuleService recurrenceRuleService;
     private final MessageSource messageSource;
     private final Clock clock;
+    private final PlatformTransactionManager transactionManager;
 
+    /**
+     * Break-glass commits the request and its retro-review before the call goes out, so neither can be
+     * lost with a run that dies, and the call itself runs outside any transaction.
+     */
     @Override
-    @Transactional
     public ApiRequestSubmissionResult submit(SubmitApiRequestCommand command) {
+        var transaction = new TransactionTemplate(transactionManager);
+        if (command.submissionReason() != SubmissionReason.EMERGENCY_ACCESS) {
+            var submitted = transaction.execute(status -> persist(command)).request();
+            return new ApiRequestSubmissionResult(submitted.getId(), submitted.getStatus());
+        }
+        transaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        return breakGlassExecute(transaction.execute(status -> persist(command)), command);
+    }
+
+    private record Submission(ApiRequestEntity request, ApiConnectorEntity connector) {
+    }
+
+    private Submission persist(SubmitApiRequestCommand command) {
         // Stamped by the recurring job only; a caller supplying it would forge an occurrence.
         if (command.submissionReason() == SubmissionReason.RECURRING) {
             throw new ApiRequestPermissionException("Submission reason RECURRING is system-reserved");
@@ -156,7 +176,8 @@ public class DefaultApiRequestService implements ApiRequestService {
         requestRepository.save(entity);
 
         if (breakGlass) {
-            return breakGlassExecute(connector, entity, command, permission);
+            openBreakGlass(connector, entity, command, permission);
+            return new Submission(entity, connector);
         }
         // The override *count* only — audit rows are long-retention, and an override value is
         // submitter-authored input that may be sensitive in its own right.
@@ -177,24 +198,40 @@ public class DefaultApiRequestService implements ApiRequestService {
         audit(AuditAction.API_REQUEST_SUBMITTED, entity, command.submittedIp(), command.submittedUserAgent(),
                 metadata);
         eventPublisher.publishEvent(new ApiRequestSubmittedEvent(entity.getId()));
-        return new ApiRequestSubmissionResult(entity.getId(), entity.getStatus());
+        return new Submission(entity, connector);
     }
 
-    private ApiRequestSubmissionResult breakGlassExecute(ApiConnectorEntity connector, ApiRequestEntity entity,
-                                                         SubmitApiRequestCommand command,
-                                                         ResolvedApiConnectorPermission permission) {
+    private void openBreakGlass(ApiConnectorEntity connector, ApiRequestEntity entity,
+                                SubmitApiRequestCommand command, ResolvedApiConnectorPermission permission) {
         if (permission == null || !permission.canBreakGlass()) {
             throw new ApiRequestPermissionException("Break-glass is not permitted for this connector");
         }
+        // Claimed from its first commit, so the execute endpoint can never run it a second time.
+        entity.setExecutionStartedAt(clock.instant());
         stateService.apply(entity, QueryStatus.APPROVED);
-        var executed = executionService.execute(entity.getId());
         // Synchronous event — the workflow module opens the mandatory retro-review in this same
         // transaction. Decoupled via the event so apigov never depends on workflow (AF-567).
         eventPublisher.publishEvent(new ApiBreakGlassExecutedEvent(
                 command.organizationId(), entity.getId(), connector.getId(), command.submitterUserId(),
                 command.justification(), command.onBehalfOfUserId()));
+    }
+
+    private ApiRequestSubmissionResult breakGlassExecute(Submission submission, SubmitApiRequestCommand command) {
+        var metadata = new java.util.LinkedHashMap<String, Object>();
+        metadata.put("verb", command.verb());
+        ApiRequestEntity executed;
+        try {
+            executed = executionService.executeBreakGlass(submission.request(), submission.connector());
+        } catch (RuntimeException ex) {
+            // No outcome could be saved. The emergency still leaves its audit row.
+            metadata.put("outcome_unknown", true);
+            audit(AuditAction.API_REQUEST_BREAK_GLASS_EXECUTED, submission.request(), command.submittedIp(),
+                    command.submittedUserAgent(), metadata);
+            throw ex;
+        }
+        ApiExecutionService.addPaginationMetadata(metadata, executed);
         audit(AuditAction.API_REQUEST_BREAK_GLASS_EXECUTED, executed, command.submittedIp(),
-                command.submittedUserAgent(), Map.of("verb", command.verb()));
+                command.submittedUserAgent(), metadata);
         return new ApiRequestSubmissionResult(executed.getId(), executed.getStatus());
     }
 
@@ -249,6 +286,10 @@ public class DefaultApiRequestService implements ApiRequestService {
         if (!submitter && !reviewerMayStop) {
             throw new ApiRequestPermissionException("Only the submitter can cancel an API request");
         }
+        // Already handed to a run: cancelling would hide that the call may have reached the API.
+        if (entity.getStatus() == QueryStatus.APPROVED && entity.getExecutionStartedAt() != null) {
+            throw new ApiRequestExecutionInProgressException(entity.getId());
+        }
         boolean cancellable = pending || (entity.getStatus() == QueryStatus.APPROVED
                 && (entity.getScheduledFor() != null || entity.getThrottledUntil() != null || series));
         if (!cancellable) {
@@ -261,10 +302,8 @@ public class DefaultApiRequestService implements ApiRequestService {
                 command.userAgent(), submitter ? Map.of() : Map.of("cancelled_by_reviewer", true));
     }
 
+    // Not transactional: a transaction here would hold a database connection for the whole upstream run.
     @Override
-    // The quota exception leaves this transaction too, so it must not roll back the throttle stamp
-    // ApiExecutionService just wrote (#972).
-    @Transactional(noRollbackFor = ApiConnectorQuotaExceededException.class)
     public ApiRequestView execute(UUID id, UUID organizationId, UUID userId, boolean admin) {
         var entity = require(id, organizationId);
         if (!admin && !entity.getSubmittedBy().equals(userId)) {
@@ -288,6 +327,7 @@ public class DefaultApiRequestService implements ApiRequestService {
         if (policyIds != null && !policyIds.isEmpty()) {
             metadata.put("appliedMaskingPolicyIds", policyIds.stream().map(UUID::toString).toList());
         }
+        ApiExecutionService.addPaginationMetadata(metadata, executed);
         return metadata;
     }
 
@@ -416,7 +456,8 @@ public class DefaultApiRequestService implements ApiRequestService {
                 e.getResponseContentType(), e.getErrorMessage(), e.getCreatedAt(), decisions,
                 e.getOnBehalfOfUserId(), onBehalfOfEmail, e.getThrottledUntil(), e.getThrottleCount(),
                 e.getCostMicros(), reviewProgress, e.getRecurrenceRule(), e.getRecurrenceUntil(),
-                e.getRecurrenceNextRunAt(), e.getRecurrenceHaltedReason(), e.getRecurringParentId());
+                e.getRecurrenceNextRunAt(), e.getRecurrenceHaltedReason(), e.getRecurringParentId(),
+                e.getPagesFetched(), e.getPaginationStopReason());
     }
 
     private List<ApiReviewDecisionView> decisionViews(List<ApiReviewDecisionEntity> decisions) {

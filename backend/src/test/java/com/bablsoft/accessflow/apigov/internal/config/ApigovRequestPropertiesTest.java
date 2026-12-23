@@ -10,7 +10,7 @@ class ApigovRequestPropertiesTest {
 
     @Test
     void keepsPositiveValues() {
-        var props = new ApigovRequestProperties(1024L, 2048L, 512L, 8192, 25, 5, Duration.ofHours(12), null);
+        var props = new ApigovRequestProperties(1024L, 2048L, 512L, 8192, 25, 5, Duration.ofHours(12), null, 0, null);
         assertThat(props.maxDiffEntries()).isEqualTo(25);
         assertThat(props.maxRequestBodyBytes()).isEqualTo(1024L);
         assertThat(props.maxResponseBytes()).isEqualTo(2048L);
@@ -21,7 +21,7 @@ class ApigovRequestPropertiesTest {
 
     @Test
     void defaultsWhenNonPositive() {
-        var zeroed = new ApigovRequestProperties(0L, 0L, 0L, 0, 0, 0, Duration.ZERO, null);
+        var zeroed = new ApigovRequestProperties(0L, 0L, 0L, 0, 0, 0, Duration.ZERO, null, 0, null);
         assertThat(zeroed.maxVariableValueBytes()).isEqualTo(8192);
         assertThat(zeroed.maxDiffEntries()).isEqualTo(500);
         assertThat(zeroed.maxRequestBodyBytes()).isEqualTo(5L * 1024 * 1024);
@@ -30,7 +30,7 @@ class ApigovRequestPropertiesTest {
         assertThat(zeroed.healthFailureThreshold()).isEqualTo(3);
         assertThat(zeroed.healthHistoryRetention()).isEqualTo(Duration.ofDays(7));
 
-        var negative = new ApigovRequestProperties(-1L, -1L, -1L, 8192, -1, -1, Duration.ofDays(-1), null);
+        var negative = new ApigovRequestProperties(-1L, -1L, -1L, 8192, -1, -1, Duration.ofDays(-1), null, 0, null);
         assertThat(negative.maxDiffEntries()).isEqualTo(500);
         assertThat(negative.maxRequestBodyBytes()).isEqualTo(5L * 1024 * 1024);
         assertThat(negative.maxResponseBytes()).isEqualTo(10L * 1024 * 1024);
@@ -41,7 +41,7 @@ class ApigovRequestPropertiesTest {
 
     @Test
     void defaultsRetentionWhenNull() {
-        var props = new ApigovRequestProperties(1L, 1L, 1L, 1, 1, 1, null, null);
+        var props = new ApigovRequestProperties(1L, 1L, 1L, 1, 1, 1, null, null, 0, null);
         assertThat(props.healthHistoryRetention()).isEqualTo(Duration.ofDays(7));
     }
 
@@ -54,6 +54,19 @@ class ApigovRequestPropertiesTest {
     }
 
     private static Duration withMinInterval(Duration value) {
-        return new ApigovRequestProperties(1L, 1L, 1L, 1, 1, 1, null, value).recurrenceMinInterval();
+        return new ApigovRequestProperties(1L, 1L, 1L, 1, 1, 1, null, value, 0, null).recurrenceMinInterval();
+    }
+
+    @Test
+    void paginationLimitsKeepPositiveValuesAndDefaultOtherwise() {
+        var set = new ApigovRequestProperties(1L, 1L, 1L, 1, 1, 1, null, null, 7, Duration.ofSeconds(30));
+        assertThat(set.paginationMaxPages()).isEqualTo(7);
+        assertThat(set.paginationMaxDuration()).isEqualTo(Duration.ofSeconds(30));
+
+        for (var unset : new Duration[] {null, Duration.ZERO, Duration.ofSeconds(-1)}) {
+            var props = new ApigovRequestProperties(1L, 1L, 1L, 1, 1, 1, null, null, -1, unset);
+            assertThat(props.paginationMaxPages()).isEqualTo(50);
+            assertThat(props.paginationMaxDuration()).isEqualTo(Duration.ofMinutes(5));
+        }
     }
 }
