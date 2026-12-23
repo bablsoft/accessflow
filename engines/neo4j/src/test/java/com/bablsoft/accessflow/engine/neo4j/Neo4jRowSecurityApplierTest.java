@@ -428,27 +428,46 @@ class Neo4jRowSecurityApplierTest {
     }
 
     @Test
-    void aReferenceToABoundVariableNeedsNoPredicate() {
+    void aBoundVariableIsNotRefusedWhereNoPredicateFits() {
         assertThat(List.of(
-                "MATCH (a:Audit) MATCH (a)-[:SEEN]->(b:Audit) RETURN b",
-                "MATCH (a)-[:SEEN]->(b:Audit), (a:Audit) RETURN b",
-                "MATCH (a:Audit) WHERE a.name STARTS WITH 'x' MATCH (a)-[:SEEN]->(b:Audit) RETURN b",
                 "MATCH (a:Audit) WITH a AS b, 1 AS c MERGE (b)-[:SEEN]->(:Audit {id: 1})",
                 "MATCH (a:Audit) WITH * MERGE (a)-[:SEEN]->(:Audit {id: 1})",
                 "MATCH (a:Audit) WITH DISTINCT a MERGE (a)-[:SEEN]->(:Audit {id: 1})",
-                "MATCH (a:Audit) CALL { WITH a MATCH (a)-[:SEEN]->(b:Audit) RETURN b } RETURN b",
-                "MATCH (a:Audit) CALL (a) { MATCH (a)-[:SEEN]->(b:Audit) RETURN b } RETURN b",
-                "MATCH (a:Audit) CALL (*) { MATCH (a)-[:SEEN]->(b:Audit) RETURN b } RETURN b",
-                "CALL { MATCH (a:Audit) RETURN a } MATCH (a)-[:SEEN]->(b:Audit) RETURN b",
-                "MATCH (a:Audit) WITH collect(a) AS l FOREACH (x IN l | MERGE (x)-[:SEEN]->(:Audit {id: 1}))",
-                "MATCH (a:Audit) WHERE EXISTS { (a)-[:SEEN]->(:Audit) } RETURN a",
+                "CALL { MATCH (a:Audit) RETURN a } MERGE (a)-[:SEEN]->(:Audit {id: 1})",
+                "MATCH (a:Audit) CALL { WITH a MERGE (a)-[:SEEN]->(:Audit {id: 1}) }",
+                "MATCH (a:Audit) CALL (a) { MERGE (a)-[:SEEN]->(:Audit {id: 1}) }",
+                "MATCH (a:Audit) CALL (*) { MERGE (a)-[:SEEN]->(:Audit {id: 1}) }",
                 "MATCH (a:Audit) WHERE (a)-[:SEEN]->(:Audit) RETURN [(a)-[:SEEN]->(b:Audit) | b.id]",
+                "MATCH (a:Audit) WITH a WHERE (a)-[:SEEN]->(:Audit) RETURN a",
+                "MATCH (a:Audit) RETURN a ORDER BY size([(a)-[:SEEN]->(b:Audit) | b.id])",
+                "MATCH (a:Audit) WHERE EXISTS { (b:Audit) WHERE (b)-[:SEEN]->(:Audit) } RETURN a",
                 "MATCH (a:Audit) CREATE (a)-[:SEEN]->(b {id: 1})"))
                 .allSatisfy(cypher -> {
                     assertThat(apply(cypher, euUsers()).cypher()).as(cypher).isEqualTo(cypher);
                     assertThat(classify(cypher, euUsers()).outcome()).as(cypher)
                             .isEqualTo(RowSecurityOutcome.NOT_APPLICABLE);
                 });
+    }
+
+    @Test
+    void anUnlabelledMatchNodeIsFilteredEvenWhenItsVariableLooksBound() {
+        assertThat(List.of(
+                "RETURN [v IN COLLECT { MATCH (v) RETURN v.name } | v] AS n",
+                "RETURN any(v IN COLLECT { MATCH (v) RETURN v.name } WHERE v = 'x') AS n",
+                "RETURN 1 AS v, COLLECT { MATCH (v) RETURN v.name } AS n",
+                "WITH 1 AS v, COLLECT { MATCH (v) RETURN v.name } AS n RETURN n",
+                "WITH COLLECT { MATCH (v) RETURN v.name } AS n, 1 AS v RETURN n",
+                "MATCH (v:Audit) WITH .5 AS x MATCH (v) RETURN v.name AS n",
+                "MATCH (v:Audit) WITH DISTINCT .5 AS x MATCH (v) RETURN v.name AS n",
+                "MATCH (starts:Audit)-[:SEEN]->(v:Audit) USING JOIN ON starts WITH 1 AS x MATCH (v) "
+                        + "RETURN v.name AS n",
+                "RETURN {x: COLLECT { MATCH (v) RETURN v.name }} AS n",
+                "MATCH (a:Audit) MATCH (v) RETURN v",
+                "MATCH (v:Audit) MATCH (v)-[:SEEN]->(b:Audit) RETURN b"))
+                .allSatisfy(cypher -> assertThat(apply(cypher, euUsers()).cypher()).as(cypher)
+                        .contains("(none(af_rls_label IN labels(v) WHERE"));
+        assertThat(apply("MATCH (a)-[:SEEN]->(b:Audit), (a:Audit) RETURN b", euUsers()).appliedPolicyIds())
+                .isEmpty();
     }
 
     @Test

@@ -417,9 +417,35 @@ class Neo4jQueryEngineIntegrationTest {
                 "MATCH (a:Audit) CALL { MATCH (a) RETURN a.name AS z } RETURN z",
                 "MATCH (a:Audit) WITH count(*) AS c MERGE (a) RETURN a.name AS n",
                 "MERGE (x) RETURN x.name AS n",
+                "RETURN [v IN COLLECT { MATCH (v) RETURN v.name } | v] AS n",
+                "RETURN any(v IN COLLECT { MATCH (v) RETURN v.name } WHERE v = '" + HIDDEN + "') AS n",
+                "RETURN 1 AS v, COLLECT { MATCH (v) RETURN v.name } AS n",
+                "WITH 1 AS v, COLLECT { MATCH (v) RETURN v.name } AS n RETURN n",
+                "WITH COLLECT { MATCH (v) RETURN v.name } AS n, 1 AS v RETURN n",
+                "MATCH (v:Audit) WITH .5 AS x MATCH (v) RETURN v.name AS n",
+                "MATCH (v:Audit) WITH DISTINCT .5 AS x MATCH (v) RETURN v.name AS n",
+                "MATCH (starts:Audit)-[:SEEN]->(v:Audit) USING JOIN ON starts WITH 1 AS x MATCH (v) "
+                        + "RETURN v.name AS n",
+                "RETURN {x: COLLECT { MATCH (v) RETURN v.name }} AS n",
                 "MATCH (s:Secret) RETURN s.name AS n UNION MATCH (s) RETURN s.name AS n")) {
             assertHiddenNodesStayHidden(cypher);
         }
+    }
+
+    @Test
+    void aHiddenValueCannotBeGuessedThroughACount() {
+        seedSecrets();
+        for (var expression : List.of("COUNT { (v) WHERE v.name = $ }", "{x: COUNT { (v) WHERE v.name = $ }}",
+                "{x: EXISTS { (v) WHERE v.name = $ }}", "[1, 2, 3][0..COUNT { (v) WHERE v.name = $ }]")) {
+            assertThat(governedRows("RETURN " + expression.replace("$", "'" + HIDDEN + "'") + " AS n"))
+                    .as(expression)
+                    .isEqualTo(governedRows("RETURN " + expression.replace("$", "'no such name'") + " AS n"));
+        }
+    }
+
+    private static List<?> governedRows(String cypher) {
+        return ((SelectExecutionResult) execute(cypher, QueryType.SELECT, 1000, publicSecretsOnly(),
+                List.of())).rows();
     }
 
     @Test
@@ -428,6 +454,8 @@ class Neo4jQueryEngineIntegrationTest {
         for (var cypher : List.of(
                 "MATCH (s:Secret) CALL { MATCH (z:Secret) SET z.touched = 1 }",
                 "MATCH (z) SET z.touched = 1",
+                "MATCH (v:Audit) WITH .5 AS x MATCH (v) SET v.touched = 1",
+                "MATCH (v:Audit) WITH .5 AS x MATCH (v) DETACH DELETE v",
                 "MATCH (a:Audit)-->(x) SET x.touched = 1",
                 "FOREACH (i IN [1] | MERGE (x {id: 2}) SET x.touched = 1)",
                 "MATCH (s:Secret) CALL { CREATE (:Secret {id: 4}) }",

@@ -6,7 +6,6 @@ import com.bablsoft.accessflow.core.api.RowSecurityDirective;
 import com.bablsoft.accessflow.core.api.RowSecurityOperator;
 import com.bablsoft.accessflow.core.api.UnrewritableRowSecurityException;
 import com.bablsoft.accessflow.engine.neo4j.CypherNodePattern.ClauseKind;
-import com.bablsoft.accessflow.engine.neo4j.CypherTokenizer.Kind;
 import com.bablsoft.accessflow.engine.neo4j.CypherTokenizer.Token;
 
 import java.util.ArrayList;
@@ -24,18 +23,21 @@ import java.util.regex.Pattern;
  * Applies resolved row-security predicates to a parsed {@link CypherStatement}. Cypher has no
  * SQL-style {@code WHERE … FROM}: a row-security {@link RowSecurityDirective} on a node label is
  * translated into a property predicate ANDed onto the {@code WHERE} scoped to each {@code MATCH} /
- * {@code OPTIONAL MATCH} clause that binds a node variable of that label — its values bound as
- * Cypher <em>named parameters</em> ({@code $af_rls_n}), never string-concatenated. The same
- * MATCH-scoped splice governs reads, {@code SET} updates, and {@code DELETE}s, since all select the
- * affected nodes through a {@code MATCH}. It <em>fails closed</em> with
- * {@link UnrewritableRowSecurityException} (HTTP 422) on any shape that cannot be provably
- * filtered: a policied label that appears only without a bound variable (an anonymous
- * {@code (:Label)}), only in a {@code WHERE} predicate / pattern comprehension (no clause-level
- * MATCH binding). A directive whose resolved {@code values} are empty — the documented fail-closed
- * signal for an unresolvable variable — becomes an always-false predicate under every operator,
- * the negated ones included, so the submitter sees nothing. A statement that {@code CREATE}s or
- * {@code MERGE}s a policied label is rejected outright (a write cannot be filtered into existence),
- * mirroring the INSERT-into-policied rejection in every other engine. DDL is unaffected.
+ * {@code OPTIONAL MATCH} clause, at any nesting depth, that binds a node variable of that label —
+ * its values bound as Cypher <em>named parameters</em> ({@code $af_rls_n}), never
+ * string-concatenated. The same MATCH-scoped splice governs reads, {@code SET} updates, and
+ * {@code DELETE}s, since all select the affected nodes through a {@code MATCH}. It <em>fails closed</em>
+ * with {@link UnrewritableRowSecurityException} (HTTP 422) on any shape that cannot be provably
+ * filtered: a policied label on an anonymous {@code (:Label)}, or used anywhere but on a node of a
+ * {@code MATCH} (a label test or write, a pattern comprehension, a path group). A node the
+ * statement does not name ({@code MATCH (n)}) may be a policied one, so its predicate applies only
+ * when it is; where no predicate fits — an anonymous node, a {@code MERGE}, the inside of a
+ * variable-length path — the statement is refused. A directive whose resolved {@code values} are
+ * empty — the documented fail-closed signal for an unresolvable variable — becomes an always-false
+ * predicate under every operator, the negated ones included, so the submitter sees nothing. A
+ * statement that {@code CREATE}s or {@code MERGE}s a policied label is rejected outright (a write
+ * cannot be filtered into existence), mirroring the INSERT-into-policied rejection in every other
+ * engine. DDL is unaffected.
  */
 class Neo4jRowSecurityApplier {
 
@@ -43,11 +45,8 @@ class Neo4jRowSecurityApplier {
     /** Fail-closed Cypher predicate: matches nothing, binds nothing. */
     private static final String ALWAYS_FALSE = "false";
     private static final Pattern SIMPLE_IDENT = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
-    /** Depth-0 keywords that end a MATCH pattern region / WHERE expression. */
-    private static final Set<String> CLAUSE_BOUNDARIES = Set.of(
-            "MATCH", "OPTIONAL", "WHERE", "RETURN", "WITH", "CREATE", "MERGE", "SET", "DELETE",
-            "DETACH", "REMOVE", "UNWIND", "CALL", "FOREACH", "ORDER", "SKIP", "LIMIT", "UNION",
-            "USE", "ON", "YIELD");
+    /** Variable of the label test; a name no statement is likely to use for something it returns. */
+    private static final String LABEL_VARIABLE = "af_rls_label";
 
     record Applied(String cypher, Map<String, Object> parameters, Set<UUID> appliedPolicyIds) {
     }
@@ -69,10 +68,11 @@ class Neo4jRowSecurityApplier {
         var fragmentsByClause = new LinkedHashMap<Integer, List<String>>();
         for (var directive : matching) {
             var label = lastSegment(directive.tableRef());
-            var matches = bindingsFor(statement, label);
-            for (var pattern : matches) {
-                var fragment = toFragment(pattern.variable(), directive, parameters, label);
-                fragmentsByClause.computeIfAbsent(pattern.clauseKeyword(), k -> new ArrayList<>())
+            for (var target : targetsFor(statement, label)) {
+                var fragment = target.labelled()
+                        ? toFragment(target.variable(), directive, parameters, label)
+                        : toConditionalFragment(target.variable(), directive, parameters, label);
+                fragmentsByClause.computeIfAbsent(target.clauseKeyword(), k -> new ArrayList<>())
                         .add(fragment);
                 policyIds.add(directive.policyId());
             }
@@ -97,7 +97,7 @@ class Neo4jRowSecurityApplier {
         }
         try {
             var applied = apply(statement, directives);
-            return deniesEverything(matching)
+            return deniesEverything(statement, matching)
                     ? RowSecurityClassification.denyAll(engineId, applied.appliedPolicyIds())
                     : RowSecurityClassification.applied(engineId, applied.appliedPolicyIds());
         } catch (UnrewritableRowSecurityException ex) {
@@ -110,11 +110,14 @@ class Neo4jRowSecurityApplier {
      * splices an always-false predicate for those under every operator, the negated ones included,
      * so the query runs and the submitter sees nothing. {@code IS_NULL} is excluded: it is unary,
      * carries no values by design, and Cypher rejects it outright rather than half-applying a
-     * policy, so it surfaces as fail-closed instead.
+     * policy, so it surfaces as fail-closed instead. A label the statement does not name is excluded
+     * too: every node without it stays visible.
      */
-    private static boolean deniesEverything(List<RowSecurityDirective> matching) {
+    private static boolean deniesEverything(CypherStatement statement,
+                                            List<RowSecurityDirective> matching) {
         for (var directive : matching) {
-            if (directive.operator() != RowSecurityOperator.IS_NULL && directive.values().isEmpty()) {
+            if (directive.operator() != RowSecurityOperator.IS_NULL && directive.values().isEmpty()
+                    && statement.references().contains(lastSegment(directive.tableRef()))) {
                 return true;
             }
         }
@@ -123,7 +126,10 @@ class Neo4jRowSecurityApplier {
 
     // ---- directive matching -------------------------------------------------------------------
 
-    /** The directives targeting a label this statement references; empty for DDL, which is never filtered. */
+    /**
+     * The directives whose label this statement references, or all of them when it can reach nodes it
+     * does not name; empty for DDL, which is never filtered.
+     */
     private static List<RowSecurityDirective> matching(CypherStatement statement,
                                                        List<RowSecurityDirective> directives) {
         var matching = new ArrayList<RowSecurityDirective>();
@@ -132,49 +138,53 @@ class Neo4jRowSecurityApplier {
         }
         for (var directive : directives) {
             var label = lastSegment(directive.tableRef());
-            if (!label.isEmpty() && statement.references().contains(label)) {
+            if (!label.isEmpty() && (statement.references().contains(label)
+                    || statement.mayReachAnyLabel())) {
                 matching.add(directive);
             }
         }
         return matching;
     }
 
-    /** The clause-level MATCH node patterns bound to {@code label}; fail-closed on unfilterable shapes. */
-    private List<CypherNodePattern> bindingsFor(CypherStatement statement, String label) {
-        var matches = new ArrayList<CypherNodePattern>();
-        boolean anonymous = false;
+    /** A variable to filter, in the clause it is matched by; {@code labelled} when it declares the label. */
+    private record Target(int clauseKeyword, String variable, boolean labelled) {
+    }
+
+    /** Every node that is, or may be, a {@code label} node; fail-closed on one that cannot be filtered. */
+    private Set<Target> targetsFor(CypherStatement statement, String label) {
+        var targets = new LinkedHashSet<Target>();
         for (var pattern : statement.nodePatterns()) {
-            if (!hasLabel(pattern, label)) {
+            boolean labelled = pattern.hasLabel(label);
+            if (!labelled && !pattern.mayCarryAnyLabel()) {
                 continue;
             }
-            if (pattern.clauseKind() == ClauseKind.WRITE) {
+            if (labelled && (pattern.clauseKind() == ClauseKind.CREATE
+                    || pattern.clauseKind() == ClauseKind.MERGE)) {
                 throw new UnrewritableRowSecurityException(
                         messages.get("error.row_security_neo4j_insert_unsupported", label));
             }
-            if (pattern.hasVariable()) {
-                matches.add(pattern);
-            } else {
-                anonymous = true;
+            if (pattern.clauseKind() != ClauseKind.MATCH || !pattern.hasVariable()) {
+                throw unrewritable(label);
             }
+            targets.add(new Target(pattern.clauseKeyword(), pattern.variable(), labelled));
         }
-        // The label is referenced (checked by the caller) but cannot be safely bound: it appears
-        // only anonymously, or only outside a clause-level MATCH (a WHERE predicate / comprehension).
-        if (anonymous || matches.isEmpty()) {
+        if (statement.unnamedInterior() || statement.looseLabels().contains(label)) {
             throw unrewritable(label);
         }
-        return matches;
-    }
-
-    private static boolean hasLabel(CypherNodePattern pattern, String label) {
-        for (var candidate : pattern.labels()) {
-            if (candidate.toLowerCase(Locale.ROOT).equals(label)) {
-                return true;
-            }
-        }
-        return false;
+        return targets;
     }
 
     // ---- predicate building -------------------------------------------------------------------
+
+    /** The predicate for a node that may or may not carry the label: a node without it is kept. */
+    private String toConditionalFragment(String variable, RowSecurityDirective directive,
+                                         Map<String, Object> parameters, String label) {
+        var labelParam = PARAM_PREFIX + parameters.size();
+        parameters.put(labelParam, label);
+        return "(none(" + LABEL_VARIABLE + " IN labels(" + escapeIdent(variable) + ") WHERE toLower("
+                + LABEL_VARIABLE + ") = $" + labelParam + ") OR "
+                + toFragment(variable, directive, parameters, label) + ")";
+    }
 
     private String toFragment(String variable, RowSecurityDirective directive,
                               Map<String, Object> parameters, String label) {
@@ -228,13 +238,14 @@ class Neo4jRowSecurityApplier {
         var edits = new TreeMap<Integer, String>();
         for (var entry : fragmentsByClause.entrySet()) {
             var predicate = "(" + String.join(" AND ", entry.getValue()) + ")";
-            int whereIndex = clauseWhere(tokens, entry.getKey());
+            int depth = clauseDepth(tokens, entry.getKey());
+            int whereIndex = clauseWhere(tokens, entry.getKey(), depth);
             if (whereIndex >= 0) {
-                int exprEnd = boundaryOffsetAfter(tokens, whereIndex + 1);
+                int exprEnd = boundaryOffsetAfter(tokens, whereIndex + 1, depth);
                 addEdit(edits, tokens.get(whereIndex).end(), " (");
                 addEdit(edits, exprEnd, ") AND " + predicate + " ");
             } else {
-                int patternEnd = boundaryOffsetAfter(tokens, entry.getKey() + 1);
+                int patternEnd = boundaryOffsetAfter(tokens, entry.getKey() + 1, depth);
                 addEdit(edits, patternEnd, " WHERE " + predicate + " ");
             }
         }
@@ -249,26 +260,28 @@ class Neo4jRowSecurityApplier {
         edits.merge(offset, text, (a, b) -> a + b);
     }
 
-    /** The depth-0 WHERE owned by the clause anchored at {@code anchor}, or -1 when it has none. */
-    private static int clauseWhere(List<Token> tokens, int anchor) {
-        for (int i = anchor + 1; i < tokens.size(); i++) {
-            var token = tokens.get(i);
-            if (token.depth() != 0 || token.kind() != Kind.WORD
-                    || !CLAUSE_BOUNDARIES.contains(token.value())) {
-                continue;
+    /** A block that matches without a keyword is anchored at its brace, one level above its pattern. */
+    private static int clauseDepth(List<Token> tokens, int anchor) {
+        var token = tokens.get(anchor);
+        return token.isSymbol("{") ? token.depth() + 1 : token.depth();
+    }
+
+    /** The WHERE owned by the clause anchored at {@code anchor}, or -1 when it has none. */
+    private static int clauseWhere(List<Token> tokens, int anchor, int depth) {
+        for (int i = anchor + 1; i < tokens.size() && tokens.get(i).depth() >= depth; i++) {
+            if (tokens.get(i).depth() == depth && CypherClauses.isBoundary(tokens, i)) {
+                return tokens.get(i).isWord("WHERE") ? i : -1;
             }
-            return token.isWord("WHERE") ? i : -1;
         }
         return -1;
     }
 
-    /** Start offset of the first depth-0 clause-boundary keyword at/after {@code from}, else end. */
-    private static int boundaryOffsetAfter(List<Token> tokens, int from) {
+    /** Offset at which the clause ends: the next clause at its depth, the end of its block, or the end. */
+    private static int boundaryOffsetAfter(List<Token> tokens, int from, int depth) {
         for (int i = from; i < tokens.size(); i++) {
             var token = tokens.get(i);
-            if (token.depth() == 0 && token.kind() == Kind.WORD
-                    && (CLAUSE_BOUNDARIES.contains(token.value())
-                    || CypherClauses.isInsertClause(tokens, i))) {
+            if (token.depth() < depth
+                    || (token.depth() == depth && CypherClauses.isBoundary(tokens, i))) {
                 return token.start();
             }
         }

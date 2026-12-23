@@ -126,7 +126,9 @@ final class CypherTokenizer {
             }
             if (Character.isDigit(c)) {
                 int end = i + 1;
-                while (end < n && (Character.isLetterOrDigit(cypher.charAt(end)) || cypher.charAt(end) == '.')) {
+                // ".." is a range, so the number ends before it: "0..COUNT { … }" is not one token.
+                while (end < n && (Character.isLetterOrDigit(cypher.charAt(end))
+                        || (cypher.charAt(end) == '.' && !cypher.startsWith("..", end)))) {
                     end++;
                 }
                 var num = cypher.substring(i, end);

@@ -3,14 +3,16 @@ package com.bablsoft.accessflow.engine.neo4j;
 import com.bablsoft.accessflow.core.api.EngineMessages;
 import com.bablsoft.accessflow.core.api.InvalidSqlException;
 import com.bablsoft.accessflow.core.api.SqlParseResult;
-import com.bablsoft.accessflow.engine.neo4j.CypherNodePattern.ClauseKind;
 import com.bablsoft.accessflow.engine.neo4j.CypherTokenizer.Kind;
 import com.bablsoft.accessflow.engine.neo4j.CypherTokenizer.Token;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -26,7 +28,8 @@ import java.util.Set;
  * outside a small read-only allow-list (the Cypher counterpart of the MongoDB engine's
  * {@code $where} ban) — and multi-statement input fail closed with {@link InvalidSqlException}
  * (HTTP 422). {@code referencedTables} carries every node label and relationship type the statement
- * touches (lowercased) for the host's allow-list check.
+ * touches (lowercased) for the host's allow-list check, and {@link #ANY_LABEL} when it can reach
+ * something it does not name.
  */
 class CypherQueryParser {
 
@@ -42,11 +45,13 @@ class CypherQueryParser {
     /** Index-type adjectives that may precede INDEX (so {@code CREATE TEXT INDEX …} is still DDL). */
     private static final Set<String> INDEX_ADJECTIVES = Set.of(
             "FULLTEXT", "TEXT", "POINT", "RANGE", "LOOKUP", "VECTOR", "BTREE");
-    /** Depth-0 keywords that begin / end a clause (the pattern-region and WHERE-scope boundaries). */
-    private static final Set<String> CLAUSE_BOUNDARIES = Set.of(
-            "MATCH", "OPTIONAL", "WHERE", "RETURN", "WITH", "CREATE", "MERGE", "SET", "DELETE",
-            "DETACH", "REMOVE", "UNWIND", "CALL", "FOREACH", "ORDER", "SKIP", "LIMIT", "UNION",
-            "USE", "ON", "YIELD");
+    /**
+     * Reported when a statement reaches a node or relationship it does not name. Neither an allow-list
+     * nor a deny-list can vouch for it, and the host refuses it under both.
+     */
+    static final String ANY_LABEL = "*";
+    /** The words between {@code USING} and the variable of an index hint. */
+    private static final Set<String> HINT_WORDS = Set.of("INDEX", "SCAN", "SEEK", "TEXT", "RANGE", "POINT");
 
     private final EngineMessages messages;
 
@@ -88,11 +93,24 @@ class CypherQueryParser {
             var tokens = singleStatement(CypherTokenizer.tokenize(query));
             rejectForbidden(tokens);
             var kind = classify(tokens);
-            var references = collectReferences(tokens);
-            var patterns = kind == CypherStatementKind.DDL
-                    ? List.<CypherNodePattern>of()
-                    : extractNodePatterns(tokens);
-            return new CypherStatement(query, kind, references, patterns, tokens);
+            var labels = collectLabels(tokens, kind);
+            var references = new LinkedHashSet<>(labels.values());
+            if (kind == CypherStatementKind.DDL) {
+                return new CypherStatement(query, kind, references, List.of(), Set.of(), false, tokens);
+            }
+            var scan = CypherPatternScanner.scan(tokens);
+            var loose = new LinkedHashSet<String>();
+            labels.forEach((index, label) -> {
+                if (!scan.clauseLabels().contains(index) && !isIndexHint(tokens, index)) {
+                    loose.add(label);
+                }
+            });
+            var statement = new CypherStatement(query, kind, references, scan.nodes(), loose,
+                    scan.unnamedInterior(), tokens);
+            if (scan.unnamedRelationship() || statement.reachesUnnamedNodes()) {
+                references.add(ANY_LABEL);
+            }
+            return statement;
         } catch (CypherParseException ex) {
             throw invalid(ex.messageKey(), ex.args());
         }
@@ -263,23 +281,64 @@ class CypherQueryParser {
 
     // ---- references (labels + relationship types) ---------------------------------------------
 
-    private static Set<String> collectReferences(List<Token> tokens) {
-        var references = new LinkedHashSet<String>();
+    /** Every label and relationship type the statement names (lowercased), by token index. */
+    private static Map<Integer, String> collectLabels(List<Token> tokens, CypherStatementKind kind) {
+        var labels = new LinkedHashMap<Integer, String>();
+        var braces = new ArrayDeque<Integer>();
         for (int i = 0; i < tokens.size(); i++) {
             var token = tokens.get(i);
-            // A label/type colon lives in a node ( ) / relationship [ ] pattern or a bare predicate,
-            // never in a map literal { … } whose colons are key separators.
-            if (!token.isSymbol(":") || token.enclosing() == '{') {
-                continue;
+            if (token.isSymbol("{")) {
+                braces.push(i);
+            } else if (token.isSymbol("}")) {
+                braces.pop();
+            } else if (token.isSymbol(":")) {
+                if (i + 1 < tokens.size() && tokens.get(i + 1).isSymbol(":")) {
+                    i++; // "x IS :: STRING" tests a value's type; it names no label
+                } else if (token.enclosing() != '{' || !isMapKey(tokens, braces.element(), i)) {
+                    i = collectLabelChain(tokens, i, labels);
+                }
+            } else if (kind != CypherStatementKind.DDL && token.isWord("IS")) {
+                i = collectIsLabel(tokens, i, labels);
             }
-            if (i + 1 < tokens.size() && tokens.get(i + 1).isSymbol(":")) {
-                i++; // "x IS :: STRING" tests a value's type; it names no label
-                continue;
-            }
-            rejectLabelExpression(tokens, i + 1);
-            i = Math.max(i, collectLabelChain(tokens, i, references));
         }
-        return references;
+        return labels;
+    }
+
+    /** {@code IS Label}, and Cypher 25's {@code IS LABELED Label} / {@code IS NOT LABELED Label}. */
+    private static int collectIsLabel(List<Token> tokens, int isIndex, Map<Integer, String> out) {
+        if ("NOT".equals(wordAt(tokens, isIndex + 1)) && "LABELED".equals(wordAt(tokens, isIndex + 2))) {
+            return collectLabelChain(tokens, isIndex + 2, out);
+        }
+        if (!CypherClauses.isLabelIs(tokens, isIndex)) {
+            return isIndex;
+        }
+        if (CypherClauses.isVariableBeforeIs(tokens, isIndex)) {
+            if (isIndex > 0 && !tokens.get(isIndex - 1).isSymbol("(")) {
+                // "WHERE is IS User" or "n IS IS AND …": which one is the label is unclear, so name both.
+                out.put(isIndex + 1, tokens.get(isIndex + 1).identifier().toLowerCase(Locale.ROOT));
+            }
+            return isIndex;
+        }
+        int end = collectLabelChain(tokens, isIndex, out);
+        return "LABELED".equals(wordAt(tokens, isIndex + 1)) && end == isIndex + 1
+                ? collectLabelChain(tokens, end, out) : end;
+    }
+
+    /**
+     * Whether the colon at {@code index} separates a key from its value in the braces opened at
+     * {@code open}. A subquery block is no map, and neither is a label test in a map's value.
+     */
+    private static boolean isMapKey(List<Token> tokens, int open, int index) {
+        return CypherClauses.opensMap(tokens, open) && (index - 2 == open || tokens.get(index - 2).isSymbol(","));
+    }
+
+    /** {@code USING INDEX n:Label(property)} names a label the pattern already declares. */
+    private static boolean isIndexHint(List<Token> tokens, int labelIndex) {
+        int i = labelIndex - 3; // past the colon and the variable
+        while (wordAt(tokens, i) != null && HINT_WORDS.contains(wordAt(tokens, i))) {
+            i--;
+        }
+        return i < labelIndex - 3 && "USING".equals(wordAt(tokens, i));
     }
 
     /**
@@ -295,22 +354,24 @@ class CypherQueryParser {
         }
     }
 
-    /** From a leading {@code :}, collect the {@code :A:B}, {@code :A|B}, {@code :A&B} label chain. */
-    private static int collectLabelChain(List<Token> tokens, int colonIndex, Set<String> out) {
-        int i = colonIndex;
-        while (i < tokens.size() && tokens.get(i).kind() == Kind.SYMBOL
-                && (tokens.get(i).text().equals(":") || tokens.get(i).text().equals("|")
-                || tokens.get(i).text().equals("&"))) {
+    /**
+     * Collects the {@code A:B}, {@code A|B} or {@code A&B} chain after the colon or {@code IS} at
+     * {@code intro}. Returns the index of the last token consumed.
+     */
+    private static int collectLabelChain(List<Token> tokens, int intro, Map<Integer, String> out) {
+        int i = intro;
+        do {
             if (i + 1 < tokens.size() && tokens.get(i + 1).isIdentifier()) {
-                out.add(tokens.get(i + 1).identifier().toLowerCase(Locale.ROOT));
+                out.put(i + 1, tokens.get(i + 1).identifier().toLowerCase(Locale.ROOT));
                 i += 2;
             } else {
                 if (!isComprehensionBar(tokens, i)) {
                     rejectLabelExpression(tokens, i + 1);
                 }
-                break;
+                return Math.max(intro, i - 1);
             }
-        }
+        } while (i < tokens.size() && (tokens.get(i).isSymbol(":") || tokens.get(i).isSymbol("|")
+                || tokens.get(i).isSymbol("&")));
         return i - 1;
     }
 
@@ -334,66 +395,6 @@ class CypherQueryParser {
         }
         return tokens.get(open + 1).isSymbol("(") || tokens.get(open + 2).isSymbol("=")
                 || "IN".equals(wordAt(tokens, open + 2));
-    }
-
-    // ---- clause-level node patterns (for row security) ----------------------------------------
-
-    private static List<CypherNodePattern> extractNodePatterns(List<Token> tokens) {
-        var patterns = new ArrayList<CypherNodePattern>();
-        ClauseKind region = null;
-        int anchor = -1;
-        for (int i = 0; i < tokens.size(); i++) {
-            var token = tokens.get(i);
-            if (token.depth() == 0 && token.kind() == Kind.WORD
-                    && (CLAUSE_BOUNDARIES.contains(token.value())
-                    || CypherClauses.isInsertClause(tokens, i))) {
-                region = regionFor(tokens, i);
-                anchor = i;
-                continue;
-            }
-            if (region != null && token.depth() == 0 && token.isSymbol("(")) {
-                patterns.add(parseNodePattern(tokens, i, region, anchor));
-            }
-        }
-        return patterns;
-    }
-
-    /** A clause keyword starts a node-pattern region only for MATCH / OPTIONAL MATCH and the creating clauses. */
-    private static ClauseKind regionFor(List<Token> tokens, int index) {
-        var value = tokens.get(index).value();
-        if (value.equals("MATCH")) {
-            return ClauseKind.MATCH;
-        }
-        if (value.equals("OPTIONAL") && "MATCH".equals(wordAt(tokens, index + 1))) {
-            return ClauseKind.MATCH;
-        }
-        if (value.equals("CREATE") || value.equals("MERGE") || value.equals("INSERT")) {
-            return ClauseKind.WRITE;
-        }
-        return null;
-    }
-
-    /** Parse {@code (variable :Label …)} head; props/relationships beyond the labels are ignored. */
-    private static CypherNodePattern parseNodePattern(List<Token> tokens, int openParen,
-                                                      ClauseKind region, int anchor) {
-        int i = openParen + 1;
-        String variable = null;
-        if (i < tokens.size() && tokens.get(i).isIdentifier()) {
-            variable = tokens.get(i).identifier();
-            i++;
-        }
-        var labels = new ArrayList<String>();
-        while (i < tokens.size() && tokens.get(i).kind() == Kind.SYMBOL
-                && (tokens.get(i).text().equals(":") || tokens.get(i).text().equals("|")
-                || tokens.get(i).text().equals("&"))) {
-            if (i + 1 < tokens.size() && tokens.get(i + 1).isIdentifier()) {
-                labels.add(tokens.get(i + 1).identifier());
-                i += 2;
-            } else {
-                break;
-            }
-        }
-        return new CypherNodePattern(variable, List.copyOf(labels), region, anchor);
     }
 
     // ---- helpers ------------------------------------------------------------------------------

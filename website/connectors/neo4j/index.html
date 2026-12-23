@@ -278,6 +278,7 @@
           <h2>What AccessFlow understands</h2>
           <p>Cypher is clause-based rather than verb-led, so the query type is the strongest write clause present: <code>DELETE</code>, <code>DETACH DELETE</code> or <code>REMOVE</code> make it a delete; <code>CREATE</code>, <code>MERGE</code> or <code>INSERT</code> an insert; <code>SET</code> an update; and a pure <code>MATCH … RETURN</code> a read. A write inside a <code>CALL { … }</code> subquery or a <code>FOREACH</code> decides the query type just like one at the top level. Schema and admin commands are DDL, told apart from a data <code>CREATE (n:Label)</code> by the token following the verb.</p>
           <p>Grants target every node <strong>label</strong> and relationship type the statement touches, so the allow-list and routing globs work on graph shape the way they work on table names elsewhere.</p>
+          <p>If your access is limited to certain labels, or some are denied to you, every query has to name the labels and relationship types it uses. <code>MATCH (n) RETURN n</code>, an untyped <code>--&gt;</code> and a variable-length path such as <code>[:KNOWS*]</code> can reach anything in the graph, so AccessFlow refuses them. Users without such limits can keep using them.</p>
         </section>
 
         <section class="docs-section scroll-pad" id="refuses">
@@ -289,8 +290,10 @@
 
         <section class="docs-section scroll-pad" id="row-security">
           <h2>Row-level security is spliced per MATCH</h2>
-          <p>There is no <code>WHERE … FROM</code> to attach a predicate to, so a policy on a node label becomes a property predicate ANDed onto the <code>WHERE</code> scoped to each <code>MATCH</code> or <code>OPTIONAL MATCH</code> that binds a variable of that label — extending an existing <code>WHERE</code> or inserting one before the next clause. Values are bound as Cypher named parameters, never concatenated. The same splice governs reads, <code>SET</code> updates and deletes, since all of them select through a <code>MATCH</code>.</p>
-          <p>It fails closed on any shape it cannot provably filter: a policied label that appears only anonymously as <code>(:Label)</code> with no variable to constrain, or only inside a predicate or pattern comprehension rather than a clause-level match. A statement that creates, merges or inserts a policied label is rejected — a write cannot be filtered into existence.</p>
+          <p>There is no <code>WHERE … FROM</code> to attach a predicate to, so a policy on a node label becomes a property predicate ANDed onto the <code>WHERE</code> scoped to each <code>MATCH</code> or <code>OPTIONAL MATCH</code> that binds a variable of that label, including those inside a subquery such as <code>CALL { … }</code> or <code>EXISTS { … }</code>. An existing <code>WHERE</code> is extended; otherwise one is added. Values are bound as Cypher named parameters, never concatenated. The same splice governs reads, <code>SET</code> updates and deletes, since all of them select through a <code>MATCH</code>.</p>
+          <p>A node without a label, as in <code>MATCH (n)</code>, may turn out to be a protected one. AccessFlow filters it by the policy when it is, and leaves other nodes visible.</p>
+          <p>Whatever cannot be filtered is refused: a protected label on an anonymous <code>(:Label)</code>, or used in a condition, a <code>SET</code> or a pattern comprehension instead of on a matched node. When a policy applies to you, anonymous nodes without a label and variable-length paths are refused too. A statement that creates, merges or inserts a protected label is always rejected.</p>
+          <p>A policy covers the labels your query names. If a node carries two labels, add the policy to both, because a query can reach the node through either one.</p>
           <p>Masking is label-aware: a rule on <code>Label.property</code> redacts that property of any returned node or relationship whose labels include it, however it is aliased, while a bare property rule redacts that property anywhere it appears, including nested maps and lists. It errs toward masking.</p>
         </section>
 
@@ -309,7 +312,7 @@
 MATCH (o:Order) WHERE o.status = 'OPEN' RETURN o.id, o.email
 
 // executed (row-security policy: Order.region = the caller's region)
-MATCH (o:Order) WHERE (o.status = 'OPEN') AND o.region = $af_rls_1 RETURN o.id, o.email
+MATCH (o:Order) WHERE (o.status = 'OPEN') AND (o.region = $af_rls_0) RETURN o.id, o.email
 
 // but a policied label with no variable to constrain
 MATCH (:Order)-[:PLACED_BY]-&gt;(c:Customer) RETURN c

@@ -14,11 +14,20 @@ import java.util.Set;
  */
 final class CypherClauses {
 
-    /** Depth-relative keywords that end the pattern region of a MATCH / MERGE clause. */
-    private static final Set<String> PATTERN_END = Set.of(
-            "MATCH", "OPTIONAL", "WHERE", "RETURN", "WITH", "CREATE", "MERGE", "INSERT", "SET",
-            "DELETE", "DETACH", "REMOVE", "UNWIND", "CALL", "FOREACH", "ORDER", "SKIP", "LIMIT", "UNION",
+    /** Keywords that begin or end a clause, so also the pattern and the {@code WHERE} before them. */
+    private static final Set<String> BOUNDARIES = Set.of(
+            "MATCH", "OPTIONAL", "WHERE", "RETURN", "WITH", "CREATE", "MERGE", "SET", "DELETE",
+            "DETACH", "REMOVE", "UNWIND", "CALL", "FOREACH", "ORDER", "SKIP", "LIMIT", "UNION",
             "USE", "ON", "YIELD");
+    /** Clauses that take a {@code *} operand, which otherwise marks a variable being multiplied. */
+    private static final Set<String> STAR_CLAUSES = Set.of("RETURN", "WITH", "YIELD");
+    /** What follows {@code IS} when it tests a value rather than a label. */
+    private static final Set<String> VALUE_TESTS = Set.of(
+            "NULL", "NOT", "TYPED", "NORMALIZED", "NFC", "NFD", "NFKC", "NFKD");
+    /** After one of these {@code starts} is a variable, not the operator {@code STARTS WITH}. */
+    private static final Set<String> OPERAND_POSITIONS = Set.of(
+            "WHERE", "WHEN", "THEN", "ELSE", "CASE", "CONTAINS", "LIMIT", "SKIP", "OFFSET", "USE",
+            "YIELD", "FILTER", "ON");
     /** A keyword right after one of these is a property, label, map key or parameter name. */
     private static final Set<String> NAME_PREFIXES = Set.of(".", ":", "$", "&", "!");
     /** A {@code WHERE} right after one of these is a variable or an alias, not a clause. */
@@ -30,6 +39,79 @@ final class CypherClauses {
             ":", ".", ")", "]", "}", ",", "|", "&", "*", "=");
 
     private CypherClauses() {
+    }
+
+    /**
+     * Whether the token at {@code index}, at any depth, begins a clause. A path variable
+     * ({@code MATCH on = (n)}), a property ({@code n.limit}) and the {@code WITH} of
+     * {@code STARTS WITH} are names or operators, not clauses.
+     */
+    static boolean isBoundary(List<Token> tokens, int index) {
+        var token = tokens.get(index);
+        if (token.kind() != Kind.WORD || !BOUNDARIES.contains(token.value())) {
+            return isInsertClause(tokens, index);
+        }
+        if (isPrefixedName(tokens, index)) {
+            return false;
+        }
+        if (STAR_CLAUSES.contains(token.value()) && index + 1 < tokens.size()
+                && tokens.get(index + 1).isSymbol("*")) {
+            return true;
+        }
+        if (token.isWord("WITH") && isStringOperator(tokens, index - 1)) {
+            return false;
+        }
+        if (token.isWord("ON") && index + 1 < tokens.size()
+                && !tokens.get(index + 1).isWord("MATCH") && !tokens.get(index + 1).isWord("CREATE")) {
+            return false; // USING JOIN ON n
+        }
+        return isClauseKeyword(tokens, index);
+    }
+
+    /** Whether the word at {@code index} is a property, label or parameter name by what precedes it. */
+    static boolean isPrefixedName(List<Token> tokens, int index) {
+        return isSymbolIn(tokens, index - 1, NAME_PREFIXES);
+    }
+
+    /**
+     * Whether the word at {@code index} is the {@code IS} of a label ({@code (n IS User)},
+     * {@code SET n IS User}), its other spelling of the colon. Errs towards a label, which at worst
+     * reports a reference too many.
+     */
+    static boolean isLabelIs(List<Token> tokens, int index) {
+        if (index >= tokens.size() - 1 || !tokens.get(index).isWord("IS")
+                || isPrefixedName(tokens, index)) {
+            return false;
+        }
+        var next = tokens.get(index + 1);
+        if (next.kind() == Kind.WORD) {
+            return !VALUE_TESTS.contains(next.value()) && !isWhereClause(tokens, index + 1);
+        }
+        return next.kind() == Kind.QUOTED_IDENT
+                || isSymbolIn(tokens, index + 1, Set.of("!", "(", "%", "$"));
+    }
+
+    /**
+     * Whether the word at {@code index} is a variable called {@code is} that a label {@code IS}
+     * follows, as in {@code (is IS User)}.
+     */
+    static boolean isVariableBeforeIs(List<Token> tokens, int index) {
+        return index + 1 < tokens.size() && tokens.get(index).isWord("IS")
+                && isLabelIs(tokens, index + 1);
+    }
+
+    /** The {@code STARTS} / {@code ENDS} of an operator, told from a variable by its left operand. */
+    private static boolean isStringOperator(List<Token> tokens, int index) {
+        if (index < 1 || !(tokens.get(index).isWord("STARTS") || tokens.get(index).isWord("ENDS"))) {
+            return false;
+        }
+        var operand = tokens.get(index - 1);
+        if (operand.kind() == Kind.SYMBOL) {
+            return isSymbolIn(tokens, index - 1, Set.of(")", "]", "}"));
+        }
+        return operand.kind() != Kind.WORD || isPrefixedName(tokens, index - 1)
+                || !(VARIABLE_POSITIONS.contains(operand.value())
+                || OPERAND_POSITIONS.contains(operand.value()));
     }
 
     /**
@@ -69,7 +151,23 @@ final class CypherClauses {
 
     private static boolean hasNameNeighbours(List<Token> tokens, int index) {
         return isSymbolIn(tokens, index - 1, NAME_PREFIXES)
-                || isSymbolIn(tokens, index + 1, NAME_SUFFIXES);
+                || (isSymbolIn(tokens, index + 1, NAME_SUFFIXES) && !isDecimal(tokens, index + 1));
+    }
+
+    /** {@code .5}, which can follow a keyword, as opposed to the dot of a property access. */
+    private static boolean isDecimal(List<Token> tokens, int index) {
+        return tokens.get(index).isSymbol(".") && index + 1 < tokens.size()
+                && tokens.get(index + 1).kind() == Kind.NUMBER;
+    }
+
+    /**
+     * Whether the brace at {@code open} opens a map or a map projection rather than a subquery or a
+     * bare pattern: only a map starts with a key, a {@code .property} or nothing.
+     */
+    static boolean opensMap(List<Token> tokens, int open) {
+        var first = tokens.get(open + 1);
+        return first.isSymbol(".") || first.isSymbol("}")
+                || (first.isIdentifier() && isSymbolIn(tokens, open + 2, Set.of(":", ",", "}")));
     }
 
     /**
@@ -161,7 +259,8 @@ final class CypherClauses {
                 currentPattern |= isInlineFilter(tokens, i);
             } else if (isWhereClause(tokens, i)) {
                 return true;
-            } else if (token.kind() == Kind.WORD && PATTERN_END.contains(token.value())) {
+            } else if (token.kind() == Kind.WORD
+                    && (BOUNDARIES.contains(token.value()) || token.isWord("INSERT"))) {
                 break;
             } else if (token.isSymbol(",")) {
                 everyPattern &= currentPattern;

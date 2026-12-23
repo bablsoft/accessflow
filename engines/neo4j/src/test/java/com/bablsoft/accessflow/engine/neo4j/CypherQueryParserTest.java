@@ -145,7 +145,7 @@ class CypherQueryParserTest {
                 .anySatisfy(p -> {
                     assertThat(p.variable()).isEqualTo("a");
                     assertThat(p.labels()).containsExactly("Audit");
-                    assertThat(p.clauseKind()).isEqualTo(ClauseKind.WRITE);
+                    assertThat(p.clauseKind()).isEqualTo(ClauseKind.CREATE);
                 });
     }
 
@@ -408,6 +408,65 @@ class CypherQueryParserTest {
                 .containsExactlyInAnyOrder("a", "user");
         assertThat(references("MATCH (is:A) RETURN is")).containsExactly("a");
         assertThat(references("MATCH (is IS A WHERE is.x = 1) RETURN is")).containsExactly("a");
+    }
+
+    @Test
+    void aVariableCalledIsHidesNoLabel() {
+        assertThat(references("MATCH (is:A) WHERE is IS Secret RETURN is")).contains("a", "secret");
+        assertThat(references("MATCH (n:A) WHERE n IS IS AND true RETURN n")).contains("a", "is");
+        assertThat(references("MATCH (n IS IS WHERE n.x = 1) RETURN n")).containsExactly("is");
+        assertThat(references("MATCH (IS IS) RETURN 1")).containsExactly("is");
+    }
+
+    @Test
+    void reportsTheNodesOfAVariableLengthPathWhateverItsTypesLookLike() {
+        assertThat(List.of("[:X*]", "[r:X*2]", "[:X|Y*1..3]", "[:X|:Y*]", "[r IS X*]", "[r:X* {a: 1}]"))
+                .allSatisfy(relationship -> assertThat(references(
+                        "MATCH (a:A)-" + relationship + "->(b:B) RETURN b")).as(relationship).contains("*"));
+        assertThat(references("MATCH (a:A)-[r:X WHERE r.a * 2 = 4]->(b:B) RETURN b"))
+                .containsExactlyInAnyOrder("a", "x", "b");
+        assertThat(references("MATCH (a:A)-[r:X {a: 1 * 2}]->(b:B) RETURN b"))
+                .containsExactlyInAnyOrder("a", "x", "b");
+    }
+
+    @Test
+    void aVariableThatOnlyLooksBoundCountsAsUnnamed() {
+        assertThat(List.of(
+                "RETURN [v IN COLLECT { MATCH (v) RETURN v.name } | v] AS n",
+                "RETURN any(v IN COLLECT { MATCH (v) RETURN v.name } WHERE v = 'x') AS n",
+                "RETURN 1 AS v, COLLECT { MATCH (v) RETURN v.name } AS n",
+                "WITH 1 AS v, COLLECT { MATCH (v) RETURN v.name } AS n RETURN n",
+                "WITH COLLECT { MATCH (v) RETURN v.name } AS n, 1 AS v RETURN n",
+                "MATCH (v:Audit) WITH .5 AS x MATCH (v) RETURN v.name AS n",
+                "MATCH (v:Audit) WITH DISTINCT .5 AS x MATCH (v) RETURN v.name AS n",
+                "MATCH (starts:Audit)-[:SEEN]->(v:Audit) USING JOIN ON starts WITH 1 AS x MATCH (v) "
+                        + "RETURN v.name AS n",
+                "RETURN {x: COLLECT { MATCH (v) RETURN v.name }} AS n",
+                "MATCH (v:Audit) RETURN DISTINCT v.id AS x ORDER BY COUNT { (v) WHERE v.name = 'x' } + x",
+                "MATCH (v:Audit) RETURN v.id AS x, count(*) AS c ORDER BY COUNT { (v) } + x",
+                "RETURN {x: COUNT { (v) WHERE v.name = 'x' }} AS n",
+                "RETURN {x: EXISTS { (v) WHERE v.name STARTS WITH 'x' }} AS n",
+                "MATCH (a:Audit) RETURN a {.id, c: COUNT { (v) }} AS n",
+                "RETURN [1, 2, 3][0..COUNT { (v) WHERE v.name = 'x' }] AS n",
+                "CREATE (:Log {c: COUNT { (v) WHERE v.name = 'x' }})",
+                "CREATE (v:Log {k: 1}), (w:Log {c: COUNT { (v) WHERE v.name = 'x' }})",
+                "MATCH (v:Audit) RETURN v.id AS x NEXT RETURN COUNT { (v) } AS c",
+                "MATCH (v:Audit) RETURN v.id AS x NEXT LET y = COUNT { (v) } RETURN y"))
+                .allSatisfy(cypher -> assertThat(references(cypher)).as(cypher).contains("*"));
+    }
+
+    @Test
+    void aVariableOfAFinishedOrAlternativeStatementIsNotBound() {
+        assertThat(List.of(
+                "MATCH (v:A) RETURN v.id AS x NEXT MATCH (v) RETURN v",
+                "MATCH (v:A) RETURN v.id AS x UNION MATCH (v) RETURN v.id AS x",
+                "CALL { WHEN true THEN MATCH (v:A) RETURN v ELSE MATCH (v) RETURN v } RETURN v",
+                "CALL { WHEN true THEN MATCH (v:A) SET v.x = 1 ELSE MATCH (v) DELETE v } RETURN 1"))
+                .allSatisfy(cypher -> assertThat(references(cypher)).as(cypher).contains("*"));
+        assertThat(List.of(
+                "MATCH (v:A) RETURN COUNT { (v)-[:X]->(:B) } AS c ORDER BY c LIMIT 1",
+                "MATCH (v:A) RETURN [(v)-[:X]->(b:B) | b.id] AS ids"))
+                .allSatisfy(cypher -> assertThat(references(cypher)).as(cypher).doesNotContain("*"));
     }
 
     @Test
