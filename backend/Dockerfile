@@ -9,7 +9,10 @@ WORKDIR /workspace
 # defaults to 30 min, so an outage of an extra repo like build.shibboleth.net (which serves OpenSAML,
 # not available on Maven Central) would otherwise hang the cold dependency resolution indefinitely.
 # These bounds are generous for normal artifact downloads and only bite when a repo is actually down.
-ENV MAVEN_RESOLVER_TIMEOUTS="-Daether.connector.connectTimeout=15000 -Daether.connector.requestTimeout=60000 -Daether.connector.http.retryHandler.count=1"
+# A timeout is never retried. The retry count is for refused requests: on HTTP 429 or 503 Maven waits
+# 5, 10, 15, 20, then 25 s, so a rate limit that lasts fails the build after about 75 s.
+# The names must be aether.transport.http.*: Maven 3.10 silently ignores the older aether.connector.*.
+ENV MAVEN_RESOLVER_TIMEOUTS="-Daether.transport.http.connectTimeout=15000 -Daether.transport.http.requestTimeout=60000 -Daether.transport.http.retryHandler.count=5"
 COPY backend/pom.xml ./
 # go-offline alone is not enough: it shuffles the POM's dependencies on every run, and Maven breaks
 # same-depth version ties by their order, so it can cache other versions than `package` needs.
