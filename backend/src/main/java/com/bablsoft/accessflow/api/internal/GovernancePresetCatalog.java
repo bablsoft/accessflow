@@ -87,11 +87,15 @@ public final class GovernancePresetCatalog {
      * Every built-in rule that blocks by default is lowered to a warning, except
      * {@code protected_table}: its table globs are required and have no default, so it cannot be
      * configured without inventing table names, and without a configuration it never fires.
+     *
+     * <p>The plan asks for no approval but still names approvers: a query can be forced into review,
+     * for example by a failed AI analysis, and somebody must then be able to decide it.
      */
     private static final GovernancePreset DEV_ONLY = new GovernancePreset(
             GovernancePresetKey.DEV_ONLY,
             new GovernancePresetDefinition.ReviewPlan(PLAN, NAME_PREFIX + "development",
-                    false, false, 1, 24, null, null, true, List.of()),
+                    false, false, 1, 24, null, null, true,
+                    List.of(new ApproverRule(null, REVIEWER, 1), new ApproverRule(null, ADMIN, 1))),
             List.of(),
             new GovernancePresetDefinition.SqlReviewRuleset(RULESET, NAME_PREFIX + "development",
                     List.of(rule("missing_where_on_update", SqlReviewSeverity.WARN),
@@ -112,6 +116,11 @@ public final class GovernancePresetCatalog {
 
     public static Optional<GovernancePreset> find(GovernancePresetKey key) {
         return ALL.stream().filter(preset -> preset.key() == key).findFirst();
+    }
+
+    /** The preset whose key is spelled exactly {@code key}. */
+    public static Optional<GovernancePreset> find(String key) {
+        return ALL.stream().filter(preset -> preset.key().name().equals(key)).findFirst();
     }
 
     private static SqlReviewRuleConfigView rule(String ruleId, SqlReviewSeverity severity) {

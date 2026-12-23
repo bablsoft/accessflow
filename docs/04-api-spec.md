@@ -3890,6 +3890,7 @@ Deletes one of the caller's conversations and, by cascade, its messages.
 | `GET` | `/admin/governance-domains` | Which governance domains the caller's organization uses (#926) *(ADMIN only)* |
 | `PUT` | `/admin/governance-domains` | Replace both governance-domain flags for the caller's organization (#926) *(ADMIN only)* |
 | `GET` | `/admin/governance-presets` | Quick-start governance presets, previewed for the caller's organization (#1434) *(needs `REVIEW_PLAN_MANAGE`, `ROUTING_POLICY_MANAGE` and `SQL_REVIEW_MANAGE`)* |
+| `POST` | `/admin/governance-presets/{key}/apply` | Create the objects of a governance preset that the caller's organization does not have yet (#1435) *(needs `REVIEW_PLAN_MANAGE`, `ROUTING_POLICY_MANAGE` and `SQL_REVIEW_MANAGE`)* |
 | `GET` | `/admin/datasource-health` | Per-datasource pool gauges + 24h query volume / latency / errors *(ADMIN only)* |
 | `GET` | `/system/info` | Returns version and feature flags |
 | `GET` | `/system/update-status` | Latest stable release vs. the running build, with a changelog link *(any authenticated user)* |
@@ -8114,7 +8115,8 @@ neither surface is a silent way to change what the organization sees. The `GET` 
 Lists the three quick-start governance presets (#1433) — `SMALL_TEAM`, `REGULATED` and `DEV_ONLY` —
 and, for every object a preset consists of, whether applying it to the **caller's own** organization
 would create the object or skip it. Read-only: it writes nothing, not even an audit row. The
-organization comes from the JWT. There is no endpoint to apply a preset yet (#1435). Presets are not
+organization comes from the JWT. To create the objects, call
+[`POST /admin/governance-presets/{key}/apply`](#post-admingovernance-presetskeyapply). Presets are not
 the review plan templates of `GET /review-plans/templates`, which only pre-fill one plan.
 
 The caller needs **all three** of `REVIEW_PLAN_MANAGE`, `ROUTING_POLICY_MANAGE` and
@@ -8190,10 +8192,85 @@ The caller needs **all three** of `REVIEW_PLAN_MANAGE`, `ROUTING_POLICY_MANAGE` 
 Fields without a value are left out of the response rather than sent as `null` — `skip_reason` and
 `existing_id` on an item that will be created, or `escalation_after_hours` and
 `nudge_interval_hours` on a plan that does not escalate. A routing policy's condition is not
-returned; see [Governance presets](05-backend.md#governance-presets-1434) for what each one matches. A
+returned; see [Governance presets](05-backend.md#governance-presets-1434-1435) for what each one matches. A
 SQL review rule the ruleset does not list keeps its default severity.
 
 **Response 401:** Not authenticated. **Response 403:** Caller lacks one of the three permissions.
+
+### POST /admin/governance-presets/{key}/apply
+
+Applies one preset to the **caller's own** organization: creates every object the preview above
+reports as `WILL_CREATE` and skips the rest. `key` is `SMALL_TEAM`, `REGULATED` or `DEV_ONLY`, in
+exactly that spelling. There is no request body. The server decides again what to create when the call
+arrives, so a preview that has gone stale does no harm. The caller needs the same three permissions as
+for the preview.
+
+- **It only adds.** No existing review plan, routing policy, ruleset or datasource is changed, moved
+  or deleted. Applying a preset again is a 200 in which every item is `SKIPPED`.
+- **Existing routing policies still win.** New policies go after the organization's highest priority,
+  in the order the preset lists them, or start at 1 when there are none. A skipped policy uses no
+  priority.
+- **All or nothing.** Everything is created in one transaction. On an error nothing is created.
+- **The new plan is not assigned to any datasource.** The routing policies and the default ruleset are
+  organization-wide and take effect at once.
+
+**Response 200:**
+```json
+{
+  "key": "SMALL_TEAM",
+  "items": [
+    {
+      "item_key": "plan",
+      "kind": "REVIEW_PLAN",
+      "name": "Quick start — small team",
+      "status": "SKIPPED",
+      "skip_reason": "NAME_EXISTS",
+      "id": "8b0f6a0e-4f0e-4a55-9f0b-3d1a3a0c2f11"
+    },
+    {
+      "item_key": "policy_reject_unfiltered_writes",
+      "kind": "ROUTING_POLICY",
+      "name": "Quick start — reject UPDATE / DELETE without WHERE",
+      "status": "CREATED",
+      "id": "5a7a1c52-7f0c-4b8e-9a55-0f6b8f1f8a02"
+    },
+    {
+      "item_key": "policy_auto_approve_reads",
+      "kind": "ROUTING_POLICY",
+      "name": "Quick start — auto-approve reads",
+      "status": "CREATED",
+      "id": "f0e6b0f3-51a7-4f0e-8f55-6d8e2f0b7c13"
+    },
+    {
+      "item_key": "ruleset",
+      "kind": "SQL_REVIEW_RULESET",
+      "name": "Quick start — small team",
+      "status": "CREATED",
+      "id": "c2d9e7a4-0b1d-4c3a-8e55-7a9f3e1c5d24"
+    }
+  ]
+}
+```
+
+`items` has the same order, `item_key`, `kind`, `name` and `skip_reason` values as the preview.
+
+| Field | Meaning |
+|---|---|
+| `status` | `CREATED` or `SKIPPED` |
+| `skip_reason` | Only when skipped: `NAME_EXISTS` or `DEFAULT_RULESET_EXISTS` |
+| `id` | The created object, or the existing object that caused the skip |
+
+Each created object is audited like one created by hand — `REVIEW_PLAN_CREATED`,
+`ROUTING_POLICY_CREATED` or `SQL_REVIEW_RULESET_CREATED` — with `source` = `governance_preset` and
+`preset` = the key added to the metadata. Skipped items write no audit row.
+
+**Response 401:** Not authenticated. **Response 403:** Caller lacks one of the three permissions.
+**Response 404:** `GOVERNANCE_PRESET_NOT_FOUND` — there is no preset with this key.
+**Response 409:** Another admin created a conflicting object while the preset was being applied:
+`REVIEW_PLAN_NAME_ALREADY_EXISTS`, `ROUTING_POLICY_PRIORITY_CONFLICT` or
+`SQL_REVIEW_RULESET_DEFAULT_CONFLICT`. Nothing was created; call again. `ROUTING_POLICY_PRIORITY_CONFLICT`
+is also returned when a policy already has the highest possible priority number (2147483647), so
+nothing can be placed after it.
 
 ### GET /admin/datasource-health
 

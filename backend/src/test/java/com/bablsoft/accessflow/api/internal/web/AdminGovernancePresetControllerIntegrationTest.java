@@ -25,13 +25,17 @@ import com.bablsoft.accessflow.sqlreview.api.SqlReviewRuleConfigView;
 import com.bablsoft.accessflow.sqlreview.api.SqlReviewRuleView;
 import com.bablsoft.accessflow.sqlreview.api.SqlReviewRulesetService;
 import com.bablsoft.accessflow.sqlreview.api.SqlReviewSeverity;
+import com.bablsoft.accessflow.workflow.api.ConditionNode;
 import com.bablsoft.accessflow.workflow.api.CreateRoutingPolicyCommand;
+import com.bablsoft.accessflow.workflow.api.RoutingAction;
 import com.bablsoft.accessflow.workflow.api.RoutingPolicyService;
+import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.context.ImportTestcontainers;
@@ -39,8 +43,12 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.context.WebApplicationContext;
 
+import java.io.UnsupportedEncodingException;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumSet;
@@ -48,9 +56,12 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 
 /** Every identifier is random and cleanup is scoped to this test's organizations. */
@@ -71,6 +82,7 @@ class AdminGovernancePresetControllerIntegrationTest {
     @Autowired RolePermissionRepository rolePermissionRepository;
     @Autowired JwtService jwtService;
     @Autowired JdbcTemplate jdbcTemplate;
+    @Autowired PlatformTransactionManager transactionManager;
     @Autowired ReviewPlanAdminService reviewPlanAdminService;
     @Autowired RoutingPolicyService routingPolicyService;
     @Autowired SqlReviewRulesetService sqlReviewRulesetService;
@@ -91,6 +103,7 @@ class AdminGovernancePresetControllerIntegrationTest {
     @AfterEach
     void cleanUp() {
         for (UUID id : organizationIds) {
+            jdbcTemplate.update("delete from audit_log where organization_id = ?", id);
             jdbcTemplate.update("delete from sql_review_rulesets where organization_id = ?", id);
             jdbcTemplate.update("delete from routing_policy where organization_id = ?", id);
             reviewPlanAdminService.list(id).forEach(plan -> reviewPlanAdminService.delete(plan.id(), id));
@@ -192,6 +205,178 @@ class AdminGovernancePresetControllerIntegrationTest {
                 .containsExactlyInAnyOrderElementsOf(blocking);
     }
 
+    @ParameterizedTest
+    @EnumSource(GovernancePresetKey.class)
+    void applyCreatesTheWholePresetAndAuditsEachObject(GovernancePresetKey key) {
+        var preset = GovernancePresetCatalog.find(key).orElseThrow();
+        var policyNames = preset.routingPolicies().stream().<Object>map(policy -> policy.name()).toList();
+        var token = adminToken();
+
+        var result = apply(key.name(), token);
+
+        assertThat(result).hasStatusOk();
+        assertThat(result).bodyJson().extractingPath("$.key").isEqualTo(key.name());
+        assertThat(result).bodyJson().extractingPath("$.items[*].item_key").asArray()
+                .containsExactlyElementsOf(preset.items().stream().<Object>map(item -> item.itemKey()).toList());
+        assertThat(result).bodyJson().extractingPath("$.items[*].status").asArray().containsOnly("CREATED");
+        assertThat(result).bodyJson().doesNotHavePath("$.items[0].skip_reason");
+
+        assertThat(get("/api/v1/review-plans", token)).bodyJson().extractingPath("$.content[*].name")
+                .asArray().containsExactly(preset.reviewPlan().name());
+        assertThat(get("/api/v1/review-plans", token)).bodyJson()
+                .extractingPath("$.content[0].approvers[*].role").asArray()
+                .containsExactlyInAnyOrder("REVIEWER", "ADMIN");
+        var policies = get("/api/v1/admin/routing-policies", token);
+        assertThat(policies).bodyJson().extractingPath("$[*].name").asArray()
+                .containsExactlyElementsOf(policyNames);
+        assertThat(policies).bodyJson().extractingPath("$[*].priority").asArray()
+                .containsExactlyElementsOf(List.<Object>of(1, 2).subList(0, policyNames.size()));
+        var rulesets = get("/api/v1/admin/sql-review-rulesets", token);
+        assertThat(rulesets).bodyJson().extractingPath("$[*].name").asArray()
+                .containsExactly(preset.sqlReviewRuleset().name());
+        assertThat(rulesets).bodyJson().doesNotHavePath("$[0].environment");
+        assertThat(rulesets).bodyJson().extractingPath("$[0].rules[*].rule_id").asArray()
+                .containsExactlyInAnyOrderElementsOf(preset.sqlReviewRuleset().rules().stream()
+                        .<Object>map(SqlReviewRuleConfigView::ruleId).toList());
+
+        var expectedActions = new ArrayList<String>(List.of("REVIEW_PLAN_CREATED"));
+        expectedActions.addAll(Collections.nCopies(policyNames.size(), "ROUTING_POLICY_CREATED"));
+        expectedActions.add("SQL_REVIEW_RULESET_CREATED");
+        assertThat(jdbcTemplate.queryForList("select action from audit_log where organization_id = ? "
+                + "and actor_id is not null and metadata->>'source' = 'governance_preset' "
+                + "and metadata->>'preset' = ?", String.class, org.getId(), key.name()))
+                .containsExactlyInAnyOrderElementsOf(expectedActions);
+        assertThat(rowCounts().getLast()).isEqualTo(preset.items().size());
+    }
+
+    @Test
+    void applyingTwiceIsANoOpThatReturnsTheSameObjects() {
+        var token = adminToken();
+        var first = itemIds(apply("REGULATED", token));
+        var before = rowCounts();
+
+        var second = apply("REGULATED", token);
+
+        assertThat(second).hasStatusOk();
+        assertThat(second).bodyJson().extractingPath("$.items[*].status").asArray()
+                .hasSize(4).containsOnly("SKIPPED");
+        assertThat(itemIds(second)).isEqualTo(first);
+        assertThat(rowCounts()).isEqualTo(before);
+    }
+
+    @Test
+    void applyLeavesExistingObjectsAloneAndPutsNewPoliciesAfterThem() {
+        var ownRuleset = createDefaultRuleset();
+        var ownPolicy = createPolicy(7);
+
+        var result = apply("SMALL_TEAM", adminToken());
+
+        assertThat(result).hasStatusOk();
+        assertThat(result).bodyJson().extractingPath("$.items[*].status").asArray()
+                .containsExactly("CREATED", "CREATED", "CREATED", "SKIPPED");
+        assertThat(result).bodyJson().extractingPath("$.items[3].skip_reason")
+                .isEqualTo("DEFAULT_RULESET_EXISTS");
+        assertThat(result).bodyJson().extractingPath("$.items[3].id").isEqualTo(ownRuleset.toString());
+        assertThat(sqlReviewRulesetService.list(org.getId())).singleElement()
+                .satisfies(ruleset -> assertThat(ruleset.name()).isEqualTo("Own default"));
+        var policies = routingPolicyService.list(org.getId());
+        assertThat(policies).extracting(policy -> policy.priority()).containsExactly(7, 8, 9);
+        assertThat(policies.getFirst().id()).isEqualTo(ownPolicy);
+        assertThat(policies.getFirst().version()).isZero();
+    }
+
+    @Test
+    void applyTouchesOnlyTheCallersOrganization() {
+        var other = saveOrganization();
+
+        assertThat(apply("SMALL_TEAM", adminToken())).hasStatusOk();
+
+        assertThat(reviewPlanAdminService.list(other.getId())).isEmpty();
+        assertThat(routingPolicyService.list(other.getId())).isEmpty();
+        assertThat(sqlReviewRulesetService.list(other.getId())).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"UNKNOWN", "small_team"})
+    void applyAnswersAnUnknownKeyWith404(String key) {
+        var result = apply(key, adminToken());
+
+        assertThat(result).hasStatus(404);
+        assertThat(result).bodyJson().extractingPath("$.error").isEqualTo("GOVERNANCE_PRESET_NOT_FOUND");
+        assertThat(result).bodyJson().extractingPath("$.detail").isEqualTo("Governance preset not found");
+    }
+
+    @Test
+    void applyRefusesAnUnauthenticatedCaller() {
+        assertThat(mvc.post().uri(URI + "/SMALL_TEAM/apply").exchange()).hasStatus(401);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Permission.class,
+            names = {"REVIEW_PLAN_MANAGE", "ROUTING_POLICY_MANAGE", "SQL_REVIEW_MANAGE"})
+    void applyRefusesACallerWhoLacksOneOfTheThreePermissions(Permission missing) {
+        var held = EnumSet.copyOf(REQUIRED);
+        held.remove(missing);
+        var before = rowCounts();
+
+        assertThat(apply("SMALL_TEAM", customRoleToken(held))).hasStatus(403);
+
+        assertThat(rowCounts()).isEqualTo(before);
+    }
+
+    @Test
+    void aRacedDefaultRulesetIsAConflictAndRollsBackThePlanAndThePolicies() throws Exception {
+        var result = applyWhile(this::createDefaultRuleset, "sql_review_rulesets");
+
+        assertThat(result).hasStatus(409);
+        assertThat(result).bodyJson().extractingPath("$.error")
+                .isEqualTo("SQL_REVIEW_RULESET_DEFAULT_CONFLICT");
+        assertThat(rowCounts()).containsExactly(0L, 0L, 1L, 0L);
+    }
+
+    @Test
+    void aRacedRoutingPriorityIsAConflictAndRollsBackThePlan() throws Exception {
+        var result = applyWhile(() -> createPolicy(1), "routing_policy");
+
+        assertThat(result).hasStatus(409);
+        assertThat(result).bodyJson().extractingPath("$.error").isEqualTo("ROUTING_POLICY_PRIORITY_CONFLICT");
+        assertThat(rowCounts()).containsExactly(0L, 1L, 0L, 0L);
+    }
+
+    /**
+     * Applies SMALL_TEAM while another transaction holds {@code rival} uncommitted, and commits that
+     * transaction only once the apply waits for it on the unique index of {@code table}.
+     */
+    private MvcTestResult applyWhile(Runnable rival, String table) throws Exception {
+        var token = adminToken();
+        CompletableFuture<MvcTestResult> pending = new TransactionTemplate(transactionManager).execute(status -> {
+            rival.run();
+            var applying = CompletableFuture.supplyAsync(() -> apply("SMALL_TEAM", token));
+            await().atMost(Duration.ofSeconds(20)).until(() -> anInsertWaitsOn(table));
+            return applying;
+        });
+        return pending.get(30, TimeUnit.SECONDS);
+    }
+
+    private boolean anInsertWaitsOn(String table) {
+        return Boolean.TRUE.equals(jdbcTemplate.queryForObject("""
+                select exists (select 1 from pg_stat_activity
+                               where datname = current_database() and wait_event_type = 'Lock'
+                                 and query ilike ?)
+                """, Boolean.class, "insert into " + table + " %"));
+    }
+
+    private UUID createDefaultRuleset() {
+        return sqlReviewRulesetService.create(org.getId(), new CreateSqlReviewRulesetCommand(
+                "Own default", null, null, true, List.of())).id();
+    }
+
+    private UUID createPolicy(int priority) {
+        return routingPolicyService.create(new CreateRoutingPolicyCommand(org.getId(), null, "Own policy",
+                null, priority, true, new ConditionNode.HasWhereClause(true), RoutingAction.AUTO_APPROVE,
+                null, null)).id();
+    }
+
     private static List<Object> skipReasons(GovernancePreset preset) {
         var reasons = new ArrayList<Object>(Collections.nCopies(preset.items().size() - 1, "NAME_EXISTS"));
         reasons.add("DEFAULT_RULESET_EXISTS");
@@ -218,7 +403,24 @@ class AdminGovernancePresetControllerIntegrationTest {
     }
 
     private MvcTestResult get(String token) {
-        return mvc.get().uri(URI).header(HttpHeaders.AUTHORIZATION, "Bearer " + token).exchange();
+        return get(URI, token);
+    }
+
+    private MvcTestResult get(String uri, String token) {
+        return mvc.get().uri(uri).header(HttpHeaders.AUTHORIZATION, "Bearer " + token).exchange();
+    }
+
+    private MvcTestResult apply(String key, String token) {
+        return mvc.post().uri(URI + "/{key}/apply", key)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token).exchange();
+    }
+
+    private static List<String> itemIds(MvcTestResult result) {
+        try {
+            return JsonPath.read(result.getResponse().getContentAsString(), "$.items[*].id");
+        } catch (UnsupportedEncodingException ex) {
+            throw new IllegalStateException(ex);
+        }
     }
 
     private List<Long> rowCounts() {
