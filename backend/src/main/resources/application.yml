@@ -536,6 +536,12 @@ accessflow:
     # after pagination-max-duration; keep it well below the run jobs' ten-minute lock.
     pagination-max-pages: ${ACCESSFLOW_APIGOV_PAGINATION_MAX_PAGES:50}
     pagination-max-duration: ${ACCESSFLOW_APIGOV_PAGINATION_MAX_DURATION:PT5M}
+    # An approved request is claimed just before its first upstream call and is never sent twice. If its
+    # run dies, StrandedApiExecutionJob records it FAILED (outcome unknown) once the claim is older than
+    # stranded-execution-after plus twice the connector timeout; never less than
+    # pagination-max-duration + 5 minutes.
+    stranded-execution-after: ${ACCESSFLOW_APIGOV_STRANDED_EXECUTION_AFTER:PT15M}
+    stranded-execution-poll-interval: ${ACCESSFLOW_APIGOV_STRANDED_EXECUTION_POLL_INTERVAL:PT1M}
   serviceaccounts:
     # Default grace window when an admin rotates a service account's API key (#871): the old key
     # keeps authenticating for this long after the replacement is issued.

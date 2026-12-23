@@ -13,6 +13,7 @@ import org.springframework.web.client.RestClient;
  */
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties({ApigovOAuth2Properties.class, ApigovRequestProperties.class,
+        ApigovExecutionProperties.class,
         ApigovCredentialProperties.class})
 class ApigovConfiguration {
 

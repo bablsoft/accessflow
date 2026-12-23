@@ -2842,6 +2842,7 @@ This makes horizontal scaling safe: when the AccessFlow backend runs as multiple
 | `AttestationCampaignCloseJob` | attestation | `attestationCampaignCloseJob` | `accessflow.attestation.close-poll-interval` | `PT5M` |
 | `ApiRequestRunJob` | apigov | `apiRequestRunJob` | `accessflow.apigov.scheduled-run-poll-interval` | `PT1M` |
 | `RecurringApiRequestRunJob` | apigov | `recurringApiRequestRunJob` | `accessflow.apigov.recurring-run-poll-interval` | `PT1M` |
+| `StrandedApiExecutionJob` | apigov | `strandedApiExecutionJob` | `accessflow.apigov.stranded-execution-poll-interval` | `PT1M` |
 | `ApiRequestTimeoutJob` | apigov | `apiRequestTimeoutJob` | `accessflow.apigov.timeout-poll-interval` | `PT5M` |
 | `RetentionPolicyScanJob` | lifecycle | `retentionPolicyScanJob` | `accessflow.lifecycle.policy-scan-interval` | `PT1H` |
 | `RetentionPolicyExecutionJob` | lifecycle | `retentionPolicyExecutionJob` | `accessflow.lifecycle.policy-execution-interval` | `PT5M` |
@@ -5452,6 +5453,18 @@ operation structurally (JSON / XML), picking the previous run at read time; see
 Cross-module references are bare UUIDs (like `access`); `apigov.api` is JDK + project types only.
 Full design: [docs/17-api-governance.md](17-api-governance.md).
 
+**Execution claim (API requests).** `ApiExecutionService.execute` is deliberately not `@Transactional`. The
+writes around the call live in the package-private `ApiExecutionRecorder`, each in its own `REQUIRES_NEW`
+transaction under the request's row lock: `claim` (status and stamp check, rate-limit slot, then either
+`execution_started_at` or the deferral), and `recordExecuted` / `recordFailed` (outcome, usage accrual,
+`ApiRequestDecidedEvent`). Between them no lock and no database connection is held. A second run gets
+`ApiRequestExecutionInProgressException` → `409 API_REQUEST_EXECUTION_IN_PROGRESS`. Audit rows are written
+after the outcome commits. Break-glass commits the already claimed request and its retro-review first, then
+runs through `executeBreakGlass`. A run that died is ended by `StrandedApiExecutionJob` →
+`StrandedApiExecutionReconciler`, by age. This is the #1398 shape without its Redis lock: do not add one,
+because the connector rate limiter fails open on Redis loss and execution must too. See
+[docs/17 → "One run per request"](17-api-governance.md#one-run-per-request).
+
 **Saved call templates** (`DefaultApiCallTemplateService` + `DefaultApiCallTemplateVersioningService`
 behind `/api-call-templates`, #978) follow the query-template design above with three differences: an
 update is a full replace, the unchanged check compares decoded JSON because `jsonb` reorders keys, and
@@ -5470,7 +5483,8 @@ ShedLock, is what stops a slot running twice. The recheck goes through `ApiReque
 submission uses too, so the two cannot drift apart; a deterministic failure halts the series
 (`RECURRING_API_SERIES_HALTED`, no actor) and any other exception propagates with the slot still due. Once
 the child is recorded, an unexpected exception goes to `ApiExecutionService.failOccurrence`, which records it
-`FAILED` in a new transaction: no job would pick that row up again. A slot that comes due while an earlier
+`FAILED` in a new transaction, unless its run already claimed it. If the process dies between the insert and
+the claim, `StrandedApiExecutionJob` ends the row. A slot that comes due while an earlier
 occurrence is still throttled is skipped, so a daily limit cannot build a backlog.
 `ApiRequestRunJob` asks `admitRetry` before it retries a throttled request, which rechecks occurrences
 and passes everything else. `cancel` loads the row under the same lock, so it cannot lose to the job. See
@@ -5484,8 +5498,7 @@ one function that sends a request and one that may veto the next page (the time 
 returns the merged body with a page count and stop reason. Later pages reuse page one's substituted
 headers and body. Masking runs once, on the merged body; `ApiResponseMasker` takes the `items_path` so that
 policies written for one page still match. `units` for the usage accrual is the page count. The loop runs
-inside the execution transaction, as a single call does (a request-group member has none), so a slow run
-holds its database connection throughout. `ApiRequestRunJob` takes one ten-minute lock for its whole batch,
+outside any transaction, as a single call does, so a slow run holds no database connection. `ApiRequestRunJob` takes one ten-minute lock for its whole batch,
 so it stops starting requests once `ACCESSFLOW_APIGOV_PAGINATION_MAX_DURATION` plus a minute no longer fits
 in it; the rest runs on the next tick. A connector default is ignored unless the request sends a `GET`,
 because the operation id is only the submitter's claim. See
@@ -5499,14 +5512,14 @@ paths alike; break-glass skips it. The limiter is one atomic Lua script over a t
 (`calls_per_day`) and, under `per_user_share_percent`, a per-submitter slice of both; tokens are
 consumed only when every key allows, and a connector with no limit never touches Redis. It **fails
 open** on `DataAccessException` (allows the call, `WARN` throttled to once a minute). A refusal leaves
-the request `APPROVED` with `throttled_until` / `throttle_count` set (the transaction does not roll
-back on `ApiConnectorQuotaExceededException`), writes `API_QUOTA_EXCEEDED` on the first deferral only,
+the request `APPROVED` and unclaimed with `throttled_until` / `throttle_count` set (committed by
+`ApiExecutionRecorder.claim` before `ApiConnectorQuotaExceededException` is thrown), writes `API_QUOTA_EXCEEDED` on the first deferral only,
 and answers `429 API_CONNECTOR_QUOTA_EXCEEDED`; `ApiRequestRunJob` retries it once `throttled_until`
 passes (`findThrottledDueIds`, served by `idx_api_requests_throttled`). A throttled inline member is a
 failed member. (2) **Cost, after the call** — every outcome is passed to
 `DefaultApiConnectorUsageService.accrue` with a `units` count (1, or the merged pages of a paginated
 fetch), which upserts the
-`api_connector_usage_daily` row for connector × user × UTC day in the execution transaction and stamps
+`api_connector_usage_daily` row for connector × user × UTC day in the transaction that records the outcome and stamps
 `cost_micros`; executed and failed calls are priced, throttled attempts only counted. Day and month
 boundaries come from the injected `Clock` in UTC. (3) **Budget, at routing** — the month-to-date
 spend as a percentage of `monthly_budget_micros` (`budgetUsedPercent`) is read by
