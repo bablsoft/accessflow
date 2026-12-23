@@ -29,6 +29,11 @@ import java.util.Set;
  * routing-policy engine's {@code has_where} / {@code has_limit} conditions; LIMIT is only
  * meaningful for SELECT.
  *
+ * <p>For an UPDATE or DELETE, an engine plugin whose language can address records without a WHERE
+ * also sets {@code hasWhereClause} when the statement does so: a Redis command naming its exact
+ * keys, a Couchbase {@code USE KEYS}, a Neo4j property map or inline WHERE in every pattern. The flag means "not a
+ * blanket write" there; for reads and inserts it stays the literal presence of a WHERE.
+ *
  * <p>{@code referencedColumns} lists every column a data statement references, resolved to its
  * candidate tables (#935). It is populated only by the JSqlParser path, which then sets
  * {@code columnsAnalyzed}; engine plugins leave both empty/{@code false}, and a column-level gate

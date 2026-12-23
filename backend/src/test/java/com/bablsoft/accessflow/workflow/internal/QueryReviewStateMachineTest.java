@@ -61,6 +61,8 @@ class QueryReviewStateMachineTest {
     @Mock ReviewPlanLookupService reviewPlanLookupService;
     @Mock QueryRequestStateService queryRequestStateService;
     @Mock SqlParserService sqlParserService;
+    @Mock com.bablsoft.accessflow.core.api.DatasourceLookupService datasourceLookupService;
+    @Mock com.bablsoft.accessflow.core.api.DatasourceConnectionDescriptor datasourceDescriptor;
     @Mock UserQueryService userQueryService;
     @Mock UserGroupService userGroupService;
     @Mock RoutingPolicyEngine routingPolicyEngine;
@@ -98,7 +100,8 @@ class QueryReviewStateMachineTest {
     @BeforeEach
     void buildStateMachine() {
         var contextFactory = new com.bablsoft.accessflow.workflow.internal.routing
-                .ConditionContextFactory(queryRequestLookupService, sqlParserService,
+                .ConditionContextFactory(queryRequestLookupService, datasourceLookupService,
+                (sql, dbType) -> sqlParserService.parse(sql), sqlParserService,
                 userQueryService, userGroupService, behaviorAnomalyLookupService,
                 queryEstimateLookupService, dataBudgetStatusService);
         // A real QueryDecisionEvaluator too, for the same reason: the assertions below are about the
@@ -119,6 +122,10 @@ class QueryReviewStateMachineTest {
     void stubSignals() {
         // Routing context is built before evaluation; keep the parser harmless for the
         // plan-fallthrough tests. evaluate() defaults to Optional.empty() unless a test overrides it.
+        lenient().when(datasourceLookupService.findById(any()))
+                .thenReturn(java.util.Optional.of(datasourceDescriptor));
+        lenient().when(datasourceDescriptor.dbType())
+                .thenReturn(com.bablsoft.accessflow.core.api.DbType.POSTGRESQL);
         lenient().when(sqlParserService.parse(any()))
                 .thenReturn(new SqlParseResult(QueryType.SELECT, "SELECT 1"));
         // No SQL review findings unless a test says otherwise (#864).

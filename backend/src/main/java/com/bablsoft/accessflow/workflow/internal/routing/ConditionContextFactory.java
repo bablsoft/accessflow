@@ -2,6 +2,8 @@ package com.bablsoft.accessflow.workflow.internal.routing;
 
 import com.bablsoft.accessflow.ai.api.BehaviorAnomalyLookupService;
 import com.bablsoft.accessflow.core.api.DataBudgetStatusService;
+import com.bablsoft.accessflow.core.api.DatasourceLookupService;
+import com.bablsoft.accessflow.core.api.DbType;
 import com.bablsoft.accessflow.core.api.QueryCorpusRow;
 import com.bablsoft.accessflow.core.api.QueryEstimateLookupService;
 import com.bablsoft.accessflow.core.api.QueryRequestLookupService;
@@ -9,9 +11,11 @@ import com.bablsoft.accessflow.core.api.QueryShape;
 import com.bablsoft.accessflow.core.api.QueryType;
 import com.bablsoft.accessflow.core.api.QueryRequestSnapshot;
 import com.bablsoft.accessflow.core.api.RiskLevel;
+import com.bablsoft.accessflow.core.api.SqlParseResult;
 import com.bablsoft.accessflow.core.api.UserGroupService;
 import com.bablsoft.accessflow.core.api.UserQueryService;
 import com.bablsoft.accessflow.core.api.UserView;
+import com.bablsoft.accessflow.proxy.api.QueryParser;
 import com.bablsoft.accessflow.proxy.api.SqlParserService;
 import com.bablsoft.accessflow.workflow.api.ConditionContext;
 import lombok.RequiredArgsConstructor;
@@ -26,6 +30,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 /**
  * Builds the {@link ConditionContext} routing policies are evaluated against.
@@ -47,6 +52,8 @@ public class ConditionContextFactory {
     private static final Logger log = LoggerFactory.getLogger(ConditionContextFactory.class);
 
     private final QueryRequestLookupService queryRequestLookupService;
+    private final DatasourceLookupService datasourceLookupService;
+    private final QueryParser queryParser;
     private final SqlParserService sqlParserService;
     private final UserQueryService userQueryService;
     private final UserGroupService userGroupService;
@@ -57,7 +64,8 @@ public class ConditionContextFactory {
     /** The live routing path: signals as they stand right now, which is also when routing runs. */
     public ConditionContext forLiveQuery(QueryRequestSnapshot query, RiskLevel riskLevel,
                                          int riskScore, Clock clock) {
-        var parsed = parse(query.id(), query.sqlText(), query.transactional());
+        var parsed = parse(query.id(), query.sqlText(), query.transactional(),
+                () -> datasourceLookupService.findById(query.datasourceId()).orElseThrow().dbType());
         var estimate = estimateSignals(query.id());
         return new ConditionContext(query.queryType(), parsed.tables(), riskLevel, riskScore,
                 roleName(query.submittedByUserId()), groupIds(query.submittedByUserId()),
@@ -92,7 +100,7 @@ public class ConditionContextFactory {
      * else — including the AF-624 cost estimate — is replayed from what was persisted.
      */
     public ConditionContext forHistoricalRow(QueryCorpusRow row, ZoneId zone) {
-        var parsed = parse(row.id(), row.sqlText(), row.transactional());
+        var parsed = parse(row.id(), row.sqlText(), row.transactional(), row::dbType);
         var estimate = estimateSignals(row.id());
         return new ConditionContext(row.queryType(), parsed.tables(), row.aiRiskLevel(),
                 row.aiRiskScore() != null ? row.aiRiskScore() : -1,
@@ -145,16 +153,36 @@ public class ConditionContextFactory {
                 .orElse(null);
     }
 
-    private ParsedSignals parse(UUID queryId, String sqlText, boolean transactional) {
+    /**
+     * Parses with the datasource's own engine, exactly as submission did: a Redis command or a
+     * Cypher statement means nothing to the SQL parser, so routing would see no tables and no filter.
+     */
+    private ParsedSignals parse(UUID queryId, String sqlText, boolean transactional,
+                                Supplier<DbType> dbType) {
         try {
-            var parsed = sqlParserService.parse(sqlText);
+            var parsed = queryParser.parse(sqlText, dbType.get());
+            var shapes = parsed.shapesAnalyzed() ? parsed : shapesFromSql(sqlText);
             return new ParsedSignals(parsed.referencedTables(), parsed.hasWhereClause(),
-                    parsed.hasLimitClause(), parsed.transactional(), parsed.shapes(),
-                    parsed.shapesAnalyzed());
+                    parsed.hasLimitClause(), parsed.transactional(),
+                    shapes == null ? Set.of() : shapes.shapes(),
+                    shapes != null && shapes.shapesAnalyzed());
         } catch (RuntimeException ex) {
-            log.warn("Routing: failed to re-parse SQL for query {}; table/clause signals unavailable",
-                    queryId);
+            // The class only: a parser message can quote the submitted text, literals included.
+            log.warn("Routing: failed to re-parse SQL for query {} ({}); table/clause signals unavailable",
+                    queryId, ex.getClass().getSimpleName());
             return new ParsedSignals(Set.of(), false, false, transactional, Set.of(), false);
+        }
+    }
+
+    /**
+     * Engine plugins do not analyse query shapes, but the SQL-speaking ones (the warehouses above
+     * all) mostly submit text the SQL parser can read. {@code null} when it cannot.
+     */
+    private SqlParseResult shapesFromSql(String sqlText) {
+        try {
+            return sqlParserService.parse(sqlText);
+        } catch (RuntimeException ex) {
+            return null;
         }
     }
 
