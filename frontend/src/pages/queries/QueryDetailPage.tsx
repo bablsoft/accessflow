@@ -81,6 +81,12 @@ import './query-detail.css';
 import { OnBehalfOfTag } from '@/components/common/OnBehalfOfTag';
 import { ClientApplicationTag } from '@/components/common/ClientApplicationTag';
 
+/** A statement with more lines than this is capped, with a toggle, once the query has run. */
+const SQL_CLAMP_LINES = 12;
+/** A statement on few lines can still be long: the block wraps. */
+const SQL_CLAMP_CHARS = 1500;
+const SQL_CLAMP_HEIGHT = 270;
+
 interface QueryNotice {
   key: string;
   severity: 'info' | 'success' | 'warning' | 'error';
@@ -102,6 +108,9 @@ export function QueryDetailPage() {
   const [comment, setComment] = useState('');
   const [replayOpen, setReplayOpen] = useState(false);
   const [replayTarget, setReplayTarget] = useState<string | undefined>(undefined);
+  // The id of the query whose capped SQL the reader expanded — so the choice does not follow them
+  // to the next query this page instance renders.
+  const [sqlExpandedFor, setSqlExpandedFor] = useState<string | null>(null);
   const queryClient = useQueryClient();
   // #1366: a reader who is neither the submitter nor a plan reviewer gets this query's decision
   // and status triggers only while watching it.
@@ -490,6 +499,21 @@ export function QueryDetailPage() {
           }),
     });
   }
+  // Once a query has run, its outcome is what the reader came for: the result sits directly under
+  // the SQL and the cards that led up to the run start folded. They stay open before that, while a
+  // reviewer still needs them.
+  const hasRun = query.status === 'EXECUTED' || query.status === 'FAILED';
+  const hasResults = query.status === 'EXECUTED' && query.query_type === 'SELECT';
+  // Keyed on the query too: the page instance survives a move from one query to another, and a
+  // card opened on the first must not arrive open on the second.
+  const foldKey = `${query.id}-${hasRun ? 'folded' : 'open'}`;
+  const sqlIsLong =
+    query.sql_text.split('\n').length > SQL_CLAMP_LINES ||
+    query.sql_text.length > SQL_CLAMP_CHARS;
+  const sqlExpanded = sqlExpandedFor === query.id;
+  const sqlClamped = hasRun && sqlIsLong && !sqlExpanded;
+  const justification = query.justification?.trim() ?? '';
+
   const isBanner = (n: QueryNotice) =>
     n.banner === true || n.severity === 'warning' || n.severity === 'error';
   const banners = notices.filter(isBanner);
@@ -630,6 +654,32 @@ export function QueryDetailPage() {
         )}
       </Modal>
       <div className="qd-grid">
+        <div className="qd-summary" data-testid="query-summary">
+          <QueryTypePill type={query.query_type} />
+          {query.ai_analysis && (
+            <RiskPill
+              level={query.ai_analysis.risk_level}
+              score={query.ai_analysis.risk_score}
+              failed={aiFailed}
+            />
+          )}
+          {hasResults && (
+            <>
+              <SummaryFact
+                label={t('queries.detail.stat_rows_returned')}
+                value={fmtNum(query.rows_affected)}
+              />
+              <SummaryFact
+                label={t('queries.detail.stat_duration')}
+                value={query.duration_ms != null ? `${query.duration_ms} ms` : '—'}
+              />
+              <SummaryFact
+                label={t('queries.detail.stat_completed')}
+                value={timeAgo(query.updated_at)}
+              />
+            </>
+          )}
+        </div>
         <div className="qd-main">
           {banners.map((n) => (
             <Alert
@@ -646,7 +696,6 @@ export function QueryDetailPage() {
           <DetailCard
             title={canCollaborate ? t('queries.detail.card_sql_collab') : t('queries.detail.card_sql')}
             icon={<FileTextOutlined />}
-            extra={<QueryTypePill type={query.query_type} />}
           >
             {canCollaborate ? (
               <QueryCollaboration query={query} currentUser={user} />
@@ -656,14 +705,107 @@ export function QueryDetailPage() {
                   sql={query.sql_text}
                   effectiveSql={query.effective_sql}
                   dbType={query.db_type}
+                  maxHeight={sqlClamped ? SQL_CLAMP_HEIGHT : undefined}
+                  footer={
+                    hasRun && sqlIsLong ? (
+                      <Button
+                        type="link"
+                        size="small"
+                        className="u-p-0 u-mt-2"
+                        aria-expanded={sqlExpanded}
+                        onClick={() => setSqlExpandedFor(sqlExpanded ? null : query.id)}
+                      >
+                        {sqlExpanded
+                          ? t('queries.detail.sql_show_less')
+                          : t('queries.detail.sql_show_full')}
+                      </Button>
+                    ) : undefined
+                  }
                 />
               </div>
             )}
           </DetailCard>
 
-          <DetailCard title={t('queries.detail.card_justification')} icon={<InfoCircleOutlined />}>
+          {query.status === 'EXECUTED' && !hasResults && (
+            <DetailCard title={t('queries.detail.card_execution')} icon={<CheckOutlined className="u-fg-success" />}>
+              <div
+                className="u-grid u-gap-4 u-cols-3 u-p-4"
+              >
+                <Stat label={t('queries.detail.stat_rows')} value={fmtNum(query.rows_affected)} />
+                <Stat
+                  label={t('queries.detail.stat_duration')}
+                  value={query.duration_ms != null ? `${query.duration_ms} ms` : '—'}
+                />
+                <Stat
+                  label={t('queries.detail.stat_completed')}
+                  value={timeAgo(query.updated_at)}
+                />
+              </div>
+            </DetailCard>
+          )}
+
+          {query.status === 'FAILED' && (
+            <DetailCard
+              title={t('queries.detail.card_execution')}
+              icon={<ExclamationCircleOutlined className="u-fg-danger" />}
+            >
+              <div className="u-text-sm u-p-4 u-leading-normal">
+                <div className="u-mb-3">
+                  {t('queries.detail.execution_failed_body')}
+                </div>
+                <div
+                  className="u-mb-3 u-mono u-text-xs u-bg-sunken u-border u-rounded-sm u-py-2 u-px-3"
+                >
+                  <div className="muted u-mb-2">
+                    {t('queries.detail.execution_error_label')}
+                  </div>
+                  <div className="u-pre-wrap u-break-word">
+                    {query.error_message?.trim()
+                      ? query.error_message
+                      : t('queries.detail.execution_no_error')}
+                  </div>
+                </div>
+                <div
+                  className="u-grid u-gap-4 u-cols-2"
+                >
+                  <Stat
+                    label={t('queries.detail.stat_duration')}
+                    value={query.duration_ms != null ? `${query.duration_ms} ms` : '—'}
+                  />
+                  <Stat
+                    label={t('queries.detail.stat_completed')}
+                    value={timeAgo(query.updated_at)}
+                  />
+                </div>
+              </div>
+            </DetailCard>
+          )}
+
+          {hasResults && (
+            <DetailCard title={t('queries.detail.card_results')} icon={<FileTextOutlined />}>
+              <div className="u-p-4">
+                <QueryResultsTable
+                  queryId={query.id}
+                  defaultView={engineMode(query.db_type).defaultResultView}
+                />
+              </div>
+            </DetailCard>
+          )}
+
+          {query.status === 'EXECUTED' && <QueryDiffCard query={query} />}
+
+          {isRecurringParent && <OccurrencesCard queryId={query.id} />}
+
+          <DetailCard
+            key={`justification-${foldKey}`}
+            title={t('queries.detail.card_justification')}
+            icon={<InfoCircleOutlined />}
+            collapsible
+            defaultCollapsed={hasRun}
+            collapsedSummary={justification || undefined}
+          >
             <div className="u-text-sm u-p-4 u-leading-normal">
-              {query.justification?.trim() ? (
+              {justification ? (
                 query.justification
               ) : (
                 <span className="muted" style={{ fontStyle: 'italic' }}>
@@ -674,6 +816,9 @@ export function QueryDetailPage() {
           </DetailCard>
 
           <DetailCard
+            key={`ai-${foldKey}`}
+            collapsible
+            defaultCollapsed={hasRun}
             title={
               aiFailed
                 ? t('queries.detail.ai_failed_accordion_title')
@@ -764,6 +909,9 @@ export function QueryDetailPage() {
           </DetailCard>
 
           <DetailCard
+            key={`cost-${foldKey}`}
+            collapsible
+            defaultCollapsed={hasRun}
             title={t('queries.detail.card_cost_estimate')}
             icon={<ExperimentOutlined className="u-fg-accent" />}
           >
@@ -775,6 +923,12 @@ export function QueryDetailPage() {
               not auto-approve — it escalated to this reviewer, it never rejected. */}
           {sqlReviewFindings.length > 0 && (
             <DetailCard
+              key={`sql-review-${foldKey}`}
+              collapsible
+              defaultCollapsed={hasRun}
+              collapsedSummary={t('queries.detail.sql_review_count', {
+                count: sqlReviewFindings.length,
+              })}
               title={t('queries.detail.card_sql_review')}
               icon={<FileSearchOutlined className="u-fg-accent" />}
             >
@@ -807,76 +961,6 @@ export function QueryDetailPage() {
                 status={query.status}
                 updatedAt={query.updated_at}
               />
-            </DetailCard>
-          )}
-
-          {query.status === 'EXECUTED' && (
-            <DetailCard title={t('queries.detail.card_execution')} icon={<CheckOutlined className="u-fg-success" />}>
-              <div
-                className="u-grid u-gap-4 u-cols-3 u-p-4"
-              >
-                <Stat label={t('queries.detail.stat_rows')} value={fmtNum(query.rows_affected)} />
-                <Stat
-                  label={t('queries.detail.stat_duration')}
-                  value={query.duration_ms != null ? `${query.duration_ms} ms` : '—'}
-                />
-                <Stat
-                  label={t('queries.detail.stat_completed')}
-                  value={timeAgo(query.updated_at)}
-                />
-              </div>
-            </DetailCard>
-          )}
-
-          {query.status === 'FAILED' && (
-            <DetailCard
-              title={t('queries.detail.card_execution')}
-              icon={<ExclamationCircleOutlined className="u-fg-danger" />}
-            >
-              <div className="u-text-sm u-p-4 u-leading-normal">
-                <div className="u-mb-3">
-                  {t('queries.detail.execution_failed_body')}
-                </div>
-                <div
-                  className="u-mb-3 u-mono u-text-xs u-bg-sunken u-border u-rounded-sm u-py-2 u-px-3"
-                >
-                  <div className="muted u-mb-2">
-                    {t('queries.detail.execution_error_label')}
-                  </div>
-                  <div className="u-pre-wrap u-break-word">
-                    {query.error_message?.trim()
-                      ? query.error_message
-                      : t('queries.detail.execution_no_error')}
-                  </div>
-                </div>
-                <div
-                  className="u-grid u-gap-4 u-cols-2"
-                >
-                  <Stat
-                    label={t('queries.detail.stat_duration')}
-                    value={query.duration_ms != null ? `${query.duration_ms} ms` : '—'}
-                  />
-                  <Stat
-                    label={t('queries.detail.stat_completed')}
-                    value={timeAgo(query.updated_at)}
-                  />
-                </div>
-              </div>
-            </DetailCard>
-          )}
-
-          {isRecurringParent && <OccurrencesCard queryId={query.id} />}
-
-          {query.status === 'EXECUTED' && <QueryDiffCard query={query} />}
-
-          {query.status === 'EXECUTED' && query.query_type === 'SELECT' && (
-            <DetailCard title={t('queries.detail.card_results')} icon={<FileTextOutlined />}>
-              <div className="u-p-4">
-                <QueryResultsTable
-                  queryId={query.id}
-                  defaultView={engineMode(query.db_type).defaultResultView}
-                />
-              </div>
             </DetailCard>
           )}
 
@@ -968,6 +1052,14 @@ export function QueryDetailPage() {
         </div>
       </div>
     </Page>
+  );
+}
+
+function SummaryFact({ label, value }: { label: string; value: string }) {
+  return (
+    <span className="qd-summary-fact">
+      <span className="muted">{label}</span> <span className="mono u-fw-600">{value}</span>
+    </span>
   );
 }
 

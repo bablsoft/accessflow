@@ -789,6 +789,7 @@
       "timeline_ai_skipped_who": "пропущен — ИИ отключён для этого источника данных",
       "card_execution": "Результат выполнения",
       "stat_rows": "затронуто строк",
+      "stat_rows_returned": "возвращено строк",
       "stat_duration": "длительность",
       "stat_completed": "завершено",
       "execution_error_label": "Детали ошибки",
@@ -925,6 +926,10 @@
       "card_sql_review": "Срабатывания проверки SQL",
       "sql_review_blocked_note_one": "При отправке сработало {{count}} блокирующее правило, поэтому запрос не был одобрен автоматически и направлен на проверку человеком.",
       "sql_review_blocked_note_other": "При отправке сработало {{count}} блокирующих правил, поэтому запрос не был одобрен автоматически и направлен на проверку человеком.",
+      "sql_review_count_one": "Срабатываний: {{count}}",
+      "sql_review_count_other": "Срабатываний: {{count}}",
+      "sql_show_full": "Показать весь SQL",
+      "sql_show_less": "Свернуть",
       "effective_sql": {
         "view_aria": "Просмотр SQL",
         "view_submitted": "Отправленный",

@@ -31,6 +31,30 @@ describe('QuerySqlView', () => {
     expect(screen.queryByText('Effective')).not.toBeInTheDocument();
   });
 
+  it('caps the submitted and effective blocks at the given height', () => {
+    const { container } = render(
+      <QuerySqlView sql={SUBMITTED} effectiveSql={EFFECTIVE} maxHeight={120} />,
+    );
+
+    expect((container.querySelector('pre') as HTMLElement).style.maxHeight).toBe('120px');
+    fireEvent.click(screen.getByText('Effective'));
+    expect((container.querySelector('pre') as HTMLElement).style.maxHeight).toBe('120px');
+  });
+
+  it('shows the footer under the SQL blocks but not under the diff', () => {
+    const { rerender } = render(
+      <QuerySqlView sql={SUBMITTED} effectiveSql={null} footer={<button>more</button>} />,
+    );
+    expect(screen.getByRole('button', { name: 'more' })).toBeInTheDocument();
+
+    rerender(
+      <QuerySqlView sql={SUBMITTED} effectiveSql={EFFECTIVE} footer={<button>more</button>} />,
+    );
+    expect(screen.getByRole('button', { name: 'more' })).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Diff'));
+    expect(screen.queryByRole('button', { name: 'more' })).toBeNull();
+  });
+
   it('switches between submitted, effective and diff views', () => {
     const { container } = render(
       <QuerySqlView sql={SUBMITTED} effectiveSql={EFFECTIVE} dbType="POSTGRESQL" />,

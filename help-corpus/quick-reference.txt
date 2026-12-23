@@ -161,7 +161,7 @@ Buttons and fields on the main screens (quote these labels verbatim)
   Query detail (/queries/:id)
     "Justification" — section. The justification the submitter gave.
     "AI analysis" — section. The AI risk score and its explanation.
-    "Execution result" — section. Rows affected, duration, and any database error.
+    "Execution result" — section. For a write or a failed run: rows affected, duration, any database error.
     "Execute now" — button. Runs an approved query now.
     "Cancel query" — button. Withdraws a query the submitter no longer wants reviewed.
     "Replay in test environment" — button. Re-submits the same SQL against a test datasource; it re-enters review.

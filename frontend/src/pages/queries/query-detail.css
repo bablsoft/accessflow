@@ -68,3 +68,16 @@
 .qd-notice-action {
   margin-top: var(--sp-2);
 }
+
+/* Type, risk and — for an executed read — the run's numbers, above both columns. */
+.qd-summary {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-4);
+  font-size: var(--text-xs);
+}
+.qd-summary-fact {
+  white-space: nowrap;
+}

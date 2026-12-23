@@ -904,7 +904,7 @@ const CONTROL_VOCABULARY = [
     controls: [
       ['queries.detail.card_justification', 'section', 'The justification the submitter gave.'],
       ['queries.detail.card_ai', 'section', 'The AI risk score and its explanation.'],
-      ['queries.detail.card_execution', 'section', 'Rows affected, duration, and any database error.'],
+      ['queries.detail.card_execution', 'section', 'For a write or a failed run: rows affected, duration, any database error.'],
       ['queries.detail.execute_button', 'button', 'Runs an approved query now.'],
       ['queries.detail.cancel_query', 'button', 'Withdraws a query the submitter no longer wants reviewed.'],
       ['queries.detail.replay_button', 'button', 'Re-submits the same SQL against a test datasource; it re-enters review.'],

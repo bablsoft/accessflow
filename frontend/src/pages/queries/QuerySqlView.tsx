@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import type { ReactNode } from 'react';
 import { Segmented } from 'antd';
 import { useTranslation } from 'react-i18next';
 import { SqlBlock } from '@/components/common/SqlBlock';
@@ -12,6 +13,10 @@ interface QuerySqlViewProps {
   /** The statement as actually executed (#937); absent when no rewrite occurred. */
   effectiveSql?: string | null;
   dbType?: DbType;
+  /** Caps the height of the submitted / effective block, which then scrolls; the diff is never capped. */
+  maxHeight?: number;
+  /** Rendered under the submitted / effective block — the cap's toggle. Hidden on the diff. */
+  footer?: ReactNode;
 }
 
 /**
@@ -19,12 +24,24 @@ interface QuerySqlViewProps {
  * predicates / soft-delete rewrite spliced in, bound values shown as `?`), offers the submitted
  * text, the effective text, and a side-by-side diff of the two.
  */
-export function QuerySqlView({ sql, effectiveSql, dbType }: QuerySqlViewProps) {
+export function QuerySqlView({
+  sql,
+  effectiveSql,
+  dbType,
+  maxHeight,
+  footer,
+}: QuerySqlViewProps) {
   const { t } = useTranslation();
   const [view, setView] = useState<SqlView>('submitted');
+  const blockStyle = maxHeight != null ? { maxHeight } : undefined;
 
   if (!effectiveSql) {
-    return <SqlBlock sql={sql} />;
+    return (
+      <>
+        <SqlBlock sql={sql} style={blockStyle} />
+        {footer}
+      </>
+    );
   }
 
   return (
@@ -43,8 +60,9 @@ export function QuerySqlView({ sql, effectiveSql, dbType }: QuerySqlViewProps) {
       <div className="muted u-text-xs" style={{ margin: '8px 0' }}>
         {t('queries.detail.effective_sql.hint')}
       </div>
-      {view === 'submitted' && <SqlBlock sql={sql} />}
-      {view === 'effective' && <SqlBlock sql={effectiveSql} />}
+      {view === 'submitted' && <SqlBlock sql={sql} style={blockStyle} />}
+      {view === 'effective' && <SqlBlock sql={effectiveSql} style={blockStyle} />}
+      {view !== 'diff' && footer}
       {view === 'diff' && (
         <SqlDiffView
           oldValue={sql}

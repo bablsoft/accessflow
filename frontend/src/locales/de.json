@@ -789,6 +789,7 @@
       "timeline_ai_skipped_who": "übersprungen — KI für diese Datenquelle deaktiviert",
       "card_execution": "Ausführungsergebnis",
       "stat_rows": "betroffene Zeilen",
+      "stat_rows_returned": "Zeilen zurückgegeben",
       "stat_duration": "Dauer",
       "stat_completed": "abgeschlossen",
       "execution_error_label": "Fehlerdetails",
@@ -925,6 +926,10 @@
       "card_sql_review": "SQL-Prüfbefunde",
       "sql_review_blocked_note_one": "{{count}} blockierende Regel hat beim Einreichen ausgelöst; die Abfrage konnte nicht automatisch freigegeben werden und ging in die manuelle Prüfung.",
       "sql_review_blocked_note_other": "{{count}} blockierende Regeln haben beim Einreichen ausgelöst; die Abfrage konnte nicht automatisch freigegeben werden und ging in die manuelle Prüfung.",
+      "sql_review_count_one": "{{count}} Befund",
+      "sql_review_count_other": "{{count}} Befunde",
+      "sql_show_full": "Vollständiges SQL anzeigen",
+      "sql_show_less": "Weniger anzeigen",
       "effective_sql": {
         "view_aria": "SQL-Ansicht",
         "view_submitted": "Eingereicht",

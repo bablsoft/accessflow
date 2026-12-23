@@ -1,4 +1,6 @@
+import { useId, useState } from 'react';
 import type { ReactNode } from 'react';
+import { RightOutlined } from '@ant-design/icons';
 import './layout.css';
 
 interface SurfaceCardProps {
@@ -8,12 +10,63 @@ interface SurfaceCardProps {
   extra?: ReactNode;
   /** Adds the standard inner padding; leave off for tables and other full-bleed content. */
   padded?: boolean;
+  /** Turns the title into a disclosure button that shows or hides the body. Needs a `title`. */
+  collapsible?: boolean;
+  /** Initial state of a collapsible card. */
+  defaultCollapsed?: boolean;
+  /** One line shown in the header only while the card is collapsed. */
+  collapsedSummary?: ReactNode;
   children: ReactNode;
 }
 
 /** The app's one bordered surface. Use it instead of a hand-rolled box. */
-export function SurfaceCard({ title, icon, extra, padded = false, children }: SurfaceCardProps) {
+export function SurfaceCard({
+  title,
+  icon,
+  extra,
+  padded = false,
+  collapsible = false,
+  defaultCollapsed = false,
+  collapsedSummary,
+  children,
+}: SurfaceCardProps) {
+  const canCollapse = collapsible && title !== undefined;
+  const [collapsed, setCollapsed] = useState(canCollapse && defaultCollapsed);
+  const bodyId = useId();
   const hasHeader = title !== undefined || icon !== undefined || extra !== undefined;
+  const body = padded ? <div className="af-surface-body--padded">{children}</div> : children;
+
+  if (canCollapse) {
+    return (
+      <section className={`af-surface${collapsed ? ' af-surface--collapsed' : ''}`}>
+        <div className="af-surface-header">
+          <button
+            type="button"
+            className="af-surface-toggle"
+            aria-expanded={!collapsed}
+            aria-controls={bodyId}
+            onClick={() => setCollapsed((c) => !c)}
+          >
+            <RightOutlined className="af-surface-chevron" aria-hidden />
+            {icon && (
+              <span className="af-surface-icon" aria-hidden>
+                {icon}
+              </span>
+            )}
+            <span className="af-surface-title">{title}</span>
+          </button>
+          {collapsed && collapsedSummary !== undefined && (
+            <span className="af-surface-summary">{collapsedSummary}</span>
+          )}
+          {extra}
+        </div>
+        <div id={bodyId} hidden={collapsed}>
+          {body}
+        </div>
+      </section>
+    );
+  }
+
   return (
     <section className="af-surface">
       {hasHeader && (
@@ -23,7 +76,7 @@ export function SurfaceCard({ title, icon, extra, padded = false, children }: Su
           {extra}
         </div>
       )}
-      {padded ? <div className="af-surface-body--padded">{children}</div> : children}
+      {body}
     </section>
   );
 }

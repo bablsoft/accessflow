@@ -1524,3 +1524,250 @@ describe('QueryDetailPage — ships in deployment (#1035)', () => {
     expect(listDeploymentRequestsMock).toHaveBeenCalledWith({ query_request_id: 'q-1', size: 20 });
   });
 });
+
+describe('QueryDetailPage — results-first layout', () => {
+  beforeEach(() => {
+    getQueryMock.mockReset();
+    getQueryDiffMock.mockReset();
+    executeQueryMock.mockReset();
+    getQueryDiffMock.mockRejectedValue(buildAxiosError(404, {}));
+    useAuthStore.setState({ user: null, accessToken: null });
+  });
+
+  function toggle(name: string) {
+    return screen.getByRole('button', { name });
+  }
+
+  it('puts the results of an executed read ahead of the cards that led up to the run', async () => {
+    setUser('ANALYST', 'u-submitter');
+    getQueryMock.mockResolvedValue(executedQuery());
+
+    render(wrap(<QueryDetailPage />));
+
+    const results = await screen.findByTestId('results-table-stub');
+    const ai = toggle('AI analysis');
+    expect(
+      results.compareDocumentPosition(ai) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    // The run's numbers live in the summary strip, so the stat card is not repeated.
+    const summary = screen.getByTestId('query-summary');
+    expect(summary).toHaveTextContent('Select');
+    expect(summary).toHaveTextContent('duration');
+    expect(screen.queryByText('Execution result')).toBeNull();
+  });
+
+  it('folds the pre-run cards once the query has run and opens one on demand', async () => {
+    setUser('ANALYST', 'u-submitter');
+    getQueryMock.mockResolvedValue(executedQuery());
+
+    render(wrap(<QueryDetailPage />));
+    await screen.findByTestId('results-table-stub');
+
+    for (const name of ['Justification', 'AI analysis', 'Cost estimate']) {
+      expect(toggle(name)).toHaveAttribute('aria-expanded', 'false');
+    }
+    // The folded justification still says what it was.
+    const justification = toggle('Justification');
+    const header = justification.parentElement as HTMLElement;
+    expect(within(header).getByText('ticket-42')).toBeInTheDocument();
+    const body = document.getElementById(justification.getAttribute('aria-controls')!);
+    expect(body).not.toBeVisible();
+
+    fireEvent.click(justification);
+
+    expect(justification).toHaveAttribute('aria-expanded', 'true');
+    expect(body).toBeVisible();
+    expect(within(header).queryByText('ticket-42')).toBeNull();
+  });
+
+  it('leaves the cards open while the query is still in review', async () => {
+    setUser('REVIEWER');
+    getQueryMock.mockResolvedValue(pendingReviewQuery());
+
+    render(wrap(<QueryDetailPage />));
+    await screen.findByText('fine');
+
+    for (const name of ['Justification', 'AI analysis', 'Cost estimate']) {
+      expect(toggle(name)).toHaveAttribute('aria-expanded', 'true');
+    }
+    // No run yet: the summary carries type and risk only.
+    expect(screen.getByTestId('query-summary')).not.toHaveTextContent('duration');
+  });
+
+  it('folds the cards when an open page sees the query execute', async () => {
+    setUser('ANALYST', 'u-submitter');
+    const approved = pendingReviewQuery();
+    approved.status = 'APPROVED';
+    getQueryMock.mockResolvedValueOnce(approved).mockResolvedValue(executedQuery());
+    executeQueryMock.mockResolvedValue({ status: 'EXECUTED' });
+
+    render(wrap(<QueryDetailPage />));
+    expect(await screen.findByRole('button', { name: 'AI analysis' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Execute/ }));
+
+    await screen.findByTestId('results-table-stub');
+    expect(toggle('AI analysis')).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('keeps the stat card for an executed write and shows no results table', async () => {
+    setUser('ANALYST', 'u-submitter');
+    const q = executedQuery();
+    q.query_type = 'UPDATE';
+    q.sql_text = 'UPDATE t SET a = 1 WHERE id = 2';
+    getQueryMock.mockResolvedValue(q);
+
+    render(wrap(<QueryDetailPage />));
+
+    expect(await screen.findByText('Execution result')).toBeInTheDocument();
+    expect(screen.queryByTestId('results-table-stub')).toBeNull();
+    expect(screen.getByTestId('query-summary')).not.toHaveTextContent('duration');
+  });
+
+  it('counts the findings in the folded SQL review card', async () => {
+    setUser('ANALYST', 'u-submitter');
+    getQueryMock.mockResolvedValue({
+      ...executedQuery(),
+      sql_review_findings: [
+        { rule_id: 'select_star', severity: 'WARN', statement_index: 0, message: 'Star' },
+        { rule_id: 'missing_limit_on_select', severity: 'WARN', statement_index: 0, message: 'Limit' },
+      ],
+    });
+
+    render(wrap(<QueryDetailPage />));
+    await screen.findByTestId('results-table-stub');
+
+    const review = toggle('SQL review findings');
+    expect(review).toHaveAttribute('aria-expanded', 'false');
+    expect(within(review.parentElement as HTMLElement).getByText('2 findings')).toBeInTheDocument();
+  });
+
+  it('caps a long statement after the run and expands it on request', async () => {
+    setUser('ANALYST', 'u-submitter');
+    const q = executedQuery();
+    q.sql_text = Array.from({ length: 20 }, (_, i) => `SELECT ${i}`).join('\nUNION ALL\n');
+    getQueryMock.mockResolvedValue(q);
+
+    const { container } = render(wrap(<QueryDetailPage />));
+    await screen.findByTestId('results-table-stub');
+
+    const pre = container.querySelector('pre') as HTMLElement;
+    expect(pre.style.maxHeight).toBe('270px');
+    const more = screen.getByRole('button', { name: 'Show full SQL' });
+    expect(more).toHaveAttribute('aria-expanded', 'false');
+
+    fireEvent.click(more);
+
+    expect(pre.style.maxHeight).toBe('');
+    expect(screen.getByRole('button', { name: 'Show less' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+  });
+
+  it('labels the row count of a read as rows returned, not rows affected', async () => {
+    setUser('ANALYST', 'u-submitter');
+    getQueryMock.mockResolvedValue(executedQuery());
+
+    render(wrap(<QueryDetailPage />));
+    await screen.findByTestId('results-table-stub');
+
+    const summary = screen.getByTestId('query-summary');
+    expect(summary).toHaveTextContent('rows returned 12');
+    expect(summary).not.toHaveTextContent('rows affected');
+  });
+
+  it('treats a failed run like an executed one: failure card first, the rest folded', async () => {
+    setUser('ANALYST', 'u-submitter');
+    const q = failedExecutionQuery();
+    q.sql_text = Array.from({ length: 20 }, (_, i) => `SELECT ${i}`).join('\nUNION ALL\n');
+    getQueryMock.mockResolvedValue(q);
+
+    const { container } = render(wrap(<QueryDetailPage />));
+
+    const failure = await screen.findByText('Error detail');
+    const ai = toggle('AI analysis');
+    expect(
+      failure.compareDocumentPosition(ai) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    for (const name of ['Justification', 'AI analysis', 'Cost estimate']) {
+      expect(toggle(name)).toHaveAttribute('aria-expanded', 'false');
+    }
+    expect((container.querySelector('pre') as HTMLElement).style.maxHeight).toBe('270px');
+    // A failed run has no numbers worth a strip.
+    expect(screen.getByTestId('query-summary')).not.toHaveTextContent('duration');
+  });
+
+  it('caps a statement that is long on a single line', async () => {
+    setUser('ANALYST', 'u-submitter');
+    const q = executedQuery();
+    q.sql_text = `SELECT ${Array.from({ length: 400 }, (_, i) => `col_${i}`).join(', ')} FROM t`;
+    getQueryMock.mockResolvedValue(q);
+
+    const { container } = render(wrap(<QueryDetailPage />));
+    await screen.findByTestId('results-table-stub');
+
+    expect((container.querySelector('pre') as HTMLElement).style.maxHeight).toBe('270px');
+  });
+
+  it('does not carry an opened card or expanded SQL over to the next query', async () => {
+    setUser('ANALYST', 'u-submitter');
+    const longSql = Array.from({ length: 20 }, (_, i) => `SELECT ${i}`).join('\nUNION ALL\n');
+    getQueryMock.mockImplementation((id: string) =>
+      Promise.resolve({ ...executedQuery(), id, sql_text: longSql }),
+    );
+    getQueryDiffMock.mockReset();
+    // Each query links to the other, so the reader can go there and come back.
+    getQueryDiffMock.mockImplementation((id: string) =>
+      Promise.resolve({
+        current_run_id: id,
+        previous_run_id: id === 'q-1' ? 'q-prev' : 'q-1',
+        rows_affected_delta: 0,
+        execution_ms_delta: 0,
+        row_count_delta: 0,
+      }),
+    );
+
+    const { container } = render(wrap(<QueryDetailPage />));
+    await screen.findByTestId('results-table-stub');
+    fireEvent.click(toggle('Justification'));
+    fireEvent.click(screen.getByRole('button', { name: 'Show full SQL' }));
+    expect(toggle('Justification')).toHaveAttribute('aria-expanded', 'true');
+
+    fireEvent.click(await screen.findByText(/View previous run/));
+
+    await waitFor(() => expect(getQueryMock).toHaveBeenCalledWith('q-prev'));
+    await waitFor(() =>
+      expect(toggle('Justification')).toHaveAttribute('aria-expanded', 'false'),
+    );
+    expect((container.querySelector('pre') as HTMLElement).style.maxHeight).toBe('270px');
+    expect(screen.getByRole('button', { name: 'Show full SQL' })).toBeInTheDocument();
+
+    // Back to the first query, which is cached: the page renders it without a loading state in
+    // between, so only the per-query card keys keep the card opened here from arriving open.
+    fireEvent.click(toggle('Justification'));
+    expect(toggle('Justification')).toHaveAttribute('aria-expanded', 'true');
+    await waitFor(() => expect(getQueryDiffMock).toHaveBeenCalledWith('q-prev'));
+    fireEvent.click(await screen.findByText(/View previous run/));
+
+    await waitFor(() => expect(screen.getAllByText('q-1').length).toBeGreaterThan(0));
+    expect(toggle('Justification')).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('never caps a short statement, or a long one that has not run', async () => {
+    setUser('REVIEWER');
+    const q = pendingReviewQuery();
+    q.status = 'APPROVED';
+    q.sql_text = Array.from({ length: 20 }, (_, i) => `SELECT ${i}`).join('\nUNION ALL\n');
+    getQueryMock.mockResolvedValue(q);
+
+    const { container } = render(wrap(<QueryDetailPage />));
+    await screen.findByText('fine');
+
+    expect((container.querySelector('pre') as HTMLElement).style.maxHeight).toBe('');
+    expect(screen.queryByRole('button', { name: 'Show full SQL' })).toBeNull();
+  });
+});

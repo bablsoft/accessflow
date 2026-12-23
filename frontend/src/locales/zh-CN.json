@@ -789,6 +789,7 @@
       "timeline_ai_skipped_who": "已跳过 — 该数据源已禁用 AI",
       "card_execution": "执行结果",
       "stat_rows": "受影响的行数",
+      "stat_rows_returned": "返回行数",
       "stat_duration": "耗时",
       "stat_completed": "完成于",
       "execution_error_label": "错误详情",
@@ -925,6 +926,10 @@
       "card_sql_review": "SQL 审查发现",
       "sql_review_blocked_note_one": "提交时触发了 {{count}} 条阻断性规则，因此该查询无法自动批准，已转交人工审查。",
       "sql_review_blocked_note_other": "提交时触发了 {{count}} 条阻断性规则，因此该查询无法自动批准，已转交人工审查。",
+      "sql_review_count_one": "{{count}} 项发现",
+      "sql_review_count_other": "{{count}} 项发现",
+      "sql_show_full": "显示完整 SQL",
+      "sql_show_less": "收起",
       "effective_sql": {
         "view_aria": "SQL 视图",
         "view_submitted": "提交的",
