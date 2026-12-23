@@ -67,7 +67,7 @@
       "inLanguage": "en",
       "articleSection": "Guides",
       "datePublished": "2026-09-01",
-      "dateModified": "2026-12-22",
+      "dateModified": "2026-12-23",
       "url": "https://accessflow.io/docs/guides/api-governance/",
       "mainEntityOfPage": "https://accessflow.io/docs/guides/api-governance/",
       "image": "https://accessflow.io/og-image.png",
@@ -283,7 +283,7 @@
           </nav>
           <span class="eyebrow">Guides</span>
           <h1>Govern an outbound API call.</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-12-22">22 December 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-12-23">23 December 2026</time></p>
         </header>
 
 <section class="docs-section">
@@ -619,7 +619,8 @@
               stops one-off calls by itself: reaching it alerts admins. A recurring call is the exception; it
               stops for good once the budget is used up. To make it a hard stop, add a
               <a href="#guide-api-routing">routing policy</a> that rejects new calls once the budget
-              is used up; calls approved earlier still run.</li>
+              is used up; calls approved earlier still run. When an admin has set up an operation to
+              collect a list page by page, each page counts as one call.</li>
             <li id="guide-api-routing"><strong>Deciding which calls need review</strong> — the
               connector's <em>Routing policies</em> tab holds ordered rules that approve a call,
               reject it, or send it to review with a set number of approvals. A rule can look at

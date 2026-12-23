@@ -15,6 +15,8 @@ import java.util.UUID;
  * (#971) are null to leave the stored value unchanged and {@code 0} to clear it (no clear flag).
  * The mTLS pair ({@code mtlsClientCertPem} / {@code mtlsClientKey}, #1017) is null to leave the stored
  * material unchanged, both blank to clear it, and otherwise must be supplied together.
+ * {@code paginationDefaults} (#980) is null to leave the default unchanged and
+ * {@link ApiPaginationConfig#EMPTY} to clear it.
  */
 public record UpdateApiConnectorCommand(
         String name,
@@ -52,7 +54,8 @@ public record UpdateApiConnectorCommand(
         Long costPerCallMicros,
         Long monthlyBudgetMicros,
         String mtlsClientCertPem,
-        String mtlsClientKey) {
+        String mtlsClientKey,
+        ApiPaginationConfig paginationDefaults) {
 
     @Override
     public String toString() {
@@ -92,6 +95,7 @@ public record UpdateApiConnectorCommand(
                 + ", monthlyBudgetMicros=" + monthlyBudgetMicros
                 + ", mtlsClientCertPem=" + mtlsClientCertPem
                 + ", mtlsClientKey=" + SecretRedaction.redact(mtlsClientKey)
+                + ", paginationDefaults=" + paginationDefaults
                 + "]";
     }
 }

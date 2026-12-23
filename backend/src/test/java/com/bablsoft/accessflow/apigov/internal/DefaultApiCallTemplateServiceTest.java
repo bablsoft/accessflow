@@ -79,7 +79,7 @@ class DefaultApiCallTemplateServiceTest {
         userQueryService = mock(UserQueryService.class);
         service = new DefaultApiCallTemplateService(templateRepository, versionRepository, versionRecorder,
                 connectorRepository, schemaService, userQueryService,
-                new ApigovRequestProperties(MAX_BODY, 0, 0, 0, 0, 0, null, null),
+                new ApigovRequestProperties(MAX_BODY, 0, 0, 0, 0, 0, null, null, 0, null),
                 new ApiCallTemplateMapper(JsonMapper.builder().build()));
         var ada = mock(UserView.class);
         when(ada.id()).thenReturn(owner);

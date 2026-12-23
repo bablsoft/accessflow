@@ -5,6 +5,7 @@ import com.bablsoft.accessflow.apigov.api.Oauth2ClientAuth;
 import com.bablsoft.accessflow.apigov.api.Oauth2GrantType;
 import com.bablsoft.accessflow.apigov.api.SecretRedaction;
 import com.bablsoft.accessflow.apigov.api.UpdateApiConnectorCommand;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Size;
@@ -69,7 +70,9 @@ public record UpdateApiConnectorRequest(
         @Size(max = 65536, message = "{validation.api_connector.mtls_client_cert_pem.size}")
         String mtlsClientCertPem,
         @Size(max = 16384, message = "{validation.api_connector.mtls_client_key.size}")
-        String mtlsClientKey) {
+        String mtlsClientKey,
+        @Valid
+        ApiPaginationConfigRequest paginationDefaults) {
 
     UpdateApiConnectorCommand toCommand() {
         return new UpdateApiConnectorCommand(name, baseUrl, defaultHeaders, traceHeaderMapping, timeoutMs,
@@ -79,7 +82,8 @@ public record UpdateApiConnectorRequest(
                 aiConfigId, textToApiEnabled, requireReviewReads, requireReviewWrites, maxResponseBytes,
                 active, healthCheckIntervalMinutes, clearHealthCheck,
                 callsPerMinute, callsPerDay, perUserSharePercent, costPerCallMicros, monthlyBudgetMicros,
-                mtlsClientCertPem, mtlsClientKey);
+                mtlsClientCertPem, mtlsClientKey,
+                paginationDefaults == null ? null : paginationDefaults.toConfig());
     }
 
     @Override
@@ -120,6 +124,7 @@ public record UpdateApiConnectorRequest(
                 + ", monthlyBudgetMicros=" + monthlyBudgetMicros
                 + ", mtlsClientCertPem=" + mtlsClientCertPem
                 + ", mtlsClientKey=" + SecretRedaction.redact(mtlsClientKey)
+                + ", paginationDefaults=" + paginationDefaults
                 + "]";
     }
 }

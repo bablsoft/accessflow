@@ -1957,6 +1957,16 @@ posture as the query proxy:
   uses current state (submitter, role, grant, connector, catalog, budget), fails closed, and a halt is
   final. A client cannot submit `submission_reason=RECURRING`, and neither a series nor an occurrence can
   be executed by hand.
+- **A paginated fetch stays on the connector and stays masked (#980).** One approval covers every page of
+  the call. A next link must keep the base URL's scheme, host and port and stay below its path, because the
+  connector's credentials go with it and nobody reviewed it; `ApiCallExecutor` checks the origin again
+  before sending. Joining pages at `items_path`
+  removes the envelope that a JSON-path or schema-field mask names, so each such mask also applies relative
+  to the items. A `REGEX` mask does not follow: it sees the joined items without their envelope, so review
+  a connector's `REGEX` policies before setting `items_path`. An operation's config is visible to whoever
+  can see its operations; changing it needs `API_CONNECTOR_MANAGE` and is audited
+  (`API_CONNECTOR_PAGINATION_UPDATED/DELETED`). A connector default applies only to a catalog read sent as
+  a `GET`, so it never repeats a write.
 - **Break-glass parity.** Emergency access requires a per-user/per-connector `can_break_glass` grant
   (required for everyone, including admins), executes immediately through all guards, writes a
   prominent `API_REQUEST_BREAK_GLASS_EXECUTED` audit row, and opens a mandatory retro-review.

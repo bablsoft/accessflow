@@ -67,7 +67,7 @@
       "inLanguage": "en",
       "articleSection": "Configuration",
       "datePublished": "2026-08-03",
-      "dateModified": "2026-12-22",
+      "dateModified": "2026-12-23",
       "url": "https://accessflow.io/docs/configuration/connectors/",
       "mainEntityOfPage": "https://accessflow.io/docs/configuration/connectors/",
       "image": "https://accessflow.io/og-image.png",
@@ -272,7 +272,7 @@
           </nav>
           <span class="eyebrow">Documentation</span>
           <h1>Connectors.</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-12-22">22 December 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-12-23">23 December 2026</time></p>
         </header>
 
 <section class="docs-section">
@@ -498,6 +498,19 @@
             interval allowed (5 minutes by default,
             <code>ACCESSFLOW_APIGOV_RECURRENCE_MIN_INTERVAL</code>). There is no form for it in the web
             app yet.
+          </p>
+          <p>
+            <strong>Fetch a long list in one request.</strong> Many APIs return a list one page at a
+            time. An admin can tell AccessFlow how an operation's pages follow each other: by a cursor
+            in the response, by an offset and a page size, or by a <code>Link</code> header. One
+            approved request then collects every page into a single result, with the same masking and
+            size limit as any other response. Each page counts as one call toward the connector's
+            limits and cost. If AccessFlow has to stop early, it keeps what it has and marks the result
+            as incomplete. The mark is missing in two cases: when the page size is set higher than
+            the API allows, and for a call inside a grouped request. Operators set the most pages per request (50 by default,
+            <code>ACCESSFLOW_APIGOV_PAGINATION_MAX_PAGES</code>) and how long AccessFlow keeps asking
+            for more (5 minutes by default, <code>ACCESSFLOW_APIGOV_PAGINATION_MAX_DURATION</code>).
+            This is set through the REST API; there is no form for it in the web app yet.
           </p>
           <p id="cfg-api-routing-policies">
             <strong>Route calls with policies.</strong> The <em>Routing policies</em> tab lists the

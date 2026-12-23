@@ -193,8 +193,11 @@ public class DefaultApiRequestService implements ApiRequestService {
         eventPublisher.publishEvent(new ApiBreakGlassExecutedEvent(
                 command.organizationId(), entity.getId(), connector.getId(), command.submitterUserId(),
                 command.justification(), command.onBehalfOfUserId()));
+        var metadata = new java.util.LinkedHashMap<String, Object>();
+        metadata.put("verb", command.verb());
+        ApiExecutionService.addPaginationMetadata(metadata, executed);
         audit(AuditAction.API_REQUEST_BREAK_GLASS_EXECUTED, executed, command.submittedIp(),
-                command.submittedUserAgent(), Map.of("verb", command.verb()));
+                command.submittedUserAgent(), metadata);
         return new ApiRequestSubmissionResult(executed.getId(), executed.getStatus());
     }
 
@@ -288,6 +291,7 @@ public class DefaultApiRequestService implements ApiRequestService {
         if (policyIds != null && !policyIds.isEmpty()) {
             metadata.put("appliedMaskingPolicyIds", policyIds.stream().map(UUID::toString).toList());
         }
+        ApiExecutionService.addPaginationMetadata(metadata, executed);
         return metadata;
     }
 
@@ -416,7 +420,8 @@ public class DefaultApiRequestService implements ApiRequestService {
                 e.getResponseContentType(), e.getErrorMessage(), e.getCreatedAt(), decisions,
                 e.getOnBehalfOfUserId(), onBehalfOfEmail, e.getThrottledUntil(), e.getThrottleCount(),
                 e.getCostMicros(), reviewProgress, e.getRecurrenceRule(), e.getRecurrenceUntil(),
-                e.getRecurrenceNextRunAt(), e.getRecurrenceHaltedReason(), e.getRecurringParentId());
+                e.getRecurrenceNextRunAt(), e.getRecurrenceHaltedReason(), e.getRecurringParentId(),
+                e.getPagesFetched(), e.getPaginationStopReason());
     }
 
     private List<ApiReviewDecisionView> decisionViews(List<ApiReviewDecisionEntity> decisions) {

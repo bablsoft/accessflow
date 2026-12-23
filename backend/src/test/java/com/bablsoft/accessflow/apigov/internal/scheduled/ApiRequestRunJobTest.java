@@ -5,6 +5,7 @@ import com.bablsoft.accessflow.apigov.api.ApiConnectorQuotaExceededException;
 import com.bablsoft.accessflow.apigov.internal.ApiExecutionService;
 import com.bablsoft.accessflow.apigov.internal.ApiExecutionService.ExecutionTrigger;
 import com.bablsoft.accessflow.apigov.internal.ApiRecurringOccurrenceService;
+import com.bablsoft.accessflow.apigov.internal.config.ApigovRequestProperties;
 import com.bablsoft.accessflow.apigov.internal.persistence.repo.ApiRequestRepository;
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
@@ -19,6 +20,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.slf4j.LoggerFactory;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -28,8 +30,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -51,13 +55,56 @@ class ApiRequestRunJobTest {
 
     @BeforeEach
     void setUp() {
-        job = new ApiRequestRunJob(requestRepository, executionService, occurrenceService,
-                Clock.fixed(NOW, ZoneOffset.UTC));
+        job = job(Clock.fixed(NOW, ZoneOffset.UTC), Duration.ofMinutes(5));
         previousLevel = logger.getLevel();
         logger.setLevel(Level.DEBUG);
         appender.start();
         logger.addAppender(appender);
         lenient().when(occurrenceService.admitRetry(any())).thenReturn(true);
+    }
+
+    private ApiRequestRunJob job(Clock clock, Duration paginationMaxDuration) {
+        return new ApiRequestRunJob(requestRepository, executionService, occurrenceService,
+                new ApigovRequestProperties(0, 0, 0, 0, 0, 0, null, null, 0, paginationMaxDuration), clock);
+    }
+
+    /** The clock reads NOW for the tick and the first request, then {@code later}. */
+    private static Clock slowClock(Duration later) {
+        var clock = mock(Clock.class);
+        when(clock.instant()).thenReturn(NOW, NOW, NOW.plus(later));
+        return clock;
+    }
+
+    @Test
+    void startsNoRequestItCouldNotFinishInsideTheLock() {
+        var first = UUID.randomUUID();
+        when(requestRepository.findScheduledDueIds(NOW)).thenReturn(List.of(first, UUID.randomUUID()));
+
+        job(slowClock(Duration.ofMinutes(4).plusSeconds(1)), Duration.ofMinutes(5)).run();
+
+        verify(executionService).execute(first, ExecutionTrigger.SCHEDULED);
+        verifyNoMoreInteractions(executionService);
+        verify(requestRepository, never()).findThrottledDueIds(any());
+    }
+
+    @Test
+    void keepsStartingRequestsWhileThereIsTime() {
+        var ids = List.of(UUID.randomUUID(), UUID.randomUUID());
+        when(requestRepository.findScheduledDueIds(NOW)).thenReturn(ids);
+
+        job(slowClock(Duration.ofMinutes(4)), Duration.ofMinutes(5)).run();
+
+        ids.forEach(id -> verify(executionService).execute(id, ExecutionTrigger.SCHEDULED));
+    }
+
+    @Test
+    void anOversizedTimeBudgetStillLetsATickStartARequest() {
+        var id = UUID.randomUUID();
+        when(requestRepository.findScheduledDueIds(NOW)).thenReturn(List.of(id));
+
+        job(Clock.fixed(NOW, ZoneOffset.UTC), Duration.ofHours(1)).run();
+
+        verify(executionService).execute(id, ExecutionTrigger.SCHEDULED);
     }
 
     @AfterEach

@@ -17,10 +17,15 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Pageable;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.context.MessageSource;
+import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ProblemDetail;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -31,6 +36,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.List;
@@ -48,6 +54,7 @@ class ApiConnectorController {
     private final ApiGovAuditWriter auditWriter;
     private final ApiConnectorUsageService usageService;
     private final SecretResolutionService secretResolutionService;
+    private final MessageSource messageSource;
 
     @GetMapping
     @Operation(summary = "List API connectors (admins see all; others see granted connectors)")
@@ -155,13 +162,20 @@ class ApiConnectorController {
     @ApiResponse(responseCode = "200", description = "Connector updated")
     @ApiResponse(responseCode = "404", description = "Connector not found")
     @ApiResponse(responseCode = "409", description = "A connector with this name already exists")
-    @ApiResponse(responseCode = "422", description = "Invalid mTLS client certificate or key (API_CONNECTOR_MTLS_INVALID)")
+    @ApiResponse(responseCode = "400", description = "Unreadable body, or an unknown field in pagination_defaults")
+    @ApiResponse(responseCode = "422", description = "Invalid mTLS client certificate or key "
+            + "(API_CONNECTOR_MTLS_INVALID) or pagination default (API_PAGINATION_CONFIG_INVALID)")
     ApiConnectorResponse update(@PathVariable UUID id, @Valid @RequestBody UpdateApiConnectorRequest body,
                                 Authentication authentication, RequestAuditContext auditContext) {
         var caller = claims(authentication);
         var view = service.update(id, caller.organizationId(), body.toCommand());
+        var metadata = metadata("name", view.name());
+        if (body.paginationDefaults() != null) {
+            metadata.put("pagination_defaults", view.paginationDefaults() == null
+                    ? "cleared" : view.paginationDefaults().strategy().name());
+        }
         auditWriter.record(AuditAction.API_CONNECTOR_UPDATED, AuditResourceType.API_CONNECTOR,
-                id, caller, metadata("name", view.name()), auditContext);
+                id, caller, metadata, auditContext);
         return ApiConnectorResponse.from(view);
     }
 
@@ -346,6 +360,19 @@ class ApiConnectorController {
 
     private static boolean isAdmin(JwtClaims caller) {
         return caller.has(Permission.QUERY_ADMIN);
+    }
+
+    /**
+     * A body Jackson cannot bind, such as an unknown enum value. Nothing maps this globally, so without
+     * the handler it would be a 500.
+     */
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    ProblemDetail handleUnreadableBody(HttpMessageNotReadableException ex) {
+        var problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, messageSource.getMessage(
+                "error.api_connector_body_unreadable", null, LocaleContextHolder.getLocale()));
+        problem.setProperty("error", "VALIDATION_ERROR");
+        problem.setProperty("timestamp", Instant.now().toString());
+        return problem;
     }
 
     private static java.util.Map<String, Object> metadata(String... kv) {

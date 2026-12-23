@@ -3,6 +3,11 @@ package com.bablsoft.accessflow.apigov.internal.web;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorAdminService;
 import com.bablsoft.accessflow.apigov.api.ApiOperation;
 import com.bablsoft.accessflow.apigov.api.AcceptedApiSchemaRevision;
+import com.bablsoft.accessflow.apigov.api.ApiOperationPaginationAdminService;
+import com.bablsoft.accessflow.apigov.api.ApiPaginationConfig;
+import com.bablsoft.accessflow.apigov.api.ApiPaginationSource;
+import com.bablsoft.accessflow.apigov.api.ApiPaginationStrategy;
+import com.bablsoft.accessflow.apigov.api.ResolvedApiPagination;
 import com.bablsoft.accessflow.apigov.api.ApiSchemaDriftFindingView;
 import com.bablsoft.accessflow.apigov.api.ApiSchemaDriftKind;
 import com.bablsoft.accessflow.apigov.api.ApiSchemaDriftStatus;
@@ -26,6 +31,7 @@ import org.springframework.security.core.Authentication;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -41,6 +47,7 @@ class ApiSchemaControllerTest {
     private ApiSchemaService schemaService;
     private ApiSchemaRevisionService revisionService;
     private ApiConnectorAdminService connectorService;
+    private ApiOperationPaginationAdminService paginationService;
     private AuditLogService auditLogService;
     private ApiSchemaController controller;
 
@@ -53,10 +60,11 @@ class ApiSchemaControllerTest {
     void setUp() {
         schemaService = mock(ApiSchemaService.class);
         connectorService = mock(ApiConnectorAdminService.class);
+        paginationService = mock(ApiOperationPaginationAdminService.class);
         auditLogService = mock(AuditLogService.class);
         revisionService = mock(ApiSchemaRevisionService.class);
         controller = new ApiSchemaController(schemaService, revisionService, connectorService,
-                new ApiGovAuditWriter(auditLogService));
+                paginationService, new ApiGovAuditWriter(auditLogService));
     }
 
     private Authentication auth(UserRoleType role) {
@@ -144,7 +152,25 @@ class ApiSchemaControllerTest {
         var ops = controller.operations(connectorId, auth(UserRoleType.ADMIN));
 
         assertThat(ops).hasSize(1);
+        assertThat(ops.getFirst().paginationSource()).isEqualTo(ApiPaginationSource.NONE);
+        assertThat(ops.getFirst().pagination()).isNull();
         verifyNoInteractions(connectorService);
+    }
+
+    @Test
+    void operationsCarryTheResolvedPagination() {
+        when(schemaService.listOperations(connectorId, orgId)).thenReturn(List.of(
+                new ApiOperation("listPets", "GET", "/pets", null, false, null, null)));
+        var config = new ApiPaginationConfig(ApiPaginationStrategy.LINK_HEADER, null, null, null, null, null,
+                "data", 5);
+        when(paginationService.resolveAll(connectorId, orgId)).thenReturn(Map.of("listPets",
+                new ResolvedApiPagination(config, ApiPaginationSource.CONNECTOR)));
+
+        var operation = controller.operations(connectorId, auth(UserRoleType.ADMIN)).getFirst();
+
+        assertThat(operation.paginationSource()).isEqualTo(ApiPaginationSource.CONNECTOR);
+        assertThat(operation.pagination().itemsPath()).isEqualTo("data");
+        assertThat(operation.pagination().maxPages()).isEqualTo(5);
     }
 
     @Test

@@ -5476,6 +5476,21 @@ occurrence is still throttled is skipped, so a daily limit cannot build a backlo
 and passes everything else. `cancel` loads the row under the same lock, so it cannot lose to the job. See
 [docs/17 → "Recurring requests"](17-api-governance.md#recurring-requests-979).
 
+**Paginated fetch (#980).** `ApiExecutionService.invoke` asks `ApiOperationPaginationAdminService.resolve`
+for the operation's config (skipped for a call with no `operation_id`), sends page one as before, OAuth2
+`401` retry included, and hands it to `ApiPaginationFollower`. The follower makes no call itself: it gets
+one function that sends a request and one that may veto the next page (the time budget, then
+`ApiConnectorRateLimiter`). It decides the next request, joins the pages as text under the response cap and
+returns the merged body with a page count and stop reason. Later pages reuse page one's substituted
+headers and body. Masking runs once, on the merged body; `ApiResponseMasker` takes the `items_path` so that
+policies written for one page still match. `units` for the usage accrual is the page count. The loop runs
+inside the execution transaction, as a single call does (a request-group member has none), so a slow run
+holds its database connection throughout. `ApiRequestRunJob` takes one ten-minute lock for its whole batch,
+so it stops starting requests once `ACCESSFLOW_APIGOV_PAGINATION_MAX_DURATION` plus a minute no longer fits
+in it; the rest runs on the next tick. A connector default is ignored unless the request sends a `GET`,
+because the operation id is only the submitter's claim. See
+[docs/17 → "Paginated fetch"](17-api-governance.md#paginated-fetch-980).
+
 **Connector rate limits, cost and budget (epic #970).** Three controls, each at a different point
 of the pipeline. (1) **Rate limit, at execution** — `ApiExecutionService` asks
 `ApiConnectorRateLimiter` before any upstream call, on the synchronous, job and inline (request-group)
@@ -5489,7 +5504,8 @@ back on `ApiConnectorQuotaExceededException`), writes `API_QUOTA_EXCEEDED` on th
 and answers `429 API_CONNECTOR_QUOTA_EXCEEDED`; `ApiRequestRunJob` retries it once `throttled_until`
 passes (`findThrottledDueIds`, served by `idx_api_requests_throttled`). A throttled inline member is a
 failed member. (2) **Cost, after the call** — every outcome is passed to
-`DefaultApiConnectorUsageService.accrue` with a `units` count (always 1), which upserts the
+`DefaultApiConnectorUsageService.accrue` with a `units` count (1, or the merged pages of a paginated
+fetch), which upserts the
 `api_connector_usage_daily` row for connector × user × UTC day in the execution transaction and stamps
 `cost_micros`; executed and failed calls are priced, throttled attempts only counted. Day and month
 boundaries come from the injected `Clock` in UTC. (3) **Budget, at routing** — the month-to-date

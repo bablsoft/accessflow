@@ -104,6 +104,6 @@ class ApiConnectorLimitsRequestValidationTest {
         return new UpdateApiConnectorRequest(null,
                 null, null, null, null, null, null, null, null, null, null, null, null,
                 null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null,
-                callsPerMinute, callsPerDay, share, cost, budget, null, null);
+                callsPerMinute, callsPerDay, share, cost, budget, null, null, null);
     }
 }

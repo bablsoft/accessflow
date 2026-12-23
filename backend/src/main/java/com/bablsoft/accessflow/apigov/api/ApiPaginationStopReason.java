@@ -13,5 +13,11 @@ public enum ApiPaginationStopReason {
     BYTE_CAP,
 
     /** The connector's rate limit refused the next call. */
-    RATE_LIMIT
+    RATE_LIMIT,
+
+    /** A later page failed, was not usable, or could not be followed; the pages before it were kept. */
+    UPSTREAM_ERROR,
+
+    /** The time allowed for one paginated request ran out. */
+    TIME_LIMIT
 }

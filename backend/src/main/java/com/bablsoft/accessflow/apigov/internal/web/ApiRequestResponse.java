@@ -1,6 +1,7 @@
 package com.bablsoft.accessflow.apigov.internal.web;
 
 import com.bablsoft.accessflow.apigov.api.ApiBodyType;
+import com.bablsoft.accessflow.apigov.api.ApiPaginationStopReason;
 import com.bablsoft.accessflow.apigov.api.ApiRequestView;
 import com.bablsoft.accessflow.apigov.api.ApiReviewDecisionView;
 import com.bablsoft.accessflow.apigov.api.ApiReviewProgressView;
@@ -59,7 +60,9 @@ public record ApiRequestResponse(
         Instant recurrenceUntil,
         Instant recurrenceNextRunAt,
         String recurrenceHaltedReason,
-        UUID recurringParentId) {
+        UUID recurringParentId,
+        Integer pagesFetched,
+        ApiPaginationStopReason paginationStopReason) {
 
     static ApiRequestResponse from(ApiRequestView v) {
         return new ApiRequestResponse(v.id(), v.connectorId(), v.connectorName(), v.submittedBy(),
@@ -75,7 +78,8 @@ public record ApiRequestResponse(
                 v.throttledUntil(), v.throttleCount(), v.costMicros(),
                 ReviewProgress.from(v.reviewProgress()),
                 v.recurrenceRule(), v.recurrenceUntil(), v.recurrenceNextRunAt(),
-                v.recurrenceHaltedReason(), v.recurringParentId());
+                v.recurrenceHaltedReason(), v.recurringParentId(),
+                v.pagesFetched(), v.paginationStopReason());
     }
 
     /** {@code role} is the role held when deciding (#1368), else the user's role now (#1360). */
