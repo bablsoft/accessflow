@@ -20,6 +20,7 @@ export function RequestGroupMemberPanel({ item }: { item: RequestGroupItem }) {
   const truncated = item.response_truncated === true;
   const pagesFetched = item.pages_fetched ?? null;
   const bodyId = `group-step-${item.sequence_order}-body`;
+  const truncatedTagId = `group-step-${item.sequence_order}-truncated`;
 
   return (
     <Card size="small" styles={{ body: { padding: 0 } }} data-testid={`group-step-${item.sequence_order}`}>
@@ -29,13 +30,18 @@ export function RequestGroupMemberPanel({ item }: { item: RequestGroupItem }) {
         aria-expanded={expanded}
         aria-controls={bodyId}
         aria-label={t(expanded ? 'requestGroups.detail.collapseStep' : 'requestGroups.detail.expandStep')}
+        aria-describedby={truncated ? truncatedTagId : undefined}
         onClick={() => setExpanded((v) => !v)}
         className="u-flex u-items-center u-wrap u-w-full u-p-3 u-pointer u-gap-2" style={{ background: 'none', border: 'none', textAlign: 'left', font: 'inherit', color: 'inherit' }}
       >
         <span className="mono muted">#{item.sequence_order + 1}</span>
         <Tag>{targetKindLabel(t, item.target_kind)}</Tag>
         <RequestGroupItemStatusPill status={item.status} size="sm" />
-        {truncated && <StatusTag tone="warning">{t('apiGov.requests.truncated')}</StatusTag>}
+        {truncated && (
+          <span id={truncatedTagId}>
+            <StatusTag tone="warning">{t('apiGov.requests.truncated')}</StatusTag>
+          </span>
+        )}
         {item.ai_risk_level != null && (
           <RiskPill level={item.ai_risk_level} score={item.ai_risk_score} size="sm" failed={aiFailed} />
         )}

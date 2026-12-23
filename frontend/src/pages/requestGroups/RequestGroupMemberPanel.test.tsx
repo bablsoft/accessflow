@@ -175,6 +175,7 @@ describe('RequestGroupMemberPanel', () => {
     );
     // Visible before the step is opened.
     expect(screen.getByTestId('group-step-0-toggle')).toHaveTextContent('Truncated');
+    expect(screen.getByTestId('group-step-0-toggle')).toHaveAccessibleDescription('Truncated');
 
     fireEvent.click(screen.getByTestId('group-step-0-toggle'));
     const response = screen.getByTestId('group-step-0-response');
