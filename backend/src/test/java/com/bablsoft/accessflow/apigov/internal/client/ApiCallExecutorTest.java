@@ -296,4 +296,19 @@ class ApiCallExecutorTest {
         messages.setUseCodeAsDefaultMessage(true);
         return messages;
     }
+
+    @Test
+    void linkHeadersAreJoinedAndAbsentWhenThereAreNone() throws Exception {
+        withServer("/data", exchange -> {
+            exchange.getResponseHeaders().add("Link", "</data?p=1>; rel=\"prev\"");
+            exchange.getResponseHeaders().add("Link", "</data?p=3>; rel=\"next\"");
+            respond(exchange, 200, "[]", "application/json");
+        }, (base, captured) -> assertThat(executor.execute(request(ApiProtocol.REST, base, "GET", "/data",
+                Map.of(), Map.of(), ApiBodyType.NONE, null, null, List.of(), 1024)).linkHeader())
+                .isEqualTo("</data?p=1>; rel=\"prev\", </data?p=3>; rel=\"next\""));
+        withServer("/data", exchange -> respond(exchange, 200, "[]", "application/json"),
+                (base, captured) -> assertThat(executor.execute(request(ApiProtocol.REST, base, "GET", "/data",
+                        Map.of(), Map.of(), ApiBodyType.NONE, null, null, List.of(), 1024)).linkHeader())
+                        .isNull());
+    }
 }

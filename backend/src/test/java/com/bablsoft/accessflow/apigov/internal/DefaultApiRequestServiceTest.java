@@ -99,7 +99,7 @@ class DefaultApiRequestServiceTest {
         service = new DefaultApiRequestService(requestRepository, connectorRepository, accessGuard,
                 decisionRepository, stateService, executionService,
                 aiAnalysisLookupService, userQueryService, variableLookupService,
-                new ApigovRequestProperties(5_242_880L, 10_485_760L, 65_536L, 8192, 500, 0, null, null),
+                new ApigovRequestProperties(5_242_880L, 10_485_760L, 65_536L, 8192, 500, 0, null, null, 0, null),
                 auditLogService, eventPublisher, JsonMapper.builder().build(), reviewProgressService,
                 new DefaultRecurrenceRuleService(), messageSource, Clock.fixed(NOW, ZoneOffset.UTC));
         lenient().when(reviewProgressService.forRequest(any(), any())).thenReturn(Optional.empty());
@@ -506,7 +506,7 @@ class DefaultApiRequestServiceTest {
         service = new DefaultApiRequestService(requestRepository, connectorRepository, accessGuard,
                 decisionRepository, stateService, executionService,
                 aiAnalysisLookupService, userQueryService, variableLookupService,
-                new ApigovRequestProperties(5_242_880L, 10_485_760L, 8L, 8192, 500, 0, null, null),
+                new ApigovRequestProperties(5_242_880L, 10_485_760L, 8L, 8192, 500, 0, null, null, 0, null),
                 auditLogService, eventPublisher, JsonMapper.builder().build(), reviewProgressService,
                 new DefaultRecurrenceRuleService(), messageSource, Clock.fixed(NOW, ZoneOffset.UTC));
         lenient().when(schemaService.listOperations(any(), any())).thenReturn(List.of());
@@ -575,7 +575,7 @@ class DefaultApiRequestServiceTest {
         service = new DefaultApiRequestService(requestRepository, connectorRepository, accessGuard,
                 decisionRepository, stateService, executionService,
                 aiAnalysisLookupService, userQueryService, variableLookupService,
-                new ApigovRequestProperties(4L, 10_485_760L, 65_536L, 8192, 500, 0, null, null),
+                new ApigovRequestProperties(4L, 10_485_760L, 65_536L, 8192, 500, 0, null, null, 0, null),
                 auditLogService, eventPublisher, JsonMapper.builder().build(), reviewProgressService,
                 new DefaultRecurrenceRuleService(), messageSource, Clock.fixed(NOW, ZoneOffset.UTC));
         lenient().when(schemaService.listOperations(any(), any())).thenReturn(List.of());

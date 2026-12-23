@@ -2796,7 +2796,7 @@ plus the outbound-OAuth2 enums (#506) `oauth2_grant_type`
 | `budget_exceeded_notified_month` | DATE | Nullable (V206, #971). First day of the UTC month in which the budget-exhausted notification was last sent — the one-shot-per-month guard (the `deployment_requests.release_notified_at` precedent). Never settable through the connector API; the entity maps it `updatable = false` and the accrual path (#973) writes it through a targeted `UPDATE`. |
 | `credentials_rotated_at` | TIMESTAMPTZ | Nullable (V212, #1019). When the connector's secrets were last set: on create when any secret is supplied, on update when a non-blank secret is sent (clearing one does not restamp), on `POST /api-connectors/{id}/rotate-credentials`. The migration backfills `created_at` for every connector whose `auth_method <> 'NONE'`. Drives the read-time `credentials_stale` flag. The entity maps it `updatable = false`; changes go through a targeted `UPDATE` that also clears `secret_stale_notified_at`. |
 | `secret_stale_notified_at` | TIMESTAMPTZ | Nullable (V212, #1019). When the `API_CONNECTOR_SECRET_STALE` warning was sent for the current episode — the once-per-episode guard (the `release_notified_at` precedent). Stamped by `ApiConnectorSecretAgeJob` through a conditional `UPDATE … WHERE secret_stale_notified_at IS NULL AND credentials_rotated_at = <the value it evaluated>` (so a rotation that commits mid-check is never marked as warned), cleared whenever `credentials_rotated_at` moves. `updatable = false`. |
-| `pagination_defaults` | JSONB | Nullable (V222, #977). Fallback pagination config for operations with no `api_operation_pagination` row; same JSON shape as that table's `config`. `NULL` = no default strategy (every existing row). Nothing reads it until #980. |
+| `pagination_defaults` | JSONB | Nullable (V222, #977). Fallback pagination config for operations with no `api_operation_pagination` row; same JSON shape as that table's `config`. `NULL` = no default strategy. Applies only to operations the catalog classes as reads; set through `PUT /api-connectors/{id}` (#980). |
 | `created_at` | TIMESTAMPTZ | |
 
 ## api_schemas (AF-500)
@@ -3061,8 +3061,8 @@ Governed API calls (migration V101), mirroring `query_requests`. Reuses the shar
 | `recurring_parent_id` | UUID | Nullable FK → `api_requests(id)` (V222, #977). Set on **occurrence** rows: the series parent. Partial index `idx_api_requests_recurring_parent ON (recurring_parent_id, created_at DESC) WHERE recurring_parent_id IS NOT NULL` backs the occurrence history. |
 | `trace_id` / `span_id` | TEXT | W3C trace context ids generated at submit, propagated as `traceparent` on execution, and filterable (#517, AF-517). Indexed `(organization_id, trace_id)` and `(organization_id, span_id)`. |
 | `response_status_code` / `response_duration_ms` / `response_bytes` / `response_truncated` | — | Execution metadata. |
-| `pages_fetched` | INTEGER | Nullable (V222, #977). How many upstream pages were merged into the snapshot; `NULL` = the request ran as a single call. Nothing writes it until #980. |
-| `pagination_stop_reason` | TEXT | Nullable (V222, #977). Why the page loop stopped: `END` / `MAX_PAGES` / `BYTE_CAP` / `RATE_LIMIT`. `NULL` = single call. |
+| `pages_fetched` | INTEGER | Nullable (V222, #977). How many upstream pages were merged into the snapshot; `NULL` = the request ran as a single call (#980). |
+| `pagination_stop_reason` | TEXT | Nullable (V222, #977). Why the page loop stopped: `END` / `MAX_PAGES` / `BYTE_CAP` / `RATE_LIMIT` / `UPSTREAM_ERROR` / `TIME_LIMIT` (the last two since #980). Every value but `END` also sets `response_truncated`. `NULL` = single call. |
 | `response_snapshot` | TEXT | Size-capped, field-masked response body (immutable). |
 | `response_content_type` | TEXT | Upstream `Content-Type` of the captured response — lets the stored snapshot be downloaded in its correct format (#517). |
 | `error_message` / `submitted_ip` / `submitted_user_agent` | — | |
@@ -3075,7 +3075,8 @@ Per-operation pagination config of an API connector (V222, epic #976), overridin
 `api_connectors.pagination_defaults`. It is its own table rather than part of
 `api_schemas.parsed_operations` because a config stored there would be lost: an upload adds a new
 `api_schemas` row that becomes the catalog, and accepting a revision overwrites the column. A row whose
-operation has left the catalog is orphaned, not an error. Nothing reads the table until #980.
+operation has left the catalog is orphaned, not an error: it is kept, and applies again if the operation
+returns. Written through `/api-connectors/{id}/operations/pagination` and read on every execution (#980).
 
 | Column | Type | Notes |
 |--------|------|-------|

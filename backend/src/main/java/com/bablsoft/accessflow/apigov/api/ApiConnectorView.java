@@ -9,7 +9,8 @@ import java.util.UUID;
  * {@code hasCredentials} flag indicating whether secret material is stored. A null rate-limit or
  * budget field (#971) means unlimited. The mTLS fields (#1017) describe the stored client certificate;
  * the private key is never carried. {@code credentialsRotatedAt} / {@code credentialsStale} (#1019)
- * report the secrets' age against {@code accessflow.apigov.secret-max-age}.
+ * report the secrets' age against {@code accessflow.apigov.secret-max-age}. {@code paginationDefaults}
+ * (#980) is null when the connector has no default pagination config.
  */
 public record ApiConnectorView(
         UUID id,
@@ -56,5 +57,6 @@ public record ApiConnectorView(
         String mtlsCertFingerprintSha256,
         Instant mtlsCertNotAfter,
         Instant credentialsRotatedAt,
-        boolean credentialsStale) {
+        boolean credentialsStale,
+        ApiPaginationConfig paginationDefaults) {
 }

@@ -5476,6 +5476,18 @@ occurrence is still throttled is skipped, so a daily limit cannot build a backlo
 and passes everything else. `cancel` loads the row under the same lock, so it cannot lose to the job. See
 [docs/17 → "Recurring requests"](17-api-governance.md#recurring-requests-979).
 
+**Paginated fetch (#980).** `ApiExecutionService.invoke` asks `ApiOperationPaginationAdminService.resolve`
+for the operation's config (skipped for a call with no `operation_id`), sends page one as before, OAuth2
+`401` retry included, and hands it to `ApiPaginationFollower`. The follower makes no call itself: it gets
+one function that sends a request and one that may veto the next page (the time budget, then
+`ApiConnectorRateLimiter`). It decides the next request, joins the pages as text under the response cap and
+returns the merged body with a page count and stop reason. Later pages reuse page one's substituted
+headers and body. Masking runs once, on the merged body; `ApiResponseMasker` takes the `items_path` so that
+policies written for one page still match. `units` for the usage accrual is the page count. The loop runs
+inside the execution transaction, as a single call does, so `ACCESSFLOW_APIGOV_PAGINATION_MAX_DURATION`
+also bounds how long that transaction stays open; keep it below the run jobs' ten-minute lock. See
+[docs/17 → "Paginated fetch"](17-api-governance.md#paginated-fetch-980).
+
 **Connector rate limits, cost and budget (epic #970).** Three controls, each at a different point
 of the pipeline. (1) **Rate limit, at execution** — `ApiExecutionService` asks
 `ApiConnectorRateLimiter` before any upstream call, on the synchronous, job and inline (request-group)

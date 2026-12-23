@@ -64,7 +64,7 @@
         "articleSection": "Features",
         "inLanguage": "en",
         "datePublished": "2026-08-30",
-        "dateModified": "2026-12-22",
+        "dateModified": "2026-12-23",
         "url": "https://accessflow.io/features/api-access-governance/",
         "mainEntityOfPage": "https://accessflow.io/features/api-access-governance/",
         "image": "https://accessflow.io/og-image.png",
@@ -252,6 +252,7 @@
           <p>OAuth2 connectors go a step further and mint the token themselves rather than relying on one pasted in by hand. AccessFlow supports the client-credentials, refresh-token and resource-owner-password grants, caches the token until just before it expires, and refreshes it on expiry or on a single upstream 401. A test-connection probe checks reachability at setup time — and for OAuth2 connectors performs a live token fetch, so a wrong token endpoint surfaces during configuration rather than during an incident. A connector can also have a scheduled health check: if the API stops answering several checks in a row, admins are alerted once per outage, and the connector's page shows its status and its recent checks.</p>
           <p>A connector can also limit how often it is called. An admin can set calls per minute, calls per day and the share of those limits any one person may use, each one optional. A request over the limit is queued, not failed: it stays approved and runs on its own as soon as the limit allows, and the person who submitted it can still cancel it. Emergency break-glass calls are never held back, and a call inside a grouped request does not wait — it fails that step. Limits protect the upstream API from load; they are not an access control, so if the counter that enforces them is unavailable, calls go through without the limit being checked rather than stalling.</p>
           <p>A connector can also carry a price per call and a monthly budget. Every call is recorded and priced in a daily usage report, and the budget informs rather than stops: reaching it alerts admins once a month, and the budget never blocks a one-off call on its own.</p>
+          <p>When an API splits a long list into pages, one approved request can collect them all. An admin describes how the pages follow each other, and AccessFlow joins them into a single masked result. If it has to stop early, the result is marked as incomplete.</p>
           <figure class="docs-figure">
             <picture>
               <source srcset="/images/docs/api-connectors-list-light.webp" media="(prefers-color-scheme: light)" />

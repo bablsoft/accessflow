@@ -288,6 +288,7 @@ public class DefaultApiRequestService implements ApiRequestService {
         if (policyIds != null && !policyIds.isEmpty()) {
             metadata.put("appliedMaskingPolicyIds", policyIds.stream().map(UUID::toString).toList());
         }
+        ApiExecutionService.addPaginationMetadata(metadata, executed);
         return metadata;
     }
 
@@ -416,7 +417,8 @@ public class DefaultApiRequestService implements ApiRequestService {
                 e.getResponseContentType(), e.getErrorMessage(), e.getCreatedAt(), decisions,
                 e.getOnBehalfOfUserId(), onBehalfOfEmail, e.getThrottledUntil(), e.getThrottleCount(),
                 e.getCostMicros(), reviewProgress, e.getRecurrenceRule(), e.getRecurrenceUntil(),
-                e.getRecurrenceNextRunAt(), e.getRecurrenceHaltedReason(), e.getRecurringParentId());
+                e.getRecurrenceNextRunAt(), e.getRecurrenceHaltedReason(), e.getRecurringParentId(),
+                e.getPagesFetched(), e.getPaginationStopReason());
     }
 
     private List<ApiReviewDecisionView> decisionViews(List<ApiReviewDecisionEntity> decisions) {

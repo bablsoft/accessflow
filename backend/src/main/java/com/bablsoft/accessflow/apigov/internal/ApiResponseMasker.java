@@ -87,6 +87,17 @@ public class ApiResponseMasker {
      * own shape is the fallback. Returns {@code body} unchanged when there is nothing to mask.
      */
     public String mask(String body, String contentType, List<ResolvedApiMask> masks) {
+        return mask(body, contentType, masks, null);
+    }
+
+    /**
+     * As above, for a body that holds only the items of a paginated fetch (#980): {@code itemsPath} is
+     * the dot-path they were taken from. A policy written for one page ({@code data.email}) no longer
+     * matches once the items are lifted out of {@code data}, so each dot-path also applies relative to
+     * the items, and a path to the item array or anything above it masks every leaf. A REGEX mask sees
+     * the merged text only, without the envelope that surrounded the items. Null = an ordinary body.
+     */
+    public String mask(String body, String contentType, List<ResolvedApiMask> masks, String itemsPath) {
         if (body == null || body.isBlank() || masks == null || masks.isEmpty()) {
             return body;
         }
@@ -108,7 +119,7 @@ public class ApiResponseMasker {
             var result = body;
             var json = parseJson(contentType, result, jsonTreeMasks);
             if (json != null) {
-                result = applyJsonMasks(json, jsonTreeMasks);
+                result = applyJsonMasks(json, jsonTreeMasks, itemsPath);
             } else if (looksLikeXml(contentType, result)) {
                 result = applyXmlMasks(result, xmlMasks);
             }
@@ -144,12 +155,21 @@ public class ApiResponseMasker {
         return trimmed.startsWith("{") || trimmed.startsWith("[");
     }
 
-    private String applyJsonMasks(JsonNode root, List<ResolvedApiMask> masks) {
+    private String applyJsonMasks(JsonNode root, List<ResolvedApiMask> masks, String itemsPath) {
         if (masks.isEmpty()) {
             return objectMapper.writeValueAsString(root);
         }
         for (var mask : masks) {
-            applyPath(root, mask.fieldRef().split("\\."), 0, mask.strategy(), mask.params());
+            var path = mask.fieldRef();
+            if (itemsPath != null && (itemsPath + ".").startsWith(path + ".")) {
+                maskAllLeaves(root, mask.strategy(), mask.params());
+                continue;
+            }
+            applyPath(root, path.split("\\."), 0, mask.strategy(), mask.params());
+            if (itemsPath != null && path.startsWith(itemsPath + ".")) {
+                applyPath(root, path.substring(itemsPath.length() + 1).split("\\."), 0, mask.strategy(),
+                        mask.params());
+            }
         }
         return objectMapper.writeValueAsString(root);
     }

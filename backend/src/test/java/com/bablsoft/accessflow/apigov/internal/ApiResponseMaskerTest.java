@@ -312,4 +312,45 @@ class ApiResponseMaskerTest {
 
         assertThat(masked).contains("\"ssn\":\"***\"");
     }
+
+    // ---- #980: items lifted out of their page envelope ----
+
+    private static final String MERGED = "[{\"email\":\"a@x.io\",\"name\":\"Ada\"},{\"email\":\"b@x.io\",\"name\":\"Bob\"}]";
+
+    private String maskMerged(String fieldRef, String itemsPath) {
+        return masker.mask(MERGED, "application/json",
+                List.of(mask(ApiMaskingMatcherType.JSON_PATH, fieldRef, MaskingStrategy.FULL, Map.of())),
+                itemsPath);
+    }
+
+    @Test
+    void aPathWrittenForOnePageStillMasksTheMergedItems() {
+        assertThat(maskMerged("data.email", "data")).doesNotContain("@x.io").contains("Ada").contains("Bob");
+        assertThat(maskMerged("result.data.email", "result.data")).doesNotContain("@x.io").contains("Ada");
+    }
+
+    @Test
+    void aPathToTheItemArrayOrAboveItMasksEveryLeaf() {
+        for (var path : List.of("result.data", "result")) {
+            assertThat(maskMerged(path, "result.data")).as(path)
+                    .doesNotContain("@x.io").doesNotContain("Ada").doesNotContain("Bob");
+        }
+    }
+
+    @Test
+    void aPathRelativeToTheItemsAlsoApplies() {
+        assertThat(maskMerged("email", "data")).doesNotContain("@x.io").contains("Ada");
+    }
+
+    @Test
+    void aPathThatOnlySharesAPrefixWithTheItemsPathMasksNothing() {
+        assertThat(maskMerged("database.email", "data")).isEqualTo(MERGED);
+        assertThat(maskMerged("dat", "data")).isEqualTo(MERGED);
+        assertThat(maskMerged("meta.email", "data")).isEqualTo(MERGED);
+    }
+
+    @Test
+    void withoutAnItemsPathNothingIsRewritten() {
+        assertThat(maskMerged("data.email", null)).isEqualTo(MERGED);
+    }
 }

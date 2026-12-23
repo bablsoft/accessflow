@@ -88,7 +88,7 @@ class ApiConnectorControllerTest {
                 null, true, null, false, false,
                 true, 2048L, true, false,
                 15, com.bablsoft.accessflow.apigov.api.ApiConnectorHealthStatus.UNHEALTHY, Instant.now(),
-                Instant.now(), 60, 1_000, 25, 1_500L, 9_000_000L, false, null, null, null, null, false);
+                Instant.now(), 60, 1_000, 25, 1_500L, 9_000_000L, false, null, null, null, null, false, null);
     }
 
     @Test
@@ -148,7 +148,7 @@ class ApiConnectorControllerTest {
                 ApiAuthMethod.MTLS, false, null, null, null, null, null, base.oauth2GrantType(),
                 base.oauth2ClientAuth(), false, false, false, null, true, null, false, false, true, 2048L, true,
                 false, null, base.lastProbeStatus(), null, base.createdAt(), null, null, null, null, null,
-                true, "CN=client", "ab".repeat(32), notAfter, null, false);
+                true, "CN=client", "ab".repeat(32), notAfter, null, false, null);
         when(service.getForAdmin(connectorId, orgId)).thenReturn(mtlsView);
 
         var response = controller.get(connectorId, auth(UserRoleType.ADMIN));
@@ -196,7 +196,7 @@ class ApiConnectorControllerTest {
         when(service.update(eq(connectorId), eq(orgId), any())).thenReturn(view());
         var body = new UpdateApiConnectorRequest("Stripe",
                 null, null, null, null, null, null, null, null, null, null, null, null,
-                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
 
         controller.update(connectorId, body, auth(UserRoleType.ADMIN), auditContext);
 
@@ -252,7 +252,7 @@ class ApiConnectorControllerTest {
                 base.authMethod(), true, null, null, null, null, null, base.oauth2GrantType(),
                 base.oauth2ClientAuth(), false, false, false, null, true, null, false, false, true, 2048L, true,
                 false, null, base.lastProbeStatus(), null, base.createdAt(), null, null, null, null, null,
-                false, null, null, null, rotatedAt, true);
+                false, null, null, null, rotatedAt, true, null);
         when(service.getForAdmin(connectorId, orgId)).thenReturn(aged);
 
         var response = controller.get(connectorId, auth(UserRoleType.ADMIN));
@@ -420,13 +420,13 @@ class ApiConnectorControllerTest {
 
             var update = new UpdateApiConnectorRequest(null,
                     null, null, null, null, null, null, null, null, null, null, null, null,
-                    null, null, null, null, null, null, null, null, null, null, null, null, null, null, 0, null, null, null, null, null, null, null, null);
+                    null, null, null, null, null, null, null, null, null, null, null, null, null, null, 0, null, null, null, null, null, null, null, null, null);
             assertThat(validator.validate(update))
                     .anyMatch(v -> v.getPropertyPath().toString().equals("healthCheckIntervalMinutes"));
 
             var valid = new UpdateApiConnectorRequest(null,
                     null, null, null, null, null, null, null, null, null, null, null, null,
-                    null, null, null, null, null, null, null, null, null, null, null, null, null, null, 1, null, null, null, null, null, null, null, null);
+                    null, null, null, null, null, null, null, null, null, null, null, null, null, null, 1, null, null, null, null, null, null, null, null, null);
             assertThat(validator.validate(valid)).isEmpty();
         }
     }

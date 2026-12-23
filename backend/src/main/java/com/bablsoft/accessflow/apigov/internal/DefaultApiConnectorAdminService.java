@@ -12,6 +12,7 @@ import com.bablsoft.accessflow.apigov.api.ApiConnectorRotationEmptyException;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorView;
 import com.bablsoft.accessflow.apigov.api.ApiAuthMethod;
 import com.bablsoft.accessflow.apigov.api.ApiExecutionException;
+import com.bablsoft.accessflow.apigov.api.ApiPaginationConfig;
 import com.bablsoft.accessflow.apigov.api.CreateApiConnectorCommand;
 import com.bablsoft.accessflow.apigov.api.DuplicateApiConnectorNameException;
 import com.bablsoft.accessflow.apigov.api.GrantApiConnectorGroupPermissionCommand;
@@ -90,6 +91,8 @@ public class DefaultApiConnectorAdminService implements ApiConnectorAdminService
     private final ApiConnectorCredentialAgeService credentialAgeService;
     private final Clock clock;
     private final ApiRoutingPolicyRepository routingPolicyRepository;
+    private final ApiPaginationConfigCodec paginationCodec;
+    private final ApiPaginationConfigValidator paginationValidator;
 
     @Override
     @Transactional(readOnly = true)
@@ -300,6 +303,11 @@ public class DefaultApiConnectorAdminService implements ApiConnectorAdminService
         }
         if (command.monthlyBudgetMicros() != null) {
             entity.setMonthlyBudgetMicros(positiveOrNull(command.monthlyBudgetMicros()));
+        }
+        if (command.paginationDefaults() != null) {
+            entity.setPaginationDefaults(ApiPaginationConfig.EMPTY.equals(command.paginationDefaults())
+                    ? null
+                    : paginationCodec.write(paginationValidator.validate(command.paginationDefaults())));
         }
         var saved = connectorRepository.save(entity);
         // Only a supplied secret restamps the age — clearing one must not make the others look fresh.
@@ -574,7 +582,8 @@ public class DefaultApiConnectorAdminService implements ApiConnectorAdminService
                 certificate == null ? null : certificate.subject(),
                 certificate == null ? null : certificate.fingerprintSha256(),
                 certificate == null ? null : certificate.notAfter(),
-                e.getCredentialsRotatedAt(), credentialAgeService.isStale(e, clock.instant()));
+                e.getCredentialsRotatedAt(), credentialAgeService.isStale(e, clock.instant()),
+                paginationCodec.read(e.getPaginationDefaults()).orElse(null));
     }
 
     /**

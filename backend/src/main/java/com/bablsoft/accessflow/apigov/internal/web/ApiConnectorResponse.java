@@ -55,7 +55,8 @@ public record ApiConnectorResponse(
         String mtlsCertFingerprintSha256,
         Instant mtlsCertNotAfter,
         Instant credentialsRotatedAt,
-        boolean credentialsStale) {
+        boolean credentialsStale,
+        ApiPaginationConfigResponse paginationDefaults) {
 
     static ApiConnectorResponse from(ApiConnectorView v) {
         return new ApiConnectorResponse(v.id(), v.name(), v.protocol(), v.baseUrl(), v.defaultHeaders(),
@@ -70,6 +71,6 @@ public record ApiConnectorResponse(
                 v.callsPerMinute(), v.callsPerDay(), v.perUserSharePercent(), v.costPerCallMicros(),
                 v.monthlyBudgetMicros(), v.mtlsConfigured(), v.mtlsCertSubject(),
                 v.mtlsCertFingerprintSha256(), v.mtlsCertNotAfter(), v.credentialsRotatedAt(),
-                v.credentialsStale());
+                v.credentialsStale(), ApiPaginationConfigResponse.from(v.paginationDefaults()));
     }
 }

@@ -32,6 +32,12 @@ public record ApiCallRequest(
         String operationId,
         SSLContext sslContext) {
 
+    /** The same call to another path or query — a further page of a paginated fetch (#980). */
+    ApiCallRequest withTarget(String newPath, Map<String, String> newQueryParams) {
+        return new ApiCallRequest(protocol, baseUrl, verb, newPath, headers, newQueryParams, bodyType, body,
+                contentType, formFields, binaryFilename, timeoutMs, maxResponseBytes, operationId, sslContext);
+    }
+
     /**
      * Headers and query parameters hold the decrypted auth material and substituted variable values,
      * and the body or form fields may hold substituted values too (#1407): only their shape prints.

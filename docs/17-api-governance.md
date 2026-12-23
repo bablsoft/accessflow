@@ -41,6 +41,8 @@ com.bablsoft.accessflow.apigov/
     ├── DefaultApiRequestReplayService   # replay a terminal request as a new submission (§8)
     ├── DefaultApiCallTemplateService,   # saved call templates and their versions (§4)
     │   DefaultApiCallTemplateVersioningService
+    ├── DefaultApiOperationPaginationAdminService, ApiPaginationConfigValidator,
+    │   ApiPaginationConfigCodec         # pagination config per operation + connector default (§4)
     ├── ApiRequestCompositionRules       # body-size + catalog checks shared by submission and templates
     ├── ApiRequestAccessGuard            # permission + write classification, shared by submit and recheck
     ├── ApiRecurringOccurrenceService    # recheck, run or halt one slot of a recurring series (§4)
@@ -54,11 +56,13 @@ com.bablsoft.accessflow.apigov/
     ├── schema/      # ApiSchemaParser SPI + OpenApi/GraphQl/Proto/Wsdl/Postman parsers + SchemaParserRegistry,
     │                # OperationCatalogDiff (pure catalog diff + content hash), SchemaSourceFetcher (URL fetch)
     ├── client/      # ApiCallExecutor (REST/SOAP/GraphQL over the JDK HTTP client; gRPC not yet wired),
-    │                # ApiConnectorAuthApplier, ApiConnectorProber (test connection + scheduled health)
+    │                # ApiConnectorAuthApplier, ApiConnectorProber (test connection + scheduled health),
+    │                # ApiPaginationFollower + LinkHeaderParser (paginated fetch, §4)
     ├── scheduled/   # ApiSchemaRefreshJob, ApiConnectorHealthJob (§9); ApiRequestRunJob (scheduled
     │                # runs + throttled retries, §10), RecurringApiRequestRunJob (§4),
     │                # ApiRequestTimeoutJob, ApiReviewEscalationJob
     └── web/         # ApiConnectorController, ApiSchemaController, ApiCallTemplateController,
+                     # ApiOperationPaginationController,
                      # DTOs, exception handler, audit writer
 ```
 
@@ -396,7 +400,8 @@ campaigns](05-backend.md#access-recertification-campaigns-af-384) and §9 *Grant
    with a UTF-8-safe cut, masks the caller's `restricted_response_fields` recursively by dot-path via
    `ColumnMasker`, stores the full masked response snapshot for download, and records EXECUTED /
    FAILED. Every outcome, a throttled attempt included, accrues into the connector's daily usage
-   rollup. The detail view returns a bounded inline preview (`response_preview_bytes`); the full body
+   rollup. An operation with a pagination config is fetched page by page into one response first
+   ([below](#paginated-fetch-980)). The detail view returns a bounded inline preview (`response_preview_bytes`); the full body
    is fetched via `GET /api-requests/{id}/response`.
 
 **Break-glass** (`submission_reason=EMERGENCY_ACCESS`, gated by `can_break_glass`) force-approves and
@@ -578,6 +583,73 @@ Two things to know before sharing a template:
   template that has since been made `PRIVATE`.
 
 The endpoints, limits and error codes are in [docs/04](04-api-spec.md#api-call-templates-978).
+
+### Paginated fetch (#980)
+
+Many APIs return a long list in pages. Without this, someone who needs the whole list submits every page
+separately. An operation with a **pagination config** is instead fetched page by page when its approved
+request runs, and the pages become **one** response snapshot: capped, masked and audited as one. The
+config is API-only until the web app gains its controls (#981).
+
+**Which config applies.** The operation's own (`api_operation_pagination`), else the connector's default
+(`pagination_defaults`), else none, and the request runs as a single call. The default applies only to
+operations the catalog classes as reads, so a write is never repeated because of a default. A free-form
+call names no operation and is never paginated. The fields and rules are in
+[docs/04](04-api-spec.md#paginated-fetch-980).
+
+| Strategy | Next page | Ends when |
+|---|---|---|
+| `CURSOR` | The value at `cursor_path` in the body is sent as the query parameter `cursor_param` | The value is missing, empty, not a string or number, or was already used |
+| `OFFSET` | `offset_param` grows by `page_size`; `limit_param` is always `page_size` | A page holds fewer than `page_size` items |
+| `LINK_HEADER` | The `rel="next"` target of the `Link` response header | There is no such link, or it leads back to a fetched page |
+
+`OFFSET` also sets both parameters on page one: with the vendor's own default size, a full first page
+would look like a short last one. An offset the submitter supplied is where the fetch starts. It has to
+count items, so for an API that wraps its list in an object `items_path` must be set too.
+
+**One result.** With `items_path`, the arrays found there are joined into one array. Without it, pages
+that are arrays are joined, and object pages become an array of whole page bodies. A run of a single page
+is an array too, so the shape does not depend on how much data there was. A first page that is an error,
+is not JSON, or has no array at `items_path` is stored as received.
+
+**Why it stopped** is stored as `pagination_stop_reason`, with the number of merged pages in
+`pages_fetched`. Both are empty for a single call.
+
+| Reason | Meaning |
+|---|---|
+| `END` | The upstream had no more pages. The only complete result. |
+| `MAX_PAGES` | The config's `max_pages`, or `ACCESSFLOW_APIGOV_PAGINATION_MAX_PAGES` (50) if lower, was reached. |
+| `BYTE_CAP` | The next page would not fit in the response size cap. That page is dropped whole, so the snapshot stays valid JSON. |
+| `RATE_LIMIT` | The connector's [rate limit](#10-rate-limits-quotas--call-budgets-epic-970) refused the next page. |
+| `UPSTREAM_ERROR` | A later page failed or was not usable, or the next page could not be determined or followed. |
+| `TIME_LIMIT` | `ACCESSFLOW_APIGOV_PAGINATION_MAX_DURATION` (5 minutes) had passed. A call already in flight is not cut short. |
+
+After any reason but `END` the merged pages are kept, the request is still `EXECUTED`, and
+`response_truncated` is `true`: a partial list must not read as a complete one. It is not continued
+later. A failure on page one fails the request, as for any single call.
+
+**Each page is an upstream call.** It takes its own rate-limit slot (break-glass still skips the
+limiter), and every merged page is counted and priced ([§10](#cost-and-the-usage-rollup-973)). A page
+that was fetched and then dropped used a slot but is not priced.
+
+**A next link never leaves the connector.** The connector's credentials go with every page, so a `Link`
+target must keep the base URL's scheme, host and port. Any other target is not called, and the run stops
+with `UPSTREAM_ERROR`.
+
+**Masking follows the items.** A policy on `data.email` describes one page; once the items are lifted
+out of `data`, that path no longer exists. For a result joined at `items_path`, each JSON-path and
+schema-field policy therefore also applies relative to the items, and a policy on `data` itself masks
+every item. A `REGEX` policy sees the merged text only: one that relies on text around the items, such
+as `"data":\[…`, no longer matches, so write it against the items themselves.
+
+Limits to know before configuring an operation:
+
+- Variables are resolved once, for page one. A [dynamic variable](#6-dynamic-variables-af-613) that signs
+  the query string is therefore wrong from page two on.
+- The cursor is sent as a query parameter only, so a GraphQL API that expects it in the request body
+  cannot be paginated this way.
+- A synchronous execute answers after the last page. A reverse proxy with a short timeout may cut the
+  response while the run still completes; the result is on the request.
 
 ## 5. Masking & classification (AF-518)
 
@@ -1301,7 +1373,9 @@ into `api_connector_usage_daily`, one row per connector × user × UTC day, upse
 
 Day and month boundaries are computed in Java from the injected `Clock` in UTC — never with SQL
 `date_trunc`, which buckets in the database session's zone. The accrual entry point takes a `units`
-argument, always `1` today, so a future per-page or per-byte price is a one-line change at the caller.
+argument: `1` for a single call, and the number of merged pages for a
+[paginated fetch](#paginated-fetch-980). `calls`, `spend_micros` and the request's `cost_micros` all count
+every merged page.
 
 Accrual shares the execution transaction: a database error while accruing rolls the request's outcome
 back with it, and the request stays `APPROVED`. Request-group members run outside a transaction and
@@ -1381,7 +1455,7 @@ A `THROTTLED` request status; blocking on budget; failing closed on Redis loss; 
 or per-operation pricing (one flat price per connector); org-wide or per-user budgets across
 connectors, and budgets on database datasources; honouring an upstream's own `Retry-After` (the
 limiter enforces AccessFlow's configured rate — an upstream `429` is still just a failed call);
-and per-page or per-byte accrual (the `units` argument keeps the door open). The REST API and UI
+and per-byte accrual. Per-page accrual came with #980. The REST API and UI
 for routing policies, also left out of the epic, shipped afterwards in #1330.
 
 ---
@@ -1394,6 +1468,8 @@ Every connector/schema/permission/request action writes a tamper-evident `audit_
 `_DELETED`/`API_CONNECTOR_VARIABLES_REORDERED` (AF-613; metadata carries the variable name, kind and
 flags — never the expression or the secret),
 `API_CONNECTOR_MASKING_POLICY_CREATED`/`_UPDATED`/`_DELETED`,
+`API_CONNECTOR_PAGINATION_UPDATED`/`_DELETED` (#980; metadata `operation_id` and, on an update,
+`strategy`; a changed connector default is an `API_CONNECTOR_UPDATED` row),
 `API_ROUTING_POLICY_CREATED`/`_UPDATED`/`_DELETED` (#1330; resource `api_routing_policy`, not
 `API_CONNECTOR`, because an organization-wide policy belongs to no connector; metadata `name`,
 `action`, `priority`, `enabled` and, when set, `connector_id` and `required_approvals`),
@@ -1415,7 +1491,8 @@ and `RECURRING_API_SERIES_HALTED` (#979; on the series, no actor, metadata `reas
 (resource `API_REQUEST`; a run by `ApiRequestRunJob` or `RecurringApiRequestRunJob` writes its
 `_EXECUTED`/`_FAILED` row itself, attributed to the submitter so grant-usage intelligence still counts it,
 with `trigger=scheduled|quota_retry|recurring`, the `operation_id` and, for an occurrence,
-`recurring_parent_id`; an occurrence cancelled instead of retried writes `API_REQUEST_CANCELLED` with no
+`recurring_parent_id`; every `_EXECUTED` row of a paginated run carries `pages_fetched` and
+`pagination_stop_reason`; an occurrence cancelled instead of retried writes `API_REQUEST_CANCELLED` with no
 actor, `trigger=quota_retry` and the `reason`; a synchronous execute always writes `API_REQUEST_EXECUTED` attributed to the caller, with the outcome — `EXECUTED` or `FAILED` — in `metadata.status`, so filter on that field rather than on `API_REQUEST_FAILED` alone) — delivering the full audit of which APIs are called, how, and by whom.
 
 Notifications add `API_REQUEST_SUBMITTED`/`_APPROVED`/`_EXECUTED`/`_FAILED` event types. The
