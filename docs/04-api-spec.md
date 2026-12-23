@@ -3889,6 +3889,7 @@ Deletes one of the caller's conversations and, by cascade, its messages.
 | `GET` | `/admin/setup-progress` | Onboarding progress for the caller's organization *(ADMIN only)* |
 | `GET` | `/admin/governance-domains` | Which governance domains the caller's organization uses (#926) *(ADMIN only)* |
 | `PUT` | `/admin/governance-domains` | Replace both governance-domain flags for the caller's organization (#926) *(ADMIN only)* |
+| `GET` | `/admin/governance-presets` | Quick-start governance presets, previewed for the caller's organization (#1434) *(needs `REVIEW_PLAN_MANAGE`, `ROUTING_POLICY_MANAGE` and `SQL_REVIEW_MANAGE`)* |
 | `GET` | `/admin/datasource-health` | Per-datasource pool gauges + 24h query volume / latency / errors *(ADMIN only)* |
 | `GET` | `/system/info` | Returns version and feature flags |
 | `GET` | `/system/update-status` | Latest stable release vs. the running build, with a changelog link *(any authenticated user)* |
@@ -8107,6 +8108,92 @@ neither surface is a silent way to change what the organization sees. The `GET` 
 **Response 200:** the persisted flags (same shape as `GET`).
 **Response 400:** Validation error. **Response 401:** Not authenticated.
 **Response 403:** Caller lacks `SETUP_PROGRESS_VIEW`.
+
+### GET /admin/governance-presets
+
+Lists the three quick-start governance presets (#1433) — `SMALL_TEAM`, `REGULATED` and `DEV_ONLY` —
+and, for every object a preset consists of, whether applying it to the **caller's own** organization
+would create the object or skip it. Read-only: it writes nothing, not even an audit row. The
+organization comes from the JWT. There is no endpoint to apply a preset yet (#1435). Presets are not
+the review plan templates of `GET /review-plans/templates`, which only pre-fill one plan.
+
+The caller needs **all three** of `REVIEW_PLAN_MANAGE`, `ROUTING_POLICY_MANAGE` and
+`SQL_REVIEW_MANAGE`; missing any one of them is a 403.
+
+**Response 200** (one preset, shortened):
+```json
+{
+  "has_datasources": true,
+  "presets": [
+    {
+      "key": "SMALL_TEAM",
+      "items": [
+        {
+          "item_key": "plan",
+          "kind": "REVIEW_PLAN",
+          "name": "Quick start — small team",
+          "status": "SKIPPED",
+          "skip_reason": "NAME_EXISTS",
+          "existing_id": "8b0f6a0e-4f0e-4a55-9f0b-3d1a3a0c2f11",
+          "review_plan": {
+            "requires_ai_review": true,
+            "requires_human_approval": true,
+            "min_approvals_required": 1,
+            "approval_timeout_hours": 24,
+            "auto_approve_reads": true,
+            "approvers": [
+              { "role": "REVIEWER", "stage": 1 },
+              { "role": "ADMIN", "stage": 1 }
+            ]
+          }
+        },
+        {
+          "item_key": "policy_auto_approve_reads",
+          "kind": "ROUTING_POLICY",
+          "name": "Quick start — auto-approve reads",
+          "status": "WILL_CREATE",
+          "routing_policy": {
+            "action": "AUTO_APPROVE",
+            "reason": "Read-only query that was not rated high or critical risk."
+          }
+        },
+        {
+          "item_key": "ruleset",
+          "kind": "SQL_REVIEW_RULESET",
+          "name": "Quick start — small team",
+          "status": "WILL_CREATE",
+          "sql_review_ruleset": {
+            "rules": [
+              { "rule_id": "select_star", "severity": "OFF" },
+              { "rule_id": "order_by_without_limit", "severity": "OFF" }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `has_datasources` | The organization already has a datasource. The routing policies are organization-wide and the ruleset is the organization default, so the ones a preset creates affect existing datasources at once. A new review plan has no effect until a datasource is assigned to it |
+| `items[]` | The review plan, then the routing policies in priority order, then the ruleset |
+| `item_key` | Stable identifier: `plan`, `policy_reject_unfiltered_writes`, `policy_auto_approve_reads`, `policy_reject_critical_risk`, `ruleset`. Unique within a preset; the same policy can appear in two presets |
+| `kind` | `REVIEW_PLAN`, `ROUTING_POLICY` or `SQL_REVIEW_RULESET` |
+| `name` | The name the object gets. Fixed English text, not localized; the same goes for `routing_policy.reason` |
+| `status` | `WILL_CREATE` or `SKIPPED` |
+| `skip_reason` | Only when skipped. `NAME_EXISTS`: a review plan (ignoring case) or a routing policy (ignoring case and surrounding spaces) already has this name. `DEFAULT_RULESET_EXISTS`: the organization already has a ruleset that is not bound to an environment, enabled or not |
+| `existing_id` | Only when skipped: the object that is in the way |
+| `review_plan` / `routing_policy` / `sql_review_ruleset` | Exactly one is present, matching `kind`. It always describes what the **preset** would create, also on a skipped item; read the object behind `existing_id` for its own settings. `min_approvals_required` applies to each stage |
+
+Fields without a value are left out of the response rather than sent as `null` — `skip_reason` and
+`existing_id` on an item that will be created, or `escalation_after_hours` and
+`nudge_interval_hours` on a plan that does not escalate. A routing policy's condition is not
+returned; see [Governance presets](05-backend.md#governance-presets-1434) for what each one matches. A
+SQL review rule the ruleset does not list keeps its default severity.
+
+**Response 401:** Not authenticated. **Response 403:** Caller lacks one of the three permissions.
 
 ### GET /admin/datasource-health
 
