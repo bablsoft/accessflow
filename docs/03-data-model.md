@@ -4092,11 +4092,11 @@ is null.
 | `group_id` | UUID | FK → `request_groups` `ON DELETE CASCADE`. |
 | `sequence_order` | INTEGER | 0-based execution order. Unique `(group_id, sequence_order)`. |
 | `target_kind` | `request_group_target_kind` | `QUERY` or `API_CALL`. |
-| `datasource_id` | UUID | **QUERY** — FK → `datasources` (nullable). |
+| `datasource_id` | UUID | **QUERY** — bare id of the `datasources` row, no FK (nullable). |
 | `sql_text` | TEXT | **QUERY** — inline SQL/NoSQL (nullable). |
 | `query_type` | `query_type` | **QUERY** — parsed/classified type (nullable). |
 | `transactional` | BOOLEAN | **QUERY** — reuses the single-member `BEGIN…COMMIT` envelope rules. Default FALSE. |
-| `api_connector_id` | UUID | **API_CALL** — FK → `api_connectors` (nullable). |
+| `api_connector_id` | UUID | **API_CALL** — bare id of the `api_connectors` row, no FK (nullable). Connectors are hard-deleted, so it may name one that no longer exists. |
 | `operation_id` | TEXT | **API_CALL** — null for a free-form call. |
 | `verb` | VARCHAR(16) | **API_CALL** — HTTP method / GraphQL op / gRPC method. |
 | `request_path` | TEXT | **API_CALL**. |

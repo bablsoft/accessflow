@@ -9959,7 +9959,8 @@ datasources) and **API-call** members (AF-500 connectors) into one **grouped req
 reviewed, approved, and executed as a single element — then run as an **ordered sequence** with **no
 distributed rollback** (an APPROVED group is *not* atomic; already-applied members stay). Org-scoped;
 all request DTOs use Bean Validation. Group items are self-contained (inline SQL / inline API call) and
-do not create `query_requests` / `api_requests` rows.
+do not create `query_requests` / `api_requests` rows. A member whose API connector has since been
+deleted keeps its `api_connector_id`; its `api_connector_name` is **omitted**.
 
 ### Grouped requests
 
