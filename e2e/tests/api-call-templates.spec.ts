@@ -27,7 +27,7 @@ test('a call saved as a template is reused, compared, restored and deleted', asy
   try {
     await login(page);
     await page.goto('/api-editor');
-    await page.getByRole('combobox').first().click();
+    await page.getByRole('combobox').first().fill(connector.name);
     await page.locator('.ant-select-item-option', { hasText: connector.name }).click();
     await page.getByLabel('Path', { exact: true }).fill('/recurring/ping');
 
@@ -71,6 +71,8 @@ test('a call saved as a template is reused, compared, restored and deleted', asy
     const confirm = page.locator('.ant-popover').filter({ hasText: 'Restore version 1?' });
     await confirm.getByRole('button', { name: 'Restore' }).click();
     await expect(page.getByText('Version restored')).toBeVisible();
+    // Escape goes to the topmost layer, which is the confirmation until it has closed.
+    await expect(confirm).toBeHidden();
     await page.keyboard.press('Escape');
     await expect(drawer).toBeHidden();
     await expect(row).toContainText('GET /recurring/ping');

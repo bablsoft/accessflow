@@ -63,7 +63,7 @@ test('a cursor config collects two pages into one response', async ({ page, requ
     await expect(operations.getByText('Own setting')).toBeVisible();
 
     await page.goto('/api-editor');
-    await page.getByRole('combobox').first().click();
+    await page.getByRole('combobox').first().fill(connector.name);
     await page.locator('.ant-select-item-option', { hasText: connector.name }).click();
     await page.getByRole('combobox', { name: 'Operation' }).click();
     await page.locator('.ant-select-item-option', { hasText: 'GET /paged/items' }).click();

@@ -15,6 +15,8 @@ export async function createApiConnectorViaApi(
     baseUrl?: string;
     aiAnalysisEnabled?: boolean;
     reviewPlanId?: string;
+    /** Omitted → the backend default: only writes need a review. */
+    requireReviewReads?: boolean;
   },
 ): Promise<CreatedApiConnector> {
   const res = await request.post(`${apiBase()}/api/v1/api-connectors`, {
@@ -31,6 +33,9 @@ export async function createApiConnectorViaApi(
         : { ai_analysis_enabled: options.aiAnalysisEnabled }),
       // Routes connector reviews — and JIT access requests (AF-567) — through the plan.
       ...(options.reviewPlanId === undefined ? {} : { review_plan_id: options.reviewPlanId }),
+      ...(options.requireReviewReads === undefined
+        ? {}
+        : { require_review_reads: options.requireReviewReads }),
     },
   });
   if (!res.ok()) {

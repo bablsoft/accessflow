@@ -18,6 +18,7 @@ import {
   type CreatedApiConnector,
 } from '../helpers/apiConnectors';
 import { ADMIN_EMAIL, ADMIN_PASSWORD, login } from '../helpers/login';
+import { findRowAcrossPages } from '../helpers/ui';
 
 /**
  * #981: one approval runs a recurring API request until a reviewer stops it.
@@ -42,6 +43,7 @@ test.describe.serial('recurring API requests (#981)', () => {
       name: `Recurring API ${Date.now()}`,
       baseUrl: 'http://mock-ai:8080',
       aiAnalysisEnabled: false,
+      requireReviewReads: true,
     });
 
     const email = `rec-api-${randomUUID()}@e2e.local`;
@@ -74,9 +76,11 @@ test.describe.serial('recurring API requests (#981)', () => {
 
     await login(page);
     await page.goto('/reviews?tab=api');
-    await page.getByPlaceholder('Search by connector, path').fill(connector.name);
+    // The queue is shared by every spec and paged on the server, and its search box only narrows
+    // the page on screen.
     const row = page.locator('.ant-table-row', { hasText: connector.name });
-    await expect(row.getByText('Recurring', { exact: true })).toBeVisible({ timeout: 15_000 });
+    await findRowAcrossPages(page, row);
+    await expect(row.getByText('Recurring', { exact: true })).toBeVisible();
     await row.getByRole('button', { name: 'Approve' }).click();
     const decision = page.getByRole('dialog');
     await expect(decision.getByText(/Approving it approves every run/)).toBeVisible();
