@@ -3,8 +3,12 @@ package com.bablsoft.accessflow.requestgroups.internal;
 import com.bablsoft.accessflow.ai.api.AiAnalysisResult;
 import com.bablsoft.accessflow.ai.api.AiAnalyzerService;
 import com.bablsoft.accessflow.apigov.api.ApiAssistService;
+import com.bablsoft.accessflow.apigov.api.ApiConnectorAdminService;
+import com.bablsoft.accessflow.apigov.api.ApiConnectorView;
 import com.bablsoft.accessflow.core.api.AiAnalysisPersistenceService;
 import com.bablsoft.accessflow.core.api.AiProviderType;
+import com.bablsoft.accessflow.core.api.DatasourceConnectionDescriptor;
+import com.bablsoft.accessflow.core.api.DatasourceLookupService;
 import com.bablsoft.accessflow.core.api.RiskLevel;
 import com.bablsoft.accessflow.audit.api.AuditAction;
 import com.bablsoft.accessflow.audit.api.AuditEntry;
@@ -24,6 +28,8 @@ import com.bablsoft.accessflow.requestgroups.internal.persistence.repo.RequestGr
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import tools.jackson.databind.ObjectMapper;
@@ -38,6 +44,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -50,11 +57,14 @@ class GroupAiAnalysisListenerTest {
     @Mock private AiAnalyzerService aiAnalyzerService;
     @Mock private ApiAssistService apiAssistService;
     @Mock private AiAnalysisPersistenceService aiAnalysisPersistenceService;
+    @Mock private DatasourceLookupService datasourceLookupService;
+    @Mock private ApiConnectorAdminService apiConnectorAdminService;
     @Mock private GroupReviewPlanResolver reviewPlanResolver;
     @Mock private RequestGroupStateService stateService;
     @Mock private SqlReviewFindingService sqlReviewFindingService;
     @Mock private AuditLogService auditLogService;
     @Mock private org.springframework.context.ApplicationEventPublisher eventPublisher;
+    @Mock private org.springframework.transaction.PlatformTransactionManager transactionManager;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     private GroupAiAnalysisListener listener;
@@ -63,8 +73,10 @@ class GroupAiAnalysisListenerTest {
     @BeforeEach
     void setUp() {
         listener = new GroupAiAnalysisListener(groupRepository, itemRepository, aiAnalyzerService,
-                apiAssistService, aiAnalysisPersistenceService, reviewPlanResolver, stateService,
-                sqlReviewFindingService, auditLogService, eventPublisher, objectMapper);
+                apiAssistService, aiAnalysisPersistenceService, datasourceLookupService,
+                apiConnectorAdminService, reviewPlanResolver, stateService,
+                sqlReviewFindingService, auditLogService, eventPublisher, objectMapper,
+                transactionManager);
         group = new RequestGroupEntity();
         group.setId(UUID.randomUUID());
         group.setOrganizationId(UUID.randomUUID());
@@ -171,6 +183,74 @@ class GroupAiAnalysisListenerTest {
 
         assertThat(q.getAiRiskLevel()).isNull();
         verify(stateService).apply(group, RequestGroupStatus.PENDING_REVIEW);
+    }
+
+    @Test
+    void aFailedQueryAnalysisForcesReviewWhenNoPlanRequiresIt() {
+        var q = queryItem();
+        givenFailedAnalysisAndNoHumanPlan(q);
+        givenDatasource(q, true);
+
+        listener.onSubmitted(new RequestGroupSubmittedEvent(group.getId()));
+
+        assertThat(group.getRequiredApprovals()).isEqualTo(1);
+        verify(stateService).apply(group, RequestGroupStatus.PENDING_REVIEW);
+        verify(auditLogService, never()).record(any());
+    }
+
+    @Test
+    void aDatasourceWithAiDisabledIsNotAFailedAnalysis() {
+        var q = queryItem();
+        givenFailedAnalysisAndNoHumanPlan(q);
+        givenDatasource(q, false);
+
+        listener.onSubmitted(new RequestGroupSubmittedEvent(group.getId()));
+
+        verify(stateService).apply(group, RequestGroupStatus.APPROVED);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"true,true,PENDING_REVIEW", "true,false,APPROVED", "false,true,APPROVED"})
+    void aFailedApiAnalysisForcesReviewUnlessTheConnectorHasNoAi(boolean enabled, boolean bound,
+                                                                 RequestGroupStatus expected) {
+        var a = apiItem();
+        givenFailedAnalysisAndNoHumanPlan(a);
+        var connector = mock(ApiConnectorView.class);
+        when(connector.aiAnalysisEnabled()).thenReturn(enabled);
+        lenient().when(connector.aiConfigId()).thenReturn(bound ? UUID.randomUUID() : null);
+        when(apiConnectorAdminService.getForAdmin(a.getApiConnectorId(), group.getOrganizationId()))
+                .thenReturn(connector);
+
+        listener.onSubmitted(new RequestGroupSubmittedEvent(group.getId()));
+
+        verify(stateService).apply(group, expected);
+    }
+
+    @Test
+    void anUnreadableConnectorCountsAsAFailedAnalysis() {
+        var a = apiItem();
+        givenFailedAnalysisAndNoHumanPlan(a);
+        when(apiConnectorAdminService.getForAdmin(any(), any())).thenThrow(new RuntimeException("gone"));
+
+        listener.onSubmitted(new RequestGroupSubmittedEvent(group.getId()));
+
+        verify(stateService).apply(group, RequestGroupStatus.PENDING_REVIEW);
+    }
+
+    private void givenFailedAnalysisAndNoHumanPlan(RequestGroupItemEntity item) {
+        when(itemRepository.findByGroupIdOrderBySequenceOrderAsc(group.getId())).thenReturn(List.of(item));
+        lenient().when(aiAnalyzerService.analyzePreview(any(), any(), any(), any(), eq(true)))
+                .thenThrow(new RuntimeException("provider down"));
+        lenient().when(apiAssistService.analyzeDetailed(any(), any(), any(), eq(true), any()))
+                .thenThrow(new RuntimeException("provider down"));
+        when(reviewPlanResolver.resolve(eq(group), any()))
+                .thenReturn(new GroupReviewResolution(false, 0, Set.of(), Set.of()));
+    }
+
+    private void givenDatasource(RequestGroupItemEntity item, boolean aiEnabled) {
+        var datasource = mock(DatasourceConnectionDescriptor.class);
+        when(datasource.aiAnalysisEnabled()).thenReturn(aiEnabled);
+        when(datasourceLookupService.findById(item.getDatasourceId())).thenReturn(Optional.of(datasource));
     }
 
     @Test

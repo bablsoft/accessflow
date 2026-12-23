@@ -3,11 +3,13 @@ package com.bablsoft.accessflow.requestgroups.internal;
 import com.bablsoft.accessflow.ai.api.AiAnalysisResult;
 import com.bablsoft.accessflow.ai.api.AiAnalyzerService;
 import com.bablsoft.accessflow.apigov.api.ApiAssistService;
+import com.bablsoft.accessflow.apigov.api.ApiConnectorAdminService;
 import com.bablsoft.accessflow.audit.api.AuditAction;
 import com.bablsoft.accessflow.audit.api.AuditEntry;
 import com.bablsoft.accessflow.audit.api.AuditLogService;
 import com.bablsoft.accessflow.audit.api.AuditResourceType;
 import com.bablsoft.accessflow.core.api.AiAnalysisPersistenceService;
+import com.bablsoft.accessflow.core.api.DatasourceLookupService;
 import com.bablsoft.accessflow.core.api.PersistAiAnalysisCommand;
 import com.bablsoft.accessflow.core.api.RiskLevel;
 import com.bablsoft.accessflow.requestgroups.api.RequestGroupStatus;
@@ -26,6 +28,9 @@ import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.modulith.events.ApplicationModuleListener;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.ObjectMapper;
 
 import java.util.LinkedHashMap;
@@ -37,9 +42,11 @@ import java.util.UUID;
  * review or approval. Query members go through {@link AiAnalyzerService#analyzePreview} and API
  * members through {@link ApiAssistService#analyzeDetailed}; both are persisted to
  * {@code ai_analyses} keyed to the member (AF-531), so the group detail view can embed the full
- * analysis. A member whose analysis fails escalates (never blocks). The aggregate group risk is the maximum
- * across members; once every member is scored the group resolves its union-of-plans review
- * requirement and transitions to {@code PENDING_REVIEW} (human approval needed) or {@code APPROVED}.
+ * analysis. A member whose analysis fails sends the group to review, whatever its plans say — never
+ * blocks it, never lets it auto-approve; a member whose target has AI switched off does not count as
+ * failed. The aggregate group risk is the maximum across members; once every member is scored the
+ * group resolves its union-of-plans review requirement and transitions to {@code PENDING_REVIEW}
+ * (human approval needed) or {@code APPROVED}.
  */
 @Component
 @RequiredArgsConstructor
@@ -52,12 +59,15 @@ class GroupAiAnalysisListener {
     private final AiAnalyzerService aiAnalyzerService;
     private final ApiAssistService apiAssistService;
     private final AiAnalysisPersistenceService aiAnalysisPersistenceService;
+    private final DatasourceLookupService datasourceLookupService;
+    private final ApiConnectorAdminService apiConnectorAdminService;
     private final GroupReviewPlanResolver reviewPlanResolver;
     private final RequestGroupStateService stateService;
     private final SqlReviewFindingService sqlReviewFindingService;
     private final AuditLogService auditLogService;
     private final ApplicationEventPublisher eventPublisher;
     private final ObjectMapper objectMapper;
+    private final PlatformTransactionManager transactionManager;
 
     @ApplicationModuleListener
     void onSubmitted(RequestGroupSubmittedEvent event) {
@@ -68,8 +78,10 @@ class GroupAiAnalysisListener {
         var items = itemRepository.findByGroupIdOrderBySequenceOrderAsc(group.getId());
         RiskLevel maxLevel = null;
         Integer maxScore = null;
+        boolean analysisFailed = false;
         for (RequestGroupItemEntity item : items) {
-            analyzeMember(group, item);
+            analysisFailed |= Boolean.FALSE.equals(
+                    outsideTransaction().execute(status -> analyzeMember(group, item)));
             itemRepository.save(item);
             eventPublisher.publishEvent(new RequestGroupItemAnalyzedEvent(group.getId(), item.getId()));
             if (item.getAiRiskLevel() != null
@@ -83,10 +95,25 @@ class GroupAiAnalysisListener {
         group.setAiRiskLevel(maxLevel);
         group.setAiRiskScore(maxScore);
         groupRepository.save(group);
-        route(group, items);
+        route(group, items, analysisFailed);
     }
 
-    private void analyzeMember(RequestGroupEntity group, RequestGroupItemEntity item) {
+    /**
+     * Runs a call with the listener's transaction suspended. The services behind it are
+     * {@code @Transactional} and would otherwise join that transaction: one that throws marks it
+     * rollback-only, so catching the exception is not enough — the commit still fails and the group
+     * stays in {@code PENDING_AI}. Not {@code REQUIRES_NEW}, because a failure swallowed inside the
+     * call (the best-effort cost estimate) would then roll back an analysis that succeeded. The
+     * suspended transaction keeps its connection, so a call needs a second one from the pool.
+     */
+    private TransactionTemplate outsideTransaction() {
+        var template = new TransactionTemplate(transactionManager);
+        template.setPropagationBehavior(TransactionDefinition.PROPAGATION_NOT_SUPPORTED);
+        return template;
+    }
+
+    /** False when the analysis failed; a target with AI switched off has nothing to fail. */
+    private boolean analyzeMember(RequestGroupEntity group, RequestGroupItemEntity item) {
         try {
             if (item.getTargetKind() == RequestGroupTargetKind.QUERY) {
                 var result = aiAnalyzerService.analyzePreview(item.getDatasourceId(), item.getSqlText(),
@@ -107,20 +134,46 @@ class GroupAiAnalysisListener {
                 item.setAiRiskLevel(result.riskLevel());
                 item.setAiRiskScore(result.riskScore());
             }
+            return true;
         } catch (RuntimeException ex) {
-            // Fail-safe: a failed member analysis escalates (handled by route falling back to review),
-            // never blocks the group.
+            // Fail-safe: a failed member analysis escalates (route sends the group to review), never
+            // blocks the group.
             log.warn("AI analysis failed for group {} member {}: {}", group.getId(), item.getId(),
                     ex.getMessage());
+            return isAiSwitchedOff(group, item);
         }
     }
 
-    private void route(RequestGroupEntity group, List<RequestGroupItemEntity> items) {
+    /**
+     * Whether the member's target has no AI analysis to run, by the rule its standalone request
+     * follows: a datasource must have it disabled, a connector may also just have no AI
+     * configuration bound. Unknown counts as "no", so the group goes to review.
+     */
+    private boolean isAiSwitchedOff(RequestGroupEntity group, RequestGroupItemEntity item) {
+        try {
+            if (item.getTargetKind() == RequestGroupTargetKind.QUERY) {
+                return datasourceLookupService.findById(item.getDatasourceId())
+                        .map(datasource -> !datasource.aiAnalysisEnabled())
+                        .orElse(false);
+            }
+            var connector = apiConnectorAdminService.getForAdmin(item.getApiConnectorId(),
+                    group.getOrganizationId());
+            return !connector.aiAnalysisEnabled() || connector.aiConfigId() == null;
+        } catch (RuntimeException ex) {
+            log.warn("AI settings lookup failed for group {} member {}: {}", group.getId(),
+                    item.getId(), ex.getMessage());
+            return false;
+        }
+    }
+
+    private void route(RequestGroupEntity group, List<RequestGroupItemEntity> items,
+                       boolean analysisFailed) {
         boolean requiresReview;
         int requiredApprovals;
         try {
-            var resolution = reviewPlanResolver.resolve(group, items);
-            requiresReview = resolution.requiresHumanApproval();
+            var resolution = outsideTransaction().execute(
+                    status -> reviewPlanResolver.resolve(group, items));
+            requiresReview = resolution.requiresHumanApproval() || analysisFailed;
             requiredApprovals = Math.max(1, resolution.requiredApprovals());
         } catch (RuntimeException ex) {
             // Fail closed toward review when plan resolution is impossible.
