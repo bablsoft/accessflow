@@ -50,7 +50,9 @@ class SchemaChangePromotionSnapshotListener {
         try {
             snapshot(event);
         } catch (RuntimeException ex) {
-            log.warn("Could not snapshot the target of promotion {}: {}", event.promotionId(), ex.getMessage());
+            // The exception itself, not just its message: a wrapped driver or pool error carries
+            // the reason in its cause chain.
+            log.warn("Could not snapshot the target of promotion {}", event.promotionId(), ex);
         }
     }
 
