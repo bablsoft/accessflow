@@ -3877,6 +3877,14 @@
       "QUERY": "Query",
       "API_CALL": "API call"
     },
+    "api_pagination_stop_reason": {
+      "END": "No further page",
+      "MAX_PAGES": "Page limit reached",
+      "BYTE_CAP": "Response size limit reached",
+      "RATE_LIMIT": "Connector rate limit reached",
+      "UPSTREAM_ERROR": "A page failed or could not be followed",
+      "TIME_LIMIT": "Time limit reached"
+    },
     "api_masking_matcher_type": {
       "SCHEMA_FIELD": "Schema field",
       "JSON_PATH": "JSON path",
@@ -5885,6 +5893,10 @@
       "expandStep": "Show step details",
       "collapseStep": "Hide step details",
       "stepRequest": "Request",
+      "stepResponse": "Response",
+      "responseIncomplete": "The stored response is incomplete.",
+      "pagesFetched": "Pages fetched",
+      "stopReason": "Stopped because",
       "aiNotAvailable": "AI analysis is not available for this step.",
       "edit": "Edit"
     },

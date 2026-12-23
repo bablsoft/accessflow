@@ -2,6 +2,7 @@ package com.bablsoft.accessflow.requestgroups.api;
 
 import com.bablsoft.accessflow.apigov.api.ApiBodyType;
 import com.bablsoft.accessflow.apigov.api.ApiFormField;
+import com.bablsoft.accessflow.apigov.api.ApiPaginationStopReason;
 import com.bablsoft.accessflow.core.api.QueryDetailView;
 import com.bablsoft.accessflow.core.api.QueryType;
 import com.bablsoft.accessflow.core.api.RiskLevel;
@@ -47,6 +48,12 @@ public record RequestGroupItemView(
         // Outcome
         RequestGroupItemStatus status,
         Integer responseStatusCode,
+        /** API_CALL: the stored response is incomplete. Always false for a QUERY member. */
+        boolean responseTruncated,
+        /** API_CALL: how many upstream pages were merged; null when it ran as a single call. */
+        Integer pagesFetched,
+        /** API_CALL: why the page loop stopped; null when it ran as a single call. */
+        ApiPaginationStopReason paginationStopReason,
         Long rowsAffected,
         String errorMessage,
         Integer durationMs,

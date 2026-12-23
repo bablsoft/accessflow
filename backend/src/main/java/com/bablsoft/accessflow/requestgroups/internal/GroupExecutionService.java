@@ -244,6 +244,9 @@ public class GroupExecutionService {
                         group.getSubmissionReason() == SubmissionReason.EMERGENCY_ACCESS));
         item.setResponseStatusCode(result.statusCode());
         item.setResultSnapshot(result.responseSnapshot());
+        item.setResponseTruncated(result.truncated());
+        item.setPagesFetched(result.pagesFetched());
+        item.setPaginationStopReason(result.paginationStopReason());
         if (result.success()) {
             item.setStatus(RequestGroupItemStatus.EXECUTED);
             item.setErrorMessage(null);

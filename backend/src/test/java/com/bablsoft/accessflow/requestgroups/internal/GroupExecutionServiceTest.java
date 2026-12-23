@@ -2,6 +2,7 @@ package com.bablsoft.accessflow.requestgroups.internal;
 
 import com.bablsoft.accessflow.apigov.api.ApiInlineExecutionService;
 import com.bablsoft.accessflow.apigov.api.ApiInlineExecutionService.ApiInlineExecutionResult;
+import com.bablsoft.accessflow.apigov.api.ApiPaginationStopReason;
 import com.bablsoft.accessflow.audit.api.AuditLogService;
 import com.bablsoft.accessflow.core.api.DatasourceLookupService;
 import com.bablsoft.accessflow.core.api.DatasourceUserPermissionLookupService;
@@ -28,6 +29,7 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -116,11 +118,12 @@ class GroupExecutionServiceTest {
     }
 
     private ApiInlineExecutionResult ok() {
-        return new ApiInlineExecutionResult(true, 200, 5, 10L, false, "{}", "application/json", null);
+        return new ApiInlineExecutionResult(true, 200, 5, 10L, false, null, null, "{}", "application/json",
+                null);
     }
 
     private ApiInlineExecutionResult fail() {
-        return new ApiInlineExecutionResult(false, 500, 5, 0L, false, null, null, "boom");
+        return new ApiInlineExecutionResult(false, 500, 5, 0L, false, null, null, null, null, "boom");
     }
 
     @Test
@@ -139,6 +142,33 @@ class GroupExecutionServiceTest {
         verify(apiInlineExecutionService, org.mockito.Mockito.times(2)).executeInline(command.capture());
         assertThat(command.getAllValues()).extracting(
                 ApiInlineExecutionService.ApiInlineExecutionCommand::breakGlass).containsExactly(false, true);
+    }
+
+    @Test
+    void apiMembersRecordWhetherTheirResponseIsComplete() {
+        var items = new ArrayList<>(List.of(apiItem(0), apiItem(1), apiItem(2), apiItem(3)));
+        when(itemRepository.findByGroupIdOrderBySequenceOrderAsc(group.getId())).thenReturn(items);
+        when(apiInlineExecutionService.executeInline(any())).thenReturn(
+                ok(),
+                new ApiInlineExecutionResult(true, 200, 5, 10L, true, null, null, "{", "application/json",
+                        null),
+                new ApiInlineExecutionResult(true, 200, 5, 10L, true, 50, ApiPaginationStopReason.MAX_PAGES,
+                        "[]", "application/json", null),
+                new ApiInlineExecutionResult(true, 200, 5, 10L, false, 2, ApiPaginationStopReason.END,
+                        "[]", "application/json", null));
+
+        service.execute(group.getId(), null, "manual");
+
+        assertThat(items).extracting(RequestGroupItemEntity::getStatus)
+                .containsOnly(RequestGroupItemStatus.EXECUTED);
+        assertThat(items).extracting(RequestGroupItemEntity::isResponseTruncated,
+                        RequestGroupItemEntity::getPagesFetched,
+                        RequestGroupItemEntity::getPaginationStopReason)
+                .containsExactly(
+                        tuple(false, null, null),
+                        tuple(true, null, null),
+                        tuple(true, 50, ApiPaginationStopReason.MAX_PAGES),
+                        tuple(false, 2, ApiPaginationStopReason.END));
     }
 
     @Test

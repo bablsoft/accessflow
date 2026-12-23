@@ -1271,7 +1271,46 @@ class ApiExecutionServiceTest {
 
         assertThat(result.success()).isTrue();
         assertThat(result.responseSnapshot()).contains("\"n\":3").doesNotContain("@x.io");
+        assertThat(result.truncated()).isFalse();
+        assertThat(result.pagesFetched()).isEqualTo(3);
+        assertThat(result.paginationStopReason()).isEqualTo(ApiPaginationStopReason.END);
         verify(usageService).accrue(connectorId, orgId, userId, ApiUsageOutcome.EXECUTED, 3);
+    }
+
+    @Test
+    void anInlineCallThatStopsEarlyIsReportedAsIncomplete() {
+        var orgId = UUID.randomUUID();
+        var paginated = paginating(2, 50, clock);
+        when(connectorRepository.findByIdAndOrganizationId(connectorId, orgId))
+                .thenReturn(Optional.of(connector()));
+
+        var result = paginated.executeInline(new ApiInlineExecutionService.ApiInlineExecutionCommand(
+                connectorId, orgId, userId, "listThings", "GET", "/x", null, null, ApiBodyType.RAW, null, null,
+                null, null, false));
+
+        assertThat(result.success()).isTrue();
+        assertThat(result.truncated()).isTrue();
+        assertThat(result.pagesFetched()).isEqualTo(2);
+        assertThat(result.paginationStopReason()).isEqualTo(ApiPaginationStopReason.MAX_PAGES);
+    }
+
+    @Test
+    void aSingleInlineCallCutAtTheResponseCapReportsNoPages() {
+        var orgId = UUID.randomUUID();
+        when(connectorRepository.findByIdAndOrganizationId(connectorId, orgId))
+                .thenReturn(Optional.of(connector()));
+        when(authApplier.authHeaders(any(), any(), anyInt())).thenReturn(java.util.Map.of());
+        when(executor.execute(any(ApiCallRequest.class)))
+                .thenReturn(new ApiCallResult(200, 9, 5, true, "{\"a\"", "application/json", null));
+        when(permissionResolver.resolve(connectorId, userId)).thenReturn(Optional.empty());
+
+        var result = service.executeInline(new ApiInlineExecutionService.ApiInlineExecutionCommand(
+                connectorId, orgId, userId, "op", "GET", "/x", null, null, ApiBodyType.RAW, null, null,
+                null, null, false));
+
+        assertThat(result.truncated()).isTrue();
+        assertThat(result.pagesFetched()).isNull();
+        assertThat(result.paginationStopReason()).isNull();
     }
 
     @Test

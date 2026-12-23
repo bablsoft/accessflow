@@ -4113,6 +4113,9 @@ is null.
 | `status` | `request_group_item_status` | `PENDING`/`EXECUTED`/`FAILED`/`SKIPPED`/`CANCELLED`. Default `PENDING`. |
 | `result_snapshot` | TEXT | Size-capped, field-masked result/response body (immutable). |
 | `response_status_code` | INTEGER | API_CALL execution metadata (nullable). |
+| `response_truncated` | BOOLEAN | **API_CALL** — the stored response is incomplete: cut at the response size cap, or a paginated fetch that stopped early (V225). Default FALSE; always FALSE for a `QUERY` member. Rows that ran before V225 read FALSE because it was not recorded. |
+| `pages_fetched` | INTEGER | **API_CALL** — how many upstream pages were merged into the snapshot (V225); `NULL` = the member ran as a single call. |
+| `pagination_stop_reason` | TEXT | **API_CALL** — why the page loop stopped (V225), with the values of `api_requests.pagination_stop_reason`; `NULL` = single call. |
 | `rows_affected` | BIGINT | QUERY execution metadata (nullable). |
 | `error_message` | TEXT | Nullable — per-member failure reason. |
 | `duration_ms` | INTEGER | Per-member execution duration (nullable). |

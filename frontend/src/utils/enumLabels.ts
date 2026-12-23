@@ -18,6 +18,7 @@ import type {
   ApiLimitKind,
   ApiBodyType,
   ApiMaskingMatcherType,
+  ApiPaginationStopReason,
   ApiVariableAlgorithm,
   ApiVariableEncoding,
   ApiVariableKind,
@@ -934,6 +935,18 @@ export const REQUEST_GROUP_TARGET_KINDS: readonly RequestGroupTargetKind[] = [
 
 export const targetKindLabel = (t: TFunction, v: RequestGroupTargetKind): string =>
   t(`enums.request_group_target_kind.${v}` as const);
+
+export const API_PAGINATION_STOP_REASONS: readonly ApiPaginationStopReason[] = [
+  'END',
+  'MAX_PAGES',
+  'BYTE_CAP',
+  'RATE_LIMIT',
+  'UPSTREAM_ERROR',
+  'TIME_LIMIT',
+] as const;
+
+export const apiPaginationStopReasonLabel = (t: TFunction, v: ApiPaginationStopReason): string =>
+  t(`enums.api_pagination_stop_reason.${v}` as const);
 
 // ── Sensitive-data discovery (AF-623) ───────────────────────────────────────
 
