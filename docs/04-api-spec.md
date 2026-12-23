@@ -8206,13 +8206,18 @@ arrives, so a preview that has gone stale does no harm. The caller needs the sam
 for the preview.
 
 - **It only adds.** No existing review plan, routing policy, ruleset or datasource is changed, moved
-  or deleted. Applying a preset again is a 200 in which every item is `SKIPPED`.
-- **Existing routing policies still win.** New policies go after the organization's highest priority,
-  in the order the preset lists them, or start at 1 when there are none. A skipped policy uses no
-  priority.
+  or deleted. Applying the same preset again is a 200 in which every item is `SKIPPED`, unless one of
+  its objects was renamed or deleted in between.
+- **Existing routing policies still win.** Policies run in ascending `priority` and the first match
+  decides. New policies get the numbers after the organization's largest one, in the order the preset
+  lists them, or start at 1 when there are none, so they run last. A skipped policy uses no number.
 - **All or nothing.** Everything is created in one transaction. On an error nothing is created.
-- **The new plan is not assigned to any datasource.** The routing policies and the default ruleset are
-  organization-wide and take effect at once.
+- **Existing datasources are affected at once**, and governance can get looser as well as stricter. The
+  routing policies apply to every datasource and are decided before its review plan: after
+  `SMALL_TEAM`, a read that was not rated high or critical risk is approved automatically even where
+  the datasource's own plan asks for a reviewer, unless an existing policy or another guard decides
+  first. The default ruleset applies to every datasource whose environment has no ruleset of its own.
+- **The new plan is not assigned to any datasource.** It has no effect until an admin assigns it.
 
 **Response 200:**
 ```json
@@ -8269,8 +8274,10 @@ Each created object is audited like one created by hand — `REVIEW_PLAN_CREATED
 **Response 409:** Another admin created a conflicting object while the preset was being applied:
 `REVIEW_PLAN_NAME_ALREADY_EXISTS`, `ROUTING_POLICY_PRIORITY_CONFLICT` or
 `SQL_REVIEW_RULESET_DEFAULT_CONFLICT`. Nothing was created; call again. `ROUTING_POLICY_PRIORITY_CONFLICT`
-is also returned when a policy already has the highest possible priority number (2147483647), so
-nothing can be placed after it.
+is also returned when a policy has to be created but an existing one already has the largest possible
+priority number (2147483647). Renumber the policies with `PUT /admin/routing-policies/reorder` first.
+Two calls that overlap are not always caught: when the review plan is the only object missing, both can
+succeed and leave two plans with the same name.
 
 ### GET /admin/datasource-health
 

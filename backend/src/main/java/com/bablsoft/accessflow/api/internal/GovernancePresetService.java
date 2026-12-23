@@ -14,8 +14,9 @@ public interface GovernancePresetService {
     /**
      * Creates every object of the preset the organization does not have yet, in one transaction, and
      * changes nothing that exists. New routing policies go after the organization's last one. A
-     * concurrent writer that takes a name, priority or the default ruleset first surfaces as the
-     * owning module's own conflict exception, and nothing is created.
+     * concurrent writer that takes a priority or the default ruleset first surfaces as the owning
+     * module's own conflict exception, and nothing is created. Review plan names have no unique
+     * index, so two writers that overlap can both create a plan of the same name.
      *
      * @throws GovernancePresetNotFoundException when no preset has this key
      */
