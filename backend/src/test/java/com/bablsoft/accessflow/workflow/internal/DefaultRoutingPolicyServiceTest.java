@@ -18,6 +18,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.support.StaticMessageSource;
+import org.springframework.dao.DataIntegrityViolationException;
 import tools.jackson.databind.PropertyNamingStrategies;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -60,7 +61,7 @@ class DefaultRoutingPolicyServiceTest {
 
     @Test
     void createPersistsPolicy() {
-        when(routingPolicyRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(routingPolicyRepository.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
 
         var view = service.create(new CreateRoutingPolicyCommand(orgId, null, "Block deletes",
                 "desc", 1, true, condition, RoutingAction.AUTO_REJECT, null, "blocked"));
@@ -88,7 +89,7 @@ class DefaultRoutingPolicyServiceTest {
 
     @Test
     void createAcceptsValidSourceIpCidr() {
-        when(routingPolicyRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(routingPolicyRepository.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
         var ipCondition = new ConditionNode.SourceIpMatches(List.of("203.0.113.0/24"));
 
         var view = service.create(new CreateRoutingPolicyCommand(orgId, null, "ip-allow",
@@ -120,7 +121,7 @@ class DefaultRoutingPolicyServiceTest {
 
     @Test
     void createKeepsApprovalsForEscalate() {
-        when(routingPolicyRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(routingPolicyRepository.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
 
         var view = service.create(new CreateRoutingPolicyCommand(orgId, null, "Escalate",
                 null, 1, true, condition, RoutingAction.ESCALATE, 2, null));
@@ -148,6 +149,55 @@ class DefaultRoutingPolicyServiceTest {
     }
 
     @Test
+    void createReportsAPriorityTakenByAConcurrentWriterAsAConflict() {
+        when(routingPolicyRepository.saveAndFlush(any())).thenThrow(racedPriority());
+
+        assertThatThrownBy(() -> service.create(new CreateRoutingPolicyCommand(orgId, null, "x",
+                null, 7, true, condition, RoutingAction.AUTO_REJECT, null, null)))
+                .isInstanceOfSatisfying(RoutingPolicyPriorityConflictException.class,
+                        ex -> assertThat(ex.priority()).isEqualTo(7));
+    }
+
+    @Test
+    void updateReportsAPriorityTakenByAConcurrentWriterAsAConflict() {
+        var entity = persisted(1, RoutingAction.AUTO_REJECT);
+        when(routingPolicyRepository.findByIdAndOrganizationId(entity.getId(), orgId))
+                .thenReturn(Optional.of(entity));
+        when(routingPolicyRepository.saveAndFlush(any())).thenThrow(racedPriority());
+
+        assertThatThrownBy(() -> service.update(entity.getId(), orgId, new UpdateRoutingPolicyCommand(
+                null, "x", null, 7, true, condition, RoutingAction.AUTO_REJECT, null, null)))
+                .isInstanceOf(RoutingPolicyPriorityConflictException.class);
+    }
+
+    @Test
+    void createRethrowsAnUnrelatedIntegrityViolation() {
+        var unrelated = new DataIntegrityViolationException("could not execute statement",
+                new RuntimeException("violates foreign key constraint \"routing_policy_datasource_id_fkey\""));
+        when(routingPolicyRepository.saveAndFlush(any())).thenThrow(unrelated);
+
+        assertThatThrownBy(() -> service.create(new CreateRoutingPolicyCommand(orgId, null, "x",
+                null, 1, true, condition, RoutingAction.AUTO_REJECT, null, null)))
+                .isSameAs(unrelated);
+    }
+
+    @Test
+    void createRethrowsAnIntegrityViolationWithoutAMessage() {
+        var messageless = new DataIntegrityViolationException(null);
+        when(routingPolicyRepository.saveAndFlush(any())).thenThrow(messageless);
+
+        assertThatThrownBy(() -> service.create(new CreateRoutingPolicyCommand(orgId, null, "x",
+                null, 1, true, condition, RoutingAction.AUTO_REJECT, null, null)))
+                .isSameAs(messageless);
+    }
+
+    private static DataIntegrityViolationException racedPriority() {
+        return new DataIntegrityViolationException("could not execute statement", new RuntimeException(
+                "ERROR: duplicate key value violates unique constraint "
+                        + "\"uq_routing_policy_org_priority\""));
+    }
+
+    @Test
     void getThrowsWhenNotFound() {
         var id = UUID.randomUUID();
         when(routingPolicyRepository.findByIdAndOrganizationId(id, orgId))
@@ -162,7 +212,7 @@ class DefaultRoutingPolicyServiceTest {
         var entity = persisted(1, RoutingAction.AUTO_REJECT);
         when(routingPolicyRepository.findByIdAndOrganizationId(entity.getId(), orgId))
                 .thenReturn(Optional.of(entity));
-        when(routingPolicyRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(routingPolicyRepository.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
 
         var view = service.update(entity.getId(), orgId, new UpdateRoutingPolicyCommand(null,
                 "Renamed", null, 1, false, condition, RoutingAction.REQUIRE_APPROVALS, 2, null));
@@ -180,7 +230,7 @@ class DefaultRoutingPolicyServiceTest {
                 .thenReturn(Optional.of(entity));
         when(routingPolicyRepository.findByOrganizationIdAndPriority(orgId, 5))
                 .thenReturn(Optional.of(entity)); // the same row holds priority 5
-        when(routingPolicyRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(routingPolicyRepository.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
 
         var view = service.update(entity.getId(), orgId, new UpdateRoutingPolicyCommand(null,
                 "x", null, 5, true, condition, RoutingAction.AUTO_REJECT, null, null));

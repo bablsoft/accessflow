@@ -4996,15 +4996,15 @@ Since #926 the two flags are also a **visibility** signal in the SPA: they decid
 
 ---
 
-## Governance presets (#1434)
+## Governance presets (#1434, #1435)
 
-Also in `api/`. Three quick-start postures (epic #1433), each a review plan, zero or more routing policies and a default SQL review ruleset. What exists today is the catalog and a per-organization preview. It writes nothing; applying a preset is #1435.
+Also in `api/`. Three quick-start postures (epic #1433), each a review plan, zero or more routing policies and a default SQL review ruleset. An admin previews what a preset would create in the organization, then applies it.
 
 | | `SMALL_TEAM` | `REGULATED` | `DEV_ONLY` |
 |---|---|---|---|
 | Plan and ruleset name (after `Quick start — `) | `small team` | `regulated` | `development` |
 | Human approval / minimum approvals **per stage** | yes / 1 | yes / 1 | no / 1 |
-| Approvers (role @ stage) | `REVIEWER` @ 1, `ADMIN` @ 1 | `REVIEWER` @ 1, `ADMIN` @ 2 | none |
+| Approvers (role @ stage) | `REVIEWER` @ 1, `ADMIN` @ 1 | `REVIEWER` @ 1, `ADMIN` @ 2 | `REVIEWER` @ 1, `ADMIN` @ 1 |
 | Timeout / escalation / nudge (hours) | 24 / – / – | 48 / 24 / 8 | 24 / – / – |
 | `auto_approve_reads` / `requires_ai_review` | yes / yes | no / yes | yes / no |
 | Routing policies | reject unfiltered writes, auto-approve reads | reject unfiltered writes, reject critical risk | none |
@@ -5015,7 +5015,7 @@ The minimum applies to each stage (see [Multi-Stage Approval](#multi-stage-appro
 Two more consequences of the values above:
 
 - `REGULATED` blocks `ddl_statement` in the default ruleset, and a schema change set refuses to save a statement with a `BLOCK` finding. An organization that uses change sets needs an environment ruleset that lowers the rule for its target datasources.
-- `DEV_ONLY` asks for no approval, but a query can still be sent to review, for example when its AI analysis fails. The plan has no approvers, so nobody can decide such a query and it times out after 24 hours.
+- `DEV_ONLY` asks for no approval, but a query can still be sent to review, for example when its AI analysis fails. The plan names approvers for that case, so that somebody can decide the query before it times out after 24 hours.
 
 The routing policies, all enabled and organization-wide:
 
@@ -5027,8 +5027,27 @@ The routing policies, all enabled and organization-wide:
 
 - `api/internal/GovernancePresetCatalog` — the presets as constants. **Presets are code**: no table, no migration. Changing one changes what a later apply creates and never touches objects an organization already has. SQL review rule ids are plain strings here, because the rule classes are internal to `sqlreview`; `AdminGovernancePresetControllerIntegrationTest` checks every id against the rule catalog, and fails when a new built-in rule defaults to `BLOCK` without `DEV_ONLY` covering it. `protected_table` is left out because its globs are required and have no default; unconfigured, it never fires.
 - `api/internal/GovernancePresetPlanner` — the one place that decides *create* or *skip*. A preset only adds. A review plan is skipped when its name is taken ignoring case, because `DefaultReviewPlanAdminService` refuses such a name on create; a routing policy when its trimmed name is taken ignoring case; the ruleset when the organization has any ruleset without an environment, enabled or not, because there can be only one default. An environment-bound ruleset is not in the way.
-- `api/internal/DefaultGovernancePresetService` — reads the review plans, routing policies and rulesets once per request, not once per preset, in one read-only transaction.
-- `api/internal/web/AdminGovernancePresetController` — `GET /api/v1/admin/governance-presets`. Requires `REVIEW_PLAN_MANAGE`, `ROUTING_POLICY_MANAGE` **and** `SQL_REVIEW_MANAGE`; no new permission. See [`docs/04-api-spec.md`](04-api-spec.md#get-admingovernance-presets).
+- `api/internal/DefaultGovernancePresetService` — reads the review plans, routing policies and rulesets once per request, not once per preset, and `preview` does so in one read-only transaction. `apply` is described below.
+- `api/internal/web/AdminGovernancePresetController` — `GET /api/v1/admin/governance-presets` and `POST /api/v1/admin/governance-presets/{key}/apply`. Both require `REVIEW_PLAN_MANAGE`, `ROUTING_POLICY_MANAGE` **and** `SQL_REVIEW_MANAGE`; no new permission. See [`GET`](04-api-spec.md#get-admingovernance-presets) and [`POST`](04-api-spec.md#post-admingovernance-presetskeyapply) in the API spec.
+
+**Applying a preset** (`DefaultGovernancePresetService.apply`) runs the planner again on the organization's current state, inside the write transaction, and creates what it marks `WILL_CREATE` through `ReviewPlanAdminService`, `RoutingPolicyService` and `SqlReviewRulesetService`:
+
+- **It only adds.** Nothing that exists is updated, moved, re-bound or deleted, and no datasource is assigned to the new plan. A second apply skips every item, unless one was renamed or deleted in between.
+- **It can still loosen governance on existing datasources.** Routing policies are organization-wide and are decided before the review plan, so after `SMALL_TEAM` the *auto-approve reads* policy approves reads on a datasource whose own plan asks for a reviewer, unless an existing policy matches first or a guard such as a SQL review `BLOCK` holds the query back. The default ruleset reaches only datasources whose environment has no ruleset of its own.
+- **Priorities are appended.** New policies take the organization's largest priority number plus 1, 2, … in catalog order. Policies run in ascending order, so every existing policy still matches first. A skipped policy uses no number. When the largest number is already `Integer.MAX_VALUE`, the apply is refused as a priority conflict, because wrapping around would put the new policy first.
+- **One transaction.** The three services join it, so a failure in the last one also undoes the first two.
+- **Conflicts keep their owner's error.** When another admin takes the review plan's name, the priority or the default ruleset after the planner has read the state, the owning module's exception and its 409 reach the caller unchanged. `DefaultRoutingPolicyService` flushes on save and translates a violation of `uq_routing_policy_org_priority` for this; before #1435 such a race was a 500, also for a policy created by hand. Review plan names have no unique index, so two admins who create the same plan at the same moment can still end up with two plans of that name, as they can by hand.
+- **Audit.** The three services do not audit; their controllers do. `api/internal/web/GovernancePresetAuditWriter` therefore writes one row per created object after the commit, with the action and metadata of the hand-built path plus `source` = `governance_preset` and `preset` = the key.
+
+**No AI provider is needed.** `GovernancePresetNoAiLifecycleIntegrationTest` applies each preset to an organization without one, assigns the preset's plan to a datasource with AI analysis off, and submits three queries there:
+
+| Query | `SMALL_TEAM` | `REGULATED` | `DEV_ONLY` |
+|---|---|---|---|
+| `SELECT … WHERE … LIMIT 10` | `APPROVED` (auto-approve reads) | `PENDING_REVIEW` | `APPROVED` |
+| `UPDATE … WHERE id = 1` | `PENDING_REVIEW` | `PENDING_REVIEW` | `APPROVED` |
+| `DELETE` without `WHERE` | `REJECTED` (reject unfiltered writes) | `REJECTED` (reject unfiltered writes) | `APPROVED` |
+
+When a cell stops holding, fix the catalog or the decision code, not the expected value. On a datasource with no review plan the cells decided by the plan do not apply: such a query [waits for review](#requests-on-a-datasource-with-no-review-plan-1517).
 
 ---
 

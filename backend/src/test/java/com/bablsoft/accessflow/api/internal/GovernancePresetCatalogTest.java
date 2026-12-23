@@ -14,6 +14,7 @@ import com.bablsoft.accessflow.workflow.api.RoutingAction;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.List;
 import java.util.Map;
@@ -35,6 +36,25 @@ class GovernancePresetCatalogTest {
     void findReturnsThePresetOfThatKey(GovernancePresetKey key) {
         assertThat(GovernancePresetCatalog.find(key)).get()
                 .extracting(GovernancePreset::key).isEqualTo(key);
+    }
+
+    @ParameterizedTest
+    @EnumSource(GovernancePresetKey.class)
+    void findByTextReturnsThePresetOfThatKey(GovernancePresetKey key) {
+        assertThat(GovernancePresetCatalog.find(key.name())).isEqualTo(GovernancePresetCatalog.find(key));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "small_team", " SMALL_TEAM", "UNKNOWN"})
+    void findByTextNeedsTheExactKey(String key) {
+        assertThat(GovernancePresetCatalog.find(key)).isEmpty();
+    }
+
+    /** A query can be forced into review under any preset, and somebody must be able to decide it. */
+    @ParameterizedTest
+    @EnumSource(GovernancePresetKey.class)
+    void everyPlanNamesApprovers(GovernancePresetKey key) {
+        assertThat(preset(key).reviewPlan().approvers()).isNotEmpty();
     }
 
     @Test
@@ -73,7 +93,8 @@ class GovernancePresetCatalogTest {
         var preset = preset(GovernancePresetKey.DEV_ONLY);
 
         assertThat(preset.reviewPlan()).isEqualTo(new GovernancePresetDefinition.ReviewPlan(
-                "plan", "Quick start — development", false, false, 1, 24, null, null, true, List.of()));
+                "plan", "Quick start — development", false, false, 1, 24, null, null, true,
+                List.of(new ApproverRule(null, "REVIEWER", 1), new ApproverRule(null, "ADMIN", 1))));
         assertThat(preset.routingPolicies()).isEmpty();
         assertThat(severities(preset)).hasSize(6).doesNotContainKey("protected_table");
         assertThat(severities(preset).values()).containsOnly(SqlReviewSeverity.WARN);

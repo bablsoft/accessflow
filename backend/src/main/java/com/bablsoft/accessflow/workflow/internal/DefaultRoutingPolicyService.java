@@ -16,6 +16,7 @@ import com.bablsoft.accessflow.workflow.internal.routing.RoutingConditionValidat
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.MessageSource;
 import org.springframework.context.i18n.LocaleContextHolder;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -31,6 +32,7 @@ class DefaultRoutingPolicyService implements RoutingPolicyService {
     // Temporary offset used during reorder so the two-phase priority reassignment never trips the
     // (organization_id, priority) unique index. Larger than any realistic policy count.
     private static final int REORDER_OFFSET = 1_000_000;
+    private static final String PRIORITY_INDEX = "uq_routing_policy_org_priority";
 
     private final RoutingPolicyRepository routingPolicyRepository;
     private final RoutingConditionCodec routingConditionCodec;
@@ -72,7 +74,7 @@ class DefaultRoutingPolicyService implements RoutingPolicyService {
         entity.setAction(command.action());
         entity.setRequiredApprovals(normalizedApprovals(command.action(), command.requiredApprovals()));
         entity.setReason(blankToNull(command.reason()));
-        return toView(routingPolicyRepository.save(entity));
+        return toView(save(entity));
     }
 
     @Override
@@ -93,7 +95,7 @@ class DefaultRoutingPolicyService implements RoutingPolicyService {
         entity.setAction(command.action());
         entity.setRequiredApprovals(normalizedApprovals(command.action(), command.requiredApprovals()));
         entity.setReason(blankToNull(command.reason()));
-        return toView(routingPolicyRepository.save(entity));
+        return toView(save(entity));
     }
 
     @Override
@@ -178,6 +180,27 @@ class DefaultRoutingPolicyService implements RoutingPolicyService {
                 .ifPresent(existing -> {
                     throw new RoutingPolicyPriorityConflictException(priority);
                 });
+    }
+
+    /**
+     * Flushes so that a priority taken by a concurrent writer after {@link #requirePriorityFree}
+     * surfaces here as the same conflict, not later as a raw constraint violation. Any other
+     * violation keeps its identity.
+     */
+    private RoutingPolicyEntity save(RoutingPolicyEntity entity) {
+        try {
+            return routingPolicyRepository.saveAndFlush(entity);
+        } catch (DataIntegrityViolationException ex) {
+            if (namesPriorityIndex(ex)) {
+                throw new RoutingPolicyPriorityConflictException(entity.getPriority());
+            }
+            throw ex;
+        }
+    }
+
+    private static boolean namesPriorityIndex(DataIntegrityViolationException ex) {
+        var cause = ex.getMostSpecificCause().getMessage();
+        return cause != null && cause.contains(PRIORITY_INDEX);
     }
 
     private RoutingPolicyView toView(RoutingPolicyEntity entity) {
