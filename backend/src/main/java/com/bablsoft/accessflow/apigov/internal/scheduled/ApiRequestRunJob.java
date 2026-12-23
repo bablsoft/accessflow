@@ -1,6 +1,8 @@
 package com.bablsoft.accessflow.apigov.internal.scheduled;
 
 import com.bablsoft.accessflow.apigov.api.ApiConnectorQuotaExceededException;
+import com.bablsoft.accessflow.apigov.api.ApiRequestExecutionInProgressException;
+import com.bablsoft.accessflow.apigov.api.IllegalApiRequestStateException;
 import com.bablsoft.accessflow.apigov.internal.ApiExecutionService;
 import com.bablsoft.accessflow.apigov.internal.ApiExecutionService.ExecutionTrigger;
 import com.bablsoft.accessflow.apigov.internal.ApiRecurringOccurrenceService;
@@ -53,8 +55,9 @@ public class ApiRequestRunJob {
 
     /**
      * How long into a tick a request may still start. The lock covers the whole batch while one
-     * paginated request may take its full time budget (#980), and a request that outlives the lock
-     * could be sent again by another replica. The rest stays due for the next tick.
+     * paginated request may take its full time budget (#980), so this keeps two replicas from draining
+     * the same batch. A request that outlives the lock is still sent once: it is claimed. The rest stays
+     * due for the next tick.
      */
     private Duration startWindow() {
         var window = Duration.parse(LOCK_AT_MOST).minus(properties.paginationMaxDuration()).minus(MARGIN);
@@ -77,6 +80,9 @@ public class ApiRequestRunJob {
                 // on a later tick. Logging this at ERROR would flood the log for a long throttle.
                 log.debug("API request {} still throttled ({}), retry at {}", id, ex.limitKind(),
                         ex.throttledUntil());
+            } catch (ApiRequestExecutionInProgressException | IllegalApiRequestStateException ex) {
+                // Executed, cancelled or claimed by another run since the scan.
+                log.info("Skipping {} API request {}: {}", trigger, id, ex.getMessage());
             } catch (RuntimeException ex) {
                 log.error("Failed to fire {} API request {}", trigger, id, ex);
                 if (trigger == ExecutionTrigger.QUOTA_RETRY) {

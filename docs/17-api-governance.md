@@ -60,6 +60,7 @@ com.bablsoft.accessflow.apigov/
     │                # ApiPaginationFollower + LinkHeaderParser (paginated fetch, §4)
     ├── scheduled/   # ApiSchemaRefreshJob, ApiConnectorHealthJob (§9); ApiRequestRunJob (scheduled
     │                # runs + throttled retries, §10), RecurringApiRequestRunJob (§4),
+    │                # StrandedApiExecutionJob (runs that died part-way, §4),
     │                # ApiRequestTimeoutJob, ApiReviewEscalationJob
     └── web/         # ApiConnectorController, ApiSchemaController, ApiCallTemplateController,
                      # ApiOperationPaginationController,
@@ -392,7 +393,8 @@ campaigns](05-backend.md#access-recertification-campaigns-af-384) and §9 *Grant
    `POST /{id}/execute`, or the scheduled-run job at `scheduled_for`). A connector rate-limit
    pre-check runs first ([§10](#10-rate-limits-quotas--call-budgets-epic-970)): a call over the
    connector's per-minute or per-day limit is not sent — the request stays `APPROVED`, gains
-   `throttled_until` and is retried automatically. `ApiCallExecutor` then re-checks the origin on the
+   `throttled_until` and is retried automatically. Otherwise the request is
+   [claimed](#one-run-per-request), so no second run can send it. `ApiCallExecutor` then re-checks the origin on the
    final URL, after variable substitution: a stored row from before #1523, or a path that a
    connector variable or a per-request override turns absolute (`{{v}}/x`), is never sent and ends
    `FAILED`. A call that passes injects connector auth +
@@ -407,7 +409,8 @@ campaigns](05-backend.md#access-recertification-campaigns-af-384) and §9 *Grant
 **Break-glass** (`submission_reason=EMERGENCY_ACCESS`, gated by `can_break_glass`) force-approves and
 executes immediately, opens a mandatory retro-review in `break_glass_events` (apigov publishes a
 synchronous `ApiBreakGlassExecutedEvent`; the workflow module's `ApiBreakGlassReviewListener` calls
-`workflow.api.BreakGlassService.openApiBreakGlassReview` in the same transaction — event-based so
+`workflow.api.BreakGlassService.openApiBreakGlassReview` in the transaction that records the request,
+which commits before the call goes out, so even a run that dies leaves its review — event-based so
 apigov never depends on workflow, which would close an access → apigov → workflow module cycle,
 AF-567), writes a prominent
 `API_REQUEST_BREAK_GLASS_EXECUTED` audit row, and fans out to org admins. **Scheduled execution**:
@@ -428,6 +431,41 @@ previous run of the same call. Both are described in [§8](#8-replay--response-d
 **Text-to-API** (`POST /api/v1/api-requests/generate`) turns plain English into a concrete call
 draft via `ApiCallAnalyzer.generateApiCall`, enabled only for connectors with a parsed schema and
 `text_to_api_enabled`. A debounced risk preview is at `POST /api/v1/api-requests/analyze`.
+
+### One run per request
+
+An approved request gets **at most one run**, whoever starts it: the submitter, a job, or both at the same
+moment. Within that run a call is repeated only after an OAuth2 `401`, with a fresh token.
+
+- **The claim.** Just before the first upstream call, `ApiExecutionRecorder.claim` locks the request row,
+  checks that it is `APPROVED` and unclaimed, takes the rate-limit slot, stamps `execution_started_at` and
+  commits. A second execute gets `409 API_REQUEST_EXECUTION_IN_PROGRESS`: it spends no rate-limit slot and
+  sends nothing. A claimed request can no longer be cancelled either (the same `409`), and
+  `ApiRequestRunJob` skips it. A request deferred by a rate limit is *not* claimed, so its retry works as
+  before.
+- **The call holds no lock and no database connection.** The claim, the outcome and the usage accrual are
+  short transactions of their own.
+- **A run that fails unexpectedly ends the request `FAILED`** rather than leaving it to be sent again. It is
+  charged like any other failed attempt. If the API had already answered and only the processing or saving of
+  its response failed, the message says so.
+- **A run that dies** (the process is killed, or the database is down when the outcome is saved) leaves the
+  request `APPROVED` with its claim. `StrandedApiExecutionJob` (every minute,
+  `ACCESSFLOW_APIGOV_STRANDED_EXECUTION_POLL_INTERVAL`) records it `FAILED` once the claim is older than
+  `ACCESSFLOW_APIGOV_STRANDED_EXECUTION_AFTER` (default 15 minutes, never less than the pagination time
+  budget plus 5 minutes) plus twice the connector's `timeout_ms`. It never sends the request: the call may
+  or may not have reached the API, and the message asks the submitter to check there before submitting it
+  again. The audit row has no actor and carries `outcome_unknown=true` and `trigger=stranded_execution`; for
+  a break-glass request it also carries `submission_reason=EMERGENCY_ACCESS`, because a run that died never
+  wrote its `API_REQUEST_BREAK_GLASS_EXECUTED` row.
+  Nothing is charged, because nobody knows whether a call was made. The job also ends an occurrence of a
+  recurring series whose process died before it could claim it.
+- **A run that outlives that limit** still charges its usage when it ends, but does not rewrite the
+  recorded outcome; its response is discarded.
+
+The claim is a database column, not a Redis lock like the one queries use on top of theirs. The connector
+rate limiter lets calls through when Redis is down, and a Redis lock here would undo that. The price is
+that a dead run is recognised by its age, not at once. API members of a request group have no
+`api_requests` row and are not covered; the group's own run is what stops them running twice.
 
 ### Routing policies (#1330)
 
@@ -522,7 +560,8 @@ up due series. For each, `ApiRecurringOccurrenceService`:
    then is the upstream called. If two replicas race, one wins the slot. From here the slot is used up
    and the run is never repeated. An unexpected error, such as credentials that cannot be decrypted or
    an outcome that cannot be saved, ends the occurrence `FAILED`, although the call may have reached the
-   upstream. Only a process that dies at this point leaves it `APPROVED`, with nothing to pick it up.
+   upstream. If the process dies at this point, `StrandedApiExecutionJob` ends the occurrence `FAILED`
+   later, without sending it ([One run per request](#one-run-per-request)).
 3. **Counts the next slot from now.** After downtime one overdue slot runs on the first tick; the others
    are not made up.
 
@@ -632,7 +671,7 @@ later. If page one gets no HTTP response at all, the request is `FAILED`, as for
 An API call inside a [request group](04-api-spec.md#request-chaining--grouping-af-501) is paginated the
 same way, and its member stores the same three values. The group's page marks a step whose response is
 incomplete, and shows the page count and stop reason when the step is opened. Steps that ran before
-these values were added (V223) are not marked, whether or not their response was complete.
+these values were added (V225) are not marked, whether or not their response was complete.
 
 **Each page is an upstream call.** It takes its own rate-limit slot (break-glass still skips the
 limiter), and every merged page is counted and priced ([§10](#cost-and-the-usage-rollup-973)). A page
@@ -660,10 +699,8 @@ Limits to know before configuring an operation:
 - The cursor is sent as a query parameter only, so a GraphQL API that expects it in the request body
   cannot be paginated this way.
 - A synchronous execute answers after the last page. A reverse proxy with a short timeout may cut the
-  response while the run still completes. Reload the request instead of executing it again: until the first
-  run ends it still reads `APPROVED`, and a second execute would call the upstream again.
-- A run holds one database connection until its last page. Size the pool for the number of slow paginated
-  requests you expect at once.
+  response while the run still completes. Reload the request: until the run ends it still reads `APPROVED`,
+  and executing it again answers `409 API_REQUEST_EXECUTION_IN_PROGRESS`.
 
 ## 5. Masking & classification (AF-518)
 
@@ -1341,7 +1378,7 @@ the refused limit next allows a call, and `throttle_count` goes up by one. Then:
   is no new job and no new knob; the partial index `idx_api_requests_throttled`
   (`WHERE status = 'APPROVED' AND throttled_until IS NOT NULL`) keeps the scan cheap. A retry that is
   throttled again just moves `throttled_until` forward.
-- When a run gets through, `throttled_until` is cleared; `throttle_count` stays as history.
+- When a run gets through, `throttled_until` is cleared as the request is claimed; `throttle_count` stays as history.
 - The submitter can cancel a throttled request exactly like a scheduled one.
 - A throttled occurrence of a recurring series is rechecked before its retry, and cancelled if it no
   longer passes ([§4](#recurring-requests-979)).
@@ -1366,7 +1403,7 @@ the refused limit next allows a call, and `throttle_count` goes up by one. Then:
 ### Cost and the usage rollup (#973)
 
 Every attempt that gets past the limiter — executed or failed, break-glass and request-group members
-included — is priced at the connector's `cost_per_call_micros` at that moment (times the merged pages of a
+included — is priced at the connector's `cost_per_call_micros` when its outcome is recorded (times the merged pages of a
 [paginated fetch](#paginated-fetch-980)), and the price is
 snapshotted on the request as `cost_micros`, so a later price change never rewrites history. A
 throttled attempt is counted but never priced. *Executed* means the upstream answered, with any
@@ -1392,8 +1429,10 @@ argument: `1` for a single call, and the number of merged pages for a
 [paginated fetch](#paginated-fetch-980). `calls`, `spend_micros` and the request's `cost_micros` all count
 every merged page.
 
-Accrual shares the execution transaction: a database error while accruing rolls the request's outcome
-back with it, and the request stays `APPROVED`. Request-group members run outside a transaction and
+Accrual shares the transaction that records the outcome, after the call: a database error while accruing
+rolls the outcome back with it. The request is then recorded `FAILED` with a message that the API answered,
+and charged; if that cannot be saved either, `StrandedApiExecutionJob` ends it later, uncharged. It is
+never sent again ([§4](#one-run-per-request)). Request-group members run outside a transaction and
 have no `api_requests` row, so they stamp no `cost_micros`, and a failed accrual is logged at `WARN`
 while the member keeps its result.
 
@@ -1509,7 +1548,9 @@ and `RECURRING_API_SERIES_HALTED` (#979; on the series, no actor, metadata `reas
 with `trigger=scheduled|quota_retry|recurring`, the `operation_id` and, for an occurrence,
 `recurring_parent_id`; every `_EXECUTED` row of a paginated run, break-glass included, carries `pages_fetched` and
 `pagination_stop_reason`; an occurrence cancelled instead of retried writes `API_REQUEST_CANCELLED` with no
-actor, `trigger=quota_retry` and the `reason`; a synchronous execute always writes `API_REQUEST_EXECUTED` attributed to the caller, with the outcome — `EXECUTED` or `FAILED` — in `metadata.status`, so filter on that field rather than on `API_REQUEST_FAILED` alone) — delivering the full audit of which APIs are called, how, and by whom.
+actor, `trigger=quota_retry` and the `reason`; a run that died part-way writes `API_REQUEST_FAILED` with no
+actor, `trigger=stranded_execution`, `outcome_unknown=true` and, if it had been claimed, `execution_started_at`; a break-glass row
+carries `outcome_unknown=true` when its outcome could not be saved; a synchronous execute always writes `API_REQUEST_EXECUTED` attributed to the caller, with the outcome — `EXECUTED` or `FAILED` — in `metadata.status`, so filter on that field rather than on `API_REQUEST_FAILED` alone) — delivering the full audit of which APIs are called, how, and by whom.
 
 Notifications add `API_REQUEST_SUBMITTED`/`_APPROVED`/`_EXECUTED`/`_FAILED` event types. The
 notifications module's `ApiNotificationListener` consumes `ApiRequestReadyForReviewEvent` (alert

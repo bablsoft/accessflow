@@ -2842,6 +2842,7 @@ This makes horizontal scaling safe: when the AccessFlow backend runs as multiple
 | `AttestationCampaignCloseJob` | attestation | `attestationCampaignCloseJob` | `accessflow.attestation.close-poll-interval` | `PT5M` |
 | `ApiRequestRunJob` | apigov | `apiRequestRunJob` | `accessflow.apigov.scheduled-run-poll-interval` | `PT1M` |
 | `RecurringApiRequestRunJob` | apigov | `recurringApiRequestRunJob` | `accessflow.apigov.recurring-run-poll-interval` | `PT1M` |
+| `StrandedApiExecutionJob` | apigov | `strandedApiExecutionJob` | `accessflow.apigov.stranded-execution-poll-interval` | `PT1M` |
 | `ApiRequestTimeoutJob` | apigov | `apiRequestTimeoutJob` | `accessflow.apigov.timeout-poll-interval` | `PT5M` |
 | `RetentionPolicyScanJob` | lifecycle | `retentionPolicyScanJob` | `accessflow.lifecycle.policy-scan-interval` | `PT1H` |
 | `RetentionPolicyExecutionJob` | lifecycle | `retentionPolicyExecutionJob` | `accessflow.lifecycle.policy-execution-interval` | `PT5M` |
@@ -3804,7 +3805,7 @@ Immediately before each `AiAnalyzerStrategy` call — in `analyzePreview`, in `a
 
 - **Requests per minute** — a Redis fixed-window counter (key `accessflow:ai:ratelimit:{orgId}:{epochMinute}`, 60s TTL on first increment), reusing the same Redis that backs JWT revocation / ShedLock. Bound from `accessflow.ai.rate-limit.requests-per-minute` (default 30; `<= 0` disables).
 - **Monthly token budget** — sums `prompt_tokens + completion_tokens` from the org's `ai_analyses` rows since the start of the current calendar month (UTC `Clock`) via the new `core.api` method `AiAnalysisStatsLookupService.sumTokensSince(orgId, since)`. Bound from `accessflow.ai.rate-limit.tokens-per-month` (default 0 = unlimited / opt-in; `<= 0` disables).
-- **When Redis fails** — a Redis error on the per-minute counter is reported as `AiRateLimiterUnavailableException`, an `AiAnalysisException`: the AI call is refused, never run unmetered (fails closed). The async analysis listeners treat it as a failed analysis, so the item leaves `PENDING_AI` through the AI-failed path: a submitted query records a sentinel `CRITICAL` row summarised `AI rate limiter unavailable`, an API request publishes `ApiAnalysisFailedEvent` and a deployment `DeploymentAnalysisFailedEvent`, and each goes to human review (a request group's member analysis already treats any error as failed). The `ai` module's synchronous endpoints — preview, text-to-SQL and help chat — answer `503 AI_PROVIDER_UNAVAILABLE` with their own detail key, `error.ai_rate_limiter_unavailable`, so nobody is sent to check a healthy provider. `HelpChatRateLimiter`'s per-user counter, which cannot be switched off, reports a Redis failure the same way, so help chat answers `503` during any Redis outage. A database error while summing the monthly budget is deliberately not translated: the lookup is transactional, so on an async path it has already marked the listener's transaction rollback-only, no failed analysis could be saved, and the item stays in `PENDING_AI`.
+- **When Redis fails** — a Redis error on the per-minute counter is reported as `AiRateLimiterUnavailableException`, an `AiAnalysisException`: the AI call is refused, never run unmetered (fails closed). The async analysis listeners treat it as a failed analysis, so the item leaves `PENDING_AI` through the AI-failed path: a submitted query records a sentinel `CRITICAL` row summarised `AI rate limiter unavailable`, an API request publishes `ApiAnalysisFailedEvent` and a deployment `DeploymentAnalysisFailedEvent`, and each goes to human review (a request group's member analysis already treats any error as failed). The `ai` module's synchronous endpoints — preview, text-to-SQL and help chat — answer `503 AI_PROVIDER_UNAVAILABLE` with their own detail key, `error.ai_rate_limiter_unavailable`, so nobody is sent to check a healthy provider. `HelpChatRateLimiter`'s per-user counter, which cannot be switched off, reports a Redis failure the same way, so help chat answers `503` during any Redis outage. A database error while summing the monthly budget is deliberately not translated: the lookup is transactional, so on an async path it has already marked the listener's transaction rollback-only, no failed analysis could be saved, and the item stays in `PENDING_AI`. A request group is the exception: its member analysis runs outside the listener's transaction, so the group still moves on.
 
 On violation the limiter throws `AiRateLimitExceededException` / `AiBudgetExceededException` (both extend `AiAnalysisException`). On the synchronous preview / text-to-SQL paths these propagate to `AiAnalysisExceptionHandler`, which maps them to **HTTP 429** (`AI_RATE_LIMIT_EXCEEDED` — carrying `limit` + `retryAfterSeconds` — and `AI_BUDGET_EXCEEDED`). On the async submitted-query path the listener catches them and records a sentinel `CRITICAL` analysis row (`summary = "AI rate limit exceeded"` / `"AI budget exhausted"`, `failed = true`) so review still proceeds with a missing-AI-signal surface. The admin connectivity-test path (`POST /admin/ai-configs/{id}/test`) is intentionally **not** rate-limited.
 
@@ -4975,6 +4976,42 @@ Since #926 the two flags are also a **visibility** signal in the SPA: they decid
 
 ---
 
+## Governance presets (#1434)
+
+Also in `api/`. Three quick-start postures (epic #1433), each a review plan, zero or more routing policies and a default SQL review ruleset. What exists today is the catalog and a per-organization preview. It writes nothing; applying a preset is #1435.
+
+| | `SMALL_TEAM` | `REGULATED` | `DEV_ONLY` |
+|---|---|---|---|
+| Plan and ruleset name (after `Quick start — `) | `small team` | `regulated` | `development` |
+| Human approval / minimum approvals **per stage** | yes / 1 | yes / 1 | no / 1 |
+| Approvers (role @ stage) | `REVIEWER` @ 1, `ADMIN` @ 1 | `REVIEWER` @ 1, `ADMIN` @ 2 | none |
+| Timeout / escalation / nudge (hours) | 24 / – / – | 48 / 24 / 8 | 24 / – / – |
+| `auto_approve_reads` / `requires_ai_review` | yes / yes | no / yes | yes / no |
+| Routing policies | reject unfiltered writes, auto-approve reads | reject unfiltered writes, reject critical risk | none |
+| Rule severities | `select_star` and `order_by_without_limit` `OFF` | `ddl_statement`, `missing_limit_on_select` and `cross_join` `BLOCK` | every built-in that defaults to `BLOCK` → `WARN`, except `protected_table` |
+
+The minimum applies to each stage (see [Multi-Stage Approval](#multi-stage-approval)), so `REGULATED` takes two approvals: one from a holder of `REVIEWER`, then one from a holder of `ADMIN`, neither of them the submitter.
+
+Two more consequences of the values above:
+
+- `REGULATED` blocks `ddl_statement` in the default ruleset, and a schema change set refuses to save a statement with a `BLOCK` finding. An organization that uses change sets needs an environment ruleset that lowers the rule for its target datasources.
+- `DEV_ONLY` asks for no approval, but a query can still be sent to review, for example when its AI analysis fails. The plan has no approvers, so nobody can decide such a query and it times out after 24 hours.
+
+The routing policies, all enabled and organization-wide:
+
+| Policy (after `Quick start — `) | Matches | Action |
+|---|---|---|
+| `reject UPDATE / DELETE without WHERE` | an `UPDATE` or `DELETE` for which `has_where` is false | `AUTO_REJECT` |
+| `auto-approve reads` | a `SELECT` not rated `HIGH` or `CRITICAL` risk | `AUTO_APPROVE` |
+| `reject critical-risk queries` | any query rated `CRITICAL` risk | `AUTO_REJECT` |
+
+- `api/internal/GovernancePresetCatalog` — the presets as constants. **Presets are code**: no table, no migration. Changing one changes what a later apply creates and never touches objects an organization already has. SQL review rule ids are plain strings here, because the rule classes are internal to `sqlreview`; `AdminGovernancePresetControllerIntegrationTest` checks every id against the rule catalog, and fails when a new built-in rule defaults to `BLOCK` without `DEV_ONLY` covering it. `protected_table` is left out because its globs are required and have no default; unconfigured, it never fires.
+- `api/internal/GovernancePresetPlanner` — the one place that decides *create* or *skip*. A preset only adds. A review plan is skipped when its name is taken ignoring case, because `DefaultReviewPlanAdminService` refuses such a name on create; a routing policy when its trimmed name is taken ignoring case; the ruleset when the organization has any ruleset without an environment, enabled or not, because there can be only one default. An environment-bound ruleset is not in the way.
+- `api/internal/DefaultGovernancePresetService` — reads the review plans, routing policies and rulesets once per request, not once per preset, in one read-only transaction.
+- `api/internal/web/AdminGovernancePresetController` — `GET /api/v1/admin/governance-presets`. Requires `REVIEW_PLAN_MANAGE`, `ROUTING_POLICY_MANAGE` **and** `SQL_REVIEW_MANAGE`; no new permission. See [`docs/04-api-spec.md`](04-api-spec.md#get-admingovernance-presets).
+
+---
+
 ## Release update check (#836)
 
 Also in `api/`. Tells every signed-in user whether a newer **stable** AccessFlow release exists than the one the install is running, and powers the sidebar version chip (`frontend/src/components/common/VersionBadge.tsx`) that links to the matching entry on the public changelog (`https://accessflow.io/changelog/#vX-Y-Z`).
@@ -5452,6 +5489,18 @@ operation structurally (JSON / XML), picking the previous run at read time; see
 Cross-module references are bare UUIDs (like `access`); `apigov.api` is JDK + project types only.
 Full design: [docs/17-api-governance.md](17-api-governance.md).
 
+**Execution claim (API requests).** `ApiExecutionService.execute` is deliberately not `@Transactional`. The
+writes around the call live in the package-private `ApiExecutionRecorder`, each in its own `REQUIRES_NEW`
+transaction under the request's row lock: `claim` (status and stamp check, rate-limit slot, then either
+`execution_started_at` or the deferral), and `recordExecuted` / `recordFailed` (outcome, usage accrual,
+`ApiRequestDecidedEvent`). Between them no lock and no database connection is held. A second run gets
+`ApiRequestExecutionInProgressException` → `409 API_REQUEST_EXECUTION_IN_PROGRESS`. Audit rows are written
+after the outcome commits. Break-glass commits the already claimed request and its retro-review first, then
+runs through `executeBreakGlass`. A run that died is ended by `StrandedApiExecutionJob` →
+`StrandedApiExecutionReconciler`, by age. This is the #1398 shape without its Redis lock: do not add one,
+because the connector rate limiter fails open on Redis loss and execution must too. See
+[docs/17 → "One run per request"](17-api-governance.md#one-run-per-request).
+
 **Saved call templates** (`DefaultApiCallTemplateService` + `DefaultApiCallTemplateVersioningService`
 behind `/api-call-templates`, #978) follow the query-template design above with three differences: an
 update is a full replace, the unchanged check compares decoded JSON because `jsonb` reorders keys, and
@@ -5470,7 +5519,8 @@ ShedLock, is what stops a slot running twice. The recheck goes through `ApiReque
 submission uses too, so the two cannot drift apart; a deterministic failure halts the series
 (`RECURRING_API_SERIES_HALTED`, no actor) and any other exception propagates with the slot still due. Once
 the child is recorded, an unexpected exception goes to `ApiExecutionService.failOccurrence`, which records it
-`FAILED` in a new transaction: no job would pick that row up again. A slot that comes due while an earlier
+`FAILED` in a new transaction, unless its run already claimed it. If the process dies between the insert and
+the claim, `StrandedApiExecutionJob` ends the row. A slot that comes due while an earlier
 occurrence is still throttled is skipped, so a daily limit cannot build a backlog.
 `ApiRequestRunJob` asks `admitRetry` before it retries a throttled request, which rechecks occurrences
 and passes everything else. `cancel` loads the row under the same lock, so it cannot lose to the job. See
@@ -5484,8 +5534,7 @@ one function that sends a request and one that may veto the next page (the time 
 returns the merged body with a page count and stop reason. Later pages reuse page one's substituted
 headers and body. Masking runs once, on the merged body; `ApiResponseMasker` takes the `items_path` so that
 policies written for one page still match. `units` for the usage accrual is the page count. The loop runs
-inside the execution transaction, as a single call does (a request-group member has none), so a slow run
-holds its database connection throughout. `ApiRequestRunJob` takes one ten-minute lock for its whole batch,
+outside any transaction, as a single call does, so a slow run holds no database connection. `ApiRequestRunJob` takes one ten-minute lock for its whole batch,
 so it stops starting requests once `ACCESSFLOW_APIGOV_PAGINATION_MAX_DURATION` plus a minute no longer fits
 in it; the rest runs on the next tick. A connector default is ignored unless the request sends a `GET`,
 because the operation id is only the submitter's claim. See
@@ -5499,14 +5548,14 @@ paths alike; break-glass skips it. The limiter is one atomic Lua script over a t
 (`calls_per_day`) and, under `per_user_share_percent`, a per-submitter slice of both; tokens are
 consumed only when every key allows, and a connector with no limit never touches Redis. It **fails
 open** on `DataAccessException` (allows the call, `WARN` throttled to once a minute). A refusal leaves
-the request `APPROVED` with `throttled_until` / `throttle_count` set (the transaction does not roll
-back on `ApiConnectorQuotaExceededException`), writes `API_QUOTA_EXCEEDED` on the first deferral only,
+the request `APPROVED` and unclaimed with `throttled_until` / `throttle_count` set (committed by
+`ApiExecutionRecorder.claim` before `ApiConnectorQuotaExceededException` is thrown), writes `API_QUOTA_EXCEEDED` on the first deferral only,
 and answers `429 API_CONNECTOR_QUOTA_EXCEEDED`; `ApiRequestRunJob` retries it once `throttled_until`
 passes (`findThrottledDueIds`, served by `idx_api_requests_throttled`). A throttled inline member is a
 failed member. (2) **Cost, after the call** — every outcome is passed to
 `DefaultApiConnectorUsageService.accrue` with a `units` count (1, or the merged pages of a paginated
 fetch), which upserts the
-`api_connector_usage_daily` row for connector × user × UTC day in the execution transaction and stamps
+`api_connector_usage_daily` row for connector × user × UTC day in the transaction that records the outcome and stamps
 `cost_micros`; executed and failed calls are priced, throttled attempts only counted. Day and month
 boundaries come from the injected `Clock` in UTC. (3) **Budget, at routing** — the month-to-date
 spend as a percentage of `monthly_budget_micros` (`budgetUsedPercent`) is read by
@@ -5947,7 +5996,14 @@ failed member analysis escalates, never blocks). **Both member kinds persist** a
 keyed to the `request_group_item_id` (AF-531): query members via `AiAnalyzerService.analyzePreview`,
 API members via `ApiAssistService.analyzeDetailed` — a persistence-grade variant of the editor preview
 that returns the full `AiAnalysisResult` including the AF-518 data-classification risk boost. The
-listener sets the item risk + `ai_analysis_id` and publishes `RequestGroupItemAnalyzedEvent`. The
+listener sets the item risk + `ai_analysis_id` and publishes `RequestGroupItemAnalyzedEvent`.
+`GroupAiAnalysisListener` suspends its own transaction (`NOT_SUPPORTED`) around each analysis, each
+`persistForGroupItem` and the review-plan resolution. Those services are `@Transactional`, and one that
+throws inside the listener's transaction marks it rollback-only: catching the exception does not help,
+the commit fails and the group stays in `PENDING_AI`. A failed analysis sends the group to
+`PENDING_REVIEW` even when no member plan requires human approval. A member whose target has AI
+switched off is not a failure, by the same rule as a standalone request: `ai_analysis_enabled = false`,
+or, for an API connector, no `ai_config_id` bound. The
 group's aggregate risk = the **max** member `risk_level` / `risk_score`, recomputed as analyses
 complete. The group **detail** view (`get`/`execute`, not the list) dereferences each item's
 `ai_analysis_id` through `core.api.AiAnalysisLookupService.findDetailById` and embeds the full

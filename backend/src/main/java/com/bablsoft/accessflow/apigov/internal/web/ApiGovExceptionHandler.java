@@ -36,6 +36,7 @@ import com.bablsoft.accessflow.apigov.api.DuplicateApiConnectorNameException;
 import com.bablsoft.accessflow.apigov.api.IllegalApiConnectorMtlsMaterialException;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorRotationEmptyException;
 import com.bablsoft.accessflow.apigov.api.IllegalApiConnectorVariableException;
+import com.bablsoft.accessflow.apigov.api.ApiRequestExecutionInProgressException;
 import com.bablsoft.accessflow.apigov.api.IllegalApiRequestStateException;
 import com.bablsoft.accessflow.apigov.api.InvalidApiPaginationConfigException;
 import com.bablsoft.accessflow.apigov.api.InvalidApiRecurrenceRuleException;
@@ -170,6 +171,12 @@ class ApiGovExceptionHandler {
             pd.setProperty("currentStatus", ex.currentStatus().name());
         }
         return pd;
+    }
+
+    @ExceptionHandler(ApiRequestExecutionInProgressException.class)
+    ProblemDetail handleExecutionInProgress(ApiRequestExecutionInProgressException ex) {
+        return problem(HttpStatus.CONFLICT, msg("error.api_request_execution_in_progress"),
+                "API_REQUEST_EXECUTION_IN_PROGRESS");
     }
 
     @ExceptionHandler(SelfApprovalNotAllowedException.class)

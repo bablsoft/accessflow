@@ -3889,6 +3889,7 @@ Deletes one of the caller's conversations and, by cascade, its messages.
 | `GET` | `/admin/setup-progress` | Onboarding progress for the caller's organization *(ADMIN only)* |
 | `GET` | `/admin/governance-domains` | Which governance domains the caller's organization uses (#926) *(ADMIN only)* |
 | `PUT` | `/admin/governance-domains` | Replace both governance-domain flags for the caller's organization (#926) *(ADMIN only)* |
+| `GET` | `/admin/governance-presets` | Quick-start governance presets, previewed for the caller's organization (#1434) *(needs `REVIEW_PLAN_MANAGE`, `ROUTING_POLICY_MANAGE` and `SQL_REVIEW_MANAGE`)* |
 | `GET` | `/admin/datasource-health` | Per-datasource pool gauges + 24h query volume / latency / errors *(ADMIN only)* |
 | `GET` | `/system/info` | Returns version and feature flags |
 | `GET` | `/system/update-status` | Latest stable release vs. the running build, with a changelog link *(any authenticated user)* |
@@ -8108,6 +8109,92 @@ neither surface is a silent way to change what the organization sees. The `GET` 
 **Response 400:** Validation error. **Response 401:** Not authenticated.
 **Response 403:** Caller lacks `SETUP_PROGRESS_VIEW`.
 
+### GET /admin/governance-presets
+
+Lists the three quick-start governance presets (#1433) — `SMALL_TEAM`, `REGULATED` and `DEV_ONLY` —
+and, for every object a preset consists of, whether applying it to the **caller's own** organization
+would create the object or skip it. Read-only: it writes nothing, not even an audit row. The
+organization comes from the JWT. There is no endpoint to apply a preset yet (#1435). Presets are not
+the review plan templates of `GET /review-plans/templates`, which only pre-fill one plan.
+
+The caller needs **all three** of `REVIEW_PLAN_MANAGE`, `ROUTING_POLICY_MANAGE` and
+`SQL_REVIEW_MANAGE`; missing any one of them is a 403.
+
+**Response 200** (one preset, shortened):
+```json
+{
+  "has_datasources": true,
+  "presets": [
+    {
+      "key": "SMALL_TEAM",
+      "items": [
+        {
+          "item_key": "plan",
+          "kind": "REVIEW_PLAN",
+          "name": "Quick start — small team",
+          "status": "SKIPPED",
+          "skip_reason": "NAME_EXISTS",
+          "existing_id": "8b0f6a0e-4f0e-4a55-9f0b-3d1a3a0c2f11",
+          "review_plan": {
+            "requires_ai_review": true,
+            "requires_human_approval": true,
+            "min_approvals_required": 1,
+            "approval_timeout_hours": 24,
+            "auto_approve_reads": true,
+            "approvers": [
+              { "role": "REVIEWER", "stage": 1 },
+              { "role": "ADMIN", "stage": 1 }
+            ]
+          }
+        },
+        {
+          "item_key": "policy_auto_approve_reads",
+          "kind": "ROUTING_POLICY",
+          "name": "Quick start — auto-approve reads",
+          "status": "WILL_CREATE",
+          "routing_policy": {
+            "action": "AUTO_APPROVE",
+            "reason": "Read-only query that was not rated high or critical risk."
+          }
+        },
+        {
+          "item_key": "ruleset",
+          "kind": "SQL_REVIEW_RULESET",
+          "name": "Quick start — small team",
+          "status": "WILL_CREATE",
+          "sql_review_ruleset": {
+            "rules": [
+              { "rule_id": "select_star", "severity": "OFF" },
+              { "rule_id": "order_by_without_limit", "severity": "OFF" }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `has_datasources` | The organization already has a datasource. The routing policies are organization-wide and the ruleset is the organization default, so the ones a preset creates affect existing datasources at once. A new review plan has no effect until a datasource is assigned to it |
+| `items[]` | The review plan, then the routing policies in priority order, then the ruleset |
+| `item_key` | Stable identifier: `plan`, `policy_reject_unfiltered_writes`, `policy_auto_approve_reads`, `policy_reject_critical_risk`, `ruleset`. Unique within a preset; the same policy can appear in two presets |
+| `kind` | `REVIEW_PLAN`, `ROUTING_POLICY` or `SQL_REVIEW_RULESET` |
+| `name` | The name the object gets. Fixed English text, not localized; the same goes for `routing_policy.reason` |
+| `status` | `WILL_CREATE` or `SKIPPED` |
+| `skip_reason` | Only when skipped. `NAME_EXISTS`: a review plan (ignoring case) or a routing policy (ignoring case and surrounding spaces) already has this name. `DEFAULT_RULESET_EXISTS`: the organization already has a ruleset that is not bound to an environment, enabled or not |
+| `existing_id` | Only when skipped: the object that is in the way |
+| `review_plan` / `routing_policy` / `sql_review_ruleset` | Exactly one is present, matching `kind`. It always describes what the **preset** would create, also on a skipped item; read the object behind `existing_id` for its own settings. `min_approvals_required` applies to each stage |
+
+Fields without a value are left out of the response rather than sent as `null` — `skip_reason` and
+`existing_id` on an item that will be created, or `escalation_after_hours` and
+`nudge_interval_hours` on a plan that does not escalate. A routing policy's condition is not
+returned; see [Governance presets](05-backend.md#governance-presets-1434) for what each one matches. A
+SQL review rule the ruleset does not list keeps its default severity.
+
+**Response 401:** Not authenticated. **Response 403:** Caller lacks one of the three permissions.
+
 ### GET /admin/datasource-health
 
 Per-datasource operational health for the caller's organization, powering the `/admin/datasource-health` dashboard. Read-only; requires the caller to be an `ADMIN`. Each row combines live HikariCP pool gauges with a trailing 24-hour aggregate over `query_requests` (counted by `created_at`).
@@ -9674,8 +9761,8 @@ covers exactly what will execute.
 | `GET` | `/api-requests/{id}` | Get a request with its (masked) response snapshot + review decisions — each naming its reviewer — and, while `PENDING_REVIEW`, a `review_progress` block (#1360, [see below](#get-api-requestsid--review-decisions-and-progress)). Readable by the **submitter, a REVIEWER, or an ADMIN** in the org (parity with query detail / "View all query history"); anyone else gets `404`. The view also returns three read-only fields (#971): `throttled_until` (when a rate-limited `APPROVED` request may next run; absent when not throttled), `throttle_count` and `cost_micros` (the charge recorded on execution; absent when not charged), and the five recurrence fields of [a recurring series](#recurring-api-requests-979) (#979; absent when not recurring). A paginated request also carries `pages_fetched` and `pagination_stop_reason` (#980): `END`, `MAX_PAGES`, `BYTE_CAP`, `RATE_LIMIT`, `UPSTREAM_ERROR` or `TIME_LIMIT`. Both are absent when the request ran as a single call. |
 | `GET` | `/api-requests/{id}/occurrences` | The occurrences of a recurring series (#979), newest first, paginated. Readable by whoever may read the series; anyone else gets `404`. [See below](#recurring-api-requests-979). |
 | `GET` | `/api-requests/{id}/response` | Download the full stored (masked, size-capped) response snapshot as an attachment in its captured `Content-Type` (#517). Same access guard as the detail endpoint (submitter / REVIEWER / ADMIN); `409` if no response is stored. |
-| `POST` | `/api-requests/{id}/cancel` | Submitter cancels a pending, scheduled-and-approved, or throttled-and-approved (`throttled_until` set, #972) request (`204`). An `APPROVED` recurring series can be stopped by its submitter **or any `API_REQUEST_REVIEW` holder** (#979); every other request stays submitter-only (`403`). The audit row names whoever cancelled, with `cancelled_by_reviewer: true` when that is not the submitter. |
-| `POST` | `/api-requests/{id}/execute` | Submitter executes an APPROVED request against the upstream target. A recurring series and its occurrences are run by the job only and answer `409` (#979). **`429 API_CONNECTOR_QUOTA_EXCEEDED`** (#972) when the connector's `calls_per_minute` / `calls_per_day` (or the submitter's `per_user_share_percent` slice of them) is used up: the request stays `APPROVED`, `throttled_until` is stamped and `ApiRequestRunJob` runs it automatically once the limit allows. Problem properties: `limitKind` (`MINUTE`, `DAY`, `USER_MINUTE`, `USER_DAY`), `retryAfterSeconds`, `throttledUntil` (ISO-8601, the same instant as the request's `throttled_until`) and `queuedForRetry: true`. No `Retry-After` header is set, and the client should **not** re-call execute: the request is already queued, and a later call after the job has run it answers `409`. Break-glass executions are never throttled. The final URL — after dynamic-variable substitution — is re-checked against the connector's base URL origin: a call that would leave it is never sent, and the request ends `FAILED` with the reason in `error_message` (#1523). |
+| `POST` | `/api-requests/{id}/cancel` | Submitter cancels a pending, scheduled-and-approved, or throttled-and-approved (`throttled_until` set, #972) request (`204`). An `APPROVED` recurring series can be stopped by its submitter **or any `API_REQUEST_REVIEW` holder** (#979); every other request stays submitter-only (`403`). The audit row names whoever cancelled, with `cancelled_by_reviewer: true` when that is not the submitter. `409 API_REQUEST_EXECUTION_IN_PROGRESS` once a run has started sending the request. |
+| `POST` | `/api-requests/{id}/execute` | Submitter executes an APPROVED request against the upstream target. `409 API_REQUEST_EXECUTION_IN_PROGRESS` when another run (a second call, or a job) already sent it or is sending it: nothing is sent and no rate-limit slot is used. A request whose run died answers the same until it moves to `FAILED` on its own. A recurring series and its occurrences are run by the job only and answer `409` (#979). **`429 API_CONNECTOR_QUOTA_EXCEEDED`** (#972) when the connector's `calls_per_minute` / `calls_per_day` (or the submitter's `per_user_share_percent` slice of them) is used up: the request stays `APPROVED`, `throttled_until` is stamped and `ApiRequestRunJob` runs it automatically once the limit allows. Problem properties: `limitKind` (`MINUTE`, `DAY`, `USER_MINUTE`, `USER_DAY`), `retryAfterSeconds`, `throttledUntil` (ISO-8601, the same instant as the request's `throttled_until`) and `queuedForRetry: true`. No `Retry-After` header is set, and the client should **not** re-call execute: the request is already queued, and a later call after the job has run it answers `409`. Break-glass executions are never throttled. The final URL — after dynamic-variable substitution — is re-checked against the connector's base URL origin: a call that would leave it is never sent, and the request ends `FAILED` with the reason in `error_message` (#1523). |
 | `POST` | `/api-requests/analyze` | Debounced AI risk preview of a draft call. AI failures answer with the same codes as `POST /queries/analyze` (#1313): `429 AI_RATE_LIMIT_EXCEEDED` (per-minute request cap; `limit`, `retryAfterSeconds`), `429 AI_BUDGET_EXCEEDED` (monthly token budget used up), `503 AI_PROVIDER_UNAVAILABLE` (the provider call failed; the underlying message is never returned), `422 AI_RESPONSE_INVALID` (unparseable model response; `reason`) and `422 AI_GUARDRAIL_BLOCKED` (a guardrail pattern matched before the model call). |
 | `POST` | `/api-requests/generate` | Text-to-API: plain English → draft call (schema connectors with `text_to_api_enabled` only; otherwise `422 API_REQUEST_VALIDATION_ERROR`). AI failures answer with the same `429` / `503` / `422` codes as `/api-requests/analyze`. |
 | `POST` | `/api-requests/{id}/replay` | **Submitter only.** Clone a **terminal** request into a new governed submission (`202`, #886); the response adds `dropped_variable_override_count` — see below. |
@@ -11429,6 +11516,7 @@ The following codes are returned in addition to the per-endpoint codes documente
 | `API_CONNECTION_TEST_FAILED` | 502 | The connectivity probe failed (`reason` carries detail). |
 | `API_REQUEST_NOT_FOUND` | 404 | Unknown API request id, or not visible to the caller. |
 | `API_REQUEST_INVALID_STATE` | 409 | The request is not in a state that allows the action (`currentStatus`). |
+| `API_REQUEST_EXECUTION_IN_PROGRESS` | 409 | The request was already sent to the API, or is being sent, and its outcome is not recorded yet. Returned by execute and cancel. |
 | `API_PAGINATION_CONFIG_INVALID` | 422 | A pagination config is incomplete for its strategy, out of range, uses something other than a dot-path, or names an operation missing from the connector's catalog when it has one (#980). `detail` is localized. |
 | `API_RECURRENCE_INVALID` | 400 | The recurrence of a submitted API request is unusable (#979): bad rule, an end without a rule or a rule without an end, too short an interval, no occurrence before the end, or combined with `scheduled_for` or break-glass. `detail` is localized. |
 | `API_REQUEST_SELF_APPROVAL` | 403 | The submitter attempted to approve their own request. |

@@ -80,7 +80,7 @@ class RequestGroupPersistenceIntegrationTest {
         assertThat(items).hasSize(2);
         assertThat(items.get(0).getTargetKind()).isEqualTo(RequestGroupTargetKind.QUERY);
         assertThat(items.get(1).getTargetKind()).isEqualTo(RequestGroupTargetKind.API_CALL);
-        // V223: a member that never ran keeps the defaults.
+        // V225: a member that never ran keeps the defaults.
         assertThat(items.get(0).isResponseTruncated()).isFalse();
         assertThat(items.get(0).getPagesFetched()).isNull();
         assertThat(items.get(0).getPaginationStopReason()).isNull();

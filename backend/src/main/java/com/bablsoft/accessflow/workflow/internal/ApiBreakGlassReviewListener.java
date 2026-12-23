@@ -9,7 +9,7 @@ import org.springframework.stereotype.Component;
 /**
  * Opens the mandatory retro-review for a break-glass API execution (AF-500). A plain synchronous
  * {@link EventListener} — not {@code @ApplicationModuleListener} — so the {@code break_glass_events}
- * row commits atomically with the executed API request inside apigov's submitting transaction; a
+ * row commits atomically with the force-approved API request, before the call goes out; a
  * break-glass execution must never exist without its retro-review. Event-based (AF-567) so apigov
  * does not depend on workflow, which would close an access → apigov → workflow → access module
  * cycle.

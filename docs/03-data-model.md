@@ -3052,8 +3052,9 @@ Governed API calls (migration V101), mirroring `query_requests`. Reuses the shar
 | `submission_reason` | `submission_reason` | `EMERGENCY_ACCESS` = break-glass; `RECURRING` = an occurrence of a recurring series (#979). |
 | `justification` / `ai_analysis_id` / `scheduled_for` / `required_approvals` | — | |
 | `throttled_until` | TIMESTAMPTZ | Nullable (V206, #971). When an `APPROVED` request deferred by a connector rate limit may next be retried. A throttled request **stays `APPROVED`** — there is no `THROTTLED` status, and the shared `query_status` enum is untouched. Partial index `idx_api_requests_throttled ON (throttled_until) WHERE status = 'APPROVED' AND throttled_until IS NOT NULL` backs the retry scan (#972). |
+| `execution_started_at` | TIMESTAMPTZ | Nullable (V224). The execution claim: stamped in its own committed transaction just before the first upstream call. On an `APPROVED` row it means "sent, or about to be sent, outcome not recorded", so no path sends the request again; a deferral by a rate limit does not set it. Kept after the run ends. `StrandedApiExecutionJob` records a claim whose run died as `FAILED`. Partial indexes `idx_api_requests_stranded_execution ON (execution_started_at) WHERE status = 'APPROVED' AND execution_started_at IS NOT NULL` and `idx_api_requests_unclaimed_occurrence` (approved occurrences that were never claimed) back its scan. |
 | `throttle_count` | INTEGER NOT NULL DEFAULT 0 | V206, #971. How many times the request has been deferred by a rate limit. |
-| `cost_micros` | BIGINT | Nullable (V206, #971). Snapshot of the connector's `cost_per_call_micros` charged when the request executed or failed, times `pages_fetched` for a paginated one (#980); `NULL` = unpriced (or not run). A later price change never rewrites it. Stamped by `ApiExecutionService` (#973). |
+| `cost_micros` | BIGINT | Nullable (V206, #971). Snapshot of the connector's `cost_per_call_micros` charged when the request executed or failed, times `pages_fetched` for a paginated one (#980); `NULL` = unpriced (or not run). A later price change never rewrites it. Stamped by `ApiExecutionRecorder` (#973). |
 | `recurrence_rule` | TEXT | Nullable (V222, #977). Cadence of a recurring series, on its **parent** row: a 6-field cron expression in UTC or an ISO-8601 duration, as on `query_requests`. Set at submission and immutable (#979). |
 | `recurrence_until` | TIMESTAMPTZ | Nullable (V222, #977). When the series expires; required with a rule (service-enforced). |
 | `recurrence_next_run_at` | TIMESTAMPTZ | Nullable (V222, #977). Scheduler cursor: when the next occurrence is due; `NULL` = not recurring, or a series that completed, was halted or was cancelled. Partial index `idx_api_requests_recurrence_due ON (recurrence_next_run_at) WHERE recurrence_next_run_at IS NOT NULL` backs the due scan. |
@@ -4112,9 +4113,9 @@ is null.
 | `status` | `request_group_item_status` | `PENDING`/`EXECUTED`/`FAILED`/`SKIPPED`/`CANCELLED`. Default `PENDING`. |
 | `result_snapshot` | TEXT | Size-capped, field-masked result/response body (immutable). |
 | `response_status_code` | INTEGER | API_CALL execution metadata (nullable). |
-| `response_truncated` | BOOLEAN | **API_CALL** — the stored response is incomplete: cut at the response size cap, or a paginated fetch that stopped early (V223). Default FALSE; always FALSE for a `QUERY` member. Rows that ran before V223 read FALSE because it was not recorded. |
-| `pages_fetched` | INTEGER | **API_CALL** — how many upstream pages were merged into the snapshot (V223); `NULL` = the member ran as a single call. |
-| `pagination_stop_reason` | TEXT | **API_CALL** — why the page loop stopped (V223), with the values of `api_requests.pagination_stop_reason`; `NULL` = single call. |
+| `response_truncated` | BOOLEAN | **API_CALL** — the stored response is incomplete: cut at the response size cap, or a paginated fetch that stopped early (V225). Default FALSE; always FALSE for a `QUERY` member. Rows that ran before V225 read FALSE because it was not recorded. |
+| `pages_fetched` | INTEGER | **API_CALL** — how many upstream pages were merged into the snapshot (V225); `NULL` = the member ran as a single call. |
+| `pagination_stop_reason` | TEXT | **API_CALL** — why the page loop stopped (V225), with the values of `api_requests.pagination_stop_reason`; `NULL` = single call. |
 | `rows_affected` | BIGINT | QUERY execution metadata (nullable). |
 | `error_message` | TEXT | Nullable — per-member failure reason. |
 | `duration_ms` | INTEGER | Per-member execution duration (nullable). |

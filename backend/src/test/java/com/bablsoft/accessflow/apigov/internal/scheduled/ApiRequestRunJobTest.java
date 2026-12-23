@@ -2,7 +2,10 @@ package com.bablsoft.accessflow.apigov.internal.scheduled;
 
 import com.bablsoft.accessflow.apigov.api.ApiConnectorLimitKind;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorQuotaExceededException;
+import com.bablsoft.accessflow.apigov.api.ApiRequestExecutionInProgressException;
+import com.bablsoft.accessflow.apigov.api.IllegalApiRequestStateException;
 import com.bablsoft.accessflow.apigov.internal.ApiExecutionService;
+import com.bablsoft.accessflow.core.api.QueryStatus;
 import com.bablsoft.accessflow.apigov.internal.ApiExecutionService.ExecutionTrigger;
 import com.bablsoft.accessflow.apigov.internal.ApiRecurringOccurrenceService;
 import com.bablsoft.accessflow.apigov.internal.config.ApigovRequestProperties;
@@ -192,5 +195,22 @@ class ApiRequestRunJobTest {
         verify(executionService).failOccurrence(failing, ExecutionTrigger.QUOTA_RETRY);
         verify(executionService, never()).failOccurrence(scheduled, ExecutionTrigger.SCHEDULED);
         verify(executionService).execute(next, ExecutionTrigger.QUOTA_RETRY);
+    }
+
+    @Test
+    void aRequestAnotherRunHoldsOrFinishedIsSkippedWithoutFailingIt() {
+        var claimed = UUID.randomUUID();
+        var finished = UUID.randomUUID();
+        when(requestRepository.findScheduledDueIds(NOW)).thenReturn(List.of());
+        when(requestRepository.findThrottledDueIds(NOW)).thenReturn(List.of(claimed, finished));
+        when(executionService.execute(claimed, ExecutionTrigger.QUOTA_RETRY))
+                .thenThrow(new ApiRequestExecutionInProgressException(claimed));
+        when(executionService.execute(finished, ExecutionTrigger.QUOTA_RETRY))
+                .thenThrow(new IllegalApiRequestStateException(QueryStatus.EXECUTED, "done"));
+
+        job.run();
+
+        verify(executionService, never()).failOccurrence(any(), any());
+        assertThat(appender.list).extracting(ILoggingEvent::getLevel).doesNotContain(Level.ERROR);
     }
 }

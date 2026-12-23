@@ -33,6 +33,7 @@ import com.bablsoft.accessflow.schemachange.api.SchemaChangePromotionDdlForbidde
 import com.bablsoft.accessflow.schemachange.api.SchemaChangePromotionLadderBlockedException;
 import com.bablsoft.accessflow.schemachange.api.SchemaChangePromotionService;
 import com.bablsoft.accessflow.schemachange.api.SchemaChangePromotionStatus;
+import com.bablsoft.accessflow.schemachange.api.SchemaChangePromotionView;
 import com.bablsoft.accessflow.schemachange.api.SchemaChangePromotionReviewUnenforceableException;
 import com.bablsoft.accessflow.schemachange.api.SchemaChangeSetService;
 import com.bablsoft.accessflow.schemachange.api.SchemaChangeSetStatementInput;
@@ -184,8 +185,7 @@ class SchemaChangePromotionIntegrationTest {
         awaitGroup(promotion.requestGroupId(), RequestGroupStatus.APPROVED);
         scheduledGroupRunJob.run();
 
-        awaitPromotion(promotion.id(), SchemaChangePromotionStatus.APPLIED);
-        var applied = promotionService.get(org.getId(), promotion.id());
+        var applied = awaitApplied(promotion.id());
         assertThat(applied.appliedAt()).isNotNull();
         assertThat(applied.snapshotTakenAt()).isNotNull();
         assertThat(applied.schemaSnapshot()).contains("orders_" + tableSuffix());
@@ -218,7 +218,7 @@ class SchemaChangePromotionIntegrationTest {
         assertThat(promotion.environmentId()).isEqualTo(prod.getId());
         awaitGroup(promotion.requestGroupId(), RequestGroupStatus.APPROVED);
         scheduledGroupRunJob.run();
-        awaitPromotion(promotion.id(), SchemaChangePromotionStatus.APPLIED);
+        awaitApplied(promotion.id());
     }
 
     @Test
@@ -267,7 +267,7 @@ class SchemaChangePromotionIntegrationTest {
                 new PromoteSchemaChangeSetCommand(environment.getId()));
         awaitGroup(promotion.requestGroupId(), RequestGroupStatus.APPROVED);
         scheduledGroupRunJob.run();
-        awaitPromotion(promotion.id(), SchemaChangePromotionStatus.APPLIED);
+        awaitApplied(promotion.id());
     }
 
     private void awaitGroup(UUID groupId, RequestGroupStatus expected) {
@@ -278,6 +278,19 @@ class SchemaChangePromotionIntegrationTest {
     private void awaitPromotion(UUID promotionId, SchemaChangePromotionStatus expected) {
         Awaitility.await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> assertThat(
                 promotionService.get(org.getId(), promotionId).status()).isEqualTo(expected));
+    }
+
+    /**
+     * The snapshot is committed by a second listener after the {@code APPLIED} transition, so a
+     * promotion reads {@code APPLIED} with no snapshot for a moment. Waiting for both also keeps
+     * {@link #cleanup()} from deleting the row under that listener.
+     */
+    private SchemaChangePromotionView awaitApplied(UUID promotionId) {
+        awaitPromotion(promotionId, SchemaChangePromotionStatus.APPLIED);
+        Awaitility.await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> assertThat(
+                promotionService.get(org.getId(), promotionId).snapshotTakenAt())
+                .as("post-apply snapshot of promotion %s", promotionId).isNotNull());
+        return promotionService.get(org.getId(), promotionId);
     }
 
     private List<String> auditActions() {
