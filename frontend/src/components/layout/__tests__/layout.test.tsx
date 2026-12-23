@@ -172,6 +172,56 @@ describe('SurfaceCard / Section', () => {
     expect(container.querySelector('.af-surface-body--padded')).toHaveTextContent('inside');
   });
 
+  it('renders no toggle unless asked to collapse', () => {
+    render(<SurfaceCard title="Card">inside</SurfaceCard>);
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('shows and hides the body of a collapsible card from its header button', () => {
+    render(
+      <SurfaceCard
+        title="Card"
+        icon={<i role="img" aria-label="decorative" />}
+        extra={<b>more</b>}
+        collapsible
+        collapsedSummary="in short"
+        padded
+      >
+        inside
+      </SurfaceCard>,
+    );
+    const toggle = screen.getByRole('button', { name: 'Card' });
+    const body = document.getElementById(toggle.getAttribute('aria-controls')!);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(body).toBeVisible();
+    expect(body).toHaveTextContent('inside');
+    expect(screen.queryByText('in short')).toBeNull();
+
+    fireEvent.click(toggle);
+
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(body).not.toBeVisible();
+    expect(screen.getByText('in short')).toBeInTheDocument();
+    expect(screen.getByText('more')).toBeInTheDocument();
+  });
+
+  it('starts collapsed when told to, and ignores the request without a title', () => {
+    const { rerender } = render(
+      <SurfaceCard title="Card" collapsible defaultCollapsed>
+        inside
+      </SurfaceCard>,
+    );
+    expect(screen.getByRole('button', { name: 'Card' })).toHaveAttribute('aria-expanded', 'false');
+
+    rerender(
+      <SurfaceCard collapsible defaultCollapsed>
+        bare
+      </SurfaceCard>,
+    );
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.getByText('bare')).toBeVisible();
+  });
+
   it('omits the header when no header slot is given', () => {
     const { container } = render(<SurfaceCard>bare</SurfaceCard>);
     expect(container.querySelector('.af-surface-header')).toBeNull();

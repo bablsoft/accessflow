@@ -789,6 +789,7 @@
       "timeline_ai_skipped_who": "ignorée — IA désactivée pour cette source de données",
       "card_execution": "Résultat d'exécution",
       "stat_rows": "lignes affectées",
+      "stat_rows_returned": "lignes renvoyées",
       "stat_duration": "durée",
       "stat_completed": "terminée",
       "execution_error_label": "Détail de l'erreur",
@@ -925,6 +926,10 @@
       "card_sql_review": "Constats de revue SQL",
       "sql_review_blocked_note_one": "{{count}} règle bloquante s'est déclenchée à la soumission ; la requête n'a pas pu être approuvée automatiquement et a été envoyée en revue humaine.",
       "sql_review_blocked_note_other": "{{count}} règles bloquantes se sont déclenchées à la soumission ; la requête n'a pas pu être approuvée automatiquement et a été envoyée en revue humaine.",
+      "sql_review_count_one": "{{count}} constat",
+      "sql_review_count_other": "{{count}} constats",
+      "sql_show_full": "Afficher le SQL complet",
+      "sql_show_less": "Afficher moins",
       "effective_sql": {
         "view_aria": "Vue SQL",
         "view_submitted": "Soumis",

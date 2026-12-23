@@ -234,6 +234,16 @@ test.describe.serial('query execute (happy path + failures, AF-267)', () => {
       );
       await expect(bodyRows).toHaveCount(1);
 
+      // Results-first layout: once the query has run the cards that led up to
+      // it start folded below the results, and open on demand.
+      const justification = submitterPage.getByRole('button', {
+        name: 'Justification',
+        exact: true,
+      });
+      await expect(justification).toHaveAttribute('aria-expanded', 'false');
+      await justification.click();
+      await expect(justification).toHaveAttribute('aria-expanded', 'true');
+
       // Verify the rendered cells are 1, 2, 3 (in that order).
       const cellTexts = await bodyRows
         .first()

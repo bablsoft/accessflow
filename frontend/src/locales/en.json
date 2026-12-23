@@ -789,6 +789,7 @@
       "timeline_ai_skipped_who": "skipped — AI disabled for this datasource",
       "card_execution": "Execution result",
       "stat_rows": "rows affected",
+      "stat_rows_returned": "rows returned",
       "stat_duration": "duration",
       "stat_completed": "completed",
       "execution_error_label": "Error detail",
@@ -925,6 +926,10 @@
       "card_sql_review": "SQL review findings",
       "sql_review_blocked_note_one": "{{count}} blocking rule fired at submission, so this query could not auto-approve and was sent to human review.",
       "sql_review_blocked_note_other": "{{count}} blocking rules fired at submission, so this query could not auto-approve and was sent to human review.",
+      "sql_review_count_one": "{{count}} finding",
+      "sql_review_count_other": "{{count}} findings",
+      "sql_show_full": "Show full SQL",
+      "sql_show_less": "Show less",
       "effective_sql": {
         "view_aria": "SQL view",
         "view_submitted": "Submitted",

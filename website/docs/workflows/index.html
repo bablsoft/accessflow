@@ -67,7 +67,7 @@
       "inLanguage": "en",
       "articleSection": "Workflows",
       "datePublished": "2026-08-03",
-      "dateModified": "2026-12-17",
+      "dateModified": "2026-12-23",
       "url": "https://accessflow.io/docs/workflows/",
       "mainEntityOfPage": "https://accessflow.io/docs/workflows/",
       "image": "https://accessflow.io/og-image.png",
@@ -271,7 +271,7 @@
           </nav>
           <span class="eyebrow">Documentation</span>
           <h1>End-user workflows.</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-12-17">17 December 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-12-23">23 December 2026</time></p>
         </header>
 
 <section id="end-user" class="docs-section">
@@ -420,7 +420,11 @@
             query the current user has submitted or has read access to. Filter by status, risk,
             datasource, or date range, and export the visible rows as CSV. Click a row to open
             <code>/queries/&lt;id&gt;</code> for the full timeline, AI analysis, decisions, and
-            (when executed) the result preview.
+            (when executed) the result preview. Once a query has run, what it produced appears
+            directly under the SQL: the returned rows for a read, the number of rows changed for a
+            write, or the database error if it failed. The justification, AI analysis, cost
+            estimate and SQL review findings fold away below that &mdash; click a heading to open
+            it again. Until a query has run, they all stay open.
           </p>
           <figure class="docs-figure">
             <picture>

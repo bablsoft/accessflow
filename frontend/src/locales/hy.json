@@ -789,6 +789,7 @@
       "timeline_ai_skipped_who": "բաց թողնված է — AI-ն անջատված է այս տվյալների աղբյուրի համար",
       "card_execution": "Կատարման արդյունք",
       "stat_rows": "ազդակիր տողեր",
+      "stat_rows_returned": "վերադարձված տող",
       "stat_duration": "տևողություն",
       "stat_completed": "ավարտված",
       "execution_error_label": "Սխալի մանրամասներ",
@@ -925,6 +926,10 @@
       "card_sql_review": "SQL ստուգման արդյունքներ",
       "sql_review_blocked_note_one": "Ուղարկելիս {{count}} արգելափակող կանոն է գործել, ուստի հարցումը չէր կարող ինքնահաստատվել և ուղարկվել է մարդու ստուգման։",
       "sql_review_blocked_note_other": "Ուղարկելիս {{count}} արգելափակող կանոն է գործել, ուստի հարցումը չէր կարող ինքնահաստատվել և ուղարկվել է մարդու ստուգման։",
+      "sql_review_count_one": "{{count}} արդյունք",
+      "sql_review_count_other": "{{count}} արդյունք",
+      "sql_show_full": "Ցույց տալ ամբողջ SQL-ը",
+      "sql_show_less": "Ցույց տալ ավելի քիչ",
       "effective_sql": {
         "view_aria": "SQL դիտում",
         "view_submitted": "Ներկայացված",

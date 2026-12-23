@@ -789,6 +789,7 @@
       "timeline_ai_skipped_who": "건너뜀 — 이 데이터소스는 AI가 비활성화됨",
       "card_execution": "실행 결과",
       "stat_rows": "영향받은 행",
+      "stat_rows_returned": "반환된 행",
       "stat_duration": "소요 시간",
       "stat_completed": "완료",
       "execution_error_label": "오류 상세",
@@ -925,6 +926,10 @@
       "card_sql_review": "SQL 검토 결과",
       "sql_review_blocked_note_one": "제출 시 차단 규칙 {{count}}개가 적용되어 이 쿼리는 자동 승인되지 못하고 사람 검토로 넘어갔습니다.",
       "sql_review_blocked_note_other": "제출 시 차단 규칙 {{count}}개가 적용되어 이 쿼리는 자동 승인되지 못하고 사람 검토로 넘어갔습니다.",
+      "sql_review_count_one": "결과 {{count}}건",
+      "sql_review_count_other": "결과 {{count}}건",
+      "sql_show_full": "전체 SQL 보기",
+      "sql_show_less": "접기",
       "effective_sql": {
         "view_aria": "SQL 보기",
         "view_submitted": "제출본",
