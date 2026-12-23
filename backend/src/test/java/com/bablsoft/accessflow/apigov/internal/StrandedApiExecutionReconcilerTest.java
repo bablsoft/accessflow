@@ -4,6 +4,7 @@ import com.bablsoft.accessflow.apigov.internal.persistence.entity.ApiRequestEnti
 import com.bablsoft.accessflow.audit.api.AuditAction;
 import com.bablsoft.accessflow.audit.api.AuditEntry;
 import com.bablsoft.accessflow.audit.api.AuditLogService;
+import com.bablsoft.accessflow.core.api.SubmissionReason;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -48,6 +49,7 @@ class StrandedApiExecutionReconcilerTest {
     @Test
     void aStrandedRequestIsAuditedAsASystemFailureWithAnUnknownOutcome() {
         request.setExecutionStartedAt(CUTOFF.minusSeconds(5));
+        request.setSubmissionReason(SubmissionReason.EMERGENCY_ACCESS);
         when(recorder.recordStranded(request.getId(), CUTOFF, "unknown"))
                 .thenReturn(new ApiExecutionRecorder.Outcome(request, true));
 
@@ -60,7 +62,7 @@ class StrandedApiExecutionReconcilerTest {
         assertThat(captor.getValue().metadata()).containsEntry("outcome_unknown", true)
                 .containsEntry("trigger", "stranded_execution").containsEntry("error", "unknown")
                 .containsEntry("execution_started_at", "2026-12-23T09:59:55Z")
-                .doesNotContainKey("recurring_parent_id");
+                .containsEntry("submission_reason", "EMERGENCY_ACCESS").doesNotContainKey("recurring_parent_id");
     }
 
     @Test
@@ -76,7 +78,7 @@ class StrandedApiExecutionReconcilerTest {
         var captor = ArgumentCaptor.forClass(AuditEntry.class);
         verify(auditLogService).record(captor.capture());
         assertThat(captor.getValue().metadata()).containsEntry("recurring_parent_id", parentId.toString())
-                .doesNotContainKey("execution_started_at");
+                .doesNotContainKeys("execution_started_at", "submission_reason");
     }
 
     @Test

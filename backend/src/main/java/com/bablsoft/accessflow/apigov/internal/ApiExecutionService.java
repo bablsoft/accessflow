@@ -166,10 +166,10 @@ public class ApiExecutionService implements ApiInlineExecutionService {
             log.warn("API request {} execution failed: {}", id, ex.getMessage());
             return ended(recorder.recordFailed(id, ex.getMessage(), 1), trigger);
         } catch (RuntimeException ex) {
-            // The call may have gone out, so the request ends here instead of being tried again. Nothing
-            // is charged, because the number of calls is unknown.
+            // The call may have gone out, so the request ends here instead of being tried again. It is
+            // charged as one call, like every failed attempt past the limiter.
             log.error("API request {} failed unexpectedly", id, ex);
-            return ended(recorder.recordFailed(id, message("apigov.execution.unexpected_error"), 0), trigger);
+            return ended(recorder.recordFailed(id, message("apigov.execution.unexpected_error"), 1), trigger);
         }
         ApiExecutionRecorder.Outcome outcome;
         try {

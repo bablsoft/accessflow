@@ -301,7 +301,6 @@ class DefaultApiRequestServiceTest {
         e.setOrganizationId(orgId);
         e.setSubmittedBy(userId);
         e.setStatus(QueryStatus.APPROVED);
-        e.setScheduledFor(NOW);
         e.setExecutionStartedAt(NOW);
         when(requestRepository.findByIdForUpdate(e.getId())).thenReturn(Optional.of(e));
 

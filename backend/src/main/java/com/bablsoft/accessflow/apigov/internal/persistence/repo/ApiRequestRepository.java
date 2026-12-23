@@ -55,13 +55,14 @@ public interface ApiRequestRepository extends JpaRepository<ApiRequestEntity, UU
     // Requests whose run never recorded an outcome: claimed before the cutoff, or an occurrence of a
     // series recorded before it and never claimed. A connector may allow a slow call any timeout, and one
     // run can wait for two of them (an OAuth2 call is repeated once after a 401), so that comes on top.
+    // LEFT JOIN: api_requests has no FK, so a request outlives a connector deleted during its run.
     @Query(value = """
             SELECT r.id FROM api_requests r
-            JOIN api_connectors c ON c.id = r.connector_id
+            LEFT JOIN api_connectors c ON c.id = r.connector_id
             WHERE r.status = 'APPROVED'::query_status
               AND r.execution_started_at IS NOT NULL
               AND r.execution_started_at
-                  < CAST(:cutoff AS timestamptz) - make_interval(secs => c.timeout_ms / 500.0)
+                  < CAST(:cutoff AS timestamptz) - make_interval(secs => COALESCE(c.timeout_ms, 0) / 500.0)
             UNION ALL
             SELECT id FROM api_requests
             WHERE status = 'APPROVED'::query_status

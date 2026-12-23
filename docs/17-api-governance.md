@@ -434,8 +434,8 @@ draft via `ApiCallAnalyzer.generateApiCall`, enabled only for connectors with a 
 
 ### One run per request
 
-An approved request is sent to the API **at most once**, whoever starts it: the submitter, a job, or both
-at the same moment.
+An approved request gets **at most one run**, whoever starts it: the submitter, a job, or both at the same
+moment. Within that run a call is repeated only after an OAuth2 `401`, with a fresh token.
 
 - **The claim.** Just before the first upstream call, `ApiExecutionRecorder.claim` locks the request row,
   checks that it is `APPROVED` and unclaimed, takes the rate-limit slot, stamps `execution_started_at` and
@@ -445,16 +445,18 @@ at the same moment.
   before.
 - **The call holds no lock and no database connection.** The claim, the outcome and the usage accrual are
   short transactions of their own.
-- **A run that fails unexpectedly ends the request `FAILED`** rather than leaving it to be sent again. If
-  the API had already answered and only the processing or saving of its response failed, the message says so
-  and the call is charged.
+- **A run that fails unexpectedly ends the request `FAILED`** rather than leaving it to be sent again. It is
+  charged like any other failed attempt. If the API had already answered and only the processing or saving of
+  its response failed, the message says so.
 - **A run that dies** (the process is killed, or the database is down when the outcome is saved) leaves the
   request `APPROVED` with its claim. `StrandedApiExecutionJob` (every minute,
   `ACCESSFLOW_APIGOV_STRANDED_EXECUTION_POLL_INTERVAL`) records it `FAILED` once the claim is older than
   `ACCESSFLOW_APIGOV_STRANDED_EXECUTION_AFTER` (default 15 minutes, never less than the pagination time
   budget plus 5 minutes) plus twice the connector's `timeout_ms`. It never sends the request: the call may
   or may not have reached the API, and the message asks the submitter to check there before submitting it
-  again. The audit row has no actor and carries `outcome_unknown=true` and `trigger=stranded_execution`.
+  again. The audit row has no actor and carries `outcome_unknown=true` and `trigger=stranded_execution`; for
+  a break-glass request it also carries `submission_reason=EMERGENCY_ACCESS`, because a run that died never
+  wrote its `API_REQUEST_BREAK_GLASS_EXECUTED` row.
   Nothing is charged, because nobody knows whether a call was made. The job also ends an occurrence of a
   recurring series whose process died before it could claim it.
 - **A run that outlives that limit** still charges its usage when it ends, but does not rewrite the
@@ -1399,7 +1401,7 @@ the refused limit next allows a call, and `throttle_count` goes up by one. Then:
 ### Cost and the usage rollup (#973)
 
 Every attempt that gets past the limiter — executed or failed, break-glass and request-group members
-included — is priced at the connector's `cost_per_call_micros` at that moment (times the merged pages of a
+included — is priced at the connector's `cost_per_call_micros` when its outcome is recorded (times the merged pages of a
 [paginated fetch](#paginated-fetch-980)), and the price is
 snapshotted on the request as `cost_micros`, so a later price change never rewrites history. A
 throttled attempt is counted but never priced. *Executed* means the upstream answered, with any
@@ -1545,7 +1547,7 @@ with `trigger=scheduled|quota_retry|recurring`, the `operation_id` and, for an o
 `recurring_parent_id`; every `_EXECUTED` row of a paginated run, break-glass included, carries `pages_fetched` and
 `pagination_stop_reason`; an occurrence cancelled instead of retried writes `API_REQUEST_CANCELLED` with no
 actor, `trigger=quota_retry` and the `reason`; a run that died part-way writes `API_REQUEST_FAILED` with no
-actor, `trigger=stranded_execution`, `outcome_unknown=true` and `execution_started_at`; a break-glass row
+actor, `trigger=stranded_execution`, `outcome_unknown=true` and, if it had been claimed, `execution_started_at`; a break-glass row
 carries `outcome_unknown=true` when its outcome could not be saved; a synchronous execute always writes `API_REQUEST_EXECUTED` attributed to the caller, with the outcome — `EXECUTED` or `FAILED` — in `metadata.status`, so filter on that field rather than on `API_REQUEST_FAILED` alone) — delivering the full audit of which APIs are called, how, and by whom.
 
 Notifications add `API_REQUEST_SUBMITTED`/`_APPROVED`/`_EXECUTED`/`_FAILED` event types. The

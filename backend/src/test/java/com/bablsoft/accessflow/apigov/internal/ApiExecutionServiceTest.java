@@ -1041,7 +1041,7 @@ class ApiExecutionServiceTest {
 
         assertThat(result.getStatus()).isEqualTo(QueryStatus.FAILED);
         assertThat(result.getErrorMessage()).isEqualTo("internal error");
-        verify(usageService, never()).accrue(any(), any(), any(), any(), anyInt());
+        verify(usageService).accrue(connectorId, entity.getOrganizationId(), userId, FAILED_OUTCOME, 1);
         var captor = org.mockito.ArgumentCaptor.forClass(AuditEntry.class);
         verify(auditLogService).record(captor.capture());
         assertThat(captor.getValue().action()).isEqualTo(AuditAction.API_REQUEST_FAILED);
@@ -1064,6 +1064,22 @@ class ApiExecutionServiceTest {
         assertThat(result.getErrorMessage()).isEqualTo("answered, not saved");
         verify(usageService).accrue(connectorId, entity.getOrganizationId(), userId, FAILED_OUTCOME, 1);
         verify(executor, times(1)).execute(any());
+    }
+
+    @Test
+    void aResponseThatCannotBeMaskedIsNeverStored() {
+        var entity = approved();
+        when(stateService.requireForUpdate(requestId)).thenReturn(entity);
+        when(connectorRepository.findById(connectorId)).thenReturn(Optional.of(connector()));
+        when(authApplier.authHeaders(any(), any(), anyInt())).thenReturn(java.util.Map.of());
+        when(executor.execute(any(ApiCallRequest.class))).thenReturn(
+                new ApiCallResult(200, 5, 2, false, "{\"ssn\":\"raw\"}", "application/json", null));
+        when(responseMasker.mask(any(), any(), any(), any())).thenThrow(new IllegalStateException("bad mask"));
+
+        var result = service.execute(requestId);
+
+        assertThat(result.getStatus()).isEqualTo(QueryStatus.FAILED);
+        assertThat(result.getResponseSnapshot()).isNull();
     }
 
     @Test

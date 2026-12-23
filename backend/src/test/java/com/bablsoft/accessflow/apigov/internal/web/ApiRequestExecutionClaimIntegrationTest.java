@@ -264,6 +264,23 @@ class ApiRequestExecutionClaimIntegrationTest {
         assertThat(upstreamCalls).hasValue(0);
     }
 
+    @Test
+    void aConnectorDeletedDuringTheRunDoesNotLeaveTheRequestStuck() throws Exception {
+        var request = saveApprovedRequest();
+        var died = saveApprovedRequest(r -> r.setExecutionStartedAt(Instant.now().minus(Duration.ofHours(1))));
+        var run = threads.submit(() -> execute(request));
+        assertThat(upstreamReached.await(20, TimeUnit.SECONDS)).isTrue();
+        jdbcTemplate.update("delete from api_connectors where id = ?", connector.getId());
+        upstreamMayAnswer.countDown();
+
+        run.get(30, TimeUnit.SECONDS);
+
+        assertThat(requestRepository.findById(request.getId()).orElseThrow().getStatus())
+                .isEqualTo(QueryStatus.EXECUTED);
+        assertThat(requestRepository.findStrandedExecutionIds(Instant.now().minus(Duration.ofMinutes(15))))
+                .contains(died.getId());
+    }
+
     private static void assertRefusedAsInProgress(MvcTestResult refused) {
         assertThat(refused).hasStatus(409).bodyJson().extractingPath("$.error").asString()
                 .isEqualTo("API_REQUEST_EXECUTION_IN_PROGRESS");

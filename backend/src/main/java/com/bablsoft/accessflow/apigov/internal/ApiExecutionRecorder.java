@@ -75,7 +75,8 @@ class ApiExecutionRecorder {
         if (request.getExecutionStartedAt() != null) {
             throw new ApiRequestExecutionInProgressException(apiRequestId);
         }
-        var connector = requireConnector(request);
+        var connector = connectorRepository.findById(request.getConnectorId())
+                .orElseThrow(() -> new ApiExecutionException("Connector no longer exists"));
         if (rateLimiter.tryAcquire(connector, request.getSubmittedBy())
                 instanceof ApiConnectorRateLimiter.Throttled throttled) {
             return defer(request, throttled);
@@ -121,13 +122,18 @@ class ApiExecutionRecorder {
         return new Outcome(request, true);
     }
 
-    /** {@code units} is the number of upstream calls to charge; 0 when it is unknown whether any went out. */
+    /**
+     * {@code units} is the number of upstream calls to charge. Only the run that holds the claim can make a
+     * request {@code EXECUTED}, so finding it so means that run's {@link #recordExecuted} did commit
+     * although the caller saw an error: that outcome stands and is not charged twice.
+     */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     Outcome recordFailed(UUID apiRequestId, String message, int units) {
         var request = stateService.requireForUpdate(apiRequestId);
-        if (units > 0) {
-            accrue(request, ApiUsageOutcome.FAILED, units);
+        if (request.getStatus() == QueryStatus.EXECUTED) {
+            return new Outcome(request, true);
         }
+        accrue(request, ApiUsageOutcome.FAILED, units);
         if (!isClaimed(request)) {
             return tooLate(request);
         }
@@ -188,16 +194,15 @@ class ApiExecutionRecorder {
         return new Outcome(request, false);
     }
 
-    /** Snapshots the charge on the request (a later price change never rewrites it) and accrues. */
+    /**
+     * Snapshots the charge on the request (a later price change never rewrites it) and accrues. A connector
+     * deleted during the run has no price and no rollup; the outcome must still be recorded.
+     */
     private void accrue(ApiRequestEntity request, ApiUsageOutcome outcome, int units) {
-        var price = requireConnector(request).getCostPerCallMicros();
+        var price = connectorRepository.findById(request.getConnectorId())
+                .map(ApiConnectorEntity::getCostPerCallMicros).orElse(null);
         request.setCostMicros(price != null && price > 0 ? Math.multiplyExact(price, (long) units) : null);
         usageService.accrue(request.getConnectorId(), request.getOrganizationId(), request.getSubmittedBy(),
                 outcome, units);
-    }
-
-    private ApiConnectorEntity requireConnector(ApiRequestEntity request) {
-        return connectorRepository.findById(request.getConnectorId())
-                .orElseThrow(() -> new ApiExecutionException("Connector no longer exists"));
     }
 }

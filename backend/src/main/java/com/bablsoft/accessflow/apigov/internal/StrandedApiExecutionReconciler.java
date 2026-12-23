@@ -5,6 +5,7 @@ import com.bablsoft.accessflow.audit.api.AuditAction;
 import com.bablsoft.accessflow.audit.api.AuditEntry;
 import com.bablsoft.accessflow.audit.api.AuditLogService;
 import com.bablsoft.accessflow.audit.api.AuditResourceType;
+import com.bablsoft.accessflow.core.api.SubmissionReason;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.MessageSource;
@@ -49,6 +50,10 @@ public class StrandedApiExecutionReconciler {
         metadata.put("error", message);
         metadata.put("outcome_unknown", true);
         metadata.put("trigger", "stranded_execution");
+        if (request.getSubmissionReason() == SubmissionReason.EMERGENCY_ACCESS) {
+            // A break-glass run that died wrote no API_REQUEST_BREAK_GLASS_EXECUTED row of its own.
+            metadata.put("submission_reason", SubmissionReason.EMERGENCY_ACCESS.name());
+        }
         metadata.put("connector_id", request.getConnectorId().toString());
         metadata.put("path", request.getRequestPath());
         if (request.getExecutionStartedAt() != null) {

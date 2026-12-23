@@ -286,14 +286,14 @@ public class DefaultApiRequestService implements ApiRequestService {
         if (!submitter && !reviewerMayStop) {
             throw new ApiRequestPermissionException("Only the submitter can cancel an API request");
         }
+        // Already handed to a run: cancelling would hide that the call may have reached the API.
+        if (entity.getStatus() == QueryStatus.APPROVED && entity.getExecutionStartedAt() != null) {
+            throw new ApiRequestExecutionInProgressException(entity.getId());
+        }
         boolean cancellable = pending || (entity.getStatus() == QueryStatus.APPROVED
                 && (entity.getScheduledFor() != null || entity.getThrottledUntil() != null || series));
         if (!cancellable) {
             throw new IllegalApiRequestStateException(entity.getStatus(), "API request cannot be cancelled");
-        }
-        // Already handed to a run: cancelling would hide that the call may have reached the API.
-        if (entity.getStatus() == QueryStatus.APPROVED && entity.getExecutionStartedAt() != null) {
-            throw new ApiRequestExecutionInProgressException(entity.getId());
         }
         entity.setThrottledUntil(null);
         entity.setRecurrenceNextRunAt(null);

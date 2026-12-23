@@ -156,15 +156,42 @@ class ApiExecutionRecorderTest {
     }
 
     @Test
-    void aFailureOfUnknownExtentChargesNothing() {
+    void aFailedRunIsStoredAndCharged() {
         request.setExecutionStartedAt(NOW);
 
-        assertThat(recorder.recordFailed(request.getId(), "internal", 0).recorded()).isTrue();
+        assertThat(recorder.recordFailed(request.getId(), "internal", 1).recorded()).isTrue();
 
         assertThat(request.getErrorMessage()).isEqualTo("internal");
-        assertThat(request.getCostMicros()).isNull();
+        assertThat(request.getCostMicros()).isEqualTo(100L);
         verify(stateService).apply(request, QueryStatus.FAILED);
+        verify(usageService).accrue(request.getConnectorId(), request.getOrganizationId(),
+                request.getSubmittedBy(), ApiUsageOutcome.FAILED, 1);
+    }
+
+    @Test
+    void anExecutedOutcomeThatDidCommitStandsAndIsNotChargedAgain() {
+        request.setExecutionStartedAt(NOW);
+        request.setStatus(QueryStatus.EXECUTED);
+
+        assertThat(recorder.recordFailed(request.getId(), "commit not acknowledged", 2).recorded()).isTrue();
+
+        assertThat(request.getStatus()).isEqualTo(QueryStatus.EXECUTED);
+        assertThat(request.getErrorMessage()).isNull();
         verify(usageService, never()).accrue(any(), any(), any(), any(), anyInt());
+        verify(stateService, never()).apply(any(), any());
+    }
+
+    @Test
+    void theOutcomeIsRecordedEvenWhenTheConnectorWasDeletedDuringTheRun() {
+        request.setExecutionStartedAt(NOW);
+        when(connectorRepository.findById(request.getConnectorId())).thenReturn(Optional.empty());
+
+        assertThat(recorder.recordExecuted(request.getId(), pages(1), "[]", List.of()).recorded()).isTrue();
+        assertThat(recorder.recordFailed(request.getId(), "failed", 1).recorded()).isTrue();
+
+        assertThat(request.getCostMicros()).isNull();
+        verify(stateService).apply(request, QueryStatus.EXECUTED);
+        verify(stateService).apply(request, QueryStatus.FAILED);
     }
 
     @Test
