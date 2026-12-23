@@ -489,15 +489,16 @@
             admins get one notification for the month.
           </p>
           <p>
-            <strong>Repeat a call on a schedule.</strong> A request sent through the REST API can carry
-            a recurrence rule and an end date. Reviewers approve it once, and AccessFlow then makes the
-            call at each interval, after checking that the person who submitted it still has access to
-            the connector. The series stops for good if they do not, or once the connector's monthly
-            budget is used up. Operators set how often AccessFlow looks for due calls (every minute by
-            default, <code>ACCESSFLOW_APIGOV_RECURRING_RUN_POLL_INTERVAL</code>) and the shortest
-            interval allowed (5 minutes by default,
-            <code>ACCESSFLOW_APIGOV_RECURRENCE_MIN_INTERVAL</code>). There is no form for it in the web
-            app yet.
+            <strong>Repeat a call on a schedule.</strong> In the API editor, choose <em>Fixed
+            interval</em> or a cron schedule and set when the series ends. Reviewers see that the
+            request repeats and approve it once. AccessFlow then makes the call each time it is due,
+            after checking that the person who submitted it still has access to the connector. The
+            series stops for good if they do not, or once the connector's monthly budget is used up.
+            The request's page lists every run and says why a series stopped; the submitter or any
+            API reviewer can cancel an active one there. Operators set how often AccessFlow looks
+            for due calls (every minute by default,
+            <code>ACCESSFLOW_APIGOV_RECURRING_RUN_POLL_INTERVAL</code>) and the shortest interval
+            allowed (5 minutes by default, <code>ACCESSFLOW_APIGOV_RECURRENCE_MIN_INTERVAL</code>).
           </p>
           <p>
             <strong>Fetch a long list in one request.</strong> Many APIs return a list one page at a
@@ -511,7 +512,9 @@
             higher than the API allows. Operators set the most pages per request (50 by default,
             <code>ACCESSFLOW_APIGOV_PAGINATION_MAX_PAGES</code>) and how long AccessFlow keeps asking
             for more (5 minutes by default, <code>ACCESSFLOW_APIGOV_PAGINATION_MAX_DURATION</code>).
-            This is set through the REST API; there is no form for it in the web app yet.
+            Set it per operation in the <em>Pagination</em> column of the connector's
+            <em>Operations</em> tab. For a REST connector, <em>Default pagination</em> on the
+            <em>Configuration</em> tab covers every read operation without a setting of its own.
           </p>
           <p id="cfg-api-routing-policies">
             <strong>Route calls with policies.</strong> The <em>Routing policies</em> tab lists the
@@ -690,9 +693,12 @@
             connector, searches the operation catalog (or writes a free-form method + path), and composes
             the call like Postman — query parameters, custom headers (over the connector's read-only
             default headers), and a body that can be raw, <code>x-www-form-urlencoded</code>, multipart
-            form-data, or a binary file upload. A user can schedule the call for later, sees a debounced
-            AI risk preview, and submits. Plain-English <em>text-to-API</em> drafts a call for
-            schema-backed connectors. Every call flows through AI risk scoring → routing → human review
+            form-data, or a binary file upload. A user can schedule the call for later or repeat it, sees a
+            debounced AI risk preview, and submits. <em>Save as template</em> keeps a call for next
+            time. The <em>Call templates</em> page lists saved calls, private to you or shared with
+            your organization, with a version history you can compare and restore. Headers and the body
+            are stored as typed, so do not save a token or a password in one. Plain-English
+            <em>text-to-API</em> drafts a call for schema-backed connectors. Every call flows through AI risk scoring → routing → human review
             (no self-approval) → guarded execution that injects the connector's auth and a W3C
             <code>traceparent</code>, caps and field-masks the response, and stores an immutable response
             snapshot. The full stored response can be downloaded in its original format, and the request
