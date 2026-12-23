@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   compositionFromSaved,
   compositionToSubmit,
+  compositionToTemplate,
   emptyComposition,
   fileToBase64,
   newComposition,
@@ -189,6 +190,19 @@ describe('compositionFromSaved', () => {
     first.variableOverrides.push({ key: 'a', value: '1' });
 
     expect(newComposition().variableOverrides).toEqual([]);
+  });
+});
+
+describe('compositionToTemplate', () => {
+  it('is the submit shape without variable overrides', () => {
+    const composition = {
+      ...newComposition(),
+      rawBody: '{}',
+      variableOverrides: [{ key: 'nonce', value: '1' }],
+    };
+    const { variable_overrides: overrides, ...rest } = compositionToSubmit(composition);
+    expect(overrides).toEqual({ nonce: '1' });
+    expect(compositionToTemplate(composition)).toEqual(rest);
   });
 });
 

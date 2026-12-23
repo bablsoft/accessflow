@@ -1,14 +1,17 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import dayjs, { type Dayjs } from 'dayjs';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App } from 'antd';
 import type { ReactNode } from 'react';
-import type { ApiConnector, PaginatedResponse } from '@/types/api';
+import type { ApiCallTemplate, ApiConnector, PaginatedResponse } from '@/types/api';
 import '@/i18n';
 
-const { listApiConnectorsMock } = vi.hoisted(() => ({
+const { listApiConnectorsMock, submitApiRequestMock, getApiCallTemplateMock } = vi.hoisted(() => ({
   listApiConnectorsMock: vi.fn(),
+  submitApiRequestMock: vi.fn(),
+  getApiCallTemplateMock: vi.fn(),
 }));
 
 vi.mock('@/api/apiConnectors', () => ({
@@ -23,7 +26,45 @@ vi.mock('@/api/apiConnectors', () => ({
 vi.mock('@/api/apiRequests', () => ({
   analyzeApiCall: vi.fn(),
   generateApiCall: vi.fn(),
-  submitApiRequest: vi.fn(),
+  submitApiRequest: submitApiRequestMock,
+}));
+
+vi.mock('@/api/apiCallTemplates', async () => {
+  const actual = await vi.importActual<typeof import('@/api/apiCallTemplates')>('@/api/apiCallTemplates');
+  return { ...actual, getApiCallTemplate: getApiCallTemplateMock };
+});
+
+vi.mock('@/api/apiConnectorVariables', async () => {
+  const actual =
+    await vi.importActual<typeof import('@/api/apiConnectorVariables')>('@/api/apiConnectorVariables');
+  return { ...actual, listApiConnectorVariableSummaries: vi.fn().mockResolvedValue([]) };
+});
+
+vi.mock('@/components/apigov/SaveApiCallTemplateModal', () => ({
+  SaveApiCallTemplateModal: ({ open }: { open: boolean }) =>
+    open ? <div data-testid="save-modal" /> : null,
+}));
+
+vi.mock('@/components/editor/RecurrencePicker', () => ({
+  RecurrencePicker: ({
+    mode,
+    onModeChange,
+    onRuleChange,
+    onUntilChange,
+  }: {
+    mode: string;
+    onModeChange: (mode: 'interval') => void;
+    onRuleChange: (rule: string) => void;
+    onUntilChange: (until: Dayjs) => void;
+  }) => (
+    <div>
+      <span data-testid="recurrence-mode">{mode}</span>
+      <button type="button" onClick={() => onModeChange('interval')}>repeat</button>
+      <button type="button" onClick={() => { onRuleChange('PT1H'); onUntilChange(dayjs('2099-01-01T00:00:00Z')); }}>
+        complete rule
+      </button>
+    </div>
+  ),
 }));
 
 vi.mock('@/components/apigov/ApiRequestComposer', () => ({
@@ -84,11 +125,11 @@ function pageOf(content: ApiConnector[]): PaginatedResponse<ApiConnector> {
   };
 }
 
-function wrap(node: ReactNode) {
+function wrap(node: ReactNode, url = '/api-editor') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return (
     <QueryClientProvider client={client}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[url]}>
         <App>{node}</App>
       </MemoryRouter>
     </QueryClientProvider>
@@ -134,5 +175,104 @@ describe('ApiEditorPage — empty-state guard (FE-557)', () => {
     expect(
       screen.queryByText('No API connectors assigned — ask an administrator to grant you access.'),
     ).toBeNull();
+  });
+});
+
+describe('ApiEditorPage — templates and recurrence (#981)', () => {
+  const template: ApiCallTemplate = {
+    id: 't-1',
+    organization_id: 'o-1',
+    owner_id: 'u-1',
+    connector_id: 'conn-1',
+    name: 'Create pet',
+    tags: [],
+    visibility: 'PRIVATE',
+    operation_id: 'createPet',
+    verb: 'POST',
+    request_path: '/pets',
+    request_headers: { 'X-Tenant': 'acme' },
+    body_type: 'RAW',
+    request_body: '{"name":"Rex"}',
+    version_number: 1,
+    editable: true,
+    created_at: '2026-12-01T10:00:00Z',
+    updated_at: '2026-12-01T10:00:00Z',
+  };
+  const open = (url?: string) => render(wrap(<ApiEditorPage />, url));
+  const submitButton = async () => (await screen.findByText('Submit for review')).closest('button')!;
+
+  beforeEach(() => {
+    navigateMock.mockReset();
+    submitApiRequestMock.mockReset().mockResolvedValue({ id: 'r-1' });
+    getApiCallTemplateMock.mockReset().mockResolvedValue(template);
+    listApiConnectorsMock.mockReset().mockResolvedValue(pageOf([baseConnector]));
+  });
+
+  it('prefills the editor from ?template= and submits that call', async () => {
+    open('/api-editor?template=t-1');
+    expect(await screen.findByText('Loaded from template “Create pet”')).toBeInTheDocument();
+    expect(screen.getByLabelText('Path')).toHaveValue('/pets');
+    fireEvent.click(await submitButton());
+    await waitFor(() => expect(submitApiRequestMock).toHaveBeenCalled());
+    expect(submitApiRequestMock.mock.calls[0]![0]).toMatchObject({
+      connector_id: 'conn-1',
+      operation_id: 'createPet',
+      verb: 'POST',
+      request_path: '/pets',
+      request_headers: { 'X-Tenant': 'acme' },
+      request_body: '{"name":"Rex"}',
+      recurrence_rule: null,
+      recurrence_until: null,
+    });
+  });
+
+  it('leaves the connector open when the reader cannot use the pinned one', async () => {
+    getApiCallTemplateMock.mockResolvedValue({ ...template, connector_id: 'conn-9' });
+    open('/api-editor?template=t-1');
+    expect(
+      await screen.findByText(/belongs to a connector you do not have access to/),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText('Path')).toHaveValue('/pets');
+    expect(await submitButton()).toBeDisabled();
+  });
+
+  it('opens a blank editor with an alert when the template cannot be loaded', async () => {
+    getApiCallTemplateMock.mockRejectedValue(new Error('404'));
+    open('/api-editor?template=t-1');
+    expect(await screen.findByText(/The template could not be loaded/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Path')).toHaveValue('');
+  });
+
+  it('offers Save as template only once there is a call', async () => {
+    open();
+    const save = (await screen.findByText('Save as template')).closest('button')!;
+    expect(save).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Path'), { target: { value: '/pets' } });
+    expect(save).toBeEnabled();
+    fireEvent.click(save);
+    expect(screen.getByTestId('save-modal')).toBeInTheDocument();
+  });
+
+  it('blocks an incomplete recurrence and submits a complete one', async () => {
+    open('/api-editor?template=t-1');
+    const submit = await submitButton();
+    fireEvent.click(screen.getByText('repeat'));
+    expect(submit).toBeDisabled();
+    expect(screen.getByText('Recurrence replaces one-time scheduling.')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('complete rule'));
+    expect(submit).toBeEnabled();
+    fireEvent.click(submit);
+    await waitFor(() => expect(submitApiRequestMock).toHaveBeenCalled());
+    expect(submitApiRequestMock.mock.calls[0]![0]).toMatchObject({
+      scheduled_for: null,
+      recurrence_rule: 'PT1H',
+      recurrence_until: '2099-01-01T00:00:00.000Z',
+    });
+  });
+
+  it('links to the template library', async () => {
+    open();
+    fireEvent.click(await screen.findByText('Call templates'));
+    expect(navigateMock).toHaveBeenCalledWith('/api-call-templates');
   });
 });

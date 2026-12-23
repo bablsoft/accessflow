@@ -133,4 +133,18 @@ describe('api/apiRequests', () => {
     await api.rejectApiReview('r-1');
     expect(post).toHaveBeenCalledWith('/api/v1/api-reviews/r-1/reject', { comment: undefined });
   });
+
+  it('lists the occurrences of a series, keyed under its detail', async () => {
+    get.mockResolvedValue({ data: { content: [] } });
+    await api.listApiRequestOccurrences('r-1');
+    expect(get).toHaveBeenLastCalledWith('/api/v1/api-requests/r-1/occurrences', {
+      params: { page: 0, size: 10 },
+    });
+    await api.listApiRequestOccurrences('r-1', 2, 5);
+    expect(get).toHaveBeenLastCalledWith('/api/v1/api-requests/r-1/occurrences', {
+      params: { page: 2, size: 5 },
+    });
+    expect(apiRequestKeys.occurrences('r-1').slice(0, 3)).toEqual(apiRequestKeys.detail('r-1'));
+    expect(apiRequestKeys.occurrences('r-1', 2).slice(0, 4)).toEqual(apiRequestKeys.occurrences('r-1'));
+  });
 });

@@ -7,7 +7,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { EmptyState } from '@/components/common/EmptyState';
-import { DataTable, Page, StatusTag } from '@/components/layout';
+import { DataTable, Page, StatusTag, useConfirm } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
 import { DetailCard } from '@/components/common/DetailCard';
 import { StatusPill } from '@/components/common/StatusPill';
@@ -25,6 +25,7 @@ import {
 import { useAuthStore } from '@/store/authStore';
 import {
   apiLimitKindLabel,
+  apiPaginationStopReasonLabel,
   reviewDecisionTypeLabel,
   roleLabel,
   submissionReasonLabel,
@@ -39,8 +40,14 @@ import {
   apiReplayErrorMessage,
 } from '@/utils/apiErrors';
 import { showApiError } from '@/utils/showApiError';
+import { apiSeriesState, canExecuteManually, recurrenceRuleLabel } from '@/utils/recurrence';
 import type { ApiReviewDecision, QueryStatus } from '@/types/api';
 import { OnBehalfOfTag } from '@/components/common/OnBehalfOfTag';
+import {
+  ApiRequestOccurrencesCard,
+  SERIES_REFETCH_MS,
+} from '@/components/apigov/ApiRequestOccurrencesCard';
+import { ApiSeriesBanner } from '@/components/apigov/ApiSeriesBanner';
 import { ApiResponseDiffCard } from './ApiResponseDiffCard';
 
 // A replay (#886) clones a finished call; the server answers 409 for anything still in flight.
@@ -59,6 +66,7 @@ export default function ApiRequestDetailPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const user = useAuthStore((s) => s.user);
+  const confirmDanger = useConfirm();
   const [decisionFor, setDecisionFor] = useState<'approve' | 'reject' | null>(null);
   const [comment, setComment] = useState('');
   const [replayOpen, setReplayOpen] = useState(false);
@@ -67,6 +75,9 @@ export default function ApiRequestDetailPage() {
     queryKey: apiRequestKeys.detail(id),
     queryFn: () => getApiRequest(id),
     enabled: !!id,
+    // An active series (#979) moves on the server with every run.
+    refetchInterval: (query) =>
+      query.state.data?.recurrence_next_run_at ? SERIES_REFETCH_MS : false,
   });
 
   const refresh = () => {
@@ -161,6 +172,11 @@ export default function ApiRequestDetailPage() {
     request.status === 'APPROVED' &&
     request.submitted_by === user?.id &&
     (request.scheduled_for != null || request.throttled_until != null);
+  const seriesState = request ? apiSeriesState(request) : null;
+  // Reviewers can stop an approved series too: one approval let every run through.
+  const canCancelSeries =
+    seriesState === 'active' &&
+    (request?.submitted_by === user?.id || hasPermission(user, 'API_REQUEST_REVIEW'));
   const canDecide =
     request != null &&
     hasPermission(user, 'API_REQUEST_REVIEW') &&
@@ -326,6 +342,35 @@ export default function ApiRequestDetailPage() {
                     label: t('apiGov.requests.scheduled'),
                     children: request.scheduled_for ? fmtDate(request.scheduled_for) : '—',
                   },
+                  ...(request.recurrence_rule
+                    ? [
+                        {
+                          key: 'recurrence',
+                          label: t('apiGov.recurrence.repeats'),
+                          children: recurrenceRuleLabel(t, request.recurrence_rule),
+                        },
+                        {
+                          key: 'recurrence-until',
+                          label: t('apiGov.recurrence.until'),
+                          children: request.recurrence_until ? fmtDate(request.recurrence_until) : '—',
+                        },
+                      ]
+                    : []),
+                  ...(request.pages_fetched != null
+                    ? [
+                        {
+                          key: 'pages',
+                          label: t('apiGov.pagination.pagesFetched'),
+                          children: (
+                            <span data-testid="api-request-pages">
+                              {request.pages_fetched}
+                              {request.pagination_stop_reason &&
+                                ` · ${apiPaginationStopReasonLabel(t, request.pagination_stop_reason)}`}
+                            </span>
+                          ),
+                        },
+                      ]
+                    : []),
                   ...(request.status === 'APPROVED' && request.throttled_until
                     ? [
                         {
@@ -349,11 +394,13 @@ export default function ApiRequestDetailPage() {
               />
             </Card>
 
+            <ApiSeriesBanner request={request} />
+
             {(request.status === 'APPROVED' ||
               request.status === 'PENDING_AI' ||
               request.status === 'PENDING_REVIEW') && (
               <div className="u-flex u-gap-2">
-                {request.status === 'APPROVED' && (
+                {canExecuteManually(request) && (
                   <Button type="primary" loading={executeMutation.isPending} onClick={() => executeMutation.mutate()}>
                     {t('apiGov.requests.execute')}
                   </Button>
@@ -376,7 +423,31 @@ export default function ApiRequestDetailPage() {
                     {t('apiGov.requests.cancel')}
                   </Button>
                 )}
+                {canCancelSeries && (
+                  <Button
+                    danger
+                    loading={cancelMutation.isPending}
+                    onClick={() =>
+                      confirmDanger({
+                        title: t('apiGov.recurrence.cancelConfirm'),
+                        content: t('apiGov.recurrence.cancelBody'),
+                        okText: t('apiGov.recurrence.cancelSeries'),
+                        onOk: () => cancelMutation.mutate(),
+                      })
+                    }
+                  >
+                    {t('apiGov.recurrence.cancelSeries')}
+                  </Button>
+                )}
               </div>
+            )}
+
+            {seriesState && (
+              <ApiRequestOccurrencesCard
+                key={request.id}
+                seriesId={request.id}
+                nextRunAt={request.recurrence_next_run_at ?? null}
+              />
             )}
 
             {request.justification && (
@@ -509,6 +580,14 @@ export default function ApiRequestDetailPage() {
         confirmLoading={decideMutation.isPending}
         onOk={() => decisionFor && decideMutation.mutate(decisionFor)}
       >
+        {decisionFor === 'approve' && request?.recurrence_rule && (
+          <Alert
+            type="warning"
+            showIcon
+            className="u-mb-3"
+            title={t('apiGov.recurrence.approveNotice')}
+          />
+        )}
         <Input.TextArea
           rows={3}
           placeholder={t('apiGov.reviews.comment')}

@@ -141,3 +141,15 @@ export function compositionToSubmit(c: ApiRequestComposition): {
     variable_overrides: pairsToRecord(c.variableOverrides),
   };
 }
+
+/**
+ * The composition fields a call template stores. Variable overrides belong to one submission, and
+ * the server refuses a template that carries them, so they are left out.
+ */
+export function compositionToTemplate(
+  c: ApiRequestComposition,
+): Omit<ReturnType<typeof compositionToSubmit>, 'variable_overrides'> {
+  const parts: Partial<ReturnType<typeof compositionToSubmit>> = compositionToSubmit(c);
+  delete parts.variable_overrides;
+  return parts as Omit<ReturnType<typeof compositionToSubmit>, 'variable_overrides'>;
+}

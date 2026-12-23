@@ -325,5 +325,25 @@ describe('ApiReviewsTab — optimistic decisions and preview', () => {
       restore();
     }
   });
-});
 
+  it('shows a reviewer that a request recurs, in the row and before approving (#981)', async () => {
+    listPendingApiReviewsMock.mockResolvedValue(
+      reviewPage([
+        { ...baseRow, recurrence_rule: 'PT1H', recurrence_until: '2027-01-01T10:00:00Z' },
+        secondRow,
+      ]),
+    );
+    render(wrap(<ApiReviewsTab />));
+    await screen.findByText('/v1/refunds');
+    expect(screen.getAllByText('Recurring')).toHaveLength(1);
+
+    const [first, second] = screen.getAllByText('Approve');
+    fireEvent.click(first!);
+    expect(await screen.findByText(/Approving it approves every run/)).toBeInTheDocument();
+    fireEvent.click(within(await screen.findByRole('dialog')).getByText('Cancel'));
+    fireEvent.click(second!);
+    await waitFor(() =>
+      expect(screen.queryByText(/Approving it approves every run/)).toBeNull(),
+    );
+  });
+});

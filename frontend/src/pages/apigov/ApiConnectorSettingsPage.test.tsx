@@ -11,6 +11,7 @@ const getApiConnector = vi.fn();
 const updateApiConnector = vi.fn();
 const listReviewPlans = vi.fn();
 const listApiSchemas = vi.fn();
+const listApiOperations = vi.fn().mockResolvedValue([]);
 const uploadApiSchema = vi.fn();
 const previewApiSchemaFilter = vi.fn();
 const updateApiSchemaFilter = vi.fn();
@@ -21,7 +22,9 @@ vi.mock('@/api/apiConnectors', () => ({
   getApiConnector: (...args: unknown[]) => getApiConnector(...args),
   updateApiConnector: (...args: unknown[]) => updateApiConnector(...args),
   listApiSchemas: (...args: unknown[]) => listApiSchemas(...args),
-  listApiOperations: () => Promise.resolve([]),
+  listApiOperations: (...args: unknown[]) => listApiOperations(...args),
+  putOperationPagination: vi.fn(),
+  deleteOperationPagination: vi.fn(),
   uploadApiSchema: (...args: unknown[]) => uploadApiSchema(...args),
   previewApiSchemaFilter: (...args: unknown[]) => previewApiSchemaFilter(...args),
   updateApiSchemaFilter: (...args: unknown[]) => updateApiSchemaFilter(...args),
@@ -896,5 +899,76 @@ describe('ApiConnectorSettingsPage — credentials (#1020)', () => {
     expect(await screen.findByTestId('credentials-rotated-at')).toHaveTextContent(
       'Last rotated: never',
     );
+  });
+});
+
+describe('ApiConnectorSettingsPage — pagination (#981)', () => {
+  const stored = { strategy: 'CURSOR', cursor_path: 'next', cursor_param: 'cursor' } as const;
+
+  beforeEach(() => {
+    getApiConnector.mockReset();
+    updateApiConnector.mockReset();
+    updateApiConnector.mockResolvedValue(baseConnector);
+    listReviewPlans.mockReset();
+    listReviewPlans.mockResolvedValue([]);
+    listApiSchemas.mockReset();
+    listApiSchemas.mockResolvedValue([]);
+    listApiOperations.mockReset();
+    listApiOperations.mockResolvedValue([]);
+  });
+
+  const savedInput = async () => {
+    fireEvent.click(screen.getByText('Save'));
+    await waitFor(() => expect(updateApiConnector).toHaveBeenCalled());
+    return updateApiConnector.mock.calls[0]![1] as Record<string, unknown>;
+  };
+
+  it('does not send an unchanged default', async () => {
+    getApiConnector.mockResolvedValue({ ...baseConnector, pagination_defaults: stored });
+    render(wrap(<ApiConnectorSettingsPage />));
+    expect(await screen.findByLabelText('Cursor path')).toHaveValue('next');
+    const input = await savedInput();
+    expect(input).not.toHaveProperty('pagination_defaults');
+    expect(input).not.toHaveProperty('pagination');
+  });
+
+  it('sends a changed default', async () => {
+    getApiConnector.mockResolvedValue({ ...baseConnector, pagination_defaults: stored });
+    render(wrap(<ApiConnectorSettingsPage />));
+    fireEvent.change(await screen.findByLabelText('Cursor parameter'), { target: { value: 'after' } });
+    expect((await savedInput()).pagination_defaults).toEqual({ ...stored, cursor_param: 'after' });
+  });
+
+  it('clears the default with an empty object', async () => {
+    getApiConnector.mockResolvedValue({ ...baseConnector, pagination_defaults: stored });
+    render(wrap(<ApiConnectorSettingsPage />));
+    const item = (await screen.findByLabelText('Strategy')).closest('.ant-select') as HTMLElement;
+    const clear = item.querySelector('.ant-select-clear') as HTMLElement;
+    fireEvent.mouseDown(clear);
+    fireEvent.click(clear);
+    await waitFor(() => expect(screen.queryByLabelText('Cursor path')).toBeNull());
+    expect((await savedInput()).pagination_defaults).toEqual({});
+  });
+
+  it('offers no default on a connector the server would ignore it for', async () => {
+    getApiConnector.mockResolvedValue({ ...baseConnector, protocol: 'GRAPHQL' });
+    render(wrap(<ApiConnectorSettingsPage />));
+    await screen.findByLabelText('Review plan');
+    expect(screen.queryByText('Default pagination')).toBeNull();
+    expect(await savedInput()).not.toHaveProperty('pagination_defaults');
+  });
+
+  it('shows which pagination applies to each operation and opens its settings', async () => {
+    getApiConnector.mockResolvedValue(baseConnector);
+    listApiOperations.mockResolvedValue([
+      { operation_id: 'a', verb: 'GET', path: '/a', write: false, pagination: stored, pagination_source: 'OPERATION' },
+      { operation_id: 'b', verb: 'GET', path: '/b', write: false, pagination: { strategy: 'LINK_HEADER' }, pagination_source: 'CONNECTOR' },
+      { operation_id: 'c', verb: 'POST', path: '/c', write: true, pagination_source: 'NONE' },
+    ]);
+    render(wrap(<ApiConnectorSettingsPage />, '/api-connectors/conn-1/settings?tab=operations'));
+    expect(await screen.findByText('Own setting')).toBeInTheDocument();
+    expect(screen.getByText('Connector default')).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText('Configure pagination for a'));
+    expect(await screen.findByText('Operation pagination')).toBeInTheDocument();
   });
 });

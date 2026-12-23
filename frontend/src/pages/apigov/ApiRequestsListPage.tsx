@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { App, Button, DatePicker, Input, Select, Skeleton, Tooltip } from 'antd';
 import type { TableColumnsType } from 'antd';
 import type { Dayjs } from 'dayjs';
-import { ClockCircleOutlined, HourglassOutlined, SearchOutlined } from '@ant-design/icons';
+import { ClockCircleOutlined, HourglassOutlined, SearchOutlined, SyncOutlined } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -21,6 +21,7 @@ import { apiLimitKindLabel, enumOptions, queryStatusLabel, riskLevelLabel } from
 import { fmtDate, timeAgo } from '@/utils/dateFormat';
 import { apiErrorMessage, apiQuotaWarning } from '@/utils/apiErrors';
 import { showApiError } from '@/utils/showApiError';
+import { canExecuteManually, recurrenceRuleLabel } from '@/utils/recurrence';
 import type { ApiRequest, QueryStatus, RiskLevel } from '@/types/api';
 
 const STATUSES: QueryStatus[] = [
@@ -146,6 +147,16 @@ export default function ApiRequestsListPage() {
               />
             </Tooltip>
           )}
+          {r.recurrence_rule && (
+            <Tooltip
+              title={t('apiGov.recurrence.tooltip', { rule: recurrenceRuleLabel(t, r.recurrence_rule) })}
+            >
+              <SyncOutlined
+                aria-label={t('apiGov.recurrence.recurring')}
+                className="u-fg-accent u-text-xs"
+              />
+            </Tooltip>
+          )}
           {r.status === 'APPROVED' && r.throttled_until && (
             <Tooltip title={t('apiGov.requests.throttledTooltip', { when: fmtDate(r.throttled_until) })}>
               <HourglassOutlined
@@ -203,7 +214,7 @@ export default function ApiRequestsListPage() {
           <Button size="small" onClick={() => navigate(`/api-requests/${r.id}`)}>
             {t('apiGov.requests.view')}
           </Button>
-          {r.status === 'APPROVED' && (
+          {canExecuteManually(r) && (
             <Button
               size="small"
               type="primary"

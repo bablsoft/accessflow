@@ -116,4 +116,21 @@ describe('ApiRequestsListPage — throttled requests (#974)', () => {
     fireEvent.click(await screen.findByText('Execute'));
     expect(await screen.findByText('Upstream failed')).toBeInTheDocument();
   });
+
+  it('leaves a recurring series to the scheduler and marks it (#981)', async () => {
+    listApiRequests.mockResolvedValue({
+      content: [
+        request({ id: 'series-1-xxx', recurrence_rule: 'PT1H' }),
+        request({ id: 'run-22-xxxxx', request_path: '/v1/run', recurring_parent_id: 'series-1-xxx' }),
+      ],
+      page: 0,
+      size: 20,
+      total_elements: 2,
+      total_pages: 1,
+    });
+    render(wrap(<ApiRequestsListPage />));
+    expect(await screen.findByText('/v1/run')).toBeInTheDocument();
+    expect(screen.getAllByLabelText('Recurring')).toHaveLength(1);
+    expect(screen.queryByText('Execute')).toBeNull();
+  });
 });

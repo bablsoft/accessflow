@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   approveApiReview: vi.fn(),
   rejectApiReview: vi.fn(),
   downloadApiResponse: vi.fn(),
+  listApiRequestOccurrences: vi.fn(),
 }));
 
 vi.mock('@/api/apiRequests', async () => {
@@ -474,5 +475,146 @@ describe('ApiRequestDetailPage', () => {
     expect(await screen.findByText('upstream 500')).toBeInTheDocument();
     fireEvent.click(screen.getByText('Back'));
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/api-requests$/));
+  });
+
+  describe('recurring series (#981)', () => {
+    const series = (overrides: Partial<ApiRequest> = {}) =>
+      request({
+        status: 'APPROVED',
+        response_snapshot: null,
+        recurrence_rule: 'PT1H',
+        recurrence_until: '2027-01-01T10:00:00Z',
+        recurrence_next_run_at: '2026-12-24T10:00:00Z',
+        ...overrides,
+      });
+    const occurrences = (content: ApiRequest[]) => ({
+      content,
+      page: 0,
+      size: 10,
+      total_elements: content.length,
+      total_pages: 1,
+    });
+
+    beforeEach(() => {
+      mocks.listApiRequestOccurrences.mockResolvedValue(
+        occurrences([
+          request({ id: 'run-0001-x', recurring_parent_id: 'r-1', pages_fetched: 3 }),
+          request({ id: 'run-0002-x', recurring_parent_id: 'r-1', status: 'FAILED', error_message: 'Upstream 500' }),
+        ]),
+      );
+    });
+
+    it('shows an active series with its runs and no Execute', async () => {
+      mocks.getApiRequest.mockResolvedValue(series());
+      render(wrap(<ApiRequestDetailPage />));
+      const banner = await screen.findByTestId('recurrence-banner');
+      expect(banner).toHaveTextContent('Recurring series active');
+      expect(banner).toHaveTextContent('Every hour');
+      const run = await screen.findByText('run-0001');
+      expect(run.closest('a')).toHaveAttribute('href', '/api-requests/run-0001-x');
+      expect(screen.getByText('Upstream 500')).toBeInTheDocument();
+      expect(screen.queryByText('Execute')).toBeNull();
+      expect(mocks.listApiRequestOccurrences).toHaveBeenCalledWith('r-1', 0, 10);
+    });
+
+    it('explains why a series was halted', async () => {
+      mocks.getApiRequest.mockResolvedValue(
+        series({ recurrence_next_run_at: null, recurrence_halted_reason: 'PERMISSION_EXPIRED' }),
+      );
+      render(wrap(<ApiRequestDetailPage />));
+      const banner = await screen.findByTestId('recurrence-banner');
+      expect(banner).toHaveTextContent('Recurring series halted');
+      expect(banner).toHaveTextContent('access has expired');
+      expect(screen.queryByText('Cancel series')).toBeNull();
+    });
+
+    it.each([
+      ['completed', { recurrence_next_run_at: null }],
+      ['cancelled', { status: 'CANCELLED' as const, recurrence_next_run_at: null }],
+    ])('shows a %s series', async (state, overrides) => {
+      mocks.getApiRequest.mockResolvedValue(series(overrides));
+      render(wrap(<ApiRequestDetailPage />));
+      expect(await screen.findByTestId('recurrence-banner')).toHaveTextContent(
+        `Recurring series ${state}`,
+      );
+    });
+
+    it('shows the rule but no banner or runs while the series is in review', async () => {
+      mocks.getApiRequest.mockResolvedValue(
+        series({ status: 'PENDING_REVIEW', recurrence_next_run_at: null }),
+      );
+      render(wrap(<ApiRequestDetailPage />));
+      expect(await screen.findByText('Every hour')).toBeInTheDocument();
+      expect(screen.queryByTestId('recurrence-banner')).toBeNull();
+      expect(screen.queryByTestId('api-occurrences-card')).toBeNull();
+    });
+
+    it('links an occurrence back to its series', async () => {
+      mocks.getApiRequest.mockResolvedValue(
+        request({ status: 'APPROVED', recurring_parent_id: 'r-0', submission_reason: 'RECURRING' }),
+      );
+      render(wrap(<ApiRequestDetailPage />));
+      const banner = await screen.findByTestId('occurrence-banner');
+      expect(within(banner).getByText('View series').closest('a')).toHaveAttribute(
+        'href',
+        '/api-requests/r-0',
+      );
+      expect(screen.queryByText('Execute')).toBeNull();
+    });
+
+    it('lets a reviewer who did not submit it cancel the series after a confirmation', async () => {
+      setUser('REVIEWER', 'u-reviewer');
+      mocks.cancelApiRequest.mockResolvedValue(undefined);
+      mocks.getApiRequest.mockResolvedValue(series());
+      render(wrap(<ApiRequestDetailPage />));
+      fireEvent.click(await screen.findByText('Cancel series'));
+      expect(await screen.findByText(/A cancelled series cannot be resumed/)).toBeInTheDocument();
+      expect(mocks.cancelApiRequest).not.toHaveBeenCalled();
+      const buttons = screen.getAllByText('Cancel series');
+      fireEvent.click(buttons[buttons.length - 1]!);
+      await waitFor(() => expect(mocks.cancelApiRequest).toHaveBeenCalledWith('r-1'));
+    });
+
+    it('offers no cancel to a reader who neither submitted nor reviews', async () => {
+      setUser('ANALYST', 'u-other');
+      mocks.getApiRequest.mockResolvedValue(series());
+      render(wrap(<ApiRequestDetailPage />));
+      await screen.findByTestId('recurrence-banner');
+      expect(screen.queryByText('Cancel series')).toBeNull();
+    });
+
+    it('warns the approver that one approval covers every run', async () => {
+      setUser('REVIEWER', 'u-reviewer');
+      mocks.getApiRequest.mockResolvedValue(
+        series({ status: 'PENDING_REVIEW', recurrence_next_run_at: null }),
+      );
+      render(wrap(<ApiRequestDetailPage />));
+      fireEvent.click(await screen.findByText('Approve'));
+      expect(await screen.findByText(/Approving it approves every run/)).toBeInTheDocument();
+    });
+
+    it('reports runs that cannot be loaded', async () => {
+      mocks.listApiRequestOccurrences.mockRejectedValue(new Error('boom'));
+      mocks.getApiRequest.mockResolvedValue(series());
+      render(wrap(<ApiRequestDetailPage />));
+      expect(await screen.findByText('The runs could not be loaded')).toBeInTheDocument();
+    });
+  });
+
+  describe('paginated fetch (#981)', () => {
+    it('shows how many pages were merged and why it stopped', async () => {
+      mocks.getApiRequest.mockResolvedValue(
+        request({ pages_fetched: 2, pagination_stop_reason: 'END' }),
+      );
+      render(wrap(<ApiRequestDetailPage />));
+      expect(await screen.findByTestId('api-request-pages')).toHaveTextContent('2 · No further page');
+    });
+
+    it('says nothing about pages for a single call', async () => {
+      mocks.getApiRequest.mockResolvedValue(request());
+      render(wrap(<ApiRequestDetailPage />));
+      await screen.findByText('GET /v1/charges');
+      expect(screen.queryByText('Pages fetched')).toBeNull();
+    });
   });
 });

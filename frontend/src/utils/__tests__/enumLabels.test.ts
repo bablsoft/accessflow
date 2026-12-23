@@ -3,7 +3,17 @@ import type { TFunction } from 'i18next';
 import i18n from '@/i18n';
 import {
   accessGrantStatusLabel,
+  API_CALL_TEMPLATE_CHANGE_TYPES,
+  API_CALL_TEMPLATE_VISIBILITIES,
+  API_PAGINATION_SOURCES,
   API_PAGINATION_STOP_REASONS,
+  API_PAGINATION_STRATEGIES,
+  API_RECURRENCE_HALT_REASONS,
+  apiCallTemplateChangeLabel,
+  apiCallTemplateVisibilityLabel,
+  apiPaginationSourceLabel,
+  apiPaginationStrategyLabel,
+  apiRecurrenceHaltReasonLabel,
   apiPaginationStopReasonLabel,
   VERIFICATION_CHECK_KINDS,
   VERIFICATION_COMPARATORS,
@@ -66,6 +76,22 @@ describe('enumLabels (key shape)', () => {
   });
   it('accessGrantStatusLabel builds enums.access_grant_status.<value>', () => {
     expect(accessGrantStatusLabel(stubT, 'APPROVED')).toBe('enums.access_grant_status.APPROVED');
+  });
+  it('resolves every call template, recurrence and pagination value (#981)', () => {
+    const labels = [
+      ...API_CALL_TEMPLATE_VISIBILITIES.map((v) => apiCallTemplateVisibilityLabel(t, v)),
+      ...API_CALL_TEMPLATE_CHANGE_TYPES.map((v) => apiCallTemplateChangeLabel(t, v)),
+      ...API_PAGINATION_STRATEGIES.map((v) => apiPaginationStrategyLabel(t, v)),
+      ...API_PAGINATION_SOURCES.map((v) => apiPaginationSourceLabel(t, v)),
+      ...API_RECURRENCE_HALT_REASONS.map((v) => apiRecurrenceHaltReasonLabel(t, v)),
+    ];
+    for (const label of labels) {
+      expect(label).not.toContain('enums.');
+      expect(label).not.toMatch(/^[A-Z_]{4,}$/);
+    }
+  });
+  it('apiRecurrenceHaltReasonLabel shows an unknown code as sent', () => {
+    expect(apiRecurrenceHaltReasonLabel(t, 'SOMETHING_NEW')).toBe('SOMETHING_NEW');
   });
   it('apiPaginationStopReasonLabel resolves every stop reason', () => {
     expect(apiPaginationStopReasonLabel(stubT, 'END')).toBe('enums.api_pagination_stop_reason.END');
