@@ -5993,6 +5993,15 @@ eligible approvers = the **union** across all members; the group advances to `AP
 member's policy. One `group_review_decisions` row is recorded per reviewer/stage covering the whole
 group (idempotent on `(group, reviewer, stage)`); **the submitter can never approve their own group**.
 
+**Deleted connectors.** API connectors are hard-deleted, and a group keeps the bare connector id, so
+every read tolerates a missing one: the member keeps its `api_connector_id` with no
+`api_connector_name`. For review, such a member counts as requiring one approval and adds no
+approvers — like a query member on a plan-less datasource (#1517) — so the other members' approvers
+and thresholds still apply, and a group with no approvers left can be decided only by a
+`REVIEW_OVERRIDE` holder. Both paths use `ApiConnectorLookupService.findGovernanceView`, which
+returns empty; never `ApiConnectorAdminService.getForAdmin` in a `try`/`catch`, whose exception marks
+the caller's transaction rollback-only even when it is caught.
+
 **Review timeline (#1362).** `RequestGroupService.getDetail` — the read behind
 `GET /request-groups/{id}` — returns those decision rows with the reviewer (and any delegator)
 resolved to a name and a role — the reviewer's role when deciding (#1368, the current role for an

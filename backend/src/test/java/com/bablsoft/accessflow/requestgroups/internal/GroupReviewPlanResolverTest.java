@@ -1,6 +1,8 @@
 package com.bablsoft.accessflow.requestgroups.internal;
 
-import com.bablsoft.accessflow.apigov.api.ApiConnectorAdminService;
+import com.bablsoft.accessflow.apigov.api.ApiConnectorGovernanceView;
+import com.bablsoft.accessflow.apigov.api.ApiConnectorLookupService;
+import com.bablsoft.accessflow.apigov.api.ApiProtocol;
 import com.bablsoft.accessflow.core.api.ApproverRule;
 import com.bablsoft.accessflow.core.api.ReviewPlanLookupService;
 import com.bablsoft.accessflow.core.api.ReviewPlanSnapshot;
@@ -34,7 +36,7 @@ class GroupReviewPlanResolverTest {
     @Mock
     private ReviewerEligibilityService reviewerEligibilityService;
     @Mock
-    private ApiConnectorAdminService apiConnectorAdminService;
+    private ApiConnectorLookupService apiConnectorLookupService;
     @InjectMocks
     private GroupReviewPlanResolver resolver;
 
@@ -55,6 +57,21 @@ class GroupReviewPlanResolverTest {
         item.setTargetKind(RequestGroupTargetKind.QUERY);
         item.setDatasourceId(datasourceId);
         return item;
+    }
+
+    private RequestGroupItemEntity apiItem(UUID connectorId) {
+        var item = new RequestGroupItemEntity();
+        item.setId(UUID.randomUUID());
+        item.setTargetKind(RequestGroupTargetKind.API_CALL);
+        item.setApiConnectorId(connectorId);
+        return item;
+    }
+
+    private void givenConnector(UUID connectorId, UUID reviewPlanId) {
+        when(apiConnectorLookupService.findGovernanceView(connectorId, group.getOrganizationId()))
+                .thenReturn(Optional.of(new ApiConnectorGovernanceView(connectorId,
+                        group.getOrganizationId(), "crm", ApiProtocol.REST, true, true, reviewPlanId,
+                        false, false)));
     }
 
     private ReviewPlanSnapshot plan(int minApprovals, ApproverRule... approvers) {
@@ -129,14 +146,8 @@ class GroupReviewPlanResolverTest {
     @Test
     void anApiMemberOnAPlanlessConnectorDoesNotRequireReview() {
         var connectorId = UUID.randomUUID();
-        var apiItem = new RequestGroupItemEntity();
-        apiItem.setId(UUID.randomUUID());
-        apiItem.setTargetKind(RequestGroupTargetKind.API_CALL);
-        apiItem.setApiConnectorId(connectorId);
-        var connectorView = org.mockito.Mockito.mock(
-                com.bablsoft.accessflow.apigov.api.ApiConnectorView.class);
-        when(apiConnectorAdminService.getForAdmin(connectorId, group.getOrganizationId()))
-                .thenReturn(connectorView);
+        var apiItem = apiItem(connectorId);
+        givenConnector(connectorId, null);
 
         var resolution = resolver.resolve(group, List.of(apiItem));
 
@@ -148,15 +159,8 @@ class GroupReviewPlanResolverTest {
     void apiMemberResolvesConnectorReviewPlan() {
         var connectorId = UUID.randomUUID();
         var planId = UUID.randomUUID();
-        var apiItem = new RequestGroupItemEntity();
-        apiItem.setId(UUID.randomUUID());
-        apiItem.setTargetKind(RequestGroupTargetKind.API_CALL);
-        apiItem.setApiConnectorId(connectorId);
-        var connectorView = org.mockito.Mockito.mock(
-                com.bablsoft.accessflow.apigov.api.ApiConnectorView.class);
-        when(connectorView.reviewPlanId()).thenReturn(planId);
-        when(apiConnectorAdminService.getForAdmin(connectorId, group.getOrganizationId()))
-                .thenReturn(connectorView);
+        var apiItem = apiItem(connectorId);
+        givenConnector(connectorId, planId);
         when(reviewPlanLookupService.findById(planId))
                 .thenReturn(Optional.of(plan(1, new ApproverRule(null, "REVIEWER", 1))));
 
@@ -167,14 +171,39 @@ class GroupReviewPlanResolverTest {
     }
 
     @Test
+    void anApiMemberWhoseConnectorWasDeletedRequiresReviewAndNamesNoApprover() {
+        var apiItem = apiItem(UUID.randomUUID());
+        when(apiConnectorLookupService.findGovernanceView(any(), any())).thenReturn(Optional.empty());
+
+        var resolution = resolver.resolve(group, List.of(apiItem));
+
+        assertThat(resolution.requiresHumanApproval()).isTrue();
+        assertThat(resolution.requiredApprovals()).isEqualTo(1);
+        assertThat(resolution.eligibleRoleNames()).isEmpty();
+        assertThat(resolution.eligibleUserIds()).isEmpty();
+        assertThat(resolver.memberPlans(group, List.of(apiItem))).isEmpty();
+    }
+
+    @Test
+    void aDeletedConnectorKeepsTheOtherMembersThresholdAndApprovers() {
+        var ds = UUID.randomUUID();
+        when(apiConnectorLookupService.findGovernanceView(any(), any())).thenReturn(Optional.empty());
+        when(reviewPlanLookupService.findForDatasource(ds))
+                .thenReturn(Optional.of(plan(3, new ApproverRule(null, "REVIEWER", 1))));
+
+        var resolution = resolver.resolve(group,
+                List.of(apiItem(UUID.randomUUID()), queryItem(ds)));
+
+        assertThat(resolution.requiredApprovals()).isEqualTo(3);
+        assertThat(resolution.eligibleRoleNames()).containsExactly("REVIEWER");
+    }
+
+    @Test
     void propagatesWhenConnectorLookupFails() {
         var connectorId = UUID.randomUUID();
-        var apiItem = new RequestGroupItemEntity();
-        apiItem.setId(UUID.randomUUID());
-        apiItem.setTargetKind(RequestGroupTargetKind.API_CALL);
-        apiItem.setApiConnectorId(connectorId);
-        when(apiConnectorAdminService.getForAdmin(connectorId, group.getOrganizationId()))
-                .thenThrow(new RuntimeException("gone"));
+        var apiItem = apiItem(connectorId);
+        when(apiConnectorLookupService.findGovernanceView(connectorId, group.getOrganizationId()))
+                .thenThrow(new RuntimeException("db down"));
 
         org.assertj.core.api.Assertions
                 .assertThatThrownBy(() -> resolver.resolve(group, List.of(apiItem)))

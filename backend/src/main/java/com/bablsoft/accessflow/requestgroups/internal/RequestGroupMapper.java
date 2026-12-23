@@ -1,6 +1,6 @@
 package com.bablsoft.accessflow.requestgroups.internal;
 
-import com.bablsoft.accessflow.apigov.api.ApiConnectorView;
+import com.bablsoft.accessflow.apigov.api.ApiConnectorGovernanceView;
 import com.bablsoft.accessflow.apigov.api.ApiFormField;
 import com.bablsoft.accessflow.core.api.DatasourceRef;
 import com.bablsoft.accessflow.core.api.QueryDetailView;
@@ -29,7 +29,7 @@ final class RequestGroupMapper {
 
     static RequestGroupView toView(RequestGroupEntity group, List<RequestGroupItemEntity> items,
                                    UserView submitter, Map<UUID, DatasourceRef> datasources,
-                                   Map<UUID, ApiConnectorView> connectors,
+                                   Map<UUID, ApiConnectorGovernanceView> connectors,
                                    Map<UUID, QueryDetailView.AiAnalysisDetail> analysesByItemId,
                                    Map<UUID, List<SqlReviewFinding>> findingsByItemId,
                                    ObjectMapper objectMapper, boolean includeComposition) {
@@ -39,7 +39,7 @@ final class RequestGroupMapper {
 
     static RequestGroupView toView(RequestGroupEntity group, List<RequestGroupItemEntity> items,
                                    UserView submitter, Map<UUID, DatasourceRef> datasources,
-                                   Map<UUID, ApiConnectorView> connectors,
+                                   Map<UUID, ApiConnectorGovernanceView> connectors,
                                    Map<UUID, QueryDetailView.AiAnalysisDetail> analysesByItemId,
                                    Map<UUID, List<SqlReviewFinding>> findingsByItemId,
                                    ObjectMapper objectMapper, boolean includeComposition,
@@ -76,7 +76,7 @@ final class RequestGroupMapper {
 
     static RequestGroupItemView toItemView(RequestGroupItemEntity i,
                                            Map<UUID, DatasourceRef> datasources,
-                                           Map<UUID, ApiConnectorView> connectors,
+                                           Map<UUID, ApiConnectorGovernanceView> connectors,
                                            Map<UUID, QueryDetailView.AiAnalysisDetail> analysesByItemId,
                                            Map<UUID, List<SqlReviewFinding>> findingsByItemId,
                                            ObjectMapper objectMapper, boolean includeComposition) {
@@ -113,6 +113,9 @@ final class RequestGroupMapper {
                 analysesByItemId.get(i.getId()),
                 i.getStatus(),
                 i.getResponseStatusCode(),
+                i.isResponseTruncated(),
+                i.getPagesFetched(),
+                i.getPaginationStopReason(),
                 i.getRowsAffected(),
                 i.getErrorMessage(),
                 i.getDurationMs(),

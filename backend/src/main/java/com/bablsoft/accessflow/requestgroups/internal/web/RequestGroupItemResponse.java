@@ -2,6 +2,7 @@ package com.bablsoft.accessflow.requestgroups.internal.web;
 
 import com.bablsoft.accessflow.apigov.api.ApiBodyType;
 import com.bablsoft.accessflow.apigov.api.ApiFormField;
+import com.bablsoft.accessflow.apigov.api.ApiPaginationStopReason;
 import com.bablsoft.accessflow.core.api.AiProviderType;
 import com.bablsoft.accessflow.core.api.QueryDetailView;
 import com.bablsoft.accessflow.core.api.QueryType;
@@ -45,6 +46,9 @@ record RequestGroupItemResponse(
         AiAnalysisDetail aiAnalysis,
         RequestGroupItemStatus status,
         Integer responseStatusCode,
+        boolean responseTruncated,
+        Integer pagesFetched,
+        ApiPaginationStopReason paginationStopReason,
         Long rowsAffected,
         String errorMessage,
         Integer durationMs,
@@ -60,7 +64,8 @@ record RequestGroupItemResponse(
                 v.queryParams(), v.bodyType(), v.requestContentType(), v.requestBody(), v.formFields(),
                 v.binaryFilename(), v.aiAnalysisId(),
                 v.aiRiskLevel(), v.aiRiskScore(), AiAnalysisDetail.from(v.aiAnalysis()), v.status(),
-                v.responseStatusCode(), v.rowsAffected(), v.errorMessage(), v.durationMs(),
+                v.responseStatusCode(), v.responseTruncated(), v.pagesFetched(),
+                v.paginationStopReason(), v.rowsAffected(), v.errorMessage(), v.durationMs(),
                 v.executedAt(),
                 v.sqlReviewFindings().stream()
                         .map(f -> SqlReviewFindingDetail.from(f, renderFinding)).toList());

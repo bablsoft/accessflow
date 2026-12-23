@@ -39,6 +39,10 @@ public interface ApiInlineExecutionService {
      * Outcome of the inline call. {@code success} is false on a transport-level error
      * ({@code errorMessage} set) or an upstream HTTP status &ge; 400; the {@code requestgroups}
      * executor treats {@code success=false} as a member failure for stop-on-failure handling.
+     *
+     * <p>{@code truncated} means the snapshot is incomplete: cut at the response cap, or a paginated
+     * fetch (#980) that stopped before the upstream ran out of pages. {@code pagesFetched} and
+     * {@code paginationStopReason} are {@code null} for a single call.
      */
     record ApiInlineExecutionResult(
             boolean success,
@@ -46,6 +50,8 @@ public interface ApiInlineExecutionService {
             Integer durationMs,
             Long responseBytes,
             boolean truncated,
+            Integer pagesFetched,
+            ApiPaginationStopReason paginationStopReason,
             String responseSnapshot,
             String responseContentType,
             String errorMessage) {

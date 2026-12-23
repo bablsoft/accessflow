@@ -3877,6 +3877,14 @@
       "QUERY": "쿼리",
       "API_CALL": "API 호출"
     },
+    "api_pagination_stop_reason": {
+      "END": "다음 페이지 없음",
+      "MAX_PAGES": "페이지 수 제한 도달",
+      "BYTE_CAP": "응답 크기 제한 도달",
+      "RATE_LIMIT": "커넥터 속도 제한 도달",
+      "UPSTREAM_ERROR": "페이지를 가져오지 못했거나 다음 페이지로 이동할 수 없음",
+      "TIME_LIMIT": "시간 제한 도달"
+    },
     "api_masking_matcher_type": {
       "SCHEMA_FIELD": "스키마 필드",
       "JSON_PATH": "JSON 경로",
@@ -5885,6 +5893,10 @@
       "expandStep": "단계 세부 정보 표시",
       "collapseStep": "단계 세부 정보 숨기기",
       "stepRequest": "요청",
+      "stepResponse": "응답",
+      "responseIncomplete": "저장된 응답이 불완전합니다.",
+      "pagesFetched": "가져온 페이지 수",
+      "stopReason": "중단 이유",
       "aiNotAvailable": "이 단계에는 AI 분석을 사용할 수 없습니다.",
       "edit": "편집"
     },

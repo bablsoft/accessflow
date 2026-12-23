@@ -176,12 +176,7 @@ class GroupAiAnalysisFailSafeIntegrationTest {
             eventPublisher.publishEvent(new RequestGroupSubmittedEvent(groupId));
         });
 
-        // Read by SQL: the group view cannot be loaded once a member's connector is gone.
-        Awaitility.await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> assertThat(
-                jdbcTemplate.queryForMap("SELECT status::text AS status, required_approvals "
-                        + "FROM request_groups WHERE id = ?", groupId))
-                .containsEntry("status", "PENDING_REVIEW")
-                .containsEntry("required_approvals", 1));
+        assertThat(awaitPendingReview(groupId).requiredApprovals()).isEqualTo(1);
     }
 
     private RequestGroupView awaitPendingReview(UUID groupId) {

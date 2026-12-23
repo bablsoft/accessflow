@@ -668,8 +668,10 @@ After any reason but `END` the merged pages are kept, the request is still `EXEC
 `response_truncated` is `true`: a partial list must not read as a complete one. It is not continued
 later. If page one gets no HTTP response at all, the request is `FAILED`, as for any single call.
 
-An API call inside a [request group](04-api-spec.md#request-chaining--grouping-af-501) is paginated the same way, but a group member stores
-no page count, stop reason or incomplete flag: a partial list there looks like a full one.
+An API call inside a [request group](04-api-spec.md#request-chaining--grouping-af-501) is paginated the
+same way, and its member stores the same three values. The group's page marks a step whose response is
+incomplete, and shows the page count and stop reason when the step is opened. Steps that ran before
+these values were added (V225) are not marked, whether or not their response was complete.
 
 **Each page is an upstream call.** It takes its own rate-limit slot (break-glass still skips the
 limiter), and every merged page is counted and priced ([§10](#cost-and-the-usage-rollup-973)). A page

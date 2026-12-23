@@ -506,8 +506,9 @@
             approved request then collects every page into a single result, with the same masking and
             size limit as any other response. Each page counts as one call toward the connector's
             limits and cost. If AccessFlow has to stop early, it keeps what it has and marks the result
-            as incomplete. The mark is missing in two cases: when the page size is set higher than
-            the API allows, and for a call inside a grouped request. Operators set the most pages per request (50 by default,
+            as incomplete. This works the same way for a call inside a grouped request, where the
+            incomplete step is marked on the group's page. The mark is missing when the page size is set
+            higher than the API allows. Operators set the most pages per request (50 by default,
             <code>ACCESSFLOW_APIGOV_PAGINATION_MAX_PAGES</code>) and how long AccessFlow keeps asking
             for more (5 minutes by default, <code>ACCESSFLOW_APIGOV_PAGINATION_MAX_DURATION</code>).
             This is set through the REST API; there is no form for it in the web app yet.

@@ -1,6 +1,7 @@
 package com.bablsoft.accessflow.requestgroups.internal.persistence.entity;
 
 import com.bablsoft.accessflow.apigov.api.ApiBodyType;
+import com.bablsoft.accessflow.apigov.api.ApiPaginationStopReason;
 import com.bablsoft.accessflow.core.api.QueryType;
 import com.bablsoft.accessflow.core.api.RiskLevel;
 import com.bablsoft.accessflow.requestgroups.api.RequestGroupItemStatus;
@@ -120,6 +121,17 @@ public class RequestGroupItemEntity {
 
     @Column(name = "response_status_code")
     private Integer responseStatusCode;
+
+    @Column(name = "response_truncated", nullable = false)
+    private boolean responseTruncated = false;
+
+    // Paginated fetch (#980): both NULL when the member ran as a single call.
+    @Column(name = "pages_fetched")
+    private Integer pagesFetched;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "pagination_stop_reason", columnDefinition = "text")
+    private ApiPaginationStopReason paginationStopReason;
 
     @Column(name = "rows_affected")
     private Long rowsAffected;

@@ -1,7 +1,8 @@
 package com.bablsoft.accessflow.requestgroups.internal;
 
 import com.bablsoft.accessflow.apigov.api.ApiBodyType;
-import com.bablsoft.accessflow.apigov.api.ApiConnectorView;
+import com.bablsoft.accessflow.apigov.api.ApiConnectorGovernanceView;
+import com.bablsoft.accessflow.apigov.api.ApiConnectorLookupService;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorPermissionLookupService;
 import com.bablsoft.accessflow.apigov.api.ApiRequestPathPolicy;
 import com.bablsoft.accessflow.audit.api.AuditAction;
@@ -68,6 +69,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
@@ -92,7 +94,7 @@ public class DefaultRequestGroupService implements RequestGroupService {
     private final DatasourceUserPermissionLookupService datasourcePermissionLookupService;
     private final ApiConnectorPermissionLookupService apiConnectorPermissionLookupService;
     private final ApiRequestPathPolicy apiRequestPathPolicy;
-    private final com.bablsoft.accessflow.apigov.api.ApiConnectorAdminService apiConnectorAdminService;
+    private final ApiConnectorLookupService apiConnectorLookupService;
     private final UserQueryService userQueryService;
     private final SqlReviewService sqlReviewService;
     private final SqlReviewFindingService sqlReviewFindingService;
@@ -121,7 +123,7 @@ public class DefaultRequestGroupService implements RequestGroupService {
     @Override
     @Transactional
     public RequestGroupView updateDraft(UpdateRequestGroupCommand command) {
-        var group = requireOwned(command.requestGroupId(), command.organizationId(),
+        var group = requireOwnedForUpdate(command.requestGroupId(), command.organizationId(),
                 command.callerUserId(), command.admin());
         if (group.getStatus() != RequestGroupStatus.DRAFT) {
             throw new IllegalRequestGroupStateException(group.getStatus(),
@@ -140,7 +142,7 @@ public class DefaultRequestGroupService implements RequestGroupService {
     @Override
     @Transactional
     public RequestGroupSubmissionResult submit(SubmitRequestGroupCommand command) {
-        var group = requireOwned(command.requestGroupId(), command.organizationId(),
+        var group = requireOwnedForUpdate(command.requestGroupId(), command.organizationId(),
                 command.callerUserId(), command.admin());
         if (group.getStatus() != RequestGroupStatus.DRAFT) {
             throw new IllegalRequestGroupStateException(group.getStatus(),
@@ -444,8 +446,20 @@ public class DefaultRequestGroupService implements RequestGroupService {
     }
 
     private RequestGroupEntity requireOwned(UUID id, UUID organizationId, UUID userId, boolean admin) {
-        var group = groupRepository.findByIdAndOrganizationId(id, organizationId)
-                .orElseThrow(() -> new RequestGroupNotFoundException(id));
+        return requireAccess(groupRepository.findByIdAndOrganizationId(id, organizationId),
+                id, userId, admin);
+    }
+
+    /** Edit and submit serialize on the group row, so the members checked are the ones submitted. */
+    private RequestGroupEntity requireOwnedForUpdate(UUID id, UUID organizationId, UUID userId,
+                                                     boolean admin) {
+        return requireAccess(groupRepository.findByIdAndOrganizationIdForUpdate(id, organizationId),
+                id, userId, admin);
+    }
+
+    private static RequestGroupEntity requireAccess(Optional<RequestGroupEntity> found, UUID id,
+                                                    UUID userId, boolean admin) {
+        var group = found.orElseThrow(() -> new RequestGroupNotFoundException(id));
         if (!admin && !group.getSubmittedBy().equals(userId)) {
             throw new RequestGroupPermissionException("You do not have access to this group");
         }
@@ -471,7 +485,7 @@ public class DefaultRequestGroupService implements RequestGroupService {
         var items = itemRepository.findByGroupIdOrderBySequenceOrderAsc(group.getId());
         var submitter = userQueryService.findById(group.getSubmittedBy()).orElse(null);
         Map<UUID, DatasourceRef> datasources = new HashMap<>();
-        Map<UUID, ApiConnectorView> connectors = new HashMap<>();
+        Map<UUID, ApiConnectorGovernanceView> connectors = new HashMap<>();
         Map<UUID, QueryDetailView.AiAnalysisDetail> analysesByItemId = new HashMap<>();
         // The detail view is the reviewer's surface for #864 findings; list rows stay lean, like
         // the embedded analyses.
@@ -485,13 +499,12 @@ public class DefaultRequestGroupService implements RequestGroupService {
                         .ifPresent(ref -> datasources.put(item.getDatasourceId(), ref));
             }
             if (item.getApiConnectorId() != null && !connectors.containsKey(item.getApiConnectorId())) {
-                try {
-                    connectors.put(item.getApiConnectorId(),
-                            apiConnectorAdminService.getForAdmin(item.getApiConnectorId(),
-                                    group.getOrganizationId()));
-                } catch (RuntimeException ex) {
-                    log.debug("Connector {} no longer resolvable for group view", item.getApiConnectorId());
-                }
+                // A lookup that returns empty, never one that throws: a member's connector may have
+                // been deleted, and an exception out of a @Transactional service marks this
+                // transaction rollback-only even when it is caught here.
+                apiConnectorLookupService
+                        .findGovernanceView(item.getApiConnectorId(), group.getOrganizationId())
+                        .ifPresent(connector -> connectors.put(item.getApiConnectorId(), connector));
             }
             if (includeAnalyses && item.getAiAnalysisId() != null) {
                 aiAnalysisLookupService.findDetailById(item.getAiAnalysisId())

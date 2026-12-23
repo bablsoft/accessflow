@@ -167,6 +167,79 @@ describe('RequestGroupMemberPanel', () => {
     );
   });
 
+  it('marks an API member whose response was cut at the size limit', () => {
+    render(
+      <RequestGroupMemberPanel
+        item={item({ target_kind: 'API_CALL', verb: 'GET', request_path: '/big', response_truncated: true })}
+      />,
+    );
+    // Visible before the step is opened.
+    expect(screen.getByTestId('group-step-0-toggle')).toHaveTextContent('Truncated');
+    expect(screen.getByTestId('group-step-0-toggle')).toHaveAccessibleDescription('Truncated');
+
+    fireEvent.click(screen.getByTestId('group-step-0-toggle'));
+    const response = screen.getByTestId('group-step-0-response');
+    expect(response).toHaveTextContent('The stored response is incomplete.');
+    expect(response).not.toHaveTextContent('Pages fetched');
+    expect(response).not.toHaveTextContent('Stopped because');
+  });
+
+  it('shows the page count and stop reason of a paginated member that stopped early', () => {
+    render(
+      <RequestGroupMemberPanel
+        item={item({
+          target_kind: 'API_CALL',
+          verb: 'GET',
+          request_path: '/list',
+          response_truncated: true,
+          pages_fetched: 50,
+          pagination_stop_reason: 'MAX_PAGES',
+        })}
+      />,
+    );
+    fireEvent.click(screen.getByTestId('group-step-0-toggle'));
+
+    const response = screen.getByTestId('group-step-0-response');
+    expect(response).toHaveTextContent('The stored response is incomplete.');
+    expect(response).toHaveTextContent('Pages fetched: 50');
+    expect(response).toHaveTextContent('Stopped because: Page limit reached');
+  });
+
+  it('does not mark a paginated member that reached the last page', () => {
+    render(
+      <RequestGroupMemberPanel
+        item={item({
+          target_kind: 'API_CALL',
+          verb: 'GET',
+          request_path: '/list',
+          response_truncated: false,
+          pages_fetched: 3,
+          pagination_stop_reason: 'END',
+        })}
+      />,
+    );
+    fireEvent.click(screen.getByTestId('group-step-0-toggle'));
+
+    expect(screen.queryByText('Truncated')).not.toBeInTheDocument();
+    const response = screen.getByTestId('group-step-0-response');
+    expect(response).toHaveTextContent('Pages fetched: 3');
+    expect(response).toHaveTextContent('Stopped because: No further page');
+    expect(response).not.toHaveTextContent('incomplete');
+  });
+
+  // The API omits null fields, so a complete single call arrives without the page fields at all.
+  it('shows no response card for a complete single call', () => {
+    render(
+      <RequestGroupMemberPanel
+        item={item({ target_kind: 'API_CALL', verb: 'GET', request_path: '/x', response_truncated: false })}
+      />,
+    );
+    fireEvent.click(screen.getByTestId('group-step-0-toggle'));
+
+    expect(screen.queryByText('Truncated')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('group-step-0-response')).not.toBeInTheDocument();
+  });
+
   it('renders the error block when the member run failed', async () => {
     render(<RequestGroupMemberPanel item={item({ error_message: 'duplicate key value' })} />);
     fireEvent.click(screen.getByTestId('group-step-0-toggle'));

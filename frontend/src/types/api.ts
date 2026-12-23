@@ -4245,6 +4245,15 @@ export interface ApiSchemaFilterPreview {
 
 // --- AF-518: API connector masking & classification ---
 
+/** Why a paginated fetch stopped asking for more pages (#980). */
+export type ApiPaginationStopReason =
+  | 'END'
+  | 'MAX_PAGES'
+  | 'BYTE_CAP'
+  | 'RATE_LIMIT'
+  | 'UPSTREAM_ERROR'
+  | 'TIME_LIMIT';
+
 export type ApiMaskingMatcherType = 'SCHEMA_FIELD' | 'JSON_PATH' | 'XML_PATH' | 'REGEX';
 
 export interface ApiConnectorMaskingPolicy {
@@ -4731,6 +4740,11 @@ export interface RequestGroupItem {
   sql_review_findings?: SqlReviewFinding[];
   status: RequestGroupItemStatus;
   response_status_code: number | null;
+  /** API_CALL: the stored response is incomplete. */
+  response_truncated?: boolean;
+  /** API_CALL: merged upstream pages and why the fetch stopped; absent for a single call. */
+  pages_fetched?: number | null;
+  pagination_stop_reason?: ApiPaginationStopReason | null;
   rows_affected: number | null;
   error_message: string | null;
   duration_ms: number | null;

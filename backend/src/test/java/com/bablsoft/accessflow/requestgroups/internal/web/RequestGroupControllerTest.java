@@ -78,7 +78,7 @@ class RequestGroupControllerTest {
                 UUID.randomUUID(), "db", "SELECT 1", QueryType.SELECT, false, null, null, null, null,
                 null, Map.of(), Map.of(), null, null, null, List.of(), null,
                 null, RiskLevel.LOW, 10, analysisDetail(), RequestGroupItemStatus.PENDING, null,
-                null, null, null, null, List.of());
+                false, null, null, null, null, null, null, List.of());
     }
 
     private QueryDetailView.AiAnalysisDetail analysisDetail() {

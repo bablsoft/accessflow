@@ -1,6 +1,7 @@
 package com.bablsoft.accessflow.requestgroups.internal;
 
-import com.bablsoft.accessflow.apigov.api.ApiConnectorAdminService;
+import com.bablsoft.accessflow.apigov.api.ApiConnectorGovernanceView;
+import com.bablsoft.accessflow.apigov.api.ApiConnectorLookupService;
 import com.bablsoft.accessflow.core.api.ApproverRule;
 import com.bablsoft.accessflow.core.api.ReviewPlanLookupService;
 import com.bablsoft.accessflow.core.api.ReviewPlanSnapshot;
@@ -27,7 +28,8 @@ import java.util.UUID;
  * the group requires human approval if <em>any</em> member plan does, and the per-stage threshold is
  * the maximum across member plans so that <em>every</em> member plan is satisfied — no member's
  * policy is weakened by bundling. A query member whose datasource has no review plan makes the group
- * require review, as the same query would on its own (#1517).
+ * require review, as the same query would on its own (#1517), and so does an API member whose
+ * connector was deleted: its plan is unknown, so it must not be read as "no review needed".
  */
 @Component
 @RequiredArgsConstructor
@@ -37,7 +39,7 @@ public class GroupReviewPlanResolver {
 
     private final ReviewPlanLookupService reviewPlanLookupService;
     private final ReviewerEligibilityService reviewerEligibilityService;
-    private final ApiConnectorAdminService apiConnectorAdminService;
+    private final ApiConnectorLookupService apiConnectorLookupService;
 
     /**
      * The aggregated review requirement for a group (single approval stage = 1).
@@ -57,11 +59,12 @@ public class GroupReviewPlanResolver {
         Set<String> eligibleRoleNames = new HashSet<>();
 
         for (RequestGroupItemEntity item : items) {
-            var plan = planFor(group, item);
+            var memberPlan = planFor(group, item);
+            var plan = memberPlan.plan();
             if (plan.isEmpty()) {
-                // A query on a datasource with no review plan goes to review on its own (#1517), so
-                // bundling must not auto-approve it. Only REVIEW_OVERRIDE holders can decide it.
-                if (item.getTargetKind() == RequestGroupTargetKind.QUERY) {
+                // Adds no approvers of its own, so only REVIEW_OVERRIDE holders can decide a group
+                // made only of such members.
+                if (memberPlan.reviewWithoutPlan()) {
                     requiresHuman = true;
                     requiredApprovals = Math.max(requiredApprovals, 1);
                 }
@@ -97,20 +100,27 @@ public class GroupReviewPlanResolver {
                                                 List<RequestGroupItemEntity> items) {
         Map<UUID, ReviewPlanSnapshot> plans = new LinkedHashMap<>();
         for (RequestGroupItemEntity item : items) {
-            planFor(group, item).ifPresent(plan -> plans.putIfAbsent(plan.id(), plan));
+            planFor(group, item).plan().ifPresent(plan -> plans.putIfAbsent(plan.id(), plan));
         }
         return List.copyOf(plans.values());
     }
 
-    private Optional<ReviewPlanSnapshot> planFor(RequestGroupEntity group, RequestGroupItemEntity item) {
+    /** A member's plan, and whether the member needs a human when it has none. */
+    private record MemberPlan(Optional<ReviewPlanSnapshot> plan, boolean reviewWithoutPlan) {
+    }
+
+    private MemberPlan planFor(RequestGroupEntity group, RequestGroupItemEntity item) {
         try {
             if (item.getTargetKind() == RequestGroupTargetKind.QUERY) {
-                return reviewPlanLookupService.findForDatasource(item.getDatasourceId());
+                // A query on a datasource with no review plan goes to review on its own (#1517), so
+                // bundling must not auto-approve it.
+                return new MemberPlan(
+                        reviewPlanLookupService.findForDatasource(item.getDatasourceId()), true);
             }
-            var connector = apiConnectorAdminService.getForAdmin(item.getApiConnectorId(),
+            var connector = apiConnectorLookupService.findGovernanceView(item.getApiConnectorId(),
                     group.getOrganizationId());
-            return connector.reviewPlanId() == null ? Optional.empty()
-                    : reviewPlanLookupService.findById(connector.reviewPlanId());
+            return new MemberPlan(connector.map(ApiConnectorGovernanceView::reviewPlanId)
+                    .flatMap(reviewPlanLookupService::findById), connector.isEmpty());
         } catch (RuntimeException ex) {
             // Resolution must fail safe toward review: an unresolvable plan should never silently
             // drop the human-approval requirement, so we treat it as "needs review" upstream.

@@ -3828,6 +3828,14 @@
       "QUERY": "Query",
       "API_CALL": "API call"
     },
+    "api_pagination_stop_reason": {
+      "END": "Keine weitere Seite",
+      "MAX_PAGES": "Seitenlimit erreicht",
+      "BYTE_CAP": "Größenlimit der Antwort erreicht",
+      "RATE_LIMIT": "Ratenlimit des Konnektors erreicht",
+      "UPSTREAM_ERROR": "Eine Seite ist fehlgeschlagen oder konnte nicht abgerufen werden",
+      "TIME_LIMIT": "Zeitlimit erreicht"
+    },
     "api_masking_matcher_type": {
       "SCHEMA_FIELD": "Schemafeld",
       "JSON_PATH": "JSON-Pfad",
@@ -5885,6 +5893,10 @@
       "expandStep": "Schrittdetails anzeigen",
       "collapseStep": "Schrittdetails ausblenden",
       "stepRequest": "Anfrage",
+      "stepResponse": "Antwort",
+      "responseIncomplete": "Die gespeicherte Antwort ist unvollständig.",
+      "pagesFetched": "Abgerufene Seiten",
+      "stopReason": "Grund für das Ende",
       "aiNotAvailable": "Für diesen Schritt ist keine KI-Analyse verfügbar.",
       "edit": "Bearbeiten"
     },

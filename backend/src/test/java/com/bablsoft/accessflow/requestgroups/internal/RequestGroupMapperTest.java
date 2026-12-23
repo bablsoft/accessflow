@@ -2,6 +2,7 @@ package com.bablsoft.accessflow.requestgroups.internal;
 
 import com.bablsoft.accessflow.apigov.api.ApiBodyType;
 import com.bablsoft.accessflow.apigov.api.ApiFormField;
+import com.bablsoft.accessflow.apigov.api.ApiPaginationStopReason;
 import com.bablsoft.accessflow.core.api.AiProviderType;
 import com.bablsoft.accessflow.core.api.DatasourceRef;
 import com.bablsoft.accessflow.core.api.QueryDetailView;
@@ -175,6 +176,24 @@ class RequestGroupMapperTest {
                 new ApiFormField("note", ApiFormField.ApiFormFieldType.TEXT, "hello", null, null),
                 new ApiFormField("doc", ApiFormField.ApiFormFieldType.FILE, "aGk=", "a.txt",
                         "text/plain"));
+    }
+
+    @Test
+    void carriesWhetherAnApiResponseIsComplete() {
+        var truncated = apiItem();
+        truncated.setResponseTruncated(true);
+        truncated.setPagesFetched(4);
+        truncated.setPaginationStopReason(ApiPaginationStopReason.BYTE_CAP);
+
+        var view = RequestGroupMapper.toView(group(), List.of(truncated, apiItem()), null, Map.of(),
+                Map.of(), Map.of(), Map.of(), objectMapper, false);
+
+        assertThat(view.items().get(0).responseTruncated()).isTrue();
+        assertThat(view.items().get(0).pagesFetched()).isEqualTo(4);
+        assertThat(view.items().get(0).paginationStopReason()).isEqualTo(ApiPaginationStopReason.BYTE_CAP);
+        assertThat(view.items().get(1).responseTruncated()).isFalse();
+        assertThat(view.items().get(1).pagesFetched()).isNull();
+        assertThat(view.items().get(1).paginationStopReason()).isNull();
     }
 
     @Test
