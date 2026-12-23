@@ -388,4 +388,91 @@ class CypherQueryParserTest {
                 .allSatisfy(cypher ->
                         assertThat(parser.parse(cypher).hasWhereClause()).as(cypher).isTrue());
     }
+
+    // ---- references the statement does not name ----------------------------------------------------
+
+    private java.util.Set<String> references(String cypher) {
+        return parser.parse(cypher).referencedTables();
+    }
+
+    @Test
+    void collectsTheIsLabelForm() {
+        assertThat(references("MATCH (n IS User) RETURN n")).containsExactly("user");
+        assertThat(references("MATCH (IS User|Admin) RETURN 1")).containsExactlyInAnyOrder("user", "admin");
+        assertThat(references("MATCH (a:A)-[r IS OWNS]->(b IS `B`) RETURN r"))
+                .containsExactlyInAnyOrder("a", "owns", "b");
+        assertThat(references("MATCH (a:A) WHERE a IS User RETURN a")).containsExactlyInAnyOrder("a", "user");
+        assertThat(references("MATCH (a:A) SET a IS User")).containsExactlyInAnyOrder("a", "user");
+        assertThat(references("MATCH (a:A) WHERE a IS LABELED User RETURN a")).contains("a", "user");
+        assertThat(references("MATCH (a:A) WHERE a IS NOT LABELED User RETURN a"))
+                .containsExactlyInAnyOrder("a", "user");
+        assertThat(references("MATCH (is:A) RETURN is")).containsExactly("a");
+        assertThat(references("MATCH (is IS A WHERE is.x = 1) RETURN is")).containsExactly("a");
+    }
+
+    @Test
+    void otherUsesOfIsNameNoLabel() {
+        assertThat(List.of("x IS NULL", "x IS NOT NULL", "x IS :: STRING", "x IS NOT :: STRING",
+                "x IS TYPED STRING", "x IS NOT TYPED STRING", "x IS NFC NORMALIZED", "x IS NORMALIZED"))
+                .allSatisfy(test -> assertThat(references("MATCH (a:A) WHERE a." + test + " RETURN a"))
+                        .as(test).containsExactly("a"));
+        assertThat(references("CREATE CONSTRAINT c FOR (u:User) REQUIRE u.id IS UNIQUE"))
+                .containsExactly("user");
+    }
+
+    @Test
+    void refusesAnIsLabelExpressionThatHidesItsLabels() {
+        assertThat(List.of("MATCH (n IS !A) RETURN n", "MATCH (n IS (A|B)) RETURN n",
+                "MATCH (n IS %) RETURN n", "MATCH (n:A) SET n IS $($x)"))
+                .allSatisfy(cypher -> assertThatThrownBy(() -> parser.parse(cypher)).as(cypher)
+                        .hasMessageContaining("error.neo4j.unsupported_statement"));
+    }
+
+    @Test
+    void collectsLabelsInsideBlocksButNotMapKeys() {
+        assertThat(references("MATCH (a:A) WHERE EXISTS { MATCH (b:B) WHERE b:C } RETURN a"))
+                .containsExactlyInAnyOrder("a", "b", "c");
+        assertThat(references("MATCH (a:A) CALL (a) { SET a.x = 1, a:C }")).containsExactlyInAnyOrder("a", "c");
+        assertThat(references("MATCH (a:A) RETURN {x: a:C, y: 1, z: {q: 2}} AS m"))
+                .containsExactlyInAnyOrder("a", "c");
+        assertThat(references("MATCH (a:A {x: 1, y: 2}) RETURN a {.x, y: 1, z: 2}, a {w, q: 1}, {}"))
+                .containsExactly("a");
+    }
+
+    @Test
+    void reportsAWildcardForNodesAndRelationshipsTheStatementDoesNotName() {
+        assertThat(List.of(
+                "MATCH (n) RETURN n",
+                "MATCH () RETURN count(*)",
+                "MATCH on = (n) RETURN n",
+                "MATCH (n) WHERE n:A RETURN n",
+                "MATCH (a:A)-[:R]->(x) RETURN x",
+                "MATCH (a:A)-[:R]->() RETURN a",
+                "MATCH (a:A)-[r]->(b:B) RETURN r",
+                "MATCH (a:A)-->(b:B) RETURN a",
+                "MATCH (a:A)<--(b:B) RETURN a",
+                "MATCH (a:A)--(b:B) RETURN a",
+                "MATCH (a:A)\u2013[r]\u2013(b:B) RETURN a",
+                "MATCH (a:A)-[:R*2]->(b:B) RETURN a",
+                "MATCH (a:A)-[:R]->+(b:B) RETURN a",
+                "MATCH (a:A) RETURN COUNT { (x) } AS c",
+                "MATCH (a:A) RETURN [(a)-[:R]->(x) | x.id] AS l",
+                "MATCH (a:A) CALL { MATCH (a) RETURN a AS z } RETURN z",
+                "MATCH (a:A) WITH count(*) AS c MERGE (a) RETURN a",
+                "MERGE (x {id: 1}) RETURN x"))
+                .allSatisfy(cypher -> assertThat(references(cypher)).as(cypher).contains("*"));
+    }
+
+    @Test
+    void reportsNoWildcardWhenEverythingIsNamed() {
+        assertThat(List.of(
+                "MATCH (a:A)-[:R]->(b:B) RETURN a",
+                "MATCH (a:A) MATCH (a)-[:R]->(b:B) RETURN b",
+                "MATCH (a:A) WHERE a.x - 1 > 2 AND (a.y) - (a.z) > 0 RETURN (a.x)",
+                "MATCH (a:Count {id: (1)}) RETURN a",
+                "MATCH ((a:A)-[:R]->(b:B)){1,3} RETURN 1",
+                "CREATE (n)", "INSERT (n)", "RETURN 1", "SHOW DATABASES", "CALL db.labels()",
+                "CREATE INDEX i FOR (u:User) ON (u.id)"))
+                .allSatisfy(cypher -> assertThat(references(cypher)).as(cypher).doesNotContain("*"));
+    }
 }

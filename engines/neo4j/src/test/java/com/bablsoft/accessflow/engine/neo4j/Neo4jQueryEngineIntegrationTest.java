@@ -357,4 +357,107 @@ class Neo4jQueryEngineIntegrationTest {
         var result = run("MATCH (u:User {id: 30}) CALL { WITH u DETACH DELETE u } RETURN 1 AS x");
         assertThat(((UpdateExecutionResult) result).rowsAffected()).isEqualTo(1);
     }
+
+    // ---- row security against patterns the policy label hides in ----------------------------------
+
+    private static final String HIDDEN = "TOPSECRET";
+
+    private static List<RowSecurityDirective> publicSecretsOnly() {
+        return List.of(new RowSecurityDirective(UUID.randomUUID(), "Secret", "region",
+                RowSecurityOperator.EQUALS, List.of("EU")));
+    }
+
+    private static void seedSecrets() {
+        run("MATCH (n) DETACH DELETE n");
+        run("CREATE (:Secret {id: 1, name: 'open', region: 'EU'})");
+        run("CREATE (:Audit {id: 9, name: 'log'})");
+        for (int id : new int[] {2, 3}) {
+            run("CREATE (:Secret {id: " + id + ", name: '" + HIDDEN + "', region: 'US'})");
+        }
+        run("MATCH (a:Audit), (s:Secret) CREATE (a)-[:SEEN]->(s)");
+        run("MATCH (a:Audit {id: 9}), (s:Secret {id: 2}) CREATE (s)-[:SEEN]->(b:Audit {id: 10, name: 'end'})");
+    }
+
+    /** Runs the statement under the policy: refused, or run without showing or touching a hidden node. */
+    private static void assertHiddenNodesStayHidden(String cypher) {
+        try {
+            var result = execute(cypher, engine.parse(cypher).type(), 1000, publicSecretsOnly(), List.of());
+            if (result instanceof SelectExecutionResult select) {
+                assertThat(select.rows().toString()).as(cypher).doesNotContain(HIDDEN);
+            }
+        } catch (UnrewritableRowSecurityException refused) {
+            // Failing closed is a correct answer; a syntax error from a bad splice is not.
+        }
+        var hidden = (SelectExecutionResult) run("MATCH (s:Secret) WHERE s.name = '" + HIDDEN
+                + "' AND s.region = 'US' AND s.touched IS NULL RETURN s.id AS id");
+        assertThat(hidden.rowCount()).as(cypher).isEqualTo(2);
+        var visible = (SelectExecutionResult) run("MATCH (s:Secret) RETURN s.id AS id");
+        assertThat(visible.rowCount()).as("created by " + cypher).isLessThanOrEqualTo(3);
+    }
+
+    @Test
+    void hiddenNodesCannotBeReadThroughNestedOrUnnamedPatterns() {
+        seedSecrets();
+        for (var cypher : List.of(
+                "MATCH (s:Secret) CALL { MATCH (z:Secret) RETURN z } RETURN z.name AS n",
+                "MATCH (s:Secret) MATCH on = (z:Secret) RETURN z.name AS n",
+                "MATCH skip = (z:Secret) RETURN z.name AS n",
+                "RETURN COLLECT { MATCH (v:Secret) RETURN v.name } AS n",
+                "MATCH (n IS Secret) RETURN n.name AS n",
+                "MATCH (n) RETURN n",
+                "MATCH (n) WHERE n:Secret RETURN n",
+                "MATCH (a:Audit)-->(x) RETURN x",
+                "MATCH (a:Audit)\u2013\u2013(x) RETURN x",
+                "MATCH p = (a:Audit)-->() RETURN p",
+                "MATCH (a:Audit)-[r]->() RETURN endNode(r) AS n",
+                "MATCH p = (a:Audit)-[*2]->(b:Audit) RETURN p",
+                "MATCH p = (a:Audit)-[:SEEN]->{2}(b:Audit) RETURN p",
+                "MATCH p = shortestPath((a:Audit {id: 9})-[:SEEN*]->(b:Audit {id: 10})) RETURN p",
+                "MATCH (a:Audit) RETURN [(a)-->(x) | x.name] AS n",
+                "MATCH (a:Audit) CALL { MATCH (a) RETURN a.name AS z } RETURN z",
+                "MATCH (a:Audit) WITH count(*) AS c MERGE (a) RETURN a.name AS n",
+                "MERGE (x) RETURN x.name AS n",
+                "MATCH (s:Secret) RETURN s.name AS n UNION MATCH (s) RETURN s.name AS n")) {
+            assertHiddenNodesStayHidden(cypher);
+        }
+    }
+
+    @Test
+    void hiddenNodesCannotBeWrittenThroughNestedOrUnnamedPatterns() {
+        seedSecrets();
+        for (var cypher : List.of(
+                "MATCH (s:Secret) CALL { MATCH (z:Secret) SET z.touched = 1 }",
+                "MATCH (z) SET z.touched = 1",
+                "MATCH (a:Audit)-->(x) SET x.touched = 1",
+                "FOREACH (i IN [1] | MERGE (x {id: 2}) SET x.touched = 1)",
+                "MATCH (s:Secret) CALL { CREATE (:Secret {id: 4}) }",
+                "FOREACH (i IN [1] | CREATE (:Secret {id: i}))",
+                "MATCH (a:Audit) CALL (a) { SET a:Secret }",
+                "MATCH (a:Audit) SET a IS Secret",
+                "MATCH skip = (z:Secret) DETACH DELETE z",
+                "MATCH (s:Audit) CALL { MATCH (z:Secret) DETACH DELETE z }",
+                "MATCH (n) DETACH DELETE n")) {
+            assertHiddenNodesStayHidden(cypher);
+        }
+    }
+
+    @Test
+    void aPolicyFiltersNestedAndUnlabelledReadsInsteadOfBreakingThem() {
+        seedSecrets();
+        assertThat(governed("CALL { MATCH (z:Secret) RETURN z } RETURN z.id AS id")).containsExactly(1L);
+        assertThat(governed("RETURN COUNT { (z:Secret) } AS c")).containsExactly(1L);
+        assertThat(governed("MATCH limit = (z:Secret) RETURN z.id AS id")).containsExactly(1L);
+        assertThat(governed("MATCH (n) RETURN n.id AS id")).containsExactlyInAnyOrder(1L, 9L, 10L);
+        assertThat(governed("MATCH (a:Audit {id: 9})-->(x) RETURN x.id AS id")).containsExactly(1L);
+        assertThat(governed("MATCH (a:Audit) MATCH (a)-[:SEEN]->(x:Secret) RETURN x.id AS id"))
+                .containsExactly(1L);
+        assertThat(governed("MATCH (z:Secret) WHERE z.name STARTS WITH 'o' OR z.id > 0 RETURN z.id AS id"))
+                .containsExactly(1L);
+    }
+
+    private static List<Object> governed(String cypher) {
+        var result = (SelectExecutionResult) execute(cypher, QueryType.SELECT, 100, publicSecretsOnly(),
+                List.of());
+        return result.rows().stream().map(row -> row.get(0)).toList();
+    }
 }

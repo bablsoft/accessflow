@@ -313,4 +313,152 @@ class Neo4jRowSecurityApplierTest {
                 directive("User", "region", RowSecurityOperator.EQUALS, "EU")).cypher())
                 .containsSubsequence("MATCH (u:User)", "WHERE", "INSERT (:Audit");
     }
+
+    // ---- nested patterns, name-like path variables and unnamed nodes -----------------------------
+
+    private static final String UNLESS_USER = "none(af_rls_label IN labels(%s) WHERE"
+            + " toLower(af_rls_label) = $af_rls_0) OR %s.region = $af_rls_1";
+
+    private RowSecurityDirective euUsers() {
+        return directive("User", "region", RowSecurityOperator.EQUALS, "EU");
+    }
+
+    private void assertRefused(String messageKey, String... statements) {
+        assertThat(List.of(statements)).allSatisfy(cypher ->
+                assertThatThrownBy(() -> apply(cypher, euUsers())).as(cypher)
+                        .isInstanceOf(UnrewritableRowSecurityException.class)
+                        .hasMessageContaining(messageKey));
+    }
+
+    @Test
+    void filtersAMatchNestedInASubquery() {
+        assertThat(apply("MATCH (s:User) CALL { MATCH (z:User) RETURN z } RETURN z.id", euUsers()).cypher())
+                .isEqualTo("MATCH (s:User)  WHERE (s.region = $af_rls_0) CALL { MATCH (z:User)"
+                        + "  WHERE (z.region = $af_rls_1) RETURN z } RETURN z.id");
+        assertThat(apply("CALL { MATCH (z:User) WHERE z.a = 1 OR z.b = 2 DELETE z }", euUsers()).cypher())
+                .isEqualTo("CALL { MATCH (z:User) WHERE ( z.a = 1 OR z.b = 2 ) AND"
+                        + " (z.region = $af_rls_0) DELETE z }");
+        assertThat(apply("RETURN COLLECT { MATCH (v:User) RETURN v.name }", euUsers()).cypher())
+                .contains("(v:User)  WHERE (v.region = $af_rls_0) RETURN v.name }");
+    }
+
+    @Test
+    void filtersTheImplicitMatchOfAnExistsOrCountSubquery() {
+        assertThat(apply("RETURN COUNT { (x:User) } AS c", euUsers()).cypher())
+                .isEqualTo("RETURN COUNT { (x:User)  WHERE (x.region = $af_rls_0) } AS c");
+        assertThat(apply("RETURN EXISTS { (x:User) WHERE x.id = 1 } AS e", euUsers()).cypher())
+                .contains("WHERE ( x.id = 1 ) AND (x.region = $af_rls_0) }");
+    }
+
+    @Test
+    void refusesANestedWriteOfAPoliciedLabel() {
+        assertRefused("error.row_security_neo4j_insert_unsupported",
+                "MATCH (s:User) CALL { CREATE (:User) }",
+                "FOREACH (i IN [1] | CREATE (:User {id: i}))",
+                "MATCH (s:User) CALL { MERGE (x:User {id: 1}) }");
+    }
+
+    @Test
+    void filtersAPathVariableNamedLikeAClause() {
+        for (var name : List.of("on", "skip", "limit", "with", "set", "where", "match")) {
+            assertThat(apply("MATCH (s:User) MATCH " + name + " = (z:User) DETACH DELETE z", euUsers())
+                    .cypher()).as(name).contains(name + " = (z:User)  WHERE (z.region = $af_rls_1)");
+        }
+        assertThat(apply("MATCH (s:User), on = (z:User) RETURN z.id", euUsers()).cypher())
+                .contains("WHERE (s.region = $af_rls_0 AND z.region = $af_rls_1)");
+    }
+
+    @Test
+    void filtersTheIsLabelForm() {
+        assertThat(apply("MATCH (n IS User) RETURN n", euUsers()).cypher())
+                .contains("WHERE (n.region = $af_rls_0)");
+        assertRefused("error.row_security_neo4j_unrewritable", "MATCH (IS User) RETURN 1");
+    }
+
+    @Test
+    void anUnlabelledNodeKeepsEveryNodeThePolicyDoesNotCover() {
+        var applied = apply("MATCH (n) RETURN n", euUsers());
+        assertThat(applied.cypher()).contains("WHERE ((" + UNLESS_USER.formatted("n", "n") + "))");
+        assertThat(applied.parameters()).containsEntry("af_rls_0", "user").containsEntry("af_rls_1", "EU");
+        assertThat(applied.appliedPolicyIds()).containsExactly(POLICY);
+        assertThat(apply("MATCH (a:Audit)-[:SEEN]->(x) RETURN x", euUsers()).cypher())
+                .contains(UNLESS_USER.formatted("x", "x")).doesNotContain("labels(a)");
+        assertThat(apply("MATCH (a:Audit) CALL { MATCH (a) RETURN a AS z } RETURN z", euUsers()).cypher())
+                .contains(UNLESS_USER.formatted("a", "a"));
+    }
+
+    @Test
+    void anUnresolvedPolicyValueStillShowsNodesThePolicyDoesNotCover() {
+        var applied = apply("MATCH (n) RETURN n", directive("User", "region", RowSecurityOperator.IN));
+        assertThat(applied.cypher()).contains("OR false");
+        assertThat(classify("MATCH (n) RETURN n", directive("User", "region", RowSecurityOperator.IN))
+                .outcome()).isEqualTo(RowSecurityOutcome.APPLIED);
+    }
+
+    @Test
+    void refusesANodeItCannotAttachThePredicateTo() {
+        assertRefused("error.row_security_neo4j_unrewritable",
+                "MATCH (a:Audit)-[:SEEN]->() RETURN a",
+                "MATCH (a:Audit) RETURN [(a)-[:SEEN]->(x) | x.name]",
+                "MATCH (a:Audit) WHERE (a)-->() RETURN a",
+                "MATCH p = (a:Audit)-[*1..3]-(b:Audit) RETURN p",
+                "MATCH p = (a:Audit)-[:SEEN*]->(b:Audit) RETURN p",
+                "MATCH p = (a:Audit)-[:SEEN]->{1,3}(b:Audit) RETURN p",
+                "MATCH p = (a:Audit)-->+(b:Audit) RETURN p",
+                "MATCH ((x)-[:SEEN]->(y)){1,3} RETURN x",
+                "MATCH p = shortestPath((a:Audit)-[:SEEN*]-(b:User)) RETURN p",
+                "MATCH (a:Audit) MATCH p = shortestPath((a)-[:SEEN]-(x)) RETURN x",
+                "MERGE (x {id: 1}) RETURN x",
+                "MATCH (a:Audit) WITH count(*) AS c MERGE (a) RETURN a",
+                "MATCH (a:Audit) UNWIND [1] AS starts WITH starts MERGE (a) RETURN a",
+                "MATCH (a:Audit) CALL { MERGE (a) RETURN a AS z } RETURN z",
+                "FOREACH (i IN [1] | MERGE (x {id: i}) SET x.a = 1)",
+                "MATCH (a:Audit) RETURN a UNION MERGE (a) RETURN a");
+    }
+
+    @Test
+    void refusesAPoliciedLabelUsedOutsideAFilteredPattern() {
+        assertRefused("error.row_security_neo4j_unrewritable",
+                "MATCH (u:User) WHERE EXISTS { MATCH (a:Audit) WHERE a:User RETURN 1 } RETURN u",
+                "MATCH (u:User) SET u:User",
+                "MATCH (a:Audit) SET a IS User",
+                "MATCH (a:Audit) CALL (a) { SET a:User }",
+                "MATCH (u:User) RETURN [(u)-[:KNOWS]->(v:User) | v.name]",
+                "MATCH (u:User) RETURN size([(u)-[:KNOWS]->(v IS User) | v.name])");
+    }
+
+    @Test
+    void aReferenceToABoundVariableNeedsNoPredicate() {
+        assertThat(List.of(
+                "MATCH (a:Audit) MATCH (a)-[:SEEN]->(b:Audit) RETURN b",
+                "MATCH (a)-[:SEEN]->(b:Audit), (a:Audit) RETURN b",
+                "MATCH (a:Audit) WHERE a.name STARTS WITH 'x' MATCH (a)-[:SEEN]->(b:Audit) RETURN b",
+                "MATCH (a:Audit) WITH a AS b, 1 AS c MERGE (b)-[:SEEN]->(:Audit {id: 1})",
+                "MATCH (a:Audit) WITH * MERGE (a)-[:SEEN]->(:Audit {id: 1})",
+                "MATCH (a:Audit) WITH DISTINCT a MERGE (a)-[:SEEN]->(:Audit {id: 1})",
+                "MATCH (a:Audit) CALL { WITH a MATCH (a)-[:SEEN]->(b:Audit) RETURN b } RETURN b",
+                "MATCH (a:Audit) CALL (a) { MATCH (a)-[:SEEN]->(b:Audit) RETURN b } RETURN b",
+                "MATCH (a:Audit) CALL (*) { MATCH (a)-[:SEEN]->(b:Audit) RETURN b } RETURN b",
+                "CALL { MATCH (a:Audit) RETURN a } MATCH (a)-[:SEEN]->(b:Audit) RETURN b",
+                "MATCH (a:Audit) WITH collect(a) AS l FOREACH (x IN l | MERGE (x)-[:SEEN]->(:Audit {id: 1}))",
+                "MATCH (a:Audit) WHERE EXISTS { (a)-[:SEEN]->(:Audit) } RETURN a",
+                "MATCH (a:Audit) WHERE (a)-[:SEEN]->(:Audit) RETURN [(a)-[:SEEN]->(b:Audit) | b.id]",
+                "MATCH (a:Audit) CREATE (a)-[:SEEN]->(b {id: 1})"))
+                .allSatisfy(cypher -> {
+                    assertThat(apply(cypher, euUsers()).cypher()).as(cypher).isEqualTo(cypher);
+                    assertThat(classify(cypher, euUsers()).outcome()).as(cypher)
+                            .isEqualTo(RowSecurityOutcome.NOT_APPLICABLE);
+                });
+    }
+
+    @Test
+    void namesThatLookLikeClausesDoNotEndTheWhere() {
+        assertThat(apply("MATCH (u:User) WHERE u.limit = 5 OR u.name STARTS WITH 'A' RETURN *", euUsers())
+                .cypher()).isEqualTo("MATCH (u:User) WHERE ( u.limit = 5 OR u.name STARTS WITH 'A' )"
+                        + " AND (u.region = $af_rls_0) RETURN *");
+        assertThat(apply("MATCH (u:User) USING INDEX u:User(id) WHERE u.id = 1 RETURN u", euUsers())
+                .cypher()).contains("USING INDEX u:User(id) WHERE ( u.id = 1 ) AND (u.region");
+        assertThat(apply("MATCH (u:User) USING SCAN u:User RETURN u", euUsers()).cypher())
+                .contains("USING SCAN u:User  WHERE (u.region = $af_rls_0) RETURN u");
+    }
 }
