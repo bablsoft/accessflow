@@ -4,15 +4,15 @@ import com.bablsoft.accessflow.core.api.DatasourceAdminService;
 import com.bablsoft.accessflow.schemachange.api.SchemaChangePromotionStatus;
 import com.bablsoft.accessflow.schemachange.events.SchemaChangePromotionStatusChangedEvent;
 import com.bablsoft.accessflow.schemachange.internal.persistence.repo.SchemaChangeSetPromotionRepository;
-import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Propagation;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.Clock;
@@ -28,9 +28,13 @@ import java.time.Clock;
  * <p>Idempotent — it re-reads the row and writes only while the promotion is still {@code APPLIED}
  * with no snapshot. A failure leaves the snapshot null and the transition intact: losing the
  * baseline is recoverable, losing the status is not.
+ *
+ * <p>The transaction is opened programmatically so the catch sits <em>outside</em> it. A failed
+ * repository write marks the transaction rollback-only; swallowing that inside a
+ * {@code @Transactional} method lets the commit throw {@code UnexpectedRollbackException} out of
+ * the async method, which reports the same non-fatal failure a second time at {@code ERROR}.
  */
 @Component
-@RequiredArgsConstructor
 class SchemaChangePromotionSnapshotListener {
 
     private static final Logger log = LoggerFactory.getLogger(SchemaChangePromotionSnapshotListener.class);
@@ -39,18 +43,33 @@ class SchemaChangePromotionSnapshotListener {
     private final DatasourceAdminService datasourceAdminService;
     private final ObjectMapper objectMapper;
     private final Clock clock;
+    private final TransactionTemplate snapshotTransaction;
+
+    SchemaChangePromotionSnapshotListener(SchemaChangeSetPromotionRepository promotionRepository,
+                                          DatasourceAdminService datasourceAdminService,
+                                          ObjectMapper objectMapper,
+                                          Clock clock,
+                                          PlatformTransactionManager transactionManager) {
+        this.promotionRepository = promotionRepository;
+        this.datasourceAdminService = datasourceAdminService;
+        this.objectMapper = objectMapper;
+        this.clock = clock;
+        this.snapshotTransaction = new TransactionTemplate(transactionManager);
+        this.snapshotTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+    }
 
     @Async
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void onPromotionStatusChanged(SchemaChangePromotionStatusChangedEvent event) {
         if (event.newStatus() != SchemaChangePromotionStatus.APPLIED) {
             return;
         }
         try {
-            snapshot(event);
+            snapshotTransaction.executeWithoutResult(status -> snapshot(event));
         } catch (RuntimeException ex) {
-            log.warn("Could not snapshot the target of promotion {}: {}", event.promotionId(), ex.getMessage());
+            // The exception itself, not just its message: a wrapped driver or pool error carries
+            // the reason in its cause chain.
+            log.warn("Could not snapshot the target of promotion {}", event.promotionId(), ex);
         }
     }
 
