@@ -260,4 +260,42 @@ class CouchbaseQueryParserTest {
         assertThat(update.target().normalized()).isEqualTo("bucket1.app.users");
         assertThat(update.target().lastSegment()).isEqualTo("users");
     }
+
+    // ---- writes addressed by document key --------------------------------------------------------
+
+    @Test
+    void writesAddressedByUseKeysAreReportedAsFiltered() {
+        assertThat(parser.parse("DELETE FROM users USE KEYS ['k1']").hasWhereClause()).isTrue();
+        assertThat(parser.parse("UPDATE users USE KEYS 'k1' SET a = 1").hasWhereClause()).isTrue();
+        // The statement view keeps the literal answer: the row-security splice depends on it.
+        assertThat(parser.parseStatement("DELETE FROM users USE KEYS ['k1']").hasWhere()).isFalse();
+    }
+
+    @Test
+    void useKeysElsewhereDoesNotMakeAWriteFiltered() {
+        assertThat(parser.parse("DELETE FROM users").hasWhereClause()).isFalse();
+        assertThat(parser.parse("UPDATE users SET a = (SELECT RAW b FROM c USE KEYS 'k1')[0]")
+                .hasWhereClause()).isFalse();
+        assertThat(parser.parse("SELECT * FROM users USE KEYS ['k1']").hasWhereClause()).isFalse();
+        assertThat(parser.parse("MERGE INTO users u USING src USE KEYS 'k1' ON KEY src.id "
+                + "WHEN MATCHED THEN DELETE").hasWhereClause()).isFalse();
+    }
+
+    @Test
+    void keysFromASubqueryDoNotCountAsAFilter() {
+        assertThat(parser.parse("DELETE FROM users USE KEYS (SELECT RAW META(d).id FROM users d)")
+                .hasWhereClause()).isFalse();
+        assertThat(parser.parse("WITH k AS (SELECT RAW META(d).id FROM users d) DELETE FROM users USE KEYS k")
+                .hasWhereClause()).isFalse();
+        assertThat(parser.parse("UPDATE users USE PRIMARY KEYS 'k1' SET a = (SELECT RAW 1)")
+                .hasWhereClause()).isTrue();
+    }
+
+    @Test
+    void aNoBreakSpaceDoesNotHideAForbiddenCall() {
+        for (char space : new char[] {0xA0, 0x2007, 0x202F}) {
+            assertThatThrownBy(() -> parser.parse("SELECT CURL" + space + "('http://x')"))
+                    .isInstanceOf(InvalidSqlException.class);
+        }
+    }
 }

@@ -187,8 +187,9 @@ shaded plugin JAR built from [`engines/neo4j/`](../engines/neo4j/) (own version 
 build, URL + SHA-256 pin in the manifest, published to `gh-pages` under `engines/` on release),
 bundling the native [Neo4j Java driver](https://neo4j.com/docs/java-manual/current/) and its
 Bolt-connection stack with a relocated Netty / Project Reactor / reactive-streams. Users submit
-**Cypher** over Bolt; the query type is the strongest write clause present (DELETE/REMOVE → DELETE,
-CREATE/MERGE → INSERT, SET → UPDATE, else a `MATCH … RETURN` / `SHOW` read → SELECT), with
+**Cypher** over Bolt; the query type is the strongest write clause present at any nesting depth
+(DELETE/REMOVE → DELETE, CREATE/MERGE/INSERT → INSERT, SET → UPDATE, else a `MATCH … RETURN` /
+`SHOW` read → SELECT), with
 index/constraint/database/role schema commands → DDL. `LOAD CSV`, procedure calls outside a small
 read-only allow-list, and multi-statement input are rejected with 422. Connection is host/port +
 `database_name` (the Neo4j database) with the SSL mode encoded in the Bolt scheme, **or** a full

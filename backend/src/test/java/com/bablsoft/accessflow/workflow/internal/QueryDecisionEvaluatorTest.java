@@ -59,6 +59,8 @@ class QueryDecisionEvaluatorTest {
     @Mock QueryRequestLookupService queryRequestLookupService;
     @Mock ReviewPlanLookupService reviewPlanLookupService;
     @Mock SqlParserService sqlParserService;
+    @Mock com.bablsoft.accessflow.core.api.DatasourceLookupService datasourceLookupService;
+    @Mock com.bablsoft.accessflow.core.api.DatasourceConnectionDescriptor datasourceDescriptor;
     @Mock UserQueryService userQueryService;
     @Mock UserGroupService userGroupService;
     @Mock RoutingPolicyEngine routingPolicyEngine;
@@ -80,7 +82,8 @@ class QueryDecisionEvaluatorTest {
     @BeforeEach
     void buildEvaluator() {
         var contextFactory = new ConditionContextFactory(queryRequestLookupService,
-                sqlParserService, userQueryService, userGroupService, behaviorAnomalyLookupService,
+                datasourceLookupService,
+                (sql, dbType) -> sqlParserService.parse(sql), sqlParserService, userQueryService, userGroupService, behaviorAnomalyLookupService,
                 queryEstimateLookupService, dataBudgetStatusService);
         lenient().when(dataBudgetStatusService.statusFor(any(), any()))
                 .thenAnswer(inv -> com.bablsoft.accessflow.core.api.DataBudgetStatus.none(inv.getArgument(0)));
@@ -90,6 +93,10 @@ class QueryDecisionEvaluatorTest {
 
     @BeforeEach
     void stubSignals() {
+        lenient().when(datasourceLookupService.findById(any()))
+                .thenReturn(java.util.Optional.of(datasourceDescriptor));
+        lenient().when(datasourceDescriptor.dbType())
+                .thenReturn(com.bablsoft.accessflow.core.api.DbType.POSTGRESQL);
         lenient().when(sqlParserService.parse(any()))
                 .thenReturn(new SqlParseResult(QueryType.SELECT, "SELECT 1"));
     }

@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "corpusVersion": "41fa53fb8523",
-  "generatedAt": "2026-12-23T10:54:36.636Z",
-  "sourceCommit": "ec895b0decf7da75e6c81176be3c7721651573d8",
+  "corpusVersion": "1361831eae19",
+  "generatedAt": "2026-12-23T11:48:32.627Z",
+  "sourceCommit": "ed373aa7e301c11f8556fa0691081a25ec5c3956",
   "chunkCount": 657,
-  "sha256": "41fa53fb85230f1fc3b4669dbeb1a12926b654cc562c97a62e365f67f2ff7453",
+  "sha256": "1361831eae198fd41d5409074f0e9d02913662114a52da37908256633c92e46c",
   "quickReferenceSha256": "9d37a97022e013a805656f5fe031ee4768eb2fa38b2b4dce66603409f5559277",
   "sources": [
     {
@@ -117,7 +117,7 @@
       "url": "https://accessflow.io/connectors/neo4j/",
       "section": "Connectors",
       "chunks": 7,
-      "sha256": "314e90467bb2009f1d86c9a367e43183e144e57111747c70e14636450a90a64c"
+      "sha256": "a7c985b301e2e60c83d10762a79e2f2ffc1e208816c8d513644f814013fe28ca"
     },
     {
       "path": "website/connectors/opensearch/index.html",
@@ -197,7 +197,7 @@
       "url": "https://accessflow.io/docs/configuration/connectors/",
       "section": "Reference",
       "chunks": 17,
-      "sha256": "bd5b07150548b84201fc126c8bf9657d0d9cd2c96bf0d48758d156498bd33a38"
+      "sha256": "b9f929f3fa387fd9bce7fe9931f2b32b8e88a3283862f994d185d198b6656917"
     },
     {
       "path": "website/docs/configuration/datasources/index.html",
@@ -221,7 +221,7 @@
       "url": "https://accessflow.io/docs/configuration/review-workflows/",
       "section": "Reference",
       "chunks": 30,
-      "sha256": "ad746e5e6758dea4744bd221778de72690585c847d20449779ca8dc7ba3dd4c5"
+      "sha256": "963685ce2d47a2f222153c8682fc62244b5812c85429292fd4c1ca6e8af5d8fa"
     },
     {
       "path": "website/docs/configuration/users-roles/index.html",

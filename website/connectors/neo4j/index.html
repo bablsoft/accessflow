@@ -64,7 +64,7 @@
         "articleSection": "Connectors",
         "inLanguage": "en",
         "datePublished": "2026-09-01",
-        "dateModified": "2026-09-15",
+        "dateModified": "2026-12-23",
         "url": "https://accessflow.io/connectors/neo4j/",
         "mainEntityOfPage": "https://accessflow.io/connectors/neo4j/",
         "image": "https://accessflow.io/og-image.png",
@@ -248,7 +248,7 @@
           </nav>
           <span class="eyebrow">Connector</span>
           <h1>Neo4j access governance — every Cypher statement reviewed before it runs</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-09-15">15 September 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-12-23">23 December 2026</time></p>
           <p>AccessFlow governs Neo4j through the same submit, analyse, approve, execute pipeline as a SQL database. Cypher is the one language where row-level security needed a genuinely new shape: there is no single WHERE clause to splice into, so predicates are attached to each MATCH that binds a node of the policied label — and anything that cannot be attached provably fails closed.</p>
           <dl class="engine-facts">
             <div><dt>Family</dt><dd>Graph</dd></div>
@@ -276,7 +276,7 @@
 
         <section class="docs-section scroll-pad" id="language">
           <h2>What AccessFlow understands</h2>
-          <p>Cypher is clause-based rather than verb-led, so the query type is the strongest write clause present: <code>DELETE</code>, <code>DETACH DELETE</code> or <code>REMOVE</code> make it a delete; <code>CREATE</code> or <code>MERGE</code> an insert; <code>SET</code> an update; and a pure <code>MATCH … RETURN</code> a read. Schema and admin commands are DDL, told apart from a data <code>CREATE (n:Label)</code> by the token following the verb.</p>
+          <p>Cypher is clause-based rather than verb-led, so the query type is the strongest write clause present: <code>DELETE</code>, <code>DETACH DELETE</code> or <code>REMOVE</code> make it a delete; <code>CREATE</code>, <code>MERGE</code> or <code>INSERT</code> an insert; <code>SET</code> an update; and a pure <code>MATCH … RETURN</code> a read. A write inside a <code>CALL { … }</code> subquery or a <code>FOREACH</code> decides the query type just like one at the top level. Schema and admin commands are DDL, told apart from a data <code>CREATE (n:Label)</code> by the token following the verb.</p>
           <p>Grants target every node <strong>label</strong> and relationship type the statement touches, so the allow-list and routing globs work on graph shape the way they work on table names elsewhere.</p>
         </section>
 
@@ -284,12 +284,13 @@
           <h2>What it refuses</h2>
           <p><code>LOAD CSV</code> is refused with HTTP 422 — it reads from a URL inside the database, which is the Cypher analogue of the server-side-execution ban every other engine has.</p>
           <p>A <code>CALL</code> to a stored procedure is refused unless the procedure is on a small read-only allow-list covering schema introspection — labels, relationship types, property keys and the schema visualisations. A <code>CALL { … }</code> subquery, which is ordinary Cypher rather than a procedure invocation, is allowed.</p>
+          <p>AccessFlow also refuses text that Neo4j could read differently from the way it was reviewed: <code>\uXXXX</code> escapes outside a string. Label expressions that do not name every label they match, such as <code>(n:!User)</code>, are refused because your grants could not be checked against them. Ending another session with <code>TERMINATE TRANSACTIONS</code> is refused as well.</p>
         </section>
 
         <section class="docs-section scroll-pad" id="row-security">
           <h2>Row-level security is spliced per MATCH</h2>
           <p>There is no <code>WHERE … FROM</code> to attach a predicate to, so a policy on a node label becomes a property predicate ANDed onto the <code>WHERE</code> scoped to each <code>MATCH</code> or <code>OPTIONAL MATCH</code> that binds a variable of that label — extending an existing <code>WHERE</code> or inserting one before the next clause. Values are bound as Cypher named parameters, never concatenated. The same splice governs reads, <code>SET</code> updates and deletes, since all of them select through a <code>MATCH</code>.</p>
-          <p>It fails closed on any shape it cannot provably filter: a policied label that appears only anonymously as <code>(:Label)</code> with no variable to constrain, or only inside a predicate or pattern comprehension rather than a clause-level match. A statement that creates or merges a policied label is rejected — a write cannot be filtered into existence.</p>
+          <p>It fails closed on any shape it cannot provably filter: a policied label that appears only anonymously as <code>(:Label)</code> with no variable to constrain, or only inside a predicate or pattern comprehension rather than a clause-level match. A statement that creates, merges or inserts a policied label is rejected — a write cannot be filtered into existence.</p>
           <p>Masking is label-aware: a rule on <code>Label.property</code> redacts that property of any returned node or relationship whose labels include it, however it is aliased, while a bare property rule redacts that property anywhere it appears, including nested maps and lists. It errs toward masking.</p>
         </section>
 

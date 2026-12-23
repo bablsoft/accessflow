@@ -1,6 +1,8 @@
 package com.bablsoft.accessflow.workflow.internal.routing;
 
 import com.bablsoft.accessflow.ai.api.BehaviorAnomalyLookupService;
+import com.bablsoft.accessflow.core.api.DatasourceConnectionDescriptor;
+import com.bablsoft.accessflow.core.api.DatasourceLookupService;
 import com.bablsoft.accessflow.core.api.DbType;
 import com.bablsoft.accessflow.core.api.QueryCorpusRow;
 import com.bablsoft.accessflow.core.api.QueryEstimateLookupService;
@@ -12,7 +14,9 @@ import com.bablsoft.accessflow.core.api.RiskLevel;
 import com.bablsoft.accessflow.core.api.SqlParseResult;
 import com.bablsoft.accessflow.core.api.UserGroupService;
 import com.bablsoft.accessflow.core.api.UserQueryService;
+import com.bablsoft.accessflow.proxy.api.QueryParser;
 import com.bablsoft.accessflow.proxy.api.SqlParserService;
+import com.bablsoft.accessflow.workflow.api.ConditionNode;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -31,6 +35,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 
@@ -39,6 +44,9 @@ import static org.mockito.Mockito.when;
 class ConditionContextFactoryTest {
 
     @Mock QueryRequestLookupService queryRequestLookupService;
+    @Mock DatasourceLookupService datasourceLookupService;
+    @Mock DatasourceConnectionDescriptor datasource;
+    @Mock QueryParser queryParser;
     @Mock SqlParserService sqlParserService;
     @Mock UserQueryService userQueryService;
     @Mock UserGroupService userGroupService;
@@ -56,13 +64,17 @@ class ConditionContextFactoryTest {
 
     @BeforeEach
     void setUp() {
-        factory = new ConditionContextFactory(queryRequestLookupService, sqlParserService,
+        factory = new ConditionContextFactory(queryRequestLookupService,
+                datasourceLookupService, queryParser, sqlParserService,
                 userQueryService, userGroupService, behaviorAnomalyLookupService,
                 queryEstimateLookupService, dataBudgetStatusService);
         lenient().when(dataBudgetStatusService.statusFor(any(), any()))
                 .thenAnswer(inv -> com.bablsoft.accessflow.core.api.DataBudgetStatus.none(inv.getArgument(0)));
-        when(sqlParserService.parse(any())).thenReturn(new SqlParseResult(QueryType.SELECT, false,
+        when(datasourceLookupService.findById(datasourceId)).thenReturn(Optional.of(datasource));
+        when(datasource.dbType()).thenReturn(DbType.POSTGRESQL);
+        when(queryParser.parse(any(), any())).thenReturn(new SqlParseResult(QueryType.SELECT, false,
                 List.of("SELECT 1"), Set.of("public.orders"), true, false));
+        when(sqlParserService.parse(any())).thenThrow(new IllegalStateException("not SQL"));
         when(userQueryService.findById(submitterId)).thenReturn(Optional.empty());
         when(userGroupService.findGroupIdsForUser(submitterId)).thenReturn(List.of());
         when(queryRequestLookupService.findLastApprovalInstant(any(), any(), any(), any()))
@@ -219,7 +231,7 @@ class ConditionContextFactoryTest {
 
     @Test
     void anUnparseableHistoricalQueryDegradesToEmptyTableSignals() {
-        when(sqlParserService.parse(any())).thenThrow(new IllegalStateException("bad sql"));
+        when(queryParser.parse(any(), any())).thenThrow(new IllegalStateException("bad sql"));
 
         var context = factory.forHistoricalRow(row(RiskLevel.LOW, 10), ZoneId.of("UTC"));
 
@@ -232,7 +244,7 @@ class ConditionContextFactoryTest {
 
     @Test
     void historicalRowCarriesTheParsedQueryShapes() {
-        when(sqlParserService.parse(any())).thenReturn(new SqlParseResult(QueryType.SELECT, false,
+        when(queryParser.parse(any(), any())).thenReturn(new SqlParseResult(QueryType.SELECT, false,
                 List.of("SELECT 1"), Set.of("public.orders"), true, false, Set.of(), true,
                 Set.of(QueryShape.JOIN, QueryShape.AGGREGATE), true));
 
@@ -286,5 +298,67 @@ class ConditionContextFactoryTest {
         var context = factory.forHistoricalRow(row(RiskLevel.LOW, 10), ZoneId.of("UTC"));
 
         assertThat(context.dataBudgetUsedPercent()).isNull();
+    }
+
+    // ---- engine-managed datasources -----------------------------------------------------------------
+
+    private static final ConditionNode UNFILTERED_WRITE = new ConditionNode.And(List.of(
+            new ConditionNode.QueryTypeIn(Set.of(QueryType.UPDATE, QueryType.DELETE)),
+            new ConditionNode.HasWhereClause(false)));
+
+    @Test
+    void aLiveEngineQueryIsReadByItsOwnEngineNotTheSqlParser() {
+        when(datasource.dbType()).thenReturn(DbType.REDIS);
+        when(queryParser.parse("SELECT 1", DbType.REDIS)).thenReturn(new SqlParseResult(
+                QueryType.DELETE, false, List.of("DEL user:1"), Set.of("user"), true, false));
+
+        var context = factory.forLiveQuery(live(QueryType.DELETE), RiskLevel.LOW, 10,
+                java.time.Clock.systemUTC());
+
+        assertThat(context.referencedTables()).containsExactly("user");
+        assertThat(context.hasWhereClause()).isTrue();
+        assertThat(context.shapesAnalyzed()).isFalse();
+        // The policy "reject UPDATE / DELETE without WHERE" must leave a key-addressed write alone.
+        assertThat(new RoutingConditionEvaluator().matches(UNFILTERED_WRITE, context)).isFalse();
+    }
+
+    @Test
+    void aHistoricalEngineRowIsReadByTheEngineItWasSubmittedTo() {
+        when(queryParser.parse("MATCH (u:User) DELETE u", DbType.NEO4J)).thenReturn(new SqlParseResult(
+                QueryType.DELETE, false, List.of("MATCH (u:User) DELETE u"), Set.of("user"), false, false));
+        var row = new QueryCorpusRow(queryId, orgId, datasourceId, "graph", DbType.NEO4J,
+                submitterId, "a@x.io", "Ada", "MATCH (u:User) DELETE u", QueryType.DELETE,
+                QueryStatus.EXECUTED, false, RiskLevel.LOW, 10, false, null, null, false, SUBMITTED_AT);
+
+        var context = factory.forHistoricalRow(row, ZoneId.of("UTC"));
+
+        assertThat(context.referencedTables()).containsExactly("user");
+        assertThat(new RoutingConditionEvaluator().matches(UNFILTERED_WRITE, context)).isTrue();
+    }
+
+    @Test
+    void shapesAnEngineDoesNotAnalyseStillComeFromTheSqlParser() {
+        when(datasource.dbType()).thenReturn(DbType.SNOWFLAKE);
+        doReturn(new SqlParseResult(QueryType.SELECT, false, List.of("SELECT 1"), Set.of("ignored"),
+                false, true, Set.of(), true, Set.of(QueryShape.JOIN), true))
+                .when(sqlParserService).parse("SELECT 1");
+        var context = factory.forLiveQuery(live(QueryType.SELECT), RiskLevel.LOW, 10,
+                java.time.Clock.systemUTC());
+
+        assertThat(context.queryShapes()).containsExactly(QueryShape.JOIN);
+        assertThat(context.shapesAnalyzed()).isTrue();
+        assertThat(context.referencedTables()).containsExactly("public.orders");
+        assertThat(context.hasWhereClause()).isTrue();
+    }
+
+    @Test
+    void aMissingDatasourceLeavesTheSignalsUnavailable() {
+        when(datasourceLookupService.findById(datasourceId)).thenReturn(Optional.empty());
+
+        var context = factory.forLiveQuery(live(QueryType.SELECT), RiskLevel.LOW, 10,
+                java.time.Clock.systemUTC());
+
+        assertThat(context.referencedTables()).isEmpty();
+        assertThat(context.hasWhereClause()).isFalse();
     }
 }

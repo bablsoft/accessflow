@@ -4,6 +4,9 @@ import com.bablsoft.accessflow.core.api.InvalidSqlException;
 import com.bablsoft.accessflow.core.api.QueryType;
 import com.bablsoft.accessflow.engine.neo4j.CypherNodePattern.ClauseKind;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -158,5 +161,231 @@ class CypherQueryParserTest {
         var result = parser.parse("MATCH (u:User) WHERE u.id = 1 RETURN u LIMIT 10");
         assertThat(result.hasWhereClause()).isTrue();
         assertThat(result.hasLimitClause()).isTrue();
+    }
+
+    // ---- writes nested in a subquery or FOREACH ----------------------------------------------------
+
+    @Test
+    void classifiesWritesNestedInSubqueriesAndForeach() {
+        assertThat(parser.parse("MATCH (u:User) CALL { WITH u DETACH DELETE u }").type())
+                .isEqualTo(QueryType.DELETE);
+        assertThat(parser.parse("MATCH (u:User) CALL (u) { SET u.x = 1 } RETURN u").type())
+                .isEqualTo(QueryType.UPDATE);
+        assertThat(parser.parse("CALL { CREATE (:User {id: 1}) } RETURN 1").type())
+                .isEqualTo(QueryType.INSERT);
+        assertThat(parser.parse("MATCH p = (:User)--() FOREACH (n IN nodes(p) | SET n.x = 1)").type())
+                .isEqualTo(QueryType.UPDATE);
+        assertThat(parser.parse("MATCH p = (:User)--() FOREACH (n IN nodes(p) | DELETE n)").type())
+                .isEqualTo(QueryType.DELETE);
+        assertThat(parser.parse("MATCH (u:User) CALL { WITH u REMOVE u.x } RETURN 1").type())
+                .isEqualTo(QueryType.DELETE);
+    }
+
+    @Test
+    void nestedNamesThatLookLikeWriteClausesStayReads() {
+        assertThat(List.of(
+                "MATCH (n:User {set: 1}) RETURN n",
+                "MATCH (n)-[:CREATE]->(m) RETURN m",
+                "MATCH (n)-[:CREATE|DELETE]->(m) RETURN m",
+                "MATCH (n)-[r:LIKES|DELETE*1..3]->(m) RETURN m",
+                "MATCH (n:User) RETURN n {.set, .name}",
+                "MATCH (n:User) RETURN count(n.delete)",
+                "MATCH (n:User) RETURN collect($set)",
+                "MATCH (n:User {name: 'SET DELETE'}) RETURN n"))
+                .allSatisfy(cypher ->
+                        assertThat(parser.parse(cypher).type()).as(cypher).isEqualTo(QueryType.SELECT));
+    }
+
+    // ---- writes filtered inside the pattern --------------------------------------------------------
+
+    @Test
+    void writesFilteredInEveryPatternAreReportedAsFiltered() {
+        assertThat(List.of(
+                "MATCH (u:User {id: 1}) SET u.x = 1",
+                "MATCH (u:User {id: 1}) DETACH DELETE u",
+                "MATCH (u:User WHERE u.id = 1) DELETE u",
+                "MATCH (a {id: 1})-[r:KNOWS]->(b) DELETE r",
+                "MATCH (a)-[r:KNOWS {since: 1}]->(b) DELETE r",
+                "MATCH (a {id: 1}), (b {id: 2}) DELETE a, b",
+                "MATCH (a {id: 1}) OPTIONAL MATCH (b {id: 2}) DELETE a, b",
+                "MATCH (u {`the id`: 1}) DELETE u",
+                "MATCH (u:User) WHERE u.id = 1 DELETE u",
+                "CALL { MATCH (u {id: 1}) DELETE u }",
+                "CALL { MATCH (u) WHERE u.id = 1 DELETE u }"))
+                .allSatisfy(cypher ->
+                        assertThat(parser.parse(cypher).hasWhereClause()).as(cypher).isTrue());
+    }
+
+    @Test
+    void aWriteWithAnyUnfilteredPatternIsNotReportedAsFiltered() {
+        assertThat(List.of(
+                "MATCH (u:User) DELETE u",
+                "MATCH (u {}) DELETE u",
+                "MATCH (a {id: 1}), (b) DELETE b",
+                "MATCH (a {id: 1}) MATCH (b) DELETE b",
+                "MATCH (a {id: 1}) OPTIONAL MATCH (b) DELETE b",
+                "MATCH (a {id: 1}) MERGE (b:User) DELETE b",
+                "MATCH (a {id: 1}) CALL { MATCH (b) DELETE b }",
+                "MATCH ((a)-[r]->(b)){1,3} DELETE a",
+                "MATCH (a)-[r]->{1,3}(b) DELETE a",
+                "MATCH ((a)-[r]->{1,3}(b)) DELETE a",
+                "MATCH (u:User) SET u += {id: 1}",
+                "MATCH (u:User) DELETE u RETURN {id: 1}",
+                "CREATE (a {id: 1}) DELETE a"))
+                .allSatisfy(cypher ->
+                        assertThat(parser.parse(cypher).hasWhereClause()).as(cypher).isFalse());
+    }
+
+    @Test
+    void readsAndInsertsKeepTheLiteralWhereAnswer() {
+        assertThat(parser.parse("MATCH (u:User {id: 1}) RETURN u").hasWhereClause()).isFalse();
+        assertThat(parser.parse("MATCH (u {id: 1}) CREATE (:Audit)").hasWhereClause()).isFalse();
+    }
+
+    // ---- text the server would lex differently -----------------------------------------------------
+
+    @Test
+    void classifiesGqlInsertAsInsertButNotAPropertyOfThatName() {
+        assertThat(parser.parse("MATCH (u:User) INSERT (:User {id: 1})").type())
+                .isEqualTo(QueryType.INSERT);
+        assertThat(parser.parse("MATCH (u:User) RETURN u.insert, u.x").type())
+                .isEqualTo(QueryType.SELECT);
+    }
+
+    @Test
+    void aCarriageReturnEndsALineComment() {
+        assertThat(parser.parse("MATCH (u:User) // note\r DETACH DELETE u").type())
+                .isEqualTo(QueryType.DELETE);
+    }
+
+    @Test
+    void rejectsUnicodeEscapesThatCouldHideAKeyword() {
+        assertThat(List.of(
+                "MATCH (u:User) \\u0044ELETE u",
+                "MATCH (u:User) WHERE u.name <> 'a\\u0027 DELETE u //'",
+                "MATCH (u:User) WHERE u.name <> \"a\\u0022 DELETE u //\"",
+                "MATCH (u:User) WHERE u.name <> 'a\\u005c' RETURN u",
+                "MATCH (u:User) WHERE u.name <> 'a\\u00' RETURN u",
+                "MATCH (u:User) WHERE u.name <> 'a\\u00zz' RETURN u",
+                "MATCH (u:User) /* \\u002a\\u002f DELETE u // */ RETURN u",
+                "MATCH (u:User) // \\u000a DELETE u",
+                "MATCH (u:`User\\u0060) DELETE u //`) RETURN u"))
+                .allSatisfy(cypher -> assertThatThrownBy(() -> parser.parse(cypher)).as(cypher)
+                        .isInstanceOf(InvalidSqlException.class)
+                        .hasMessageContaining("error.neo4j.unsupported_statement"));
+    }
+
+    @Test
+    void acceptsAHarmlessUnicodeEscapeInsideAString() {
+        assertThat(parser.parse("MATCH (u:User) WHERE u.name = 'caf\\u00e9' RETURN u").type())
+                .isEqualTo(QueryType.SELECT);
+    }
+
+    @Test
+    void anEscapedBackslashStartsNoUnicodeEscape() {
+        assertThat(List.of(
+                "MATCH (u:User {login: 'CORP\\\\ursula'}) RETURN u",
+                "RETURN 'C:\\\\users\\\\bob' AS path",
+                "RETURN 'a\\\\u0027 DELETE u //' AS x"))
+                .allSatisfy(cypher ->
+                        assertThat(parser.parse(cypher).type()).as(cypher).isEqualTo(QueryType.SELECT));
+    }
+
+    @Test
+    void noBreakSpacesSeparateWordsLikeOnTheServer() {
+        for (char space : new char[] {0xA0, 0x2007, 0x202F}) {
+            assertThatThrownBy(() -> parser.parse("LOAD" + space + "CSV FROM 'http://x' AS r RETURN r"))
+                    .hasMessageContaining("error.neo4j.load_csv_forbidden");
+            assertThatThrownBy(() -> parser.parse("CALL" + space + "dbms.components() YIELD name RETURN name"))
+                    .hasMessageContaining("error.neo4j.procedure_forbidden");
+            assertThat(parser.parse("CREATE" + space + "USER bob SET PASSWORD 'x'").type())
+                    .isEqualTo(QueryType.DDL);
+        }
+    }
+
+    @Test
+    void aCallThatNamesNothingReadableIsRefused() {
+        assertThatThrownBy(() -> parser.parse("CALL ? dbms.components()"))
+                .hasMessageContaining("error.neo4j.procedure_forbidden");
+        assertThat(parser.parse("MATCH (u:User) CALL (u) { RETURN 1 AS x } RETURN u.call, x").type())
+                .isEqualTo(QueryType.SELECT);
+    }
+
+    @Test
+    void labelsAndComprehensionVariablesNamedLikeClausesStayReads() {
+        assertThat(List.of(
+                "MATCH ()-[r:LIKES|DELETE {since: 1}]->() RETURN r",
+                "MATCH ()-[r:LIKES|DELETE WHERE r.since = 1]->() RETURN r",
+                "MATCH (n:A|Set {id: 1}) RETURN n",
+                "MATCH (n:A&Set {id: 1}) RETURN n",
+                "MATCH (n:User) RETURN [set IN n.l WHERE set > 1 | set + 1] AS l",
+                "MATCH (n:User) RETURN n.x AS insert LIMIT 5"))
+                .allSatisfy(cypher ->
+                        assertThat(parser.parse(cypher).type()).as(cypher).isEqualTo(QueryType.SELECT));
+    }
+
+    @Test
+    void acceptsAStandaloneGqlInsert() {
+        assertThat(parser.parse("INSERT (:User {id: 1})").type()).isEqualTo(QueryType.INSERT);
+    }
+
+    @Test
+    void aPathNamedLikeASchemaObjectIsNotDdl() {
+        assertThat(parser.parse("CREATE user = (x:A) WITH user MATCH (n:B) DETACH DELETE n").type())
+                .isEqualTo(QueryType.DELETE);
+    }
+
+    @Test
+    void refusesToTerminateTransactions() {
+        assertThatThrownBy(() -> parser.parse(
+                "SHOW TRANSACTIONS YIELD transactionId AS t TERMINATE TRANSACTIONS t YIELD message RETURN message"))
+                .hasMessageContaining("error.neo4j.unsupported_statement");
+        assertThat(parser.parse("SHOW TRANSACTIONS").type()).isEqualTo(QueryType.SELECT);
+    }
+
+    @Test
+    @Timeout(value = 10, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void labelExpressionsThatHideTheirLabelsAreRefusedAndNeverHang() {
+        assertThat(List.of("MATCH (n:!A) RETURN n", "MATCH (n:(A|B)) RETURN n", "MATCH (n:%) RETURN n",
+                "MATCH (n:$($x)) RETURN n",
+                "MATCH (n:A|!B) RETURN n", "MATCH (n:A|%) RETURN n", "MATCH (n:A|(B|C)) RETURN n",
+                "MATCH (n:A&$($x)) RETURN n", "MATCH ()-[r:A|!B]->() RETURN r",
+                "MATCH (n:A) RETURN [(n)--(t) WHERE t:A|(B) | labels(t)] AS l",
+                "MATCH (n:A) WITH collect(n) AS ns RETURN [x IN ns WHERE x:A|!A | x] AS l"))
+                .allSatisfy(cypher -> assertThatThrownBy(() -> parser.parse(cypher)).as(cypher)
+                        .hasMessageContaining("error.neo4j.unsupported_statement"));
+        assertThat(parser.parse("MATCH (n:User) WHERE n.x IS :: STRING RETURN n").referencedTables())
+                .containsExactly("user");
+        assertThat(parser.parse("MATCH (n:User) RETURN [x IN n.l WHERE x:Tag | (x.a + 1)] AS l").type())
+                .isEqualTo(QueryType.SELECT);
+        assertThat(parser.parse("MATCH (n:User) RETURN [p = (n)-->(t) WHERE t:Tag | (t.a + 1)] AS l").type())
+                .isEqualTo(QueryType.SELECT);
+        assertThat(parser.parse("MATCH (n:User) RETURN [(n)-->(t) WHERE t:Tag | (t.a + 1)] AS l").type())
+                .isEqualTo(QueryType.SELECT);
+    }
+
+    @Test
+    void aWhereElsewhereDoesNotVouchForAnUnfilteredNestedWrite() {
+        assertThat(List.of(
+                "MATCH (a) WHERE a.id = 1 CALL { MATCH (b) DELETE b }",
+                "MATCH (n:User) SET n.where = 1",
+                "MATCH (where:User) DETACH DELETE where",
+                "MATCH (where:User) DETACH DELETE where RETURN 1",
+                "MATCH (where:User) SET where += {x: 1}",
+                "MATCH where = (n:User) DETACH DELETE n",
+                "MATCH (a:User), (where:User) DELETE a, where RETURN 1",
+                "MATCH (n:User) DETACH DELETE n RETURN 1 AS where ORDER BY 1",
+                "MATCH (n:User) DETACH DELETE n RETURN 1 AS where"))
+                .allSatisfy(cypher ->
+                        assertThat(parser.parse(cypher).hasWhereClause()).as(cypher).isFalse());
+        assertThat(List.of(
+                "MATCH (a)-[r:KNOWS WHERE r.since = 1]->(b) DELETE r",
+                "MATCH (n:Set WHERE n.id = 1) DELETE n",
+                "MATCH (a)-[r:X|IN WHERE r.id = 1]->(b) DELETE r",
+                "MATCH (a) WHERE a.id = 1 CALL { MATCH (b {id: 2}) DELETE b }",
+                "MATCH (a) WHERE a.id = 1 AND EXISTS { MATCH (a)-->(:X) } DELETE a",
+                "MATCH (a) WHERE a.id = 1 OPTIONAL MATCH (a)-[r]-() DELETE r, a"))
+                .allSatisfy(cypher ->
+                        assertThat(parser.parse(cypher).hasWhereClause()).as(cypher).isTrue());
     }
 }

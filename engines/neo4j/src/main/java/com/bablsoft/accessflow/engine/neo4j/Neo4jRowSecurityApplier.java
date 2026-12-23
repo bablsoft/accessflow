@@ -267,7 +267,8 @@ class Neo4jRowSecurityApplier {
         for (int i = from; i < tokens.size(); i++) {
             var token = tokens.get(i);
             if (token.depth() == 0 && token.kind() == Kind.WORD
-                    && CLAUSE_BOUNDARIES.contains(token.value())) {
+                    && (CLAUSE_BOUNDARIES.contains(token.value())
+                    || CypherClauses.isInsertClause(tokens, i))) {
                 return token.start();
             }
         }

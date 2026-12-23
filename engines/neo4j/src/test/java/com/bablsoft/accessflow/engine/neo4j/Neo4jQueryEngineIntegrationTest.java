@@ -349,4 +349,12 @@ class Neo4jQueryEngineIntegrationTest {
         return engine.execute(new QueryEngineExecutionRequest(request, descriptor, maxRows,
                 Duration.ofSeconds(30)));
     }
+
+    @Test
+    void writeNestedInASubqueryIsClassifiedAsTheWriteItPerforms() {
+        assertThat(engine.parse("MATCH (u:User {id: 30}) CALL { WITH u DETACH DELETE u } RETURN 1 AS x")
+                .type()).isEqualTo(QueryType.DELETE);
+        var result = run("MATCH (u:User {id: 30}) CALL { WITH u DETACH DELETE u } RETURN 1 AS x");
+        assertThat(((UpdateExecutionResult) result).rowsAffected()).isEqualTo(1);
+    }
 }

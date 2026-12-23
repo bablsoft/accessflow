@@ -37,6 +37,10 @@ class CouchbaseQueryParser {
             "INNER", "LEFT", "RIGHT", "OUTER", "WHEN", "UNION", "INTERSECT", "EXCEPT", "VALUES",
             "WITH", "IF", "NOT", "EXISTS");
 
+    /** Depth-0 words that end the expression of a {@code USE KEYS} hint. */
+    private static final Set<String> KEYS_CLAUSE_END =
+            Set.of("SET", "UNSET", "WHERE", "LIMIT", "RETURNING", "LET");
+
     private final EngineMessages messages;
 
     CouchbaseQueryParser(EngineMessages messages) {
@@ -51,8 +55,44 @@ class CouchbaseQueryParser {
                 false,
                 List.of(query),
                 statement.keyspaces(),
-                statement.hasWhere(),
+                statement.hasWhere() || isKeyAddressedWrite(statement),
                 statement.hasLimit() && statement.kind().isRead());
+    }
+
+    /**
+     * {@code UPDATE} / {@code DELETE … USE [PRIMARY] KEYS} touches only the documents it names, so
+     * routing policies must see it as filtered — unless a subquery or a CTE may supply the keys, which
+     * can then name every document. The statement's own {@code hasWhere} stays literal: the
+     * row-security splice depends on it.
+     */
+    private static boolean isKeyAddressedWrite(CouchbaseStatement statement) {
+        if (statement.kind() != CouchbaseStatementKind.UPDATE
+                && statement.kind() != CouchbaseStatementKind.DELETE) {
+            return false;
+        }
+        var tokens = statement.tokens();
+        for (int i = 0; i < tokens.size(); i++) {
+            if (tokens.get(i).depth() == 0 && tokens.get(i).isWord("KEYS")
+                    && ("USE".equals(wordBefore(tokens, i))
+                    || ("PRIMARY".equals(wordBefore(tokens, i)) && "USE".equals(wordBefore(tokens, i - 1))))) {
+                return !statement.hasCte() && !keysComeFromSubquery(tokens, i + 1);
+            }
+        }
+        return false;
+    }
+
+    private static boolean keysComeFromSubquery(List<Token> tokens, int from) {
+        for (int i = from; i < tokens.size(); i++) {
+            var token = tokens.get(i);
+            if (token.depth() == 0 && token.kind() == Kind.WORD
+                    && KEYS_CLAUSE_END.contains(token.value())) {
+                return false;
+            }
+            if (token.isWord("SELECT")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Full parse to the executable {@link CouchbaseStatement}; reused by the executor. */

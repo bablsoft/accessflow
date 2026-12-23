@@ -195,9 +195,10 @@ A routing policy beats the grant-covered auto-approval fast path, so a pre-appro
   [Query-shape deny-lists](05-backend.md#query-shape-deny-lists-940)). That is safe for an
   `AUTO_APPROVE` policy and the opposite for an `ESCALATE` one: when the shape could not be
   analysed, `query_shape` is false, the `and` is false, and the query is not escalated.
-- **It sees nothing on a non-SQL datasource.** Routing re-parses the stored text with JSqlParser
-  whatever the engine (`ConditionContextFactory`). A MongoDB or Redis command does not parse, so
-  there are no referenced tables and no shapes, and neither leaf can match.
+- **It cannot match on a non-SQL datasource.** Routing reads the referenced tables with the
+  datasource's own engine (`ConditionContextFactory`, #1434), but query shapes only with
+  JSqlParser. A MongoDB or Redis command does not parse there, so `query_shape` is false and so is
+  the `and`.
 - **It cannot follow the classification tags** (AF-447 / AF-623 discovery). The admin must keep the
   globs in sync with the tags by hand.
 

@@ -17,8 +17,9 @@ import java.util.Set;
  * Parses and classifies a submitted Cypher statement without a full AST: a clause classifier over
  * the {@link CypherTokenizer} token stream, mirroring the JSqlParser path's guarantees. Exactly one
  * statement is allowed (a trailing {@code ;} is tolerated). Cypher is clause-based, so the query
- * type is the strongest write clause present: {@code DELETE}/{@code DETACH DELETE}/{@code REMOVE} →
- * DELETE; {@code CREATE}/{@code MERGE} → INSERT; {@code SET} → UPDATE; a pure read
+ * type is the strongest write clause present, subqueries and {@code FOREACH} bodies included:
+ * {@code DELETE}/{@code DETACH DELETE}/{@code REMOVE} →
+ * DELETE; {@code CREATE}/{@code MERGE}/{@code INSERT} → INSERT; {@code SET} → UPDATE; a pure read
  * ({@code MATCH … RETURN}, {@code SHOW …}) → SELECT. Schema commands ({@code CREATE}/{@code DROP}/
  * {@code ALTER} of an INDEX / CONSTRAINT / DATABASE / ALIAS / USER / ROLE) → DDL. Everything that
  * could run server-side code or exfiltrate — {@code LOAD CSV} and {@code CALL} of a procedure
@@ -56,10 +57,26 @@ class CypherQueryParser {
     /** Engine-neutral parse result for the workflow layer (query type, references, routing hints). */
     SqlParseResult parse(String query) {
         var statement = parseStatement(query);
-        boolean hasLimit = hasTopLevelWord(statement.tokens(), "LIMIT");
-        boolean hasWhere = hasTopLevelWord(statement.tokens(), "WHERE");
+        boolean hasLimit = hasTopLevelClause(statement.tokens(), "LIMIT");
         return new SqlParseResult(statement.kind().queryType(), false, List.of(query),
-                statement.references(), hasWhere, hasLimit);
+                statement.references(), isFiltered(statement), hasLimit);
+    }
+
+    /**
+     * A read or an insert is filtered by a top-level {@code WHERE} only. An UPDATE / DELETE that
+     * selects its entities inside the pattern ({@code MATCH (n {id: 1})}) counts too, so routing
+     * policies do not take it for a blanket write; a {@code WHERE} does not vouch for a write that a
+     * nested block makes to entities it matched itself.
+     */
+    private static boolean isFiltered(CypherStatement statement) {
+        var tokens = statement.tokens();
+        boolean hasWhere = hasTopLevelWhere(tokens);
+        if (statement.kind() != CypherStatementKind.UPDATE
+                && statement.kind() != CypherStatementKind.DELETE) {
+            return hasWhere;
+        }
+        return CypherClauses.everyPatternIsFiltered(tokens)
+                || (hasWhere && !CypherClauses.hasUnfilteredNestedWrite(tokens));
     }
 
     /** Full parse to the executable {@link CypherStatement}; reused by the executor. */
@@ -119,14 +136,20 @@ class CypherQueryParser {
             if (token.isWord("CALL")) {
                 rejectDisallowedProcedure(tokens, i);
             }
+            // SHOW TRANSACTIONS … TERMINATE TRANSACTIONS … would end other sessions' work as a read.
+            if (token.isWord("TERMINATE") && ("TRANSACTION".equals(wordAt(tokens, i + 1))
+                    || "TRANSACTIONS".equals(wordAt(tokens, i + 1)))) {
+                throw new CypherParseException("error.neo4j.unsupported_statement", token.text());
+            }
         }
     }
 
     /** A top-level {@code CALL name(…)} must name an allow-listed procedure; {@code CALL &#123;…&#125;} is a subquery. */
     private static void rejectDisallowedProcedure(List<Token> tokens, int callIndex) {
         int i = callIndex + 1;
-        if (i >= tokens.size() || tokens.get(i).isSymbol("{")) {
-            return; // CALL { … } subquery — not a procedure call.
+        if (i >= tokens.size() || tokens.get(i).isSymbol("{") || tokens.get(i).isSymbol("(")
+                || !CypherClauses.isClauseKeyword(tokens, callIndex)) {
+            return; // CALL { … } / CALL (n) { … } subquery, or a name spelled "call".
         }
         var name = new StringBuilder();
         while (i < tokens.size()) {
@@ -139,9 +162,6 @@ class CypherQueryParser {
                 break;
             }
             i++;
-        }
-        if (name.isEmpty()) {
-            return;
         }
         if (!ALLOWED_PROCEDURES.contains(name.toString().toLowerCase(Locale.ROOT))) {
             throw new CypherParseException("error.neo4j.procedure_forbidden", name.toString());
@@ -176,20 +196,30 @@ class CypherQueryParser {
             i++;
         }
         var next = wordAt(tokens, i);
+        if (i + 1 < tokens.size() && tokens.get(i + 1).isSymbol("=")) {
+            return false; // CREATE user = (…) names a path; it is not a schema command
+        }
         return next != null && (DDL_OBJECTS.contains(next) || INDEX_ADJECTIVES.contains(next));
     }
 
+    /**
+     * The strongest write clause at any depth: a write inside a {@code CALL { … }} subquery or a
+     * {@code FOREACH} body runs like a top-level one, so it must never classify as a read.
+     */
     private static CypherStatementKind classifyDml(List<Token> tokens) {
         boolean delete = false;
         boolean write = false;
         boolean set = false;
-        for (var token : tokens) {
-            if (token.depth() != 0 || token.kind() != Kind.WORD) {
+        for (int i = 0; i < tokens.size(); i++) {
+            var token = tokens.get(i);
+            if (token.kind() != Kind.WORD
+                    || (token.depth() != 0 && !CypherClauses.isClauseKeyword(tokens, i))) {
                 continue;
             }
             switch (token.value()) {
                 case "DELETE", "REMOVE" -> delete = true;
                 case "CREATE", "MERGE" -> write = true;
+                case "INSERT" -> write |= CypherClauses.isInsertClause(tokens, i);
                 case "SET" -> set = true;
                 default -> { /* read clause */ }
             }
@@ -214,7 +244,7 @@ class CypherQueryParser {
             if (value.equals("USE")) {
                 continue;
             }
-            if (isLeadingClause(value)) {
+            if (isLeadingClause(value) || CypherClauses.isInsertClause(tokens, i)) {
                 return i;
             }
             return -1;
@@ -242,9 +272,27 @@ class CypherQueryParser {
             if (!token.isSymbol(":") || token.enclosing() == '{') {
                 continue;
             }
-            i = collectLabelChain(tokens, i, references);
+            if (i + 1 < tokens.size() && tokens.get(i + 1).isSymbol(":")) {
+                i++; // "x IS :: STRING" tests a value's type; it names no label
+                continue;
+            }
+            rejectLabelExpression(tokens, i + 1);
+            i = Math.max(i, collectLabelChain(tokens, i, references));
         }
         return references;
+    }
+
+    /**
+     * A negated, grouped, wildcard or computed label ({@code :!A}, {@code :(A|B)}, {@code :%},
+     * {@code :$(x)}) can stand for labels the references would not name, so it is refused, at the
+     * start of the expression and after every {@code |} or {@code &}.
+     */
+    private static void rejectLabelExpression(List<Token> tokens, int index) {
+        if (index < tokens.size() && (tokens.get(index).isSymbol("!") || tokens.get(index).isSymbol("(")
+                || tokens.get(index).isSymbol("%") || tokens.get(index).isSymbol("$"))) {
+            throw new CypherParseException("error.neo4j.unsupported_statement",
+                    ":" + tokens.get(index).text());
+        }
     }
 
     /** From a leading {@code :}, collect the {@code :A:B}, {@code :A|B}, {@code :A&B} label chain. */
@@ -257,10 +305,35 @@ class CypherQueryParser {
                 out.add(tokens.get(i + 1).identifier().toLowerCase(Locale.ROOT));
                 i += 2;
             } else {
+                if (!isComprehensionBar(tokens, i)) {
+                    rejectLabelExpression(tokens, i + 1);
+                }
                 break;
             }
         }
         return i - 1;
+    }
+
+    /**
+     * The {@code |} of {@code [x IN xs WHERE x:A | (…)]}, which ends the label test before it. Only
+     * the last one in the brackets can be it: an earlier one still belongs to the label expression.
+     */
+    private static boolean isComprehensionBar(List<Token> tokens, int index) {
+        var bar = tokens.get(index);
+        if (!bar.isSymbol("|") || bar.enclosing() != '[') {
+            return false;
+        }
+        for (int i = index + 1; i < tokens.size() && tokens.get(i).depth() >= bar.depth(); i++) {
+            if (tokens.get(i).depth() == bar.depth() && tokens.get(i).isSymbol("|")) {
+                return false;
+            }
+        }
+        int open = index - 1;
+        while (!(tokens.get(open).isSymbol("[") && tokens.get(open).depth() == bar.depth() - 1)) {
+            open--;
+        }
+        return tokens.get(open + 1).isSymbol("(") || tokens.get(open + 2).isSymbol("=")
+                || "IN".equals(wordAt(tokens, open + 2));
     }
 
     // ---- clause-level node patterns (for row security) ----------------------------------------
@@ -272,7 +345,8 @@ class CypherQueryParser {
         for (int i = 0; i < tokens.size(); i++) {
             var token = tokens.get(i);
             if (token.depth() == 0 && token.kind() == Kind.WORD
-                    && CLAUSE_BOUNDARIES.contains(token.value())) {
+                    && (CLAUSE_BOUNDARIES.contains(token.value())
+                    || CypherClauses.isInsertClause(tokens, i))) {
                 region = regionFor(tokens, i);
                 anchor = i;
                 continue;
@@ -284,7 +358,7 @@ class CypherQueryParser {
         return patterns;
     }
 
-    /** A clause keyword starts a node-pattern region only for MATCH / OPTIONAL MATCH / CREATE / MERGE. */
+    /** A clause keyword starts a node-pattern region only for MATCH / OPTIONAL MATCH and the creating clauses. */
     private static ClauseKind regionFor(List<Token> tokens, int index) {
         var value = tokens.get(index).value();
         if (value.equals("MATCH")) {
@@ -293,7 +367,7 @@ class CypherQueryParser {
         if (value.equals("OPTIONAL") && "MATCH".equals(wordAt(tokens, index + 1))) {
             return ClauseKind.MATCH;
         }
-        if (value.equals("CREATE") || value.equals("MERGE")) {
+        if (value.equals("CREATE") || value.equals("MERGE") || value.equals("INSERT")) {
             return ClauseKind.WRITE;
         }
         return null;
@@ -324,8 +398,23 @@ class CypherQueryParser {
 
     // ---- helpers ------------------------------------------------------------------------------
 
-    private static boolean hasTopLevelWord(List<Token> tokens, String word) {
-        return tokens.stream().anyMatch(t -> t.depth() == 0 && t.isWord(word));
+    private static boolean hasTopLevelClause(List<Token> tokens, String word) {
+        for (int i = 0; i < tokens.size(); i++) {
+            if (tokens.get(i).depth() == 0 && tokens.get(i).isWord(word)
+                    && CypherClauses.isClauseKeyword(tokens, i)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean hasTopLevelWhere(List<Token> tokens) {
+        for (int i = 0; i < tokens.size(); i++) {
+            if (tokens.get(i).depth() == 0 && CypherClauses.isWhereClause(tokens, i)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static String wordAt(List<Token> tokens, int i) {
