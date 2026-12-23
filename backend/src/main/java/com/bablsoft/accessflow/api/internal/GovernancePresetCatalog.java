@@ -75,7 +75,7 @@ public final class GovernancePresetCatalog {
     private static final GovernancePreset REGULATED = new GovernancePreset(
             GovernancePresetKey.REGULATED,
             new GovernancePresetDefinition.ReviewPlan(PLAN, NAME_PREFIX + "regulated",
-                    true, true, 2, 48, 24, 8, false,
+                    true, true, 1, 48, 24, 8, false,
                     List.of(new ApproverRule(null, REVIEWER, 1), new ApproverRule(null, ADMIN, 2))),
             List.of(REJECT_UNFILTERED_WRITES, REJECT_CRITICAL_RISK),
             new GovernancePresetDefinition.SqlReviewRuleset(RULESET, NAME_PREFIX + "regulated",

@@ -4982,14 +4982,14 @@ Also in `api/`. Three quick-start postures (epic #1433), each a review plan, zer
 | | `SMALL_TEAM` | `REGULATED` | `DEV_ONLY` |
 |---|---|---|---|
 | Plan and ruleset name (after `Quick start — `) | `small team` | `regulated` | `development` |
-| Human approval / minimum approvals **per stage** | yes / 1 | yes / 2 | no / 1 |
+| Human approval / minimum approvals **per stage** | yes / 1 | yes / 1 | no / 1 |
 | Approvers (role @ stage) | `REVIEWER` @ 1, `ADMIN` @ 1 | `REVIEWER` @ 1, `ADMIN` @ 2 | none |
 | Timeout / escalation / nudge (hours) | 24 / – / – | 48 / 24 / 8 | 24 / – / – |
 | `auto_approve_reads` / `requires_ai_review` | yes / yes | no / yes | yes / no |
 | Routing policies | reject unfiltered writes, auto-approve reads | reject unfiltered writes, reject critical risk | none |
 | Rule severities | `select_star` and `order_by_without_limit` `OFF` | `ddl_statement`, `missing_limit_on_select` and `cross_join` `BLOCK` | every built-in that defaults to `BLOCK` → `WARN`, except `protected_table` |
 
-The minimum applies to each stage (see [Multi-Stage Approval](#multi-stage-approval)), so `REGULATED` takes four approvals from four people: two holders of `REVIEWER`, then two of `ADMIN`, none of them the submitter. An organization with a single admin cannot complete it, and its queries time out after 48 hours.
+The minimum applies to each stage (see [Multi-Stage Approval](#multi-stage-approval)), so `REGULATED` takes two approvals: one from a holder of `REVIEWER`, then one from a holder of `ADMIN`, neither of them the submitter.
 
 Two more consequences of the values above:
 

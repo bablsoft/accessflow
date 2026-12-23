@@ -56,7 +56,7 @@ class GovernancePresetCatalogTest {
         var preset = preset(GovernancePresetKey.REGULATED);
 
         assertThat(preset.reviewPlan()).isEqualTo(new GovernancePresetDefinition.ReviewPlan(
-                "plan", "Quick start — regulated", true, true, 2, 48, 24, 8, false,
+                "plan", "Quick start — regulated", true, true, 1, 48, 24, 8, false,
                 List.of(new ApproverRule(null, "REVIEWER", 1), new ApproverRule(null, "ADMIN", 2))));
         assertThat(preset.routingPolicies()).extracting(GovernancePresetDefinition.RoutingPolicy::itemKey)
                 .containsExactly("policy_reject_unfiltered_writes", "policy_reject_critical_risk");

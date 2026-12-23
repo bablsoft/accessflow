@@ -48,7 +48,7 @@ class GovernancePresetListResponseTest {
                 .filter(preset -> preset.key() == GovernancePresetKey.REGULATED).findFirst().orElseThrow();
 
         assertThat(regulated.items().getFirst().reviewPlan())
-                .isEqualTo(new GovernancePresetListResponse.ReviewPlanDetail(true, true, 2, 48, 24, 8, false,
+                .isEqualTo(new GovernancePresetListResponse.ReviewPlanDetail(true, true, 1, 48, 24, 8, false,
                         List.of(new GovernancePresetListResponse.Approver("REVIEWER", 1),
                                 new GovernancePresetListResponse.Approver("ADMIN", 2))));
         assertThat(regulated.items().get(2).routingPolicy())
