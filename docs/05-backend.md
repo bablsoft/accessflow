@@ -4975,6 +4975,42 @@ Since #926 the two flags are also a **visibility** signal in the SPA: they decid
 
 ---
 
+## Governance presets (#1434)
+
+Also in `api/`. Three quick-start postures (epic #1433), each a review plan, zero or more routing policies and a default SQL review ruleset. What exists today is the catalog and a per-organization preview. It writes nothing; applying a preset is #1435.
+
+| | `SMALL_TEAM` | `REGULATED` | `DEV_ONLY` |
+|---|---|---|---|
+| Plan and ruleset name (after `Quick start — `) | `small team` | `regulated` | `development` |
+| Human approval / minimum approvals **per stage** | yes / 1 | yes / 2 | no / 1 |
+| Approvers (role @ stage) | `REVIEWER` @ 1, `ADMIN` @ 1 | `REVIEWER` @ 1, `ADMIN` @ 2 | none |
+| Timeout / escalation / nudge (hours) | 24 / – / – | 48 / 24 / 8 | 24 / – / – |
+| `auto_approve_reads` / `requires_ai_review` | yes / yes | no / yes | yes / no |
+| Routing policies | reject unfiltered writes, auto-approve reads | reject unfiltered writes, reject critical risk | none |
+| Rule severities | `select_star` and `order_by_without_limit` `OFF` | `ddl_statement`, `missing_limit_on_select` and `cross_join` `BLOCK` | every built-in that defaults to `BLOCK` → `WARN`, except `protected_table` |
+
+The minimum applies to each stage (see [Multi-Stage Approval](#multi-stage-approval)), so `REGULATED` takes four approvals from four people: two holders of `REVIEWER`, then two of `ADMIN`, none of them the submitter. An organization with a single admin cannot complete it, and its queries time out after 48 hours.
+
+Two more consequences of the values above:
+
+- `REGULATED` blocks `ddl_statement` in the default ruleset, and a schema change set refuses to save a statement with a `BLOCK` finding. An organization that uses change sets needs an environment ruleset that lowers the rule for its target datasources.
+- `DEV_ONLY` asks for no approval, but a query can still be sent to review, for example when its AI analysis fails. The plan has no approvers, so nobody can decide such a query and it times out after 24 hours.
+
+The routing policies, all enabled and organization-wide:
+
+| Policy (after `Quick start — `) | Matches | Action |
+|---|---|---|
+| `reject UPDATE / DELETE without WHERE` | an `UPDATE` or `DELETE` for which `has_where` is false | `AUTO_REJECT` |
+| `auto-approve reads` | a `SELECT` not rated `HIGH` or `CRITICAL` risk | `AUTO_APPROVE` |
+| `reject critical-risk queries` | any query rated `CRITICAL` risk | `AUTO_REJECT` |
+
+- `api/internal/GovernancePresetCatalog` — the presets as constants. **Presets are code**: no table, no migration. Changing one changes what a later apply creates and never touches objects an organization already has. SQL review rule ids are plain strings here, because the rule classes are internal to `sqlreview`; `AdminGovernancePresetControllerIntegrationTest` checks every id against the rule catalog, and fails when a new built-in rule defaults to `BLOCK` without `DEV_ONLY` covering it. `protected_table` is left out because its globs are required and have no default; unconfigured, it never fires.
+- `api/internal/GovernancePresetPlanner` — the one place that decides *create* or *skip*. A preset only adds. A review plan is skipped when its name is taken ignoring case, because `DefaultReviewPlanAdminService` refuses such a name on create; a routing policy when its trimmed name is taken ignoring case; the ruleset when the organization has any ruleset without an environment, enabled or not, because there can be only one default. An environment-bound ruleset is not in the way.
+- `api/internal/DefaultGovernancePresetService` — reads the review plans, routing policies and rulesets once per request, not once per preset, in one read-only transaction.
+- `api/internal/web/AdminGovernancePresetController` — `GET /api/v1/admin/governance-presets`. Requires `REVIEW_PLAN_MANAGE`, `ROUTING_POLICY_MANAGE` **and** `SQL_REVIEW_MANAGE`; no new permission. See [`docs/04-api-spec.md`](04-api-spec.md#get-admingovernance-presets).
+
+---
+
 ## Release update check (#836)
 
 Also in `api/`. Tells every signed-in user whether a newer **stable** AccessFlow release exists than the one the install is running, and powers the sidebar version chip (`frontend/src/components/common/VersionBadge.tsx`) that links to the matching entry on the public changelog (`https://accessflow.io/changelog/#vX-Y-Z`).
