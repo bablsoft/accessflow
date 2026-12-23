@@ -2,6 +2,7 @@ package com.bablsoft.accessflow.requestgroups;
 
 import com.bablsoft.accessflow.TestcontainersConfig;
 import com.bablsoft.accessflow.apigov.api.ApiBodyType;
+import com.bablsoft.accessflow.apigov.api.ApiPaginationStopReason;
 import com.bablsoft.accessflow.requestgroups.api.RequestGroupItemStatus;
 import com.bablsoft.accessflow.requestgroups.api.RequestGroupStatus;
 import com.bablsoft.accessflow.requestgroups.api.RequestGroupTargetKind;
@@ -69,13 +70,23 @@ class RequestGroupPersistenceIntegrationTest {
         api.setRequestPath("/orders");
         api.setBodyType(ApiBodyType.RAW);
         api.setRequestHeaders("{\"X-Test\":\"1\"}");
-        api.setStatus(RequestGroupItemStatus.PENDING);
+        api.setStatus(RequestGroupItemStatus.EXECUTED);
+        api.setResponseTruncated(true);
+        api.setPagesFetched(3);
+        api.setPaginationStopReason(ApiPaginationStopReason.TIME_LIMIT);
         itemRepository.saveAndFlush(api);
 
         var items = itemRepository.findByGroupIdOrderBySequenceOrderAsc(group.getId());
         assertThat(items).hasSize(2);
         assertThat(items.get(0).getTargetKind()).isEqualTo(RequestGroupTargetKind.QUERY);
         assertThat(items.get(1).getTargetKind()).isEqualTo(RequestGroupTargetKind.API_CALL);
+        // V223: a member that never ran keeps the defaults.
+        assertThat(items.get(0).isResponseTruncated()).isFalse();
+        assertThat(items.get(0).getPagesFetched()).isNull();
+        assertThat(items.get(0).getPaginationStopReason()).isNull();
+        assertThat(items.get(1).isResponseTruncated()).isTrue();
+        assertThat(items.get(1).getPagesFetched()).isEqualTo(3);
+        assertThat(items.get(1).getPaginationStopReason()).isEqualTo(ApiPaginationStopReason.TIME_LIMIT);
 
         // Native ::request_group_status cast against real Postgres.
         assertThat(groupRepository.findScheduledDueIds(Instant.now())).contains(group.getId());

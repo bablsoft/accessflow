@@ -3828,6 +3828,14 @@
       "QUERY": "Query",
       "API_CALL": "API call"
     },
+    "api_pagination_stop_reason": {
+      "END": "No hay más páginas",
+      "MAX_PAGES": "Límite de páginas alcanzado",
+      "BYTE_CAP": "Límite de tamaño de la respuesta alcanzado",
+      "RATE_LIMIT": "Límite de frecuencia del conector alcanzado",
+      "UPSTREAM_ERROR": "Una página falló o no se pudo seguir",
+      "TIME_LIMIT": "Límite de tiempo alcanzado"
+    },
     "api_masking_matcher_type": {
       "SCHEMA_FIELD": "Campo de esquema",
       "JSON_PATH": "Ruta JSON",
@@ -5885,6 +5893,10 @@
       "expandStep": "Mostrar detalles del paso",
       "collapseStep": "Ocultar detalles del paso",
       "stepRequest": "Solicitud",
+      "stepResponse": "Respuesta",
+      "responseIncomplete": "La respuesta almacenada está incompleta.",
+      "pagesFetched": "Páginas obtenidas",
+      "stopReason": "Motivo de finalización",
       "aiNotAvailable": "El análisis de IA no está disponible para este paso.",
       "edit": "Editar"
     },

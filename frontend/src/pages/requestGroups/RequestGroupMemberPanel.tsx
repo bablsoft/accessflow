@@ -1,14 +1,15 @@
 import { useState } from 'react';
-import { Card, Tag } from 'antd';
+import { Alert, Card, Tag } from 'antd';
 import { DownOutlined, ThunderboltOutlined } from '@ant-design/icons';
 import { useTranslation } from 'react-i18next';
+import { StatusTag } from '@/components/layout';
 import { DetailCard } from '@/components/common/DetailCard';
 import { SqlBlock } from '@/components/common/SqlBlock';
 import { RiskPill } from '@/components/common/RiskPill';
 import { RequestGroupItemStatusPill } from '@/components/common/RequestGroupItemStatusPill';
 import { IssueCard } from '@/components/editor/IssueCard';
 import { OptimizationCard } from '@/components/editor/OptimizationCard';
-import { aiProviderLabel, targetKindLabel } from '@/utils/enumLabels';
+import { aiProviderLabel, apiPaginationStopReasonLabel, targetKindLabel } from '@/utils/enumLabels';
 import type { RequestGroupItem } from '@/types/api';
 
 export function RequestGroupMemberPanel({ item }: { item: RequestGroupItem }) {
@@ -16,6 +17,8 @@ export function RequestGroupMemberPanel({ item }: { item: RequestGroupItem }) {
   const [expanded, setExpanded] = useState(false);
   const analysis = item.ai_analysis;
   const aiFailed = analysis?.failed ?? false;
+  const truncated = item.response_truncated === true;
+  const pagesFetched = item.pages_fetched ?? null;
   const bodyId = `group-step-${item.sequence_order}-body`;
 
   return (
@@ -32,6 +35,7 @@ export function RequestGroupMemberPanel({ item }: { item: RequestGroupItem }) {
         <span className="mono muted">#{item.sequence_order + 1}</span>
         <Tag>{targetKindLabel(t, item.target_kind)}</Tag>
         <RequestGroupItemStatusPill status={item.status} size="sm" />
+        {truncated && <StatusTag tone="warning">{t('apiGov.requests.truncated')}</StatusTag>}
         {item.ai_risk_level != null && (
           <RiskPill level={item.ai_risk_level} score={item.ai_risk_score} size="sm" failed={aiFailed} />
         )}
@@ -146,6 +150,38 @@ export function RequestGroupMemberPanel({ item }: { item: RequestGroupItem }) {
               )}
             </DetailCard>
           </div>
+
+          {(truncated || pagesFetched !== null) && (
+            <div data-testid={`group-step-${item.sequence_order}-response`}>
+              <DetailCard
+                title={t('requestGroups.detail.stepResponse')}
+                extra={
+                  truncated ? (
+                    <span className="u-ml-auto">
+                      <StatusTag tone="warning">{t('apiGov.requests.truncated')}</StatusTag>
+                    </span>
+                  ) : null
+                }
+              >
+                <div className="u-flex u-col u-gap-2 u-p-4 u-text-sm">
+                  {truncated && (
+                    <Alert type="warning" showIcon title={t('requestGroups.detail.responseIncomplete')} />
+                  )}
+                  {pagesFetched !== null && (
+                    <div>
+                      <span className="muted">{t('requestGroups.detail.pagesFetched')}:</span> {pagesFetched}
+                    </div>
+                  )}
+                  {item.pagination_stop_reason && (
+                    <div>
+                      <span className="muted">{t('requestGroups.detail.stopReason')}:</span>{' '}
+                      {apiPaginationStopReasonLabel(t, item.pagination_stop_reason)}
+                    </div>
+                  )}
+                </div>
+              </DetailCard>
+            </div>
+          )}
 
           {item.error_message && (
             <DetailCard title={t('requestGroups.detail.error')}>

@@ -324,7 +324,8 @@ public class ApiExecutionService implements ApiInlineExecutionService {
                     + throttled.retryAfterSeconds() + "s";
             log.debug("Inline API call to connector {} throttled: {}", connector.getId(), message);
             accrueInline(connector, command, ApiUsageOutcome.THROTTLED, 1);
-            return new ApiInlineExecutionResult(false, 0, null, null, false, null, null, message);
+            return new ApiInlineExecutionResult(false, 0, null, null, false, null, null, null, null,
+                    message);
         }
         try {
             var fetched = invoke(connector, transient_, !command.breakGlass());
@@ -333,12 +334,14 @@ public class ApiExecutionService implements ApiInlineExecutionService {
                     resolveMasks(connector, command.userId()), fetched.itemsPath());
             accrueInline(connector, command, ApiUsageOutcome.EXECUTED, fetched.pagesFetched());
             return new ApiInlineExecutionResult(result.statusCode() < 400, result.statusCode(),
-                    result.durationMs(), result.bytes(), result.truncated(), masked,
+                    result.durationMs(), result.bytes(), result.truncated(),
+                    fetched.reason() == null ? null : fetched.pagesFetched(), fetched.reason(), masked,
                     result.contentType(), null);
         } catch (ApiExecutionException ex) {
             log.warn("Inline API call to connector {} failed: {}", connector.getId(), ex.getMessage());
             accrueInline(connector, command, ApiUsageOutcome.FAILED, 1);
-            return new ApiInlineExecutionResult(false, 0, null, null, false, null, null, ex.getMessage());
+            return new ApiInlineExecutionResult(false, 0, null, null, false, null, null, null, null,
+                    ex.getMessage());
         }
     }
 

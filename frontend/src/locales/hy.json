@@ -3828,6 +3828,14 @@
       "QUERY": "Query",
       "API_CALL": "API call"
     },
+    "api_pagination_stop_reason": {
+      "END": "Այլ էջ չկա",
+      "MAX_PAGES": "Էջերի սահմանաչափը սպառվել է",
+      "BYTE_CAP": "Պատասխանի չափի սահմանաչափը սպառվել է",
+      "RATE_LIMIT": "Միակցիչի հարցումների սահմանաչափը սպառվել է",
+      "UPSTREAM_ERROR": "Էջերից մեկը ձախողվել է կամ հնարավոր չի եղել անցնել դրան",
+      "TIME_LIMIT": "Ժամանակի սահմանաչափը սպառվել է"
+    },
     "api_masking_matcher_type": {
       "SCHEMA_FIELD": "Սխեմայի դաշտ",
       "JSON_PATH": "JSON ուղի",
@@ -5885,6 +5893,10 @@
       "expandStep": "Ցուցադրել քայլի մանրամասները",
       "collapseStep": "Թաքցնել քայլի մանրամասները",
       "stepRequest": "Հարցում",
+      "stepResponse": "Պատասխան",
+      "responseIncomplete": "Պահված պատասխանը թերի է։",
+      "pagesFetched": "Ստացված էջեր",
+      "stopReason": "Դադարեցման պատճառը",
       "aiNotAvailable": "ԱԲ վերլուծությունը հասանելի չէ այս քայլի համար։",
       "edit": "Խմբագրել"
     },

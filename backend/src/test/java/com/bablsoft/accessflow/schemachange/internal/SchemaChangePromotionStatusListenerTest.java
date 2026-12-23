@@ -275,6 +275,7 @@ class SchemaChangePromotionStatusListenerTest {
     private RequestGroupItemView item(int order, RequestGroupItemStatus status, String errorMessage) {
         return new RequestGroupItemView(UUID.randomUUID(), order, RequestGroupTargetKind.QUERY, datasourceId, "db",
                 "CREATE TABLE t (id INT)", QueryType.DDL, false, null, null, null, null, null, null, null, null, null,
-                null, null, null, null, null, null, null, status, null, null, errorMessage, null, null, List.of());
+                null, null, null, null, null, null, null, status, null, false,
+                null, null, null, errorMessage, null, null, List.of());
     }
 }

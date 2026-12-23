@@ -3,6 +3,8 @@ import type { TFunction } from 'i18next';
 import i18n from '@/i18n';
 import {
   accessGrantStatusLabel,
+  API_PAGINATION_STOP_REASONS,
+  apiPaginationStopReasonLabel,
   VERIFICATION_CHECK_KINDS,
   VERIFICATION_COMPARATORS,
   VERIFICATION_SAMPLE_SOURCES,
@@ -64,6 +66,12 @@ describe('enumLabels (key shape)', () => {
   });
   it('accessGrantStatusLabel builds enums.access_grant_status.<value>', () => {
     expect(accessGrantStatusLabel(stubT, 'APPROVED')).toBe('enums.access_grant_status.APPROVED');
+  });
+  it('apiPaginationStopReasonLabel resolves every stop reason', () => {
+    expect(apiPaginationStopReasonLabel(stubT, 'END')).toBe('enums.api_pagination_stop_reason.END');
+    for (const reason of API_PAGINATION_STOP_REASONS) {
+      expect(apiPaginationStopReasonLabel(t, reason)).not.toContain('enums.');
+    }
   });
   it('queryTypeLabel builds enums.query_type.<value>', () => {
     expect(queryTypeLabel(stubT, 'SELECT')).toBe('enums.query_type.SELECT');
