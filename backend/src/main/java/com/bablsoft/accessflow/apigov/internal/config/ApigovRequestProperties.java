@@ -22,7 +22,7 @@ import java.time.Duration;
  * {@code paginationMaxPages} is the ceiling on pages fetched for one paginated request, and
  * {@code paginationMaxDuration} the time after which no further page is requested (#980). Keep the
  * latter below eight minutes: {@code ApiRequestRunJob} starts no request it could not finish inside its
- * ten-minute lock, and past the lock another replica could run the request again.
+ * ten-minute lock, so a longer budget leaves it room for one request per tick.
  */
 @ConfigurationProperties("accessflow.apigov")
 public record ApigovRequestProperties(long maxRequestBodyBytes, long maxResponseBytes,

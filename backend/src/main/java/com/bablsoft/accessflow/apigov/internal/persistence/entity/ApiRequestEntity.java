@@ -138,6 +138,11 @@ public class ApiRequestEntity {
     @Column(name = "throttle_count", nullable = false)
     private int throttleCount = 0;
 
+    // The execution claim (V224): set just before the first upstream call. On an APPROVED row it means
+    // "handed to a run, outcome not recorded", and no path sends the request again.
+    @Column(name = "execution_started_at")
+    private Instant executionStartedAt;
+
     @Column(name = "cost_micros")
     private Long costMicros;
 

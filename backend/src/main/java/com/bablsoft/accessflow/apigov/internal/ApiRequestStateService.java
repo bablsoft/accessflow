@@ -33,6 +33,11 @@ public class ApiRequestStateService {
         return repository.findById(id).orElseThrow(() -> new ApiRequestNotFoundException(id));
     }
 
+    /** As {@link #require}, holding the row lock for the rest of the caller's transaction. */
+    public ApiRequestEntity requireForUpdate(UUID id) {
+        return repository.findByIdForUpdate(id).orElseThrow(() -> new ApiRequestNotFoundException(id));
+    }
+
     /** Apply {@code next}, persist, and publish the status-changed event. No-op if already there. */
     public void apply(ApiRequestEntity entity, QueryStatus next) {
         var previous = entity.getStatus();

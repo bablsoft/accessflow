@@ -37,6 +37,7 @@ public interface ApiRequestRepository extends JpaRepository<ApiRequestEntity, UU
               AND scheduled_for IS NOT NULL
               AND scheduled_for <= :now
               AND throttled_until IS NULL
+              AND execution_started_at IS NULL
             """, nativeQuery = true)
     List<UUID> findScheduledDueIds(@Param("now") Instant now);
 
@@ -50,6 +51,26 @@ public interface ApiRequestRepository extends JpaRepository<ApiRequestEntity, UU
               AND throttled_until <= :now
             """, nativeQuery = true)
     List<UUID> findThrottledDueIds(@Param("now") Instant now);
+
+    // Requests whose run never recorded an outcome: claimed before the cutoff, or an occurrence of a
+    // series recorded before it and never claimed. A connector may allow a slow call any timeout, and one
+    // run can wait for two of them (an OAuth2 call is repeated once after a 401), so that comes on top.
+    @Query(value = """
+            SELECT r.id FROM api_requests r
+            JOIN api_connectors c ON c.id = r.connector_id
+            WHERE r.status = 'APPROVED'::query_status
+              AND r.execution_started_at IS NOT NULL
+              AND r.execution_started_at
+                  < CAST(:cutoff AS timestamptz) - make_interval(secs => c.timeout_ms / 500.0)
+            UNION ALL
+            SELECT id FROM api_requests
+            WHERE status = 'APPROVED'::query_status
+              AND recurring_parent_id IS NOT NULL
+              AND execution_started_at IS NULL
+              AND throttled_until IS NULL
+              AND created_at < CAST(:cutoff AS timestamptz)
+            """, nativeQuery = true)
+    List<UUID> findStrandedExecutionIds(@Param("cutoff") Instant cutoff);
 
     // #977: due recurring-series parents, served by the partial index idx_api_requests_recurrence_due.
     @Query(value = """
