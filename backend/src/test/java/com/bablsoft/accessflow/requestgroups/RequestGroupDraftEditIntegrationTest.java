@@ -11,26 +11,40 @@ import com.bablsoft.accessflow.core.internal.persistence.entity.UserEntity;
 import com.bablsoft.accessflow.core.internal.persistence.repo.OrganizationRepository;
 import com.bablsoft.accessflow.core.internal.persistence.repo.UserRepository;
 import com.bablsoft.accessflow.requestgroups.api.CreateRequestGroupCommand;
+import com.bablsoft.accessflow.requestgroups.api.IllegalRequestGroupStateException;
 import com.bablsoft.accessflow.requestgroups.api.RequestGroupItemInput;
 import com.bablsoft.accessflow.requestgroups.api.RequestGroupItemView;
 import com.bablsoft.accessflow.requestgroups.api.RequestGroupNotFoundException;
 import com.bablsoft.accessflow.requestgroups.api.RequestGroupService;
+import com.bablsoft.accessflow.requestgroups.api.RequestGroupStatus;
 import com.bablsoft.accessflow.requestgroups.api.RequestGroupTargetKind;
 import com.bablsoft.accessflow.requestgroups.api.RequestGroupValidationException;
 import com.bablsoft.accessflow.requestgroups.api.RequestGroupView;
+import com.bablsoft.accessflow.requestgroups.api.SubmitRequestGroupCommand;
 import com.bablsoft.accessflow.requestgroups.api.UpdateRequestGroupCommand;
 import com.bablsoft.accessflow.requestgroups.internal.persistence.repo.RequestGroupItemRepository;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.context.ImportTestcontainers;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.Duration;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
 
 /**
  * Editing a draft replaces its members under the same {@code sequence_order} values, so the old
@@ -46,7 +60,10 @@ class RequestGroupDraftEditIntegrationTest {
     @Autowired OrganizationRepository organizationRepository;
     @Autowired UserRepository userRepository;
     @Autowired ApiConnectorRepository connectorRepository;
+    @Autowired PlatformTransactionManager transactionManager;
+    @Autowired JdbcTemplate jdbcTemplate;
 
+    private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
     private UUID organizationId;
     private UUID submitterId;
     private UUID connectorId;
@@ -78,6 +95,11 @@ class RequestGroupDraftEditIntegrationTest {
         connector.setProtocol(ApiProtocol.REST);
         connector.setBaseUrl("https://api.test");
         connectorId = connectorRepository.save(connector).getId();
+    }
+
+    @AfterEach
+    void stopExecutor() {
+        executor.shutdownNow();
     }
 
     @Test
@@ -152,6 +174,69 @@ class RequestGroupDraftEditIntegrationTest {
         assertThat(itemRepository.findByGroupIdOrderBySequenceOrderAsc(groupId)).isEmpty();
     }
 
+    /** An edit that waited for a submit must see the group is no longer a draft. */
+    @Test
+    void anEditRacingASubmitIsRefused() throws Exception {
+        var groupId = draft("/a", "/b");
+        var name = view(groupId).name();
+
+        var edit = raceAgainst(() -> submit(groupId), () -> edit(groupId, name, "/swapped"));
+
+        assertThatThrownBy(() -> edit.get(30, TimeUnit.SECONDS))
+                .hasCauseInstanceOf(IllegalRequestGroupStateException.class);
+        assertMembers(view(groupId), "/a", "/b");
+    }
+
+    /** A submit that waited for an edit must check the members the edit left behind. */
+    @Test
+    void aSubmitRacingAnEditSeesTheNewMembers() throws Exception {
+        var groupId = draft("/a", "/b");
+        var name = view(groupId).name();
+
+        var submit = raceAgainst(() -> edit(groupId, name, "/c"), () -> submit(groupId));
+
+        submit.get(30, TimeUnit.SECONDS);
+        assertThat(view(groupId).status()).isNotEqualTo(RequestGroupStatus.DRAFT);
+        assertMembers(view(groupId), "/c");
+    }
+
+    @Test
+    void overlappingEditsAreAppliedOneAfterTheOther() throws Exception {
+        var groupId = draft("/a", "/b");
+        var name = view(groupId).name();
+
+        var second = raceAgainst(() -> edit(groupId, name, "/c", "/d"),
+                () -> edit(groupId, name, "/e", "/f"));
+
+        second.get(30, TimeUnit.SECONDS);
+        assertMembers(view(groupId), "/e", "/f");
+    }
+
+    /**
+     * Runs {@code first}, and commits it only once {@code second} is waiting for the group row.
+     */
+    private Future<?> raceAgainst(Runnable first, Runnable second) {
+        return new TransactionTemplate(transactionManager).execute(status -> {
+            first.run();
+            var pending = executor.submit(second);
+            await().atMost(Duration.ofSeconds(20)).until(this::aSessionWaitsForTheGroupRow);
+            return pending;
+        });
+    }
+
+    private boolean aSessionWaitsForTheGroupRow() {
+        return Boolean.TRUE.equals(jdbcTemplate.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+                               WHERE datname = current_database() AND wait_event_type = 'Lock'
+                                 AND query LIKE '%from request_groups %' AND query LIKE '%for %')
+                """, Boolean.class));
+    }
+
+    private void submit(UUID groupId) {
+        requestGroupService.submit(new SubmitRequestGroupCommand(groupId, organizationId,
+                submitterId, true, false, null, null, null));
+    }
+
     private static void assertMembers(RequestGroupView view, String... paths) {
         assertThat(view.items()).extracting(RequestGroupItemView::requestPath).containsExactly(paths);
         for (int i = 0; i < paths.length; i++) {
@@ -173,7 +258,7 @@ class RequestGroupDraftEditIntegrationTest {
         return requestGroupService.get(groupId, organizationId, submitterId, true);
     }
 
-    private ArrayList<RequestGroupItemInput> members(String... paths) {
+    private List<RequestGroupItemInput> members(String... paths) {
         var members = new ArrayList<RequestGroupItemInput>();
         for (var path : paths) {
             members.add(new RequestGroupItemInput(RequestGroupTargetKind.API_CALL, members.size(),

@@ -24,6 +24,16 @@ public interface RequestGroupRepository extends JpaRepository<RequestGroupEntity
     @Query("select g from RequestGroupEntity g where g.id = :id")
     Optional<RequestGroupEntity> findByIdForUpdate(@Param("id") UUID id);
 
+    /**
+     * Row-locked load for editing and submitting a draft. An edit that changes only member rows
+     * leaves the group row clean, so {@code @Version} cannot stop it from replacing the members of
+     * a group that is being submitted at the same moment; both sides have to take this lock.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select g from RequestGroupEntity g where g.id = :id and g.organizationId = :organizationId")
+    Optional<RequestGroupEntity> findByIdAndOrganizationIdForUpdate(
+            @Param("id") UUID id, @Param("organizationId") UUID organizationId);
+
     // Native queries with an explicit ::request_group_status cast — the same pattern
     // ApiRequestRepository / QueryRequestRepository use for their scheduled/timeout scans.
     @Query(value = """

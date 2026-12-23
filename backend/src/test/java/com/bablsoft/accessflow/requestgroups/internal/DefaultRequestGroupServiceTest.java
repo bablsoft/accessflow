@@ -126,7 +126,7 @@ class DefaultRequestGroupServiceTest {
         item.setTargetKind(com.bablsoft.accessflow.requestgroups.api.RequestGroupTargetKind.QUERY);
         item.setDatasourceId(datasourceId);
         item.setQueryType(QueryType.SELECT);
-        when(groupRepository.findByIdAndOrganizationId(group.getId(), orgId))
+        when(groupRepository.findByIdAndOrganizationIdForUpdate(group.getId(), orgId))
                 .thenReturn(Optional.of(group));
         when(itemRepository.findByGroupIdOrderBySequenceOrderAsc(group.getId()))
                 .thenReturn(List.of(item));
