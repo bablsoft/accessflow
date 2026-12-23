@@ -49,7 +49,8 @@ final class SqlPlusPlusTokenizer {
         int n = sql.length();
         while (i < n) {
             char c = sql.charAt(i);
-            if (Character.isWhitespace(c)) {
+            // isSpaceChar adds the no-break spaces, which would otherwise split "CURL (" from its "(".
+            if (Character.isWhitespace(c) || Character.isSpaceChar(c)) {
                 i++;
                 continue;
             }
