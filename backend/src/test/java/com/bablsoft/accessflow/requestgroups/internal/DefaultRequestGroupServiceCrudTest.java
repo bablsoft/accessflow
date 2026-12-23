@@ -1,5 +1,6 @@
 package com.bablsoft.accessflow.requestgroups.internal;
 
+import com.bablsoft.accessflow.requestgroups.api.UpdateRequestGroupCommand;
 import com.bablsoft.accessflow.requestgroups.internal.persistence.entity.GroupReviewDecisionEntity;
 import com.bablsoft.accessflow.requestgroups.api.GroupReviewProgressView;
 import com.bablsoft.accessflow.requestgroups.api.GroupReviewService;
@@ -60,6 +61,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -230,7 +232,7 @@ class DefaultRequestGroupServiceCrudTest {
         item.setTargetKind(com.bablsoft.accessflow.requestgroups.api.RequestGroupTargetKind.QUERY);
         item.setDatasourceId(datasourceId);
         item.setQueryType(QueryType.SELECT);
-        when(groupRepository.findByIdAndOrganizationId(group.getId(), orgId)).thenReturn(Optional.of(group));
+        when(groupRepository.findByIdAndOrganizationIdForUpdate(group.getId(), orgId)).thenReturn(Optional.of(group));
         when(itemRepository.findByGroupIdOrderBySequenceOrderAsc(group.getId())).thenReturn(List.of(item));
         when(datasourcePermissionLookupService.findFor(userId, datasourceId))
                 .thenReturn(Optional.of(dsPerm(true, false, false)));
@@ -246,7 +248,7 @@ class DefaultRequestGroupServiceCrudTest {
     @Test
     void submitRejectsAMemberThatReferencesADeniedColumn() {
         var group = draftGroup();
-        when(groupRepository.findByIdAndOrganizationId(group.getId(), orgId)).thenReturn(Optional.of(group));
+        when(groupRepository.findByIdAndOrganizationIdForUpdate(group.getId(), orgId)).thenReturn(Optional.of(group));
         when(itemRepository.findByGroupIdOrderBySequenceOrderAsc(group.getId()))
                 .thenReturn(List.of(deniedColumnItem()));
         when(datasourcePermissionLookupService.findFor(userId, datasourceId))
@@ -262,7 +264,7 @@ class DefaultRequestGroupServiceCrudTest {
     @Test
     void breakGlassSubmitAlsoRejectsADeniedColumn() {
         var group = draftGroup();
-        when(groupRepository.findByIdAndOrganizationId(group.getId(), orgId)).thenReturn(Optional.of(group));
+        when(groupRepository.findByIdAndOrganizationIdForUpdate(group.getId(), orgId)).thenReturn(Optional.of(group));
         when(itemRepository.findByGroupIdOrderBySequenceOrderAsc(group.getId()))
                 .thenReturn(List.of(deniedColumnItem()));
         when(datasourcePermissionLookupService.findFor(userId, datasourceId))
@@ -277,7 +279,7 @@ class DefaultRequestGroupServiceCrudTest {
     @Test
     void submitRejectsAMemberThatReferencesADeniedTable() {
         var group = draftGroup();
-        when(groupRepository.findByIdAndOrganizationId(group.getId(), orgId)).thenReturn(Optional.of(group));
+        when(groupRepository.findByIdAndOrganizationIdForUpdate(group.getId(), orgId)).thenReturn(Optional.of(group));
         when(itemRepository.findByGroupIdOrderBySequenceOrderAsc(group.getId()))
                 .thenReturn(List.of(deniedTableItem()));
         when(datasourcePermissionLookupService.findFor(userId, datasourceId))
@@ -294,7 +296,7 @@ class DefaultRequestGroupServiceCrudTest {
     @Test
     void breakGlassSubmitAlsoRejectsADeniedTable() {
         var group = draftGroup();
-        when(groupRepository.findByIdAndOrganizationId(group.getId(), orgId)).thenReturn(Optional.of(group));
+        when(groupRepository.findByIdAndOrganizationIdForUpdate(group.getId(), orgId)).thenReturn(Optional.of(group));
         when(itemRepository.findByGroupIdOrderBySequenceOrderAsc(group.getId()))
                 .thenReturn(List.of(deniedTableItem()));
         when(datasourcePermissionLookupService.findFor(userId, datasourceId))
@@ -311,7 +313,7 @@ class DefaultRequestGroupServiceCrudTest {
     @Test
     void submitRejectsAMemberWithADeniedQueryShape() {
         var group = draftGroup();
-        when(groupRepository.findByIdAndOrganizationId(group.getId(), orgId)).thenReturn(Optional.of(group));
+        when(groupRepository.findByIdAndOrganizationIdForUpdate(group.getId(), orgId)).thenReturn(Optional.of(group));
         when(itemRepository.findByGroupIdOrderBySequenceOrderAsc(group.getId()))
                 .thenReturn(List.of(deniedTableItem()));
         when(datasourcePermissionLookupService.findFor(userId, datasourceId))
@@ -335,7 +337,7 @@ class DefaultRequestGroupServiceCrudTest {
     @Test
     void submitRejectsAnOtherMemberWhenTheSubmitterIsDeniedAColumn() {
         var group = draftGroup();
-        when(groupRepository.findByIdAndOrganizationId(group.getId(), orgId)).thenReturn(Optional.of(group));
+        when(groupRepository.findByIdAndOrganizationIdForUpdate(group.getId(), orgId)).thenReturn(Optional.of(group));
         when(itemRepository.findByGroupIdOrderBySequenceOrderAsc(group.getId()))
                 .thenReturn(List.of(mergeItem()));
         when(datasourcePermissionLookupService.findFor(userId, datasourceId))
@@ -352,7 +354,7 @@ class DefaultRequestGroupServiceCrudTest {
     @Test
     void breakGlassSubmitAlsoRejectsAnOtherMemberWhenTheSubmitterIsDeniedAColumn() {
         var group = draftGroup();
-        when(groupRepository.findByIdAndOrganizationId(group.getId(), orgId)).thenReturn(Optional.of(group));
+        when(groupRepository.findByIdAndOrganizationIdForUpdate(group.getId(), orgId)).thenReturn(Optional.of(group));
         when(itemRepository.findByGroupIdOrderBySequenceOrderAsc(group.getId()))
                 .thenReturn(List.of(mergeItem()));
         when(datasourcePermissionLookupService.findFor(userId, datasourceId))
@@ -471,7 +473,7 @@ class DefaultRequestGroupServiceCrudTest {
     @Test
     void emptyAllowListsAreUnrestrictedAndSkipTheParse() {
         var group = draftGroup();
-        when(groupRepository.findByIdAndOrganizationId(group.getId(), orgId)).thenReturn(Optional.of(group));
+        when(groupRepository.findByIdAndOrganizationIdForUpdate(group.getId(), orgId)).thenReturn(Optional.of(group));
         when(itemRepository.findByGroupIdOrderBySequenceOrderAsc(group.getId()))
                 .thenReturn(List.of(allowListItem()));
         when(datasourcePermissionLookupService.findFor(userId, datasourceId))
@@ -496,7 +498,7 @@ class DefaultRequestGroupServiceCrudTest {
     @Test
     void adminSubmitIsNotBoundByTheAllowList() {
         var group = draftGroup();
-        when(groupRepository.findByIdAndOrganizationId(group.getId(), orgId)).thenReturn(Optional.of(group));
+        when(groupRepository.findByIdAndOrganizationIdForUpdate(group.getId(), orgId)).thenReturn(Optional.of(group));
         when(itemRepository.findByGroupIdOrderBySequenceOrderAsc(group.getId()))
                 .thenReturn(List.of(allowListItem()));
         when(datasourcePermissionLookupService.findFor(userId, datasourceId))
@@ -512,7 +514,7 @@ class DefaultRequestGroupServiceCrudTest {
     private RequestGroupEntity stubAllowListSubmit(List<String> schemas, List<String> tables,
                                                    boolean breakGlass, String... referenced) {
         var group = draftGroup();
-        when(groupRepository.findByIdAndOrganizationId(group.getId(), orgId)).thenReturn(Optional.of(group));
+        when(groupRepository.findByIdAndOrganizationIdForUpdate(group.getId(), orgId)).thenReturn(Optional.of(group));
         when(itemRepository.findByGroupIdOrderBySequenceOrderAsc(group.getId()))
                 .thenReturn(List.of(allowListItem()));
         when(datasourcePermissionLookupService.findFor(userId, datasourceId))
@@ -553,7 +555,7 @@ class DefaultRequestGroupServiceCrudTest {
         query.setSqlText("SELECT * FROM t");
         query.setQueryType(QueryType.SELECT);
         var api = persistedApiItem();
-        when(groupRepository.findByIdAndOrganizationId(group.getId(), orgId)).thenReturn(Optional.of(group));
+        when(groupRepository.findByIdAndOrganizationIdForUpdate(group.getId(), orgId)).thenReturn(Optional.of(group));
         when(itemRepository.findByGroupIdOrderBySequenceOrderAsc(group.getId()))
                 .thenReturn(List.of(query, api));
         when(datasourcePermissionLookupService.findFor(userId, datasourceId))
@@ -583,7 +585,7 @@ class DefaultRequestGroupServiceCrudTest {
         item.setDatasourceId(datasourceId);
         item.setSqlText("DELETE FROM t");
         item.setQueryType(QueryType.DELETE);
-        when(groupRepository.findByIdAndOrganizationId(group.getId(), orgId)).thenReturn(Optional.of(group));
+        when(groupRepository.findByIdAndOrganizationIdForUpdate(group.getId(), orgId)).thenReturn(Optional.of(group));
         when(groupRepository.findById(group.getId())).thenReturn(Optional.of(group));
         when(itemRepository.findByGroupIdOrderBySequenceOrderAsc(group.getId())).thenReturn(List.of(item));
         when(datasourcePermissionLookupService.findFor(userId, datasourceId))
@@ -607,7 +609,7 @@ class DefaultRequestGroupServiceCrudTest {
         item.setTargetKind(com.bablsoft.accessflow.requestgroups.api.RequestGroupTargetKind.QUERY);
         item.setDatasourceId(datasourceId);
         item.setQueryType(QueryType.SELECT);
-        when(groupRepository.findByIdAndOrganizationId(group.getId(), orgId)).thenReturn(Optional.of(group));
+        when(groupRepository.findByIdAndOrganizationIdForUpdate(group.getId(), orgId)).thenReturn(Optional.of(group));
         when(groupRepository.findById(group.getId())).thenReturn(Optional.of(group));
         when(itemRepository.findByGroupIdOrderBySequenceOrderAsc(group.getId())).thenReturn(List.of(item));
         when(datasourcePermissionLookupService.findFor(userId, datasourceId))
@@ -657,6 +659,33 @@ class DefaultRequestGroupServiceCrudTest {
 
         verify(itemRepository).deleteByGroupId(group.getId());
         verify(groupRepository).delete(group);
+    }
+
+    @Test
+    void editingANonDraftIsIllegalAndKeepsItsMembers() {
+        var group = draftGroup();
+        group.setStatus(RequestGroupStatus.APPROVED);
+        when(groupRepository.findByIdAndOrganizationIdForUpdate(group.getId(), orgId))
+                .thenReturn(Optional.of(group));
+
+        assertThatThrownBy(() -> service.updateDraft(new UpdateRequestGroupCommand(group.getId(),
+                orgId, userId, false, "renamed", null, false, List.of())))
+                .isInstanceOf(IllegalRequestGroupStateException.class);
+
+        verify(itemRepository, never()).deleteByGroupId(any());
+    }
+
+    @Test
+    void editingAnotherUsersDraftIsRejected() {
+        var group = draftGroup();
+        when(groupRepository.findByIdAndOrganizationIdForUpdate(group.getId(), orgId))
+                .thenReturn(Optional.of(group));
+
+        assertThatThrownBy(() -> service.updateDraft(new UpdateRequestGroupCommand(group.getId(),
+                orgId, UUID.randomUUID(), false, "renamed", null, false, List.of())))
+                .isInstanceOf(RequestGroupPermissionException.class);
+
+        verify(itemRepository, never()).deleteByGroupId(any());
     }
 
     @Test

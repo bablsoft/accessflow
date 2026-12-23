@@ -69,6 +69,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
@@ -122,7 +123,7 @@ public class DefaultRequestGroupService implements RequestGroupService {
     @Override
     @Transactional
     public RequestGroupView updateDraft(UpdateRequestGroupCommand command) {
-        var group = requireOwned(command.requestGroupId(), command.organizationId(),
+        var group = requireOwnedForUpdate(command.requestGroupId(), command.organizationId(),
                 command.callerUserId(), command.admin());
         if (group.getStatus() != RequestGroupStatus.DRAFT) {
             throw new IllegalRequestGroupStateException(group.getStatus(),
@@ -141,7 +142,7 @@ public class DefaultRequestGroupService implements RequestGroupService {
     @Override
     @Transactional
     public RequestGroupSubmissionResult submit(SubmitRequestGroupCommand command) {
-        var group = requireOwned(command.requestGroupId(), command.organizationId(),
+        var group = requireOwnedForUpdate(command.requestGroupId(), command.organizationId(),
                 command.callerUserId(), command.admin());
         if (group.getStatus() != RequestGroupStatus.DRAFT) {
             throw new IllegalRequestGroupStateException(group.getStatus(),
@@ -445,8 +446,20 @@ public class DefaultRequestGroupService implements RequestGroupService {
     }
 
     private RequestGroupEntity requireOwned(UUID id, UUID organizationId, UUID userId, boolean admin) {
-        var group = groupRepository.findByIdAndOrganizationId(id, organizationId)
-                .orElseThrow(() -> new RequestGroupNotFoundException(id));
+        return requireAccess(groupRepository.findByIdAndOrganizationId(id, organizationId),
+                id, userId, admin);
+    }
+
+    /** Edit and submit serialize on the group row, so the members checked are the ones submitted. */
+    private RequestGroupEntity requireOwnedForUpdate(UUID id, UUID organizationId, UUID userId,
+                                                     boolean admin) {
+        return requireAccess(groupRepository.findByIdAndOrganizationIdForUpdate(id, organizationId),
+                id, userId, admin);
+    }
+
+    private static RequestGroupEntity requireAccess(Optional<RequestGroupEntity> found, UUID id,
+                                                    UUID userId, boolean admin) {
+        var group = found.orElseThrow(() -> new RequestGroupNotFoundException(id));
         if (!admin && !group.getSubmittedBy().equals(userId)) {
             throw new RequestGroupPermissionException("You do not have access to this group");
         }
