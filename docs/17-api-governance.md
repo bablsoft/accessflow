@@ -599,7 +599,8 @@ A template is a saved call: the operation, verb, path, headers, query parameters
 name and optional tags. It saves re-entering a call that someone runs every week. Loading one submits
 nothing. The call still goes through submission, AI analysis, routing and review like any other.
 In the web app they live on the *Call templates* page, and the API editor's *Save as template* creates
-one (#981).
+one (#981). The page can load, compare, restore and delete templates. Changing a saved one, its visibility
+included, is a `PUT` through the API; that is what adds a version to compare or restore.
 
 - **Who sees it.** Only the owner can see a `PRIVATE` template; everyone else gets `404`. A `TEAM`
   template can be read by every user in the organization, but only the owner can change, restore or
@@ -621,7 +622,7 @@ Two things to know before sharing a template:
   `TEAM` template, including in its older versions. Never put a token or password in one. Configure
   credentials on the connector ([§1](#1-connectors--authentication)), or compute a signature with a
   [dynamic variable](#6-dynamic-variables-af-613). Editing a secret out does not remove it from the
-  older versions, so rotate the credential, and delete the template or make it `PRIVATE`.
+  older versions, so rotate the credential, and delete the template (or make it `PRIVATE` through the API).
 - **Restoring brings back the old visibility too.** Restoring a version that was `TEAM` shares a
   template that has since been made `PRIVATE`.
 

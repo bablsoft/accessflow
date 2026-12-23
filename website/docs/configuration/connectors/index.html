@@ -490,31 +490,33 @@
           </p>
           <p>
             <strong>Repeat a call on a schedule.</strong> In the API editor, choose <em>Fixed
-            interval</em> or a cron schedule and set when the series ends. Reviewers see that the
-            request repeats and approve it once. AccessFlow then makes the call each time it is due,
-            after checking that the person who submitted it still has access to the connector. The
-            series stops for good if they do not, or once the connector's monthly budget is used up.
-            The request's page lists every run and says why a series stopped; the submitter or any
-            API reviewer can cancel an active one there. Operators set how often AccessFlow looks
-            for due calls (every minute by default,
+            interval</em> (15 minutes or longer) or a six-field cron schedule in UTC, and set when
+            the series ends. Reviewers see that the request repeats and approve it once. AccessFlow
+            then makes the call each time it is due, after checking that the person who submitted it
+            still has access to the connector. The series stops for good if they do not, or once the
+            connector's monthly budget is used up. The request's page lists every run and says why a
+            series stopped; the submitter or a reviewer can cancel an active one there. Operators
+            set how often AccessFlow looks for due calls (every minute by default,
             <code>ACCESSFLOW_APIGOV_RECURRING_RUN_POLL_INTERVAL</code>) and the shortest interval
             allowed (5 minutes by default, <code>ACCESSFLOW_APIGOV_RECURRENCE_MIN_INTERVAL</code>).
           </p>
           <p>
             <strong>Fetch a long list in one request.</strong> Many APIs return a list one page at a
-            time. An admin can tell AccessFlow how an operation's pages follow each other: by a cursor
-            in the response, by an offset and a page size, or by a <code>Link</code> header. One
-            approved request then collects every page into a single result, with the same masking and
-            size limit as any other response. Each page counts as one call toward the connector's
-            limits and cost. If AccessFlow has to stop early, it keeps what it has and marks the result
-            as incomplete. This works the same way for a call inside a grouped request, where the
-            incomplete step is marked on the group's page. The mark is missing when the page size is set
-            higher than the API allows. Operators set the most pages per request (50 by default,
-            <code>ACCESSFLOW_APIGOV_PAGINATION_MAX_PAGES</code>) and how long AccessFlow keeps asking
-            for more (5 minutes by default, <code>ACCESSFLOW_APIGOV_PAGINATION_MAX_DURATION</code>).
-            Set it per operation in the <em>Pagination</em> column of the connector's
+            time. An admin can tell AccessFlow how an operation's pages follow each other: by a
+            cursor in the response, by an offset and a page size, or by a <code>Link</code> header.
+            Set this per operation in the <em>Pagination</em> column of the connector's
             <em>Operations</em> tab. For a REST connector, <em>Default pagination</em> on the
-            <em>Configuration</em> tab covers every read operation without a setting of its own.
+            <em>Configuration</em> tab covers every read operation sent as <code>GET</code> that has
+            no setting of its own. One approved request then collects every page into a single
+            result, with the same masking and size limit as any other response. Each page counts as
+            one call toward the connector's limits and cost. If AccessFlow has to stop early, it
+            keeps what it has and marks the result as incomplete. This works the same way for a call
+            inside a grouped request, where the incomplete step is marked on the group's page. The
+            mark is missing when the page size is set higher than the API allows. Operators set the
+            most pages per request (50 by default,
+            <code>ACCESSFLOW_APIGOV_PAGINATION_MAX_PAGES</code>) and how long AccessFlow keeps
+            asking for more (5 minutes by default,
+            <code>ACCESSFLOW_APIGOV_PAGINATION_MAX_DURATION</code>).
           </p>
           <p id="cfg-api-routing-policies">
             <strong>Route calls with policies.</strong> The <em>Routing policies</em> tab lists the
@@ -689,22 +691,25 @@
             what will be sent.
           </p>
           <p>
-            <strong>Use it.</strong> In the <em>API editor</em> (<code>/api-editor</code>) a user picks a
-            connector, searches the operation catalog (or writes a free-form method + path), and composes
-            the call like Postman — query parameters, custom headers (over the connector's read-only
-            default headers), and a body that can be raw, <code>x-www-form-urlencoded</code>, multipart
-            form-data, or a binary file upload. A user can schedule the call for later or repeat it, sees a
-            debounced AI risk preview, and submits. <em>Save as template</em> keeps a call for next
-            time. The <em>Call templates</em> page lists saved calls, private to you or shared with
-            your organization, with a version history you can compare and restore. Headers and the body
-            are stored as typed, so do not save a token or a password in one. Plain-English
-            <em>text-to-API</em> drafts a call for schema-backed connectors. Every call flows through AI risk scoring → routing → human review
-            (no self-approval) → guarded execution that injects the connector's auth and a W3C
-            <code>traceparent</code>, caps and field-masks the response, and stores an immutable response
-            snapshot. The full stored response can be downloaded in its original format, and the request
-            list is filterable by submitter, trace id, and span id. Break-glass and scheduled execution
-            mirror the query path. <em>Note: gRPC connectors register and review today; gRPC call
-            execution is a follow-up — REST/SOAP/GraphQL execute fully.</em>
+            <strong>Use it.</strong> In the <em>API editor</em> (<code>/api-editor</code>) a user
+            picks a connector, searches the operation catalog (or writes a free-form method + path),
+            and composes the call like Postman — query parameters, custom headers (over the
+            connector's read-only default headers), and a body that can be raw,
+            <code>x-www-form-urlencoded</code>, multipart form-data, or a binary file upload. A user
+            can schedule the call for later or repeat it, sees a debounced AI risk preview, and
+            submits. <em>Save as template</em> keeps a call for next time. The <em>Call
+            templates</em> page lists saved calls, private to you or shared with your organization.
+            Changing a saved call is done through the REST API; the page then shows each version for
+            comparison, and the owner can restore an older one. Headers and the body are stored as
+            typed, so do not save a token or a password in one. Plain-English <em>text-to-API</em>
+            drafts a call for schema-backed connectors. Every call flows through AI risk scoring →
+            routing → human review (no self-approval) → guarded execution that injects the
+            connector's auth and a W3C <code>traceparent</code>, caps and field-masks the response,
+            and stores an immutable response snapshot. The full stored response can be downloaded in
+            its original format, and the request list is filterable by submitter, trace id, and span
+            id. Break-glass and scheduled execution mirror the query path. <em>Note: gRPC connectors
+            register and review today; gRPC call execution is a follow-up — REST/SOAP/GraphQL
+            execute fully.</em>
           </p>
         </section>
 
