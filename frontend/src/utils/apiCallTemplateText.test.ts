@@ -56,4 +56,9 @@ describe('apiCallTemplateText', () => {
     expect(printed).toContain('file 3 #');
     expect(printed).not.toContain('QUJD');
   });
+
+  it('accepts a file field without content, which the backend omits', () => {
+    const field = { key: 'doc', type: 'FILE' } as NonNullable<ApiCallTemplateContent['form_fields']>[number];
+    expect(text({ body_type: 'FORM_DATA', form_fields: [field] })).toContain('file 0 #');
+  });
 });

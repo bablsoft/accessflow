@@ -143,7 +143,7 @@ describe('ApiCallTemplatesPage (#981)', () => {
     );
   });
 
-  it('tells an empty library from an empty search and from a failed load', async () => {
+  it('tells an empty library from an empty search', async () => {
     mocks.listApiCallTemplates.mockResolvedValue(page([]));
     renderPage();
     expect(await screen.findByText('No call templates yet')).toBeInTheDocument();
@@ -151,10 +151,13 @@ describe('ApiCallTemplatesPage (#981)', () => {
     expect(await screen.findByText('No templates match these filters')).toBeInTheDocument();
   });
 
-  it('reports a failed load', async () => {
-    mocks.listApiCallTemplates.mockRejectedValue(new Error('boom'));
+  it('reports a failed load without a false total, and retries', async () => {
+    mocks.listApiCallTemplates.mockRejectedValueOnce(new Error('boom'));
     renderPage();
     expect(await screen.findByText('The templates could not be loaded')).toBeInTheDocument();
+    expect(screen.queryByText('0 total')).toBeNull();
+    fireEvent.click(screen.getByText('Retry'));
+    expect(await screen.findByText('List users')).toBeInTheDocument();
   });
 
   it('opens the editor with the chosen template', async () => {

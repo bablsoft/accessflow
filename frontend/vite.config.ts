@@ -140,6 +140,7 @@ export default defineConfig({
         'src/api/stepup.ts',
         'src/components/apigov/useApiAuthoring.ts',
         'src/components/apigov/apiPaginationForm.ts',
+        'src/components/apigov/ApiPaginationFields.tsx',
         'src/components/apigov/SaveApiCallTemplateModal.tsx',
         'src/components/apigov/ApiCallTemplateDetailDrawer.tsx',
         'src/components/apigov/ApiOperationPaginationModal.tsx',

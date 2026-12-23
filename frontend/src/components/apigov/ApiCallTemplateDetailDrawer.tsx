@@ -224,7 +224,7 @@ function HistoryTab({
     ...(template.editable
       ? [
           {
-            title: '',
+            title: t('apiGov.templates.actions'),
             key: 'actions',
             render: (_v: unknown, v: ApiCallTemplateVersion) =>
               v.version_number === template.version_number ? null : (
@@ -265,7 +265,7 @@ function HistoryTab({
                 value={base.id}
                 options={options}
                 onChange={setBaseId}
-                aria-label={t('apiGov.templates.compareBase')}
+                aria-label={t('apiGov.templates.compareBaseAria')}
               />
             </span>
             <span className="u-inline-flex u-items-center u-gap-2">
@@ -276,7 +276,7 @@ function HistoryTab({
                 value={target.id}
                 options={options}
                 onChange={setTargetId}
-                aria-label={t('apiGov.templates.compareTarget')}
+                aria-label={t('apiGov.templates.compareTargetAria')}
               />
             </span>
           </div>
@@ -298,6 +298,11 @@ function HistoryTab({
         columns={columns}
         emptyTitle={
           versionsQuery.isError ? t('apiGov.templates.historyFailed') : t('apiGov.templates.noHistory')
+        }
+        emptyAction={
+          versionsQuery.isError ? (
+            <Button onClick={() => void versionsQuery.refetch()}>{t('common.retry')}</Button>
+          ) : undefined
         }
         page={page}
         pageSize={PAGE_SIZE}

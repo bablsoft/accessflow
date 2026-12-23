@@ -5780,7 +5780,9 @@
       "restoreConfirm": "Version {{number}} wiederherstellen?",
       "restoreBody": "Dadurch wird eine neue Version angelegt. Der Verlauf bleibt erhalten.",
       "restoreSharesAgain": "Diese Version war für Ihr Team sichtbar. Beim Wiederherstellen wird die Vorlage erneut für alle in Ihrer Organisation freigegeben.",
-      "restored": "Version wiederhergestellt"
+      "restored": "Version wiederhergestellt",
+      "compareBaseAria": "Ältere Version für den Vergleich",
+      "compareTargetAria": "Neuere Version für den Vergleich"
     },
     "recurrence": {
       "help": "Eine Genehmigung gilt für jeden Lauf bis zur Endzeit. Vor jedem Lauf wird der Zugriff des Einreichers geprüft.",
@@ -5797,7 +5799,7 @@
       "activeBody": "{{rule}} · nächster Lauf {{next}} · bis {{until}}",
       "haltedBody": "{{reason}}. Eine gestoppte Serie wird nicht fortgesetzt. Reichen Sie die Anfrage erneut ein, sobald die Ursache behoben ist.",
       "completedBody": "Die Serie hat ihre Endzeit erreicht. Es sind keine weiteren Läufe geplant.",
-      "cancelledBody": "Es starten keine weiteren Läufe. Die bisherigen Läufe sind unten aufgeführt.",
+      "cancelledBody": "Es starten keine weiteren Läufe.",
       "occurrenceTitle": "Diese Anfrage ist ein Lauf einer wiederkehrenden Serie",
       "viewSeries": "Serie anzeigen",
       "cancelSeries": "Serie abbrechen",
@@ -5843,7 +5845,9 @@
       "required": "Dieses Feld ist erforderlich",
       "pathInvalid": "Verwenden Sie einen Punktpfad wie data.items, ohne $, Klammern oder Leerzeichen",
       "paramsEqual": "Offset- und Limit-Parameter müssen sich unterscheiden",
-      "pagesFetched": "Abgerufene Seiten"
+      "pagesFetched": "Abgerufene Seiten",
+      "writeWarning": "Diese Operation schreibt. Jede Seite ist ein weiterer Aufruf, eine genehmigte Anfrage wiederholt also den Schreibvorgang. Legen Sie dies nur fest, wenn die Operation nur liest, etwa eine als POST gesendete Suche.",
+      "itemsPathOffsetHint": "Wo sich die Liste auf jeder Seite befindet, als Punktpfad. Nur leer lassen, wenn die Antwort selbst die Liste ist; sonst endet der Abruf nach der ersten Seite."
     }
   },
   "lifecycle": {

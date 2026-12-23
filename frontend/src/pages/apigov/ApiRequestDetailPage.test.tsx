@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App as AntdApp } from 'antd';
@@ -517,6 +517,24 @@ describe('ApiRequestDetailPage', () => {
       expect(mocks.listApiRequestOccurrences).toHaveBeenCalledWith('r-1', 0, 10);
     });
 
+    // The server sets the cursor at submission and leaves it on a rejected or timed-out series.
+    it.each([
+      ['APPROVED' as const, true],
+      ['REJECTED' as const, false],
+      ['TIMED_OUT' as const, false],
+    ])('polls a %s series: %s', async (status, polls) => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        mocks.getApiRequest.mockResolvedValue(series({ status }));
+        render(wrap(<ApiRequestDetailPage />));
+        await screen.findByText('GET /v1/charges');
+        await act(() => vi.advanceTimersByTimeAsync(16_000));
+        expect(mocks.getApiRequest.mock.calls.length > 1).toBe(polls);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('explains why a series was halted', async () => {
       mocks.getApiRequest.mockResolvedValue(
         series({ recurrence_next_run_at: null, recurrence_halted_reason: 'PERMISSION_EXPIRED' }),
@@ -541,7 +559,7 @@ describe('ApiRequestDetailPage', () => {
 
     it('shows the rule but no banner or runs while the series is in review', async () => {
       mocks.getApiRequest.mockResolvedValue(
-        series({ status: 'PENDING_REVIEW', recurrence_next_run_at: null }),
+        series({ status: 'PENDING_REVIEW' }),
       );
       render(wrap(<ApiRequestDetailPage />));
       expect(await screen.findByText('Every hour')).toBeInTheDocument();
@@ -586,7 +604,7 @@ describe('ApiRequestDetailPage', () => {
     it('warns the approver that one approval covers every run', async () => {
       setUser('REVIEWER', 'u-reviewer');
       mocks.getApiRequest.mockResolvedValue(
-        series({ status: 'PENDING_REVIEW', recurrence_next_run_at: null }),
+        series({ status: 'PENDING_REVIEW' }),
       );
       render(wrap(<ApiRequestDetailPage />));
       fireEvent.click(await screen.findByText('Approve'));

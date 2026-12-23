@@ -32,7 +32,8 @@ export function apiCallTemplateText(
   content: ApiCallTemplateContent,
   describeFile: DescribeFile,
 ): string {
-  const file = (base64: string) => describeFile(base64Bytes(base64), fingerprint(base64));
+  // A template written through the API may have a file field without content.
+  const file = (base64 = '') => describeFile(base64Bytes(base64), fingerprint(base64));
   const body = content.request_body ?? '';
   const isBinary = content.body_type === 'BINARY';
   const settings = {

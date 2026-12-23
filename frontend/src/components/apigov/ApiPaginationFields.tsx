@@ -116,7 +116,11 @@ export function ApiPaginationFields({ prefix, optional = false }: ApiPaginationF
           <Form.Item
             name={at('items_path')}
             label={t('apiGov.pagination.itemsPath')}
-            extra={t('apiGov.pagination.itemsPathHint')}
+            extra={t(
+              strategy === 'OFFSET'
+                ? 'apiGov.pagination.itemsPathOffsetHint'
+                : 'apiGov.pagination.itemsPathHint',
+            )}
             rules={[dotPath]}
           >
             <Input maxLength={MAX_PAGINATION_TEXT} placeholder="data.items" />

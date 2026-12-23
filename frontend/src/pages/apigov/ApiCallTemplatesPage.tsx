@@ -153,11 +153,16 @@ export default function ApiCallTemplatesPage() {
           <Button
             size="small"
             type="primary"
+            aria-label={`${t('apiGov.templates.use')}: ${row.name}`}
             onClick={() => navigate(`/api-editor?template=${encodeURIComponent(row.id)}`)}
           >
             {t('apiGov.templates.use')}
           </Button>
-          <Button size="small" onClick={() => openDetail(row, 'history')}>
+          <Button
+            size="small"
+            aria-label={`${t('apiGov.templates.history')}: ${row.name}`}
+            onClick={() => openDetail(row, 'history')}
+          >
             {t('apiGov.templates.history')}
           </Button>
           {row.editable && (
@@ -172,6 +177,7 @@ export default function ApiCallTemplatesPage() {
               <Button
                 size="small"
                 danger
+                aria-label={`${t('common.delete')}: ${row.name}`}
                 loading={deleteMutation.isPending && deleteMutation.variables === row.id}
               >
                 {t('common.delete')}
@@ -232,9 +238,11 @@ export default function ApiCallTemplatesPage() {
             ...connectors.map((c) => ({ value: c.id, label: c.name })),
           ]}
         />
-        <FilterBar.Count>
-          {t('apiGov.templates.total', { total: templatesQuery.data?.total_elements ?? 0 })}
-        </FilterBar.Count>
+        {templatesQuery.data && (
+          <FilterBar.Count>
+            {t('apiGov.templates.total', { total: templatesQuery.data.total_elements })}
+          </FilterBar.Count>
+        )}
       </FilterBar>
       <PageBody flush>
         <DataTable<ApiCallTemplate>
@@ -246,6 +254,11 @@ export default function ApiCallTemplatesPage() {
           emptyTitle={emptyTitle()}
           emptyDescription={
             templatesQuery.isError || filtering ? undefined : t('apiGov.templates.emptyHint')
+          }
+          emptyAction={
+            templatesQuery.isError ? (
+              <Button onClick={() => void templatesQuery.refetch()}>{t('common.retry')}</Button>
+            ) : undefined
           }
           page={page}
           pageSize={PAGE_SIZE}

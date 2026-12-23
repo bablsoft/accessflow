@@ -106,6 +106,14 @@ export function ApiOperationPaginationModal({
               title={t('apiGov.pagination.usesDefault')}
             />
           )}
+          {operation.write && (
+            <Alert
+              type="warning"
+              showIcon
+              className="u-mb-3"
+              title={t('apiGov.pagination.writeWarning')}
+            />
+          )}
           <Form<ApiPaginationFormValues>
             key={operation.operation_id}
             form={form}

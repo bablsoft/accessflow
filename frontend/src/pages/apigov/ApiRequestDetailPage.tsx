@@ -75,9 +75,10 @@ export default function ApiRequestDetailPage() {
     queryKey: apiRequestKeys.detail(id),
     queryFn: () => getApiRequest(id),
     enabled: !!id,
-    // An active series (#979) moves on the server with every run.
-    refetchInterval: (query) =>
-      query.state.data?.recurrence_next_run_at ? SERIES_REFETCH_MS : false,
+    // An active series (#979) moves on the server with every run. The cursor alone does not say so:
+    // it is set at submission and stays set on a rejected or timed-out series.
+    refetchInterval: ({ state }) =>
+      state.data && apiSeriesState(state.data) === 'active' ? SERIES_REFETCH_MS : false,
   });
 
   const refresh = () => {

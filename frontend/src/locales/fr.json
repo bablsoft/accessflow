@@ -5780,7 +5780,9 @@
       "restoreConfirm": "Restaurer la version {{number}} ?",
       "restoreBody": "Une nouvelle version est ajoutée. L’historique est conservé.",
       "restoreSharesAgain": "Cette version était visible par votre équipe. La restaurer partage de nouveau ce modèle avec toute votre organisation.",
-      "restored": "Version restaurée"
+      "restored": "Version restaurée",
+      "compareBaseAria": "Ancienne version à comparer",
+      "compareTargetAria": "Version plus récente à comparer"
     },
     "recurrence": {
       "help": "Une approbation couvre toutes les exécutions jusqu’à la date de fin. L’accès du demandeur est vérifié avant chaque exécution.",
@@ -5797,7 +5799,7 @@
       "activeBody": "{{rule}} · prochaine exécution {{next}} · jusqu’au {{until}}",
       "haltedBody": "{{reason}}. Une série arrêtée ne reprend pas. Soumettez de nouveau la demande une fois la cause corrigée.",
       "completedBody": "La série a atteint sa date de fin. Aucune autre exécution n’est prévue.",
-      "cancelledBody": "Aucune autre exécution ne démarrera. Les exécutions passées figurent ci-dessous.",
+      "cancelledBody": "Aucune autre exécution ne démarrera.",
       "occurrenceTitle": "Cette demande est une exécution d’une série récurrente",
       "viewSeries": "Voir la série",
       "cancelSeries": "Annuler la série",
@@ -5843,7 +5845,9 @@
       "required": "Ce champ est obligatoire",
       "pathInvalid": "Utilisez un chemin à points comme data.items, sans $, crochets ni espaces",
       "paramsEqual": "Les paramètres de décalage et de limite doivent être différents",
-      "pagesFetched": "Pages récupérées"
+      "pagesFetched": "Pages récupérées",
+      "writeWarning": "Cette opération écrit. Chaque page est un appel de plus : une demande approuvée répète donc l’écriture. Ne réglez ceci que si l’opération se contente de lire, comme une recherche envoyée en POST.",
+      "itemsPathOffsetHint": "Où se trouve la liste dans chaque page, en chemin à points. Laissez vide uniquement si la réponse est elle-même la liste ; sinon, la récupération s’arrête après la première page."
     }
   },
   "lifecycle": {

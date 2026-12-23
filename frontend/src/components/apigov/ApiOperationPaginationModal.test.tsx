@@ -121,6 +121,11 @@ describe('ApiOperationPaginationModal (#981)', () => {
     await waitFor(() => expect(onClose).toHaveBeenCalled());
   });
 
+  it('warns that paging a write operation repeats the write', () => {
+    renderModal({ ...operation, write: true });
+    expect(screen.getByText(/one approved request repeats the write/)).toBeInTheDocument();
+  });
+
   it('shows the server’s own reason, such as its page limit', async () => {
     const response = {
       data: { error: 'API_PAGINATION_INVALID', detail: 'max_pages must be between 1 and 50' },

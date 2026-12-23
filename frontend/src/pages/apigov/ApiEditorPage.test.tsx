@@ -270,6 +270,32 @@ describe('ApiEditorPage — templates and recurrence (#981)', () => {
     });
   });
 
+  it('lets a schedule and a recurrence replace each other', async () => {
+    open('/api-editor?template=t-1');
+    const submit = await submitButton();
+    const schedule = screen.getByLabelText(/Schedule for/);
+    const pickSchedule = () => {
+      fireEvent.mouseDown(schedule);
+      fireEvent.click(schedule);
+      fireEvent.change(schedule, { target: { value: '2099-01-01 10:00' } });
+      fireEvent.keyDown(schedule, { key: 'Enter', code: 'Enter' });
+    };
+
+    pickSchedule();
+    expect(schedule).toHaveValue('2099-01-01 10:00');
+    fireEvent.click(screen.getByText('repeat'));
+    expect(schedule).toHaveValue('');
+
+    fireEvent.click(screen.getByText('complete rule'));
+    pickSchedule();
+    expect(screen.getByTestId('recurrence-mode')).toHaveTextContent('none');
+    fireEvent.click(submit);
+    await waitFor(() => expect(submitApiRequestMock).toHaveBeenCalled());
+    const input = submitApiRequestMock.mock.calls[0]![0] as Record<string, unknown>;
+    expect(input.scheduled_for).not.toBeNull();
+    expect(input).toMatchObject({ recurrence_rule: null, recurrence_until: null });
+  });
+
   it('links to the template library', async () => {
     open();
     fireEvent.click(await screen.findByText('Call templates'));

@@ -5780,7 +5780,9 @@
       "restoreConfirm": "¿Restaurar la versión {{number}}?",
       "restoreBody": "Se añade una versión nueva. El historial se conserva.",
       "restoreSharesAgain": "Esa versión era visible para su equipo. Al restaurarla, la plantilla vuelve a compartirse con toda su organización.",
-      "restored": "Versión restaurada"
+      "restored": "Versión restaurada",
+      "compareBaseAria": "Versión anterior para comparar",
+      "compareTargetAria": "Versión más reciente para comparar"
     },
     "recurrence": {
       "help": "Una aprobación cubre todas las ejecuciones hasta la fecha de fin. Antes de cada ejecución se comprueba el acceso del remitente.",
@@ -5797,7 +5799,7 @@
       "activeBody": "{{rule}} · próxima ejecución {{next}} · hasta {{until}}",
       "haltedBody": "{{reason}}. Una serie detenida no se reanuda. Vuelva a enviar la solicitud cuando se corrija la causa.",
       "completedBody": "La serie llegó a su fecha de fin. No hay más ejecuciones programadas.",
-      "cancelledBody": "No se iniciarán más ejecuciones. Las realizadas hasta ahora aparecen abajo.",
+      "cancelledBody": "No se iniciarán más ejecuciones.",
       "occurrenceTitle": "Esta solicitud es una ejecución de una serie recurrente",
       "viewSeries": "Ver la serie",
       "cancelSeries": "Cancelar la serie",
@@ -5843,7 +5845,9 @@
       "required": "Este campo es obligatorio",
       "pathInvalid": "Use una ruta con puntos como data.items, sin $, corchetes ni espacios",
       "paramsEqual": "Los parámetros de desplazamiento y de límite deben ser distintos",
-      "pagesFetched": "Páginas obtenidas"
+      "pagesFetched": "Páginas obtenidas",
+      "writeWarning": "Esta operación escribe. Cada página es una llamada más, así que una solicitud aprobada repite la escritura. Configúrelo solo si la operación únicamente lee, como una búsqueda enviada por POST.",
+      "itemsPathOffsetHint": "Dónde está la lista en cada página, como ruta con puntos. Déjelo vacío solo si la propia respuesta es la lista; de lo contrario, la obtención se detiene tras la primera página."
     }
   },
   "lifecycle": {

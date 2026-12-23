@@ -70,7 +70,7 @@ export function compositionFromSaved(saved: SavedComposition): ApiRequestComposi
     formFields: (saved.form_fields ?? []).map((f) => ({
       key: f.key,
       type: f.type,
-      value: f.value,
+      value: f.value ?? '',
       filename: f.filename ?? null,
       content_type: f.content_type ?? null,
     })),

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { TableColumnsType } from 'antd';
+import { Button, type TableColumnsType } from 'antd';
 import { Link } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -93,6 +93,11 @@ export function ApiRequestOccurrencesCard({ seriesId, nextRunAt }: ApiRequestOcc
             occurrencesQuery.isError
               ? t('apiGov.recurrence.occurrencesFailed')
               : t('apiGov.recurrence.noOccurrences')
+          }
+          emptyAction={
+            occurrencesQuery.isError ? (
+              <Button onClick={() => void occurrencesQuery.refetch()}>{t('common.retry')}</Button>
+            ) : undefined
           }
           page={page}
           pageSize={PAGE_SIZE}

@@ -80,12 +80,13 @@ interface ApiEditorProps {
 }
 
 /** The template is the *initial* state only, so a later refetch never overwrites an edit. */
-function ApiEditor({ connectors, template: loaded, templateFailed }: ApiEditorProps) {
+function ApiEditor({ connectors, template: loaded, templateFailed: failed }: ApiEditorProps) {
   const { t } = useTranslation();
   const { message } = App.useApp();
   const navigate = useNavigate();
 
   const [template] = useState(loaded);
+  const [templateFailed] = useState(failed);
   const pinned = connectors.find((c) => c.id === template?.connector_id);
   const [connectorId, setConnectorId] = useState<string | undefined>(pinned?.id);
   const [justification, setJustification] = useState('');
@@ -175,6 +176,7 @@ function ApiEditor({ connectors, template: loaded, templateFailed }: ApiEditorPr
               <div className="muted u-mb-1">{t('apiGov.editor.connector')}</div>
               <Select
                 className="u-w-full"
+                showSearch={{ optionFilterProp: 'label' }}
                 placeholder={t('apiGov.editor.selectConnector')}
                 value={connectorId}
                 onChange={(v) => {

@@ -5780,7 +5780,9 @@
       "restoreConfirm": "恢复版本 {{number}}？",
       "restoreBody": "这会新增一个版本，历史记录将保留。",
       "restoreSharesAgain": "该版本曾对团队可见。恢复后，此模板将再次与组织中的所有人共享。",
-      "restored": "版本已恢复"
+      "restored": "版本已恢复",
+      "compareBaseAria": "要比较的旧版本",
+      "compareTargetAria": "要比较的新版本"
     },
     "recurrence": {
       "help": "一次批准即涵盖结束时间前的每次运行。每次运行前都会检查提交者的访问权限。",
@@ -5797,7 +5799,7 @@
       "activeBody": "{{rule}} · 下次运行 {{next}} · 直到 {{until}}",
       "haltedBody": "{{reason}}。已停止的系列不会恢复。请在解决原因后重新提交请求。",
       "completedBody": "系列已到达结束时间，不再安排运行。",
-      "cancelledBody": "不会再开始新的运行。以往的运行列在下方。",
+      "cancelledBody": "不会再开始新的运行。",
       "occurrenceTitle": "此请求是某个周期性系列的一次运行",
       "viewSeries": "查看系列",
       "cancelSeries": "取消系列",
@@ -5843,7 +5845,9 @@
       "required": "此字段为必填项",
       "pathInvalid": "请使用点号路径（如 data.items），不要包含 $、括号或空格",
       "paramsEqual": "偏移量参数和数量限制参数不能相同",
-      "pagesFetched": "已获取页数"
+      "pagesFetched": "已获取页数",
+      "writeWarning": "这是写入操作。每一页都是一次额外调用，因此一个已批准的请求会重复写入。仅当该操作实际只读取数据（例如以 POST 发送的搜索）时才设置。",
+      "itemsPathOffsetHint": "每页中列表的位置，用点号路径表示。仅当响应本身就是列表时才留空，否则获取会在第一页后停止。"
     }
   },
   "lifecycle": {

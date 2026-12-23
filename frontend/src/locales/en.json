@@ -5780,7 +5780,9 @@
       "restoreConfirm": "Restore version {{number}}?",
       "restoreBody": "This adds a new version. The history is kept.",
       "restoreSharesAgain": "That version was visible to your team. Restoring it shares this template with everyone in your organization again.",
-      "restored": "Version restored"
+      "restored": "Version restored",
+      "compareBaseAria": "Older version to compare",
+      "compareTargetAria": "Newer version to compare"
     },
     "recurrence": {
       "help": "One approval covers every run until the end time. Each run is checked against the submitter’s access before it starts.",
@@ -5797,7 +5799,7 @@
       "activeBody": "{{rule}} · next run {{next}} · until {{until}}",
       "haltedBody": "{{reason}}. A halted series does not resume. Submit the request again once the cause is fixed.",
       "completedBody": "The series reached its end time. No more runs are scheduled.",
-      "cancelledBody": "No more runs will start. The runs so far are listed below.",
+      "cancelledBody": "No more runs will start.",
       "occurrenceTitle": "This request is one run of a recurring series",
       "viewSeries": "View series",
       "cancelSeries": "Cancel series",
@@ -5843,7 +5845,9 @@
       "required": "This field is required",
       "pathInvalid": "Use a dot path such as data.items, without $, brackets or spaces",
       "paramsEqual": "The offset and limit parameters must differ",
-      "pagesFetched": "Pages fetched"
+      "pagesFetched": "Pages fetched",
+      "writeWarning": "This operation writes. Each page is one more call, so one approved request repeats the write. Set this only if the operation just reads, such as a search sent as POST.",
+      "itemsPathOffsetHint": "Where the list is in each page, as a dot path. Leave it empty only if the response itself is the list; otherwise fetching stops after the first page."
     }
   },
   "lifecycle": {
