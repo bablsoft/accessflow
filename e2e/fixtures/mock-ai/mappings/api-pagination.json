@@ -1,0 +1,43 @@
+{
+  "mappings": [
+    {
+      "name": "paged-items-page-2",
+      "priority": 1,
+      "request": {
+        "method": "GET",
+        "urlPath": "/paged/items",
+        "queryParameters": { "cursor": { "equalTo": "p2" } }
+      },
+      "response": {
+        "status": 200,
+        "headers": { "Content-Type": "application/json" },
+        "jsonBody": { "data": [{ "id": 3, "name": "gamma" }], "meta": {} }
+      }
+    },
+    {
+      "name": "paged-items-page-1",
+      "priority": 2,
+      "request": { "method": "GET", "urlPath": "/paged/items" },
+      "response": {
+        "status": 200,
+        "headers": { "Content-Type": "application/json" },
+        "jsonBody": {
+          "data": [
+            { "id": 1, "name": "alpha" },
+            { "id": 2, "name": "beta" }
+          ],
+          "meta": { "next": "p2" }
+        }
+      }
+    },
+    {
+      "name": "recurring-ping",
+      "request": { "method": "GET", "urlPath": "/recurring/ping" },
+      "response": {
+        "status": 200,
+        "headers": { "Content-Type": "application/json" },
+        "jsonBody": { "pong": true }
+      }
+    }
+  ]
+}

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { App, Button, Input, Modal, Select, Skeleton, Tooltip } from 'antd';
+import { Alert, App, Button, Input, Modal, Select, Skeleton, Tooltip } from 'antd';
 import type { TableColumnsType } from 'antd';
 import { SearchOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -24,7 +24,8 @@ import {
 } from '@/api/apiRequests';
 import { apiConnectorKeys, listApiConnectors } from '@/api/apiConnectors';
 import { enumOptions, riskLevelLabel } from '@/utils/enumLabels';
-import { timeAgo } from '@/utils/dateFormat';
+import { fmtDate, timeAgo } from '@/utils/dateFormat';
+import { recurrenceRuleLabel } from '@/utils/recurrence';
 import { apiErrorMessage } from '@/utils/apiErrors';
 import { showApiError } from '@/utils/showApiError';
 import type { PendingApiReview, PendingApiReviewPage, RiskLevel } from '@/types/api';
@@ -148,6 +149,18 @@ export function ApiReviewsTab() {
       { label: t('apiGov.requests.verb'), value: <span className="mono">{active.verb}</span> },
       { label: t('apiGov.requests.path'), value: <span className="mono">{active.request_path}</span> },
       { label: t('apiGov.reviews.overrides'), value: active.variable_override_count },
+      ...(active.recurrence_rule
+        ? [
+            {
+              label: t('apiGov.recurrence.repeats'),
+              value: recurrenceRuleLabel(t, active.recurrence_rule),
+            },
+            {
+              label: t('apiGov.recurrence.until'),
+              value: active.recurrence_until ? fmtDate(active.recurrence_until) : '—',
+            },
+          ]
+        : []),
       { label: t('reviews.col_created'), value: timeAgo(active.created_at) },
     ],
     sections: [
@@ -167,7 +180,26 @@ export function ApiReviewsTab() {
   });
 
   const columns: TableColumnsType<PendingApiReview> = [
-    { title: t('apiGov.requests.connector'), dataIndex: 'connector_name', width: 160 },
+    {
+      title: t('apiGov.requests.connector'),
+      dataIndex: 'connector_name',
+      width: 200,
+      render: (name: string | null, row) => (
+        <span className="u-inline-flex u-items-center u-gap-2">
+          {name ?? '—'}
+          {row.recurrence_rule && (
+            <Tooltip
+              title={t('apiGov.recurrence.queueTooltip', {
+                rule: recurrenceRuleLabel(t, row.recurrence_rule),
+                until: row.recurrence_until ? fmtDate(row.recurrence_until) : '—',
+              })}
+            >
+              <StatusTag tone="warning">{t('apiGov.recurrence.recurring')}</StatusTag>
+            </Tooltip>
+          )}
+        </span>
+      ),
+    },
     { title: t('apiGov.requests.verb'), dataIndex: 'verb', width: 80, render: (v: string) => <span className="mono u-text-xs">{v}</span> },
     {
       title: t('apiGov.requests.path'),
@@ -337,6 +369,15 @@ export function ApiReviewsTab() {
           })
         }
       >
+        {decisionFor?.kind === 'approve' &&
+          rows.find((r) => r.api_request_id === decisionFor.id)?.recurrence_rule && (
+            <Alert
+              type="warning"
+              showIcon
+              className="u-mb-3"
+              title={t('apiGov.recurrence.approveNotice')}
+            />
+          )}
         <Input.TextArea
           rows={3}
           placeholder={t('apiGov.reviews.comment')}

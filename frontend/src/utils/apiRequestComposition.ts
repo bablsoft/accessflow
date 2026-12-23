@@ -70,7 +70,7 @@ export function compositionFromSaved(saved: SavedComposition): ApiRequestComposi
     formFields: (saved.form_fields ?? []).map((f) => ({
       key: f.key,
       type: f.type,
-      value: f.value,
+      value: f.value ?? '',
       filename: f.filename ?? null,
       content_type: f.content_type ?? null,
     })),
@@ -140,4 +140,16 @@ export function compositionToSubmit(c: ApiRequestComposition): {
     binary_filename: c.bodyType === 'BINARY' ? c.binaryFilename : null,
     variable_overrides: pairsToRecord(c.variableOverrides),
   };
+}
+
+/**
+ * The composition fields a call template stores. Variable overrides belong to one submission, and
+ * the server refuses a template that carries them, so they are left out.
+ */
+export function compositionToTemplate(
+  c: ApiRequestComposition,
+): Omit<ReturnType<typeof compositionToSubmit>, 'variable_overrides'> {
+  const parts: Partial<ReturnType<typeof compositionToSubmit>> = compositionToSubmit(c);
+  delete parts.variable_overrides;
+  return parts as Omit<ReturnType<typeof compositionToSubmit>, 'variable_overrides'>;
 }

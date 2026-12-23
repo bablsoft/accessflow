@@ -9709,7 +9709,7 @@ Base path `/api/v1/api-call-templates`. Saved API calls a user can load back int
 template belongs to its creator, may be pinned to one connector, and is `PRIVATE` (only the owner sees
 it) or `TEAM` (every user in the organization can read it). Only the owner may change, restore or
 delete one. Loading a template submits nothing: the call still goes through `POST /api-requests` and
-its review. This is the API only; the editor's own controls for templates are #981.
+its review.
 
 A template stores the **composition only**. Variable overrides, a justification, a schedule and a
 recurrence are never stored, and a body that carries one of them, or any other unrecognized top-level

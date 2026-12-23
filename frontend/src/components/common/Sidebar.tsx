@@ -62,6 +62,7 @@ import {
   SolutionOutlined,
   ControlOutlined,
   PushpinOutlined,
+  SnippetsOutlined,
   PushpinFilled,
 } from '@ant-design/icons';
 import { Tooltip } from 'antd';
@@ -118,6 +119,7 @@ export function buildNavGroups(t: TFunction): NavGroup[] {
           domain: 'apis',
           items: [
             { id: 'api-editor', to: '/api-editor', label: t('nav.apiEditor'), icon: <ApiOutlined />, permissions: ['QUERY_SUBMIT_DML'] },
+            { id: 'api-call-templates', to: '/api-call-templates', label: t('nav.apiCallTemplates'), icon: <SnippetsOutlined />, permissions: ['QUERY_SUBMIT_DML'] },
             { id: 'api-requests', to: '/api-requests', label: t('nav.apiRequests'), icon: <ProfileOutlined />, permissions: ['QUERY_SUBMIT_SELECT'] },
           ],
         },

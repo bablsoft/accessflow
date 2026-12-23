@@ -339,4 +339,24 @@ describe('api/apiConnectors', () => {
       expect(post).toHaveBeenCalledWith('/api/v1/api-connectors/c-1/drift-findings/f-1/dismiss');
     });
   });
+
+  describe('operation pagination (#980)', () => {
+    const operation = { params: { operation_id: 'GET /users/{id}' } };
+    const url = '/api/v1/api-connectors/c-1/operations/pagination';
+
+    it('sends the operation id as a query parameter, since it may contain slashes', async () => {
+      const config = { strategy: 'LINK_HEADER' } as const;
+      get.mockResolvedValue({ data: { source: 'NONE' } });
+      put.mockResolvedValue({ data: { id: 'p-1' } });
+      del.mockResolvedValue({ data: undefined });
+
+      expect((await api.getOperationPagination('c-1', 'GET /users/{id}')).source).toBe('NONE');
+      expect((await api.putOperationPagination('c-1', 'GET /users/{id}', config)).id).toBe('p-1');
+      await api.deleteOperationPagination('c-1', 'GET /users/{id}');
+
+      expect(get).toHaveBeenCalledWith(url, operation);
+      expect(put).toHaveBeenCalledWith(url, config, operation);
+      expect(del).toHaveBeenCalledWith(url, operation);
+    });
+  });
 });

@@ -3525,6 +3525,68 @@ export interface QueryTemplateVersion {
 
 export type QueryTemplateVersionPage = PageEnvelope<QueryTemplateVersion>;
 
+// ── API call templates (#978) ────────────────────────────────────────────────
+export type ApiCallTemplateVisibility = 'PRIVATE' | 'TEAM';
+
+export type ApiCallTemplateChangeType = 'CREATED' | 'UPDATED' | 'RESTORED';
+
+/** What a template stores. The backend omits null fields, so every nullable one is optional. */
+export interface ApiCallTemplateContent {
+  connector_id?: string | null;
+  name: string;
+  description?: string | null;
+  tags: string[];
+  visibility: ApiCallTemplateVisibility;
+  operation_id?: string | null;
+  verb: string;
+  request_path: string;
+  request_headers?: Record<string, string> | null;
+  query_params?: Record<string, string> | null;
+  body_type?: ApiBodyType | null;
+  request_content_type?: string | null;
+  request_body?: string | null;
+  form_fields?: ApiFormField[] | null;
+  binary_filename?: string | null;
+}
+
+export interface ApiCallTemplate extends ApiCallTemplateContent {
+  id: string;
+  organization_id: string;
+  owner_id: string;
+  owner_display_name?: string | null;
+  version_number: number;
+  /** True when the caller owns the template. */
+  editable: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export type ApiCallTemplatePage = PageEnvelope<ApiCallTemplate>;
+
+export interface ApiCallTemplateFilters {
+  page?: number;
+  size?: number;
+  connectorId?: string;
+  tag?: string;
+  visibility?: ApiCallTemplateVisibility;
+  q?: string;
+}
+
+/** Body of POST and PUT. The server refuses any other field, `variable_overrides` included. */
+export type ApiCallTemplateInput = ApiCallTemplateContent;
+
+export interface ApiCallTemplateVersion extends ApiCallTemplateContent {
+  id: string;
+  template_id: string;
+  version_number: number;
+  change_type: ApiCallTemplateChangeType;
+  author_id?: string | null;
+  author_display_name?: string | null;
+  created_at: string;
+}
+
+export type ApiCallTemplateVersionPage = PageEnvelope<ApiCallTemplateVersion>;
+
 // --- AF-441 collaboration comments ---
 
 export type CommentStatus = 'OPEN' | 'RESOLVED';
@@ -3949,6 +4011,8 @@ export interface ApiConnector {
   /** Credential age (#1019): when the stored secrets last changed, and whether they are past the max age. */
   credentials_rotated_at?: string | null;
   credentials_stale: boolean;
+  /** Pagination for read operations without their own config (#980); absent when unset. */
+  pagination_defaults?: ApiPaginationConfig | null;
   created_at: string;
 }
 
@@ -4048,6 +4112,8 @@ export type UpdateApiConnectorInput = Partial<CreateApiConnectorInput> & {
   clear_review_plan?: boolean;
   /** Turns scheduled health checks off and resets the connector to UNKNOWN. */
   clear_health_check?: boolean;
+  /** Omitted = unchanged, `{}` clears the default. */
+  pagination_defaults?: ApiPaginationConfig | Record<string, never>;
 };
 
 export interface ApiConnectionTestResult {
@@ -4235,6 +4301,9 @@ export interface ApiOperation {
   write: boolean;
   tags?: string[] | null;
   deprecated?: boolean | null;
+  /** The pagination config that applies when this operation runs (#980); absent when none does. */
+  pagination?: ApiPaginationConfig | null;
+  pagination_source?: ApiPaginationSource | null;
 }
 
 export interface ApiSchemaFilterPreview {
@@ -4244,6 +4313,41 @@ export interface ApiSchemaFilterPreview {
 }
 
 // --- AF-518: API connector masking & classification ---
+
+// --- Paginated fetch (#980) ---
+
+export type ApiPaginationStrategy = 'CURSOR' | 'OFFSET' | 'LINK_HEADER';
+
+/** Which config applies to an operation: its own, the connector default, or none. */
+export type ApiPaginationSource = 'OPERATION' | 'CONNECTOR' | 'NONE';
+
+/** How an operation's pages follow each other. Fields the strategy does not use are absent. */
+export interface ApiPaginationConfig {
+  strategy: ApiPaginationStrategy;
+  cursor_path?: string | null;
+  cursor_param?: string | null;
+  offset_param?: string | null;
+  limit_param?: string | null;
+  page_size?: number | null;
+  items_path?: string | null;
+  max_pages?: number | null;
+}
+
+export interface ResolvedApiPagination {
+  operation_id: string;
+  source: ApiPaginationSource;
+  config?: ApiPaginationConfig | null;
+}
+
+export interface ApiOperationPagination {
+  id: string;
+  operation_id: string;
+  config: ApiPaginationConfig;
+  /** The operation is no longer in the connector's catalog. */
+  orphaned: boolean;
+  created_at: string;
+  updated_at: string;
+}
 
 /** Why a paginated fetch stopped asking for more pages (#980). */
 export type ApiPaginationStopReason =
@@ -4437,6 +4541,15 @@ export interface ApiRequest {
   cost_micros?: number | null;
   /** Approval progress (#1360); present only on the detail of a request in review. */
   review_progress?: ReviewProgress | null;
+  /** Recurring series (#979): the first four are on the series, the last on each occurrence. */
+  recurrence_rule?: string | null;
+  recurrence_until?: string | null;
+  recurrence_next_run_at?: string | null;
+  recurrence_halted_reason?: string | null;
+  recurring_parent_id?: string | null;
+  /** Paginated fetch (#980); both absent for a single call. */
+  pages_fetched?: number | null;
+  pagination_stop_reason?: ApiPaginationStopReason | null;
   created_at: string;
   decisions: ApiReviewDecision[];
 }
@@ -4499,6 +4612,9 @@ export interface SubmitApiRequestInput {
   justification?: string | null;
   scheduled_for?: string | null;
   submission_reason?: SubmissionReason;
+  /** #979: a 6-field UTC cron expression or an ISO-8601 duration; excludes scheduled_for. */
+  recurrence_rule?: string | null;
+  recurrence_until?: string | null;
 }
 
 export interface ApiAiPreview {
@@ -4530,6 +4646,9 @@ export interface PendingApiReview {
   current_stage: number;
   /** AF-613: how many connector variables the submitter overrode. */
   variable_override_count: number;
+  /** Present when approving this request approves a recurring series (#979). */
+  recurrence_rule?: string | null;
+  recurrence_until?: string | null;
   created_at: string;
 }
 

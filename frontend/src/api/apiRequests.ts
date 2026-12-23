@@ -43,6 +43,11 @@ export const apiRequestKeys = {
   detail: (id: string) => ['api-requests', 'detail', id] as const,
   // Nested under the detail key so invalidating a request's detail also refreshes its diff.
   diff: (id: string, against: string) => ['api-requests', 'detail', id, 'diff', against] as const,
+  /** Without a page, the prefix of every occurrences query of the series. */
+  occurrences: (id: string, page?: number) =>
+    page === undefined
+      ? (['api-requests', 'detail', id, 'occurrences'] as const)
+      : (['api-requests', 'detail', id, 'occurrences', page] as const),
   reviewQueues: () => ['api-reviews', 'queue'] as const,
   reviewQueue: (filters: ApiReviewListFilters) => ['api-reviews', 'queue', filters] as const,
 };
@@ -80,6 +85,18 @@ export async function downloadApiResponse(id: string): Promise<ApiResponseDownlo
 
 export async function getApiRequest(id: string): Promise<ApiRequest> {
   const { data } = await apiClient.get<ApiRequest>(`${BASE}/${id}`);
+  return data;
+}
+
+/** The runs of a recurring series (#979), newest first. */
+export async function listApiRequestOccurrences(
+  id: string,
+  page = 0,
+  size = 10,
+): Promise<ApiRequestPage> {
+  const { data } = await apiClient.get<ApiRequestPage>(`${BASE}/${id}/occurrences`, {
+    params: { page, size },
+  });
   return data;
 }
 

@@ -47,4 +47,13 @@ test.describe('sidebar navigation', () => {
     await expect(page.getByRole('link', { name: 'Group Reviews' })).toHaveClass(/active/);
     await expect(page.getByRole('link', { name: 'Request Groups' })).not.toHaveClass(/active/);
   });
+
+  test('the API sub-section leads to the call templates (#981)', async ({ page }) => {
+    await login(page);
+    await expandNavSection(page, 'Workflow', 'API');
+    await page.locator('a.af-sidebar-item[href="/api-call-templates"]').click();
+    await page.waitForURL('**/api-call-templates', { timeout: 15_000 });
+    await expect(page.getByRole('heading', { name: 'API call templates' })).toBeVisible();
+    await expect(page.locator('a.af-sidebar-item[href="/api-call-templates"]')).toHaveClass(/active/);
+  });
 });

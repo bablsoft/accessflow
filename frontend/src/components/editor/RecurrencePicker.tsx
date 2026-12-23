@@ -1,16 +1,12 @@
 import { DatePicker, Input, Select } from 'antd';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useTranslation } from 'react-i18next';
-
-export type RecurrenceMode = 'none' | 'interval' | 'cron';
-
-/** Preset ISO-8601 durations offered in interval mode (#627). All clear the backend's PT5M floor. */
-const INTERVAL_PRESETS = ['PT15M', 'PT30M', 'PT1H', 'PT6H', 'PT12H', 'P1D', 'P7D'] as const;
-
-/** Client-side shape check only — the server (`RecurrenceRule.parse`) is the source of truth. */
-export function cronLooksValid(rule: string): boolean {
-  return rule.trim().split(/\s+/).length === 6;
-}
+import {
+  MAX_RECURRENCE_RULE_LENGTH,
+  RECURRENCE_INTERVAL_PRESETS,
+  cronLooksValid,
+  type RecurrenceMode,
+} from '@/utils/recurrence';
 
 interface RecurrencePickerProps {
   mode: RecurrenceMode;
@@ -19,12 +15,14 @@ interface RecurrencePickerProps {
   onRuleChange: (rule: string) => void;
   until: Dayjs | null;
   onUntilChange: (until: Dayjs | null) => void;
+  /** Replaces the default hint, which speaks of query results. */
+  help?: string;
 }
 
 /**
- * Recurrence picker for the query editor (#627): mode select (none / fixed interval / cron),
- * the rule input for the chosen mode, and the mandatory series end time. Cron rules are 6-field
- * Spring expressions evaluated in UTC — the help text says so to avoid operator surprise.
+ * Recurrence picker for the query editor (#627) and the API editor (#981): mode select (none /
+ * fixed interval / cron), the rule input for the chosen mode, and the mandatory series end time.
+ * Cron rules are 6-field Spring expressions evaluated in UTC — the help text says so to avoid operator surprise.
  * Labels are plain `<label>`s to match the editor footer (not an AntD Form), so every control
  * carries an explicit aria-label for tests and screen readers.
  */
@@ -35,6 +33,7 @@ export function RecurrencePicker({
   onRuleChange,
   until,
   onUntilChange,
+  help,
 }: RecurrencePickerProps) {
   const { t } = useTranslation();
   const untilInPast = !!until && !until.isAfter(dayjs());
@@ -57,7 +56,7 @@ export function RecurrencePicker({
     if (mode === 'cron') {
       return t('editor.recurrence_cron_help');
     }
-    return t('editor.recurrence_help');
+    return help ?? t('editor.recurrence_help');
   };
 
   return (
@@ -98,7 +97,7 @@ export function RecurrencePicker({
             data-testid="recurrence-interval"
             status={ruleMissing ? 'error' : undefined}
             className="u-w-md"
-            options={INTERVAL_PRESETS.map((preset) => ({
+            options={RECURRENCE_INTERVAL_PRESETS.map((preset) => ({
               value: preset,
               label: t(`editor.recurrence_interval_${preset}`),
             }))}
@@ -107,6 +106,7 @@ export function RecurrencePicker({
         {mode === 'cron' && (
           <Input
             value={rule}
+            maxLength={MAX_RECURRENCE_RULE_LENGTH}
             onChange={(e) => onRuleChange(e.target.value)}
             placeholder={t('editor.recurrence_cron_placeholder')}
             aria-label={t('editor.recurrence_cron_aria')}

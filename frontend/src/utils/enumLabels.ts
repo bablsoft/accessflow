@@ -18,7 +18,11 @@ import type {
   ApiLimitKind,
   ApiBodyType,
   ApiMaskingMatcherType,
+  ApiCallTemplateChangeType,
+  ApiCallTemplateVisibility,
+  ApiPaginationSource,
   ApiPaginationStopReason,
+  ApiPaginationStrategy,
   ApiVariableAlgorithm,
   ApiVariableEncoding,
   ApiVariableKind,
@@ -947,6 +951,60 @@ export const API_PAGINATION_STOP_REASONS: readonly ApiPaginationStopReason[] = [
 
 export const apiPaginationStopReasonLabel = (t: TFunction, v: ApiPaginationStopReason): string =>
   t(`enums.api_pagination_stop_reason.${v}` as const);
+
+export const API_PAGINATION_STRATEGIES: readonly ApiPaginationStrategy[] = [
+  'CURSOR',
+  'OFFSET',
+  'LINK_HEADER',
+] as const;
+
+export const apiPaginationStrategyLabel = (t: TFunction, v: ApiPaginationStrategy): string =>
+  t(`enums.api_pagination_strategy.${v}` as const);
+
+export const API_PAGINATION_SOURCES: readonly ApiPaginationSource[] = [
+  'OPERATION',
+  'CONNECTOR',
+  'NONE',
+] as const;
+
+export const apiPaginationSourceLabel = (t: TFunction, v: ApiPaginationSource): string =>
+  t(`enums.api_pagination_source.${v}` as const);
+
+// ── API call templates and recurring API requests (#981) ────────────────────
+
+export const API_CALL_TEMPLATE_VISIBILITIES: readonly ApiCallTemplateVisibility[] = [
+  'PRIVATE',
+  'TEAM',
+] as const;
+
+export const apiCallTemplateVisibilityLabel = (
+  t: TFunction,
+  v: ApiCallTemplateVisibility,
+): string => t(`enums.api_call_template_visibility.${v}` as const);
+
+export const API_CALL_TEMPLATE_CHANGE_TYPES: readonly ApiCallTemplateChangeType[] = [
+  'CREATED',
+  'UPDATED',
+  'RESTORED',
+] as const;
+
+export const apiCallTemplateChangeLabel = (t: TFunction, v: ApiCallTemplateChangeType): string =>
+  t(`enums.api_call_template_change_type.${v}` as const);
+
+export const API_RECURRENCE_HALT_REASONS = [
+  'ORGANIZATION_DISABLED',
+  'SUBMITTER_INACTIVE',
+  'CONNECTOR_INACTIVE',
+  'OPERATION_REMOVED',
+  'PERMISSION_EXPIRED',
+  'PERMISSION_LOST',
+  'BUDGET_EXHAUSTED',
+  'RULE_INVALID',
+] as const;
+
+/** The wire type is a plain string, so a code this build does not know is shown as sent. */
+export const apiRecurrenceHaltReasonLabel = (t: TFunction, v: string): string =>
+  t(`enums.api_recurrence_halt_reason.${v}`, { defaultValue: v });
 
 // ── Sensitive-data discovery (AF-623) ───────────────────────────────────────
 

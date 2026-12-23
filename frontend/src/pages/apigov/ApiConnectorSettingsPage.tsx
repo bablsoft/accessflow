@@ -4,7 +4,7 @@ import { InboxOutlined } from '@ant-design/icons';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { DataTable, Page, PageBody, StatusTag, UnsavedChangesGuard, useDirtyState } from '@/components/layout';
+import { DataTable, Page, PageBody, Section, StatusTag, UnsavedChangesGuard, useDirtyState } from '@/components/layout';
 import { ApiConnectorSimulateTab } from '@/components/apigov/ApiConnectorSimulateTab';
 import { ApiConnectorRoutingPoliciesTab } from '@/components/apigov/ApiConnectorRoutingPoliciesTab';
 import { HTTP_VERBS } from '@/utils/httpVerbs';
@@ -31,6 +31,8 @@ import {
   API_SCHEMA_TYPES,
   aiProviderLabel,
   apiAuthMethodLabel,
+  apiPaginationSourceLabel,
+  apiPaginationStrategyLabel,
   apiSchemaTypeLabel,
   enumOptions,
 } from '@/utils/enumLabels';
@@ -44,6 +46,12 @@ import { ApiConnectorMaskingTab } from '@/components/apigov/ApiConnectorMaskingT
 import { ApiConnectorClassificationTab } from '@/components/apigov/ApiConnectorClassificationTab';
 import { ApiConnectorPermissionsTab } from '@/components/apigov/ApiConnectorPermissionsTab';
 import { ApiConnectorVariablesTab } from '@/components/apigov/ApiConnectorVariablesTab';
+import { ApiOperationPaginationModal } from '@/components/apigov/ApiOperationPaginationModal';
+import { ApiPaginationFields } from '@/components/apigov/ApiPaginationFields';
+import {
+  paginationDefaultsPatch,
+  toPaginationFormValues,
+} from '@/components/apigov/apiPaginationForm';
 import {
   pairsToRecord,
   recordToPairs,
@@ -188,7 +196,8 @@ function ConfigTab({ connectorId }: { connectorId: string }) {
     onSuccess: () => {
       markClean();
       message.success(t('apiGov.connectors.updated'));
-      // detail(id) is the prefix of health(id); the list feeds the Health column.
+      // detail(id) is the prefix of health(id) and operations(id), whose rows show which
+      // pagination applies; the list feeds the Health column.
       queryClient.invalidateQueries({ queryKey: apiConnectorKeys.detail(connectorId) });
       queryClient.invalidateQueries({ queryKey: apiConnectorKeys.lists() });
     },
@@ -225,8 +234,9 @@ function ConfigTab({ connectorId }: { connectorId: string }) {
           require_review_writes: c.require_review_writes,
           health_check_interval_minutes: c.health_check_interval_minutes ?? null,
           active: c.active,
+          pagination: toPaginationFormValues(c.pagination_defaults),
         }}
-        onFinish={({ credentials, mtls_client_cert_pem, mtls_client_key, ...values }) =>
+        onFinish={({ credentials, mtls_client_cert_pem, mtls_client_key, pagination, ...values }) =>
           mutation.mutate({
             ...values,
             // Blank secrets are omitted: the server would otherwise replace (or clear) the stored ones.
@@ -241,6 +251,9 @@ function ConfigTab({ connectorId }: { connectorId: string }) {
             clear_review_plan: values.review_plan_id == null,
             // Same "null = unchanged" rule: an emptied interval turns monitoring off explicitly.
             clear_health_check: values.health_check_interval_minutes == null,
+            ...(c.protocol === 'REST'
+              ? paginationDefaultsPatch(pagination, c.pagination_defaults)
+              : {}),
           })
         }
       >
@@ -362,6 +375,15 @@ function ConfigTab({ connectorId }: { connectorId: string }) {
         <Form.Item name="active" label={t('apiGov.connectors.active')} valuePropName="checked">
           <Switch />
         </Form.Item>
+        {/* The server applies a connector default to REST reads only. */}
+        {c.protocol === 'REST' && (
+          <Section
+            title={t('apiGov.pagination.defaultTitle')}
+            description={t('apiGov.pagination.defaultHint')}
+          >
+            <ApiPaginationFields prefix="pagination" optional />
+          </Section>
+        )}
         <Button type="primary" htmlType="submit" loading={mutation.isPending}>
           {t('common.save')}
         </Button>
@@ -926,25 +948,60 @@ function OperationsTab({ connectorId }: { connectorId: string }) {
     queryKey: apiConnectorKeys.operations(connectorId),
     queryFn: () => listApiOperations(connectorId),
   });
+  const [editing, setEditing] = useState<ApiOperation | null>(null);
   return (
-    <DataTable<ApiOperation>
-      rowKey="operation_id"
-      size="small"
-      pagination={false}
-      loading={opsQuery.isLoading}
-      dataSource={opsQuery.data ?? []}
-      emptyTitle={t('apiGov.settings.noOperations')}
-      columns={[
-        { title: t('apiGov.settings.operationId'), dataIndex: 'operation_id' },
-        { title: t('apiGov.settings.verb'), dataIndex: 'verb' },
-        { title: t('apiGov.settings.path'), dataIndex: 'path' },
-        {
-          title: t('apiGov.settings.readWrite'),
-          dataIndex: 'write',
-          render: (write: boolean) =>
-            write ? <StatusTag tone="warning">{t('apiGov.settings.write')}</StatusTag> : <StatusTag tone="success">{t('apiGov.settings.read')}</StatusTag>,
-        },
-      ]}
-    />
+    <>
+      <DataTable<ApiOperation>
+        rowKey="operation_id"
+        size="small"
+        pagination={false}
+        loading={opsQuery.isLoading}
+        dataSource={opsQuery.data ?? []}
+        emptyTitle={t('apiGov.settings.noOperations')}
+        columns={[
+          { title: t('apiGov.settings.operationId'), dataIndex: 'operation_id' },
+          { title: t('apiGov.settings.verb'), dataIndex: 'verb' },
+          { title: t('apiGov.settings.path'), dataIndex: 'path' },
+          {
+            title: t('apiGov.settings.readWrite'),
+            dataIndex: 'write',
+            render: (write: boolean) =>
+              write ? <StatusTag tone="warning">{t('apiGov.settings.write')}</StatusTag> : <StatusTag tone="success">{t('apiGov.settings.read')}</StatusTag>,
+          },
+          {
+            title: t('apiGov.pagination.column'),
+            key: 'pagination',
+            render: (_: unknown, row) => (
+              <Space>
+                {row.pagination && row.pagination_source ? (
+                  <>
+                    <StatusTag tone={row.pagination_source === 'OPERATION' ? 'info' : 'neutral'}>
+                      {apiPaginationStrategyLabel(t, row.pagination.strategy)}
+                    </StatusTag>
+                    <span className="muted u-text-xs">
+                      {apiPaginationSourceLabel(t, row.pagination_source)}
+                    </span>
+                  </>
+                ) : (
+                  <span className="muted">—</span>
+                )}
+                <Button
+                  size="small"
+                  aria-label={t('apiGov.pagination.configureAria', { operation: row.operation_id })}
+                  onClick={() => setEditing(row)}
+                >
+                  {t('apiGov.pagination.configure')}
+                </Button>
+              </Space>
+            ),
+          },
+        ]}
+      />
+      <ApiOperationPaginationModal
+        connectorId={connectorId}
+        operation={editing}
+        onClose={() => setEditing(null)}
+      />
+    </>
   );
 }

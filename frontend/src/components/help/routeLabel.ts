@@ -56,6 +56,7 @@ const ROUTE_LABEL_KEYS: ReadonlyArray<readonly [string, string]> = [
   ['/request-groups/reviews', 'nav.requestGroupReviews'],
   ['/request-groups', 'nav.requestGroups'],
   ['/deployment-versions', 'nav.deploymentVersions'],
+  ['/api-call-templates', 'nav.apiCallTemplates'],
   ['/api-connectors', 'nav.apiConnectors'],
   ['/access-requests', 'nav.request_access'],
   ['/reviews/attestations', 'nav.attestation_reviews'],

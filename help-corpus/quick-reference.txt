@@ -50,12 +50,13 @@ Where things are in the app
 
   Workflow → API
     API Editor · /api-editor · needs QUERY_SUBMIT_DML — Compose a governed API call and submit it for review.
+    Call templates · /api-call-templates · needs QUERY_SUBMIT_DML — Saved API calls to load into the API editor, with version history.
     API Requests · /api-requests · needs QUERY_SUBMIT_SELECT — API calls the user submitted, with status and AI risk.
 
   Workflow → Deployments
     Deployments · /deployments · needs QUERY_SUBMIT_SELECT — Deployment requests raised by CI/CD pipelines.
     Version Matrix · /deployment-versions · needs DEPLOYMENT_PIPELINE_MANAGE, DEPLOYMENT_REVIEW or QUERY_ADMIN — What version each environment is running, and where it has drifted.
-    Deployment Metrics · /deployment-metrics · needs DEPLOYMENT_PIPELINE_MANAGE, DEPLOYMENT_REVIEW or QUERY_ADMIN — DORA metrics and approval SLA: deployment frequency, lead time, change failure rate, time to restore, approval latency, timeouts and break-glass, per environment.
+    Deployment Metrics · /deployment-metrics · needs DEPLOYMENT_PIPELINE_MANAGE, DEPLOYMENT_REVIEW or QUERY_ADMIN — DORA metrics and approval SLA per environment: deployment frequency, lead time, change failure rate, time to restore, approval latency, timeouts, break-glass.
 
   Workflow → Request groups
     Request Groups · /request-groups · needs QUERY_SUBMIT_SELECT — Grouped requests that bundle ordered query and API-call members.
@@ -86,17 +87,17 @@ Where things are in the app
     Users · /admin/users · needs USER_MANAGE — Create, deactivate and re-invite users; assign roles and permissions.
     Groups · /admin/groups · needs GROUP_MANAGE — User groups and the grants attached to them.
     Roles · /admin/roles · needs ROLE_MANAGE — Roles and the permissions each one carries.
-    Service accounts · /admin/service-accounts · needs SERVICE_ACCOUNT_MANAGE — Service accounts: non-human identities for CI pipelines, AI agents and integrations, with their API keys.
+    Service accounts · /admin/service-accounts · needs SERVICE_ACCOUNT_MANAGE — Non-human identities for CI pipelines, AI agents and integrations, with their API keys.
     SAML / SSO · /admin/saml · needs SSO_CONFIGURE — SAML 2.0 single sign-on.
     OAuth providers · /admin/oauth2 · needs SSO_CONFIGURE — OAuth 2.0 / OIDC sign-in providers.
     SCIM Provisioning · /admin/scim · needs SSO_CONFIGURE — SCIM 2.0 provisioning tokens and attribute mapping.
 
   Identity & access → Access control
     Access requests · /admin/access-requests · needs ACCESS_REQUEST_REVIEW — Approve or reject incoming access requests.
-    Review plans · /admin/review-plans · needs REVIEW_PLAN_MANAGE — Review plans: approval stages, approvers, timeouts, escalation.
+    Review plans · /admin/review-plans · needs REVIEW_PLAN_MANAGE — Approval stages, approvers, timeouts, escalation.
     Routing policies · /admin/routing-policies · needs ROUTING_POLICY_MANAGE — Typed conditions that auto-approve, auto-reject or route a request.
     Decision hooks · /admin/decision-hooks · needs ROUTING_POLICY_MANAGE — An external policy service asked about requests no routing policy matched; it can escalate or reject, never approve.
-    SQL review · /admin/sql-review · needs SQL_REVIEW_MANAGE — Deterministic SQL review rulesets: the severity (off, warn, block) every rule runs at, per environment or as the organization default. The Custom rules tab composes your own rules from criteria over the SQL and tests them against sample SQL.
+    SQL review · /admin/sql-review · needs SQL_REVIEW_MANAGE — Deterministic SQL review rulesets: each rule's severity (off, warn, block), per environment or as the organization default. The Custom rules tab composes your own rules and tests them against sample SQL.
     Network zones · /admin/network-zones · needs NETWORK_ZONE_MANAGE — Limit datasources by client network (IP range).
     Over-provisioned access · /admin/over-provisioned-access · needs ACCESS_USAGE_REPORT_VIEW — Grants nobody has used, suggested for revocation.
     Privileged access · /admin/privileged-access · needs DATASOURCE_PERMISSION_MANAGE or ACCESS_USAGE_REPORT_VIEW — Who can bypass the permission gate — query admins and break-glass holders — and how often they have.
@@ -198,7 +199,7 @@ Screens with no menu entry
   /schema-change-sets/:id — One change set: statements, promotion ladder, history. How you get there: open a row in Change sets.
   /datasources/new — Register a database: engine, host, credentials, SSL mode. How you get there: the add action on Datasources.
   /datasources/:id/settings — Per-datasource schema, masking, row security and ER diagram. How you get there: open a datasource from Datasources.
-  /api-connectors/:id/settings — Per-connector schema, permissions, response masking, classification tags, routing policies, and rate limits and budget with a usage chart. How you get there: open a connector from API Connectors.
+  /api-connectors/:id/settings — Per-connector schema, permissions, masking, classification tags, routing policies, pagination, rate limits and budget. How you get there: open a connector from API Connectors.
   /api-requests/:id — One API call: request, AI analysis, approval chain, response. How you get there: open a row in API Requests.
   /reviews?tab=api — The API requests queue. How you get there: the API requests tab of the Review queue — the older /api-reviews URL redirects here.
   /deployments/:id — One deployment request: what it releases, its analysis and its decisions. How you get there: open a row in Deployments.
@@ -206,7 +207,7 @@ Screens with no menu entry
   /deployment-versions/:pipelineId — The same matrix for one pipeline, plus per-environment history. How you get there: open a pipeline from Version Matrix.
   /deployment-metrics/:pipelineId — The same metrics for one pipeline. How you get there: the Metrics button on Deployments, or the Metrics tab of a pipeline.
   /profile — Own account: display name, password, two-factor (TOTP), review delegation while you are away, API keys, Slack account link. How you get there: the user menu behind your avatar, top right.
-  /setup — First-run wizard. Shown until an active admin exists. How you get there: shown automatically on a fresh install, until an active administrator exists; there is no menu entry for it.
+  /setup — First-run wizard. How you get there: shown automatically on a fresh install, until an active administrator exists; there is no menu entry for it.
   /login — Sign in with password, OAuth 2.0 / OIDC or SAML 2.0 SSO. How you get there: where anyone who is not signed in is sent.
   /forgot-password — Ask for a password-reset email. How you get there: the forgotten-password link on the sign-in screen.
   /reset-password/:token — Set a new password from the link in that email. How you get there: the link in the password-reset email.

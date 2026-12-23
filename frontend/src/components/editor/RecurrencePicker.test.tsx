@@ -3,15 +3,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import dayjs from 'dayjs';
 import '@/i18n';
 
-const { RecurrencePicker, cronLooksValid } = await import('./RecurrencePicker');
-
-describe('cronLooksValid', () => {
-  it('accepts a 6-field expression and rejects everything else', () => {
-    expect(cronLooksValid('0 0 8 * * MON')).toBe(true);
-    expect(cronLooksValid('0 8 * * MON')).toBe(false);
-    expect(cronLooksValid('every monday')).toBe(false);
-  });
-});
+const { RecurrencePicker } = await import('./RecurrencePicker');
 
 describe('RecurrencePicker', () => {
   function renderPicker(overrides: Partial<Parameters<typeof RecurrencePicker>[0]> = {}) {
@@ -46,7 +38,7 @@ describe('RecurrencePicker', () => {
 
   it('asks for the end time once a rule is chosen but no end is set', () => {
     renderPicker({ mode: 'interval', rule: 'PT6H' });
-    expect(screen.getByText('A recurring query needs an end time.')).toBeInTheDocument();
+    expect(screen.getByText('A recurring series needs an end time.')).toBeInTheDocument();
   });
 
   it('shows the cron input with a UTC hint in cron mode', () => {

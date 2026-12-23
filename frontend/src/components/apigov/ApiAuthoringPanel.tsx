@@ -6,6 +6,9 @@ import { riskLevelLabel } from '@/utils/enumLabels';
 import type { ApiConnector, ApiConnectorVariableSummary } from '@/types/api';
 import type { ApiAuthoring, ApiAuthoringValue } from './useApiAuthoring';
 
+/** Mirrors the backend's `@Size(max = 16)` on `verb`. */
+const MAX_VERB_LENGTH = 16;
+
 interface ApiAuthoringPanelProps {
   authoring: ApiAuthoring;
   connector: ApiConnector | null;
@@ -120,6 +123,7 @@ export function ApiAuthoringPanel({
           <Input
             className="u-w-xs"
             value={value.verb}
+            maxLength={MAX_VERB_LENGTH}
             onChange={(e) => onChange({ ...value, verb: e.target.value })}
             aria-label={t('apiGov.editor.verb')}
           />

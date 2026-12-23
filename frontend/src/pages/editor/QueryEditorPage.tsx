@@ -21,11 +21,8 @@ import { RouteFallback } from '@/components/layout/RouteFallback';
 import { useAuthStore } from '@/store/authStore';
 import { clearEditorDraft, loadEditorDraft, saveEditorDraft } from './editorDraft';
 import { QueryAuthoringPanel } from '@/components/editor/QueryAuthoringPanel';
-import {
-  RecurrencePicker,
-  cronLooksValid,
-  type RecurrenceMode,
-} from '@/components/editor/RecurrencePicker';
+import { RecurrencePicker } from '@/components/editor/RecurrencePicker';
+import { isRecurrenceInvalid, type RecurrenceMode } from '@/utils/recurrence';
 import { useQueryAuthoring } from '@/components/editor/useQueryAuthoring';
 import { DataBudgetIndicator } from '@/components/editor/DataBudgetIndicator';
 import { ReviewPlanPreview } from '@/components/editor/ReviewPlanPreview';
@@ -155,12 +152,7 @@ export function QueryEditorPage() {
   const scheduleInPast = !!scheduledFor && !scheduledFor.isAfter(dayjs());
   // #627: a recurring submission needs a rule and a future end time; mirror the backend rules.
   const recurring = recurrenceMode !== 'none';
-  const recurrenceInvalid =
-    recurring &&
-    (!recurrenceRule.trim() ||
-      !recurrenceUntil ||
-      !recurrenceUntil.isAfter(dayjs()) ||
-      (recurrenceMode === 'cron' && !cronLooksValid(recurrenceRule)));
+  const recurrenceInvalid = isRecurrenceInvalid(recurrenceMode, recurrenceRule, recurrenceUntil);
   const canSubmit =
     sqlNonEmpty &&
     !submitMutation.isPending &&

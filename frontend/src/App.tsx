@@ -102,6 +102,7 @@ const AttestationWorklistPage = lazy(() => import('@/pages/reviews/AttestationWo
 const ApiConnectorsListPage = lazy(() => import('@/pages/apigov/ApiConnectorsListPage'));
 const ApiConnectorSettingsPage = lazy(() => import('@/pages/apigov/ApiConnectorSettingsPage'));
 const ApiEditorPage = lazy(() => import('@/pages/apigov/ApiEditorPage'));
+const ApiCallTemplatesPage = lazy(() => import('@/pages/apigov/ApiCallTemplatesPage'));
 const ApiRequestsListPage = lazy(() => import('@/pages/apigov/ApiRequestsListPage'));
 const ApiRequestDetailPage = lazy(() => import('@/pages/apigov/ApiRequestDetailPage'));
 const RequestGroupListPage = lazy(() => import('@/pages/requestGroups/RequestGroupListPage'));
@@ -229,6 +230,14 @@ export function App() {
             element={
               <Suspense fallback={<RouteFallback />}>
                 <ApiEditorPage />
+              </Suspense>
+            }
+          />
+          <Route
+            path="/api-call-templates"
+            element={
+              <Suspense fallback={<RouteFallback />}>
+                <ApiCallTemplatesPage />
               </Suspense>
             }
           />

@@ -587,15 +587,20 @@ occurrence deferred before the series ended is still sent, even if `recurrence_u
 A series and its occurrences cannot be executed by hand (`409`). Occurrences are left out of the request
 list, unless it is filtered by `trace_id` or `span_id`, and of the dashboard's recent API requests;
 `GET /api-requests/{id}/occurrences` returns them. The review queue row carries `recurrence_rule` and
-`recurrence_until`, so an API client can tell that approving it approves a series. There is no UI for
-recurring requests yet (#981): **until then the web app does not show a reviewer that a request recurs.**
+`recurrence_until`, so approving it can be recognised as approving a series.
+
+In the web app (#981) the API editor sets the rule and the end time. The review queue marks a recurring
+request, and approving one says that it approves every run. The request page shows the state of the
+series, its occurrences, why it halted, and *Cancel series* for those who may cancel it.
 
 ### Saved call templates (#978)
 
 A template is a saved call: the operation, verb, path, headers, query parameters and body, under a
 name and optional tags. It saves re-entering a call that someone runs every week. Loading one submits
 nothing. The call still goes through submission, AI analysis, routing and review like any other.
-Templates are available through the API only until the editor gains its own controls (#981).
+In the web app they live on the *Call templates* page, and the API editor's *Save as template* creates
+one (#981). The page can load, compare, restore and delete templates. Changing a saved one, its visibility
+included, is a `PUT` through the API; that is what adds a version to compare or restore.
 
 - **Who sees it.** Only the owner can see a `PRIVATE` template; everyone else gets `404`. A `TEAM`
   template can be read by every user in the organization, but only the owner can change, restore or
@@ -617,7 +622,7 @@ Two things to know before sharing a template:
   `TEAM` template, including in its older versions. Never put a token or password in one. Configure
   credentials on the connector ([§1](#1-connectors--authentication)), or compute a signature with a
   [dynamic variable](#6-dynamic-variables-af-613). Editing a secret out does not remove it from the
-  older versions, so rotate the credential, and delete the template or make it `PRIVATE`.
+  older versions, so rotate the credential, and delete the template (or make it `PRIVATE` through the API).
 - **Restoring brings back the old visibility too.** Restoring a version that was `TEAM` shares a
   template that has since been made `PRIVATE`.
 
@@ -627,8 +632,9 @@ The endpoints, limits and error codes are in [docs/04](04-api-spec.md#api-call-t
 
 Many APIs return a long list in pages. Without this, someone who needs the whole list submits every page
 separately. An operation with a **pagination config** is instead fetched page by page when its approved
-request runs, and the pages become **one** response snapshot: capped, masked and audited as one. The
-config is API-only until the web app gains its controls (#981).
+request runs, and the pages become **one** response snapshot: capped, masked and audited as one. An
+admin sets it on the connector's *Operations* tab, or as *Default pagination* on its *Configuration*
+tab (#981).
 
 **Which config applies.** The operation's own (`api_operation_pagination`), else the connector's default
 (`pagination_defaults`), else none, and the request runs as a single call. The default applies only on a

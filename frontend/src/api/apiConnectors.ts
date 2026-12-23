@@ -10,6 +10,8 @@ import type {
   ApiDriftFindingStatus,
   ApiOperation,
   ApiOperationFilter,
+  ApiOperationPagination,
+  ApiPaginationConfig,
   ApiSchema,
   ApiSchemaFilterPreview,
   ApiSchemaRefreshResult,
@@ -17,6 +19,7 @@ import type {
   CreateApiConnectorInput,
   GrantApiConnectorGroupPermissionInput,
   GrantApiConnectorPermissionInput,
+  ResolvedApiPagination,
   RotateApiConnectorCredentialsInput,
   SecretProvidersResponse,
   UpdateApiConnectorInput,
@@ -147,6 +150,43 @@ export async function deleteApiSchema(connectorId: string, schemaId: string): Pr
 export async function listApiOperations(connectorId: string): Promise<ApiOperation[]> {
   const { data } = await apiClient.get<ApiOperation[]>(`${BASE}/${connectorId}/operations`);
   return data;
+}
+
+/** An operation id may contain slashes, so it travels as a query parameter (#980). */
+const operationParams = (operationId: string) => ({ params: { operation_id: operationId } });
+
+export async function getOperationPagination(
+  connectorId: string,
+  operationId: string,
+): Promise<ResolvedApiPagination> {
+  const { data } = await apiClient.get<ResolvedApiPagination>(
+    `${BASE}/${connectorId}/operations/pagination`,
+    operationParams(operationId),
+  );
+  return data;
+}
+
+export async function putOperationPagination(
+  connectorId: string,
+  operationId: string,
+  config: ApiPaginationConfig,
+): Promise<ApiOperationPagination> {
+  const { data } = await apiClient.put<ApiOperationPagination>(
+    `${BASE}/${connectorId}/operations/pagination`,
+    config,
+    operationParams(operationId),
+  );
+  return data;
+}
+
+export async function deleteOperationPagination(
+  connectorId: string,
+  operationId: string,
+): Promise<void> {
+  await apiClient.delete(
+    `${BASE}/${connectorId}/operations/pagination`,
+    operationParams(operationId),
+  );
 }
 
 export async function getApiConnectorHealth(connectorId: string): Promise<ApiConnectorHealth> {

@@ -319,6 +319,17 @@ describe('Sidebar — sub-sections (AF-837)', () => {
     expect(subgroupItems(container, 'connections-deployments')!.children.length).toBe(1);
   });
 
+  it('lists the call templates between the API editor and the API requests (#981)', () => {
+    expandAll();
+    const { container } = renderSidebar(adminUser);
+    const api = subgroupItems(container, 'workflow-api')!;
+    expect([...api.children].map((item) => item.textContent)).toEqual([
+      'API Editor',
+      'Call templates',
+      'API Requests',
+    ]);
+  });
+
   it('keeps the header of a sub-section a role has whittled down to one item', () => {
     expandAll();
     const { container } = renderSidebar(readonlyUser);
