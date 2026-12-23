@@ -33,6 +33,7 @@ import com.bablsoft.accessflow.proxy.api.QueryExecutor;
 import com.bablsoft.accessflow.requestgroups.internal.persistence.repo.GroupReviewDecisionRepository;
 import com.bablsoft.accessflow.core.api.BytesScannedCapOutcome;
 import com.bablsoft.accessflow.core.api.DecisionType;
+import com.bablsoft.accessflow.core.api.InvalidSqlException;
 import com.bablsoft.accessflow.core.api.SubmissionReason;
 import com.bablsoft.accessflow.proxy.api.QueryParser;
 import com.bablsoft.accessflow.requestgroups.api.RequestGroupItemStatus;
@@ -196,6 +197,11 @@ public class GroupExecutionService {
                         p.operator(), p.values()))
                 .toList();
         var parsed = queryParser.parse(item.getSqlText(), dbType);
+        if (parsed.type() != item.getQueryType()) {
+            // Permitted and reviewed as another type: that approval does not cover what would run now.
+            throw new InvalidSqlException(messageSource.getMessage("error.query_type_changed",
+                    new Object[]{item.getQueryType(), parsed.type()}, LocaleContextHolder.getLocale()));
+        }
         var appliedRowLimit = rowLimitPolicyResolutionService.resolve(group.getOrganizationId(),
                 item.getDatasourceId(), group.getSubmittedBy(), parsed.referencedTables());
         if (appliedRowLimit.isPresent()) {

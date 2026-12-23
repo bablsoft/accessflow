@@ -50,6 +50,13 @@ class ReplaySchemaMatcherTest {
     }
 
     @Test
+    void theWildcardOfAStatementThatNamesNoTableIsNotAMissingTable() {
+        assertThat(ReplaySchemaMatcher.missingTables(List.of("*", "users"), target())).isEmpty();
+        assertThat(ReplaySchemaMatcher.missingTables(List.of("*", "payments"), target()))
+                .containsExactly("payments");
+    }
+
+    @Test
     void normalizesCaseAndDeduplicates() {
         assertThat(ReplaySchemaMatcher.missingTables(List.of("USERS", "Users"), target())).isEmpty();
         assertThat(ReplaySchemaMatcher.missingTables(List.of("MISSING", "missing"), target()))

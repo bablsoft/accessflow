@@ -241,6 +241,22 @@ class GroupExecutionServiceTest {
         return item;
     }
 
+    @Test
+    void aQueryMemberWhoseTypeNoLongerMatchesTheReviewedOneFailsWithoutRunning() {
+        var item = queryItem();
+        when(queryParser.parse(any(), any()))
+                .thenReturn(new com.bablsoft.accessflow.core.api.SqlParseResult(
+                        com.bablsoft.accessflow.core.api.QueryType.DELETE, "SELECT 1"));
+        when(messageSource.getMessage(org.mockito.ArgumentMatchers.eq("error.query_type_changed"),
+                any(), any())).thenReturn("type changed");
+
+        service.execute(group.getId(), null, "manual");
+
+        assertThat(item.getStatus()).isEqualTo(RequestGroupItemStatus.FAILED);
+        assertThat(item.getErrorMessage()).isEqualTo("type changed");
+        verify(queryExecutor, org.mockito.Mockito.never()).execute(any());
+    }
+
     private void givenBytesCap(RequestGroupItemEntity item,
                                com.bablsoft.accessflow.core.api.BytesCapMissingEstimateAction missing) {
         when(bytesScannedCapResolutionService.resolve(item.getDatasourceId(), group.getSubmittedBy()))

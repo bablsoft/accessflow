@@ -146,7 +146,8 @@ public class McpDataToolService {
             }
         }
         return referencedTables.stream()
-                .filter(ref -> !known.contains(ref))
+                // "*" stands for something the statement reaches without naming it, not for a table.
+                .filter(ref -> !ref.equals("*") && !known.contains(ref))
                 .sorted()
                 .toList();
     }

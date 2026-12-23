@@ -23,7 +23,8 @@ final class ReplaySchemaMatcher {
      * Returns the referenced tables (in input order, de-duplicated) that are NOT present in the target
      * schema. An empty result means the target is table-compatible. A qualified {@code schema.table}
      * reference must match an exact {@code schema.table} in the target; a bare {@code table} reference
-     * matches if any schema in the target has that table.
+     * matches if any schema in the target has that table. A {@code *}, which an engine reports for a
+     * statement that reaches something it does not name, is no table and is never missing.
      */
     static List<String> missingTables(List<String> referencedTables, DatabaseSchemaView targetSchema) {
         if (referencedTables == null || referencedTables.isEmpty()) {
@@ -48,7 +49,7 @@ final class ReplaySchemaMatcher {
         var seen = new HashSet<String>();
         for (String raw : referencedTables) {
             var ref = lower(raw);
-            if (ref.isEmpty() || !seen.add(ref)) {
+            if (ref.isEmpty() || ref.equals("*") || !seen.add(ref)) {
                 continue;
             }
             boolean present = ref.indexOf('.') >= 0
