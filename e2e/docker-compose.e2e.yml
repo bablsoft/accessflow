@@ -194,6 +194,9 @@ services:
       # #627: recurring queries fire every second and accept second-scale cadences under e2e.
       ACCESSFLOW_WORKFLOW_RECURRING_RUN_POLL_INTERVAL: PT1S
       ACCESSFLOW_WORKFLOW_RECURRENCE_MIN_INTERVAL: PT1S
+      # #979: the same for recurring API requests.
+      ACCESSFLOW_APIGOV_RECURRING_RUN_POLL_INTERVAL: PT1S
+      ACCESSFLOW_APIGOV_RECURRENCE_MIN_INTERVAL: PT1S
       # #884: a schema-change promotion executes through ScheduledGroupRunJob (default PT1M), so
       # poll every second. Its lockAtLeastFor=PT30S still floors the wait at ~30s.
       ACCESSFLOW_REQUESTGROUPS_RUN_POLL_INTERVAL: PT1S

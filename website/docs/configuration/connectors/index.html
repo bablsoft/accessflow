@@ -67,7 +67,7 @@
       "inLanguage": "en",
       "articleSection": "Configuration",
       "datePublished": "2026-08-03",
-      "dateModified": "2026-12-21",
+      "dateModified": "2026-12-22",
       "url": "https://accessflow.io/docs/configuration/connectors/",
       "mainEntityOfPage": "https://accessflow.io/docs/configuration/connectors/",
       "image": "https://accessflow.io/og-image.png",
@@ -272,7 +272,7 @@
           </nav>
           <span class="eyebrow">Documentation</span>
           <h1>Connectors.</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-12-21">21 December 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-12-22">22 December 2026</time></p>
         </header>
 
 <section class="docs-section">
@@ -485,8 +485,19 @@
             not retried — it fails that step, so leave headroom for groups that use the connector.
             The limits are checked in Redis, and if Redis is unreachable calls run without the
             limits being checked rather than stall — they are still recorded in the usage report.
-            The budget never blocks a call by itself: when this month's spend first reaches it, org
+            The budget does not block a one-off call by itself: when this month's spend first reaches it, org
             admins get one notification for the month.
+          </p>
+          <p>
+            <strong>Repeat a call on a schedule.</strong> A request sent through the REST API can carry
+            a recurrence rule and an end date. Reviewers approve it once, and AccessFlow then makes the
+            call at each interval, after checking that the person who submitted it still has access to
+            the connector. The series stops for good if they do not, or once the connector's monthly
+            budget is used up. Operators set how often AccessFlow looks for due calls (every minute by
+            default, <code>ACCESSFLOW_APIGOV_RECURRING_RUN_POLL_INTERVAL</code>) and the shortest
+            interval allowed (5 minutes by default,
+            <code>ACCESSFLOW_APIGOV_RECURRENCE_MIN_INTERVAL</code>). There is no form for it in the web
+            app yet.
           </p>
           <p id="cfg-api-routing-policies">
             <strong>Route calls with policies.</strong> The <em>Routing policies</em> tab lists the

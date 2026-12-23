@@ -34,6 +34,7 @@ import com.bablsoft.accessflow.core.api.SelectExecutionResult;
 import com.bablsoft.accessflow.proxy.api.QueryParser;
 import com.bablsoft.accessflow.core.api.SqlParseResult;
 import com.bablsoft.accessflow.core.api.UpdateExecutionResult;
+import com.bablsoft.accessflow.core.internal.DefaultRecurrenceRuleService;
 import com.bablsoft.accessflow.workflow.api.QueryLifecycleService.CancelQueryCommand;
 import com.bablsoft.accessflow.workflow.api.QueryLifecycleService.ExecuteQueryCommand;
 import com.bablsoft.accessflow.workflow.api.QueryLifecycleService.ReanalyzeQueryCommand;
@@ -154,7 +155,8 @@ class DefaultQueryLifecycleServiceTest {
                 tableAccessScopeService,
                 distributedLockService,
                 workflowProperties,
-                breakGlassEventRepository);
+                breakGlassEventRepository,
+                new DefaultRecurrenceRuleService());
         // The claim is free by default: run the critical section on the calling thread.
         when(distributedLockService.runLocked(anyString(), any(), any())).thenAnswer(inv -> {
             inv.<Runnable>getArgument(2).run();

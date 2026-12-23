@@ -138,7 +138,7 @@ class DefaultApiCallSimulationService implements ApiCallSimulationService {
     }
 
     /**
-     * Mirrors {@code DefaultApiRequestService.classifyWrite}: a matching schema operation wins, else
+     * Mirrors {@code ApiRequestAccessGuard.classifyWrite}: a matching schema operation wins, else
      * a REST connector reads the verb, else the call is treated as a write — SOAP, GraphQL and gRPC
      * fail safe <em>to</em> review rather than away from it.
      */

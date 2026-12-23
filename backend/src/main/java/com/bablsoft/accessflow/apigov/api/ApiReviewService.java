@@ -41,9 +41,12 @@ public interface ApiReviewService {
             int variableOverrideCount,
             Instant createdAt,
             /** The human an API-key submitter acted for (#874); null for a human submission. */
-            UUID onBehalfOfUserId) {
+            UUID onBehalfOfUserId,
+            /** Set when approving this request approves a whole recurring series (#979), else null. */
+            String recurrenceRule,
+            Instant recurrenceUntil) {
 
-        /** Backward-compatible constructor without the #874 on-behalf-of principal. */
+        /** Backward-compatible constructor without the #874 on-behalf-of principal and #979 recurrence. */
         public PendingApiReview(UUID apiRequestId, UUID connectorId, String connectorName,
                                 UUID submittedByUserId, String verb, String requestPath, boolean write,
                                 String justification, UUID aiAnalysisId, RiskLevel aiRiskLevel,
@@ -51,7 +54,7 @@ public interface ApiReviewService {
                                 int variableOverrideCount, Instant createdAt) {
             this(apiRequestId, connectorId, connectorName, submittedByUserId, verb, requestPath, write,
                     justification, aiAnalysisId, aiRiskLevel, aiRiskScore, aiSummary, currentStage,
-                    variableOverrideCount, createdAt, null);
+                    variableOverrideCount, createdAt, null, null, null);
         }
     }
 

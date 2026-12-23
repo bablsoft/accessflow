@@ -6,6 +6,7 @@ import com.bablsoft.accessflow.core.api.QueryRequestPersistenceService;
 import com.bablsoft.accessflow.core.api.QueryStatus;
 import com.bablsoft.accessflow.core.api.QuotaService;
 import com.bablsoft.accessflow.core.api.QueryType;
+import com.bablsoft.accessflow.core.api.RecurrenceRuleService;
 import com.bablsoft.accessflow.core.api.SubmissionReason;
 import com.bablsoft.accessflow.core.api.SubmitQueryCommand;
 import com.bablsoft.accessflow.core.events.QuerySubmittedEvent;
@@ -41,6 +42,7 @@ class DefaultQuerySubmissionService implements QuerySubmissionService {
     private final ApplicationEventPublisher eventPublisher;
     private final MessageSource messageSource;
     private final WorkflowProperties workflowProperties;
+    private final RecurrenceRuleService recurrenceRuleService;
     private final Clock clock;
 
     private String msg(String key) {
@@ -130,19 +132,19 @@ class DefaultQuerySubmissionService implements QuerySubmissionService {
         if (!input.recurrenceUntil().isAfter(now)) {
             throw new InvalidRecurrenceRuleException(msg("error.recurrence_until_not_future"));
         }
-        RecurrenceRule rule;
+        var rule = input.recurrenceRule();
         try {
-            rule = RecurrenceRule.parse(input.recurrenceRule());
-        } catch (IllegalArgumentException | java.time.format.DateTimeParseException ex) {
+            recurrenceRuleService.validate(rule);
+        } catch (IllegalArgumentException ex) {
             throw new InvalidRecurrenceRuleException(msg("error.recurrence_rule_invalid"));
         }
         var minInterval = workflowProperties.recurrenceMinInterval();
-        var gap = rule.minGap(now);
+        var gap = recurrenceRuleService.minGap(rule, now);
         if (gap != null && gap.compareTo(minInterval) < 0) {
             throw new InvalidRecurrenceRuleException(msg("error.recurrence_interval_too_short",
                     new Object[]{minInterval.toString()}));
         }
-        var first = rule.nextAfter(now);
+        var first = recurrenceRuleService.firstAfter(rule, now);
         if (first == null || first.isAfter(input.recurrenceUntil())) {
             throw new InvalidRecurrenceRuleException(
                     msg("error.recurrence_no_occurrence_before_until"));

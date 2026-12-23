@@ -37,6 +37,7 @@ import com.bablsoft.accessflow.apigov.api.IllegalApiConnectorMtlsMaterialExcepti
 import com.bablsoft.accessflow.apigov.api.ApiConnectorRotationEmptyException;
 import com.bablsoft.accessflow.apigov.api.IllegalApiConnectorVariableException;
 import com.bablsoft.accessflow.apigov.api.IllegalApiRequestStateException;
+import com.bablsoft.accessflow.apigov.api.InvalidApiRecurrenceRuleException;
 import com.bablsoft.accessflow.apigov.api.IllegalApiUsageRangeException;
 import com.bablsoft.accessflow.apigov.api.ApiReviewerNotEligibleException;
 import com.bablsoft.accessflow.apigov.api.SelfApprovalNotAllowedException;
@@ -180,6 +181,12 @@ class ApiGovExceptionHandler {
     ProblemDetail handleReviewerNotEligible(ApiReviewerNotEligibleException ex) {
         return problem(HttpStatus.FORBIDDEN, msg("error.api_reviewer_not_eligible"),
                 "API_REVIEWER_NOT_ELIGIBLE");
+    }
+
+    @ExceptionHandler(InvalidApiRecurrenceRuleException.class)
+    ProblemDetail handleInvalidRecurrence(InvalidApiRecurrenceRuleException ex) {
+        // Already localized at the throw site.
+        return problem(HttpStatus.BAD_REQUEST, ex.getMessage(), "API_RECURRENCE_INVALID");
     }
 
     @ExceptionHandler(ApiRequestPermissionException.class)

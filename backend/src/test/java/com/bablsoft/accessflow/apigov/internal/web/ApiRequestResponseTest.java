@@ -86,6 +86,27 @@ class ApiRequestResponseTest {
         assertThat(stage.pendingApprovers().get(1).role()).isEqualTo("ADMIN");
     }
 
+    @Test
+    void mapsTheRecurrenceFields() {
+        var until = Instant.parse("2027-01-31T00:00:00Z");
+        var next = Instant.parse("2026-12-28T08:00:00Z");
+        var parentId = UUID.randomUUID();
+        var view = new ApiRequestView(UUID.randomUUID(), UUID.randomUUID(), "Stripe", UUID.randomUUID(),
+                "u@acme.test", null, "GET", "/charges", false, QueryStatus.APPROVED,
+                SubmissionReason.USER_SUBMITTED, "need", null, null, null, null, ApiBodyType.RAW,
+                Map.of(), null, null, null, null, null, null, false, null, false, null, null,
+                Instant.now(), List.of(), null, null, null, 0, null, null,
+                "0 0 8 * * MON", until, next, "PERMISSION_LOST", parentId);
+
+        var response = ApiRequestResponse.from(view);
+
+        assertThat(response.recurrenceRule()).isEqualTo("0 0 8 * * MON");
+        assertThat(response.recurrenceUntil()).isEqualTo(until);
+        assertThat(response.recurrenceNextRunAt()).isEqualTo(next);
+        assertThat(response.recurrenceHaltedReason()).isEqualTo("PERMISSION_LOST");
+        assertThat(response.recurringParentId()).isEqualTo(parentId);
+    }
+
     private ApiRequestView view(List<ApiReviewDecisionView> decisions, ApiReviewProgressView progress) {
         return new ApiRequestView(UUID.randomUUID(), UUID.randomUUID(), "Stripe", UUID.randomUUID(),
                 "u@acme.test", null, "POST", "/charges", true, QueryStatus.PENDING_REVIEW,

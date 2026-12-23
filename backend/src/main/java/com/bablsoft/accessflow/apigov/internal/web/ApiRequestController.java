@@ -54,6 +54,8 @@ class ApiRequestController {
     @ResponseStatus(HttpStatus.ACCEPTED)
     @Operation(summary = "Submit a governed API call (runs through AI → routing → review)")
     @ApiResponse(responseCode = "202", description = "Accepted for governance")
+    @ApiResponse(responseCode = "400", description = "Validation error, or an unusable recurrence "
+            + "(API_RECURRENCE_INVALID)")
     @ApiResponse(responseCode = "403", description = "No permission on the connector")
     @ApiResponse(responseCode = "422", description = "Schema validation failed")
     ApiRequestResponse submit(@Valid @RequestBody SubmitApiRequestRequest body,
@@ -67,7 +69,9 @@ class ApiRequestController {
     }
 
     @GetMapping
-    @Operation(summary = "List API requests (admins see all; others see their own)")
+    @Operation(summary = "List API requests (admins see all; others see their own)",
+            description = "Occurrences of a recurring series are left out; list them with "
+                    + "GET /api-requests/{id}/occurrences.")
     @ApiResponse(responseCode = "200", description = "Page of requests")
     ApiRequestPageResponse list(Authentication authentication, Pageable pageable,
                                 @RequestParam(required = false) QueryStatus status,
@@ -100,6 +104,18 @@ class ApiRequestController {
         var caller = claims(authentication);
         return ApiRequestResponse.from(requestService.get(id, caller.organizationId(), caller.userId(),
                 caller.permissions()));
+    }
+
+    @GetMapping("/{id}/occurrences")
+    @Operation(summary = "List the occurrences of a recurring API request, newest first")
+    @ApiResponse(responseCode = "200", description = "Page of occurrences; empty when not recurring")
+    @ApiResponse(responseCode = "404",
+            description = "Not found in caller's org, or caller is not the submitter, a reviewer, or an admin")
+    ApiRequestPageResponse occurrences(@PathVariable UUID id, Authentication authentication,
+                                       Pageable pageable) {
+        var caller = claims(authentication);
+        return ApiRequestPageResponse.from(requestService.listOccurrences(id, caller.organizationId(),
+                caller.userId(), caller.permissions(), SpringPageableAdapter.toPageRequest(pageable)));
     }
 
     @GetMapping("/{id}/response")
@@ -135,12 +151,17 @@ class ApiRequestController {
 
     @PostMapping("/{id}/cancel")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    @Operation(summary = "Cancel a pending (or scheduled-and-approved) API request")
+    @Operation(summary = "Cancel a pending (or approved and not yet run) API request",
+            description = "Submitter only, except that any API reviewer may stop an approved "
+                    + "recurring series.")
     @ApiResponse(responseCode = "204", description = "Cancelled")
+    @ApiResponse(responseCode = "403", description = "Caller may not cancel this request")
+    @ApiResponse(responseCode = "404", description = "Request not found")
     @ApiResponse(responseCode = "409", description = "Request is not cancellable")
-    void cancel(@PathVariable UUID id, Authentication authentication) {
+    void cancel(@PathVariable UUID id, Authentication authentication, RequestAuditContext auditContext) {
         var caller = claims(authentication);
-        requestService.cancel(id, caller.organizationId(), caller.userId());
+        requestService.cancel(new ApiRequestService.CancelCommand(id, caller.organizationId(),
+                caller.userId(), caller.permissions(), auditContext.ipAddress(), auditContext.userAgent()));
     }
 
     @PostMapping("/{id}/replay")
@@ -165,7 +186,7 @@ class ApiRequestController {
     @PostMapping("/{id}/execute")
     @Operation(summary = "Execute an APPROVED API request against the upstream target")
     @ApiResponse(responseCode = "200", description = "Executed (status reflects success/failure)")
-    @ApiResponse(responseCode = "409", description = "Request is not APPROVED")
+    @ApiResponse(responseCode = "409", description = "Request is not APPROVED, or belongs to a recurring series")
     @ApiResponse(responseCode = "429", description = "Connector rate limit used up; the request stays "
             + "APPROVED and is retried automatically (API_CONNECTOR_QUOTA_EXCEEDED)")
     ApiRequestResponse execute(@PathVariable UUID id, Authentication authentication) {

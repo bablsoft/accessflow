@@ -1906,6 +1906,7 @@ The hash chain (added in V26) is per organization. Inserts are serialized by a P
 | `QUERY_FAILED` | Execution error. Metadata is enriched (AF-383) with `datasource_id` and `query_type` for UBA error-rate tracking. |
 | `QUERY_CANCELLED` | Submitter cancels. For a recurring series (#627) also written when a `QUERY_REVIEW` holder uses the kill-switch — metadata then carries `cancelled_by_reviewer=true`. |
 | `RECURRING_SERIES_HALTED` | A recurring series (#627) was halted fail-closed by `RecurringQueryRunJob` — the submitter's permission disappeared/expired/lost coverage, the submitter went inactive, the SQL no longer re-parses, or the datasource was deactivated. Metadata: `reason`, `recurrence_rule`, `recurrence_until`, `datasource_id`. Resource: the parent `query_request` (which stays `APPROVED`). |
+| `RECURRING_API_SERIES_HALTED` | A recurring API request (#979) was halted fail-closed by `RecurringApiRequestRunJob`. No actor. Metadata: `reason` (the stored `recurrence_halted_reason` code), `connector_id`, `recurrence_rule`, `recurrence_until`. Resource: the parent `api_request` (which stays `APPROVED`). |
 | `DATASOURCE_CREATED` | Admin creates datasource |
 | `DATASOURCE_UPDATED` | Admin updates datasource config |
 | `DATASOURCE_SECRET_RESOLVED` | A datasource credential secret reference was resolved through its external store (AF-448). Metadata: `provider`, `reference` — never the secret value. Resource: `datasource`. System-initiated (`actorId=null`). |
@@ -3048,15 +3049,15 @@ Governed API calls (migration V101), mirroring `query_requests`. Reuses the shar
 | `binary_filename` | TEXT | Filename of a `BINARY` body (#517). |
 | `is_write` | BOOLEAN | Read/write classification (drives review routing). |
 | `status` | `query_status` | Lifecycle. |
-| `submission_reason` | `submission_reason` | `EMERGENCY_ACCESS` = break-glass. |
+| `submission_reason` | `submission_reason` | `EMERGENCY_ACCESS` = break-glass; `RECURRING` = an occurrence of a recurring series (#979). |
 | `justification` / `ai_analysis_id` / `scheduled_for` / `required_approvals` | — | |
 | `throttled_until` | TIMESTAMPTZ | Nullable (V206, #971). When an `APPROVED` request deferred by a connector rate limit may next be retried. A throttled request **stays `APPROVED`** — there is no `THROTTLED` status, and the shared `query_status` enum is untouched. Partial index `idx_api_requests_throttled ON (throttled_until) WHERE status = 'APPROVED' AND throttled_until IS NOT NULL` backs the retry scan (#972). |
 | `throttle_count` | INTEGER NOT NULL DEFAULT 0 | V206, #971. How many times the request has been deferred by a rate limit. |
 | `cost_micros` | BIGINT | Nullable (V206, #971). Snapshot of the connector's `cost_per_call_micros` charged when the request executed or failed; `NULL` = unpriced (or not run). A later price change never rewrites it. Stamped by `ApiExecutionService` (#973). |
-| `recurrence_rule` | TEXT | Nullable (V222, #977). Cadence of a recurring series, on its **parent** row: a 6-field cron expression in UTC or an ISO-8601 duration, as on `query_requests`. Nothing reads or writes the recurrence columns until #979. |
-| `recurrence_until` | TIMESTAMPTZ | Nullable (V222, #977). When the series expires. |
+| `recurrence_rule` | TEXT | Nullable (V222, #977). Cadence of a recurring series, on its **parent** row: a 6-field cron expression in UTC or an ISO-8601 duration, as on `query_requests`. Set at submission and immutable (#979). |
+| `recurrence_until` | TIMESTAMPTZ | Nullable (V222, #977). When the series expires; required with a rule (service-enforced). |
 | `recurrence_next_run_at` | TIMESTAMPTZ | Nullable (V222, #977). Scheduler cursor: when the next occurrence is due; `NULL` = not recurring, or a series that completed, was halted or was cancelled. Partial index `idx_api_requests_recurrence_due ON (recurrence_next_run_at) WHERE recurrence_next_run_at IS NOT NULL` backs the due scan. |
-| `recurrence_halted_reason` | TEXT | Nullable (V222, #977). Set only when a series is halted fail-closed. |
+| `recurrence_halted_reason` | TEXT | Nullable (V222, #977). Set only when a series is halted fail-closed, to one of the codes `ORGANIZATION_DISABLED`, `SUBMITTER_INACTIVE`, `CONNECTOR_INACTIVE`, `PERMISSION_LOST`, `PERMISSION_EXPIRED`, `OPERATION_REMOVED`, `BUDGET_EXHAUSTED`, `RULE_INVALID` (#979). The series keeps status `APPROVED`. |
 | `recurring_parent_id` | UUID | Nullable FK → `api_requests(id)` (V222, #977). Set on **occurrence** rows: the series parent. Partial index `idx_api_requests_recurring_parent ON (recurring_parent_id, created_at DESC) WHERE recurring_parent_id IS NOT NULL` backs the occurrence history. |
 | `trace_id` / `span_id` | TEXT | W3C trace context ids generated at submit, propagated as `traceparent` on execution, and filterable (#517, AF-517). Indexed `(organization_id, trace_id)` and `(organization_id, span_id)`. |
 | `response_status_code` / `response_duration_ms` / `response_bytes` / `response_truncated` | — | Execution metadata. |

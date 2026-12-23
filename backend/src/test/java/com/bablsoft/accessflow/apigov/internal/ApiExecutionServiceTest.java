@@ -96,7 +96,7 @@ class ApiExecutionServiceTest {
                 encryptionService, authApplier, oauth2TokenService, executor, responseMasker,
                 maskingResolutionService, stateService,
                 eventPublisher, JsonMapper.builder().build(), variableResolutionService,
-                new ApigovRequestProperties(5_242_880L, 8_000_000L, 65_536L, 8192, 500, 0, null),
+                new ApigovRequestProperties(5_242_880L, 8_000_000L, 65_536L, 8192, 500, 0, null, null),
                 rateLimiter, auditLogService, clock, usageService, sslContextProvider, messageSource,
                 secretResolutionService);
         lenient().when(secretResolutionService.isReference(any()))
@@ -519,7 +519,7 @@ class ApiExecutionServiceTest {
                 encryptionService, authApplier, oauth2TokenService, realExecutor, responseMasker,
                 maskingResolutionService, stateService,
                 eventPublisher, JsonMapper.builder().build(), variableResolutionService,
-                new ApigovRequestProperties(5_242_880L, 8_000_000L, 65_536L, 8192, 500, 0, null),
+                new ApigovRequestProperties(5_242_880L, 8_000_000L, 65_536L, 8192, 500, 0, null, null),
                 rateLimiter, auditLogService, clock, usageService, sslContextProvider, messageSource,
                 secretResolutionService);
         var entity = approved();
@@ -733,6 +733,24 @@ class ApiExecutionServiceTest {
     }
 
     @Test
+    void anOccurrencesOutcomeRowNamesItsSeries() {
+        var parentId = UUID.randomUUID();
+        var entity = approved();
+        entity.setRecurringParentId(parentId);
+        when(stateService.require(requestId)).thenReturn(entity);
+        when(connectorRepository.findById(connectorId)).thenReturn(Optional.of(connector()));
+        stubSuccessfulCall();
+
+        service.execute(requestId, ExecutionTrigger.RECURRING);
+
+        var captor = org.mockito.ArgumentCaptor.forClass(AuditEntry.class);
+        verify(auditLogService).record(captor.capture());
+        assertThat(captor.getValue().action()).isEqualTo(AuditAction.API_REQUEST_EXECUTED);
+        assertThat(captor.getValue().metadata()).containsEntry("trigger", "recurring")
+                .containsEntry("recurring_parent_id", parentId.toString());
+    }
+
+    @Test
     void scheduledFailureWritesASubmitterAttributedFailedRow() {
         var entity = approved();
         when(stateService.require(requestId)).thenReturn(entity);
@@ -913,5 +931,43 @@ class ApiExecutionServiceTest {
                 connectorId, orgId, userId, null, "GET", "/x", null, null, null, null, null, null, null, false));
 
         assertThat(result.success()).isTrue();
+    }
+
+    @Test
+    void failOccurrenceRecordsTheFailureOnce() {
+        var parentId = UUID.randomUUID();
+        var entity = approved();
+        entity.setRecurringParentId(parentId);
+        entity.setThrottledUntil(Instant.parse("2026-11-09T09:59:00Z"));
+        when(stateService.require(requestId)).thenReturn(entity);
+        when(messageSource.getMessage(org.mockito.ArgumentMatchers.eq("apigov.execution.unexpected_error"),
+                any(), any())).thenReturn("internal error");
+
+        service.failOccurrence(requestId, ExecutionTrigger.QUOTA_RETRY);
+
+        assertThat(entity.getErrorMessage()).isEqualTo("internal error");
+        assertThat(entity.getThrottledUntil()).isNull();
+        verify(stateService).apply(entity, QueryStatus.FAILED);
+        verify(eventPublisher).publishEvent(any(com.bablsoft.accessflow.apigov.events.ApiRequestDecidedEvent.class));
+        verify(usageService, never()).accrue(any(), any(), any(), any(), anyInt());
+        var captor = org.mockito.ArgumentCaptor.forClass(AuditEntry.class);
+        verify(auditLogService).record(captor.capture());
+        assertThat(captor.getValue().action()).isEqualTo(AuditAction.API_REQUEST_FAILED);
+        assertThat(captor.getValue().metadata()).containsEntry("trigger", "quota_retry")
+                .containsEntry("recurring_parent_id", parentId.toString());
+    }
+
+    @Test
+    void failOccurrenceLeavesOrdinaryAndFinishedRequestsAlone() {
+        var ordinary = approved();
+        when(stateService.require(requestId)).thenReturn(ordinary);
+        service.failOccurrence(requestId, ExecutionTrigger.QUOTA_RETRY);
+
+        ordinary.setRecurringParentId(UUID.randomUUID());
+        ordinary.setStatus(QueryStatus.EXECUTED);
+        service.failOccurrence(requestId, ExecutionTrigger.QUOTA_RETRY);
+
+        verify(stateService, never()).apply(any(), any());
+        verify(auditLogService, never()).record(any());
     }
 }

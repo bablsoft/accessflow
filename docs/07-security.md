@@ -1939,7 +1939,7 @@ posture as the query proxy:
   calls still count toward usage and the budget. The monthly budget is an accounting control that
   **never blocks a call**: reaching it sends one admin notification a month and sets a routing fact,
   and only an `AUTO_REJECT` routing policy an admin creates on `budgetExhausted` turns it into a
-  rejection — of new submissions only. Do not read either as a guarantee that an upstream is never
+  rejection — of new submissions only. (A used-up budget does halt a recurring series, #979.) Do not read either as a guarantee that an upstream is never
   called more often, or more expensively, than configured. Usage reporting
   (`GET /api-connectors/{id}/usage`) shows a non-admin only their own daily rows (the month-to-date
   spend stays connector-wide) and answers `404`, never `403`, to anyone without a grant on the
@@ -1950,7 +1950,13 @@ posture as the query proxy:
   `DefaultApiRequestService.get`/`downloadResponse` allow the submitter, any `REVIEWER`, or any
   `ADMIN` (parity with the "View all query history" row); everyone else gets `404`. Viewing is not
   execution: `execute` stays submitter/admin and `cancel` stays submitter-only, so a reviewer can
-  read a request from the review queue (`/reviews?tab=api`) without being able to run or cancel it.
+  read a request from the review queue (`/reviews?tab=api`) without being able to run or cancel it. The
+  one exception is an approved recurring series (#979), which any `API_REQUEST_REVIEW` holder may stop.
+- **A recurring API request is rechecked before every call (#979).** One approval covers the series, and
+  routing is not evaluated again, so the recheck is the only gate between that approval and each call. It
+  uses current state (submitter, role, grant, connector, catalog, budget), fails closed, and a halt is
+  final. A client cannot submit `submission_reason=RECURRING`, and neither a series nor an occurrence can
+  be executed by hand.
 - **Break-glass parity.** Emergency access requires a per-user/per-connector `can_break_glass` grant
   (required for everyone, including admins), executes immediately through all guards, writes a
   prominent `API_REQUEST_BREAK_GLASS_EXECUTED` audit row, and opens a mandatory retro-review.
