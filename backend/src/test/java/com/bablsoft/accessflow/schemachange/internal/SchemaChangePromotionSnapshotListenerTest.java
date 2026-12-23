@@ -11,10 +11,13 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.scheduling.annotation.Async;
-import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
@@ -43,6 +46,8 @@ class SchemaChangePromotionSnapshotListenerTest {
     private SchemaChangeSetPromotionRepository promotionRepository;
     @Mock
     private DatasourceAdminService datasourceAdminService;
+    @Mock
+    private PlatformTransactionManager transactionManager;
 
     private final UUID promotionId = UUID.randomUUID();
     private final UUID organizationId = UUID.randomUUID();
@@ -54,7 +59,7 @@ class SchemaChangePromotionSnapshotListenerTest {
     @BeforeEach
     void setUp() {
         listener = new SchemaChangePromotionSnapshotListener(promotionRepository, datasourceAdminService,
-                new ObjectMapper(), Clock.fixed(now, ZoneOffset.UTC));
+                new ObjectMapper(), Clock.fixed(now, ZoneOffset.UTC), transactionManager);
         lenient().when(promotionRepository.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
     }
 
@@ -65,7 +70,9 @@ class SchemaChangePromotionSnapshotListenerTest {
                 .getDeclaredMethod("onPromotionStatusChanged", SchemaChangePromotionStatusChangedEvent.class);
 
         assertThat(method.getAnnotation(Async.class)).isNotNull();
-        assertThat(method.getAnnotation(Transactional.class).propagation()).isEqualTo(Propagation.REQUIRES_NEW);
+        // Programmatic on purpose: a declarative transaction would put the catch inside it, and a
+        // swallowed write failure would then resurface from the commit as UnexpectedRollbackException.
+        assertThat(method.getAnnotation(Transactional.class)).isNull();
         var annotation = method.getAnnotation(TransactionalEventListener.class);
         assertThat(annotation.phase()).isEqualTo(TransactionPhase.AFTER_COMMIT);
         assertThat(annotation.fallbackExecution()).isTrue();
@@ -84,6 +91,12 @@ class SchemaChangePromotionSnapshotListenerTest {
         assertThat(promotion.getSchemaSnapshot()).contains("\"public\"").contains("\"orders\"");
         assertThat(promotion.getSnapshotTakenAt()).isEqualTo(now);
         verify(promotionRepository).saveAndFlush(promotion);
+        var definition = ArgumentCaptor.forClass(TransactionDefinition.class);
+        verify(transactionManager).getTransaction(definition.capture());
+        assertThat(definition.getValue().getPropagationBehavior())
+                .isEqualTo(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        verify(transactionManager).commit(any());
+        verify(transactionManager, never()).rollback(any());
     }
 
     @ParameterizedTest
@@ -92,7 +105,7 @@ class SchemaChangePromotionSnapshotListenerTest {
     void ignoresEveryStatusButApplied(SchemaChangePromotionStatus status) {
         listener.onPromotionStatusChanged(event(status));
 
-        verifyNoInteractions(promotionRepository, datasourceAdminService);
+        verifyNoInteractions(promotionRepository, datasourceAdminService, transactionManager);
     }
 
     @Test
@@ -136,6 +149,26 @@ class SchemaChangePromotionSnapshotListenerTest {
                 .doesNotThrowAnyException();
         assertThat(promotion.getSchemaSnapshot()).isNull();
         assertThat(promotion.getSnapshotTakenAt()).isNull();
+        verify(transactionManager).rollback(any());
+        verify(transactionManager, never()).commit(any());
+    }
+
+    /**
+     * The row changed or vanished while the target was being introspected. The failure has to leave
+     * through the transaction boundary — rolled back, never committed — before it is swallowed.
+     */
+    @Test
+    void rollsBackAndSwallowsAFailedWrite() {
+        var promotion = givenPromotion(SchemaChangePromotionStatus.APPLIED, null);
+        when(datasourceAdminService.introspectSchemaForSystem(datasourceId, organizationId))
+                .thenReturn(new DatabaseSchemaView(List.of()));
+        when(promotionRepository.saveAndFlush(promotion)).thenThrow(
+                new ObjectOptimisticLockingFailureException(SchemaChangeSetPromotionEntity.class, promotionId));
+
+        assertThatCode(() -> listener.onPromotionStatusChanged(event(SchemaChangePromotionStatus.APPLIED)))
+                .doesNotThrowAnyException();
+        verify(transactionManager).rollback(any());
+        verify(transactionManager, never()).commit(any());
     }
 
     private SchemaChangeSetPromotionEntity givenPromotion(SchemaChangePromotionStatus status, String snapshot) {
