@@ -46,7 +46,12 @@ final class CypherAffectedCountDeriver {
         }
         int writeStart = -1;
         boolean sawMatch = false;
-        for (var token : statement.tokens()) {
+        var tokens = statement.tokens();
+        for (int i = 0; i < tokens.size(); i++) {
+            var token = tokens.get(i);
+            if (CypherClauses.isInsertClause(tokens, i)) {
+                return null; // GQL's CREATE: the prefix up to the write is not a pure read
+            }
             if (token.depth() != 0 || token.kind() != Kind.WORD
                     || !CLAUSE_KEYWORDS.contains(token.value())) {
                 continue;

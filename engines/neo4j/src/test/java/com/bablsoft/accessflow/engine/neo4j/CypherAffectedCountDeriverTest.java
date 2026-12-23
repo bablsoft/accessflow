@@ -86,4 +86,17 @@ class CypherAffectedCountDeriverTest {
     void writeWithoutMatchFailsClosed() {
         assertThat(derive("SET u.x = 1")).isNull();
     }
+
+    @Test
+    void gqlInsertBeforeWriteFailsClosedButAPropertyOfThatNameDoesNot() {
+        assertThat(derive("MATCH (u:User) INSERT (:Audit) DELETE u")).isNull();
+        assertThat(derive("MATCH (u:User) WHERE u.insert = 1 DELETE u"))
+                .isEqualTo("MATCH (u:User) WHERE u.insert = 1 RETURN count(*) AS affected");
+    }
+
+    @Test
+    void writeNestedInASubqueryIsNotDerived() {
+        assertThat(derive("MATCH (u:User) CALL { WITH u DELETE u }")).isNull();
+        assertThat(derive("MATCH (u:User) FOREACH (n IN [u] | SET n.x = 1)")).isNull();
+    }
 }

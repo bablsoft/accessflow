@@ -296,4 +296,21 @@ class Neo4jRowSecurityApplierTest {
         assertThat(result.outcome()).isEqualTo(RowSecurityOutcome.APPLIED);
         assertThat(statement.cypher()).isEqualTo("MATCH (u:User) RETURN u");
     }
+
+    @Test
+    void rejectsAGqlInsertOfAPoliciedLabelLikeACreate() {
+        assertThat(List.of("INSERT (u:User {id: 1})", "MATCH (a:Audit) INSERT (u:User {id: 1})",
+                "MATCH (u:User) WITH count(u) AS c INSERT (n:User {id: 1}) RETURN c"))
+                .allSatisfy(cypher -> assertThatThrownBy(() -> apply(cypher,
+                        directive("User", "region", RowSecurityOperator.EQUALS, "EU"))).as(cypher)
+                        .isInstanceOf(UnrewritableRowSecurityException.class)
+                        .hasMessageContaining("error.row_security_neo4j_insert_unsupported"));
+    }
+
+    @Test
+    void thePredicateGoesBeforeAFollowingInsert() {
+        assertThat(apply("MATCH (u:User) INSERT (:Audit {id: 1})",
+                directive("User", "region", RowSecurityOperator.EQUALS, "EU")).cypher())
+                .containsSubsequence("MATCH (u:User)", "WHERE", "INSERT (:Audit");
+    }
 }
