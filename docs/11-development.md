@@ -412,10 +412,10 @@ Multi-stage build using the official Maven image for compilation and the Temurin
 ```dockerfile
 FROM maven:3-eclipse-temurin-25-alpine AS build
 WORKDIR /workspace
-COPY pom.xml ./
-RUN mvn -B -q -DskipTests dependency:go-offline
-COPY src src
-RUN mvn -B -DskipTests package && mv target/*.jar target/app.jar
+COPY backend/pom.xml ./
+RUN mvn -B -q -DskipTests dependency:go-offline dependency:resolve
+COPY backend/src src
+RUN mvn -B -o -DskipTests package && mv target/*-exec.jar target/app.jar
 
 FROM eclipse-temurin:25-jre-alpine
 WORKDIR /app
@@ -425,6 +425,8 @@ USER app
 EXPOSE 8080
 ENTRYPOINT ["java", "-jar", "/app/app.jar"]
 ```
+
+The dependency layer must hold everything `package` needs, because `package` runs offline (`-o`): with that layer cached, the build makes no request to Maven Central. `dependency:resolve` is there because `dependency:go-offline` shuffles the POM's dependencies on every run, and Maven breaks same-depth version ties by their order, so on its own it can cache other versions than the build uses. If `package` fails with *Cannot access central … in offline mode*, make the dependency layer fetch the artifact it names; do not remove `-o`.
 
 ### Frontend ([`frontend/Dockerfile`](../frontend/Dockerfile))
 

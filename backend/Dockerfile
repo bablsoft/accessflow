@@ -11,7 +11,11 @@ WORKDIR /workspace
 # These bounds are generous for normal artifact downloads and only bite when a repo is actually down.
 ENV MAVEN_RESOLVER_TIMEOUTS="-Daether.connector.connectTimeout=15000 -Daether.connector.requestTimeout=60000 -Daether.connector.http.retryHandler.count=1"
 COPY backend/pom.xml ./
-RUN mvn -B -q $MAVEN_RESOLVER_TIMEOUTS -DskipTests -Dmaven.test.skip=true dependency:go-offline
+# go-offline alone is not enough: it shuffles the POM's dependencies on every run, and Maven breaks
+# same-depth version ties by their order, so it can cache other versions than `package` needs.
+# dependency:resolve uses the build's own resolution and adds whatever go-offline got wrong.
+RUN mvn -B -q $MAVEN_RESOLVER_TIMEOUTS -DskipTests -Dmaven.test.skip=true \
+        dependency:go-offline dependency:resolve
 COPY backend/src src
 COPY connectors /workspace/connectors
 COPY help-corpus /workspace/help-corpus
@@ -19,7 +23,9 @@ COPY help-corpus /workspace/help-corpus
 # image build — including the three e2e stacks, the Terraform acceptance stack and the Actions
 # smoke test. This is a packaging step for code CI has already gated in the `backend` job, and
 # checkstyle.xml is not part of this build context, so skip both here.
-RUN mvn -B $MAVEN_RESOLVER_TIMEOUTS -DskipTests -Dmaven.test.skip=true \
+# Offline (-o) on purpose: everything must come from the layer above, so a refused or slow Maven
+# Central request cannot fail a build whose dependency layer is cached.
+RUN mvn -B -o -DskipTests -Dmaven.test.skip=true \
         -Dcheckstyle.skip=true -Dspotless.check.skip=true \
         -Dconnectors.dir=/workspace/connectors \
         -Dhelp.corpus.dir=/workspace/help-corpus package && \
