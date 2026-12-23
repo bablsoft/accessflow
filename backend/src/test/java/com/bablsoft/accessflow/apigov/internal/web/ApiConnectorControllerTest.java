@@ -62,7 +62,8 @@ class ApiConnectorControllerTest {
         usageService = mock(com.bablsoft.accessflow.apigov.api.ApiConnectorUsageService.class);
         secretResolutionService = mock(com.bablsoft.accessflow.core.api.SecretResolutionService.class);
         controller = new ApiConnectorController(service, healthService, variableLookupService,
-                new ApiGovAuditWriter(auditLogService), usageService, secretResolutionService);
+                new ApiGovAuditWriter(auditLogService), usageService, secretResolutionService,
+                new org.springframework.context.support.StaticMessageSource());
     }
 
     @Test

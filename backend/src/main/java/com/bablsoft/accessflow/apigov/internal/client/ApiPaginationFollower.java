@@ -61,8 +61,10 @@ public class ApiPaginationFollower {
         if (config.strategy() != ApiPaginationStrategy.OFFSET) {
             return request;
         }
-        var target = withParameter(request, config.offsetParam(),
-                Long.toString(offsetOf(request, config.offsetParam())));
+        var supplied = parameterValue(request, config.offsetParam());
+        // A {{variable}} is resolved after this, so it is left for the next page to read.
+        var target = supplied != null && supplied.contains("{{") ? request
+                : withParameter(request, config.offsetParam(), Long.toString(Math.max(0, offset(supplied))));
         return withParameter(target, config.limitParam(), Integer.toString(config.pageSize()));
     }
 
@@ -79,14 +81,14 @@ public class ApiPaginationFollower {
                                       Supplier<Optional<ApiPaginationStopReason>> gate,
                                       int maxPages, long mergedByteCap) {
         if (!isUsable(firstResult)) {
-            return untouched(firstResult, ApiPaginationStopReason.END);
+            return notMergeable(config, first, firstResult);
         }
         if (firstResult.truncated()) {
             return untouched(firstResult, ApiPaginationStopReason.BYTE_CAP);
         }
         var page = parse(firstResult.body());
         if (page == null) {
-            return untouched(firstResult, ApiPaginationStopReason.END);
+            return notMergeable(config, first, firstResult);
         }
         var shape = shapeOf(config, page);
         var chunk = chunk(config, shape, page, firstResult.body());
@@ -103,6 +105,10 @@ public class ApiPaginationFollower {
         }
         var run = new Run(firstResult);
         var seen = new HashSet<String>();
+        if (config.strategy() == ApiPaginationStrategy.CURSOR) {
+            // An upstream that echoes the cursor page one was asked for has nothing further.
+            Optional.ofNullable(parameterValue(first, config.cursorParam())).ifPresent(seen::add);
+        }
         var current = first;
         var currentResult = firstResult;
         ApiPaginationStopReason reason;
@@ -155,6 +161,23 @@ public class ApiPaginationFollower {
                 shape == Shape.ITEMS ? config.itemsPath() : null);
     }
 
+    /**
+     * Page one is an error, not JSON, or JSON without a container. It is complete unless something says
+     * otherwise: a next link, or a JSON body that does not parse (concatenated documents, for one).
+     */
+    private PaginatedCallResult notMergeable(ApiPaginationConfig config, ApiCallRequest first,
+                                             ApiCallResult firstResult) {
+        boolean more = config.strategy() == ApiPaginationStrategy.LINK_HEADER
+                && LinkHeaderParser.next(firstResult.linkHeader()).isPresent()
+                || isUsable(firstResult) && isMalformed(firstResult.body());
+        if (more) {
+            log.warn("Operation {} is not paginated: page one (HTTP {}) could not be read as JSON pages",
+                    first.operationId(), firstResult.statusCode());
+        }
+        return untouched(firstResult, more ? ApiPaginationStopReason.UPSTREAM_ERROR
+                : ApiPaginationStopReason.END);
+    }
+
     private static PaginatedCallResult untouched(ApiCallResult result, ApiPaginationStopReason reason) {
         boolean truncated = result.truncated() || reason != ApiPaginationStopReason.END;
         return new PaginatedCallResult(new ApiCallResult(result.statusCode(), result.durationMs(),
@@ -176,6 +199,18 @@ public class ApiPaginationFollower {
             return node != null && (node.isObject() || node.isArray()) ? node : null;
         } catch (JacksonException ex) {
             return null;
+        }
+    }
+
+    private boolean isMalformed(String body) {
+        if (body == null || body.isBlank()) {
+            return false;
+        }
+        try {
+            reader.readTree(body);
+            return false;
+        } catch (JacksonException ex) {
+            return true;
         }
     }
 
@@ -327,8 +362,14 @@ public class ApiPaginationFollower {
         if (chunk.count() < config.pageSize()) {
             return Step.stop(ApiPaginationStopReason.END);
         }
-        long offset = offsetOf(current, config.offsetParam()) + config.pageSize();
-        return Step.to(withParameter(current, config.offsetParam(), Long.toString(offset)));
+        long offset = offset(parameterValue(current, config.offsetParam()));
+        if (offset < 0) {
+            log.warn("Operation {}: the offset page one was sent with is not a number; stopping after it",
+                    current.operationId());
+            return Step.stop(ApiPaginationStopReason.UPSTREAM_ERROR);
+        }
+        return Step.to(withParameter(current, config.offsetParam(),
+                Long.toString(offset + config.pageSize())));
     }
 
     private static Step nextLink(ApiCallRequest current, ApiCallResult result, Set<String> seen) {
@@ -337,11 +378,13 @@ public class ApiPaginationFollower {
             return Step.stop(ApiPaginationStopReason.END);
         }
         var target = resolve(ApiCallExecutor.targetUrl(current), link.get());
-        // The base URL is the only origin the admin approved, and the connector's credentials go with
-        // every page. ApiCallExecutor checks again before sending.
+        // The base URL is what the admin registered, and the connector's credentials go with every page.
+        // ApiCallExecutor checks the origin again before sending. The base path is checked only here: a
+        // submitter's path is reviewed, while this one is chosen by the upstream after the approval.
         if (target == null || !ApiRequestOrigin.isAbsolute(target.toString())
-                || !ApiRequestOrigin.sameOrigin(URI.create(current.baseUrl()), target)) {
-            log.warn("Operation {}: the next-page link is unusable or leaves the connector's origin; "
+                || !ApiRequestOrigin.sameOrigin(URI.create(current.baseUrl()), target)
+                || !staysUnderBasePath(current, target)) {
+            log.warn("Operation {}: the next-page link is unusable or leaves the connector's base URL; "
                     + "not following it", current.operationId());
             return Step.stop(ApiPaginationStopReason.UPSTREAM_ERROR);
         }
@@ -353,9 +396,28 @@ public class ApiPaginationFollower {
         return Step.to(current.withTarget(target.toString(), Map.of()));
     }
 
+    /** Below the base URL's path, or the very path the current page came from. */
+    private static boolean staysUnderBasePath(ApiCallRequest current, URI target) {
+        var path = target.getPath() == null ? "" : target.getPath();
+        // Decoded, so an encoded "..", which a server may still collapse, is refused as well.
+        for (var segment : path.split("[/\\\\]")) {
+            if (beforeAny(segment, ";").equals("..")) {
+                return false;
+            }
+        }
+        var basePath = URI.create(current.baseUrl()).getPath();
+        var prefix = basePath == null ? "" : basePath.replaceAll("/+$", "");
+        return path.equals(prefix) || path.startsWith(prefix + "/")
+                || path.equals(URI.create(ApiCallExecutor.targetUrl(current)).getPath());
+    }
+
     private static URI resolve(String base, String reference) {
         try {
             var withoutFragment = beforeAny(reference, "#");
+            // An empty reference is the current document; URI.resolve would give its parent directory.
+            if (withoutFragment.isBlank()) {
+                return URI.create(base);
+            }
             // URI.resolve drops the last path segment for a query-only reference (RFC 2396, not 3986).
             return withoutFragment.startsWith("?")
                     ? URI.create(beforeAny(base, "?#") + withoutFragment)
@@ -401,27 +463,38 @@ public class ApiPaginationFollower {
         return kept.isEmpty() ? bare : bare + "?" + String.join("&", kept);
     }
 
-    /** The non-negative offset the request already carries, else 0. */
-    private static long offsetOf(ApiCallRequest request, String name) {
+    /** The value page one already carries for a query parameter, or null. */
+    private static String parameterValue(ApiCallRequest request, String name) {
         var value = request.queryParams() == null ? null : request.queryParams().get(name);
         int question = request.path() == null ? -1 : request.path().indexOf('?');
         if (value == null && question >= 0) {
             for (var pair : request.path().substring(question + 1).split("&")) {
                 if (name.equals(parameterName(pair))) {
-                    value = pair.substring(Math.min(pair.length(), pair.indexOf('=') + 1));
+                    value = decode(pair.substring(Math.min(pair.length(), pair.indexOf('=') + 1)));
                 }
             }
         }
-        try {
-            return value == null ? 0 : Math.max(0, Long.parseLong(value.strip()));
-        } catch (NumberFormatException ex) {
+        return value;
+    }
+
+    /** 0 when there is none, -1 when it is not a non-negative number. */
+    private static long offset(String value) {
+        if (value == null) {
             return 0;
+        }
+        try {
+            return Math.max(-1, Long.parseLong(value.strip()));
+        } catch (NumberFormatException ex) {
+            return -1;
         }
     }
 
     private static String parameterName(String pair) {
         int equals = pair.indexOf('=');
-        var raw = equals < 0 ? pair : pair.substring(0, equals);
+        return decode(equals < 0 ? pair : pair.substring(0, equals));
+    }
+
+    private static String decode(String raw) {
         try {
             return URLDecoder.decode(raw, StandardCharsets.UTF_8);
         } catch (IllegalArgumentException ex) {

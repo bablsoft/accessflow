@@ -7,6 +7,7 @@ import com.bablsoft.accessflow.apigov.api.ApiOperationPaginationView;
 import com.bablsoft.accessflow.apigov.api.ApiPaginationConfig;
 import com.bablsoft.accessflow.apigov.api.ApiPaginationSource;
 import com.bablsoft.accessflow.apigov.api.ApiSchemaService;
+import com.bablsoft.accessflow.apigov.api.ApiProtocol;
 import com.bablsoft.accessflow.apigov.api.ResolvedApiPagination;
 import com.bablsoft.accessflow.apigov.internal.persistence.entity.ApiConnectorEntity;
 import com.bablsoft.accessflow.apigov.internal.persistence.entity.ApiOperationPaginationEntity;
@@ -131,20 +132,29 @@ class DefaultApiOperationPaginationAdminService implements ApiOperationPaginatio
     }
 
     private ResolvedApiPagination fromOverride(ApiOperationPaginationEntity entity) {
-        return codec.read(entity.getConfig())
+        return codec.read(entity.getConfig(), owner(entity))
                 .map(config -> new ResolvedApiPagination(config, ApiPaginationSource.OPERATION))
                 .orElse(ResolvedApiPagination.NONE);
     }
 
     private ResolvedApiPagination connectorDefault(ApiConnectorEntity connector) {
-        return codec.read(connector.getPaginationDefaults())
+        // Only a REST read is safe to repeat: GraphQL and SOAP always POST, and an operation id says
+        // nothing about what their body does.
+        if (connector.getProtocol() != ApiProtocol.REST) {
+            return ResolvedApiPagination.NONE;
+        }
+        return codec.read(connector.getPaginationDefaults(), "connector " + connector.getId())
                 .map(config -> new ResolvedApiPagination(config, ApiPaginationSource.CONNECTOR))
                 .orElse(ResolvedApiPagination.NONE);
     }
 
     private ApiOperationPaginationView toView(ApiOperationPaginationEntity e, boolean orphaned) {
         return new ApiOperationPaginationView(e.getId(), e.getConnectorId(), e.getOperationId(),
-                codec.read(e.getConfig()).orElse(null), orphaned, e.getCreatedAt(), e.getUpdatedAt());
+                codec.read(e.getConfig(), owner(e)).orElse(null), orphaned, e.getCreatedAt(), e.getUpdatedAt());
+    }
+
+    private static String owner(ApiOperationPaginationEntity e) {
+        return "connector " + e.getConnectorId() + " operation " + e.getOperationId();
     }
 
     private ApiConnectorEntity requireConnector(UUID connectorId, UUID organizationId) {

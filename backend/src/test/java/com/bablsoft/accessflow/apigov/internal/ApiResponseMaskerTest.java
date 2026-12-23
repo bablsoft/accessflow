@@ -338,6 +338,23 @@ class ApiResponseMaskerTest {
     }
 
     @Test
+    void scalarElementsOfAnArrayAreMaskedToo() {
+        var masks = List.of(mask(ApiMaskingMatcherType.JSON_PATH, "data", MaskingStrategy.FULL, Map.of()));
+
+        assertThat(masker.mask("{\"data\":[\"a@x.io\",null,[7]]}", "application/json", masks))
+                .isEqualTo("{\"data\":[\"***\",null,[\"***\"]]}");
+        assertThat(masker.mask("[\"a@x.io\",\"b@x.io\"]", "application/json", masks, "data"))
+                .isEqualTo("[\"***\",\"***\"]");
+        assertThat(masker.mask("[{\"emails\":[\"a@x.io\"]}]", "application/json", masks, "data"))
+                .isEqualTo("[{\"emails\":[\"***\"]}]");
+    }
+
+    @Test
+    void aTrailingDotDoesNotTurnAPathToTheItemsIntoANoOp() {
+        assertThat(maskMerged("data.", "data")).doesNotContain("@x.io").doesNotContain("Ada");
+    }
+
+    @Test
     void aPathRelativeToTheItemsAlsoApplies() {
         assertThat(maskMerged("email", "data")).doesNotContain("@x.io").contains("Ada");
     }

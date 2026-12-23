@@ -3053,7 +3053,7 @@ Governed API calls (migration V101), mirroring `query_requests`. Reuses the shar
 | `justification` / `ai_analysis_id` / `scheduled_for` / `required_approvals` | — | |
 | `throttled_until` | TIMESTAMPTZ | Nullable (V206, #971). When an `APPROVED` request deferred by a connector rate limit may next be retried. A throttled request **stays `APPROVED`** — there is no `THROTTLED` status, and the shared `query_status` enum is untouched. Partial index `idx_api_requests_throttled ON (throttled_until) WHERE status = 'APPROVED' AND throttled_until IS NOT NULL` backs the retry scan (#972). |
 | `throttle_count` | INTEGER NOT NULL DEFAULT 0 | V206, #971. How many times the request has been deferred by a rate limit. |
-| `cost_micros` | BIGINT | Nullable (V206, #971). Snapshot of the connector's `cost_per_call_micros` charged when the request executed or failed; `NULL` = unpriced (or not run). A later price change never rewrites it. Stamped by `ApiExecutionService` (#973). |
+| `cost_micros` | BIGINT | Nullable (V206, #971). Snapshot of the connector's `cost_per_call_micros` charged when the request executed or failed, times `pages_fetched` for a paginated one (#980); `NULL` = unpriced (or not run). A later price change never rewrites it. Stamped by `ApiExecutionService` (#973). |
 | `recurrence_rule` | TEXT | Nullable (V222, #977). Cadence of a recurring series, on its **parent** row: a 6-field cron expression in UTC or an ISO-8601 duration, as on `query_requests`. Set at submission and immutable (#979). |
 | `recurrence_until` | TIMESTAMPTZ | Nullable (V222, #977). When the series expires; required with a rule (service-enforced). |
 | `recurrence_next_run_at` | TIMESTAMPTZ | Nullable (V222, #977). Scheduler cursor: when the next occurrence is due; `NULL` = not recurring, or a series that completed, was halted or was cancelled. Partial index `idx_api_requests_recurrence_due ON (recurrence_next_run_at) WHERE recurrence_next_run_at IS NOT NULL` backs the due scan. |
@@ -3075,8 +3075,8 @@ Per-operation pagination config of an API connector (V222, epic #976), overridin
 `api_connectors.pagination_defaults`. It is its own table rather than part of
 `api_schemas.parsed_operations` because a config stored there would be lost: an upload adds a new
 `api_schemas` row that becomes the catalog, and accepting a revision overwrites the column. A row whose
-operation has left the catalog is orphaned, not an error: it is kept, and applies again if the operation
-returns. Written through `/api-connectors/{id}/operations/pagination` and read on every execution (#980).
+operation has left the catalog is orphaned, not an error: it is kept, and still applies to a request that
+names the operation. Written through `/api-connectors/{id}/operations/pagination` and read on every execution (#980).
 
 | Column | Type | Notes |
 |--------|------|-------|

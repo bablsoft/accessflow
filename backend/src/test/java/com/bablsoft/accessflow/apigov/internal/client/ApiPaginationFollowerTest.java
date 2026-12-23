@@ -228,16 +228,94 @@ class ApiPaginationFollowerTest {
     }
 
     @ParameterizedTest
-    @CsvSource(value = {"text/plain|plain", "NULL|[1]", "application/json|not json", "application/json|",
-            "application/json|42"}, delimiter = '|', nullValues = "NULL")
-    void aPageOneThatIsNotAJsonContainerIsReturnedAsItIs(String contentType, String body) {
-        var first = new ApiCallResult(200, 5, 3, false, body, contentType, "</v1/t?p=2>; rel=next");
+    @CsvSource(value = {"200|text/plain|plain|END", "200|NULL|[1]|END", "200|application/json||END",
+            "200|application/json|42|END", "500|application/json|not json|END",
+            "200|application/json|not json|UPSTREAM_ERROR", "200|application/json|[1] [2]|UPSTREAM_ERROR"},
+            delimiter = '|', nullValues = "NULL")
+    void aPageOneThatCannotBeMergedKeepsItsBody(int status, String contentType, String body,
+                                                ApiPaginationStopReason reason) {
+        var first = new ApiCallResult(status, 5, 3, false, body, contentType, null);
 
         var result = run(link(null), request("/t", Map.of()), first);
 
-        assertThat(result.merged()).isEqualTo(first);
+        assertThat(result.merged().body()).isEqualTo(body);
+        assertThat(result.merged().contentType()).isEqualTo(contentType);
+        assertThat(result.reason()).isEqualTo(reason);
+        assertThat(result.merged().truncated()).isEqualTo(reason != END);
+        assertThat(sent).isEmpty();
+    }
+
+    @ParameterizedTest
+    @CsvSource(value = {"500|application/json|{}", "200|text/plain|plain", "200|application/json|42"},
+            delimiter = '|')
+    void aPageOneThatCannotBeMergedIsIncompleteWhenItHasANextLink(int status, String contentType,
+                                                                  String body) {
+        var first = new ApiCallResult(status, 5, 3, false, body, contentType, "</v1/t?p=2>; rel=next");
+
+        var result = run(link(null), request("/t", Map.of()), first);
+
+        assertThat(result.reason()).isEqualTo(UPSTREAM_ERROR);
+        assertThat(result.merged().truncated()).isTrue();
+        assertThat(sent).isEmpty();
+    }
+
+    @Test
+    void aCursorTheSubmitterSuppliedIsNotFollowedWhenEchoed() {
+        for (var first : List.of(request("/t", Map.of("cursor", "a b")), request("/t?cursor=a%20b", Map.of()))) {
+            var result = run(cursor("data"), first, json(page("\"a b\"", "1")), json(page("null", "1")));
+
+            assertThat(result.merged().body()).isEqualTo("[1]");
+            assertThat(result.reason()).isEqualTo(END);
+        }
+        assertThat(sent).isEmpty();
+    }
+
+    @Test
+    void anOffsetFromAVariableIsReadOnceItIsResolved() {
+        var prepared = follower.firstPage(offset(2, null), request("/t", Map.of("offset", "{{start}}")));
+        assertThat(prepared.queryParams()).containsEntry("offset", "{{start}}").containsEntry("limit", "2");
+
+        run(offset(2, null), prepared.withTarget("/t", Map.of("offset", "40", "limit", "2")),
+                json("[1,2]"), json("[3]"));
+        assertThat(sent).singleElement()
+                .satisfies(next -> assertThat(next.queryParams()).containsEntry("offset", "42"));
+        sent.clear();
+
+        var unusable = run(offset(2, null), prepared.withTarget("/t", Map.of("offset", "x", "limit", "2")),
+                json("[1,2]"), json("[3]"));
+        assertThat(unusable.reason()).isEqualTo(UPSTREAM_ERROR);
+        assertThat(sent).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "#next"})
+    void aLinkToTheCurrentDocumentEndsTheRun(String target) {
+        var result = run(link(null), request("/t?p=1", Map.of()),
+                json("[1]", "<" + target + ">; rel=\"next\""), json("[2]"));
+
         assertThat(result.reason()).isEqualTo(END);
         assertThat(sent).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/admin/secrets", "/v10/t", "../../admin", "/v1/%2e%2e/admin", "/v1/..;x/admin",
+            "https://api.test/v1/../admin"})
+    void aLinkOutsideTheBasePathIsNotFollowed(String target) {
+        var result = run(link(null), request("/t", Map.of()),
+                json("[1]", "<" + target + ">; rel=\"next\""), json("[2]"));
+
+        assertThat(result.reason()).isEqualTo(UPSTREAM_ERROR);
+        assertThat(result.merged().body()).isEqualTo("[1]");
+        assertThat(sent).isEmpty();
+    }
+
+    @Test
+    void anApprovedPathOutsideTheBasePathMayPageOverItself() {
+        var result = run(link(null), request("https://api.test/other/t", Map.of()),
+                json("[1]", "<?p=2>; rel=next"), json("[2]"));
+
+        assertThat(result.merged().body()).isEqualTo("[1,2]");
+        assertThat(result.reason()).isEqualTo(END);
     }
 
     @ParameterizedTest
@@ -457,7 +535,7 @@ class ApiPaginationFollowerTest {
     @CsvSource({
             "https://api.test/v1/things?page=2,https://api.test/v1/things?page=2",
             "https://API.test:443/v1/things?page=2,https://API.test:443/v1/things?page=2",
-            "/v2/things?page=2,https://api.test/v2/things?page=2",
+            "/v1/other?page=2,https://api.test/v1/other?page=2",
             "?page=2,https://api.test/v1/things?page=2",
             "more?page=2,https://api.test/v1/more?page=2",
             "?page=2#frag,https://api.test/v1/things?page=2",

@@ -6,6 +6,7 @@ import com.bablsoft.accessflow.apigov.api.ApiOperationPaginationView;
 import com.bablsoft.accessflow.apigov.api.ApiPaginationConfig;
 import com.bablsoft.accessflow.apigov.api.ApiPaginationSource;
 import com.bablsoft.accessflow.apigov.api.ApiPaginationStrategy;
+import com.bablsoft.accessflow.apigov.api.ApiProtocol;
 import com.bablsoft.accessflow.apigov.api.ApiSchemaService;
 import com.bablsoft.accessflow.apigov.api.InvalidApiPaginationConfigException;
 import com.bablsoft.accessflow.apigov.api.ResolvedApiPagination;
@@ -17,6 +18,8 @@ import com.bablsoft.accessflow.apigov.internal.persistence.repo.ApiOperationPagi
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.support.StaticMessageSource;
@@ -68,6 +71,7 @@ class DefaultApiOperationPaginationAdminServiceTest {
                 Clock.fixed(NOW, ZoneOffset.UTC));
         connector.setId(connectorId);
         connector.setOrganizationId(orgId);
+        connector.setProtocol(ApiProtocol.REST);
         lenient().when(connectorRepository.findByIdAndOrganizationId(connectorId, orgId))
                 .thenReturn(Optional.of(connector));
         lenient().when(connectorRepository.findByIdForUpdate(connectorId)).thenReturn(Optional.of(connector));
@@ -109,6 +113,16 @@ class DefaultApiOperationPaginationAdminServiceTest {
                 .isEqualTo(new ResolvedApiPagination(DEFAULT, ApiPaginationSource.CONNECTOR));
         assertThat(service.resolve(connectorId, orgId, "createUser")).isEqualTo(ResolvedApiPagination.NONE);
         assertThat(service.resolve(connectorId, orgId, "unknown")).isEqualTo(ResolvedApiPagination.NONE);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = ApiProtocol.class, mode = EnumSource.Mode.EXCLUDE, names = "REST")
+    void theDefaultAppliesToRestConnectorsOnly(ApiProtocol protocol) {
+        connector.setProtocol(protocol);
+        connector.setPaginationDefaults(codec.write(DEFAULT));
+
+        assertThat(service.resolve(connectorId, orgId, "GET /users/{id}")).isEqualTo(ResolvedApiPagination.NONE);
+        assertThat(service.resolveAll(connectorId, orgId).values()).containsOnly(ResolvedApiPagination.NONE);
     }
 
     @Test

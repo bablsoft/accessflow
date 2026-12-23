@@ -2,6 +2,7 @@ package com.bablsoft.accessflow.apigov.internal.web;
 
 import com.bablsoft.accessflow.apigov.api.ApiConnectorAdminService;
 import com.bablsoft.accessflow.apigov.api.ApiOperationPaginationAdminService;
+import com.bablsoft.accessflow.apigov.api.ApiPaginationConfig;
 import com.bablsoft.accessflow.audit.api.AuditAction;
 import com.bablsoft.accessflow.audit.api.AuditResourceType;
 import com.bablsoft.accessflow.audit.api.RequestAuditContext;
@@ -32,6 +33,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -79,9 +81,7 @@ class ApiOperationPaginationController {
         var view = paginationService.upsert(connectorId, caller.organizationId(), operationId,
                 body.toConfig());
         auditWriter.record(AuditAction.API_CONNECTOR_PAGINATION_UPDATED, AuditResourceType.API_CONNECTOR,
-                connectorId, caller,
-                Map.of("operation_id", operationId, "strategy", view.config().strategy().name()),
-                auditContext);
+                connectorId, caller, metadata(operationId, view.config()), auditContext);
         return ApiOperationPaginationResponse.from(view);
     }
 
@@ -122,6 +122,20 @@ class ApiOperationPaginationController {
     @ExceptionHandler(MissingServletRequestParameterException.class)
     ProblemDetail handleMissingParameter(MissingServletRequestParameterException ex) {
         return badRequest("error.api_pagination.operation_required");
+    }
+
+    /** {@code items_path} decides which masks match and {@code max_pages} how much is fetched. */
+    private static Map<String, Object> metadata(String operationId, ApiPaginationConfig config) {
+        var metadata = new LinkedHashMap<String, Object>();
+        metadata.put("operation_id", operationId);
+        metadata.put("strategy", config.strategy().name());
+        if (config.itemsPath() != null) {
+            metadata.put("items_path", config.itemsPath());
+        }
+        if (config.maxPages() != null) {
+            metadata.put("max_pages", config.maxPages());
+        }
+        return metadata;
     }
 
     private ProblemDetail badRequest(String key) {

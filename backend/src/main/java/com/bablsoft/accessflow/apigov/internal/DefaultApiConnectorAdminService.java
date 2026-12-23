@@ -583,7 +583,7 @@ public class DefaultApiConnectorAdminService implements ApiConnectorAdminService
                 certificate == null ? null : certificate.fingerprintSha256(),
                 certificate == null ? null : certificate.notAfter(),
                 e.getCredentialsRotatedAt(), credentialAgeService.isStale(e, clock.instant()),
-                paginationCodec.read(e.getPaginationDefaults()).orElse(null));
+                paginationCodec.read(e.getPaginationDefaults(), "connector " + e.getId()).orElse(null));
     }
 
     /**

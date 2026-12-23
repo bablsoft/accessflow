@@ -193,8 +193,11 @@ public class DefaultApiRequestService implements ApiRequestService {
         eventPublisher.publishEvent(new ApiBreakGlassExecutedEvent(
                 command.organizationId(), entity.getId(), connector.getId(), command.submitterUserId(),
                 command.justification(), command.onBehalfOfUserId()));
+        var metadata = new java.util.LinkedHashMap<String, Object>();
+        metadata.put("verb", command.verb());
+        ApiExecutionService.addPaginationMetadata(metadata, executed);
         audit(AuditAction.API_REQUEST_BREAK_GLASS_EXECUTED, executed, command.submittedIp(),
-                command.submittedUserAgent(), Map.of("verb", command.verb()));
+                command.submittedUserAgent(), metadata);
         return new ApiRequestSubmissionResult(executed.getId(), executed.getStatus());
     }
 

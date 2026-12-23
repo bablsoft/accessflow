@@ -21,7 +21,8 @@ import java.time.Duration;
  * {@code recurrenceMinInterval} is the shortest gap a recurring request may have (#979).
  * {@code paginationMaxPages} is the ceiling on pages fetched for one paginated request, and
  * {@code paginationMaxDuration} the time after which no further page is requested (#980). Keep the
- * latter well below the run jobs' ten-minute lock: past it another replica could run the request again.
+ * latter below eight minutes: {@code ApiRequestRunJob} starts no request it could not finish inside its
+ * ten-minute lock, and past the lock another replica could run the request again.
  */
 @ConfigurationProperties("accessflow.apigov")
 public record ApigovRequestProperties(long maxRequestBodyBytes, long maxResponseBytes,

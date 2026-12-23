@@ -12,8 +12,9 @@ public interface ApiOperationPaginationAdminService {
 
     /**
      * The operation's own config, else the connector default, else {@link ResolvedApiPagination#NONE}.
-     * The default applies only to an operation the governed catalog classifies as a read, so a write is
-     * never repeated page by page unless it has a config of its own.
+     * The default applies only on a REST connector, to an operation the governed catalog classifies as a
+     * read. The caller must also check what it is about to send: the catalog describes the operation the
+     * request names, not the verb it uses.
      */
     ResolvedApiPagination resolve(UUID connectorId, UUID organizationId, String operationId);
 

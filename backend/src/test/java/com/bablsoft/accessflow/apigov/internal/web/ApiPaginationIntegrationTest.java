@@ -219,6 +219,9 @@ class ApiPaginationIntegrationTest {
         assertThat(putConnector("{\"pagination_defaults\":{\"strategy\":\"LINK_HEADER\",\"max_pages\":4}}"))
                 .hasStatus(200);
         assertThat(putConnector("{\"pagination_defaults\":{\"stratgy\":\"CURSOR\"}}")).hasStatus(400);
+        var unreadable = putConnector("{\"pagination_defaults\":{\"strategy\":\"TELEPATHY\"}}");
+        assertThat(unreadable).hasStatus(400);
+        assertThat(json(unreadable).get("error").stringValue()).isEqualTo("VALIDATION_ERROR");
         assertThat(putConnector("{\"timeout_ms\":4000}")).hasStatus(200);
 
         var operations = json(get(analyst, "", null));

@@ -26,19 +26,20 @@ class ApiPaginationConfigCodec {
         return objectMapper.writeValueAsString(config);
     }
 
-    Optional<ApiPaginationConfig> read(String json) {
+    /** {@code owner} names the row in the warning, so an operator can find an unusable config. */
+    Optional<ApiPaginationConfig> read(String json, String owner) {
         if (json == null || json.isBlank()) {
             return Optional.empty();
         }
         try {
             var config = objectMapper.readValue(json, ApiPaginationConfig.class);
             if (config == null || config.strategy() == null) {
-                log.warn("Ignoring a stored API pagination config without a strategy");
+                log.warn("Ignoring the stored pagination config of {}: it has no strategy", owner);
                 return Optional.empty();
             }
             return Optional.of(config);
         } catch (JacksonException ex) {
-            log.warn("Ignoring an unreadable API pagination config: {}", ex.getOriginalMessage());
+            log.warn("Ignoring the unreadable stored pagination config of {}: {}", owner, ex.getOriginalMessage());
             return Optional.empty();
         }
     }

@@ -11,6 +11,7 @@ import com.bablsoft.accessflow.apigov.api.ApiFormField;
 import com.bablsoft.accessflow.apigov.api.ApiInlineExecutionService;
 import com.bablsoft.accessflow.apigov.api.ApiOperationPaginationAdminService;
 import com.bablsoft.accessflow.apigov.api.ApiPaginationConfig;
+import com.bablsoft.accessflow.apigov.api.ApiPaginationSource;
 import com.bablsoft.accessflow.apigov.api.ApiPaginationStopReason;
 import com.bablsoft.accessflow.apigov.api.ApiUsageOutcome;
 import com.bablsoft.accessflow.apigov.api.ApiVariableRequestContext;
@@ -383,8 +384,19 @@ public class ApiExecutionService implements ApiInlineExecutionService {
         if (request.getOperationId() == null || request.getOperationId().isBlank()) {
             return null;
         }
-        return paginationService.resolve(connector.getId(), connector.getOrganizationId(),
-                request.getOperationId()).config();
+        var resolved = paginationService.resolve(connector.getId(), connector.getOrganizationId(),
+                request.getOperationId());
+        // The operation id is the submitter's claim. A request that names a read but sends a POST must
+        // not be repeated because of a default; an operation's own config was a decision about it.
+        if (resolved.source() == ApiPaginationSource.CONNECTOR && !sendsGet(request)) {
+            return null;
+        }
+        return resolved.config();
+    }
+
+    private static boolean sendsGet(ApiRequestEntity request) {
+        return request.getVerb() == null || request.getVerb().isBlank()
+                || "GET".equalsIgnoreCase(request.getVerb().strip());
     }
 
     private int maxPages(ApiPaginationConfig pagination) {

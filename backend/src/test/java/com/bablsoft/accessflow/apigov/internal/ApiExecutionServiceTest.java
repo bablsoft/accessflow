@@ -999,7 +999,7 @@ class ApiExecutionServiceTest {
 
     /** A service with the real masker and the given limits, over a paginated {@code listThings}. */
     private ApiExecutionService paginating(Integer configMaxPages, int maxPages, Clock serviceClock) {
-        when(paginationService.resolve(any(), any(), org.mockito.ArgumentMatchers.eq("listThings")))
+        lenient().when(paginationService.resolve(any(), any(), org.mockito.ArgumentMatchers.eq("listThings")))
                 .thenReturn(new ResolvedApiPagination(cursorConfig(configMaxPages), ApiPaginationSource.OPERATION));
         lenient().when(authApplier.authHeaders(any(), any(), anyInt())).thenReturn(java.util.Map.of());
         lenient().when(permissionResolver.resolve(connectorId, userId)).thenReturn(Optional.empty());
@@ -1142,6 +1142,64 @@ class ApiExecutionServiceTest {
         assertThat(result.success()).isTrue();
         assertThat(result.responseSnapshot()).contains("\"n\":3").doesNotContain("@x.io");
         verify(usageService).accrue(connectorId, orgId, userId, ApiUsageOutcome.EXECUTED, 3);
+    }
+
+    @Test
+    void aConnectorDefaultNeverRepeatsARequestThatSendsAWrite() {
+        var paginated = paginating(null, 50, clock);
+        when(paginationService.resolve(any(), any(), org.mockito.ArgumentMatchers.eq("listThings")))
+                .thenReturn(new ResolvedApiPagination(cursorConfig(null), ApiPaginationSource.CONNECTOR));
+        var entity = paginatedRequest(connector());
+        entity.setVerb("POST");
+
+        paginated.execute(requestId);
+
+        verify(executor, times(1)).execute(any(ApiCallRequest.class));
+        assertThat(entity.getPagesFetched()).isNull();
+
+        entity.setVerb("get");
+        paginated.execute(requestId);
+        assertThat(entity.getPagesFetched()).isEqualTo(2);
+    }
+
+    @Test
+    void anOffsetConfigShapesPageOneAndVariablesAreReusedOnEveryPage() {
+        var paginated = paginating(null, 50, clock);
+        when(paginationService.resolve(any(), any(), org.mockito.ArgumentMatchers.eq("listThings")))
+                .thenReturn(new ResolvedApiPagination(new ApiPaginationConfig(ApiPaginationStrategy.OFFSET, null,
+                        null, "offset", "limit", 1, "data", null), ApiPaginationSource.OPERATION));
+        when(variableResolutionService.resolve(any(), any(), any(), any())).thenReturn(
+                new com.bablsoft.accessflow.apigov.api.ResolvedApiVariables(java.util.Map.of("sig", "s3cr3t"),
+                        java.util.List.of()));
+        var calls = org.mockito.ArgumentCaptor.forClass(ApiCallRequest.class);
+        when(executor.execute(calls.capture())).thenReturn(pageOf(1, "null"))
+                .thenThrow(new ApiExecutionException("refused s3cr3t"));
+        var entity = paginatedRequest(connector());
+        entity.setRequestHeaders("{\"X-Sig\":\"{{sig}}\"}");
+
+        paginated.execute(requestId);
+
+        assertThat(calls.getAllValues()).hasSize(2)
+                .allSatisfy(call -> assertThat(call.headers()).containsEntry("X-Sig", "s3cr3t"));
+        assertThat(calls.getAllValues().getFirst().queryParams()).containsEntry("offset", "0")
+                .containsEntry("limit", "1");
+        assertThat(calls.getAllValues().getLast().queryParams()).containsEntry("offset", "1");
+        assertThat(entity.getPaginationStopReason()).isEqualTo(ApiPaginationStopReason.UPSTREAM_ERROR);
+        assertThat(entity.getResponseSnapshot()).doesNotContain("s3cr3t");
+    }
+
+    @Test
+    void theMergedBodyStaysUnderTheConnectorsResponseCap() {
+        var small = connector();
+        small.setMaxResponseBytes(70);
+        var paginated = paginating(null, 50, clock);
+        var entity = paginatedRequest(small);
+
+        paginated.execute(requestId);
+
+        assertThat(entity.getPaginationStopReason()).isEqualTo(ApiPaginationStopReason.BYTE_CAP);
+        assertThat(entity.getPagesFetched()).isEqualTo(2);
+        assertThat(entity.isResponseTruncated()).isTrue();
     }
 
     @Test

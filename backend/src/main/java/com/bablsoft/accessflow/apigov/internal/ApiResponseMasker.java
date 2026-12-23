@@ -160,7 +160,8 @@ public class ApiResponseMasker {
             return objectMapper.writeValueAsString(root);
         }
         for (var mask : masks) {
-            var path = mask.fieldRef();
+            // split drops a trailing dot, so compare the path the way it is applied.
+            var path = String.join(".", mask.fieldRef().split("\\."));
             if (itemsPath != null && (itemsPath + ".").startsWith(path + ".")) {
                 maskAllLeaves(root, mask.strategy(), mask.params());
                 continue;
@@ -211,8 +212,13 @@ public class ApiResponseMasker {
                 }
             }
         } else if (node instanceof ArrayNode array) {
-            for (var element : array) {
-                maskAllLeaves(element, strategy, params);
+            for (int i = 0; i < array.size(); i++) {
+                var element = array.get(i);
+                if (element.isValueNode() && !element.isNull()) {
+                    array.set(i, ColumnMasker.apply(strategy, element.asString(), params));
+                } else {
+                    maskAllLeaves(element, strategy, params);
+                }
             }
         }
     }

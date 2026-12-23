@@ -107,7 +107,8 @@ class ApiOperationPaginationControllerTest {
         assertThat(entry.action()).isEqualTo(AuditAction.API_CONNECTOR_PAGINATION_UPDATED);
         assertThat(entry.resourceType()).isEqualTo(AuditResourceType.API_CONNECTOR);
         assertThat(entry.resourceId()).isEqualTo(connectorId);
-        assertThat(entry.metadata()).containsEntry("operation_id", OPERATION).containsEntry("strategy", "CURSOR");
+        assertThat(entry.metadata()).containsEntry("operation_id", OPERATION).containsEntry("strategy", "CURSOR")
+                .containsEntry("items_path", "data").containsEntry("max_pages", 20);
     }
 
     @Test

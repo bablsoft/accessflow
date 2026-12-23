@@ -19,13 +19,13 @@ class ApiPaginationConfigCodecTest {
         var config = new ApiPaginationConfig(ApiPaginationStrategy.OFFSET, null, null, "offset", "limit", 50,
                 "data.rows", 4);
 
-        assertThat(codec.read(codec.write(config))).contains(config);
+        assertThat(codec.read(codec.write(config), "connector 1")).contains(config);
     }
 
     @ParameterizedTest
     @NullAndEmptySource
     @ValueSource(strings = {" ", "{}", "null", "not json", "{\"strategy\":\"TELEPATHY\"}", "[1]"})
     void anUnusableValueCountsAsNoConfig(String stored) {
-        assertThat(codec.read(stored)).isEmpty();
+        assertThat(codec.read(stored, "connector 1")).isEmpty();
     }
 }
