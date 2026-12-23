@@ -164,7 +164,14 @@ export interface SubmittedApiRequest {
 export async function submitApiRequestViaApi(
   request: APIRequestContext,
   token: string,
-  options: { connectorId: string; verb: string; requestPath: string; justification?: string },
+  options: {
+    connectorId: string;
+    verb: string;
+    requestPath: string;
+    justification?: string;
+    /** Repeats the call until the end time (#979); the server refuses it together with a schedule. */
+    recurrence?: { rule: string; until: string };
+  },
 ): Promise<SubmittedApiRequest> {
   const res = await request.post(`${apiBase()}/api/v1/api-requests`, {
     headers: { Authorization: `Bearer ${token}` },
@@ -173,6 +180,12 @@ export async function submitApiRequestViaApi(
       verb: options.verb,
       request_path: options.requestPath,
       justification: options.justification ?? null,
+      ...(options.recurrence === undefined
+        ? {}
+        : {
+            recurrence_rule: options.recurrence.rule,
+            recurrence_until: options.recurrence.until,
+          }),
     },
   });
   if (!res.ok()) {
@@ -357,4 +370,53 @@ export async function deleteApiRoutingPolicyViaApi(
   if (!res.ok() && res.status() !== 404) {
     throw new Error(`Delete API routing policy failed: ${res.status()} ${await res.text()}`);
   }
+}
+
+export interface ApiRequestSnapshot {
+  id: string;
+  status: string;
+  recurrence_next_run_at?: string;
+  recurrence_halted_reason?: string;
+  pages_fetched?: number;
+  pagination_stop_reason?: string;
+  response_snapshot?: string;
+  request_path: string;
+}
+
+export async function getApiRequestViaApi(
+  request: APIRequestContext,
+  token: string,
+  requestId: string,
+): Promise<ApiRequestSnapshot> {
+  const res = await request.get(`${apiBase()}/api/v1/api-requests/${requestId}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok()) {
+    throw new Error(`Get API request failed: ${res.status()} ${await res.text()}`);
+  }
+  return (await res.json()) as ApiRequestSnapshot;
+}
+
+/** Polls a recurring series until it has produced `minCount` EXECUTED occurrences (#981). */
+export async function waitForExecutedApiOccurrences(
+  request: APIRequestContext,
+  token: string,
+  seriesId: string,
+  minCount: number,
+  timeoutMs = 40_000,
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  let last: string[] = [];
+  while (Date.now() < deadline) {
+    const res = await request.get(
+      `${apiBase()}/api/v1/api-requests/${seriesId}/occurrences?page=0&size=50`,
+      { headers: { Authorization: `Bearer ${token}` } },
+    );
+    if (res.ok()) {
+      last = ((await res.json()) as { content: { status: string }[] }).content.map((o) => o.status);
+      if (last.filter((status) => status === 'EXECUTED').length >= minCount) return;
+    }
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  throw new Error(`Series ${seriesId} never ran ${minCount} times (occurrences=${last.join(',')})`);
 }
