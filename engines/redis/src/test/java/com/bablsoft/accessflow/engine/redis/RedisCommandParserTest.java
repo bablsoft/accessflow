@@ -4,6 +4,8 @@ import com.bablsoft.accessflow.core.api.InvalidSqlException;
 import com.bablsoft.accessflow.core.api.QueryType;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -89,5 +91,29 @@ class RedisCommandParserTest {
     @Test
     void isCaseInsensitiveOnCommandName() {
         assertThat(parser.parse("get user:1").type()).isEqualTo(QueryType.SELECT);
+    }
+
+    @Test
+    void writesAddressedByExactKeyAreReportedAsFiltered() {
+        assertThat(List.of("SET user:1 ada", "HSET user:1 name ada", "EXPIRE user:1 60",
+                "MSET a:1 v1 b:2 v2", "RENAME a:1 b:1", "DEL user:1 user:2", "HDEL user:1 name"))
+                .allSatisfy(command ->
+                        assertThat(parser.parse(command).hasWhereClause()).as(command).isTrue());
+    }
+
+    @Test
+    void everyUpdateAndDeleteCommandAddressesExactKeys() {
+        assertThat(RedisCommand.values())
+                .filteredOn(c -> c.queryType() == QueryType.UPDATE || c.queryType() == QueryType.DELETE)
+                .isNotEmpty()
+                .allSatisfy(c -> assertThat(c.keyArity().addressesExactKeys()).as(c.name()).isTrue());
+    }
+
+    @Test
+    void readsInsertsAndAdminCommandsAreNotReportedAsFiltered() {
+        assertThat(List.of("GET user:1", "SCAN 0 MATCH user:*", "KEYS user:*", "SETNX user:1 ada",
+                "FLUSHDB"))
+                .allSatisfy(command ->
+                        assertThat(parser.parse(command).hasWhereClause()).as(command).isFalse());
     }
 }

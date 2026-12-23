@@ -2,6 +2,7 @@ package com.bablsoft.accessflow.engine.redis;
 
 import com.bablsoft.accessflow.core.api.EngineMessages;
 import com.bablsoft.accessflow.core.api.InvalidSqlException;
+import com.bablsoft.accessflow.core.api.QueryType;
 import com.bablsoft.accessflow.core.api.SqlParseResult;
 
 import java.util.ArrayList;
@@ -39,7 +40,17 @@ class RedisCommandParser {
     SqlParseResult parse(String query) {
         var parsed = parseCommand(query);
         return new SqlParseResult(parsed.command().queryType(), false, List.of(query),
-                parsed.keyPrefixes(), false, false);
+                parsed.keyPrefixes(), isKeyAddressedWrite(parsed.command()), false);
+    }
+
+    /**
+     * Redis has no {@code WHERE}: a write is scoped by the exact keys it names. Reporting those as
+     * filtered keeps a "reject UPDATE / DELETE without WHERE" routing policy from refusing every
+     * Redis write.
+     */
+    private static boolean isKeyAddressedWrite(RedisCommand command) {
+        return (command.queryType() == QueryType.UPDATE || command.queryType() == QueryType.DELETE)
+                && command.keyArity().addressesExactKeys();
     }
 
     /** Full parse to the executable {@link ParsedRedisCommand}; reused by the executor. */

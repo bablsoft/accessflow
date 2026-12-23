@@ -19,5 +19,13 @@ enum KeyArity {
     /** {@code KEYS pattern}: the glob pattern is at argument index 0. */
     PATTERN_FIRST,
     /** {@code SCAN cursor [MATCH pattern] …}: the prefix comes from the optional {@code MATCH} pattern. */
-    SCAN_MATCH
+    SCAN_MATCH;
+
+    /** Whether the command names its keys exactly, rather than by pattern or not at all. */
+    boolean addressesExactKeys() {
+        return switch (this) {
+            case FIRST, FIRST_TWO, ALL, ALTERNATING -> true;
+            case NONE, PATTERN_FIRST, SCAN_MATCH -> false;
+        };
+    }
 }
