@@ -1,7 +1,8 @@
 package com.bablsoft.accessflow.requestgroups.internal;
 
 import com.bablsoft.accessflow.apigov.api.ApiBodyType;
-import com.bablsoft.accessflow.apigov.api.ApiConnectorView;
+import com.bablsoft.accessflow.apigov.api.ApiConnectorGovernanceView;
+import com.bablsoft.accessflow.apigov.api.ApiConnectorLookupService;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorPermissionLookupService;
 import com.bablsoft.accessflow.apigov.api.ApiRequestPathPolicy;
 import com.bablsoft.accessflow.audit.api.AuditAction;
@@ -92,7 +93,7 @@ public class DefaultRequestGroupService implements RequestGroupService {
     private final DatasourceUserPermissionLookupService datasourcePermissionLookupService;
     private final ApiConnectorPermissionLookupService apiConnectorPermissionLookupService;
     private final ApiRequestPathPolicy apiRequestPathPolicy;
-    private final com.bablsoft.accessflow.apigov.api.ApiConnectorAdminService apiConnectorAdminService;
+    private final ApiConnectorLookupService apiConnectorLookupService;
     private final UserQueryService userQueryService;
     private final SqlReviewService sqlReviewService;
     private final SqlReviewFindingService sqlReviewFindingService;
@@ -471,7 +472,7 @@ public class DefaultRequestGroupService implements RequestGroupService {
         var items = itemRepository.findByGroupIdOrderBySequenceOrderAsc(group.getId());
         var submitter = userQueryService.findById(group.getSubmittedBy()).orElse(null);
         Map<UUID, DatasourceRef> datasources = new HashMap<>();
-        Map<UUID, ApiConnectorView> connectors = new HashMap<>();
+        Map<UUID, ApiConnectorGovernanceView> connectors = new HashMap<>();
         Map<UUID, QueryDetailView.AiAnalysisDetail> analysesByItemId = new HashMap<>();
         // The detail view is the reviewer's surface for #864 findings; list rows stay lean, like
         // the embedded analyses.
@@ -485,13 +486,12 @@ public class DefaultRequestGroupService implements RequestGroupService {
                         .ifPresent(ref -> datasources.put(item.getDatasourceId(), ref));
             }
             if (item.getApiConnectorId() != null && !connectors.containsKey(item.getApiConnectorId())) {
-                try {
-                    connectors.put(item.getApiConnectorId(),
-                            apiConnectorAdminService.getForAdmin(item.getApiConnectorId(),
-                                    group.getOrganizationId()));
-                } catch (RuntimeException ex) {
-                    log.debug("Connector {} no longer resolvable for group view", item.getApiConnectorId());
-                }
+                // A lookup that returns empty, never one that throws: a member's connector may have
+                // been deleted, and an exception out of a @Transactional service marks this
+                // transaction rollback-only even when it is caught here.
+                apiConnectorLookupService
+                        .findGovernanceView(item.getApiConnectorId(), group.getOrganizationId())
+                        .ifPresent(connector -> connectors.put(item.getApiConnectorId(), connector));
             }
             if (includeAnalyses && item.getAiAnalysisId() != null) {
                 aiAnalysisLookupService.findDetailById(item.getAiAnalysisId())

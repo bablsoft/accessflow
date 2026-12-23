@@ -1,6 +1,6 @@
 package com.bablsoft.accessflow.requestgroups.internal;
 
-import com.bablsoft.accessflow.apigov.api.ApiConnectorAdminService;
+import com.bablsoft.accessflow.apigov.api.ApiConnectorLookupService;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorPermissionLookupService;
 import com.bablsoft.accessflow.apigov.api.ApiRequestPathPolicy;
 import com.bablsoft.accessflow.audit.api.AuditLogService;
@@ -55,7 +55,7 @@ class DefaultRequestGroupServiceTest {
     @Mock private DatasourceUserPermissionLookupService datasourcePermissionLookupService;
     @Mock private ApiConnectorPermissionLookupService apiConnectorPermissionLookupService;
     @Mock private ApiRequestPathPolicy apiRequestPathPolicy;
-    @Mock private ApiConnectorAdminService apiConnectorAdminService;
+    @Mock private ApiConnectorLookupService apiConnectorLookupService;
     @Mock private UserQueryService userQueryService;
     @Mock private AuditLogService auditLogService;
     @Mock private SqlReviewService sqlReviewService;
@@ -74,7 +74,7 @@ class DefaultRequestGroupServiceTest {
                 groupReviewService, reviewProgressService, stateService,
                 executionService, queryParser, datasourceLookupService, aiAnalysisLookupService,
                 datasourcePermissionLookupService, apiConnectorPermissionLookupService,
-                apiRequestPathPolicy, apiConnectorAdminService, userQueryService, sqlReviewService,
+                apiRequestPathPolicy, apiConnectorLookupService, userQueryService, sqlReviewService,
                 sqlReviewFindingService, auditLogService, eventPublisher, objectMapper);
     }
 
