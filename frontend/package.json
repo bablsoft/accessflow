@@ -42,7 +42,7 @@
     "@visx/scale": "^4.0.1-alpha.0",
     "@visx/shape": "^4.0.1-alpha.0",
     "@xyflow/react": "^13.1.0",
-    "antd": "^6.7.3",
+    "antd": "^6.7.4",
     "axios": "^1.22.0",
     "clsx": "^2.1.1",
     "cmdk": "^1.1.1",
