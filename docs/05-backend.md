@@ -3838,6 +3838,19 @@ from the customer database only: values the ledger already holds stay until they
 `max_rows` rows of text in memory. The database user needs `SELECT` on the tables it changes, and on
 PostgreSQL also `UPDATE`, which `FOR UPDATE` asks for even when the statement is a `DELETE`.
 
+**Reading.** `DefaultDataChangeLedgerService` shows that something was recorded to whoever may read
+the query (`QueryReadAccessService`), and the values to whoever may read its results: the submitter or
+a `QUERY_ADMIN` holder. The submitter also needs `can_read` on the datasource at that moment, because
+otherwise `UPDATE … SET x = x` would let a write-only user read rows. The values were masked before they
+were stored, so every reader, administrators included, sees the same.
+
+`SubmitterReadAllowance` holds the submitter to what a `SELECT` would give them: the row limit (grant
+override, row-limit policies, datasource cap) applies to each recorded statement, and every page spends
+their data budget as a `QUERY` read of that query. A used-up budget refuses the page whatever its
+breach action, audited as `QUERY_DATA_BUDGET_ENFORCED` with `stage: data_change_values`. A page read by
+anyone else is not limited but is audited as `DATA_CHANGE_VALUES_READ`. `rows` holds no transaction, so
+decrypting never keeps a connection.
+
 **Retention.** `expires_at` is fixed when the change is recorded. `DataChangeRetentionJob` deletes
 expired rows, also for a datasource whose ledger has been turned off since.
 
