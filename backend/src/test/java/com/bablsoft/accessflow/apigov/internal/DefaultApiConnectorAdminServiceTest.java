@@ -35,22 +35,28 @@ import com.bablsoft.accessflow.apigov.internal.persistence.repo.ApiConnectorUser
 import com.bablsoft.accessflow.apigov.internal.persistence.repo.ApiSchemaRepository;
 import com.bablsoft.accessflow.core.api.AuthProviderType;
 import com.bablsoft.accessflow.core.api.CredentialEncryptionService;
+import com.bablsoft.accessflow.core.api.PageRequest;
 import com.bablsoft.accessflow.core.api.SecretProviderDisabledException;
 import com.bablsoft.accessflow.core.api.SecretResolutionService;
 import com.bablsoft.accessflow.core.api.ReviewPlanLookupService;
 import com.bablsoft.accessflow.core.api.ReviewPlanNotFoundException;
 import com.bablsoft.accessflow.core.api.ReviewPlanSnapshot;
+import com.bablsoft.accessflow.core.api.SortOrder;
 import com.bablsoft.accessflow.core.api.UserGroupService;
 import com.bablsoft.accessflow.core.api.UserNotFoundException;
 import com.bablsoft.accessflow.core.api.UserQueryService;
 import com.bablsoft.accessflow.core.api.UserRoleType;
 import com.bablsoft.accessflow.core.api.UserView;
 import org.junit.jupiter.api.BeforeEach;
+import org.mockito.ArgumentCaptor;
 import org.springframework.context.MessageSource;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Clock;
@@ -173,6 +179,30 @@ class DefaultApiConnectorAdminServiceTest {
 
         assertThat(page.content()).hasSize(1);
         assertThat(page.content().get(0).name()).isEqualTo("Stripe");
+    }
+
+    @Test
+    void listForAdminDefaultsToNewestFirstThenId() {
+        assertThat(sortUsedByListForAdmin(PageRequest.of(0, 20))).isEqualTo(Sort.by(Sort.Order.desc("createdAt"), Sort.Order.asc("id")));
+    }
+
+    @Test
+    void listForAdminKeepsARequestedSort() {
+        assertThat(sortUsedByListForAdmin(PageRequest.of(0, 20, SortOrder.asc("name"))))
+                .isEqualTo(Sort.by("name", "id"));
+    }
+
+    @Test
+    void listForAdminIgnoresASortOutsideItsSortableProperties() {
+        assertThat(sortUsedByListForAdmin(PageRequest.of(0, 20, SortOrder.asc("organizationId"))))
+                .isEqualTo(Sort.by(Sort.Order.desc("createdAt"), Sort.Order.asc("id")));
+    }
+
+    private Sort sortUsedByListForAdmin(PageRequest pageRequest) {
+        var pageable = ArgumentCaptor.forClass(Pageable.class);
+        when(connectorRepository.findByOrganizationId(eq(orgId), pageable.capture())).thenReturn(Page.empty(Pageable.ofSize(1)));
+        service.listForAdmin(orgId, pageRequest);
+        return pageable.getValue().getSort();
     }
 
     @Test

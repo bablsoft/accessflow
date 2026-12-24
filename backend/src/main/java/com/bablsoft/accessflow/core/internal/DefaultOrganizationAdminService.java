@@ -30,7 +30,8 @@ class DefaultOrganizationAdminService implements OrganizationAdminService {
     @Override
     @Transactional(readOnly = true)
     public PageResponse<OrganizationView> list(PageRequest pageRequest) {
-        var page = organizationRepository.findAll(PageAdapter.toSpringPageable(pageRequest));
+        var page = organizationRepository.findAll(
+                PageAdapter.toSpringPageable(pageRequest, PageAdapter.NEWEST_FIRST));
         return PageAdapter.toPageResponse(page.map(DefaultOrganizationAdminService::toView));
     }
 

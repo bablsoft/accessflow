@@ -206,7 +206,7 @@ class DefaultAccessRequestService implements AccessRequestService {
         if (pageable.getSort().isUnsorted()) {
             return org.springframework.data.domain.PageRequest.of(
                     pageable.getPageNumber(), pageable.getPageSize(),
-                    Sort.by(Sort.Direction.DESC, "createdAt"));
+                    Sort.by(Sort.Order.desc("createdAt"), Sort.Order.asc("id")));
         }
         return pageable;
     }

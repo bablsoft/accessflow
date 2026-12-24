@@ -13,6 +13,18 @@ import org.springframework.data.domain.Sort;
  */
 final class AttestationPageAdapter {
 
+    /** Newest first. {@code id} breaks ties, so offset paging neither repeats nor skips a row. */
+    static final Sort NEWEST_FIRST = Sort.by(Sort.Order.desc("createdAt"), Sort.Order.asc("id"));
+
+    /**
+     * Staleness-first ordering of items (#625): grants never used (null {@code usageLastUsedAt})
+     * ahead of merely idle ones, then longest-idle, so the riskiest items are on the first page
+     * rather than buried. {@code id} breaks ties.
+     */
+    static final Sort STALENESS_FIRST = Sort.by(
+            new Sort.Order(Sort.Direction.ASC, "usageLastUsedAt", Sort.NullHandling.NULLS_FIRST),
+            Sort.Order.asc("id"));
+
     private AttestationPageAdapter() {
     }
 
@@ -22,6 +34,16 @@ final class AttestationPageAdapter {
         }
         return org.springframework.data.domain.PageRequest.of(request.page(), request.size(),
                 toSpringSort(request));
+    }
+
+    /** Like {@link #toSpringPageable(PageRequest)}, with {@code defaultSort} when no sort is requested. */
+    static Pageable toSpringPageable(PageRequest request, Sort defaultSort) {
+        var pageable = toSpringPageable(request);
+        if (pageable.isUnpaged() || pageable.getSort().isSorted()) {
+            return pageable;
+        }
+        return org.springframework.data.domain.PageRequest.of(pageable.getPageNumber(),
+                pageable.getPageSize(), defaultSort);
     }
 
     static <T> PageResponse<T> toPageResponse(Page<T> page) {

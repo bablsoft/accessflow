@@ -5,6 +5,8 @@ import com.bablsoft.accessflow.core.api.AuthProviderType;
 import com.bablsoft.accessflow.core.api.CredentialEncryptionService;
 import com.bablsoft.accessflow.core.api.DbType;
 import com.bablsoft.accessflow.core.api.DecisionType;
+import com.bablsoft.accessflow.core.api.PendingReviewView;
+import com.bablsoft.accessflow.core.api.QueryRequestLookupService;
 import com.bablsoft.accessflow.core.api.QueryStatus;
 import com.bablsoft.accessflow.core.api.QueryType;
 import com.bablsoft.accessflow.core.api.SslMode;
@@ -33,8 +35,12 @@ import org.springframework.data.domain.PageRequest;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.IntStream;
 
+import static com.bablsoft.accessflow.ListOrderTestSupport.readAllPages;
+import static com.bablsoft.accessflow.ListOrderTestSupport.shareCreationTime;
 import static org.assertj.core.api.Assertions.assertThat;
 
 @SpringBootTest
@@ -42,6 +48,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class QueryRequestRepositoryReviewQueueIntegrationTest {
 
     @Autowired QueryRequestRepository queryRequestRepository;
+    @Autowired QueryRequestLookupService queryRequestLookupService;
     @Autowired OrganizationRepository organizationRepository;
     @Autowired UserRepository userRepository;
     @Autowired DatasourceRepository datasourceRepository;
@@ -93,6 +100,23 @@ class QueryRequestRepositoryReviewQueueIntegrationTest {
         assertThat(page.getTotalElements()).isEqualTo(1);
         assertThat(page.getContent()).extracting(QueryRequestEntity::getId)
                 .containsExactly(pending.getId());
+    }
+
+    @Test
+    void theReviewQueuePagesNewestFirstThenByIdWhenNoSortIsRequested() {
+        saveApprover(plan, null, "REVIEWER", 1);
+        var ids = IntStream.range(0, 7)
+                .mapToObj(i -> saveQuery(QueryStatus.PENDING_REVIEW, submitter).getId()).toList();
+        var expected = shareCreationTime(jdbcTemplate, "query_requests", "id", ids);
+
+        assertThat(pagedQueue(null)).containsExactlyElementsOf(expected);
+        assertThat(pagedQueue(Set.of(datasource.getId()))).containsExactlyElementsOf(expected);
+    }
+
+    private List<UUID> pagedQueue(Set<UUID> datasourceIds) {
+        return readAllPages(page -> queryRequestLookupService.findPendingForReviewer(organization.getId(),
+                reviewer.getId(), List.of(reviewer.getId()), List.of("reviewer"), false, datasourceIds, page),
+                PendingReviewView::queryRequestId);
     }
 
     @Test

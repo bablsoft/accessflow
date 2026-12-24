@@ -15,6 +15,7 @@ import java.util.UUID;
  */
 public interface OrganizationAdminService {
 
+    /** Every organization. Without a sort the order is newest first, then by id. */
     PageResponse<OrganizationView> list(PageRequest pageRequest);
 
     /** Throws {@link OrganizationNotFoundException} when no organization has the given id. */

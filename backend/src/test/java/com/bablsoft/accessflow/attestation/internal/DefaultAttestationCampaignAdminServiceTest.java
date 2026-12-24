@@ -20,12 +20,17 @@ import com.bablsoft.accessflow.attestation.internal.persistence.repo.Attestation
 import com.bablsoft.accessflow.attestation.internal.persistence.repo.AttestationItemRepository;
 import com.bablsoft.accessflow.core.api.DatasourceAdminService;
 import com.bablsoft.accessflow.core.api.PageRequest;
+import com.bablsoft.accessflow.core.api.SortOrder;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 
 import java.time.Instant;
 import java.util.List;
@@ -99,6 +104,59 @@ class DefaultAttestationCampaignAdminServiceTest {
         service.list(orgId, AttestationCampaignStatus.OPEN, PageRequest.of(0, 20));
         verify(campaignRepository).findByOrganizationIdAndStatus(eq(orgId),
                 eq(AttestationCampaignStatus.OPEN), any());
+    }
+
+    @Test
+    void listDefaultsToNewestFirstThenId() {
+        assertThat(sortUsedByList(PageRequest.of(0, 20))).isEqualTo(Sort.by(Sort.Order.desc("createdAt"), Sort.Order.asc("id")));
+    }
+
+    @Test
+    void listKeepsARequestedSort() {
+        assertThat(sortUsedByList(PageRequest.of(0, 20, SortOrder.asc("name"))))
+                .isEqualTo(Sort.by("name"));
+    }
+
+    private Sort sortUsedByList(PageRequest pageRequest) {
+        var pageable = ArgumentCaptor.forClass(Pageable.class);
+        when(campaignRepository.findByOrganizationId(eq(orgId), pageable.capture())).thenReturn(Page.empty(Pageable.ofSize(1)));
+        service.list(orgId, null, pageRequest);
+        return pageable.getValue().getSort();
+    }
+
+    @Test
+    void listWithStatusFilterDefaultsToNewestFirstThenId() {
+        var pageable = ArgumentCaptor.forClass(Pageable.class);
+        when(campaignRepository.findByOrganizationIdAndStatus(eq(orgId),
+                eq(AttestationCampaignStatus.OPEN), pageable.capture()))
+                .thenReturn(Page.empty(Pageable.ofSize(1)));
+
+        service.list(orgId, AttestationCampaignStatus.OPEN, PageRequest.of(0, 20));
+
+        assertThat(pageable.getValue().getSort())
+                .isEqualTo(Sort.by(Sort.Order.desc("createdAt"), Sort.Order.asc("id")));
+    }
+
+    @Test
+    void listItemsDefaultsToNeverUsedFirstThenLongestIdleThenId() {
+        assertThat(sortUsedByListItems(PageRequest.of(0, 20))).isEqualTo(Sort.by(
+                new Sort.Order(Sort.Direction.ASC, "usageLastUsedAt", Sort.NullHandling.NULLS_FIRST),
+                Sort.Order.asc("id")));
+    }
+
+    @Test
+    void listItemsKeepsARequestedSort() {
+        assertThat(sortUsedByListItems(PageRequest.of(0, 20, SortOrder.asc("createdAt"))))
+                .isEqualTo(Sort.by("createdAt"));
+    }
+
+    private Sort sortUsedByListItems(PageRequest pageRequest) {
+        when(campaignRepository.findByIdAndOrganizationId(campaignId, orgId))
+                .thenReturn(Optional.of(scheduledOrgCampaign()));
+        var pageable = ArgumentCaptor.forClass(Pageable.class);
+        when(itemRepository.findByCampaignId(eq(campaignId), pageable.capture())).thenReturn(Page.empty(Pageable.ofSize(1)));
+        service.listItems(campaignId, orgId, pageRequest);
+        return pageable.getValue().getSort();
     }
 
     @Test

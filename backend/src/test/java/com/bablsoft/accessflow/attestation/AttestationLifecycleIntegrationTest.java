@@ -3,6 +3,7 @@ package com.bablsoft.accessflow.attestation;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorAdminService;
 import com.bablsoft.accessflow.apigov.api.ApiOperation;
 import com.bablsoft.accessflow.apigov.api.GrantApiConnectorPermissionCommand;
+import com.bablsoft.accessflow.attestation.api.AttestationCampaignView;
 import com.bablsoft.accessflow.core.api.SystemRolePermissions;
 import com.bablsoft.accessflow.TestcontainersConfig;
 import com.bablsoft.accessflow.attestation.api.AttestationCampaignAdminService;
@@ -42,11 +43,17 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import tools.jackson.databind.ObjectMapper;
 
 import java.nio.charset.StandardCharsets;
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.IntStream;
 
+import static com.bablsoft.accessflow.ListOrderTestSupport.readAllPages;
+import static com.bablsoft.accessflow.ListOrderTestSupport.shareCreationTime;
+import static com.bablsoft.accessflow.ListOrderTestSupport.sortByKey;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -268,6 +275,53 @@ class AttestationLifecycleIntegrationTest {
         assertThat(opened.status()).isEqualTo(AttestationCampaignStatus.OPEN);
         assertThat(opened.totalItems()).isZero();
         assertThat(opened.connectorName()).isEqualTo(connectorId.toString());
+    }
+
+    @Test
+    void campaignsPageNewestFirstThenById() {
+        var ids = IntStream.range(0, 7).mapToObj(i -> scheduledCampaign("Campaign " + i)).toList();
+        var expected = shareCreationTime(jdbcTemplate, "attestation_campaign", "id", ids);
+
+        assertThat(readAllPages(page -> adminService.list(organization.getId(), null, page),
+                AttestationCampaignView::id)).containsExactlyElementsOf(expected);
+        assertThat(readAllPages(page -> adminService.list(organization.getId(),
+                AttestationCampaignStatus.SCHEDULED, page), AttestationCampaignView::id))
+                .containsExactlyElementsOf(expected);
+    }
+
+    @Test
+    void campaignItemsPageNeverUsedFirstThenLongestIdleThenById() {
+        var campaignId = scheduledCampaign("Items");
+        var expected = new ArrayList<UUID>();
+        for (int i = 0; i < 5; i++) {
+            expected.add(UUID.randomUUID());
+        }
+        sortByKey(expected);
+        var longestIdle = UUID.randomUUID();
+        var recentlyUsed = UUID.randomUUID();
+        insertItem(campaignId, recentlyUsed, Instant.parse("2026-06-01T00:00:00Z"));
+        insertItem(campaignId, longestIdle, Instant.parse("2026-01-01T00:00:00Z"));
+        expected.reversed().forEach(id -> insertItem(campaignId, id, null));
+        expected.add(longestIdle);
+        expected.add(recentlyUsed);
+
+        assertThat(readAllPages(page -> adminService.listItems(campaignId, organization.getId(), page),
+                AttestationItemView::id)).containsExactlyElementsOf(expected);
+    }
+
+    private UUID scheduledCampaign(String name) {
+        return adminService.create(new CreateAttestationCampaignCommand(
+                organization.getId(), admin.getId(), name, null,
+                AttestationCampaignScope.ORGANIZATION, null, AttestationPendingDefault.KEEP,
+                Instant.now(), Instant.now().plus(1, ChronoUnit.DAYS))).id();
+    }
+
+    private void insertItem(UUID campaignId, UUID itemId, Instant usageLastUsedAt) {
+        jdbcTemplate.update("INSERT INTO attestation_item (id, campaign_id, organization_id, permission_id, "
+                + "datasource_id, subject_user_id, subject_user_email, permission_snapshot, "
+                + "usage_last_used_at) VALUES (?, ?, ?, ?, ?, ?, 'x@example.com', '{}'::jsonb, ?)",
+                itemId, campaignId, organization.getId(), UUID.randomUUID(), datasource.getId(),
+                subjectA.getId(), usageLastUsedAt == null ? null : Timestamp.from(usageLastUsedAt));
     }
 
     @Test

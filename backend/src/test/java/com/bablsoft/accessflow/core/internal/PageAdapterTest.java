@@ -37,6 +37,18 @@ class PageAdapterTest {
     }
 
     @Test
+    void toSpringPageableAppliesTheDefaultSortOnlyWhenNoneIsRequested() {
+        assertThat(PageAdapter.toSpringPageable(PageRequest.of(3, 25), PageAdapter.NEWEST_FIRST))
+                .isEqualTo(org.springframework.data.domain.PageRequest.of(3, 25,
+                        Sort.by(Sort.Order.desc("createdAt"), Sort.Order.asc("id"))));
+        assertThat(PageAdapter.toSpringPageable(PageRequest.of(3, 25, SortOrder.asc("name")),
+                PageAdapter.NEWEST_FIRST))
+                .isEqualTo(org.springframework.data.domain.PageRequest.of(3, 25, Sort.by("name")));
+        assertThat(PageAdapter.toSpringPageable(null, PageAdapter.NEWEST_FIRST))
+                .isEqualTo(Pageable.unpaged());
+    }
+
+    @Test
     void toPageResponseCopiesAllFields() {
         var springPage = new PageImpl<>(List.of("a", "b"),
                 org.springframework.data.domain.PageRequest.of(1, 5), 11L);

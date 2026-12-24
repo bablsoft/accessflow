@@ -13,6 +13,10 @@ import java.util.UUID;
  */
 public interface ApiConnectorAdminService {
 
+    /**
+     * The organization's connectors, newest first, then by id. Sortable by {@code name}
+     * and {@code createdAt}; any other requested property is ignored.
+     */
     PageResponse<ApiConnectorView> listForAdmin(UUID organizationId, PageRequest pageRequest);
 
     /** Connectors the user is granted access to (active permission, not expired). */

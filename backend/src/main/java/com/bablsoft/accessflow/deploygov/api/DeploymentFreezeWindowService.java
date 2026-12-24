@@ -12,6 +12,10 @@ import java.util.UUID;
  */
 public interface DeploymentFreezeWindowService {
 
+    /**
+     * The organization's freeze windows, newest first, then by id. Sortable by {@code startsAt}, {@code endsAt}
+     * and {@code createdAt}; any other requested property is ignored.
+     */
     PageResponse<DeploymentFreezeWindowView> list(UUID organizationId, PageRequest pageRequest);
 
     DeploymentFreezeWindowView get(UUID id, UUID organizationId);

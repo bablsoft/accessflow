@@ -4,14 +4,19 @@ import com.bablsoft.accessflow.core.api.CreateOrganizationCommand;
 import com.bablsoft.accessflow.core.api.OrganizationNotFoundException;
 import com.bablsoft.accessflow.core.api.OrganizationProvisioningService;
 import com.bablsoft.accessflow.core.api.PageRequest;
+import com.bablsoft.accessflow.core.api.SortOrder;
 import com.bablsoft.accessflow.core.api.UpdateOrganizationCommand;
 import com.bablsoft.accessflow.core.internal.persistence.entity.OrganizationEntity;
 import com.bablsoft.accessflow.core.internal.persistence.repo.OrganizationRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -59,6 +64,24 @@ class DefaultOrganizationAdminServiceTest {
         assertThat(page.content()).hasSize(1);
         assertThat(page.content().get(0).name()).isEqualTo("Acme");
         assertThat(page.content().get(0).maxDatasources()).isEqualTo(10);
+    }
+
+    @Test
+    void listDefaultsToNewestFirstThenId() {
+        assertThat(sortUsedByList(PageRequest.of(0, 20))).isEqualTo(Sort.by(Sort.Order.desc("createdAt"), Sort.Order.asc("id")));
+    }
+
+    @Test
+    void listKeepsARequestedSort() {
+        assertThat(sortUsedByList(PageRequest.of(0, 20, SortOrder.asc("name"))))
+                .isEqualTo(Sort.by("name"));
+    }
+
+    private Sort sortUsedByList(PageRequest pageRequest) {
+        var pageable = ArgumentCaptor.forClass(Pageable.class);
+        when(organizationRepository.findAll(pageable.capture())).thenReturn(Page.empty(Pageable.ofSize(1)));
+        service().list(pageRequest);
+        return pageable.getValue().getSort();
     }
 
     @Test

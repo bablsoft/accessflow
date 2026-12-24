@@ -11,12 +11,17 @@ import java.util.UUID;
  */
 public interface AttestationCampaignAdminService {
 
+    /** The organization's campaigns. Without a sort the order is newest first, then by id. */
     PageResponse<AttestationCampaignView> list(UUID organizationId,
                                                AttestationCampaignStatus statusFilter,
                                                PageRequest pageRequest);
 
     AttestationCampaignView get(UUID campaignId, UUID organizationId);
 
+    /**
+     * The campaign's items. Without a sort the order is the reviewer worklist's: never-used grants
+     * first, then longest idle, then by id.
+     */
     PageResponse<AttestationItemView> listItems(UUID campaignId, UUID organizationId,
                                                 PageRequest pageRequest);
 

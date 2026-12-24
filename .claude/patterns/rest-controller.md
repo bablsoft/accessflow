@@ -124,4 +124,7 @@ permission enum; grep an existing `PERM_` value to find it.
 
 For a paginated endpoint, accept Spring's `Pageable`, convert with the module's
 `internal/web/SpringPageableAdapter`, and return a `*PageResponse` record wrapping
-`core.api.PageResponse<T>` — see [modulith-module.md](modulith-module.md).
+`core.api.PageResponse<T>` — see [modulith-module.md](modulith-module.md). Without an `ORDER BY`,
+Postgres picks the row order and offset paging repeats or skips rows, so the service applies a
+default order when the client sends no `sort`, ending in a unique column (usually `createdAt,desc`,
+then `id,asc`). State it in `docs/04-api-spec.md`.

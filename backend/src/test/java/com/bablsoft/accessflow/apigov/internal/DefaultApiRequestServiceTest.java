@@ -1090,7 +1090,8 @@ class DefaultApiRequestServiceTest {
         assertThat(page.content()).singleElement().satisfies(v ->
                 assertThat(v.recurringParentId()).isEqualTo(parent.getId()));
         assertThat(pageable.getValue()).isEqualTo(org.springframework.data.domain.PageRequest.of(2, 5,
-                org.springframework.data.domain.Sort.by("createdAt").descending()));
+                org.springframework.data.domain.Sort.by("createdAt").descending()
+                        .and(org.springframework.data.domain.Sort.by("id"))));
     }
 
     @Test

@@ -7,6 +7,7 @@ import java.util.UUID;
 
 public interface UserGroupService {
 
+    /** The organization's groups. Without a sort the order is newest first, then by id. */
     PageResponse<UserGroupView> listGroups(UUID organizationId, PageRequest pageRequest);
 
     List<UserGroupView> listAll(UUID organizationId);

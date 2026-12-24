@@ -1,6 +1,7 @@
 package com.bablsoft.accessflow.lifecycle.internal;
 
 import com.bablsoft.accessflow.core.api.PageRequest;
+import com.bablsoft.accessflow.core.api.SortOrder;
 import com.bablsoft.accessflow.lifecycle.api.CreateRetentionPolicyCommand;
 import com.bablsoft.accessflow.lifecycle.api.InvalidRetentionPolicyException;
 import com.bablsoft.accessflow.lifecycle.api.LifecycleAction;
@@ -14,10 +15,13 @@ import com.bablsoft.accessflow.lifecycle.internal.persistence.repo.RetentionPoli
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -29,6 +33,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -158,6 +163,24 @@ class DefaultRetentionPolicyServiceTest {
         var result = service.list(ORG, PageRequest.of(0, 20));
 
         assertThat(result.content()).hasSize(1);
+    }
+
+    @Test
+    void list_defaultsToNewestFirstThenId() {
+        assertThat(sortUsedByList(PageRequest.of(0, 20))).isEqualTo(Sort.by(Sort.Order.desc("createdAt"), Sort.Order.asc("id")));
+    }
+
+    @Test
+    void list_keepsARequestedSort() {
+        assertThat(sortUsedByList(PageRequest.of(0, 20, SortOrder.asc("name"))))
+                .isEqualTo(Sort.by("name"));
+    }
+
+    private Sort sortUsedByList(PageRequest pageRequest) {
+        var pageable = ArgumentCaptor.forClass(Pageable.class);
+        when(repository.findAllByOrganizationId(eq(ORG), pageable.capture())).thenReturn(Page.empty(Pageable.ofSize(1)));
+        service.list(ORG, pageRequest);
+        return pageable.getValue().getSort();
     }
 
     @Test

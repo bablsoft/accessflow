@@ -47,8 +47,6 @@ import type {
 type BulkAction = ReviewDecisionType | null;
 
 const PAGE_SIZE = 20;
-// The endpoint applies no order of its own, and paging an unordered result repeats or skips rows.
-const QUEUE_SORT = 'createdAt,desc';
 
 /**
  * The Queries tab of the unified review hub (#772) — formerly the whole `/reviews` page. The
@@ -70,7 +68,7 @@ export function QueryReviewsTab() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
-  const filters: PendingReviewsFilters = { page, size: PAGE_SIZE, sort: QUEUE_SORT };
+  const filters: PendingReviewsFilters = { page, size: PAGE_SIZE };
   const { data, isLoading, isPlaceholderData } = useQuery({
     queryKey: reviewKeys.pendingFor(filters),
     queryFn: () => listPendingReviews(filters),

@@ -7,6 +7,7 @@ import com.bablsoft.accessflow.core.api.PageRequest;
 import com.bablsoft.accessflow.core.api.ReviewPlanLookupService;
 import com.bablsoft.accessflow.core.api.ReviewPlanNotFoundException;
 import com.bablsoft.accessflow.core.api.ReviewPlanSnapshot;
+import com.bablsoft.accessflow.core.api.SortOrder;
 import com.bablsoft.accessflow.deploygov.api.CreateDeploymentEnvironmentCommand;
 import com.bablsoft.accessflow.deploygov.api.CreateDeploymentPipelineCommand;
 import com.bablsoft.accessflow.deploygov.api.DeploymentEnvironmentNotFoundException;
@@ -32,13 +33,16 @@ import com.bablsoft.accessflow.deploygov.internal.verification.DeploymentVerific
 import com.bablsoft.accessflow.deploygov.internal.verification.VerificationCredentialResolver;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Duration;
@@ -51,6 +55,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -110,6 +115,30 @@ class DefaultDeploymentPipelineAdminServiceTest {
         assertThat(page.content()).hasSize(1);
         assertThat(page.content().get(0).name()).isEqualTo("payments-api");
         assertThat(page.totalElements()).isEqualTo(1);
+    }
+
+    @Test
+    void listDefaultsToNewestFirstThenId() {
+        assertThat(sortUsedByList(PageRequest.of(0, 20))).isEqualTo(Sort.by(Sort.Order.desc("createdAt"), Sort.Order.asc("id")));
+    }
+
+    @Test
+    void listKeepsARequestedSort() {
+        assertThat(sortUsedByList(PageRequest.of(0, 20, SortOrder.asc("name"))))
+                .isEqualTo(Sort.by("name", "id"));
+    }
+
+    @Test
+    void listIgnoresASortOutsideItsSortableProperties() {
+        assertThat(sortUsedByList(PageRequest.of(0, 20, SortOrder.asc("organizationId"))))
+                .isEqualTo(Sort.by(Sort.Order.desc("createdAt"), Sort.Order.asc("id")));
+    }
+
+    private Sort sortUsedByList(PageRequest pageRequest) {
+        var pageable = ArgumentCaptor.forClass(Pageable.class);
+        when(pipelineRepository.findByOrganizationId(eq(orgId), pageable.capture())).thenReturn(Page.empty(Pageable.ofSize(1)));
+        service.list(orgId, pageRequest);
+        return pageable.getValue().getSort();
     }
 
     @Test

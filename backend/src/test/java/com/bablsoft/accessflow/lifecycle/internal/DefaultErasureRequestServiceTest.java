@@ -1,5 +1,7 @@
 package com.bablsoft.accessflow.lifecycle.internal;
 
+import com.bablsoft.accessflow.core.api.PageRequest;
+import com.bablsoft.accessflow.core.api.SortOrder;
 import com.bablsoft.accessflow.lifecycle.api.DeletionRequestInvalidStateException;
 import com.bablsoft.accessflow.lifecycle.api.DeletionRequestNotFoundException;
 import com.bablsoft.accessflow.lifecycle.api.ErasureRequestService.SubmitErasureCommand;
@@ -12,9 +14,13 @@ import com.bablsoft.accessflow.lifecycle.internal.persistence.repo.DeletionReque
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -25,6 +31,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -67,6 +74,25 @@ class DefaultErasureRequestServiceTest {
 
         verify(repository).save(any(DeletionRequestEntity.class));
         verify(eventPublisher).publishEvent(any(ErasureRequestSubmittedEvent.class));
+    }
+
+    @Test
+    void listMine_defaultsToNewestFirstThenId() {
+        assertThat(sortUsedByListMine(PageRequest.of(0, 20))).isEqualTo(Sort.by(Sort.Order.desc("createdAt"), Sort.Order.asc("id")));
+    }
+
+    @Test
+    void listMine_keepsARequestedSort() {
+        assertThat(sortUsedByListMine(PageRequest.of(0, 20, SortOrder.asc("status"))))
+                .isEqualTo(Sort.by("status"));
+    }
+
+    private Sort sortUsedByListMine(PageRequest pageRequest) {
+        var pageable = ArgumentCaptor.forClass(Pageable.class);
+        when(repository.findAllByOrganizationIdAndRequestedBy(eq(ORG), eq(USER),
+                pageable.capture())).thenReturn(Page.empty(Pageable.ofSize(1)));
+        service.listMine(ORG, USER, pageRequest);
+        return pageable.getValue().getSort();
     }
 
     @Test

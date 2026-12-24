@@ -19,6 +19,7 @@ public interface RetentionPolicyService {
 
     RetentionPolicyView get(UUID policyId, UUID organizationId);
 
+    /** The organization's policies. Without a sort the order is newest first, then by id. */
     PageResponse<RetentionPolicyView> list(UUID organizationId, PageRequest pageRequest);
 
     void delete(UUID policyId, UUID organizationId);

@@ -263,7 +263,7 @@ public class DefaultApiRequestService implements ApiRequestService {
             throw new ApiRequestNotFoundException(id);
         }
         var newestFirst = org.springframework.data.domain.PageRequest.of(pageRequest.page(),
-                pageRequest.size(), Sort.by(Sort.Direction.DESC, "createdAt"));
+                pageRequest.size(), Sort.by(Sort.Order.desc("createdAt"), Sort.Order.asc("id")));
         return toPage(requestRepository.findOccurrences(id, organizationId, newestFirst));
     }
 

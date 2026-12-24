@@ -78,7 +78,8 @@ class UserAdminServiceImplTest {
         when(userRepository.findAllByOrganization_Id(orgId,
                 org.springframework.data.domain.PageRequest.of(0, 20,
                         org.springframework.data.domain.Sort.by(
-                                org.springframework.data.domain.Sort.Direction.DESC, "createdAt"))))
+                                org.springframework.data.domain.Sort.Order.desc("createdAt"),
+                                org.springframework.data.domain.Sort.Order.asc("id")))))
                 .thenReturn(new PageImpl<>(List.of(entity)));
 
         var page = service.listUsers(orgId,
@@ -95,7 +96,8 @@ class UserAdminServiceImplTest {
         bot.setPrincipalType(com.bablsoft.accessflow.core.api.PrincipalType.SERVICE_ACCOUNT);
         var pageable = org.springframework.data.domain.PageRequest.of(0, 20,
                 org.springframework.data.domain.Sort.by(
-                        org.springframework.data.domain.Sort.Direction.DESC, "createdAt"));
+                        org.springframework.data.domain.Sort.Order.desc("createdAt"),
+                        org.springframework.data.domain.Sort.Order.asc("id")));
         when(userRepository.findAllByOrganization_IdAndPrincipalType(orgId,
                 com.bablsoft.accessflow.core.api.PrincipalType.SERVICE_ACCOUNT, pageable))
                 .thenReturn(new PageImpl<>(List.of(bot)));

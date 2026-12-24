@@ -12,11 +12,13 @@ import org.springframework.data.domain.Sort;
  * {@code Pageable}/{@code Page} inside the serviceaccounts module (core's PageAdapter is
  * module-private). Only {@code createdAt} is sortable — the account's user columns live in another
  * module and are joined after paging — so every other requested property is dropped and an empty
- * sort becomes newest-first.
+ * sort becomes newest-first. {@code userId}, the key, always breaks ties.
  */
 final class ServiceAccountPageAdapter {
 
     static final String SORTABLE_PROPERTY = "createdAt";
+
+    private static final Sort TIE_BREAKER = Sort.by("userId");
 
     private ServiceAccountPageAdapter() {
     }
@@ -40,9 +42,9 @@ final class ServiceAccountPageAdapter {
                 .map(ServiceAccountPageAdapter::toSpringOrder)
                 .toList();
         if (orders.isEmpty()) {
-            return Sort.by(Sort.Direction.DESC, SORTABLE_PROPERTY);
+            return Sort.by(Sort.Direction.DESC, SORTABLE_PROPERTY).and(TIE_BREAKER);
         }
-        return Sort.by(orders);
+        return Sort.by(orders).and(TIE_BREAKER);
     }
 
     private static Sort.Order toSpringOrder(SortOrder sortOrder) {

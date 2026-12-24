@@ -3,6 +3,7 @@ package com.bablsoft.accessflow.apigov.internal;
 import com.bablsoft.accessflow.TestcontainersConfig;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorAdminService;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorNotFoundException;
+import com.bablsoft.accessflow.apigov.api.ApiConnectorView;
 import com.bablsoft.accessflow.apigov.api.ApiProtocol;
 import com.bablsoft.accessflow.apigov.internal.persistence.entity.ApiConnectorEntity;
 import com.bablsoft.accessflow.apigov.internal.persistence.entity.ApiConnectorGroupPermissionEntity;
@@ -10,6 +11,7 @@ import com.bablsoft.accessflow.apigov.internal.persistence.repo.ApiConnectorGrou
 import com.bablsoft.accessflow.apigov.internal.persistence.repo.ApiConnectorRepository;
 import com.bablsoft.accessflow.core.api.AuthProviderType;
 import com.bablsoft.accessflow.core.api.PageRequest;
+import com.bablsoft.accessflow.core.api.SortOrder;
 import com.bablsoft.accessflow.core.api.UserRoleType;
 import com.bablsoft.accessflow.core.internal.persistence.entity.OrganizationEntity;
 import com.bablsoft.accessflow.core.internal.persistence.entity.UserEntity;
@@ -24,11 +26,15 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.context.ImportTestcontainers;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.UUID;
+import java.util.stream.IntStream;
 
+import static com.bablsoft.accessflow.ListOrderTestSupport.readAllPages;
+import static com.bablsoft.accessflow.ListOrderTestSupport.shareCreationTime;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -48,6 +54,7 @@ class ApiConnectorGroupVisibilityIntegrationTest {
     @Autowired UserGroupMembershipRepository membershipRepository;
     @Autowired UserRepository userRepository;
     @Autowired OrganizationRepository organizationRepository;
+    @Autowired JdbcTemplate jdbcTemplate;
 
     // These tests commit rows into the shared Testcontainers DB. The api_connector_group_permissions
     // .created_by FK to users has no ON DELETE, so leaving rows behind would make a later integration
@@ -119,6 +126,20 @@ class ApiConnectorGroupVisibilityIntegrationTest {
 
         assertThat(service.listForUser(org.getId(), member.getId(), PageRequest.of(0, 20)).content())
                 .isEmpty();
+    }
+
+    @Test
+    void listForAdminPagesNewestFirstThenByIdAndHonoursASortOnName() {
+        var org = saveOrg();
+        var connectors = IntStream.range(0, 7).mapToObj(i -> saveConnector(org)).toList();
+        var expected = shareCreationTime(jdbcTemplate, "api_connectors", "id",
+                connectors.stream().map(ApiConnectorEntity::getId).toList());
+
+        assertThat(readAllPages(page -> service.listForAdmin(org.getId(), page), ApiConnectorView::id))
+                .containsExactlyElementsOf(expected);
+        assertThat(service.listForAdmin(org.getId(), PageRequest.of(0, 20, SortOrder.asc("name"))).content())
+                .extracting(ApiConnectorView::name)
+                .containsExactlyElementsOf(connectors.stream().map(ApiConnectorEntity::getName).sorted().toList());
     }
 
     private OrganizationEntity saveOrg() {

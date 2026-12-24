@@ -116,7 +116,7 @@ class DefaultUserInvitationService implements UserInvitationService {
     @Transactional(readOnly = true)
     public PageResponse<UserInvitationView> list(UUID organizationId, PageRequest pageRequest) {
         var sort = pageRequest.sort().isEmpty()
-                ? Sort.by(Direction.DESC, "createdAt")
+                ? Sort.by(Sort.Order.desc("createdAt"), Sort.Order.asc("id"))
                 : Sort.by(pageRequest.sort().stream().map(this::toSpringOrder).toList());
         var pageable = org.springframework.data.domain.PageRequest.of(
                 pageRequest.page(), pageRequest.size(), sort);

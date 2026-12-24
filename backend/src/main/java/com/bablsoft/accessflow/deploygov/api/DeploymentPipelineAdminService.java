@@ -13,6 +13,10 @@ import java.util.UUID;
  */
 public interface DeploymentPipelineAdminService {
 
+    /**
+     * The organization's pipelines, newest first, then by id. Sortable by {@code name}
+     * and {@code createdAt}; any other requested property is ignored.
+     */
     PageResponse<DeploymentPipelineView> list(UUID organizationId, PageRequest pageRequest);
 
     DeploymentPipelineView get(UUID id, UUID organizationId);

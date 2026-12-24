@@ -14,6 +14,9 @@ import org.springframework.data.domain.Sort;
  */
 public final class PageAdapter {
 
+    /** Newest first. {@code id} breaks ties, so offset paging neither repeats nor skips a row. */
+    static final Sort NEWEST_FIRST = Sort.by(Sort.Order.desc("createdAt"), Sort.Order.asc("id"));
+
     private PageAdapter() {}
 
     public static Pageable toSpringPageable(PageRequest request) {
@@ -22,6 +25,16 @@ public final class PageAdapter {
         }
         var sort = toSpringSort(request);
         return org.springframework.data.domain.PageRequest.of(request.page(), request.size(), sort);
+    }
+
+    /** Like {@link #toSpringPageable(PageRequest)}, with {@code defaultSort} when no sort is requested. */
+    static Pageable toSpringPageable(PageRequest request, Sort defaultSort) {
+        var pageable = toSpringPageable(request);
+        if (pageable.isUnpaged() || pageable.getSort().isSorted()) {
+            return pageable;
+        }
+        return org.springframework.data.domain.PageRequest.of(pageable.getPageNumber(),
+                pageable.getPageSize(), defaultSort);
     }
 
     public static <T> PageResponse<T> toPageResponse(Page<T> page) {
