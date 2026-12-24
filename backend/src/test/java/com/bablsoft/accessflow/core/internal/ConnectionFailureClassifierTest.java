@@ -21,7 +21,7 @@ import static org.junit.jupiter.params.provider.Arguments.arguments;
 class ConnectionFailureClassifierTest {
 
     private static ConnectionFailureReason classify(SQLException failure) {
-        return ConnectionFailureClassifier.classify(failure);
+        return ConnectionFailureClassifier.classify(failure, failure.getMessage());
     }
 
     @Test

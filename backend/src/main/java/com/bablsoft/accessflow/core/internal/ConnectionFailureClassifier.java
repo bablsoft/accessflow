@@ -66,13 +66,14 @@ final class ConnectionFailureClassifier {
     private ConnectionFailureClassifier() {
     }
 
-    static ConnectionFailureReason classify(SQLException failure) {
+    /** {@code message} is the failure's own message, from which the caller has masked the host. */
+    static ConnectionFailureReason classify(SQLException failure, String message) {
         var fromCause = fromCauseChain(failure);
         if (fromCause != ConnectionFailureReason.UNKNOWN) {
             return fromCause;
         }
         var state = failure.getSQLState() == null ? "" : failure.getSQLState();
-        var fromMessage = classifyMessage(failure.getMessage());
+        var fromMessage = classifyMessage(message);
         if (fromMessage == ConnectionFailureReason.SSL) {
             return fromMessage;
         }

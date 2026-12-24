@@ -540,7 +540,7 @@ Opens a transient JDBC connection to the customer database (no Hikari pool), exe
 | `DATABASE_NOT_FOUND` | The server answered but has no database of that name |
 | `UNKNOWN` | None of the above could be established |
 
-An engine plugin hands over only its driver's message, so AccessFlow works the reason out from the wording. Many drivers report a mistyped host name as a refused connection, a timeout or an unexplained error, so in those three cases, on every engine except Couchbase, AccessFlow also looks the configured host up once in DNS. For Elasticsearch and OpenSearch a closed port and a TLS failure both stay `UNKNOWN`: the plugin reports them with the same text.
+An engine plugin hands over only its driver's message, so AccessFlow works the reason out from the wording. Many drivers report a mistyped host name as a refused connection, a timeout or an unexplained error, so in those three cases AccessFlow also looks the configured host up once in DNS. It does not do so for Couchbase, Oracle, an uploaded driver with its own URL format, or a URL that names a host list or an SRV record. For Elasticsearch and OpenSearch a closed port and a TLS failure both stay `UNKNOWN`: the plugin reports them with the same text.
 
 `detail` is a localized sentence for that reason. For `UNKNOWN` it says that the cause could not be determined and points to the server log and the trace id. The driver's own error text is **never** returned — it names hosts, users and server versions — and is written to the server log at `WARN` instead.
 

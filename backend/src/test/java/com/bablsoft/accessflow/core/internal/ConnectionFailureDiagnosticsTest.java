@@ -210,6 +210,59 @@ class ConnectionFailureDiagnosticsTest {
         assertThat(lookedUp).isEmpty();
     }
 
+    /** Replica URLs and uploaded drivers bring URLs whose "host" is something else. */
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "jdbc:mariadb://address=(host=127.0.0.1)(port=1)(type=primary)/app",
+            "jdbc:mysql://address=(host=127.0.0.1)(port=1)/app",
+            "jdbc:mysql://a.corp:3306,b.corp:3306/app",
+            "jdbc:mysql:loadbalance://a.corp:3306/app",
+            "jdbc:mysql+srv:loadbalance://cluster.corp/app",
+            "jdbc:redshift:iam://my-cluster:us-east-1/dev",
+            "jdbc:awsathena://AwsRegion=us-east-1;S3OutputLocation=s3://bucket",
+            "jdbc:bigquery://https://www.googleapis.com/bigquery/v2:443;ProjectId=p",
+            "jdbc:sqlserver://;serverName=db.corp",
+            "jdbc:postgresql:app",
+            "jdbc:oracle:thin:@tns_alias",
+    })
+    void aJdbcUrlThatNamesNoPlainHostIsNotLookedUp(String url) {
+        hostResolves = false;
+
+        assertThat(failures.classify(new SQLException("Something else went wrong"), url))
+                .isEqualTo(ConnectionFailureReason.UNKNOWN);
+        assertThat(lookedUp).isEmpty();
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "jdbc:postgresql://db.corp:5432/app, db.corp",
+            "jdbc:mysql://db.corp/app?useSSL=true, db.corp",
+            "JDBC:mariadb://user@db_1.corp:3306/app, db_1.corp",
+            "jdbc:sqlserver://db.corp\\INST01;databaseName=app, db.corp",
+            "jdbc:postgresql://[::1]:5432/app, [::1]",
+    })
+    void aPlainJdbcUrlIsLookedUp(String url, String expected) {
+        failures.classify(new SQLException("Something else went wrong"), url);
+
+        assertThat(lookedUp).containsExactly(expected);
+    }
+
+    /** SQL Server and Oracle name the host in their message. */
+    @ParameterizedTest
+    @CsvSource({
+            "jdbc:sqlserver://authentication-db.corp:1433, authentication-db.corp",
+            "jdbc:sqlserver://tls-db.corp:1433, tls-db.corp",
+            "jdbc:oracle:thin:@//ssl-db.corp:1521/app, ssl-db.corp",
+            "jdbc:oracle:thin:@ssl-db.corp:1521/app, ssl-db.corp",
+            "jdbc:vendor://tls-db.corp:9000/app, tls-db.corp",
+    })
+    void theHostInAJdbcMessageIsNotReadAsAReason(String url, String host) {
+        var failure = new SQLException("The connection to the host " + host + " has failed.", "08S01");
+
+        assertThat(failures.classify(failure, url))
+                .isEqualTo(ConnectionFailureReason.HOST_UNREACHABLE);
+    }
+
     @Test
     void aCloudEngineWithoutAHostIsNotLookedUp() {
         hostResolves = false;

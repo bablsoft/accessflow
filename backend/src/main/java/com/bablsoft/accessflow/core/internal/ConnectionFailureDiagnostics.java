@@ -26,6 +26,16 @@ import java.util.regex.Pattern;
 class ConnectionFailureDiagnostics {
 
     private static final String SCHEME_SEPARATOR = "://";
+    private static final String AUTHORITY_START = "//";
+    /**
+     * The JDBC URLs known to name a plain host in that place. An uploaded driver may put a region or
+     * a cluster name there, and MySQL's {@code +srv} and {@code loadbalance:} forms name no single
+     * host. Oracle is left out: its driver reports an unknown host itself.
+     */
+    private static final Pattern JDBC_URL_WITH_HOST = Pattern.compile(
+            "jdbc:(?:postgresql|mysql|mariadb|sqlserver)://", Pattern.CASE_INSENSITIVE);
+    /** Rules out a host list and a key-value form such as {@code address=(host=…)}. */
+    private static final Pattern ONE_HOST_AND_PORT = Pattern.compile("[\\w.:%\\[\\]-]+");
     private static final Pattern AUTHORITY_END = Pattern.compile("[/?#;\\\\]");
     private static final String HOST_PLACEHOLDER = "<host>";
     /** A Couchbase node whose last attempt failed with just the host name: it did not resolve. */
@@ -45,8 +55,10 @@ class ConnectionFailureDiagnostics {
 
     /** The reason of a JDBC failure to connect to {@code url}. */
     ConnectionFailureReason classify(SQLException failure, String url) {
-        var host = url.contains(SCHEME_SEPARATOR) ? singleHost(url) : null;
-        return refineByLookup(ConnectionFailureClassifier.classify(failure), host);
+        var host = singleHost(url);
+        var reason = ConnectionFailureClassifier.classify(failure,
+                withoutHost(failure.getMessage(), host));
+        return JDBC_URL_WITH_HOST.matcher(url).lookingAt() ? refineByLookup(reason, host) : reason;
     }
 
     /**
@@ -103,15 +115,14 @@ class ConnectionFailureDiagnostics {
      * because {@link java.net.URI} finds no host in a SQL Server URL or a name with an underscore.
      */
     private static String singleHost(String target) {
-        var schemeEnd = target.indexOf(SCHEME_SEPARATOR);
-        if (schemeEnd >= 0
-                && target.substring(0, schemeEnd).toLowerCase(Locale.ROOT).endsWith("+srv")) {
+        var start = target.indexOf(AUTHORITY_START);
+        if (start >= 0 && target.substring(0, start).toLowerCase(Locale.ROOT).endsWith("+srv:")) {
             return null;
         }
-        var rest = schemeEnd < 0 ? target : target.substring(schemeEnd + SCHEME_SEPARATOR.length());
+        var rest = start < 0 ? target : target.substring(start + AUTHORITY_START.length());
         var authority = AUTHORITY_END.split(rest, 2)[0].strip();
         var hostAndPort = authority.substring(authority.lastIndexOf('@') + 1);
-        if (hostAndPort.chars().anyMatch(c -> c == ',' || Character.isWhitespace(c))) {
+        if (!ONE_HOST_AND_PORT.matcher(hostAndPort).matches()) {
             return null;
         }
         var host = withoutPort(hostAndPort);
