@@ -46,6 +46,7 @@ import com.bablsoft.accessflow.proxy.api.QueryExecutor;
 import com.bablsoft.accessflow.proxy.api.QueryParser;
 import com.bablsoft.accessflow.core.api.RowSecurityDirective;
 import com.bablsoft.accessflow.core.api.SelectExecutionResult;
+import com.bablsoft.accessflow.core.api.SqlParseResult;
 import com.bablsoft.accessflow.core.api.TableAccessScopeService;
 import com.bablsoft.accessflow.core.api.UnrewritableRowSecurityException;
 import com.bablsoft.accessflow.core.api.UpdateExecutionResult;
@@ -283,6 +284,7 @@ class DefaultQueryLifecycleService implements QueryLifecycleService {
                     .orElseThrow(() -> new AccessDeniedException(
                             "Datasource inactive or gone: " + parent.datasourceId()));
             var parsed = queryParser.parse(parent.sqlText(), dbType);
+            requireApprovedType(parent, parsed);
             // Admins bypass the per-datasource permission gate at submission; mirror that here so
             // an admin-submitted series isn't halted for lacking a permission row. Losing the
             // admin role (and holding no row) still halts — the fail-closed contract survives.
@@ -312,6 +314,17 @@ class DefaultQueryLifecycleService implements QueryLifecycleService {
                 .orElseThrow(() -> new QueryRequestNotFoundException(childId));
         doExecute(child, parent.submittedByUserId(), "recurring", false,
                 AuditAction.QUERY_EXECUTED);
+    }
+
+    /**
+     * Refuses a query the parser now reads as another type than the one it was permitted and reviewed
+     * as, for instance a write that an earlier version took for a read: that approval does not cover it.
+     */
+    private void requireApprovedType(QueryRequestSnapshot query, SqlParseResult parsed) {
+        if (parsed.type() != query.queryType()) {
+            throw new InvalidSqlException(messageSource.getMessage("error.query_type_changed",
+                    new Object[]{query.queryType(), parsed.type()}, LocaleContextHolder.getLocale()));
+        }
     }
 
     /** Next cursor after {@code now}, or {@code null} when the series ends with this occurrence. */
@@ -427,6 +440,7 @@ class DefaultQueryLifecycleService implements QueryLifecycleService {
                     .map(p -> p.restrictedColumns())
                     .orElse(List.of());
             var parsed = queryParser.parse(query.sqlText(), dbType);
+            requireApprovedType(query, parsed);
             // #933: the merged per-user/per-group row cap; #934 lowers it further by every
             // row-limit policy on a referenced table. The executor clamps the result to the
             // datasource cap and the global ceiling, so it can only ever lower the limit.

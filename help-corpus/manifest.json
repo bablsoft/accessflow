@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "corpusVersion": "a2230e35f4f0",
-  "generatedAt": "2026-12-23T14:15:34.330Z",
-  "sourceCommit": "0f4272987cfdf7d154f2f4315164a1fefbb3204c",
+  "corpusVersion": "94dc6182db3e",
+  "generatedAt": "2026-12-24T06:56:10.315Z",
+  "sourceCommit": "467c8b585a4a1268f8075983e4e0fbd2a85e128b",
   "chunkCount": 657,
-  "sha256": "a2230e35f4f0884ed24ccfe007b59ebfdc710e9b5cb8f596357352f35650965a",
+  "sha256": "94dc6182db3e629ee45077b1bfa4dbdf9dcc42c17cba4acb92191f9a147a8633",
   "quickReferenceSha256": "520d022146d74f02d903de37ac44749740bb769fd734f8cfe3a2f6295574ba5b",
   "sources": [
     {
@@ -117,7 +117,7 @@
       "url": "https://accessflow.io/connectors/neo4j/",
       "section": "Connectors",
       "chunks": 7,
-      "sha256": "a7c985b301e2e60c83d10762a79e2f2ffc1e208816c8d513644f814013fe28ca"
+      "sha256": "e549749383f2d59310b74f5990c001c30544bd1c66b4e65390db2cae5294f3c8"
     },
     {
       "path": "website/connectors/opensearch/index.html",

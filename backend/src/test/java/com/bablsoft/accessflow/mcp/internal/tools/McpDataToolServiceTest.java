@@ -174,6 +174,19 @@ class McpDataToolServiceTest {
     }
 
     @Test
+    void validate_sql_does_not_list_the_wildcard_as_an_unknown_table() {
+        var dsId = UUID.randomUUID();
+        var sql = "MATCH (n) RETURN n";
+        when(datasourceAdminService.getForUser(dsId, orgId, userId)).thenReturn(newDatasourceView());
+        when(queryParser.parse(sql, DbType.POSTGRESQL)).thenReturn(new SqlParseResult(
+                QueryType.SELECT, false, List.of(sql), Set.of("*", "ghost"), false, false));
+        when(datasourceAdminService.introspectSchema(dsId, orgId, userId, false))
+                .thenReturn(schemaWithUsersAndOrders());
+
+        assertThat(tools.validateSql(dsId, sql).unknownTables()).containsExactly("ghost");
+    }
+
+    @Test
     void validate_sql_propagates_datasource_not_found() {
         var dsId = UUID.randomUUID();
         when(datasourceAdminService.getForUser(dsId, orgId, userId))

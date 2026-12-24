@@ -167,7 +167,8 @@ class DefaultQueryLifecycleServiceTest {
 
         when(queryParser.parse(anyString(), any())).thenAnswer(inv -> {
             String sql = inv.getArgument(0);
-            return new SqlParseResult(QueryType.SELECT, sql);
+            return new SqlParseResult(
+                    sql.startsWith("UPDATE") ? QueryType.UPDATE : QueryType.SELECT, sql);
         });
         when(sqlCanonicalizer.canonicalize(anyString())).thenAnswer(inv ->
                 ((String) inv.getArgument(0)).toUpperCase(Locale.ROOT));
@@ -186,13 +187,17 @@ class DefaultQueryLifecycleServiceTest {
 
     private QueryRequestSnapshot snapshot(QueryStatus status, QueryType type) {
         return new QueryRequestSnapshot(queryId, datasourceId, organizationId, submitterId,
-                "SELECT 1", type, false, status, null, null, null, false);
+                sqlOf(type), type, false, status, null, null, null, false);
     }
 
     private QueryRequestSnapshot snapshot(QueryStatus status, QueryType type,
                                           java.time.Instant scheduledFor) {
         return new QueryRequestSnapshot(queryId, datasourceId, organizationId, submitterId,
-                "SELECT 1", type, false, status, scheduledFor, null, null, false);
+                sqlOf(type), type, false, status, scheduledFor, null, null, false);
+    }
+
+    private static String sqlOf(QueryType type) {
+        return type == QueryType.UPDATE ? "UPDATE t SET a = 1" : "SELECT 1";
     }
 
     // ── cancel ────────────────────────────────────────────────────────────────
@@ -1526,6 +1531,65 @@ class DefaultQueryLifecycleServiceTest {
 
         verify(queryRequestStateService, never()).markExecutionStarted(any(), any());
         verify(queryRequestStateService, never()).clearExecutionStarted(any());
+    }
+
+    // ── a stored type the parser no longer agrees with ────────────────────────
+
+    /** Approved as a read before the parser learned to see the write in it. */
+    private void readsNowAsADelete() {
+        when(queryParser.parse(anyString(), any()))
+                .thenReturn(new SqlParseResult(QueryType.DELETE, "SELECT 1"));
+        when(messageSource.getMessage(org.mockito.ArgumentMatchers.eq("error.query_type_changed"),
+                any(), any())).thenReturn("type changed");
+    }
+
+    @Test
+    void executeRefusesAQueryWhoseTypeNoLongerMatchesTheApprovedOne() {
+        when(queryRequestLookupService.findById(queryId))
+                .thenReturn(Optional.of(snapshot(QueryStatus.APPROVED, QueryType.SELECT)));
+        readsNowAsADelete();
+
+        assertThatThrownBy(() -> service.execute(
+                new ExecuteQueryCommand(queryId, submitterId, organizationId, false)))
+                .isInstanceOf(com.bablsoft.accessflow.core.api.InvalidSqlException.class)
+                .hasMessage("type changed");
+
+        verify(queryExecutor, never()).execute(any());
+        verify(queryRequestStateService, never()).markExecutionStarted(any(), any());
+    }
+
+    @Test
+    void executeScheduledFailsAQueryWhoseTypeNoLongerMatchesTheApprovedOne() {
+        when(queryRequestLookupService.findById(queryId)).thenReturn(Optional.of(
+                snapshot(QueryStatus.APPROVED, QueryType.SELECT, now.minusSeconds(5))));
+        readsNowAsADelete();
+
+        service.executeScheduled(queryId);
+
+        verify(queryExecutor, never()).execute(any());
+        var auditCaptor = ArgumentCaptor.forClass(AuditEntry.class);
+        verify(auditLogService).record(auditCaptor.capture());
+        assertThat(auditCaptor.getValue().action()).isEqualTo(AuditAction.QUERY_FAILED);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+    void aRecurringSeriesHaltsWhenItsTypeNoLongerMatchesTheApprovedOne(boolean admin) {
+        when(queryRequestLookupService.findById(queryId)).thenReturn(Optional.of(
+                recurringParent(QueryStatus.APPROVED, "PT1H", now.plusSeconds(86400),
+                        now.minusSeconds(10))));
+        stubActiveAnalystSubmitter();
+        if (admin) {
+            when(rolePermissionResolver.resolve(any(), any())).thenReturn(
+                    java.util.Set.of(com.bablsoft.accessflow.core.api.Permission.QUERY_ADMIN));
+        }
+        readsNowAsADelete();
+
+        service.executeRecurringOccurrence(queryId);
+
+        verify(queryRequestPersistenceService).clearRecurrenceNextRun(queryId, "type changed");
+        verify(queryRequestPersistenceService, never()).createRecurringOccurrence(any(), any(), any());
+        verify(queryExecutor, never()).execute(any());
     }
 
     @Test
