@@ -879,6 +879,13 @@ describe('DatasourceCreateWizardPage', () => {
         ssl_mode: 'VERIFY_CA',
         password: 'hunter2',
       });
+
+      // The summary describes a form that is saved by now.
+      await screen.findByRole('button', { name: /Test connection/ });
+      fireEvent.click(screen.getByRole('button', { name: /Back/ }));
+      await screen.findByLabelText('Host');
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(screen.queryByText('PostgreSQL connection string applied')).toBeNull();
     });
 
     it('stays on the type step when the driver is unavailable', async () => {
@@ -930,6 +937,19 @@ describe('DatasourceCreateWizardPage', () => {
       expect(screen.getByLabelText('Username')).toHaveValue('');
       expect(screen.getByLabelText('Port')).toHaveValue('5432');
       expect(screen.queryByText('Disable')).toBeNull();
+    });
+
+    it('drops the pasted values when another type is chosen by hand', async () => {
+      getDatasourceTypes.mockResolvedValue({ types: [pg, mysql] });
+      render(wrap(<DatasourceCreateWizardPage />));
+      await paste('postgres://svc:hunter2@a:5433/appdb');
+      await screen.findByLabelText('Host');
+      fireEvent.click(screen.getByRole('button', { name: /Back/ }));
+      fireEvent.click(await screen.findByText('MySQL'));
+
+      expect(await screen.findByLabelText('Host')).toHaveValue('');
+      expect(screen.getByLabelText('Password')).toHaveValue('');
+      expect(screen.getByLabelText('Port')).toHaveValue('3306');
     });
 
     it('forgets the summary when another type is chosen by hand', async () => {

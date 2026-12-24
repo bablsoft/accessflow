@@ -46,6 +46,7 @@ import { ConnectionTester } from '@/components/datasources/ConnectionTester';
 import { ConnectionStep } from '@/components/datasources/wizard/ConnectionStep';
 import { ConnectionStringInput } from '@/components/datasources/wizard/ConnectionStringInput';
 import {
+  clearedValues,
   resolveConnectionString,
   type ConnectionStringField,
   type ConnectionStringOutcome,
@@ -129,13 +130,17 @@ export default function DatasourceCreateWizardPage() {
     (option: DatasourceTypeOption) => {
       setSelectedType(option);
       setStringOutcome(null);
+      if (option !== selectedType) {
+        connectionForm.setFieldsValue(clearedValues(option, filledByString.current));
+        filledByString.current = [];
+      }
       connectionForm.setFieldsValue({
         port: option.default_port,
         ssl_mode: option.default_ssl_mode,
       });
       openStep('connection');
     },
-    [connectionForm, openStep],
+    [connectionForm, openStep, selectedType],
   );
 
   // On the type step the string picks the type; after that it may only fill the chosen one.
@@ -147,10 +152,10 @@ export default function DatasourceCreateWizardPage() {
       selected,
       filledByString.current,
     );
-    if (outcome.kind === 'applied') filledByString.current = outcome.fields;
     if (fill) {
       if (!selected) handleSelectType(fill.type);
       connectionForm.setFieldsValue(fill.values);
+      if (outcome.kind === 'applied') filledByString.current = outcome.fields;
       setConnectionDirty(true);
     }
     setStringOutcome(outcome);
@@ -183,6 +188,7 @@ export default function DatasourceCreateWizardPage() {
     onSuccess: (saved) => {
       setCreatedDatasource(saved);
       setConnectionDirty(false);
+      setStringOutcome(null);
       queryClient.setQueryData(datasourceKeys.detail(saved.id), saved);
       queryClient.invalidateQueries({ queryKey: datasourceKeys.lists() });
       queryClient.invalidateQueries({ queryKey: setupProgressKeys.current() });

@@ -216,11 +216,24 @@ export function movableCredentials(url: string | null | undefined): ExtractedCre
     : null;
 }
 
+/**
+ * With the credentials out, an `@` belongs to a password with an unencoded delimiter. Two cases
+ * cannot: `jdbc:sqlserver:` has no userinfo, and an `@` before another one or at the very end has
+ * no host behind it (Azure writes `appName=@account@`).
+ */
+function hasStrayAt(url: string): boolean {
+  return url
+    .replace(/^jdbc:oracle:[a-z0-9]+:@/i, '')
+    .replace(/^(jdbc:sqlserver:[^;]*);.*$/i, '$1')
+    .replace(/@[\w.-]*(?=@)/g, '')
+    .replace(/@$/, '')
+    .includes('@');
+}
+
 /** Whether nothing of the credentials can still be in the URL; when unsure, it is not. */
 function isClean({ url, leftover }: ExtractedCredentials): boolean {
   if (leftover || urlContainsCredentials(url)) return false;
-  // The credentials are out, so an `@` belongs to a password with an unencoded delimiter.
-  if (url.replace(/^jdbc:oracle:[a-z0-9]+:@/i, '').includes('@')) return false;
+  if (hasStrayAt(url)) return false;
   // Some drivers put parameters after a `:` or a `,`, where they are not taken out.
   return ![...url.matchAll(ASSIGNMENT)].some(
     ([, name = '', value = '']) =>
@@ -428,9 +441,6 @@ function parseAuthority(
   const authorityEnd = body.search(semicolons ? /[/?#;]/ : /[/?#]/);
   const authority = authorityEnd < 0 ? body : body.slice(0, authorityEnd);
   const tail = authorityEnd < 0 ? '' : body.slice(authorityEnd);
-  // The credentials are already out, so this `@` is part of a password that was not encoded.
-  if (tail.includes('@')) return null;
-
   const paramsAt = tail.indexOf(semicolons ? ';' : '?');
   const path = paramsAt < 0 ? tail : tail.slice(0, paramsAt);
   if (/[#\s]/.test(path) || (semicolons && path !== '')) return null;
@@ -542,8 +552,9 @@ export function parseConnectionString(
   const { url, dropped } = extracted;
   let { username, password } = extracted;
   // redis://secret@host has a password and no username.
-  if (code === 'REDIS' && !password) [username, password] = [undefined, username];
+  if (code === 'REDIS' && !password && !raw.includes(':@')) [username, password] = [undefined, username];
   const freeForm = isFreeForm(type);
+  if (!freeForm && code !== 'ORACLE' && hasStrayAt(url)) return null;
   let fields: ParsedFields | null;
   if (freeForm) {
     fields = { ignored: [], issues: [] };

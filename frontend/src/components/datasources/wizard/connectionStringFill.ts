@@ -65,20 +65,29 @@ function toFormValues(parsed: ParsedConnectionString): FilledValues {
 }
 
 /**
- * Values the string does not name but that have to change with it. What an earlier string filled is
- * cleared, so that its password or its disabled TLS never reaches the next server.
+ * The values that undo what an earlier string filled, so that its password or its disabled TLS
+ * never reaches the next server.
  */
+export function clearedValues(
+  type: DatasourceTypeOption,
+  filled: readonly ConnectionStringField[],
+): Partial<ConnectionFormValues> {
+  const values: Partial<ConnectionFormValues> = {};
+  for (const field of filled) {
+    if (field === 'port') values.port = type.default_port;
+    else if (field === 'ssl_mode') values.ssl_mode = type.default_ssl_mode;
+    else values[field] = '';
+  }
+  return values;
+}
+
+/** Values the string does not name but that have to change with it. */
 function impliedValues(
   parsed: ParsedConnectionString,
   previous: readonly ConnectionStringField[],
 ): Partial<ConnectionFormValues> {
   const flags = engineFlags(parsed.type);
-  const values: Partial<ConnectionFormValues> = {};
-  for (const field of previous) {
-    if (field === 'port') values.port = parsed.type.default_port;
-    else if (field === 'ssl_mode') values.ssl_mode = parsed.type.default_ssl_mode;
-    else values[field] = '';
-  }
+  const values = clearedValues(parsed.type, previous);
   // A leftover URI would override the host and port just filled.
   if (flags.isNeo4j) values.neo4j_bolt_uri = '';
   // With an API key chosen, the username and password would be hidden and not sent.

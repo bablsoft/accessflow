@@ -242,6 +242,8 @@ describe('parseConnectionString', () => {
   it.each([
     'postgres://svc:P@ss?S3cretPw=1@h:5432/app',
     'postgres://svc:P@ss?a&S3cretPw=1@h/app',
+    'postgres://svc:P@ss?S3cretPw=1@h/app?appName=@x@',
+    'postgres://svc:P@ss?S3cretPw=1@a@h/app',
     'postgres://svc:pw@h/app password: S3cretPw',
     'postgres://svc:pw@h/app\nPGPASSWORD=S3cretPw',
     'jdbc:mysql://h/app:password=S3cretPw',
@@ -251,6 +253,17 @@ describe('parseConnectionString', () => {
     'jdbc:sqlserver://h;databaseName=d password: S3cretPw',
   ])('does not read %j, where a field would get more than its value', (raw) => {
     expect(parse(raw)).toBeNull();
+  });
+
+  it.each([
+    ['mongodb://acct:a2V5==@h:10255/?ssl=true&authSource=admin&appName=@acct@', 'a2V5=='],
+    ['jdbc:sqlserver://h:1;databaseName=d;user=acct;password=p;applicationName=ops@corp', 'p'],
+  ])('reads %s, where an @ cannot belong to the password', (raw, password) => {
+    expect(parse(raw)).toMatchObject({ host: 'h', username: 'acct', password });
+  });
+
+  it('keeps a Redis username whose password is empty', () => {
+    expect(parse('redis://svc:@h')).toMatchObject({ username: 'svc', password: undefined });
   });
 
   it('takes the single userinfo part of a Redis address as the password', () => {
