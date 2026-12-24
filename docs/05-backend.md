@@ -1507,7 +1507,7 @@ It is not billing, chargeback or reconciliation against actual spend: estimates 
   transaction before the decision transaction reads the query. The estimate write is a
   check-then-insert racing the estimate listener on a unique key, and it bumps the version of the
   `query_requests` row; inside the decision transaction a lost race would roll back the transition
-  and strand the query in `PENDING_AI`. Isolated, a lost race only fails the inner transaction and
+  and strand the query in `PENDING_AI`. Isolated, a failure only fails the inner transaction and
   the winner's row is read. It then compares
   the persisted estimate, stamps `query_requests.bytes_scanned_cap` / `_source` / `_outcome`, and
   hands a `BytesCapCheck` to `QueryDecisionEvaluator` — the same explicit-input idiom as the SQL
@@ -3770,10 +3770,10 @@ text as the `detail` of `{"status":"ERROR", ...}`.
 
 A bound row can also be gone: API connectors and deployment pipelines hold their `ai_config_id`
 without a foreign key, and deleting a configuration only checks datasources. The holder reports a
-missing row as `AiNotConfiguredException` and any other failure to build the delegate (an API key that
-no longer decrypts, for example) as `AiAnalysisException`, which the first one extends, so every asynchronous listener treats them as a failed analysis and sends the
-request to human review. Letting another exception type out of the holder would strand it in
-`PENDING_AI`.
+missing row as `AiNotConfiguredException`, a subtype of `AiAnalysisException`. Any other failure to
+build the delegate, such as an API key that no longer decrypts, is a plain `AiAnalysisException`. The
+asynchronous listeners treat both as a failed analysis and send the request to human review. Letting
+another exception type out of the holder would strand it in `PENDING_AI`.
 
 ### Running without AI (#580)
 
@@ -3801,8 +3801,13 @@ from `updated_at` for a request group, which starts as a draft):
 A job never calls a model, so it costs no tokens and cannot loop on a broken provider. It publishes the
 module's own *skipped* or *failed* event (a request group is routed directly, through the
 `GroupAnalysisRouter` it shares with `GroupAiAnalysisListener`), so the state machine applies every guard
-it applies to a normal request. An analysis that finishes after its request was recovered changes
-nothing: the state machines act only on `PENDING_AI`.
+it applies to a normal request. An analysis that finishes after its request was recovered never
+changes the decision, because the state machines act only on `PENDING_AI`. For a query it still replaces
+the recorded failure (a query keeps one `ai_analyses` row) and sends the usual analysis notifications.
+
+With AI off, a recovered request that was scheduled for a time already past goes to human review instead
+of the plan's automatic approval, which would run it at once. `StrandedQueryAnalysisJob` hands over at most
+5 queries per run, because each decision needs two database connections.
 
 ### Langfuse integration
 
@@ -3864,7 +3869,7 @@ audio.transcription,moderation,decision}=none` to disable every Spring AI startu
 context still holds `AnthropicApi` / `OpenAIClient` / `OllamaApi` classes on the classpath, but
 no `ChatModel` is auto-built. All connection settings come from the DB row via the holder.
 
-Two entry points:
+Entry points (plus `recoverStrandedAnalysis`, see [Running without AI](#running-without-ai-580)):
 - `AiAnalyzerService.analyzePreview(...)` — synchronous, used by `POST /api/v1/queries/analyze`. No
   persistence; failures propagate as exceptions.
 - `AiAnalyzerService.analyzeSubmittedQuery(UUID queryRequestId)` — invoked from
@@ -4444,8 +4449,9 @@ in [docs/04-api-spec.md](04-api-spec.md#help-chat-endpoints-af-905).
   `HELP_AGENT_NOT_CONFIGURED` from its message key), `HelpChatRateLimitExceededException` (429
   `HELP_CHAT_RATE_LIMITED`), `HelpChatQuestionRequiredException` (400) and
   `HelpChatSessionNotFoundException` (404) — moved out of `AiAnalysisExceptionHandler`. That handler
-  keeps the codes it shares with the rest of the module, and this endpoint can still return three of
-  them: `AI_RATE_LIMIT_EXCEEDED`, `AI_BUDGET_EXCEEDED` and `AI_PROVIDER_UNAVAILABLE`. It is not a
+  keeps the codes it shares with the rest of the module, and this endpoint can still return four of
+  them: `AI_RATE_LIMIT_EXCEEDED`, `AI_BUDGET_EXCEEDED`, `AI_PROVIDER_UNAVAILABLE` and
+  `AI_NOT_CONFIGURED`. It is not a
   user-facing / admin-facing split; it is four exception types. The precedence is what lets
   `HelpChatRateLimitExceededException` resolve here rather than to the more general
   `AiRateLimitExceededException` handler — `HelpChatIntegrationTest` pins all three 429/503 codes

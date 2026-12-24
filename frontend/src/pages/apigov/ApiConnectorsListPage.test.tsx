@@ -96,7 +96,7 @@ describe('ApiConnectorsListPage — create modal review plan (AF-579)', () => {
     await waitFor(() =>
       expect(screen.getByRole('switch', { name: 'AI analysis' })).not.toBeChecked(),
     );
-    expect(screen.getByText(/Your organization has no AI configuration yet/)).toBeInTheDocument();
+    expect(screen.getByText(/No AI configuration is available/)).toBeInTheDocument();
 
     fireEvent.mouseDown(screen.getByLabelText('Review plan'));
     fireEvent.click(await screen.findByTitle('Two approvals'));
@@ -143,7 +143,17 @@ describe('ApiConnectorsListPage — AI default (#580)', () => {
     // The option proves the list has loaded before the default is checked.
     expect(await screen.findByTitle(/^Main/)).toBeInTheDocument();
     expect(screen.getByRole('switch', { name: 'AI analysis' })).toBeChecked();
-    expect(screen.queryByText(/Your organization has no AI configuration yet/)).toBeNull();
+    expect(screen.queryByText(/No AI configuration is available/)).toBeNull();
+  });
+
+  // GET /admin/ai-configs needs a permission that a role managing connectors may lack.
+  it('starts with AI off when the configurations cannot be read', async () => {
+    listAiConfigs.mockRejectedValue(new Error('403'));
+    render(wrap(<ApiConnectorsListPage />));
+    fireEvent.click(screen.getByRole('button', { name: /New connector/i }));
+
+    expect(await screen.findByText(/No AI configuration is available/)).toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: 'AI analysis' })).not.toBeChecked();
   });
 
   it('never overrides a switch the user already touched', async () => {
@@ -161,7 +171,7 @@ describe('ApiConnectorsListPage — AI default (#580)', () => {
 
     resolve([]);
 
-    expect(await screen.findByText(/Your organization has no AI configuration yet/)).toBeInTheDocument();
+    expect(await screen.findByText(/No AI configuration is available/)).toBeInTheDocument();
     expect(toggle).toBeChecked();
   });
 });

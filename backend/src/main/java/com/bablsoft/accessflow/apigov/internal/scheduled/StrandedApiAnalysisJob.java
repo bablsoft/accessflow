@@ -29,7 +29,8 @@ public class StrandedApiAnalysisJob {
     @Scheduled(fixedDelayString = "${accessflow.apigov.stranded-analysis-poll-interval:PT5M}")
     @SchedulerLock(name = "strandedApiAnalysisJob", lockAtMostFor = "PT10M", lockAtLeastFor = "PT30S")
     public void run() {
-        var ids = requestRepository.findStrandedAnalysisIds(clock.instant().minus(properties.strandedAnalysisAfter()));
+        var ids = requestRepository.findStrandedAnalysisIds(
+                clock.instant().minus(properties.strandedAnalysisAfter()));
         if (ids.isEmpty()) {
             return;
         }
@@ -43,6 +44,7 @@ public class StrandedApiAnalysisJob {
                 log.error("Failed to recover the stranded analysis of API request {}", id, ex);
             }
         }
-        log.info("Stranded-analysis job moved on {} API requests (scanned {})", recovered, ids.size());
+        log.info("Stranded-analysis job handed {} API requests to the review workflow (found {})",
+                recovered, ids.size());
     }
 }

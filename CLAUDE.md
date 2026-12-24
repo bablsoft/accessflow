@@ -409,7 +409,7 @@ nullable or has a DEFAULT. `ALTER TYPE … ADD VALUE` needs a `.sql.conf` sideca
   ```
 
   **AI is optional (#580).** Nothing may stay in `PENDING_AI`: an analyzer failure must surface as an
-  `AiAnalysisException` (the listeners catch nothing else), and a `Stranded*AnalysisJob` per pipeline
+  `AiAnalysisException` or an `AiAnalysisParseException` (not a subtype; the listeners catch both), and a `Stranded*AnalysisJob` per pipeline
   (`ai`, `apigov`, `deploygov`, `requestgroups`) moves on requests whose analysis was lost in a crash,
   as *skipped* when AI is off for the target and as *failed* (human review) otherwise. The jobs never
   call a model. See [docs/05-backend.md](docs/05-backend.md) → "Running without AI (#580)".

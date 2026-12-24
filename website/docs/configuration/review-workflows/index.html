@@ -640,7 +640,7 @@ APPROVED → FAILED (execution error)</pre>
           <div class="docs-callout info">
             <strong>How it routes.</strong> Time-of-day and day-of-week conditions are evaluated in the
             <em>server's local timezone</em> (overnight windows wrap around midnight). On datasources with
-            AI analysis disabled, risk-based conditions never match (there's no AI signal); routing does not
+            AI analysis disabled, risk-based conditions never match (there's no AI signal), so a negated one (NOT) matches every query; routing does not
             run when AI analysis fails — the query goes to a human instead. The cost-estimate conditions
             likewise never match while no estimate exists (engine without a plan concept, or the estimate
             failed) — they fail closed rather than auto-approving blind. A query-shape condition never

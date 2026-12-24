@@ -1,6 +1,9 @@
 package com.bablsoft.accessflow.ai.internal;
 
 import com.bablsoft.accessflow.ai.api.AiAnalysisException;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.ParameterizedTest;
+import java.time.Duration;
 import com.bablsoft.accessflow.ai.api.AiAnalysisParseException;
 import com.bablsoft.accessflow.ai.api.AiAnalysisResult;
 import com.bablsoft.accessflow.ai.api.AiAnalyzerStrategy;
@@ -70,6 +73,8 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class DefaultAiAnalyzerServiceTest {
 
+    private static final Instant NOW = Instant.parse("2026-12-24T10:00:00Z");
+
     @Mock AiAnalyzerStrategy strategy;
     @Mock AiConfigRepository aiConfigRepository;
     @Mock DatasourceLookupService datasourceLookupService;
@@ -108,7 +113,7 @@ class DefaultAiAnalyzerServiceTest {
                 permissionLookupService, aiAnalysisPersistenceService, aiAnalysisLookupService, localizationConfigService,
                 dataClassificationQueryService, sqlParserService, eventPublisher, aiRateLimiter,
                 observationRegistry, queryCostEstimateService, meterRegistry,
-                maskingPolicyResolutionService);
+                maskingPolicyResolutionService, Clock.fixed(NOW, ZoneOffset.UTC));
         org.mockito.Mockito.lenient().when(localizationConfigService.getOrDefault(any()))
                 .thenReturn(new LocalizationConfigView(organizationId, List.of("en"), "en", "en"));
         org.mockito.Mockito.lenient().when(aiConfigRepository.findById(aiConfigId))
@@ -240,6 +245,24 @@ class DefaultAiAnalyzerServiceTest {
         assertThat(service.recoverStrandedAnalysis(queryRequestId)).isTrue();
 
         verify(eventPublisher).publishEvent(any(AiAnalysisSkippedEvent.class));
+        verify(aiAnalysisPersistenceService, never()).persist(any(), any());
+    }
+
+    /** An automatic approval would run it at once, long after the time its submitter chose. */
+    @ParameterizedTest
+    @CsvSource({"-1,true", "1,false"})
+    void recoverySendsAnOverdueScheduledQueryToReviewEvenWithAiOff(int hoursFromNow, boolean review) {
+        when(queryRequestLookupService.findById(queryRequestId)).thenReturn(Optional.of(
+                new QueryRequestSnapshot(queryRequestId, datasourceId, organizationId, userId, "SELECT 1",
+                        QueryType.SELECT, false, QueryStatus.PENDING_AI, NOW.plus(Duration.ofHours(hoursFromNow)),
+                        null, null, false)));
+        when(datasourceLookupService.findById(datasourceId))
+                .thenReturn(Optional.of(descriptor(DbType.POSTGRESQL, false, null)));
+
+        assertThat(service.recoverStrandedAnalysis(queryRequestId)).isTrue();
+
+        Class<?> expected = review ? AiAnalysisFailedEvent.class : AiAnalysisSkippedEvent.class;
+        verify(eventPublisher).publishEvent((Object) any(expected));
         verify(aiAnalysisPersistenceService, never()).persist(any(), any());
     }
 
@@ -750,7 +773,7 @@ class DefaultAiAnalyzerServiceTest {
                 permissionLookupService, aiAnalysisPersistenceService, aiAnalysisLookupService, localizationConfigService,
                 dataClassificationQueryService, sqlParserService, eventPublisher, realLimiter,
                 observationRegistry, queryCostEstimateService, meterRegistry,
-                maskingPolicyResolutionService);
+                maskingPolicyResolutionService, Clock.fixed(NOW, ZoneOffset.UTC));
         var snapshot = new QueryRequestSnapshot(queryRequestId, datasourceId, organizationId, userId,
                 "SELECT 1", QueryType.SELECT, false, QueryStatus.PENDING_AI, null, null, null, false);
         when(queryRequestLookupService.findById(queryRequestId)).thenReturn(Optional.of(snapshot));

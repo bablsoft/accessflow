@@ -11,9 +11,12 @@ import com.bablsoft.accessflow.core.api.AuthProviderType;
 import com.bablsoft.accessflow.core.api.CredentialEncryptionService;
 import com.bablsoft.accessflow.core.api.DbType;
 import com.bablsoft.accessflow.core.api.Permission;
+import com.bablsoft.accessflow.core.api.AiAnalysisPersistenceService;
+import com.bablsoft.accessflow.core.api.PersistAiAnalysisCommand;
 import com.bablsoft.accessflow.core.api.PersistQueryEstimateCommand;
 import com.bablsoft.accessflow.core.api.QueryEstimatePersistenceService;
 import com.bablsoft.accessflow.core.api.QueryRequestLookupService;
+import com.bablsoft.accessflow.core.api.RiskLevel;
 import com.bablsoft.accessflow.core.api.QueryStatus;
 import com.bablsoft.accessflow.core.api.QueryType;
 import com.bablsoft.accessflow.core.api.SslMode;
@@ -86,6 +89,7 @@ class NoAiConfiguredQueryLifecycleIntegrationTest {
     @Autowired QueryLifecycleService queryLifecycleService;
     @Autowired QueryRequestLookupService queryRequestLookupService;
     @Autowired QueryEstimatePersistenceService queryEstimatePersistenceService;
+    @Autowired AiAnalysisPersistenceService aiAnalysisPersistenceService;
     @Autowired AiAnalyzerService aiAnalyzerService;
     @Autowired DatasourceConnectionPoolManager poolManager;
     @Autowired OrganizationRepository organizationRepository;
@@ -212,6 +216,22 @@ class NoAiConfiguredQueryLifecycleIntegrationTest {
         assertThat(failedFlags(stranded)).hasSize(aiEnabled ? 1 : 0).doesNotContain(false);
         assertThat(queryRequestRepository.findById(recent).orElseThrow().getStatus())
                 .isEqualTo(QueryStatus.PENDING_AI);
+    }
+
+    /** The model answered after the recovery job had recorded a failure. */
+    @Test
+    void aLateAnalysisReplacesTheRecordedFailure() {
+        datasource = persistDatasource(true, null);
+        var queryId = persistPendingAi("2 hours");
+        aiAnalyzerService.recoverStrandedAnalysis(queryId);
+        awaitStatus(queryId, QueryStatus.PENDING_REVIEW);
+
+        var analysisId = aiAnalysisPersistenceService.persist(queryId, new PersistAiAnalysisCommand(
+                AiProviderType.ANTHROPIC, "m", 40, RiskLevel.MEDIUM, "late", "[]", "[]", false, null, 1, 1,
+                false, null));
+
+        assertThat(failedFlags(queryId)).containsExactly(false);
+        assertThat(queryRequestRepository.findById(queryId).orElseThrow().getAiAnalysisId()).isEqualTo(analysisId);
     }
 
     /** With AI off nothing separates the two triggers of the estimate, so they collide on every query. */

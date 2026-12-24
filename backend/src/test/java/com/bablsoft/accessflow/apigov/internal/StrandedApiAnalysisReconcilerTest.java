@@ -16,6 +16,9 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
 
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -23,11 +26,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class StrandedApiAnalysisReconcilerTest {
 
+    private static final Instant NOW = Instant.parse("2026-12-24T10:00:00Z");
     private static final UUID REQUEST_ID = UUID.randomUUID();
     private static final UUID TARGET_ID = UUID.randomUUID();
 
@@ -39,7 +44,8 @@ class StrandedApiAnalysisReconcilerTest {
 
     @BeforeEach
     void setUp() {
-        reconciler = new StrandedApiAnalysisReconciler(requestRepository, targetRepository, eventPublisher);
+        reconciler = new StrandedApiAnalysisReconciler(requestRepository, targetRepository, eventPublisher,
+                Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     @Test
@@ -66,6 +72,17 @@ class StrandedApiAnalysisReconcilerTest {
 
         assertThat(reconciler.reconcile(REQUEST_ID)).isTrue();
         verify(eventPublisher).publishEvent(new ApiAnalysisSkippedEvent(REQUEST_ID, "ai_disabled"));
+    }
+
+    @Test
+    void anOverdueScheduledRequestNeedsAHumanEvenWithoutAi() {
+        givenRequest(QueryStatus.PENDING_AI);
+        requestRepository.findById(REQUEST_ID).orElseThrow().setScheduledFor(NOW.minusSeconds(1));
+        when(targetRepository.findById(TARGET_ID)).thenReturn(Optional.of(target(false, false)));
+
+        assertThat(reconciler.reconcile(REQUEST_ID)).isTrue();
+        verify(eventPublisher).publishEvent(any(ApiAnalysisFailedEvent.class));
+        verifyNoMoreInteractions(eventPublisher);
     }
 
     @Test

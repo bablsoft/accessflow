@@ -67,8 +67,9 @@ export default function ApiConnectorsListPage() {
     queryFn: listAiConfigs,
   });
 
-  // Without an AI configuration the default "on" would demand one that does not exist yet.
-  const noAiConfigs = aiConfigsQuery.data?.length === 0;
+  // Without an AI configuration to pick, the default "on" would block the form. The list is also
+  // refused (403) to a role that manages connectors but not AI.
+  const noAiConfigs = aiConfigsQuery.isError || aiConfigsQuery.data?.length === 0;
   useEffect(() => {
     if (open && noAiConfigs && !form.isFieldTouched('ai_analysis_enabled')) {
       form.setFieldValue('ai_analysis_enabled', false);

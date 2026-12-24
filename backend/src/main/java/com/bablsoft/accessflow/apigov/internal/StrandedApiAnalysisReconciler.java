@@ -11,6 +11,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
 import java.util.UUID;
 
 /**
@@ -25,10 +26,13 @@ import java.util.UUID;
 public class StrandedApiAnalysisReconciler {
 
     private static final String REASON = "The analysis was interrupted and did not finish";
+    private static final String OVERDUE_REASON =
+            "The scheduled time passed before the request could be decided";
 
     private final ApiRequestRepository requestRepository;
     private final ApiConnectorRepository connectorRepository;
     private final ApplicationEventPublisher eventPublisher;
+    private final Clock clock;
 
     /** Transactional because the listeners of the published event only run after a commit. */
     @Transactional
@@ -38,7 +42,14 @@ public class StrandedApiAnalysisReconciler {
             return false;
         }
         var connector = connectorRepository.findById(request.getConnectorId()).orElse(null);
-        if (ApiAnalysisListener.hasNoAnalysis(connector)) {
+        var noAnalysis = ApiAnalysisListener.hasNoAnalysis(connector);
+        if (noAnalysis && request.getScheduledFor() != null
+                && request.getScheduledFor().isBefore(clock.instant())) {
+            // An automatic approval would send it at once, at a time nobody chose.
+            log.warn("Stranded API request {} missed its scheduled time; sending it to human review",
+                    apiRequestId);
+            eventPublisher.publishEvent(new ApiAnalysisFailedEvent(apiRequestId, OVERDUE_REASON));
+        } else if (noAnalysis) {
             log.info("AI analysis skipped for stranded API request {}", apiRequestId);
             eventPublisher.publishEvent(new ApiAnalysisSkippedEvent(apiRequestId, "ai_disabled"));
         } else {

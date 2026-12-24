@@ -48,6 +48,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.LinkedHashMap;
@@ -65,6 +66,8 @@ class DefaultAiAnalyzerService implements AiAnalyzerService {
     private static final Logger log = LoggerFactory.getLogger(DefaultAiAnalyzerService.class);
     private static final String UNKNOWN_MODEL = "unknown";
     private static final String STRANDED_REASON = "The analysis was interrupted and did not finish";
+    private static final String OVERDUE_REASON =
+            "The scheduled time passed before the request could be decided";
 
     private final AiAnalyzerStrategy strategy;
     private final AiConfigRepository aiConfigRepository;
@@ -85,6 +88,7 @@ class DefaultAiAnalyzerService implements AiAnalyzerService {
     private final QueryCostEstimateService queryCostEstimateService;
     private final MeterRegistry meterRegistry;
     private final MaskingPolicyResolutionService maskingPolicyResolutionService;
+    private final Clock clock;
 
     @Override
     public AiAnalysisResult analyzePreview(UUID datasourceId, String sql, UUID userId,
@@ -215,6 +219,13 @@ class DefaultAiAnalyzerService implements AiAnalyzerService {
         }
         var descriptor = datasourceLookupService.findById(snapshot.datasourceId()).orElse(null);
         if (descriptor != null && !descriptor.aiAnalysisEnabled()) {
+            if (snapshot.scheduledFor() != null && snapshot.scheduledFor().isBefore(clock.instant())) {
+                // An automatic approval would run it at once, at a time nobody chose.
+                log.warn("Stranded query {} missed its scheduled time; sending it to human review",
+                        queryRequestId);
+                eventPublisher.publishEvent(new AiAnalysisFailedEvent(queryRequestId, OVERDUE_REASON));
+                return true;
+            }
             log.info("AI analysis skipped for stranded query {} — datasource {} has "
                     + "ai_analysis_enabled=false", queryRequestId, snapshot.datasourceId());
             eventPublisher.publishEvent(

@@ -15,9 +15,11 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -61,5 +63,15 @@ class StrandedQueryAnalysisJobTest {
         job.run();
 
         verify(recovery).recoverStrandedAnalysis(stranded);
+    }
+
+    @Test
+    void releasesABacklogInSmallPortions() {
+        when(finder.findStrandedAnalysisIds(CUTOFF)).thenReturn(
+                Stream.generate(UUID::randomUUID).limit(StrandedQueryAnalysisJob.MAX_PER_RUN + 1L).toList());
+
+        job.run();
+
+        verify(recovery, times(StrandedQueryAnalysisJob.MAX_PER_RUN)).recoverStrandedAnalysis(any());
     }
 }

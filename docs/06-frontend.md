@@ -1130,10 +1130,11 @@ Displayed below or beside the editor. Shows:
 - List of issues, each with severity icon, message, and expandable suggestion
 - "Analyzing…" skeleton state while request is in flight
 - Empty state if SQL is blank or analysis returns no issues
-- A separate empty state when AI is off for the datasource, because the editor then has no *Analyze* button (#580)
+- A separate empty state when AI is off or has no configuration for the datasource, because the editor then has no *Analyze* button (#580)
 
-**No analysis is not low risk (#580).** A request without a risk level renders `RiskPill` with `failed`
-(the neutral "AI N/A"), in the dashboard widgets too. Never fall back to `LOW`. The backend omits null
+**No analysis is not low risk (#580).** A request without a risk level never falls back to `LOW`.
+The dashboard widgets render `RiskPill` with `failed` (the neutral "AI N/A"); lists and review tables
+render a dash, and there "AI N/A" means that the analysis failed. The backend omits null
 fields, so test with `== null`, not `=== null`.
 
 **A request in `PENDING_AI` is polled (#580).** The four request detail pages (query, API request,
@@ -1254,7 +1255,7 @@ malformed body is left untouched.
 
 The connection itself is owned by `<RealtimeBridge />`, mounted inside `AppLayout` so it only runs under `AuthGuard` — the WebSocket module is never imported by the `/login` or `/setup` routes, and no connection is attempted before authentication. It reads `accessToken` from `authStore`, opens `${VITE_WS_URL}?token=<JWT>` on auth, reconnects with exponential backoff, and disconnects on logout (when `AppLayout` unmounts). The bridge also wires **default `queryClient.invalidateQueries`** for the standard event/key mapping (see table below) — most callers don't need to subscribe at all; they just observe their existing TanStack queries refetching.
 
-Detail and list views (`QueryDetailPage`, the review-hub tab bodies, etc.) **do not poll** — they rely on these WS-driven invalidations, with the manager's exponential backoff covering transient disconnects. A reload restores state if the WS is permanently unreachable. The one exception is the `usePendingReviewCounts` badge/tab-count hook (#772), which keeps a 30 s `refetchInterval` as a backstop for dropped frames.
+Detail and list views (`QueryDetailPage`, the review-hub tab bodies, etc.) **do not poll** — they rely on these WS-driven invalidations, with the manager's exponential backoff covering transient disconnects. A reload restores state if the WS is permanently unreachable. The exceptions are the `usePendingReviewCounts` badge/tab-count hook (#772), which keeps a 30 s `refetchInterval` as a backstop for dropped frames, and the detail pages of a request in `PENDING_AI` (#580, above), of an active recurring series and of a deployment under verification.
 
 `QueryDetailPage` calls `useQueryWatch(id)` (#1366), which holds a per-query watch open while the page is mounted (`websocketManager.watchQuery` → a `query.watch` frame, `query.unwatch` on unmount). When the server admits the watch — the reader may open `GET /queries/{id}` — it sends that query's decision and status triggers to this session even though the reader is neither the submitter nor a plan reviewer. Watches are counted per mounted caller, survive `disconnect()` (the bridge disconnects and reconnects on every access-token refresh) and are re-sent each time the socket opens; the server never answers a watch, so there is nothing to await. Any new page that shows a single query to readers outside its plan should call the hook too.
 

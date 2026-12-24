@@ -497,11 +497,11 @@ The spec drives three scenarios:
    error-rendering branch the [`SamlLoginFailureHandler`](../backend/src/main/java/com/bablsoft/accessflow/security/internal/saml/SamlLoginFailureHandler.java)
    produces when Spring SAML rejects the response.
 
-`tests/no-ai-lifecycle.spec.ts` (#580) runs on the same stack, because it is
-the only one without an AI configuration. It drives a query from the editor
+`tests/no-ai-lifecycle.spec.ts` (#580) runs on the setup-wizard stack, because
+it is the only one without an AI configuration. It drives a query from the editor
 through review to execution and asserts that the analysis shows as skipped,
-that the reviewer's dashboard shows no risk level, and that no API call fails
-on the way. It reuses the admin the wizard spec created, or completes the
+that the reviewer's dashboard shows no risk level, and that no server
+error or failed AI call happens on the way. It reuses the admin the wizard spec created, or completes the
 first-run setup itself when it runs alone. The reviewer comes from
 `createUserViaApi`: this stack has no Mailcrab to accept an invitation from.
 

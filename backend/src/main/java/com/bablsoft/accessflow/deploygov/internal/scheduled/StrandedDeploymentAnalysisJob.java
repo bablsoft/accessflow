@@ -29,7 +29,8 @@ public class StrandedDeploymentAnalysisJob {
     @Scheduled(fixedDelayString = "${accessflow.deploygov.stranded-analysis-poll-interval:PT5M}")
     @SchedulerLock(name = "strandedDeploymentAnalysisJob", lockAtMostFor = "PT10M", lockAtLeastFor = "PT30S")
     public void run() {
-        var ids = requestRepository.findStrandedAnalysisIds(clock.instant().minus(properties.strandedAnalysisAfter()));
+        var ids = requestRepository.findStrandedAnalysisIds(
+                clock.instant().minus(properties.strandedAnalysisAfter()));
         if (ids.isEmpty()) {
             return;
         }
@@ -43,6 +44,7 @@ public class StrandedDeploymentAnalysisJob {
                 log.error("Failed to recover the stranded analysis of deployment request {}", id, ex);
             }
         }
-        log.info("Stranded-analysis job moved on {} deployment requests (scanned {})", recovered, ids.size());
+        log.info("Stranded-analysis job handed {} deployment requests to the review workflow (found {})",
+                recovered, ids.size());
     }
 }

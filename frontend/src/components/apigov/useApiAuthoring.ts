@@ -64,9 +64,9 @@ export function useApiAuthoring({ connector, value, onChange }: UseApiAuthoringA
   );
 
   const analyzeMutation = useMutation({
-    mutationFn: () =>
+    mutationFn: (connectorId: string) =>
       analyzeApiCall({
-        connector_id: connector!.id,
+        connector_id: connectorId,
         operation_id: value.operationId,
         verb: value.verb,
         request_path: value.requestPath,
@@ -101,9 +101,12 @@ export function useApiAuthoring({ connector, value, onChange }: UseApiAuthoringA
       });
     },
     analyzing: analyzeMutation.isPending,
-    preview: analyzeMutation.data ?? null,
+    // A preview belongs to the connector it was run on, never to the one picked afterwards.
+    preview: (analyzeMutation.variables === connector?.id && analyzeMutation.data) || null,
     canAnalyze: !!connector?.ai_analysis_enabled && hasAiConfig,
-    analyze: () => analyzeMutation.mutate(),
+    analyze: () => {
+      if (connector) analyzeMutation.mutate(connector.id);
+    },
     canTextToApi:
       !!connector?.text_to_api_enabled && !!connector?.schema_present && hasAiConfig,
     prompt,

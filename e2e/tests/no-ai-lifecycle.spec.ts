@@ -90,10 +90,10 @@ test.describe.serial('query lifecycle without AI (#580)', () => {
     try {
       // ── The editor offers no AI analysis and explains why ──────────────────
       const submitter = await submitterCtx.newPage();
-      await login(submitter, ADMIN_EMAIL, ADMIN_PASSWORD);
       const submitterProblems = collectProblems(submitter);
+      await login(submitter, ADMIN_EMAIL, ADMIN_PASSWORD);
       await openEditorOnDatasource(submitter, datasource.name);
-      await expect(submitter.getByText(/AI analysis is off for this datasource/)).toBeVisible();
+      await expect(submitter.getByText(/AI analysis is not available for this datasource/)).toBeVisible();
       await expect(submitter.getByRole('button', { name: /Analyze/ })).toHaveCount(0);
 
       await submitter.locator('.cm-content').click();
@@ -114,8 +114,8 @@ test.describe.serial('query lifecycle without AI (#580)', () => {
 
       // ── The reviewer sees no made-up risk level, and approves ──────────────
       const reviewer = await reviewerCtx.newPage();
-      await login(reviewer, reviewerEmail, REVIEWER_PASSWORD);
       const reviewerProblems = collectProblems(reviewer);
+      await login(reviewer, reviewerEmail, REVIEWER_PASSWORD);
       await expect(reviewer.getByText('AI N/A').first()).toBeVisible({ timeout: 15_000 });
       await reviewer.goto('/reviews');
       const row = reviewer.getByRole('row').filter({ hasText: queryId });

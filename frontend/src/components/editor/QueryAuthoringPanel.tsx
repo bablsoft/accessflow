@@ -178,7 +178,7 @@ export function QueryAuthoringPanel({
             analyzing={authoring.analyzing}
             analysis={authoring.analysis}
             stale={authoring.analysisStale}
-            aiEnabled={ds.ai_analysis_enabled}
+            aiEnabled={ds.ai_analysis_enabled && !!ds.ai_config_id}
             onApplySuggestion={authoring.applySuggestion}
             onReanalyze={authoring.canAnalyze ? authoring.analyze : undefined}
           />

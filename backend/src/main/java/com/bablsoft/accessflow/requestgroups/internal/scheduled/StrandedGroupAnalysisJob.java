@@ -29,7 +29,8 @@ public class StrandedGroupAnalysisJob {
     @Scheduled(fixedDelayString = "${accessflow.requestgroups.stranded-analysis-poll-interval:PT5M}")
     @SchedulerLock(name = "strandedGroupAnalysisJob", lockAtMostFor = "PT10M", lockAtLeastFor = "PT30S")
     public void run() {
-        var ids = requestGroupRepository.findStrandedAnalysisIds(clock.instant().minus(properties.strandedAnalysisAfter()));
+        var ids = requestGroupRepository.findStrandedAnalysisIds(
+                clock.instant().minus(properties.strandedAnalysisAfter()));
         if (ids.isEmpty()) {
             return;
         }

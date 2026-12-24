@@ -12,6 +12,8 @@ import com.bablsoft.accessflow.core.internal.persistence.repo.AiAnalysisReposito
 import com.bablsoft.accessflow.core.internal.persistence.repo.QueryRequestRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -23,6 +25,8 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -39,8 +43,7 @@ class DefaultAiAnalysisPersistenceServiceTest {
         var queryRequestId = UUID.randomUUID();
         var queryRequest = new QueryRequestEntity();
         queryRequest.setId(queryRequestId);
-        when(queryRequestRepository.existsById(queryRequestId)).thenReturn(true);
-        when(queryRequestRepository.getReferenceById(queryRequestId)).thenReturn(queryRequest);
+        when(queryRequestRepository.findByIdForUpdate(queryRequestId)).thenReturn(Optional.of(queryRequest));
         when(aiAnalysisRepository.save(any(AiAnalysisEntity.class))).thenAnswer(inv -> inv.getArgument(0));
 
         var command = new PersistAiAnalysisCommand(
@@ -78,8 +81,7 @@ class DefaultAiAnalysisPersistenceServiceTest {
         var queryRequestId = UUID.randomUUID();
         var queryRequest = new QueryRequestEntity();
         queryRequest.setId(queryRequestId);
-        when(queryRequestRepository.existsById(queryRequestId)).thenReturn(true);
-        when(queryRequestRepository.getReferenceById(queryRequestId)).thenReturn(queryRequest);
+        when(queryRequestRepository.findByIdForUpdate(queryRequestId)).thenReturn(Optional.of(queryRequest));
         when(aiAnalysisRepository.save(any(AiAnalysisEntity.class))).thenAnswer(inv -> inv.getArgument(0));
 
         var command = new PersistAiAnalysisCommand(
@@ -112,8 +114,7 @@ class DefaultAiAnalysisPersistenceServiceTest {
         var queryRequestId = UUID.randomUUID();
         var queryRequest = new QueryRequestEntity();
         queryRequest.setId(queryRequestId);
-        when(queryRequestRepository.existsById(queryRequestId)).thenReturn(true);
-        when(queryRequestRepository.getReferenceById(queryRequestId)).thenReturn(queryRequest);
+        when(queryRequestRepository.findByIdForUpdate(queryRequestId)).thenReturn(Optional.of(queryRequest));
         when(aiAnalysisRepository.save(any(AiAnalysisEntity.class))).thenAnswer(inv -> inv.getArgument(0));
 
         var command = new PersistAiAnalysisCommand(
@@ -128,6 +129,48 @@ class DefaultAiAnalysisPersistenceServiceTest {
         var saved = captor.getValue();
         assertThat(saved.isFailed()).isTrue();
         assertThat(saved.getErrorMessage()).isEqualTo("provider unavailable");
+    }
+
+    /** #580: the stranded-analysis job recorded a failure, then the slow analysis finished. */
+    @Test
+    void aLateResultReplacesTheRecordedFailure() {
+        var queryRequestId = givenQueryWithAnalysis(true);
+        when(aiAnalysisRepository.save(any(AiAnalysisEntity.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        var id = service.persist(queryRequestId, analysis(false));
+
+        assertThat(id).isNotEqualTo(existing.getId());
+        var order = inOrder(aiAnalysisRepository, queryRequestRepository);
+        order.verify(queryRequestRepository).linkAiAnalysis(queryRequestId, id);
+        order.verify(aiAnalysisRepository).delete(existing);
+    }
+
+    @ParameterizedTest(name = "existing failed={0}, new failed={1}")
+    @CsvSource({"false,true", "true,true", "false,false"})
+    void anythingElseKeepsTheExistingAnalysis(boolean existingFailed, boolean newFailed) {
+        var queryRequestId = givenQueryWithAnalysis(existingFailed);
+
+        assertThat(service.persist(queryRequestId, analysis(newFailed))).isEqualTo(existing.getId());
+
+        verify(aiAnalysisRepository, never()).save(any());
+        verify(aiAnalysisRepository, never()).delete(any());
+    }
+
+    private final AiAnalysisEntity existing = new AiAnalysisEntity();
+
+    private UUID givenQueryWithAnalysis(boolean failed) {
+        var queryRequest = new QueryRequestEntity();
+        queryRequest.setId(UUID.randomUUID());
+        existing.setId(UUID.randomUUID());
+        existing.setFailed(failed);
+        when(queryRequestRepository.findByIdForUpdate(queryRequest.getId())).thenReturn(Optional.of(queryRequest));
+        when(aiAnalysisRepository.findByQueryRequest_Id(queryRequest.getId())).thenReturn(Optional.of(existing));
+        return queryRequest.getId();
+    }
+
+    private static PersistAiAnalysisCommand analysis(boolean failed) {
+        return new PersistAiAnalysisCommand(AiProviderType.ANTHROPIC, "m", 50, RiskLevel.MEDIUM, "s", "[]", "[]",
+                false, null, 0, 0, failed, failed ? "down" : null);
     }
 
     @Test
@@ -173,7 +216,7 @@ class DefaultAiAnalysisPersistenceServiceTest {
     @Test
     void persistThrowsWhenQueryRequestMissing() {
         var queryRequestId = UUID.randomUUID();
-        when(queryRequestRepository.existsById(queryRequestId)).thenReturn(false);
+        when(queryRequestRepository.findByIdForUpdate(queryRequestId)).thenReturn(Optional.empty());
 
         var command = new PersistAiAnalysisCommand(
                 AiProviderType.ANTHROPIC, "model", 0, RiskLevel.LOW, "ok", "[]", "[]", false, null, 0, 0,

@@ -132,6 +132,27 @@ describe('ApiAuthoringPanel', () => {
     expect(screen.queryByText('Describe the call in plain English')).toBeNull();
   });
 
+  it('drops the risk preview of another connector (#580)', async () => {
+    listApiOperationsMock.mockResolvedValue([]);
+    analyzeApiCallMock.mockResolvedValue({ risk_score: 90, risk_level: 'HIGH', summary: 'Of CRM', issues: [] });
+    const ui = (connector: ApiConnector) => (
+      <QueryClientProvider client={client}>
+        <App>
+          <Harness connector={connector} />
+        </App>
+      </QueryClientProvider>
+    );
+    const client = new QueryClient();
+    const { rerender } = render(ui(baseConnector));
+    fireEvent.click(screen.getByRole('button', { name: 'host-analyze' }));
+    expect(await screen.findByText('Of CRM')).toBeInTheDocument();
+
+    rerender(ui({ ...baseConnector, id: 'c-2', ai_config_id: undefined } as unknown as ApiConnector));
+
+    expect(screen.queryByText('Of CRM')).toBeNull();
+    expect(screen.getByText(/AI is not set up for this connector/)).toBeInTheDocument();
+  });
+
   it('asks for a connector before it talks about AI', () => {
     render(wrap(<Harness connector={null} />));
 
