@@ -418,11 +418,11 @@
     "password_reset_revoked": "Այս վերականգնման հղումն այլևս վավեր չէ։ Խնդրեք նորը։",
     "password_reset_generic": "Չհաջողվեց վերականգնել գաղտնաբառը։ Փորձեք նորից։",
     "driver_unavailable": {
-      "offline_cache_miss": "{{dbType}}-ի JDBC դրայվերը լոկալ քեշում չէ, և AccessFlow-ն աշխատում է offline ռեժիմով։ Նախապես լրացրեք քեշը կամ դրեք ACCESSFLOW_DRIVERS_OFFLINE=false և վերագործարկեք AccessFlow-ը։ ({{detail}})",
-      "cache_not_writable": "AccessFlow-ը չի կարող գրել JDBC դրայվերի քեշի գրացուցակում։ Դրեք ACCESSFLOW_DRIVER_CACHE-ը գրելու համար հասանելի ուղու վրա (օրինակ՝ ~/.accessflow/drivers) և վերագործարկեք AccessFlow-ը։ ({{detail}})",
-      "download_failed": "AccessFlow-ը չկարողացավ Maven Central-ից ներբեռնել {{dbType}}-ի JDBC դրայվերը։ Ստուգեք ցանցային հասանելիությունը կամ դրեք ACCESSFLOW_DRIVERS_REPOSITORY_URL-ը ձեր ներքին Maven պահոցի վրա և կրկին փորձեք։ ({{detail}})",
-      "checksum_mismatch": "Ներբեռնված {{dbType}} JDBC դրայվերը չանցավ ամբողջականության ստուգումը։ Ջնջեք քեշավորված ֆայլը և կրկին փորձեք. եթե խնդիրը պահպանվում է, ապա հատկորոշված Maven հայելին հնարավոր է փոփոխում է JAR-ը։ ({{detail}})",
-      "unavailable": "{{dbType}}-ի JDBC դրայվերը հնարավոր չէ բեռնել։ Խնդրեք ձեր AccessFlow ադմինիստրատորին ստուգել քեշը և դրայվերների ռեեստրը։ ({{detail}})"
+      "offline_cache_miss": "{{dbType}}-ի դրայվերը կամ շարժիչի պլագինը լոկալ քեշում չէ, և AccessFlow-ն աշխատում է offline ռեժիմով։ Նախապես լրացրեք քեշը կամ դրեք ACCESSFLOW_DRIVERS_OFFLINE=false և վերագործարկեք AccessFlow-ը։ ({{detail}})",
+      "cache_not_writable": "AccessFlow-ը չի կարող գրել դրայվերների և շարժիչի պլագինների քեշի գրացուցակում։ Դրեք ACCESSFLOW_DRIVER_CACHE-ը գրելու համար հասանելի ուղու վրա (օրինակ՝ ~/.accessflow/drivers) և վերագործարկեք AccessFlow-ը։ ({{detail}})",
+      "download_failed": "AccessFlow-ը չկարողացավ ներբեռնել {{dbType}}-ի դրայվերը կամ շարժիչի պլագինը։ Ստուգեք ցանցային հասանելիությունը և կրկին փորձեք։ JDBC դրայվերները ներքին Maven պահոցից ստանալու համար սահմանեք ACCESSFLOW_DRIVERS_REPOSITORY_URL-ը։ ({{detail}})",
+      "checksum_mismatch": "Ներբեռնված {{dbType}}-ի դրայվերը կամ շարժիչի պլագինը չանցավ ամբողջականության ստուգումը։ Ջնջեք քեշավորված ֆայլը և կրկին փորձեք. եթե խնդիրը պահպանվում է, հնարավոր է՝ ներբեռնման աղբյուրը փոփոխում է ֆայլը։ ({{detail}})",
+      "unavailable": "{{dbType}}-ի դրայվերը կամ շարժիչի պլագինը հնարավոր չէ բեռնել։ Ստուգեք, որ դրա միակցիչը տեղադրված է, կամ խնդրեք ձեր AccessFlow ադմինիստրատորին ստուգել դրայվերների քեշը։ ({{detail}})"
     },
     "admin_generic": "Չհաջողվեց կատարել հարցումը։ Փորձեք նորից։",
     "unsupported_language": "Լեզուն չի աջակցվում։",
@@ -1219,6 +1219,9 @@
       "test_success": "Միացված · {{ms}} ms",
       "test_failure": "Միացման անհաջողություն",
       "test_failure_unknown": "Միացումը չհաջողվեց հաստատել։ Ստուգեք մուտքանունները կամ ցանցային հասանելիությունը։",
+      "test_failure_open_connectors": "Բացել միակցիչները",
+      "test_failure_open_drivers": "Բացել հատուկ JDBC դրայվերները",
+      "fix_field": "Ուղղել՝ {{field}}",
       "test_step_subtitle": "Կատարեք մեկանգամյա SELECT 1 նոր տվյալների աղբյուրի վրա՝ հաստատելու համար, որ դրայվերը բեռնվում է և մուտքանունները աշխատում են։",
       "save_success": "Տվյալների աղբյուրը ստեղծված է",
       "save_error": "Տվյալների աղբյուրի ստեղծումը ձախողվեց",
@@ -1244,7 +1247,6 @@
       "back_button": "Հետ",
       "test_connection": "Փորձարկել միացումը",
       "connection_ok": "Միացված · {{ms}} ms",
-      "connection_failed": "Միացման անհաջողություն",
       "loading": "Բեռնվում է տվյալների աղբյուրը…",
       "load_error": "Չհաջողվեց բեռնել տվյալների աղբյուրը",
       "save_success": "Տվյալների աղբյուրը թարմացված է",
@@ -1288,7 +1290,6 @@
       "replica_password_placeholder": "Թողեք դատարկ՝ պահպանված ռեպլիկայի գաղտնաբառը կրկին օգտագործելու համար",
       "test_replica_connection": "Փորձարկել ռեպլիկան",
       "replica_connection_ok": "Ռեպլիկան միացված է · {{ms}} մվ",
-      "replica_connection_failed": "Ռեպլիկայի միացման ձախողում",
       "label_pool_size": "Միացումների լողավազանի չափ",
       "label_max_rows": "Մեկ հարցման առավելագույն տողեր",
       "label_review_plan": "Վերանայման պլան",
@@ -3605,6 +3606,15 @@
       "REQUIRE": "Պարտադիր",
       "VERIFY_CA": "Ստուգել CA",
       "VERIFY_FULL": "Լրիվ ստուգում"
+    },
+    "connection_failure_reason": {
+      "SSL": "SSL կարգավորումները մերժվեցին",
+      "AUTHENTICATION": "Տվյալների բազան մերժեց մուտքի տվյալները",
+      "HOST_NOT_FOUND": "Հոսթի անունը չի գտնվել",
+      "HOST_UNREACHABLE": "Տվյալների բազայի հոսթը հասանելի չէ",
+      "TIMEOUT": "Տվյալների բազան ժամանակին չպատասխանեց",
+      "DATABASE_NOT_FOUND": "Սերվերում այդ տվյալների բազան չկա",
+      "UNKNOWN": "Պատճառը չհաջողվեց որոշել"
     },
     "channel_type": {
       "EMAIL": "Էլ. փոստ",

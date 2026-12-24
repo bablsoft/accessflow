@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { Steps } from 'antd';
 import { useTranslation } from 'react-i18next';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
@@ -96,12 +96,16 @@ export function WizardLayout({
   const firstStep = useRef(stepKey);
   useEnterAnimation(contentRef, stepKey);
 
+  // Before any step's own effect runs, so a step that scrolls to one of its fields stays there.
+  useLayoutEffect(() => {
+    if (firstStep.current !== stepKey && bodyRef.current) bodyRef.current.scrollTop = 0;
+  }, [stepKey]);
+
   useEffect(() => {
     if (firstStep.current === stepKey) return;
     firstStep.current = '';
     const body = bodyRef.current;
     if (!body) return;
-    body.scrollTop = 0;
     // A step that focuses its own first field keeps that focus.
     if (body.contains(document.activeElement)) return;
     body.querySelector<HTMLElement>('[data-wizard-heading]')?.focus();

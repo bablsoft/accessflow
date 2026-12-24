@@ -103,6 +103,7 @@ import type {
   FreezeBehavior,
   PipelineProvider,
   SslMode,
+  ConnectionFailureReason,
   SubmissionReason,
   VotingStrategy,
   Weekday,
@@ -202,6 +203,19 @@ export const dbTypeLabel = (t: TFunction, v: DbType): string =>
 
 export const sslModeLabel = (t: TFunction, v: SslMode): string =>
   t(`enums.ssl_mode.${v}` as const);
+
+export const CONNECTION_FAILURE_REASONS: readonly ConnectionFailureReason[] = [
+  'SSL',
+  'AUTHENTICATION',
+  'HOST_NOT_FOUND',
+  'HOST_UNREACHABLE',
+  'TIMEOUT',
+  'DATABASE_NOT_FOUND',
+  'UNKNOWN',
+] as const;
+
+export const connectionFailureReasonLabel = (t: TFunction, v: ConnectionFailureReason): string =>
+  t(`enums.connection_failure_reason.${v}` as const);
 
 export const channelTypeLabel = (t: TFunction, v: ChannelType): string =>
   t(`enums.channel_type.${v}` as const);
