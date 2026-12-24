@@ -28,6 +28,7 @@ vi.mock('@/api/sqlReview', async () => {
 const { GovernancePresetsPage } = await import('./GovernancePresetsPage');
 
 const ALL_THREE = ['REVIEW_PLAN_MANAGE', 'ROUTING_POLICY_MANAGE', 'SQL_REVIEW_MANAGE'];
+const DATASOURCE_ADMIN = [...ALL_THREE, 'DATASOURCE_MANAGE'];
 
 const signIn = (permissions: string[]) =>
   useAuthStore.setState({ user: { permissions } as AuthUser, accessToken: 't' });
@@ -63,10 +64,12 @@ const list = (over: Partial<GovernancePresetList> = {}): GovernancePresetList =>
   ...over,
 });
 
-function renderPage() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function renderPage(
+  // The app's own default, so a test sees the caching the user gets.
+  client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } }),
+) {
   const invalidate = vi.spyOn(client, 'invalidateQueries');
-  render(
+  const { unmount } = render(
     <QueryClientProvider client={client}>
       <App>
         <MemoryRouter>
@@ -75,7 +78,7 @@ function renderPage() {
       </App>
     </QueryClientProvider>,
   );
-  return { invalidate };
+  return { client, invalidate, unmount };
 }
 
 /** The card holding a preset, so text queries stay cheap and unambiguous. */
@@ -104,7 +107,7 @@ describe('GovernancePresetsPage (#1436)', () => {
     listPresets.mockReset();
     applyPreset.mockReset();
     listPresets.mockResolvedValue(list());
-    signIn(ALL_THREE);
+    signIn(DATASOURCE_ADMIN);
   });
 
   it('shows a card per preset with the status the server gave each item', async () => {
@@ -171,7 +174,9 @@ describe('GovernancePresetsPage (#1436)', () => {
       '/admin/routing-policies',
       '/admin/sql-review',
     ]);
-    expect(panel).toHaveTextContent('Already existed and skipped: 1');
+    expect(panel).toHaveTextContent(
+      'Already existed and skipped: Quick start — reject UPDATE / DELETE without WHERE (Routing policy)',
+    );
     expect(panel).toHaveTextContent('Add a datasource');
   });
 
@@ -185,6 +190,46 @@ describe('GovernancePresetsPage (#1436)', () => {
     await applySmallTeam();
     await screen.findByText('“Small team” applied');
     expect(screen.queryByText('Add a datasource')).toBeNull();
+  });
+
+  it('offers no datasource shortcut to someone who may not create one', async () => {
+    signIn(ALL_THREE);
+    applyPreset.mockResolvedValue({
+      key: 'SMALL_TEAM',
+      items: [{ ...item(), status: 'CREATED', id: 'pol-2' }],
+    });
+    renderPage();
+    await applySmallTeam();
+    await screen.findByText('“Small team” applied');
+    expect(screen.queryByText('Add a datasource')).toBeNull();
+  });
+
+  it('asks the server again on every visit, because other pages change the answer', async () => {
+    const first = renderPage();
+    await card('Small team');
+    first.unmount();
+    listPresets.mockResolvedValue(list({ has_datasources: true }));
+    renderPage(first.client);
+    expect(await screen.findByText('You already have datasources')).toBeInTheDocument();
+    expect(listPresets).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the result on screen when the refetch after an apply fails', async () => {
+    applyPreset.mockImplementation(() => {
+      listPresets.mockRejectedValue(new Error('boom'));
+      return Promise.resolve({
+        key: 'SMALL_TEAM',
+        items: [{ ...item(), status: 'CREATED', id: 'pol-2' }],
+      });
+    });
+    const { client } = renderPage();
+    await applySmallTeam();
+    await screen.findByText('“Small team” applied');
+    await waitFor(() =>
+      expect(client.getQueryState(['governancePresets', 'list'])?.status).toBe('error'),
+    );
+    expect(screen.getByText('“Small team” applied')).toBeInTheDocument();
+    expect(screen.queryByText('Could not load the governance presets')).toBeNull();
   });
 
   it('says so when the preview was stale and nothing was created', async () => {
@@ -212,10 +257,12 @@ describe('GovernancePresetsPage (#1436)', () => {
     expect(screen.queryByText('“Small team” applied')).toBeNull();
   });
 
-  it('shows the load error', async () => {
-    listPresets.mockRejectedValue(new Error('boom'));
+  it('shows the load error, and retries', async () => {
+    listPresets.mockRejectedValueOnce(new Error('boom'));
     renderPage();
     expect(await screen.findByText('Could not load the governance presets')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Retry'));
+    await card('Small team');
   });
 
   it('names the missing permission and asks the server for nothing', () => {

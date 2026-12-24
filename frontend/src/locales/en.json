@@ -2810,7 +2810,7 @@
       "missing_permissions_title": "You cannot use governance presets",
       "missing_permissions": "A preset creates objects on three admin pages, so you need the permission for each. You are missing: {{permissions}}.",
       "existing_datasources_title": "You already have datasources",
-      "existing_datasources_warning": "New routing policies and a new default SQL review ruleset apply to your existing datasources at once. That can loosen review as well as tighten it: a preset may approve reads automatically. A new review plan has no effect until you assign it to a datasource.",
+      "existing_datasources_warning": "New routing policies apply to your existing datasources at once. A new default SQL review ruleset does too, for each SQL datasource whose environment has no ruleset of its own. That can loosen review as well as tighten it: a preset may approve reads automatically. A new review plan has no effect until you assign it to a datasource.",
       "presets": {
         "SMALL_TEAM": {
           "name": "Small team",
@@ -2863,6 +2863,7 @@
       "detail_approvals": "Approvals per stage: {{approvals}}",
       "detail_no_approval": "No human approval required",
       "detail_stage": "Stage {{stage}}: {{roles}}",
+      "detail_fallback_approvers": "If a query is still sent to review: {{roles}}",
       "detail_timeout": "Approval timeout: {{hours}} h",
       "detail_escalation": "Escalates after: {{hours}} h",
       "detail_nudge": "Reminds reviewers every: {{hours}} h",

@@ -2810,7 +2810,7 @@
       "missing_permissions_title": "Du kannst Governance-Presets nicht verwenden",
       "missing_permissions": "Ein Preset legt Objekte auf drei Administrationsseiten an, daher brauchst du die Berechtigung für jede davon. Dir fehlt: {{permissions}}.",
       "existing_datasources_title": "Du hast bereits Datenquellen",
-      "existing_datasources_warning": "Neue Routing-Richtlinien und ein neuer Standard-Regelsatz für die SQL-Prüfung gelten sofort für deine vorhandenen Datenquellen. Das kann die Prüfung lockern oder verschärfen: Ein Preset kann Lesevorgänge automatisch genehmigen. Ein neuer Prüfplan wirkt erst, wenn du ihn einer Datenquelle zuweist.",
+      "existing_datasources_warning": "Neue Routing-Richtlinien gelten sofort für deine vorhandenen Datenquellen. Ein neuer Standard-Regelsatz für die SQL-Prüfung gilt ebenfalls sofort, und zwar für jede SQL-Datenquelle, deren Umgebung keinen eigenen Regelsatz hat. Das kann die Prüfung lockern oder verschärfen: Ein Preset kann Lesevorgänge automatisch genehmigen. Ein neuer Prüfplan wirkt erst, wenn du ihn einer Datenquelle zuweist.",
       "presets": {
         "SMALL_TEAM": {
           "name": "Kleines Team",
@@ -2863,6 +2863,7 @@
       "detail_approvals": "Genehmigungen pro Stufe: {{approvals}}",
       "detail_no_approval": "Keine menschliche Genehmigung nötig",
       "detail_stage": "Stufe {{stage}}: {{roles}}",
+      "detail_fallback_approvers": "Falls eine Abfrage trotzdem geprüft werden muss: {{roles}}",
       "detail_timeout": "Genehmigungsfrist: {{hours}} h",
       "detail_escalation": "Eskalation nach: {{hours}} h",
       "detail_nudge": "Erinnerung an Prüfer alle: {{hours}} h",

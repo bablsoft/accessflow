@@ -33,7 +33,9 @@ export function GovernancePresetPreview({ items }: GovernancePresetPreviewProps)
         const description = t(`admin.governance_presets.items.${item.item_key}.description`, {
           defaultValue: '',
         });
-        const details = detailLines(t, item, ruleName);
+        // The settings are the preset's. On a skipped item they are not in force, so listing them
+        // would read as the current configuration.
+        const details = item.status === 'SKIPPED' ? [] : detailLines(t, item, ruleName);
         return (
           <li key={item.item_key} className="af-preset-item">
             <div className="af-preset-item-head">
@@ -116,11 +118,16 @@ function planLines(t: TFunction, plan: GovernancePresetReviewPlan): string[] {
       ? t('admin.governance_presets.detail_approvals', { approvals: plan.min_approvals_required })
       : t('admin.governance_presets.detail_no_approval'),
   ];
+  if (plan.requires_ai_review) lines.push(t('admin.review_plans.label_requires_ai'));
+  if (plan.auto_approve_reads) lines.push(t('admin.review_plans.label_auto_approve_reads'));
   const stages = [...new Set(plan.approvers.map((a) => a.stage))].sort((a, b) => a - b);
   for (const stage of stages) {
     const roles = plan.approvers.filter((a) => a.stage === stage).map((a) => roleLabel(t, a.role));
     lines.push(
-      t('admin.governance_presets.detail_stage', { stage, roles: roles.join(', ') }),
+      plan.requires_human_approval
+        ? t('admin.governance_presets.detail_stage', { stage, roles: roles.join(', ') })
+        : // The approvers of a plan that asks for none: something else can still force a review.
+          t('admin.governance_presets.detail_fallback_approvers', { roles: roles.join(', ') }),
     );
   }
   lines.push(t('admin.governance_presets.detail_timeout', { hours: plan.approval_timeout_hours }));

@@ -83,6 +83,7 @@ describe('GovernancePresetPreview (#1436)', () => {
     );
     expect(details).toEqual([
       'Approvals per stage: 1',
+      'Require AI review',
       'Stage 1: Reviewer',
       'Stage 2: Admin',
       'Approval timeout: 48 h',
@@ -101,11 +102,21 @@ describe('GovernancePresetPreview (#1436)', () => {
           min_approvals_required: 1,
           approval_timeout_hours: 24,
           auto_approve_reads: true,
-          approvers: [],
+          approvers: [
+            { role: 'REVIEWER', stage: 1 },
+            { role: 'ADMIN', stage: 1 },
+          ],
         },
       },
     ]);
     expect(screen.getByText('No human approval required')).toBeInTheDocument();
+    expect(screen.getByText('Auto-approve reads')).toBeInTheDocument();
+    // Named as the fallback they are, not as a stage every query passes.
+    expect(
+      screen.getByText('If a query is still sent to review: Reviewer, Admin'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/^Stage/)).toBeNull();
+    expect(screen.queryByText(/Require AI review/)).toBeNull();
     expect(screen.queryByText(/Approvals per stage/)).toBeNull();
     expect(screen.queryByText(/Escalates after/)).toBeNull();
     expect(screen.queryByText(/Reminds reviewers/)).toBeNull();
@@ -145,6 +156,8 @@ describe('GovernancePresetPreview (#1436)', () => {
     expect(within(rows[0]!).getByText('Already exists — skipped')).toBeInTheDocument();
     expect(rows[0]).toHaveTextContent('An object with this name already exists.');
     expect(rows[2]).toHaveTextContent('already has a default ruleset');
+    // The preset's settings are not in force on a skipped item, so they are not listed.
+    expect(document.querySelector('.af-preset-item-details')).toBeNull();
   });
 
   it('renders an item key it has no description for', () => {

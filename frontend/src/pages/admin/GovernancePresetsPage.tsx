@@ -18,7 +18,11 @@ import { PageHeader } from '@/components/common/PageHeader';
 import { Page, PageBody, SurfaceCard } from '@/components/layout';
 import { useAuthStore } from '@/store/authStore';
 import { apiErrorMessage } from '@/utils/apiErrors';
-import { governancePresetLabel, permissionLabel } from '@/utils/enumLabels';
+import {
+  governancePresetItemKindLabel,
+  governancePresetLabel,
+  permissionLabel,
+} from '@/utils/enumLabels';
 import {
   canManageGovernancePresets,
   GOVERNANCE_PRESET_PERMISSIONS,
@@ -47,32 +51,41 @@ export function GovernancePresetsPage() {
     queryKey: governancePresetKeys.list(),
     queryFn: listGovernancePresets,
     enabled: allowed,
+    // The preview depends on review plans, policies, rulesets and datasources edited on other
+    // pages, so a cached one can be wrong about what would be created.
+    staleTime: 0,
   });
+
+  const refreshAll = () => {
+    for (const queryKey of [
+      governancePresetKeys.all,
+      reviewPlanKeys.all,
+      routingPolicyKeys.all,
+      sqlReviewKeys.all,
+      setupProgressKeys.all,
+    ]) {
+      void queryClient.invalidateQueries({ queryKey });
+    }
+  };
 
   const applyMutation = useMutation({
     mutationFn: (key: GovernancePresetKey) => applyGovernancePreset(key),
     onSuccess: (applied) => {
       setResult(applied);
-      for (const queryKey of [
-        governancePresetKeys.all,
-        reviewPlanKeys.all,
-        routingPolicyKeys.all,
-        sqlReviewKeys.all,
-        setupProgressKeys.all,
-      ]) {
-        void queryClient.invalidateQueries({ queryKey });
-      }
+      refreshAll();
     },
     onError: (err) => {
       showApiError(message, err, (e) =>
         apiErrorMessage(e, () => t('admin.governance_presets.apply_error')),
       );
-      // A conflict means someone else created one of the objects, so the preview is out of date.
-      void queryClient.invalidateQueries({ queryKey: governancePresetKeys.all });
+      // A conflict means someone else created one of the objects, so the preview and the lists its
+      // links open are out of date.
+      refreshAll();
     },
   });
 
   const hasDatasources = presetsQuery.data?.has_datasources ?? false;
+  const canAddDatasource = !hasDatasources && hasPermission(user, 'DATASOURCE_MANAGE');
 
   const confirmApply = (preset: GovernancePreset) =>
     modal.confirm({
@@ -115,13 +128,17 @@ export function GovernancePresetsPage() {
         />
       );
     }
-    if (presetsQuery.isError) {
+    // A failed background refetch keeps the data, and must not hide the result of an apply.
+    if (presetsQuery.isError && !presetsQuery.data) {
       return (
         <EmptyState
           title={t('admin.governance_presets.load_error')}
           description={apiErrorMessage(presetsQuery.error, () =>
             t('admin.governance_presets.load_error'),
           )}
+          action={
+            <Button onClick={() => void presetsQuery.refetch()}>{t('common.retry')}</Button>
+          }
         />
       );
     }
@@ -157,7 +174,7 @@ export function GovernancePresetsPage() {
                   {t(`admin.governance_presets.presets.${preset.key}.best_for` as const)}
                 </p>
                 {result?.key === preset.key && (
-                  <AppliedPanel result={result} offerDatasource={!hasDatasources} />
+                  <AppliedPanel result={result} offerDatasource={canAddDatasource} />
                 )}
                 <GovernancePresetPreview items={preset.items} />
                 <Tooltip title={allSkipped ? t('admin.governance_presets.apply_disabled') : null}>
@@ -207,7 +224,7 @@ function AppliedPanel({
   const { t } = useTranslation();
   const navigate = useNavigate();
   const created = result.items.filter((item) => item.status === 'CREATED');
-  const skipped = result.items.length - created.length;
+  const skipped = result.items.filter((item) => item.status === 'SKIPPED');
   return (
     <Alert
       type={created.length > 0 ? 'success' : 'info'}
@@ -229,8 +246,14 @@ function AppliedPanel({
               ))}
             </ul>
           )}
-          {created.length > 0 && skipped > 0 && (
-            <p>{t('admin.governance_presets.applied_skipped', { skipped })}</p>
+          {created.length > 0 && skipped.length > 0 && (
+            <p>
+              {t('admin.governance_presets.applied_skipped', {
+                skipped: skipped
+                  .map((item) => `${item.name} (${governancePresetItemKindLabel(t, item.kind)})`)
+                  .join(', '),
+              })}
+            </p>
           )}
           <div className="u-flex u-wrap u-gap-3">
             <Link to="/admin/review-plans">{t('nav.review_plans')}</Link>

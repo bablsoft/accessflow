@@ -2810,7 +2810,7 @@
       "missing_permissions_title": "您无法使用治理预设",
       "missing_permissions": "预设会在三个管理页面上创建对象，因此您需要每个页面的权限。您缺少：{{permissions}}。",
       "existing_datasources_title": "您已有数据源",
-      "existing_datasources_warning": "新的路由策略和新的默认 SQL 审查规则集会立即作用于您现有的数据源。审核可能变严，也可能变松：预设可能会自动批准读操作。新的审核计划在分配给数据源之前不会生效。",
+      "existing_datasources_warning": "新的路由策略会立即作用于您现有的数据源。新的默认 SQL 审查规则集也会立即作用于环境没有自己规则集的 SQL 数据源。审核可能变严，也可能变松：预设可能会自动批准读操作。新的审核计划在分配给数据源之前不会生效。",
       "presets": {
         "SMALL_TEAM": {
           "name": "小型团队",
@@ -2863,6 +2863,7 @@
       "detail_approvals": "每阶段批准数：{{approvals}}",
       "detail_no_approval": "无需人工审批",
       "detail_stage": "第 {{stage}} 阶段：{{roles}}",
+      "detail_fallback_approvers": "若查询仍被送审：{{roles}}",
       "detail_timeout": "审批时限：{{hours}} 小时",
       "detail_escalation": "升级时间：{{hours}} 小时后",
       "detail_nudge": "提醒审核员间隔：{{hours}} 小时",

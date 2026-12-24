@@ -122,7 +122,9 @@ describe('permissions', () => {
 
     it('reads the signed-in user through the hook', () => {
       useAuthStore.setState({ user: null, accessToken: null });
-      expect(renderHook(() => useCanManageGovernancePresets()).result.current).toBe(false);
+      const signedOut = renderHook(() => useCanManageGovernancePresets());
+      expect(signedOut.result.current).toBe(false);
+      signedOut.unmount();
       useAuthStore.setState({
         user: user([...GOVERNANCE_PRESET_PERMISSIONS]) as AuthUser,
         accessToken: 't',

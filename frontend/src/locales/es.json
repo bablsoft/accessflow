@@ -2810,7 +2810,7 @@
       "missing_permissions_title": "No puedes usar los preajustes de gobernanza",
       "missing_permissions": "Un preajuste crea objetos en tres páginas de administración, así que necesitas el permiso de cada una. Te falta: {{permissions}}.",
       "existing_datasources_title": "Ya tienes fuentes de datos",
-      "existing_datasources_warning": "Las nuevas políticas de enrutamiento y un nuevo conjunto de reglas SQL predeterminado se aplican de inmediato a tus fuentes de datos actuales. Eso puede relajar la revisión además de endurecerla: un preajuste puede aprobar lecturas automáticamente. Un plan de revisión nuevo no tiene efecto hasta que lo asignes a una fuente de datos.",
+      "existing_datasources_warning": "Las nuevas políticas de enrutamiento se aplican de inmediato a tus fuentes de datos actuales. Un nuevo conjunto de reglas SQL predeterminado también, en cada fuente de datos SQL cuyo entorno no tenga su propio conjunto de reglas. Eso puede relajar la revisión además de endurecerla: un preajuste puede aprobar lecturas automáticamente. Un plan de revisión nuevo no tiene efecto hasta que lo asignes a una fuente de datos.",
       "presets": {
         "SMALL_TEAM": {
           "name": "Equipo pequeño",
@@ -2863,6 +2863,7 @@
       "detail_approvals": "Aprobaciones por etapa: {{approvals}}",
       "detail_no_approval": "No requiere aprobación humana",
       "detail_stage": "Etapa {{stage}}: {{roles}}",
+      "detail_fallback_approvers": "Si una consulta se envía igualmente a revisión: {{roles}}",
       "detail_timeout": "Plazo de aprobación: {{hours}} h",
       "detail_escalation": "Se escala tras: {{hours}} h",
       "detail_nudge": "Recordatorio a los revisores cada: {{hours}} h",

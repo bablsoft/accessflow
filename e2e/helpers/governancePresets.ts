@@ -38,4 +38,12 @@ export async function deletePresetObjectsViaApi(
   for (const row of fromPreset(await listNamed(request, token, '/api/v1/review-plans'))) {
     await deleteReviewPlanViaApi(request, token, row.id);
   }
+  // The shared delete helpers swallow a failure; here one would surface as unrelated red specs.
+  const left = [
+    ...(await listNamed(request, token, '/api/v1/admin/routing-policies')),
+    ...(await listSqlReviewRulesetsViaApi(request, token)),
+  ].filter((row) => row.name.startsWith(PRESET_NAME_PREFIX));
+  if (left.length > 0) {
+    throw new Error(`Preset cleanup left ${left.map((row) => row.name).join(', ')}`);
+  }
 }

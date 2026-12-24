@@ -286,8 +286,10 @@
 <h2 id="cfg-governance-presets">Governance presets</h2>
           <p>
             <strong>What it is.</strong> A quick start for a new organization. Pick how strict you want
-            to be, and AccessFlow creates a review plan, the matching routing policies and a default SQL
-            review ruleset in one step. Presets work with or without an AI provider.
+            to be, and AccessFlow creates a review plan, any matching routing policies and a default SQL
+            review ruleset in one step. Presets also work without an AI provider, but then no query has
+            a risk rating: <em>Small team</em> then approves reads without that check, and the
+            critical-risk rule in <em>Regulated</em> never applies.
           </p>
           <div class="docs-table-wrap">
             <table class="docs-table" aria-label="The three governance presets, who each one suits, and what it sets up">
@@ -318,18 +320,30 @@
             </table>
           </div>
           <ol>
-            <li><strong>Open <code>/admin/governance-presets</code></strong>, or click <em>Use a preset</em> on the setup checklist. You need permission to manage review plans, routing policies and SQL review rulesets.</li>
-            <li><strong>Read the list under each preset.</strong> It shows every object the preset would create in your organization, and which ones it would skip because you already have them.</li>
+            <li><strong>Open <code>/admin/governance-presets</code></strong>, or click <em>Use a preset</em> in the <em>Finish setting up AccessFlow</em> panel, which offers it until you have a review plan. You need permission to manage review plans, routing policies and SQL review rulesets.</li>
+            <li><strong>Read the list under each preset.</strong> It shows every object the preset would create in your organization, and which ones it would skip. It skips a plan or a policy when you already have one with the same name, and the ruleset when your organization already has a default one, whatever rules that one sets.</li>
             <li><strong>Click <em>Apply preset</em></strong> and confirm. The new objects have names that start with "Quick start".</li>
-            <li><strong>Assign the new review plan to a datasource.</strong> Until you do, the plan has no effect.</li>
+            <li><strong>Assign the new review plan to a datasource</strong>, in the <a href="/docs/configuration/datasources/#cfg-datasources">datasource's settings</a>. Until you do, the plan has no effect.</li>
           </ol>
           <p>
             <strong>What changes for datasources you already have.</strong> Applying a preset only adds:
-            it never edits or deletes anything. But the new routing policies and the default ruleset cover
-            your existing datasources at once, and that can loosen review as well as tighten it. For
-            example, <em>Small team</em> can approve a read automatically even where the datasource's own
-            plan asks for a reviewer. Routing policies you already have are checked first, so they still
-            win. There is no undo: to go back, delete the new objects.
+            it never edits or deletes anything. But the new routing policies cover your existing datasources
+            at once. So does the new default ruleset, for each SQL datasource whose environment has no
+            ruleset of its own. That can loosen review as well as tighten it. For example,
+            <em>Small team</em> can approve a read automatically even where the datasource's own plan
+            asks for a reviewer. Routing policies you already have are checked first, so they still win.
+          </p>
+          <p>
+            <strong>Before you apply <em>Regulated</em>.</strong> Its ruleset blocks schema changes. A
+            blocked query goes to a reviewer, but a <a href="#cfg-schema-changes">schema change set</a>
+            with a blocked statement cannot be saved. If you use change sets, give their target
+            environments a ruleset that lowers that rule.
+          </p>
+          <p>
+            <strong>Changing your mind.</strong> There is no undo, and a second preset does not replace
+            the first: its policies are added to the ones you have, and the first default ruleset stays.
+            To go back, delete the new objects. A review plan can be deleted only when no datasource uses
+            it.
           </p>
           <p>
             A preset is not the same as a review plan template. A template only fills in the form for one

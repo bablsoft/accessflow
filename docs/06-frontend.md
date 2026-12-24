@@ -1596,15 +1596,17 @@ presets over `GET /admin/governance-presets` and applies one with
 
 - **The server decides what is created or skipped.** The page renders the preview it is given and sends
   only the preset key. The result panel is built from the apply response, not from the preview, because
-  the two can differ. A failed apply also refetches the preview.
+  the two can differ. The query has `staleTime: 0`, because the answer depends on objects edited on other
+  pages. A failed background refetch never replaces the page, so it cannot hide an apply result.
 - **All three permissions.** The endpoints need `REVIEW_PLAN_MANAGE`, `ROUTING_POLICY_MANAGE` **and**
   `SQL_REVIEW_MANAGE`; `canManageGovernancePresets` in `utils/permissions.ts` is the one check. `AuthGuard`
   is any-of, so the route asks for `REVIEW_PLAN_MANAGE` and the page itself shows the missing permissions
   without calling the API. The nav entry sets `requireAllPermissions` on its `NavItem`, which makes
   `visibleNavGroups` treat `permissions` as all-of for the sidebar and the command palette alike.
 - **`GovernancePresetPreview`** (`components/admin/`) is the per-item list. It loads the SQL review rule
-  names itself and falls back to the rule id.
-- A successful apply invalidates the preset, review plan, routing policy, SQL review and setup-progress keys.
+  names itself and falls back to the rule id. A skipped item shows no settings: they are the preset's, not
+  those in force.
+- An apply, successful or not, invalidates the preset, review plan, routing policy, SQL review and setup-progress keys.
 - The empty states of the review plans, routing policies and SQL review pages link here through
   `GovernancePresetHint`, under the same check.
 

@@ -2810,7 +2810,7 @@
       "missing_permissions_title": "Vous ne pouvez pas utiliser les préréglages de gouvernance",
       "missing_permissions": "Un préréglage crée des objets sur trois pages d’administration ; il vous faut donc l’autorisation de chacune. Il vous manque : {{permissions}}.",
       "existing_datasources_title": "Vous avez déjà des sources de données",
-      "existing_datasources_warning": "Les nouvelles politiques de routage et un nouveau jeu de règles SQL par défaut s’appliquent immédiatement à vos sources de données existantes. Cela peut assouplir la revue autant que la durcir : un préréglage peut approuver les lectures automatiquement. Un nouveau plan de revue n’a aucun effet tant que vous ne l’affectez pas à une source de données.",
+      "existing_datasources_warning": "Les nouvelles politiques de routage s’appliquent immédiatement à vos sources de données existantes. Un nouveau jeu de règles SQL par défaut aussi, pour chaque source de données SQL dont l’environnement n’a pas son propre jeu de règles. Cela peut assouplir la revue autant que la durcir : un préréglage peut approuver les lectures automatiquement. Un nouveau plan de revue n’a aucun effet tant que vous ne l’affectez pas à une source de données.",
       "presets": {
         "SMALL_TEAM": {
           "name": "Petite équipe",
@@ -2863,6 +2863,7 @@
       "detail_approvals": "Approbations par étape : {{approvals}}",
       "detail_no_approval": "Aucune approbation humaine requise",
       "detail_stage": "Étape {{stage}} : {{roles}}",
+      "detail_fallback_approvers": "Si une requête est tout de même envoyée en revue : {{roles}}",
       "detail_timeout": "Délai d’approbation : {{hours}} h",
       "detail_escalation": "Escalade après : {{hours}} h",
       "detail_nudge": "Rappel aux réviseurs toutes les : {{hours}} h",
