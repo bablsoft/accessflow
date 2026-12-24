@@ -17,6 +17,20 @@ describe('jdbcUrlCredentials', () => {
     ['jdbc:oracle:thin:@(DESCRIPTION=(PASSWORD=x)(HOST=h))', 'jdbc:oracle:thin:@(DESCRIPTION=(PASSWORD=<redacted>)(HOST=h))'],
     ['jdbc:mysql://u:p@ss@h/db', 'jdbc:mysql://u:<redacted>@h/db'],
     ['jdbc:vendor://h/db?pass_word=x&x-api-key=y', 'jdbc:vendor://h/db?pass_word=<redacted>&x-api-key=<redacted>'],
+    ['jdbc:teradata://h/DATABASE=d,USER=svc,PASSWORD=secret', 'jdbc:teradata://h/DATABASE=d,USER=svc,PASSWORD=<redacted>'],
+    ['jdbc:teradata://h/PASSWORD=secret,USER=svc', 'jdbc:teradata://h/PASSWORD=<redacted>,USER=svc'],
+    ["jdbc:teradata://h/USER=svc,PASSWORD='a,b''c,d',DATABASE=d", 'jdbc:teradata://h/USER=svc,PASSWORD=<redacted>,DATABASE=d'],
+    ["jdbc:teradata://h/USER=svc,PASSWORD='a,b", 'jdbc:teradata://h/USER=svc,PASSWORD=<redacted>'],
+    ['jdbc:teradata://h/USER=svc,PASSWORD=a?b;c&d)e/f:g,DATABASE=d', 'jdbc:teradata://h/USER=svc,PASSWORD=<redacted>,DATABASE=d'],
+    ['jdbc:db2://h:50000/SAMPLE:password=secret;user=svc;', 'jdbc:db2://h:50000/SAMPLE:password=<redacted>;user=svc;'],
+    ['jdbc:db2://h:50000/SAMPLE:user=svc;password=secret;', 'jdbc:db2://h:50000/SAMPLE:user=svc;password=<redacted>;'],
+    ['jdbc:db2://h:50000/SAMPLE:password=a,b:c&d?e;user=svc;', 'jdbc:db2://h:50000/SAMPLE:password=<redacted>;user=svc;'],
+    ['jdbc:db2://[2001:db8::1]:50000/SAMPLE:password=secret;', 'jdbc:db2://[2001:db8::1]:50000/SAMPLE:password=<redacted>;'],
+    ['jdbc:mysql://(host=h,port=3306,user=u,password=secret)/db', 'jdbc:mysql://(host=h,port=3306,user=u,password=<redacted>)/db'],
+    ['jdbc:mysql://(host=h1,password=a),(host=h2,password=b)/db?ssl=true', 'jdbc:mysql://(host=h1,password=<redacted>),(host=h2,password=<redacted>)/db?ssl=true'],
+    ['jdbc:postgresql://h/db?password=a,b:c&ssl=true', 'jdbc:postgresql://h/db?password=<redacted>&ssl=true'],
+    ['jdbc:postgresql://h/db?password=a,token=b&ssl=true', 'jdbc:postgresql://h/db?password=<redacted>&ssl=true'],
+    ['jdbc:sqlserver://h;password=a,b;encrypt=true', 'jdbc:sqlserver://h;password=<redacted>;encrypt=true'],
   ])('masks %s', (url, expected) => {
     expect(urlContainsCredentials(url)).toBe(true);
     expect(redactUrlCredentials(url)).toBe(expected);
@@ -32,6 +46,15 @@ describe('jdbcUrlCredentials', () => {
     'jdbc:postgresql://h/db?password=',
     'jdbc:mysql://h/db?passwordCharacterEncoding=UTF-8',
     'jdbc:sqlserver://h;useDefaultGSSCredential=true;accessTokenCallbackClass=com.acme.T',
+    'jdbc:teradata://h/DATABASE=d,USER=svc,TMODE=ANSI',
+    'jdbc:teradata://h/USER=svc,useDefaultGSSCredential=true,trustStoreType=JKS,PASSWORD=',
+    'jdbc:db2://h:50000/SAMPLE:useDefaultGSSCredential=true;trustStoreType=JKS;',
+    'jdbc:db2://h:50000/SAMPLE:trustStoreType=JKS;currentFunctionPath=A,B;',
+    'jdbc:db2://[2001:db8::1]:50000/SAMPLE:user=svc;',
+    'jdbc:mysql://(host=h,useDefaultGSSCredential=true)/db',
+    'jdbc:mysql://h1:3306,h2:3306/db?sessionVariables=wait_timeout=1,default_password_lifetime=0',
+    'jdbc:postgresql://[::1]:5432,[::2]:5432/app?options=a:b,c',
+    'jdbc:sqlserver://h:1433;applicationName=a,b:c',
   ])('leaves %s untouched', (url) => {
     expect(urlContainsCredentials(url)).toBe(false);
     expect(redactUrlCredentials(url)).toBe(url);

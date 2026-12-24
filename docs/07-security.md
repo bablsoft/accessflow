@@ -1776,17 +1776,23 @@ database unencrypted, so connection URLs are not allowed to carry credentials at
   A credential is the password of a `scheme://user:password@host` userinfo (any scheme — `jdbc:…`,
   `bolt://`, `neo4j+s://`, `mongodb+srv://`, `https://`; an `@` inside the password is covered,
   the last `@` before the path ends it), Oracle's `jdbc:oracle:thin:user/password@`, or the value
-  of a parameter after `?`, `&`, `;` or `(` whose name — lower-cased, with `_`, `-` and `.`
-  removed — contains `password`, `passwd`, `pwd`, `secret`, `credential`, `apikey`, `token`,
+  of a parameter after `?`, `&`, `;`, `(`, `,`, `:` or `/` whose name — lower-cased, with `_`, `-`
+  and `.` removed — contains `password`, `passwd`, `pwd`, `secret`, `credential`, `apikey`, `token`,
   `privatekey` or `accesskey`. Two kinds of parameter are settings rather than secrets and pass:
   a name ending in `file`, `path`, `url`, `uri`, `type`, `class`, `callback`, `encoding`,
   `charset`, `provider`, `mode`, `method` or `plugin` (`private_key_file`,
   `passwordCharacterEncoding`, `sslpasswordcallback`, `credentialType`, `CredentialsProvider`),
   and an empty, `true` or `false` value (`useDefaultGSSCredential=true`). A username alone is not a
-  credential. A submitted URL that contains the literal `<redacted>` counts as carrying one, which
-  is why only an exact echo of the stored, masked URL gets through (below). Not detected: a raw
-  `/`, `?`, `#` or `;` inside a userinfo password, and a raw `&` inside a parameter value — such a
-  URL is malformed unless percent-encoded, and percent-encoded secrets are detected.
+  credential. `,`, `:` and `/` start a parameter only before the first `?` or `;`, for the drivers
+  that put parameters in the path; after it they belong to a value, so `?password=a,b` is one
+  password and `?sessionVariables=a=1,default_password_lifetime=0` is none. In the path, a value
+  ends at `;` after a `:` (DB2: `…/SAMPLE:password=…;user=…;`), otherwise at the next `,` outside
+  single quotes (Teradata: `…/USER=…,PASSWORD=…`), and at `)` inside parentheses (MySQL:
+  `//(host=…,password=…)/db`). A submitted URL that contains the literal `<redacted>` counts as
+  carrying one, which is why only an exact echo of the stored, masked URL gets through (below). Not
+  detected: a raw `/`, `?`, `#` or `;` inside a userinfo password, and a raw `&` inside a parameter
+  value — such a URL is malformed unless percent-encoded, and percent-encoded secrets are detected — nor a
+  path parameter that follows a raw `?` or `;` inside another path value.
 - **Write** — `DatasourceAdminServiceImpl` refuses a credential on create and update with 422
   `DATASOURCE_URL_CONTAINS_CREDENTIALS` and a `field`, never the value. It is the one chokepoint,
   so the UI, the REST API, the Terraform provider and the bootstrap reconciler all get the refusal.
@@ -1808,15 +1814,16 @@ Rows written before this rule keep working. To find them, run on the AccessFlow 
 ```sql
 SELECT 'datasource' AS kind, id, name AS label FROM datasources
  WHERE jdbc_url_override ~* '://[^/?#@[:space:]:;]*:[^/?#[:space:];]+@|^jdbc:oracle:[a-z0-9]+:[^/@:[:space:]]+/[^[:space:]]+@'
-    OR regexp_replace(lower(jdbc_url_override), '[_.-]', '', 'g') ~ '[?&;(][[:space:]]*[a-z0-9]*(password|passwd|pwd|secret|credential|apikey|token|privatekey|accesskey)[a-z0-9]*[[:space:]]*=[[:space:]]*[^&;()[:space:]]'
+    OR regexp_replace(lower(jdbc_url_override), '[_.-]', '', 'g') ~ '[?&;(,:/][[:space:]]*[a-z0-9]*(password|passwd|pwd|secret|credential|apikey|token|privatekey|accesskey)[a-z0-9]*[[:space:]]*=[[:space:]]*[^&;()[:space:]]'
 UNION ALL
 SELECT 'read_replica', r.id, d.name FROM datasource_read_replicas r JOIN datasources d ON d.id = r.datasource_id
  WHERE r.jdbc_url ~* '://[^/?#@[:space:]:;]*:[^/?#[:space:];]+@|^jdbc:oracle:[a-z0-9]+:[^/@:[:space:]]+/[^[:space:]]+@'
-    OR regexp_replace(lower(r.jdbc_url), '[_.-]', '', 'g') ~ '[?&;(][[:space:]]*[a-z0-9]*(password|passwd|pwd|secret|credential|apikey|token|privatekey|accesskey)[a-z0-9]*[[:space:]]*=[[:space:]]*[^&;()[:space:]]';
+    OR regexp_replace(lower(r.jdbc_url), '[_.-]', '', 'g') ~ '[?&;(,:/][[:space:]]*[a-z0-9]*(password|passwd|pwd|secret|credential|apikey|token|privatekey|accesskey)[a-z0-9]*[[:space:]]*=[[:space:]]*[^&;()[:space:]]';
 ```
 
 The query is deliberately broader than the detector: it normalises parameter names the same way but
-skips the setting-name and `true` / `false` exclusions, so it can list a row the detector would
+skips the setting-name and `true` / `false` exclusions and the rule on where `,`, `:` and `/` count,
+so it can list a row the detector would
 accept — review each hit rather than trusting an empty list blindly. For each row it returns: move the password into the password field, save the URL without
 it, and **rotate that password on the target database** — it has been stored in clear text and, before
 this fix, was readable by every user with a grant on the datasource.

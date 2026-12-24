@@ -35,6 +35,8 @@ import com.bablsoft.accessflow.core.internal.persistence.repo.ReviewPlanReposito
 import com.bablsoft.accessflow.core.internal.persistence.repo.UserRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -1221,6 +1223,36 @@ class DatasourceAdminServiceImplTest {
 
         assertThat(entity.getJdbcUrlOverride())
                 .isEqualTo("neo4j+s://svc:url-secret@graph.example.com");
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+        "jdbc:teradata://h/DATABASE=d,USER=svc,PASSWORD=url-secret|jdbc:teradata://h/DATABASE=d,USER=svc,PASSWORD=<redacted>",
+        "jdbc:db2://h:50000/SAMPLE:password=url-secret;user=svc;|jdbc:db2://h:50000/SAMPLE:password=<redacted>;user=svc;",
+    })
+    void updateKeepsAStoredUrlWithACredentialInThePathAndRefusesItAsNew(String stored,
+                                                                        String masked) {
+        var entity = buildDatasource(datasourceId, orgId, "Warehouse");
+        entity.setDbType(DbType.CUSTOM);
+        entity.setCustomDriver(sampleCustomDriverEntity(UUID.randomUUID(),
+                entity.getOrganization(), DbType.CUSTOM));
+        entity.setJdbcUrlOverride(stored);
+        when(datasourceRepository.findById(datasourceId)).thenReturn(Optional.of(entity));
+
+        service.update(datasourceId, orgId, updateOverride(masked));
+        assertThat(entity.getJdbcUrlOverride()).isEqualTo(stored);
+
+        assertThatThrownBy(() -> service.update(datasourceId, orgId,
+                updateOverride(stored.replace("url-secret", "other"))))
+                .isInstanceOf(DatasourceUrlCredentialsException.class);
+        assertThat(entity.getJdbcUrlOverride()).isEqualTo(stored);
+    }
+
+    private static UpdateDatasourceCommand updateOverride(String url) {
+        return new UpdateDatasourceCommand(
+                null, null, null, null, null, null, null, null, null, null, null, null,
+                null, null, null, null, url,
+                (List<ReplicaEndpointInput>) null, null, null, null, null, null);
     }
 
     @Test

@@ -8,8 +8,9 @@ import java.util.regex.Pattern;
  * Finds and masks credentials embedded in a datasource connection URL (#1520): the password of a
  * {@code scheme://user:password@host} userinfo, Oracle's {@code jdbc:oracle:thin:user/password@}
  * form, and the value of any credential-named parameter ({@code ?password=}, {@code ;pwd=},
- * {@code &token=}, {@code (PASSWORD=…)}). A username alone is not a credential. Datasource URLs
- * must never carry a secret: the write path refuses one and every read masks one.
+ * {@code &token=}, {@code (PASSWORD=…)}, {@code ,PASSWORD=}, {@code :password=}). A username alone
+ * is not a credential. Datasource URLs must never carry a secret: the write path refuses one and
+ * every read masks one.
  */
 public final class JdbcUrlCredentials {
 
@@ -21,6 +22,12 @@ public final class JdbcUrlCredentials {
             Pattern.compile("(?i)^(jdbc:oracle:[a-z0-9]+:[^/@:\\s]+/)(\\S+)(@)");
     private static final Pattern PARAMETER =
             Pattern.compile("([?&;(]\\s*)([A-Za-z0-9_.\\-]+)(\\s*=\\s*)(\\{[^}]*}|[^&;()]*)");
+
+    // Drivers that put parameters in the path: jdbc:teradata://h/A=1,B=2, jdbc:db2://h/db:a=1;b=2;,
+    // jdbc:mysql://(host=h,password=p)/db. A `?` or `;` ends that part: from there on PARAMETER
+    // applies, and a comma or a colon belongs to a value.
+    private static final Pattern PATH_PARAMETER =
+            Pattern.compile("[?;]|[:,/]\\s*([A-Za-z0-9_.\\-]+)\\s*=\\s*");
 
     private static final String[] SECRET_TERMS = {"password", "passwd", "pwd", "secret",
         "credential", "apikey", "token", "privatekey", "accesskey"};
@@ -45,6 +52,7 @@ public final class JdbcUrlCredentials {
         }
         var redacted = replaceGroup(ORACLE_USER_SLASH_PASSWORD, url);
         redacted = replaceGroup(USERINFO, redacted);
+        redacted = redactPathParameters(redacted);
         var matcher = PARAMETER.matcher(redacted);
         var out = new StringBuilder();
         while (matcher.find()) {
@@ -67,6 +75,42 @@ public final class JdbcUrlCredentials {
         }
         matcher.appendTail(out);
         return out.toString();
+    }
+
+    private static String redactPathParameters(String url) {
+        var matcher = PATH_PARAMETER.matcher(url);
+        var out = new StringBuilder();
+        int copied = 0;
+        int from = 0;
+        while (matcher.find(from) && matcher.group(1) != null) {
+            from = matcher.end();
+            if (isSecretKey(matcher.group(1))) {
+                int end = pathValueEnd(url, matcher.start(), matcher.end());
+                if (isSecretValue(url.substring(from, end).strip())) {
+                    out.append(url, copied, from).append(REDACTED);
+                    copied = end;
+                }
+                from = end;
+            }
+        }
+        return out.append(url, copied, url.length()).toString();
+    }
+
+    // DB2 separates by `;`, the others by `,` — where a value holding a comma is single-quoted.
+    private static int pathValueEnd(String url, int separator, int start) {
+        boolean semicolons = url.charAt(separator) == ':';
+        boolean inParentheses = url.lastIndexOf('(', separator) > url.lastIndexOf(')', separator);
+        boolean quotable = !semicolons && url.startsWith("'", start);
+        boolean quoted = false;
+        for (int i = start; i < url.length(); i++) {
+            char c = url.charAt(i);
+            if (c == '\'' && quotable) {
+                quoted = !quoted;
+            } else if (!quoted && (c == (semicolons ? ';' : ',') || (c == ')' && inParentheses))) {
+                return i;
+            }
+        }
+        return url.length();
     }
 
     private static boolean isSecretKey(String key) {

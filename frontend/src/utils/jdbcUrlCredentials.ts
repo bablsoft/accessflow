@@ -9,6 +9,10 @@ export const REDACTED = '<redacted>';
 const USERINFO = /(:\/\/[^/?#@\s:;]*:)([^/?#\s;]+)(@)/g;
 const ORACLE_USER_SLASH_PASSWORD = /^(jdbc:oracle:[a-z0-9]+:[^/@:\s]+\/)(\S+)(@)/gi;
 const PARAMETER = /([?&;(]\s*)([A-Za-z0-9_.-]+)(\s*=\s*)(\{[^}]*\}|[^&;()]*)/g;
+// Drivers that put parameters in the path: jdbc:teradata://h/A=1,B=2, jdbc:db2://h/db:a=1;b=2;,
+// jdbc:mysql://(host=h,password=p)/db. A `?` or `;` ends that part: from there on PARAMETER
+// applies, and a comma or a colon belongs to a value.
+const PATH_PARAMETER = /[?;]|[:,/]\s*([A-Za-z0-9_.-]+)\s*=\s*/g;
 
 const SECRET_TERMS = [
   'password',
@@ -52,13 +56,49 @@ function isSecretValue(value: string): boolean {
   return v !== '' && v !== 'true' && v !== 'false';
 }
 
+// DB2 separates by `;`, the others by `,` — where a value holding a comma is single-quoted.
+function pathValueEnd(url: string, separator: number, start: number): number {
+  const semicolons = url[separator] === ':';
+  const inParentheses = url.lastIndexOf('(', separator) > url.lastIndexOf(')', separator);
+  const quotable = !semicolons && url[start] === "'";
+  let quoted = false;
+  for (let i = start; i < url.length; i++) {
+    const c = url[i];
+    if (c === "'" && quotable) {
+      quoted = !quoted;
+    } else if (!quoted && (c === (semicolons ? ';' : ',') || (c === ')' && inParentheses))) {
+      return i;
+    }
+  }
+  return url.length;
+}
+
+function redactPathParameters(url: string): string {
+  const pattern = new RegExp(PATH_PARAMETER);
+  let out = '';
+  let copied = 0;
+  for (let match = pattern.exec(url); match?.[1] !== undefined; match = pattern.exec(url)) {
+    const start = pattern.lastIndex;
+    if (isSecretKey(match[1])) {
+      const end = pathValueEnd(url, match.index, start);
+      if (isSecretValue(url.slice(start, end))) {
+        out += url.slice(copied, start) + REDACTED;
+        copied = end;
+      }
+      pattern.lastIndex = end;
+    }
+  }
+  return out + url.slice(copied);
+}
+
 export function redactUrlCredentials(url: string): string {
   if (!url.trim()) {
     return url;
   }
-  return url
+  const withoutUserinfo = url
     .replace(ORACLE_USER_SLASH_PASSWORD, (_m, head: string, _pw: string, at: string) => head + REDACTED + at)
-    .replace(USERINFO, (_m, head: string, _pw: string, at: string) => head + REDACTED + at)
+    .replace(USERINFO, (_m, head: string, _pw: string, at: string) => head + REDACTED + at);
+  return redactPathParameters(withoutUserinfo)
     .replace(PARAMETER, (match, sep: string, key: string, eq: string, value: string) =>
       isSecretKey(key) && isSecretValue(value) ? sep + key + eq + REDACTED : match,
     );
