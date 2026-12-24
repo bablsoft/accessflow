@@ -44,14 +44,22 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.context.ImportTestcontainers;
 import com.bablsoft.accessflow.core.api.PageRequest;
+import com.bablsoft.accessflow.core.api.SortOrder;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.sql.Timestamp;
 import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -63,6 +71,7 @@ class AuditLogIntegrationTest {
     @Autowired ApplicationEventPublisher eventPublisher;
     @Autowired PlatformTransactionManager transactionManager;
     @Autowired AuditLogService auditLogService;
+    @Autowired AuditLogCsvService auditLogCsvService;
     @Autowired OrganizationRepository organizationRepository;
     @Autowired UserRepository userRepository;
     @Autowired DatasourceRepository datasourceRepository;
@@ -235,6 +244,33 @@ class AuditLogIntegrationTest {
 
         var ours = auditLogService.query(organizationId, AuditLogQuery.empty(), PageRequest.of(0, 20));
         assertThat(ours.totalElements()).isEqualTo(1);
+    }
+
+    @Test
+    void rowsRecordedAtTheSameInstantKeepOneOrderAcrossPagesAndInTheCsvExport() {
+        var resourceIdById = new TreeMap<UUID, UUID>(Comparator.comparing(UUID::toString));
+        for (int i = 0; i < 9; i++) {
+            var resourceId = UUID.randomUUID();
+            resourceIdById.put(auditLogService.record(new AuditEntry(AuditAction.QUERY_SUBMITTED,
+                    AuditResourceType.QUERY_REQUEST, resourceId, organizationId, submitterId, Map.of(),
+                    null, null)), resourceId);
+        }
+        jdbcTemplate.update("UPDATE audit_log SET created_at = ?",
+                Timestamp.from(Instant.parse("2026-01-02T00:00:00Z")));
+
+        // GET /admin/audit-log always asks for a sort: createdAt,desc unless the client sends one.
+        var paged = new ArrayList<UUID>();
+        for (int page = 0; page < 5; page++) {
+            auditLogService.query(organizationId, AuditLogQuery.empty(),
+                    PageRequest.of(page, 2, SortOrder.desc("createdAt"))).content()
+                    .forEach(row -> paged.add(row.id()));
+        }
+        var csv = new ByteArrayOutputStream();
+        auditLogCsvService.streamCsv(organizationId, AuditLogQuery.empty(), csv);
+
+        assertThat(paged).containsExactlyElementsOf(resourceIdById.keySet());
+        assertThat(csv.toString(StandardCharsets.UTF_8).lines().skip(1).map(line -> line.split(",")[5]))
+                .containsExactlyElementsOf(resourceIdById.values().stream().map(UUID::toString).toList());
     }
 
     /** #875: the on-behalf-of filter runs against the JSONB metadata on a real Postgres. */

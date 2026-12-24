@@ -32,6 +32,8 @@ class QueryTemplateSpecificationsTest {
     private CriteriaBuilder cb;
     private Predicate predicate;
     private Order order;
+    private Order idOrder;
+    private Path idPath;
     private Expression expression;
 
     private Path organizationIdPath;
@@ -50,6 +52,8 @@ class QueryTemplateSpecificationsTest {
         cb = mock(CriteriaBuilder.class);
         predicate = mock(Predicate.class);
         order = mock(Order.class);
+        idOrder = mock(Order.class);
+        idPath = mock(Path.class);
         expression = mock(Expression.class);
 
         organizationIdPath = mock(Path.class);
@@ -69,8 +73,10 @@ class QueryTemplateSpecificationsTest {
         when(root.get("name")).thenReturn(namePath);
         when(root.get("description")).thenReturn(descriptionPath);
         when(root.get("updatedAt")).thenReturn(updatedAtPath);
+        when(root.get("id")).thenReturn(idPath);
 
         when(cb.desc(any(Expression.class))).thenReturn(order);
+        when(cb.asc(idPath)).thenReturn(idOrder);
         when(cb.equal(any(Expression.class), any(Object.class))).thenReturn(predicate);
         when(cb.or(any(Predicate.class), any(Predicate.class))).thenReturn(predicate);
         when(cb.and(any(Predicate[].class))).thenReturn(predicate);
@@ -88,7 +94,7 @@ class QueryTemplateSpecificationsTest {
 
         QueryTemplateSpecifications.forList(org, caller, null).toPredicate(root, cq, cb);
 
-        verify(cq).orderBy(order);
+        verify(cq).orderBy(order, idOrder);
         verify(cb).equal(organizationIdPath, org);
         verify(cb).equal(ownerIdPath, caller);
         verify(cb).equal(visibilityPath, QueryTemplateVisibility.TEAM);
@@ -155,11 +161,11 @@ class QueryTemplateSpecificationsTest {
     }
 
     @Test
-    void resultsAreOrderedByUpdatedAtDesc() {
+    void resultsAreOrderedByUpdatedAtDescThenById() {
         QueryTemplateSpecifications.forList(UUID.randomUUID(), UUID.randomUUID(), null)
                 .toPredicate(root, cq, cb);
 
         verify(cb).desc(updatedAtPath);
-        verify(cq).orderBy(order);
+        verify(cq).orderBy(order, idOrder);
     }
 }

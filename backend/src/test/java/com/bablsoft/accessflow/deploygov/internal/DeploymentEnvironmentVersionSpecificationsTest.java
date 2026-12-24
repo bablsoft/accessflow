@@ -31,6 +31,8 @@ class DeploymentEnvironmentVersionSpecificationsTest {
     private CriteriaBuilder cb;
     private Predicate predicate;
     private Order order;
+    private Order idOrder;
+    private Path idPath;
     private Expression expression;
     private Subquery subquery;
     private Root environmentRoot;
@@ -49,6 +51,8 @@ class DeploymentEnvironmentVersionSpecificationsTest {
         cb = mock(CriteriaBuilder.class);
         predicate = mock(Predicate.class);
         order = mock(Order.class);
+        idOrder = mock(Order.class);
+        idPath = mock(Path.class);
         expression = mock(Expression.class);
         subquery = mock(Subquery.class);
         environmentRoot = mock(Root.class);
@@ -64,6 +68,7 @@ class DeploymentEnvironmentVersionSpecificationsTest {
         when(root.get("pipelineId")).thenReturn(pipelineIdPath);
         when(root.get("environmentId")).thenReturn(environmentIdPath);
         when(root.get("updatedAt")).thenReturn(updatedAtPath);
+        when(root.get("id")).thenReturn(idPath);
 
         when(cq.subquery(UUID.class)).thenReturn(subquery);
         when(subquery.from(DeploymentEnvironmentEntity.class)).thenReturn(environmentRoot);
@@ -72,6 +77,7 @@ class DeploymentEnvironmentVersionSpecificationsTest {
         when(environmentRoot.get("id")).thenReturn(environmentIdSubPath);
 
         when(cb.desc(any(Expression.class))).thenReturn(order);
+        when(cb.asc(idPath)).thenReturn(idOrder);
         when(cb.equal(any(Expression.class), any(Object.class))).thenReturn(predicate);
         when(cb.equal(any(Expression.class), any(Expression.class))).thenReturn(predicate);
         when(cb.and(any(Predicate[].class))).thenReturn(predicate);
@@ -89,7 +95,7 @@ class DeploymentEnvironmentVersionSpecificationsTest {
         DeploymentEnvironmentVersionSpecifications.forList(org, null, null)
                 .toPredicate(root, cq, cb);
 
-        verify(cq).orderBy(order);
+        verify(cq).orderBy(order, idOrder);
         verify(cb).equal(organizationIdPath, org);
         verify(cb, never()).equal(eq(pipelineIdPath), any(Object.class));
         verify(cb, never()).exists(any(Subquery.class));

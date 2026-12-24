@@ -7,11 +7,15 @@ import com.bablsoft.accessflow.audit.api.AuditMetadataContributor;
 import com.bablsoft.accessflow.audit.api.AuditResourceType;
 import com.bablsoft.accessflow.audit.internal.persistence.entity.AuditLogEntity;
 import com.bablsoft.accessflow.audit.internal.persistence.repo.AuditLogRepository;
+import com.bablsoft.accessflow.core.api.PageRequest;
+import com.bablsoft.accessflow.core.api.SortOrder;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.PreparedStatementCreator;
@@ -284,6 +288,28 @@ class DefaultAuditLogServiceTest {
         assertThat(view.metadata()).isInstanceOf(Map.class);
         assertThat(((Map<?, ?>) view.metadata()).get("foo")).isEqualTo("bar");
         verify(repository).findAll(any(Specification.class), any(org.springframework.data.domain.Pageable.class));
+    }
+
+    @Test
+    void queryAddsIdAsTheTieBreakerToARequestedSort() {
+        assertThat(sortPassedFor(SortOrder.desc("createdAt")))
+                .isEqualTo(Sort.by(Sort.Order.desc("createdAt"), Sort.Order.asc("id")));
+    }
+
+    @Test
+    void queryLeavesTheOrderToTheSpecificationWhenNoSortIsRequested() {
+        assertThat(sortPassedFor().isUnsorted()).isTrue();
+    }
+
+    private Sort sortPassedFor(SortOrder... sort) {
+        when(repository.findAll(any(Specification.class), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(), org.springframework.data.domain.PageRequest.of(0, 20), 0));
+
+        service.query(organizationId, AuditLogQuery.empty(), PageRequest.of(0, 20, sort));
+
+        var pageable = ArgumentCaptor.forClass(Pageable.class);
+        verify(repository).findAll(any(Specification.class), pageable.capture());
+        return pageable.getValue().getSort();
     }
 
     @Test

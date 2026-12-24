@@ -14,7 +14,7 @@ final class QueryRequestSpecifications {
 
     static Specification<QueryRequestEntity> forFilter(QueryListFilter filter) {
         return (root, cq, cb) -> {
-            cq.orderBy(cb.desc(root.get("createdAt")));
+            cq.orderBy(cb.desc(root.get("createdAt")), cb.asc(root.get("id")));
             var predicates = new ArrayList<Predicate>();
             predicates.add(cb.equal(root.get("datasource").get("organization").get("id"),
                     filter.organizationId()));

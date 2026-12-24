@@ -20,7 +20,7 @@ final class ApiRequestSpecifications {
 
     static Specification<ApiRequestEntity> forFilter(ApiRequestListFilter filter) {
         return (root, cq, cb) -> {
-            cq.orderBy(cb.desc(root.get("createdAt")));
+            cq.orderBy(cb.desc(root.get("createdAt")), cb.asc(root.get("id")));
             var predicates = new ArrayList<Predicate>();
             predicates.add(cb.equal(root.get("organizationId"), filter.organizationId()));
             // Occurrences have their own endpoint; listing them would bury everything else (#979). A
@@ -83,7 +83,7 @@ final class ApiRequestSpecifications {
                                                             boolean unrestricted,
                                                             List<ReviewReach> reaches) {
         return (root, cq, cb) -> {
-            cq.orderBy(cb.desc(root.get("createdAt")));
+            cq.orderBy(cb.desc(root.get("createdAt")), cb.asc(root.get("id")));
             var predicates = new ArrayList<Predicate>();
             predicates.add(cb.equal(root.get("organizationId"), organizationId));
             predicates.add(cb.equal(root.get("status"), QueryStatus.PENDING_REVIEW));

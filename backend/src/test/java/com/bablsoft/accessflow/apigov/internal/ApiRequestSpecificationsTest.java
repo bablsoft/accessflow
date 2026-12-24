@@ -31,6 +31,8 @@ class ApiRequestSpecificationsTest {
     private CriteriaBuilder cb;
     private Predicate predicate;
     private Order order;
+    private Order idOrder;
+    private Path idPath;
 
     private Path createdAtPath;
     private Path orgIdPath;
@@ -50,6 +52,8 @@ class ApiRequestSpecificationsTest {
         cb = mock(CriteriaBuilder.class);
         predicate = mock(Predicate.class);
         order = mock(Order.class);
+        idOrder = mock(Order.class);
+        idPath = mock(Path.class);
 
         createdAtPath = mock(Path.class);
         orgIdPath = mock(Path.class);
@@ -63,6 +67,7 @@ class ApiRequestSpecificationsTest {
         spanIdPath = mock(Path.class);
 
         when(root.get("createdAt")).thenReturn(createdAtPath);
+        when(root.get("id")).thenReturn(idPath);
         when(root.get("organizationId")).thenReturn(orgIdPath);
         lenient().when(root.get("recurringParentId")).thenReturn(recurringParentPath);
         when(root.get("submittedBy")).thenReturn(submittedByPath);
@@ -74,6 +79,7 @@ class ApiRequestSpecificationsTest {
         lenient().when(root.get("spanId")).thenReturn(spanIdPath);
 
         when(cb.desc(any(Expression.class))).thenReturn(order);
+        when(cb.asc(idPath)).thenReturn(idOrder);
         when(cb.equal(any(Expression.class), any(Object.class))).thenReturn(predicate);
         when(cb.notEqual(any(Expression.class), any(Object.class))).thenReturn(predicate);
         lenient().when(cb.isNull(any(Expression.class))).thenReturn(predicate);
@@ -85,13 +91,13 @@ class ApiRequestSpecificationsTest {
     }
 
     @Test
-    void emptyFilterAddsOnlyOrgAndNoOccurrencePredicatesAndOrdersByCreatedAtDesc() {
+    void emptyFilterAddsOnlyOrgAndNoOccurrencePredicatesAndOrdersByCreatedAtDescThenById() {
         var orgId = UUID.randomUUID();
         ApiRequestSpecifications.forFilter(
                 new ApiRequestListFilter(orgId, null, null, null, null, null, null, null, null))
                 .toPredicate(root, cq, cb);
 
-        verify(cq).orderBy(order);
+        verify(cq).orderBy(order, idOrder);
         verify(cb).desc(createdAtPath);
         verify(cb).equal(orgIdPath, orgId);
         verify(cb).isNull(recurringParentPath);
@@ -170,7 +176,7 @@ class ApiRequestSpecificationsTest {
                         java.util.List.of())
                 .toPredicate(root, cq, cb);
 
-        verify(cq).orderBy(order);
+        verify(cq).orderBy(order, idOrder);
         verify(cb).equal(orgIdPath, orgId);
         verify(cb).equal(statusPath, QueryStatus.PENDING_REVIEW);
         verify(cb).notEqual(submittedByPath, reviewerId);

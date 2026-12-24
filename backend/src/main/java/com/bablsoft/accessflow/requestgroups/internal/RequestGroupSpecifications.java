@@ -21,7 +21,7 @@ final class RequestGroupSpecifications {
 
     static Specification<RequestGroupEntity> forFilter(RequestGroupListFilter filter) {
         return (root, cq, cb) -> {
-            cq.orderBy(cb.desc(root.get("createdAt")));
+            cq.orderBy(cb.desc(root.get("createdAt")), cb.asc(root.get("id")));
             var predicates = new ArrayList<Predicate>();
             predicates.add(cb.equal(root.get("organizationId"), filter.organizationId()));
             if (filter.submittedByUserId() != null) {
@@ -52,7 +52,7 @@ final class RequestGroupSpecifications {
     static Specification<RequestGroupEntity> forPendingReview(UUID organizationId, UUID reviewerId,
                                                              Set<UUID> datasourceIds) {
         return (root, cq, cb) -> {
-            cq.orderBy(cb.desc(root.get("createdAt")));
+            cq.orderBy(cb.desc(root.get("createdAt")), cb.asc(root.get("id")));
             var predicates = new ArrayList<Predicate>();
             predicates.add(cb.equal(root.get("organizationId"), organizationId));
             predicates.add(cb.equal(root.get("status"), RequestGroupStatus.PENDING_REVIEW));

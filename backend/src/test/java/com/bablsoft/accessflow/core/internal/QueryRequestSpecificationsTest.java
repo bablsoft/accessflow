@@ -32,6 +32,8 @@ class QueryRequestSpecificationsTest {
     private CriteriaBuilder cb;
     private Predicate predicate;
     private Order order;
+    private Order idOrder;
+    private Path idPath;
 
     private Path createdAtPath;
     private Path orgIdPath;
@@ -47,6 +49,8 @@ class QueryRequestSpecificationsTest {
         cb = mock(CriteriaBuilder.class);
         predicate = mock(Predicate.class);
         order = mock(Order.class);
+        idOrder = mock(Order.class);
+        idPath = mock(Path.class);
 
         createdAtPath = mock(Path.class);
         orgIdPath = mock(Path.class);
@@ -59,6 +63,7 @@ class QueryRequestSpecificationsTest {
         var datasourcePath = mock(Path.class);
         var submittedByPath = mock(Path.class);
         when(root.get("createdAt")).thenReturn(createdAtPath);
+        when(root.get("id")).thenReturn(idPath);
         when(root.get("status")).thenReturn(statusPath);
         when(root.get("queryType")).thenReturn(queryTypePath);
         when(root.get("datasource")).thenReturn(datasourcePath);
@@ -69,6 +74,7 @@ class QueryRequestSpecificationsTest {
         when(submittedByPath.get("id")).thenReturn(submittedByIdPath);
 
         when(cb.desc(any(Expression.class))).thenReturn(order);
+        when(cb.asc(idPath)).thenReturn(idOrder);
         when(cb.equal(any(Expression.class), any(Object.class))).thenReturn(predicate);
         when(cb.greaterThanOrEqualTo(any(Expression.class), any(Instant.class))).thenReturn(predicate);
         when(cb.lessThan(any(Expression.class), any(Instant.class))).thenReturn(predicate);
@@ -76,12 +82,12 @@ class QueryRequestSpecificationsTest {
     }
 
     @Test
-    void emptyFilterAddsOnlyOrgPredicateAndOrdersByCreatedAtDesc() {
+    void emptyFilterAddsOnlyOrgPredicateAndOrdersByCreatedAtDescThenById() {
         var orgId = UUID.randomUUID();
         QueryRequestSpecifications.forFilter(filter(orgId, null, null, null, null, null, null))
                 .toPredicate(root, cq, cb);
 
-        verify(cq).orderBy(order);
+        verify(cq).orderBy(order, idOrder);
         verify(cb).desc(createdAtPath);
         verify(cb).equal(orgIdPath, orgId);
         verify(cb, never()).equal(eq(submittedByIdPath), any(Object.class));

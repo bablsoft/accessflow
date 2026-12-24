@@ -33,6 +33,8 @@ class AuditLogSpecificationsTest {
     private CriteriaBuilder cb;
     private Predicate predicate;
     private Order order;
+    private Order idOrder;
+    private Path idPath;
     private Path createdAtPath;
     private Path organizationIdPath;
     private Path actorIdPath;
@@ -47,6 +49,8 @@ class AuditLogSpecificationsTest {
         cb = mock(CriteriaBuilder.class);
         predicate = mock(Predicate.class);
         order = mock(Order.class);
+        idOrder = mock(Order.class);
+        idPath = mock(Path.class);
 
         createdAtPath = mock(Path.class);
         organizationIdPath = mock(Path.class);
@@ -56,6 +60,7 @@ class AuditLogSpecificationsTest {
         resourceIdPath = mock(Path.class);
 
         when(root.get("createdAt")).thenReturn(createdAtPath);
+        when(root.get("id")).thenReturn(idPath);
         when(root.get("organizationId")).thenReturn(organizationIdPath);
         when(root.get("actorId")).thenReturn(actorIdPath);
         when(root.get("action")).thenReturn(actionPath);
@@ -63,6 +68,7 @@ class AuditLogSpecificationsTest {
         when(root.get("resourceId")).thenReturn(resourceIdPath);
 
         when(cb.desc(any(Expression.class))).thenReturn(order);
+        when(cb.asc(idPath)).thenReturn(idOrder);
         when(cb.equal(any(Expression.class), any(Object.class))).thenReturn(predicate);
         when(cb.greaterThanOrEqualTo(any(Expression.class), any(Instant.class))).thenReturn(predicate);
         when(cb.lessThan(any(Expression.class), any(Instant.class))).thenReturn(predicate);
@@ -75,7 +81,7 @@ class AuditLogSpecificationsTest {
         AuditLogSpecifications.forQuery(organizationId, AuditLogQuery.empty())
                 .toPredicate(root, cq, cb);
 
-        verify(cq).orderBy(order);
+        verify(cq).orderBy(order, idOrder);
         verify(cb).equal(organizationIdPath, organizationId);
         verify(cb, never()).equal(eq(actorIdPath), any(Object.class));
         verify(cb, never()).equal(eq(actionPath), any(Object.class));
@@ -233,11 +239,11 @@ class AuditLogSpecificationsTest {
     }
 
     @Test
-    void resultsAreOrderedByCreatedAtDesc() {
+    void resultsAreOrderedByCreatedAtDescThenById() {
         AuditLogSpecifications.forQuery(UUID.randomUUID(), AuditLogQuery.empty())
                 .toPredicate(root, cq, cb);
 
         verify(cb).desc(createdAtPath);
-        verify(cq, times(1)).orderBy(order);
+        verify(cq, times(1)).orderBy(order, idOrder);
     }
 }
