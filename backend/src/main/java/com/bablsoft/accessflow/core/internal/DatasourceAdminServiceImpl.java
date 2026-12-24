@@ -125,7 +125,7 @@ class DatasourceAdminServiceImpl implements DatasourceAdminService {
     private final ApplicationEventPublisher eventPublisher;
     private final MessageSource messageSource;
     private final DatasourceUserPermissionLookupService permissionLookupService;
-    private final EngineConnectionFailures engineConnectionFailures;
+    private final ConnectionFailureDiagnostics connectionFailureDiagnostics;
 
     @Override
     @Transactional(readOnly = true)
@@ -594,7 +594,7 @@ class DatasourceAdminServiceImpl implements DatasourceAdminService {
         } catch (SQLException e) {
             log.warn("Connection test failed for datasource {}: {}", id, e.getMessage());
             throw new DatasourceConnectionTestException(e.getMessage(),
-                    ConnectionFailureClassifier.classify(e));
+                    connectionFailureDiagnostics.classify(e, url));
         }
     }
 
@@ -647,7 +647,7 @@ class DatasourceAdminServiceImpl implements DatasourceAdminService {
         } catch (SQLException e) {
             log.warn("Replica connection test failed for datasource {}: {}", id, e.getMessage());
             throw new DatasourceConnectionTestException(e.getMessage(),
-                    ConnectionFailureClassifier.classify(e));
+                    connectionFailureDiagnostics.classify(e, url));
         }
     }
 
@@ -699,7 +699,7 @@ class DatasourceAdminServiceImpl implements DatasourceAdminService {
         try {
             return call.apply(engine, descriptor);
         } catch (DatasourceConnectionTestException e) {
-            throw engineConnectionFailures.reclassify(e, descriptor);
+            throw connectionFailureDiagnostics.reclassify(e, descriptor);
         }
     }
 
@@ -715,7 +715,7 @@ class DatasourceAdminServiceImpl implements DatasourceAdminService {
         } catch (SQLException e) {
             log.warn("Schema introspection failed for datasource {}: {}", id, e.getMessage());
             throw new DatasourceConnectionTestException(e.getMessage(),
-                    ConnectionFailureClassifier.classify(e));
+                    connectionFailureDiagnostics.classify(e, url));
         }
     }
 

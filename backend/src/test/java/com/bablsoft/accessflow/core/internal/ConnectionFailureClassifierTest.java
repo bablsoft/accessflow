@@ -107,7 +107,16 @@ class ConnectionFailureClassifierTest {
                 .isEqualTo(ConnectionFailureReason.DATABASE_NOT_FOUND);
     }
 
-    /** Captured from the drivers pinned in engines/&lt;id&gt;/pom.xml, shortened where noted by "…". */
+    @Test
+    void oracleTimingTextIsNotAnAuthenticationFailure() {
+        assertThat(classify(new SQLException("ORA-17002: I/O error: Connection reset, connect lapse "
+                + "197 ms., Authentication lapse 0 ms.", "08006", 17002)))
+                .isEqualTo(ConnectionFailureReason.HOST_UNREACHABLE);
+        assertThat(classify(new SQLException("ORA-17002: I/O error: Read timed out, Authentication "
+                + "lapse 5000 ms.", "08006", 17002))).isEqualTo(ConnectionFailureReason.TIMEOUT);
+    }
+
+    /** Taken from the drivers and plugins pinned in engines/&lt;id&gt;/pom.xml. */
     static Stream<Arguments> engineMessages() {
         var mongo = "Timed out while waiting for a server that matches ReadPreferenceServerSelector"
                 + "{readPreference=primary}. Client view of cluster state is {type=UNKNOWN, servers="
@@ -132,6 +141,8 @@ class ConnectionFailureClassifierTest {
                                 + "building failed"), ConnectionFailureReason.SSL),
                 arguments("Exception authenticating MongoCredential{mechanism=SCRAM-SHA-256, "
                         + "userName='svc', source='admin'}", ConnectionFailureReason.AUTHENTICATION),
+                arguments("Failed looking up SRV record for '_mongodb._tcp.nope.example.com'.",
+                        ConnectionFailureReason.HOST_NOT_FOUND),
                 // Redis (Jedis)
                 arguments("Failed to connect to 127.0.0.1:1.", ConnectionFailureReason.HOST_UNREACHABLE),
                 arguments("WRONGPASS invalid username-password pair or user is disabled.",
@@ -178,13 +189,20 @@ class ConnectionFailureClassifierTest {
                                 + "setting."), ConnectionFailureReason.HOST_UNREACHABLE),
                 arguments(couchbase.formatted("The user does not have the right credentials to access "
                         + "the cluster"), ConnectionFailureReason.AUTHENTICATION),
+                arguments(couchbase.formatted("Either the bucket with name \\\"b\\\" is not present, "
+                        + "the user does not have the right privileges to access it, or the bucket is "
+                        + "hibernated"), ConnectionFailureReason.DATABASE_NOT_FOUND),
+                arguments("Bucket [b] not found.", ConnectionFailureReason.DATABASE_NOT_FOUND),
                 arguments(couchbase.formatted("nope"), ConnectionFailureReason.TIMEOUT),
                 // Snowflake
                 arguments("JDBC driver encountered communication error. Message: Exception encountered "
                                 + "for HTTP request: Connect to 127.0.0.1:1 [/127.0.0.1] failed: "
                                 + "Connection refused.", ConnectionFailureReason.HOST_UNREACHABLE),
-                arguments("JDBC driver encountered communication error. Message: HTTP status=403.",
+                arguments("JDBC driver encountered communication error. Message: HTTP status=401.",
                         ConnectionFailureReason.AUTHENTICATION),
+                arguments("JDBC driver encountered communication error. Message: HTTP status=403.",
+                        ConnectionFailureReason.UNKNOWN),
+                arguments("JWT token is invalid.", ConnectionFailureReason.AUTHENTICATION),
                 arguments("Incorrect username or password was specified.",
                         ConnectionFailureReason.AUTHENTICATION),
                 // DynamoDB (AWS SDK)
@@ -199,6 +217,9 @@ class ConnectionFailureClassifierTest {
                         + "configuration: 8000 millis", ConnectionFailureReason.TIMEOUT),
                 // BigQuery
                 arguments("401 Unauthorized GET http://127.0.0.1:1/bigquery/v2/projects/p/datasets",
+                        ConnectionFailureReason.AUTHENTICATION),
+                arguments("Error getting access token for service account: 400 Bad Request POST "
+                        + "https://oauth2.googleapis.com/token {\"error\":\"invalid_grant\"}, iss: svc",
                         ConnectionFailureReason.AUTHENTICATION),
                 arguments("403 Forbidden", ConnectionFailureReason.AUTHENTICATION),
                 arguments("Connection refused", ConnectionFailureReason.HOST_UNREACHABLE),

@@ -82,8 +82,8 @@ class DatasourceAdminServiceImplTest {
     @Mock com.bablsoft.accessflow.core.api.QuotaService quotaService;
     @Mock com.bablsoft.accessflow.core.api.DatasourceUserPermissionLookupService
             permissionLookupService;
-    @org.mockito.Spy EngineConnectionFailures engineConnectionFailures =
-            new EngineConnectionFailures(host -> !host.equals("nope.invalid"));
+    @org.mockito.Spy ConnectionFailureDiagnostics connectionFailureDiagnostics =
+            new ConnectionFailureDiagnostics(host -> !host.equals("nope.invalid"));
     @InjectMocks DatasourceAdminServiceImpl service;
 
     private final UUID orgId = UUID.randomUUID();

@@ -535,12 +535,12 @@ Opens a transient JDBC connection to the customer database (no Hikari pool), exe
 | `SSL` | The TLS handshake failed, or the server and the configured `ssl_mode` disagree |
 | `AUTHENTICATION` | The server refused the credentials |
 | `HOST_NOT_FOUND` | The host name did not resolve |
-| `HOST_UNREACHABLE` | Nothing accepted the connection at that host and port |
+| `HOST_UNREACHABLE` | The host name resolved as far as AccessFlow can tell, but no usable connection could be opened to it |
 | `TIMEOUT` | The server did not answer within the login timeout |
 | `DATABASE_NOT_FOUND` | The server answered but has no database of that name |
 | `UNKNOWN` | None of the above could be established |
 
-An engine plugin hands over only its driver's message, so AccessFlow works the reason out from the wording and, when that is inconclusive, from one DNS lookup of the configured host. For Elasticsearch and OpenSearch a closed port and a TLS failure both stay `UNKNOWN`: the plugin reports them with the same text.
+An engine plugin hands over only its driver's message, so AccessFlow works the reason out from the wording. Many drivers report a mistyped host name as a refused connection, a timeout or an unexplained error, so in those three cases, on every engine except Couchbase, AccessFlow also looks the configured host up once in DNS. For Elasticsearch and OpenSearch a closed port and a TLS failure both stay `UNKNOWN`: the plugin reports them with the same text.
 
 `detail` is a localized sentence for that reason. For `UNKNOWN` it says that the cause could not be determined and points to the server log and the trace id. The driver's own error text is **never** returned — it names hosts, users and server versions — and is written to the server log at `WARN` instead.
 
@@ -564,7 +564,7 @@ Opens a transient JDBC connection to a candidate read-replica using the values s
 }
 ```
 
-`password` is optional — when omitted, the test reuses the persisted password of the endpoint named by the optional `replica_id` (lets an admin retest a saved endpoint after changing only the URL or username without re-typing the secret). If the body has no password and `replica_id` names no endpoint with a stored password, the call returns 422 `DATASOURCE_CONNECTION_TEST_FAILED` with a "no read replica configured" detail.
+`password` is optional — when omitted, the test reuses the persisted password of the endpoint named by the optional `replica_id` (lets an admin retest a saved endpoint after changing only the URL or username without re-typing the secret). If the body has no password and `replica_id` names no endpoint with a stored password, the call returns 422 `DATASOURCE_CONNECTION_TEST_FAILED` with `reason: UNKNOWN`; no connection is attempted.
 
 Because reads return a saved replica URL with any embedded credential masked (#1520), a `jdbc_url` equal to that masked form of the endpoint named by `replica_id` is replaced by the stored URL before connecting — the settings page sends what it displays, so a row written before the credential check can still be tested. Any other `jdbc_url` is used as sent; this endpoint persists nothing, so it does not refuse a URL that carries a credential (saving one is refused by `POST` / `PUT /datasources`).
 
@@ -656,7 +656,7 @@ ADMINs may sample any datasource in their organization; non-ADMINs need a permis
 **Response 400:** `limit` is out of the `1`–`200` range. `error: VALIDATION_ERROR`.
 **Response 404:** Datasource not accessible, or the table is absent from the introspected schema / outside the caller's allow-list / on their table or schema deny-list. `error: DATASOURCE_NOT_FOUND` or `TABLE_NOT_FOUND`.
 **Response 409:** A data budget that applies to the caller on this datasource is used up (#942), whatever its breach action — a preview has no review to fall back on. `error: DATA_BUDGET_EXHAUSTED`, with `budgetId`, `maxRows`, `maxBytes` (a limit the budget does not set is `null`) and `windowMinutes`; `detail` names the budget.
-**Response 422:** Sampling failed (e.g. customer database unreachable). `error: DATASOURCE_CONNECTION_TEST_FAILED`.
+**Response 422:** Sampling failed (e.g. customer database unreachable). `error: DATASOURCE_CONNECTION_TEST_FAILED`. When reading the schema failed, `reason` and `detail` follow `POST /datasources/{id}/test`.
 
 ### GET /datasources/{id}/permissions — Response 200
 
@@ -3332,7 +3332,7 @@ Introspects the live schema of a requestable datasource so the request form can 
 { "schemas": [{ "name": "public", "tables": ["orders", "customers"] }] }
 ```
 
-`404 DATASOURCE_NOT_FOUND` when the datasource is not active in the caller's organization; `422 DATASOURCE_CONNECTION_TEST_FAILED` when live introspection fails.
+`404 DATASOURCE_NOT_FOUND` when the datasource is not active in the caller's organization; `422 DATASOURCE_CONNECTION_TEST_FAILED` when live introspection fails, with the same `reason` and `detail` contract as `POST /datasources/{id}/test`.
 
 ### GET /access-requests/connectors — Response 200 *(any authenticated user)* (AF-567)
 

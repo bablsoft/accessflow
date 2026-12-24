@@ -36,22 +36,31 @@ final class ConnectionFailureClassifier {
     private static final List<String> AUTHENTICATION_PHRASES = List.of(
             "authenticat", "unauthorized", "access denied", "wrongpass", "noauth",
             "invalid credentials", "right credentials", "incorrect username or password",
-            "invalid access token", "security token included in the request is invalid",
+            "invalid access token", "invalid password", "invalid_grant", "jwt token is invalid",
+            "security token included in the request is invalid",
             "signature we calculated does not match");
-    /** An HTTP 401 / 403, never the bare digits: ports and hash codes contain those too. */
+    /**
+     * An HTTP 401 / 403, never the bare digits: ports and hash codes contain those too. Snowflake's
+     * "HTTP status=403" is left out: a wrong password has its own message there, and a bare 403
+     * also comes from a wrong account host or a network policy.
+     */
     private static final Pattern AUTHENTICATION_HTTP_STATUS =
-            Pattern.compile("^40[13]\\b|\\b(?:http|status|code)\\b[ =:]{0,3}40[13]\\b");
+            Pattern.compile("^40[13]\\b|\\b(?:http|code)\\b[ :]{0,3}40[13]\\b|\\bstatus=401\\b");
+    /** Oracle ends every connect error with its timings, "Authentication lapse 0 ms." included. */
+    private static final String ORACLE_AUTHENTICATION_TIMING = "authentication lapse";
     private static final List<String> HOST_NOT_FOUND_PHRASES = List.of(
             "unknownhostexception", "unknown host", "name or service not known",
-            "nodename nor servname");
+            "nodename nor servname", "name does not resolve", "looking up srv record",
+            "no srv records available");
     private static final List<String> HOST_UNREACHABLE_PHRASES = List.of(
             "connection refused", "connectexception", "no route to host", "unable to connect",
             "failed to connect", "could not reach");
     private static final List<String> DATABASE_NOT_FOUND_PHRASES = List.of(
             "database does not exist", "unknown database", "database not found",
             "bucket not found", "invalid keyspace");
-    private static final Pattern MISSING_KEYSPACE =
-            Pattern.compile("keyspace \\S+ does not exist");
+    /** Cassandra's keyspace and Couchbase's bucket messages carry the name in the middle. */
+    private static final Pattern MISSING_NAMED_DATABASE = Pattern.compile(
+            "keyspace \\S+ does not exist|bucket \\S+ not found|bucket with name \\S+ is not present");
     private static final List<String> TIMEOUT_PHRASES = List.of("timed out", "timeout");
 
     private ConnectionFailureClassifier() {
@@ -91,7 +100,7 @@ final class ConnectionFailureClassifier {
         if (message == null) {
             return ConnectionFailureReason.UNKNOWN;
         }
-        var text = message.toLowerCase(Locale.ROOT);
+        var text = message.toLowerCase(Locale.ROOT).replace(ORACLE_AUTHENTICATION_TIMING, "");
         if (containsAny(text, SSL_PHRASES)) {
             return ConnectionFailureReason.SSL;
         }
@@ -105,7 +114,7 @@ final class ConnectionFailureClassifier {
         if (containsAny(text, HOST_UNREACHABLE_PHRASES)) {
             return ConnectionFailureReason.HOST_UNREACHABLE;
         }
-        if (containsAny(text, DATABASE_NOT_FOUND_PHRASES) || MISSING_KEYSPACE.matcher(text).find()) {
+        if (containsAny(text, DATABASE_NOT_FOUND_PHRASES) || MISSING_NAMED_DATABASE.matcher(text).find()) {
             return ConnectionFailureReason.DATABASE_NOT_FOUND;
         }
         return containsAny(text, TIMEOUT_PHRASES)
