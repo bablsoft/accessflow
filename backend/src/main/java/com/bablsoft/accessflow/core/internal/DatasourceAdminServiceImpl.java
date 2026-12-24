@@ -7,6 +7,7 @@ import com.bablsoft.accessflow.core.api.CreatePermissionCommand;
 import com.bablsoft.accessflow.core.api.CustomDriverNotFoundException;
 import com.bablsoft.accessflow.core.api.DatabaseSchemaView;
 import com.bablsoft.accessflow.core.api.DatasourceAdminService;
+import com.bablsoft.accessflow.core.api.DatasourceConnectionDescriptor;
 import com.bablsoft.accessflow.core.api.DatasourceConnectionTestException;
 import com.bablsoft.accessflow.core.api.DatasourceNameAlreadyExistsException;
 import com.bablsoft.accessflow.core.api.DatasourceGroupPermissionAlreadyExistsException;
@@ -28,6 +29,7 @@ import com.bablsoft.accessflow.core.api.DeniedShapesNotSupportedException;
 import com.bablsoft.accessflow.core.api.DeniedTables;
 import com.bablsoft.accessflow.core.api.QueryShape;
 import com.bablsoft.accessflow.core.api.DriverCatalogService;
+import com.bablsoft.accessflow.core.api.QueryEngine;
 import com.bablsoft.accessflow.core.api.QueryEngineCatalog;
 import com.bablsoft.accessflow.core.api.IllegalDatasourcePermissionException;
 import com.bablsoft.accessflow.core.api.InvalidRowLimitOverrideException;
@@ -88,6 +90,7 @@ import java.util.Objects;
 import java.util.Properties;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BiFunction;
 import java.util.function.Predicate;
 
 @Service
@@ -122,6 +125,7 @@ class DatasourceAdminServiceImpl implements DatasourceAdminService {
     private final ApplicationEventPublisher eventPublisher;
     private final MessageSource messageSource;
     private final DatasourceUserPermissionLookupService permissionLookupService;
+    private final EngineConnectionFailures engineConnectionFailures;
 
     @Override
     @Transactional(readOnly = true)
@@ -575,8 +579,7 @@ class DatasourceAdminServiceImpl implements DatasourceAdminService {
     public ConnectionTestResult test(UUID id, UUID organizationId) {
         var entity = loadInOrganization(id, organizationId);
         if (engineCatalog.isEngineManaged(entity.getDbType())) {
-            return engineCatalog.engineFor(entity.getDbType())
-                    .testConnection(DatasourceDescriptorMapper.from(entity));
+            return callEngine(entity, QueryEngine::testConnection);
         }
         var resolved = resolveDriver(entity);
         var url = buildJdbcUrl(entity);
@@ -688,10 +691,21 @@ class DatasourceAdminServiceImpl implements DatasourceAdminService {
         return introspect(id, entity);
     }
 
+    /** Engine plugins report a failed connection without a reason; it is worked out here. */
+    private <T> T callEngine(DatasourceEntity entity,
+                             BiFunction<QueryEngine, DatasourceConnectionDescriptor, T> call) {
+        var engine = engineCatalog.engineFor(entity.getDbType());
+        var descriptor = DatasourceDescriptorMapper.from(entity);
+        try {
+            return call.apply(engine, descriptor);
+        } catch (DatasourceConnectionTestException e) {
+            throw engineConnectionFailures.reclassify(e, descriptor);
+        }
+    }
+
     private DatabaseSchemaView introspect(UUID id, DatasourceEntity entity) {
         if (engineCatalog.isEngineManaged(entity.getDbType())) {
-            return engineCatalog.engineFor(entity.getDbType())
-                    .introspectSchema(DatasourceDescriptorMapper.from(entity));
+            return callEngine(entity, QueryEngine::introspectSchema);
         }
         var resolved = resolveDriver(entity);
         var url = buildJdbcUrl(entity);

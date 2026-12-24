@@ -534,12 +534,15 @@ Opens a transient JDBC connection to the customer database (no Hikari pool), exe
 |---|---|
 | `SSL` | The TLS handshake failed, or the server and the configured `ssl_mode` disagree |
 | `AUTHENTICATION` | The server refused the credentials |
-| `HOST_UNREACHABLE` | The host did not resolve, or nothing accepted the connection |
+| `HOST_NOT_FOUND` | The host name did not resolve |
+| `HOST_UNREACHABLE` | Nothing accepted the connection at that host and port |
 | `TIMEOUT` | The server did not answer within the login timeout |
 | `DATABASE_NOT_FOUND` | The server answered but has no database of that name |
-| `UNKNOWN` | None of the above could be established (always the case for an engine plugin) |
+| `UNKNOWN` | None of the above could be established |
 
-`detail` is a localized sentence for that reason (the generic "Connection test failed" for `UNKNOWN`). The driver's own error text is **never** returned — it names hosts, users and server versions — and is written to the server log at `WARN` instead.
+An engine plugin hands over only its driver's message, so AccessFlow works the reason out from the wording and, when that is inconclusive, from one DNS lookup of the configured host. For Elasticsearch and OpenSearch a closed port and a TLS failure both stay `UNKNOWN`: the plugin reports them with the same text.
+
+`detail` is a localized sentence for that reason. For `UNKNOWN` it says that the cause could not be determined and points to the server log and the trace id. The driver's own error text is **never** returned — it names hosts, users and server versions — and is written to the server log at `WARN` instead.
 
 ```json
 { "status": 422, "error": "DATASOURCE_CONNECTION_TEST_FAILED", "reason": "SSL",
@@ -611,7 +614,7 @@ Introspects tables and columns from the customer database via JDBC `DatabaseMeta
 The `foreign_keys` array is always present on each table (possibly empty). Each entry describes one referencing column pair — multi-column FKs are represented as one entry per column. References to tables in system schemas (`pg_catalog`, `information_schema`, `mysql`, …) are filtered out. Custom JDBC drivers that don't implement `DatabaseMetaData.getImportedKeys` return `[]` (logged at WARN).
 
 **Response 404:** Datasource does not exist in the caller's organization, or — for non-ADMIN callers — caller has no permission row. `error: DATASOURCE_NOT_FOUND`.
-**Response 422:** Schema introspection failed (e.g. customer database unreachable). `error: DATASOURCE_CONNECTION_TEST_FAILED`.
+**Response 422:** Schema introspection failed (e.g. customer database unreachable). `error: DATASOURCE_CONNECTION_TEST_FAILED`, with the same `reason` and `detail` contract as `POST /datasources/{id}/test`.
 
 ### GET /datasources/{id}/sample-rows — Response 200
 

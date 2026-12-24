@@ -166,6 +166,26 @@ class DatasourceConnectionTestIntegrationTest {
     }
 
     @Test
+    void testConnectionToAnUnresolvableHostNamesThatReason() {
+        var ds = saveDatasource(customerDb.getUsername(), customerDb.getPassword(),
+                customerDb.getDatabaseName());
+        ds.setHost("nope.invalid");
+        datasourceRepository.save(ds);
+
+        var result = mvc.post().uri("/api/v1/datasources/" + ds.getId() + "/test")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                .exchange();
+
+        assertThat(result).hasStatus(422);
+        assertThat(result).bodyJson().extractingPath("$.reason").asString()
+                .isEqualTo("HOST_NOT_FOUND");
+        // The real message bundle answers here: no driver text, and no doubled apostrophe.
+        assertThat(result).bodyJson().extractingPath("$.detail").asString()
+                .contains("AccessFlow's network")
+                .doesNotContain("nope.invalid", "''");
+    }
+
+    @Test
     void testConnectionToAClosedPortNamesThatReason() throws Exception {
         int closedPort;
         try (var socket = new java.net.ServerSocket(0)) {
