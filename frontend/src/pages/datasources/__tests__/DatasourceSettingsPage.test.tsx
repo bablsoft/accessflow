@@ -165,6 +165,18 @@ describe('DatasourceSettingsPage — header connection test', () => {
     await waitFor(() => expect(screen.queryByText('The server sentence.')).toBeNull());
   });
 
+  it('drops the failure once the configuration it describes is replaced', async () => {
+    testConnection.mockRejectedValueOnce(connectionFailure('AUTHENTICATION'));
+    updateDatasource.mockResolvedValue(baseDs);
+    render(wrap(<DatasourceSettingsPage />));
+    fireEvent.click(await screen.findByRole('button', { name: /Test connection/ }));
+    await screen.findByText('The server sentence.');
+
+    fireEvent.click(screen.getByRole('button', { name: /Save changes/ }));
+    await waitFor(() => expect(updateDatasource).toHaveBeenCalled());
+    await waitFor(() => expect(screen.queryByText('The server sentence.')).toBeNull());
+  });
+
   it('shows an unsuccessful result the same way and clears it on the next success', async () => {
     testConnection.mockResolvedValueOnce({ ok: false, latency_ms: 0, message: 'refused' });
     testConnection.mockResolvedValueOnce({ ok: true, latency_ms: 7, message: null });

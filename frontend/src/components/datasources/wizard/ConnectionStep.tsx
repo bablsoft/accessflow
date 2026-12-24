@@ -62,7 +62,7 @@ export function ConnectionStep({
   const genericHost = !isSnowflake && !isDatabricks;
 
   useEffect(() => {
-    if (focusField) form.scrollToField(focusField, { focus: true });
+    if (focusField) form.scrollToField(focusField, { focus: true, block: 'center' });
   }, [focusField, form]);
 
   return (

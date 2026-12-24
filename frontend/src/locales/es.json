@@ -412,7 +412,7 @@
     "driver_unavailable": {
       "offline_cache_miss": "El controlador o plugin de motor de {{dbType}} no está en la caché local y AccessFlow está en modo sin conexión. Pre-rellena la caché o establece ACCESSFLOW_DRIVERS_OFFLINE=false y reinicia AccessFlow. ({{detail}})",
       "cache_not_writable": "AccessFlow no puede escribir en el directorio de caché de controladores y plugins de motor. Configura ACCESSFLOW_DRIVER_CACHE con una ruta escribible (por ejemplo ~/.accessflow/drivers) y reinicia AccessFlow. ({{detail}})",
-      "download_failed": "AccessFlow no pudo descargar el controlador o plugin de motor de {{dbType}}. Verifica la conectividad de red y reintenta. Si tus controladores vienen de un espejo Maven interno, revisa también ACCESSFLOW_DRIVERS_REPOSITORY_URL. ({{detail}})",
+      "download_failed": "AccessFlow no pudo descargar el controlador o plugin de motor de {{dbType}}. Verifica la conectividad de red y reintenta. Para obtener los controladores JDBC de un espejo Maven interno, configura ACCESSFLOW_DRIVERS_REPOSITORY_URL. ({{detail}})",
       "checksum_mismatch": "El controlador o plugin de motor de {{dbType}} descargado falló la verificación de integridad. Elimina el archivo en caché y reintenta; si el problema persiste, el origen de la descarga podría estar alterando el archivo. ({{detail}})",
       "unavailable": "El controlador o plugin de motor de {{dbType}} no se puede cargar. Comprueba que su conector esté instalado o pide a tu administrador de AccessFlow que verifique la caché de controladores. ({{detail}})"
     },

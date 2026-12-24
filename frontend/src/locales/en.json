@@ -412,7 +412,7 @@
     "driver_unavailable": {
       "offline_cache_miss": "The driver or engine plugin for {{dbType}} is not in the local cache and AccessFlow is in offline mode. Pre-populate the driver cache or set ACCESSFLOW_DRIVERS_OFFLINE=false and restart AccessFlow. ({{detail}})",
       "cache_not_writable": "AccessFlow cannot write to the directory where it caches drivers and engine plugins. Set ACCESSFLOW_DRIVER_CACHE to a writable path (for example, ~/.accessflow/drivers) and restart AccessFlow. ({{detail}})",
-      "download_failed": "AccessFlow could not download the driver or engine plugin for {{dbType}}. Check network connectivity and retry. If your drivers come from an internal Maven mirror, check ACCESSFLOW_DRIVERS_REPOSITORY_URL too. ({{detail}})",
+      "download_failed": "AccessFlow could not download the driver or engine plugin for {{dbType}}. Check network connectivity and retry. To fetch JDBC drivers from an internal Maven mirror, set ACCESSFLOW_DRIVERS_REPOSITORY_URL. ({{detail}})",
       "checksum_mismatch": "The downloaded driver or engine plugin for {{dbType}} failed integrity verification. Delete the cached file and retry; if the problem persists, the download source may be altering the file. ({{detail}})",
       "unavailable": "The driver or engine plugin for {{dbType}} cannot be loaded. Check that its connector is installed, or ask your AccessFlow administrator to verify the driver cache. ({{detail}})"
     },

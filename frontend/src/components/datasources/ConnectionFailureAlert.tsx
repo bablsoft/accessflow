@@ -26,8 +26,7 @@ export function ConnectionFailureAlert({
       type="error"
       showIcon
       icon={<CloseCircleOutlined />}
-      closable={onClose ? { onClose } : false}
-      action={action}
+      closable={onClose ? { onClose, 'aria-label': t('common.close') } : false}
       title={
         failure.reason
           ? connectionFailureReasonLabel(t, failure.reason)
@@ -36,12 +35,17 @@ export function ConnectionFailureAlert({
       description={
         <div className="u-flex u-col u-gap-2">
           {failure.detail && <span>{failure.detail}</span>}
-          {failure.kind === 'DRIVER' && (
-            <Link to="/admin/connectors">
-              {t('datasources.create.test_failure_open_connectors')}
-            </Link>
-          )}
           {failure.traceId && <TraceIdFooter traceId={failure.traceId} />}
+          {(action || failure.kind === 'DRIVER') && (
+            <div className="u-flex u-wrap u-items-center u-gap-3">
+              {action}
+              {failure.kind === 'DRIVER' && (
+                <Link to="/admin/connectors">
+                  {t('datasources.create.test_failure_open_connectors')}
+                </Link>
+              )}
+            </div>
+          )}
         </div>
       }
     />

@@ -43,6 +43,18 @@ function addressField(
   return 'host';
 }
 
+function sslField(
+  flags: EngineFlags,
+  values: Partial<ConnectionFormValues>,
+): ConnectionFailureField | null {
+  const address = addressField(flags, values);
+  // A URL carries its own TLS settings: the backend then never reads the SSL mode.
+  if (address !== 'host' && address !== 'database_name') return address;
+  // These always use the vendor's TLS and ignore the SSL mode, so no field can fix it.
+  if (flags.isSnowflake || flags.isDatabricks || flags.isDynamoDb) return null;
+  return 'ssl_mode';
+}
+
 /**
  * The field to correct after a failed connection test, or null when the cause names none. Only
  * returns a field `ConnectionStep` renders for that engine.
@@ -54,7 +66,7 @@ export function failureField(
 ): ConnectionFailureField | null {
   switch (reason) {
     case 'SSL':
-      return 'ssl_mode';
+      return sslField(flags, values);
     case 'AUTHENTICATION':
       if (flags.isSearchEngine && values.auth_method === 'api_key') return 'api_key';
       return flags.isBigQuery || flags.isDatabricks ? 'password' : 'username';

@@ -43,12 +43,13 @@ interface Case {
   name: string;
   type: DatasourceTypeOption;
   values?: Values;
+  ssl: string | null;
   auth: string;
   address: string;
   database: string;
 }
 
-const PLAIN = { auth: 'username', address: 'host', database: 'database_name' };
+const PLAIN = { ssl: 'ssl_mode', auth: 'username', address: 'host', database: 'database_name' };
 const plainEngines: DbType[] = [
   'POSTGRESQL',
   'MYSQL',
@@ -61,17 +62,18 @@ const plainEngines: DbType[] = [
   'CASSANDRA',
   'SCYLLADB',
   'NEO4J',
-  'SNOWFLAKE',
   'ELASTICSEARCH',
   'OPENSEARCH',
 ];
 
 const CASES: Case[] = [
   ...plainEngines.map((code) => ({ name: code, type: option(code), ...PLAIN })),
+  { name: 'SNOWFLAKE', type: option('SNOWFLAKE'), ...PLAIN, ssl: null },
   { name: 'CUSTOM from a connector', type: option('CUSTOM', 'connector'), ...PLAIN },
   {
     name: 'CUSTOM with a free-form URL',
     type: option('CUSTOM', 'uploaded'),
+    ssl: 'jdbc_url',
     auth: 'username',
     address: 'jdbc_url',
     database: 'jdbc_url',
@@ -88,6 +90,7 @@ const CASES: Case[] = [
     type: option('NEO4J'),
     values: { neo4j_bolt_uri: 'neo4j+s://x.databases.neo4j.io' },
     ...PLAIN,
+    ssl: 'neo4j_bolt_uri',
     address: 'neo4j_bolt_uri',
   },
   {
@@ -95,6 +98,7 @@ const CASES: Case[] = [
     type: option('SNOWFLAKE'),
     values: { snowflake_url_override: 'jdbc:snowflake://x/?warehouse=W' },
     ...PLAIN,
+    ssl: 'snowflake_url_override',
     address: 'snowflake_url_override',
   },
   {
@@ -102,6 +106,7 @@ const CASES: Case[] = [
     type: option('DATABRICKS'),
     values: { databricks_http_path: '/sql/1.0/warehouses/abc' },
     ...PLAIN,
+    ssl: null,
     auth: 'password',
   },
   {
@@ -110,21 +115,24 @@ const CASES: Case[] = [
     values: { databricks_http_path: 'https://h/sql/1.0/warehouses/abc' },
     ...PLAIN,
     auth: 'password',
+    ssl: 'databricks_http_path',
     address: 'databricks_http_path',
   },
   {
     name: 'BIGQUERY',
     type: option('BIGQUERY'),
+    ssl: 'bigquery_endpoint',
     auth: 'password',
     address: 'bigquery_endpoint',
     database: 'database_name',
   },
-  { name: 'DYNAMODB', type: option('DYNAMODB'), ...PLAIN, address: 'database_name' },
+  { name: 'DYNAMODB', type: option('DYNAMODB'), ...PLAIN, ssl: null, address: 'database_name' },
   {
     name: 'DYNAMODB with an endpoint',
     type: option('DYNAMODB'),
     values: { dynamodb_endpoint: 'http://localhost:8000' },
     ...PLAIN,
+    ssl: 'dynamodb_endpoint',
     address: 'dynamodb_endpoint',
   },
 ];
@@ -149,7 +157,7 @@ describe('failureField', () => {
   it.each(CASES)('points at the responsible field: $name', (c) => {
     const flags = engineFlags(c.type);
     const expected: Record<ConnectionFailureReason, string | null> = {
-      SSL: 'ssl_mode',
+      SSL: c.ssl,
       AUTHENTICATION: c.auth,
       HOST_NOT_FOUND: c.address,
       HOST_UNREACHABLE: c.address,

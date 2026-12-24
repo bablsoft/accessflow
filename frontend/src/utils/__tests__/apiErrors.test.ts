@@ -505,6 +505,16 @@ describe('connectionTestFailure', () => {
     ).toEqual({ kind: 'OTHER', reason: null, detail: 'Gone', traceId: null });
     expect(connectionTestFailure(undefined).detail).toMatch(/could not be established/);
   });
+
+  it('never shows the raw text of an error that has no server sentence', () => {
+    for (const err of [
+      new AxiosError('Network Error', 'ERR_NETWORK'),
+      buildAxiosError(502, {}),
+      new Error('boom'),
+    ]) {
+      expect(connectionTestFailure(err).detail).toMatch(/could not be established/);
+    }
+  });
 });
 
 describe('organizationErrorMessage', () => {

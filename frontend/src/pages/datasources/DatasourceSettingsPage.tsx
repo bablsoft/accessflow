@@ -333,7 +333,7 @@ export function DatasourceSettingsPage() {
         }
       />
       {testFailure && (
-        <div className="u-px-gutter u-mb-4">
+        <div className="u-px-gutter u-mt-4 u-mb-4">
           <ConnectionFailureAlert failure={testFailure} onClose={() => testMutation.reset()} />
         </div>
       )}
@@ -422,7 +422,15 @@ export function DatasourceSettingsPage() {
         id={SETTINGS_PANEL_ID}
         aria-labelledby={groupedTabId(SETTINGS_PANEL_ID, tab)}
       >
-        {tab === 'config' && <ConfigTab ds={ds} onDelete={onDelete} deletePending={deleteMutation.isPending} />}
+        {tab === 'config' && (
+          <ConfigTab
+            ds={ds}
+            onDelete={onDelete}
+            deletePending={deleteMutation.isPending}
+            // The last test ran against the settings this save replaced.
+            onSaved={() => testMutation.reset()}
+          />
+        )}
         {tab === 'permissions' && (
           <PermissionMatrix dsId={ds.id} dbType={ds.db_type} maxRowsPerQuery={ds.max_rows_per_query} />
         )}
@@ -451,6 +459,7 @@ interface ConfigTabProps {
   ds: Datasource;
   onDelete: () => void;
   deletePending: boolean;
+  onSaved: () => void;
 }
 
 interface ReplicaFormRow {
@@ -465,7 +474,7 @@ type SettingsFormValues = Omit<UpdateDatasourceInput, 'read_replicas' | 'environ
   environment: DatasourceEnvironmentFormValue;
 };
 
-function ConfigTab({ ds, onDelete, deletePending }: ConfigTabProps) {
+function ConfigTab({ ds, onDelete, deletePending, onSaved }: ConfigTabProps) {
   const { t } = useTranslation();
   const { dirty, markDirty, markClean } = useDirtyState();
   const { message } = App.useApp();
@@ -574,6 +583,7 @@ function ConfigTab({ ds, onDelete, deletePending }: ConfigTabProps) {
     mutationFn: (values: UpdateDatasourceInput) => updateDatasource(ds.id, values),
     onSuccess: (updated) => {
       markClean();
+      onSaved();
       queryClient.setQueryData(datasourceKeys.detail(ds.id), updated);
       void queryClient.invalidateQueries({ queryKey: datasourceKeys.lists() });
       message.success(t('datasources.settings.save_success'));

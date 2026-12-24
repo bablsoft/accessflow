@@ -353,12 +353,14 @@ function isConnectionFailureReason(value: string | undefined): value is Connecti
 export function connectionTestFailure(err: unknown): ConnectionTestFailure {
   const body = axios.isAxiosError<ProblemDetail>(err) ? err.response?.data : undefined;
   const traceId = apiErrorTraceId(err) ?? null;
-  const fallback = () => i18n.t('datasources.create.test_failure_unknown');
+  // Not apiErrorMessage: without a server sentence it would show axios's own English text.
+  const detail =
+    body?.detail || body?.title || i18n.t('datasources.create.test_failure_unknown');
   if (body?.error === 'DATASOURCE_CONNECTION_TEST_FAILED') {
     return {
       kind: 'CONNECTION',
       reason: isConnectionFailureReason(body.reason) ? body.reason : 'UNKNOWN',
-      detail: apiErrorMessage(err, fallback),
+      detail,
       traceId,
     };
   }
@@ -366,11 +368,11 @@ export function connectionTestFailure(err: unknown): ConnectionTestFailure {
     return {
       kind: 'DRIVER',
       reason: null,
-      detail: datasourceCreateErrorMessage(err) ?? fallback(),
+      detail: datasourceCreateErrorMessage(err) ?? detail,
       traceId,
     };
   }
-  return { kind: 'OTHER', reason: null, detail: apiErrorMessage(err, fallback), traceId };
+  return { kind: 'OTHER', reason: null, detail, traceId };
 }
 
 export function customDriverErrorMessage(err: unknown): string {

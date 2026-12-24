@@ -412,7 +412,7 @@
     "driver_unavailable": {
       "offline_cache_miss": "Der Treiber oder das Engine-Plugin für {{dbType}} ist nicht im lokalen Cache und AccessFlow läuft im Offline-Modus. Befülle den Cache vorab oder setze ACCESSFLOW_DRIVERS_OFFLINE=false und starte AccessFlow neu. ({{detail}})",
       "cache_not_writable": "AccessFlow kann nicht in das Cache-Verzeichnis für Treiber und Engine-Plugins schreiben. Setze ACCESSFLOW_DRIVER_CACHE auf einen beschreibbaren Pfad (z. B. ~/.accessflow/drivers) und starte AccessFlow neu. ({{detail}})",
-      "download_failed": "AccessFlow konnte den Treiber oder das Engine-Plugin für {{dbType}} nicht herunterladen. Prüfe die Netzwerkverbindung und versuche es erneut. Kommen deine Treiber von einem internen Maven-Spiegel, prüfe auch ACCESSFLOW_DRIVERS_REPOSITORY_URL. ({{detail}})",
+      "download_failed": "AccessFlow konnte den Treiber oder das Engine-Plugin für {{dbType}} nicht herunterladen. Prüfe die Netzwerkverbindung und versuche es erneut. Um JDBC-Treiber von einem internen Maven-Spiegel zu laden, setze ACCESSFLOW_DRIVERS_REPOSITORY_URL. ({{detail}})",
       "checksum_mismatch": "Der heruntergeladene Treiber oder das Engine-Plugin für {{dbType}} hat die Integritätsprüfung nicht bestanden. Lösche die zwischengespeicherte Datei und versuche es erneut; bleibt das Problem bestehen, verändert möglicherweise die Downloadquelle die Datei. ({{detail}})",
       "unavailable": "Der Treiber oder das Engine-Plugin für {{dbType}} kann nicht geladen werden. Prüfe, ob der Konnektor installiert ist, oder bitte den AccessFlow-Administrator, den Treiber-Cache zu prüfen. ({{detail}})"
     },

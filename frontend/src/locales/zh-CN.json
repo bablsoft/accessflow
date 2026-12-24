@@ -412,7 +412,7 @@
     "driver_unavailable": {
       "offline_cache_miss": "{{dbType}} 的驱动或引擎插件不在本地缓存中，且 AccessFlow 已启用离线模式。请预先填充驱动缓存，或设置 ACCESSFLOW_DRIVERS_OFFLINE=false 后重启 AccessFlow。（{{detail}}）",
       "cache_not_writable": "AccessFlow 无法写入驱动和引擎插件的缓存目录。请将 ACCESSFLOW_DRIVER_CACHE 设置为可写路径（例如 ~/.accessflow/drivers）后重启 AccessFlow。（{{detail}}）",
-      "download_failed": "AccessFlow 无法下载 {{dbType}} 的驱动或引擎插件。请检查网络连通性后重试。如果驱动来自内部 Maven 镜像，请同时检查 ACCESSFLOW_DRIVERS_REPOSITORY_URL。（{{detail}}）",
+      "download_failed": "AccessFlow 无法下载 {{dbType}} 的驱动或引擎插件。请检查网络连通性后重试。如需从内部 Maven 镜像获取 JDBC 驱动，请设置 ACCESSFLOW_DRIVERS_REPOSITORY_URL。（{{detail}}）",
       "checksum_mismatch": "下载的 {{dbType}} 驱动或引擎插件未通过完整性校验。请删除缓存文件后重试；若问题仍然存在，下载来源可能更改了文件。（{{detail}}）",
       "unavailable": "无法加载 {{dbType}} 的驱动或引擎插件。请确认其连接器已安装，或联系 AccessFlow 管理员检查驱动缓存。（{{detail}}）"
     },
@@ -1212,7 +1212,7 @@
       "test_failure": "连接失败",
       "test_failure_unknown": "无法建立连接。请检查凭据或网络连通性。",
       "test_failure_open_connectors": "打开连接器",
-      "fix_field": "修改{{field}}",
+      "fix_field": "修改：{{field}}",
       "test_step_subtitle": "对新数据源运行一次性的 SELECT 1，以确认驱动加载和凭据可用。",
       "save_success": "已创建数据源",
       "save_error": "创建数据源失败",
