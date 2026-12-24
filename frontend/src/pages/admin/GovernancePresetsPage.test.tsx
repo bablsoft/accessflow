@@ -153,7 +153,7 @@ describe('GovernancePresetsPage (#1436)', () => {
 
     fireEvent.click(applyButton(await card('Small team')));
     const dialog = await confirmDialog();
-    expect(dialog).toHaveTextContent('Quick start — auto-approve reads');
+    expect(dialog).toHaveTextContent('Quick start — auto-approve reads (Routing policy)');
     expect(dialog).not.toHaveTextContent('reject UPDATE / DELETE without WHERE');
     expect(applyPreset).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByText('Apply preset'));

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Alert, App, Button, Skeleton, Tooltip } from 'antd';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router-dom';
 import { setupProgressKeys } from '@/api/admin';
@@ -32,6 +33,7 @@ import { showApiError } from '@/utils/showApiError';
 import type {
   GovernancePreset,
   GovernancePresetApplyResult,
+  GovernancePresetItem,
   GovernancePresetKey,
 } from '@/types/api';
 
@@ -99,7 +101,7 @@ export function GovernancePresetsPage() {
             {preset.items
               .filter((item) => item.status === 'WILL_CREATE')
               .map((item) => (
-                <li key={item.item_key}>{item.name}</li>
+                <li key={item.item_key}>{itemName(t, item)}</li>
               ))}
           </ul>
           <p>{t('admin.governance_presets.confirm_note')}</p>
@@ -213,6 +215,11 @@ export function GovernancePresetsPage() {
   );
 }
 
+/** A preset's plan and ruleset share a name, so a list of names alone would show it twice. */
+function itemName(t: TFunction, item: Pick<GovernancePresetItem, 'kind' | 'name'>): string {
+  return `${item.name} (${governancePresetItemKindLabel(t, item.kind)})`;
+}
+
 /** What the apply call reported, which can differ from the preview the admin confirmed. */
 function AppliedPanel({
   result,
@@ -242,16 +249,14 @@ function AppliedPanel({
           {created.length > 0 && (
             <ul className="u-mt-1 u-mb-2">
               {created.map((item) => (
-                <li key={item.item_key}>{item.name}</li>
+                <li key={item.item_key}>{itemName(t, item)}</li>
               ))}
             </ul>
           )}
           {created.length > 0 && skipped.length > 0 && (
             <p>
               {t('admin.governance_presets.applied_skipped', {
-                skipped: skipped
-                  .map((item) => `${item.name} (${governancePresetItemKindLabel(t, item.kind)})`)
-                  .join(', '),
+                skipped: skipped.map((item) => itemName(t, item)).join(', '),
               })}
             </p>
           )}
