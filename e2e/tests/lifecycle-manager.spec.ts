@@ -22,6 +22,7 @@ import {
   type CreatedDatasource,
 } from '../helpers/datasources';
 import { login } from '../helpers/login';
+import { pickSelectOption } from '../helpers/ui';
 
 const ADMIN_EMAIL = 'e2e@accessflow.test';
 const ADMIN_PASSWORD = 'E2ePassword!123';
@@ -160,12 +161,7 @@ test.describe.serial('data lifecycle manager (AF-499)', () => {
       await openOptions.filter({ hasText: 'public.users' }).first().click();
 
       // Target columns is scoped to the selected table's columns.
-      const targetColumns = page.getByLabel('Target columns');
-      await targetColumns.click();
-      await expect(
-        openOptions.filter({ hasText: /^email$/ }).first(),
-      ).toBeVisible({ timeout: 10_000 });
-      await openOptions.filter({ hasText: /^email$/ }).first().click();
+      await pickSelectOption(page, page.getByLabel('Target columns'), 'email');
       await page.keyboard.press('Escape');
       await expect(page.locator('.ant-select-selection-item[title="email"]')).toBeVisible();
 

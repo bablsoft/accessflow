@@ -1,4 +1,4 @@
-import type { Locator, Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 
 /**
  * The active AntD tab panel within `scope`.
@@ -24,6 +24,53 @@ export function activeTabPanel(scope: Page | Locator): Locator {
  */
 export async function clickTab(page: Page, name: RegExp | string): Promise<void> {
   await page.getByRole('tab', { name }).dispatchEvent('click');
+}
+
+/**
+ * Pick the option labelled `option` in an AntD Select, with the keyboard.
+ *
+ * AntD virtualises its option list, so "open, then click the option" is a race once the list is
+ * longer than the popup: an option below the fold may not be in the DOM at all, and a click that
+ * lands while the popup is still opening makes Playwright retry with a different scroll alignment,
+ * which scrolls the list past the option and unmounts it — the click then waits until the test
+ * times out. Walking the list needs no scroll position. The active option is read through the
+ * combobox's own `aria-activedescendant` because closed popups linger in the DOM.
+ */
+export async function pickSelectOption(
+  page: Page,
+  combobox: Locator,
+  option: string,
+): Promise<void> {
+  await combobox.click();
+  await expect(combobox).toHaveAttribute('aria-expanded', 'true');
+  const activeLabel = async (): Promise<string | null> => {
+    const id = await combobox.getAttribute('aria-activedescendant');
+    if (!id) return null;
+    const active = page.locator(`[id="${id}"]`);
+    // An option defined without a label carries its value as text instead.
+    return (await active.getAttribute('aria-label')) ?? (await active.textContent());
+  };
+  // 100 is the largest page any of these option lists is loaded with.
+  for (let i = 0; i < 100 && (await activeLabel()) !== option; i += 1) {
+    await combobox.press('ArrowDown');
+  }
+  expect(await activeLabel()).toBe(option);
+  await combobox.press('Enter');
+}
+
+/**
+ * Open /editor on `datasourceName` and wait until its schema tree is on screen.
+ *
+ * Waits on the UI, never on the schema request: the editor opens on the first datasource in the
+ * list, which for an admin is the newest one. When that is already ours, its schema is fetched
+ * before the pick, and picking the selected option sends nothing.
+ */
+export async function openEditorOnDatasource(page: Page, datasourceName: string): Promise<void> {
+  await page.goto('/editor');
+  await pickSelectOption(page, page.getByRole('combobox').first(), datasourceName);
+  await expect(page.locator('.ant-select').first()).toContainText(datasourceName);
+  // Rendered only once the selected datasource's own schema has loaded.
+  await expect(page.getByLabel('Filter schemas, tables, columns')).toBeVisible({ timeout: 15_000 });
 }
 
 /**

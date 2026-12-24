@@ -6,6 +6,7 @@ import {
   type CreatedDatasource,
 } from '../helpers/datasources';
 import { login } from '../helpers/login';
+import { openEditorOnDatasource } from '../helpers/ui';
 
 const ADMIN_EMAIL = 'e2e@accessflow.test';
 const ADMIN_PASSWORD = 'E2ePassword!123';
@@ -18,20 +19,6 @@ async function typeInEditor(page: Page, sql: string): Promise<void> {
   await content.click();
   await page.keyboard.type(sql, { delay: 20 });
   await page.keyboard.press('Escape');
-}
-
-async function selectDatasource(page: Page): Promise<void> {
-  await page.goto('/editor');
-  const dsSelect = page.getByRole('combobox').first();
-  await dsSelect.click();
-  // Register the schema wait BEFORE the option click — the fetch can complete
-  // before a later-registered listener attaches (localhost round-trips).
-  const schemaResponse = page.waitForResponse(
-    (r) => r.url().includes(`/api/v1/datasources/${datasource!.id}/schema`) && r.ok(),
-    { timeout: 15_000 },
-  );
-  await page.locator('.ant-select-item-option').filter({ hasText: datasource!.name }).click();
-  await schemaResponse;
 }
 
 test.describe.serial('query dry-run from /editor (AF-445)', () => {
@@ -50,7 +37,7 @@ test.describe.serial('query dry-run from /editor (AF-445)', () => {
     if (!datasource) throw new Error('datasource not created in beforeAll');
 
     await login(page);
-    await selectDatasource(page);
+    await openEditorOnDatasource(page, datasource.name);
 
     await typeInEditor(page, 'SELECT 1');
 
@@ -94,7 +81,7 @@ test.describe.serial('query dry-run from /editor (AF-445)', () => {
     if (!datasource) throw new Error('datasource not created in beforeAll');
 
     await login(page);
-    await selectDatasource(page);
+    await openEditorOnDatasource(page, datasource.name);
 
     const dryRunButton = page.getByRole('button', { name: 'Dry run' });
     await expect(dryRunButton).toBeDisabled();

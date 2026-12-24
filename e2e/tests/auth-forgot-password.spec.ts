@@ -183,6 +183,9 @@ test.describe('forgot-password → reset-password full flow', () => {
     await page.goto('/login');
     await page.getByRole('link', { name: 'Forgot?' }).click();
     await page.waitForURL('**/forgot-password', { timeout: 5_000 });
+    // The URL changes before React swaps the page, and /login has an "Email" field too — without
+    // this wait the fill below can land in the login form.
+    await expect(page.getByRole('heading', { name: 'Reset your password' })).toBeVisible();
 
     // Submit the admin email through the form.
     await page.getByLabel('Email').fill(ADMIN_EMAIL);
