@@ -28,7 +28,7 @@ final class DeploymentEnvironmentVersionSpecifications {
     static Specification<DeploymentEnvironmentVersionEntity> forList(UUID organizationId,
                                                                      UUID pipelineId, String tag) {
         return (root, cq, cb) -> {
-            cq.orderBy(cb.desc(root.get("updatedAt")));
+            cq.orderBy(cb.desc(root.get("updatedAt")), cb.asc(root.get("id")));
             var predicates = new ArrayList<Predicate>();
             predicates.add(cb.equal(root.get("organizationId"), organizationId));
             if (pipelineId != null) {

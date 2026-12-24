@@ -60,7 +60,7 @@ class AdminAuditLogController {
 
     @GetMapping
     @Operation(summary = "Query audit-log rows for the caller's organization with optional filters")
-    @ApiResponse(responseCode = "200", description = "Page of audit-log rows ordered by createdAt DESC")
+    @ApiResponse(responseCode = "200", description = "Page of audit-log rows ordered by createdAt DESC, then id")
     @ApiResponse(responseCode = "400", description = "Page size exceeds the maximum (500) or invalid filter")
     @ApiResponse(responseCode = "403", description = "Caller is not an ADMIN")
     AuditLogPageResponse list(
@@ -107,7 +107,7 @@ class AdminAuditLogController {
 
     @GetMapping(value = "/export.csv", produces = "text/csv")
     @Operation(summary = "Stream audit-log rows as CSV (same filter set as GET /admin/audit-log)")
-    @ApiResponse(responseCode = "200", description = "CSV stream of audit rows ordered by createdAt DESC")
+    @ApiResponse(responseCode = "200", description = "CSV stream of audit rows ordered by createdAt DESC, then id")
     @ApiResponse(responseCode = "400", description = "Invalid filter (e.g. unknown resource_type)")
     @ApiResponse(responseCode = "403", description = "Caller is not an ADMIN")
     void exportCsv(

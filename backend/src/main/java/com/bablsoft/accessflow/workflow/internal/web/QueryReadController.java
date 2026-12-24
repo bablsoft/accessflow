@@ -87,7 +87,7 @@ class QueryReadController {
 
     @GetMapping
     @Operation(summary = "List query requests in the caller's organization")
-    @ApiResponse(responseCode = "200", description = "Page of query requests, ordered by createdAt DESC")
+    @ApiResponse(responseCode = "200", description = "Page of query requests, ordered by createdAt DESC, then id")
     QueryListPageResponse list(
             @Parameter(description = "Filter by status enum value")
             @RequestParam(required = false) QueryStatus status,

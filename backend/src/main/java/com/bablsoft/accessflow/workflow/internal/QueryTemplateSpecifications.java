@@ -26,7 +26,7 @@ final class QueryTemplateSpecifications {
     static Specification<QueryTemplateEntity> forList(UUID organizationId, UUID callerUserId,
                                                      QueryTemplateFilter filter) {
         return (root, cq, cb) -> {
-            cq.orderBy(cb.desc(root.get("updatedAt")));
+            cq.orderBy(cb.desc(root.get("updatedAt")), cb.asc(root.get("id")));
             var predicates = new ArrayList<Predicate>();
             predicates.add(cb.equal(root.get("organizationId"), organizationId));
             predicates.add(cb.or(

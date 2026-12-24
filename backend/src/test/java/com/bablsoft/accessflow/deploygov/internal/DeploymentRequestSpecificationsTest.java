@@ -37,6 +37,8 @@ class DeploymentRequestSpecificationsTest {
     private Predicate predicate;
     private Predicate disjunction;
     private Order order;
+    private Order idOrder;
+    private Path idPath;
 
     private Path createdAtPath;
     private Path orgIdPath;
@@ -55,6 +57,8 @@ class DeploymentRequestSpecificationsTest {
         predicate = mock(Predicate.class);
         disjunction = mock(Predicate.class);
         order = mock(Order.class);
+        idOrder = mock(Order.class);
+        idPath = mock(Path.class);
 
         createdAtPath = mock(Path.class);
         orgIdPath = mock(Path.class);
@@ -66,6 +70,7 @@ class DeploymentRequestSpecificationsTest {
         statusPath = mock(Path.class);
 
         when(root.get("createdAt")).thenReturn(createdAtPath);
+        when(root.get("id")).thenReturn(idPath);
         lenient().when(root.get("organizationId")).thenReturn(orgIdPath);
         lenient().when(root.get("submittedBy")).thenReturn(submittedByPath);
         lenient().when(root.get("onBehalfOfUserId")).thenReturn(onBehalfOfPath);
@@ -75,6 +80,7 @@ class DeploymentRequestSpecificationsTest {
         lenient().when(root.get("status")).thenReturn(statusPath);
 
         when(cb.desc(any(Expression.class))).thenReturn(order);
+        when(cb.asc(idPath)).thenReturn(idOrder);
         lenient().when(cb.equal(any(Expression.class), any(Object.class))).thenReturn(predicate);
         lenient().when(cb.greaterThanOrEqualTo(any(Expression.class), any(Instant.class)))
                 .thenReturn(predicate);
@@ -88,14 +94,14 @@ class DeploymentRequestSpecificationsTest {
     }
 
     @Test
-    void emptyFilterAddsOnlyTheOrgPredicateAndOrdersByCreatedAtDesc() {
+    void emptyFilterAddsOnlyTheOrgPredicateAndOrdersByCreatedAtDescThenById() {
         var orgId = UUID.randomUUID();
 
         DeploymentRequestSpecifications.forFilter(
                 new DeploymentRequestListFilter(orgId, null, null, null, null, null, null, null, null),
                 List.of()).toPredicate(root, cq, cb);
 
-        verify(cq).orderBy(order);
+        verify(cq).orderBy(order, idOrder);
         verify(cb).desc(createdAtPath);
         verify(cb).equal(orgIdPath, orgId);
         verify(cb, never()).equal(eq(submittedByPath), any(Object.class));
@@ -177,14 +183,12 @@ class DeploymentRequestSpecificationsTest {
         var link = mock(Root.class);
         var linkRequestIdPath = mock(Path.class);
         var linkQueryIdPath = mock(Path.class);
-        var idPath = mock(Path.class);
         var one = mock(Expression.class);
         var exists = mock(Predicate.class);
         when(cq.subquery(Integer.class)).thenReturn(subquery);
         when(subquery.from(DeploymentRequestQueryEntity.class)).thenReturn(link);
         when(link.get("deploymentRequestId")).thenReturn(linkRequestIdPath);
         when(link.get("queryRequestId")).thenReturn(linkQueryIdPath);
-        when(root.get("id")).thenReturn(idPath);
         when(cb.literal(1)).thenReturn(one);
         when(subquery.select(one)).thenReturn(subquery);
         when(cb.exists(subquery)).thenReturn(exists);
@@ -240,7 +244,7 @@ class DeploymentRequestSpecificationsTest {
     }
 
     @Test
-    void pendingReviewAppliesEveryPredicateAndOrdersByCreatedAtDesc() {
+    void pendingReviewAppliesEveryPredicateAndOrdersByCreatedAtDescThenById() {
         var orgId = UUID.randomUUID();
         var reviewerId = UUID.randomUUID();
         var pipelineId = UUID.randomUUID();
@@ -249,7 +253,7 @@ class DeploymentRequestSpecificationsTest {
         DeploymentRequestSpecifications.forPendingReview(orgId, reviewerId, pipelineId, false,
                 Set.of(environmentId)).toPredicate(root, cq, cb);
 
-        verify(cq).orderBy(order);
+        verify(cq).orderBy(order, idOrder);
         verify(cb).desc(createdAtPath);
         verify(cb).equal(orgIdPath, orgId);
         verify(cb).equal(statusPath, QueryStatus.PENDING_REVIEW);

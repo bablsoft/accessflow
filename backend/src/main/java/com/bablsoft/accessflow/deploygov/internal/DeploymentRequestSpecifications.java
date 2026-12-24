@@ -27,7 +27,7 @@ final class DeploymentRequestSpecifications {
                                                             Collection<UUID> environmentIds) {
         var environmentFilterRequested = filter.environment() != null && !filter.environment().isBlank();
         return (root, cq, cb) -> {
-            cq.orderBy(cb.desc(root.get("createdAt")));
+            cq.orderBy(cb.desc(root.get("createdAt")), cb.asc(root.get("id")));
             if (environmentFilterRequested && environmentIds.isEmpty()) {
                 return cb.disjunction();
             }
@@ -83,7 +83,7 @@ final class DeploymentRequestSpecifications {
                                                                    boolean unrestricted,
                                                                    Set<UUID> reachableEnvironmentIds) {
         return (root, cq, cb) -> {
-            cq.orderBy(cb.desc(root.get("createdAt")));
+            cq.orderBy(cb.desc(root.get("createdAt")), cb.asc(root.get("id")));
             var predicates = new ArrayList<Predicate>();
             predicates.add(cb.equal(root.get("organizationId"), organizationId));
             predicates.add(cb.equal(root.get("status"), QueryStatus.PENDING_REVIEW));

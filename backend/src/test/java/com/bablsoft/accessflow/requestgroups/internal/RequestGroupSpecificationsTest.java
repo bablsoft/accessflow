@@ -33,6 +33,8 @@ class RequestGroupSpecificationsTest {
     private CriteriaBuilder cb;
     private Predicate predicate;
     private Order order;
+    private Order idOrder;
+    private Path idPath;
     private Path createdAtPath;
     private Path orgIdPath;
     private Path statusPath;
@@ -46,17 +48,21 @@ class RequestGroupSpecificationsTest {
         cb = mock(CriteriaBuilder.class);
         predicate = mock(Predicate.class);
         order = mock(Order.class);
+        idOrder = mock(Order.class);
+        idPath = mock(Path.class);
         createdAtPath = mock(Path.class);
         orgIdPath = mock(Path.class);
         statusPath = mock(Path.class);
         submittedByPath = mock(Path.class);
         onBehalfOfPath = mock(Path.class);
         when(root.get("createdAt")).thenReturn(createdAtPath);
+        when(root.get("id")).thenReturn(idPath);
         when(root.get("organizationId")).thenReturn(orgIdPath);
         when(root.get("status")).thenReturn(statusPath);
         when(root.get("submittedBy")).thenReturn(submittedByPath);
         when(root.get("onBehalfOfUserId")).thenReturn(onBehalfOfPath);
         when(cb.desc(any(Expression.class))).thenReturn(order);
+        when(cb.asc(idPath)).thenReturn(idOrder);
         lenient().when(cb.equal(any(Expression.class), any(Object.class))).thenReturn(predicate);
         lenient().when(cb.notEqual(any(Expression.class), any(Object.class))).thenReturn(predicate);
         lenient().when(cb.isNull(any(Expression.class))).thenReturn(predicate);
@@ -66,14 +72,14 @@ class RequestGroupSpecificationsTest {
 
     /** #874: the queue hides what the decision would refuse — for both submitter identities. */
     @Test
-    void pendingReviewExcludesBothSubmitterIdentitiesAndOrdersByCreatedAtDesc() {
+    void pendingReviewExcludesBothSubmitterIdentitiesAndOrdersByCreatedAtDescThenById() {
         var orgId = UUID.randomUUID();
         var reviewerId = UUID.randomUUID();
 
         var result = RequestGroupSpecifications.forPendingReview(orgId, reviewerId, null).toPredicate(root, cq, cb);
 
         assertThat(result).isSameAs(predicate);
-        verify(cq).orderBy(order);
+        verify(cq).orderBy(order, idOrder);
         verify(cb).desc(createdAtPath);
         verify(cb).equal(orgIdPath, orgId);
         verify(cb).equal(statusPath, RequestGroupStatus.PENDING_REVIEW);
@@ -100,6 +106,7 @@ class RequestGroupSpecificationsTest {
 
         RequestGroupSpecifications.forFilter(filter).toPredicate(root, cq, cb);
 
+        verify(cq).orderBy(order, idOrder);
         verify(cb).isNotNull(itemDatasource);
         verify(cb).not(in);
         verify(cb).exists(subquery);

@@ -170,13 +170,15 @@ class DefaultAuditLogService implements AuditLogService {
                 page.getTotalElements(), page.getTotalPages());
     }
 
+    /** A requested sort replaces the specification's order, so it needs the {@code id} tie-breaker too. */
     private static Pageable toSpringPageable(PageRequest request) {
         if (request == null) {
             return Pageable.unpaged();
         }
         var sort = request.sort().isEmpty()
                 ? Sort.unsorted()
-                : Sort.by(request.sort().stream().map(DefaultAuditLogService::toSpringOrder).toList());
+                : Sort.by(request.sort().stream().map(DefaultAuditLogService::toSpringOrder).toList())
+                        .and(Sort.by("id"));
         return org.springframework.data.domain.PageRequest.of(request.page(), request.size(), sort);
     }
 
