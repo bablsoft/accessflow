@@ -24,7 +24,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
-import java.io.InterruptedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
 
@@ -96,10 +95,10 @@ final class OpenSearchTransport implements SearchTransport {
             throw new SearchTransportException(
                     re.getResponse().getStatusLine().getStatusCode(),
                     bodyOf(re.getResponse().getEntity()), false, re);
-        } catch (InterruptedIOException te) {
-            throw new SearchTransportException(0, null, true, te);
-        } catch (IOException io) {
-            throw new SearchTransportException(0, null, false, io);
+        } catch (IOException | RuntimeException e) {
+            // The client wraps a non-IO driver failure, such as a non-HTTP answer, in a bare
+            // RuntimeException.
+            throw SearchTransportException.withoutResponse(e);
         }
     }
 

@@ -29,8 +29,8 @@ class EsConnectionProbe {
             transport.perform("GET", "/", Map.of(), null, "application/json");
             return new ConnectionTestResult(true, System.currentTimeMillis() - start, "ok");
         } catch (RuntimeException e) {
-            log.warn("Search connection test failed for datasource {}: {}",
-                    descriptor.id(), e.getMessage());
+            log.warn("Search connection test failed for datasource {}: {} (cause: {})",
+                    descriptor.id(), e.getMessage(), String.valueOf(e.getCause()));
             throw new DatasourceConnectionTestException(e.getMessage());
         }
     }

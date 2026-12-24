@@ -51,8 +51,8 @@ class EsSchemaIntrospector {
             return new DatabaseSchemaView(
                     List.of(new DatabaseSchemaView.Schema(schemaName, tables)));
         } catch (RuntimeException e) {
-            log.warn("Search schema introspection failed for datasource {}: {}",
-                    descriptor.id(), e.getMessage());
+            log.warn("Search schema introspection failed for datasource {}: {} (cause: {})",
+                    descriptor.id(), e.getMessage(), String.valueOf(e.getCause()));
             throw new DatasourceConnectionTestException(e.getMessage());
         }
     }
