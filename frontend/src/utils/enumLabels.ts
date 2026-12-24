@@ -1,5 +1,9 @@
 import type { TFunction } from 'i18next';
 import type {
+  GovernancePresetItemKind,
+  GovernancePresetItemStatus,
+  GovernancePresetKey,
+  GovernancePresetSkipReason,
   AccessGrantStatus,
   SqlReviewTestDialect,
   SqlRuleConditionOperand,
@@ -1298,3 +1302,31 @@ export const SCHEMA_DRIFT_BASELINES: readonly SchemaDriftBaseline[] = [
 
 export const schemaDriftBaselineLabel = (t: TFunction, v: SchemaDriftBaseline): string =>
   t(`enums.schema_drift_baseline.${v}` as const);
+
+// ── Governance presets (#1433) ────────────────────────────────────────────────
+
+export const GOVERNANCE_PRESET_KEYS: readonly GovernancePresetKey[] = [
+  'SMALL_TEAM',
+  'REGULATED',
+  'DEV_ONLY',
+] as const;
+
+export const governancePresetLabel = (t: TFunction, v: GovernancePresetKey): string =>
+  t(`admin.governance_presets.presets.${v}.name` as const);
+
+export const governancePresetItemKindLabel = (t: TFunction, v: GovernancePresetItemKind): string =>
+  t(`admin.governance_presets.kind.${v}` as const);
+
+export const governancePresetItemStatusLabel = (
+  t: TFunction,
+  v: GovernancePresetItemStatus,
+): string => t(`admin.governance_presets.status.${v}` as const);
+
+export const governancePresetSkipReasonLabel = (
+  t: TFunction,
+  v: GovernancePresetSkipReason,
+): string => t(`admin.governance_presets.skip_reason.${v}` as const);
+
+/** Functional permission names have no exhaustive union on the wire, so an unknown one shows as is. */
+export const permissionLabel = (t: TFunction, name: string): string =>
+  t(`enums.permission.${name}`, { defaultValue: name });

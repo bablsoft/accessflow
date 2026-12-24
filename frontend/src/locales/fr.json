@@ -125,6 +125,7 @@
     "deploymentPipelines": "Pipelines de déploiement",
     "help_agent": "Assistant d’aide",
     "governance_domains": "Domaines de gouvernance",
+    "governance_presets": "Préréglages de gouvernance",
     "sql_review": "Revue SQL",
     "service_accounts": "Comptes de service",
     "sub_schema_changes": "Changements de schéma",
@@ -1785,6 +1786,7 @@
       "step_api_connectors_label": "Créez votre premier connecteur d’API",
       "step_deployment_pipelines_label": "Créez votre premier pipeline de déploiement",
       "step_action_setup": "Configurer",
+      "step_action_preset": "Utiliser un préréglage",
       "step_action_skip": "Ignorer",
       "step_action_undo_skip": "Annuler l'ignorance",
       "step_status_done": "Terminé",
@@ -2799,6 +2801,88 @@
       "save_button": "Enregistrer",
       "save_success": "Domaines de gouvernance mis à jour",
       "load_error": "Impossible de charger les domaines de gouvernance"
+    },
+    "governance_presets": {
+      "title": "Préréglages de gouvernance",
+      "subtitle": "Configurez un plan de revue, des politiques de routage et des règles de revue SQL en une seule étape",
+      "intro": "Chaque préréglage indique exactement ce qu’il créerait dans cette organisation. L’appliquer ne fait qu’ajouter : rien de ce que vous avez déjà n’est modifié ni supprimé. Vous pouvez ensuite modifier les nouveaux objets.",
+      "load_error": "Impossible de charger les préréglages de gouvernance",
+      "missing_permissions_title": "Vous ne pouvez pas utiliser les préréglages de gouvernance",
+      "missing_permissions": "Un préréglage crée des objets sur trois pages d’administration ; il vous faut donc l’autorisation de chacune. Il vous manque : {{permissions}}.",
+      "existing_datasources_title": "Vous avez déjà des sources de données",
+      "existing_datasources_warning": "Les nouvelles politiques de routage et un nouveau jeu de règles SQL par défaut s’appliquent immédiatement à vos sources de données existantes. Cela peut assouplir la revue autant que la durcir : un préréglage peut approuver les lectures automatiquement. Un nouveau plan de revue n’a aucun effet tant que vous ne l’affectez pas à une source de données.",
+      "presets": {
+        "SMALL_TEAM": {
+          "name": "Petite équipe",
+          "description": "Une approbation d’un réviseur ou d’un administrateur. Les lectures sont approuvées automatiquement, sauf si l’analyse IA les juge à risque élevé ou critique, et un UPDATE ou DELETE sans WHERE est rejeté.",
+          "best_for": "Idéal pour : quelques ingénieurs qui se connaissent et partagent l’accès à la production."
+        },
+        "REGULATED": {
+          "name": "Réglementé",
+          "description": "Un réviseur approuve d’abord, puis un administrateur. Un UPDATE ou DELETE sans WHERE est rejeté, tout comme une requête que l’analyse IA juge à risque critique. La revue SQL empêche aussi l’approbation automatique des changements de schéma, des cross joins et des lectures sans LIMIT.",
+          "best_for": "Idéal pour : les équipes qui doivent montrer à un auditeur qui a approuvé quoi."
+        },
+        "DEV_ONLY": {
+          "name": "Développement uniquement",
+          "description": "Les requêtes s’exécutent sans approbation humaine, et la revue SQL avertit au lieu de bloquer.",
+          "best_for": "Idéal pour : les bases de développement et de test sans données de production."
+        }
+      },
+      "items": {
+        "plan": {
+          "description": "Qui approuve une requête, et dans quel délai. Sans effet tant que vous ne l’affectez pas à une source de données."
+        },
+        "policy_reject_unfiltered_writes": {
+          "description": "Rejette une écriture qui modifierait toutes les lignes d’une table."
+        },
+        "policy_auto_approve_reads": {
+          "description": "Approuve un SELECT sans réviseur, sauf si l’analyse IA le juge à risque élevé ou critique."
+        },
+        "policy_reject_critical_risk": {
+          "description": "Rejette une requête que l’analyse IA juge à risque critique. Sans fournisseur d’IA, elle ne s’applique jamais."
+        },
+        "ruleset": {
+          "description": "Le jeu par défaut de l’organisation. Il s’applique lorsque l’environnement d’une source de données n’a pas son propre jeu de règles."
+        }
+      },
+      "kind": {
+        "REVIEW_PLAN": "Plan de revue",
+        "ROUTING_POLICY": "Politique de routage",
+        "SQL_REVIEW_RULESET": "Jeu de règles SQL"
+      },
+      "status": {
+        "WILL_CREATE": "Sera créé",
+        "CREATED": "Créé",
+        "SKIPPED": "Existe déjà : ignoré"
+      },
+      "skip_reason": {
+        "NAME_EXISTS": "Un objet portant ce nom existe déjà.",
+        "DEFAULT_RULESET_EXISTS": "Votre organisation a déjà un jeu de règles par défaut et ne peut en avoir qu’un."
+      },
+      "view_existing": "Voir",
+      "detail_approvals": "Approbations par étape : {{approvals}}",
+      "detail_no_approval": "Aucune approbation humaine requise",
+      "detail_stage": "Étape {{stage}} : {{roles}}",
+      "detail_timeout": "Délai d’approbation : {{hours}} h",
+      "detail_escalation": "Escalade après : {{hours}} h",
+      "detail_nudge": "Rappel aux réviseurs toutes les : {{hours}} h",
+      "detail_action": "Action : {{action}}",
+      "detail_rule": "{{rule}} : {{severity}}",
+      "detail_other_rules": "Les autres règles gardent leur sévérité par défaut",
+      "apply": "Appliquer le préréglage",
+      "apply_aria": "Appliquer le préréglage : {{name}}",
+      "apply_disabled": "Tout ce que contient ce préréglage existe déjà.",
+      "apply_error": "Impossible d’appliquer le préréglage",
+      "confirm_title": "Appliquer le préréglage « {{name}} » ?",
+      "confirm_intro": "Seront créés :",
+      "confirm_note": "Rien de ce que vous avez déjà n’est modifié. L’opération est sans annulation : pour revenir en arrière, supprimez les nouveaux objets un par un.",
+      "confirm_ok": "Appliquer le préréglage",
+      "applied_title": "« {{name}} » appliqué",
+      "applied_nothing": "Rien n’a été créé : tout ce que contient ce préréglage existe déjà.",
+      "applied_skipped": "Déjà existants et ignorés : {{skipped}}",
+      "applied_add_datasource": "Ajouter une source de données",
+      "hint": "Vous ne savez pas par où commencer ?",
+      "hint_link": "Utilisez un préréglage de gouvernance"
     },
     "sql_review": {
       "title": "Jeux de règles de revue SQL",

@@ -13,6 +13,7 @@ import { useTranslation } from 'react-i18next';
 import { DataTable, Page, PageBody } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
 import { EmptyState } from '@/components/common/EmptyState';
+import { GovernancePresetHint } from '@/components/admin/GovernancePresetHint';
 import { Pill } from '@/components/common/Pill';
 import {
   createSqlReviewRuleset,
@@ -36,6 +37,7 @@ import {
   sqlReviewSeverityLabel,
 } from '@/utils/enumLabels';
 import { sqlReviewSeverityColor } from '@/utils/riskColors';
+import { useCanManageGovernancePresets } from '@/utils/permissions';
 import { showApiError } from '@/utils/showApiError';
 import {
   environmentOptions,
@@ -62,6 +64,7 @@ type TabKey = (typeof TAB_KEYS)[number];
  */
 export function SqlReviewRulesetsPage() {
   const { t } = useTranslation();
+  const offerPresets = useCanManageGovernancePresets();
   const { message, modal } = App.useApp();
   const queryClient = useQueryClient();
   const [editing, setEditing] = useState<SqlReviewRuleset | null>(null);
@@ -339,7 +342,11 @@ export function SqlReviewRulesetsPage() {
                     description={sqlReviewRulesetErrorMessage(rulesQuery.error)}
                   />
                 ) : rulesets.length === 0 ? (
-                  <EmptyState title={t('admin.sql_review.title')} description={t('admin.sql_review.empty')} />
+                  <EmptyState
+                    title={t('admin.sql_review.title')}
+                    description={t('admin.sql_review.empty')}
+                    action={offerPresets ? <GovernancePresetHint /> : undefined}
+                  />
                 ) : (
                   <DataTable<SqlReviewRuleset>
                     rowKey="id"

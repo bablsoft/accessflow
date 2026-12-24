@@ -121,6 +121,7 @@ Where things are in the app
     Slack · /admin/slack · needs NOTIFICATION_CHANNEL_MANAGE — Slack workspace connection.
     Languages · /admin/languages · needs LOCALIZATION_CONFIGURE — Which of the eight interface languages are offered.
     Governance domains · /admin/governance-domains · needs SETUP_PROGRESS_VIEW — Whether this organization governs outbound API calls and CI/CD deployments — which navigation, review tabs and dashboard widgets are shown.
+    Governance presets · /admin/governance-presets · needs REVIEW_PLAN_MANAGE, ROUTING_POLICY_MANAGE and SQL_REVIEW_MANAGE — Preview a quick-start preset, then create its review plan, routing policies and SQL review ruleset.
 
   System → AI
     AI configurations · /admin/ai-configs · needs AI_MANAGE — AI providers: OpenAI, Anthropic, Ollama, OpenAI-compatible and Hugging Face for analysis; Voyage AI for embeddings only.

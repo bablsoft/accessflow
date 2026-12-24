@@ -60,6 +60,12 @@ import {
   SERVICE_ACCOUNT_DELEGATION_STATUSES,
   serviceAccountDelegationStatusLabel,
   mcpToolDescription,
+  GOVERNANCE_PRESET_KEYS,
+  governancePresetItemKindLabel,
+  governancePresetItemStatusLabel,
+  governancePresetLabel,
+  governancePresetSkipReasonLabel,
+  permissionLabel,
 } from './enumLabels';
 
 const t = ((key: string) => key) as unknown as TFunction;
@@ -375,5 +381,29 @@ describe('apiLimitKindLabel (#974)', () => {
     for (const kind of API_LIMIT_KINDS) {
       expect(apiLimitKindLabel(t, kind)).toBe(`enums.api_limit_kind.${kind}`);
     }
+  });
+});
+
+describe('governance preset labels (#1436)', () => {
+  it('resolves every label against the real bundle', async () => {
+    const i18n = (await import('@/i18n')).default;
+    const realT = i18n.getFixedT('en') as unknown as TFunction;
+    expect(GOVERNANCE_PRESET_KEYS.map((k) => governancePresetLabel(realT, k))).toEqual([
+      'Small team',
+      'Regulated',
+      'Development only',
+    ]);
+    expect(governancePresetItemKindLabel(realT, 'SQL_REVIEW_RULESET')).toBe('SQL review ruleset');
+    expect(governancePresetItemStatusLabel(realT, 'WILL_CREATE')).toBe('Will be created');
+    expect(governancePresetSkipReasonLabel(realT, 'NAME_EXISTS')).toBe(
+      'An object with this name already exists.',
+    );
+  });
+
+  it('labels a permission, and shows an unknown one verbatim', async () => {
+    const i18n = (await import('@/i18n')).default;
+    const realT = i18n.getFixedT('en') as unknown as TFunction;
+    expect(permissionLabel(realT, 'SQL_REVIEW_MANAGE')).not.toContain('_');
+    expect(permissionLabel(realT, 'FROM_A_NEWER_SERVER')).toBe('FROM_A_NEWER_SERVER');
   });
 });

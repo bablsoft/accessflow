@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import type { AuthUser } from '@/api/auth';
-import { hasAnyPermission, type Permission } from '@/utils/permissions';
+import { hasAllPermissions, hasAnyPermission, type Permission } from '@/utils/permissions';
 import { governanceDomainsOf, type GovernanceDomain } from '@/hooks/useGovernanceDomains';
 
 export interface NavItem {
@@ -10,6 +10,8 @@ export interface NavItem {
   icon: ReactNode;
   /** Visible when the user holds ANY of these permissions (AF-522). */
   permissions: Permission[];
+  /** When true, `permissions` is all-of: the page's endpoints refuse a user missing any of them. */
+  requireAllPermissions?: boolean;
   /** When true, visible to platform admins regardless of role (AF-456). */
   platformAdmin?: boolean;
   badge?: 'pending';
@@ -57,7 +59,9 @@ export interface NavEntry {
 export function visibleNavGroups(groups: NavGroup[], user: AuthUser): VisibleNavGroup[] {
   const domains = governanceDomainsOf(user);
   const canSee = (it: NavItem) =>
-    hasAnyPermission(user, it.permissions) || Boolean(it.platformAdmin && user.platform_admin);
+    (it.requireAllPermissions
+      ? hasAllPermissions(user, it.permissions)
+      : hasAnyPermission(user, it.permissions)) || Boolean(it.platformAdmin && user.platform_admin);
   return groups
     .map((g) => ({
       ...g,

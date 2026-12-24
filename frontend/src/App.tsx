@@ -13,6 +13,7 @@ const SamlCallbackPage = lazy(() => import('@/pages/auth/SamlCallbackPage'));
 const ScimConfigPage = lazy(() => import('@/pages/admin/ScimConfigPage'));
 const NetworkZonesPage = lazy(() => import('@/pages/admin/NetworkZonesPage'));
 const GovernanceDomainsPage = lazy(() => import('@/pages/admin/GovernanceDomainsPage'));
+const GovernancePresetsPage = lazy(() => import('@/pages/admin/GovernancePresetsPage'));
 const AcceptInvitePage = lazy(() => import('@/pages/auth/AcceptInvitePage'));
 const ForgotPasswordPage = lazy(() => import('@/pages/auth/ForgotPasswordPage'));
 const ResetPasswordPage = lazy(() => import('@/pages/auth/ResetPasswordPage'));
@@ -809,6 +810,16 @@ export function App() {
               <AuthGuard requirePermission={'SETUP_PROGRESS_VIEW'}>
                 <Suspense fallback={<RouteFallback />}>
                   <GovernanceDomainsPage />
+                </Suspense>
+              </AuthGuard>
+            }
+          />
+          <Route
+            path="/admin/governance-presets"
+            element={
+              <AuthGuard requirePermission={'REVIEW_PLAN_MANAGE'}>
+                <Suspense fallback={<RouteFallback />}>
+                  <GovernancePresetsPage />
                 </Suspense>
               </AuthGuard>
             }

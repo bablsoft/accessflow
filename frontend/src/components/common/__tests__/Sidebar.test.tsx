@@ -637,6 +637,24 @@ describe('Sidebar — unified review queue (#772)', () => {
   });
 });
 
+describe('Sidebar — governance presets (#1436)', () => {
+  it('shows the entry under System to an admin', () => {
+    renderSidebar(adminUser);
+    expect(link(within(group('System')), 'Governance presets')).toHaveAttribute(
+      'href',
+      '/admin/governance-presets',
+    );
+  });
+
+  it('hides it from a user missing one of the three permissions', () => {
+    renderSidebar({
+      ...adminUser,
+      permissions: SYSTEM_ROLE_PERMISSIONS.ADMIN.filter((p) => p !== 'ROUTING_POLICY_MANAGE'),
+    });
+    expect(screen.queryByText('Governance presets')).not.toBeInTheDocument();
+  });
+});
+
 describe('Sidebar — SQL review rulesets (#865)', () => {
   it('shows the SQL review entry under Access control to an admin', () => {
     expandAll();

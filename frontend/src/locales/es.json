@@ -125,6 +125,7 @@
     "deploymentPipelines": "Pipelines de despliegue",
     "help_agent": "Asistente de ayuda",
     "governance_domains": "Dominios de gobernanza",
+    "governance_presets": "Preajustes de gobernanza",
     "sql_review": "Revisión SQL",
     "service_accounts": "Cuentas de servicio",
     "sub_schema_changes": "Cambios de esquema",
@@ -1785,6 +1786,7 @@
       "step_api_connectors_label": "Crea tu primer conector de API",
       "step_deployment_pipelines_label": "Crea tu primera pipeline de despliegue",
       "step_action_setup": "Configurar",
+      "step_action_preset": "Usar un preajuste",
       "step_action_skip": "Omitir",
       "step_action_undo_skip": "Deshacer omisión",
       "step_status_done": "Listo",
@@ -2799,6 +2801,88 @@
       "save_button": "Guardar",
       "save_success": "Dominios de gobernanza actualizados",
       "load_error": "No se pudieron cargar los dominios de gobernanza"
+    },
+    "governance_presets": {
+      "title": "Preajustes de gobernanza",
+      "subtitle": "Configura un plan de revisión, políticas de enrutamiento y reglas de revisión SQL en un solo paso",
+      "intro": "Cada preajuste muestra exactamente lo que crearía en esta organización. Al aplicarlo solo se añade: nada de lo que ya tienes se modifica ni se elimina. Después puedes editar los objetos nuevos.",
+      "load_error": "No se pudieron cargar los preajustes de gobernanza",
+      "missing_permissions_title": "No puedes usar los preajustes de gobernanza",
+      "missing_permissions": "Un preajuste crea objetos en tres páginas de administración, así que necesitas el permiso de cada una. Te falta: {{permissions}}.",
+      "existing_datasources_title": "Ya tienes fuentes de datos",
+      "existing_datasources_warning": "Las nuevas políticas de enrutamiento y un nuevo conjunto de reglas SQL predeterminado se aplican de inmediato a tus fuentes de datos actuales. Eso puede relajar la revisión además de endurecerla: un preajuste puede aprobar lecturas automáticamente. Un plan de revisión nuevo no tiene efecto hasta que lo asignes a una fuente de datos.",
+      "presets": {
+        "SMALL_TEAM": {
+          "name": "Equipo pequeño",
+          "description": "Una aprobación de un revisor o un administrador. Las lecturas se aprueban automáticamente salvo que el análisis de IA las considere de riesgo alto o crítico, y se rechaza un UPDATE o DELETE sin WHERE.",
+          "best_for": "Ideal para: pocos ingenieros que se conocen y comparten el acceso a producción."
+        },
+        "REGULATED": {
+          "name": "Regulado",
+          "description": "Primero aprueba un revisor y después un administrador. Se rechaza un UPDATE o DELETE sin WHERE, y también cualquier consulta que el análisis de IA considere de riesgo crítico. La revisión SQL también impide la aprobación automática de cambios de esquema, cross joins y lecturas sin LIMIT.",
+          "best_for": "Ideal para: equipos que deben demostrar a un auditor quién aprobó qué."
+        },
+        "DEV_ONLY": {
+          "name": "Solo desarrollo",
+          "description": "Las consultas se ejecutan sin aprobación humana y la revisión SQL advierte en lugar de bloquear.",
+          "best_for": "Ideal para: bases de datos de desarrollo y pruebas sin datos de producción."
+        }
+      },
+      "items": {
+        "plan": {
+          "description": "Quién aprueba una consulta y cuánto tiempo tiene. No tiene efecto hasta que lo asignes a una fuente de datos."
+        },
+        "policy_reject_unfiltered_writes": {
+          "description": "Rechaza una escritura que cambiaría todas las filas de una tabla."
+        },
+        "policy_auto_approve_reads": {
+          "description": "Aprueba un SELECT sin revisor, salvo que el análisis de IA lo considere de riesgo alto o crítico."
+        },
+        "policy_reject_critical_risk": {
+          "description": "Rechaza una consulta que el análisis de IA considere de riesgo crítico. Sin un proveedor de IA nunca se activa."
+        },
+        "ruleset": {
+          "description": "El predeterminado de la organización. Se aplica cuando el entorno de una fuente de datos no tiene su propio conjunto de reglas."
+        }
+      },
+      "kind": {
+        "REVIEW_PLAN": "Plan de revisión",
+        "ROUTING_POLICY": "Política de enrutamiento",
+        "SQL_REVIEW_RULESET": "Conjunto de reglas SQL"
+      },
+      "status": {
+        "WILL_CREATE": "Se creará",
+        "CREATED": "Creado",
+        "SKIPPED": "Ya existe: se omite"
+      },
+      "skip_reason": {
+        "NAME_EXISTS": "Ya existe un objeto con este nombre.",
+        "DEFAULT_RULESET_EXISTS": "Tu organización ya tiene un conjunto de reglas predeterminado y solo puede tener uno."
+      },
+      "view_existing": "Ver",
+      "detail_approvals": "Aprobaciones por etapa: {{approvals}}",
+      "detail_no_approval": "No requiere aprobación humana",
+      "detail_stage": "Etapa {{stage}}: {{roles}}",
+      "detail_timeout": "Plazo de aprobación: {{hours}} h",
+      "detail_escalation": "Se escala tras: {{hours}} h",
+      "detail_nudge": "Recordatorio a los revisores cada: {{hours}} h",
+      "detail_action": "Acción: {{action}}",
+      "detail_rule": "{{rule}}: {{severity}}",
+      "detail_other_rules": "Las demás reglas conservan su severidad predeterminada",
+      "apply": "Aplicar preajuste",
+      "apply_aria": "Aplicar preajuste: {{name}}",
+      "apply_disabled": "Todo lo que incluye este preajuste ya existe.",
+      "apply_error": "No se pudo aplicar el preajuste",
+      "confirm_title": "¿Aplicar el preajuste «{{name}}»?",
+      "confirm_intro": "Se creará:",
+      "confirm_note": "Nada de lo que ya tienes se modifica. No se puede deshacer: para volver atrás, elimina los objetos nuevos uno a uno.",
+      "confirm_ok": "Aplicar preajuste",
+      "applied_title": "«{{name}}» aplicado",
+      "applied_nothing": "No se creó nada: todo lo que incluye este preajuste ya existe.",
+      "applied_skipped": "Ya existían y se omitieron: {{skipped}}",
+      "applied_add_datasource": "Agregar una fuente de datos",
+      "hint": "¿No sabes por dónde empezar?",
+      "hint_link": "Usa un preajuste de gobernanza"
     },
     "sql_review": {
       "title": "Conjuntos de reglas de revisión SQL",

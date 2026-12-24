@@ -1,0 +1,28 @@
+.af-preset-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));
+  gap: var(--sp-4);
+  align-items: start;
+}
+.af-preset-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.af-preset-item {
+  padding: var(--sp-3) 0;
+  border-top: 1px solid var(--border);
+}
+.af-preset-item-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+.af-preset-item-details {
+  margin: var(--sp-2) 0 0;
+  padding-left: var(--sp-5);
+  font-size: var(--text-xs);
+  color: var(--fg-muted);
+}

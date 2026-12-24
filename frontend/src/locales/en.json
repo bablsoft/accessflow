@@ -125,6 +125,7 @@
     "deploymentPipelines": "Deployment Pipelines",
     "help_agent": "Help assistant",
     "governance_domains": "Governance domains",
+    "governance_presets": "Governance presets",
     "sql_review": "SQL review",
     "service_accounts": "Service accounts",
     "sub_schema_changes": "Schema changes",
@@ -1785,6 +1786,7 @@
       "step_api_connectors_label": "Create your first API connector",
       "step_deployment_pipelines_label": "Create your first deployment pipeline",
       "step_action_setup": "Set up",
+      "step_action_preset": "Use a preset",
       "step_action_skip": "Skip",
       "step_action_undo_skip": "Undo skip",
       "step_status_done": "Done",
@@ -2799,6 +2801,88 @@
       "save_button": "Save",
       "save_success": "Governance domains updated",
       "load_error": "Could not load the governance domains"
+    },
+    "governance_presets": {
+      "title": "Governance presets",
+      "subtitle": "Set up a review plan, routing policies and SQL review rules in one step",
+      "intro": "Each preset lists exactly what it would create in this organization. Applying one only adds: nothing you already have is changed or deleted. You can edit the new objects afterwards.",
+      "load_error": "Could not load the governance presets",
+      "missing_permissions_title": "You cannot use governance presets",
+      "missing_permissions": "A preset creates objects on three admin pages, so you need the permission for each. You are missing: {{permissions}}.",
+      "existing_datasources_title": "You already have datasources",
+      "existing_datasources_warning": "New routing policies and a new default SQL review ruleset apply to your existing datasources at once. That can loosen review as well as tighten it: a preset may approve reads automatically. A new review plan has no effect until you assign it to a datasource.",
+      "presets": {
+        "SMALL_TEAM": {
+          "name": "Small team",
+          "description": "One approval from a reviewer or an admin. Reads are approved automatically unless the AI analysis rates them high or critical risk, and an UPDATE or DELETE without WHERE is rejected.",
+          "best_for": "Best for: a few engineers who know each other and share production access."
+        },
+        "REGULATED": {
+          "name": "Regulated",
+          "description": "A reviewer approves first, then an admin. An UPDATE or DELETE without WHERE is rejected, and so is any query the AI analysis rates critical risk. SQL review also blocks automatic approval of schema changes, cross joins and reads without a LIMIT.",
+          "best_for": "Best for: teams that must show an auditor who approved what."
+        },
+        "DEV_ONLY": {
+          "name": "Development only",
+          "description": "Queries run without human approval, and SQL review warns instead of blocking.",
+          "best_for": "Best for: development and test databases with no production data."
+        }
+      },
+      "items": {
+        "plan": {
+          "description": "Who approves a query, and how long they have. It has no effect until you assign it to a datasource."
+        },
+        "policy_reject_unfiltered_writes": {
+          "description": "Rejects a write that would change every row of a table."
+        },
+        "policy_auto_approve_reads": {
+          "description": "Approves a SELECT without a reviewer, unless the AI analysis rates it high or critical risk."
+        },
+        "policy_reject_critical_risk": {
+          "description": "Rejects a query the AI analysis rates critical risk. Without an AI provider it never matches."
+        },
+        "ruleset": {
+          "description": "The organization default. It applies wherever a datasource’s environment has no ruleset of its own."
+        }
+      },
+      "kind": {
+        "REVIEW_PLAN": "Review plan",
+        "ROUTING_POLICY": "Routing policy",
+        "SQL_REVIEW_RULESET": "SQL review ruleset"
+      },
+      "status": {
+        "WILL_CREATE": "Will be created",
+        "CREATED": "Created",
+        "SKIPPED": "Already exists — skipped"
+      },
+      "skip_reason": {
+        "NAME_EXISTS": "An object with this name already exists.",
+        "DEFAULT_RULESET_EXISTS": "Your organization already has a default ruleset, and it can have only one."
+      },
+      "view_existing": "View it",
+      "detail_approvals": "Approvals per stage: {{approvals}}",
+      "detail_no_approval": "No human approval required",
+      "detail_stage": "Stage {{stage}}: {{roles}}",
+      "detail_timeout": "Approval timeout: {{hours}} h",
+      "detail_escalation": "Escalates after: {{hours}} h",
+      "detail_nudge": "Reminds reviewers every: {{hours}} h",
+      "detail_action": "Action: {{action}}",
+      "detail_rule": "{{rule}}: {{severity}}",
+      "detail_other_rules": "Every other rule keeps its default severity",
+      "apply": "Apply preset",
+      "apply_aria": "Apply preset: {{name}}",
+      "apply_disabled": "Everything in this preset already exists.",
+      "apply_error": "Could not apply the preset",
+      "confirm_title": "Apply the “{{name}}” preset?",
+      "confirm_intro": "This creates:",
+      "confirm_note": "Nothing you already have is changed. There is no undo: to go back, delete the new objects one by one.",
+      "confirm_ok": "Apply preset",
+      "applied_title": "“{{name}}” applied",
+      "applied_nothing": "Nothing was created: everything in this preset already exists.",
+      "applied_skipped": "Already existed and skipped: {{skipped}}",
+      "applied_add_datasource": "Add a datasource",
+      "hint": "Not sure where to start?",
+      "hint_link": "Use a governance preset"
     },
     "sql_review": {
       "title": "SQL review rulesets",

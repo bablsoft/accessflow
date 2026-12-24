@@ -125,6 +125,7 @@
     "deploymentPipelines": "Deployment-Pipelines",
     "help_agent": "Hilfe-Assistent",
     "governance_domains": "Governance-Bereiche",
+    "governance_presets": "Governance-Presets",
     "sql_review": "SQL-Prüfung",
     "service_accounts": "Service-Accounts",
     "sub_schema_changes": "Schemaänderungen",
@@ -1785,6 +1786,7 @@
       "step_api_connectors_label": "Ersten API-Connector anlegen",
       "step_deployment_pipelines_label": "Erste Deployment-Pipeline anlegen",
       "step_action_setup": "Einrichten",
+      "step_action_preset": "Preset verwenden",
       "step_action_skip": "Überspringen",
       "step_action_undo_skip": "Überspringen rückgängig",
       "step_status_done": "Erledigt",
@@ -2799,6 +2801,88 @@
       "save_button": "Speichern",
       "save_success": "Governance-Bereiche aktualisiert",
       "load_error": "Die Governance-Bereiche konnten nicht geladen werden"
+    },
+    "governance_presets": {
+      "title": "Governance-Presets",
+      "subtitle": "Prüfplan, Routing-Richtlinien und SQL-Prüfregeln in einem Schritt einrichten",
+      "intro": "Jedes Preset zeigt genau, was es in dieser Organisation anlegen würde. Beim Anwenden wird nur hinzugefügt: Nichts Vorhandenes wird geändert oder gelöscht. Die neuen Objekte kannst du danach bearbeiten.",
+      "load_error": "Governance-Presets konnten nicht geladen werden",
+      "missing_permissions_title": "Du kannst Governance-Presets nicht verwenden",
+      "missing_permissions": "Ein Preset legt Objekte auf drei Administrationsseiten an, daher brauchst du die Berechtigung für jede davon. Dir fehlt: {{permissions}}.",
+      "existing_datasources_title": "Du hast bereits Datenquellen",
+      "existing_datasources_warning": "Neue Routing-Richtlinien und ein neuer Standard-Regelsatz für die SQL-Prüfung gelten sofort für deine vorhandenen Datenquellen. Das kann die Prüfung lockern oder verschärfen: Ein Preset kann Lesevorgänge automatisch genehmigen. Ein neuer Prüfplan wirkt erst, wenn du ihn einer Datenquelle zuweist.",
+      "presets": {
+        "SMALL_TEAM": {
+          "name": "Kleines Team",
+          "description": "Eine Genehmigung durch einen Prüfer oder Administrator. Lesevorgänge werden automatisch genehmigt, sofern die KI-Analyse sie nicht als hohes oder kritisches Risiko einstuft. Ein UPDATE oder DELETE ohne WHERE wird abgelehnt.",
+          "best_for": "Geeignet für: wenige Entwickler, die sich kennen und gemeinsam auf die Produktion zugreifen."
+        },
+        "REGULATED": {
+          "name": "Reguliert",
+          "description": "Zuerst genehmigt ein Prüfer, dann ein Administrator. Ein UPDATE oder DELETE ohne WHERE wird abgelehnt, ebenso jede Abfrage, die die KI-Analyse als kritisches Risiko einstuft. Die SQL-Prüfung verhindert außerdem die automatische Genehmigung von Schemaänderungen, Cross Joins und Lesevorgängen ohne LIMIT.",
+          "best_for": "Geeignet für: Teams, die gegenüber einem Auditor belegen müssen, wer was genehmigt hat."
+        },
+        "DEV_ONLY": {
+          "name": "Nur Entwicklung",
+          "description": "Abfragen laufen ohne menschliche Genehmigung, und die SQL-Prüfung warnt, statt zu blockieren.",
+          "best_for": "Geeignet für: Entwicklungs- und Testdatenbanken ohne Produktionsdaten."
+        }
+      },
+      "items": {
+        "plan": {
+          "description": "Wer eine Abfrage genehmigt und wie viel Zeit dafür bleibt. Wirkt erst, wenn du ihn einer Datenquelle zuweist."
+        },
+        "policy_reject_unfiltered_writes": {
+          "description": "Lehnt einen Schreibvorgang ab, der jede Zeile einer Tabelle ändern würde."
+        },
+        "policy_auto_approve_reads": {
+          "description": "Genehmigt ein SELECT ohne Prüfer, sofern die KI-Analyse es nicht als hohes oder kritisches Risiko einstuft."
+        },
+        "policy_reject_critical_risk": {
+          "description": "Lehnt eine Abfrage ab, die die KI-Analyse als kritisches Risiko einstuft. Ohne KI-Anbieter greift sie nie."
+        },
+        "ruleset": {
+          "description": "Der Organisationsstandard. Er gilt überall dort, wo die Umgebung einer Datenquelle keinen eigenen Regelsatz hat."
+        }
+      },
+      "kind": {
+        "REVIEW_PLAN": "Prüfplan",
+        "ROUTING_POLICY": "Routing-Richtlinie",
+        "SQL_REVIEW_RULESET": "SQL-Prüfregelsatz"
+      },
+      "status": {
+        "WILL_CREATE": "Wird angelegt",
+        "CREATED": "Angelegt",
+        "SKIPPED": "Bereits vorhanden – übersprungen"
+      },
+      "skip_reason": {
+        "NAME_EXISTS": "Ein Objekt mit diesem Namen ist bereits vorhanden.",
+        "DEFAULT_RULESET_EXISTS": "Deine Organisation hat bereits einen Standard-Regelsatz und kann nur einen haben."
+      },
+      "view_existing": "Ansehen",
+      "detail_approvals": "Genehmigungen pro Stufe: {{approvals}}",
+      "detail_no_approval": "Keine menschliche Genehmigung nötig",
+      "detail_stage": "Stufe {{stage}}: {{roles}}",
+      "detail_timeout": "Genehmigungsfrist: {{hours}} h",
+      "detail_escalation": "Eskalation nach: {{hours}} h",
+      "detail_nudge": "Erinnerung an Prüfer alle: {{hours}} h",
+      "detail_action": "Aktion: {{action}}",
+      "detail_rule": "{{rule}}: {{severity}}",
+      "detail_other_rules": "Alle anderen Regeln behalten ihren Standardschweregrad",
+      "apply": "Preset anwenden",
+      "apply_aria": "Preset anwenden: {{name}}",
+      "apply_disabled": "Alles aus diesem Preset ist bereits vorhanden.",
+      "apply_error": "Das Preset konnte nicht angewendet werden",
+      "confirm_title": "Preset „{{name}}“ anwenden?",
+      "confirm_intro": "Angelegt wird:",
+      "confirm_note": "Nichts Vorhandenes wird geändert. Es gibt kein Rückgängig: Um zurückzugehen, lösche die neuen Objekte einzeln.",
+      "confirm_ok": "Preset anwenden",
+      "applied_title": "„{{name}}“ angewendet",
+      "applied_nothing": "Nichts wurde angelegt: Alles aus diesem Preset ist bereits vorhanden.",
+      "applied_skipped": "Bereits vorhanden und übersprungen: {{skipped}}",
+      "applied_add_datasource": "Datenquelle hinzufügen",
+      "hint": "Nicht sicher, wo du anfangen sollst?",
+      "hint_link": "Governance-Preset verwenden"
     },
     "sql_review": {
       "title": "SQL-Prüfregelsätze",

@@ -53,6 +53,9 @@ const SERIAL_SPECS = [
   // a concurrent spec creating the same binding would 409.
   '**/sql-review.spec.ts',
   '**/sql-review-custom-rules.spec.ts',
+  // Applies a governance preset (#1436): organization-wide routing policies, one of which
+  // auto-approves reads, plus the org default ruleset. It removes them before finishing.
+  '**/admin-governance-presets.spec.ts',
   // Creates a second organization (orgs are never hard-deleted, only
   // disabled), which flips singleOrganization() into "multi-org" and blanks
   // unauthenticated SSO-provider discovery (AF-456) for the rest of the

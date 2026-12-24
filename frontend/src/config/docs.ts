@@ -44,6 +44,7 @@ export const DOCS_ANCHOR_PAGES = {
   'cfg-datasource-health': 'configuration/datasources/',
   'cfg-connectors': 'configuration/connectors/',
   'cfg-api-connectors': 'configuration/connectors/',
+  'cfg-governance-presets': 'configuration/review-workflows/',
   'cfg-review-plans': 'configuration/review-workflows/',
   'cfg-review-delegation': 'configuration/review-workflows/',
   'cfg-review-escalation': 'configuration/review-workflows/',

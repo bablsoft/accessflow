@@ -6,6 +6,8 @@ import { App } from 'antd';
 import { AxiosError, type AxiosResponse } from 'axios';
 import type { ReactNode } from 'react';
 import '@/i18n';
+import { useAuthStore } from '@/store/authStore';
+import type { AuthUser } from '@/api/auth';
 import type { SqlReviewRule, SqlReviewRuleset } from '@/types/api';
 
 const {
@@ -158,6 +160,26 @@ describe('SqlReviewRulesetsPage (#865)', () => {
     listSqlReviewRulesetsMock.mockRejectedValue(new Error('boom'));
     render(wrap(<SqlReviewRulesetsPage />));
     expect(await screen.findByText('Could not load SQL review rulesets.')).toBeInTheDocument();
+  });
+
+  it('points an empty page at the governance presets, only with all three permissions (#1436)', async () => {
+    listSqlReviewRulesetsMock.mockResolvedValue([]);
+    const holder = (permissions: string[]) =>
+      useAuthStore.setState({ user: { permissions } as AuthUser, accessToken: 't' });
+
+    holder(['REVIEW_PLAN_MANAGE', 'ROUTING_POLICY_MANAGE', 'SQL_REVIEW_MANAGE']);
+    const { unmount } = render(wrap(<SqlReviewRulesetsPage />));
+    expect((await screen.findByText('Use a governance preset')).closest('a')).toHaveAttribute(
+      'href',
+      '/admin/governance-presets',
+    );
+    unmount();
+
+    holder(['REVIEW_PLAN_MANAGE', 'SQL_REVIEW_MANAGE']);
+    render(wrap(<SqlReviewRulesetsPage />));
+    await screen.findByText(/No rulesets yet/);
+    expect(screen.queryByText('Use a governance preset')).toBeNull();
+    useAuthStore.setState({ user: null, accessToken: null });
   });
 
   it('creates a ruleset from the modal, sending only rules that differ from their default', async () => {

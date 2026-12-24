@@ -74,8 +74,31 @@ export function hasAnyPermission(
   return permissions.some((p) => hasPermission(user, p));
 }
 
+export function hasAllPermissions(
+  user: PermissionHolder,
+  permissions: readonly Permission[],
+): boolean {
+  return permissions.every((p) => hasPermission(user, p));
+}
+
+/** A governance preset spans three admin surfaces, and its endpoints require all of these (#1433). */
+export const GOVERNANCE_PRESET_PERMISSIONS = [
+  'REVIEW_PLAN_MANAGE',
+  'ROUTING_POLICY_MANAGE',
+  'SQL_REVIEW_MANAGE',
+] as const satisfies readonly Permission[];
+
+export function canManageGovernancePresets(user: PermissionHolder): boolean {
+  return hasAllPermissions(user, GOVERNANCE_PRESET_PERMISSIONS);
+}
+
 /** Hook variant reading the signed-in user from the auth store. */
 export function usePermission(permission: Permission): boolean {
   const user = useAuthStore((s) => s.user);
   return hasPermission(user, permission);
+}
+
+/** Hook variant of `canManageGovernancePresets`, for deciding whether to offer the presets page. */
+export function useCanManageGovernancePresets(): boolean {
+  return useAuthStore((s) => canManageGovernancePresets(s.user));
 }

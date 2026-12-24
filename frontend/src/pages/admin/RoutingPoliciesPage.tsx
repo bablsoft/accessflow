@@ -28,6 +28,7 @@ import {
 } from '@/components/conditions/routingOperands';
 import { PageHeader } from '@/components/common/PageHeader';
 import { EmptyState } from '@/components/common/EmptyState';
+import { GovernancePresetHint } from '@/components/admin/GovernancePresetHint';
 import { Pill } from '@/components/common/Pill';
 import {
   createRoutingPolicy,
@@ -47,6 +48,7 @@ import {
   routingActionLabel,
 } from '@/utils/enumLabels';
 import { roleSelectOptions } from '@/utils/roleOptions';
+import { useCanManageGovernancePresets } from '@/utils/permissions';
 import { showApiError } from '@/utils/showApiError';
 import {
   ROUTING_POLICY_DEFAULT_VALUES as DEFAULT_VALUES,
@@ -76,6 +78,7 @@ interface RoutingPolicyFormState {
 
 export function RoutingPoliciesPage() {
   const { t } = useTranslation();
+  const offerPresets = useCanManageGovernancePresets();
   const { message, modal } = App.useApp();
   const queryClient = useQueryClient();
   const [editing, setEditing] = useState<RoutingPolicy | null>(null);
@@ -354,6 +357,7 @@ export function RoutingPoliciesPage() {
           <EmptyState
             title={t('admin.routing_policies.title')}
             description={t('admin.routing_policies.empty')}
+            action={offerPresets ? <GovernancePresetHint /> : undefined}
           />
         ) : (
           <DataTable<RoutingPolicy>

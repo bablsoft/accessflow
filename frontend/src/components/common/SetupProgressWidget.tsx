@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { hasPermission } from '@/utils/permissions';
+import { canManageGovernancePresets, hasPermission } from '@/utils/permissions';
 import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
@@ -33,6 +33,8 @@ interface SetupStep {
   configured: boolean;
   labelKey: StepLabelKey;
   to: string;
+  /** A quicker way to complete the step, offered as the primary action when present. */
+  presetTo?: string;
 }
 
 // Order is deliberate — review plans first because every datasource references one. AI
@@ -48,6 +50,7 @@ function buildSteps(data: SetupProgress, user: AuthUser | null): SetupStep[] {
       configured: data.review_plans_configured,
       labelKey: 'admin.setup_progress.step_review_plans_label',
       to: '/admin/review-plans',
+      presetTo: canManageGovernancePresets(user) ? '/admin/governance-presets' : undefined,
     },
     {
       id: 'ai_provider',
@@ -202,8 +205,15 @@ export function SetupProgressWidget() {
                 <span className="af-setup-progress-step-actions">
                   {isPending && (
                     <>
+                      {step.presetTo && (
+                        <Link to={step.presetTo}>
+                          <Button size="small" type="primary">
+                            {t('admin.setup_progress.step_action_preset')}
+                          </Button>
+                        </Link>
+                      )}
                       <Link to={step.to}>
-                        <Button size="small" type="primary">
+                        <Button size="small" type={step.presetTo ? 'default' : 'primary'}>
                           {t('admin.setup_progress.step_action_setup')}
                         </Button>
                       </Link>
