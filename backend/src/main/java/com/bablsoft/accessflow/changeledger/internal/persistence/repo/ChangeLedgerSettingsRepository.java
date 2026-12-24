@@ -10,4 +10,6 @@ public interface ChangeLedgerSettingsRepository extends JpaRepository<ChangeLedg
 
     Optional<ChangeLedgerSettingsEntity> findByDatasourceIdAndOrganizationId(UUID datasourceId,
                                                                              UUID organizationId);
+
+    Optional<ChangeLedgerSettingsEntity> findByDatasourceId(UUID datasourceId);
 }
