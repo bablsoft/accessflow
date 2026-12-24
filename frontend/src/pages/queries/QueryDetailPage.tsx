@@ -75,6 +75,7 @@ import { showApiError } from '@/utils/showApiError';
 import { pendingAiPoll } from '@/utils/pendingAiPoll';
 import { userDisplay } from '@/utils/userDisplay';
 import type { LinkedTicketRef, QueryDetail, QueryOccurrence } from '@/types/api';
+import { DataChangesCard } from './DataChangesCard';
 import { QueryDiffCard } from './QueryDiffCard';
 import { QuerySqlView } from './QuerySqlView';
 import { buildTimelineStages } from './buildTimelineStages';
@@ -793,6 +794,14 @@ export function QueryDetailPage() {
               </div>
             </DetailCard>
           )}
+
+          {/* FAILED too: a change whose commit could not be confirmed keeps its record. A batch has
+              the type of its first statement, and an upsert is an INSERT. */}
+          {(query.status === 'EXECUTED' || query.status === 'FAILED') &&
+            query.query_type !== 'SELECT' &&
+            query.query_type !== 'DDL' && (
+              <DataChangesCard queryId={query.id} />
+            )}
 
           {query.status === 'EXECUTED' && <QueryDiffCard query={query} />}
 
