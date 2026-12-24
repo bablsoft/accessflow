@@ -56,7 +56,7 @@ class DeploygovPropertiesTest {
 
     @Test
     void compactConstructorDefaultsEveryNull() {
-        var properties = new DeploygovProperties(null, null, null, null, null, null, null);
+        var properties = new DeploygovProperties(null, null, null, null, null, null, null, null);
 
         assertThat(properties.timeoutCheck()).isEqualTo(Duration.ofMinutes(5));
         assertThat(properties.releaseCheck()).isEqualTo(Duration.ofMinutes(1));
@@ -70,17 +70,17 @@ class DeploygovPropertiesTest {
     @Test
     void aNonPositiveConfirmLockTtlFallsBackToTheDefault() {
         for (var ttl : new Duration[] {Duration.ZERO, Duration.ofSeconds(-1)}) {
-            var properties = new DeploygovProperties(null, null, null, null, null, null, ttl);
+            var properties = new DeploygovProperties(null, null, null, null, null, null, ttl, null);
             assertThat(properties.confirmLockTtl()).isEqualTo(Duration.ofMinutes(30));
         }
-        assertThat(new DeploygovProperties(null, null, null, null, null, null, Duration.ofMinutes(5))
+        assertThat(new DeploygovProperties(null, null, null, null, null, null, Duration.ofMinutes(5), null)
                 .confirmLockTtl()).isEqualTo(Duration.ofMinutes(5));
     }
 
     @Test
     void allowedHostsAreDefensivelyCopied() {
         var hosts = new ArrayList<>(List.of("svc.internal"));
-        var properties = new DeploygovProperties(null, null, null, null, null, hosts, null);
+        var properties = new DeploygovProperties(null, null, null, null, null, hosts, null, null);
         hosts.add("other.internal");
 
         assertThat(properties.verificationAllowedHosts()).containsExactly("svc.internal");
@@ -102,8 +102,18 @@ class DeploygovPropertiesTest {
     @Test
     void aNonPositiveVerificationRequestTimeoutFallsBackToTheDefault() {
         for (var timeout : new Duration[] {Duration.ZERO, Duration.ofSeconds(-1)}) {
-            var properties = new DeploygovProperties(null, null, null, null, timeout, null, null);
+            var properties = new DeploygovProperties(null, null, null, null, timeout, null, null, null);
             assertThat(properties.verificationRequestTimeout()).isEqualTo(Duration.ofSeconds(10));
         }
+    }
+
+    @Test
+    void aNonPositiveStrandedAnalysisAfterFallsBackToTheDefault() {
+        for (var after : new Duration[] {null, Duration.ZERO, Duration.ofSeconds(-1)}) {
+            var properties = new DeploygovProperties(null, null, null, null, null, null, null, after);
+            assertThat(properties.strandedAnalysisAfter()).isEqualTo(Duration.ofHours(1));
+        }
+        assertThat(new DeploygovProperties(null, null, null, null, null, null, null, Duration.ofHours(2))
+                .strandedAnalysisAfter()).isEqualTo(Duration.ofHours(2));
     }
 }

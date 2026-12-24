@@ -497,7 +497,15 @@ The spec drives three scenarios:
    error-rendering branch the [`SamlLoginFailureHandler`](../backend/src/main/java/com/bablsoft/accessflow/security/internal/saml/SamlLoginFailureHandler.java)
    produces when Spring SAML rejects the response.
 
-### Running the setup-wizard spec
+`tests/no-ai-lifecycle.spec.ts` (#580) runs on the same stack, because it is
+the only one without an AI configuration. It drives a query from the editor
+through review to execution and asserts that the analysis shows as skipped,
+that the reviewer's dashboard shows no risk level, and that no API call fails
+on the way. It reuses the admin the wizard spec created, or completes the
+first-run setup itself when it runs alone. The reviewer comes from
+`createUserViaApi`: this stack has no Mailcrab to accept an invitation from.
+
+### Running the setup-stack specs
 
 The variant stack is managed automatically by Playwright's
 `globalSetup`/`globalTeardown` in `playwright.setup.config.ts`, so a single
@@ -583,8 +591,8 @@ nothing to do with your change. CI always starts from an empty database.
 
 Specs that need a different stack belong in their own variant config:
 
-- **No-admin stack** — `playwright.setup.config.ts` (today only
-  `auth-setup-wizard.spec.ts`).
+- **No-admin, no-AI stack** — `playwright.setup.config.ts`
+  (`auth-setup-wizard.spec.ts`, then `no-ai-lifecycle.spec.ts`).
 - **Mock SAML IdP stack** — `playwright.sso.config.ts` (today only
   `auth-saml-login.spec.ts`).
 

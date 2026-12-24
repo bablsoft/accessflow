@@ -215,8 +215,8 @@ source: `QueryRequestEntity` is `@DynamicUpdate`, and the AI-analysis and cost-e
 (`ai_analysis_id`, `query_estimate_id`) are written with targeted updates
 (`QueryRequestRepository.linkAiAnalysis` / `linkQueryEstimate`) rather than version-checked saves
 of the whole row, so neither listener fails on the other's write and a stale save cannot null a
-link out. The estimate insert runs in its own transaction, so the loser of the insert race fails
-only that insert.
+link out. The estimate insert runs in its own transaction and takes an advisory lock per query, so the
+loser of the insert race waits and returns the winner's row (#580).
 
 ---
 
@@ -1460,7 +1460,7 @@ The result is a `SelectExecutionResult` mapped to `SampleRowsResponse` for `GET 
 
 `proxy.api.QueryCostEstimateService` (`DefaultQueryCostEstimateService`) turns the AF-445 dry-run machinery into an **automatic, persisted, per-submission blast-radius estimate**: right after a query is submitted, the engine's non-committing plan (estimated rows, root scan type, cost, plan tree) plus — for UPDATE/DELETE — a governed, non-mutating **exact affected-row count** are computed and stored as the query's single `query_estimates` row (see [docs/03-data-model.md → query_estimates](03-data-model.md#query_estimates)).
 
-- **Two independent triggers, safe by idempotency.** `proxy.internal.QueryCostEstimateListener` consumes `QuerySubmittedEvent` (mirroring the AI module's `AiAnalysisListener`) and runs unconditionally — reviewers and routing want the estimate regardless of `ai_analysis_enabled`. Independently, `DefaultAiAnalyzerService.analyzeSubmittedQuery` calls `estimateSubmittedQuery(id)` itself before building its prompt, so the estimate is deterministically available for `{{cost_estimate}}` no matter which trigger wins the race. The service fast-paths on an existing row and `DefaultQueryEstimateService.persist` is insert-once, so the race is harmless. The listener is `@Async @TransactionalEventListener`, not `@ApplicationModuleListener`: no transaction may span the remote dry run, or the pinned app-database connection deadlocks the `REQUIRES_NEW` insert behind any lock queued on the tables it read.
+- **Two independent triggers, safe by idempotency.** `proxy.internal.QueryCostEstimateListener` consumes `QuerySubmittedEvent` (mirroring the AI module's `AiAnalysisListener`) and runs unconditionally — reviewers and routing want the estimate regardless of `ai_analysis_enabled`. Independently, `DefaultAiAnalyzerService.analyzeSubmittedQuery` calls `estimateSubmittedQuery(id)` itself before building its prompt, so the estimate is deterministically available for `{{cost_estimate}}` no matter which trigger wins the race. The service fast-paths on an existing row and `DefaultQueryEstimateService.persist` is insert-once under a per-query advisory lock, so the race is harmless. The listener is `@Async @TransactionalEventListener`, not `@ApplicationModuleListener`: no transaction may span the remote dry run, or the pinned app-database connection deadlocks the `REQUIRES_NEW` insert behind any lock queued on the tables it read.
 - **Computation.** The submitter's row-security directives are resolved (`RowSecurityResolutionService`) so the plan and count reflect the *governed* statement, then `QueryExecutor.dryRunForDisclosure` runs the existing per-dialect EXPLAIN / engine `dryRun` path (why not `dryRun`: see *Row-security values never reach the plan text* below). For UPDATE/DELETE, `QueryExecutor.countAffectedRows` additionally computes the exact count: **relational** datasources rewrite the parsed single-table statement into `SELECT COUNT(*) FROM <target> [WHERE …]` (`proxy.internal.dryrun.AffectedRowCounter` — join / `UPDATE … FROM` / `DELETE … USING` shapes degrade to null) and run it through the normal SELECT path (so `RowSecurityRewriter` applies); **engine-managed** datasources delegate to the `QueryEngine.countAffectedRows` SPI default method (overridden by MongoDB `countDocuments`, Couchbase SQL++ `SELECT COUNT(*)` splice, Neo4j `MATCH … RETURN count(*)`, Elasticsearch/OpenSearch `_count` — each applying its native row security and failing closed on uncountable shapes; Redis, Cassandra/ScyllaDB, DynamoDB, and the warehouse engines inherit the unsupported default). A multi-operation MongoDB batch is uncountable by the same rule (#1264): earlier operations change what later ones match.
 - **Bounded.** Both calls run under the dedicated `accessflow.proxy.estimate-timeout` (`ACCESSFLOW_PROXY_ESTIMATE_TIMEOUT`, default `PT5S`) instead of the full execution statement timeout — an estimate is a best-effort signal, never worth a long lock. The timeout applies per statement: a row-secured PostgreSQL estimate runs up to five more for its generic plan (below), so its worst case is roughly double, including on the AI-skipped path that waits for it.
 - **Every path persists a row.** Success stores the full estimate; engines with no plan concept store `supported=false` + a localized `unsupported_reason` (a transactional `BEGIN…COMMIT` envelope, a SQL Server dry-run under row security and a multi-operation MongoDB batch short-circuit the same way); an unexpected error stores a `failed=true` sentinel with the message — mirroring the AI module's sentinel convention, so the frontend can always render a definitive state. Completion publishes `QueryEstimateCompletedEvent` (or `QueryEstimateFailedEvent`), which the realtime module fans out as the `query.estimate_complete` WebSocket event.
@@ -2879,6 +2879,7 @@ This makes horizontal scaling safe: when the AccessFlow backend runs as multiple
 | `ScheduledQueryRunJob` | workflow | `scheduledQueryRunJob` | `accessflow.workflow.scheduled-run-poll-interval` | `PT1M` |
 | `RecurringQueryRunJob` | workflow | `recurringQueryRunJob` | `accessflow.workflow.recurring-run-poll-interval` | `PT1M` |
 | `StrandedQueryExecutionJob` | workflow | `strandedQueryExecutionJob` | `accessflow.workflow.stranded-execution-poll-interval` | `PT1M` |
+| `StrandedQueryAnalysisJob` | ai | `strandedQueryAnalysisJob` | `accessflow.ai.stranded-analysis-poll-interval` | `PT5M` |
 | `AccessGrantExpiryJob` | access | `accessGrantExpiryJob` | `accessflow.access.grant-expiry-poll-interval` | `PT5M` |
 | `BehaviorAnomalyDetectionJob` | ai | `behaviorAnomalyDetectionJob` | `accessflow.ai.anomaly.detection-poll-interval` | `PT15M` |
 | `WeeklyDigestJob` | dashboard | `weeklyDigestJob` | `accessflow.dashboard.weekly-digest.poll-interval` | `P1D` |
@@ -2887,6 +2888,7 @@ This makes horizontal scaling safe: when the AccessFlow backend runs as multiple
 | `ApiRequestRunJob` | apigov | `apiRequestRunJob` | `accessflow.apigov.scheduled-run-poll-interval` | `PT1M` |
 | `RecurringApiRequestRunJob` | apigov | `recurringApiRequestRunJob` | `accessflow.apigov.recurring-run-poll-interval` | `PT1M` |
 | `StrandedApiExecutionJob` | apigov | `strandedApiExecutionJob` | `accessflow.apigov.stranded-execution-poll-interval` | `PT1M` |
+| `StrandedApiAnalysisJob` | apigov | `strandedApiAnalysisJob` | `accessflow.apigov.stranded-analysis-poll-interval` | `PT5M` |
 | `ApiRequestTimeoutJob` | apigov | `apiRequestTimeoutJob` | `accessflow.apigov.timeout-poll-interval` | `PT5M` |
 | `RetentionPolicyScanJob` | lifecycle | `retentionPolicyScanJob` | `accessflow.lifecycle.policy-scan-interval` | `PT1H` |
 | `RetentionPolicyExecutionJob` | lifecycle | `retentionPolicyExecutionJob` | `accessflow.lifecycle.policy-execution-interval` | `PT5M` |
@@ -2894,6 +2896,7 @@ This makes horizontal scaling safe: when the AccessFlow backend runs as multiple
 | `ErasureReviewTimeoutJob` | lifecycle | `erasureReviewTimeoutJob` | `accessflow.lifecycle.review-timeout-poll-interval` | `PT5M` |
 | `ScheduledGroupRunJob` | requestgroups | `scheduledGroupRunJob` | `accessflow.requestgroups.run-poll-interval` | `PT1M` |
 | `GroupTimeoutJob` | requestgroups | `groupTimeoutJob` | `accessflow.requestgroups.timeout-poll-interval` | `PT5M` |
+| `StrandedGroupAnalysisJob` | requestgroups | `strandedGroupAnalysisJob` | `accessflow.requestgroups.stranded-analysis-poll-interval` | `PT5M` |
 | `DiscoveryScanJob` | discovery | `discoveryScanJob` | `accessflow.discovery.scan-poll-interval` | `PT15M` |
 | `ApprovalPredictionTrainingJob` | ai | `approvalPredictionTrainingJob` | `accessflow.ai.approval-prediction.retrain-poll-interval` | `P1D` |
 | `GrantUsageAggregationJob` | access | `grantUsageAggregationJob` | `accessflow.access.usage.aggregation-poll-interval` | `PT1H` |
@@ -2901,6 +2904,7 @@ This makes horizontal scaling safe: when the AccessFlow backend runs as multiple
 | `DeploymentTimeoutJob` | deploygov | `deploymentTimeoutJob` | `accessflow.deploygov.timeout-check` | `PT5M` |
 | `ScheduledDeploymentReleaseJob` | deploygov | `scheduledDeploymentReleaseJob` | `accessflow.deploygov.release-check` | `PT1M` |
 | `DeploymentVerificationJob` | deploygov | `deploymentVerificationJob` | `accessflow.deploygov.verification-check` | `PT30S` |
+| `StrandedDeploymentAnalysisJob` | deploygov | `strandedDeploymentAnalysisJob` | `accessflow.deploygov.stranded-analysis-poll-interval` | `PT5M` |
 | `HelpChatRetentionJob` | ai | `helpChatRetentionJob` | `accessflow.help-agent.retention-poll-interval` | `PT6H` |
 | `QuerySuggestionAggregationJob` | workflow | `querySuggestionAggregationJob` | `accessflow.workflow.query-suggestions.aggregation-poll-interval` | `PT6H` |
 | `SchemaDriftJob` | schemachange | `schemaDriftJob` | `accessflow.schemachange.drift-poll-interval` | `PT6H` |
@@ -3746,8 +3750,8 @@ opt-out paths exist:
 
 - `ai_analysis_enabled = false` — the listener publishes `AiAnalysisSkippedEvent` (see the
   state-machine section above) which advances the query out of `PENDING_AI` without persisting
-  any `ai_analyses` row. The editor preview still rejects with `AiAnalysisException`
-  (`analyzePreview` requires AI to be enabled).
+  any `ai_analyses` row. The editor preview throws `AiAnalysisDisabledException`
+  (HTTP 409 `AI_ANALYSIS_DISABLED`): `analyzePreview` requires AI to be enabled.
 - `ai_config_id is null` while `ai_analysis_enabled = true` — treated as an admin
   misconfiguration: the listener persists a sentinel `CRITICAL` analysis row marked
   `failed=true` and publishes `AiAnalysisFailedEvent`, so a human reviewer sees the broken
@@ -3755,13 +3759,50 @@ opt-out paths exist:
   state — `DatasourceAdminServiceImpl.create/update` throws
   `MissingAiConfigForDatasourceException` (HTTP 422) when AI analysis is enabled but no config
   is bound, and `IllegalAiConfigBindingException` (HTTP 422) when the requested `ai_config_id`
-  belongs to a different organization.
+  belongs to a different organization. The editor preview throws `AiNotConfiguredException`
+  (HTTP 409 `AI_NOT_CONFIGURED`).
 
 If the looked-up `ai_config` row has no API key set (and the provider needs one — Anthropic /
-OpenAI; `OLLAMA`, `OPENAI_COMPATIBLE` and `HUGGING_FACE` are keyless-capable), the holder throws `AiAnalysisException`
+OpenAI; `OLLAMA`, `OPENAI_COMPATIBLE` and `HUGGING_FACE` are keyless-capable), the holder throws `AiNotConfiguredException`
 whose message is resolved via `MessageSource` (`error.ai.not_configured` in
 `i18n/messages.properties`). The smoke endpoint `POST /admin/ai-configs/{id}/test` surfaces that
 text as the `detail` of `{"status":"ERROR", ...}`.
+
+A bound row can also be gone: API connectors and deployment pipelines hold their `ai_config_id`
+without a foreign key, and deleting a configuration only checks datasources. The holder reports a
+missing row as `AiNotConfiguredException` and any other failure to build the delegate (an API key that
+no longer decrypts, for example) as `AiAnalysisException`, which the first one extends, so every asynchronous listener treats them as a failed analysis and sends the
+request to human review. Letting another exception type out of the holder would strand it in
+`PENDING_AI`.
+
+### Running without AI (#580)
+
+AI is optional everywhere, and a fresh installation has none. No request may depend on an analysis to
+leave `PENDING_AI`:
+
+| Situation | Outcome |
+|-----------|---------|
+| AI off for the target. For an API connector or a pipeline, no `ai_config_id` bound counts as off too | Skipped: the review plan and the routing policies decide without a risk level. Logged at `INFO` |
+| AI on for a datasource without a usable configuration, or the analysis fails | Failed: human review, whatever the plan would auto-approve |
+| The process stopped before the analysis had an outcome | A stranded-analysis job applies one of the two rows above |
+
+**Stranded-analysis jobs.** The analysis events are not persisted, so a crash between the submission
+commit and the analysis outcome loses them. One job per pipeline looks for requests that have waited
+longer than `accessflow.<module>.stranded-analysis-after` (default `PT1H`, counted from `created_at`, or
+from `updated_at` for a request group, which starts as a draft):
+
+| Job | Recovers through |
+|-----|------------------|
+| `StrandedQueryAnalysisJob` | `AiAnalyzerService.recoverStrandedAnalysis` |
+| `StrandedApiAnalysisJob` | `StrandedApiAnalysisReconciler` |
+| `StrandedDeploymentAnalysisJob` | `StrandedDeploymentAnalysisReconciler` |
+| `StrandedGroupAnalysisJob` | `StrandedGroupAnalysisReconciler` |
+
+A job never calls a model, so it costs no tokens and cannot loop on a broken provider. It publishes the
+module's own *skipped* or *failed* event (a request group is routed directly, through the
+`GroupAnalysisRouter` it shares with `GroupAiAnalysisListener`), so the state machine applies every guard
+it applies to a normal request. An analysis that finishes after its request was recovered changes
+nothing: the state machines act only on `PENDING_AI`.
 
 ### Langfuse integration
 
@@ -3851,7 +3892,7 @@ Immediately before each `AiAnalyzerStrategy` call — in `analyzePreview`, in `a
 
 - **Requests per minute** — a Redis fixed-window counter (key `accessflow:ai:ratelimit:{orgId}:{epochMinute}`, 60s TTL on first increment), reusing the same Redis that backs JWT revocation / ShedLock. Bound from `accessflow.ai.rate-limit.requests-per-minute` (default 30; `<= 0` disables).
 - **Monthly token budget** — sums `prompt_tokens + completion_tokens` from the org's `ai_analyses` rows since the start of the current calendar month (UTC `Clock`) via the new `core.api` method `AiAnalysisStatsLookupService.sumTokensSince(orgId, since)`. Bound from `accessflow.ai.rate-limit.tokens-per-month` (default 0 = unlimited / opt-in; `<= 0` disables).
-- **When Redis fails** — a Redis error on the per-minute counter is reported as `AiRateLimiterUnavailableException`, an `AiAnalysisException`: the AI call is refused, never run unmetered (fails closed). The async analysis listeners treat it as a failed analysis, so the item leaves `PENDING_AI` through the AI-failed path: a submitted query records a sentinel `CRITICAL` row summarised `AI rate limiter unavailable`, an API request publishes `ApiAnalysisFailedEvent` and a deployment `DeploymentAnalysisFailedEvent`, and each goes to human review (a request group's member analysis already treats any error as failed). The `ai` module's synchronous endpoints — preview, text-to-SQL and help chat — answer `503 AI_PROVIDER_UNAVAILABLE` with their own detail key, `error.ai_rate_limiter_unavailable`, so nobody is sent to check a healthy provider. `HelpChatRateLimiter`'s per-user counter, which cannot be switched off, reports a Redis failure the same way, so help chat answers `503` during any Redis outage. A database error while summing the monthly budget is deliberately not translated: the lookup is transactional, so on an async path it has already marked the listener's transaction rollback-only, no failed analysis could be saved, and the item stays in `PENDING_AI`. A request group is the exception: its member analysis runs outside the listener's transaction, so the group still moves on.
+- **When Redis fails** — a Redis error on the per-minute counter is reported as `AiRateLimiterUnavailableException`, an `AiAnalysisException`: the AI call is refused, never run unmetered (fails closed). The async analysis listeners treat it as a failed analysis, so the item leaves `PENDING_AI` through the AI-failed path: a submitted query records a sentinel `CRITICAL` row summarised `AI rate limiter unavailable`, an API request publishes `ApiAnalysisFailedEvent` and a deployment `DeploymentAnalysisFailedEvent`, and each goes to human review (a request group's member analysis already treats any error as failed). The `ai` module's synchronous endpoints — preview, text-to-SQL and help chat — answer `503 AI_PROVIDER_UNAVAILABLE` with their own detail key, `error.ai_rate_limiter_unavailable`, so nobody is sent to check a healthy provider. `HelpChatRateLimiter`'s per-user counter, which cannot be switched off, reports a Redis failure the same way, so help chat answers `503` during any Redis outage. A database error while summing the monthly budget is deliberately not translated: the lookup is transactional, so on an async path it has already marked the listener's transaction rollback-only, no failed analysis could be saved, and the item stays in `PENDING_AI` until its [stranded-analysis job](#running-without-ai-580) sends it to human review. A request group is the exception: its member analysis runs outside the listener's transaction, so the group still moves on.
 
 On violation the limiter throws `AiRateLimitExceededException` / `AiBudgetExceededException` (both extend `AiAnalysisException`). On the synchronous preview / text-to-SQL paths these propagate to `AiAnalysisExceptionHandler`, which maps them to **HTTP 429** (`AI_RATE_LIMIT_EXCEEDED` — carrying `limit` + `retryAfterSeconds` — and `AI_BUDGET_EXCEEDED`). On the async submitted-query path the listener catches them and records a sentinel `CRITICAL` analysis row (`summary = "AI rate limit exceeded"` / `"AI budget exhausted"`, `failed = true`) so review still proceeds with a missing-AI-signal surface. The admin connectivity-test path (`POST /admin/ai-configs/{id}/test`) is intentionally **not** rate-limited.
 
@@ -6077,7 +6118,8 @@ throws inside the listener's transaction marks it rollback-only: catching the ex
 the commit fails and the group stays in `PENDING_AI`. A failed analysis sends the group to
 `PENDING_REVIEW` even when no member plan requires human approval. A member whose target has AI
 switched off is not a failure, by the same rule as a standalone request: `ai_analysis_enabled = false`,
-or, for an API connector, no `ai_config_id` bound. The
+or, for an API connector, no `ai_config_id` bound. `GroupAnalysisRouter.isAiSwitchedOff` decides that
+before the analyzer is called, so a skipped member takes no rate-limit slot (#580). The
 group's aggregate risk = the **max** member `risk_level` / `risk_score`, recomputed as analyses
 complete. The group **detail** view (`get`/`execute`, not the list) dereferences each item's
 `ai_analysis_id` through `core.api.AiAnalysisLookupService.findDetailById` and embeds the full

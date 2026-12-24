@@ -1,9 +1,11 @@
 package com.bablsoft.accessflow.apigov.internal.web;
 
+import com.bablsoft.accessflow.ai.api.AiAnalysisDisabledException;
 import com.bablsoft.accessflow.ai.api.AiAnalysisException;
 import com.bablsoft.accessflow.ai.api.AiAnalysisParseException;
 import com.bablsoft.accessflow.ai.api.AiBudgetExceededException;
 import com.bablsoft.accessflow.ai.api.AiGuardrailViolationException;
+import com.bablsoft.accessflow.ai.api.AiNotConfiguredException;
 import com.bablsoft.accessflow.ai.api.AiRateLimitExceededException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -91,5 +93,18 @@ class ApiAssistAiExceptionHandlerTest {
         assertThat(advice.basePackageClasses()).isEmpty();
         assertThat(ApiAssistAiExceptionHandler.class.getAnnotation(Order.class).value())
                 .isEqualTo(Ordered.HIGHEST_PRECEDENCE);
+    }
+
+    @Test
+    void aMissingAiSetupIsAConflictWithItsOwnCode() {
+        var notConfigured = handler.handleNotConfigured(new AiNotConfiguredException("internal"));
+        var disabled = handler.handleAnalysisDisabled(new AiAnalysisDisabledException("internal"));
+
+        assertThat(notConfigured.getStatus()).isEqualTo(HttpStatus.CONFLICT.value());
+        assertThat(notConfigured.getDetail()).isEqualTo("error.ai.not_configured");
+        assertThat(notConfigured.getProperties()).containsEntry("error", "AI_NOT_CONFIGURED");
+        assertThat(disabled.getStatus()).isEqualTo(HttpStatus.CONFLICT.value());
+        assertThat(disabled.getDetail()).isEqualTo("error.ai.analysis_disabled");
+        assertThat(disabled.getProperties()).containsEntry("error", "AI_ANALYSIS_DISABLED");
     }
 }

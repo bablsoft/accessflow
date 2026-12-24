@@ -7,6 +7,7 @@ import com.bablsoft.accessflow.ai.api.AiAnalyzerStrategy;
 import com.bablsoft.accessflow.ai.api.AiBudgetExceededException;
 import com.bablsoft.accessflow.ai.api.AiConfigNotFoundException;
 import com.bablsoft.accessflow.ai.api.AiGuardrailViolationException;
+import com.bablsoft.accessflow.ai.api.AiNotConfiguredException;
 import com.bablsoft.accessflow.ai.api.AiRateLimitExceededException;
 import com.bablsoft.accessflow.ai.api.GeneratedSqlResult;
 import com.bablsoft.accessflow.ai.internal.persistence.entity.AiConfigEntity;
@@ -140,13 +141,22 @@ public class AiAnalyzerStrategyHolder implements AiAnalyzerStrategy {
     }
 
     private AiAnalyzerStrategy delegateFor(UUID aiConfigId) {
-        return cache.computeIfAbsent(aiConfigId, key -> {
-            var entity = aiConfigRepository.findById(key)
-                    .orElseThrow(() -> new AiConfigNotFoundException(key));
-            log.debug("Building AI analyzer delegate for ai_config={} provider={} model={}",
-                    key, entity.getProvider(), entity.getModel());
-            return buildDelegate(entity);
-        });
+        try {
+            return cache.computeIfAbsent(aiConfigId, key -> {
+                var entity = aiConfigRepository.findById(key).orElseThrow(this::notConfigured);
+                log.debug("Building AI analyzer delegate for ai_config={} provider={} model={}",
+                        key, entity.getProvider(), entity.getModel());
+                return buildDelegate(entity);
+            });
+        } catch (AiAnalysisException ex) {
+            throw ex;
+        } catch (RuntimeException ex) {
+            // An undecryptable key or an unusable RAG setup. The async listeners only turn an
+            // AiAnalysisException into a failed analysis; anything else strands the request in
+            // PENDING_AI.
+            log.error("AI configuration {} cannot be used", aiConfigId, ex);
+            throw new AiAnalysisException("The AI configuration cannot be used", ex);
+        }
     }
 
     /**
@@ -456,10 +466,10 @@ public class AiAnalyzerStrategyHolder implements AiAnalyzerStrategy {
         return encryptionService.decrypt(ciphertext);
     }
 
-    private AiAnalysisException notConfigured() {
+    private AiNotConfiguredException notConfigured() {
         var locale = currentLocale();
         var msg = messageSource.getMessage("error.ai.not_configured", null, locale);
-        return new AiAnalysisException(msg);
+        return new AiNotConfiguredException(msg);
     }
 
     private Locale currentLocale() {

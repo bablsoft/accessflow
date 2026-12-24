@@ -13,6 +13,7 @@ const baseURL = process.env.E2E_BASE_URL ?? 'http://localhost:5173';
 //     same playwright.sso.config.ts.
 const VARIANT_STACK_SPECS = [
   '**/auth-setup-wizard.spec.ts',
+  '**/no-ai-lifecycle.spec.ts',
   '**/auth-saml-login.spec.ts',
   '**/auth-oauth2-login.spec.ts',
 ];

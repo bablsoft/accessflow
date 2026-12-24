@@ -34,6 +34,7 @@ export interface ApiAuthoring {
   selectOperation: (operationId: string | undefined) => void;
   analyzing: boolean;
   preview: ApiAiPreview | null;
+  /** A connector is picked and AI is set up for it. */
   canAnalyze: boolean;
   analyze: () => void;
   canTextToApi: boolean;
@@ -86,6 +87,9 @@ export function useApiAuthoring({ connector, value, onChange }: UseApiAuthoringA
     onError: (err) => showApiError(message, err, (e) => apiErrorMessage(e, () => t('apiGov.error'))),
   });
 
+  // The server omits null fields, so an unbound connector has no ai_config_id at all.
+  const hasAiConfig = connector?.ai_config_id != null;
+
   return {
     operations,
     selectOperation: (operationId) => {
@@ -98,9 +102,10 @@ export function useApiAuthoring({ connector, value, onChange }: UseApiAuthoringA
     },
     analyzing: analyzeMutation.isPending,
     preview: analyzeMutation.data ?? null,
-    canAnalyze: !!connector,
+    canAnalyze: !!connector?.ai_analysis_enabled && hasAiConfig,
     analyze: () => analyzeMutation.mutate(),
-    canTextToApi: !!connector?.text_to_api_enabled && !!connector?.schema_present,
+    canTextToApi:
+      !!connector?.text_to_api_enabled && !!connector?.schema_present && hasAiConfig,
     prompt,
     setPrompt,
     generating: generateMutation.isPending,

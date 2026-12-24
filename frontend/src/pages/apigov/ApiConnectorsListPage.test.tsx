@@ -1,4 +1,4 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { App as AntdApp } from 'antd';
 import { MemoryRouter } from 'react-router-dom';
@@ -9,6 +9,7 @@ import '@/i18n';
 const listApiConnectors = vi.fn();
 const createApiConnector = vi.fn();
 const listReviewPlans = vi.fn();
+const listAiConfigs = vi.fn((): Promise<unknown[]> => Promise.resolve([]));
 
 vi.mock('@/api/apiConnectors', () => ({
   listApiConnectors: (...args: unknown[]) => listApiConnectors(...args),
@@ -24,7 +25,7 @@ vi.mock('@/api/apiConnectors', () => ({
 }));
 
 vi.mock('@/api/admin', () => ({
-  listAiConfigs: () => Promise.resolve([]),
+  listAiConfigs: () => listAiConfigs(),
   aiConfigKeys: { all: ['aiConfig'] as const, lists: () => ['aiConfig', 'list'] as const },
   setupProgressKeys: {
     all: ['setupProgress'] as const,
@@ -91,9 +92,11 @@ describe('ApiConnectorsListPage — create modal review plan (AF-579)', () => {
       target: { value: 'https://petstore.example.com' },
     });
 
-    // AI analysis defaults to on, which makes the AI config select required —
-    // switch it off so the submit passes validation without an AI config.
-    fireEvent.click(screen.getByRole('switch', { name: 'AI analysis' }));
+    // The organization has no AI configuration, so AI analysis starts off (#580).
+    await waitFor(() =>
+      expect(screen.getByRole('switch', { name: 'AI analysis' })).not.toBeChecked(),
+    );
+    expect(screen.getByText(/Your organization has no AI configuration yet/)).toBeInTheDocument();
 
     fireEvent.mouseDown(screen.getByLabelText('Review plan'));
     fireEvent.click(await screen.findByTitle('Two approvals'));
@@ -107,10 +110,59 @@ describe('ApiConnectorsListPage — create modal review plan (AF-579)', () => {
           name: 'Petstore',
           base_url: 'https://petstore.example.com',
           review_plan_id: 'plan-1',
+          ai_analysis_enabled: false,
         }),
         expect.anything(),
       ),
     );
+  });
+});
+
+describe('ApiConnectorsListPage — AI default (#580)', () => {
+  beforeEach(() => {
+    listApiConnectors.mockResolvedValue({
+      content: [],
+      page: 0,
+      size: 100,
+      total_elements: 0,
+      total_pages: 0,
+    });
+    listReviewPlans.mockResolvedValue([]);
+  });
+
+  afterEach(() => {
+    listAiConfigs.mockImplementation(() => Promise.resolve([]));
+  });
+
+  it('keeps AI analysis on when the organization has a configuration', async () => {
+    listAiConfigs.mockResolvedValue([{ id: 'aic-1', name: 'Main', provider: 'ANTHROPIC' }]);
+    render(wrap(<ApiConnectorsListPage />));
+    fireEvent.click(screen.getByRole('button', { name: /New connector/i }));
+    fireEvent.mouseDown(await screen.findByLabelText('AI config'));
+
+    // The option proves the list has loaded before the default is checked.
+    expect(await screen.findByTitle(/^Main/)).toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: 'AI analysis' })).toBeChecked();
+    expect(screen.queryByText(/Your organization has no AI configuration yet/)).toBeNull();
+  });
+
+  it('never overrides a switch the user already touched', async () => {
+    let resolve: (configs: unknown[]) => void = () => {};
+    listAiConfigs.mockReturnValue(
+      new Promise<unknown[]>((r) => {
+        resolve = r;
+      }),
+    );
+    render(wrap(<ApiConnectorsListPage />));
+    fireEvent.click(screen.getByRole('button', { name: /New connector/i }));
+    const toggle = await screen.findByRole('switch', { name: 'AI analysis' });
+    fireEvent.click(toggle);
+    fireEvent.click(toggle);
+
+    resolve([]);
+
+    expect(await screen.findByText(/Your organization has no AI configuration yet/)).toBeInTheDocument();
+    expect(toggle).toBeChecked();
   });
 });
 
@@ -202,7 +254,9 @@ describe('ApiConnectorsListPage — credentials (#1020)', () => {
     fireEvent.change(screen.getByLabelText('Base URL'), {
       target: { value: 'https://petstore.example.com' },
     });
-    fireEvent.click(screen.getByRole('switch', { name: 'AI analysis' }));
+    await waitFor(() =>
+      expect(screen.getByRole('switch', { name: 'AI analysis' })).not.toBeChecked(),
+    );
     fireEvent.mouseDown(screen.getByLabelText('Auth method'));
     fireEvent.click(await screen.findByTitle(method));
   }

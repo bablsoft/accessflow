@@ -1,5 +1,6 @@
 package com.bablsoft.accessflow.ai.internal.web;
 
+import com.bablsoft.accessflow.ai.api.AiAnalysisDisabledException;
 import com.bablsoft.accessflow.ai.api.AiAnalysisException;
 import com.bablsoft.accessflow.ai.api.AiAnalysisParseException;
 import com.bablsoft.accessflow.ai.api.AiBudgetExceededException;
@@ -7,6 +8,7 @@ import com.bablsoft.accessflow.ai.api.AiConfigOrchestrationInvalidException;
 import com.bablsoft.accessflow.ai.api.AiConfigProviderInvalidException;
 import com.bablsoft.accessflow.ai.api.AiConfigRagInvalidException;
 import com.bablsoft.accessflow.ai.api.AiGuardrailViolationException;
+import com.bablsoft.accessflow.ai.api.AiNotConfiguredException;
 import com.bablsoft.accessflow.ai.api.AiRateLimitExceededException;
 import com.bablsoft.accessflow.ai.api.AiRateLimiterUnavailableException;
 import com.bablsoft.accessflow.ai.api.HelpCorpusUnavailableException;
@@ -207,5 +209,25 @@ class AiAnalysisExceptionHandlerTest {
         assertThat(pd.getProperties()).containsEntry("error", "AI_PROVIDER_UNAVAILABLE");
         assertThat(pd.getDetail()).isEqualTo("AI analysis is temporarily unavailable. Try again in a moment.");
         assertThat(pd.getDetail()).doesNotContain("redis-host");
+    }
+
+    @Test
+    void aMissingAiSetupIsAConflictWithItsOwnCodeNotAProviderFailure() {
+        when(messageSource.getMessage(eq("error.ai.not_configured"), any(), any(Locale.class)))
+                .thenReturn("No AI");
+        when(messageSource.getMessage(eq("error.ai.analysis_disabled"), any(), any(Locale.class)))
+                .thenReturn("AI off");
+
+        var notConfigured = handler.handleAiNotConfigured(new AiNotConfiguredException("internal"));
+        var disabled = handler.handleAiAnalysisDisabled(new AiAnalysisDisabledException("internal"));
+
+        assertThat(notConfigured.getStatus()).isEqualTo(HttpStatus.CONFLICT.value());
+        assertThat(notConfigured.getDetail()).isEqualTo("No AI");
+        assertThat(notConfigured.getProperties()).containsEntry("error", "AI_NOT_CONFIGURED")
+                .containsKey("timestamp");
+        assertThat(disabled.getStatus()).isEqualTo(HttpStatus.CONFLICT.value());
+        assertThat(disabled.getDetail()).isEqualTo("AI off");
+        assertThat(disabled.getProperties()).containsEntry("error", "AI_ANALYSIS_DISABLED")
+                .containsKey("timestamp");
     }
 }

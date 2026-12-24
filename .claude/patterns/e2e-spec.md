@@ -14,7 +14,7 @@ Three stacks, three configs, three ports:
 | Stack | Compose file | Ports | Why it exists |
 |---|---|---|---|
 | main | `e2e/docker-compose.e2e.yml` | 5173 / 8080 | admin seeded via `bootstrap` |
-| setup | `e2e/docker-compose.e2e.setup.yml` | 5174 / 8081 | **no** admin — drives the first-run wizard |
+| setup | `e2e/docker-compose.e2e.setup.yml` | 5174 / 8081 | **no** admin and **no** AI configuration — the first-run wizard, then `no-ai-lifecycle.spec.ts` |
 | sso | `e2e/docker-compose.e2e.sso.yml` | 5175 / 8082 / 8085 | + mock SimpleSAMLphp IdP |
 
 Seeded admin on the main stack: `e2e@accessflow.test` / `E2ePassword!123`.
@@ -119,8 +119,8 @@ npm run stack:up && npm test && npm run stack:down
 ```
 
 `npm run test:setup` and `npm run test:sso` each manage their own stack via
-`globalSetup`/`globalTeardown`, so they are single commands. The main config `testIgnore`s the
-setup spec.
+`globalSetup`/`globalTeardown`, so they are single commands. The main config `testIgnore`s
+their specs (`VARIANT_STACK_SPECS`).
 
 Backend changes count too: anything that flips behaviour for a covered flow — the login payload,
 refresh-cookie semantics, the bootstrap reconciler — must update the spec in the same commit set.

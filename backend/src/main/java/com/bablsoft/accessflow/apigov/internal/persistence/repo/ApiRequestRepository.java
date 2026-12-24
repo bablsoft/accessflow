@@ -175,4 +175,12 @@ public interface ApiRequestRepository extends JpaRepository<ApiRequestEntity, UU
                                                             @Param("before") Instant before,
                                                             @Param("currentId") UUID currentId,
                                                             @Param("submittedBy") UUID submittedBy);
+
+    // #580: still waiting for an analysis outcome long after submission.
+    @Query(value = """
+            SELECT id FROM api_requests
+            WHERE status = 'PENDING_AI'::query_status
+              AND created_at < :cutoff
+            """, nativeQuery = true)
+    List<UUID> findStrandedAnalysisIds(@Param("cutoff") Instant cutoff);
 }

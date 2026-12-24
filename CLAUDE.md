@@ -408,6 +408,12 @@ nullable or has a DEFAULT. `ALTER TYPE … ADD VALUE` needs a `.sql.conf` sideca
                               with a null-actor QUERY_FAILED audit row, outcome_unknown=true)
   ```
 
+  **AI is optional (#580).** Nothing may stay in `PENDING_AI`: an analyzer failure must surface as an
+  `AiAnalysisException` (the listeners catch nothing else), and a `Stranded*AnalysisJob` per pipeline
+  (`ai`, `apigov`, `deploygov`, `requestgroups`) moves on requests whose analysis was lost in a crash,
+  as *skipped* when AI is off for the target and as *failed* (human review) otherwise. The jobs never
+  call a model. See [docs/05-backend.md](docs/05-backend.md) → "Running without AI (#580)".
+
   A query on a datasource with **no review plan** goes to `PENDING_REVIEW`, where only a
   holder of `REVIEW_OVERRIDE` (plus the usual `QUERY_REVIEW`) can decide it (one stage, one approval unless routing raised the count;
   never through a delegation), and it times out after the default above (#1517). A request-group

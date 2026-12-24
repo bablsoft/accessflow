@@ -1,6 +1,8 @@
 package com.bablsoft.accessflow.apigov.internal;
 
+import com.bablsoft.accessflow.ai.api.AiAnalysisDisabledException;
 import com.bablsoft.accessflow.ai.api.AiAnalysisResult;
+import com.bablsoft.accessflow.ai.api.AiNotConfiguredException;
 import com.bablsoft.accessflow.ai.api.ApiCallAnalyzer;
 import com.bablsoft.accessflow.apigov.api.ApiAssistService;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorNotFoundException;
@@ -51,6 +53,10 @@ public class DefaultApiAssistService implements ApiAssistService {
     private AiAnalysisResult runAnalysis(UUID connectorId, UUID organizationId, UUID userId,
                                          boolean admin, AnalyzeInput input) {
         var connector = resolveAccessible(connectorId, organizationId, userId, admin);
+        if (!connector.isAiAnalysisEnabled()) {
+            throw new AiAnalysisDisabledException("AI analysis is disabled for this connector");
+        }
+        requireAiConfig(connector);
         var schemaContext = renderSchema(connector, organizationId);
         return apiCallAnalyzer.analyzeApiCall(new ApiCallAnalyzer.ApiCallAnalysisInput(
                 organizationId, connector.getAiConfigId(), connector.getProtocol().name(),
@@ -65,6 +71,7 @@ public class DefaultApiAssistService implements ApiAssistService {
         if (!connector.isTextToApiEnabled()) {
             throw new ApiRequestValidationException("Text-to-API is not enabled for this connector");
         }
+        requireAiConfig(connector);
         var schemaContext = renderSchema(connector, organizationId);
         if (schemaContext == null) {
             throw new ApiRequestValidationException("Text-to-API requires a parsed schema on the connector");
@@ -73,6 +80,13 @@ public class DefaultApiAssistService implements ApiAssistService {
                 organizationId, connector.getAiConfigId(), connector.getProtocol().name(), prompt,
                 schemaContext, language));
         return new GeneratedApiCallView(generated.draft());
+    }
+
+    /** Checked before the analyzer, which spends a rate-limit slot before it looks at the config. */
+    private static void requireAiConfig(ApiConnectorEntity connector) {
+        if (connector.getAiConfigId() == null) {
+            throw new AiNotConfiguredException("No AI configuration bound to this connector");
+        }
     }
 
     private ApiConnectorEntity resolveAccessible(UUID connectorId, UUID organizationId, UUID userId,

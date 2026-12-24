@@ -42,10 +42,12 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -73,10 +75,11 @@ class GroupAiAnalysisListenerTest {
     @BeforeEach
     void setUp() {
         listener = new GroupAiAnalysisListener(groupRepository, itemRepository, aiAnalyzerService,
-                apiAssistService, aiAnalysisPersistenceService, datasourceLookupService,
-                apiConnectorAdminService, reviewPlanResolver, stateService,
-                sqlReviewFindingService, auditLogService, eventPublisher, objectMapper,
-                transactionManager);
+                apiAssistService, aiAnalysisPersistenceService,
+                new GroupAnalysisRouter(groupRepository, datasourceLookupService,
+                        apiConnectorAdminService, reviewPlanResolver, stateService,
+                        sqlReviewFindingService, auditLogService, transactionManager),
+                eventPublisher, objectMapper);
         group = new RequestGroupEntity();
         group.setId(UUID.randomUUID());
         group.setOrganizationId(UUID.randomUUID());
@@ -199,13 +202,14 @@ class GroupAiAnalysisListenerTest {
     }
 
     @Test
-    void aDatasourceWithAiDisabledIsNotAFailedAnalysis() {
+    void aDatasourceWithAiDisabledIsNotAnalyzed() {
         var q = queryItem();
         givenFailedAnalysisAndNoHumanPlan(q);
         givenDatasource(q, false);
 
         listener.onSubmitted(new RequestGroupSubmittedEvent(group.getId()));
 
+        verify(aiAnalyzerService, never()).analyzePreview(any(), any(), any(), any(), anyBoolean());
         verify(stateService).apply(group, RequestGroupStatus.APPROVED);
     }
 
@@ -223,6 +227,8 @@ class GroupAiAnalysisListenerTest {
 
         listener.onSubmitted(new RequestGroupSubmittedEvent(group.getId()));
 
+        verify(apiAssistService, times(enabled && bound ? 1 : 0))
+                .analyzeDetailed(any(), any(), any(), anyBoolean(), any());
         verify(stateService).apply(group, expected);
     }
 

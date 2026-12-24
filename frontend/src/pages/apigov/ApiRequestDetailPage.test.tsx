@@ -130,6 +130,33 @@ describe('ApiRequestDetailPage', () => {
     useAuthStore.setState({ user: null, accessToken: null });
   });
 
+  it.each([
+    ['PENDING_AI', 'Awaiting analysis…'],
+    ['PENDING_REVIEW', 'No AI analysis was performed for this request.'],
+  ] as const)('says why a %s request has no AI summary (#580)', async (status, text) => {
+    mocks.getApiRequest.mockResolvedValue(
+      request({ status, ai_summary: undefined, ai_risk_level: undefined, ai_risk_score: undefined }),
+    );
+    render(wrap(<ApiRequestDetailPage />));
+
+    expect(await screen.findByText(text)).toBeInTheDocument();
+  });
+
+  it('leaves PENDING_AI without a push (#580)', async () => {
+    const waiting = { ai_summary: undefined, ai_risk_level: undefined, ai_risk_score: undefined };
+      mocks.getApiRequest.mockResolvedValueOnce(request({ ...waiting, status: 'PENDING_AI' }));
+    mocks.getApiRequest.mockResolvedValue(request({ ...waiting, status: 'PENDING_REVIEW' }));
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      render(wrap(<ApiRequestDetailPage />));
+      await screen.findByText('Awaiting analysis…');
+      await act(() => vi.advanceTimersByTimeAsync(3_500));
+      expect(await screen.findByText('No AI analysis was performed for this request.')).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('renders the request, its cards and the diff card for an executed call', async () => {
     mocks.getApiRequest.mockResolvedValue(request());
     render(wrap(<ApiRequestDetailPage />));

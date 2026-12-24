@@ -32,6 +32,7 @@ import {
 } from '@/utils/enumLabels';
 import { ApprovalTimeline, type TimelineStage } from '@/components/review/ApprovalTimeline';
 import { decidedApprover, pendingApprovers, pendingWho } from '@/utils/reviewApprovers';
+import { pendingAiPoll } from '@/utils/pendingAiPoll';
 import { userDisplay } from '@/utils/userDisplay';
 import { fmtDate } from '@/utils/dateFormat';
 import {
@@ -78,7 +79,8 @@ export default function ApiRequestDetailPage() {
     // An active series (#979) moves on the server with every run. The cursor alone does not say so:
     // it is set at submission and stays set on a rejected or timed-out series.
     refetchInterval: ({ state }) =>
-      state.data && apiSeriesState(state.data) === 'active' ? SERIES_REFETCH_MS : false,
+      pendingAiPoll(state.data?.status) ||
+      (state.data && apiSeriesState(state.data) === 'active' ? SERIES_REFETCH_MS : false),
   });
 
   const refresh = () => {
@@ -499,16 +501,20 @@ export default function ApiRequestDetailPage() {
               </DetailCard>
             )}
 
-            {request.ai_summary && (
-              <DetailCard
-                title={t('apiGov.requests.aiSummary')}
-                icon={<ThunderboltOutlined className="u-fg-accent" />}
-              >
-                <div className="u-text-sm u-p-4 u-leading-normal">
-                  {request.ai_summary}
-                </div>
-              </DetailCard>
-            )}
+            <DetailCard
+              title={t('apiGov.requests.aiSummary')}
+              icon={<ThunderboltOutlined className="u-fg-accent" />}
+            >
+              <div className="u-text-sm u-p-4 u-leading-normal">
+                {request.ai_summary || (
+                  <span className="muted">
+                    {request.status === 'PENDING_AI'
+                      ? t('apiGov.requests.aiAwaiting')
+                      : t('apiGov.requests.aiNotPerformed')}
+                  </span>
+                )}
+              </div>
+            </DetailCard>
 
             {request.error_message && (
               <DetailCard title={t('apiGov.requests.error')}>

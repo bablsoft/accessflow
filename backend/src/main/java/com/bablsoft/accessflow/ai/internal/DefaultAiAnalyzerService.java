@@ -1,15 +1,18 @@
 package com.bablsoft.accessflow.ai.internal;
 
+import com.bablsoft.accessflow.ai.api.AiAnalysisDisabledException;
 import com.bablsoft.accessflow.ai.api.AiAnalysisException;
 import com.bablsoft.accessflow.ai.api.AiAnalysisParseException;
 import com.bablsoft.accessflow.ai.api.AiAnalysisResult;
 import com.bablsoft.accessflow.ai.api.AiAnalyzerService;
 import com.bablsoft.accessflow.ai.api.AiAnalyzerStrategy;
 import com.bablsoft.accessflow.ai.api.AiBudgetExceededException;
+import com.bablsoft.accessflow.ai.api.AiNotConfiguredException;
 import com.bablsoft.accessflow.ai.api.AiRateLimitExceededException;
 import com.bablsoft.accessflow.ai.api.AiRateLimiterUnavailableException;
 import com.bablsoft.accessflow.ai.internal.persistence.repo.AiConfigRepository;
 import com.bablsoft.accessflow.core.api.ByteSizeFormat;
+import com.bablsoft.accessflow.core.api.AiAnalysisLookupService;
 import com.bablsoft.accessflow.core.api.AiAnalysisPersistenceService;
 import com.bablsoft.accessflow.core.api.AiProviderType;
 import com.bablsoft.accessflow.core.api.DataClassification;
@@ -25,6 +28,7 @@ import com.bablsoft.accessflow.core.api.PersistAiAnalysisCommand;
 import com.bablsoft.accessflow.core.api.PersistAiModelResultCommand;
 import com.bablsoft.accessflow.core.api.QueryRequestLookupService;
 import com.bablsoft.accessflow.core.api.QueryRequestSnapshot;
+import com.bablsoft.accessflow.core.api.QueryStatus;
 import com.bablsoft.accessflow.core.api.ResolvedColumnMask;
 import com.bablsoft.accessflow.core.api.RiskLevel;
 import com.bablsoft.accessflow.core.api.SupportedLanguage;
@@ -42,6 +46,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.EnumSet;
@@ -59,6 +64,7 @@ class DefaultAiAnalyzerService implements AiAnalyzerService {
 
     private static final Logger log = LoggerFactory.getLogger(DefaultAiAnalyzerService.class);
     private static final String UNKNOWN_MODEL = "unknown";
+    private static final String STRANDED_REASON = "The analysis was interrupted and did not finish";
 
     private final AiAnalyzerStrategy strategy;
     private final AiConfigRepository aiConfigRepository;
@@ -69,6 +75,7 @@ class DefaultAiAnalyzerService implements AiAnalyzerService {
     private final QueryRequestLookupService queryRequestLookupService;
     private final DatasourceUserPermissionLookupService permissionLookupService;
     private final AiAnalysisPersistenceService aiAnalysisPersistenceService;
+    private final AiAnalysisLookupService aiAnalysisLookupService;
     private final LocalizationConfigService localizationConfigService;
     private final DataClassificationQueryService dataClassificationQueryService;
     private final SqlParserService sqlParserService;
@@ -109,10 +116,10 @@ class DefaultAiAnalyzerService implements AiAnalyzerService {
     }
 
     private void verifySameOrg(UUID aiConfigId, UUID datasourceOrgId) {
-        var orgMatches = aiConfigRepository.findById(aiConfigId)
-                .map(e -> e.getOrganizationId().equals(datasourceOrgId))
-                .orElse(false);
-        if (!orgMatches) {
+        var config = aiConfigRepository.findById(aiConfigId)
+                .orElseThrow(() -> new AiNotConfiguredException(
+                        "The AI configuration bound to this datasource no longer exists"));
+        if (!config.getOrganizationId().equals(datasourceOrgId)) {
             throw new AiAnalysisException("AI configuration does not belong to this organization");
         }
     }
@@ -199,6 +206,33 @@ class DefaultAiAnalyzerService implements AiAnalyzerService {
         }
     }
 
+    @Override
+    @Transactional
+    public boolean recoverStrandedAnalysis(UUID queryRequestId) {
+        var snapshot = queryRequestLookupService.findById(queryRequestId).orElse(null);
+        if (snapshot == null || snapshot.status() != QueryStatus.PENDING_AI) {
+            return false;
+        }
+        var descriptor = datasourceLookupService.findById(snapshot.datasourceId()).orElse(null);
+        if (descriptor != null && !descriptor.aiAnalysisEnabled()) {
+            log.info("AI analysis skipped for stranded query {} — datasource {} has "
+                    + "ai_analysis_enabled=false", queryRequestId, snapshot.datasourceId());
+            eventPublisher.publishEvent(
+                    new AiAnalysisSkippedEvent(queryRequestId, "ai_analysis_enabled=false"));
+            return true;
+        }
+        log.warn("Query {} never got an AI analysis outcome; sending it to human review",
+                queryRequestId);
+        if (aiAnalysisLookupService.findByQueryRequestId(queryRequestId).isPresent()) {
+            // The analysis was saved and only its event was lost: keep that row for the reviewer.
+            eventPublisher.publishEvent(new AiAnalysisFailedEvent(queryRequestId, STRANDED_REASON));
+        } else {
+            persistFailureAndPublish(queryRequestId,
+                    descriptor == null ? null : descriptor.aiConfigId(), STRANDED_REASON);
+        }
+        return true;
+    }
+
     /**
      * Invokes the AI strategy under the {@code accessflow.ai.analyze} span (AF-454) so the model
      * call latency, provider, and outcome are traced + timed, and records per-provider token usage
@@ -260,14 +294,14 @@ class DefaultAiAnalyzerService implements AiAnalyzerService {
 
     private void requireAnalysisEnabled(DatasourceConnectionDescriptor descriptor) {
         if (!descriptor.aiAnalysisEnabled()) {
-            throw new AiAnalysisException("AI analysis is disabled for this datasource");
+            throw new AiAnalysisDisabledException("AI analysis is disabled for this datasource");
         }
     }
 
     private UUID requireBoundAiConfig(DatasourceConnectionDescriptor descriptor) {
         var aiConfigId = descriptor.aiConfigId();
         if (aiConfigId == null) {
-            throw new AiAnalysisException("No AI configuration bound to this datasource");
+            throw new AiNotConfiguredException("No AI configuration bound to this datasource");
         }
         return aiConfigId;
     }

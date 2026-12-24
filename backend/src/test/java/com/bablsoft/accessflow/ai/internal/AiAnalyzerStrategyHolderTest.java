@@ -1,6 +1,7 @@
 package com.bablsoft.accessflow.ai.internal;
 
 import com.bablsoft.accessflow.ai.api.AiAnalysisException;
+import com.bablsoft.accessflow.ai.api.AiNotConfiguredException;
 import com.bablsoft.accessflow.ai.api.AiAnalysisResult;
 import com.bablsoft.accessflow.ai.internal.persistence.entity.AiConfigEntity;
 import com.bablsoft.accessflow.ai.internal.persistence.repo.AiConfigRepository;
@@ -86,9 +87,35 @@ class AiAnalyzerStrategyHolderTest {
                 .thenReturn("AI is not configured");
 
         assertThatThrownBy(() -> holder.analyze("SELECT 1", DbType.POSTGRESQL, null, "en", AI_CONFIG_ID))
-                .isInstanceOf(AiAnalysisException.class)
+                .isInstanceOf(AiNotConfiguredException.class)
                 .hasMessageContaining("AI is not configured");
         verifyNoInteractions(chatModelFactory);
+    }
+
+    /** A connector or pipeline keeps the id of a deleted config: no foreign key clears it (#580). */
+    @Test
+    void aBoundConfigThatNoLongerExistsIsNotConfigured() {
+        when(aiConfigRepository.findById(AI_CONFIG_ID)).thenReturn(Optional.empty());
+        when(messageSource.getMessage(eq("error.ai.not_configured"), any(), any(Locale.class)))
+                .thenReturn("AI is not configured");
+
+        assertThatThrownBy(() -> holder.analyze("SELECT 1", DbType.POSTGRESQL, null, "en", AI_CONFIG_ID))
+                .isInstanceOf(AiNotConfiguredException.class);
+        assertThatThrownBy(() -> holder.generateSql("orders", DbType.POSTGRESQL, null, "en", AI_CONFIG_ID))
+                .isInstanceOf(AiNotConfiguredException.class);
+    }
+
+    /** Anything but an AiAnalysisException would get past the listeners and strand the request. */
+    @Test
+    void aConfigWhoseKeyCannotBeDecryptedIsAFailedAnalysis() {
+        when(aiConfigRepository.findById(AI_CONFIG_ID))
+                .thenReturn(Optional.of(entityWithKey(AiProviderType.ANTHROPIC, "ENC(k)", null)));
+        when(encryptionService.decrypt("ENC(k)")).thenThrow(new IllegalStateException("bad tag"));
+
+        assertThatThrownBy(() -> holder.analyze("SELECT 1", DbType.POSTGRESQL, null, "en", AI_CONFIG_ID))
+                .isExactlyInstanceOf(AiAnalysisException.class)
+                .hasMessageNotContaining("bad tag")
+                .hasCauseInstanceOf(IllegalStateException.class);
     }
 
     @Test
@@ -630,6 +657,8 @@ class AiAnalyzerStrategyHolderTest {
                 .thenReturn(Optional.of(entityWithKey(AiProviderType.VOYAGE, "ENC(k)", null)));
 
         assertThatThrownBy(() -> holder.analyze("SELECT 1", DbType.POSTGRESQL, null, "en", AI_CONFIG_ID))
+                .isInstanceOf(AiAnalysisException.class)
+                .cause()
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("VOYAGE")
                 .hasMessageContaining("embedding-only");

@@ -4160,6 +4160,8 @@ CREATE INDEX idx_query_requests_submitter ON query_requests(submitted_by, create
 CREATE INDEX idx_query_requests_created ON query_requests(created_at DESC);
 -- Datasource health dashboard: per-datasource time-window aggregate (V52, AF-365)
 CREATE INDEX idx_query_requests_datasource_created_at ON query_requests(datasource_id, created_at);
+-- Stranded-analysis scan of StrandedQueryAnalysisJob (V226, #580)
+CREATE INDEX idx_query_requests_pending_ai ON query_requests (created_at) WHERE status = 'PENDING_AI';
 
 -- Audit log: time-range queries
 CREATE INDEX idx_audit_log_created ON audit_log(organization_id, created_at DESC);

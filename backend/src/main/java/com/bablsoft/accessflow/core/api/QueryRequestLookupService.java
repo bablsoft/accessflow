@@ -60,6 +60,12 @@ public interface QueryRequestLookupService {
     List<UUID> findStrandedExecutionIds();
 
     /**
+     * Returns the ids of queries submitted before {@code cutoff} that are still {@code PENDING_AI}:
+     * their analysis event was lost, so nothing else will ever move them on (#580).
+     */
+    List<UUID> findStrandedAnalysisIds(Instant cutoff);
+
+    /**
      * Returns the ids of {@code APPROVED} recurring-series parents (#627) whose
      * {@code recurrence_next_run_at} cursor is at or before {@code now}. The caller (workflow's
      * {@code RecurringQueryRunJob}) iterates these and triggers occurrence execution via

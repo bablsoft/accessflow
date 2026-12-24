@@ -112,7 +112,7 @@ class DefaultDeploymentGateServiceTest {
                 new DeploymentRequestActorGuard(permissionResolver),
                 freezeWindowEvaluator, stateService, requestService, aiAnalysisLookupService,
                 eventPublisher, recorder, linkedQueryExecutionService, distributedLockService,
-                new DeploygovProperties(null, null, null, null, null, null, null),
+                new DeploygovProperties(null, null, null, null, null, null, null, null),
                 Clock.fixed(NOW, ZoneOffset.UTC));
         when(requestRepository.findByIdForUpdate(any())).thenAnswer(invocation ->
                 Optional.ofNullable(rows.get(invocation.<UUID>getArgument(0))));
