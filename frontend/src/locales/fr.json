@@ -1212,6 +1212,7 @@
       "test_failure": "Échec de la connexion",
       "test_failure_unknown": "La connexion n'a pas pu être établie. Vérifie les identifiants ou la connectivité réseau.",
       "test_failure_open_connectors": "Ouvrir les connecteurs",
+      "test_failure_open_drivers": "Ouvrir les pilotes JDBC personnalisés",
       "fix_field": "Corriger : {{field}}",
       "test_step_subtitle": "Exécute un SELECT 1 unique sur la nouvelle source pour confirmer que le pilote charge et que les identifiants fonctionnent.",
       "save_success": "Source de données créée",

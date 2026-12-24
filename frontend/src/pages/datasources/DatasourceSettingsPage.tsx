@@ -289,7 +289,7 @@ export function DatasourceSettingsPage() {
   const discoveryPendingCount = discoveryPendingQuery.data?.total_elements ?? 0;
   let testFailure: ConnectionTestFailure | null = null;
   if (testMutation.isError) {
-    testFailure = connectionTestFailure(testMutation.error);
+    testFailure = connectionTestFailure(testMutation.error, ds);
   } else if (testMutation.data && !testMutation.data.ok) {
     testFailure = {
       kind: 'OTHER',
@@ -570,7 +570,10 @@ function ConfigTab({ ds, onDelete, deletePending, onSaved }: ConfigTabProps) {
       }
     },
     onError: (err: unknown, index) => {
-      setReplicaResults((prev) => ({ ...prev, [index]: { failure: connectionTestFailure(err) } }));
+      setReplicaResults((prev) => ({
+        ...prev,
+        [index]: { failure: connectionTestFailure(err, ds) },
+      }));
     },
   });
 

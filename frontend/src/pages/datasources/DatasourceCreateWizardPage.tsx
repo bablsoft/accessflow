@@ -181,7 +181,8 @@ export default function DatasourceCreateWizardPage() {
     onSuccess: (result) => {
       setTestResult(result);
     },
-    onError: (err: unknown) => setTestFailure(connectionTestFailure(err)),
+    onError: (err: unknown) => 
+      setTestFailure(connectionTestFailure(err, createdDatasource)),
   });
 
   const persistSettings = useMutation({

@@ -1212,6 +1212,7 @@
       "test_failure": "连接失败",
       "test_failure_unknown": "无法建立连接。请检查凭据或网络连通性。",
       "test_failure_open_connectors": "打开连接器",
+      "test_failure_open_drivers": "打开自定义 JDBC 驱动",
       "fix_field": "修改：{{field}}",
       "test_step_subtitle": "对新数据源运行一次性的 SELECT 1，以确认驱动加载和凭据可用。",
       "save_success": "已创建数据源",

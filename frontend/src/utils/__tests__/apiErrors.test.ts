@@ -499,6 +499,23 @@ describe('connectionTestFailure', () => {
     expect(failure.detail).not.toContain('JDBC');
   });
 
+  it('keeps the server sentence alone for a driver the admin uploaded', () => {
+    const err = buildAxiosError(422, {
+      error: 'DATASOURCE_DRIVER_UNAVAILABLE',
+      reason: 'UNAVAILABLE',
+      dbType: 'CUSTOM',
+      detail: 'The JAR is missing. Re-upload the driver.',
+      traceId: 'trace-3',
+    });
+    expect(connectionTestFailure(err, { custom_driver_id: 'drv-1' })).toEqual({
+      kind: 'UPLOADED_DRIVER',
+      reason: null,
+      detail: 'The JAR is missing. Re-upload the driver.',
+      traceId: 'trace-3',
+    });
+    expect(connectionTestFailure(err, { custom_driver_id: null }).kind).toBe('DRIVER');
+  });
+
   it('falls back to the generic message for anything else', () => {
     expect(
       connectionTestFailure(buildAxiosError(404, { error: 'DATASOURCE_NOT_FOUND', detail: 'Gone' })),

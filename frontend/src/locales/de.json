@@ -1212,6 +1212,7 @@
       "test_failure": "Verbindung fehlgeschlagen",
       "test_failure_unknown": "Die Verbindung konnte nicht hergestellt werden. Prüfe Zugangsdaten oder Netzwerkerreichbarkeit.",
       "test_failure_open_connectors": "Konnektoren öffnen",
+      "test_failure_open_drivers": "Benutzerdefinierte JDBC-Treiber öffnen",
       "fix_field": "{{field}} korrigieren",
       "test_step_subtitle": "Führe ein einmaliges SELECT 1 gegen die neue Datenquelle aus, um zu bestätigen, dass der Treiber lädt und die Zugangsdaten funktionieren.",
       "save_success": "Datenquelle erstellt",

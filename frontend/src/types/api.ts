@@ -888,8 +888,11 @@ export type ConnectionFailureReason =
 
 /** A failed connection test, ready to render: see `connectionTestFailure` in `utils/apiErrors`. */
 export interface ConnectionTestFailure {
-  /** `DRIVER`: the JDBC driver or engine plugin is missing. `OTHER`: not a classified failure. */
-  kind: 'CONNECTION' | 'DRIVER' | 'OTHER';
+  /**
+   * `DRIVER`: a connector's JDBC driver or engine plugin cannot be loaded. `UPLOADED_DRIVER`: the
+   * same for a JDBC driver an admin uploaded. `OTHER`: not a classified failure.
+   */
+  kind: 'CONNECTION' | 'DRIVER' | 'UPLOADED_DRIVER' | 'OTHER';
   /** Set only for `CONNECTION`. */
   reason: ConnectionFailureReason | null;
   detail: string;

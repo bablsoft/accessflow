@@ -1212,6 +1212,7 @@
       "test_failure": "연결에 실패했습니다",
       "test_failure_unknown": "연결을 설정할 수 없습니다. 자격 증명이나 네트워크 접근 가능 여부를 확인하세요.",
       "test_failure_open_connectors": "커넥터 열기",
+      "test_failure_open_drivers": "사용자 지정 JDBC 드라이버 열기",
       "fix_field": "{{field}} 수정",
       "test_step_subtitle": "새 데이터소스에 SELECT 1을 한 번 실행해 드라이버가 로드되고 자격 증명이 작동하는지 확인합니다.",
       "save_success": "데이터소스가 생성되었습니다",

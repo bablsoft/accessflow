@@ -58,6 +58,15 @@ describe('ConnectionFailureAlert', () => {
     );
   });
 
+  it('links an uploaded driver to the page it is uploaded on, not to the connectors', () => {
+    show({ failure: { ...failure, kind: 'UPLOADED_DRIVER', reason: null } });
+    expect(screen.getByRole('link', { name: 'Open custom JDBC drivers' })).toHaveAttribute(
+      'href',
+      '/admin/drivers',
+    );
+    expect(screen.getAllByRole('link')).toHaveLength(1);
+  });
+
   it('renders the action and can be closed only when asked to', () => {
     const onClose = vi.fn();
     const { unmount } = show({ action: <button type="button">Fix it</button> });

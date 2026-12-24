@@ -7,6 +7,12 @@ import { TraceIdFooter } from '@/components/common/TraceIdFooter';
 import { connectionFailureReasonLabel } from '@/utils/enumLabels';
 import type { ConnectionTestFailure } from '@/types/api';
 
+/** Where a driver that cannot be loaded is managed. */
+const DRIVER_LINKS = {
+  DRIVER: { to: '/admin/connectors', label: 'datasources.create.test_failure_open_connectors' },
+  UPLOADED_DRIVER: { to: '/admin/drivers', label: 'datasources.create.test_failure_open_drivers' },
+} as const;
+
 interface ConnectionFailureAlertProps {
   failure: ConnectionTestFailure;
   /** A control that helps fix the failure, shown inside the alert. */
@@ -21,6 +27,10 @@ export function ConnectionFailureAlert({
   onClose,
 }: ConnectionFailureAlertProps) {
   const { t } = useTranslation();
+  const link =
+    failure.kind === 'DRIVER' || failure.kind === 'UPLOADED_DRIVER'
+      ? DRIVER_LINKS[failure.kind]
+      : null;
   return (
     <Alert
       type="error"
@@ -36,14 +46,10 @@ export function ConnectionFailureAlert({
         <div className="u-flex u-col u-gap-2">
           {failure.detail && <span>{failure.detail}</span>}
           {failure.traceId && <TraceIdFooter traceId={failure.traceId} />}
-          {(action || failure.kind === 'DRIVER') && (
+          {(action || link) && (
             <div className="u-flex u-wrap u-items-center u-gap-3">
               {action}
-              {failure.kind === 'DRIVER' && (
-                <Link to="/admin/connectors">
-                  {t('datasources.create.test_failure_open_connectors')}
-                </Link>
-              )}
+              {link && <Link to={link.to}>{t(link.label)}</Link>}
             </div>
           )}
         </div>

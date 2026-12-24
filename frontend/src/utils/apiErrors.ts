@@ -5,6 +5,7 @@ import type {
   ApiQuotaExceededBody,
   ConnectionFailureReason,
   ConnectionTestFailure,
+  Datasource,
 } from '@/types/api';
 import { CONNECTION_FAILURE_REASONS } from './enumLabels';
 
@@ -350,7 +351,10 @@ function isConnectionFailureReason(value: string | undefined): value is Connecti
 }
 
 /** Turns the error of a datasource or replica connection test into what the UI shows for it. */
-export function connectionTestFailure(err: unknown): ConnectionTestFailure {
+export function connectionTestFailure(
+  err: unknown,
+  datasource?: Pick<Datasource, 'custom_driver_id'> | null,
+): ConnectionTestFailure {
   const body = axios.isAxiosError<ProblemDetail>(err) ? err.response?.data : undefined;
   const traceId = apiErrorTraceId(err) ?? null;
   // Not apiErrorMessage: without a server sentence it would show axios's own English text.
@@ -365,6 +369,10 @@ export function connectionTestFailure(err: unknown): ConnectionTestFailure {
     };
   }
   if (body?.error === 'DATASOURCE_DRIVER_UNAVAILABLE') {
+    // An uploaded driver has no connector or download: only the server's sentence applies.
+    if (datasource?.custom_driver_id) {
+      return { kind: 'UPLOADED_DRIVER', reason: null, detail, traceId };
+    }
     return {
       kind: 'DRIVER',
       reason: null,

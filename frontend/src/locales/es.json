@@ -1212,6 +1212,7 @@
       "test_failure": "Conexión fallida",
       "test_failure_unknown": "No se pudo establecer la conexión. Comprueba las credenciales o la accesibilidad de red.",
       "test_failure_open_connectors": "Abrir conectores",
+      "test_failure_open_drivers": "Abrir controladores JDBC personalizados",
       "fix_field": "Corregir: {{field}}",
       "test_step_subtitle": "Ejecuta un único SELECT 1 contra la nueva fuente de datos para confirmar que el controlador carga y las credenciales funcionan.",
       "save_success": "Fuente de datos creada",

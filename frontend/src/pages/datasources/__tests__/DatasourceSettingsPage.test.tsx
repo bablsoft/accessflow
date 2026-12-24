@@ -165,6 +165,19 @@ describe('DatasourceSettingsPage — header connection test', () => {
     await waitFor(() => expect(screen.queryByText('The server sentence.')).toBeNull());
   });
 
+  it('sends a missing uploaded driver to the custom drivers page', async () => {
+    getDatasource.mockResolvedValue({ ...baseDs, custom_driver_id: 'drv-1' });
+    const err = connectionFailure('UNAVAILABLE');
+    err.response.data.error = 'DATASOURCE_DRIVER_UNAVAILABLE';
+    testConnection.mockRejectedValueOnce(err);
+    render(wrap(<DatasourceSettingsPage />));
+    fireEvent.click(await screen.findByRole('button', { name: /Test connection/ }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('The server sentence.');
+    expect(alert.querySelector('a')).toHaveAttribute('href', '/admin/drivers');
+  });
+
   it('drops the failure once the configuration it describes is replaced', async () => {
     testConnection.mockRejectedValueOnce(connectionFailure('AUTHENTICATION'));
     updateDatasource.mockResolvedValue(baseDs);

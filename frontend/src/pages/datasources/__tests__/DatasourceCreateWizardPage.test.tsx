@@ -608,6 +608,21 @@ describe('DatasourceCreateWizardPage', () => {
     expect(await screen.findByLabelText('Name')).toHaveFocus();
   });
 
+  it('sends a missing uploaded driver to the custom drivers page', async () => {
+    createDatasource.mockResolvedValueOnce({ ...baseDatasource, custom_driver_id: 'drv-1' });
+    const err = connectionFailure('UNAVAILABLE');
+    err.response.data.error = 'DATASOURCE_DRIVER_UNAVAILABLE';
+    testConnection.mockRejectedValueOnce(err);
+    await reachTestStep();
+
+    fireEvent.click(screen.getByRole('button', { name: /Test connection/ }));
+    expect(await screen.findByText('Open custom JDBC drivers')).toHaveAttribute(
+      'href',
+      '/admin/drivers',
+    );
+    expect(screen.queryByText('Open connectors')).toBeNull();
+  });
+
   it('puts a taken name on the name field and stays on the connection step', async () => {
     createDatasource.mockRejectedValueOnce(
       Object.assign(new Error('conflict'), {

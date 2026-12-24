@@ -1212,6 +1212,7 @@
       "test_failure": "Connection failed",
       "test_failure_unknown": "The connection could not be established. Check the credentials or network reachability.",
       "test_failure_open_connectors": "Open connectors",
+      "test_failure_open_drivers": "Open custom JDBC drivers",
       "fix_field": "Fix {{field}}",
       "test_step_subtitle": "Run a one-shot SELECT 1 against the new datasource to confirm the driver loads and the credentials work.",
       "save_success": "Datasource created",
