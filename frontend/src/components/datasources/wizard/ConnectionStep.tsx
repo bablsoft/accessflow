@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
-import { Alert, Form, Input, InputNumber, Radio, Select } from 'antd';
+import type { ReactNode } from 'react';
+import { Alert, Button, Form, Input, InputNumber, Radio, Select } from 'antd';
 import type { FormInstance } from 'antd';
 import { useTranslation } from 'react-i18next';
 import { Section } from '@/components/layout';
@@ -11,6 +12,7 @@ import { JdbcUrlPreview } from '@/components/datasources/JdbcUrlPreview';
 import type { AuthMethod, ConnectionFormValues } from './connectionPayload';
 import { connectionFieldLabel, type ConnectionFailureField } from './connectionFailure';
 import { engineFlags } from './engineFlags';
+import { movableCredentials } from '@/utils/connectionString';
 import { noUrlCredentialsRule } from '@/utils/jdbcUrlCredentials';
 
 const SSL_MODES: SslMode[] = ['DISABLE', 'REQUIRE', 'VERIFY_CA', 'VERIFY_FULL'];
@@ -23,6 +25,8 @@ interface ConnectionStepProps {
   onValuesChange: () => void;
   /** The field to bring into view and focus when the step opens. */
   focusField?: ConnectionFailureField | null;
+  /** The paste-a-connection-string input, for the types that have such a string. */
+  connectionStringInput?: ReactNode;
 }
 
 /** The connection form: where the database is and how AccessFlow signs in to it. */
@@ -33,6 +37,7 @@ export function ConnectionStep({
   onFinish,
   onValuesChange,
   focusField,
+  connectionStringInput,
 }: ConnectionStepProps) {
   const { t } = useTranslation();
   const secretProviders = useSecretProviders();
@@ -60,6 +65,18 @@ export function ConnectionStep({
     'basic';
   const showBasicCreds = !isSearchEngine || authMethod === 'basic';
   const genericHost = !isSnowflake && !isDatabricks;
+
+  const movable = dynamicMode ? movableCredentials(connectionValues?.jdbc_url) : null;
+  const moveCredentials = () => {
+    if (!movable) return;
+    form.setFieldsValue({
+      jdbc_url: movable.url,
+      password: movable.password,
+      ...(movable.username ? { username: movable.username } : {}),
+    });
+    onValuesChange();
+    void form.validateFields(['jdbc_url', 'username', 'password']).catch(() => undefined);
+  };
 
   useEffect(() => {
     if (focusField) form.scrollToField(focusField, { focus: true, block: 'center' });
@@ -92,6 +109,7 @@ export function ConnectionStep({
         title={t('datasources.create.section_endpoint')}
         description={t('datasources.create.section_endpoint_help')}
       >
+        {connectionStringInput}
         <div className="af-wizard-fields">
           <Form.Item
             label={t('datasources.create.field_name')}
@@ -284,6 +302,11 @@ export function ConnectionStep({
                   placeholder={t('datasources.create.field_jdbc_url_placeholder')}
                 />
               </Form.Item>
+              {movable && (
+                <Button size="small" className="u-mb-4" onClick={moveCredentials}>
+                  {t('datasources.create.move_url_credentials')}
+                </Button>
+              )}
             </div>
           )}
         </div>

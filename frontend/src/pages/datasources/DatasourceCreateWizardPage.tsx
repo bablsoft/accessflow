@@ -44,6 +44,12 @@ import type {
 import { DatasourceTypeSelector, optionKey } from '@/components/datasources/DatasourceTypeSelector';
 import { ConnectionTester } from '@/components/datasources/ConnectionTester';
 import { ConnectionStep } from '@/components/datasources/wizard/ConnectionStep';
+import { ConnectionStringInput } from '@/components/datasources/wizard/ConnectionStringInput';
+import {
+  acceptsConnectionString,
+  resolveConnectionString,
+  type ConnectionStringOutcome,
+} from '@/components/datasources/wizard/connectionStringFill';
 import {
   SettingsStep,
   type SettingsFormValues,
@@ -86,6 +92,7 @@ export default function DatasourceCreateWizardPage() {
   const [connectionDirty, setConnectionDirty] = useState(false);
   const [settingsDirty, setSettingsDirty] = useState(false);
   const [saveError, setSaveError] = useState<SaveError | null>(null);
+  const [stringOutcome, setStringOutcome] = useState<ConnectionStringOutcome | null>(null);
   const dirty = connectionDirty || settingsDirty;
 
   // The database type is fixed once the datasource exists, so that step closes behind it.
@@ -119,6 +126,7 @@ export default function DatasourceCreateWizardPage() {
   const handleSelectType = useCallback(
     (option: DatasourceTypeOption) => {
       setSelectedType(option);
+      setStringOutcome(null);
       connectionForm.setFieldsValue({
         port: option.default_port,
         ssl_mode: option.default_ssl_mode,
@@ -126,6 +134,26 @@ export default function DatasourceCreateWizardPage() {
       openStep('connection');
     },
     [connectionForm, openStep],
+  );
+
+  // On the type step the string picks the type; after that it may only fill the chosen one.
+  const applyConnectionString = (raw: string) => {
+    const selected = currentStep === 'type' ? null : selectedType;
+    const { outcome, fill } = resolveConnectionString(raw, typesQuery.data?.types ?? [], selected);
+    if (fill) {
+      if (!selected) handleSelectType(fill.type);
+      connectionForm.setFieldsValue(fill.values);
+      setConnectionDirty(true);
+    }
+    setStringOutcome(outcome);
+  };
+
+  const connectionStringInput = (
+    <ConnectionStringInput
+      outcome={stringOutcome}
+      onApply={applyConnectionString}
+      onDismiss={() => setStringOutcome(null)}
+    />
   );
 
   const reportSaveError = (err: unknown) => {
@@ -410,6 +438,7 @@ export default function DatasourceCreateWizardPage() {
                 title={t('datasources.create.driver_policy_callout_title')}
                 description={t('datasources.create.driver_policy_callout_body')}
               />
+              {connectionStringInput}
               <DatasourceTypeSelector
                 types={typesQuery.data.types}
                 selectedKey={selectedType ? optionKey(selectedType) : null}
@@ -434,6 +463,9 @@ export default function DatasourceCreateWizardPage() {
             onFinish={(values) => persistConnection.mutate(values)}
             onValuesChange={() => setConnectionDirty(true)}
             focusField={focusField}
+            connectionStringInput={
+              acceptsConnectionString(selectedType) ? connectionStringInput : null
+            }
           />
         </WizardStep>
       )}
