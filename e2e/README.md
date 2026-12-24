@@ -440,8 +440,8 @@ end-to-end:
    continue** is disabled. Choosing *Small team* shows its four objects.
    `page.route()` mocks a 500 on the apply: the banner renders and both
    buttons stay usable. With the mock removed, the real apply reveals step 4
-   (SMTP). The stack has no AI provider, so this also covers the wizard half
-   of #580.
+   (SMTP). The stack has no AI provider, so this also shows that the
+   wizard works without one (part of #580).
 6. **SMTP host required** — clicking **Save & finish** with the host field
    blank surfaces the inline "SMTP host is required." error and fires no
    `PUT /api/v1/admin/system-smtp`.

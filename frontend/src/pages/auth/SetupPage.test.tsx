@@ -316,7 +316,11 @@ describe('SetupPage', () => {
     it('a failed apply stays on the step, and both retry and skip still work', async () => {
       applyPreset.mockRejectedValueOnce({
         isAxiosError: true,
-        response: { status: 500, data: { title: 'Preset broke', traceId: 'trace-1437' } },
+        // Shaped like the backend's: the title is only the HTTP reason phrase.
+        response: {
+          status: 409,
+          data: { title: 'Conflict', detail: 'Preset broke', traceId: 'trace-1437' },
+        },
       });
       render(wrap(<SetupPage />));
       await reachPresetStep();
@@ -324,6 +328,7 @@ describe('SetupPage', () => {
       fireEvent.click(applyButton());
 
       const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent('Could not apply the preset');
       expect(alert).toHaveTextContent('Preset broke');
       expect(alert).toHaveTextContent('trace-1437');
       expect(screen.getByText(PRESET_TITLE)).toBeInTheDocument();
@@ -335,6 +340,22 @@ describe('SetupPage', () => {
       fireEvent.click(applyButton());
       await screen.findByText(SMTP_TITLE);
       expect(screen.queryByText('Preset broke')).toBeNull();
+    });
+
+    it('locks the step while an apply is running', async () => {
+      let finish: (value: unknown) => void = () => undefined;
+      applyPreset.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+      render(wrap(<SetupPage />));
+      await reachPresetStep();
+      fireEvent.click(await presetRadio(/^Small team/));
+      fireEvent.click(applyButton());
+
+      await waitFor(() => expect(skipButton()).toBeDisabled());
+      expect(await presetRadio(/^Regulated/)).toBeDisabled();
+
+      finish({ key: 'SMALL_TEAM', items: [] });
+      await screen.findByText(SMTP_TITLE);
+      expect(applyPreset).toHaveBeenCalledTimes(1);
     });
 
     it('skipping after a failed apply clears the error', async () => {

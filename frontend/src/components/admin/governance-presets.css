@@ -29,7 +29,9 @@
 .af-preset-choices {
   display: block;
 }
+/* AntD's radio group sets font-size: 0, which hides any text here without a size of its own. */
 .af-preset-choice {
+  font-size: var(--text-md);
   padding: var(--sp-3) var(--sp-4);
   margin-bottom: var(--sp-3);
   border: 1px solid var(--border);
@@ -37,6 +39,10 @@
 }
 .af-preset-choice:has(input:checked) {
   border-color: var(--accent);
+}
+.af-preset-choice .af-preset-choice-icon {
+  align-self: flex-start;
+  margin-top: 3px;
 }
 .af-preset-choice .af-preset-items {
   margin-top: var(--sp-3);

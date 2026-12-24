@@ -135,6 +135,10 @@ test('first-run setup wizard: redirect, validation, domains, preset, SMTP retry 
 
   await smallTeam.check();
   await expect(page.getByText('Will be created')).toHaveCount(4);
+  // AntD's radio group sets font-size: 0; an inherited 0 hides the name without removing it.
+  const objectName = page.getByText('Quick start — auto-approve reads');
+  await expect(objectName).toBeVisible();
+  await expect(objectName).not.toHaveCSS('font-size', '0px');
 
   // ── C4. A failed apply shows the banner and never dead-ends the wizard ─────
   const APPLY_URL = '**/api/v1/admin/governance-presets/SMALL_TEAM/apply';
@@ -146,7 +150,8 @@ test('first-run setup wizard: redirect, validation, domains, preset, SMTP retry 
         contentType: 'application/problem+json',
         body: JSON.stringify({
           type: 'about:blank',
-          title: MOCKED_APPLY_ERROR,
+          title: 'Internal Server Error',
+          detail: MOCKED_APPLY_ERROR,
           status: 500,
           traceId: 'e2e-preset-500-trace',
         }),
@@ -156,9 +161,10 @@ test('first-run setup wizard: redirect, validation, domains, preset, SMTP retry 
     await route.continue();
   });
   await applyPreset.click();
+  // In the viewport, not only in the DOM: the open preview is taller than the screen.
   await expect(
     page.getByRole('alert').filter({ hasText: MOCKED_APPLY_ERROR }),
-  ).toBeVisible();
+  ).toBeInViewport();
   await expect(applyPreset).toBeEnabled();
   await expect(skipPreset).toBeEnabled();
 

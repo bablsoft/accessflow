@@ -721,8 +721,7 @@
               Optional: pick a
               <a href="/docs/configuration/review-workflows/#cfg-governance-presets">governance preset</a>.
               It creates a review plan and SQL review rules for you, and routing policies where the
-              preset uses them, so you start with a working setup instead of an empty one. You do not
-              need an AI provider for it.
+              preset uses them, so you do not start from an empty setup. You do not need an AI provider for it.
             </li>
             <li>Optional: configure system SMTP so invitation emails work.</li>
           </ol>
@@ -737,7 +736,8 @@
             After the wizard finishes you land on the app as the admin, with a checklist covering
             the remaining setup — a review plan, an AI provider, your first datasource, plus a
             first connector or pipeline for each domain you picked. If you applied a preset, the
-            review plan is already ticked off. Every step links to the page
+            review plan is already ticked off, but it has no effect until you assign it to a datasource
+            in that datasource's settings. Every step links to the page
             that owns it; see <a href="/docs/configuration/users-roles/">Configuration</a> below.
           </p>
 

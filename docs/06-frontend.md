@@ -1608,7 +1608,7 @@ presets over `GET /admin/governance-presets` and applies one with
   those in force. A plan's `requires_ai_review` reads "AI review, where AI analysis is turned on", not the
   review plan form's "Require AI review": a preset works without an AI provider. The setup wizard shows the
   same component.
-- An apply, successful or not, invalidates the preset, review plan, routing policy, SQL review and setup-progress keys.
+- On the page, an apply, successful or not, invalidates the preset, review plan, routing policy, SQL review and setup-progress keys.
 - The empty states of the review plans, routing policies and SQL review pages link here through
   `GovernancePresetHint`, under the same check.
 
@@ -1624,12 +1624,12 @@ Each step carries its own `key`, so React remounts rather than reusing the fiber
 
 The answer is changeable later by an org admin on `/admin/governance-domains` (`GovernanceDomainsPage`, `PUT /admin/governance-domains`, `SETUP_PROGRESS_VIEW` — #926). The same two switches also remain on `/admin/organizations/:id` (`OrganizationDetailPage`, `PUT /platform/organizations/{id}`) for a platform admin managing any tenant; the first-run admin is provisioned as a platform admin, so both routes are open to them.
 
-Step 3 (#1437, `SetupPresetStep`) optionally applies a [governance preset](#governance-presets-1436). It sits here because applying one is an authenticated call, and there is no session before `POST /auth/setup` returns. For the same reason it has no **Back** button: the admin already exists and that request cannot be replayed.
+Step 3 (#1437, `SetupPresetStep`) optionally applies a [governance preset](#governance-presets-1436). It sits here because applying one is an authenticated call, and there is no session before `POST /auth/setup` returns. It has no **Back** button, because by now the admin exists and that request cannot be replayed.
 
 - The three presets come from `GET /admin/governance-presets` as an AntD `Radio.Group` with nothing preselected. Choosing one shows its `GovernancePresetPreview` below the radio, outside its label, because the preview can contain links.
 - **Apply and continue** is disabled until a preset is chosen. It calls `POST /admin/governance-presets/{key}/apply`, invalidates the setup-progress and preset keys, and moves on to SMTP. The onboarding checklist then shows its review-plan step as done.
 - **Skip for now** moves on without a request.
-- A failure never blocks setup. A failed apply shows the shared error `Alert` with its trace id, reloads the preview (a lost response may still have created the objects) and leaves both buttons usable. If the list cannot be loaded, the step shows the error with **Retry**, and Skip still works.
+- A failure never blocks setup. A failed apply shows the server's `detail` and trace id directly above the buttons (the open preview would push the wizard's shared `Alert` off the screen), reloads the preview (a lost response may still have created the objects) and leaves both buttons usable. If the list cannot be loaded, the step shows the error with **Retry**, and Skip still works.
 - The copy says that no AI provider is needed, and what is missing until there is one: queries have no risk rating, so `SMALL_TEAM` approves reads without that check.
 
 Copy is `t()`-keyed under `auth.setup.preset.*`; everything about the presets themselves reuses `admin.governance_presets.*`.

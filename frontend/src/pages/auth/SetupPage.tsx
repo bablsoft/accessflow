@@ -314,7 +314,7 @@ export function SetupPage() {
               </div>
             </Form>
           ) : step === 'preset' ? (
-            <SetupPresetStep key="preset" onDone={() => setStep('smtp')} onError={setError} />
+            <SetupPresetStep key="preset" onDone={() => setStep('smtp')} />
           ) : (
             <Form<SmtpFormValues>
               key="smtp"
