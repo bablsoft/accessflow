@@ -334,7 +334,7 @@ missing.
 |-------|------|-------------|
 | `page` | int | Page number (default 0) |
 | `size` | int | Page size (default 20, max 100) |
-| `sort` | string | e.g. `name,asc` (Spring Data sort syntax — uses **JPA property names** (camelCase Java field names), not column names). When omitted, admin listings default to `createdAt,desc` (newest first). |
+| `sort` | string | e.g. `name,asc` (Spring Data sort syntax — uses **JPA property names** (camelCase Java field names), not column names). When omitted, every caller gets `createdAt,desc` (newest first) with `id,asc` as the tie-breaker. |
 
 **Response 200:**
 ```json

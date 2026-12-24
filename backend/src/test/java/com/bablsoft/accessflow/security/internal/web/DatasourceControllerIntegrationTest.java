@@ -4,8 +4,10 @@ import com.bablsoft.accessflow.MysqlDriverCacheTestcontainersConfig;
 import com.bablsoft.accessflow.TestcontainersConfig;
 import com.bablsoft.accessflow.core.api.AuthProviderType;
 import com.bablsoft.accessflow.core.api.CredentialEncryptionService;
+import com.bablsoft.accessflow.core.api.DatasourceAdminService;
 import com.bablsoft.accessflow.core.api.DatasourceEnvironment;
 import com.bablsoft.accessflow.core.api.DbType;
+import com.bablsoft.accessflow.core.api.PageRequest;
 import com.bablsoft.accessflow.core.api.ResultColumn;
 import com.bablsoft.accessflow.core.api.SelectExecutionResult;
 import com.bablsoft.accessflow.core.api.SslMode;
@@ -21,6 +23,7 @@ import com.bablsoft.accessflow.core.internal.persistence.repo.DatasourceUserPerm
 import com.bablsoft.accessflow.core.internal.persistence.repo.OrganizationRepository;
 import com.bablsoft.accessflow.core.internal.persistence.repo.UserRepository;
 import com.bablsoft.accessflow.security.internal.jwt.JwtService;
+import java.sql.Timestamp;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -35,8 +38,12 @@ import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.web.context.WebApplicationContext;
 
 import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -55,6 +62,7 @@ class DatasourceControllerIntegrationTest {
     @Autowired UserRepository userRepository;
     @Autowired OrganizationRepository organizationRepository;
     @Autowired DatasourceRepository datasourceRepository;
+    @Autowired DatasourceAdminService datasourceAdminService;
     @Autowired DatasourceUserPermissionRepository permissionRepository;
     @Autowired com.bablsoft.accessflow.core.internal.persistence.repo.DatasourceGroupPermissionRepository
             groupPermissionRepository;
@@ -408,6 +416,82 @@ class DatasourceControllerIntegrationTest {
         assertThat(result).hasStatus(200);
         assertThat(result).bodyJson().extractingPath("$.content[*].name").asArray()
                 .containsExactlyInAnyOrder("Direct", "ViaGroup");
+    }
+
+    @Test
+    void listDatasourcesPagesNewestFirstThenByIdForAdmins() {
+        var expected = saveDatasourcesSharingACreationTime();
+
+        assertThat(pagedNames(adminToken, "")).containsExactlyElementsOf(expected);
+        assertThat(pagedNames(adminToken, "&sort=name,asc")).isSorted().hasSameSizeAs(expected);
+    }
+
+    @Test
+    void listDatasourcesPagesNewestFirstThenByIdForNonAdmins() {
+        var expected = saveDatasourcesSharingACreationTime();
+        datasourceRepository.findAllByOrganization_Id(primaryOrg.getId())
+                .forEach(ds -> savePermission(ds, analyst, admin, true, false, false));
+
+        assertThat(pagedNames(analystToken, "")).containsExactlyElementsOf(expected);
+        assertThat(pagedNames(analystToken, "&sort=name,asc")).isSorted().hasSameSizeAs(expected);
+    }
+
+    @Test
+    void listsNarrowedToGivenDatasourcesPageNewestFirstThenById() {
+        var expected = saveDatasourcesSharingACreationTime();
+        var all = datasourceRepository.findAllByOrganization_Id(primaryOrg.getId());
+        all.forEach(ds -> savePermission(ds, analyst, admin, true, false, false));
+        var ids = all.stream().map(DatasourceEntity::getId).collect(Collectors.toSet());
+
+        var forAdmin = new ArrayList<String>();
+        var forUser = new ArrayList<String>();
+        for (int page = 0; page < 4; page++) {
+            var request = PageRequest.of(page, 2);
+            datasourceAdminService.listForAdmin(primaryOrg.getId(), ids, request).content()
+                    .forEach(view -> forAdmin.add(view.name()));
+            datasourceAdminService.listForUser(primaryOrg.getId(), analyst.getId(), ids, request).content()
+                    .forEach(view -> forUser.add(view.name()));
+        }
+
+        assertThat(forAdmin).containsExactlyElementsOf(expected);
+        assertThat(forUser).containsExactlyElementsOf(expected);
+    }
+
+    /**
+     * One newest and one oldest datasource around five created at the same instant. Returns the
+     * names in the expected default order; the rows are written in the reverse of it, so heap
+     * order never passes for the default order.
+     */
+    private List<String> saveDatasourcesSharingACreationTime() {
+        var shared = Instant.parse("2026-01-02T00:00:00Z");
+        var expected = new ArrayList<DatasourceEntity>();
+        for (int i = 0; i < 5; i++) {
+            expected.add(saveDatasource(primaryOrg, "Shared-" + i));
+        }
+        // PostgreSQL orders a uuid by its bytes, which is the order of its text form.
+        expected.sort(Comparator.comparing(ds -> ds.getId().toString()));
+        expected.addFirst(saveDatasource(primaryOrg, "A-newest"));
+        expected.addLast(saveDatasource(primaryOrg, "B-oldest"));
+        for (int i = expected.size() - 1; i >= 0; i--) {
+            var createdAt = i == 0 ? shared.plusSeconds(60)
+                    : i == expected.size() - 1 ? shared.minusSeconds(60) : shared;
+            jdbcTemplate.update("UPDATE datasources SET created_at = ? WHERE id = ?",
+                    Timestamp.from(createdAt), expected.get(i).getId());
+        }
+        return expected.stream().map(DatasourceEntity::getName).toList();
+    }
+
+    private List<String> pagedNames(String token, String extraQuery) {
+        var names = new ArrayList<String>();
+        for (int page = 0; page < 4; page++) {
+            var result = mvc.get().uri("/api/v1/datasources?size=2&page=" + page + extraQuery)
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                    .exchange();
+            assertThat(result).hasStatus(200);
+            assertThat(result).bodyJson().extractingPath("$.content[*].name").asArray()
+                    .allSatisfy(name -> names.add((String) name));
+        }
+        return names;
     }
 
     @Test

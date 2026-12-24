@@ -9,11 +9,11 @@ public interface DatasourceAdminService {
     /**
      * The organization's datasources. {@code datasourceIds}, when not {@code null}, keeps only
      * those; an empty set lists none. Network zones narrow it (#1541), so the page and its counts
-     * come from the query itself.
+     * come from the query itself. Without a sort the order is newest first, then by id.
      */
     PageResponse<DatasourceView> listForAdmin(UUID organizationId, Set<UUID> datasourceIds, PageRequest pageRequest);
 
-    /** The datasources {@code userId} may see, narrowed by {@code datasourceIds} like {@link #listForAdmin}. */
+    /** The datasources {@code userId} may see, narrowed and ordered like {@link #listForAdmin}. */
     PageResponse<DatasourceView> listForUser(UUID organizationId, UUID userId, Set<UUID> datasourceIds,
                                              PageRequest pageRequest);
 
