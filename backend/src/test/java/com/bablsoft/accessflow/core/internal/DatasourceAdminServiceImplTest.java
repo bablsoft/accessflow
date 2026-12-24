@@ -14,8 +14,10 @@ import com.bablsoft.accessflow.core.api.DriverResolutionException;
 import com.bablsoft.accessflow.core.api.IllegalDatasourcePermissionException;
 import com.bablsoft.accessflow.core.api.DatasourceUrlCredentialsException;
 import com.bablsoft.accessflow.core.api.MissingAiConfigForDatasourceException;
+import com.bablsoft.accessflow.core.api.PageRequest;
 import com.bablsoft.accessflow.core.api.QueryShape;
 import com.bablsoft.accessflow.core.api.ReplicaEndpointInput;
+import com.bablsoft.accessflow.core.api.SortOrder;
 import com.bablsoft.accessflow.core.api.SslMode;
 import com.bablsoft.accessflow.core.api.UpdateDatasourceCommand;
 import com.bablsoft.accessflow.core.events.DatasourceCacheConfigChangedEvent;
@@ -39,6 +41,9 @@ import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 
 import java.time.Instant;
 import java.util.List;
@@ -58,6 +63,9 @@ import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class DatasourceAdminServiceImplTest {
+
+    private static final Sort NEWEST_FIRST_THEN_ID =
+            Sort.by(Sort.Order.desc("createdAt"), Sort.Order.asc("id"));
 
     @Mock DatasourceRepository datasourceRepository;
     @Mock DatasourceUserPermissionRepository permissionRepository;
@@ -150,27 +158,44 @@ class DatasourceAdminServiceImplTest {
     }
 
     @Test
-    void listForAdminDefaultsToNewestFirstWhenNoSortRequested() {
+    void listForAdminDefaultsToNewestFirstThenIdWhenNoSortRequested() {
         // Without a default sort the page order is unspecified heap order, and the
         // datasource-health dashboard (which reads only page 0) misses fresh rows.
-        org.mockito.Mockito.when(datasourceRepository.findAllByOrganization_Id(
-                        org.mockito.ArgumentMatchers.eq(orgId),
-                        org.mockito.ArgumentMatchers.any(org.springframework.data.domain.Pageable.class)))
-                .thenAnswer(inv -> new org.springframework.data.domain.PageImpl<
-                        com.bablsoft.accessflow.core.internal.persistence.entity.DatasourceEntity>(
-                        java.util.List.of(), inv.getArgument(1), 0));
+        assertThat(sortUsedByListForAdmin(PageRequest.of(0, 50))).isEqualTo(NEWEST_FIRST_THEN_ID);
+    }
 
-        service.listForAdmin(orgId, null, com.bablsoft.accessflow.core.api.PageRequest.of(0, 50));
+    @Test
+    void listForAdminKeepsARequestedSort() {
+        assertThat(sortUsedByListForAdmin(PageRequest.of(0, 50, SortOrder.asc("name"))))
+                .isEqualTo(Sort.by(Sort.Order.asc("name")));
+    }
 
-        var pageableCaptor = org.mockito.ArgumentCaptor.forClass(
-                org.springframework.data.domain.Pageable.class);
-        org.mockito.Mockito.verify(datasourceRepository)
-                .findAllByOrganization_Id(org.mockito.ArgumentMatchers.eq(orgId),
-                        pageableCaptor.capture());
-        var order = pageableCaptor.getValue().getSort().getOrderFor("createdAt");
-        org.assertj.core.api.Assertions.assertThat(order).isNotNull();
-        org.assertj.core.api.Assertions.assertThat(order.getDirection())
-                .isEqualTo(org.springframework.data.domain.Sort.Direction.DESC);
+    @Test
+    void listForUserDefaultsToNewestFirstThenIdWhenNoSortRequested() {
+        assertThat(sortUsedByListForUser(PageRequest.of(0, 50))).isEqualTo(NEWEST_FIRST_THEN_ID);
+    }
+
+    @Test
+    void listForUserKeepsARequestedSort() {
+        assertThat(sortUsedByListForUser(PageRequest.of(0, 50, SortOrder.asc("name"))))
+                .isEqualTo(Sort.by(Sort.Order.asc("name")));
+    }
+
+    private Sort sortUsedByListForAdmin(PageRequest pageRequest) {
+        var pageable = ArgumentCaptor.forClass(Pageable.class);
+        when(datasourceRepository.findAllByOrganization_Id(eq(orgId), pageable.capture()))
+                .thenReturn(Page.empty(Pageable.ofSize(1)));
+        service.listForAdmin(orgId, null, pageRequest);
+        return pageable.getValue().getSort();
+    }
+
+    private Sort sortUsedByListForUser(PageRequest pageRequest) {
+        var userId = UUID.randomUUID();
+        var pageable = ArgumentCaptor.forClass(Pageable.class);
+        when(datasourceRepository.findAllVisibleToUser(eq(orgId), eq(userId), any(Instant.class),
+                pageable.capture())).thenReturn(Page.empty(Pageable.ofSize(1)));
+        service.listForUser(orgId, userId, null, pageRequest);
+        return pageable.getValue().getSort();
     }
 
     @Test

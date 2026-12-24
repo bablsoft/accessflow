@@ -131,14 +131,7 @@ class DatasourceAdminServiceImpl implements DatasourceAdminService {
     @Transactional(readOnly = true)
     public PageResponse<DatasourceView> listForAdmin(UUID organizationId, Set<UUID> datasourceIds,
                                                      PageRequest pageRequest) {
-        // Default to newest-first when the caller specifies no sort — without it the
-        // page order is unspecified heap order, so a freshly created datasource can
-        // land on any page (the health dashboard reads only page 0).
-        var effective = pageRequest != null && pageRequest.sort().isEmpty()
-                ? new PageRequest(pageRequest.page(), pageRequest.size(),
-                        List.of(SortOrder.desc("createdAt")))
-                : pageRequest;
-        var pageable = PageAdapter.toSpringPageable(effective);
+        var pageable = PageAdapter.toSpringPageable(withDefaultSort(pageRequest));
         if (datasourceIds == null) {
             return PageAdapter.toPageResponse(
                     datasourceRepository.findAllByOrganization_Id(organizationId, pageable).map(this::toView));
@@ -154,7 +147,7 @@ class DatasourceAdminServiceImpl implements DatasourceAdminService {
     @Transactional(readOnly = true)
     public PageResponse<DatasourceView> listForUser(UUID organizationId, UUID userId, Set<UUID> datasourceIds,
                                                     PageRequest pageRequest) {
-        var pageable = PageAdapter.toSpringPageable(pageRequest);
+        var pageable = PageAdapter.toSpringPageable(withDefaultSort(pageRequest));
         if (datasourceIds == null) {
             return PageAdapter.toPageResponse(datasourceRepository
                     .findAllVisibleToUser(organizationId, userId, Instant.now(), pageable).map(this::toView));
@@ -165,6 +158,15 @@ class DatasourceAdminServiceImpl implements DatasourceAdminService {
         return PageAdapter.toPageResponse(datasourceRepository
                 .findAllVisibleToUserAmong(organizationId, userId, datasourceIds, Instant.now(), pageable)
                 .map(this::toView));
+    }
+
+    // Without a sort the page order is unspecified heap order, so offset paging can repeat or skip
+    // rows. Newest first keeps a new datasource on page 0, the only page the health dashboard reads.
+    private static PageRequest withDefaultSort(PageRequest pageRequest) {
+        return pageRequest != null && pageRequest.sort().isEmpty()
+                ? PageRequest.of(pageRequest.page(), pageRequest.size(),
+                        SortOrder.desc("createdAt"), SortOrder.asc("id"))
+                : pageRequest;
     }
 
     @Override
