@@ -410,11 +410,11 @@
     "password_reset_revoked": "Este enlace de restablecimiento ya no es válido. Solicita uno nuevo.",
     "password_reset_generic": "No se pudo restablecer la contraseña. Inténtalo de nuevo.",
     "driver_unavailable": {
-      "offline_cache_miss": "El controlador JDBC de {{dbType}} no está en la caché local y AccessFlow está en modo sin conexión. Pre-rellena la caché o establece ACCESSFLOW_DRIVERS_OFFLINE=false y reinicia AccessFlow. ({{detail}})",
-      "cache_not_writable": "AccessFlow no puede escribir en el directorio de caché del controlador JDBC. Configura ACCESSFLOW_DRIVER_CACHE con una ruta escribible (por ejemplo ~/.accessflow/drivers) y reinicia AccessFlow. ({{detail}})",
-      "download_failed": "AccessFlow no pudo descargar el controlador JDBC de {{dbType}} desde Maven Central. Verifica la conectividad de red o configura ACCESSFLOW_DRIVERS_REPOSITORY_URL con tu espejo Maven interno y reintenta. ({{detail}})",
-      "checksum_mismatch": "El controlador JDBC de {{dbType}} descargado falló la verificación de integridad. Elimina el archivo en caché y reintenta; si el problema persiste, el espejo Maven configurado podría estar manipulando el JAR. ({{detail}})",
-      "unavailable": "El controlador JDBC de {{dbType}} no se puede cargar. Pide a tu administrador de AccessFlow que verifique la caché y el registro de controladores. ({{detail}})"
+      "offline_cache_miss": "El controlador o plugin de motor de {{dbType}} no está en la caché local y AccessFlow está en modo sin conexión. Pre-rellena la caché o establece ACCESSFLOW_DRIVERS_OFFLINE=false y reinicia AccessFlow. ({{detail}})",
+      "cache_not_writable": "AccessFlow no puede escribir en el directorio de caché de controladores y plugins de motor. Configura ACCESSFLOW_DRIVER_CACHE con una ruta escribible (por ejemplo ~/.accessflow/drivers) y reinicia AccessFlow. ({{detail}})",
+      "download_failed": "AccessFlow no pudo descargar el controlador o plugin de motor de {{dbType}}. Verifica la conectividad de red y reintenta. Si tus controladores vienen de un espejo Maven interno, revisa también ACCESSFLOW_DRIVERS_REPOSITORY_URL. ({{detail}})",
+      "checksum_mismatch": "El controlador o plugin de motor de {{dbType}} descargado falló la verificación de integridad. Elimina el archivo en caché y reintenta; si el problema persiste, el origen de la descarga podría estar alterando el archivo. ({{detail}})",
+      "unavailable": "El controlador o plugin de motor de {{dbType}} no se puede cargar. Comprueba que su conector esté instalado o pide a tu administrador de AccessFlow que verifique la caché de controladores. ({{detail}})"
     },
     "admin_generic": "No se pudo completar la solicitud. Inténtalo de nuevo.",
     "unsupported_language": "Idioma no admitido.",
@@ -1211,6 +1211,8 @@
       "test_success": "Conectado · {{ms}} ms",
       "test_failure": "Conexión fallida",
       "test_failure_unknown": "No se pudo establecer la conexión. Comprueba las credenciales o la accesibilidad de red.",
+      "test_failure_open_connectors": "Abrir conectores",
+      "fix_field": "Corregir: {{field}}",
       "test_step_subtitle": "Ejecuta un único SELECT 1 contra la nueva fuente de datos para confirmar que el controlador carga y las credenciales funcionan.",
       "save_success": "Fuente de datos creada",
       "save_error": "No se pudo crear la fuente de datos",
@@ -1236,7 +1238,6 @@
       "back_button": "Atrás",
       "test_connection": "Probar conexión",
       "connection_ok": "Conectado · {{ms}} ms",
-      "connection_failed": "Conexión fallida",
       "loading": "Cargando fuente de datos…",
       "load_error": "No se pudo cargar la fuente de datos",
       "save_success": "Fuente de datos actualizada",
@@ -1280,7 +1281,6 @@
       "replica_password_placeholder": "Deja en blanco para reutilizar la contraseña guardada de la réplica",
       "test_replica_connection": "Probar réplica",
       "replica_connection_ok": "Réplica conectada · {{ms}}ms",
-      "replica_connection_failed": "Fallo de conexión a la réplica",
       "label_pool_size": "Tamaño del pool de conexiones",
       "label_max_rows": "Máximo de filas por consulta",
       "label_review_plan": "Plan de revisión",
@@ -3596,6 +3596,15 @@
       "REQUIRE": "Requerir",
       "VERIFY_CA": "Verificar CA",
       "VERIFY_FULL": "Verificación completa"
+    },
+    "connection_failure_reason": {
+      "SSL": "Se rechazó la configuración SSL",
+      "AUTHENTICATION": "La base de datos rechazó las credenciales",
+      "HOST_NOT_FOUND": "No se encontró el nombre de host",
+      "HOST_UNREACHABLE": "No se pudo acceder al host de la base de datos",
+      "TIMEOUT": "La base de datos no respondió a tiempo",
+      "DATABASE_NOT_FOUND": "La base de datos no existe en el servidor",
+      "UNKNOWN": "No se pudo determinar la causa"
     },
     "channel_type": {
       "EMAIL": "Correo electrónico",

@@ -51,17 +51,18 @@ async function openConnectionStep(page: Page): Promise<void> {
 // `name` props).
 async function fillConnection(
   page: Page,
-  opts: { name: string; password: string },
+  opts: { name: string; password: string; host?: string },
 ): Promise<void> {
   await page.locator('#name').fill(opts.name);
-  await page.locator('#host').fill(TARGET_HOST);
+  await page.locator('#host').fill(opts.host ?? TARGET_HOST);
   await page.locator('#database_name').fill(TARGET_DATABASE);
   await page.locator('#username').fill(TARGET_USERNAME);
   await page.locator('#password').fill(opts.password);
 }
 
 // AF-272 covers the three real-world failure modes the happy-path spec doesn't:
-//   1. Wrong password at the "Test" step → 422 failure Alert, Next stays disabled.
+//   1. Wrong password / unknown host at the "Test" step → 422 failure Alert naming the
+//      cause, Next stays disabled, and the fix button lands on the responsible field.
 //   2. Duplicate name at the "Connection" step → 409 shown on the Name field, wizard stays put.
 //   3. Non-admin (ANALYST) visiting /datasources/new → AuthGuard bounces to /editor.
 //
@@ -71,7 +72,7 @@ async function fillConnection(
 // workers=1 so this is mostly belt-and-braces.
 test.describe.serial('datasource create wizard — failure paths', () => {
   let arrangedDatasource: CreatedDatasource | null = null;
-  let testOneDatasourceId: string | null = null;
+  const createdDatasourceIds: string[] = [];
   let adminAccessToken = '';
 
   test.beforeAll(async ({ request }) => {
@@ -101,23 +102,15 @@ test.describe.serial('datasource create wizard — failure paths', () => {
     if (arrangedDatasource) {
       await deleteDatasource(request, adminAccessToken, arrangedDatasource.id);
     }
-    if (testOneDatasourceId) {
-      await deleteDatasource(request, adminAccessToken, testOneDatasourceId);
+    for (const id of createdDatasourceIds) {
+      await deleteDatasource(request, adminAccessToken, id);
     }
   });
 
-  test('wrong password keeps Next disabled and renders the failure Alert', async ({ page }) => {
-    await login(page, ADMIN_EMAIL, ADMIN_PASSWORD);
-    await openConnectionStep(page);
-
-    await fillConnection(page, {
-      name: `Postgres E2E ${UNIQUE_SUFFIX} BAD-CREDS`,
-      password: WRONG_PASSWORD,
-    });
-
-    // "Save and test" POSTs /api/v1/datasources — the row is persisted with
-    // the (wrong) password before the wizard advances to the test step. Grab
-    // the id so afterAll can delete it.
+  // Saves the filled connection form, runs the test, and returns the classified reason.
+  async function saveAndFailTest(page: Page): Promise<string | undefined> {
+    // "Save and test" POSTs /api/v1/datasources — the row is persisted before the wizard
+    // advances to the test step. Grab the id so afterAll can delete it.
     const [createResponse] = await Promise.all([
       page.waitForResponse(
         (r) =>
@@ -128,8 +121,7 @@ test.describe.serial('datasource create wizard — failure paths', () => {
       page.getByRole('button', { name: 'Save and test' }).click(),
     ]);
     expect(createResponse.status()).toBe(201);
-    const created = (await createResponse.json()) as { id: string };
-    testOneDatasourceId = created.id;
+    createdDatasourceIds.push(((await createResponse.json()) as { id: string }).id);
 
     const testButton = page.getByRole('button', { name: 'Test connection' });
     await expect(testButton).toBeVisible({ timeout: 15_000 });
@@ -140,25 +132,54 @@ test.describe.serial('datasource create wizard — failure paths', () => {
         (r) =>
           r.request().method() === 'POST' &&
           /\/api\/v1\/datasources\/[0-9a-f-]{36}\/test$/.test(r.url()),
-        { timeout: 15_000 },
+        { timeout: 20_000 },
       ),
       testButton.click(),
     ]);
     expect(testResponse.status()).toBe(422);
+    return ((await testResponse.json()) as { reason?: string }).reason;
+  }
 
-    // Failure Alert title comes from the frontend i18n key
-    // datasources.create.test_failure → "Connection failed"
-    // (ConnectionTester.tsx:74-80). The description echoes the backend
-    // ProblemDetail.detail; we only assert the title so the spec doesn't
-    // couple to backend English copy.
-    await expect(page.getByText('Connection failed', { exact: true })).toBeVisible({
+  test('wrong password names the cause and leads back to the username field', async ({ page }) => {
+    await login(page, ADMIN_EMAIL, ADMIN_PASSWORD);
+    await openConnectionStep(page);
+    await fillConnection(page, {
+      name: `Postgres E2E ${UNIQUE_SUFFIX} BAD-CREDS`,
+      password: WRONG_PASSWORD,
+    });
+    expect(await saveAndFailTest(page)).toBe('AUTHENTICATION');
+
+    // The title is frontend copy (enums.connection_failure_reason.AUTHENTICATION); the
+    // description echoes the backend's detail, so the spec does not assert it.
+    await expect(
+      page.getByText('The database refused the credentials', { exact: true }),
+    ).toBeVisible({ timeout: 10_000 });
+
+    // Next is enabled only by a successful test.
+    await expect(page.getByRole('button', { name: 'Next' })).toBeDisabled();
+
+    // The accessible name carries the icon's own label, so match the text loosely.
+    await page.getByRole('button', { name: /Fix Username/ }).click();
+    const username = page.locator('#username');
+    await expect(username).toBeFocused();
+    await expect(username).toBeInViewport();
+  });
+
+  test('an unknown host name is told apart and leads back to the host field', async ({ page }) => {
+    await login(page, ADMIN_EMAIL, ADMIN_PASSWORD);
+    await openConnectionStep(page);
+    await fillConnection(page, {
+      name: `Postgres E2E ${UNIQUE_SUFFIX} BAD-HOST`,
+      password: TARGET_PASSWORD,
+      host: 'nope.invalid',
+    });
+    expect(await saveAndFailTest(page)).toBe('HOST_NOT_FOUND');
+
+    await expect(page.getByText('The host name was not found', { exact: true })).toBeVisible({
       timeout: 10_000,
     });
-
-    // Next is gated on testResult.ok (only setTestResult enables it —
-    // DatasourceCreateWizardPage.tsx:163-181). A failed test leaves it
-    // disabled.
-    await expect(page.getByRole('button', { name: 'Next' })).toBeDisabled();
+    await page.getByRole('button', { name: /Fix Host/ }).click();
+    await expect(page.locator('#host')).toBeFocused();
   });
 
   test('duplicate name surfaces the 409 on the name field and stays on the connection step', async ({ page }) => {

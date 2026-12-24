@@ -26,11 +26,16 @@ import {
   updateDatasource,
 } from '@/api/datasources';
 import { setupProgressKeys } from '@/api/admin';
-import { apiErrorTraceId, datasourceCreateErrorMessage } from '@/utils/apiErrors';
+import {
+  apiErrorTraceId,
+  connectionTestFailure,
+  datasourceCreateErrorMessage,
+} from '@/utils/apiErrors';
 import { supportsBytesCap } from '@/utils/bytesCap';
 import { toEnvironmentCreate } from '@/utils/datasourceEnvironment';
 import { useWizardStep } from '@/hooks/useWizardStep';
 import type {
+  ConnectionTestFailure,
   ConnectionTestResult,
   Datasource,
   DatasourceTypeOption,
@@ -48,6 +53,12 @@ import {
   toUpdateInput,
   type ConnectionFormValues,
 } from '@/components/datasources/wizard/connectionPayload';
+import {
+  connectionFieldLabel,
+  failureField,
+  type ConnectionFailureField,
+} from '@/components/datasources/wizard/connectionFailure';
+import { engineFlags } from '@/components/datasources/wizard/engineFlags';
 
 type StepKey = 'type' | 'connection' | 'test' | 'settings';
 const STEP_KEYS: readonly StepKey[] = ['type', 'connection', 'test', 'settings'];
@@ -70,7 +81,8 @@ export default function DatasourceCreateWizardPage() {
   const [settingsForm] = Form.useForm<SettingsFormValues>();
   const [createdDatasource, setCreatedDatasource] = useState<Datasource | null>(null);
   const [testResult, setTestResult] = useState<ConnectionTestResult | null>(null);
-  const [testError, setTestError] = useState<string | null>(null);
+  const [testFailure, setTestFailure] = useState<ConnectionTestFailure | null>(null);
+  const [focusField, setFocusField] = useState<ConnectionFailureField | null>(null);
   const [connectionDirty, setConnectionDirty] = useState(false);
   const [settingsDirty, setSettingsDirty] = useState(false);
   const [saveError, setSaveError] = useState<SaveError | null>(null);
@@ -91,8 +103,9 @@ export default function DatasourceCreateWizardPage() {
     canShow,
   );
   const openStep = useCallback(
-    (key: StepKey) => {
+    (key: StepKey, field: ConnectionFailureField | null = null) => {
       setSaveError(null);
+      setFocusField(field);
       goToStep(key);
     },
     [goToStep],
@@ -138,8 +151,8 @@ export default function DatasourceCreateWizardPage() {
       queryClient.invalidateQueries({ queryKey: datasourceKeys.lists() });
       queryClient.invalidateQueries({ queryKey: setupProgressKeys.current() });
       setTestResult(null);
-      setTestError(null);
-      goToStep('test');
+      setTestFailure(null);
+      openStep('test');
     },
     onError: (err: unknown) => {
       // A taken name belongs on the name field, where the fix is made.
@@ -163,15 +176,12 @@ export default function DatasourceCreateWizardPage() {
     },
     onMutate: () => {
       setTestResult(null);
-      setTestError(null);
+      setTestFailure(null);
     },
     onSuccess: (result) => {
       setTestResult(result);
     },
-    onError: (err: unknown) => {
-      const mapped = datasourceCreateErrorMessage(err);
-      setTestError(mapped ?? extractDetail(err) ?? t('datasources.create.test_failure_unknown'));
-    },
+    onError: (err: unknown) => setTestFailure(connectionTestFailure(err)),
   });
 
   const persistSettings = useMutation({
@@ -266,7 +276,15 @@ export default function DatasourceCreateWizardPage() {
           ? 'type'
           : null;
 
-  const testFailed = !testMutation.isPending && (testError != null || testResult?.ok === false);
+  const flags = selectedType ? engineFlags(selectedType) : null;
+  const fieldToFix =
+    flags && testFailure?.reason
+      ? failureField(
+          testFailure.reason,
+          flags,
+          connectionForm.getFieldsValue(true) as Partial<ConnectionFormValues>,
+        )
+      : null;
 
   let status: string | null = null;
   if (dirty) status = t('common.unsaved_hint');
@@ -414,6 +432,7 @@ export default function DatasourceCreateWizardPage() {
             selectedType={selectedType}
             onFinish={(values) => persistConnection.mutate(values)}
             onValuesChange={() => setConnectionDirty(true)}
+            focusField={focusField}
           />
         </WizardStep>
       )}
@@ -426,18 +445,18 @@ export default function DatasourceCreateWizardPage() {
             driverStatus={selectedType.driver_status}
             pending={testMutation.isPending}
             result={testResult}
-            errorMessage={testError}
+            failure={testFailure}
+            action={
+              <Button icon={<EditOutlined />} onClick={() => openStep('connection', fieldToFix)}>
+                {flags && fieldToFix
+                  ? t('datasources.create.fix_field', {
+                      field: connectionFieldLabel(t, fieldToFix, flags),
+                    })
+                  : t('datasources.create.edit_connection')}
+              </Button>
+            }
             onRunTest={() => testMutation.mutate()}
           />
-          {testFailed && (
-            <Button
-              className="u-mt-3"
-              icon={<EditOutlined />}
-              onClick={() => openStep('connection')}
-            >
-              {t('datasources.create.edit_connection')}
-            </Button>
-          )}
         </WizardStep>
       )}
       {currentStep === 'settings' && createdDatasource && (

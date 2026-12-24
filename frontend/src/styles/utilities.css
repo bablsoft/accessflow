@@ -104,6 +104,7 @@
 .u-p-gutter { padding: var(--gutter) !important; }
 
 .u-pt-0 { padding-top: 0 !important; }
+.u-px-gutter { padding-left: var(--gutter) !important; padding-right: var(--gutter) !important; }
 .u-px-0 { padding-left: 0 !important; padding-right: 0 !important; }
 .u-py-0 { padding-top: 0 !important; padding-bottom: 0 !important; }
 .u-pt-1 { padding-top: var(--sp-1) !important; }

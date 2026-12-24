@@ -410,11 +410,11 @@
     "password_reset_revoked": "此重置链接已失效,请重新申请。",
     "password_reset_generic": "无法重置密码,请稍后再试。",
     "driver_unavailable": {
-      "offline_cache_miss": "{{dbType}} 的 JDBC 驱动不在本地缓存中，且 AccessFlow 已启用离线模式。请预先填充驱动缓存，或设置 ACCESSFLOW_DRIVERS_OFFLINE=false 后重启 AccessFlow。（{{detail}}）",
-      "cache_not_writable": "AccessFlow 无法写入 JDBC 驱动缓存目录。请将 ACCESSFLOW_DRIVER_CACHE 设置为可写路径（例如 ~/.accessflow/drivers）后重启 AccessFlow。（{{detail}}）",
-      "download_failed": "AccessFlow 无法从 Maven Central 下载 {{dbType}} 的 JDBC 驱动。请检查网络连通性，或将 ACCESSFLOW_DRIVERS_REPOSITORY_URL 设置为您的内部 Maven 镜像后重试。（{{detail}}）",
-      "checksum_mismatch": "下载的 {{dbType}} JDBC 驱动未通过完整性校验。请删除缓存文件后重试；若问题仍然存在，配置的 Maven 镜像可能在篡改 JAR 文件。（{{detail}}）",
-      "unavailable": "无法加载 {{dbType}} 的 JDBC 驱动。请联系 AccessFlow 管理员检查驱动缓存和注册表。（{{detail}}）"
+      "offline_cache_miss": "{{dbType}} 的驱动或引擎插件不在本地缓存中，且 AccessFlow 已启用离线模式。请预先填充驱动缓存，或设置 ACCESSFLOW_DRIVERS_OFFLINE=false 后重启 AccessFlow。（{{detail}}）",
+      "cache_not_writable": "AccessFlow 无法写入驱动和引擎插件的缓存目录。请将 ACCESSFLOW_DRIVER_CACHE 设置为可写路径（例如 ~/.accessflow/drivers）后重启 AccessFlow。（{{detail}}）",
+      "download_failed": "AccessFlow 无法下载 {{dbType}} 的驱动或引擎插件。请检查网络连通性后重试。如果驱动来自内部 Maven 镜像，请同时检查 ACCESSFLOW_DRIVERS_REPOSITORY_URL。（{{detail}}）",
+      "checksum_mismatch": "下载的 {{dbType}} 驱动或引擎插件未通过完整性校验。请删除缓存文件后重试；若问题仍然存在，下载来源可能更改了文件。（{{detail}}）",
+      "unavailable": "无法加载 {{dbType}} 的驱动或引擎插件。请确认其连接器已安装，或联系 AccessFlow 管理员检查驱动缓存。（{{detail}}）"
     },
     "admin_generic": "无法完成请求，请重试。",
     "unsupported_language": "不支持该语言。",
@@ -1211,6 +1211,8 @@
       "test_success": "已连接 · {{ms}} ms",
       "test_failure": "连接失败",
       "test_failure_unknown": "无法建立连接。请检查凭据或网络连通性。",
+      "test_failure_open_connectors": "打开连接器",
+      "fix_field": "修改{{field}}",
       "test_step_subtitle": "对新数据源运行一次性的 SELECT 1，以确认驱动加载和凭据可用。",
       "save_success": "已创建数据源",
       "save_error": "创建数据源失败",
@@ -1236,7 +1238,6 @@
       "back_button": "返回",
       "test_connection": "测试连接",
       "connection_ok": "已连接 · {{ms}} ms",
-      "connection_failed": "连接失败",
       "loading": "正在加载数据源…",
       "load_error": "加载数据源失败",
       "save_success": "数据源已更新",
@@ -1280,7 +1281,6 @@
       "replica_password_placeholder": "留空以沿用已保存的副本密码",
       "test_replica_connection": "测试副本",
       "replica_connection_ok": "副本已连接 · {{ms}}ms",
-      "replica_connection_failed": "副本连接失败",
       "label_pool_size": "连接池大小",
       "label_max_rows": "每次查询最大行数",
       "label_review_plan": "审核计划",
@@ -3596,6 +3596,15 @@
       "REQUIRE": "必需",
       "VERIFY_CA": "验证 CA",
       "VERIFY_FULL": "完整验证"
+    },
+    "connection_failure_reason": {
+      "SSL": "SSL 设置被拒绝",
+      "AUTHENTICATION": "数据库拒绝了凭据",
+      "HOST_NOT_FOUND": "找不到该主机名",
+      "HOST_UNREACHABLE": "无法访问数据库主机",
+      "TIMEOUT": "数据库未及时响应",
+      "DATABASE_NOT_FOUND": "服务器上不存在该数据库",
+      "UNKNOWN": "无法确定原因"
     },
     "channel_type": {
       "EMAIL": "电子邮件",

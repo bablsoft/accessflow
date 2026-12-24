@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { Alert, Form, Input, InputNumber, Radio, Select } from 'antd';
 import type { FormInstance } from 'antd';
 import { useTranslation } from 'react-i18next';
@@ -8,6 +9,7 @@ import { useSecretProviders } from '@/hooks/useSecretProviders';
 import type { DatasourceTypeOption, SslMode } from '@/types/api';
 import { JdbcUrlPreview } from '@/components/datasources/JdbcUrlPreview';
 import type { AuthMethod, ConnectionFormValues } from './connectionPayload';
+import { connectionFieldLabel, type ConnectionFailureField } from './connectionFailure';
 import { engineFlags } from './engineFlags';
 import { noUrlCredentialsRule } from '@/utils/jdbcUrlCredentials';
 
@@ -19,6 +21,8 @@ interface ConnectionStepProps {
   selectedType: DatasourceTypeOption;
   onFinish: (values: ConnectionFormValues) => void;
   onValuesChange: () => void;
+  /** The field to bring into view and focus when the step opens. */
+  focusField?: ConnectionFailureField | null;
 }
 
 /** The connection form: where the database is and how AccessFlow signs in to it. */
@@ -28,12 +32,14 @@ export function ConnectionStep({
   selectedType,
   onFinish,
   onValuesChange,
+  focusField,
 }: ConnectionStepProps) {
   const { t } = useTranslation();
   const secretProviders = useSecretProviders();
   const secretRefHelp = secretReferenceHelp(secretProviders, t);
   const secretRefRule = secretReferenceRule(secretProviders, t);
   const connectionValues = Form.useWatch([], form);
+  const flags = engineFlags(selectedType);
   const {
     isDynamic: dynamicMode,
     isSearchEngine,
@@ -42,14 +48,22 @@ export function ConnectionStep({
     isSnowflake,
     isBigQuery,
     isDatabricks,
-  } = engineFlags(selectedType);
+  } = flags;
   // Neo4j may connect via host/port OR a full bolt URI override; host/port stop being required
   // once the operator supplies a URI (Aura / clustered routing has no separate host/port).
   const neo4jHasUri = isNeo4j && !!connectionValues?.neo4j_bolt_uri?.trim();
   const hostPortRequired = !neo4jHasUri;
-  const authMethod: AuthMethod = (connectionValues?.auth_method as AuthMethod | undefined) ?? 'basic';
+  // useWatch has no value on the first render; the form still holds what was chosen earlier.
+  const authMethod: AuthMethod =
+    (connectionValues?.auth_method as AuthMethod | undefined) ??
+    (form.getFieldValue('auth_method') as AuthMethod | undefined) ??
+    'basic';
   const showBasicCreds = !isSearchEngine || authMethod === 'basic';
   const genericHost = !isSnowflake && !isDatabricks;
+
+  useEffect(() => {
+    if (focusField) form.scrollToField(focusField, { focus: true });
+  }, [focusField, form]);
 
   return (
     <Form<ConnectionFormValues>
@@ -89,13 +103,7 @@ export function ConnectionStep({
           {!dynamicMode && !isDynamoDb && !isBigQuery && (
             <>
               <Form.Item
-                label={
-                  isSnowflake
-                    ? t('datasources.create.field_account_host')
-                    : isDatabricks
-                      ? t('datasources.create.field_workspace_host')
-                      : t('datasources.create.field_host')
-                }
+                label={connectionFieldLabel(t, 'host', flags)}
                 name="host"
                 extra={genericHost ? t('datasources.create.field_host_help') : undefined}
                 rules={[{ required: hostPortRequired }, { max: 255 }]}
@@ -124,15 +132,7 @@ export function ConnectionStep({
           )}
           {!dynamicMode && (
             <Form.Item
-              label={
-                isDynamoDb
-                  ? t('datasources.create.field_region')
-                  : isBigQuery
-                    ? t('datasources.create.field_gcp_project')
-                    : isDatabricks
-                      ? t('datasources.create.field_catalog')
-                      : t('datasources.create.field_database')
-              }
+              label={connectionFieldLabel(t, 'database_name', flags)}
               name="database_name"
               extra={
                 isDynamoDb
@@ -177,7 +177,7 @@ export function ConnectionStep({
           )}
           {isSnowflake && (
             <Form.Item
-              label={t('datasources.create.field_snowflake_url_override')}
+              label={connectionFieldLabel(t, 'snowflake_url_override', flags)}
               name="snowflake_url_override"
               extra={t('datasources.create.field_snowflake_url_override_help')}
               rules={[
@@ -194,7 +194,7 @@ export function ConnectionStep({
           )}
           {isBigQuery && (
             <Form.Item
-              label={t('datasources.create.field_bigquery_endpoint')}
+              label={connectionFieldLabel(t, 'bigquery_endpoint', flags)}
               name="bigquery_endpoint"
               extra={t('datasources.create.field_bigquery_endpoint_help')}
               rules={[{ max: 2048 }, noUrlCredentialsRule(t('datasources.create.url_contains_credentials'))]}
@@ -204,7 +204,7 @@ export function ConnectionStep({
           )}
           {isDatabricks && (
             <Form.Item
-              label={t('datasources.create.field_databricks_http_path')}
+              label={connectionFieldLabel(t, 'databricks_http_path', flags)}
               name="databricks_http_path"
               extra={t('datasources.create.field_databricks_http_path_help')}
               rules={[
@@ -225,7 +225,7 @@ export function ConnectionStep({
           )}
           {isDynamoDb && (
             <Form.Item
-              label={t('datasources.create.field_dynamodb_endpoint')}
+              label={connectionFieldLabel(t, 'dynamodb_endpoint', flags)}
               name="dynamodb_endpoint"
               extra={t('datasources.create.field_dynamodb_endpoint_help')}
               rules={[{ max: 2048 }, noUrlCredentialsRule(t('datasources.create.url_contains_credentials'))]}
@@ -235,7 +235,7 @@ export function ConnectionStep({
           )}
           {isNeo4j && (
             <Form.Item
-              label={t('datasources.create.field_neo4j_bolt_uri')}
+              label={connectionFieldLabel(t, 'neo4j_bolt_uri', flags)}
               name="neo4j_bolt_uri"
               extra={t('datasources.create.field_neo4j_bolt_uri_help')}
               rules={[{ max: 2048 }, noUrlCredentialsRule(t('datasources.create.url_contains_credentials'))]}
@@ -254,7 +254,7 @@ export function ConnectionStep({
             </Form.Item>
           )}
           <Form.Item
-            label={t('datasources.create.field_ssl_mode')}
+            label={connectionFieldLabel(t, 'ssl_mode', flags)}
             name="ssl_mode"
             rules={[{ required: true }]}
           >
@@ -265,7 +265,7 @@ export function ConnectionStep({
           {dynamicMode && (
             <div className="af-wizard-fields-wide">
               <Form.Item
-                label={t('datasources.create.field_jdbc_url')}
+                label={connectionFieldLabel(t, 'jdbc_url', flags)}
                 name="jdbc_url"
                 extra={t('datasources.create.field_jdbc_url_help')}
                 rules={[
@@ -332,11 +332,7 @@ export function ConnectionStep({
               {/* BigQuery (service-account JSON) and Databricks (PAT) have no username. */}
               {!isBigQuery && !isDatabricks && (
                 <Form.Item
-                  label={
-                    isDynamoDb
-                      ? t('datasources.create.field_access_key_id')
-                      : t('datasources.create.field_username')
-                  }
+                  label={connectionFieldLabel(t, 'username', flags)}
                   name="username"
                   rules={[{ required: true }, { max: 255 }]}
                 >
@@ -344,17 +340,7 @@ export function ConnectionStep({
                 </Form.Item>
               )}
               <Form.Item
-                label={
-                  isDynamoDb
-                    ? t('datasources.create.field_secret_access_key')
-                    : isBigQuery
-                      ? t('datasources.create.field_service_account_json')
-                      : isDatabricks
-                        ? t('datasources.create.field_access_token')
-                        : isSnowflake
-                          ? t('datasources.create.field_password_or_key')
-                          : t('datasources.create.field_password')
-                }
+                label={connectionFieldLabel(t, 'password', flags)}
                 name="password"
                 extra={
                   isSnowflake
@@ -390,7 +376,7 @@ export function ConnectionStep({
           )}
           {isSearchEngine && authMethod === 'api_key' && (
             <Form.Item
-              label={t('datasources.create.field_api_key')}
+              label={connectionFieldLabel(t, 'api_key', flags)}
               name="api_key"
               extra={
                 secretRefHelp

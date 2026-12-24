@@ -410,11 +410,11 @@
     "password_reset_revoked": "이 재설정 링크는 더 이상 유효하지 않습니다. 새 링크를 요청하세요.",
     "password_reset_generic": "비밀번호를 재설정하지 못했습니다. 다시 시도하세요.",
     "driver_unavailable": {
-      "offline_cache_miss": "{{dbType}} JDBC 드라이버가 로컬 캐시에 없고 AccessFlow가 오프라인 모드입니다. 드라이버 캐시를 미리 채우거나 ACCESSFLOW_DRIVERS_OFFLINE=false로 설정한 뒤 AccessFlow를 다시 시작하세요. ({{detail}})",
-      "cache_not_writable": "AccessFlow가 JDBC 드라이버 캐시 디렉터리에 쓸 수 없습니다. ACCESSFLOW_DRIVER_CACHE를 쓰기 가능한 경로(예: ~/.accessflow/drivers)로 설정하고 AccessFlow를 다시 시작하세요. ({{detail}})",
-      "download_failed": "AccessFlow가 Maven Central에서 {{dbType}} JDBC 드라이버를 다운로드하지 못했습니다. 네트워크 연결을 확인하거나 ACCESSFLOW_DRIVERS_REPOSITORY_URL을 내부 Maven 미러로 설정한 뒤 다시 시도하세요. ({{detail}})",
-      "checksum_mismatch": "다운로드한 {{dbType}} JDBC 드라이버가 무결성 검증에 실패했습니다. 캐시된 파일을 삭제하고 다시 시도하세요. 문제가 계속되면 구성된 Maven 미러가 JAR을 변조하고 있을 수 있습니다. ({{detail}})",
-      "unavailable": "{{dbType}} JDBC 드라이버를 불러올 수 없습니다. AccessFlow 관리자에게 드라이버 캐시와 레지스트리 확인을 요청하세요. ({{detail}})"
+      "offline_cache_miss": "{{dbType}} 드라이버 또는 엔진 플러그인이 로컬 캐시에 없고 AccessFlow가 오프라인 모드입니다. 드라이버 캐시를 미리 채우거나 ACCESSFLOW_DRIVERS_OFFLINE=false로 설정한 뒤 AccessFlow를 다시 시작하세요. ({{detail}})",
+      "cache_not_writable": "AccessFlow가 드라이버와 엔진 플러그인 캐시 디렉터리에 쓸 수 없습니다. ACCESSFLOW_DRIVER_CACHE를 쓰기 가능한 경로(예: ~/.accessflow/drivers)로 설정하고 AccessFlow를 다시 시작하세요. ({{detail}})",
+      "download_failed": "AccessFlow가 {{dbType}} 드라이버 또는 엔진 플러그인을 다운로드하지 못했습니다. 네트워크 연결을 확인한 뒤 다시 시도하세요. 내부 Maven 미러에서 드라이버를 받는 경우 ACCESSFLOW_DRIVERS_REPOSITORY_URL도 확인하세요. ({{detail}})",
+      "checksum_mismatch": "다운로드한 {{dbType}} 드라이버 또는 엔진 플러그인이 무결성 검증에 실패했습니다. 캐시된 파일을 삭제하고 다시 시도하세요. 문제가 계속되면 다운로드 원본이 파일을 변경하고 있을 수 있습니다. ({{detail}})",
+      "unavailable": "{{dbType}} 드라이버 또는 엔진 플러그인을 불러올 수 없습니다. 해당 커넥터가 설치되어 있는지 확인하거나 AccessFlow 관리자에게 드라이버 캐시 확인을 요청하세요. ({{detail}})"
     },
     "admin_generic": "요청을 완료하지 못했습니다. 다시 시도하세요.",
     "unsupported_language": "지원하지 않는 언어입니다.",
@@ -1211,6 +1211,8 @@
       "test_success": "연결됨 · {{ms}}ms",
       "test_failure": "연결에 실패했습니다",
       "test_failure_unknown": "연결을 설정할 수 없습니다. 자격 증명이나 네트워크 접근 가능 여부를 확인하세요.",
+      "test_failure_open_connectors": "커넥터 열기",
+      "fix_field": "{{field}} 수정",
       "test_step_subtitle": "새 데이터소스에 SELECT 1을 한 번 실행해 드라이버가 로드되고 자격 증명이 작동하는지 확인합니다.",
       "save_success": "데이터소스가 생성되었습니다",
       "save_error": "데이터소스를 생성하지 못했습니다",
@@ -1234,7 +1236,6 @@
       "back_button": "뒤로",
       "test_connection": "연결 테스트",
       "connection_ok": "연결됨 · {{ms}}ms",
-      "connection_failed": "연결에 실패했습니다",
       "loading": "데이터소스를 불러오는 중…",
       "load_error": "데이터소스를 불러오지 못했습니다",
       "save_success": "데이터소스가 업데이트되었습니다",
@@ -1320,7 +1321,6 @@
       "replica_password_placeholder": "저장된 복제본 비밀번호를 그대로 쓰려면 비워 두세요",
       "test_replica_connection": "복제본 테스트",
       "replica_connection_ok": "복제본 연결됨 · {{ms}}ms",
-      "replica_connection_failed": "복제본 연결에 실패했습니다",
       "label_pool_size": "연결 풀 크기",
       "label_max_rows": "쿼리당 최대 행 수",
       "label_review_plan": "검토 계획",
@@ -3634,6 +3634,15 @@
       "REQUIRE": "필수",
       "VERIFY_CA": "CA 검증",
       "VERIFY_FULL": "전체 검증"
+    },
+    "connection_failure_reason": {
+      "SSL": "SSL 설정이 거부되었습니다",
+      "AUTHENTICATION": "데이터베이스가 자격 증명을 거부했습니다",
+      "HOST_NOT_FOUND": "호스트 이름을 찾을 수 없습니다",
+      "HOST_UNREACHABLE": "데이터베이스 호스트에 연결할 수 없습니다",
+      "TIMEOUT": "데이터베이스가 제시간에 응답하지 않았습니다",
+      "DATABASE_NOT_FOUND": "서버에 해당 데이터베이스가 없습니다",
+      "UNKNOWN": "원인을 확인할 수 없습니다"
     },
     "channel_type": {
       "EMAIL": "이메일",

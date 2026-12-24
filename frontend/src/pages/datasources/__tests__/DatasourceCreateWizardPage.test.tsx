@@ -545,6 +545,69 @@ describe('DatasourceCreateWizardPage', () => {
     expect(await screen.findByLabelText('Host')).toBeInTheDocument();
   });
 
+  function connectionFailure(reason: string, detail = 'The server sentence.') {
+    return Object.assign(new Error('failed'), {
+      isAxiosError: true,
+      response: {
+        status: 422,
+        data: { error: 'DATASOURCE_CONNECTION_TEST_FAILED', reason, detail, traceId: 'trace-1' },
+      },
+    });
+  }
+
+  it('names the cause of a failed test and takes the admin to the field to fix', async () => {
+    testConnection.mockRejectedValueOnce(connectionFailure('AUTHENTICATION'));
+    await reachTestStep();
+
+    fireEvent.click(screen.getByRole('button', { name: /Test connection/ }));
+    expect(await screen.findByText('The database refused the credentials')).toBeInTheDocument();
+    expect(screen.getByText('The server sentence.')).toBeInTheDocument();
+    expect(screen.getByText('trace-1')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Fix Username/ }));
+    expect(await screen.findByLabelText('Username')).toHaveFocus();
+
+    // Leaving and coming back by the ordinary route opens the form at the top again.
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await screen.findByRole('button', { name: /Test connection/ });
+    fireEvent.click(screen.getByRole('button', { name: /Back/ }));
+    expect(await screen.findByLabelText('Name')).toHaveFocus();
+  });
+
+  it('focuses the API key of a search engine that signs in with one', async () => {
+    getDatasourceTypes.mockResolvedValue({
+      types: [
+        { ...typesResponse.types[0]!, code: 'ELASTICSEARCH', display_name: 'Elasticsearch' },
+      ],
+    });
+    createDatasource.mockResolvedValueOnce({ ...baseDatasource, db_type: 'ELASTICSEARCH' });
+    testConnection.mockRejectedValueOnce(connectionFailure('AUTHENTICATION'));
+    render(wrap(<DatasourceCreateWizardPage />));
+    fireEvent.click((await screen.findAllByText('Elasticsearch'))[0]!);
+    fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Es' } });
+    fireEvent.change(screen.getByLabelText('Host'), { target: { value: 'es.internal' } });
+    fireEvent.click(screen.getByLabelText('API key'));
+    fireEvent.change(await screen.findByLabelText('API key', { selector: '#api_key' }), {
+      target: { value: 'k' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save and test' }));
+
+    fireEvent.click(await screen.findByRole('button', { name: /Test connection/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /Fix API key/ }));
+    expect(await screen.findByLabelText('API key', { selector: '#api_key' })).toHaveFocus();
+  });
+
+  it('keeps the plain edit button when the cause names no field', async () => {
+    testConnection.mockRejectedValueOnce(connectionFailure('UNKNOWN'));
+    await reachTestStep();
+
+    fireEvent.click(screen.getByRole('button', { name: /Test connection/ }));
+    expect(await screen.findByText('The cause could not be determined')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Fix/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Edit connection/ }));
+    expect(await screen.findByLabelText('Name')).toHaveFocus();
+  });
+
   it('puts a taken name on the name field and stays on the connection step', async () => {
     createDatasource.mockRejectedValueOnce(
       Object.assign(new Error('conflict'), {

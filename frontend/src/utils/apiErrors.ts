@@ -1,6 +1,12 @@
 import axios, { AxiosError } from 'axios';
 import i18n from '../i18n';
-import type { ApiLimitKind, ApiQuotaExceededBody } from '@/types/api';
+import type {
+  ApiLimitKind,
+  ApiQuotaExceededBody,
+  ConnectionFailureReason,
+  ConnectionTestFailure,
+} from '@/types/api';
+import { CONNECTION_FAILURE_REASONS } from './enumLabels';
 
 interface ProblemDetail {
   title?: string;
@@ -337,6 +343,34 @@ export function datasourceCreateErrorMessage(err: unknown): string | null {
   }
   if (err instanceof Error && err.message) return err.message;
   return null;
+}
+
+function isConnectionFailureReason(value: string | undefined): value is ConnectionFailureReason {
+  return CONNECTION_FAILURE_REASONS.some((reason) => reason === value);
+}
+
+/** Turns the error of a datasource or replica connection test into what the UI shows for it. */
+export function connectionTestFailure(err: unknown): ConnectionTestFailure {
+  const body = axios.isAxiosError<ProblemDetail>(err) ? err.response?.data : undefined;
+  const traceId = apiErrorTraceId(err) ?? null;
+  const fallback = () => i18n.t('datasources.create.test_failure_unknown');
+  if (body?.error === 'DATASOURCE_CONNECTION_TEST_FAILED') {
+    return {
+      kind: 'CONNECTION',
+      reason: isConnectionFailureReason(body.reason) ? body.reason : 'UNKNOWN',
+      detail: apiErrorMessage(err, fallback),
+      traceId,
+    };
+  }
+  if (body?.error === 'DATASOURCE_DRIVER_UNAVAILABLE') {
+    return {
+      kind: 'DRIVER',
+      reason: null,
+      detail: datasourceCreateErrorMessage(err) ?? fallback(),
+      traceId,
+    };
+  }
+  return { kind: 'OTHER', reason: null, detail: apiErrorMessage(err, fallback), traceId };
 }
 
 export function customDriverErrorMessage(err: unknown): string {

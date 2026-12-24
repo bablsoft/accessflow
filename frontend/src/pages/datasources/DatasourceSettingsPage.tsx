@@ -30,7 +30,11 @@ import { usePermission } from '@/utils/permissions';
 import { fmtDate, fmtNum, timeAgo } from '@/utils/dateFormat';
 import { formatDurationCompact, remainingTtlMs } from '@/utils/accessTtl';
 import { formatBytes } from '@/utils/queryPlan';
-import { apiErrorMessage, datasourceGrantErrorMessage } from '@/utils/apiErrors';
+import {
+  apiErrorMessage,
+  connectionTestFailure,
+  datasourceGrantErrorMessage,
+} from '@/utils/apiErrors';
 import {
   QUERY_SHAPES,
   aiProviderLabel,
@@ -87,8 +91,9 @@ import {
   updateDatasource,
 } from '@/api/datasources';
 import { groupKeys, listAllGroups } from '@/api/groups';
+import { ConnectionFailureAlert } from '@/components/datasources/ConnectionFailureAlert';
 import { ConnectionTester } from '@/components/datasources/ConnectionTester';
-import type { ConnectionTestResult } from '@/types/api';
+import type { ConnectionTestFailure, ConnectionTestResult } from '@/types/api';
 import { aiConfigKeys, listAiConfigs, listUsers, userKeys } from '@/api/admin';
 import { listQueries, queryKeys, type QueryListFilters } from '@/api/queries';
 import { listReviewPlans, reviewPlanKeys } from '@/api/reviewPlans';
@@ -218,12 +223,7 @@ export function DatasourceSettingsPage() {
     onSuccess: (result) => {
       if (result.ok) {
         message.success(t('datasources.settings.connection_ok', { ms: result.latency_ms }));
-      } else {
-        message.error(result.message ?? t('datasources.settings.connection_failed'));
       }
-    },
-    onError: (err) => {
-      showApiError(message, err, (e) => apiErrorMessage(e, () => t('datasources.settings.connection_failed')));
     },
   });
 
@@ -287,6 +287,17 @@ export function DatasourceSettingsPage() {
   const dataBudgetCount = dataBudgetsQuery.data?.length ?? 0;
   const classificationCount = classificationTagsQuery.data?.length ?? 0;
   const discoveryPendingCount = discoveryPendingQuery.data?.total_elements ?? 0;
+  let testFailure: ConnectionTestFailure | null = null;
+  if (testMutation.isError) {
+    testFailure = connectionTestFailure(testMutation.error);
+  } else if (testMutation.data && !testMutation.data.ok) {
+    testFailure = {
+      kind: 'OTHER',
+      reason: null,
+      detail: testMutation.data.message ?? '',
+      traceId: null,
+    };
+  }
   const testIcon =
     testMutation.isPending ? (
       <LoadingOutlined />
@@ -321,6 +332,11 @@ export function DatasourceSettingsPage() {
           </>
         }
       />
+      {testFailure && (
+        <div className="u-px-gutter u-mb-4">
+          <ConnectionFailureAlert failure={testFailure} onClose={() => testMutation.reset()} />
+        </div>
+      )}
       <div className="af-split">
         <GroupedTabs
           ariaLabel={t('datasources.settings.tabs_label')}
@@ -519,7 +535,7 @@ function ConfigTab({ ds, onDelete, deletePending }: ConfigTabProps) {
   const bytesCapSupported = supportsBytesCap(ds.db_type);
 
   const [replicaResults, setReplicaResults] = useState<
-    Record<number, { result?: ConnectionTestResult; error?: string }>
+    Record<number, { result?: ConnectionTestResult; failure?: ConnectionTestFailure }>
   >({});
   const testReplicaMutation = useMutation({
     mutationFn: (index: number) => {
@@ -542,24 +558,10 @@ function ConfigTab({ ds, onDelete, deletePending }: ConfigTabProps) {
       setReplicaResults((prev) => ({ ...prev, [index]: { result } }));
       if (result.ok) {
         message.success(t('datasources.settings.replica_connection_ok', { ms: result.latency_ms }));
-      } else {
-        setReplicaResults((prev) => ({
-          ...prev,
-          [index]: {
-            error: result.message ?? t('datasources.settings.replica_connection_failed'),
-          },
-        }));
       }
     },
     onError: (err: unknown, index) => {
-      const detail =
-        isAxiosError(err) && typeof err.response?.data === 'object' && err.response?.data
-          ? (err.response.data as { detail?: string }).detail
-          : null;
-      setReplicaResults((prev) => ({
-        ...prev,
-        [index]: { error: detail ?? t('datasources.settings.replica_connection_failed') },
-      }));
+      setReplicaResults((prev) => ({ ...prev, [index]: { failure: connectionTestFailure(err) } }));
     },
   });
 
@@ -802,7 +804,7 @@ function ConfigTab({ ds, onDelete, deletePending }: ConfigTabProps) {
                           && testReplicaMutation.variables === name
                         }
                         result={replicaResults[name]?.result ?? null}
-                        errorMessage={replicaResults[name]?.error ?? null}
+                        failure={replicaResults[name]?.failure ?? null}
                         onRunTest={() => testReplicaMutation.mutate(name)}
                         buttonLabel={t('datasources.settings.test_replica_connection')}
                         successLabel={(ms) =>
