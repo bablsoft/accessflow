@@ -67,7 +67,7 @@
       "inLanguage": "en",
       "articleSection": "Guides",
       "datePublished": "2026-09-01",
-      "dateModified": "2026-11-18",
+      "dateModified": "2026-12-24",
       "url": "https://accessflow.io/docs/guides/first-query/",
       "mainEntityOfPage": "https://accessflow.io/docs/guides/first-query/",
       "image": "https://accessflow.io/og-image.png",
@@ -284,7 +284,7 @@
           </nav>
           <span class="eyebrow">Guides</span>
           <h1>Run your first governed query.</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-11-18">18 November 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-12-24">24 December 2026</time></p>
         </header>
 
 <section class="docs-section">
@@ -322,7 +322,7 @@
           <h2 id="guide-first-query-setup">1. First run</h2>
           <p>
             Open AccessFlow in a browser. While no active admin exists, every route redirects to
-            <code>/setup</code> and you get a three-step form.
+            <code>/setup</code> and you get a four-step form.
           </p>
           <ol>
             <li><strong>Account details.</strong> <strong>Organization name</strong>,
@@ -340,6 +340,13 @@
               sections, the review-queue tabs and the dashboard widgets for each domain. It grants
               and revokes nothing, and you can change it later at
               <code>/admin/governance-domains</code>.</li>
+            <li><strong>Start with a governance preset</strong> — for this walkthrough, click
+              <strong>Skip for now</strong>. You will create a review plan by hand in step 3, and some
+              presets change who has to approve the example query. A
+              <a href="/docs/configuration/review-workflows/#cfg-governance-presets">preset</a>
+              creates a review plan and SQL review rules for you, and routing policies where it uses
+              them. You can apply one later at
+              <code>/admin/governance-presets</code>.</li>
             <li><strong>Configure system SMTP</strong> — or do not. The last step is explicitly
               optional and offers <strong>Skip for now</strong> beside <strong>Save &amp;
               finish</strong>. Skipping is fine for now; you can set it up later with the

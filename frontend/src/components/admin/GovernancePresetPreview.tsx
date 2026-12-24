@@ -118,7 +118,7 @@ function planLines(t: TFunction, plan: GovernancePresetReviewPlan): string[] {
       ? t('admin.governance_presets.detail_approvals', { approvals: plan.min_approvals_required })
       : t('admin.governance_presets.detail_no_approval'),
   ];
-  if (plan.requires_ai_review) lines.push(t('admin.review_plans.label_requires_ai'));
+  if (plan.requires_ai_review) lines.push(t('admin.governance_presets.detail_ai_review'));
   if (plan.auto_approve_reads) lines.push(t('admin.review_plans.label_auto_approve_reads'));
   const stages = [...new Set(plan.approvers.map((a) => a.stage))].sort((a, b) => a - b);
   for (const stage of stages) {

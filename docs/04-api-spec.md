@@ -33,7 +33,7 @@
 | `POST` | `/auth/step-up` | Re-verify a credential (password, or TOTP when 2FA is enrolled) and mint a single-use step-up token for the one-tap push decision flow (AF-444) |
 | `GET` | `/auth/setup-status` | Public — `{ "setup_required": boolean }` for the first-run wizard |
 | `GET` | `/auth/localization-config` | Public — `{ "available_languages": string[], "default_language": string }` so the login-page language selector can offer only the languages an admin has allowed (union across all orgs; per-tenant identity is not disclosed) |
-| `POST` | `/auth/setup` | Public — first-run create org + admin; returns a `LoginResponse` and sets the refresh cookie so the SPA can chain into the SMTP setup step |
+| `POST` | `/auth/setup` | Public — first-run create org + admin; returns a `LoginResponse` and sets the refresh cookie so the SPA can chain into the optional governance-preset and SMTP steps |
 | `GET` | `/auth/invitations/{token}` | Public — preview a pending invitation (email, role, organization, expiry) |
 | `POST` | `/auth/invitations/{token}/accept` | Public — set a password and activate the invited account |
 | `POST` | `/auth/password/forgot` | Public — request a password-reset email. Always returns 202 (enumeration-safe). |
@@ -6323,7 +6323,7 @@ Rotates the token (the previous emailed link stops working) and resends the emai
 
 ### Setup wizard (`/auth/setup`)
 
-Public endpoint exposed only while no active ADMIN user exists. It is called **once**, from the wizard's governance-domain step — the SPA's first screen only collects the account fields and advances, because this request must carry the domain answer. The access token returned here then lets the SPA chain into the optional system-SMTP step.
+Public endpoint exposed only while no active ADMIN user exists. It is called **once**, from the wizard's governance-domain step — the SPA's first screen only collects the account fields and advances, because this request must carry the domain answer. The access token returned here then lets the SPA chain into the optional governance-preset step ([`POST /admin/governance-presets/{key}/apply`](#post-admingovernance-presetskeyapply), #1437) and the optional system-SMTP step.
 
 #### POST /auth/setup
 
@@ -6341,7 +6341,7 @@ Public endpoint exposed only while no active ADMIN user exists. It is called **o
 
 `governs_apis` / `governs_deployments` are optional booleans (default `false`) carrying the wizard's governance-domain answer (AF-898). Database access governance is always on and has no flag. Since #926 they are a **visibility** signal as well: besides deciding which steps `GET /admin/setup-progress` reports, they decide which sidebar sub-sections, review-hub tabs and dashboard widgets the SPA offers. They still gate no route, permission or endpoint authorization, so `apigov` and `deploygov` stay fully usable whatever was picked and every deep link keeps working. An org admin changes the answer later through `PUT /admin/governance-domains`; a platform admin can also do it through `PUT /platform/organizations/{id}`.
 
-**Response 201:** A standard `LoginResponse` (same shape as `POST /auth/login`) and a `refresh_token` cookie. The newly created admin is signed in automatically, so the SPA can call `PUT /admin/system-smtp` next without an extra round-trip.
+**Response 201:** A standard `LoginResponse` (same shape as `POST /auth/login`) and a `refresh_token` cookie. The newly created admin is signed in automatically, so the SPA can call the governance-preset endpoints and `PUT /admin/system-smtp` next without a second sign-in.
 **Response 409:** `SETUP_ALREADY_COMPLETED` or `EMAIL_ALREADY_EXISTS`.
 
 ### Invitation acceptance (`/auth/invitations/...`)

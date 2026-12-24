@@ -1,4 +1,5 @@
 import { test, expect, type Page, type Request } from '@playwright/test';
+import { smallTeamCard } from '../helpers/governancePresets';
 
 // First-run setup wizard end-to-end.
 //
@@ -6,10 +7,14 @@ import { test, expect, type Page, type Request } from '@playwright/test';
 // (docker-compose.e2e.setup.yml on ports 5174/8081), which boots WITHOUT a
 // pre-seeded admin (`ACCESSFLOW_BOOTSTRAP_ENABLED=false`). The frontend's
 // GET /api/v1/auth/setup-status returns `setup_required: true`, so visiting
-// the root sends the user through the three-step wizard:
+// the root sends the user through the four-step wizard:
 //   step 1 → account (org + admin email + password; collect only, no request)
 //   step 2 → governance domains (AF-898; the step that actually POSTs /auth/setup)
-//   step 3 → system SMTP (optional, skippable)
+//   step 3 → governance preset (#1437; optional, skippable — the admin is signed in by now)
+//   step 4 → system SMTP (optional, skippable)
+//
+// This stack has no AI provider configured, so applying a preset here is also the wizard half
+// of #580's "fresh install with zero AI configuration" criterion.
 //
 // The wizard is the worst-possible regression target — nothing else works if
 // setup is broken. Drive it linearly via one long test (same shape as
@@ -44,9 +49,11 @@ async function countMatchingRequests(
   return count;
 }
 
-test('first-run setup wizard: redirect, validation, domain selection, SMTP retry then save', async ({
+test('first-run setup wizard: redirect, validation, domains, preset, SMTP retry then save', async ({
   page,
 }) => {
+  test.setTimeout(90_000);
+
   // ── A. Bare `/` redirects to /setup, step 1 (account) renders ──────────────
   await page.goto('/');
   await page.waitForURL('**/setup', { timeout: 15_000 });
@@ -113,6 +120,57 @@ test('first-run setup wizard: redirect, validation, domain selection, SMTP retry
   await governApis.click();
   await governDeployments.click();
   await page.getByRole('button', { name: /^Create admin$/ }).click();
+
+  // ── C3. Governance preset step: nothing preselected, so nothing to apply yet ─
+  await expect(page.getByText('Start with a governance preset (optional)')).toBeVisible({
+    timeout: 15_000,
+  });
+  expect(new URL(page.url()).pathname).toBe('/setup');
+  const applyPreset = page.getByRole('button', { name: 'Apply and continue' });
+  const skipPreset = page.getByRole('button', { name: 'Skip for now' });
+  const smallTeam = page.getByRole('radio', { name: /^Small team/ });
+  await expect(smallTeam).not.toBeChecked();
+  await expect(applyPreset).toBeDisabled();
+  await expect(skipPreset).toBeEnabled();
+
+  await smallTeam.check();
+  await expect(page.getByText('Will be created')).toHaveCount(4);
+  // AntD's radio group sets font-size: 0; an inherited 0 hides the name without removing it.
+  const objectName = page.getByText('Quick start — auto-approve reads');
+  await expect(objectName).toBeVisible();
+  await expect(objectName).not.toHaveCSS('font-size', '0px');
+
+  // ── C4. A failed apply shows the banner and never dead-ends the wizard ─────
+  const APPLY_URL = '**/api/v1/admin/governance-presets/SMALL_TEAM/apply';
+  const MOCKED_APPLY_ERROR = 'The preset could not be applied';
+  await page.route(APPLY_URL, async (route) => {
+    if (route.request().method() === 'POST') {
+      await route.fulfill({
+        status: 500,
+        contentType: 'application/problem+json',
+        body: JSON.stringify({
+          type: 'about:blank',
+          title: 'Internal Server Error',
+          detail: MOCKED_APPLY_ERROR,
+          status: 500,
+          traceId: 'e2e-preset-500-trace',
+        }),
+      });
+      return;
+    }
+    await route.continue();
+  });
+  await applyPreset.click();
+  // In the viewport, not only in the DOM: the open preview is taller than the screen.
+  await expect(
+    page.getByRole('alert').filter({ hasText: MOCKED_APPLY_ERROR }),
+  ).toBeInViewport();
+  await expect(applyPreset).toBeEnabled();
+  await expect(skipPreset).toBeEnabled();
+
+  // ── C5. Drop the mock and apply for real → the SMTP step ───────────────────
+  await page.unroute(APPLY_URL);
+  await applyPreset.click();
 
   // The page stays on /setup but swaps the form to the SMTP step. The header
   // copy is the load-bearing assertion — both buttons exist on this step.
@@ -219,11 +277,14 @@ test('first-run setup wizard: redirect, validation, domain selection, SMTP retry
   // Both domains were switched on in section C2, and the fresh admin holds every
   // permission, so the widget renders five steps — the three database-governance
   // ones plus the two per-domain "create your first X" steps, last and in order.
+  // The preset created a review plan, so that step is done on the first load.
   const checklist = page.getByRole('region', { name: 'Setup progress' });
   await expect(checklist).toBeVisible({ timeout: 15_000 });
-  await expect(checklist.getByText('0/5')).toBeVisible();
+  await expect(checklist.getByText('1/5')).toBeVisible();
   const steps = checklist.getByRole('listitem');
   await expect(steps).toHaveCount(5);
+  await expect(steps.nth(0)).toContainText('Create a review plan');
+  await expect(steps.nth(0)).toContainText('Done');
   await expect(steps.nth(3)).toContainText('Create your first API connector');
   await expect(steps.nth(4)).toContainText('Create your first deployment pipeline');
   await expect(
@@ -232,4 +293,10 @@ test('first-run setup wizard: redirect, validation, domain selection, SMTP retry
   await expect(
     steps.nth(4).getByRole('link'),
   ).toHaveAttribute('href', '/admin/deployment-pipelines');
+
+  // ── H. The wizard really created the preset's four objects ─────────────────
+  await page.goto('/admin/governance-presets');
+  await expect(smallTeamCard(page).getByText('Already exists — skipped')).toHaveCount(4, {
+    timeout: 15_000,
+  });
 });

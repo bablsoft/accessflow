@@ -434,21 +434,30 @@ end-to-end:
 4. **Domain selection creates the admin** — both switches default to off;
    turning both on and clicking **Create admin** creates the org + admin
    (the variant stack's first), authenticates the browser, and reveals
-   step 3 (SMTP). **Skip — databases only** is the same submit with both
+   step 3 (governance preset). **Skip — databases only** is the same submit with both
    flags false, and **Back** returns to step 1 with the typed values intact.
-5. **SMTP host required** — clicking **Save & finish** with the host field
+5. **Governance preset (#1437)** — nothing is preselected and **Apply and
+   continue** is disabled. Choosing *Small team* shows its four objects.
+   `page.route()` mocks a 500 on the apply: the banner renders and both
+   buttons stay usable. With the mock removed, the real apply reveals step 4
+   (SMTP). The stack has no AI provider, so this also shows that the
+   wizard works without one (part of #580).
+6. **SMTP host required** — clicking **Save & finish** with the host field
    blank surfaces the inline "SMTP host is required." error and fires no
    `PUT /api/v1/admin/system-smtp`.
-6. **Server-side failure → banner + retry** — `page.route()` mocks the PUT
+7. **Server-side failure → banner + retry** — `page.route()` mocks the PUT
    to return a 422 ProblemDetail; the spec asserts the AntD alert renders
    with the mocked title and that the **Skip for now** button remains
    enabled (the "user can retry or skip" branch from the issue spec).
-7. **Real Save → /queries** — un-routing the mock and clicking
+8. **Real Save → /queries** — un-routing the mock and clicking
    **Save & finish** with a legitimate host persists the SMTP row, navigates
    to `/queries`, and a follow-up `window.__apiClient.get('/api/v1/me')`
    call returns 200 with the brand-new admin email and `role: 'ADMIN'`.
-8. **Onboarding checklist** — the widget on `/queries` shows `0/5`: the three
-   database-governance steps plus one per domain opted into in step 2.
+9. **Onboarding checklist** — the widget on `/queries` shows `1/5`: the three
+   database-governance steps plus one per domain opted into in step 2, with
+   the review-plan step done by the preset.
+10. **Preset objects exist** — `/admin/governance-presets` shows every
+    *Small team* item as already existing.
 
 This is the only spec that runs against a stack *without* the seeded admin —
 keep it separate from the rest of the suite.
