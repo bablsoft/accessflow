@@ -242,6 +242,14 @@
         "back": "Retour",
         "skip": "Ignorer — bases de données uniquement"
       },
+      "preset": {
+        "title": "Commencer avec un préréglage de gouvernance (facultatif)",
+        "subtitle": "Un préréglage crée pour vous un plan de revue et des règles de revue SQL, ainsi que des politiques de routage lorsqu’il en utilise. Choisissez-en un, ou ignorez cette étape et configurez tout vous-même.",
+        "ai_note": "Aucun fournisseur d’IA n’est nécessaire. Tant que vous n’en avez pas ajouté, les requêtes n’ont pas de niveau de risque : « Petite équipe » approuve donc les lectures sans cette vérification.",
+        "later_hint": "Appliquer un préréglage ne fait qu’ajouter. Vous pourrez en appliquer un, ou un autre, plus tard dans Préréglages de gouvernance.",
+        "skip": "Ignorer pour le moment",
+        "apply": "Appliquer et continuer"
+      },
       "smtp": {
         "title": "Configurer le SMTP système (facultatif)",
         "subtitle": "Configurez l'envoi d'e-mails pour pouvoir inviter votre équipe. Vous pourrez modifier ces paramètres plus tard depuis la page des notifications.",
@@ -2863,6 +2871,7 @@
       "view_existing": "Voir",
       "detail_approvals": "Approbations par étape : {{approvals}}",
       "detail_no_approval": "Aucune approbation humaine requise",
+      "detail_ai_review": "Revue IA, là où l’analyse IA est activée",
       "detail_stage": "Étape {{stage}} : {{roles}}",
       "detail_fallback_approvers": "Si une requête est tout de même envoyée en revue : {{roles}}",
       "detail_timeout": "Délai d’approbation : {{hours}} h",

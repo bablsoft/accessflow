@@ -1,6 +1,6 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import { loginViaApi } from '../helpers/datasources';
-import { deletePresetObjectsViaApi } from '../helpers/governancePresets';
+import { deletePresetObjectsViaApi, smallTeamCard } from '../helpers/governancePresets';
 import { ADMIN_EMAIL, ADMIN_PASSWORD, login } from '../helpers/login';
 import { findRowAcrossPages } from '../helpers/ui';
 
@@ -14,9 +14,6 @@ const POLICIES = [
   'Quick start — reject UPDATE / DELETE without WHERE',
   'Quick start — auto-approve reads',
 ];
-
-const smallTeamCard = (page: Page): Locator =>
-  page.locator('section').filter({ has: page.getByRole('heading', { name: 'Small team' }) });
 
 test.describe.configure({ timeout: 90_000 });
 

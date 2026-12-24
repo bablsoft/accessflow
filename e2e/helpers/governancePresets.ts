@@ -1,9 +1,13 @@
-import type { APIRequestContext } from '@playwright/test';
+import type { APIRequestContext, Locator, Page } from '@playwright/test';
 import { apiBase, deleteReviewPlanViaApi, deleteRoutingPolicyViaApi } from './datasources';
 import { deleteSqlReviewRulesetViaApi, listSqlReviewRulesetsViaApi } from './sqlReview';
 
 /** Every object a governance preset creates is named with this prefix (#1433). */
 export const PRESET_NAME_PREFIX = 'Quick start — ';
+
+/** The Small team card on /admin/governance-presets. */
+export const smallTeamCard = (page: Page): Locator =>
+  page.locator('section').filter({ has: page.getByRole('heading', { name: 'Small team' }) });
 
 async function listNamed(
   request: APIRequestContext,

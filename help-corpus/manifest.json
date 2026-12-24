@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "corpusVersion": "fcce6665cc94",
-  "generatedAt": "2026-12-24T13:10:55.402Z",
-  "sourceCommit": "4129f81b1a0cb24a8a1d02d1f717e8a728c131fe",
+  "corpusVersion": "5a9d32de2223",
+  "generatedAt": "2026-12-24T13:40:01.672Z",
+  "sourceCommit": "3b68571e5d0435b90e9066ce57998a6484228768",
   "chunkCount": 659,
-  "sha256": "fcce6665cc94162b6043a44b607b3b5156e80615ec71d84d98f32f20c86c401e",
+  "sha256": "5a9d32de222381b634a751b10e7001757e400ca7cc8700580e35efa6c3ebfccd",
   "quickReferenceSha256": "275ec40556dcb071043caad7d8d97d80b776ee8b0a48e367370e5fbdec58142e",
   "sources": [
     {
@@ -269,7 +269,7 @@
       "url": "https://accessflow.io/docs/guides/first-query/",
       "section": "Guides",
       "chunks": 9,
-      "sha256": "1bd93ba84c13aa31caea68deafd1a5cc389d53555c36cdaeb1399e851dcb41f5"
+      "sha256": "3e20835b8826fad028d2631c23edd0c0343d7b4a331e4043c00767e70d28c151"
     },
     {
       "path": "website/docs/guides/help-assistant/index.html",
@@ -341,7 +341,7 @@
       "url": "https://accessflow.io/docs/install/",
       "section": "Documentation",
       "chunks": 13,
-      "sha256": "b2fc5b8a9c3a704c06694e15afccbe57fdad72ee37c00248521d69c45ceea832"
+      "sha256": "d918237e90feecc773aebdf8fdcc312df83614cccadc6daa836013070d50afef"
     },
     {
       "path": "website/docs/integrations/index.html",
@@ -429,7 +429,7 @@
       "url": "https://accessflow.io/docs/",
       "section": "Navigation",
       "chunks": 9,
-      "sha256": "d3bf6daf4cc0eb925ac360b107f368d292fdede97341ddf44708aacdb3fbe913"
+      "sha256": "92681c74584b1465620ec82e3e1deb4e9d50211f21c32e5d071fc4d5e57a9c2e"
     }
   ]
 }

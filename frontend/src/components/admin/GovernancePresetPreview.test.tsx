@@ -83,7 +83,8 @@ describe('GovernancePresetPreview (#1436)', () => {
     );
     expect(details).toEqual([
       'Approvals per stage: 1',
-      'Require AI review',
+      // Worded as conditional: a preset never needs an AI provider (#1437).
+      'AI review, where AI analysis is turned on',
       'Stage 1: Reviewer',
       'Stage 2: Admin',
       'Approval timeout: 48 h',
@@ -116,7 +117,7 @@ describe('GovernancePresetPreview (#1436)', () => {
       screen.getByText('If a query is still sent to review: Reviewer, Admin'),
     ).toBeInTheDocument();
     expect(screen.queryByText(/^Stage/)).toBeNull();
-    expect(screen.queryByText(/Require AI review/)).toBeNull();
+    expect(screen.queryByText(/AI review/)).toBeNull();
     expect(screen.queryByText(/Approvals per stage/)).toBeNull();
     expect(screen.queryByText(/Escalates after/)).toBeNull();
     expect(screen.queryByText(/Reminds reviewers/)).toBeNull();

@@ -67,7 +67,7 @@
       "inLanguage": "en",
       "articleSection": "Installation",
       "datePublished": "2026-08-03",
-      "dateModified": "2026-12-15",
+      "dateModified": "2026-12-24",
       "url": "https://accessflow.io/docs/install/",
       "mainEntityOfPage": "https://accessflow.io/docs/install/",
       "image": "https://accessflow.io/og-image.png",
@@ -272,7 +272,7 @@
           </nav>
           <span class="eyebrow">Documentation</span>
           <h1>Install AccessFlow.</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-12-15">15 December 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-12-24">24 December 2026</time></p>
         </header>
 
 <section id="running" class="docs-section">
@@ -717,6 +717,12 @@
               <a href="/docs/configuration/review-workflows/#cfg-deployment-pipelines">CI/CD deployments</a>.
               Both are off by default and you can change the answer later.
             </li>
+            <li>
+              Optional: pick a
+              <a href="/docs/configuration/review-workflows/#cfg-governance-presets">governance preset</a>.
+              It creates a review plan and SQL review rules for you, and routing policies where the
+              preset uses them, so you do not start from an empty setup. You do not need an AI provider for it.
+            </li>
             <li>Optional: configure system SMTP so invitation emails work.</li>
           </ol>
           <p>
@@ -729,7 +735,9 @@
           <p>
             After the wizard finishes you land on the app as the admin, with a checklist covering
             the remaining setup — a review plan, an AI provider, your first datasource, plus a
-            first connector or pipeline for each domain you picked. Every step links to the page
+            first connector or pipeline for each domain you picked. If you applied a preset, the
+            review plan is already ticked off, but it has no effect until you assign it to a datasource
+            in that datasource's settings. Every step links to the page
             that owns it; see <a href="/docs/configuration/users-roles/">Configuration</a> below.
           </p>
 
