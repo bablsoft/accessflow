@@ -1236,6 +1236,9 @@ class DatasourceAdminServiceImplTest {
         entity.setDbType(DbType.CUSTOM);
         entity.setCustomDriver(sampleCustomDriverEntity(UUID.randomUUID(),
                 entity.getOrganization(), DbType.CUSTOM));
+        entity.setHost(null);
+        entity.setPort(null);
+        entity.setDatabaseName(null);
         entity.setJdbcUrlOverride(stored);
         when(datasourceRepository.findById(datasourceId)).thenReturn(Optional.of(entity));
 
