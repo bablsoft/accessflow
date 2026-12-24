@@ -3223,7 +3223,7 @@ tenant.
 **Attestation enrichment.** `AttestationLifecycleService.openCampaign` calls
 `GrantUsageService.findFor` per item and freezes the evidence onto the `attestation_item` row
 (`usage_last_used_at`, `usage_count`, `usage_granted_target_count`, `usage_used_target_count`,
-`usage_recommendation`), and the reviewer worklist defaults to staleness-first ordering (never-used
+`usage_recommendation`), and the reviewer worklist and a campaign's item list default to staleness-first ordering (never-used
 before merely-idle, then longest-idle, `id` breaking ties so no row can swap between pages and be
 skipped) — an explicit `?sort=` still wins. `findFor` returns an `Optional` and the absent case must be
 rendered as "no data", never defaulted to zero: a grant not yet summarised looks identical in the data

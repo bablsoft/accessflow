@@ -6,6 +6,7 @@ import com.bablsoft.accessflow.core.api.CredentialEncryptionService;
 import com.bablsoft.accessflow.core.api.DatasourceNotFoundException;
 import com.bablsoft.accessflow.core.api.DbType;
 import com.bablsoft.accessflow.core.api.PageRequest;
+import com.bablsoft.accessflow.core.api.SortOrder;
 import com.bablsoft.accessflow.core.api.SslMode;
 import com.bablsoft.accessflow.core.api.UserRoleType;
 import com.bablsoft.accessflow.core.internal.persistence.entity.DatasourceEntity;
@@ -24,9 +25,11 @@ import com.bablsoft.accessflow.deploygov.api.DeploymentEnvironmentLookupService;
 import com.bablsoft.accessflow.deploygov.api.DeploymentEnvironmentSortOrderConflictException;
 import com.bablsoft.accessflow.deploygov.api.DeploymentFreezeWindowCommand;
 import com.bablsoft.accessflow.deploygov.api.DeploymentFreezeWindowService;
+import com.bablsoft.accessflow.deploygov.api.DeploymentFreezeWindowView;
 import com.bablsoft.accessflow.deploygov.api.DeploymentPermissionService;
 import com.bablsoft.accessflow.deploygov.api.DeploymentPipelineAdminService;
 import com.bablsoft.accessflow.deploygov.api.DeploymentPipelineNotFoundException;
+import com.bablsoft.accessflow.deploygov.api.DeploymentPipelineView;
 import com.bablsoft.accessflow.deploygov.api.DeploymentVerificationConfig;
 import com.bablsoft.accessflow.deploygov.api.DuplicateDeploymentPipelineNameException;
 import com.bablsoft.accessflow.deploygov.api.FreezeBehavior;
@@ -50,6 +53,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.context.ImportTestcontainers;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -58,7 +62,10 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.IntStream;
 
+import static com.bablsoft.accessflow.ListOrderTestSupport.readAllPages;
+import static com.bablsoft.accessflow.ListOrderTestSupport.shareCreationTime;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -87,6 +94,7 @@ class DeploygovAdminIntegrationTest {
     @Autowired DatasourceRepository datasourceRepository;
     @Autowired CredentialEncryptionService encryptionService;
     @Autowired DeploymentEnvironmentLookupService environmentLookupService;
+    @Autowired JdbcTemplate jdbcTemplate;
 
     // These tests commit rows into the shared Testcontainers DB. The
     // deployment_pipeline_group_permissions.created_by FK to users has no ON DELETE, so leaving
@@ -431,6 +439,36 @@ class DeploygovAdminIntegrationTest {
 
         freezeWindowService.delete(recurring.id(), org.getId());
         assertThat(freezeWindowRepository.findById(recurring.id())).isEmpty();
+    }
+
+    @Test
+    void pipelinesPageNewestFirstThenByIdAndHonourASortOnName() {
+        var org = saveOrg();
+        var ids = IntStream.range(0, 7).mapToObj(i -> pipelineService.create(
+                new CreateDeploymentPipelineCommand(org.getId(), "pipeline-" + i, PipelineProvider.GENERIC,
+                        null, null, null, null, null)).id()).toList();
+        var expected = shareCreationTime(jdbcTemplate, "deployment_pipelines", "id", ids);
+
+        assertThat(readAllPages(page -> pipelineService.list(org.getId(), page), DeploymentPipelineView::id))
+                .containsExactlyElementsOf(expected);
+        assertThat(pipelineService.list(org.getId(), PageRequest.of(0, 20, SortOrder.desc("name"))).content())
+                .extracting(DeploymentPipelineView::id).containsExactlyElementsOf(ids.reversed());
+    }
+
+    @Test
+    void freezeWindowsPageNewestFirstThenByIdAndHonourASortOnStart() {
+        var org = saveOrg();
+        var start = Instant.parse("2026-12-01T00:00:00Z");
+        var ids = IntStream.range(0, 7).mapToObj(i -> freezeWindowService.create(
+                new DeploymentFreezeWindowCommand(org.getId(), null, null, start.plus(i, ChronoUnit.DAYS),
+                        start.plus(i + 1, ChronoUnit.DAYS), null, null, null, null, FreezeBehavior.HOLD,
+                        "freeze " + i, null)).id()).toList();
+        var expected = shareCreationTime(jdbcTemplate, "deployment_freeze_windows", "id", ids);
+
+        assertThat(readAllPages(page -> freezeWindowService.list(org.getId(), page),
+                DeploymentFreezeWindowView::id)).containsExactlyElementsOf(expected);
+        assertThat(freezeWindowService.list(org.getId(), PageRequest.of(0, 20, SortOrder.asc("startsAt")))
+                .content()).extracting(DeploymentFreezeWindowView::id).containsExactlyElementsOf(ids);
     }
 
     private DatasourceEntity saveDatasource(OrganizationEntity org) {

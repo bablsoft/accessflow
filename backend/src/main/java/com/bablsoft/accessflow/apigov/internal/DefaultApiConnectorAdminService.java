@@ -52,7 +52,6 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.context.MessageSource;
 import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.core.type.TypeReference;
@@ -64,11 +63,14 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
 public class DefaultApiConnectorAdminService implements ApiConnectorAdminService {
+
+    private static final Set<String> SORTABLE_PROPERTIES = Set.of("name", "createdAt", "id");
 
     private static final TypeReference<Map<String, String>> MAP_TYPE = new TypeReference<>() {
     };
@@ -97,7 +99,8 @@ public class DefaultApiConnectorAdminService implements ApiConnectorAdminService
     @Override
     @Transactional(readOnly = true)
     public PageResponse<ApiConnectorView> listForAdmin(UUID organizationId, PageRequest pageRequest) {
-        var page = connectorRepository.findByOrganizationId(organizationId, toPageable(pageRequest));
+        var page = connectorRepository.findByOrganizationId(organizationId,
+                ApiGovPageAdapter.toSpringPageable(pageRequest, SORTABLE_PROPERTIES));
         return toPageResponse(page.map(this::toView));
     }
 
@@ -766,10 +769,6 @@ public class DefaultApiConnectorAdminService implements ApiConnectorAdminService
 
     private static String[] toArray(List<String> list) {
         return list == null || list.isEmpty() ? null : list.toArray(String[]::new);
-    }
-
-    private static Pageable toPageable(PageRequest pageRequest) {
-        return org.springframework.data.domain.PageRequest.of(pageRequest.page(), pageRequest.size());
     }
 
     private static <T> PageResponse<T> toPageResponse(Page<T> page) {

@@ -3,6 +3,7 @@ package com.bablsoft.accessflow.core.internal;
 import com.bablsoft.accessflow.core.api.CreateUserGroupCommand;
 import com.bablsoft.accessflow.core.api.PageRequest;
 import com.bablsoft.accessflow.core.api.PrincipalType;
+import com.bablsoft.accessflow.core.api.SortOrder;
 import com.bablsoft.accessflow.core.api.UpdateUserGroupCommand;
 import com.bablsoft.accessflow.core.api.UserGroupMembershipNotFoundException;
 import com.bablsoft.accessflow.core.api.UserGroupMembershipSourceType;
@@ -22,11 +23,13 @@ import com.bablsoft.accessflow.core.internal.persistence.repo.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 
 import java.util.List;
 import java.util.Optional;
@@ -72,6 +75,24 @@ class DefaultUserGroupServiceTest {
         assertThat(result.content()).hasSize(1);
         assertThat(result.content().get(0).name()).isEqualTo("Engineers");
         assertThat(result.content().get(0).memberCount()).isEqualTo(3L);
+    }
+
+    @Test
+    void listGroupsDefaultsToNewestFirstThenId() {
+        assertThat(sortUsedByListGroups(PageRequest.of(0, 20))).isEqualTo(Sort.by(Sort.Order.desc("createdAt"), Sort.Order.asc("id")));
+    }
+
+    @Test
+    void listGroupsKeepsARequestedSort() {
+        assertThat(sortUsedByListGroups(PageRequest.of(0, 20, SortOrder.asc("name"))))
+                .isEqualTo(Sort.by("name"));
+    }
+
+    private Sort sortUsedByListGroups(PageRequest pageRequest) {
+        var pageable = ArgumentCaptor.forClass(Pageable.class);
+        when(userGroupRepository.findAllByOrganization_Id(eq(orgId), pageable.capture())).thenReturn(Page.empty(Pageable.ofSize(1)));
+        service.listGroups(orgId, pageRequest);
+        return pageable.getValue().getSort();
     }
 
     @Test

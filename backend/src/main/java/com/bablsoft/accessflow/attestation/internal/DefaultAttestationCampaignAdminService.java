@@ -42,7 +42,8 @@ class DefaultAttestationCampaignAdminService implements AttestationCampaignAdmin
     public PageResponse<AttestationCampaignView> list(UUID organizationId,
                                                       AttestationCampaignStatus statusFilter,
                                                       PageRequest pageRequest) {
-        var pageable = AttestationPageAdapter.toSpringPageable(pageRequest);
+        var pageable = AttestationPageAdapter.toSpringPageable(pageRequest,
+                AttestationPageAdapter.NEWEST_FIRST);
         var page = statusFilter == null
                 ? campaignRepository.findByOrganizationId(organizationId, pageable)
                 : campaignRepository.findByOrganizationIdAndStatus(organizationId, statusFilter,
@@ -63,7 +64,8 @@ class DefaultAttestationCampaignAdminService implements AttestationCampaignAdmin
     public PageResponse<AttestationItemView> listItems(UUID campaignId, UUID organizationId,
                                                        PageRequest pageRequest) {
         loadInOrg(campaignId, organizationId);
-        var pageable = AttestationPageAdapter.toSpringPageable(pageRequest);
+        var pageable = AttestationPageAdapter.toSpringPageable(pageRequest,
+                AttestationPageAdapter.STALENESS_FIRST);
         var page = AttestationPageAdapter.toPageResponse(
                         itemRepository.findByCampaignId(campaignId, pageable))
                 .map(AttestationViewMapper::toItemView);

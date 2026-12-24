@@ -17,18 +17,20 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.context.MessageSource;
 import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.DateTimeException;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
 public class DefaultDeploymentFreezeWindowService implements DeploymentFreezeWindowService {
+
+    private static final Set<String> SORTABLE_PROPERTIES = Set.of("startsAt", "endsAt", "createdAt", "id");
 
     private final DeploymentFreezeWindowRepository freezeWindowRepository;
     private final DeploymentPipelineRepository pipelineRepository;
@@ -38,7 +40,8 @@ public class DefaultDeploymentFreezeWindowService implements DeploymentFreezeWin
     @Override
     @Transactional(readOnly = true)
     public PageResponse<DeploymentFreezeWindowView> list(UUID organizationId, PageRequest pageRequest) {
-        var page = freezeWindowRepository.findByOrganizationId(organizationId, toPageable(pageRequest));
+        var page = freezeWindowRepository.findByOrganizationId(organizationId,
+                DeploymentPageAdapter.toSpringPageable(pageRequest, SORTABLE_PROPERTIES));
         return toPageResponse(page.map(DefaultDeploymentFreezeWindowService::toView));
     }
 
@@ -187,10 +190,6 @@ public class DefaultDeploymentFreezeWindowService implements DeploymentFreezeWin
                 e.getId(), e.getOrganizationId(), e.getPipelineId(), e.getEnvironmentId(),
                 e.getStartsAt(), e.getEndsAt(), days, e.getStartTime(), e.getEndTime(),
                 e.getTimezone(), e.getBehavior(), e.getReason(), e.isEnabled(), e.getCreatedAt());
-    }
-
-    private static Pageable toPageable(PageRequest pageRequest) {
-        return org.springframework.data.domain.PageRequest.of(pageRequest.page(), pageRequest.size());
     }
 
     private static <T> PageResponse<T> toPageResponse(Page<T> page) {

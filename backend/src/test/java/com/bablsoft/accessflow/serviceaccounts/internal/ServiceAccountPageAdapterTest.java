@@ -18,12 +18,12 @@ class ServiceAccountPageAdapterTest {
     }
 
     @Test
-    void emptySortDefaultsToNewestFirst() {
+    void emptySortDefaultsToNewestFirstThenUserId() {
         var pageable = ServiceAccountPageAdapter.toSpringPageable(PageRequest.of(2, 5));
         assertThat(pageable.getPageNumber()).isEqualTo(2);
         assertThat(pageable.getPageSize()).isEqualTo(5);
-        assertThat(pageable.getSort().getOrderFor("createdAt"))
-                .isNotNull().extracting(Sort.Order::getDirection).isEqualTo(Sort.Direction.DESC);
+        assertThat(pageable.getSort())
+                .isEqualTo(Sort.by(Sort.Order.desc("createdAt"), Sort.Order.asc("userId")));
     }
 
     @Test
@@ -31,10 +31,8 @@ class ServiceAccountPageAdapterTest {
         var pageable = ServiceAccountPageAdapter.toSpringPageable(PageRequest.of(0, 10,
                 new SortOrder("email", SortOrder.Direction.ASC),
                 new SortOrder("createdAt", SortOrder.Direction.ASC)));
-        assertThat(pageable.getSort().stream().toList()).singleElement().satisfies(order -> {
-            assertThat(order.getProperty()).isEqualTo("createdAt");
-            assertThat(order.getDirection()).isEqualTo(Sort.Direction.ASC);
-        });
+        assertThat(pageable.getSort())
+                .isEqualTo(Sort.by(Sort.Order.asc("createdAt"), Sort.Order.asc("userId")));
 
         var descending = ServiceAccountPageAdapter.toSpringPageable(PageRequest.of(0, 10,
                 new SortOrder("createdAt", SortOrder.Direction.DESC)));

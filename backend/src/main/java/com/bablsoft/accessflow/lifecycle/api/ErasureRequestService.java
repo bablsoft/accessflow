@@ -14,6 +14,7 @@ public interface ErasureRequestService {
 
     ErasureRequestView submit(SubmitErasureCommand command);
 
+    /** The requester's own requests. Without a sort the order is newest first, then by id. */
     PageResponse<ErasureRequestView> listMine(UUID organizationId, UUID requesterId,
                                               PageRequest pageRequest);
 

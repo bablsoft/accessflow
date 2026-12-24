@@ -2707,7 +2707,7 @@ All `/reviews/*` endpoints require `REVIEWER` or `ADMIN` role. The submitter of 
 
 ### GET /reviews/pending — Query Parameters
 
-Standard pagination (`page`, `size`) plus an optional `sort` (e.g. `sort=createdAt,desc` — the entity property name, not the `created_at` wire field). Without `sort` the order is unspecified, so a client that pages must send one. `total_elements` is an upper bound: the current-stage check runs after each page is loaded, so a page may hold fewer rows than `size`. Result is filtered to queries the caller can act on at the current stage; queries the reviewer can see but cannot yet act on (e.g. they're a stage-2 approver and stage 1 is still pending) are omitted.
+Standard pagination (`page`, `size`) plus an optional `sort` (e.g. `sort=createdAt,desc` — the entity property name, not the `created_at` wire field). Without `sort` the order is `createdAt,desc` (newest first) with `id,asc` as the tie-breaker. `total_elements` is an upper bound: the current-stage check runs after each page is loaded, so a page may hold fewer rows than `size`. Result is filtered to queries the caller can act on at the current stage; queries the reviewer can see but cannot yet act on (e.g. they're a stage-2 approver and stage 1 is still pending) are omitted.
 
 **Response 200:**
 
@@ -3396,10 +3396,10 @@ evidence record survives even after the underlying permission is revoked or dele
 
 | Method | Path | Description |
 |--------|------|-------------|
-| `GET` | `/admin/attestation-campaigns?status=&page=&size=` | List campaigns, optionally filtered by `status` (`SCHEDULED`/`OPEN`/`CLOSED`/`CANCELLED`) |
+| `GET` | `/admin/attestation-campaigns?status=&page=&size=` | List campaigns, optionally filtered by `status` (`SCHEDULED`/`OPEN`/`CLOSED`/`CANCELLED`). Without a `sort` the order is `createdAt,desc` (newest first) with `id,asc` as the tie-breaker |
 | `POST` | `/admin/attestation-campaigns` | Create a `SCHEDULED` campaign → `201` |
 | `GET` | `/admin/attestation-campaigns/{id}` | Get a campaign with its item-decision breakdown |
-| `GET` | `/admin/attestation-campaigns/{id}/items?page=&size=` | List the items (snapshotted grants) |
+| `GET` | `/admin/attestation-campaigns/{id}/items?page=&size=` | List the items (snapshotted grants). Without a `sort` the order is the reviewer worklist's: never-used grants first, then longest idle, then `id` |
 | `POST` | `/admin/attestation-campaigns/{id}/open` | Open a `SCHEDULED` campaign immediately (snapshots grants); idempotent → `200` |
 | `POST` | `/admin/attestation-campaigns/{id}/cancel` | Cancel a `SCHEDULED` campaign → `204` |
 | `GET` | `/admin/attestation-campaigns/{id}/evidence.csv` | Export attestation evidence as CSV *(ADMIN or AUDITOR)*; `Content-Disposition: attachment`, header `X-AccessFlow-Export-Truncated` |
@@ -3904,7 +3904,7 @@ Deletes one of the caller's conversations and, by cascade, its messages.
 |-------|------|-------------|
 | `page` | int | Page number (default 0) |
 | `size` | int | Page size (default 20, max 100) |
-| `sort` | string | e.g. `email,asc` (Spring Data sort syntax). When omitted, defaults to `createdAt,desc` (newest first). |
+| `sort` | string | e.g. `email,asc` (Spring Data sort syntax). When omitted, defaults to `createdAt,desc` (newest first) with `id,asc` as the tie-breaker. |
 | `principal_type` | enum | Optional — `HUMAN` or `SERVICE_ACCOUNT` (#875). Omitted = every principal. An unknown literal is `400 VALIDATION_ERROR`. |
 
 **Response 200:**
@@ -4072,7 +4072,7 @@ This split is what lets an existing install adopt the feature without editing a 
 |-------|------|-------------|
 | `page` | int | Page number (default 0) |
 | `size` | int | Page size (default 20, max 100) |
-| `sort` | string | Only `createdAt` is sortable (default `createdAt,desc`) — the user columns live in another module and are joined after paging |
+| `sort` | string | Only `createdAt` is sortable (default `createdAt,desc`); accounts created at the same instant are ordered by `id` — the user columns live in another module and are joined after paging |
 | `managed_by` | `UI` \| `BOOTSTRAP` | Optional filter |
 
 **Response 200:** `{ "content": [ … ], "page": 0, "size": 20, "total_elements": 1, "total_pages": 1 }` — each `content[]` element is a service account object with `api_keys: []`.
@@ -4345,7 +4345,7 @@ User groups bundle reviewers so admins can assign reviewer access by group inste
 |-------|------|-------|
 | `page` | integer | 0-indexed, default 0 |
 | `size` | integer | default 20, max 100 |
-| `sort` | string | e.g. `name,asc` |
+| `sort` | string | e.g. `name,asc`. When omitted, defaults to `createdAt,desc` (newest first) with `id,asc` as the tie-breaker. |
 
 **Response 200:** Paginated `UserGroup` envelope.
 
@@ -6305,7 +6305,7 @@ Email-based user invitations. The token is delivered via the organization's syst
 
 #### GET /admin/users/invitations
 
-Paginated list of invitations for the caller's organization, ordered by `created_at DESC` by default. Same envelope as `/admin/users`.
+Paginated list of invitations for the caller's organization, ordered by `createdAt,desc` with `id,asc` as the tie-breaker by default. Same envelope as `/admin/users`.
 
 #### POST /admin/users/invitations/{id}/resend
 
@@ -8551,6 +8551,7 @@ review-hub tabs and dashboard widgets the SPA offers, on top of the onboarding c
 |-------|------|-------------|
 | `page` | int | Page number (default 0) |
 | `size` | int | Page size (default 20, max 100) |
+| `sort` | string | e.g. `name,asc` (Spring Data sort syntax, JPA property names). When omitted, defaults to `createdAt,desc` (newest first) with `id,asc` as the tie-breaker. |
 
 **Response 200:**
 ```json
@@ -9314,7 +9315,7 @@ camelCase.
 
 | Method | Path | Description |
 |--------|------|-------------|
-| `GET` | `/api-connectors` | List connectors. Admins see all org connectors; other roles see only connectors they hold an active permission on. Paginated. |
+| `GET` | `/api-connectors` | List connectors. Admins see all org connectors; other roles see only connectors they hold an active permission on, all in one page and unsorted. The admin list is paginated; `sort` accepts `name`, `createdAt` and `id` and ignores any other property; the default is `createdAt,desc` (newest first), and `id,asc` breaks ties. |
 | `GET` | `/api-connectors/secret-providers` | **Admin** (`API_CONNECTOR_MANAGE`). External secret-store providers enabled in this deployment (#1018) — see the response section below. A literal path, never routed as `/{id}`. |
 | `GET` | `/api-connectors/{id}` | Get one connector (admin: any; others: must be granted). Secrets never returned — only `auth_method` + `has_credentials`, the `oauth2_*_configured` booleans, the mTLS summary (`mtls_configured`, `mtls_cert_subject`, `mtls_cert_fingerprint_sha256`, `mtls_cert_not_after`) and the age fields `credentials_rotated_at` / `credentials_stale`. |
 | `POST` | `/api-connectors` | **Admin.** Create a connector (`201`). Auth secret (if any) is AES-256-GCM encrypted at rest, or stored as a secret reference (#1018). |
@@ -10151,7 +10152,7 @@ The feature narrative these endpoints implement is
 
 | Method | Path | Description |
 |--------|------|-------------|
-| `GET` | `/deployment-pipelines` | **Admin.** List the org's deployment pipelines. Paginated (`page`, `size`). |
+| `GET` | `/deployment-pipelines` | **Admin.** List the org's deployment pipelines. Paginated (`page`, `size`). `sort` accepts `name`, `createdAt` and `id` and ignores any other property; the default is `createdAt,desc` (newest first), and `id,asc` breaks ties. |
 | `GET` | `/deployment-pipelines/{id}` | **Admin.** Get one pipeline. `404 DEPLOYMENT_PIPELINE_NOT_FOUND`. |
 | `POST` | `/deployment-pipelines` | **Admin.** Create a pipeline (`201`). `409 DEPLOYMENT_PIPELINE_DUPLICATE_NAME` when the org already has a pipeline with that name. |
 | `PUT` | `/deployment-pipelines/{id}` | **Admin.** Update a pipeline. Omitted/null fields stay unchanged; renaming re-checks the duplicate-name guard. |
@@ -10320,7 +10321,7 @@ omitting a flag can only de-escalate, never widen, a grant.
 
 | Method | Path | Description |
 |--------|------|-------------|
-| `GET` | `/deployment-freeze-windows` | **Admin.** List the org's freeze windows. Paginated (`page`, `size`). |
+| `GET` | `/deployment-freeze-windows` | **Admin.** List the org's freeze windows. Paginated (`page`, `size`). `sort` accepts `startsAt`, `endsAt`, `createdAt` and `id` and ignores any other property; the default is `createdAt,desc` (newest first), and `id,asc` breaks ties. |
 | `GET` | `/deployment-freeze-windows/{id}` | **Admin.** Get one freeze window. `404 DEPLOYMENT_FREEZE_WINDOW_NOT_FOUND`. |
 | `POST` | `/deployment-freeze-windows` | **Admin.** Create a freeze window (`201`). `400 DEPLOYMENT_FREEZE_WINDOW_INVALID` on a shape/scope violation (see below). |
 | `PUT` | `/deployment-freeze-windows/{id}` | **Admin.** **Full replacement** — same body as `POST` (partial patch across the one-off↔recurring shape constraint is deliberately not supported). |
@@ -11530,7 +11531,7 @@ Base path `/api/v1/lifecycle`. All retention-policy endpoints are **ADMIN-gated*
 
 | Method | Path | Description |
 |--------|------|-------------|
-| `GET` | `/lifecycle/policies` | **Admin.** List retention policies. Paginated (`page`, `size`). |
+| `GET` | `/lifecycle/policies` | **Admin.** List retention policies. Paginated (`page`, `size`). Without a `sort` the order is `createdAt,desc` (newest first) with `id,asc` as the tie-breaker. |
 | `GET` | `/lifecycle/policies/{id}` | **Admin.** Get a single policy. `404 RETENTION_POLICY_NOT_FOUND`. |
 | `POST` | `/lifecycle/policies` | **Admin.** Create a policy. `201`. Body: `{datasourceId, name, description?, targetTable?, targetColumns?, classificationTag?, timestampColumn, retentionWindow, action, transformType?, softDeleteColumn?, conditions?, rawWhere?, cronSchedule?, enabled?}` (AF-519 adds `conditions`/`rawWhere`/`cronSchedule`). `400 INVALID_RETENTION_POLICY` (`reason`: `NO_TARGET`/`TRANSFORM_REQUIRED`/`TRANSFORM_NOT_ALLOWED`/`INVALID_WINDOW`); `422 INVALID_ERASURE_CONFIG` (`reason`: `CONDITION_COLUMN_REQUIRED`/`CONDITION_VALUE_ARITY`/`INVALID_RAW_WHERE`/`INVALID_CRON`/`UNSUPPORTED_DATASOURCE`). |
 | `PUT` | `/lifecycle/policies/{id}` | **Admin.** Update a policy. `200`. Same body (no `datasourceId`). |
@@ -11554,7 +11555,7 @@ Self-service (any authenticated user):
 | Method | Path | Description |
 |--------|------|-------------|
 | `POST` | `/lifecycle/erasure-requests` | Submit an erasure request. `202` (AI scope detection runs async → `PENDING_REVIEW`). Body: `{datasourceId, subjectType?, subjectIdentifier?, targetTable?, targetColumns?, conditions?, rawWhere?, reason?}` (AF-519: subject is optional; provide a subject and/or a target table + conditions/rawWhere). `422 INVALID_ERASURE_CONFIG` (`reason` incl. `EMPTY_REQUEST`/`TARGET_TABLE_REQUIRED`). |
-| `GET` | `/lifecycle/erasure-requests` | List the caller's own requests. Paginated. |
+| `GET` | `/lifecycle/erasure-requests` | List the caller's own requests. Paginated. Without a `sort` the order is `createdAt,desc` (newest first) with `id,asc` as the tie-breaker. |
 | `GET` | `/lifecycle/erasure-requests/{id}` | Get one of the caller's requests. `404 DELETION_REQUEST_NOT_FOUND`. |
 | `POST` | `/lifecycle/erasure-requests/{id}/cancel` | Cancel while `PENDING_SCOPE_AI`/`PENDING_REVIEW`. `204`. `409 DELETION_REQUEST_INVALID_STATE`. |
 

@@ -5,6 +5,7 @@ import com.bablsoft.accessflow.core.api.DbType;
 import com.bablsoft.accessflow.core.api.DecisionType;
 import com.bablsoft.accessflow.core.api.QueryListFilter;
 import com.bablsoft.accessflow.core.api.QueryStatus;
+import com.bablsoft.accessflow.core.api.SortOrder;
 import com.bablsoft.accessflow.core.api.UserRoleType;
 import com.bablsoft.accessflow.core.api.QueryType;
 import com.bablsoft.accessflow.core.api.RiskLevel;
@@ -24,8 +25,10 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -43,6 +46,9 @@ import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class DefaultQueryRequestLookupServiceTest {
+
+    private static final Sort NEWEST_FIRST_THEN_ID =
+            Sort.by(Sort.Order.desc("createdAt"), Sort.Order.asc("id"));
 
     @Mock QueryRequestRepository queryRequestRepository;
     @Mock AiAnalysisRepository aiAnalysisRepository;
@@ -751,7 +757,7 @@ class DefaultQueryRequestLookupServiceTest {
         assertThat(page.content().get(0).queryRequestId()).isEqualTo(entity.getId());
         verify(queryRequestRepository).findPendingForReviewer(orgId, reviewerId,
                 List.of(reviewerId), List.of("reviewer"), true, QueryStatus.PENDING_REVIEW,
-                pageable);
+                PageRequest.of(0, 20, NEWEST_FIRST_THEN_ID));
     }
 
     @Test
@@ -771,6 +777,22 @@ class DefaultQueryRequestLookupServiceTest {
                 false, java.util.Set.of(datasourceId), com.bablsoft.accessflow.core.api.PageRequest.of(0, 20));
 
         assertThat(page.content()).hasSize(1);
+        verify(queryRequestRepository).findPendingForReviewerScoped(orgId, reviewerId, List.of(reviewerId),
+                List.of(""), false, true, java.util.Set.of(datasourceId), QueryStatus.PENDING_REVIEW,
+                PageRequest.of(0, 20, NEWEST_FIRST_THEN_ID));
+    }
+
+    @Test
+    void findPendingForReviewerKeepsARequestedSort() {
+        when(queryRequestRepository.findPendingForReviewer(any(), any(), any(), any(),
+                org.mockito.ArgumentMatchers.anyBoolean(), any(), any())).thenReturn(Page.empty(PageRequest.of(0, 20)));
+
+        service.findPendingForReviewer(UUID.randomUUID(), UUID.randomUUID(), List.of(), List.of(), false,
+                com.bablsoft.accessflow.core.api.PageRequest.of(0, 20, SortOrder.asc("createdAt")));
+
+        verify(queryRequestRepository).findPendingForReviewer(any(), any(), any(), any(),
+                org.mockito.ArgumentMatchers.anyBoolean(), any(),
+                eq(PageRequest.of(0, 20, Sort.by("createdAt"))));
     }
 
     @Test
@@ -814,9 +836,7 @@ class DefaultQueryRequestLookupServiceTest {
                 .forClass(org.springframework.data.domain.Pageable.class);
         verify(queryRequestRepository).findOccurrences(eq(parentId), eq(orgId),
                 pageableCaptor.capture());
-        var sort = pageableCaptor.getValue().getSort().getOrderFor("createdAt");
-        assertThat(sort).isNotNull();
-        assertThat(sort.isDescending()).isTrue();
+        assertThat(pageableCaptor.getValue().getSort()).isEqualTo(NEWEST_FIRST_THEN_ID);
     }
 
     private static QueryRequestEntity entityWith(UUID queryId, UUID datasourceId,

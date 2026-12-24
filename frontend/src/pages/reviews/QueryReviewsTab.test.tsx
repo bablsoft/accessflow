@@ -585,7 +585,6 @@ describe('QueryReviewsTab — pagination (#1364)', () => {
     expect(listPendingReviewsMock).toHaveBeenCalledWith({
       page: 0,
       size: 20,
-      sort: 'createdAt,desc',
     });
     // 45 rows at 20 a page: three pages, from the server's total rather than the rows in hand.
     expect(screen.getByTitle('3')).toBeTruthy();
@@ -596,7 +595,6 @@ describe('QueryReviewsTab — pagination (#1364)', () => {
     expect(listPendingReviewsMock).toHaveBeenLastCalledWith({
       page: 1,
       size: 20,
-      sort: 'createdAt,desc',
     });
   });
 

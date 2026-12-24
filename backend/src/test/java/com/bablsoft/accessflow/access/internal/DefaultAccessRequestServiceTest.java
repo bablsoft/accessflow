@@ -23,13 +23,21 @@ import com.bablsoft.accessflow.core.api.DatasourceAdminService;
 import com.bablsoft.accessflow.core.api.DatasourceLookupService;
 import com.bablsoft.accessflow.core.api.DatasourceNotFoundException;
 import com.bablsoft.accessflow.core.api.DatasourceRef;
+import com.bablsoft.accessflow.core.api.PageRequest;
+import com.bablsoft.accessflow.core.api.SortOrder;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.ArgumentMatchers;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.MessageSource;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 
 import java.time.Duration;
 import java.util.List;
@@ -93,6 +101,20 @@ class DefaultAccessRequestServiceTest {
     private ApiOperation operation(String operationId, boolean write) {
         return new ApiOperation(operationId, write ? "POST" : "GET", "/charges", "Charges", write,
                 null, null);
+    }
+
+    @Test
+    void listMineDefaultsToNewestFirstThenIdUnlessASortIsRequested() {
+        var pageable = ArgumentCaptor.forClass(Pageable.class);
+        when(requestRepository.findAll(ArgumentMatchers.<Specification<AccessGrantRequestEntity>>any(),
+                pageable.capture())).thenReturn(Page.empty(Pageable.ofSize(1)));
+
+        service.listMine(organizationId, requesterId, null, PageRequest.of(0, 20));
+        assertThat(pageable.getValue().getSort())
+                .isEqualTo(Sort.by(Sort.Order.desc("createdAt"), Sort.Order.asc("id")));
+
+        service.listMine(organizationId, requesterId, null, PageRequest.of(0, 20, SortOrder.asc("status")));
+        assertThat(pageable.getValue().getSort()).isEqualTo(Sort.by("status"));
     }
 
     @Test

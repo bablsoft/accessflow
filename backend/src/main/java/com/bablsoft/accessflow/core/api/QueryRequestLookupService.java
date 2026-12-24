@@ -110,7 +110,8 @@ public interface QueryRequestLookupService {
 
     /**
      * As above, keeping only queries against {@code datasourceIds} when it is not {@code null}
-     * (#1423 — network zones narrow the queue in the query, not after paging).
+     * (#1423 — network zones narrow the queue in the query, not after paging). Without a sort the
+     * order is newest first, then by id.
      */
     PageResponse<PendingReviewView> findPendingForReviewer(UUID organizationId,
                                                            UUID reviewerUserId,

@@ -1,6 +1,8 @@
 package com.bablsoft.accessflow.serviceaccounts.internal.persistence.repo;
 
 import com.bablsoft.accessflow.TestcontainersConfig;
+import com.bablsoft.accessflow.serviceaccounts.api.ServiceAccountAdminService;
+import com.bablsoft.accessflow.serviceaccounts.api.ServiceAccountAdminView;
 import com.bablsoft.accessflow.serviceaccounts.api.ServiceAccountSource;
 import com.bablsoft.accessflow.serviceaccounts.internal.persistence.entity.ServiceAccountEntity;
 import org.junit.jupiter.api.AfterEach;
@@ -12,7 +14,10 @@ import org.springframework.boot.testcontainers.context.ImportTestcontainers;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.util.UUID;
+import java.util.stream.IntStream;
 
+import static com.bablsoft.accessflow.ListOrderTestSupport.readAllPages;
+import static com.bablsoft.accessflow.ListOrderTestSupport.shareCreationTime;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -25,6 +30,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class ServiceAccountRepositoryIntegrationTest {
 
     @Autowired ServiceAccountRepository repository;
+    @Autowired ServiceAccountAdminService adminService;
     @Autowired JdbcTemplate jdbcTemplate;
 
     private UUID organizationId;
@@ -90,6 +96,17 @@ class ServiceAccountRepositoryIntegrationTest {
 
         jdbcTemplate.update("DELETE FROM users WHERE id = ?", account);
         assertThat(repository.findById(account)).isEmpty();
+    }
+
+    @Test
+    void accountsPageNewestFirstThenByUserId() {
+        var ids = IntStream.range(0, 7)
+                .mapToObj(i -> repository.save(account(seedUser(), ServiceAccountSource.UI, null)).getUserId())
+                .toList();
+        var expected = shareCreationTime(jdbcTemplate, "service_accounts", "user_id", ids);
+
+        assertThat(readAllPages(page -> adminService.list(organizationId, null, page),
+                ServiceAccountAdminView::id)).containsExactlyElementsOf(expected);
     }
 
     private ServiceAccountEntity account(UUID userId, ServiceAccountSource source, String[] allowList) {

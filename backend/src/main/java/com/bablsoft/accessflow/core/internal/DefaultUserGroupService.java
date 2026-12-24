@@ -52,7 +52,7 @@ class DefaultUserGroupService implements UserGroupService {
     @Transactional(readOnly = true)
     public PageResponse<UserGroupView> listGroups(UUID organizationId, PageRequest pageRequest) {
         var page = userGroupRepository.findAllByOrganization_Id(organizationId,
-                PageAdapter.toSpringPageable(pageRequest));
+                PageAdapter.toSpringPageable(pageRequest, PageAdapter.NEWEST_FIRST));
         var counts = countMembersByGroupIds(
                 page.getContent().stream().map(UserGroupEntity::getId).toList());
         return PageAdapter.toPageResponse(page.map(entity -> toView(entity,

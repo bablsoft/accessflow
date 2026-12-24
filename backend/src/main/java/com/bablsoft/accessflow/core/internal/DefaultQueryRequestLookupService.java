@@ -112,9 +112,7 @@ class DefaultQueryRequestLookupService implements QueryRequestLookupService {
     public PageResponse<QueryOccurrenceView> findOccurrences(UUID parentId, UUID organizationId,
                                                              PageRequest pageRequest) {
         var pageable = org.springframework.data.domain.PageRequest.of(
-                pageRequest.page(), pageRequest.size(),
-                org.springframework.data.domain.Sort.by(
-                        org.springframework.data.domain.Sort.Direction.DESC, "createdAt"));
+                pageRequest.page(), pageRequest.size(), PageAdapter.NEWEST_FIRST);
         var page = queryRequestRepository.findOccurrences(parentId, organizationId, pageable);
         return PageAdapter.toPageResponse(page.map(DefaultQueryRequestLookupService::toOccurrenceView));
     }
@@ -143,7 +141,7 @@ class DefaultQueryRequestLookupService implements QueryRequestLookupService {
             return new PageResponse<>(List.of(), pageRequest.page(), pageRequest.size(), 0, 0);
         }
         var roleNames = lowerRoleNames.isEmpty() ? List.of("") : lowerRoleNames;
-        var pageable = PageAdapter.toSpringPageable(pageRequest);
+        var pageable = PageAdapter.toSpringPageable(pageRequest, PageAdapter.NEWEST_FIRST);
         var page = datasourceIds == null
                 ? queryRequestRepository.findPendingForReviewer(organizationId, reviewerUserId, principalIds,
                         roleNames, includePlanless, QueryStatus.PENDING_REVIEW, pageable)

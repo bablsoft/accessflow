@@ -65,7 +65,7 @@ class DefaultErasureRequestService implements ErasureRequestService {
     public PageResponse<ErasureRequestView> listMine(UUID organizationId, UUID requesterId,
                                                      PageRequest pageRequest) {
         var page = repository.findAllByOrganizationIdAndRequestedBy(organizationId, requesterId,
-                LifecyclePageAdapter.toSpringPageable(pageRequest));
+                LifecyclePageAdapter.toSpringPageable(pageRequest, LifecyclePageAdapter.NEWEST_FIRST));
         return LifecyclePageAdapter.toPageResponse(page).map(mapper::toView);
     }
 

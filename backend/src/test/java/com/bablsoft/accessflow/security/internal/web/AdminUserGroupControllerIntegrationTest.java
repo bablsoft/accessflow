@@ -23,13 +23,18 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.context.ImportTestcontainers;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.web.context.WebApplicationContext;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
+import java.util.stream.IntStream;
 
+import static com.bablsoft.accessflow.ListOrderTestSupport.shareCreationTime;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 
@@ -47,6 +52,7 @@ class AdminUserGroupControllerIntegrationTest {
     @Autowired SamlConfigRepository samlConfigRepository;
     @Autowired PasswordEncoder passwordEncoder;
     @Autowired JwtService jwtService;
+    @Autowired JdbcTemplate jdbcTemplate;
 
     private MockMvcTester mvc;
     private OrganizationEntity primaryOrg;
@@ -91,6 +97,30 @@ class AdminUserGroupControllerIntegrationTest {
 
         assertThat(result).hasStatus(200);
         assertThat(result).bodyJson().extractingPath("$.total_elements").asNumber().isEqualTo(0);
+    }
+
+    @Test
+    void listGroupsPagesNewestFirstThenByIdUnlessASortIsRequested() {
+        var ids = IntStream.range(0, 7).mapToObj(i -> saveGroup("Group-" + i).getId()).toList();
+        var expected = shareCreationTime(jdbcTemplate, "user_groups", "id", ids);
+
+        assertThat(pagedGroupIds("")).containsExactlyElementsOf(
+                expected.stream().map(UUID::toString).toList());
+        assertThat(pagedGroupIds("&sort=name,desc")).containsExactlyElementsOf(
+                ids.reversed().stream().map(UUID::toString).toList());
+    }
+
+    private List<String> pagedGroupIds(String extraQuery) {
+        var ids = new ArrayList<String>();
+        for (int page = 0; page < 4; page++) {
+            var result = mvc.get().uri("/api/v1/admin/groups?size=2&page=" + page + extraQuery)
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                    .exchange();
+            assertThat(result).hasStatus(200);
+            assertThat(result).bodyJson().extractingPath("$.content[*].id").asArray()
+                    .allSatisfy(id -> ids.add((String) id));
+        }
+        return ids;
     }
 
     @Test

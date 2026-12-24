@@ -84,7 +84,7 @@ class DefaultRetentionPolicyService implements RetentionPolicyService {
     @Transactional(readOnly = true)
     public PageResponse<RetentionPolicyView> list(UUID organizationId, PageRequest pageRequest) {
         var page = repository.findAllByOrganizationId(organizationId,
-                LifecyclePageAdapter.toSpringPageable(pageRequest));
+                LifecyclePageAdapter.toSpringPageable(pageRequest, LifecyclePageAdapter.NEWEST_FIRST));
         return LifecyclePageAdapter.toPageResponse(page).map(mapper::toView);
     }
 

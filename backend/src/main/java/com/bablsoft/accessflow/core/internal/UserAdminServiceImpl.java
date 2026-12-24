@@ -63,7 +63,7 @@ class UserAdminServiceImpl implements UserAdminService {
         // on any page. Mirrors DatasourceAdminServiceImpl.listForAdmin.
         var effective = pageRequest != null && pageRequest.sort().isEmpty()
                 ? new PageRequest(pageRequest.page(), pageRequest.size(),
-                        java.util.List.of(SortOrder.desc("createdAt")))
+                        java.util.List.of(SortOrder.desc("createdAt"), SortOrder.asc("id")))
                 : pageRequest;
         var pageable = PageAdapter.toSpringPageable(effective);
         var page = principalType == null

@@ -6,6 +6,7 @@ import com.bablsoft.accessflow.core.api.CreateUserCommand;
 import com.bablsoft.accessflow.core.api.OrganizationLookupService;
 import com.bablsoft.accessflow.core.api.QuotaService;
 import com.bablsoft.accessflow.core.api.PageRequest;
+import com.bablsoft.accessflow.core.api.SortOrder;
 import com.bablsoft.accessflow.core.api.SystemSmtpSendingConfig;
 import com.bablsoft.accessflow.core.api.SystemSmtpService;
 import com.bablsoft.accessflow.core.api.UserAdminService;
@@ -25,11 +26,13 @@ import com.bablsoft.accessflow.security.internal.persistence.repo.UserInvitation
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.thymeleaf.spring6.SpringTemplateEngine;
 
@@ -274,6 +277,24 @@ class DefaultUserInvitationServiceTest {
 
         assertThat(result.content()).hasSize(1);
         assertThat(result.content().get(0).email()).isEqualTo("alice@example.com");
+    }
+
+    @Test
+    void listDefaultsToNewestFirstThenId() {
+        assertThat(sortUsedByList(PageRequest.of(0, 20))).isEqualTo(Sort.by(Sort.Order.desc("createdAt"), Sort.Order.asc("id")));
+    }
+
+    @Test
+    void listKeepsARequestedSort() {
+        assertThat(sortUsedByList(PageRequest.of(0, 20, SortOrder.asc("email"))))
+                .isEqualTo(Sort.by("email"));
+    }
+
+    private Sort sortUsedByList(PageRequest pageRequest) {
+        var pageable = ArgumentCaptor.forClass(Pageable.class);
+        when(repository.findAllByOrganizationId(eq(orgId), pageable.capture())).thenReturn(Page.empty(Pageable.ofSize(1)));
+        service.list(orgId, pageRequest);
+        return pageable.getValue().getSort();
     }
 
     private UserInvitationEntity pendingInvitation(String email) {
