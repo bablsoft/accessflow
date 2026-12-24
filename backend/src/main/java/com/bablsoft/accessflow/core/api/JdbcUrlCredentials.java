@@ -1,6 +1,7 @@
 package com.bablsoft.accessflow.core.api;
 
 import java.util.Locale;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -34,7 +35,11 @@ public final class JdbcUrlCredentials {
     // A key ending in one of these names a setting about a secret, not the secret itself
     // (private_key_file, passwordCharacterEncoding, sslpasswordcallback, accessTokenCallbackClass).
     private static final String[] SETTING_SUFFIXES = {"file", "path", "url", "uri", "type",
-        "class", "callback", "encoding", "charset", "provider", "mode", "method", "plugin"};
+        "class", "classname", "callback", "encoding", "charset", "provider", "mode", "method", "plugin"};
+
+    // Flags (useDefaultGSSCredential=true) and token kinds (OIDC_TOKEN=id_token), not secrets.
+    private static final Set<String> SETTING_VALUES =
+            Set.of("", "true", "false", "on", "off", "access_token", "id_token");
 
     private JdbcUrlCredentials() {
     }
@@ -100,11 +105,10 @@ public final class JdbcUrlCredentials {
     private static int pathValueEnd(String url, int separator, int start) {
         boolean semicolons = url.charAt(separator) == ':';
         boolean inParentheses = url.lastIndexOf('(', separator) > url.lastIndexOf(')', separator);
-        boolean quotable = !semicolons && url.startsWith("'", start);
         boolean quoted = false;
         for (int i = start; i < url.length(); i++) {
             char c = url.charAt(i);
-            if (c == '\'' && quotable) {
+            if (c == '\'' && !semicolons) {
                 quoted = !quoted;
             } else if (!quoted && (c == (semicolons ? ';' : ',') || (c == ')' && inParentheses))) {
                 return i;
@@ -120,6 +124,10 @@ public final class JdbcUrlCredentials {
                 return false;
             }
         }
+        // Teradata's LOGDATA holds the credentials of the chosen LOGMECH (LDAP password, JWT).
+        if (normalized.equals("logdata")) {
+            return true;
+        }
         for (var term : SECRET_TERMS) {
             if (normalized.contains(term)) {
                 return true;
@@ -128,9 +136,7 @@ public final class JdbcUrlCredentials {
         return false;
     }
 
-    // A flag (useDefaultGSSCredential=true) is a setting, not a secret.
     private static boolean isSecretValue(String value) {
-        return !value.isEmpty() && !value.equalsIgnoreCase("true")
-                && !value.equalsIgnoreCase("false");
+        return !SETTING_VALUES.contains(value.toLowerCase(Locale.ROOT));
     }
 }

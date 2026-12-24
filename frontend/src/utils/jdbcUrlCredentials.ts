@@ -33,6 +33,7 @@ const SETTING_SUFFIXES = [
   'uri',
   'type',
   'class',
+  'classname',
   'callback',
   'encoding',
   'charset',
@@ -41,30 +42,30 @@ const SETTING_SUFFIXES = [
   'method',
   'plugin',
 ];
+// Flags (useDefaultGSSCredential=true) and token kinds (OIDC_TOKEN=id_token), not secrets.
+const SETTING_VALUES = ['', 'true', 'false', 'on', 'off', 'access_token', 'id_token'];
 
 function isSecretKey(key: string): boolean {
   const normalized = key.toLowerCase().replace(/[_.-]/g, '');
   if (SETTING_SUFFIXES.some((suffix) => normalized.endsWith(suffix))) {
     return false;
   }
-  return SECRET_TERMS.some((term) => normalized.includes(term));
+  // Teradata's LOGDATA holds the credentials of the chosen LOGMECH (LDAP password, JWT).
+  return normalized === 'logdata' || SECRET_TERMS.some((term) => normalized.includes(term));
 }
 
-// A flag (useDefaultGSSCredential=true) is a setting, not a secret.
 function isSecretValue(value: string): boolean {
-  const v = value.trim().toLowerCase();
-  return v !== '' && v !== 'true' && v !== 'false';
+  return !SETTING_VALUES.includes(value.trim().toLowerCase());
 }
 
 // DB2 separates by `;`, the others by `,` — where a value holding a comma is single-quoted.
 function pathValueEnd(url: string, separator: number, start: number): number {
   const semicolons = url[separator] === ':';
   const inParentheses = url.lastIndexOf('(', separator) > url.lastIndexOf(')', separator);
-  const quotable = !semicolons && url[start] === "'";
   let quoted = false;
   for (let i = start; i < url.length; i++) {
     const c = url[i];
-    if (c === "'" && quotable) {
+    if (c === "'" && !semicolons) {
       quoted = !quoted;
     } else if (!quoted && (c === (semicolons ? ';' : ',') || (c === ')' && inParentheses))) {
       return i;
