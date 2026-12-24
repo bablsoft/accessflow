@@ -9,7 +9,9 @@ public enum ConnectionFailureReason {
     SSL,
     /** The server refused the credentials. */
     AUTHENTICATION,
-    /** The host name did not resolve, or nothing accepted the connection. */
+    /** The host name did not resolve. */
+    HOST_NOT_FOUND,
+    /** Nothing accepted the connection at that host and port. */
     HOST_UNREACHABLE,
     /** The server did not answer in time. */
     TIMEOUT,

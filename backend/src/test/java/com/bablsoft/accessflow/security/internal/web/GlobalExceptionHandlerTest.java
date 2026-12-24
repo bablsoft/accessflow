@@ -254,6 +254,16 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
+    void datasourceConnectionTestTellsAnUnknownHostNameFromAnUnreachableHost() {
+        var pd = handler.handleDatasourceConnectionTest(new DatasourceConnectionTestException(
+                "nope.invalid", ConnectionFailureReason.HOST_NOT_FOUND));
+
+        assertThat(pd.getDetail())
+                .isEqualTo("error.datasource_connection_test_failed.host_not_found");
+        assertThat(pd.getProperties()).containsEntry("reason", "HOST_NOT_FOUND");
+    }
+
+    @Test
     void datasourceConnectionTestExceptionDefaultsANullReasonToUnknown() {
         assertThat(new DatasourceConnectionTestException("x", null).reason())
                 .isEqualTo(ConnectionFailureReason.UNKNOWN);

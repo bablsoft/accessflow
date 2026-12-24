@@ -82,6 +82,8 @@ class DatasourceAdminServiceImplTest {
     @Mock com.bablsoft.accessflow.core.api.QuotaService quotaService;
     @Mock com.bablsoft.accessflow.core.api.DatasourceUserPermissionLookupService
             permissionLookupService;
+    @org.mockito.Spy ConnectionFailureDiagnostics connectionFailureDiagnostics =
+            new ConnectionFailureDiagnostics(host -> !host.equals("nope.invalid"));
     @InjectMocks DatasourceAdminServiceImpl service;
 
     private final UUID orgId = UUID.randomUUID();
@@ -2025,6 +2027,72 @@ class DatasourceAdminServiceImplTest {
 
         assertThat(result).isSameAs(schema);
         verify(driverCatalog, never()).resolve(any());
+    }
+
+    private com.bablsoft.accessflow.core.api.QueryEngine stubMongoEngine(String host) {
+        var entity = buildDatasource(datasourceId, orgId, "Docs");
+        entity.setDbType(DbType.MONGODB);
+        entity.setHost(host);
+        when(datasourceRepository.findById(datasourceId)).thenReturn(Optional.of(entity));
+        var engine = org.mockito.Mockito.mock(com.bablsoft.accessflow.core.api.QueryEngine.class);
+        when(engineCatalog.isEngineManaged(DbType.MONGODB)).thenReturn(true);
+        when(engineCatalog.engineFor(DbType.MONGODB)).thenReturn(engine);
+        return engine;
+    }
+
+    private static org.assertj.core.api.ThrowableAssertAlternative<
+            com.bablsoft.accessflow.core.api.DatasourceConnectionTestException> assertConnectionFailure(
+            org.assertj.core.api.ThrowableAssert.ThrowingCallable call) {
+        return org.assertj.core.api.Assertions.assertThatExceptionOfType(
+                com.bablsoft.accessflow.core.api.DatasourceConnectionTestException.class)
+                .isThrownBy(call);
+    }
+
+    @Test
+    void anEngineFailureWithoutAReasonIsClassified() {
+        var engine = stubMongoEngine("mongo.example.com");
+        when(engine.testConnection(any())).thenThrow(
+                new com.bablsoft.accessflow.core.api.DatasourceConnectionTestException(
+                        "Connection refused"));
+
+        assertConnectionFailure(() -> service.test(datasourceId, orgId))
+                .matches(e -> e.reason() == com.bablsoft.accessflow.core.api.ConnectionFailureReason
+                        .HOST_UNREACHABLE)
+                .withMessage("Connection refused");
+    }
+
+    @Test
+    void anEngineFailureForAnUnresolvableHostIsHostNotFound() {
+        var engine = stubMongoEngine("nope.invalid");
+        when(engine.testConnection(any())).thenThrow(
+                new com.bablsoft.accessflow.core.api.DatasourceConnectionTestException(
+                        "Search transport error"));
+
+        assertConnectionFailure(() -> service.test(datasourceId, orgId))
+                .matches(e -> e.reason() == com.bablsoft.accessflow.core.api.ConnectionFailureReason
+                        .HOST_NOT_FOUND);
+    }
+
+    @Test
+    void anEngineFailureThatAlreadyHasAReasonIsRethrownUntouched() {
+        var engine = stubMongoEngine("mongo.example.com");
+        var failure = new com.bablsoft.accessflow.core.api.DatasourceConnectionTestException(
+                "Connection refused", com.bablsoft.accessflow.core.api.ConnectionFailureReason.SSL);
+        when(engine.testConnection(any())).thenThrow(failure);
+
+        assertThatThrownBy(() -> service.test(datasourceId, orgId)).isSameAs(failure);
+    }
+
+    @Test
+    void anEngineIntrospectionFailureIsClassified() {
+        var engine = stubMongoEngine("mongo.example.com");
+        when(engine.introspectSchema(any())).thenThrow(
+                new com.bablsoft.accessflow.core.api.DatasourceConnectionTestException(
+                        "Connection refused"));
+
+        assertConnectionFailure(() -> service.introspectSchema(datasourceId, orgId, userId, true))
+                .matches(e -> e.reason() == com.bablsoft.accessflow.core.api.ConnectionFailureReason
+                        .HOST_UNREACHABLE);
     }
 
     private com.bablsoft.accessflow.core.api.QueryEngine stubMongoSchema(
