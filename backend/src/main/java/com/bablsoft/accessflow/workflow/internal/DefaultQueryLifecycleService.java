@@ -20,8 +20,10 @@ import com.bablsoft.accessflow.audit.api.AuditResourceType;
 import com.bablsoft.accessflow.core.api.AiAnalysisLookupService;
 import com.bablsoft.accessflow.core.api.AiAnalysisPersistenceService;
 import com.bablsoft.accessflow.core.api.DatasourceConnectionDescriptor;
+import com.bablsoft.accessflow.core.api.DataChangeOrigin;
 import com.bablsoft.accessflow.core.api.DatasourceLookupService;
 import com.bablsoft.accessflow.core.api.DatasourceUserPermissionLookupService;
+import com.bablsoft.accessflow.core.api.DatasourceUserPermissionView;
 import com.bablsoft.accessflow.core.api.DatasourceNotFoundException;
 import com.bablsoft.accessflow.core.api.MaskingPolicyResolutionService;
 import com.bablsoft.accessflow.core.api.RowLimitPolicyResolutionService;
@@ -498,7 +500,11 @@ class DefaultQueryLifecycleService implements QueryLifecycleService {
             var executionRequest = new QueryExecutionRequest(
                     query.datasourceId(), query.sqlText(), query.queryType(), rowLimitOverride,
                     null, restrictedColumns, columnMasks, rowSecurityPredicates, parsed.transactional(),
-                    parsed.statements(), softDeletes, parsed.referencedTables());
+                    parsed.statements(), softDeletes, parsed.referencedTables())
+                    .withDataChangeOrigin(new DataChangeOrigin(query.organizationId(),
+                            DataChangeOrigin.Kind.QUERY_REQUEST, query.id()),
+                            permission.map(DatasourceUserPermissionView::deniedColumns)
+                                    .orElse(List.of()));
             if (query.queryType() == QueryType.SELECT && parsed.referencedTables().isEmpty()) {
                 // #1246: what a SHOW TABLES listing may show. A listing is a read that names no
                 // table — every other statement was gated on the tables it names — so only such a

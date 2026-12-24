@@ -10,6 +10,7 @@ import com.bablsoft.accessflow.core.api.ByteSizeFormat;
 import com.bablsoft.accessflow.core.api.BytesScannedCapExceededException;
 import com.bablsoft.accessflow.core.api.BytesScannedCapResolutionService;
 import com.bablsoft.accessflow.core.api.ColumnMaskDirective;
+import com.bablsoft.accessflow.core.api.DataChangeOrigin;
 import com.bablsoft.accessflow.core.api.DatasourceLookupService;
 import com.bablsoft.accessflow.core.api.DatasourceUserPermissionLookupService;
 import com.bablsoft.accessflow.core.api.DataBudgetExhaustedException;
@@ -248,7 +249,10 @@ public class GroupExecutionService {
         var request = new QueryExecutionRequest(
                 item.getDatasourceId(), item.getSqlText(), item.getQueryType(), rowLimitOverride,
                 null, restrictedColumns, columnMasks, rowSecurity, parsed.transactional(),
-                parsed.statements(), softDeletes, parsed.referencedTables());
+                parsed.statements(), softDeletes, parsed.referencedTables())
+                .withDataChangeOrigin(new DataChangeOrigin(group.getOrganizationId(),
+                        DataChangeOrigin.Kind.REQUEST_GROUP_ITEM, item.getId()),
+                        permission.map(p -> p.deniedColumns()).orElse(List.of()));
         if (item.getQueryType() == QueryType.SELECT && parsed.referencedTables().isEmpty()) {
             // #1246: what a SHOW TABLES member may list — the same rule, and the same "a read that
             // names no table" trigger, as a standalone query.

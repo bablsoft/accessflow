@@ -8,6 +8,7 @@ import com.bablsoft.accessflow.core.api.AiAnalysisPersistenceService;
 import com.bablsoft.accessflow.core.api.AiAnalysisSummaryView;
 import com.bablsoft.accessflow.core.api.DatasourceLookupService;
 import com.bablsoft.accessflow.core.api.DatasourceUserPermissionLookupService;
+import com.bablsoft.accessflow.core.api.DataChangeOrigin;
 import com.bablsoft.accessflow.core.api.DatasourceUserPermissionView;
 import com.bablsoft.accessflow.core.api.MaskingPolicyResolutionService;
 import com.bablsoft.accessflow.core.api.MaskingStrategy;
@@ -658,6 +659,28 @@ class DefaultQueryLifecycleServiceTest {
                 .contains("\"name\":\"ssn\"")
                 .contains("\"restricted\":true")
                 .contains("\"restricted\":false");
+    }
+
+    @Test
+    void aWriteNamesItsQueryAndHidesDeniedColumnsFromTheChangeLedger() {
+        when(queryRequestLookupService.findById(queryId))
+                .thenReturn(Optional.of(snapshot(QueryStatus.APPROVED, QueryType.UPDATE)));
+        when(permissionLookupService.findFor(submitterId, datasourceId))
+                .thenReturn(Optional.of(new DatasourceUserPermissionView(
+                        UUID.randomUUID(), submitterId, datasourceId, true, true, false, false,
+                        List.of(), List.of(), List.of("users.ssn"), List.of("users.salary", "users.ssn"),
+                        List.of(), List.of(), List.of(), null, null)));
+        when(queryExecutor.execute(any()))
+                .thenReturn(new UpdateExecutionResult(1L, Duration.ofMillis(5)));
+
+        service.execute(new ExecuteQueryCommand(queryId, submitterId, organizationId, false));
+
+        var request = ArgumentCaptor.forClass(QueryExecutionRequest.class);
+        verify(queryExecutor).execute(request.capture());
+        assertThat(request.getValue().restrictedColumns()).containsExactly("users.ssn");
+        assertThat(request.getValue().deniedColumns()).containsExactly("users.salary", "users.ssn");
+        assertThat(request.getValue().dataChangeOrigin()).isEqualTo(new DataChangeOrigin(
+                organizationId, DataChangeOrigin.Kind.QUERY_REQUEST, queryId));
     }
 
     @Test
