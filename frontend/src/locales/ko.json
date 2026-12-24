@@ -960,6 +960,26 @@
       "ships_in_title_one": "배포 {{count}}건에 포함",
       "ships_in_title_other": "배포 {{count}}건에 포함",
       "ships_in_line": "{{pipeline}} · {{environment}} · {{version}}"
+    },
+    "data_changes": {
+      "title": "변경된 데이터",
+      "load_error": "기록된 변경을 불러오지 못했습니다",
+      "values_hidden": "값은 이 데이터소스를 읽을 수 있는 제출자와 쿼리 관리자만 볼 수 있습니다.",
+      "rows": "행: {{rows}}",
+      "unconfirmed": "확인되지 않음",
+      "unconfirmed_help": "이 변경이 커밋되었는지 AccessFlow가 확인하지 못했습니다. 적용되었을 수도, 아닐 수도 있습니다.",
+      "kept_until": "{{date}}까지 보관",
+      "show_rows": "행 보기",
+      "hide_rows": "행 숨기기",
+      "changed_only": "변경된 컬럼만 보기",
+      "masked": "마스킹됨",
+      "null_value": "NULL (값 없음)",
+      "empty_value": "빈 문자열",
+      "before": "변경 전",
+      "after": "변경 후",
+      "not_found_again": "변경 후 이 행을 다시 찾지 못했습니다",
+      "not_recorded": "기록되지 않음",
+      "row_limited": "행 제한에 따라 처음 {{rows}}개 행까지 볼 수 있습니다."
     }
   },
   "reviews": {
@@ -1753,7 +1773,31 @@
       "tab_effective_access": "실제 액세스",
       "perm_row_limit_default": "기본값",
       "perm_row_limit_clamped": "{{cap}}(으)로 제한됨",
-      "grant_row_limit_no_effect": "효과 없음 — 데이터소스가 이미 쿼리를 {{cap}}행으로 제한합니다."
+      "grant_row_limit_no_effect": "효과 없음 — 데이터소스가 이미 쿼리를 {{cap}}행으로 제한합니다.",
+      "tab_change_ledger": "변경 원장",
+      "change_ledger": {
+        "title": "데이터 변경 원장",
+        "description": "UPDATE나 DELETE가 바꾼 행의 값을 변경 전후로 암호화해 쿼리와 함께 보관합니다. INSERT, DDL, 트리거, 연쇄 변경, 요청 그룹은 기록하지 않습니다.",
+        "load_error": "변경 원장 설정을 불러오지 못했습니다",
+        "unsupported": "변경 원장은 PostgreSQL, MySQL, MariaDB 데이터소스의 변경만 기록합니다.",
+        "label_enabled": "변경된 값 기록",
+        "help_enabled": "지금부터 실행하는 쿼리에 적용됩니다. 데이터베이스 사용자에게 변경할 테이블의 SELECT 권한이 필요합니다.",
+        "label_reject_unrecordable": "기록할 수 없는 변경 거부",
+        "help_reject_unrecordable": "조인, WITH, LIMIT, 업서트, 행 제한을 넘는 변경은 기록할 수 없습니다. 켜면 그런 문은 실패하고 롤백됩니다. 끄면 실행되고 사유만 남습니다.",
+        "label_max_rows": "쿼리당 행 제한",
+        "help_max_rows": "기록할 때 한 쿼리가 변경할 수 있는 최대 행 수입니다. 1~100,000.",
+        "label_retention_days": "기록 보관 기간(일)",
+        "help_retention_days": "지금부터 기록하는 변경에 적용됩니다. 1~3,650일.",
+        "save_success": "변경 원장 설정을 저장했습니다",
+        "save_error": "변경 원장 설정을 저장하지 못했습니다",
+        "reloaded_after_conflict": "다른 사용자가 먼저 이 설정을 저장했습니다. 양식에 그 내용이 표시되니 변경 사항을 다시 적용하세요.",
+        "confirm_enable_title": "이 데이터소스의 변경된 값을 기록할까요?",
+        "confirm_enable_body": "지금부터 UPDATE나 DELETE가 바꾸는 행을 개인정보를 포함해 AccessFlow에 저장합니다. 기록할 수 없는 변경을 거부하면 지금은 실행되는 일부 문이 실패합니다.",
+        "confirm_enable_ok": "기록 시작",
+        "confirm_disable_title": "변경된 값 기록을 중지할까요?",
+        "confirm_disable_body": "이후 이 데이터소스의 변경은 이전 값이 남지 않습니다. 기존 기록은 보관 기간이 끝날 때까지 유지됩니다.",
+        "confirm_disable_ok": "기록 중지"
+      }
     }
   },
   "admin": {
@@ -4460,6 +4504,26 @@
       "PERMISSION_LOST": "제출자에게 이 호출에 대한 액세스 권한이 더 이상 없습니다",
       "BUDGET_EXHAUSTED": "커넥터의 월 예산이 모두 소진되었습니다",
       "RULE_INVALID": "반복 규칙을 더 이상 읽을 수 없습니다"
+    },
+    "data_change_operation": {
+      "UPDATE": "UPDATE",
+      "DELETE": "DELETE"
+    },
+    "data_change_after_state": {
+      "RECORDED": "변경 전후 값",
+      "NO_PRIMARY_KEY": "변경 전 값만 있음: 테이블에 기본 키가 없습니다",
+      "PRIMARY_KEY_CHANGED": "변경 전 값만 있음: 문이 기본 키를 변경했습니다",
+      "DELETED": "삭제된 행"
+    },
+    "data_change_unrecorded_reason": {
+      "UNSUPPORTED_STATEMENT": "둘 이상의 테이블, WITH 또는 LIMIT을 사용해 변경된 행을 특정할 수 없습니다",
+      "UNSTABLE_ROWS": "WHERE 조건이 평가할 때마다 다른 행을 선택할 수 있습니다",
+      "UPSERT": "기존 행을 수정하는 INSERT, REPLACE, MERGE는 기록할 수 없습니다",
+      "REQUEST_GROUP": "요청 그룹의 변경은 아직 기록되지 않습니다",
+      "TOO_MANY_ROWS": "행 제한보다 많은 행을 변경했습니다",
+      "TOO_LARGE": "변경된 값이 너무 큽니다",
+      "ROWS_DIFFER": "변경된 행이 변경 전에 읽은 행과 일치하지 않습니다",
+      "READ_FAILED": "데이터베이스가 행 읽기를 거부했습니다"
     }
   },
   "access": {

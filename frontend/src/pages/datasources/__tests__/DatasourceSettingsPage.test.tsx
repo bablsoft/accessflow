@@ -49,6 +49,19 @@ vi.mock('@/api/datasources', () => ({
   },
 }));
 
+vi.mock('@/api/changeLedger', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/api/changeLedger')>()),
+  getChangeLedgerSettings: () =>
+    Promise.resolve({
+      datasource_id: 'ds-1',
+      supported: true,
+      enabled: false,
+      max_rows: 10_000,
+      retention_days: 365,
+      reject_unrecordable: true,
+    }),
+}));
+
 vi.mock('@/api/groups', () => ({
   listAllGroups: (...args: unknown[]) => listAllGroups(...args),
   groupKeys: {
@@ -1600,5 +1613,34 @@ describe('DatasourceSettingsPage — row limits and the effective-access tab (#9
     const tab = await screen.findByRole('tab', { name: 'Effective access' });
     fireEvent.click(tab);
     expect(await screen.findByText(/Pick a user and a datasource/)).toBeInTheDocument();
+  });
+
+  it('offers the change-ledger tab only to a retention-policy manager (#1656)', async () => {
+    const signIn = (permissions: string[]) =>
+      useAuthStore.setState({
+        user: {
+          id: 'admin-1',
+          email: 'admin@example.com',
+          display_name: 'Admin',
+          role: 'ADMIN',
+          role_id: null,
+          permissions,
+          auth_provider: 'LOCAL',
+          totp_enabled: false,
+          platform_admin: false,
+          preferred_language: null,
+        },
+        accessToken: 'token',
+      });
+    signIn(['DATASOURCE_MANAGE']);
+    const { unmount } = render(wrap(<DatasourceSettingsPage />));
+    await waitFor(() => expect(screen.getByRole('tab', { name: /Permissions/ })).toBeInTheDocument());
+    expect(screen.queryByRole('tab', { name: 'Change ledger' })).not.toBeInTheDocument();
+    unmount();
+
+    signIn(['DATASOURCE_MANAGE', 'RETENTION_POLICY_MANAGE']);
+    render(wrap(<DatasourceSettingsPage />));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Change ledger' }));
+    expect(await screen.findByLabelText('Record changed values')).toBeInTheDocument();
   });
 });

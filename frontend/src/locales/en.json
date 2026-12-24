@@ -960,6 +960,26 @@
       "ships_in_title_one": "Ships in {{count}} deployment",
       "ships_in_title_other": "Ships in {{count}} deployments",
       "ships_in_line": "{{pipeline}} · {{environment}} · {{version}}"
+    },
+    "data_changes": {
+      "title": "Changed data",
+      "load_error": "Could not load the recorded changes",
+      "values_hidden": "The values are visible to the submitter, if they can read this datasource, and to query administrators.",
+      "rows": "Rows: {{rows}}",
+      "unconfirmed": "Not confirmed",
+      "unconfirmed_help": "AccessFlow could not confirm that this change was committed. It may or may not have been applied.",
+      "kept_until": "Kept until {{date}}",
+      "show_rows": "Show rows",
+      "hide_rows": "Hide rows",
+      "changed_only": "Show changed columns only",
+      "masked": "masked",
+      "null_value": "NULL (no value)",
+      "empty_value": "empty text",
+      "before": "Before",
+      "after": "After",
+      "not_found_again": "This row was not found again after the change",
+      "not_recorded": "Not recorded",
+      "row_limited": "Your row limit lets you see the first {{rows}} rows."
     }
   },
   "reviews": {
@@ -1753,7 +1773,31 @@
       "tab_effective_access": "Effective access",
       "perm_row_limit_default": "default",
       "perm_row_limit_clamped": "clamped to {{cap}}",
-      "grant_row_limit_no_effect": "Has no effect — the datasource already caps queries at {{cap}} rows."
+      "grant_row_limit_no_effect": "Has no effect — the datasource already caps queries at {{cap}} rows.",
+      "tab_change_ledger": "Change ledger",
+      "change_ledger": {
+        "title": "Data change ledger",
+        "description": "Keeps the values of the rows an UPDATE or DELETE changes, before and after, encrypted and with the query. INSERT, DDL, triggers, cascades and request groups are not recorded.",
+        "load_error": "Could not load the change ledger settings",
+        "unsupported": "The change ledger records changes on PostgreSQL, MySQL and MariaDB datasources only.",
+        "label_enabled": "Record changed values",
+        "help_enabled": "Applies to queries run from now on. The database user needs SELECT on the tables it changes.",
+        "label_reject_unrecordable": "Refuse changes that cannot be recorded",
+        "help_reject_unrecordable": "Joins, WITH, LIMIT, upserts and changes over the row limit cannot be recorded. On: such a statement fails and is rolled back. Off: it runs, and only the reason is kept.",
+        "label_max_rows": "Row limit per query",
+        "help_max_rows": "The most rows one query may change while it is recorded. 1 to 100,000.",
+        "label_retention_days": "Keep records for (days)",
+        "help_retention_days": "Applies to changes recorded from now on. 1 to 3,650 days.",
+        "save_success": "Change ledger settings saved",
+        "save_error": "Could not save the change ledger settings",
+        "reloaded_after_conflict": "Someone else saved these settings first. The form now shows their version; reapply your changes.",
+        "confirm_enable_title": "Record changed values on this datasource?",
+        "confirm_enable_body": "From now on AccessFlow stores the rows an UPDATE or DELETE changes, including personal data in them. If changes that cannot be recorded are refused, some statements that run today will fail.",
+        "confirm_enable_ok": "Start recording",
+        "confirm_disable_title": "Stop recording changed values?",
+        "confirm_disable_body": "Later changes on this datasource leave no record of the old values. Existing records stay until their retention ends.",
+        "confirm_disable_ok": "Stop recording"
+      }
     }
   },
   "admin": {
@@ -4460,6 +4504,26 @@
       "PERMISSION_LOST": "The submitter no longer has access to this call",
       "BUDGET_EXHAUSTED": "The connector’s monthly budget is used up",
       "RULE_INVALID": "The recurrence rule can no longer be read"
+    },
+    "data_change_operation": {
+      "UPDATE": "UPDATE",
+      "DELETE": "DELETE"
+    },
+    "data_change_after_state": {
+      "RECORDED": "Values before and after",
+      "NO_PRIMARY_KEY": "Values before only: the table has no primary key",
+      "PRIMARY_KEY_CHANGED": "Values before only: the statement changed the primary key",
+      "DELETED": "Deleted rows"
+    },
+    "data_change_unrecorded_reason": {
+      "UNSUPPORTED_STATEMENT": "It involves more than one table, WITH or LIMIT, so the changed rows cannot be named",
+      "UNSTABLE_ROWS": "Its WHERE can pick different rows each time it is evaluated",
+      "UPSERT": "An INSERT that updates existing rows, REPLACE and MERGE cannot be recorded",
+      "REQUEST_GROUP": "Changes made by request groups are not recorded yet",
+      "TOO_MANY_ROWS": "It changed more rows than the row limit allows",
+      "TOO_LARGE": "The changed values were too large",
+      "ROWS_DIFFER": "The changed rows did not match the rows read before the change",
+      "READ_FAILED": "The database refused to read the rows"
     }
   },
   "access": {
