@@ -68,9 +68,7 @@ public class AuditLogCsvService {
             int emitted = 0;
             int pageIndex = 0;
             while (emitted < MAX_EXPORT_ROWS) {
-                int remaining = MAX_EXPORT_ROWS - emitted;
-                int pageSize = Math.min(STREAM_PAGE_SIZE, remaining);
-                var page = repository.findAll(spec, PageRequest.of(pageIndex, pageSize));
+                var page = repository.findAll(spec, PageRequest.of(pageIndex, STREAM_PAGE_SIZE));
                 var actorEmails = resolveActorEmails(organizationId, page.getContent());
                 for (var entity : page.getContent()) {
                     CsvWriter.writeRow(writer, toRow(entity, actorEmails));

@@ -162,6 +162,7 @@ class DefaultQueryRequestLookupService implements QueryRequestLookupService {
         return PageAdapter.toPageResponse(page.map(this::toListItemView));
     }
 
+    /** Constant for a whole walk: the offset is page index × size, so a smaller last page re-reads rows. */
     private static final int STREAM_PAGE_SIZE = 500;
 
     @Override
@@ -181,10 +182,8 @@ class DefaultQueryRequestLookupService implements QueryRequestLookupService {
         int emitted = 0;
         int pageIndex = 0;
         while (emitted < maxRows) {
-            int remaining = maxRows - emitted;
-            int pageSize = Math.min(STREAM_PAGE_SIZE, remaining);
             var page = queryRequestRepository.findAll(spec,
-                    org.springframework.data.domain.PageRequest.of(pageIndex, pageSize));
+                    org.springframework.data.domain.PageRequest.of(pageIndex, STREAM_PAGE_SIZE));
             for (var entity : page.getContent()) {
                 consumer.accept(toListItemView(entity));
                 emitted++;
@@ -210,10 +209,8 @@ class DefaultQueryRequestLookupService implements QueryRequestLookupService {
         int emitted = 0;
         int pageIndex = 0;
         while (emitted < maxRows) {
-            int remaining = maxRows - emitted;
-            int pageSize = Math.min(STREAM_PAGE_SIZE, remaining);
             var page = queryRequestRepository.findAll(spec,
-                    org.springframework.data.domain.PageRequest.of(pageIndex, pageSize));
+                    org.springframework.data.domain.PageRequest.of(pageIndex, STREAM_PAGE_SIZE));
             for (var entity : page.getContent()) {
                 consumer.accept(toCorpusRow(entity));
                 emitted++;
