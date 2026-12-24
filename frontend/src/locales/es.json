@@ -242,6 +242,14 @@
         "back": "Atrás",
         "skip": "Omitir: solo bases de datos"
       },
+      "preset": {
+        "title": "Empezar con un preajuste de gobernanza (opcional)",
+        "subtitle": "Un preajuste crea por ti un plan de revisión y reglas de revisión SQL, además de políticas de enrutamiento cuando las usa. Elige uno, u omite este paso y configúralo por tu cuenta.",
+        "ai_note": "No hace falta un proveedor de IA. Hasta que añadas uno, las consultas no tienen nivel de riesgo, así que «Equipo pequeño» aprueba las lecturas sin esa comprobación.",
+        "later_hint": "Aplicar un preajuste solo añade. Puedes aplicar este u otro más adelante en Preajustes de gobernanza.",
+        "skip": "Omitir por ahora",
+        "apply": "Aplicar y continuar"
+      },
       "smtp": {
         "title": "Configurar el SMTP del sistema (opcional)",
         "subtitle": "Configura el envío de correo para poder invitar a tu equipo. Puedes cambiarlo más tarde desde la página de notificaciones.",
@@ -2862,6 +2870,7 @@
       "view_existing": "Ver",
       "detail_approvals": "Aprobaciones por etapa: {{approvals}}",
       "detail_no_approval": "No requiere aprobación humana",
+      "detail_ai_review": "Revisión de IA, donde el análisis de IA esté activado",
       "detail_stage": "Etapa {{stage}}: {{roles}}",
       "detail_fallback_approvers": "Si una consulta se envía igualmente a revisión: {{roles}}",
       "detail_timeout": "Plazo de aprobación: {{hours}} h",

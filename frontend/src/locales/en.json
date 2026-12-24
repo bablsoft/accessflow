@@ -242,6 +242,14 @@
         "back": "Back",
         "skip": "Skip — databases only"
       },
+      "preset": {
+        "title": "Start with a governance preset (optional)",
+        "subtitle": "A preset creates a review plan and SQL review rules for you, and routing policies where it uses them. Pick one, or skip and set these up yourself.",
+        "ai_note": "No AI provider is needed. Until you add one, queries have no risk rating, so “Small team” approves reads without that check.",
+        "later_hint": "Applying a preset only adds. You can apply one, or another one, later under Governance presets.",
+        "skip": "Skip for now",
+        "apply": "Apply and continue"
+      },
       "smtp": {
         "title": "Configure system SMTP (optional)",
         "subtitle": "Set up email delivery so you can invite teammates. You can change this later from the notifications page.",
@@ -2862,6 +2870,7 @@
       "view_existing": "View it",
       "detail_approvals": "Approvals per stage: {{approvals}}",
       "detail_no_approval": "No human approval required",
+      "detail_ai_review": "AI review, where AI analysis is turned on",
       "detail_stage": "Stage {{stage}}: {{roles}}",
       "detail_fallback_approvers": "If a query is still sent to review: {{roles}}",
       "detail_timeout": "Approval timeout: {{hours}} h",

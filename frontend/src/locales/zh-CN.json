@@ -242,6 +242,14 @@
         "back": "返回",
         "skip": "跳过 — 仅数据库"
       },
+      "preset": {
+        "title": "从治理预设开始（可选）",
+        "subtitle": "预设会为您创建审核计划和 SQL 审查规则，并在需要时创建路由策略。请选择一个，或跳过此步骤自行配置。",
+        "ai_note": "无需 AI 提供商。在您添加之前，查询没有风险评级，因此“小型团队”会在没有该检查的情况下批准读操作。",
+        "later_hint": "应用预设只会新增内容。您之后可以在“治理预设”中应用此预设或其他预设。",
+        "skip": "暂时跳过",
+        "apply": "应用并继续"
+      },
       "smtp": {
         "title": "配置系统 SMTP(可选)",
         "subtitle": "配置邮件发送以便邀请队友。之后可在通知页面中修改。",
@@ -2862,6 +2870,7 @@
       "view_existing": "查看",
       "detail_approvals": "每阶段批准数：{{approvals}}",
       "detail_no_approval": "无需人工审批",
+      "detail_ai_review": "AI 审核（在启用 AI 分析的情况下）",
       "detail_stage": "第 {{stage}} 阶段：{{roles}}",
       "detail_fallback_approvers": "若查询仍被送审：{{roles}}",
       "detail_timeout": "审批时限：{{hours}} 小时",

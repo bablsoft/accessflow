@@ -242,6 +242,14 @@
         "back": "Zurück",
         "skip": "Überspringen – nur Datenbanken"
       },
+      "preset": {
+        "title": "Mit einem Governance-Preset starten (optional)",
+        "subtitle": "Ein Preset legt einen Prüfplan und SQL-Prüfregeln für Sie an, und Routing-Richtlinien, sofern es welche verwendet. Wählen Sie eines aus oder überspringen Sie den Schritt und richten Sie alles selbst ein.",
+        "ai_note": "Ein KI-Anbieter ist nicht nötig. Solange keiner eingerichtet ist, haben Abfragen keine Risikobewertung; „Kleines Team“ genehmigt Lesevorgänge dann ohne diese Prüfung.",
+        "later_hint": "Beim Anwenden wird nur hinzugefügt. Sie können dieses oder ein weiteres Preset später unter Governance-Presets anwenden.",
+        "skip": "Vorerst überspringen",
+        "apply": "Anwenden und fortfahren"
+      },
       "smtp": {
         "title": "System-SMTP konfigurieren (optional)",
         "subtitle": "Richte den E-Mail-Versand ein, um Teammitglieder einladen zu können. Du kannst dies später unter Benachrichtigungen ändern.",
@@ -2862,6 +2870,7 @@
       "view_existing": "Ansehen",
       "detail_approvals": "Genehmigungen pro Stufe: {{approvals}}",
       "detail_no_approval": "Keine menschliche Genehmigung nötig",
+      "detail_ai_review": "KI-Prüfung, wo die KI-Analyse aktiviert ist",
       "detail_stage": "Stufe {{stage}}: {{roles}}",
       "detail_fallback_approvers": "Falls eine Abfrage trotzdem geprüft werden muss: {{roles}}",
       "detail_timeout": "Genehmigungsfrist: {{hours}} h",

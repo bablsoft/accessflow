@@ -1367,7 +1367,7 @@ for deployment recipes (Docker Compose, Helm).
 ## Routing Structure
 
 ```
-/setup                              → SetupPage (3-step wizard: org+admin, governance domains, then optional system SMTP)
+/setup                              → SetupPage (4-step wizard: org+admin, governance domains, optional governance preset, optional system SMTP)
 /login                              → LoginPage (also renders the TOTP verification stage)
 /invite/:token                      → AcceptInvitePage (public; previews + accepts a user invitation)
 /forgot-password                    → ForgotPasswordPage (public; request a password-reset email)
@@ -1605,24 +1605,36 @@ presets over `GET /admin/governance-presets` and applies one with
   `visibleNavGroups` treat `permissions` as all-of for the sidebar and the command palette alike.
 - **`GovernancePresetPreview`** (`components/admin/`) is the per-item list. It loads the SQL review rule
   names itself and falls back to the rule id. A skipped item shows no settings: they are the preset's, not
-  those in force.
+  those in force. A plan's `requires_ai_review` reads "AI review, where AI analysis is turned on", not the
+  review plan form's "Require AI review": a preset works without an AI provider. The setup wizard shows the
+  same component.
 - An apply, successful or not, invalidates the preset, review plan, routing policy, SQL review and setup-progress keys.
 - The empty states of the review plans, routing policies and SQL review pages link here through
   `GovernancePresetHint`, under the same check.
 
 ### Setup wizard
 
-`SetupPage` is a three-step state machine (`Step = 'account' | 'domains' | 'smtp'`).
+`SetupPage` is a four-step state machine (`Step = 'account' | 'domains' | 'preset' | 'smtp'`).
 
 Step 1 collects org name + admin email/password and **only advances** — it fires no request. `POST /auth/setup` is one-shot, so it must carry the governance-domain answer, which does not exist yet at that point; the button therefore reads **Continue**, not "Create admin".
 
 Step 2 (AF-898) asks which domains the organization plans to govern: two switches, **Govern outbound API calls** and **Gate CI/CD deployments**, each off by default with one explanatory line and a `docsUrl()` deep link to the matching docs chapter. Database access governance is always on and has no switch. This is the step that submits `POST /auth/setup` — **Create admin** sends the switch values, **Skip — databases only** sends both as `false`; both paths create the admin. The response returns a `LoginResponse` and sets the refresh cookie so the SPA can call admin endpoints as the freshly-created admin. A failure keeps the user on this step with the shared error `Alert`, both buttons still live. **Back** returns to step 1 with the typed values intact — the request can be rejected on an account field (409 `EMAIL_ALREADY_EXISTS`), which lives on the previous step. Copy is `t()`-keyed under `auth.setup.domains.*`.
 
-Each step's `<Form>` carries its own `key`, so React remounts rather than reusing the fiber: rc-field-form latches both the `form` prop and `initialValues` on first mount, so without the keys only `accountForm` would ever be bound and every step's `initialValues` after the first would be silently dropped.
+Each step carries its own `key`, so React remounts rather than reusing the fiber: rc-field-form latches both the `form` prop and `initialValues` on first mount, so without the keys only `accountForm` would ever be bound and every step's `initialValues` after the first would be silently dropped.
 
 The answer is changeable later by an org admin on `/admin/governance-domains` (`GovernanceDomainsPage`, `PUT /admin/governance-domains`, `SETUP_PROGRESS_VIEW` — #926). The same two switches also remain on `/admin/organizations/:id` (`OrganizationDetailPage`, `PUT /platform/organizations/{id}`) for a platform admin managing any tenant; the first-run admin is provisioned as a platform admin, so both routes are open to them.
 
-Step 3 is optional system-SMTP configuration that posts to `PUT /admin/system-smtp` — the **Skip for now** button bypasses it and lands on `/queries`. Users can configure or change SMTP later from `/admin/notifications` (the **System SMTP** card sits above the channels grid).
+Step 3 (#1437, `SetupPresetStep`) optionally applies a [governance preset](#governance-presets-1436). It sits here because applying one is an authenticated call, and there is no session before `POST /auth/setup` returns. For the same reason it has no **Back** button: the admin already exists and that request cannot be replayed.
+
+- The three presets come from `GET /admin/governance-presets` as an AntD `Radio.Group` with nothing preselected. Choosing one shows its `GovernancePresetPreview` below the radio, outside its label, because the preview can contain links.
+- **Apply and continue** is disabled until a preset is chosen. It calls `POST /admin/governance-presets/{key}/apply`, invalidates the setup-progress and preset keys, and moves on to SMTP. The onboarding checklist then shows its review-plan step as done.
+- **Skip for now** moves on without a request.
+- A failure never blocks setup. A failed apply shows the shared error `Alert` with its trace id, reloads the preview (a lost response may still have created the objects) and leaves both buttons usable. If the list cannot be loaded, the step shows the error with **Retry**, and Skip still works.
+- The copy says that no AI provider is needed, and what is missing until there is one: queries have no risk rating, so `SMALL_TEAM` approves reads without that check.
+
+Copy is `t()`-keyed under `auth.setup.preset.*`; everything about the presets themselves reuses `admin.governance_presets.*`.
+
+Step 4 is optional system-SMTP configuration that posts to `PUT /admin/system-smtp` — the **Skip for now** button bypasses it and lands on `/queries`. Users can configure or change SMTP later from `/admin/notifications` (the **System SMTP** card sits above the channels grid).
 
 ### User invitations on `/admin/users`
 

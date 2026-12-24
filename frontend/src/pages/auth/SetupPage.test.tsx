@@ -2,22 +2,45 @@ import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import type { ReactNode } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import '@/i18n';
 import { useAuthStore } from '@/store/authStore';
 import { useSetupStore } from '@/store/setupStore';
+import type { GovernancePresetList } from '@/types/api';
 
 const submitSetup = vi.fn();
 const updateSystemSmtp = vi.fn();
 const navigate = vi.fn();
+const listPresets = vi.fn();
+const applyPreset = vi.fn();
 
 vi.mock('@/api/setup', () => ({
   submitSetup: (...args: unknown[]) => submitSetup(...args),
   getSetupStatus: vi.fn(),
 }));
 
-vi.mock('@/api/admin', () => ({
-  updateSystemSmtp: (...args: unknown[]) => updateSystemSmtp(...args),
-}));
+vi.mock('@/api/admin', async () => {
+  const actual = await vi.importActual<typeof import('@/api/admin')>('@/api/admin');
+  return {
+    ...actual,
+    updateSystemSmtp: (...args: unknown[]) => updateSystemSmtp(...args),
+  };
+});
+
+vi.mock('@/api/governancePresets', async () => {
+  const actual =
+    await vi.importActual<typeof import('@/api/governancePresets')>('@/api/governancePresets');
+  return {
+    ...actual,
+    listGovernancePresets: () => listPresets(),
+    applyGovernancePreset: (key: unknown) => applyPreset(key),
+  };
+});
+
+vi.mock('@/api/sqlReview', async () => {
+  const actual = await vi.importActual<typeof import('@/api/sqlReview')>('@/api/sqlReview');
+  return { ...actual, getSqlReviewRules: vi.fn().mockResolvedValue([]) };
+});
 
 vi.mock('react-router-dom', async () => {
   const actual = await vi.importActual<typeof import('react-router-dom')>('react-router-dom');
@@ -26,9 +49,39 @@ vi.mock('react-router-dom', async () => {
 
 const { SetupPage } = await import('./SetupPage');
 
-function wrap(node: ReactNode) {
-  return <MemoryRouter>{node}</MemoryRouter>;
+function wrap(
+  node: ReactNode,
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+) {
+  return (
+    <QueryClientProvider client={client}>
+      <MemoryRouter>{node}</MemoryRouter>
+    </QueryClientProvider>
+  );
 }
+
+const presetList: GovernancePresetList = {
+  has_datasources: false,
+  presets: [
+    {
+      key: 'SMALL_TEAM',
+      items: [
+        {
+          item_key: 'policy_auto_approve_reads',
+          kind: 'ROUTING_POLICY',
+          name: 'Quick start — auto-approve reads',
+          status: 'WILL_CREATE',
+          routing_policy: { action: 'AUTO_APPROVE', reason: 'Read-only query.' },
+        },
+      ],
+    },
+    { key: 'REGULATED', items: [] },
+    { key: 'DEV_ONLY', items: [] },
+  ],
+};
+
+const PRESET_TITLE = 'Start with a governance preset (optional)';
+const SMTP_TITLE = 'Configure system SMTP (optional)';
 
 const session = {
   access_token: 'tok',
@@ -66,11 +119,26 @@ async function completeAccountStep(): Promise<void> {
   await screen.findByText('What will you govern?');
 }
 
+/** Creates the admin through the domains step, which lands on the preset step. */
+async function reachPresetStep(): Promise<void> {
+  await completeAccountStep();
+  fireEvent.click(screen.getByRole('button', { name: /Skip — databases only/ }));
+  await screen.findByText(PRESET_TITLE);
+}
+
+const presetRadio = (name: RegExp) => screen.findByLabelText(name, { selector: 'input' });
+const applyButton = () => screen.getByRole('button', { name: /Apply and continue/ });
+const skipButton = () => screen.getByRole('button', { name: /Skip for now/ });
+
 describe('SetupPage', () => {
   beforeEach(() => {
     submitSetup.mockReset();
     updateSystemSmtp.mockReset();
     navigate.mockReset();
+    listPresets.mockReset();
+    applyPreset.mockReset();
+    listPresets.mockResolvedValue(presetList);
+    applyPreset.mockResolvedValue({ key: 'SMALL_TEAM', items: [] });
     submitSetup.mockResolvedValue(session);
     useAuthStore.setState({ user: null, accessToken: null });
     useSetupStore.setState({ setupRequired: true });
@@ -118,7 +186,7 @@ describe('SetupPage', () => {
       governs_apis: true,
       governs_deployments: false,
     });
-    await screen.findByText('Configure system SMTP (optional)');
+    await screen.findByText(PRESET_TITLE);
     expect(useAuthStore.getState().accessToken).toBe('tok');
     expect(useSetupStore.getState().setupRequired).toBe(false);
   });
@@ -134,7 +202,7 @@ describe('SetupPage', () => {
       governs_apis: false,
       governs_deployments: false,
     });
-    await screen.findByText('Configure system SMTP (optional)');
+    await screen.findByText(PRESET_TITLE);
   });
 
   it('keeps the user on the domain step and surfaces the error when setup fails', async () => {
@@ -188,13 +256,115 @@ describe('SetupPage', () => {
 
   it('skipping SMTP lands on /queries', async () => {
     render(wrap(<SetupPage />));
-    await completeAccountStep();
-    fireEvent.click(screen.getByRole('button', { name: /Skip — databases only/ }));
-    await screen.findByText('Configure system SMTP (optional)');
+    await reachPresetStep();
+    fireEvent.click(skipButton());
+    await screen.findByText(SMTP_TITLE);
 
-    fireEvent.click(screen.getByRole('button', { name: /Skip for now/ }));
+    fireEvent.click(skipButton());
 
     expect(navigate).toHaveBeenCalledWith('/queries');
     expect(updateSystemSmtp).not.toHaveBeenCalled();
+  });
+
+  describe('governance preset step (#1437)', () => {
+    it('does not ask for the presets before the admin exists', async () => {
+      render(wrap(<SetupPage />));
+      await completeAccountStep();
+      expect(listPresets).not.toHaveBeenCalled();
+    });
+
+    it('preselects nothing, and offers Apply only once a preset is chosen', async () => {
+      render(wrap(<SetupPage />));
+      await reachPresetStep();
+
+      const smallTeam = await presetRadio(/^Small team/);
+      expect(smallTeam).not.toBeChecked();
+      expect(await presetRadio(/^Regulated/)).not.toBeChecked();
+      expect(await presetRadio(/^Development only/)).not.toBeChecked();
+      expect(applyButton()).toBeDisabled();
+      expect(screen.queryByText('Quick start — auto-approve reads')).toBeNull();
+      expect(screen.getByText(/No AI provider is needed/)).toBeInTheDocument();
+
+      fireEvent.click(smallTeam);
+
+      expect(screen.getByText('Quick start — auto-approve reads')).toBeInTheDocument();
+      expect(screen.getByText('Will be created')).toBeInTheDocument();
+      expect(applyButton()).toBeEnabled();
+    });
+
+    it('skipping reaches SMTP without applying anything', async () => {
+      render(wrap(<SetupPage />));
+      await reachPresetStep();
+      fireEvent.click(skipButton());
+      await screen.findByText(SMTP_TITLE);
+      expect(applyPreset).not.toHaveBeenCalled();
+    });
+
+    it('applying reaches SMTP and refreshes the setup checklist', async () => {
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const invalidate = vi.spyOn(client, 'invalidateQueries');
+      render(wrap(<SetupPage />, client));
+      await reachPresetStep();
+      fireEvent.click(await presetRadio(/^Small team/));
+      fireEvent.click(applyButton());
+
+      await screen.findByText(SMTP_TITLE);
+      expect(applyPreset.mock.calls).toEqual([['SMALL_TEAM']]);
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: ['setupProgress'] });
+    });
+
+    it('a failed apply stays on the step, and both retry and skip still work', async () => {
+      applyPreset.mockRejectedValueOnce({
+        isAxiosError: true,
+        response: { status: 500, data: { title: 'Preset broke', traceId: 'trace-1437' } },
+      });
+      render(wrap(<SetupPage />));
+      await reachPresetStep();
+      fireEvent.click(await presetRadio(/^Small team/));
+      fireEvent.click(applyButton());
+
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent('Preset broke');
+      expect(alert).toHaveTextContent('trace-1437');
+      expect(screen.getByText(PRESET_TITLE)).toBeInTheDocument();
+      await waitFor(() => expect(applyButton()).toBeEnabled());
+      expect(skipButton()).toBeEnabled();
+      // Whatever a lost response did create has to show up as skipped.
+      await waitFor(() => expect(listPresets).toHaveBeenCalledTimes(2));
+
+      fireEvent.click(applyButton());
+      await screen.findByText(SMTP_TITLE);
+      expect(screen.queryByText('Preset broke')).toBeNull();
+    });
+
+    it('skipping after a failed apply clears the error', async () => {
+      applyPreset.mockRejectedValueOnce(new Error('Preset broke'));
+      render(wrap(<SetupPage />));
+      await reachPresetStep();
+      fireEvent.click(await presetRadio(/^Small team/));
+      fireEvent.click(applyButton());
+      await screen.findByText('Preset broke');
+
+      fireEvent.click(skipButton());
+      await screen.findByText(SMTP_TITLE);
+      expect(screen.queryByText('Preset broke')).toBeNull();
+    });
+
+    it('a list that cannot be loaded offers Retry and never blocks Skip', async () => {
+      listPresets.mockRejectedValueOnce(new Error('No presets for you'));
+      render(wrap(<SetupPage />));
+      await reachPresetStep();
+
+      await screen.findByText('Could not load the governance presets');
+      expect(screen.getByText('No presets for you')).toBeInTheDocument();
+      expect(applyButton()).toBeDisabled();
+      expect(skipButton()).toBeEnabled();
+
+      fireEvent.click(screen.getByRole('button', { name: /Retry/ }));
+      expect(await presetRadio(/^Small team/)).toBeInTheDocument();
+
+      fireEvent.click(skipButton());
+      await screen.findByText(SMTP_TITLE);
+    });
   });
 });

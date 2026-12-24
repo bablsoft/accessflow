@@ -11,6 +11,7 @@ import { useAuthStore } from '@/store/authStore';
 import { apiErrorTraceId, setupErrorMessage } from '@/utils/apiErrors';
 import { TraceIdFooter } from '@/components/common/TraceIdFooter';
 import { docsUrl } from '@/config/docs';
+import { SetupPresetStep } from './SetupPresetStep';
 import type { UpdateSystemSmtpInput } from '@/types/api';
 
 interface SetupFormValues {
@@ -31,17 +32,19 @@ interface SmtpFormValues {
   from_name?: string;
 }
 
-type Step = 'account' | 'domains' | 'smtp';
+type Step = 'account' | 'domains' | 'preset' | 'smtp';
 
 const STEP_TITLE_KEY = {
   account: 'auth.setup.title',
   domains: 'auth.setup.domains.title',
+  preset: 'auth.setup.preset.title',
   smtp: 'auth.setup.smtp.title',
 } as const;
 
 const STEP_SUBTITLE_KEY = {
   account: 'auth.setup.subtitle',
   domains: 'auth.setup.domains.subtitle',
+  preset: 'auth.setup.preset.subtitle',
   smtp: 'auth.setup.smtp.subtitle',
 } as const;
 
@@ -90,7 +93,7 @@ export function SetupPage() {
       setSetupRequired(false);
       setSession(session);
       setAccount(null); // drop the plaintext password from React state
-      setStep('smtp');
+      setStep('preset'); // needs the session, so it cannot come before this point
     } catch (err) {
       setError({ message: setupErrorMessage(err), traceId: apiErrorTraceId(err) });
     } finally {
@@ -310,6 +313,8 @@ export function SetupPage() {
                 </Button>
               </div>
             </Form>
+          ) : step === 'preset' ? (
+            <SetupPresetStep key="preset" onDone={() => setStep('smtp')} onError={setError} />
           ) : (
             <Form<SmtpFormValues>
               key="smtp"

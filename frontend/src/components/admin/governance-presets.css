@@ -26,3 +26,23 @@
   font-size: var(--text-xs);
   color: var(--fg-muted);
 }
+.af-preset-choices {
+  display: block;
+}
+.af-preset-choice {
+  padding: var(--sp-3) var(--sp-4);
+  margin-bottom: var(--sp-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+.af-preset-choice:has(input:checked) {
+  border-color: var(--accent);
+}
+.af-preset-choice .af-preset-items {
+  margin-top: var(--sp-3);
+}
+.af-preset-choice-description {
+  display: block;
+  font-size: var(--text-sm);
+  color: var(--fg-muted);
+}
