@@ -379,6 +379,7 @@
       'cfg-attestation': '/docs/configuration/review-workflows/',
       'cfg-deployment-pipelines': '/docs/configuration/review-workflows/',
       'cfg-schema-changes': '/docs/configuration/review-workflows/',
+      'cfg-governance-presets': '/docs/configuration/review-workflows/',
       'cfg-review-plans': '/docs/configuration/review-workflows/',
       'cfg-review-delegation': '/docs/configuration/review-workflows/',
       'cfg-review-escalation': '/docs/configuration/review-workflows/',

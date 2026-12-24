@@ -1,6 +1,15 @@
 import { describe, expect, it, beforeEach } from 'vitest';
 import { renderHook } from '@testing-library/react';
-import { PERMISSIONS, hasAnyPermission, hasPermission, usePermission } from './permissions';
+import {
+  GOVERNANCE_PRESET_PERMISSIONS,
+  PERMISSIONS,
+  canManageGovernancePresets,
+  hasAllPermissions,
+  hasAnyPermission,
+  hasPermission,
+  useCanManageGovernancePresets,
+  usePermission,
+} from './permissions';
 import { useAuthStore } from '@/store/authStore';
 import type { AuthUser } from '@/api/auth';
 
@@ -91,6 +100,37 @@ describe('permissions', () => {
     it('returns false when no user is signed in', () => {
       const { result } = renderHook(() => usePermission('ROLE_MANAGE'));
       expect(result.current).toBe(false);
+    });
+  });
+
+  describe('canManageGovernancePresets (#1436)', () => {
+    it('needs all three permissions, whichever one is missing', () => {
+      expect(canManageGovernancePresets(user([...GOVERNANCE_PRESET_PERMISSIONS]))).toBe(true);
+      for (const missing of GOVERNANCE_PRESET_PERMISSIONS) {
+        const rest = GOVERNANCE_PRESET_PERMISSIONS.filter((p) => p !== missing);
+        expect(canManageGovernancePresets(user(rest))).toBe(false);
+      }
+      expect(canManageGovernancePresets(null)).toBe(false);
+    });
+
+    it('is built on an all-of check', () => {
+      expect(hasAllPermissions(user(['QUERY_REVIEW']), ['QUERY_REVIEW', 'USER_MANAGE'])).toBe(false);
+      expect(
+        hasAllPermissions(user(['QUERY_REVIEW', 'USER_MANAGE']), ['QUERY_REVIEW', 'USER_MANAGE']),
+      ).toBe(true);
+    });
+
+    it('reads the signed-in user through the hook', () => {
+      useAuthStore.setState({ user: null, accessToken: null });
+      const signedOut = renderHook(() => useCanManageGovernancePresets());
+      expect(signedOut.result.current).toBe(false);
+      signedOut.unmount();
+      useAuthStore.setState({
+        user: user([...GOVERNANCE_PRESET_PERMISSIONS]) as AuthUser,
+        accessToken: 't',
+      });
+      expect(renderHook(() => useCanManageGovernancePresets()).result.current).toBe(true);
+      useAuthStore.setState({ user: null, accessToken: null });
     });
   });
 });

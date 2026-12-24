@@ -125,6 +125,7 @@
     "deploymentPipelines": "部署流水线",
     "help_agent": "帮助助手",
     "governance_domains": "治理域",
+    "governance_presets": "治理预设",
     "sql_review": "SQL 审查",
     "service_accounts": "服务账号",
     "sub_schema_changes": "架构变更",
@@ -1785,6 +1786,7 @@
       "step_api_connectors_label": "创建第一个 API 连接器",
       "step_deployment_pipelines_label": "创建第一个部署流水线",
       "step_action_setup": "去设置",
+      "step_action_preset": "使用预设",
       "step_action_skip": "跳过",
       "step_action_undo_skip": "撤销跳过",
       "step_status_done": "已完成",
@@ -2799,6 +2801,89 @@
       "save_button": "保存",
       "save_success": "治理域已更新",
       "load_error": "无法加载治理域"
+    },
+    "governance_presets": {
+      "title": "治理预设",
+      "subtitle": "一步创建审核计划、路由策略和 SQL 审查规则",
+      "intro": "每个预设都会准确列出它将在本组织中创建的内容。应用预设只会新增：您已有的内容不会被更改或删除。之后您可以编辑新建的对象。",
+      "load_error": "无法加载治理预设",
+      "missing_permissions_title": "您无法使用治理预设",
+      "missing_permissions": "预设会在三个管理页面上创建对象，因此您需要每个页面的权限。您缺少：{{permissions}}。",
+      "existing_datasources_title": "您已有数据源",
+      "existing_datasources_warning": "新的路由策略会立即作用于您现有的数据源。新的默认 SQL 审查规则集也会立即作用于环境没有自己规则集的 SQL 数据源。审核可能变严，也可能变松：预设可能会自动批准读操作。新的审核计划在分配给数据源之前不会生效。",
+      "presets": {
+        "SMALL_TEAM": {
+          "name": "小型团队",
+          "description": "由一位审核员或管理员批准。读操作会自动批准，除非 AI 分析将其评为高风险或严重风险；没有 WHERE 的 UPDATE 或 DELETE 会被拒绝。",
+          "best_for": "适用于：彼此熟悉、共同访问生产环境的少数工程师。"
+        },
+        "REGULATED": {
+          "name": "受监管",
+          "description": "先由审核员批准，再由管理员批准。没有 WHERE 的 UPDATE 或 DELETE 会被拒绝，AI 分析评为严重风险的查询也会被拒绝。SQL 审查还会阻止自动批准架构变更、交叉连接和没有 LIMIT 的读操作。",
+          "best_for": "适用于：需要向审计员证明谁批准了什么的团队。"
+        },
+        "DEV_ONLY": {
+          "name": "仅限开发",
+          "description": "查询无需人工审批即可执行，SQL 审查只警告而不阻断。",
+          "best_for": "适用于：不含生产数据的开发和测试数据库。"
+        }
+      },
+      "items": {
+        "plan": {
+          "description": "规定由谁批准查询以及时限。在分配给数据源之前不会生效。"
+        },
+        "policy_reject_unfiltered_writes": {
+          "description": "拒绝会更改表中所有行的写操作。"
+        },
+        "policy_auto_approve_reads": {
+          "description": "无需审核员即可批准 SELECT，除非 AI 分析将其评为高风险或严重风险。"
+        },
+        "policy_reject_critical_risk": {
+          "description": "拒绝 AI 分析评为严重风险的查询。没有 AI 提供商时永远不会匹配。"
+        },
+        "ruleset": {
+          "description": "组织默认规则集。当数据源的环境没有自己的规则集时适用。"
+        }
+      },
+      "kind": {
+        "REVIEW_PLAN": "审核计划",
+        "ROUTING_POLICY": "路由策略",
+        "SQL_REVIEW_RULESET": "SQL 审查规则集"
+      },
+      "status": {
+        "WILL_CREATE": "将创建",
+        "CREATED": "已创建",
+        "SKIPPED": "已存在，已跳过"
+      },
+      "skip_reason": {
+        "NAME_EXISTS": "已存在同名对象。",
+        "DEFAULT_RULESET_EXISTS": "您的组织已有默认规则集，且只能有一个。"
+      },
+      "view_existing": "查看",
+      "detail_approvals": "每阶段批准数：{{approvals}}",
+      "detail_no_approval": "无需人工审批",
+      "detail_stage": "第 {{stage}} 阶段：{{roles}}",
+      "detail_fallback_approvers": "若查询仍被送审：{{roles}}",
+      "detail_timeout": "审批时限：{{hours}} 小时",
+      "detail_escalation": "升级时间：{{hours}} 小时后",
+      "detail_nudge": "提醒审核员间隔：{{hours}} 小时",
+      "detail_action": "操作：{{action}}",
+      "detail_rule": "{{rule}}：{{severity}}",
+      "detail_other_rules": "其他规则保持默认严重级别",
+      "apply": "应用预设",
+      "apply_aria": "应用预设：{{name}}",
+      "apply_disabled": "此预设中的所有内容都已存在。",
+      "apply_error": "无法应用预设",
+      "confirm_title": "应用“{{name}}”预设？",
+      "confirm_intro": "将创建：",
+      "confirm_note": "您已有的内容不会更改。此操作无法撤销：如需还原，请逐个删除新建的对象。",
+      "confirm_ok": "应用预设",
+      "applied_title": "已应用“{{name}}”",
+      "applied_nothing": "未创建任何内容：此预设中的所有内容都已存在。",
+      "applied_skipped": "已存在并跳过：{{skipped}}",
+      "applied_add_datasource": "添加数据源",
+      "hint": "不知道从哪里开始？",
+      "hint_link": "使用治理预设"
     },
     "sql_review": {
       "title": "SQL 审查规则集",

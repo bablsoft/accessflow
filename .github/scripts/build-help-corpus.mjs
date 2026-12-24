@@ -47,8 +47,9 @@ const MIN_QUICK_REF_TOKENS = 1500;
 // permission names on its line, and again for the product-facts block, which sits above the menu
 // for the same reason: what the product is not is the one thing no retrieved page says. The
 // ceiling is a broken-selector guard, not the prompt budget. Raised from 7000 for the Schema
-// changes menu section (#883).
-const MAX_QUICK_REF_TOKENS = 7500;
+// changes menu section (#883), and from 7500 for the governance presets entry (#1436), whose all-of
+// gate renders three permission names.
+const MAX_QUICK_REF_TOKENS = 8000;
 
 const SHA256_RE = /^[0-9a-f]{64}$/;
 const GITHUB_BLOB = 'https://github.com/bablsoft/accessflow/blob/main/';
@@ -548,6 +549,7 @@ const ROUTES = [
   ['/admin/jobs', 'Scheduled background jobs: their health and execution history (platform admins, read-only).'],
   ['/admin/languages', 'Which of the eight interface languages are offered.'],
   ['/admin/governance-domains', 'Whether this organization governs outbound API calls and CI/CD deployments — which navigation, review tabs and dashboard widgets are shown.'],
+  ['/admin/governance-presets', 'Preview a quick-start preset, then create its review plan, routing policies and SQL review ruleset.'],
   ['/admin/access-requests', 'Approve or reject incoming access requests.'],
   ['/admin/break-glass', 'Break-glass grants and the mandatory retro-review of each use.'],
   ['/admin/review-plans', 'Approval stages, approvers, timeouts, escalation.'],
@@ -787,7 +789,10 @@ function parseNavGroups() {
   }
 }
 
-/** Sentence naming who sees a destination, from the `permissions` array the sidebar filters on. */
+/**
+ * Sentence naming who sees a destination, from the `permissions` array the sidebar filters on:
+ * any-of, unless the entry sets `requireAllPermissions`.
+ */
 function visibilityOf(item) {
   const permissions = Array.isArray(item.permissions) ? item.permissions : [];
   if (permissions.length === 0) {
@@ -802,9 +807,10 @@ function visibilityOf(item) {
       + ' so hasAnyPermission() hides it from every user — give it the permissions that reveal it');
     return 'visible to nobody as declared';
   }
+  const conjunction = item.requireAllPermissions === true ? 'and' : 'or';
   const named = permissions.length === 1
     ? permissions[0]
-    : `${permissions.slice(0, -1).join(', ')} or ${permissions[permissions.length - 1]}`;
+    : `${permissions.slice(0, -1).join(', ')} ${conjunction} ${permissions[permissions.length - 1]}`;
   return `needs ${named}${item.platformAdmin === true ? ', or platform administrator' : ''}`;
 }
 

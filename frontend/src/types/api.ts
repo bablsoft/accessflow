@@ -398,6 +398,75 @@ export interface SetupProgress {
   complete: boolean;
 }
 
+// ── Governance presets (#1433) ────────────────────────────────────────────────
+// The backend leaves out every field without a value, so those are optional here, never null.
+
+export type GovernancePresetKey = 'SMALL_TEAM' | 'REGULATED' | 'DEV_ONLY';
+export type GovernancePresetItemKind = 'REVIEW_PLAN' | 'ROUTING_POLICY' | 'SQL_REVIEW_RULESET';
+/** The preview answers `WILL_CREATE`, an apply answers `CREATED`; both can answer `SKIPPED`. */
+export type GovernancePresetItemStatus = 'WILL_CREATE' | 'CREATED' | 'SKIPPED';
+export type GovernancePresetSkipReason = 'NAME_EXISTS' | 'DEFAULT_RULESET_EXISTS';
+
+export interface GovernancePresetReviewPlan {
+  requires_ai_review: boolean;
+  requires_human_approval: boolean;
+  /** Applies to each stage. */
+  min_approvals_required: number;
+  approval_timeout_hours: number;
+  escalation_after_hours?: number;
+  nudge_interval_hours?: number;
+  auto_approve_reads: boolean;
+  approvers: { role: string; stage: number }[];
+}
+
+export interface GovernancePresetRoutingPolicy {
+  action: RoutingAction;
+  reason: string;
+}
+
+export interface GovernancePresetSqlReviewRuleset {
+  rules: { rule_id: string; severity: SqlReviewSeverity }[];
+}
+
+/** Exactly one of the three detail objects is present, matching `kind`. */
+export interface GovernancePresetItem {
+  item_key: string;
+  kind: GovernancePresetItemKind;
+  /** The name the object gets — fixed English data, shown verbatim. */
+  name: string;
+  status: GovernancePresetItemStatus;
+  skip_reason?: GovernancePresetSkipReason;
+  existing_id?: string;
+  review_plan?: GovernancePresetReviewPlan;
+  routing_policy?: GovernancePresetRoutingPolicy;
+  sql_review_ruleset?: GovernancePresetSqlReviewRuleset;
+}
+
+export interface GovernancePreset {
+  key: GovernancePresetKey;
+  items: GovernancePresetItem[];
+}
+
+export interface GovernancePresetList {
+  has_datasources: boolean;
+  presets: GovernancePreset[];
+}
+
+export interface GovernancePresetApplyItem {
+  item_key: string;
+  kind: GovernancePresetItemKind;
+  name: string;
+  status: GovernancePresetItemStatus;
+  skip_reason?: GovernancePresetSkipReason;
+  /** The created object, or the existing one that caused the skip. */
+  id: string;
+}
+
+export interface GovernancePresetApplyResult {
+  key: GovernancePresetKey;
+  items: GovernancePresetApplyItem[];
+}
+
 export interface AiConfig {
   id: string;
   organization_id: string;

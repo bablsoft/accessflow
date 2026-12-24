@@ -14,6 +14,7 @@ import { useTranslation } from 'react-i18next';
 import { DataTable, Page, PageBody, useDirtyClose } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
 import { EmptyState } from '@/components/common/EmptyState';
+import { GovernancePresetHint } from '@/components/admin/GovernancePresetHint';
 import { Pill } from '@/components/common/Pill';
 import {
   createReviewPlan,
@@ -28,6 +29,7 @@ import { setupProgressKeys } from '@/api/admin';
 import { listRoles, roleKeys } from '@/api/roles';
 import { reviewPlanErrorMessage } from '@/utils/apiErrors';
 import { roleSelectOptions } from '@/utils/roleOptions';
+import { useCanManageGovernancePresets } from '@/utils/permissions';
 import { showApiError } from '@/utils/showApiError';
 import {
   REVIEW_PLAN_DEFAULT_VALUES as DEFAULT_VALUES,
@@ -44,6 +46,7 @@ import type {
 
 export function ReviewPlansPage() {
   const { t } = useTranslation();
+  const offerPresets = useCanManageGovernancePresets();
   const { message, modal } = App.useApp();
   const queryClient = useQueryClient();
   const [editing, setEditing] = useState<ReviewPlan | null>(null);
@@ -273,6 +276,7 @@ export function ReviewPlansPage() {
           <EmptyState
             title={t('admin.review_plans.title')}
             description={t('admin.review_plans.empty')}
+            action={offerPresets ? <GovernancePresetHint /> : undefined}
           />
         ) : (
           <DataTable<ReviewPlan>

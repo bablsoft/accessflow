@@ -23,6 +23,7 @@ import {
   updateRole,
 } from '@/api/roles';
 import { rolesErrorMessage } from '@/utils/apiErrors';
+import { permissionLabel } from '@/utils/enumLabels';
 import { showApiError } from '@/utils/showApiError';
 import { roleDisplayName } from '@/utils/roleOptions';
 import type {
@@ -30,9 +31,6 @@ import type {
   PermissionCatalogGroup,
   RoleSummary,
 } from '@/types/api';
-
-const permissionLabel = (t: TFunction, name: string): string =>
-  t(`enums.permission.${name}`, { defaultValue: name });
 
 const permissionGroupLabel = (t: TFunction, group: string): string =>
   t(`enums.permission_group.${group}`, { defaultValue: group });

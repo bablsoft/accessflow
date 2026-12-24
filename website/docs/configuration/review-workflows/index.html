@@ -67,7 +67,7 @@
       "inLanguage": "en",
       "articleSection": "Configuration",
       "datePublished": "2026-08-03",
-      "dateModified": "2026-12-23",
+      "dateModified": "2026-12-24",
       "url": "https://accessflow.io/docs/configuration/review-workflows/",
       "mainEntityOfPage": "https://accessflow.io/docs/configuration/review-workflows/",
       "image": "https://accessflow.io/og-image.png",
@@ -227,6 +227,7 @@
           <summary>On this page</summary>
           <nav class="docs-toc">
             <p class="docs-toc-label">Review workflows</p>
+            <a href="#cfg-governance-presets">Governance presets</a>
             <a href="#cfg-review-plans">Review plans</a>
             <a href="#cfg-routing-policies">Routing policies</a>
             <a href="#cfg-decision-hooks">External decision hook</a>
@@ -278,8 +279,80 @@
           </nav>
           <span class="eyebrow">Documentation</span>
           <h1>Review workflows.</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-12-23">23 December 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-12-24">24 December 2026</time></p>
         </header>
+
+<section class="docs-section">
+<h2 id="cfg-governance-presets">Governance presets</h2>
+          <p>
+            <strong>What it is.</strong> A quick start for a new organization. Pick how strict you want
+            to be, and AccessFlow creates a review plan, any matching routing policies and a default SQL
+            review ruleset in one step. Presets also work without an AI provider, but then no query has
+            a risk rating: <em>Small team</em> then approves reads without that check, and the
+            critical-risk rule in <em>Regulated</em> never applies.
+          </p>
+          <div class="docs-table-wrap">
+            <table class="docs-table" aria-label="The three governance presets, who each one suits, and what it sets up">
+              <thead>
+                <tr>
+                  <th>Preset</th>
+                  <th>Best for</th>
+                  <th>What it sets up</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Small team</td>
+                  <td>A few engineers who share production access</td>
+                  <td>One approval from a reviewer or an admin, within 24 hours. Reads are approved automatically unless the AI rates them high or critical risk. An <code>UPDATE</code> or <code>DELETE</code> without <code>WHERE</code> is rejected.</td>
+                </tr>
+                <tr>
+                  <td>Regulated</td>
+                  <td>Teams that must show an auditor who approved what</td>
+                  <td>A reviewer approves first, then an admin, within 48 hours. An <code>UPDATE</code> or <code>DELETE</code> without <code>WHERE</code> is rejected, and so is any query the AI rates critical risk. SQL review also blocks automatic approval of schema changes, cross joins and reads without a <code>LIMIT</code>.</td>
+                </tr>
+                <tr>
+                  <td>Development only</td>
+                  <td>Development and test databases with no production data</td>
+                  <td>No human approval and no routing policies. SQL review warns instead of blocking.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <ol>
+            <li><strong>Open <code>/admin/governance-presets</code></strong>, or click <em>Use a preset</em> in the <em>Finish setting up AccessFlow</em> panel, which offers it until you have a review plan. You need permission to manage review plans, routing policies and SQL review rulesets.</li>
+            <li><strong>Read the list under each preset.</strong> It shows every object the preset would create in your organization, and which ones it would skip. It skips a plan or a policy when you already have one with the same name, and the ruleset when your organization already has a default one, whatever rules that one sets.</li>
+            <li><strong>Click <em>Apply preset</em></strong> and confirm. The new objects have names that start with "Quick start".</li>
+            <li><strong>Assign the new review plan to a datasource</strong>, in the <a href="/docs/configuration/datasources/#cfg-datasources">datasource's settings</a>. Until you do, the plan has no effect.</li>
+          </ol>
+          <p>
+            <strong>What changes for datasources you already have.</strong> Applying a preset only adds:
+            it never edits or deletes anything. But the new routing policies cover your existing datasources
+            at once. So does the new default ruleset, for each SQL datasource whose environment has no
+            ruleset of its own. That can loosen review as well as tighten it. For example,
+            <em>Small team</em> can approve a read automatically even where the datasource's own plan
+            asks for a reviewer. Routing policies you already have are checked first, so they still win.
+          </p>
+          <p>
+            <strong>Before you apply <em>Regulated</em>.</strong> Its ruleset blocks schema changes. A
+            blocked query goes to a reviewer, but a <a href="#cfg-schema-changes">schema change set</a>
+            with a blocked statement cannot be saved. If you use change sets, give their target
+            environments a ruleset that lowers that rule.
+          </p>
+          <p>
+            <strong>Changing your mind.</strong> There is no undo, and a second preset does not replace
+            the first: its policies are added to the ones you have, and the first default ruleset stays.
+            To go back, delete the new objects. A review plan can be deleted only when no datasource uses
+            it.
+          </p>
+          <p>
+            A preset is not the same as a review plan template. A template only fills in the form for one
+            review plan; a preset creates the plan, the policies and the ruleset for you. To adjust them
+            afterwards, see <a href="#cfg-review-plans">Review plans</a>,
+            <a href="#cfg-routing-policies">Routing policies</a> and
+            <a href="#cfg-sql-review">SQL review rules</a>.
+          </p>
+</section>
 
 <section class="docs-section">
 <h2 id="cfg-review-plans">Review plans</h2>

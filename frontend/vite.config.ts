@@ -118,6 +118,7 @@ export default defineConfig({
         'src/api/accessSimulations.ts',
         'src/api/apiCallSimulations.ts',
         'src/api/deploymentSimulations.ts',
+        'src/api/governancePresets.ts',
         'src/api/helpAgent.ts',
         'src/api/helpChat.ts',
         'src/api/maskingPolicies.ts',

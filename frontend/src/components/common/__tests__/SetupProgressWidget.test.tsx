@@ -371,4 +371,57 @@ describe('SetupProgressWidget', () => {
       'deployment_pipelines',
     ]);
   });
+
+  describe('governance preset action (#1436)', () => {
+    const reviewPlanMissing: SetupProgress = {
+      ...inProgress,
+      review_plans_configured: false,
+      completed_steps: 0,
+    };
+    const reviewPlanRow = () =>
+      screen.getByText(/create a review plan/i).closest('li') as HTMLElement;
+    const hrefs = () =>
+      [...reviewPlanRow().querySelectorAll('a')].map((a) => a.getAttribute('href'));
+
+    it('offers the preset first and keeps the manual path', async () => {
+      useAuthStore.setState({ user: adminUser, accessToken: 'tok' });
+      getSetupProgressMock.mockResolvedValue(reviewPlanMissing);
+      render(wrap(<SetupProgressWidget />));
+      await screen.findByText(/finish setting up accessflow/i);
+
+      expect(hrefs()).toEqual(['/admin/governance-presets', '/admin/review-plans']);
+      // Only the review-plan step has a preset.
+      expect(screen.getAllByText('Use a preset')).toHaveLength(1);
+    });
+
+    it('is absent when the user holds only two of the three permissions', async () => {
+      useAuthStore.setState({
+        user: {
+          ...adminUser,
+          permissions: SYSTEM_ROLE_PERMISSIONS.ADMIN.filter((p) => p !== 'SQL_REVIEW_MANAGE'),
+        },
+        accessToken: 'tok',
+      });
+      getSetupProgressMock.mockResolvedValue(reviewPlanMissing);
+      render(wrap(<SetupProgressWidget />));
+      await screen.findByText(/finish setting up accessflow/i);
+
+      expect(hrefs()).toEqual(['/admin/review-plans']);
+    });
+
+    it('is absent once the step is done or skipped', async () => {
+      useAuthStore.setState({ user: adminUser, accessToken: 'tok' });
+      getSetupProgressMock.mockResolvedValue(inProgress);
+      const { unmount } = render(wrap(<SetupProgressWidget />));
+      await screen.findByText(/finish setting up accessflow/i);
+      expect(hrefs()).toEqual([]);
+      unmount();
+
+      usePreferencesStore.setState({ setupProgressSkipped: ['review_plans'] });
+      getSetupProgressMock.mockResolvedValue(reviewPlanMissing);
+      render(wrap(<SetupProgressWidget />));
+      await screen.findByText(/finish setting up accessflow/i);
+      expect(hrefs()).toEqual([]);
+    });
+  });
 });

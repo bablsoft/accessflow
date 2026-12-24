@@ -60,6 +60,33 @@ describe('visibleNavGroups', () => {
   });
 });
 
+describe('requireAllPermissions (#1436)', () => {
+  const allOf: NavGroup[] = [
+    {
+      id: 'system',
+      items: [
+        {
+          id: 'presets',
+          to: '/admin/governance-presets',
+          label: 'Presets',
+          icon: null,
+          permissions: ['REVIEW_PLAN_MANAGE', 'SQL_REVIEW_MANAGE'],
+          requireAllPermissions: true,
+        },
+      ],
+    },
+  ];
+
+  it('hides the entry until the user holds every listed permission', () => {
+    expect(visibleNavGroups(allOf, user({ permissions: ['REVIEW_PLAN_MANAGE'] }))).toEqual([]);
+    expect(
+      flattenNav(
+        visibleNavGroups(allOf, user({ permissions: ['REVIEW_PLAN_MANAGE', 'SQL_REVIEW_MANAGE'] })),
+      ).map((e) => e.item.id),
+    ).toEqual(['presets']);
+  });
+});
+
 describe('flattenNav / activeNavEntry', () => {
   const entries = flattenNav(visibleNavGroups(groups, user()));
 

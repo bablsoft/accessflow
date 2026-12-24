@@ -61,6 +61,7 @@ import {
   HourglassOutlined,
   SolutionOutlined,
   ControlOutlined,
+  FlagOutlined,
   PushpinOutlined,
   SnippetsOutlined,
   PushpinFilled,
@@ -261,6 +262,7 @@ export function buildNavGroups(t: TFunction): NavGroup[] {
         { id: 'slack', to: '/admin/slack', label: t('nav.slack'), icon: <SlackOutlined />, permissions: ['NOTIFICATION_CHANNEL_MANAGE'] },
         { id: 'languages', to: '/admin/languages', label: t('nav.languages'), icon: <GlobalOutlined />, permissions: ['LOCALIZATION_CONFIGURE'] },
         { id: 'governance-domains', to: '/admin/governance-domains', label: t('nav.governance_domains'), icon: <ControlOutlined />, permissions: ['SETUP_PROGRESS_VIEW'] },
+        { id: 'governance-presets', to: '/admin/governance-presets', label: t('nav.governance_presets'), icon: <FlagOutlined />, permissions: ['REVIEW_PLAN_MANAGE', 'ROUTING_POLICY_MANAGE', 'SQL_REVIEW_MANAGE'], requireAllPermissions: true },
       ],
       subgroups: [
         {

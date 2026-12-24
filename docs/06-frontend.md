@@ -715,6 +715,8 @@ Rows are numbered by rendered position, so with only `governs_deployments` on, t
 
 The permission half of each condition is the widget's own: the payload is identical for every `SETUP_PROGRESS_VIEW` holder, and a step that links to a 403 is worse than no step. The domain half is the same visibility signal the sidebar, review-hub tabs and dashboard widgets read since #926 (see [§ Governance domains](#governance-domains--the-discovery-model-926)) — it decides what is *offered*, and never gates the `/api-connectors` or `/admin/deployment-pipelines` routes themselves, which stay registered and reachable.
 
+The pending review-plan step also offers **Use a preset** → `/admin/governance-presets` as its primary action when `canManageGovernancePresets(user)` holds (#1436); "Set up" then becomes the secondary button. Applying a preset creates a review plan, which completes the step.
+
 Each pending step renders a primary "Set up" button plus a quieter "Skip" affordance — admins who don't want to configure that step (e.g. running without AI) can mark it skipped and see it stop nagging. Skipped steps render a "Skipped" tag with an "Undo skip" link so the decision is reversible. The progress bar counts skipped + configured equally; once every rendered step is accounted for, the widget hides entirely.
 
 State lives in `preferencesStore`:
@@ -1431,6 +1433,7 @@ for deployment recipes (Docker Compose, Helm).
 /admin/notifications                → NotificationsPage
 /admin/languages                    → LanguagesConfigPage
 /admin/governance-domains           → GovernanceDomainsPage (SETUP_PROGRESS_VIEW — the org's own API / deployment domain switches, #926)
+/admin/governance-presets           → GovernancePresetsPage (lazy; REVIEW_PLAN_MANAGE on the route, all three preset permissions in the page — quick-start governance presets, #1436)
 /admin/drivers                      → CustomDriversPage (admin-uploaded JDBC drivers)
 /admin/saml                         → SamlConfigPage
 /admin/scim                         → ScimConfigPage (lazy; SCIM 2.0 provisioning — #621)
@@ -1490,7 +1493,7 @@ still gates each entry.
 | | **Access control** | `/admin/access-requests`, `/admin/review-plans`, `/admin/routing-policies`, `/admin/decision-hooks`, `/admin/sql-review`, `/admin/network-zones`, `/admin/over-provisioned-access`, `/admin/privileged-access`, `/admin/access-simulations`, `/admin/break-glass` |
 | `GOVERNANCE & AUDIT` | **Data governance** | `/admin/data-classifications`, `/admin/lifecycle/policies`, `/admin/attestation` |
 | | **Audit & compliance** | `/admin/audit-log`, `/admin/audit-sinks`, `/admin/auditor` |
-| `SYSTEM` | *(none)* | `/admin/datasource-health`, `/admin/anomalies`, `/admin/notifications`, `/admin/slack`, `/admin/languages`, `/admin/governance-domains` |
+| `SYSTEM` | *(none)* | `/admin/datasource-health`, `/admin/anomalies`, `/admin/notifications`, `/admin/slack`, `/admin/languages`, `/admin/governance-domains`, `/admin/governance-presets` |
 | | **AI** | `/admin/ai-configs`, `/admin/ai-analyses`, `/admin/langfuse`, `/admin/help-agent` |
 | `PLATFORM` | *(none)* | `/admin/organizations`, `/admin/jobs` |
 
@@ -1583,6 +1586,29 @@ first-run wizard — before #926 that needed a platform admin on `/admin/organiz
 switches over `GET`/`PUT /admin/governance-domains`; on save it patches the cached session user
 through `authStore.patchUser`, so the sidebar, review tabs and dashboard react on that render
 rather than at the next token refresh.
+
+### Governance presets (#1436)
+
+`GovernancePresetsPage` (`/admin/governance-presets`, nav entry in **System**) shows the three quick-start
+presets over `GET /admin/governance-presets` and applies one with
+`POST /admin/governance-presets/{key}/apply` (`api/governancePresets.ts`). See
+[Governance presets](05-backend.md#governance-presets-1434-1435) for what each contains.
+
+- **The server decides what is created or skipped.** The page renders the preview it is given and sends
+  only the preset key. The result panel is built from the apply response, not from the preview, because
+  the two can differ. The query has `staleTime: 0`, because the answer depends on objects edited on other
+  pages. A failed background refetch never replaces the page, so it cannot hide an apply result.
+- **All three permissions.** The endpoints need `REVIEW_PLAN_MANAGE`, `ROUTING_POLICY_MANAGE` **and**
+  `SQL_REVIEW_MANAGE`; `canManageGovernancePresets` in `utils/permissions.ts` is the one check. `AuthGuard`
+  is any-of, so the route asks for `REVIEW_PLAN_MANAGE` and the page itself shows the missing permissions
+  without calling the API. The nav entry sets `requireAllPermissions` on its `NavItem`, which makes
+  `visibleNavGroups` treat `permissions` as all-of for the sidebar and the command palette alike.
+- **`GovernancePresetPreview`** (`components/admin/`) is the per-item list. It loads the SQL review rule
+  names itself and falls back to the rule id. A skipped item shows no settings: they are the preset's, not
+  those in force.
+- An apply, successful or not, invalidates the preset, review plan, routing policy, SQL review and setup-progress keys.
+- The empty states of the review plans, routing policies and SQL review pages link here through
+  `GovernancePresetHint`, under the same check.
 
 ### Setup wizard
 
