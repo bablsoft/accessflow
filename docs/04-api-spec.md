@@ -1410,8 +1410,8 @@ datasources, the evidence base for compliance reporting.
 ### Data change ledger settings (#1656)
 
 Opt-in, per datasource: keep the row values an `UPDATE` or `DELETE` changed. Both endpoints require
-the `RETENTION_POLICY_MANAGE` permission. The settings are stored; recording itself is not wired up
-yet, so turning the ledger on has no effect on query execution.
+the `RETENTION_POLICY_MANAGE` permission. What is and is not recorded, and what a refused statement
+looks like, is in [docs/05-backend.md](05-backend.md) → "Data change ledger".
 
 #### GET /datasources/{id}/change-ledger — Response 200
 
@@ -1446,8 +1446,9 @@ outside the caller's organization.
 
 Replaces the settings; every field except `version` is required. `version` is the one last read,
 omitted or `null` on the first save. `max_rows` 1–100000: the most rows one query may change while
-it is recorded. `retention_days` 1–3650. `reject_unrecordable`: refuse an `UPDATE` or `DELETE` that
-cannot be recorded, instead of running it without a record. Response 200 mirrors the GET shape.
+it is recorded. `retention_days` 1–3650; a change applies to later records only.
+`reject_unrecordable`: an `UPDATE`, `DELETE` or upsert that cannot be recorded — past `max_rows`
+included — fails; when `false` it runs and leaves an entry with the reason but no values. Response 200 mirrors the GET shape.
 
 | Status | `error` | When |
 |---|---|---|

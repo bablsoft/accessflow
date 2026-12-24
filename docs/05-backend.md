@@ -3758,6 +3758,91 @@ immediate, per-request block (no grace window, no cache).
 
 ---
 
+## Data change ledger (#1656)
+
+Opt-in per datasource, for PostgreSQL, MySQL and MariaDB: the row values an `UPDATE` or `DELETE`
+changed, before and after, kept with the query that changed them. The proxy captures, the
+`changeledger` module stores. The proxy knows only `proxy.api.DataChangeRecorder`, which
+`changeledger` implements, so nothing depends on `changeledger`.
+
+**Which executions.** `DefaultQueryExecutor` records an execution only when its request carries a
+`core.api.DataChangeOrigin` and the datasource's settings are enabled. `DefaultQueryLifecycleService`
+sets the origin, so manual, scheduled, recurring and break-glass runs are all recorded. The
+`lifecycle` module (right-to-erasure, retention policies) never sets one: **the values it deletes are
+never recorded.** If the settings cannot be read, the statement does not run.
+
+**Capture** (`proxy/internal/DataChangeCapture`), on the statement's own connection and in its
+transaction — a single statement runs in an explicit transaction while it is recorded, and a batch is
+looked at statement by statement, whatever it starts with:
+
+1. `DataChangePlan` decides from the syntax tree whether the statement changes existing rows and
+   whether they can be named. If so it builds
+   `SELECT * FROM <table> WHERE <the statement's WHERE> FOR UPDATE` from the statement as rewritten
+   for row security and soft delete, with the same binds. The rows it returns are locked, so nobody
+   else changes them before the commit.
+2. The statement runs. Its affected-row count must match what was read.
+3. The same rows are read again by primary key. Rows of a `DELETE` must be gone.
+4. `prepare` stores the change set in its own AccessFlow transaction as `PENDING`; the customer
+   transaction commits; `confirm` marks the set `COMMITTED`.
+
+If `prepare` fails, the customer transaction is rolled back. If the customer database answers the
+commit with a rollback, the set is discarded. If the outcome is unknown — a lost connection during
+the commit, or AccessFlow stopping between the two steps — the set stays `PENDING`: the change may or
+may not have been applied, and the record says no more than that.
+
+**What cannot be recorded.** With `reject_unrecordable` (the default) such a statement fails and the
+whole transaction is rolled back. Without it the statement runs and leaves an entry with its table, its
+affected-row count and the reason, but no values; a savepoint taken before each statement keeps a
+failed read from failing the transaction (`READ_FAILED`).
+
+| `unrecorded_reason` | When |
+|---|---|
+| `UNSUPPORTED_STATEMENT` | more than one table (`JOIN`, `FROM`, `USING`), `WITH`, or `LIMIT` on the statement itself; a change inside another statement (`EXPLAIN ANALYZE`, `WITH … AS (DELETE …) INSERT`) |
+| `UNSTABLE_ROWS` | the `WHERE` can pick other rows the second time it is evaluated: `LIMIT`, `OFFSET`, `DISTINCT ON`, `TABLESAMPLE` or `SKIP LOCKED` in a subquery, a sequence, a variable assignment, or a function whose result can change |
+| `UPSERT` | `INSERT … ON CONFLICT DO UPDATE`, `INSERT … ON DUPLICATE KEY UPDATE`, `REPLACE` and `MERGE`, which may change a row the statement does not name |
+| `TOO_MANY_ROWS`, `TOO_LARGE` | more rows than `max_rows` over the whole batch, or more than `max-result-bytes` of values |
+| `ROWS_DIFFER` | the affected-row count differs from the rows read, or a deleted row is still there: a row that appeared in between, or a trigger that skipped or restored some |
+| `READ_FAILED` | the database refused one of the reads |
+| `REQUEST_GROUP` | a request-group member. Members carry their own origin kind already; recording them is a follow-up |
+
+Whether a function can change its result is asked of the database (`DataChangeTableReader`):
+`pg_proc.provolatile` on PostgreSQL, and on MySQL and MariaDB the built-in functions known to vary
+plus `information_schema.routines.is_deterministic`, so a customer's own function counts too. `NOW()`
+is allowed. On PostgreSQL it is fixed for the transaction; on MySQL and MariaDB it is fixed for one
+statement only, so a `WHERE` that compares with `NOW()` could pick another row when a second passes
+between the read and the statement. The count check catches that unless exactly as many rows entered
+the range as left it.
+
+**What a record holds.** Values as the database's own text; binary as `base64:…`, like query results.
+The PostgreSQL driver is kept on text results for these reads, because after a few runs of a statement
+it would switch to binary ones, which render some types differently. Values are masked before they
+leave the capture, with the masks that applied to the submitter when the statement ran (masking
+policies and `restricted_columns`; a column in `denied_columns` is hidden entirely, whatever policy
+masks it), so the ledger never holds the real value of a masked column. Whether a value changed is
+decided on the real values first and stored as column positions. The values after are missing when the
+table has no primary key (`NO_PRIMARY_KEY`) or the statement assigned it (`PRIMARY_KEY_CHANGED`);
+without a primary key a `DELETE` cannot be checked by reading again either, only by its count. A
+`DELETE` turned into a soft delete is recorded as the `UPDATE` that ran. A statement that changed no
+rows leaves no record, except a change inside another statement: the count is not its own, so it is
+always listed.
+
+**Storage.** `DefaultDataChangeRecorder` writes one `data_change_entries` row per statement, and
+`DataChangeRowStore` its rows in encrypted chunks of at most 100 rows or about 256 K characters, so a
+page decrypts little more than it shows.
+
+**Not covered**, whatever the settings: plain `INSERT`; `CALL`, `TRUNCATE` and other DDL; rows changed
+by triggers or foreign-key cascades; changes made outside AccessFlow. A right-to-erasure run deletes
+from the customer database only: values the ledger already holds stay until they expire.
+
+**Cost.** Two extra reads and a row lock taken slightly earlier per recorded statement, and up to
+`max_rows` rows of text in memory. The database user needs `SELECT` on the tables it changes, and on
+PostgreSQL also `UPDATE`, which `FOR UPDATE` asks for even when the statement is a `DELETE`.
+
+**Retention.** `expires_at` is fixed when the change is recorded. `DataChangeRetentionJob` deletes
+expired rows, also for a datasource whose ledger has been turned off since.
+
+---
+
 ## Network zones (#1423)
 
 The `netzone` module restricts which datasources a request may reach by its client network. The
