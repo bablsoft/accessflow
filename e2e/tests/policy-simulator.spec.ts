@@ -12,6 +12,7 @@ import {
   type CreatedReviewPlan,
 } from '../helpers/datasources';
 import { login } from '../helpers/login';
+import { pickSelectOption } from '../helpers/ui';
 
 const ADMIN_EMAIL = 'e2e@accessflow.test';
 const ADMIN_PASSWORD = 'E2ePassword!123';
@@ -125,8 +126,11 @@ test.describe.serial('policy simulator (AF-630)', () => {
     await modal.getByLabel('Name').fill(`Nudged policy ${SUFFIX}`);
     // Scope it to this spec's own datasource: an org-wide AUTO_REJECT would judge every other
     // parallel spec's DELETE traffic for as long as it exists.
-    await modal.locator('#datasource_id').click();
-    await page.getByTitle(`Postgres E2E Simulator ${SUFFIX}`, { exact: true }).click();
+    await pickSelectOption(
+      page,
+      modal.locator('#datasource_id'),
+      `Postgres E2E Simulator ${SUFFIX}`,
+    );
     // AUTO_REJECT decides without a human, so it trips the high-impact nudge.
     await modal.locator('#action').click();
     await page.getByTitle('Auto-reject', { exact: true }).click();

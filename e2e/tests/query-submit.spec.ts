@@ -6,6 +6,7 @@ import {
   type CreatedDatasource,
 } from '../helpers/datasources';
 import { login } from '../helpers/login';
+import { openEditorOnDatasource } from '../helpers/ui';
 
 const ADMIN_EMAIL = 'e2e@accessflow.test';
 const ADMIN_PASSWORD = 'E2ePassword!123';
@@ -56,29 +57,8 @@ test.describe.serial('query submission from /editor', () => {
 
     await login(page);
 
-    // Wait for the schema-tree GET on the seeded datasource to complete. The
-    // editor auto-selects datasources[0] when nothing is picked, so we just
-    // wait on whichever schema endpoint the page fires. The wizard spec may
-    // have left its own datasource behind in earlier serial specs — we sort
-    // alphabetically after "Compose Postgres …" with "Postgres E2E …", which
-    // pushes ours later in the list, so we explicitly switch to our row.
-    await page.goto('/editor');
-
-    // Pick our datasource explicitly (the AntD Select in SchemaTree). Clicking
-    // the combobox opens the dropdown; we then click the option matching the
-    // name we created in beforeAll.
-    const dsSelect = page.getByRole('combobox').first();
-    await dsSelect.click();
-    // Register the schema wait BEFORE the option click — the fetch can complete
-    // before a later-registered listener attaches. r.ok() filters out the
-    // cached 304-style hits when re-running.
-    const schemaResponse = page.waitForResponse(
-      (r) =>
-        r.url().includes(`/api/v1/datasources/${datasource!.id}/schema`) && r.ok(),
-      { timeout: 15_000 },
-    );
-    await page.locator('.ant-select-item-option').filter({ hasText: datasource.name }).click();
-    await schemaResponse;
+    // Pick our datasource explicitly so the test doesn't depend on list ordering.
+    await openEditorOnDatasource(page, datasource.name);
 
     await typeInEditor(page, 'SELECT 1');
 
@@ -132,19 +112,7 @@ test.describe.serial('query submission from /editor', () => {
     if (!datasource) throw new Error('datasource not created in beforeAll');
 
     await login(page);
-    await page.goto('/editor');
-
-    // Same explicit datasource pick as test #1 so we don't depend on list
-    // ordering.
-    const dsSelect = page.getByRole('combobox').first();
-    await dsSelect.click();
-    const schemaResponse = page.waitForResponse(
-      (r) =>
-        r.url().includes(`/api/v1/datasources/${datasource!.id}/schema`) && r.ok(),
-      { timeout: 15_000 },
-    );
-    await page.locator('.ant-select-item-option').filter({ hasText: datasource.name }).click();
-    await schemaResponse;
+    await openEditorOnDatasource(page, datasource.name);
 
     const submitButton = page.getByRole('button', { name: 'Submit for review' });
     await expect(submitButton).toBeDisabled();
@@ -171,17 +139,7 @@ test.describe.serial('query submission from /editor', () => {
     if (!datasource) throw new Error('datasource not created in beforeAll');
 
     await login(page);
-    await page.goto('/editor');
-
-    const dsSelect = page.getByRole('combobox').first();
-    await dsSelect.click();
-    const schemaResponse = page.waitForResponse(
-      (r) =>
-        r.url().includes(`/api/v1/datasources/${datasource!.id}/schema`) && r.ok(),
-      { timeout: 15_000 },
-    );
-    await page.locator('.ant-select-item-option').filter({ hasText: datasource.name }).click();
-    await schemaResponse;
+    await openEditorOnDatasource(page, datasource.name);
 
     await typeInEditor(page, 'SELEC 1');
     await page
