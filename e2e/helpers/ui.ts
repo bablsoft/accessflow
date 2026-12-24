@@ -61,9 +61,9 @@ export async function pickSelectOption(
 /**
  * Open /editor on `datasourceName` and wait until its schema tree is on screen.
  *
- * Waits on the UI, never on the schema request: the editor opens on the first datasource of an
- * unsorted list, and when that is already ours its schema is fetched before the pick, and picking
- * the selected option sends nothing.
+ * Waits on the UI, never on the schema request: the editor opens on the first datasource in the
+ * list, which for an admin is the newest one. When that is already ours, its schema is fetched
+ * before the pick, and picking the selected option sends nothing.
  */
 export async function openEditorOnDatasource(page: Page, datasourceName: string): Promise<void> {
   await page.goto('/editor');

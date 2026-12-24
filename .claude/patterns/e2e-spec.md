@@ -90,8 +90,8 @@ test.describe.serial('attestation campaigns (AF-384)', () => {
 - **`waitForResponse` on a back-navigation to a list** → TanStack Query serves it from cache, no
   request fires, and the wait hangs until timeout. Wait on the UI instead.
 - **`waitForResponse` on the schema after picking a datasource in /editor** → the editor opens on
-  the first datasource of an unsorted list; when that is already yours, its schema was fetched
-  before the pick and picking it again sends nothing. Use `openEditorOnDatasource` (`helpers/ui.ts`).
+  the first datasource in the list, for an admin the newest one; when that is already yours, its
+  schema was fetched before the pick and picking it again sends nothing. Use `openEditorOnDatasource` (`helpers/ui.ts`).
 - **Clicking an option in a long AntD `Select`** → the list is virtualised, so the option may not be
   in the DOM, or a retried click may scroll it out. Use `pickSelectOption` (`helpers/ui.ts`).
 - **`waitForURL` as proof that a client-side navigation has rendered** → the URL changes before
