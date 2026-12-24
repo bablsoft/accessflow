@@ -43,14 +43,17 @@ export interface ConnectionStringFill {
   values: Partial<ConnectionFormValues>;
 }
 
-function toFormValues(parsed: ParsedConnectionString): Partial<ConnectionFormValues> {
+type FilledValues = Partial<Pick<ConnectionFormValues, ConnectionStringField>>;
+
+function toFormValues(parsed: ParsedConnectionString): FilledValues {
   const flags = engineFlags(parsed.type);
-  const values: Partial<ConnectionFormValues> = {};
+  const values: FilledValues = {};
   if (flags.isDynamic) {
     values.jdbc_url = parsed.sanitizedUrl;
   } else {
     if (parsed.host) values.host = parsed.host;
-    if (parsed.port && !flags.isSnowflake) values.port = parsed.port;
+    // A string without a port means the engine's default one.
+    if (!flags.isSnowflake) values.port = parsed.port ?? parsed.type.default_port;
     if (parsed.database) values.database_name = parsed.database;
   }
   if (flags.isSnowflake) values.snowflake_url_override = parsed.sanitizedUrl;
@@ -61,26 +64,38 @@ function toFormValues(parsed: ParsedConnectionString): Partial<ConnectionFormVal
   return values;
 }
 
-/** Values that must not survive from an earlier string, although this one does not name them. */
-function resetValues(parsed: ParsedConnectionString): Partial<ConnectionFormValues> {
+/**
+ * Values the string does not name but that have to change with it. What an earlier string filled is
+ * cleared, so that its password or its disabled TLS never reaches the next server.
+ */
+function impliedValues(
+  parsed: ParsedConnectionString,
+  previous: readonly ConnectionStringField[],
+): Partial<ConnectionFormValues> {
   const flags = engineFlags(parsed.type);
   const values: Partial<ConnectionFormValues> = {};
-  // A string without a port means the engine's default one.
-  if (!flags.isDynamic && !flags.isSnowflake) values.port = parsed.type.default_port;
+  for (const field of previous) {
+    if (field === 'port') values.port = parsed.type.default_port;
+    else if (field === 'ssl_mode') values.ssl_mode = parsed.type.default_ssl_mode;
+    else values[field] = '';
+  }
   // A leftover URI would override the host and port just filled.
   if (flags.isNeo4j) values.neo4j_bolt_uri = '';
+  // With an API key chosen, the username and password would be hidden and not sent.
+  if (flags.isSearchEngine && (parsed.username || parsed.password)) values.auth_method = 'basic';
   return values;
 }
 
 /**
  * Decides what a pasted string does to the wizard: the form values to set, if any, and the outcome
  * to show. Without `selected` (the type step) the string picks the type; with it, a string for
- * another engine is refused.
+ * another engine is refused. `previous` names the fields the last applied string filled.
  */
 export function resolveConnectionString(
   raw: string,
   types: DatasourceTypeOption[],
   selected?: DatasourceTypeOption | null,
+  previous: readonly ConnectionStringField[] = [],
 ): { outcome: ConnectionStringOutcome; fill?: ConnectionStringFill } {
   const parsed = parseConnectionString(raw, types, selected);
   if (!parsed) return { outcome: { kind: 'unrecognised' } };
@@ -101,14 +116,8 @@ export function resolveConnectionString(
       ignored,
       issues,
     },
-    fill: { type, values: { ...resetValues(parsed), ...values } },
+    fill: { type, values: { ...impliedValues(parsed, previous), ...values } },
   };
-}
-
-/** Whether this database type can be described by a connection string at all. */
-export function acceptsConnectionString(type: DatasourceTypeOption): boolean {
-  const { isDynamoDb, isBigQuery, isDatabricks } = engineFlags(type);
-  return !isDynamoDb && !isBigQuery && !isDatabricks;
 }
 
 export function connectionStringFieldLabel(

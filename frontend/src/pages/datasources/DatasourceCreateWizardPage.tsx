@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Alert, App, Button, Form } from 'antd';
 import { ArrowLeftOutlined, EditOutlined } from '@ant-design/icons';
@@ -46,10 +46,11 @@ import { ConnectionTester } from '@/components/datasources/ConnectionTester';
 import { ConnectionStep } from '@/components/datasources/wizard/ConnectionStep';
 import { ConnectionStringInput } from '@/components/datasources/wizard/ConnectionStringInput';
 import {
-  acceptsConnectionString,
   resolveConnectionString,
+  type ConnectionStringField,
   type ConnectionStringOutcome,
 } from '@/components/datasources/wizard/connectionStringFill';
+import { acceptsConnectionString } from '@/utils/connectionString';
 import {
   SettingsStep,
   type SettingsFormValues,
@@ -93,6 +94,7 @@ export default function DatasourceCreateWizardPage() {
   const [settingsDirty, setSettingsDirty] = useState(false);
   const [saveError, setSaveError] = useState<SaveError | null>(null);
   const [stringOutcome, setStringOutcome] = useState<ConnectionStringOutcome | null>(null);
+  const filledByString = useRef<ConnectionStringField[]>([]);
   const dirty = connectionDirty || settingsDirty;
 
   // The database type is fixed once the datasource exists, so that step closes behind it.
@@ -139,7 +141,13 @@ export default function DatasourceCreateWizardPage() {
   // On the type step the string picks the type; after that it may only fill the chosen one.
   const applyConnectionString = (raw: string) => {
     const selected = currentStep === 'type' ? null : selectedType;
-    const { outcome, fill } = resolveConnectionString(raw, typesQuery.data?.types ?? [], selected);
+    const { outcome, fill } = resolveConnectionString(
+      raw,
+      typesQuery.data?.types ?? [],
+      selected,
+      filledByString.current,
+    );
+    if (outcome.kind === 'applied') filledByString.current = outcome.fields;
     if (fill) {
       if (!selected) handleSelectType(fill.type);
       connectionForm.setFieldsValue(fill.values);
@@ -431,6 +439,7 @@ export default function DatasourceCreateWizardPage() {
           )}
           {typesQuery.data && (
             <div className="u-flex u-col u-gap-4">
+              {connectionStringInput}
               <Alert
                 type="info"
                 showIcon
@@ -438,7 +447,6 @@ export default function DatasourceCreateWizardPage() {
                 title={t('datasources.create.driver_policy_callout_title')}
                 description={t('datasources.create.driver_policy_callout_body')}
               />
-              {connectionStringInput}
               <DatasourceTypeSelector
                 types={typesQuery.data.types}
                 selectedKey={selectedType ? optionKey(selectedType) : null}

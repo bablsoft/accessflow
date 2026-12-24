@@ -1,9 +1,12 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { ClipboardEvent, KeyboardEvent } from 'react';
 import { Alert, Button, Input } from 'antd';
+import type { InputRef } from 'antd';
 import { useTranslation } from 'react-i18next';
 import { connectionStringIssueLabel } from '@/utils/enumLabels';
 import { connectionStringFieldLabel, type ConnectionStringOutcome } from './connectionStringFill';
+
+const ANNOUNCE_DELAY_MS = 100;
 
 interface ConnectionStringInputProps {
   /** What the last string did; the parent keeps it, because applying one can change the step. */
@@ -20,10 +23,31 @@ export function ConnectionStringInput({ outcome, onApply, onDismiss }: Connectio
   const { t } = useTranslation();
   const id = useId();
   const [typed, setTyped] = useState('');
+  const [shown, setShown] = useState<ConnectionStringOutcome | null>(null);
+  const input = useRef<InputRef>(null);
+  const status = useRef<HTMLDivElement>(null);
+
+  // Applying a string can mount this component anew, and a screen reader announces a live region
+  // only when it changes, so the region starts empty and the outcome follows.
+  useEffect(() => {
+    const timer = window.setTimeout(() => setShown(outcome), ANNOUNCE_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [outcome]);
+
+  // On a short screen the outcome would otherwise appear below the visible part of the page.
+  useEffect(() => {
+    if (shown) status.current?.scrollIntoView?.({ block: 'center' });
+  }, [shown]);
 
   const apply = (raw: string) => {
     setTyped('');
     if (raw.trim()) onApply(raw);
+  };
+
+  // Apply disables itself, which would drop the keyboard focus.
+  const onApplyClick = () => {
+    input.current?.focus();
+    apply(typed);
   };
 
   const onPaste = (event: ClipboardEvent<HTMLInputElement>) => {
@@ -44,6 +68,7 @@ export function ConnectionStringInput({ outcome, onApply, onDismiss }: Connectio
       </label>
       <div className="u-flex u-gap-2">
         <Input.Password
+          ref={input}
           id={id}
           value={typed}
           autoComplete="off"
@@ -54,15 +79,15 @@ export function ConnectionStringInput({ outcome, onApply, onDismiss }: Connectio
           onPaste={onPaste}
           onPressEnter={onPressEnter}
         />
-        <Button onClick={() => apply(typed)} disabled={!typed.trim()}>
+        <Button onClick={onApplyClick} disabled={!typed.trim()}>
           {t('datasources.create.connection_string_apply')}
         </Button>
       </div>
       <div id={`${id}-help`} className="muted u-text-xs">
         {t('datasources.create.connection_string_help')}
       </div>
-      <div role="status">
-        {outcome && <OutcomeAlert outcome={outcome} onDismiss={onDismiss} />}
+      <div role="status" ref={status}>
+        {shown && <OutcomeAlert outcome={shown} onDismiss={onDismiss} />}
       </div>
     </div>
   );

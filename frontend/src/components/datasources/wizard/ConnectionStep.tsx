@@ -76,6 +76,8 @@ export function ConnectionStep({
     });
     onValuesChange();
     void form.validateFields(['jdbc_url', 'username', 'password']).catch(() => undefined);
+    // The button is gone after this, so the focus moves with the password.
+    form.scrollToField('password', { focus: true, block: 'center' });
   };
 
   useEffect(() => {

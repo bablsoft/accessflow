@@ -226,6 +226,7 @@ export const CONNECTION_STRING_ISSUES: readonly ConnectionStringIssue[] = [
   'NO_CONNECTION_STRING',
   'CREDENTIAL_NOT_REMOVED',
   'ORACLE_SID',
+  'MONGODB_AUTH_SOURCE',
   'PATH_NOT_SUPPORTED',
 ] as const;
 

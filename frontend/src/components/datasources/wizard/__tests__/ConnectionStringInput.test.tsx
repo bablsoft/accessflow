@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import '@/i18n';
 import type { DatasourceTypeOption } from '@/types/api';
 import { ConnectionStringInput } from '../ConnectionStringInput';
@@ -12,7 +12,7 @@ const RAW = 'postgres://svc:s3cret@db.internal/app';
 function setup(outcome: ConnectionStringOutcome | null = null) {
   const onApply = vi.fn();
   const onDismiss = vi.fn();
-  const onSubmit = vi.fn((event: React.FormEvent) => event.preventDefault());
+  const onSubmit = vi.fn((event: React.SyntheticEvent) => event.preventDefault());
   render(
     <form onSubmit={onSubmit}>
       <ConnectionStringInput outcome={outcome} onApply={onApply} onDismiss={onDismiss} />
@@ -28,7 +28,7 @@ describe('ConnectionStringInput', () => {
     expect(input).toHaveAttribute('type', 'password');
     expect(input).toHaveAttribute('autocomplete', 'off');
     expect(input).not.toHaveAttribute('name');
-    expect(input).toHaveAccessibleDescription(/read in your browser only/);
+    expect(input).toHaveAccessibleDescription(/password goes only into the password field/);
   });
 
   it('applies a paste without letting it become the value', () => {
@@ -47,6 +47,7 @@ describe('ConnectionStringInput', () => {
     fireEvent.click(button);
     expect(onApply).toHaveBeenCalledExactlyOnceWith(RAW);
     expect(input).toHaveValue('');
+    expect(input).toHaveFocus();
   });
 
   it('applies on Enter without submitting the form around it', () => {
@@ -58,13 +59,31 @@ describe('ConnectionStringInput', () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
+  it('scrolls the result into view', async () => {
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    try {
+      setup({ kind: 'unrecognised' });
+      expect(scrollIntoView).not.toHaveBeenCalled();
+      await waitFor(() => expect(scrollIntoView).toHaveBeenCalledOnce());
+    } finally {
+      Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+    }
+  });
+
   it('ignores an empty paste', () => {
     const { input, onApply } = setup();
     fireEvent.paste(input, { clipboardData: { getData: () => '  ' } });
     expect(onApply).not.toHaveBeenCalled();
   });
 
-  it('lists what was filled and ignored by name', () => {
+  it('puts the outcome into a live region that was there before it', async () => {
+    setup({ kind: 'unrecognised' });
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+    await waitFor(() => expect(screen.getByRole('status')).not.toBeEmptyDOMElement());
+  });
+
+  it('lists what was filled and ignored by name', async () => {
     const { onDismiss } = setup({
       kind: 'applied',
       type: PG,
@@ -73,7 +92,9 @@ describe('ConnectionStringInput', () => {
       issues: ['ORACLE_SID'],
     });
     const status = screen.getByRole('status');
-    expect(status).toHaveTextContent('PostgreSQL connection string applied');
+    await waitFor(() =>
+      expect(status).toHaveTextContent('PostgreSQL connection string applied'),
+    );
     expect(status).toHaveTextContent('Filled in: Host, Port, Password.');
     expect(status).toHaveTextContent('The password was moved to the password field.');
     expect(status).toHaveTextContent('Not used: application_name.');
@@ -82,14 +103,15 @@ describe('ConnectionStringInput', () => {
     expect(onDismiss).toHaveBeenCalledOnce();
   });
 
-  it('says nothing about a password or ignored parameters when there were none', () => {
+  it('says nothing about a password or ignored parameters when there were none', async () => {
     setup({ kind: 'applied', type: PG, fields: ['host'], ignored: [], issues: [] });
+    await screen.findByText('Filled in: Host.');
     expect(screen.queryByText(/password was moved/)).toBeNull();
     expect(screen.queryByText(/Not used/)).toBeNull();
   });
 
   it.each<[ConnectionStringOutcome, RegExp]>([
-    [{ kind: 'unrecognised' }, /not a connection string AccessFlow recognises.*percent-encoded/],
+    [{ kind: 'unrecognised' }, /not a connection string AccessFlow recognises.*%40 for @/],
     [
       { kind: 'unsupported', type: PG, issues: ['MULTIPLE_HOSTS'] },
       /PostgreSQL connection string cannot be used.*several servers/,
@@ -99,8 +121,8 @@ describe('ConnectionStringInput', () => {
       /This is a MySQL connection string, but you chose PostgreSQL/,
     ],
     [{ kind: 'unavailable', type: MYSQL }, /MySQL connection string, but its driver is not/],
-  ])('explains why nothing changed (%#)', (outcome, text) => {
+  ])('explains why nothing changed (%#)', async (outcome, text) => {
     setup(outcome);
-    expect(screen.getByRole('status')).toHaveTextContent(text);
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(text));
   });
 });

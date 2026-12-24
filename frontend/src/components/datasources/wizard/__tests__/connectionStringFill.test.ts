@@ -1,11 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import i18n from '@/i18n';
 import type { DatasourceTypeOption, DbType } from '@/types/api';
-import {
-  acceptsConnectionString,
-  connectionStringFieldLabel,
-  resolveConnectionString,
-} from '../connectionStringFill';
+import { connectionStringFieldLabel, resolveConnectionString } from '../connectionStringFill';
 
 function type(code: DbType, over: Partial<DatasourceTypeOption> = {}): DatasourceTypeOption {
   return {
@@ -34,6 +30,8 @@ const MYSQL = type('MYSQL', { driver_status: 'UNAVAILABLE' });
 const NEO4J = type('NEO4J');
 const SNOWFLAKE = type('SNOWFLAKE');
 const MONGODB = type('MONGODB');
+const COUCHBASE = type('COUCHBASE');
+const ES = type('ELASTICSEARCH');
 const FREE_FORM = type('CUSTOM', { source: 'uploaded', custom_driver_id: 'd1' });
 const TYPES = [PG, MYSQL, NEO4J, SNOWFLAKE, MONGODB, FREE_FORM];
 
@@ -64,10 +62,40 @@ describe('resolveConnectionString', () => {
     expect(JSON.stringify(outcome)).not.toMatch(/s3cret|db\.internal|etl/);
   });
 
-  it('resets the port when the string has none, without claiming it was filled', () => {
+  it('fills the default port when the string has none', () => {
     const { outcome, fill } = resolveConnectionString('postgres://h/d', TYPES, PG);
     expect(fill?.values).toEqual({ host: 'h', port: 1234, database_name: 'd' });
-    expect(outcome).toMatchObject({ fields: ['host', 'database_name'] });
+    expect(outcome).toMatchObject({ fields: ['host', 'port', 'database_name'] });
+    expect(resolveConnectionString('couchbases://h', [COUCHBASE]).fill?.values.port).toBe(11207);
+  });
+
+  it('clears what an earlier string filled and this one does not name', () => {
+    const first = resolveConnectionString('postgres://u:p@a:5/x?sslmode=disable', TYPES, PG);
+    const previous = first.outcome.kind === 'applied' ? first.outcome.fields : [];
+    const { outcome, fill } = resolveConnectionString('postgres://b', TYPES, PG, previous);
+    expect(fill?.values).toEqual({
+      host: 'b',
+      port: 1234,
+      database_name: '',
+      username: '',
+      password: '',
+      ssl_mode: 'REQUIRE',
+    });
+    expect(outcome).toMatchObject({ fields: ['host', 'port'] });
+  });
+
+  it('resets the port an earlier string filled when the next type takes none', () => {
+    const { fill } = resolveConnectionString('jdbc:vendor://h/d', TYPES, FREE_FORM, ['port']);
+    expect(fill?.values).toEqual({ jdbc_url: 'jdbc:vendor://h/d', port: 1234 });
+  });
+
+  it('switches a search engine to basic sign-in only for a string with credentials', () => {
+    const { outcome, fill } = resolveConnectionString('https://u:p@h', [ES], ES);
+    expect(fill?.values).toMatchObject({ port: 443, username: 'u', auth_method: 'basic' });
+    expect(outcome).toMatchObject({ fields: ['host', 'port', 'username', 'password', 'ssl_mode'] });
+    expect(resolveConnectionString('https://h', [ES], ES).fill?.values).not.toHaveProperty(
+      'auth_method',
+    );
   });
 
   it('puts a Neo4j routing or TLS address into the bolt URI, and clears it for plain bolt', () => {
@@ -118,15 +146,6 @@ describe('resolveConnectionString', () => {
 
   it('still fills a type that was chosen although its driver is unavailable', () => {
     expect(resolveConnectionString('mysql://h/d', TYPES, MYSQL).outcome.kind).toBe('applied');
-  });
-});
-
-describe('acceptsConnectionString', () => {
-  it('leaves out the types that have no connection string', () => {
-    expect(
-      (['DYNAMODB', 'BIGQUERY', 'DATABRICKS'] as const).some((c) => acceptsConnectionString(type(c))),
-    ).toBe(false);
-    expect(TYPES.every(acceptsConnectionString)).toBe(true);
   });
 });
 

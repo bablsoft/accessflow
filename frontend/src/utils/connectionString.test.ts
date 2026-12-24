@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { DatasourceTypeOption, DbType, SslMode } from '@/types/api';
 import {
+  acceptsConnectionString,
   extractUrlCredentials,
   isBlockingIssue,
   movableCredentials,
@@ -105,7 +106,7 @@ describe('parseConnectionString', () => {
       { host: 'db', port: 1521, database: 'ORCL' },
     ],
     [`jdbc:oracle:thin:svc/${PW}@db:1521/ORCL`, 'ORACLE', { host: 'db', database: 'ORCL' }],
-    [`mongodb://svc:${PW}@db:27017/app`, 'MONGODB', { port: 27017, database: 'app' }],
+    [`mongodb://svc:${PW}@db:27017/app?authSource=admin`, 'MONGODB', { port: 27017, database: 'app' }],
     [`redis://svc:${PW}@db:6379/3`, 'REDIS', { database: '3', sslMode: 'DISABLE' }],
     [`bolt://svc:${PW}@db:7687`, 'NEO4J', { port: 7687, database: undefined }],
     [`couchbase://svc:${PW}@db/bucket`, 'COUCHBASE', { host: 'db', database: 'bucket' }],
@@ -119,8 +120,7 @@ describe('parseConnectionString', () => {
     const parsed = parse(raw);
     expect(parsed?.type.code).toBe(code);
     expect(parsed).toMatchObject({ username: 'svc', password: PW, issues: [], ...expected });
-    const { password: _password, ...rest } = parsed!;
-    expect(JSON.stringify(rest)).not.toContain(PW);
+    expect(JSON.stringify({ ...parsed, password: undefined })).not.toContain(PW);
   });
 
   // Each row is what DefaultJdbcCoordinatesFactory writes for the mode on the right.
@@ -143,6 +143,7 @@ describe('parseConnectionString', () => {
     ],
     ['mysql://h/d?ssl-mode=REQUIRED', 'REQUIRE'],
     ['jdbc:mysql://h/d?sslMode=VERIFY_IDENTITY', 'VERIFY_FULL'],
+    ['jdbc:mysql://h/d?sslMode=DISABLED&allowPublicKeyRetrieval=true', 'DISABLE'],
     ['jdbc:mariadb://h/d?sslMode=trust', 'REQUIRE'],
     ['mongodb://h/d?tls=false', 'DISABLE'],
     ['mongodb://h/d?ssl=true', 'VERIFY_FULL'],
@@ -207,6 +208,123 @@ describe('parseConnectionString', () => {
     expect(parsed?.username).toBeUndefined();
   });
 
+  it.each([
+    ['couchbases://h', 11207],
+    ['couchbases://h:11999', 11999],
+    ['couchbase://h', undefined],
+    ['rediss://h', undefined],
+  ])('reads the port of %s as %s', (raw, port) => {
+    expect(parse(raw)?.port).toBe(port);
+  });
+
+  it.each([
+    ['mongodb://u:p@h/app', ['MONGODB_AUTH_SOURCE']],
+    ['mongodb://u:p@h/app?authSource=users', ['MONGODB_AUTH_SOURCE']],
+    ['mongodb://u:p@h/app?authSource=admin', []],
+    ['mongodb://u:p@h/', []],
+    ['mongodb://h/app', []],
+  ])('says when %s signs in against another database than admin', (raw, issues) => {
+    expect(parse(raw)).toMatchObject({ issues, ignored: [] });
+  });
+
+  // Splitting at the delimiter would show or store the rest of the password.
+  it.each([
+    'jdbc:postgresql://h/d?user=u&password=abc&S3cretPw',
+    'jdbc:sqlserver://h:1;databaseName=d;user=u;password=abc;S3cretPw;encrypt=true',
+    'jdbc:snowflake://h/?user=u&password=abc&S3cretPw&warehouse=W',
+    'jdbc:snowflake://h/?token=abc&S3cretPw',
+  ])('refuses %s, where part of a password looks like a parameter', (raw) => {
+    const parsed = parse(raw);
+    expect(parsed?.issues).toEqual(['CREDENTIAL_NOT_REMOVED']);
+    expect(JSON.stringify(parsed)).not.toMatch(/S3cretPw|abc/);
+  });
+
+  it.each([
+    'postgres://svc:P@ss?S3cretPw=1@h:5432/app',
+    'postgres://svc:P@ss?a&S3cretPw=1@h/app',
+    'postgres://svc:pw@h/app password: S3cretPw',
+    'postgres://svc:pw@h/app\nPGPASSWORD=S3cretPw',
+    'jdbc:mysql://h/app:password=S3cretPw',
+    'jdbc:postgresql://h:5432/app;ssl=true',
+    'postgres://svc:pw@h/app"',
+    'postgres://%2Fvar%2Frun/app',
+    'jdbc:sqlserver://h;databaseName=d password: S3cretPw',
+  ])('does not read %j, where a field would get more than its value', (raw) => {
+    expect(parse(raw)).toBeNull();
+  });
+
+  it('takes the single userinfo part of a Redis address as the password', () => {
+    const parsed = parse('redis://S3cretPw@h:6379/0');
+    expect(parsed).toMatchObject({ password: 'S3cretPw', database: '0' });
+    expect(parsed?.username).toBeUndefined();
+  });
+
+  it('reads the server, port and database from parameters', () => {
+    expect(
+      parse('jdbc:sqlserver://;serverName=h;portNumber=1444;databaseName=d;user=u;password=p'),
+    ).toMatchObject({ host: 'h', port: 1444, database: 'd', ignored: [] });
+    expect(parse('postgresql:///app?host=h&port=6432')).toMatchObject({
+      host: 'h',
+      port: 6432,
+      database: 'app',
+      ignored: [],
+    });
+    expect(parse('postgresql:///app?host=/var/run/postgresql')).toBeNull();
+    expect(parse('postgresql:///app?host=h&port=x')).toBeNull();
+  });
+
+  it('reads the path of a SQL Server address as the instance when a database is named', () => {
+    expect(parse('sqlserver://u:p@h/SQLEXPRESS?database=app')?.issues).toEqual(['NAMED_INSTANCE']);
+    expect(parse('sqlserver://u:p@h:1433/SQLEXPRESS?database=app')).toMatchObject({
+      host: 'h',
+      port: 1433,
+      database: 'app',
+    });
+  });
+
+  it('takes no password from a masked URL', () => {
+    const parsed = parse('postgres://svc:<redacted>@h/d');
+    expect(parsed).toMatchObject({ host: 'h', username: 'svc' });
+    expect(parsed?.password).toBeUndefined();
+  });
+
+  // Any password must be read whole or the string refused, never split over several fields.
+  it.each<[string, (password: string) => string, DatasourceTypeOption | undefined, RegExp | null]>([
+    ['postgres', (pw) => `postgres://svc:${pw}@db.internal:5432/app?x=1`, undefined, null],
+    ['mssql', (pw) => `sqlserver://svc:${pw}@db.internal:1433?database=app`, undefined, null],
+    ['neo4j', (pw) => `neo4j+s://svc:${pw}@db.internal`, undefined, null],
+    ['snowflake', (pw) => `jdbc:snowflake://svc:${pw}@db.internal/?db=app`, undefined, null],
+    ['redis', (pw) => `redis://:${pw}@db.internal:6379/0`, undefined, null],
+    ['uploaded', (pw) => `jdbc:vendor://svc:${pw}@db.internal/app`, FREE_FORM, null],
+    // `password=a&b=1` is a valid string with the password `a`, so `=` is left out here.
+    ['query', (pw) => `jdbc:postgresql://db.internal/app?user=svc&password=${pw}`, undefined, /=/g],
+    [
+      'semicolon',
+      (pw) => `jdbc:sqlserver://db.internal:1;databaseName=app;user=svc;password=${pw}`,
+      undefined,
+      /=/g,
+    ],
+  ])('never splits a random password in a %s string', (_shape, build, selected, strip) => {
+    const alphabet = 'ab1@:/?#&;=,.\\{}[]()\'"<>$!+-_ ';
+    let seed = 1442;
+    const next = (below: number) => {
+      seed = (seed * 48271) % 2147483647;
+      return seed % below;
+    };
+    let read = 0;
+    for (let run = 0; run < 4000; run += 1) {
+      const chars = Array.from({ length: 1 + next(9) }, () => alphabet[next(alphabet.length)]);
+      const password = `Q${chars.join('')}Q`.replace(strip ?? /$^/g, '');
+      const parsed = parseConnectionString(build(password), TYPES, selected);
+      if (!parsed || parsed.issues.some(isBlockingIssue)) continue;
+      read += 1;
+      expect(parsed.password).toBe(password);
+      expect(JSON.stringify({ ...parsed, type: null, password: null })).not.toContain('Q');
+      if (!selected) expect(parsed.host).toBe('db.internal');
+    }
+    expect(read).toBeGreaterThan(200);
+  });
+
   it('keeps the brackets of an IPv6 host', () => {
     expect(parse('postgres://u:p@[2001:db8::1]:5432/d')).toMatchObject({
       host: '[2001:db8::1]',
@@ -265,6 +383,8 @@ describe('parseConnectionString', () => {
     'postgres://h:70000/d',
     'postgres://h/d/e',
     'postgres://h/d?a b=1',
+    'postgres://',
+    'postgres://u:p@',
     'https://h:9200',
     // A password with an unencoded delimiter must not end up in another field.
     'postgres://u:pa/ss@h/d',
@@ -306,6 +426,8 @@ describe('parseConnectionString', () => {
       sslMode: 'VERIFY_FULL',
       issues: [],
     });
+    expect(parse('https://h', ES)?.port).toBe(443);
+    expect(parse('http://h', ES)?.port).toBe(80);
     const withPath = parse('http://h:9200/prefix/x', ES);
     expect(withPath).toMatchObject({ sslMode: 'DISABLE', issues: ['PATH_NOT_SUPPORTED'] });
     expect(withPath?.database).toBeUndefined();
@@ -343,6 +465,14 @@ describe('parseConnectionString', () => {
       'jdbc:vendor://u:12/S3cretPw@h/d',
       'jdbc:vendor://u:p@x/S3cretPw@h/d',
       'jdbc:vendor://h/d?a=b;password=S3cretPw',
+      'jdbc:vendor://svc:P@ss?x=S3cretPw@h/d',
+      'jdbc:vendor://svc:P@ss;x=S3cretPw@h/d',
+      'jdbc:vendor://h/d?user=svc&password=x&S3cretPw',
+      'jdbc:db2://h:50000/SAMPLE:password=S3cretPw;user=svc;',
+      'jdbc:db2://h:50000/SAMPLE:user=svc;password=S3cretPw;',
+      'jdbc:teradata://h/DATABASE=d,USER=svc,PASSWORD=S3cretPw',
+      'jdbc:vendor://h/d password: S3cretPw',
+      'jdbc:vendor://h;password={x;S3cretPw=1',
     ])('refuses %s, where a credential would stay behind', (raw) => {
       const parsed = parse(raw, FREE_FORM);
       expect(parsed?.issues).toEqual(['CREDENTIAL_NOT_REMOVED']);
@@ -355,11 +485,23 @@ describe('parseConnectionString', () => {
   });
 });
 
+describe('acceptsConnectionString', () => {
+  it('is true exactly for the types a string can be read for', () => {
+    const none = (
+      ['DYNAMODB', 'BIGQUERY', 'DATABRICKS', 'CASSANDRA', 'SCYLLADB'] as DbType[]
+    ).map((code) => type(code));
+    expect(none.filter(acceptsConnectionString)).toEqual([]);
+    const refused = TYPES.filter((offered) => !acceptsConnectionString(offered));
+    expect(refused.map((offered) => offered.code)).toEqual(['DATABRICKS', 'BIGQUERY', 'DYNAMODB']);
+  });
+});
+
 describe('extractUrlCredentials', () => {
   it.each([
     ['jdbc:x://h/d?password=p', 'jdbc:x://h/d'],
     ['jdbc:x://h/d?password=p&a=1&b=2', 'jdbc:x://h/d?a=1&b=2'],
     ['jdbc:x://h/d?a=1&pwd=p&b=2', 'jdbc:x://h/d?a=1&b=2'],
+    ['jdbc:x://h/d?pass=p&b=2', 'jdbc:x://h/d?b=2'],
     ['jdbc:h2:mem:x;USER=sa;PASSWORD=p;MODE=y', 'jdbc:h2:mem:x;MODE=y'],
     ['jdbc:oracle:thin:u/p@//h:1/s', 'jdbc:oracle:thin:@//h:1/s'],
     ['jdbc:x://h/d?useDefaultGSSCredential=true', 'jdbc:x://h/d?useDefaultGSSCredential=true'],
@@ -386,6 +528,9 @@ describe('movableCredentials', () => {
     'jdbc:x://h/d?token=t',
     'jdbc:x://h/d?password=p&token=t',
     'jdbc:x://u:p@h/d;(PASSWORD=z)',
+    'jdbc:x://h/d?password=p&rest',
+    'jdbc:x://u:P@ss?x=1@h/d',
+    'jdbc:x://u:<redacted>@h/d',
   ])('returns null for %j', (url) => {
     expect(movableCredentials(url)).toBeNull();
   });

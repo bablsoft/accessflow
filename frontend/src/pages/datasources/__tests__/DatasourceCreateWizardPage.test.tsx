@@ -862,8 +862,12 @@ describe('DatasourceCreateWizardPage', () => {
       expect(screen.getByLabelText('Username')).toHaveValue('svc');
       expect(screen.getByLabelText('Password')).toHaveValue('hunter2');
       expect(screen.getByLabelText('Connection string')).toHaveValue('');
-      expect(screen.getByText('PostgreSQL connection string applied')).toBeInTheDocument();
+      expect(await screen.findByText('PostgreSQL connection string applied')).toBeInTheDocument();
       expect(document.body.textContent).not.toContain('hunter2');
+      const holders = Array.from(document.querySelectorAll<HTMLInputElement>('input, textarea'))
+        .filter((field) => field.value.includes('hunter2'))
+        .map((field) => field.id);
+      expect(holders).toEqual(['password']);
       expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
 
       fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Prod PG' } });
@@ -911,13 +915,32 @@ describe('DatasourceCreateWizardPage', () => {
       expect(screen.getByLabelText('Password')).toHaveValue('');
     });
 
+    it('does not carry a password or a TLS mode over to the next string', async () => {
+      render(wrap(<DatasourceCreateWizardPage />));
+      await paste('postgres://svc:hunter2@a:5433/appdb?sslmode=disable');
+      await waitFor(() => expect(screen.getByLabelText('Host')).toHaveValue('a'));
+
+      await paste('hunter3');
+      await screen.findByText(/not a connection string AccessFlow recognises/);
+      expect(screen.getByLabelText('Password')).toHaveValue('hunter2');
+
+      await paste('postgres://b/other');
+      await waitFor(() => expect(screen.getByLabelText('Host')).toHaveValue('b'));
+      expect(screen.getByLabelText('Password')).toHaveValue('');
+      expect(screen.getByLabelText('Username')).toHaveValue('');
+      expect(screen.getByLabelText('Port')).toHaveValue('5432');
+      expect(screen.queryByText('Disable')).toBeNull();
+    });
+
     it('forgets the summary when another type is chosen by hand', async () => {
       render(wrap(<DatasourceCreateWizardPage />));
       await paste('hunter2');
       await screen.findByText(/not a connection string AccessFlow recognises/);
       fireEvent.click(screen.getByText('PostgreSQL'));
       await screen.findByLabelText('Host');
-      expect(screen.queryByText(/not a connection string AccessFlow recognises/)).toBeNull();
+      await waitFor(() =>
+        expect(screen.queryByText(/not a connection string AccessFlow recognises/)).toBeNull(),
+      );
     });
 
     it('offers no connection string for a type that has none', async () => {

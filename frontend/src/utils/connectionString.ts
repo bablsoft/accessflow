@@ -1,6 +1,6 @@
 import type { DatasourceTypeOption, DbType, SslMode } from '@/types/api';
 import { SEARCH_ENGINES } from './dbTypeGroups';
-import { isSecretParameter, urlContainsCredentials } from './jdbcUrlCredentials';
+import { isSecretParameter, REDACTED, urlContainsCredentials } from './jdbcUrlCredentials';
 
 /**
  * Reads a database connection string in the browser. Nothing here logs, stores or sends the string,
@@ -14,10 +14,15 @@ export type ConnectionStringIssue =
   | 'NO_CONNECTION_STRING'
   | 'CREDENTIAL_NOT_REMOVED'
   | 'ORACLE_SID'
+  | 'MONGODB_AUTH_SOURCE'
   | 'PATH_NOT_SUPPORTED';
 
 /** These leave part of the string out; every other issue means none of it can be used. */
-const PARTIAL_ISSUES: readonly ConnectionStringIssue[] = ['ORACLE_SID', 'PATH_NOT_SUPPORTED'];
+const PARTIAL_ISSUES: readonly ConnectionStringIssue[] = [
+  'ORACLE_SID',
+  'MONGODB_AUTH_SOURCE',
+  'PATH_NOT_SUPPORTED',
+];
 
 export const isBlockingIssue = (issue: ConnectionStringIssue): boolean =>
   !PARTIAL_ISSUES.includes(issue);
@@ -76,13 +81,19 @@ const TEMPLATELESS_JDBC_TYPES: Record<string, DbType> = {
   bigquery: 'BIGQUERY',
 };
 
+// Schemes whose own default port differs from the `default_port` of their database type.
+const SCHEME_PORTS: Record<string, number> = { couchbases: 11207, http: 80, https: 443 };
+
 const USER_KEYS = ['user', 'username'];
-const PASSWORD_KEYS = ['password', 'pwd'];
-const HOST = String.raw`\[[0-9A-Fa-f:.%]+\]|[^\s:/?#()=,@[\]{}"'<>]*`;
+const PASSWORD_KEYS = ['password', 'pwd', 'passwd', 'pass'];
+const HOST = String.raw`\[[0-9A-Fa-f:.%]+\]|[^\s:/?#()=,@%[\]{}"'<>]*`;
 const HOST_PORT = new RegExp(`^(${HOST})(?::(\\d{1,5}))?$`);
 const ORACLE_SERVICE = new RegExp(`^(//)?(${HOST})(?::(\\d{1,5}))?(?:/([^/:?\\s]*))?(?:\\?(.*))?$`);
 const ORACLE_SID = new RegExp(`^(${HOST}):(\\d{1,5}):[^/:?\\s]+(?:\\?(.*))?$`);
 const PARAM_NAME = /^[A-Za-z0-9_.-]+$/;
+const ASSIGNMENT = /([A-Za-z0-9_.-]+)\s*(?:=|:\s)\s*(?=([^&;?,:=\s]*))/g;
+// A stray character here means the segment holds more than the name of a database.
+const NOT_A_DATABASE = /[:;="'<>]/;
 
 function decode(value: string): string {
   try {
@@ -128,6 +139,8 @@ export interface ExtractedCredentials {
   password?: string;
   /** Names of removed secret parameters that are neither the username nor the password. */
   dropped: string[];
+  /** A secret was removed, but a bare word next to it may be the rest of that secret. */
+  leftover: boolean;
 }
 
 /** Takes the username, the password and every other secret out of a connection URL. */
@@ -154,12 +167,14 @@ export function extractUrlCredentials(raw: string): ExtractedCredentials {
   }
 
   const dropped: string[] = [];
+  let leftover = false;
   const query = url.indexOf('?');
   const semicolon = url.search(/;\s*[A-Za-z_][^=;]*=/);
   const bySemicolon = semicolon >= 0 && (query < 0 || semicolon < query);
   const paramsAt = bySemicolon ? semicolon : query;
   if (paramsAt >= 0) {
     const separator = bySemicolon ? ';' : '&';
+    let removedSecret = false;
     const kept = splitParams(url.slice(paramsAt + 1), separator).filter((param) => {
       if (USER_KEYS.includes(param.key)) {
         found.username ??= param.value || undefined;
@@ -167,18 +182,26 @@ export function extractUrlCredentials(raw: string): ExtractedCredentials {
       }
       if (PASSWORD_KEYS.includes(param.key)) {
         found.password ??= param.value || undefined;
+        removedSecret = true;
         return false;
       }
       if (isSecretParameter(param.name, param.value)) {
         dropped.push(param.name);
+        removedSecret = true;
         return false;
       }
       return true;
     });
+    // `password=a&b` holds a password `a&b` that was not encoded; `password={a;b` lost its brace.
+    leftover =
+      (removedSecret && kept.some((param) => !param.raw.includes('='))) ||
+      (bySemicolon && /^\{(?!.*\}$)/.test(found.password ?? ''));
     const tail = kept.map((param) => param.raw).join(separator);
     url = url.slice(0, paramsAt) + (tail ? url.charAt(paramsAt) + tail : '');
   }
-  return { url, ...found, dropped };
+  // A masked URL copied from AccessFlow has no password to take.
+  if (found.password === REDACTED) found.password = undefined;
+  return { url, ...found, dropped, leftover };
 }
 
 /**
@@ -193,20 +216,39 @@ export function movableCredentials(url: string | null | undefined): ExtractedCre
     : null;
 }
 
-/** An `@` left behind usually means a password with an unencoded `/`, `?` or `#`. */
-function isClean({ url, username }: ExtractedCredentials): boolean {
-  if (urlContainsCredentials(url)) return false;
-  const rest = url.replace(/^jdbc:oracle:[a-z0-9]+:@/i, '');
-  return username ? !/:\/\/[^?;]*@/.test(rest) : !rest.includes('@');
+/** Whether nothing of the credentials can still be in the URL; when unsure, it is not. */
+function isClean({ url, leftover }: ExtractedCredentials): boolean {
+  if (leftover || urlContainsCredentials(url)) return false;
+  // The credentials are out, so an `@` belongs to a password with an unencoded delimiter.
+  if (url.replace(/^jdbc:oracle:[a-z0-9]+:@/i, '').includes('@')) return false;
+  // Some drivers put parameters after a `:` or a `,`, where they are not taken out.
+  return ![...url.matchAll(ASSIGNMENT)].some(
+    ([, name = '', value = '']) =>
+      isSecretParameter(name, value) ||
+      (value !== '' && [...USER_KEYS, ...PASSWORD_KEYS].includes(name.toLowerCase())),
+  );
 }
 
 const isFreeForm = (type: DatasourceTypeOption) =>
   type.code === 'CUSTOM' && type.source !== 'connector';
 
+const templateScheme = (type: DatasourceTypeOption) =>
+  /^jdbc:([^:]+):/i.exec(type.jdbc_url_template ?? '')?.[1]?.toLowerCase();
+
 function matchesType(type: DatasourceTypeOption, jdbc: boolean, scheme: string): boolean {
   if (!jdbc) return SCHEME_TYPES[scheme] === type.code;
-  const template = /^jdbc:([^:]+):/i.exec(type.jdbc_url_template ?? '')?.[1]?.toLowerCase();
-  return template === scheme || TEMPLATELESS_JDBC_TYPES[scheme] === type.code;
+  return templateScheme(type) === scheme || TEMPLATELESS_JDBC_TYPES[scheme] === type.code;
+}
+
+/** Whether any connection string can be read for this database type. */
+export function acceptsConnectionString(type: DatasourceTypeOption): boolean {
+  return (
+    isFreeForm(type) ||
+    type.code === 'SNOWFLAKE' ||
+    SEARCH_ENGINES.includes(type.code) ||
+    Object.values(SCHEME_TYPES).includes(type.code) ||
+    templateScheme(type) !== undefined
+  );
 }
 
 function matchesSelected(type: DatasourceTypeOption, jdbc: boolean, scheme: string): boolean {
@@ -288,6 +330,7 @@ function readSslMode(code: DbType, scheme: string, params: ParamBag): SslMode | 
   if (named !== undefined) {
     const mode = NAMED_SSL_MODES[code]?.[named];
     if (mode) params.use('sslmode', 'ssl-mode');
+    if (code === 'MYSQL' && mode === 'DISABLE') dropKeyRetrieval(params);
     return mode;
   }
   switch (code) {
@@ -296,10 +339,7 @@ function readSslMode(code: DbType, scheme: string, params: ParamBag): SslMode | 
       const verify = params.flag('verifyservercertificate') === 'true';
       if (useSsl === 'false') {
         params.use('usessl', 'requiressl', 'verifyservercertificate');
-        // AccessFlow adds this itself when TLS is off.
-        if (params.flag('allowpublickeyretrieval') === 'true') {
-          params.use('allowpublickeyretrieval');
-        }
+        dropKeyRetrieval(params);
         return 'DISABLE';
       }
       // useSSL=true alone lets the driver fall back to plain text, which no SSL mode expresses.
@@ -336,6 +376,11 @@ function readSslMode(code: DbType, scheme: string, params: ParamBag): SslMode | 
   }
 }
 
+/** AccessFlow adds this MySQL parameter itself when TLS is off. */
+function dropKeyRetrieval(params: ParamBag): void {
+  if (params.flag('allowpublickeyretrieval') === 'true') params.use('allowpublickeyretrieval');
+}
+
 function readTrustFlags(params: ParamBag, tlsKey: string): SslMode | undefined {
   const tls = params.flag(tlsKey);
   if (tls !== 'true' && tls !== 'false') return undefined;
@@ -347,6 +392,15 @@ function readTrustFlags(params: ParamBag, tlsKey: string): SslMode | undefined {
 
 const blocked = (issue: ConnectionStringIssue): ParsedFields => ({ ignored: [], issues: [issue] });
 
+// Parameters that name what the address itself usually does.
+const HOST_KEYS: Partial<Record<DbType, string[]>> = {
+  MSSQL: ['servername', 'server'],
+  POSTGRESQL: ['host'],
+};
+const PORT_KEYS: Partial<Record<DbType, string[]>> = {
+  MSSQL: ['portnumber', 'port'],
+  POSTGRESQL: ['port'],
+};
 const DATABASE_KEYS: Partial<Record<DbType, string[]>> = {
   MSSQL: ['databasename', 'database'],
   SNOWFLAKE: ['db', 'database'],
@@ -354,7 +408,7 @@ const DATABASE_KEYS: Partial<Record<DbType, string[]>> = {
 
 function toPort(text: string | undefined): number | undefined | null {
   if (text === undefined) return undefined;
-  const port = Number(text);
+  const port = /^\d{1,5}$/.test(text) ? Number(text) : 0;
   return port >= 1 && port <= 65535 ? port : null;
 }
 
@@ -375,41 +429,55 @@ function parseAuthority(
   const authority = authorityEnd < 0 ? body : body.slice(0, authorityEnd);
   const tail = authorityEnd < 0 ? '' : body.slice(authorityEnd);
   // The credentials are already out, so this `@` is part of a password that was not encoded.
-  if (!signedIn && tail.includes('@')) return null;
+  if (tail.includes('@')) return null;
 
   const paramsAt = tail.indexOf(semicolons ? ';' : '?');
   const path = paramsAt < 0 ? tail : tail.slice(0, paramsAt);
-  if (/[@#]/.test(path) || (semicolons && path !== '')) return null;
+  if (/[#\s]/.test(path) || (semicolons && path !== '')) return null;
   if (authority.includes(',')) return blocked('MULTIPLE_HOSTS');
 
   const address = HOST_PORT.exec(authority);
-  const port = toPort(address?.[2]);
-  if (!address || port === null) return null;
+  if (!address) return null;
   const params = splitParams(
     paramsAt < 0 ? '' : tail.slice(paramsAt + 1),
     semicolons ? ';' : '&',
   );
   if (params.some((param) => !PARAM_NAME.test(param.name))) return null;
   const bag = new ParamBag(params);
-  const host = address[1] || undefined;
-  if (code === 'MSSQL' && port === undefined && (host?.includes('\\') || bag.has('instancename'))) {
-    return blocked('NAMED_INSTANCE');
-  }
+  const host = address[1] || bag.take(...(HOST_KEYS[code] ?? []));
+  const port = toPort(address[2] ?? bag.take(...(PORT_KEYS[code] ?? [])));
+  if (!host || port === null || !HOST_PORT.test(host)) return null;
+  const segment = path.replace(/^\//, '').replace(/\/$/, '');
+  const namedDatabase = bag.take(...(DATABASE_KEYS[code] ?? []));
+  // With the database in a parameter, the path of a sqlserver:// address is the instance.
+  const instance =
+    host.includes('\\') || bag.has('instancename') || (!!segment && !!namedDatabase);
+  if (code === 'MSSQL' && port === undefined && instance) return blocked('NAMED_INSTANCE');
 
   const issues: ConnectionStringIssue[] = [];
-  let database: string | undefined;
-  const segment = path.replace(/^\//, '').replace(/\/$/, '');
+  let database = namedDatabase;
   if (SEARCH_ENGINES.includes(code)) {
     if (segment) issues.push('PATH_NOT_SUPPORTED');
   } else if (segment.includes('/')) {
     return null;
   } else {
-    database = decode(segment) || undefined;
+    database ??= decode(segment) || undefined;
   }
-  const databaseKeys = DATABASE_KEYS[code];
-  if (databaseKeys && !database) database = bag.take(...databaseKeys);
+  if (NOT_A_DATABASE.test(namedDatabase ?? segment)) return null;
+  if (code === 'MONGODB' && signedIn) {
+    // AccessFlow always signs in against `admin`; MongoDB defaults to the database in the path.
+    const authSource = bag.take('authsource') ?? database ?? 'admin';
+    if (authSource !== 'admin') issues.push('MONGODB_AUTH_SOURCE');
+  }
   const sslMode = readSslMode(code, scheme, bag);
-  return { host, port, database, sslMode, ignored: bag.names, issues };
+  return {
+    host,
+    port: port ?? SCHEME_PORTS[scheme],
+    database,
+    sslMode,
+    ignored: bag.names,
+    issues,
+  };
 }
 
 function parseOracle(rest: string): ParsedFields | null {
@@ -450,7 +518,8 @@ export function parseConnectionString(
   selected?: DatasourceTypeOption | null,
 ): ParsedConnectionString | null {
   const head = /^(jdbc:)?([a-z][a-z0-9+.-]*):/i.exec(raw.trim());
-  if (!head) return null;
+  // Several lines are not one connection string, and the next line may hold a secret.
+  if (!head || /[\r\n\t]/.test(raw.trim())) return null;
   const jdbc = !!head[1];
   const scheme = head[2]!.toLowerCase();
   const type =
@@ -470,7 +539,10 @@ export function parseConnectionString(
   if (scheme === 'mongodb+srv') return refuse('MONGODB_SRV');
 
   const extracted = extractUrlCredentials(raw);
-  const { url, username, password, dropped } = extracted;
+  const { url, dropped } = extracted;
+  let { username, password } = extracted;
+  // redis://secret@host has a password and no username.
+  if (code === 'REDIS' && !password) [username, password] = [undefined, username];
   const freeForm = isFreeForm(type);
   let fields: ParsedFields | null;
   if (freeForm) {
