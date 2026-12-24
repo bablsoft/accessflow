@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, act } from '@testing-library/react';
+import { render, screen, fireEvent, act, within } from '@testing-library/react';
 import { ConnectionTester } from './ConnectionTester';
 
 describe('ConnectionTester', () => {
@@ -16,7 +16,7 @@ describe('ConnectionTester', () => {
         driverStatus="READY"
         pending={false}
         result={null}
-        errorMessage={null}
+        failure={null}
         onRunTest={() => {}}
       />,
     );
@@ -29,7 +29,7 @@ describe('ConnectionTester', () => {
         driverStatus="AVAILABLE"
         pending={true}
         result={null}
-        errorMessage={null}
+        failure={null}
         onRunTest={() => {}}
       />,
     );
@@ -48,7 +48,7 @@ describe('ConnectionTester', () => {
         driverStatus="AVAILABLE"
         pending={false}
         result={{ ok: true, latency_ms: 42, message: 'ok' }}
-        errorMessage={null}
+        failure={null}
         onRunTest={() => {}}
       />,
     );
@@ -62,7 +62,7 @@ describe('ConnectionTester', () => {
         driverStatus="READY"
         pending={true}
         result={null}
-        errorMessage={null}
+        failure={null}
         onRunTest={() => {}}
       />,
     );
@@ -72,18 +72,53 @@ describe('ConnectionTester', () => {
     expect(screen.getByRole('button')).toHaveTextContent('Test connection');
   });
 
-  it('renders error description when errorMessage is set', () => {
+  it('renders the failure with its cause and the action inside the alert', () => {
     render(
       <ConnectionTester
         driverStatus="READY"
         pending={false}
         result={null}
-        errorMessage="connection refused"
+        failure={{
+          kind: 'CONNECTION',
+          reason: 'HOST_NOT_FOUND',
+          detail: 'Check it for typing mistakes.',
+          traceId: null,
+        }}
+        action={<button type="button">Fix Host</button>}
         onRunTest={() => {}}
       />,
     );
-    expect(screen.getByText('Connection failed')).toBeInTheDocument();
-    expect(screen.getByText('connection refused')).toBeInTheDocument();
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('The host name was not found');
+    expect(alert).toHaveTextContent('Check it for typing mistakes.');
+    expect(within(alert).getByRole('button', { name: 'Fix Host' })).toBeInTheDocument();
+  });
+
+  it('renders an unsuccessful result as an unclassified failure', () => {
+    render(
+      <ConnectionTester
+        driverStatus="READY"
+        pending={false}
+        result={{ ok: false, latency_ms: 0, message: 'refused' }}
+        failure={null}
+        onRunTest={() => {}}
+      />,
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent('Connection failed');
+    expect(screen.getByRole('alert')).toHaveTextContent('refused');
+  });
+
+  it('hides the last failure while a new test runs', () => {
+    render(
+      <ConnectionTester
+        driverStatus="READY"
+        pending
+        result={null}
+        failure={{ kind: 'OTHER', reason: null, detail: 'boom', traceId: null }}
+        onRunTest={() => {}}
+      />,
+    );
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('invokes onRunTest when the button is clicked', () => {
@@ -93,7 +128,7 @@ describe('ConnectionTester', () => {
         driverStatus="READY"
         pending={false}
         result={null}
-        errorMessage={null}
+        failure={null}
         onRunTest={onRunTest}
       />,
     );

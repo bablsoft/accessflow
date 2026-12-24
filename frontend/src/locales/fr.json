@@ -418,11 +418,11 @@
     "password_reset_revoked": "Ce lien de réinitialisation n'est plus valide. Veuillez en demander un nouveau.",
     "password_reset_generic": "Impossible de réinitialiser votre mot de passe. Veuillez réessayer.",
     "driver_unavailable": {
-      "offline_cache_miss": "Le pilote JDBC pour {{dbType}} n'est pas dans le cache local et AccessFlow est en mode hors-ligne. Pré-remplis le cache ou définis ACCESSFLOW_DRIVERS_OFFLINE=false et redémarre AccessFlow. ({{detail}})",
-      "cache_not_writable": "AccessFlow ne peut pas écrire dans le répertoire de cache du pilote JDBC. Définis ACCESSFLOW_DRIVER_CACHE sur un chemin accessible en écriture (par exemple ~/.accessflow/drivers) et redémarre AccessFlow. ({{detail}})",
-      "download_failed": "AccessFlow n'a pas pu télécharger le pilote JDBC pour {{dbType}} depuis Maven Central. Vérifie la connectivité réseau ou définis ACCESSFLOW_DRIVERS_REPOSITORY_URL sur ton miroir Maven interne et réessaie. ({{detail}})",
-      "checksum_mismatch": "Le pilote JDBC pour {{dbType}} téléchargé a échoué à la vérification d'intégrité. Supprime le fichier en cache et réessaie ; si le problème persiste, le miroir Maven configuré altère peut-être le JAR. ({{detail}})",
-      "unavailable": "Le pilote JDBC pour {{dbType}} ne peut pas être chargé. Demande à ton administrateur AccessFlow de vérifier le cache et le registre des pilotes. ({{detail}})"
+      "offline_cache_miss": "Le pilote ou le plugin de moteur pour {{dbType}} n'est pas dans le cache local et AccessFlow est en mode hors-ligne. Pré-remplis le cache ou définis ACCESSFLOW_DRIVERS_OFFLINE=false et redémarre AccessFlow. ({{detail}})",
+      "cache_not_writable": "AccessFlow ne peut pas écrire dans le répertoire de cache des pilotes et plugins de moteur. Définis ACCESSFLOW_DRIVER_CACHE sur un chemin accessible en écriture (par exemple ~/.accessflow/drivers) et redémarre AccessFlow. ({{detail}})",
+      "download_failed": "AccessFlow n'a pas pu télécharger le pilote ou le plugin de moteur pour {{dbType}}. Vérifie la connectivité réseau et réessaie. Pour récupérer les pilotes JDBC depuis un miroir Maven interne, définis ACCESSFLOW_DRIVERS_REPOSITORY_URL. ({{detail}})",
+      "checksum_mismatch": "Le pilote ou le plugin de moteur pour {{dbType}} téléchargé a échoué à la vérification d'intégrité. Supprime le fichier en cache et réessaie ; si le problème persiste, la source du téléchargement altère peut-être le fichier. ({{detail}})",
+      "unavailable": "Le pilote ou le plugin de moteur pour {{dbType}} ne peut pas être chargé. Vérifie que son connecteur est installé ou demande à ton administrateur AccessFlow de vérifier le cache des pilotes. ({{detail}})"
     },
     "admin_generic": "Impossible de terminer la requête. Réessaie.",
     "unsupported_language": "Langue non prise en charge.",
@@ -1220,6 +1220,9 @@
       "test_success": "Connecté · {{ms}} ms",
       "test_failure": "Échec de la connexion",
       "test_failure_unknown": "La connexion n'a pas pu être établie. Vérifie les identifiants ou la connectivité réseau.",
+      "test_failure_open_connectors": "Ouvrir les connecteurs",
+      "test_failure_open_drivers": "Ouvrir les pilotes JDBC personnalisés",
+      "fix_field": "Corriger : {{field}}",
       "test_step_subtitle": "Exécute un SELECT 1 unique sur la nouvelle source pour confirmer que le pilote charge et que les identifiants fonctionnent.",
       "save_success": "Source de données créée",
       "save_error": "Échec de la création de la source",
@@ -1245,7 +1248,6 @@
       "back_button": "Retour",
       "test_connection": "Tester la connexion",
       "connection_ok": "Connecté · {{ms}} ms",
-      "connection_failed": "Échec de la connexion",
       "loading": "Chargement de la source de données…",
       "load_error": "Impossible de charger la source",
       "save_success": "Source mise à jour",
@@ -1289,7 +1291,6 @@
       "replica_password_placeholder": "Laissez vide pour réutiliser le mot de passe enregistré de la réplica",
       "test_replica_connection": "Tester la réplica",
       "replica_connection_ok": "Réplica connectée · {{ms}}ms",
-      "replica_connection_failed": "Échec de connexion à la réplica",
       "label_pool_size": "Taille du pool de connexions",
       "label_max_rows": "Lignes max par requête",
       "label_review_plan": "Plan de revue",
@@ -3606,6 +3607,15 @@
       "REQUIRE": "Exiger",
       "VERIFY_CA": "Vérifier l'autorité",
       "VERIFY_FULL": "Vérification complète"
+    },
+    "connection_failure_reason": {
+      "SSL": "Les paramètres SSL ont été refusés",
+      "AUTHENTICATION": "La base de données a refusé les identifiants",
+      "HOST_NOT_FOUND": "Le nom d'hôte est introuvable",
+      "HOST_UNREACHABLE": "L'hôte de la base de données est injoignable",
+      "TIMEOUT": "La base de données n'a pas répondu à temps",
+      "DATABASE_NOT_FOUND": "La base de données n'existe pas sur le serveur",
+      "UNKNOWN": "La cause n'a pas pu être déterminée"
     },
     "channel_type": {
       "EMAIL": "E-mail",

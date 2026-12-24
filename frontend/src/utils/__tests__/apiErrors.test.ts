@@ -6,6 +6,7 @@ import {
   apiErrorTraceId,
   authErrorMessage,
   collaborationErrorMessage,
+  connectionTestFailure,
   connectorErrorMessage,
   customDriverErrorMessage,
   datasourceCreateErrorMessage,
@@ -411,6 +412,8 @@ describe('datasourceCreateErrorMessage', () => {
     }));
     expect(msg).toContain('ACCESSFLOW_DRIVERS_REPOSITORY_URL');
     expect(msg).toContain('ORACLE');
+    expect(msg).toContain('engine plugin');
+    expect(msg).not.toContain('Maven Central');
   });
 
   it('maps CHECKSUM_MISMATCH with integrity message', () => {
@@ -454,6 +457,80 @@ describe('datasourceCreateErrorMessage', () => {
       title: 'Conflict',
       detail: 'Something more specific',
     }))).toBe('Something more specific');
+  });
+});
+
+describe('connectionTestFailure', () => {
+  const failed = (extra: Record<string, unknown>) =>
+    connectionTestFailure(
+      buildAxiosError(422, {
+        error: 'DATASOURCE_CONNECTION_TEST_FAILED',
+        detail: 'The server sentence.',
+        ...extra,
+      }),
+    );
+
+  it('keeps the reason, the server detail and the trace id', () => {
+    expect(failed({ reason: 'AUTHENTICATION', traceId: 'trace-1' })).toEqual({
+      kind: 'CONNECTION',
+      reason: 'AUTHENTICATION',
+      detail: 'The server sentence.',
+      traceId: 'trace-1',
+    });
+  });
+
+  it('reads an unrecognised or absent reason as UNKNOWN, and a missing trace id as null', () => {
+    expect(failed({ reason: 'SOMETHING_NEW' })).toMatchObject({ reason: 'UNKNOWN', traceId: null });
+    expect(failed({})).toMatchObject({ kind: 'CONNECTION', reason: 'UNKNOWN' });
+  });
+
+  it('reports a missing driver or engine plugin without a connection reason', () => {
+    const failure = connectionTestFailure(
+      buildAxiosError(422, {
+        error: 'DATASOURCE_DRIVER_UNAVAILABLE',
+        reason: 'OFFLINE_CACHE_MISS',
+        dbType: 'MONGODB',
+        detail: 'expected file: engine.jar',
+        traceId: 'trace-2',
+      }),
+    );
+    expect(failure).toMatchObject({ kind: 'DRIVER', reason: null, traceId: 'trace-2' });
+    expect(failure.detail).toContain('engine plugin for MONGODB');
+    expect(failure.detail).not.toContain('JDBC');
+  });
+
+  it('keeps the server sentence alone for a driver the admin uploaded', () => {
+    const err = buildAxiosError(422, {
+      error: 'DATASOURCE_DRIVER_UNAVAILABLE',
+      reason: 'UNAVAILABLE',
+      dbType: 'CUSTOM',
+      detail: 'The JAR is missing. Re-upload the driver.',
+      traceId: 'trace-3',
+    });
+    expect(connectionTestFailure(err, { custom_driver_id: 'drv-1' })).toEqual({
+      kind: 'UPLOADED_DRIVER',
+      reason: null,
+      detail: 'The JAR is missing. Re-upload the driver.',
+      traceId: 'trace-3',
+    });
+    expect(connectionTestFailure(err, { custom_driver_id: null }).kind).toBe('DRIVER');
+  });
+
+  it('falls back to the generic message for anything else', () => {
+    expect(
+      connectionTestFailure(buildAxiosError(404, { error: 'DATASOURCE_NOT_FOUND', detail: 'Gone' })),
+    ).toEqual({ kind: 'OTHER', reason: null, detail: 'Gone', traceId: null });
+    expect(connectionTestFailure(undefined).detail).toMatch(/could not be established/);
+  });
+
+  it('never shows the raw text of an error that has no server sentence', () => {
+    for (const err of [
+      new AxiosError('Network Error', 'ERR_NETWORK'),
+      buildAxiosError(502, {}),
+      new Error('boom'),
+    ]) {
+      expect(connectionTestFailure(err).detail).toMatch(/could not be established/);
+    }
   });
 });
 

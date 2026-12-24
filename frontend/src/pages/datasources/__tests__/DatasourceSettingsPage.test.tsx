@@ -126,6 +126,83 @@ function wrap(node: ReactNode) {
   );
 }
 
+function connectionFailure(reason: string) {
+  return Object.assign(new Error('failed'), {
+    isAxiosError: true,
+    response: {
+      status: 422,
+      data: {
+        error: 'DATASOURCE_CONNECTION_TEST_FAILED',
+        reason,
+        detail: 'The server sentence.',
+        traceId: 'trace-1',
+      },
+    },
+  });
+}
+
+describe('DatasourceSettingsPage — header connection test', () => {
+  beforeEach(() => {
+    getDatasource.mockReset();
+    getDatasource.mockResolvedValue(baseDs);
+    testConnection.mockReset();
+    listPermissions.mockResolvedValue([]);
+    listGroupPermissions.mockResolvedValue([]);
+    listAllGroups.mockResolvedValue([]);
+  });
+
+  it('leaves a failure on the page until it is closed', async () => {
+    testConnection.mockRejectedValueOnce(connectionFailure('AUTHENTICATION'));
+    render(wrap(<DatasourceSettingsPage />));
+    fireEvent.click(await screen.findByRole('button', { name: /Test connection/ }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('The database refused the credentials');
+    expect(alert).toHaveTextContent('The server sentence.');
+    expect(alert).toHaveTextContent('trace-1');
+
+    fireEvent.click(alert.querySelector('.ant-alert-close-icon')!);
+    await waitFor(() => expect(screen.queryByText('The server sentence.')).toBeNull());
+  });
+
+  it('sends a missing uploaded driver to the custom drivers page', async () => {
+    getDatasource.mockResolvedValue({ ...baseDs, custom_driver_id: 'drv-1' });
+    const err = connectionFailure('UNAVAILABLE');
+    err.response.data.error = 'DATASOURCE_DRIVER_UNAVAILABLE';
+    testConnection.mockRejectedValueOnce(err);
+    render(wrap(<DatasourceSettingsPage />));
+    fireEvent.click(await screen.findByRole('button', { name: /Test connection/ }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('The server sentence.');
+    expect(alert.querySelector('a')).toHaveAttribute('href', '/admin/drivers');
+  });
+
+  it('drops the failure once the configuration it describes is replaced', async () => {
+    testConnection.mockRejectedValueOnce(connectionFailure('AUTHENTICATION'));
+    updateDatasource.mockResolvedValue(baseDs);
+    render(wrap(<DatasourceSettingsPage />));
+    fireEvent.click(await screen.findByRole('button', { name: /Test connection/ }));
+    await screen.findByText('The server sentence.');
+
+    fireEvent.click(screen.getByRole('button', { name: /Save changes/ }));
+    await waitFor(() => expect(updateDatasource).toHaveBeenCalled());
+    await waitFor(() => expect(screen.queryByText('The server sentence.')).toBeNull());
+  });
+
+  it('shows an unsuccessful result the same way and clears it on the next success', async () => {
+    testConnection.mockResolvedValueOnce({ ok: false, latency_ms: 0, message: 'refused' });
+    testConnection.mockResolvedValueOnce({ ok: true, latency_ms: 7, message: null });
+    render(wrap(<DatasourceSettingsPage />));
+    fireEvent.click(await screen.findByRole('button', { name: /Test connection/ }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('refused');
+
+    fireEvent.click(screen.getByRole('button', { name: /Test connection/ }));
+    await waitFor(() => expect(screen.queryByText('refused')).toBeNull());
+    expect((await screen.findAllByText(/Connected · 7/)).length).toBeGreaterThan(0);
+  });
+});
+
 describe('DatasourceSettingsPage — read replica section', () => {
   beforeEach(() => {
     getDatasource.mockReset();
@@ -201,6 +278,20 @@ describe('DatasourceSettingsPage — read replica section', () => {
         replica_id: undefined,
       }),
     );
+  });
+
+  it('names the cause of a failed replica test', async () => {
+    getDatasource.mockResolvedValue({
+      ...baseDs,
+      read_replicas: [
+        { id: 'rep-1', jdbc_url: 'jdbc:postgresql://replica:5432/app', username: 'ru' },
+      ],
+    });
+    testReplicaConnection.mockRejectedValueOnce(connectionFailure('HOST_NOT_FOUND'));
+    render(wrap(<DatasourceSettingsPage />));
+    fireEvent.click(await screen.findByRole('button', { name: /Test replica/i }));
+    expect(await screen.findByText('The host name was not found')).toBeInTheDocument();
+    expect(screen.getByText('trace-1')).toBeInTheDocument();
   });
 
   it('falls back to the persisted password via replica_id when none is typed', async () => {

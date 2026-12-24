@@ -1,6 +1,13 @@
 import axios, { AxiosError } from 'axios';
 import i18n from '../i18n';
-import type { ApiLimitKind, ApiQuotaExceededBody } from '@/types/api';
+import type {
+  ApiLimitKind,
+  ApiQuotaExceededBody,
+  ConnectionFailureReason,
+  ConnectionTestFailure,
+  Datasource,
+} from '@/types/api';
+import { CONNECTION_FAILURE_REASONS } from './enumLabels';
 
 interface ProblemDetail {
   title?: string;
@@ -337,6 +344,43 @@ export function datasourceCreateErrorMessage(err: unknown): string | null {
   }
   if (err instanceof Error && err.message) return err.message;
   return null;
+}
+
+function isConnectionFailureReason(value: string | undefined): value is ConnectionFailureReason {
+  return CONNECTION_FAILURE_REASONS.some((reason) => reason === value);
+}
+
+/** Turns the error of a datasource or replica connection test into what the UI shows for it. */
+export function connectionTestFailure(
+  err: unknown,
+  datasource?: Pick<Datasource, 'custom_driver_id'> | null,
+): ConnectionTestFailure {
+  const body = axios.isAxiosError<ProblemDetail>(err) ? err.response?.data : undefined;
+  const traceId = apiErrorTraceId(err) ?? null;
+  // Not apiErrorMessage: without a server sentence it would show axios's own English text.
+  const detail =
+    body?.detail || body?.title || i18n.t('datasources.create.test_failure_unknown');
+  if (body?.error === 'DATASOURCE_CONNECTION_TEST_FAILED') {
+    return {
+      kind: 'CONNECTION',
+      reason: isConnectionFailureReason(body.reason) ? body.reason : 'UNKNOWN',
+      detail,
+      traceId,
+    };
+  }
+  if (body?.error === 'DATASOURCE_DRIVER_UNAVAILABLE') {
+    // An uploaded driver has no connector or download: only the server's sentence applies.
+    if (datasource?.custom_driver_id) {
+      return { kind: 'UPLOADED_DRIVER', reason: null, detail, traceId };
+    }
+    return {
+      kind: 'DRIVER',
+      reason: null,
+      detail: datasourceCreateErrorMessage(err) ?? detail,
+      traceId,
+    };
+  }
+  return { kind: 'OTHER', reason: null, detail, traceId };
 }
 
 export function customDriverErrorMessage(err: unknown): string {

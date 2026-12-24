@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Alert, Button, Spin } from 'antd';
-import { CheckCircleOutlined, CloseCircleOutlined, ThunderboltOutlined } from '@ant-design/icons';
+import { CheckCircleOutlined, ThunderboltOutlined } from '@ant-design/icons';
 import { useTranslation } from 'react-i18next';
-import type { ConnectionTestResult, DriverStatus } from '@/types/api';
+import type { ConnectionTestFailure, ConnectionTestResult, DriverStatus } from '@/types/api';
+import { ConnectionFailureAlert } from './ConnectionFailureAlert';
 
 const RESOLVING_DRIVER_DELAY_MS = 800;
 
@@ -10,7 +11,9 @@ interface ConnectionTesterProps {
   driverStatus: DriverStatus;
   pending: boolean;
   result: ConnectionTestResult | null;
-  errorMessage: string | null;
+  failure: ConnectionTestFailure | null;
+  /** A control shown inside the failure alert. */
+  action?: ReactNode;
   onRunTest: () => void;
   buttonLabel?: string;
   successLabel?: (latencyMs: number) => string;
@@ -20,7 +23,8 @@ export function ConnectionTester({
   driverStatus,
   pending,
   result,
-  errorMessage,
+  failure,
+  action,
   onRunTest,
   buttonLabel,
   successLabel,
@@ -46,6 +50,12 @@ export function ConnectionTester({
       }
     };
   }, [pending, driverStatus]);
+
+  const shownFailure: ConnectionTestFailure | null =
+    failure ??
+    (result != null && !result.ok
+      ? { kind: 'OTHER', reason: null, detail: result.message ?? '', traceId: null }
+      : null);
 
   return (
     <div className="u-flex u-col u-gap-3">
@@ -80,14 +90,8 @@ export function ConnectionTester({
           }
         />
       )}
-      {!pending && (errorMessage != null || (result != null && !result.ok)) && (
-        <Alert
-          type="error"
-          showIcon
-          icon={<CloseCircleOutlined />}
-          title={t('datasources.create.test_failure')}
-          description={errorMessage ?? result?.message ?? null}
-        />
+      {!pending && shownFailure && (
+        <ConnectionFailureAlert failure={shownFailure} action={action} />
       )}
     </div>
   );

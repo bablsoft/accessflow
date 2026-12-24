@@ -418,11 +418,11 @@
     "password_reset_revoked": "Dieser Link zum Zurücksetzen ist nicht mehr gültig. Bitte einen neuen anfordern.",
     "password_reset_generic": "Das Passwort konnte nicht zurückgesetzt werden. Bitte erneut versuchen.",
     "driver_unavailable": {
-      "offline_cache_miss": "Der JDBC-Treiber für {{dbType}} ist nicht im lokalen Cache und AccessFlow läuft im Offline-Modus. Befülle den Cache vorab oder setze ACCESSFLOW_DRIVERS_OFFLINE=false und starte AccessFlow neu. ({{detail}})",
-      "cache_not_writable": "AccessFlow kann nicht in das Cache-Verzeichnis des JDBC-Treibers schreiben. Setze ACCESSFLOW_DRIVER_CACHE auf einen beschreibbaren Pfad (z. B. ~/.accessflow/drivers) und starte AccessFlow neu. ({{detail}})",
-      "download_failed": "AccessFlow konnte den {{dbType}}-JDBC-Treiber nicht aus Maven Central laden. Prüfe die Netzwerkverbindung oder setze ACCESSFLOW_DRIVERS_REPOSITORY_URL auf deinen internen Maven-Spiegel und versuche es erneut. ({{detail}})",
-      "checksum_mismatch": "Der heruntergeladene {{dbType}}-JDBC-Treiber hat die Integritätsprüfung nicht bestanden. Lösche die zwischengespeicherte Datei und versuche es erneut; bleibt das Problem bestehen, manipuliert der konfigurierte Maven-Spiegel die JAR-Datei. ({{detail}})",
-      "unavailable": "Der {{dbType}}-JDBC-Treiber kann nicht geladen werden. Bitte den AccessFlow-Administrator, Cache und Treiberregister zu prüfen. ({{detail}})"
+      "offline_cache_miss": "Der Treiber oder das Engine-Plugin für {{dbType}} ist nicht im lokalen Cache und AccessFlow läuft im Offline-Modus. Befülle den Cache vorab oder setze ACCESSFLOW_DRIVERS_OFFLINE=false und starte AccessFlow neu. ({{detail}})",
+      "cache_not_writable": "AccessFlow kann nicht in das Cache-Verzeichnis für Treiber und Engine-Plugins schreiben. Setze ACCESSFLOW_DRIVER_CACHE auf einen beschreibbaren Pfad (z. B. ~/.accessflow/drivers) und starte AccessFlow neu. ({{detail}})",
+      "download_failed": "AccessFlow konnte den Treiber oder das Engine-Plugin für {{dbType}} nicht herunterladen. Prüfe die Netzwerkverbindung und versuche es erneut. Um JDBC-Treiber von einem internen Maven-Spiegel zu laden, setze ACCESSFLOW_DRIVERS_REPOSITORY_URL. ({{detail}})",
+      "checksum_mismatch": "Der heruntergeladene Treiber oder das Engine-Plugin für {{dbType}} hat die Integritätsprüfung nicht bestanden. Lösche die zwischengespeicherte Datei und versuche es erneut; bleibt das Problem bestehen, verändert möglicherweise die Downloadquelle die Datei. ({{detail}})",
+      "unavailable": "Der Treiber oder das Engine-Plugin für {{dbType}} kann nicht geladen werden. Prüfe, ob der Konnektor installiert ist, oder bitte den AccessFlow-Administrator, den Treiber-Cache zu prüfen. ({{detail}})"
     },
     "admin_generic": "Anfrage konnte nicht abgeschlossen werden. Bitte erneut versuchen.",
     "unsupported_language": "Sprache wird nicht unterstützt.",
@@ -1220,6 +1220,9 @@
       "test_success": "Verbunden · {{ms}} ms",
       "test_failure": "Verbindung fehlgeschlagen",
       "test_failure_unknown": "Die Verbindung konnte nicht hergestellt werden. Prüfe Zugangsdaten oder Netzwerkerreichbarkeit.",
+      "test_failure_open_connectors": "Konnektoren öffnen",
+      "test_failure_open_drivers": "Benutzerdefinierte JDBC-Treiber öffnen",
+      "fix_field": "{{field}} korrigieren",
       "test_step_subtitle": "Führe ein einmaliges SELECT 1 gegen die neue Datenquelle aus, um zu bestätigen, dass der Treiber lädt und die Zugangsdaten funktionieren.",
       "save_success": "Datenquelle erstellt",
       "save_error": "Datenquelle konnte nicht erstellt werden",
@@ -1245,7 +1248,6 @@
       "back_button": "Zurück",
       "test_connection": "Verbindung testen",
       "connection_ok": "Verbunden · {{ms}} ms",
-      "connection_failed": "Verbindung fehlgeschlagen",
       "loading": "Datenquelle wird geladen…",
       "load_error": "Datenquelle konnte nicht geladen werden",
       "save_success": "Datenquelle aktualisiert",
@@ -1289,7 +1291,6 @@
       "replica_password_placeholder": "Leer lassen, um das gespeicherte Replik-Passwort weiterzuverwenden",
       "test_replica_connection": "Replik testen",
       "replica_connection_ok": "Replik verbunden · {{ms}}ms",
-      "replica_connection_failed": "Replik-Verbindung fehlgeschlagen",
       "label_pool_size": "Verbindungs-Pool-Größe",
       "label_max_rows": "Maximale Zeilen pro Abfrage",
       "label_review_plan": "Prüfplan",
@@ -3606,6 +3607,15 @@
       "REQUIRE": "Erforderlich",
       "VERIFY_CA": "CA prüfen",
       "VERIFY_FULL": "Vollständig prüfen"
+    },
+    "connection_failure_reason": {
+      "SSL": "Die SSL-Einstellungen wurden abgelehnt",
+      "AUTHENTICATION": "Die Datenbank hat die Zugangsdaten abgelehnt",
+      "HOST_NOT_FOUND": "Der Hostname wurde nicht gefunden",
+      "HOST_UNREACHABLE": "Der Datenbank-Host ist nicht erreichbar",
+      "TIMEOUT": "Die Datenbank hat nicht rechtzeitig geantwortet",
+      "DATABASE_NOT_FOUND": "Die Datenbank existiert auf dem Server nicht",
+      "UNKNOWN": "Die Ursache konnte nicht ermittelt werden"
     },
     "channel_type": {
       "EMAIL": "E-Mail",

@@ -92,12 +92,9 @@ async function waitForListReady(page: Page): Promise<void> {
 //     fallback. We assert the backend detail copy.
 //
 //   * Test 3 ("Test-connection with wrong password → failure alert"). The
-//     wizard renders an AntD Alert, but the settings page's testMutation
-//     onError shows a message.error toast. Since AF-556 that toast surfaces the
-//     backend ProblemDetail `detail` via showApiError + apiErrorMessage, not
-//     the frontend `connection_failed` copy. The backend names the classified
-//     cause (a wrong password → "The database refused the credentials…"), and
-//     we assert that toast.
+//     page header's test leaves a persistent Alert under the header (#1441):
+//     its title is frontend copy for the classified `reason`, its body the
+//     backend's localized `detail`.
 //
 //   * Test 5 ("Grant a permission that already exists → 409"). PermissionMatrix's
 //     eligible-users filter strips already-granted users from the dropdown
@@ -246,7 +243,7 @@ test.describe.serial('datasource settings — config + permissions', () => {
     });
   });
 
-  test('test-connection with wrong password renders the failure toast', async ({ page }) => {
+  test('test-connection with wrong password leaves a failure alert that can be closed', async ({ page }) => {
     if (!datasourceZ) throw new Error('beforeAll did not create datasource Z');
     const dsId = datasourceZ.id;
 
@@ -266,13 +263,15 @@ test.describe.serial('datasource settings — config + permissions', () => {
     ]);
     expect(testResponse.status()).toBe(422);
 
-    // The backend classifies the failure and names the cause instead of returning the driver's
-    // message: a wrong password is `reason: AUTHENTICATION`. testMutation.onError shows that
-    // localized `detail` as a toast (showApiError + apiErrorMessage, AF-556).
+    // The backend classifies the failure instead of returning the driver's message: a wrong
+    // password is `reason: AUTHENTICATION`.
     expect(((await testResponse.json()) as { reason?: string }).reason).toBe('AUTHENTICATION');
-    await expect(page.getByText(/refused the credentials/)).toBeVisible({
-      timeout: 10_000,
-    });
+    const alert = page
+      .getByRole('alert')
+      .filter({ hasText: 'The database refused the credentials' });
+    await expect(alert).toBeVisible({ timeout: 10_000 });
+    await alert.getByRole('button', { name: /close/i }).click();
+    await expect(alert).toBeHidden();
   });
 
   test('grants access to a user and the row appears in the permissions table', async ({

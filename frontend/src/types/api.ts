@@ -876,6 +876,29 @@ export interface ConnectionTestResult {
   message: string | null;
 }
 
+/** The classified cause on a 422 `DATASOURCE_CONNECTION_TEST_FAILED` (#1440). */
+export type ConnectionFailureReason =
+  | 'SSL'
+  | 'AUTHENTICATION'
+  | 'HOST_NOT_FOUND'
+  | 'HOST_UNREACHABLE'
+  | 'TIMEOUT'
+  | 'DATABASE_NOT_FOUND'
+  | 'UNKNOWN';
+
+/** A failed connection test, ready to render: see `connectionTestFailure` in `utils/apiErrors`. */
+export interface ConnectionTestFailure {
+  /**
+   * `DRIVER`: a connector's JDBC driver or engine plugin cannot be loaded. `UPLOADED_DRIVER`: the
+   * same for a JDBC driver an admin uploaded. `OTHER`: not a classified failure.
+   */
+  kind: 'CONNECTION' | 'DRIVER' | 'UPLOADED_DRIVER' | 'OTHER';
+  /** Set only for `CONNECTION`. */
+  reason: ConnectionFailureReason | null;
+  detail: string;
+  traceId: string | null;
+}
+
 export interface CreateDatasourceInput {
   name: string;
   db_type: DbType;

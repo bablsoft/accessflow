@@ -418,11 +418,11 @@
     "password_reset_revoked": "Эта ссылка для сброса больше недействительна. Запросите новую.",
     "password_reset_generic": "Не удалось сбросить пароль. Попробуйте ещё раз.",
     "driver_unavailable": {
-      "offline_cache_miss": "JDBC-драйвер для {{dbType}} отсутствует в локальном кэше, а AccessFlow работает в офлайн-режиме. Предварительно наполните кэш либо установите ACCESSFLOW_DRIVERS_OFFLINE=false и перезапустите AccessFlow. ({{detail}})",
-      "cache_not_writable": "AccessFlow не может записать в каталог кэша JDBC-драйвера. Установите ACCESSFLOW_DRIVER_CACHE на доступный для записи путь (например, ~/.accessflow/drivers) и перезапустите AccessFlow. ({{detail}})",
-      "download_failed": "AccessFlow не смог загрузить JDBC-драйвер {{dbType}} из Maven Central. Проверьте сетевой доступ или установите ACCESSFLOW_DRIVERS_REPOSITORY_URL на ваше внутреннее Maven-зеркало и повторите попытку. ({{detail}})",
-      "checksum_mismatch": "Загруженный JDBC-драйвер {{dbType}} не прошёл проверку целостности. Удалите файл из кэша и повторите попытку; если проблема сохраняется, настроенное Maven-зеркало может подменять JAR. ({{detail}})",
-      "unavailable": "JDBC-драйвер {{dbType}} не может быть загружен. Попросите администратора AccessFlow проверить кэш и реестр драйверов. ({{detail}})"
+      "offline_cache_miss": "Драйвер или плагин движка для {{dbType}} отсутствует в локальном кэше, а AccessFlow работает в офлайн-режиме. Предварительно наполните кэш либо установите ACCESSFLOW_DRIVERS_OFFLINE=false и перезапустите AccessFlow. ({{detail}})",
+      "cache_not_writable": "AccessFlow не может записать в каталог кэша драйверов и плагинов движков. Установите ACCESSFLOW_DRIVER_CACHE на доступный для записи путь (например, ~/.accessflow/drivers) и перезапустите AccessFlow. ({{detail}})",
+      "download_failed": "AccessFlow не смог загрузить драйвер или плагин движка для {{dbType}}. Проверьте сетевой доступ и повторите попытку. Чтобы загружать драйверы JDBC из внутреннего Maven-зеркала, задайте ACCESSFLOW_DRIVERS_REPOSITORY_URL. ({{detail}})",
+      "checksum_mismatch": "Загруженный драйвер или плагин движка для {{dbType}} не прошёл проверку целостности. Удалите файл из кэша и повторите попытку; если проблема сохраняется, источник загрузки может изменять файл. ({{detail}})",
+      "unavailable": "Драйвер или плагин движка для {{dbType}} не может быть загружен. Проверьте, что его коннектор установлен, или попросите администратора AccessFlow проверить кэш драйверов. ({{detail}})"
     },
     "admin_generic": "Не удалось выполнить запрос. Повторите попытку.",
     "unsupported_language": "Язык не поддерживается.",
@@ -1220,6 +1220,9 @@
       "test_success": "Подключено · {{ms}} мс",
       "test_failure": "Подключение не удалось",
       "test_failure_unknown": "Не удалось установить подключение. Проверьте учётные данные и сетевой доступ.",
+      "test_failure_open_connectors": "Открыть коннекторы",
+      "test_failure_open_drivers": "Открыть пользовательские JDBC-драйверы",
+      "fix_field": "Исправить: {{field}}",
       "test_step_subtitle": "Выполните одноразовый SELECT 1 на новом источнике, чтобы убедиться, что драйвер загружен и учётные данные работают.",
       "save_success": "Источник данных создан",
       "save_error": "Не удалось создать источник данных",
@@ -1245,7 +1248,6 @@
       "back_button": "Назад",
       "test_connection": "Проверить подключение",
       "connection_ok": "Подключено · {{ms}} мс",
-      "connection_failed": "Подключение не удалось",
       "loading": "Загрузка источника…",
       "load_error": "Не удалось загрузить источник",
       "save_success": "Источник обновлён",
@@ -1289,7 +1291,6 @@
       "replica_password_placeholder": "Оставьте пустым, чтобы использовать сохранённый пароль реплики",
       "test_replica_connection": "Проверить реплику",
       "replica_connection_ok": "Реплика подключена · {{ms}} мс",
-      "replica_connection_failed": "Сбой подключения к реплике",
       "label_pool_size": "Размер пула соединений",
       "label_max_rows": "Максимум строк за запрос",
       "label_review_plan": "План проверки",
@@ -3606,6 +3607,15 @@
       "REQUIRE": "Требовать",
       "VERIFY_CA": "Проверять центр сертификации",
       "VERIFY_FULL": "Полная проверка"
+    },
+    "connection_failure_reason": {
+      "SSL": "Настройки SSL отклонены",
+      "AUTHENTICATION": "База данных отклонила учётные данные",
+      "HOST_NOT_FOUND": "Имя хоста не найдено",
+      "HOST_UNREACHABLE": "Хост базы данных недоступен",
+      "TIMEOUT": "База данных не ответила вовремя",
+      "DATABASE_NOT_FOUND": "Такой базы данных нет на сервере",
+      "UNKNOWN": "Не удалось определить причину"
     },
     "channel_type": {
       "EMAIL": "Электронная почта",

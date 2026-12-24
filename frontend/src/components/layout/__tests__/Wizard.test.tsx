@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import '@/i18n';
@@ -99,5 +100,21 @@ describe('WizardLayout', () => {
     );
     expect(screen.getByLabelText('Name')).toHaveFocus();
     expect(screen.getByText('Intro')).toBeInTheDocument();
+  });
+
+  it('scrolls to the top before the new step scrolls to a field of its own', () => {
+    function ScrollingStep() {
+      useEffect(() => {
+        document.querySelector('.af-wizard-body')!.scrollTop = 300;
+      }, []);
+      return <WizardStep title="Step b">content</WizardStep>;
+    }
+    const { container, rerender } = render(layout('a'));
+    const body = container.querySelector('.af-wizard-body')!;
+    body.scrollTop = 120;
+    rerender(layout('b', <ScrollingStep />));
+    expect(body.scrollTop).toBe(300);
+    rerender(layout('c'));
+    expect(body.scrollTop).toBe(0);
   });
 });
