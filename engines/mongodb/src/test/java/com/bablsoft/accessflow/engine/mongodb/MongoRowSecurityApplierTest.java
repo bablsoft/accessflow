@@ -5,9 +5,13 @@ import com.bablsoft.accessflow.core.api.RowSecurityDirective;
 import com.bablsoft.accessflow.core.api.RowSecurityOperator;
 import com.bablsoft.accessflow.core.api.RowSecurityOutcome;
 import com.bablsoft.accessflow.core.api.UnrewritableRowSecurityException;
+import org.bson.BsonBinary;
 import org.bson.Document;
+import org.bson.types.Decimal128;
+import org.bson.types.ObjectId;
 import org.junit.jupiter.api.Test;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
 
@@ -127,6 +131,86 @@ class MongoRowSecurityApplierTest {
         var applied = applier.apply(command, List.of(directive));
         assertThat(applied.command().filter()).isEqualTo(new Document("tenant", 7));
         assertThat(applied.appliedPolicyIds()).containsExactly(directive.policyId());
+    }
+
+    // ---- negated operators and BSON types -----------------------------------------------------
+
+    private Document negated(RowSecurityOperator operator, Object... values) {
+        var command = parser.parseCommand("db.users.find({})");
+        var directive = new RowSecurityDirective(UUID.randomUUID(), "users", "f", operator,
+                List.of(values));
+        return applier.apply(command, List.of(directive)).command().filter();
+    }
+
+    @Test
+    void aNegatedPlainStringKeepsItsSimpleForm() {
+        assertThat(negated(RowSecurityOperator.NOT_EQUALS, "eng"))
+                .isEqualTo(new Document("f", new Document("$ne", "eng")));
+        assertThat(negated(RowSecurityOperator.NOT_IN, "a", "b"))
+                .isEqualTo(new Document("f", new Document("$nin", List.of("a", "b"))));
+    }
+
+    @Test
+    void aNegatedValueIsAlsoExcludedInTheOtherBsonTypesItCanStandFor() {
+        assertThat(negated(RowSecurityOperator.NOT_EQUALS, "5"))
+                .isEqualTo(new Document("f", new Document("$nin", List.of("5", 5L))));
+        assertThat(negated(RowSecurityOperator.NOT_EQUALS, "-12.50"))
+                .isEqualTo(new Document("f", new Document("$nin", List.of("-12.50",
+                        new Decimal128(new BigDecimal("-12.50")), -12.5d))));
+        assertThat(negated(RowSecurityOperator.NOT_EQUALS, "TRUE"))
+                .isEqualTo(new Document("f", new Document("$nin", List.of("TRUE", true))));
+        assertThat(negated(RowSecurityOperator.NOT_EQUALS, "65a000000000000000000001"))
+                .isEqualTo(new Document("f", new Document("$nin", List.of(
+                        "65a000000000000000000001", new ObjectId("65a000000000000000000001")))));
+        var uuid = UUID.fromString("0f8fad5b-d9cb-469f-a165-70867728950e");
+        assertThat(negated(RowSecurityOperator.NOT_EQUALS, uuid.toString()))
+                .isEqualTo(new Document("f", new Document("$nin", List.of(uuid.toString(),
+                        new BsonBinary(uuid)))));
+    }
+
+    @Test
+    void notInExpandsEveryValue() {
+        assertThat(negated(RowSecurityOperator.NOT_IN, "5", "eng", "false"))
+                .isEqualTo(new Document("f", new Document("$nin",
+                        List.of("5", 5L, "eng", "false", false))));
+    }
+
+    @Test
+    void aValueThatIsBothADigitStringAndAnObjectIdIsExcludedAsBoth() {
+        var digits = "123456789012345678901234";
+        assertThat(negated(RowSecurityOperator.NOT_EQUALS, digits))
+                .isEqualTo(new Document("f", new Document("$nin", List.of(digits,
+                        new Decimal128(new BigDecimal(digits)), 1.2345678901234568E23,
+                        new ObjectId(digits)))));
+    }
+
+    @Test
+    void aNumberTooLargeToStoreAddsNoNumericForm() {
+        assertThat(negated(RowSecurityOperator.NOT_EQUALS, "1e999999999"))
+                .isEqualTo(new Document("f", new Document("$ne", "1e999999999")));
+    }
+
+    @Test
+    void aNumberTooSmallToStoreIsExcludedAsTheZeroADoubleHoldsForIt() {
+        assertThat(negated(RowSecurityOperator.NOT_EQUALS, "1e-999999999"))
+                .isEqualTo(new Document("f", new Document("$nin", List.of("1e-999999999", 0.0d))));
+    }
+
+    @Test
+    void aNegatedValueThatIsNotTextIsUsedAsItIs() {
+        assertThat(negated(RowSecurityOperator.NOT_EQUALS, 7))
+                .isEqualTo(new Document("f", new Document("$ne", 7)));
+    }
+
+    @Test
+    void positiveOperatorsStillCompareThePolicyValueAsText() {
+        var command = parser.parseCommand("db.users.find({})");
+        assertThat(applier.apply(command, List.of(eq("users", "f", "5"))).command().filter())
+                .isEqualTo(new Document("f", "5"));
+        var in = new RowSecurityDirective(UUID.randomUUID(), "users", "f",
+                RowSecurityOperator.IN, List.of("5", "true"));
+        assertThat(applier.apply(command, List.of(in)).command().filter())
+                .isEqualTo(new Document("f", new Document("$in", List.of("5", "true"))));
     }
 
     // ---- collections a pipeline joins ---------------------------------------------------------

@@ -6,14 +6,19 @@ import com.bablsoft.accessflow.core.api.RowSecurityClassification;
 import com.bablsoft.accessflow.core.api.RowSecurityDirective;
 import com.bablsoft.accessflow.core.api.RowSecurityOperator;
 import com.bablsoft.accessflow.core.api.UnrewritableRowSecurityException;
+import org.bson.BsonBinary;
 import org.bson.Document;
+import org.bson.types.Decimal128;
+import org.bson.types.ObjectId;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 /**
  * Applies resolved row-security predicates to a parsed {@link MongoCommand} at parity with the SQL
@@ -36,6 +41,12 @@ class MongoRowSecurityApplier {
 
     record AppliedBatch(MongoBatch batch, Set<UUID> appliedPolicyIds) {
     }
+
+    /** Longer text is no number, boolean, ObjectId or UUID; skipping it bounds the parsing. */
+    private static final int MAX_TYPED_VALUE_LENGTH = 64;
+
+    private static final Pattern CANONICAL_UUID = Pattern.compile(
+            "\\p{XDigit}{8}(-\\p{XDigit}{4}){3}-\\p{XDigit}{12}");
 
     private final EngineMessages messages;
 
@@ -212,14 +223,78 @@ class MongoRowSecurityApplier {
         return switch (directive.operator()) {
             case IS_NULL -> new Document(field, null); // unreachable (handled above)
             case EQUALS -> new Document(field, first);
-            case NOT_EQUALS -> new Document(field, new Document("$ne", first));
+            case NOT_EQUALS -> excluding(field, List.of(first));
             case LESS_THAN -> new Document(field, new Document("$lt", first));
             case LESS_THAN_OR_EQUAL -> new Document(field, new Document("$lte", first));
             case GREATER_THAN -> new Document(field, new Document("$gt", first));
             case GREATER_THAN_OR_EQUAL -> new Document(field, new Document("$gte", first));
             case IN -> new Document(field, new Document("$in", values));
-            case NOT_IN -> new Document(field, new Document("$nin", values));
+            case NOT_IN -> new Document(field, new Document("$nin", everyForm(values)));
         };
+    }
+
+    private static Document excluding(String field, List<Object> values) {
+        var forms = everyForm(values);
+        return new Document(field, forms.size() == 1
+                ? new Document("$ne", forms.get(0))
+                : new Document("$nin", forms));
+    }
+
+    /**
+     * MongoDB compares by BSON type and a policy value is text, so {@code {$ne: "5"}} matches a
+     * document whose field is the number 5: a negated predicate on a non-string field would let
+     * every document through. Each text value is therefore also excluded as the number, boolean,
+     * ObjectId and UUID it can stand for. The list only grows, so the predicate only narrows.
+     * Positive operators need no such care: a type they do not match stays hidden.
+     */
+    private static List<Object> everyForm(List<Object> values) {
+        var forms = new LinkedHashSet<Object>();
+        for (var value : values) {
+            forms.add(value);
+            if (value instanceof String text && text.length() <= MAX_TYPED_VALUE_LENGTH) {
+                addTypedForms(text.strip(), forms);
+            }
+        }
+        return List.copyOf(forms);
+    }
+
+    private static void addTypedForms(String text, Set<Object> forms) {
+        addNumber(text, forms);
+        if (text.equalsIgnoreCase("true") || text.equalsIgnoreCase("false")) {
+            forms.add(Boolean.parseBoolean(text));
+        }
+        if (ObjectId.isValid(text)) {
+            forms.add(new ObjectId(text));
+        }
+        if (CANONICAL_UUID.matcher(text).matches()) {
+            forms.add(new BsonBinary(UUID.fromString(text)));
+        }
+    }
+
+    /** MongoDB compares numbers by value across its numeric types, so one form per value is enough. */
+    private static void addNumber(String text, Set<Object> forms) {
+        BigDecimal number;
+        try {
+            number = new BigDecimal(text);
+        } catch (NumberFormatException notANumber) {
+            return;
+        }
+        try {
+            forms.add(number.longValueExact());
+            return;
+        } catch (ArithmeticException fractionalOrTooLarge) {
+            // Falls through to the decimal and floating-point forms.
+        }
+        try {
+            forms.add(new Decimal128(number));
+        } catch (NumberFormatException outOfRange) {
+            // Not a value a decimal field can hold.
+        }
+        // A double field holds the nearest binary value, which is not the decimal one.
+        double binary = number.doubleValue();
+        if (Double.isFinite(binary)) {
+            forms.add(binary);
+        }
     }
 
     private static Document combine(List<Document> fragments) {
