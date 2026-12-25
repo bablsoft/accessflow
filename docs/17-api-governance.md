@@ -80,8 +80,19 @@ JDK + project types (enforced by `ApiPackageDependencyTest`).
 An admin registers an **API connector**: `name` (unique per org), `protocol`
 (`REST`/`SOAP`/`GRAPHQL`/`GRPC`), `base_url`, optional `default_headers`, per-call `timeout_ms`,
 `tls_verify`, and an `auth_method`
-(`NONE`/`API_KEY`/`BEARER_TOKEN`/`BASIC`/`OAUTH2_CLIENT_CREDENTIALS`/`CUSTOM_HEADER`/`MTLS`). Where
-the auth material lives depends on the method:
+(`NONE`/`API_KEY`/`BEARER_TOKEN`/`BASIC`/`OAUTH2_CLIENT_CREDENTIALS`/`CUSTOM_HEADER`/`MTLS`).
+
+**Default headers are not for credentials.** They are stored unencrypted, and the request editor
+shows them, values included, to everyone who can use the connector. A header that carries a
+credential by definition or wide convention (`Authorization`, `Cookie`, `X-API-Key`, … — the list is
+in [docs/04 → Connectors](04-api-spec.md#connectors)) is refused on create and
+update (`422 API_CONNECTOR_HEADER_NOT_ALLOWED`). The list is a guard against the obvious mistake,
+not a classification: a credential under a name of your own is still accepted, so keep every secret
+in the auth settings below or in a secret [variable](#6-dynamic-variables-af-613). A connector saved
+before the check keeps the header until an admin removes it; meanwhile its value is shown only to
+`API_CONNECTOR_MANAGE` holders.
+
+Where the auth material lives depends on the method:
 
 **Static credentials.** The four header-based methods take a `credentials` map, serialized and
 **AES-256-GCM encrypted** via `core.api.CredentialEncryptionService` as one blob in

@@ -65,7 +65,7 @@ class ApiConnectorController {
         var page = isAdmin(caller)
                 ? service.listForAdmin(caller.organizationId(), pageRequest)
                 : service.listForUser(caller.organizationId(), caller.userId(), pageRequest);
-        return ApiConnectorPageResponse.from(page);
+        return ApiConnectorPageResponse.from(page, caller.has(Permission.API_CONNECTOR_MANAGE));
     }
 
     @GetMapping("/secret-providers")
@@ -86,7 +86,7 @@ class ApiConnectorController {
         var view = isAdmin(caller)
                 ? service.getForAdmin(id, caller.organizationId())
                 : service.getForUser(id, caller.organizationId(), caller.userId());
-        return ApiConnectorResponse.from(view);
+        return ApiConnectorResponse.from(view, caller.has(Permission.API_CONNECTOR_MANAGE));
     }
 
     @GetMapping("/{id}/usage")

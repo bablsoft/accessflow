@@ -1111,6 +1111,50 @@ class DefaultApiConnectorAdminServiceTest {
         return new ReviewPlanSnapshot(planId, organizationId, true, true, 2, false, 1, List.of(), List.of());
     }
 
+    // ── Default headers are not a place for credentials ───────────────────────
+
+    @Test
+    void createRefusesACredentialAmongTheDefaultHeaders() {
+        var cmd = new CreateApiConnectorCommand(orgId, "Open", ApiProtocol.REST, "https://x",
+                Map.of("Accept", "application/json", "Authorization", "Bearer abc"), null,
+                null, null, ApiAuthMethod.NONE, null,
+                null, null, null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+
+        assertThatThrownBy(() -> service.create(cmd))
+                .isInstanceOfSatisfying(com.bablsoft.accessflow.apigov.api.IllegalApiConnectorHeaderException.class,
+                        ex -> assertThat(ex.header()).isEqualTo("Authorization"));
+        verify(connectorRepository, never()).save(any());
+    }
+
+    @Test
+    void updateRefusesACredentialAmongTheDefaultHeaders() {
+        var entity = persistedConnector();
+        when(connectorRepository.findByIdAndOrganizationId(entity.getId(), orgId)).thenReturn(Optional.of(entity));
+        var cmd = new UpdateApiConnectorCommand(null, null, Map.of("x-api-key", "k"), null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null,
+                null, null, null);
+
+        assertThatThrownBy(() -> service.update(entity.getId(), orgId, cmd))
+                .isInstanceOf(com.bablsoft.accessflow.apigov.api.IllegalApiConnectorHeaderException.class);
+        verify(connectorRepository, never()).save(any());
+    }
+
+    @Test
+    void ordinaryDefaultHeadersAreStored() {
+        var entity = persistedConnector();
+        when(connectorRepository.findByIdAndOrganizationId(entity.getId(), orgId)).thenReturn(Optional.of(entity));
+        when(connectorRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+        var cmd = new UpdateApiConnectorCommand(null, null, Map.of("Accept", "application/json"), null, null, null,
+                null, null, null, null, null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null,
+                null, null, null);
+
+        assertThat(service.update(entity.getId(), orgId, cmd).defaultHeaders())
+                .containsEntry("Accept", "application/json");
+    }
+
     // ── A stored secret does not follow the connector to another host ─────────
 
     /** baseUrl, credentials, tokenUri and the three OAuth2 secrets; everything else unchanged. */

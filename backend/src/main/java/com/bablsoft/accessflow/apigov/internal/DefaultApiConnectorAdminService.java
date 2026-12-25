@@ -18,6 +18,7 @@ import com.bablsoft.accessflow.apigov.api.CreateApiConnectorCommand;
 import com.bablsoft.accessflow.apigov.api.DuplicateApiConnectorNameException;
 import com.bablsoft.accessflow.apigov.api.GrantApiConnectorGroupPermissionCommand;
 import com.bablsoft.accessflow.apigov.api.GrantApiConnectorPermissionCommand;
+import com.bablsoft.accessflow.apigov.api.IllegalApiConnectorHeaderException;
 import com.bablsoft.accessflow.apigov.api.IllegalApiConnectorMtlsMaterialException;
 import com.bablsoft.accessflow.apigov.api.Oauth2ClientAuth;
 import com.bablsoft.accessflow.apigov.api.Oauth2GrantType;
@@ -147,6 +148,7 @@ public class DefaultApiConnectorAdminService implements ApiConnectorAdminService
         if (connectorRepository.existsByOrganizationIdAndName(command.organizationId(), command.name())) {
             throw new DuplicateApiConnectorNameException(command.name());
         }
+        requireNoCredentialHeader(command.defaultHeaders());
         var entity = new ApiConnectorEntity();
         entity.setId(UUID.randomUUID());
         entity.setOrganizationId(command.organizationId());
@@ -202,6 +204,7 @@ public class DefaultApiConnectorAdminService implements ApiConnectorAdminService
     public ApiConnectorView update(UUID id, UUID organizationId, UpdateApiConnectorCommand command) {
         var entity = require(id, organizationId);
         requireSecretsFollowNoMovedUrl(entity, command);
+        requireNoCredentialHeader(command.defaultHeaders());
         if (command.name() != null && !command.name().equals(entity.getName())) {
             if (connectorRepository.existsByOrganizationIdAndName(organizationId, command.name())) {
                 throw new DuplicateApiConnectorNameException(command.name());
@@ -356,6 +359,13 @@ public class DefaultApiConnectorAdminService implements ApiConnectorAdminService
                 && !sameOrigin(entity.getOauth2TokenUri(), command.oauth2TokenUri())) {
             throw new ApiConnectorSecretRequiredException("oauth2_token_uri");
         }
+    }
+
+    /** Default headers are stored in the clear and shown to every grantee. */
+    private static void requireNoCredentialHeader(Map<String, String> defaultHeaders) {
+        ApiConnectorDefaultHeaders.firstCredentialHeader(defaultHeaders).ifPresent(header -> {
+            throw new IllegalApiConnectorHeaderException(header);
+        });
     }
 
     /** A secret is stored and the request neither replaces nor clears it. */

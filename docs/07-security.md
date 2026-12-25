@@ -1965,6 +1965,12 @@ posture as the query proxy:
   without material fails closed (`422 API_SCHEMA_FETCH_ERROR`, a recorded refresh error). mTLS does
   not cover the OAuth2 token endpoint or the gRPC TCP probe. `tls_verify = false` is honoured for every HTTP connector (no certificate or hostname
   verification, one `WARN` per context build).
+- **No credentials among default headers.** `default_headers` are stored unencrypted and returned
+  to everyone who can use the connector (the request editor shows them). Well-known credential
+  headers (`Authorization`, `Proxy-Authorization`, `Cookie`, `X-API-Key` and similar) are refused
+  there on create and update (`422 API_CONNECTOR_HEADER_NOT_ALLOWED`); one stored before the check
+  is returned to callers without `API_CONNECTOR_MANAGE` as `***`. The name list cannot be complete:
+  a credential under another header name is not detected.
 - **A stored secret stays with its host.** A connector update that moves `base_url` or
   `oauth2_token_uri` to another origin (scheme, host or port) is refused with
   `422 API_CONNECTOR_SECRET_REQUIRED` unless the same request replaces or clears every stored secret

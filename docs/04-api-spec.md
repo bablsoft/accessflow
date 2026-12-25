@@ -9350,6 +9350,18 @@ camelCase.
 `monthly_budget_micros` (each ≥0, optional — see **Rate limits and budgets** below). The read view
 also returns `default_headers` + `trace_header_mapping`.
 
+`default_headers` is plain configuration: stored unencrypted and returned, with its values, to
+everyone who can read the connector, so that the request editor can show what goes out with a call.
+A header that carries a credential is therefore refused on create and update with
+`422 API_CONNECTOR_HEADER_NOT_ALLOWED` (`header` names it, never a value): `Authorization`,
+`Proxy-Authorization`, `Cookie`, `X-API-Key`, `Api-Key`, `ApiKey`, `X-Auth`, `X-Auth-Token`,
+`X-Access-Token`, `X-Amz-Security-Token`, `X-Goog-Api-Key`, `Ocp-Apim-Subscription-Key`,
+`Private-Token` and `X-Vault-Token`, in any case. Put the credential in `auth_method` +
+`credentials` instead (`CUSTOM_HEADER` sends any header), or in a secret connector variable. A
+connector saved before this check may still hold such a header; its value is returned only to
+`API_CONNECTOR_MANAGE` holders and reads `***` for everyone else, and the connector cannot be saved
+again until the header is removed.
+
 **Review plan assignment (AF-579).** `review_plan_id` must reference a review plan belonging to the
 caller's organization — a non-existent or cross-org id is rejected with `404 REVIEW_PLAN_NOT_FOUND`
 (on both create and update). The assigned plan's `min_approvals_required` governs API requests

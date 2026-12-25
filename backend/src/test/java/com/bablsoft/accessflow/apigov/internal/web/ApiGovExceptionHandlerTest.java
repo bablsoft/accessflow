@@ -77,6 +77,17 @@ class ApiGovExceptionHandlerTest {
     }
 
     @Test
+    void aCredentialAmongTheDefaultHeadersIs422NamingTheHeader() {
+        var pd = handler.handleIllegalHeader(
+                new com.bablsoft.accessflow.apigov.api.IllegalApiConnectorHeaderException("Authorization"));
+
+        assertThat(pd.getStatus()).isEqualTo(422);
+        assertThat(pd.getDetail()).isEqualTo("error.api_connector_credential_header");
+        assertThat(pd.getProperties()).containsEntry("error", "API_CONNECTOR_HEADER_NOT_ALLOWED")
+                .containsEntry("header", "Authorization");
+    }
+
+    @Test
     void connectorNotFoundIs404() {
         var pd = handler.handleConnectorNotFound(new ApiConnectorNotFoundException(UUID.randomUUID()));
         assertThat(pd.getStatus()).isEqualTo(HttpStatus.NOT_FOUND.value());

@@ -8,9 +8,9 @@ import java.util.List;
 public record ApiConnectorPageResponse(
         List<ApiConnectorResponse> content, int page, int size, long totalElements, int totalPages) {
 
-    static ApiConnectorPageResponse from(PageResponse<ApiConnectorView> page) {
+    static ApiConnectorPageResponse from(PageResponse<ApiConnectorView> page, boolean canManage) {
         return new ApiConnectorPageResponse(
-                page.content().stream().map(ApiConnectorResponse::from).toList(),
+                page.content().stream().map(view -> ApiConnectorResponse.from(view, canManage)).toList(),
                 page.page(), page.size(), page.totalElements(), page.totalPages());
     }
 }
