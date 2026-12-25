@@ -92,7 +92,8 @@ class DefaultQueryExecutorMetadataTest {
                         null, null, null), null);
         var router = new RoutingDataSourceResolver(poolManager,
                 new ReplicaHealthRegistry(clock, new ProxyReplicaProperties(null, null, null)),
-                lookupService, mock(AuditLogService.class), messageSource, observationRegistry);
+                lookupService, mock(AuditLogService.class), messageSource, observationRegistry,
+                new PooledSessionReset(new ProxySessionProperties(false)));
         when(dryRunPlanner.supportedTypes()).thenReturn(Set.of(DbType.MYSQL, DbType.MARIADB));
         executor = new DefaultQueryExecutor(router, lookupService, properties,
                 new JdbcResultRowMapper(), new SqlExceptionTranslator(messageSource),

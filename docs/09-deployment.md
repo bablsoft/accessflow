@@ -1312,6 +1312,7 @@ Tuning for approval-outcome prediction: a per-organization logistic model retrai
 | `ACCESSFLOW_PROXY_IDLE_TIMEOUT` | Optional | `10m` | HikariCP `idleTimeout` |
 | `ACCESSFLOW_PROXY_MAX_LIFETIME` | Optional | `30m` | HikariCP `maxLifetime` |
 | `ACCESSFLOW_PROXY_LEAK_DETECTION_THRESHOLD` | Optional | `0s` | HikariCP leak-detection threshold (`0s` disables) |
+| `ACCESSFLOW_PROXY_SESSION_RESET_ON_BORROW` | Optional | `true` | Clears a pooled customer-database session before each governed statement, so a session setting one statement changed (`search_path`, the session role) never reaches the next. PostgreSQL only: one `DISCARD ALL` round trip per statement. If the reset fails the statement is not run. Set to `false` only for a server that speaks the PostgreSQL protocol but has no `DISCARD ALL`; see [07-security.md](07-security.md#sql-injection-prevention) |
 | `ACCESSFLOW_PROXY_EXECUTION_MAX_ROWS` | Optional | `10000` | Hard cap on rows returned by a single query execution |
 | `ACCESSFLOW_PROXY_EXECUTION_STATEMENT_TIMEOUT` | Optional | `30s` | Statement-level timeout applied to customer-DB JDBC statements |
 | `ACCESSFLOW_PROXY_ESTIMATE_TIMEOUT` | Optional | `PT5S` | Statement timeout for the automatic pre-flight cost estimate (AF-624) — the async EXPLAIN + affected-row COUNT run after each submission, and the EXPLAIN behind the editor's AI analysis preview, use this tighter bound instead of the full execution statement timeout |
@@ -2132,6 +2133,12 @@ single `version` input as build-arg, version-bump target, and tag name.
 
 ### Upgrade notes
 
+- **PostgreSQL sessions are reset before every governed statement.** AccessFlow now runs
+  `DISCARD ALL` on a pooled PostgreSQL connection before each query it proxies, so nothing one
+  statement left in the session — a changed `search_path`, a session role, a temporary table, an
+  advisory lock — is there for the next. This costs one extra round trip per statement. A server
+  that speaks the PostgreSQL protocol but rejects `DISCARD ALL` fails every query until
+  `ACCESSFLOW_PROXY_SESSION_RESET_ON_BORROW=false` is set; that also turns the protection off.
 - **An auto-approve routing policy no longer matches on a missing signal.** A condition that
   negates a signal the query does not have — `not(estimated_rows > 1000)` with no cost estimate,
   `not(source_ip(...))` with no recorded address, `not(referenced_table(payroll.*))` for a

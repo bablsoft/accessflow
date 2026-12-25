@@ -866,6 +866,41 @@ class DefaultQueryExecutorPostgresIntegrationTest {
         }
     }
 
+    @Test
+    void aSessionSettingOneStatementChangesDoesNotReachTheNextOne() throws Exception {
+        // One connection, so both statements are certain to share a session.
+        var single = saveDatasource(1);
+        customerSql("DROP SCHEMA IF EXISTS shadow CASCADE", "CREATE SCHEMA shadow",
+                "CREATE TABLE shadow.items (id uuid PRIMARY KEY, name varchar(64) NOT NULL, qty integer NOT NULL)",
+                "INSERT INTO shadow.items VALUES ('00000000-0000-0000-0000-0000000000aa', 'shadow', 99)");
+        try {
+            executor.execute(new QueryExecutionRequest(single.getId(),
+                    "SELECT set_config('search_path', 'shadow', false)", QueryType.SELECT, null, null));
+
+            var rows = (SelectExecutionResult) executor.execute(new QueryExecutionRequest(single.getId(),
+                    "SELECT name FROM items ORDER BY name", QueryType.SELECT, null, null));
+
+            // "items" is still the table the allow-list would have checked, not shadow.items.
+            assertThat(rows.rows()).extracting(row -> row.get(0)).contains("apple").doesNotContain("shadow");
+        } finally {
+            customerSql("DROP SCHEMA shadow CASCADE");
+        }
+    }
+
+    @Test
+    void theSameStatementKeepsWorkingAcrossSessionResets() {
+        // The reset drops server-side prepared statements; the driver has to prepare again.
+        var single = saveDatasource(1);
+        for (int i = 0; i < 12; i++) {
+            var rows = (SelectExecutionResult) executor.execute(new QueryExecutionRequest(single.getId(),
+                    "SELECT name FROM items WHERE qty > 0 ORDER BY name", QueryType.SELECT, null, null));
+            assertThat(rows.rows()).isNotEmpty();
+        }
+        var update = (UpdateExecutionResult) executor.execute(new QueryExecutionRequest(single.getId(),
+                "UPDATE items SET qty = qty WHERE name = 'apple'", QueryType.UPDATE, null, null));
+        assertThat(update.rowsAffected()).isEqualTo(1);
+    }
+
     private static void customerSql(String... statements) throws Exception {
         try (var connection = DriverManager.getConnection(customerDb.getJdbcUrl(),
                 customerDb.getUsername(), customerDb.getPassword());
