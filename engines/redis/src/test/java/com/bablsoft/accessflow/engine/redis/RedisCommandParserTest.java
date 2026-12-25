@@ -36,11 +36,46 @@ class RedisCommandParserTest {
     }
 
     @Test
-    void scanMatchPatternYieldsPrefixAndGlobOnlyYieldsNone() {
+    void scanAndKeysPatternYieldsItsPrefix() {
         assertThat(parser.parse("SCAN 0 MATCH orders:* COUNT 100").referencedTables())
                 .containsExactly("orders");
-        assertThat(parser.parse("KEYS *").referencedTables()).isEmpty();
-        assertThat(parser.parse("SCAN 0").referencedTables()).isEmpty();
+        assertThat(parser.parse("KEYS orders:*").referencedTables()).containsExactly("orders");
+        assertThat(parser.parse("KEYS orders").referencedTables()).containsExactly("orders");
+    }
+
+    @Test
+    void aCommandThatReachesKeysItDoesNotNameReportsTheWildcard() {
+        // An empty set would pass every allow-list; "*" is covered by none and denied by any.
+        assertThat(List.of(
+                "KEYS *", "KEYS *:secret", "KEYS us?r:*", "KEYS [ou]rders:*", "KEYS orders*",
+                "SCAN 0", "SCAN 0 COUNT 100", "SCAN 0 MATCH *", "SCAN 0 MATCH *:1", "SCAN 0 MATCH",
+                "DBSIZE", "FLUSHDB",
+                "GET us?r:1", "GET :1", "GET \"\"", "DEL *"))
+                .allSatisfy(command -> assertThat(parser.parse(command).referencedTables())
+                        .as(command).containsExactly(RedisCommandParser.ANY_KEY));
+        assertThat(RedisCommandParser.ANY_KEY).isEqualTo("*");
+        assertThat(parser.parse("MGET user:1 se?sion:2").referencedTables())
+                .containsExactlyInAnyOrder("user", "*");
+    }
+
+    @Test
+    void everyCommandReportsAtLeastOneReference() {
+        assertThat(RedisCommand.values()).allSatisfy(command -> {
+            var line = new StringBuilder(command.name());
+            for (int i = 0; i < Math.max(command.minArgs(), 1); i++) {
+                line.append(" k:").append(i);
+            }
+            assertThat(parser.parse(line.toString()).referencedTables()).as(line.toString())
+                    .isNotEmpty();
+        });
+    }
+
+    @Test
+    void aCommandThatNamesItsKeysReportsNoWildcard() {
+        assertThat(List.of("GET user:1", "KEYS orders:*", "SCAN 0 MATCH orders:*", "MGET a:1 b:2",
+                "COPY src:1 dst:2", "HSET user:1 name ada", "DEL user:1 user:2"))
+                .allSatisfy(command -> assertThat(parser.parse(command).referencedTables())
+                        .as(command).doesNotContain("*"));
     }
 
     @Test

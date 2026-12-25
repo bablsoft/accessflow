@@ -23,12 +23,19 @@ import java.util.Set;
  * <p>{@code referencedTables} carries the key <em>prefix</em> (text before the first {@code :}) of
  * every key argument — {@code orders:*}→{@code orders}, {@code user:42}→{@code user}, bare
  * {@code foo}→{@code foo} — so schema allow-lists, permissions, and row-security policies target a
- * meaningful key namespace. Glob-only prefixes (e.g. {@code *}) contribute nothing (deny by
- * "no tables detected").
+ * meaningful key namespace. A command that reaches keys it does not name by prefix reports
+ * {@link #ANY_KEY} instead, so the set is never empty: the host lets an empty set through.
  */
 class RedisCommandParser {
 
     private static final char[] GLOB_CHARS = {'*', '?', '['};
+
+    /**
+     * Reported for keys a command reaches without naming their prefix: a pattern that globs before
+     * its first {@code :}, a {@code SCAN} with no {@code MATCH}, a command over the whole keyspace
+     * ({@code DBSIZE}, {@code FLUSHDB}). No allow-list covers it and every deny-list refuses it.
+     */
+    static final String ANY_KEY = "*";
 
     private final EngineMessages messages;
 
@@ -145,7 +152,7 @@ class RedisCommandParser {
     private static Set<String> keyPrefixes(RedisCommand command, List<String> args) {
         var prefixes = new LinkedHashSet<String>();
         switch (command.keyArity()) {
-            case NONE -> { /* no key */ }
+            case NONE -> prefixes.add(ANY_KEY);
             case FIRST -> addPrefix(prefixes, args.get(0));
             case FIRST_TWO -> {
                 addPrefix(prefixes, args.get(0));
@@ -191,17 +198,18 @@ class RedisCommandParser {
         return new ScanOptions(match, count);
     }
 
-    /** Lowercased text before the first {@code :}; skipped if it still carries a glob metacharacter. */
+    /**
+     * Lowercased text before the first {@code :}, or {@link #ANY_KEY} when there is none to name: no
+     * key or pattern at all, an empty prefix, or one that carries a glob metacharacter.
+     */
     private static void addPrefix(Set<String> prefixes, String key) {
         if (key == null || key.isBlank()) {
+            prefixes.add(ANY_KEY);
             return;
         }
         int colon = key.indexOf(':');
         var prefix = (colon >= 0 ? key.substring(0, colon) : key).toLowerCase(Locale.ROOT);
-        if (prefix.isEmpty() || containsGlob(prefix)) {
-            return;
-        }
-        prefixes.add(prefix);
+        prefixes.add(prefix.isBlank() || containsGlob(prefix) ? ANY_KEY : prefix);
     }
 
     private static boolean containsGlob(String s) {
