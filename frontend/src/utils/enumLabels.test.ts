@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { TFunction } from 'i18next';
 import {
+  CONNECTION_STRING_ISSUES,
+  connectionStringIssueLabel,
   AUDIT_SINK_TYPES,
   API_LIMIT_KINDS,
   apiLimitKindLabel,
@@ -405,5 +407,12 @@ describe('governance preset labels (#1436)', () => {
     const realT = i18n.getFixedT('en') as unknown as TFunction;
     expect(permissionLabel(realT, 'SQL_REVIEW_MANAGE')).not.toContain('_');
     expect(permissionLabel(realT, 'FROM_A_NEWER_SERVER')).toBe('FROM_A_NEWER_SERVER');
+  });
+
+  it('maps every connection-string issue to its key', () => {
+    const t = ((key: string) => key) as unknown as TFunction;
+    for (const issue of CONNECTION_STRING_ISSUES) {
+      expect(connectionStringIssueLabel(t, issue)).toBe(`enums.connection_string_issue.${issue}`);
+    }
   });
 });

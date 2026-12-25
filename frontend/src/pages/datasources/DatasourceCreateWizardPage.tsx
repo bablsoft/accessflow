@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Alert, App, Button, Form } from 'antd';
 import { ArrowLeftOutlined, EditOutlined } from '@ant-design/icons';
@@ -44,6 +44,14 @@ import type {
 import { DatasourceTypeSelector, optionKey } from '@/components/datasources/DatasourceTypeSelector';
 import { ConnectionTester } from '@/components/datasources/ConnectionTester';
 import { ConnectionStep } from '@/components/datasources/wizard/ConnectionStep';
+import { ConnectionStringInput } from '@/components/datasources/wizard/ConnectionStringInput';
+import {
+  clearedValues,
+  resolveConnectionString,
+  type ConnectionStringField,
+  type ConnectionStringOutcome,
+} from '@/components/datasources/wizard/connectionStringFill';
+import { acceptsConnectionString } from '@/utils/connectionString';
 import {
   SettingsStep,
   type SettingsFormValues,
@@ -86,6 +94,8 @@ export default function DatasourceCreateWizardPage() {
   const [connectionDirty, setConnectionDirty] = useState(false);
   const [settingsDirty, setSettingsDirty] = useState(false);
   const [saveError, setSaveError] = useState<SaveError | null>(null);
+  const [stringOutcome, setStringOutcome] = useState<ConnectionStringOutcome | null>(null);
+  const filledByString = useRef<ConnectionStringField[]>([]);
   const dirty = connectionDirty || settingsDirty;
 
   // The database type is fixed once the datasource exists, so that step closes behind it.
@@ -119,13 +129,44 @@ export default function DatasourceCreateWizardPage() {
   const handleSelectType = useCallback(
     (option: DatasourceTypeOption) => {
       setSelectedType(option);
+      setStringOutcome(null);
+      if (option !== selectedType) {
+        connectionForm.setFieldsValue(clearedValues(option, filledByString.current));
+        filledByString.current = [];
+      }
       connectionForm.setFieldsValue({
         port: option.default_port,
         ssl_mode: option.default_ssl_mode,
       });
       openStep('connection');
     },
-    [connectionForm, openStep],
+    [connectionForm, openStep, selectedType],
+  );
+
+  // On the type step the string picks the type; after that it may only fill the chosen one.
+  const applyConnectionString = (raw: string) => {
+    const selected = currentStep === 'type' ? null : selectedType;
+    const { outcome, fill } = resolveConnectionString(
+      raw,
+      typesQuery.data?.types ?? [],
+      selected,
+      filledByString.current,
+    );
+    if (fill) {
+      if (!selected) handleSelectType(fill.type);
+      connectionForm.setFieldsValue(fill.values);
+      if (outcome.kind === 'applied') filledByString.current = outcome.fields;
+      setConnectionDirty(true);
+    }
+    setStringOutcome(outcome);
+  };
+
+  const connectionStringInput = (
+    <ConnectionStringInput
+      outcome={stringOutcome}
+      onApply={applyConnectionString}
+      onDismiss={() => setStringOutcome(null)}
+    />
   );
 
   const reportSaveError = (err: unknown) => {
@@ -147,6 +188,7 @@ export default function DatasourceCreateWizardPage() {
     onSuccess: (saved) => {
       setCreatedDatasource(saved);
       setConnectionDirty(false);
+      setStringOutcome(null);
       queryClient.setQueryData(datasourceKeys.detail(saved.id), saved);
       queryClient.invalidateQueries({ queryKey: datasourceKeys.lists() });
       queryClient.invalidateQueries({ queryKey: setupProgressKeys.current() });
@@ -403,6 +445,7 @@ export default function DatasourceCreateWizardPage() {
           )}
           {typesQuery.data && (
             <div className="u-flex u-col u-gap-4">
+              {connectionStringInput}
               <Alert
                 type="info"
                 showIcon
@@ -434,6 +477,9 @@ export default function DatasourceCreateWizardPage() {
             onFinish={(values) => persistConnection.mutate(values)}
             onValuesChange={() => setConnectionDirty(true)}
             focusField={focusField}
+            connectionStringInput={
+              acceptsConnectionString(selectedType) ? connectionStringInput : null
+            }
           />
         </WizardStep>
       )}

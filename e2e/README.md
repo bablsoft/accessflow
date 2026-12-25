@@ -187,6 +187,9 @@ creation wizard:
 6. Clicks **Next**, **Save and finish**, and asserts the wizard lands on
    `/datasources/{id}/settings` with the *Datasource created* toast.
 
+The second test in the file fills the same form from a `postgres://` connection string (#1442): the
+string picks PostgreSQL and fills every field but the name, the input is emptied, and the connection test passes.
+
 `tests/datasource-list.spec.ts` (AF-271) locks down the three regression-prone
 interactions on `/datasources`:
 

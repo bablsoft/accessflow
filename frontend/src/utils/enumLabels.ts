@@ -120,6 +120,7 @@ import type {
   SimulatedAiOutcome,
   StatementCapability,
 } from '@/types/api';
+import type { ConnectionStringIssue } from './connectionString';
 
 export const ACCESS_GRANT_STATUSES: readonly AccessGrantStatus[] = [
   'PENDING',
@@ -216,6 +217,21 @@ export const CONNECTION_FAILURE_REASONS: readonly ConnectionFailureReason[] = [
 
 export const connectionFailureReasonLabel = (t: TFunction, v: ConnectionFailureReason): string =>
   t(`enums.connection_failure_reason.${v}` as const);
+
+export const CONNECTION_STRING_ISSUES: readonly ConnectionStringIssue[] = [
+  'MONGODB_SRV',
+  'MULTIPLE_HOSTS',
+  'ORACLE_DESCRIPTOR',
+  'NAMED_INSTANCE',
+  'NO_CONNECTION_STRING',
+  'CREDENTIAL_NOT_REMOVED',
+  'ORACLE_SID',
+  'MONGODB_AUTH_SOURCE',
+  'PATH_NOT_SUPPORTED',
+] as const;
+
+export const connectionStringIssueLabel = (t: TFunction, v: ConnectionStringIssue): string =>
+  t(`enums.connection_string_issue.${v}` as const);
 
 export const channelTypeLabel = (t: TFunction, v: ChannelType): string =>
   t(`enums.channel_type.${v}` as const);
