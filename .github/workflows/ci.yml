@@ -530,6 +530,9 @@ jobs:
       fail-fast: false
       matrix:
         engine: [mongodb, couchbase, redis, cassandra, elasticsearch, dynamodb, neo4j, snowflake, bigquery, databricks]
+    outputs:
+      # Set only when this run uploaded cache parts; the value is how many there must be.
+      cache-parts: ${{ steps.cache-part.outputs.artifact-id && strategy.job-total }}
 
     steps:
       - name: Checkout code
@@ -540,15 +543,47 @@ jobs:
         with:
           java-version: "25"
           distribution: "temurin"
+          # With a working cache there is almost nothing to list, so a gap in it is visible.
+          show-download-progress: true
 
-      - name: Cache Maven packages
-        uses: actions/cache@v6
+      # Maven reads both local repositories and writes only to engine-repository, so that one holds
+      # exactly what the Backend job's cache lacks. Do not use maven.repo.local.head for this:
+      # Maven 3.9 then still writes imported BOMs to ~/.m2/repository, which is not saved.
+      # The retryHandler settings wait up to 150 s per request on a 429/503 from Maven Central
+      # instead of the default 30 s.
+      - name: Configure Maven
+        run: |
+          {
+            printf 'MAVEN_ARGS='
+            printf '%s ' \
+              "-Dmaven.repo.local=$HOME/.m2/engine-repository" \
+              "-Dmaven.repo.local.tail=$HOME/.m2/repository" \
+              -Daether.connector.http.retryHandler.count=5 \
+              -Daether.connector.http.retryHandler.interval=10000
+            echo
+          } >> "$GITHUB_ENV"
+
+      # Read-only here: the Backend job is the one writer of this cache.
+      - name: Restore the backend Maven cache
+        id: backend-cache
+        uses: actions/cache/restore@v6
         with:
           path: ~/.m2/repository
-          key: ${{ runner.os }}-maven-engines-${{ hashFiles('backend/pom.xml', 'engines/*/pom.xml') }}
+          key: ${{ runner.os }}-maven-${{ hashFiles('backend/pom.xml') }}
           restore-keys: |
-            ${{ runner.os }}-maven-engines-
             ${{ runner.os }}-maven-
+
+      # One cache for all engines, written by engines-cache below. A matrix leg must never save it:
+      # the first to finish would store only its own dependencies, and an exact hit is never
+      # saved again. Keep the prefix different from the backend's, whose restore-keys match by prefix.
+      - name: Restore the engine Maven cache
+        id: engine-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.m2/engine-repository
+          key: ${{ runner.os }}-engine-plugins-maven-${{ hashFiles('backend/pom.xml', 'engines/*/pom.xml') }}
+          restore-keys: |
+            ${{ runner.os }}-engine-plugins-maven-
 
       - name: Install backend plain jar (plugins compile against core.api)
         run: mvn -B -f backend/pom.xml install -DskipTests
@@ -563,6 +598,25 @@ jobs:
         # bumping the plugin version and re-pinning — see docs/15-engine-sdk.md.
         run: node .github/scripts/check-engine-pins.mjs ${{ matrix.engine }}
 
+      # Our own artifacts never go into the cache: they are rebuilt on every run, and the
+      # backend's runnable jar alone is about 345 MB.
+      - name: Remove our own artifacts from the engine Maven repository
+        run: rm -rf ~/.m2/engine-repository/com/bablsoft
+
+      # Without an exact backend cache every part would also carry backend dependencies, so wait
+      # for a run that has one.
+      - name: Upload this engine's part of the Maven cache
+        id: cache-part
+        if: steps.engine-cache.outputs.cache-hit != 'true' && steps.backend-cache.outputs.cache-hit == 'true'
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: engine-maven-${{ matrix.engine }}
+          path: ~/.m2/engine-repository
+          retention-days: 1
+          compression-level: 0
+          overwrite: true
+
       - name: Publish test results
         if: always()
         uses: EnricoMi/publish-unit-test-result-action@v2
@@ -572,6 +626,48 @@ jobs:
             engines/${{ matrix.engine }}/target/failsafe-reports/TEST-*.xml
           check_name: Engine ${{ matrix.engine }} Test Results
           comment_mode: "off"
+
+  # Merges what every engine downloaded into the one cache they all restore. Runs only when that
+  # cache was missing. Deliberately not in the gate: it verifies nothing.
+  engines-cache:
+    name: Save engine Maven cache
+    needs: engines
+    if: needs.engines.outputs.cache-parts
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Download the parts
+        uses: actions/download-artifact@v8
+        with:
+          pattern: engine-maven-*
+          path: ${{ runner.temp }}/engine-maven
+
+      # A cache is never overwritten, so saving an incomplete one would stick.
+      - name: Merge the parts
+        id: merge
+        env:
+          EXPECTED: ${{ needs.engines.outputs.cache-parts }}
+        run: |
+          parts=("$RUNNER_TEMP"/engine-maven/*/)
+          if [[ "${#parts[@]}" -ne "$EXPECTED" ]]; then
+            echo "::warning::Found ${#parts[@]} of $EXPECTED engine cache parts; not saving the cache."
+            exit 0
+          fi
+          mkdir -p ~/.m2/engine-repository
+          for part in "${parts[@]}"; do
+            cp -R "$part". ~/.m2/engine-repository/
+          done
+          du -sh "${parts[@]}" ~/.m2/engine-repository
+          echo "complete=true" >> "$GITHUB_OUTPUT"
+
+      - name: Save the engine Maven cache
+        if: steps.merge.outputs.complete == 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.m2/engine-repository
+          key: ${{ runner.os }}-engine-plugins-maven-${{ hashFiles('backend/pom.xml', 'engines/*/pom.xml') }}
 
   terraform:
     name: Terraform provider

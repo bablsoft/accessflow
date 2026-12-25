@@ -356,11 +356,21 @@ GitHub branch protection doesn't support "conditional required status checks" �
 | `e2e` | `needs.changes.outputs.e2e == 'true'` | Playwright, across the three compose stacks (main, setup, SSO). |
 | `connectors` | `needs.changes.outputs.connectors == 'true'` | `node .github/scripts/validate-connectors.mjs` over the connector catalog. |
 | `engines` | `needs.changes.outputs.engines == 'true'` | Ten-engine matrix: builds each plugin and fails on connector SHA-256 pin drift or a shaded jar over 95 MiB (GitHub's 100 MiB per-file limit for the `gh-pages` push). |
+| `engines-cache` | the engine Maven cache was missing | Merges the dependencies the engine jobs downloaded into one cache. Not part of the gate. |
 | `terraform` | `needs.changes.outputs.terraform == 'true'` | Go build/vet/test plus the provider acceptance stack. |
 | `actions` | `needs.changes.outputs.actions == 'true'` | `actionlint` over every workflow, plus the composite-action and CI-template smoke tests. |
 | `gate` | `if: always()` after every area job | Walks `needs.<area>.result` and exits non-zero unless every area job is `success` or `skipped`. |
 
 **Branch protection**: in **Repo Settings → Branches → Branch protection rules → main → Require status checks**, add **only `CI / CI Gate`** to the required-checks list. Do not add the area jobs directly — when a PR doesn't touch their path, their `result` is `skipped`, which GitHub treats as "did not pass" and would block the merge. The gate job collapses skipped + successful into a single green check.
+
+**Maven caches**: two caches cover every Maven job in `ci.yml`.
+
+- `Linux-maven-<hash>` holds the backend's dependencies. Only the `backend` job writes it.
+- `Linux-engine-plugins-maven-<hash>` holds what the ten engine plugins need on top of it. The engine jobs restore both and run Maven with `maven.repo.local` set to `~/.m2/engine-repository` and `maven.repo.local.tail` set to `~/.m2/repository` (Maven 3.9 or later). Maven then reads the backend cache but writes every new download to the first directory. `maven.repo.local.head` looks equivalent but is not: Maven 3.9 keeps writing imported BOMs to `~/.m2/repository`, which the engine jobs do not save. When the cache is missing, each engine job uploads that directory as an artifact and the `engines-cache` job merges the ten parts and saves them once. That job is not part of the gate.
+
+An engine job must never save the cache itself: the first one to finish would store only its own dependencies, and GitHub never overwrites an existing key. Artifacts under `com.bablsoft` are removed before the upload, so a cached backend jar can never be used. After a change to `backend/pom.xml`, the engine cache is saved from the second run on, once the backend cache for that POM exists. Old versions stay in the cache when a POM changes, because the new one starts from the previous one; to start clean, delete the `Linux-engine-plugins-maven-` caches with `gh cache delete`.
+
+The engine jobs print Maven's download lines. With a working cache there are next to none, so a long list of `Downloaded from` lines means that the cache is incomplete. They also wait longer than Maven's default when Maven Central answers 429 or 503 (`aether.connector.http.retryHandler.count` and `.interval`).
 
 **Re-running**: GitHub's "Re-run failed jobs" re-runs only the failing area job and then automatically re-fires `gate`, so you don't pay for a full re-run.
 

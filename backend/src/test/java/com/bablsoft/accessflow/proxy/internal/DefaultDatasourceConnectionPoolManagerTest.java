@@ -365,4 +365,11 @@ class DefaultDatasourceConnectionPoolManagerTest {
                 .doesNotContain("tiger")
                 .isEqualTo("jdbc:oracle:thin:scott/<redacted>@db:1521");
     }
+
+    @Test
+    void labelNeverExposesAPasswordInAParenthesisedHostList() {
+        assertThat(DefaultDatasourceConnectionPoolManager.label(
+                "jdbc:mysql://(host=h,port=3306,user=u,password=tiger)/db"))
+                .isEqualTo("(host=h,port=3306,user=u,password=<redacted>)");
+    }
 }
