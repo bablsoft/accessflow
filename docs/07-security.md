@@ -1965,6 +1965,13 @@ posture as the query proxy:
   without material fails closed (`422 API_SCHEMA_FETCH_ERROR`, a recorded refresh error). mTLS does
   not cover the OAuth2 token endpoint or the gRPC TCP probe. `tls_verify = false` is honoured for every HTTP connector (no certificate or hostname
   verification, one `WARN` per context build).
+- **A stored secret stays with its host.** A connector update that moves `base_url` or
+  `oauth2_token_uri` to another origin (scheme, host or port) is refused with
+  `422 API_CONNECTOR_SECRET_REQUIRED` unless the same request replaces or clears every stored secret
+  that would be sent there (`credentials` and the OAuth2 secrets for the base URL, the OAuth2
+  secrets for the token endpoint), so someone who can edit a connector but never saw its secret
+  cannot have it delivered to a host of their choosing. The mTLS key and connector variables are
+  not covered — see [docs/17 §1](17-api-governance.md#a-stored-secret-stays-with-its-host).
 - **Credential age and rotation (#1019).** `credentials_rotated_at` records when a connector's
   secrets were last set, and the `API_CONNECTOR_SECRET_STALE` warning fires once per episode when
   secrets AccessFlow stores are older than `ACCESSFLOW_APIGOV_SECRET_MAX_AGE`. It is advisory: no

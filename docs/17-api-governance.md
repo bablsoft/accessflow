@@ -263,6 +263,28 @@ Certificate expiry is separate from secret age and has no notification of its ow
 response shapes are in [docs/04-api-spec.md](04-api-spec.md); the stamp's write path and the job's
 once-per-episode guard are in [docs/05-backend.md](05-backend.md).
 
+### A stored secret stays with its host
+
+Connector secrets are write-only: whoever edits a connector cannot read them. They must not be read
+for that person by moving the URL they are sent to. So an update that changes the **origin** —
+scheme, host or port — of a URL is refused with `422 API_CONNECTOR_SECRET_REQUIRED` (`field` names
+the URL) unless the same request replaces or clears every stored secret that would be sent there:
+
+| URL that moved | Stored secrets that must be replaced or cleared |
+|---|---|
+| `base_url` | `credentials`, and `oauth2_client_secret` / `oauth2_refresh_token` / `oauth2_password` — the token they buy is sent to the base URL |
+| `oauth2_token_uri` | `oauth2_client_secret`, `oauth2_refresh_token`, `oauth2_password` |
+
+A new path on the same origin (`/v1` → `/v2`) needs nothing. A URL that does not parse counts as
+moved. The check reads what is stored, not the auth method in force: a secret left behind with auth
+switched to `NONE` would be sent again once auth is switched back, so it counts too — clear it with
+an empty `credentials` map or an empty OAuth2 secret. The mTLS key is not covered, because a TLS
+handshake proves possession of a key without disclosing it. Connector variables
+([§6](#6-dynamic-variables-af-613)) are not covered either: a secret-bearing variable is still
+substituted into calls to the new host, so review them when a connector is moved. The rule is the
+one deployment verification credentials follow
+([docs/07](07-security.md#deployment-governance-security-epic-af-682)).
+
 ## 2. Schema ingestion & operation catalog
 
 An admin uploads a schema document (`POST /api-connectors/{id}/schemas`) with a `schema_type`

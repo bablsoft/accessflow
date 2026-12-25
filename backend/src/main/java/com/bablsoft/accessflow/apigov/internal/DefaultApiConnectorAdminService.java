@@ -9,6 +9,7 @@ import com.bablsoft.accessflow.apigov.api.ApiConnectorNotFoundException;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorPermissionNotFoundException;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorPermissionView;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorRotationEmptyException;
+import com.bablsoft.accessflow.apigov.api.ApiConnectorSecretRequiredException;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorView;
 import com.bablsoft.accessflow.apigov.api.ApiAuthMethod;
 import com.bablsoft.accessflow.apigov.api.ApiExecutionException;
@@ -27,6 +28,7 @@ import com.bablsoft.accessflow.apigov.api.UpdateApiConnectorPermissionCommand;
 import com.bablsoft.accessflow.apigov.internal.client.ApiConnectorProber;
 import com.bablsoft.accessflow.apigov.internal.client.ApiConnectorSslContextProvider;
 import com.bablsoft.accessflow.apigov.internal.client.ApiConnectorTlsMaterialException;
+import com.bablsoft.accessflow.apigov.internal.client.ApiRequestOrigin;
 import com.bablsoft.accessflow.apigov.internal.client.PemMaterial;
 import com.bablsoft.accessflow.apigov.internal.persistence.entity.ApiConnectorEntity;
 import com.bablsoft.accessflow.apigov.internal.persistence.entity.ApiConnectorGroupPermissionEntity;
@@ -57,6 +59,7 @@ import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
+import java.net.URI;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -198,6 +201,7 @@ public class DefaultApiConnectorAdminService implements ApiConnectorAdminService
     @Transactional
     public ApiConnectorView update(UUID id, UUID organizationId, UpdateApiConnectorCommand command) {
         var entity = require(id, organizationId);
+        requireSecretsFollowNoMovedUrl(entity, command);
         if (command.name() != null && !command.name().equals(entity.getName())) {
             if (connectorRepository.existsByOrganizationIdAndName(organizationId, command.name())) {
                 throw new DuplicateApiConnectorNameException(command.name());
@@ -330,6 +334,42 @@ public class DefaultApiConnectorAdminService implements ApiConnectorAdminService
         oauth2TokenService.evict(saved.getId());
         sslContextProvider.evict(saved.getId());
         return toView(saved);
+    }
+
+    /**
+     * A stored secret is write-only: whoever edits the connector cannot read it. It must not be read
+     * for them by moving the URL it is sent to. When the base URL or the token endpoint changes its
+     * scheme, host or port, every stored secret that would be sent there has to be replaced or
+     * cleared in the same request. Checked on what is stored, not on the auth method in force: a
+     * secret left behind with auth switched off would be sent once auth is switched back on.
+     */
+    private static void requireSecretsFollowNoMovedUrl(ApiConnectorEntity entity, UpdateApiConnectorCommand command) {
+        boolean oauth2SecretKept = kept(entity.getOauth2ClientSecretEncrypted(), command.oauth2ClientSecret())
+                || kept(entity.getOauth2RefreshTokenEncrypted(), command.oauth2RefreshToken())
+                || kept(entity.getOauth2PasswordEncrypted(), command.oauth2Password());
+        // The base URL receives the static credentials, and the token the OAuth2 secrets buy.
+        if (command.baseUrl() != null && !sameOrigin(entity.getBaseUrl(), command.baseUrl())
+                && (kept(entity.getAuthCredentialsEncrypted(), command.credentials()) || oauth2SecretKept)) {
+            throw new ApiConnectorSecretRequiredException("base_url");
+        }
+        if (command.oauth2TokenUri() != null && oauth2SecretKept
+                && !sameOrigin(entity.getOauth2TokenUri(), command.oauth2TokenUri())) {
+            throw new ApiConnectorSecretRequiredException("oauth2_token_uri");
+        }
+    }
+
+    /** A secret is stored and the request neither replaces nor clears it. */
+    private static boolean kept(String stored, Object supplied) {
+        return stored != null && !stored.isBlank() && supplied == null;
+    }
+
+    /** Anything that does not parse to an origin counts as moved. */
+    private static boolean sameOrigin(String stored, String updated) {
+        try {
+            return stored != null && ApiRequestOrigin.sameOrigin(URI.create(stored.strip()), URI.create(updated.strip()));
+        } catch (IllegalArgumentException ex) {
+            return false;
+        }
     }
 
     @Override
