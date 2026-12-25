@@ -318,6 +318,7 @@ nullable or has a DEFAULT. `ALTER TYPE … ADD VALUE` needs a `.sql.conf` sideca
 ### Domain Invariants
 
 - `datasource.password_encrypted` — **always `@JsonIgnore`**; never serialized in any response.
+- A stored datasource secret stays with the target it was saved for: an update that changes `host`, `port`, `database_name` or `jdbc_url_override` — or puts a read replica on a password at a URL that has not used it — without that secret in the same request is 422 `DATASOURCE_SECRET_REQUIRED`. Never narrow the comparison to host and port: the database name is concatenated into the URL unvalidated. See [docs/07-security.md](docs/07-security.md) → "The same rule for other write-only secrets".
 - `notification_channels.config` — sensitive sub-fields (SMTP password, webhook secret) AES-256-GCM encrypted before persistence; never returned in GET responses.
 - `audit_log` — INSERT-only; the DB user has no UPDATE/DELETE privilege on this table.
 - `query_requests.status` transitions must follow the state machine exactly:

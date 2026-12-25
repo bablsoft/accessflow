@@ -23,6 +23,7 @@ import com.bablsoft.accessflow.core.api.DeniedColumnsNotSupportedException;
 import com.bablsoft.accessflow.core.api.DeniedShapesNotSupportedException;
 import com.bablsoft.accessflow.core.api.BytesScannedCapNotSupportedException;
 import com.bablsoft.accessflow.core.api.IllegalDatasourcePermissionException;
+import com.bablsoft.accessflow.core.api.DatasourceSecretRequiredException;
 import com.bablsoft.accessflow.core.api.DatasourceUrlCredentialsException;
 import com.bablsoft.accessflow.core.api.ReplicaPasswordRequiredException;
 import com.bablsoft.accessflow.core.api.InvalidRowLimitOverrideException;
@@ -447,6 +448,23 @@ class GlobalExceptionHandler {
         var pd = ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_CONTENT,
                 msg("error.replica_password_required"));
         pd.setProperty("error", "DATASOURCE_REPLICA_PASSWORD_REQUIRED");
+        pd.setProperty("timestamp", Instant.now().toString());
+        return pd;
+    }
+
+    @ExceptionHandler(DatasourceSecretRequiredException.class)
+    ProblemDetail handleDatasourceSecretRequired(DatasourceSecretRequiredException ex) {
+        var detail = switch (ex.secret()) {
+            case PASSWORD -> msg("error.datasource_password_required");
+            case API_KEY -> msg("error.datasource_api_key_required");
+            case REPLICA_PASSWORD -> msg("error.datasource_replica_password_required",
+                    ex.replicaNumber());
+            case REPLICA_PRIMARY_PASSWORD -> msg("error.datasource_replica_primary_password_required",
+                    ex.replicaNumber());
+        };
+        var pd = ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_CONTENT, detail);
+        pd.setProperty("error", "DATASOURCE_SECRET_REQUIRED");
+        pd.setProperty("field", ex.field());
         pd.setProperty("timestamp", Instant.now().toString());
         return pd;
     }

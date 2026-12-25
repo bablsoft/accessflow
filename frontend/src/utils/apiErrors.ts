@@ -102,6 +102,24 @@ export function authErrorMessage(err: unknown): string {
   return i18n.t('errors.auth_generic');
 }
 
+/**
+ * The 422 a datasource save returns when it would send a saved secret somewhere new without
+ * that secret being entered again. `namePath` is the form field to enter it in.
+ */
+export function datasourceSecretRequired(
+  err: unknown,
+): { namePath: ['password'] | ['read_replicas', number, 'password']; detail: string } | null {
+  if (!axios.isAxiosError(err)) return null;
+  const body = (err as AxiosError<ProblemDetail>).response?.data;
+  if (body?.error !== 'DATASOURCE_SECRET_REQUIRED' || !body.field || !body.detail) return null;
+  const replica = /^read_replicas\[(\d+)\]\.password$/.exec(body.field);
+  if (replica) {
+    return { namePath: ['read_replicas', Number(replica[1]), 'password'], detail: body.detail };
+  }
+  // The settings form has no API key box, so that one stays a toast.
+  return body.field === 'password' ? { namePath: ['password'], detail: body.detail } : null;
+}
+
 export function isTotpRequiredError(err: unknown): boolean {
   if (!axios.isAxiosError(err)) return false;
   const ax = err as AxiosError<ProblemDetail>;

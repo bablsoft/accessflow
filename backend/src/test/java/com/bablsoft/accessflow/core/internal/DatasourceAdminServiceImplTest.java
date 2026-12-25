@@ -12,6 +12,7 @@ import com.bablsoft.accessflow.core.api.DbType;
 import com.bablsoft.accessflow.core.api.DeniedShapesNotSupportedException;
 import com.bablsoft.accessflow.core.api.DriverResolutionException;
 import com.bablsoft.accessflow.core.api.IllegalDatasourcePermissionException;
+import com.bablsoft.accessflow.core.api.DatasourceSecretRequiredException;
 import com.bablsoft.accessflow.core.api.DatasourceUrlCredentialsException;
 import com.bablsoft.accessflow.core.api.MissingAiConfigForDatasourceException;
 import com.bablsoft.accessflow.core.api.PageRequest;
@@ -36,6 +37,8 @@ import com.bablsoft.accessflow.core.internal.persistence.repo.UserRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
@@ -52,6 +55,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -857,8 +861,8 @@ class DatasourceAdminServiceImplTest {
         when(datasourceRepository.findById(datasourceId)).thenReturn(Optional.of(entity));
 
         service.update(datasourceId, orgId, new UpdateDatasourceCommand(
-                null, "new-host", null, null, null, null, null, null, null, null, null, null,
-                null, null, null, null, null, null, null, null, null));
+                null, "new-host", null, null, null, "typed-again", null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null, null));
 
         verify(eventPublisher).publishEvent(new DatasourceConfigChangedEvent(datasourceId));
     }
@@ -1152,9 +1156,9 @@ class DatasourceAdminServiceImplTest {
                 null, null, null, null, null, null, null, null, null, null, null, null,
                 null, null, null, null, null,
                 List.of(
-                        // Existing endpoint: URL changed, password null → stored secret kept.
+                        // Existing endpoint: URL unchanged, password null → stored secret kept.
                         new ReplicaEndpointInput(keptId,
-                                "jdbc:postgresql://replica-a2/appdb", "ua2", null),
+                                "jdbc:postgresql://replica-a/appdb", "ua2", null),
                         // New endpoint (no id) with a fresh password.
                         new ReplicaEndpointInput(null,
                                 "jdbc:postgresql://replica-c/appdb", "uc", "new-pw")),
@@ -1163,7 +1167,7 @@ class DatasourceAdminServiceImplTest {
         assertThat(entity.getReadReplicas()).hasSize(2);
         var kept = entity.getReadReplicas().get(0);
         assertThat(kept.getId()).isEqualTo(keptId);
-        assertThat(kept.getJdbcUrl()).isEqualTo("jdbc:postgresql://replica-a2/appdb");
+        assertThat(kept.getJdbcUrl()).isEqualTo("jdbc:postgresql://replica-a/appdb");
         assertThat(kept.getUsername()).isEqualTo("ua2");
         assertThat(kept.getPasswordEncrypted()).isEqualTo("ENC(a)");
         assertThat(kept.getPosition()).isZero();
@@ -1172,6 +1176,214 @@ class DatasourceAdminServiceImplTest {
         assertThat(added.getPasswordEncrypted()).isEqualTo("ENC(new-pw)");
         assertThat(added.getPosition()).isEqualTo(1);
         verify(eventPublisher).publishEvent(new DatasourceConfigChangedEvent(datasourceId));
+    }
+
+    // A stored secret only goes to the target it was saved for.
+    private static UpdateDatasourceCommand moveCommand(String host, Integer port, String databaseName,
+                                                       String password, String jdbcUrlOverride,
+                                                       List<ReplicaEndpointInput> replicas,
+                                                       String apiKey) {
+        return new UpdateDatasourceCommand(null, host, port, databaseName, null, password, null,
+                null, null, null, null, null, null, null, null, null, jdbcUrlOverride, replicas,
+                null, null, apiKey, null, null);
+    }
+
+    private static UpdateDatasourceCommand replicasCommand(String password,
+                                                           ReplicaEndpointInput... replicas) {
+        return moveCommand(null, null, null, password, null, List.of(replicas), null);
+    }
+
+    private void assertSecretRequired(UpdateDatasourceCommand command,
+                                      DatasourceSecretRequiredException.Secret secret,
+                                      String field) {
+        assertThatThrownBy(() -> service.update(datasourceId, orgId, command))
+                .isInstanceOf(DatasourceSecretRequiredException.class)
+                .satisfies(ex -> {
+                    var required = (DatasourceSecretRequiredException) ex;
+                    assertThat(required.secret()).isEqualTo(secret);
+                    assertThat(required.field()).isEqualTo(field);
+                });
+    }
+
+    static Stream<Arguments> movesOfTheConnectionTarget() {
+        return Stream.of(
+                Arguments.of("host", moveCommand("other-host", null, null, null, null, null, null)),
+                Arguments.of("port", moveCommand(null, 6543, null, null, null, null, null)),
+                // Not validated and concatenated into the URL, so it can carry parameters.
+                Arguments.of("database name", moveCommand(null, null, "appdb?socksProxyHost=other",
+                        null, null, null, null)));
+    }
+
+    @Test
+    void updateRefusesToSendTheStoredPasswordToAChangedUrlOverride() {
+        var entity = buildDatasource(datasourceId, orgId, "Graph");
+        entity.setDbType(DbType.NEO4J);
+        entity.setJdbcUrlOverride("neo4j+s://graph.example.com");
+        when(datasourceRepository.findById(datasourceId)).thenReturn(Optional.of(entity));
+
+        assertSecretRequired(updateOverride("neo4j+s://other.example.com"),
+                DatasourceSecretRequiredException.Secret.PASSWORD, "password");
+    }
+
+    @Test
+    void updateDoesNotTreatTheSameUrlOverrideWithStrayWhitespaceAsAMove() {
+        var entity = buildDatasource(datasourceId, orgId, "Graph");
+        entity.setDbType(DbType.NEO4J);
+        entity.setJdbcUrlOverride("neo4j+s://graph.example.com");
+        when(datasourceRepository.findById(datasourceId)).thenReturn(Optional.of(entity));
+
+        service.update(datasourceId, orgId, updateOverride(" neo4j+s://graph.example.com "));
+
+        assertThat(entity.getPasswordEncrypted()).isEqualTo("ENC(secret)");
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("movesOfTheConnectionTarget")
+    void updateRefusesToSendTheStoredPasswordToAMovedTarget(String what,
+                                                            UpdateDatasourceCommand command) {
+        var entity = buildDatasource(datasourceId, orgId, "Prod");
+        when(datasourceRepository.findById(datasourceId)).thenReturn(Optional.of(entity));
+
+        assertSecretRequired(command, DatasourceSecretRequiredException.Secret.PASSWORD, "password");
+        verify(eventPublisher, never()).publishEvent(any(DatasourceConfigChangedEvent.class));
+    }
+
+    @Test
+    void updateAcceptsAMovedTargetWhenThePasswordComesWithIt() {
+        var entity = buildDatasource(datasourceId, orgId, "Prod");
+        when(datasourceRepository.findById(datasourceId)).thenReturn(Optional.of(entity));
+        when(encryptionService.encrypt("typed-again")).thenReturn("ENC(typed-again)");
+
+        service.update(datasourceId, orgId,
+                moveCommand("other-host", 6543, "otherdb", "typed-again", null, null, null));
+
+        assertThat(entity.getHost()).isEqualTo("other-host");
+        assertThat(entity.getPasswordEncrypted()).isEqualTo("ENC(typed-again)");
+    }
+
+    @Test
+    void updateKeepsTheStoredPasswordWhenTheTargetIsSentBackUnchanged() {
+        var entity = buildDatasource(datasourceId, orgId, "Prod");
+        when(datasourceRepository.findById(datasourceId)).thenReturn(Optional.of(entity));
+
+        service.update(datasourceId, orgId,
+                moveCommand("db", 5432, "appdb", null, null, null, null));
+
+        assertThat(entity.getPasswordEncrypted()).isEqualTo("ENC(secret)");
+    }
+
+    @Test
+    void updateRefusesToSendTheStoredApiKeyToAMovedTargetUnlessItIsReplacedOrCleared() {
+        var entity = buildDatasource(datasourceId, orgId, "Search");
+        entity.setApiKeyEncrypted("ENC(key)");
+        when(datasourceRepository.findById(datasourceId)).thenReturn(Optional.of(entity));
+        when(encryptionService.encrypt("typed-again")).thenReturn("ENC(typed-again)");
+
+        assertSecretRequired(moveCommand("other-host", null, null, "typed-again", null, null, null),
+                DatasourceSecretRequiredException.Secret.API_KEY, "api_key");
+
+        service.update(datasourceId, orgId,
+                moveCommand("other-host", null, null, "typed-again", null, null, ""));
+        assertThat(entity.getApiKeyEncrypted()).isNull();
+    }
+
+    @Test
+    void updateRefusesToSendAReplicasStoredPasswordToAChangedUrl() {
+        var entity = buildDatasource(datasourceId, orgId, "Prod");
+        addReplica(entity, "jdbc:postgresql://replica-a/appdb", "ua", "ENC(a)");
+        var id = entity.getReadReplicas().get(0).getId();
+        when(datasourceRepository.findById(datasourceId)).thenReturn(Optional.of(entity));
+
+        assertSecretRequired(replicasCommand(null,
+                        new ReplicaEndpointInput(id, "jdbc:postgresql://other/appdb", "ua", null)),
+                DatasourceSecretRequiredException.Secret.REPLICA_PASSWORD,
+                "read_replicas[0].password");
+        // The datasource password does not stand in for the replica's own.
+        assertSecretRequired(replicasCommand("primary-typed-again",
+                        new ReplicaEndpointInput(id, "jdbc:postgresql://other/appdb", "ua", null)),
+                DatasourceSecretRequiredException.Secret.REPLICA_PASSWORD,
+                "read_replicas[0].password");
+    }
+
+    @Test
+    void updateKeepsAReplicasStoredPasswordWhenItsUrlIsUnchanged() {
+        var entity = buildDatasource(datasourceId, orgId, "Prod");
+        addReplica(entity, "jdbc:postgresql://replica-a/appdb", "ua", "ENC(a)");
+        var id = entity.getReadReplicas().get(0).getId();
+        when(datasourceRepository.findById(datasourceId)).thenReturn(Optional.of(entity));
+
+        service.update(datasourceId, orgId, replicasCommand(null,
+                new ReplicaEndpointInput(id, " jdbc:postgresql://replica-a/appdb ", "renamed", null)));
+
+        assertThat(entity.getReadReplicas().get(0).getPasswordEncrypted()).isEqualTo("ENC(a)");
+        assertThat(entity.getReadReplicas().get(0).getUsername()).isEqualTo("renamed");
+    }
+
+    @Test
+    void updateRefusesAReplicaThatWouldTakeTheDatasourcePasswordToANewUrl() {
+        var entity = buildDatasource(datasourceId, orgId, "Prod");
+        addReplica(entity, "jdbc:postgresql://replica-a/appdb", "ua", "ENC(a)");
+        addReplica(entity, "jdbc:postgresql://fallback/appdb", null, null);
+        var own = entity.getReadReplicas().get(0).getId();
+        var fallback = entity.getReadReplicas().get(1).getId();
+        when(datasourceRepository.findById(datasourceId)).thenReturn(Optional.of(entity));
+        var keepOwn = new ReplicaEndpointInput(own, "jdbc:postgresql://replica-a/appdb", "ua", null);
+        var keepFallback = new ReplicaEndpointInput(fallback, "jdbc:postgresql://fallback/appdb",
+                null, null);
+        var primaryPassword = DatasourceSecretRequiredException.Secret.REPLICA_PRIMARY_PASSWORD;
+
+        // A new endpoint with no password of its own.
+        assertSecretRequired(replicasCommand(null, keepOwn, keepFallback,
+                        new ReplicaEndpointInput(null, "jdbc:postgresql://other/appdb", null, null)),
+                primaryPassword, "read_replicas[2].password");
+        // An endpoint that used the datasource password, moved.
+        assertSecretRequired(replicasCommand(null, keepOwn,
+                        new ReplicaEndpointInput(fallback, "jdbc:postgresql://other/appdb", null, null)),
+                primaryPassword, "read_replicas[1].password");
+        // An endpoint whose own password is cleared, so it starts using the datasource password.
+        assertSecretRequired(replicasCommand(null,
+                        new ReplicaEndpointInput(own, "jdbc:postgresql://replica-a/appdb", "ua", ""),
+                        keepFallback),
+                primaryPassword, "read_replicas[0].password");
+    }
+
+    @Test
+    void updateAcceptsAReplicaOnTheDatasourcePasswordWhenThatPasswordComesWithIt() {
+        var entity = buildDatasource(datasourceId, orgId, "Prod");
+        when(datasourceRepository.findById(datasourceId)).thenReturn(Optional.of(entity));
+        when(encryptionService.encrypt("typed-again")).thenReturn("ENC(typed-again)");
+
+        service.update(datasourceId, orgId, replicasCommand("typed-again",
+                new ReplicaEndpointInput(null, "jdbc:postgresql://other/appdb", null, null)));
+
+        assertThat(entity.getReadReplicas()).hasSize(1);
+        assertThat(entity.getReadReplicas().get(0).getPasswordEncrypted()).isNull();
+    }
+
+    @Test
+    void updateLeavesAReplicaAlreadyOnTheDatasourcePasswordAlone() {
+        var entity = buildDatasource(datasourceId, orgId, "Prod");
+        addReplica(entity, "jdbc:postgresql://fallback/appdb", null, null);
+        when(datasourceRepository.findById(datasourceId)).thenReturn(Optional.of(entity));
+
+        // Sent back without its id, as the single-replica form of the request does.
+        service.update(datasourceId, orgId, replicasCommand(null,
+                new ReplicaEndpointInput(null, "jdbc:postgresql://fallback/appdb", "ru", null)));
+
+        assertThat(entity.getReadReplicas()).hasSize(1);
+        assertThat(entity.getReadReplicas().get(0).getUsername()).isEqualTo("ru");
+    }
+
+    @Test
+    void updateAllowsAPasswordlessReplicaWhenTheDatasourceStoresNoPassword() {
+        var entity = buildDatasource(datasourceId, orgId, "Prod");
+        entity.setPasswordEncrypted(null);
+        when(datasourceRepository.findById(datasourceId)).thenReturn(Optional.of(entity));
+
+        service.update(datasourceId, orgId, replicasCommand(null,
+                new ReplicaEndpointInput(null, "jdbc:postgresql://other/appdb", null, null)));
+
+        assertThat(entity.getReadReplicas()).hasSize(1);
     }
 
     // #1520 — credentials in connection URLs.
@@ -1272,7 +1484,7 @@ class DatasourceAdminServiceImplTest {
                 .isInstanceOf(DatasourceUrlCredentialsException.class);
 
         service.update(datasourceId, orgId, new UpdateDatasourceCommand(
-                null, null, null, null, null, null, null, null, null, null, null, null,
+                null, null, null, null, null, "typed-again", null, null, null, null, null, null,
                 null, null, null, null, "neo4j+s://graph.example.com",
                 (List<ReplicaEndpointInput>) null, null, null, null, null, null));
         assertThat(entity.getJdbcUrlOverride()).isEqualTo("neo4j+s://graph.example.com");
@@ -1333,8 +1545,9 @@ class DatasourceAdminServiceImplTest {
         var replicaId = entity.getReadReplicas().get(0).getId();
         when(datasourceRepository.findById(datasourceId)).thenReturn(Optional.of(entity));
 
+        // The endpoint starts using the datasource password, so that password comes with it.
         service.update(datasourceId, orgId, new UpdateDatasourceCommand(
-                null, null, null, null, null, null, null, null, null, null, null, null,
+                null, null, null, null, null, "typed-again", null, null, null, null, null, null,
                 null, null, null, null, null,
                 List.of(new ReplicaEndpointInput(replicaId,
                         "jdbc:postgresql://replica/appdb", "ru", "")),
@@ -1456,8 +1669,8 @@ class DatasourceAdminServiceImplTest {
         when(datasourceRepository.findById(datasourceId)).thenReturn(Optional.of(entity));
 
         service.update(datasourceId, orgId, new UpdateDatasourceCommand(
-                null, "new-host", null, null, null, null, null, null, null, null, null, null,
-                null, null, null, null, null, null, null, null, false));
+                null, "new-host", null, null, null, "typed-again", null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null, false));
 
         verify(eventPublisher).publishEvent(new DatasourceDeactivatedEvent(datasourceId));
         verify(eventPublisher, never()).publishEvent(any(DatasourceConfigChangedEvent.class));

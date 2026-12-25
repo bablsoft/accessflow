@@ -34,6 +34,7 @@ import {
   apiErrorMessage,
   connectionTestFailure,
   datasourceGrantErrorMessage,
+  datasourceSecretRequired,
 } from '@/utils/apiErrors';
 import {
   QUERY_SHAPES,
@@ -592,6 +593,12 @@ function ConfigTab({ ds, onDelete, deletePending, onSaved }: ConfigTabProps) {
       message.success(t('datasources.settings.save_success'));
     },
     onError: (err) => {
+      // A saved secret is not reused at a new address: show that on the box it must be typed in.
+      const secret = datasourceSecretRequired(err);
+      if (secret) {
+        form.setFields([{ name: secret.namePath, errors: [secret.detail] }]);
+        form.scrollToField(secret.namePath, { block: 'center' });
+      }
       showApiError(message, err, (e) => apiErrorMessage(e, () => t('datasources.settings.save_error')));
     },
   });

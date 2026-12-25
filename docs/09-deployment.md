@@ -2191,7 +2191,13 @@ single `version` input as build-arg, version-bump target, and tag name.
   - API connectors — `base_url` and `oauth2_token_uri`, where the stored secrets may also be
     cleared instead of replaced (`API_CONNECTOR_SECRET_REQUIRED`);
   - the read-replica connection test — a `jdbc_url` other than the endpoint's stored one needs
-    `password` in the same request (`DATASOURCE_REPLICA_PASSWORD_REQUIRED`).
+    `password` in the same request (`DATASOURCE_REPLICA_PASSWORD_REQUIRED`);
+  - datasources — `host`, `port`, `database_name` and `jdbc_url_override` need `password` (and
+    `api_key`, which may be cleared instead) in the same request. A read replica whose `jdbc_url`
+    changes needs its own password again; one with no password of its own, which connects with the
+    datasource's, needs the datasource `password` when it is added, moved, or has its own password
+    cleared (`DATASOURCE_SECRET_REQUIRED`). The `provision-datasource` action is affected when it
+    changes one of those fields with no `password` input.
 
   A change of path only keeps the stored secret, and secrets that only sign or verify (webhook
   secrets, the HTTPS-batch and S3 sink secrets) are not affected. A Terraform configuration or a

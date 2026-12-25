@@ -7,6 +7,7 @@ import {
   apiQuotaWarning,
   apiRequestExecuteErrorMessage,
   auditSinkErrorMessage,
+  datasourceSecretRequired,
   decisionHookErrorMessage,
   queryReplayErrorMessage,
   apiReplayErrorMessage,
@@ -24,6 +25,41 @@ function axiosError(status: number, data: unknown): AxiosError {
   } as AxiosResponse;
   return new AxiosError('Request failed', undefined, undefined, undefined, response);
 }
+
+describe('datasourceSecretRequired', () => {
+  const body = (field: string) => ({
+    error: 'DATASOURCE_SECRET_REQUIRED',
+    field,
+    detail: 'Enter it again.',
+  });
+
+  it('names the password box', () => {
+    expect(datasourceSecretRequired(axiosError(422, body('password')))).toEqual({
+      namePath: ['password'],
+      detail: 'Enter it again.',
+    });
+  });
+
+  it('names the password box of the replica row the server pointed at', () => {
+    expect(datasourceSecretRequired(axiosError(422, body('read_replicas[2].password')))).toEqual({
+      namePath: ['read_replicas', 2, 'password'],
+      detail: 'Enter it again.',
+    });
+  });
+
+  it('is null for a field the form does not have, another error, or a non-HTTP failure', () => {
+    expect(datasourceSecretRequired(axiosError(422, body('api_key')))).toBeNull();
+    expect(
+      datasourceSecretRequired(
+        axiosError(422, { error: 'DATASOURCE_URL_CONTAINS_CREDENTIALS', field: 'password', detail: 'x' }),
+      ),
+    ).toBeNull();
+    expect(
+      datasourceSecretRequired(axiosError(422, { error: 'DATASOURCE_SECRET_REQUIRED', field: 'password' })),
+    ).toBeNull();
+    expect(datasourceSecretRequired(new Error('offline'))).toBeNull();
+  });
+});
 
 describe('queryReplayErrorMessage', () => {
   it('maps QUERY_SNAPSHOT_NOT_FOUND to a friendly message', () => {
