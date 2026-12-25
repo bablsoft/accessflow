@@ -12,12 +12,15 @@ import java.util.Set;
  * paren/bracket nesting depth at which it appears (0 = top level). GoogleSQL specifics handled
  * here: line comments ({@code --}, {@code #}) and block comments; single- and double-quoted
  * strings with backslash escapes; triple-quoted strings ({@code '''…'''} / {@code """…"""});
- * raw/bytes string prefixes ({@code r''}, {@code b""}, {@code rb''}, …) best-effort as strings
- * (raw variants disable backslash escaping); and backtick-quoted identifiers — a single backtick
+ * raw/bytes string prefixes ({@code r''}, {@code b""}, {@code rb''}, …) as strings (a backslash
+ * keeps the next character from closing the literal, raw or not); and backtick-quoted identifiers
+ * — a single backtick
  * pair may span a whole dotted path ({@code `project.dataset.table`}), and {@code \`} escapes an
  * embedded backtick. Keywords inside any quoted run can never be mistaken for clause boundaries.
  * Unterminated literals/comments or unbalanced brackets raise {@link BigQueryParseException}
- * ({@code error.bigquery.unbalanced}).
+ * ({@code error.bigquery.unbalanced}); a lone CR anywhere, or a line break inside a backticked
+ * identifier or a string that is not triple-quoted, raises
+ * {@code error.bigquery.unsupported_statement}.
  */
 final class BigQuerySqlTokenizer {
 
@@ -55,6 +58,7 @@ final class BigQuerySqlTokenizer {
 
     /** Tokenize a full submission (possibly several {@code ;}-separated statements). */
     static List<Token> tokenize(String sql) {
+        rejectLoneCarriageReturn(sql);
         var tokens = new ArrayList<Token>();
         int depth = 0;
         int i = 0;
@@ -74,7 +78,7 @@ final class BigQuerySqlTokenizer {
                 continue;
             }
             if (c == '\'' || c == '"') {
-                int end = stringEnd(sql, i, false);
+                int end = stringEnd(sql, i);
                 tokens.add(new Token(Kind.STRING, sql.substring(i, end), sql.substring(i, end),
                         depth, i, end));
                 i = end;
@@ -96,8 +100,8 @@ final class BigQuerySqlTokenizer {
                 var upper = word.toUpperCase(Locale.ROOT);
                 if (end < n && (sql.charAt(end) == '\'' || sql.charAt(end) == '"')
                         && STRING_PREFIXES.contains(upper)) {
-                    // Raw/bytes string literal (r'…', b"…", rb'''…'''); raw disables backslashes.
-                    int stringClose = stringEnd(sql, end, upper.indexOf('R') >= 0);
+                    // Raw/bytes string literal (r'…', b"…", rb'''…''').
+                    int stringClose = stringEnd(sql, end);
                     tokens.add(new Token(Kind.STRING, sql.substring(i, stringClose),
                             sql.substring(i, stringClose), depth, i, stringClose));
                     i = stringClose;
@@ -141,6 +145,18 @@ final class BigQuerySqlTokenizer {
         return tokens;
     }
 
+    /**
+     * A CR that is not part of a CRLF. GoogleSQL ends a line comment at it, this lexer only at LF,
+     * so text after it would be live for the server and commented out here.
+     */
+    private static void rejectLoneCarriageReturn(String sql) {
+        for (int i = sql.indexOf('\r'); i >= 0; i = sql.indexOf('\r', i + 1)) {
+            if (i + 1 >= sql.length() || sql.charAt(i + 1) != '\n') {
+                throw new BigQueryParseException("error.bigquery.unsupported_statement", "\\r");
+            }
+        }
+    }
+
     private static int lineCommentEnd(String sql, int from) {
         int end = sql.indexOf('\n', from);
         return end < 0 ? sql.length() : end + 1;
@@ -156,19 +172,25 @@ final class BigQuerySqlTokenizer {
 
     /**
      * End offset (exclusive) of a quoted string starting at {@code from} (which must point at the
-     * opening quote). Handles single- and triple-quoted forms; backslash escapes the next
-     * character unless {@code raw}.
+     * opening quote). Handles single- and triple-quoted forms. A backslash always takes the next
+     * character with it — in a raw string too, where it does not unescape anything but still keeps
+     * a quote from closing the literal. Only a triple-quoted string may span lines; a line break in
+     * any other is refused rather than guessed at.
      */
-    private static int stringEnd(String sql, int from, boolean raw) {
+    private static int stringEnd(String sql, int from) {
         char quote = sql.charAt(from);
         int n = sql.length();
         boolean triple = from + 2 < n && sql.charAt(from + 1) == quote && sql.charAt(from + 2) == quote;
         int i = from + (triple ? 3 : 1);
         while (i < n) {
             char c = sql.charAt(i);
-            if (!raw && c == '\\') {
+            if (c == '\\') {
                 i += 2;
                 continue;
+            }
+            if (c == '\n' && !triple) {
+                throw new BigQueryParseException("error.bigquery.unsupported_statement",
+                        String.valueOf(quote));
             }
             if (c == quote) {
                 if (!triple) {
@@ -183,7 +205,10 @@ final class BigQuerySqlTokenizer {
         throw new BigQueryParseException("error.bigquery.unbalanced");
     }
 
-    /** End offset (exclusive) of a backtick-quoted identifier; {@code \`} escapes a backtick. */
+    /**
+     * End offset (exclusive) of a backtick-quoted identifier; {@code \`} escapes a backtick. Like a
+     * plain string, it may not span lines.
+     */
     private static int backtickEnd(String sql, int from) {
         int i = from + 1;
         int n = sql.length();
@@ -192,6 +217,9 @@ final class BigQuerySqlTokenizer {
             if (c == '\\' && i + 1 < n) {
                 i += 2;
                 continue;
+            }
+            if (c == '\n') {
+                throw new BigQueryParseException("error.bigquery.unsupported_statement", "`");
             }
             if (c == '`') {
                 return i + 1;

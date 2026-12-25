@@ -103,4 +103,25 @@ class SnowflakeSqlTokenizerTest {
             assertThat(sql.substring(token.start(), token.end())).isEqualTo(token.text());
         }
     }
+
+    @Test
+    void aLoneCarriageReturnIsRefusedButCrLfIsNot() {
+        assertThatThrownBy(() -> SnowflakeSqlTokenizer.tokenize("SELECT 1 -- c\rUNION ALL SELECT 2"))
+                .isInstanceOf(SnowflakeParseException.class)
+                .hasMessage("error.snowflake.unsupported_statement");
+        assertThatThrownBy(() -> SnowflakeSqlTokenizer.tokenize("SELECT 'a\rb'"))
+                .isInstanceOf(SnowflakeParseException.class)
+                .hasMessage("error.snowflake.unsupported_statement");
+        assertThat(SnowflakeSqlTokenizer.tokenize("SELECT 1 -- c\r\nFROM t"))
+                .extracting("value").containsExactly("SELECT", "1", "FROM", "T");
+    }
+
+    @Test
+    void aBlockCommentThatOpensAnotherOneIsRefused() {
+        assertThatThrownBy(() -> SnowflakeSqlTokenizer.tokenize("SELECT 1 /* a /* b */ FROM t"))
+                .isInstanceOf(SnowflakeParseException.class)
+                .hasMessage("error.snowflake.unsupported_statement");
+        assertThat(SnowflakeSqlTokenizer.tokenize("SELECT 1 /* a */ FROM /* b */ t"))
+                .extracting("value").containsExactly("SELECT", "1", "FROM", "T");
+    }
 }

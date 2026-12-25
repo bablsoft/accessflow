@@ -244,4 +244,63 @@ class DynamoDbRowSecurityApplierTest {
         assertThat(applier.apply(statement, List.of(directive("orders", "tenant",
                 RowSecurityOperator.EQUALS, "acme"))).appliedPolicyIds()).isEmpty();
     }
+
+    // ---- shapes the splice refuses ---------------------------------------------------------------
+
+    private void assertRefused(String sql) {
+        var policy = List.of(directive("Music", "tenant", RowSecurityOperator.EQUALS, "acme"));
+        var statement = parser.parseStatement(sql);
+        assertThatThrownBy(() -> applier.apply(statement, policy)).as(sql)
+                .isInstanceOf(UnrewritableRowSecurityException.class)
+                .hasMessageContaining("error.row_security_dynamodb_unrewritable");
+        assertThat(applier.classify("dynamodb", statement, policy).outcome()).as(sql)
+                .isEqualTo(RowSecurityOutcome.FAIL_CLOSED);
+    }
+
+    /** The splice constrains the target reference only, so no other mention may slip by. */
+    @Test
+    void refusesAPoliciedTableNamedAnywhereButAsTheTarget() {
+        assertRefused("SELECT * FROM \"Orders\" WHERE EXISTS(SELECT * FROM \"Music\")");
+        assertRefused("SELECT * FROM \"Orders\", \"Music\"");
+        assertRefused("SELECT * FROM \"Orders\", \"Music\".\"GenreIndex\"");
+        assertRefused("SELECT * FROM \"Music\" WHERE EXISTS(SELECT * FROM music)");
+        assertRefused("SELECT Music FROM \"Music\"");
+    }
+
+    @Test
+    void anIndexAccessAndAnIndexOfThatNameAreNotSecondReferences() {
+        var policy = List.of(directive("Music", "tenant", RowSecurityOperator.EQUALS, "acme"));
+        assertThat(applier.apply(parser.parseStatement(
+                "SELECT * FROM \"Music\".\"GenreIndex\" WHERE g = 'rock'"), policy).statement())
+                .isEqualTo("SELECT * FROM \"Music\".\"GenreIndex\" "
+                        + "WHERE (g = 'rock') AND (\"tenant\" = ?)");
+        // An index called Music on another table is not the policied table.
+        var other = parser.parseStatement("SELECT * FROM \"Orders\".\"Music\"");
+        assertThat(applier.apply(other, policy).appliedPolicyIds()).isEmpty();
+        assertThat(applier.classify("dynamodb", other, policy).outcome())
+                .isEqualTo(RowSecurityOutcome.NOT_APPLICABLE);
+    }
+
+    /** PartiQL has these clauses, DynamoDB does not: there is no server reading to splice into. */
+    @Test
+    void refusesClausesDynamoDbDoesNotHave() {
+        assertRefused("SELECT * FROM \"Music\" LIMIT 1");
+        assertRefused("SELECT * FROM \"Music\" WHERE g = 'rock' LIMIT 1");
+        assertRefused("SELECT g FROM \"Music\" GROUP BY g HAVING g <> 'x'");
+        assertRefused("SELECT * FROM \"Music\" WHERE g = 'rock' OFFSET 1");
+    }
+
+    @Test
+    void refusesAClauseKeywordThatDoesNotOpenItsClause() {
+        assertRefused("SELECT * FROM \"Music\" WHERE returning = 1");
+        assertRefused("SELECT * FROM \"Music\" WHERE g = 'rock' ORDER plays");
+        assertRefused("SELECT * FROM \"Music\" WHERE g = 'rock' WHERE g = 'pop'");
+        assertRefused("SELECT * FROM \"Music\" WHERE ORDER BY plays");
+        // In front of the target or of WHERE the scan has no business with it.
+        var policy = List.of(directive("Music", "tenant", RowSecurityOperator.EQUALS, "acme"));
+        assertThat(applier.apply(parser.parseStatement(
+                "UPDATE \"Music\" SET g = 'pop' WHERE id = '1' RETURNING MODIFIED NEW *"), policy)
+                .statement()).isEqualTo("UPDATE \"Music\" SET g = 'pop' "
+                        + "WHERE (id = '1') AND (\"tenant\" = ?) RETURNING MODIFIED NEW *");
+    }
 }

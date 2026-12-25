@@ -58,4 +58,42 @@ class PartiQlTokenizerTest {
                 .isInstanceOf(PartiQlParseException.class)
                 .hasMessage("error.dynamodb.unbalanced");
     }
+
+    /** The server ends a line comment at a lone CR; a CRLF is an ordinary line break. */
+    @Test
+    void rejectsACarriageReturnThatIsNotPartOfACrlf() {
+        assertThat(PartiQlTokenizer.tokenize("SELECT *\r\nFROM \"t\" -- c\r\nORDER BY id"))
+                .hasSize(7);
+        for (var sql : new String[] {"SELECT *\rFROM \"t\"", "SELECT * FROM \"t\" -- c\rORDER BY id",
+                "SELECT * FROM \"t\" WHERE s = 'a\rb'", "SELECT * FROM \"t\"\r"}) {
+            assertThatThrownBy(() -> PartiQlTokenizer.tokenize(sql)).as(sql)
+                    .isInstanceOf(PartiQlParseException.class)
+                    .hasMessage(PartiQlTokenizer.AMBIGUOUS);
+        }
+    }
+
+    /** No comment to DynamoDB — but harmless inside a literal, a quoted name or a comment. */
+    @Test
+    void rejectsADoubleSlashInLiveText() {
+        assertThatThrownBy(() -> PartiQlTokenizer.tokenize("SELECT * FROM \"t\" // all\nWHERE x = 1"))
+                .isInstanceOf(PartiQlParseException.class).hasMessage(PartiQlTokenizer.AMBIGUOUS);
+        assertThat(PartiQlTokenizer.tokenize(
+                "SELECT * FROM \"a//b\" WHERE u = 'http://x' -- see http://y\n/* // */"))
+                .hasSize(8);
+    }
+
+    /** The server reads 5WHERE as two tokens. */
+    @Test
+    void rejectsDigitsThatRunIntoANameOrKeyword() {
+        for (var literal : new String[] {"5", "1.5", "1e9", "1.5E-3"}) {
+            var tokens = PartiQlTokenizer.tokenize("SELECT * FROM \"t\" WHERE x = " + literal);
+            assertThat(tokens.get(tokens.size() - 1).text()).isEqualTo(literal);
+        }
+        for (var literal : new String[] {"5WHERE", "5ORDER", "1.5x", "1e", "5_x"}) {
+            assertThatThrownBy(() -> PartiQlTokenizer.tokenize(
+                    "UPDATE \"t\" SET n = " + literal + " id = 'a'")).as(literal)
+                    .isInstanceOf(PartiQlParseException.class)
+                    .hasMessage(PartiQlTokenizer.AMBIGUOUS);
+        }
+    }
 }

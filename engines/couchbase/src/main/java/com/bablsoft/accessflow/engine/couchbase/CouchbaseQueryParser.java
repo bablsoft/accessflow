@@ -247,12 +247,14 @@ class CouchbaseQueryParser {
         var cteNames = hasCte ? cteNames(tokens, verbIndex) : Set.<String>of();
         var keyspaces = new LinkedHashSet<String>();
         KeyspaceRef target = null;
+        int targetTokenIndex = -1;
         String targetAlias = null;
 
         if (kind == CouchbaseStatementKind.UPDATE) {
             var parsed = parseRef(tokens, verbIndex + 1);
             if (parsed != null) {
                 target = parsed.ref();
+                targetTokenIndex = parsed.nextIndex() - 1;
                 targetAlias = aliasAfter(tokens, parsed.nextIndex());
                 keyspaces.add(target.normalized());
             }
@@ -272,7 +274,9 @@ class CouchbaseQueryParser {
                         && (token.depth() > 0 || kind != CouchbaseStatementKind.SELECT);
                 case "JOIN", "NEST", "UNNEST" -> hasJoinLike = true;
                 case "UNION", "INTERSECT", "EXCEPT" -> hasSetOperation |= token.depth() == 0;
-                case "KEYS" -> hasUseKeys |= "USE".equals(wordBefore(tokens, i));
+                case "KEYS" -> hasUseKeys |= "USE".equals(wordBefore(tokens, i))
+                        || ("PRIMARY".equals(wordBefore(tokens, i))
+                        && "USE".equals(wordBefore(tokens, i - 1)));
                 default -> { /* not structural */ }
             }
             if (isKeyspaceIntroducer(tokens, i, token, kind)) {
@@ -283,6 +287,7 @@ class CouchbaseQueryParser {
                             && targetIntroducer(kind).equals(token.value());
                     if (isTargetPosition) {
                         target = parsed.ref();
+                        targetTokenIndex = parsed.nextIndex() - 1;
                         targetAlias = aliasAfter(tokens, parsed.nextIndex());
                     }
                 }
@@ -291,7 +296,8 @@ class CouchbaseQueryParser {
         if (target == null && requiresTarget(kind)) {
             throw new CouchbaseParseException("error.couchbase.keyspace_required");
         }
-        return new CouchbaseStatement(sql, kind, target, targetAlias, Set.copyOf(keyspaces),
+        return new CouchbaseStatement(sql, kind, target, targetTokenIndex, targetAlias,
+                Set.copyOf(keyspaces),
                 hasWhere, hasLimit, hasCte, hasSubquery, hasJoinLike, hasUseKeys, hasSetOperation,
                 List.copyOf(tokens));
     }

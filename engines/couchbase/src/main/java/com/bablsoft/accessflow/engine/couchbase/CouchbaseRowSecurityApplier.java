@@ -25,16 +25,24 @@ import java.util.UUID;
  * empty value list becomes a literal {@code FALSE} (fail-closed deny-all). Only provably
  * filterable shapes are rewritten — a simple single-keyspace SELECT / UPDATE / DELETE. When a
  * policied keyspace is referenced from a shape the splice cannot reach (CTE, subquery,
- * JOIN/NEST/UNNEST, USE KEYS, set operations, multiple keyspaces, or a MERGE — simultaneously a
+ * JOIN/NEST/UNNEST, set operations, multiple keyspaces, or a MERGE — simultaneously a
  * join-DML and a {@code WHEN NOT MATCHED THEN INSERT} carrier), the statement is rejected with
  * {@link UnrewritableRowSecurityException} (HTTP 422) rather than run unfiltered. INSERT/UPSERT
- * into a policied keyspace is rejected outright, mirroring the MongoDB engine. DDL is unaffected.
+ * into a policied keyspace is rejected outright, mirroring the MongoDB engine. DDL that names no
+ * row source is unaffected.
+ *
+ * <p>The parser's keyspace extraction is not trusted to have found every reference: an
+ * independent {@link #policiedOccurrences occurrence guard} over the raw token stream refuses any
+ * statement that names a policied keyspace anywhere but in its one rewritten target.
  */
 class CouchbaseRowSecurityApplier {
 
     /** Keywords that can follow the WHERE clause at depth 0 (= the splice boundary). */
     private static final Set<String> WHERE_TAIL = Set.of(
             "GROUP", "LETTING", "HAVING", "WINDOW", "ORDER", "LIMIT", "OFFSET", "RETURNING");
+
+    /** Symbols an expression can open with — what may follow LIMIT, OFFSET, HAVING, RETURNING. */
+    private static final Set<String> EXPRESSION_START = Set.of("(", "[", "{", "-", "+", "*", "?");
 
     static final String PARAM_PREFIX = "af_rls_";
 
@@ -49,11 +57,18 @@ class CouchbaseRowSecurityApplier {
 
     Applied apply(CouchbaseStatement statement, List<RowSecurityDirective> directives) {
         var policied = policiedKeyspaces(statement, directives);
-        if (policied.isEmpty()) {
+        var occurrences = policiedOccurrences(statement, directives);
+        if (policied.isEmpty() && occurrences.isEmpty()) {
             return new Applied(statement.sql(), Map.of(), Set.of());
         }
+        var keyspace = policied.isEmpty()
+                ? lastSegment(statement.tokens().get(occurrences.get(0)).value())
+                : policied.iterator().next();
         switch (statement.kind()) {
             case DDL -> {
+                if (namesRowSource(statement)) {
+                    throw unrewritable(keyspace);
+                }
                 // No rows are read or affected; parity with the SQL and MongoDB engines.
                 return new Applied(statement.sql(), Map.of(), Set.of());
             }
@@ -65,18 +80,23 @@ class CouchbaseRowSecurityApplier {
                             statement.target().normalized()));
                 }
                 // INSERT/UPSERT … SELECT reading a policied keyspace would leak its rows.
-                throw unrewritable(policied);
+                throw unrewritable(keyspace);
             }
-            case MERGE -> throw unrewritable(policied);
+            case MERGE -> throw unrewritable(keyspace);
             case SELECT, UPDATE, DELETE -> {
                 if (statement.hasCte() || statement.hasSubquery() || statement.hasJoinLike()
-                        || statement.hasUseKeys() || statement.hasSetOperation()
-                        || statement.target() == null || statement.keyspaces().size() > 1) {
-                    throw unrewritable(policied);
+                        || statement.hasSetOperation() || statement.target() == null
+                        || statement.keyspaces().size() > 1
+                        || occurrences.size() != 1
+                        || occurrences.get(0) != statement.targetTokenIndex()) {
+                    throw unrewritable(keyspace);
                 }
             }
         }
         var matching = matching(statement, directives);
+        if (matching.isEmpty()) {
+            throw unrewritable(keyspace);
+        }
         var policyIds = new LinkedHashSet<UUID>();
         var parameters = new LinkedHashMap<String, Object>();
         var fragments = new ArrayList<String>(matching.size());
@@ -88,7 +108,7 @@ class CouchbaseRowSecurityApplier {
             policyIds.add(directive.policyId());
         }
         var predicate = "(" + String.join(" AND ", fragments) + ")";
-        return new Applied(splice(statement, predicate), Map.copyOf(parameters),
+        return new Applied(splice(statement, predicate, keyspace), Map.copyOf(parameters),
                 Set.copyOf(policyIds));
     }
 
@@ -111,13 +131,14 @@ class CouchbaseRowSecurityApplier {
      * without opening a cluster connection (issue AF-630). Runs the same rewrite and reads the
      * outcome off it, so the classification can never drift from the enforcement it predicts.
      *
-     * <p>The gate is {@link #policiedKeyspaces}, not just the target: a statement whose target
-     * carries no directive can still reference a policied keyspace from a JOIN or subquery, and
+     * <p>The gate is the same one {@link #apply} uses, not just the target: a statement whose
+     * target carries no directive can still name a policied keyspace somewhere else, and
      * {@link #apply} rejects that rather than running it unfiltered.
      */
     RowSecurityClassification classify(String engineId, CouchbaseStatement statement,
                                        List<RowSecurityDirective> directives) {
-        if (policiedKeyspaces(statement, directives).isEmpty()) {
+        if (policiedKeyspaces(statement, directives).isEmpty()
+                && policiedOccurrences(statement, directives).isEmpty()) {
             return RowSecurityClassification.notApplicable(engineId);
         }
         Applied applied;
@@ -198,33 +219,45 @@ class CouchbaseRowSecurityApplier {
     /**
      * Splices the RLS predicate into the statement text by token offsets: an existing top-level
      * WHERE expression is wrapped in parentheses and ANDed; otherwise a new WHERE clause is
-     * inserted before the first depth-0 tail keyword (GROUP BY / ORDER BY / LIMIT / … ) or
-     * appended at the end.
+     * inserted before the first depth-0 tail clause (GROUP BY / ORDER BY / LIMIT / … ) or
+     * appended at the end. Only the text behind the target reference is searched, and a clause
+     * keyword that does not start a clause there is refused rather than guessed at.
      */
-    private static String splice(CouchbaseStatement statement, String predicate) {
+    private String splice(CouchbaseStatement statement, String predicate, String keyspace) {
         var sql = statement.sql();
         var tokens = statement.tokens();
+        int afterTarget = statement.targetTokenIndex() + 1;
         int whereIndex = -1;
         for (int i = 0; i < tokens.size(); i++) {
             var token = tokens.get(i);
-            if (token.depth() == 0 && token.isWord("WHERE")) {
-                whereIndex = i;
-                break;
+            if (token.depth() != 0 || !token.isWord("WHERE")) {
+                continue;
+            }
+            // A second top-level WHERE, one in front of the target, or a field named WHERE.
+            if (whereIndex >= 0 || i < afterTarget || isPathSegment(tokens, i)) {
+                throw unrewritable(keyspace);
+            }
+            whereIndex = i;
+        }
+        int scanFrom = whereIndex >= 0 ? whereIndex + 1 : afterTarget;
+        for (int i = 0; i < scanFrom; i++) {
+            if (isTailKeyword(tokens.get(i))) {
+                // No clause of this statement can start in front of its target or of its WHERE.
+                throw unrewritable(keyspace);
             }
         }
+        int clauseEnd = clauseEndOffset(tokens, scanFrom, keyspace);
         if (whereIndex >= 0) {
-            int clauseEnd = clauseEndOffset(tokens, whereIndex + 1);
             var submitted = sql.substring(tokens.get(whereIndex).end(), clauseEnd);
             var existing = submitted.strip();
             return sql.substring(0, tokens.get(whereIndex).start())
                     + "WHERE (" + existing + lineBreak(submitted) + ") AND " + predicate
                     + " " + sql.substring(clauseEnd);
         }
-        int insertAt = clauseEndOffset(tokens, 0);
-        var head = sql.substring(0, insertAt);
+        var head = sql.substring(0, clauseEnd);
         var separator = lineBreak(head).isEmpty() ? " " : "\n";
         return head.stripTrailing() + separator + "WHERE " + predicate + " "
-                + sql.substring(insertAt);
+                + sql.substring(clauseEnd);
     }
 
     /**
@@ -242,16 +275,51 @@ class CouchbaseRowSecurityApplier {
         return "";
     }
 
-    /** Offset of the first depth-0 tail keyword at/after {@code from}, else the statement end. */
-    private static int clauseEndOffset(List<Token> tokens, int from) {
+    /**
+     * Offset of the first depth-0 tail clause at/after {@code from}, else the statement end. The
+     * first tail keyword found must really start its clause: a reserved word is not a valid field
+     * name on the server, so one that reads like a field ({@code u.offset}, {@code limit = 1}) means
+     * the engine and the server disagree about where the WHERE clause ends.
+     */
+    private int clauseEndOffset(List<Token> tokens, int from, String keyspace) {
         for (int i = from; i < tokens.size(); i++) {
-            var token = tokens.get(i);
-            if (token.depth() == 0 && token.kind() == Kind.WORD
-                    && WHERE_TAIL.contains(token.value())) {
-                return token.start();
+            if (isTailKeyword(tokens.get(i))) {
+                if (!startsClause(tokens, i)) {
+                    throw unrewritable(keyspace);
+                }
+                return tokens.get(i).start();
             }
         }
         return tokens.get(tokens.size() - 1).end();
+    }
+
+    private static boolean isTailKeyword(Token token) {
+        return token.depth() == 0 && token.kind() == Kind.WORD
+                && WHERE_TAIL.contains(token.value());
+    }
+
+    private static boolean isPathSegment(List<Token> tokens, int i) {
+        return i > 0 && tokens.get(i - 1).isSymbol(".");
+    }
+
+    private static boolean startsClause(List<Token> tokens, int i) {
+        if (isPathSegment(tokens, i) || i + 1 >= tokens.size()) {
+            return false;
+        }
+        var next = tokens.get(i + 1);
+        return switch (tokens.get(i).value()) {
+            case "GROUP", "ORDER" -> next.isWord("BY");
+            case "LETTING" -> isIdentifier(next) && i + 2 < tokens.size()
+                    && tokens.get(i + 2).isSymbol("=");
+            case "WINDOW" -> isIdentifier(next) && i + 2 < tokens.size()
+                    && tokens.get(i + 2).isWord("AS");
+            // HAVING / LIMIT / OFFSET / RETURNING: followed by the start of an expression
+            default -> next.kind() != Kind.SYMBOL || EXPRESSION_START.contains(next.text());
+        };
+    }
+
+    private static boolean isIdentifier(Token token) {
+        return token.kind() == Kind.WORD || token.kind() == Kind.QUOTED_IDENT;
     }
 
     // ---- keyspace matching ----------------------------------------------------------------------
@@ -271,6 +339,58 @@ class CouchbaseRowSecurityApplier {
             }
         }
         return policied;
+    }
+
+    /**
+     * Occurrence guard: the token indexes of every identifier — bare or backticked, at any depth,
+     * in any qualification — whose last path segment names a policied keyspace, found without the
+     * parser's keyspace extraction. An identifier directly followed by {@code .} is the qualifier
+     * of a longer path or of a field and is not counted. {@link #apply} rewrites a statement only
+     * when the one occurrence is its own target, and refuses any other statement that has one.
+     *
+     * <p>Accepted cost: an alias, a field or a whole-document reference spelled exactly like a
+     * policied keyspace ({@code SELECT users FROM users}) is refused too. The one exception is
+     * {@code META(users)}: the argument of {@code META} can only name a keyspace already in scope,
+     * never bring one in, and it is how a statement without an alias reads the document id.
+     * Names are compared case-insensitively although the server's identifiers are case-sensitive:
+     * over-applying is the safe direction.
+     */
+    private static List<Integer> policiedOccurrences(CouchbaseStatement statement,
+                                                     List<RowSecurityDirective> directives) {
+        var occurrences = new ArrayList<Integer>();
+        if (directives == null || directives.isEmpty()) {
+            return occurrences;
+        }
+        var tokens = statement.tokens();
+        for (int i = 0; i < tokens.size(); i++) {
+            var token = tokens.get(i);
+            if (!isIdentifier(token) || (i + 1 < tokens.size() && tokens.get(i + 1).isSymbol("."))
+                    || isMetaArgument(tokens, i)) {
+                continue;
+            }
+            for (var directive : directives) {
+                if (matchesLastSegment(directive.tableRef(), token.value())) {
+                    occurrences.add(i);
+                    break;
+                }
+            }
+        }
+        return occurrences;
+    }
+
+    private static boolean isMetaArgument(List<Token> tokens, int i) {
+        return i >= 2 && i + 1 < tokens.size() && tokens.get(i - 2).isWord("META")
+                && tokens.get(i - 1).isSymbol("(") && tokens.get(i + 1).isSymbol(")");
+    }
+
+    /** DDL that names a row source could read the documents of the keyspace it mentions. */
+    private static boolean namesRowSource(CouchbaseStatement statement) {
+        for (var token : statement.tokens()) {
+            if (token.isWord("SELECT") || token.isWord("FROM")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean matchesKeyspace(String tableRef, KeyspaceRef keyspace) {
@@ -295,8 +415,8 @@ class CouchbaseRowSecurityApplier {
         return dot >= 0 ? normalized.substring(dot + 1) : normalized;
     }
 
-    private UnrewritableRowSecurityException unrewritable(Set<String> policied) {
+    private UnrewritableRowSecurityException unrewritable(String keyspace) {
         return new UnrewritableRowSecurityException(messages.get(
-                "error.row_security_couchbase_unrewritable", policied.iterator().next()));
+                "error.row_security_couchbase_unrewritable", keyspace));
     }
 }

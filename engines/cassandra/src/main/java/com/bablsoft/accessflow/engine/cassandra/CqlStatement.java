@@ -18,6 +18,8 @@ import java.util.Set;
  * @param tables    normalized dotted refs of every referenced table
  * @param hasWhere  a top-level WHERE clause is present
  * @param tokens    the statement's tokens, offsets relative to {@link #sql()}
+ * @param targetIndex index into {@link #tokens()} of the token that names the target table (the
+ *                  last one of a {@code keyspace.table} path), or {@code -1} when there is none
  */
 record CqlStatement(
         String sql,
@@ -25,5 +27,6 @@ record CqlStatement(
         CqlTableRef target,
         Set<String> tables,
         boolean hasWhere,
-        List<Token> tokens) {
+        List<Token> tokens,
+        int targetIndex) {
 }

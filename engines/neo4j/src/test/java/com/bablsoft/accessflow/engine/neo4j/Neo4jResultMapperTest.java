@@ -5,6 +5,7 @@ import com.bablsoft.accessflow.core.api.MaskingStrategy;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -103,5 +104,21 @@ class Neo4jResultMapperTest {
                 List.of(List.of(42, node)), 100, Duration.ZERO, List.of(), List.of());
         assertThat(result.columns().get(0).typeName()).isEqualTo("number");
         assertThat(result.columns().get(1).typeName()).isEqualTo("node");
+    }
+
+    @Test
+    void aNullInsideAListOrAMapIsKeptAsNull() {
+        var names = new ArrayList<Object>();
+        names.add(null);
+        names.add("Ada");
+        var profile = new LinkedHashMap<String, Object>();
+        profile.put("name", "Ada");
+        profile.put("missing", null);
+        profile.put("tags", names);
+        var result = mapper.materialize(List.of("names", "profile"), List.of(List.of(names, profile)), 100,
+                Duration.ZERO, List.of(), List.of());
+
+        assertThat(result.rows().get(0).get(0)).isEqualTo(names);
+        assertThat(result.rows().get(0).get(1)).isEqualTo(profile);
     }
 }

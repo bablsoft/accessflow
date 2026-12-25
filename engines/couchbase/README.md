@@ -76,7 +76,8 @@ Couchbase specifics:
 - **Row-level security** — predicates are ANDed into the WHERE clause of simple single-keyspace
   SELECT / UPDATE / DELETE statements, values bound as **named parameters** (`$af_rls_n`), never
   concatenated. INSERT/UPSERT into a policied keyspace, MERGE, and any unprovable shape (CTE,
-  subquery, JOIN/NEST/UNNEST, USE KEYS, set operations, multiple keyspaces) fail closed with 422.
+  subquery, JOIN/NEST/UNNEST, set operations, multiple keyspaces, any second mention of the
+  policied keyspace) fail closed with 422.
 - **Masking** — post-fetch via the shared `core.api.ColumnMasker`, `collection.field` → bare
   `field` precedence, applied to the flattened result page (a `SELECT *` page is unwrapped from
   its keyspace-alias wrapper first so field-level refs match).

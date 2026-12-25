@@ -656,7 +656,7 @@ An upsert stays an `UPDATE`. Its affected-row count is still exact — one docum
 
 **Keyspaces and grants.** Every statement executes through the datasource bucket's **default-scope query context** (`database_name` = the bucket): a bare `FROM users` resolves to `<bucket>._default.users` and `referencedTables` carries `users` (matching a collection-level grant); a fully-qualified `bucket.scope.collection` path is carried verbatim — the host's allow-list matcher accepts an exact full-path grant or an `allowedSchemas` entry matching the bucket segment. CTE aliases are excluded, like the JSqlParser path.
 
-**Row-level security + masking (parity with SQL).** `CouchbaseRowSecurityApplier` ANDs each matching `RowSecurityDirective` into the WHERE clause of a simple single-keyspace SELECT / UPDATE / DELETE — values bound as **named parameters** (`$af_rls_n`, via `QueryOptions.parameters`), never concatenated; an existing WHERE expression is parenthesized first; empty directive values become a literal `FALSE` (fail-closed deny-all). Shapes the splice cannot provably filter fail closed with `UnrewritableRowSecurityException` → HTTP 422, mirroring the SQL `RowSecurityRewriter`: CTEs, subqueries, `JOIN`/`NEST`/`UNNEST`, `USE KEYS`, set operations, multi-keyspace statements, and **MERGE** (simultaneously a join-DML and a `WHEN NOT MATCHED THEN INSERT` carrier). `INSERT`/`UPSERT` into a policied keyspace is rejected outright (MongoDB parity). `CouchbaseResultMapper` materializes rows into the engine-neutral `SelectExecutionResult` (columns = ordered union of top-level fields; `SELECT RAW` scalar rows become a `value` column; a `SELECT *` page is unwrapped from its keyspace-alias wrapper so `collection.field` masking refs match), applying restricted columns and masks per value via the **shared** `ColumnMasker` **recursively by dot-path**, identical to the MongoDB engine (AF-658): most-qualified ref wins (`collection.<path>` → exact path → bare last segment), a whole-field `FULL` mask collapses the subtree, lists fan out without an index segment, and a top-level column is flagged restricted when only a descendant has a rule.
+**Row-level security + masking (parity with SQL).** `CouchbaseRowSecurityApplier` ANDs each matching `RowSecurityDirective` into the WHERE clause of a simple single-keyspace SELECT / UPDATE / DELETE — values bound as **named parameters** (`$af_rls_n`, via `QueryOptions.parameters`), never concatenated; an existing WHERE expression is parenthesized first; empty directive values become a literal `FALSE` (fail-closed deny-all). Shapes the splice cannot provably filter fail closed with `UnrewritableRowSecurityException` → HTTP 422, mirroring the SQL `RowSecurityRewriter`: CTEs, subqueries, `JOIN`/`NEST`/`UNNEST`, a comma-separated `FROM` list or any other second mention of the keyspace, set operations, multi-keyspace statements, and **MERGE** (simultaneously a join-DML and a `WHEN NOT MATCHED THEN INSERT` carrier). `INSERT`/`UPSERT` into a policied keyspace is rejected outright (MongoDB parity). `CouchbaseResultMapper` materializes rows into the engine-neutral `SelectExecutionResult` (columns = ordered union of top-level fields; `SELECT RAW` scalar rows become a `value` column; a `SELECT *` page is unwrapped from its keyspace-alias wrapper so `collection.field` masking refs match), applying restricted columns and masks per value via the **shared** `ColumnMasker` **recursively by dot-path**, identical to the MongoDB engine (AF-658): most-qualified ref wins (`collection.<path>` → exact path → bare last segment), a whole-field `FULL` mask collapses the subtree, lists fan out without an index segment, and a top-level column is flagged restricted when only a descendant has a rule.
 
 **Execution & connections.** `CouchbaseClusterManager` caches one native `Cluster` per datasource, dropped via the same `evictDatasource` fan-out. SELECTs stream through the reactive API capped at `maxRows + 1` (truncation detection without unbounded buffering) and run `readonly`; DML returns the query service's `mutationCount`; DDL returns 0. The host's effective statement timeout maps to `QueryOptions.timeout`. Connection strings: `couchbase://host:port` (`ssl_mode=DISABLE`; KV port 11210, the manifest default) or `couchbases://` (`REQUIRE` → trust-any-certificate, `VERIFY_CA` → CA validation without hostname verification, `VERIFY_FULL` → SDK defaults; TLS bootstraps on port 11207), or the datasource URL override verbatim. Tuning via `accessflow.proxy.engines.couchbase.*`: `connect-timeout` (PT10S), `wait-until-ready-timeout` (PT10S), and `scan-consistency` (`request-plus` default — reads observe mutations submitted before the query, the predictable choice for a governance proxy; `not-bounded` opts back into Couchbase's faster default).
 
@@ -684,7 +684,7 @@ An upsert stays an `UPDATE`. Its affected-row count is still exact — one docum
 
 **Query language.** The plugin's `CqlQueryParser` tokenizes a single CQL statement (quote/comment-aware; multi-statement input is rejected, the analogue of the SQL multi-statement ban) and classifies it onto `QueryType`: `SELECT` → SELECT; `INSERT` → INSERT (incl. `IF NOT EXISTS` LWT); `UPDATE` → UPDATE (incl. `IF …` LWT); `DELETE` → DELETE; `CREATE`/`ALTER`/`DROP` of a `TABLE` / `KEYSPACE` / `INDEX` / `TYPE` / `MATERIALIZED VIEW` and `TRUNCATE` → DDL. Two constructs fail closed with distinct HTTP 422 messages: `BEGIN … BATCH` (`error.cassandra.batch_forbidden`, the multi-statement carrier) and `CREATE`/`DROP FUNCTION`/`AGGREGATE` (`error.cassandra.udf_forbidden`, server-side code — the CQL counterpart of the MongoDB `$where` ban); anything else unsupported is `error.cassandra.unsupported_statement`. `referencedTables` carries every referenced table — bare `table` (resolved against the datasource keyspace) or qualified `keyspace.table`, lowercased — for the host's allow-list.
 
-**Row security is key-aware and fails closed; masking at parity.** CQL can only filter on key columns without `ALLOW FILTERING`, which the proxy must never silently inject. `CassandraRowSecurityApplier` resolves the target table's partition + clustering key columns from the live `CqlSession` metadata, then ANDs each matching `RowSecurityDirective` into the WHERE clause with values bound as **named parameters** (`:af_rls_n`), never concatenated — **only** when the directive's column is a key column **and** its operator is one of `=, IN, <, <=, >, >=`. A non-key column, an unsupported operator (CQL WHERE has no `!=` / `NOT IN`), or a deny-all/empty value list is rejected with `UnrewritableRowSecurityException` → HTTP 422 (`error.row_security_cassandra_unrewritable`); INSERT into a policied table is rejected outright (`error.row_security_cassandra_insert_unsupported`), Cassandra INSERT being an upsert. **Field masking** applies post-fetch via the **shared** `ColumnMasker` with the same `table.column` → bare-`column` precedence as the SQL/Couchbase paths.
+**Row security is key-aware and fails closed; masking at parity.** CQL can only filter on key columns without `ALLOW FILTERING`, which the proxy must never silently inject. `CassandraRowSecurityApplier` resolves the target table's partition + clustering key columns from the live `CqlSession` metadata, then ANDs each matching `RowSecurityDirective` onto the WHERE clause — appended with a plain `AND`, without parentheses, since CQL has no `OR` and rejects a parenthesised group of relations — with values bound as **named parameters** (`:af_rls_n`), never concatenated — **only** when the directive's column is a key column **and** its operator is one of `=, IN, <, <=, >, >=`. A non-key column, an unsupported operator (CQL WHERE has no `!=` / `NOT IN`), or a deny-all/empty value list is rejected with `UnrewritableRowSecurityException` → HTTP 422 (`error.row_security_cassandra_unrewritable`); INSERT into a policied table is rejected outright (`error.row_security_cassandra_insert_unsupported`), Cassandra INSERT being an upsert. **Field masking** applies post-fetch via the **shared** `ColumnMasker` with the same `table.column` → bare-`column` precedence as the SQL/Couchbase paths.
 
 **Execution & connections.** `CassandraSessionManager` caches one native `CqlSession` per datasource (the driver pools and load-balances internally), dropped via the same `evictDatasource` fan-out. Reads page at `maxRows + 1` (truncation detection); rich CQL scalars (uuid, timestamp, inet, …) are stringified for JSON-safe persistence. DML returns 1 affected row (0 for a lightweight transaction whose `IF` condition did not match); DDL returns 0. Connections: contact point from host/port (default 9042), the **required per-datasource `local_datacenter`** (the driver's load-balancing datacenter — a real wizard field, since the default load-balancing policy mandates it), the datasource keyspace (`database_name`) as the session's default keyspace, auth from `username` + decrypted password, and SSL when `ssl_mode != DISABLE` (REQUIRE encrypts without certificate verification; VERIFY_* use the JVM trust store). Tuning via `accessflow.proxy.engines.{cassandra,scylladb}.*`: `connect-timeout` (PT10S), `request-timeout` (PT10S — the host overrides it per statement with the computed statement timeout).
 
@@ -734,7 +734,7 @@ An upsert stays an `UPDATE`. Its affected-row count is still exact — one docum
 
 **Reading Cypher the way the server does.** A statement the classifier misreads is a statement that skips review, so the parser is strict about text Neo4j could read differently:
 
-- Write clauses count at any depth: `CALL { … DELETE n }` and `FOREACH (n IN ns | SET n.x = 1)` classify as the write they perform. When a word could be either a clause or a name, it counts as a clause.
+- Write clauses count at any depth: `CALL { … DELETE n }` and `FOREACH (n IN ns | SET n.x = 1)` classify as the write they perform. When a word could be either a clause or a name, it counts as a clause. A word that certainly is a name does not, at any depth: a property (`n.set`), a variable followed by `.`, `:`, `=` or `,`, or an operand behind an operator (`x > limit`). `FINISH`, `NODETACH DELETE` and a standalone `OFFSET` are clauses.
 - GQL's `INSERT (…)` is treated as `CREATE`, for classification and for row security.
 - Neo4j decodes `\uXXXX` escapes before it lexes. An escape is rejected with HTTP 422 everywhere except inside a string literal, and there too when it is malformed or stands for a quote, a backtick or a backslash. `'C:\\users'` is an escaped backslash, not an escape, and is accepted.
 - No-break spaces separate words, and a lone carriage return ends a line comment.
@@ -752,7 +752,7 @@ As in SQL, this checks that a filter is there, not how much it lets through: `WH
 
 **Row security is MATCH-scoped splice; masking is label-aware.** `Neo4jRowSecurityApplier` translates each `RowSecurityDirective` on a node label into a property predicate `var.prop <op> $af_rls_n` (Cypher **named parameters**, never concatenated; `=, <>, <, <=, >, >=, IN, NOT IN`) ANDed onto the `WHERE` scoped to each `MATCH` / `OPTIONAL MATCH` clause that binds a variable of that label, extending an existing `WHERE` or inserting one before the clause ends. `CypherPatternScanner` finds those clauses at any depth, so a `MATCH` inside `CALL { … }`, `EXISTS { … }`, `COUNT { … }` or `COLLECT { … }` gets its own `WHERE`, as does the bare pattern of `EXISTS { (a:User) }`. The same splice governs reads, `SET` updates, and `DELETE`s (all select through a `MATCH`).
 
-A node the statement does not name (`MATCH (n)`) may carry the policied label, so it gets a conditional predicate: `none(l IN labels(n) WHERE toLower(l) = $label) OR n.prop <op> $value`. Nodes without the label stay visible; nodes with it are filtered. An unlabelled `MATCH` node gets this predicate even when its variable was bound by an earlier clause. There it changes nothing, and filtering never depends on working out Cypher's variable scope. The policy is then also listed among the applied ones.
+A node the statement does not name (`MATCH (n)`) may carry the policied label, so it gets a conditional predicate: `none(l IN labels(n) WHERE toLower(l) = $label) OR n.prop <op> $value`. Nodes without the label stay visible; nodes with it are filtered. An unlabelled `MATCH` node gets this predicate even when its variable was bound by an earlier clause. There it changes nothing, and filtering never depends on working out Cypher's variable scope. The policy is then also listed among the applied ones, unless its name is a relationship type of the database.
 
 It **fails closed** with `UnrewritableRowSecurityException` → 422 (`error.row_security_neo4j_unrewritable`) on any shape it cannot provably filter:
 
@@ -760,7 +760,7 @@ It **fails closed** with `UnrewritableRowSecurityException` → 422 (`error.row_
 - under any policy on the datasource, a node that may carry the label but cannot take a predicate: an anonymous unlabelled node, an unlabelled `MERGE`, an unlabelled node in an expression, or the inside of a variable-length or quantified path;
 - the unary `IS_NULL` operator (the soft-delete read filter is not wired for this engine).
 
-**Limit: nodes with several labels.** A policy is matched against the labels the statement names. `MATCH (n:Person)` is not filtered by a policy on `Employee`, even for a node that carries both labels. Put the policy on every label such nodes can be reached by. In the same way a policy on a relationship type refuses the statements that name the type, not the ones that use an untyped relationship.
+**Limit: nodes with several labels.** A policy is matched against the labels the statement names. `MATCH (n:Person)` is not filtered by a policy on `Employee`, even for a node that carries both labels. Put the policy on every label such nodes can be reached by. A policy on a relationship type refuses the statements that name the type and the ones that use a relationship pattern without a type (`-->`, `-[r]-`, `-[*]-`), since either may match it. It filters no relationship and is never listed as applied. Which names are relationship types the engine asks the server (`db.relationshipTypes()`, one extra round trip, not cached) when a governed statement leaves a relationship or a node unnamed; the offline classifier has no connection and reads the policy as one on a label, so for a relationship-type policy it can disagree with execution.
 
  An **empty value list** — the documented deny-all signal for an unresolvable variable — splices the constant predicate `false` under **every** operator, negated ones included: rendering `NOT IN` as `NOT (n.prop IN [])` would match every node in Cypher, so the fail-closed signal would fail open (fixed in engine `1.0.5`). A statement that `CREATE`s, `INSERT`s or `MERGE`s a policied label is rejected at any depth (`error.row_security_neo4j_insert_unsupported`) — a write cannot be filtered into existence — mirroring the INSERT-into-policied rejection elsewhere. **Field masking** applies post-fetch via the **shared** `ColumnMasker`: a `Label.property` directive redacts the `property` of any returned node/relationship whose labels include `Label` (however it is aliased), and a bare `property` directive redacts that property anywhere it appears (nested maps/lists) and any top-level scalar column of that name — erring toward masking.
 
@@ -1265,6 +1265,64 @@ execution.
 - `SelectExecutionResult` / `UpdateExecutionResult` carry `appliedRowSecurityPolicyIds`; the lifecycle
   service records them in the `QUERY_EXECUTED` audit metadata under `applied_row_security_policy_ids`. No
   row data is stored.
+
+### Row security in the engine plugins: shared guards
+
+Seven plugins enforce row security by splicing a predicate into the submitted **text** (Snowflake,
+BigQuery, Databricks, Couchbase, Cassandra, DynamoDB) or Cypher (Neo4j); none of them has a parse
+tree to walk. The engine sections above give each one's details. These guards are common to all
+of them, and each exists because a statement-shape corpus (`*RowSecurityShapeCorpusTest`, plus a
+`*RowSecurityShapeCorpusIntegrationTest` against a live container where the engine has one) showed
+the shape running unfiltered:
+
+- **The engine must read the text the way the server does, or refuse it.** A carriage return that
+  is not part of a CRLF pair is rejected at tokenize time in every engine: the servers that were
+  tested end a `--` comment there, the tokenizers ended it only at a line feed, and whatever
+  followed the `\r` ran without ever being classified. Each tokenizer also refuses or mirrors the
+  other differences found — CQL `$$…$$` strings (lexed), `//` in DynamoDB PartiQL (not a comment on
+  the server; refused), nested block comments, a `--` comment ending in a backslash and raw strings
+  on Databricks (refused or lexed as Spark does), a backslash inside a backticked SQL++ identifier
+  (the server unescapes it; refused), a number run into a keyword (`5LIMIT`).
+- **Every mention of a policied table is counted without the parser.** The applier walks the token
+  stream itself and counts the identifiers whose last path segment names a policied table and that
+  are not a qualifier (`orders.id`). A statement is rewritten only when there is exactly one and
+  it is the statement's own target; any other statement that mentions one is refused. This is what
+  closes a table behind a comma in `FROM`, `FROM (orders)`, a CTE named like the table, a join
+  inside parentheses, `TABLE orders` / `FROM orders SELECT …` queries and sub-queries the parser's
+  own extraction does not see. Names the engine cannot evaluate are refused under any policy:
+  `IDENTIFIER(…)` and `TABLE('…')` (Snowflake, Databricks) and a BigQuery wildcard table whose
+  prefix could cover a policied table. **Accepted cost:** a column, alias or attribute spelled
+  exactly like a policied table is refused too (Couchbase allows `META(users)`, which can only name
+  a keyspace already in scope).
+- **A clause keyword is a boundary only where it starts a clause.** `ORDER` / `GROUP` must be
+  followed by `BY`, `WITHIN GROUP (` is not a boundary, and the search for the insertion point
+  starts behind the target table, not at the start of the statement. A keyword the engine cannot
+  place — an unquoted column named `limit` in a `WHERE`, say — is refused rather than guessed at.
+- **Constructs that move rows past a `WHERE` are refused**, not spliced: pipe syntax `|>` (BigQuery,
+  Databricks), Snowflake's `->>` chain and `START WITH` / `CONNECT BY`, and in Neo4j the Cypher 25
+  clauses `LET`, `FILTER`, `NEXT`, `SEARCH`, `FOR … IN` and `WHEN … THEN` under any policy.
+- **DDL that reads rows is refused.** Plain DDL on a policied table (`ALTER`, `DROP`, `TRUNCATE`,
+  index DDL) still passes, governed by the DDL capability. A DDL statement that mentions a policied
+  table and carries a row source — `CREATE TABLE … AS SELECT`, `CREATE [MATERIALIZED] VIEW … AS`,
+  `CLONE`, `COPY` — is refused, as on the relational path.
+- **A submitted placeholder can never take a policy value.** DynamoDB now rejects `?` at parse time
+  like the warehouse engines; the executor binds values for policy predicates only.
+
+Per-engine notes that differ from the above: **Cassandra** appends the policy relations with a
+plain `AND` and no parentheses — CQL has no `OR` and rejects a parenthesised group of two
+relations — and refuses a top-level `OR`; a statement that itself restricts the policy column is
+rejected by the server ("cannot be restricted by more than one relation"), so under a policy on a
+key column the submitter leaves that column out. **Couchbase** rewrites `USE KEYS` like
+`USE PRIMARY KEYS` (it filters correctly). **Neo4j** refuses, under any policy, a function outside
+the server's own namespaces (`date`, `datetime`, `localdatetime`, `localtime`, `time`, `duration`,
+`point`, `vector`, `db.nameFromElementId`) because a plugin function can return nodes without a
+pattern, and always rejects functions that run Cypher text (`apoc.cypher.*`, `apoc.do.*`,
+`apoc.when`, `apoc.case`, `apoc.periodic.*`, `apoc.trigger.*`).
+
+**Not verified on a server:** Snowflake and Databricks have no local server, so their guards are
+unit-tested only (the Databricks lexer rules follow Apache Spark's `SqlBaseLexer.g4`); BigQuery and
+DynamoDB were run on their emulators, not the cloud services; ScyllaDB and a Cypher 25 Neo4j were
+not run.
 
 ### Policy simulator (AF-630)
 

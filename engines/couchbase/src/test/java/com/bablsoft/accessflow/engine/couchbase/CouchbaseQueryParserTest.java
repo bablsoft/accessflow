@@ -298,4 +298,60 @@ class CouchbaseQueryParserTest {
                     .isInstanceOf(InvalidSqlException.class);
         }
     }
+
+    // ---- lexical agreement with the server --------------------------------------------------------
+
+    @Test
+    void rejectsACarriageReturnThatIsNotPartOfACrlfPair() {
+        for (var sql : new String[]{
+                "SELECT 1 -- c\rFROM users",
+                "SELECT name FROM users\r",
+                "SELECT name\rFROM users",
+                "SELECT 'a\rb' FROM users"}) {
+            assertThatThrownBy(() -> parser.parseStatement(sql))
+                    .as(sql)
+                    .isInstanceOf(InvalidSqlException.class)
+                    .hasMessageContaining("error.sql_lexical_ambiguous");
+        }
+        assertThat(parser.parseStatement("SELECT name -- c\r\nFROM users\r\n").keyspaces())
+                .containsExactly("users");
+    }
+
+    @Test
+    void rejectsABackslashInsideABacktickedIdentifier() {
+        for (var sql : new String[]{
+                "SELECT * FROM `us\\u0065rs`",
+                "SELECT t.`a\\`b` FROM users t"}) {
+            assertThatThrownBy(() -> parser.parseStatement(sql))
+                    .as(sql)
+                    .isInstanceOf(InvalidSqlException.class)
+                    .hasMessageContaining("error.sql_lexical_ambiguous");
+        }
+        assertThat(parser.parseStatement("SELECT * FROM users WHERE name = 'a\\u0062' AND `b` = 1")
+                .keyspaces()).containsExactly("users");
+    }
+
+    @Test
+    void aDoubledQuoteContinuesEveryLiteralButADoubleQuotedString() {
+        assertThat(SqlPlusPlusTokenizer.tokenize("\"a\"\"b\" 'c''d' `e``f`"))
+                .extracting(SqlPlusPlusTokenizer.Token::text)
+                .containsExactly("\"a\"", "\"b\"", "'c''d'", "`e``f`");
+    }
+
+    @Test
+    void recordsWhereTheTargetReferenceEnds() {
+        assertThat(parser.parseStatement("SELECT * FROM itest._default.users u")
+                .targetTokenIndex()).isEqualTo(7);
+        assertThat(parser.parseStatement("UPDATE `users` SET a = 1").targetTokenIndex())
+                .isEqualTo(1);
+        assertThat(parser.parseStatement("SELECT 1").targetTokenIndex()).isEqualTo(-1);
+    }
+
+    @Test
+    void flagsUsePrimaryKeysLikeUseKeys() {
+        assertThat(parser.parseStatement("DELETE FROM users USE PRIMARY KEYS ['k1']")
+                .hasUseKeys()).isTrue();
+        assertThat(parser.parseStatement("SELECT * FROM a JOIN b ON PRIMARY KEYS a.bid")
+                .hasUseKeys()).isFalse();
+    }
 }

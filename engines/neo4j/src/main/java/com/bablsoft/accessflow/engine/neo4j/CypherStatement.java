@@ -19,6 +19,8 @@ import java.util.Set;
  *                        write, a relationship type, a pattern inside an expression
  * @param unnamedInterior whether a variable-length or quantified path passes through nodes that no
  *                        pattern describes
+ * @param unnamedRelationship whether a relationship pattern declares no type, so that it matches
+ *                        relationships of any
  * @param tokens          the statement's tokens, offsets relative to {@link #cypher()}
  */
 record CypherStatement(
@@ -28,6 +30,7 @@ record CypherStatement(
         List<CypherNodePattern> nodePatterns,
         Set<String> looseLabels,
         boolean unnamedInterior,
+        boolean unnamedRelationship,
         List<Token> tokens) {
 
     /** Whether row security has to assume the statement touches nodes of any label. */

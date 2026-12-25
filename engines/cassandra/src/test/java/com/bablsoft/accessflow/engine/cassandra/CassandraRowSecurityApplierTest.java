@@ -45,7 +45,7 @@ class CassandraRowSecurityApplierTest {
                 List.of(directive("users", "tenant_id", RowSecurityOperator.EQUALS, List.of(7))),
                 KEY_COLUMNS);
         assertThat(applied.cql())
-                .contains("WHERE (id = 1) AND (\"tenant_id\" = :af_rls_0)");
+                .contains("WHERE id = 1 AND \"tenant_id\" = :af_rls_0");
         assertThat(applied.parameters()).containsEntry("af_rls_0", 7);
         assertThat(applied.appliedPolicyIds()).containsExactly(POLICY);
     }
@@ -56,7 +56,7 @@ class CassandraRowSecurityApplierTest {
         var applied = applier.apply(statement,
                 List.of(directive("users", "tenant_id", RowSecurityOperator.EQUALS, List.of(7))),
                 KEY_COLUMNS);
-        assertThat(applied.cql()).contains("WHERE (\"tenant_id\" = :af_rls_0)");
+        assertThat(applied.cql()).contains("WHERE \"tenant_id\" = :af_rls_0");
     }
 
     @Test
@@ -65,7 +65,7 @@ class CassandraRowSecurityApplierTest {
         var applied = applier.apply(statement,
                 List.of(directive("users", "tenant_id", RowSecurityOperator.EQUALS, List.of(7))),
                 KEY_COLUMNS);
-        assertThat(applied.cql()).contains("WHERE (\"tenant_id\" = :af_rls_0)").contains("LIMIT 10");
+        assertThat(applied.cql()).contains("WHERE \"tenant_id\" = :af_rls_0").contains("LIMIT 10");
         assertThat(applied.cql().indexOf("WHERE")).isLessThan(applied.cql().indexOf("LIMIT"));
     }
 
@@ -249,8 +249,105 @@ class CassandraRowSecurityApplierTest {
                 "SELECT * FROM users WHERE id = 1 // one row\nLIMIT 10"), policy, KEY_COLUMNS);
 
         assertThat(added.cql()).isEqualTo(
-                "SELECT * FROM users -- everyone\nWHERE (\"tenant_id\" = :af_rls_0) LIMIT 10");
+                "SELECT * FROM users -- everyone\nWHERE \"tenant_id\" = :af_rls_0 LIMIT 10");
         assertThat(extended.cql()).isEqualTo("SELECT * FROM users "
-                + "WHERE (id = 1 // one row\n) AND (\"tenant_id\" = :af_rls_0) LIMIT 10");
+                + "WHERE id = 1 // one row\n AND \"tenant_id\" = :af_rls_0 LIMIT 10");
+    }
+
+    // ---- shape of the rewrite --------------------------------------------------------------------
+
+    private List<RowSecurityDirective> tenantPolicy() {
+        return List.of(directive("users", "tenant_id", RowSecurityOperator.EQUALS, List.of(7)));
+    }
+
+    private String rewrite(String cql) {
+        return applier.apply(parser.parseStatement(cql), tenantPolicy(), KEY_COLUMNS).cql();
+    }
+
+    private void assertRefused(String cql) {
+        var statement = parser.parseStatement(cql);
+        assertThatThrownBy(() -> applier.apply(statement, tenantPolicy(), KEY_COLUMNS)).as(cql)
+                .isInstanceOf(UnrewritableRowSecurityException.class)
+                .hasMessageContaining("error.row_security_cassandra_unrewritable");
+        assertThat(applier.classify(ENGINE, statement, tenantPolicy()).outcome()).as(cql)
+                .isEqualTo(RowSecurityOutcome.FAIL_CLOSED);
+    }
+
+    /**
+     * A CQL condition is relations joined by AND, and the server rejects a parenthesised group of
+     * them — so every policy relation is appended bare.
+     */
+    @Test
+    void joinsPolicyRelationsToTheSubmittedOnesWithAndAndNoParentheses() {
+        var statement = parser.parseStatement("SELECT * FROM users WHERE id > 1 AND id < 9 LIMIT 5");
+        var applied = applier.apply(statement, List.of(
+                directive("users", "tenant_id", RowSecurityOperator.EQUALS, List.of(7)),
+                directive("users", "id", RowSecurityOperator.LESS_THAN, List.of(100))),
+                Set.of("tenant_id", "id"));
+        assertThat(applied.cql()).isEqualTo("SELECT * FROM users WHERE id > 1 AND id < 9 "
+                + "AND \"tenant_id\" = :af_rls_0 AND \"id\" < :af_rls_1 LIMIT 5");
+    }
+
+    @Test
+    void aClauseKeywordIsABoundaryOnlyWhereItOpensAClause() {
+        // GROUP and PER are not reserved: on their own they are column names.
+        assertThat(rewrite("SELECT group FROM users"))
+                .isEqualTo("SELECT group FROM users WHERE \"tenant_id\" = :af_rls_0 ");
+        assertThat(rewrite("SELECT * FROM users WHERE per = 1 PER PARTITION LIMIT 2")).isEqualTo(
+                "SELECT * FROM users WHERE per = 1 AND \"tenant_id\" = :af_rls_0 "
+                        + "PER PARTITION LIMIT 2");
+        assertThat(rewrite("SELECT * FROM users WHERE id = 1 GROUP BY tenant_id ALLOW FILTERING"))
+                .isEqualTo("SELECT * FROM users WHERE id = 1 AND \"tenant_id\" = :af_rls_0 "
+                        + "GROUP BY tenant_id ALLOW FILTERING");
+        assertRefused("SELECT * FROM users ALLOW");
+        assertRefused("SELECT * FROM users WHERE id = 1 ORDER id");
+    }
+
+    @Test
+    void scyllaTrailingClausesStayBehindThePredicate() {
+        assertThat(rewrite("SELECT * FROM users BYPASS CACHE"))
+                .isEqualTo("SELECT * FROM users WHERE \"tenant_id\" = :af_rls_0 BYPASS CACHE");
+        assertThat(rewrite("SELECT * FROM users WHERE id = 1 USING TIMEOUT 5s")).isEqualTo(
+                "SELECT * FROM users WHERE id = 1 AND \"tenant_id\" = :af_rls_0 USING TIMEOUT 5s");
+        // UPDATE and DELETE carry USING in front of WHERE, where it is no boundary.
+        assertThat(rewrite("DELETE FROM users USING TIMESTAMP 1")).isEqualTo(
+                "DELETE FROM users USING TIMESTAMP 1 WHERE \"tenant_id\" = :af_rls_0 ");
+        assertRefused("UPDATE users SET name = 'x' WHERE id = 1 USING TTL 5");
+        assertRefused("SELECT * FROM users USING TTL 5");
+    }
+
+    @Test
+    void refusesAConditionItCannotAppendTo() {
+        assertRefused("SELECT * FROM users WHERE id = 1 OR id = 2");
+        assertRefused("SELECT * FROM users WHERE id = 1 WHERE id = 2");
+        assertRefused("SELECT * FROM users WHERE LIMIT 1");
+    }
+
+    /** The splice constrains the target reference only, so no other mention may slip by. */
+    @Test
+    void refusesAPoliciedTableNamedAnywhereButAsTheTarget() {
+        assertRefused("SELECT * FROM events WHERE id IN (SELECT id FROM users)");
+        assertRefused("SELECT * FROM users WHERE id IN (SELECT id FROM app.\"Users\")");
+        assertRefused("SELECT name AS users FROM users");
+        assertRefused("SELECT users FROM events");
+        // A qualifier is not a reference: keyspace `users`, table `events`.
+        var qualifier = parser.parseStatement("SELECT * FROM users.events");
+        assertThat(applier.apply(qualifier, tenantPolicy(), KEY_COLUMNS).appliedPolicyIds())
+                .isEmpty();
+        assertThat(applier.classify(ENGINE, qualifier, tenantPolicy()).outcome())
+                .isEqualTo(RowSecurityOutcome.NOT_APPLICABLE);
+    }
+
+    @Test
+    void refusesDdlThatReadsRowsOfAPoliciedTableAndLetsPlainDdlPass() {
+        assertRefused("CREATE MATERIALIZED VIEW by_name AS SELECT * FROM users "
+                + "WHERE name IS NOT NULL PRIMARY KEY (name, tenant_id, id)");
+        for (var ddl : new String[] {"TRUNCATE users", "DROP TABLE users",
+                "CREATE INDEX users_email ON users (email)", "ALTER TABLE users ADD nick text"}) {
+            var statement = parser.parseStatement(ddl);
+            assertThat(applier.apply(statement, tenantPolicy(), KEY_COLUMNS).cql()).isEqualTo(ddl);
+            assertThat(applier.classify(ENGINE, statement, tenantPolicy()).outcome())
+                    .isEqualTo(RowSecurityOutcome.NOT_APPLICABLE);
+        }
     }
 }
