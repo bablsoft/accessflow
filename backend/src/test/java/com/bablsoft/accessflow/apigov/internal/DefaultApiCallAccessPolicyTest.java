@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.lenient;
@@ -43,7 +44,7 @@ class DefaultApiCallAccessPolicyTest {
     @BeforeEach
     void setUp() {
         policy = new DefaultApiCallAccessPolicy(connectorRepository,
-                new ApiRequestAccessGuard(permissionResolver, schemaService), new ObjectMapper());
+                new ApiRequestAccessGuard(permissionResolver, schemaService), new ObjectMapper(), schemaService);
         connector = new ApiConnectorEntity();
         connector.setId(UUID.randomUUID());
         connector.setOrganizationId(orgId);
@@ -186,5 +187,42 @@ class DefaultApiCallAccessPolicyTest {
         grant(true, true, false);
 
         assertInvalid(call(false, false, null, "TRACE", "/users"));
+    }
+
+    @Test
+    void theReviewNeedFollowsTheConnectorsFlagForTheKindOfCall() {
+        var planId = UUID.randomUUID();
+        connector.setReviewPlanId(planId);
+        connector.setRequireReviewReads(false);
+        connector.setRequireReviewWrites(true);
+
+        var read = policy.reviewNeed(connector.getId(), orgId, "listUsers", "GET").orElseThrow();
+        var write = policy.reviewNeed(connector.getId(), orgId, "deleteUser", "DELETE").orElseThrow();
+        // "export" is a GET the catalog classifies as a write.
+        var catalogWrite = policy.reviewNeed(connector.getId(), orgId, "export", "GET").orElseThrow();
+
+        assertThat(read.requiredByConnector()).isFalse();
+        assertThat(write.requiredByConnector()).isTrue();
+        assertThat(catalogWrite.requiredByConnector()).isTrue();
+        assertThat(read.reviewPlanId()).isEqualTo(planId);
+        assertThat(read.namesNoCatalogOperation()).isFalse();
+    }
+
+    @Test
+    void aCallNamingNoCatalogOperationIsReportedOnlyWhereThereIsACatalog() {
+        assertThat(policy.reviewNeed(connector.getId(), orgId, null, "GET").orElseThrow()
+                .namesNoCatalogOperation()).isTrue();
+        assertThat(policy.reviewNeed(connector.getId(), orgId, "gone", "GET").orElseThrow()
+                .namesNoCatalogOperation()).isTrue();
+
+        when(schemaService.listOperations(connector.getId(), orgId)).thenReturn(List.of());
+
+        assertThat(policy.reviewNeed(connector.getId(), orgId, null, "GET").orElseThrow()
+                .namesNoCatalogOperation()).isFalse();
+    }
+
+    @Test
+    void aConnectorOutsideTheOrganizationHasNoReviewNeed() {
+        assertThat(policy.reviewNeed(UUID.randomUUID(), orgId, "listUsers", "GET")).isEmpty();
     }
 }
