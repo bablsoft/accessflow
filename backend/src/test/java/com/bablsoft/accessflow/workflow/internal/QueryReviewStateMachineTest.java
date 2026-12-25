@@ -107,7 +107,8 @@ class QueryReviewStateMachineTest {
         // A real QueryDecisionEvaluator too, for the same reason: the assertions below are about the
         // chain's behaviour, and mocking the decision away would leave only the switch under test.
         var evaluator = new QueryDecisionEvaluator(reviewPlanLookupService, contextFactory,
-                sqlParserService, routingPolicyEngine, accessGrantLookupService);
+                (sql, dbType) -> sqlParserService.parse(sql), datasourceLookupService,
+                routingPolicyEngine, accessGrantLookupService);
         stateMachine = new QueryReviewStateMachine(queryRequestLookupService, evaluator,
                 queryRequestStateService, routingDecisionService, sqlReviewFindingService,
                 auditLogService, messageSource, eventPublisher, bytesScannedCapResolutionService,

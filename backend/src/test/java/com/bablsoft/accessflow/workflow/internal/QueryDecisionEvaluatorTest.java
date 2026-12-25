@@ -71,6 +71,10 @@ class QueryDecisionEvaluatorTest {
 
     private QueryDecisionEvaluator evaluator;
 
+    /** The engine-dispatching parser; by default every engine reads like the SQL parser. */
+    private com.bablsoft.accessflow.proxy.api.QueryParser engineParse =
+            (sql, dbType) -> sqlParserService.parse(sql);
+
     private final Clock clock = Clock.fixed(Instant.parse("2026-09-10T11:00:00Z"), ZoneOffset.UTC);
     private final UUID queryId = UUID.randomUUID();
     private final UUID datasourceId = UUID.randomUUID();
@@ -83,12 +87,13 @@ class QueryDecisionEvaluatorTest {
     void buildEvaluator() {
         var contextFactory = new ConditionContextFactory(queryRequestLookupService,
                 datasourceLookupService,
-                (sql, dbType) -> sqlParserService.parse(sql), sqlParserService, userQueryService, userGroupService, behaviorAnomalyLookupService,
+                (sql, dbType) -> engineParse.parse(sql, dbType), sqlParserService, userQueryService, userGroupService, behaviorAnomalyLookupService,
                 queryEstimateLookupService, dataBudgetStatusService);
         lenient().when(dataBudgetStatusService.statusFor(any(), any()))
                 .thenAnswer(inv -> com.bablsoft.accessflow.core.api.DataBudgetStatus.none(inv.getArgument(0)));
         evaluator = new QueryDecisionEvaluator(reviewPlanLookupService, contextFactory,
-                sqlParserService, routingPolicyEngine, accessGrantLookupService);
+                (sql, dbType) -> engineParse.parse(sql, dbType), datasourceLookupService,
+                routingPolicyEngine, accessGrantLookupService);
     }
 
     @BeforeEach
@@ -336,6 +341,44 @@ class QueryDecisionEvaluatorTest {
                 RiskLevel.LOW, 5, List.of(), clock);
 
         assertThat(decision.kind()).isEqualTo(QueryDecisionKind.PLAN_PENDING_REVIEW);
+    }
+
+    @Test
+    void theGrantFastPathReadsTheTablesWithTheDatasourcesOwnParser() {
+        givenPlan(false, true);
+        givenNoPolicyMatch();
+        givenActiveGrant(grant(true, false, false, List.of(), List.of("orders")));
+        when(datasourceDescriptor.dbType())
+                .thenReturn(com.bablsoft.accessflow.core.api.DbType.MONGODB);
+        // The dialect-less SQL parser sees no table; the engine's own parser sees the collection.
+        when(sqlParserService.parse(any()))
+                .thenReturn(new SqlParseResult(QueryType.SELECT, "SELECT 1"));
+        engineParse = (sql, dbType) -> dbType == com.bablsoft.accessflow.core.api.DbType.MONGODB
+                ? new SqlParseResult(QueryType.SELECT, false, List.of(sql), Set.of("payments"),
+                        true, false)
+                : sqlParserService.parse(sql);
+
+        var decision = evaluator.evaluate(query(QueryType.SELECT), AiOutcome.COMPLETED,
+                RiskLevel.LOW, 5, List.of(), clock);
+
+        assertThat(decision.kind()).isEqualTo(QueryDecisionKind.PLAN_PENDING_REVIEW);
+        assertThat(step(decision.trace(), QueryDecisionStepKind.GRANT_FAST_PATH).reasonKey())
+                .isEqualTo("workflow.decision.grant.no_covering_grant");
+    }
+
+    @Test
+    void aDatasourceThatCannotBeResolvedFailsTheGrantFastPathClosed() {
+        givenPlan(false, true);
+        givenNoPolicyMatch();
+        givenActiveGrant(grant(true, true, true, List.of(), List.of()));
+        when(datasourceLookupService.findById(any())).thenReturn(java.util.Optional.empty());
+
+        var decision = evaluator.evaluate(query(QueryType.SELECT), AiOutcome.COMPLETED,
+                RiskLevel.LOW, 5, List.of(), clock);
+
+        assertThat(decision.kind()).isEqualTo(QueryDecisionKind.PLAN_PENDING_REVIEW);
+        assertThat(step(decision.trace(), QueryDecisionStepKind.GRANT_FAST_PATH).reasonKey())
+                .isEqualTo("workflow.decision.grant.parse_failed");
     }
 
     @Test
