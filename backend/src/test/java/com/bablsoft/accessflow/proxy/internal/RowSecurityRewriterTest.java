@@ -524,6 +524,59 @@ class RowSecurityRewriterTest {
     }
 
     @Test
+    void softDeleteKeepsTheOrderAndLimitOfTheDelete() {
+        var result = rewriter.rewrite("DELETE FROM orders WHERE status = 'old' ORDER BY id LIMIT 3",
+                List.of(isNull("orders", "deleted_at")), List.of(soft("orders", "deleted_at")));
+
+        assertThat(result.sql()).isEqualTo("UPDATE orders SET deleted_at = CURRENT_TIMESTAMP "
+                + "WHERE (status = 'old') AND orders.deleted_at IS NULL ORDER BY id LIMIT 3");
+    }
+
+    @Test
+    void softDeleteKeepsTheWithClauseOfTheDelete() {
+        var result = rewriter.rewrite("WITH stale AS (SELECT id FROM customers) "
+                        + "DELETE FROM orders WHERE cid IN (SELECT id FROM stale)",
+                List.of(isNull("orders", "deleted_at")), List.of(soft("orders", "deleted_at")));
+
+        assertThat(result.sql()).isEqualTo("WITH stale AS (SELECT id FROM customers) "
+                + "UPDATE orders SET deleted_at = CURRENT_TIMESTAMP "
+                + "WHERE (cid IN (SELECT id FROM stale)) AND orders.deleted_at IS NULL");
+    }
+
+    @Test
+    void softDeleteReadsNoTableThroughAWithClauseOfTheDelete() {
+        assertThatThrownBy(() -> rewriter.rewrite("WITH old AS (SELECT id FROM orders) "
+                        + "DELETE FROM orders WHERE id IN (SELECT id FROM old)",
+                List.of(isNull("orders", "deleted_at")), List.of(soft("orders", "deleted_at"))))
+                .isInstanceOf(UnrewritableRowSecurityException.class)
+                .hasMessage("error.row_security_dml_join_unsupported");
+    }
+
+    /** The write path reads no rows back, so the clause has nothing to return to. */
+    @Test
+    void softDeleteLeavesOffTheReturningClauseOfTheDelete() {
+        var result = rewriter.rewrite("DELETE FROM orders WHERE id = 5 RETURNING id",
+                List.of(), List.of(soft("orders", "deleted_at")));
+
+        assertThat(result.sql()).isEqualTo(
+                "UPDATE orders SET deleted_at = CURRENT_TIMESTAMP WHERE id = 5");
+    }
+
+    /** Clauses that narrow the rows, but not the same way on an UPDATE. */
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "DELETE FROM orders FOR PORTION OF valid_time FROM '2020-01-01' TO '2021-01-01' "
+                    + "WHERE id = 5",
+            "DELETE FROM orders WHERE id = 5 PREFERRING HIGH total"
+    })
+    void softDeleteRefusesADeleteItCannotExpressAsAnUpdate(String sql) {
+        assertThatThrownBy(() -> rewriter.rewrite(sql, List.of(),
+                List.of(soft("orders", "deleted_at"))))
+                .isInstanceOf(UnrewritableRowSecurityException.class)
+                .hasMessage("error.row_security_subselect_unsupported");
+    }
+
+    @Test
     void softDeleteUsesConfiguredMarkerColumn() {
         var result = rewriter.rewrite("DELETE FROM orders WHERE id = 5", List.of(),
                 List.of(soft("orders", "archived_at")));

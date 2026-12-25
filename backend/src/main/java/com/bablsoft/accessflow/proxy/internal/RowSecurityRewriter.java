@@ -171,11 +171,16 @@ class RowSecurityRewriter {
     }
 
     private Update toSoftDeleteUpdate(Delete delete, SoftDeleteDirective directive) {
-        // Only a plain DELETE FROM t [WHERE …] is convertible; DELETE … USING / multi-table joins
-        // would change semantics when expressed as an UPDATE, so reject them fail-closed.
+        // Only a single-table DELETE is convertible; DELETE … USING / multi-table joins would
+        // change semantics when expressed as an UPDATE, so reject them fail-closed.
         if ((delete.getJoins() != null && !delete.getJoins().isEmpty())
                 || (delete.getUsingList() != null && !delete.getUsingList().isEmpty())) {
             throw reject("error.row_security_dml_join_unsupported");
+        }
+        // These narrow the rows too, but not the same way on an UPDATE; without them the UPDATE
+        // would mark rows the DELETE never named.
+        if (delete.getForPortionClause() != null || delete.getPreferringClause() != null) {
+            throw reject("error.row_security_subselect_unsupported");
         }
         var update = new Update();
         update.setTable(delete.getTable());
@@ -183,6 +188,12 @@ class RowSecurityRewriter {
         if (delete.getWhere() != null) {
             update.setWhere(delete.getWhere());
         }
+        // What else decides which rows the DELETE names carries over as written. RETURNING does
+        // not: the write path reads no rows back, and PostgreSQL's driver reports an update that
+        // returns some as failed after it has run.
+        update.setWithItemsList(delete.getWithItemsList());
+        update.setOrderByElements(delete.getOrderByElements());
+        update.setLimit(delete.getLimit());
         return update;
     }
 

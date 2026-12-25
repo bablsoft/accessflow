@@ -25,6 +25,7 @@ import com.bablsoft.accessflow.core.api.InvalidSqlException;
 import com.bablsoft.accessflow.core.api.RowSecurityDirective;
 import com.bablsoft.accessflow.core.api.SampleTableRequest;
 import com.bablsoft.accessflow.core.api.SelectExecutionResult;
+import com.bablsoft.accessflow.core.api.SoftDeleteDirective;
 import com.bablsoft.accessflow.core.api.UnrewritableRowSecurityException;
 import com.bablsoft.accessflow.core.api.UpdateExecutionResult;
 
@@ -638,6 +639,29 @@ class DefaultQueryExecutorPostgresIntegrationTest {
             assertThat(result.affectedRows()).isNull();
         } finally {
             customerSql("DROP TABLE doomed");
+        }
+    }
+
+    @Test
+    void softDeleteThroughACteMarksOnlyTheRowsTheDeleteNamed() throws Exception {
+        customerSql("DROP TABLE IF EXISTS notes",
+                "CREATE TABLE notes (id integer PRIMARY KEY, deleted_at timestamptz)",
+                "INSERT INTO notes (id) VALUES (1), (2), (3)");
+        try {
+            var soft = new SoftDeleteDirective(UUID.randomUUID(), "notes", "deleted_at");
+
+            var result = (UpdateExecutionResult) executor.execute(new QueryExecutionRequest(
+                    datasource.getId(), "WITH doomed AS (SELECT 2 AS id) "
+                    + "DELETE FROM notes WHERE id IN (SELECT id FROM doomed)", QueryType.DELETE,
+                    null, null, List.of(), List.of(), List.of(), false, null, List.of(soft)));
+
+            assertThat(result.rowsAffected()).isEqualTo(1);
+            var marked = (SelectExecutionResult) executor.execute(new QueryExecutionRequest(
+                    datasource.getId(), "SELECT id FROM notes WHERE deleted_at IS NOT NULL",
+                    QueryType.SELECT, null, null));
+            assertThat(marked.rows()).extracting(row -> row.get(0)).containsExactly(2);
+        } finally {
+            customerSql("DROP TABLE notes");
         }
     }
 

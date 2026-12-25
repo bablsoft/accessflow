@@ -3337,10 +3337,13 @@ survive while PII is irreversibly transformed.
 through the same resolver, (1) a read filter — an `IS_NULL`
 `RowSecurityDirective` on the marker column (default `deleted_at`, overridable per policy) merged into
 the row-security predicates so soft-deleted rows are invisible to SELECT/UPDATE/DELETE — and (2) a
-`SoftDeleteDirective` carried on the `QueryExecutionRequest`. The `RowSecurityRewriter` rewrites a plain
-`DELETE FROM t [WHERE …]` against a soft-delete target into `UPDATE t SET <marker> = CURRENT_TIMESTAMP …`
-before injecting the row-security predicates (so the soft-delete `UPDATE` is itself scoped to live
-rows); `DELETE … USING` / multi-table deletes are rejected fail-closed
+`SoftDeleteDirective` carried on the `QueryExecutionRequest`. The `RowSecurityRewriter` rewrites a
+single-table `DELETE FROM t [WHERE …]` against a soft-delete target into
+`UPDATE t SET <marker> = CURRENT_TIMESTAMP …` before injecting the row-security predicates (so the
+soft-delete `UPDATE` is itself scoped to live rows). The clauses that decide which rows the `DELETE`
+names carry over as written — a leading `WITH`, `ORDER BY` and `LIMIT` — so the `UPDATE` marks the
+same rows; `RETURNING` is left off, because the write path reads no rows back. `DELETE … USING` /
+multi-table deletes, `FOR PORTION OF` and `PREFERRING` are rejected fail-closed
 (`UnrewritableRowSecurityException`, 422). `IS_NULL` is a new unary `RowSecurityOperator` that binds no
 parameter — it is never persisted by row-security policies, only synthesised here.
 

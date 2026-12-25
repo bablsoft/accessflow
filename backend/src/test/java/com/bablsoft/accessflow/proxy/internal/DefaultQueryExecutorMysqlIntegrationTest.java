@@ -22,6 +22,7 @@ import com.bablsoft.accessflow.core.api.RowSecurityDirective;
 import com.bablsoft.accessflow.core.api.RowSecurityOperator;
 import com.bablsoft.accessflow.proxy.api.QueryExecutor;
 import com.bablsoft.accessflow.core.api.SelectExecutionResult;
+import com.bablsoft.accessflow.core.api.SoftDeleteDirective;
 import com.bablsoft.accessflow.core.api.TableAccessScope;
 import com.bablsoft.accessflow.core.api.UpdateExecutionResult;
 import org.junit.jupiter.api.AfterAll;
@@ -305,6 +306,30 @@ class DefaultQueryExecutorMysqlIntegrationTest {
                 QueryType.INSERT, null, null));
 
         assertThat(result.rowsAffected()).isEqualTo(1);
+    }
+
+    @Test
+    void softDeleteKeepsTheOrderAndLimitOfTheDelete() throws Exception {
+        try (var connection = DriverManager.getConnection(customerDb.getJdbcUrl(),
+                customerDb.getUsername(), customerDb.getPassword());
+             var statement = connection.createStatement()) {
+            statement.execute("DROP TABLE IF EXISTS notes");
+            statement.execute("CREATE TABLE notes (id INT PRIMARY KEY, deleted_at DATETIME NULL)");
+            statement.execute("INSERT INTO notes (id) VALUES (1), (2), (3)");
+        }
+        var soft = new SoftDeleteDirective(UUID.randomUUID(), "notes", "deleted_at");
+        var live = new RowSecurityDirective(UUID.randomUUID(), "notes", "deleted_at",
+                RowSecurityOperator.IS_NULL, List.of());
+
+        var result = (UpdateExecutionResult) executor.execute(new QueryExecutionRequest(
+                datasource.getId(), "DELETE FROM notes ORDER BY id DESC LIMIT 1", QueryType.DELETE,
+                null, null, List.of(), List.of(), List.of(live), false, null, List.of(soft)));
+
+        assertThat(result.rowsAffected()).isEqualTo(1);
+        var marked = (SelectExecutionResult) executor.execute(new QueryExecutionRequest(
+                datasource.getId(), "SELECT id FROM notes WHERE deleted_at IS NOT NULL",
+                QueryType.SELECT, null, null));
+        assertThat(marked.rows()).extracting(row -> row.get(0)).containsExactly(3);
     }
 
     @Test
