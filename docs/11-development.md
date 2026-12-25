@@ -370,7 +370,7 @@ GitHub branch protection doesn't support "conditional required status checks" â€
 
 An engine job must never save the cache itself: the first one to finish would store only its own dependencies, and GitHub never overwrites an existing key. Artifacts under `com.bablsoft` are removed before the upload, so a cached backend jar can never be used. After a change to `backend/pom.xml`, the engine cache is saved from the second run on, once the backend cache for that POM exists. Old versions stay in the cache when a POM changes, because the new one starts from the previous one; to start clean, delete the `Linux-engine-plugins-maven-` caches with `gh cache delete`.
 
-The engine jobs print Maven's download lines. With a working cache there are next to none, so a long list of `Downloaded from central` means that the cache is incomplete. They also wait longer than Maven's default when Maven Central answers 429 or 503 (`aether.connector.http.retryHandler.count` and `.interval`).
+The engine jobs print Maven's download lines. With a working cache there are next to none, so a long list of `Downloaded from` lines means that the cache is incomplete. They also wait longer than Maven's default when Maven Central answers 429 or 503 (`aether.connector.http.retryHandler.count` and `.interval`).
 
 **Re-running**: GitHub's "Re-run failed jobs" re-runs only the failing area job and then automatically re-fires `gate`, so you don't pay for a full re-run.
 
