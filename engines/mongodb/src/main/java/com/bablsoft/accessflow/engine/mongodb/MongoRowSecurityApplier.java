@@ -217,16 +217,17 @@ class MongoRowSecurityApplier {
     }
 
     /**
-     * A directive's {@code tableRef} matches the collection when the last dot-segment (e.g.
-     * {@code "mydb.users" → "users"}) equals the collection name, case-insensitively.
+     * A directive's {@code tableRef} matches the collection when it is the collection name, or
+     * ends with it after a dot ({@code "mydb.users"} matches {@code users}), case-insensitively.
+     * A collection name may itself contain dots ({@code fs.files}), so the name is compared whole
+     * rather than by its last segment.
      */
     static boolean matchesCollection(String tableRef, String collection) {
         if (tableRef == null || collection == null) {
             return false;
         }
         var ref = tableRef.toLowerCase(Locale.ROOT).trim();
-        int dot = ref.lastIndexOf('.');
-        var refCollection = dot >= 0 ? ref.substring(dot + 1) : ref;
-        return refCollection.equals(collection.toLowerCase(Locale.ROOT).trim());
+        var name = collection.toLowerCase(Locale.ROOT).trim();
+        return ref.equals(name) || ref.endsWith("." + name);
     }
 }

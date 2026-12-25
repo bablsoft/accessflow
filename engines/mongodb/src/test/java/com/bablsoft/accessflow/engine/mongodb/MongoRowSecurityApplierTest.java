@@ -112,6 +112,23 @@ class MongoRowSecurityApplierTest {
         assertThat(MongoRowSecurityApplier.matchesCollection(null, "users")).isFalse();
     }
 
+    @Test
+    void matchesACollectionWhoseNameHasDots() {
+        assertThat(MongoRowSecurityApplier.matchesCollection("fs.files", "fs.files")).isTrue();
+        assertThat(MongoRowSecurityApplier.matchesCollection("MyDb.fs.files", "FS.Files")).isTrue();
+        assertThat(MongoRowSecurityApplier.matchesCollection("files", "fs.files")).isFalse();
+        assertThat(MongoRowSecurityApplier.matchesCollection("xfs.files", "fs.files")).isFalse();
+    }
+
+    @Test
+    void filtersACollectionWhoseNameHasDots() {
+        var command = parser.parseCommand("db.getCollection('crm.customers').find({})");
+        var directive = eq("crm.customers", "tenant", 7);
+        var applied = applier.apply(command, List.of(directive));
+        assertThat(applied.command().filter()).isEqualTo(new Document("tenant", 7));
+        assertThat(applied.appliedPolicyIds()).containsExactly(directive.policyId());
+    }
+
     // ---- offline classification (AF-630) --------------------------------------------------------
 
     @Test
