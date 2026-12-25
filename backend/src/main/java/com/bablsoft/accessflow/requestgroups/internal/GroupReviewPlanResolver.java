@@ -1,7 +1,6 @@
 package com.bablsoft.accessflow.requestgroups.internal;
 
-import com.bablsoft.accessflow.apigov.api.ApiConnectorGovernanceView;
-import com.bablsoft.accessflow.apigov.api.ApiConnectorLookupService;
+import com.bablsoft.accessflow.apigov.api.ApiCallAccessPolicy;
 import com.bablsoft.accessflow.core.api.ApproverRule;
 import com.bablsoft.accessflow.core.api.ReviewPlanLookupService;
 import com.bablsoft.accessflow.core.api.ReviewPlanSnapshot;
@@ -29,7 +28,10 @@ import java.util.UUID;
  * the maximum across member plans so that <em>every</em> member plan is satisfied — no member's
  * policy is weakened by bundling. A query member whose datasource has no review plan makes the group
  * require review, as the same query would on its own (#1517), and so does an API member whose
- * connector was deleted: its plan is unknown, so it must not be read as "no review needed".
+ * connector was deleted: its plan is unknown, so it must not be read as "no review needed". An API
+ * member also carries its connector's own review settings into the group: the require-review flag
+ * for its kind of call when the connector has no plan, and the rule that a call naming no catalog
+ * operation is always reviewed.
  */
 @Component
 @RequiredArgsConstructor
@@ -39,7 +41,7 @@ public class GroupReviewPlanResolver {
 
     private final ReviewPlanLookupService reviewPlanLookupService;
     private final ReviewerEligibilityService reviewerEligibilityService;
-    private final ApiConnectorLookupService apiConnectorLookupService;
+    private final ApiCallAccessPolicy apiCallAccessPolicy;
 
     /**
      * The aggregated review requirement for a group (single approval stage = 1).
@@ -71,7 +73,7 @@ public class GroupReviewPlanResolver {
                 continue;
             }
             var snapshot = plan.get();
-            if (snapshot.requiresHumanApproval()) {
+            if (snapshot.requiresHumanApproval() || memberPlan.reviewWhateverThePlanSays()) {
                 requiresHuman = true;
                 requiredApprovals = Math.max(requiredApprovals, snapshot.minApprovalsRequired());
             }
@@ -105,8 +107,12 @@ public class GroupReviewPlanResolver {
         return List.copyOf(plans.values());
     }
 
-    /** A member's plan, and whether the member needs a human when it has none. */
-    private record MemberPlan(Optional<ReviewPlanSnapshot> plan, boolean reviewWithoutPlan) {
+    /**
+     * A member's plan, whether the member needs a human when it has none, and whether it needs one
+     * even under a plan that waives approval.
+     */
+    private record MemberPlan(Optional<ReviewPlanSnapshot> plan, boolean reviewWithoutPlan,
+                              boolean reviewWhateverThePlanSays) {
     }
 
     private MemberPlan planFor(RequestGroupEntity group, RequestGroupItemEntity item) {
@@ -115,12 +121,20 @@ public class GroupReviewPlanResolver {
                 // A query on a datasource with no review plan goes to review on its own (#1517), so
                 // bundling must not auto-approve it.
                 return new MemberPlan(
-                        reviewPlanLookupService.findForDatasource(item.getDatasourceId()), true);
+                        reviewPlanLookupService.findForDatasource(item.getDatasourceId()), true, false);
             }
-            var connector = apiConnectorLookupService.findGovernanceView(item.getApiConnectorId(),
-                    group.getOrganizationId());
-            return new MemberPlan(connector.map(ApiConnectorGovernanceView::reviewPlanId)
-                    .flatMap(reviewPlanLookupService::findById), connector.isEmpty());
+            var need = apiCallAccessPolicy.reviewNeed(item.getApiConnectorId(), group.getOrganizationId(),
+                    item.getOperationId(), item.getVerb());
+            if (need.isEmpty()) {
+                return new MemberPlan(Optional.empty(), true, false);
+            }
+            // As ApiDecisionEvaluator decides the same call on its own: without a plan the
+            // connector's flag for this kind of call decides, and a call that names no catalog
+            // operation is reviewed whatever the flags and the plan say.
+            boolean unnamed = need.get().namesNoCatalogOperation();
+            return new MemberPlan(Optional.ofNullable(need.get().reviewPlanId())
+                    .flatMap(reviewPlanLookupService::findById),
+                    need.get().requiredByConnector() || unnamed, unnamed);
         } catch (RuntimeException ex) {
             // Resolution must fail safe toward review: an unresolvable plan should never silently
             // drop the human-approval requirement, so we treat it as "needs review" upstream.

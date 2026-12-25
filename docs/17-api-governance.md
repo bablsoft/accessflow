@@ -444,7 +444,11 @@ campaigns](05-backend.md#access-recertification-campaigns-af-384) and §9 *Grant
    **Request-group members.** An API member of a [request group](04-api-spec.md#request-chaining--grouping-af-501)
    is held to steps 1 and 2 as well, through `api.ApiCallAccessPolicy`: when the draft is saved and
    again when the group is submitted, so a call cannot be bundled that could not be submitted on its
-   own.
+   own. The group's review requirement reads the connector's settings too
+   (`ApiCallAccessPolicy.reviewNeed`): on a connector with no review plan, a member whose kind of
+   call has `require_review_reads` / `require_review_writes` on makes the group require one approval,
+   and a member that names no catalog operation always does, even under a plan that waives approval.
+   Routing policies (step 4) are not evaluated for group members.
 3. **AI risk.** `ApiRequestSubmittedEvent` → `ApiAnalysisListener` → `ai.api.ApiCallAnalyzer`
    (rate-limited, async), persisting into `ai_analyses` (keyed `api_request_id`) and publishing
    completed/failed/skipped. Failure escalates to human review — never blocks. The analysis is skipped

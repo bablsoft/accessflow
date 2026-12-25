@@ -5,6 +5,7 @@ import com.bablsoft.accessflow.apigov.api.ApiCallAccessPolicy;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorNotFoundException;
 import com.bablsoft.accessflow.apigov.api.ApiRequestPermissionException;
 import com.bablsoft.accessflow.apigov.api.ApiRequestValidationException;
+import com.bablsoft.accessflow.apigov.api.ApiSchemaService;
 import com.bablsoft.accessflow.apigov.internal.persistence.repo.ApiConnectorRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -13,6 +14,8 @@ import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
 import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
 
 /** The checks of {@code DefaultApiRequestService.persist}, in its order, for a call stored elsewhere. */
 @Service
@@ -25,6 +28,7 @@ class DefaultApiCallAccessPolicy implements ApiCallAccessPolicy {
     private final ApiConnectorRepository connectorRepository;
     private final ApiRequestAccessGuard accessGuard;
     private final ObjectMapper objectMapper;
+    private final ApiSchemaService schemaService;
 
     @Override
     @Transactional(readOnly = true)
@@ -46,6 +50,19 @@ class DefaultApiCallAccessPolicy implements ApiCallAccessPolicy {
                         readMap(call.requestHeadersJson()), readMap(call.queryParamsJson()),
                         call.bodyType() == null ? ApiBodyType.RAW : call.bodyType(),
                         call.requestContentType(), call.requestBody()));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<ApiCallReviewNeed> reviewNeed(UUID connectorId, UUID organizationId, String operationId,
+                                                  String verb) {
+        return connectorRepository.findByIdAndOrganizationId(connectorId, organizationId).map(connector -> {
+            boolean write = accessGuard.classifyWrite(connector, operationId, verb);
+            return new ApiCallReviewNeed(connector.getReviewPlanId(),
+                    write ? connector.isRequireReviewWrites() : connector.isRequireReviewReads(),
+                    ApiDecisionInput.namesNoCatalogOperation(operationId,
+                            schemaService.listOperations(connector.getId(), connector.getOrganizationId())));
+        });
     }
 
     /** Read as the executor reads a stored member: what does not parse is not sent. */
