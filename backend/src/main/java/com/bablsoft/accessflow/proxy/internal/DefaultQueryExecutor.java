@@ -167,7 +167,7 @@ class DefaultQueryExecutor implements QueryExecutor {
         }
         observation.lowCardinalityKeyValue("cache", cacheable ? "miss" : "off");
         try (Connection connection = routingResolver.acquire(request.datasourceId(),
-                request.queryType())) {
+                request.queryType(), descriptor.dbType())) {
             connection.setReadOnly(request.queryType() == QueryType.SELECT);
             try (PreparedStatement statement = connection.prepareStatement(rewrite.sql())) {
                 statement.setQueryTimeout(toTimeoutSeconds(effectiveTimeout));
@@ -220,7 +220,7 @@ class DefaultQueryExecutor implements QueryExecutor {
             throw new AccessDeniedException(msg("error.permission.table_scope_unavailable"));
         }
         try (Connection connection = routingResolver.acquire(request.datasourceId(),
-                QueryType.SELECT)) {
+                QueryType.SELECT, dbType)) {
             connection.setReadOnly(true);
             Predicate<List<Object>> visible = metadata.listsTables() && !scope.isUnrestricted()
                     ? visibleTables(metadata, scope, currentDatabase(connection, effectiveTimeout))
@@ -366,7 +366,7 @@ class DefaultQueryExecutor implements QueryExecutor {
         var rewrite = rowSecurityRewriter.rewrite(request.sql(), request.rowSecurityPredicates());
         Instant start = clock.instant();
         try (Connection connection = routingResolver.acquire(request.datasourceId(),
-                request.queryType())) {
+                request.queryType(), descriptor.dbType())) {
             var planRequest = new DryRunPlanRequest(connection, rewrite.sql(), rewrite.binds(),
                     request.queryType(), engineId, effectiveTimeout, rewrite.appliedPolicyIds(),
                     start, clock, rewrite.numberedSql());
@@ -441,7 +441,7 @@ class DefaultQueryExecutor implements QueryExecutor {
         var steps = BatchInsertPlanner.plan(statements, batchable);
         int chunkSize = properties.execution().insertBatchChunkSize();
         try (Connection connection = routingResolver.acquire(request.datasourceId(),
-                QueryType.OTHER)) {
+                QueryType.OTHER, dbType)) {
             connection.setReadOnly(false);
             connection.setAutoCommit(false);
             long totalAffected = 0;

@@ -297,6 +297,11 @@ accessflow:
       enabled: ${ACCESSFLOW_PROXY_CACHE_ENABLED:true}
       default-ttl: ${ACCESSFLOW_PROXY_CACHE_DEFAULT_TTL:PT60S}
       max-entry-bytes: ${ACCESSFLOW_PROXY_CACHE_MAX_ENTRY_BYTES:1000000}
+    # Clears a pooled customer-database session before each governed statement (PostgreSQL:
+    # DISCARD ALL), so a setting one statement changed never reaches the next. Turn off only for a
+    # server that speaks the PostgreSQL protocol but has no DISCARD ALL.
+    session:
+      reset-on-borrow: ${ACCESSFLOW_PROXY_SESSION_RESET_ON_BORROW:true}
     # Read-replica health checks (AF-457): per-node prober cadence, per-endpoint isValid timeout,
     # and how long a failed endpoint sits out of the read rotation before a half-open retry.
     replica:

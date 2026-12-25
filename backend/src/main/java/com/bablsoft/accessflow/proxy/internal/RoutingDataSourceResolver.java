@@ -5,6 +5,7 @@ import com.bablsoft.accessflow.audit.api.AuditEntry;
 import com.bablsoft.accessflow.audit.api.AuditLogService;
 import com.bablsoft.accessflow.audit.api.AuditResourceType;
 import com.bablsoft.accessflow.core.api.DatasourceLookupService;
+import com.bablsoft.accessflow.core.api.DbType;
 import com.bablsoft.accessflow.core.api.QueryType;
 import com.bablsoft.accessflow.proxy.api.DatasourceConnectionPoolManager;
 import com.bablsoft.accessflow.proxy.api.DatasourceUnavailableException;
@@ -54,19 +55,24 @@ class RoutingDataSourceResolver {
     private final AuditLogService auditLogService;
     private final MessageSource messageSource;
     private final ObservationRegistry observationRegistry;
+    private final PooledSessionReset sessionReset;
 
     private final ConcurrentMap<UUID, AtomicInteger> roundRobinOffsets = new ConcurrentHashMap<>();
 
     /**
      * Acquires a pooled connection, traced as {@code accessflow.datasource.acquire} (AF-454) so the
-     * pool-acquire latency is a child span of the surrounding {@code accessflow.query.execute}.
+     * pool-acquire latency is a child span of the surrounding {@code accessflow.query.execute}. The
+     * connection is handed over with its session reset ({@link PooledSessionReset}); one that cannot
+     * be reset is closed and the failure propagates, so no statement runs in a session another
+     * statement left behind.
      */
-    Connection acquire(UUID datasourceId, QueryType queryType) throws SQLException {
+    Connection acquire(UUID datasourceId, QueryType queryType, DbType dbType) throws SQLException {
         Observation observation = Observation.createNotStarted("accessflow.datasource.acquire", observationRegistry)
                 .lowCardinalityKeyValue("query_type", queryType.name())
                 .start();
         try (Observation.Scope ignored = observation.openScope()) {
             Connection connection = doAcquire(datasourceId, queryType);
+            resetOrClose(connection, dbType);
             observation.lowCardinalityKeyValue("outcome", "success");
             return connection;
         } catch (SQLException | RuntimeException ex) {
@@ -75,6 +81,19 @@ class RoutingDataSourceResolver {
             throw ex;
         } finally {
             observation.stop();
+        }
+    }
+
+    private void resetOrClose(Connection connection, DbType dbType) throws SQLException {
+        try {
+            sessionReset.apply(connection, dbType);
+        } catch (SQLException | RuntimeException ex) {
+            try {
+                connection.close();
+            } catch (SQLException closeEx) {
+                ex.addSuppressed(closeEx);
+            }
+            throw ex;
         }
     }
 
