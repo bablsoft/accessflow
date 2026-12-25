@@ -25,6 +25,7 @@ import com.bablsoft.accessflow.core.api.InvalidSqlException;
 import com.bablsoft.accessflow.core.api.RowSecurityDirective;
 import com.bablsoft.accessflow.core.api.SampleTableRequest;
 import com.bablsoft.accessflow.core.api.SelectExecutionResult;
+import com.bablsoft.accessflow.core.api.UnrewritableRowSecurityException;
 import com.bablsoft.accessflow.core.api.UpdateExecutionResult;
 
 import java.util.Map;
@@ -35,6 +36,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.context.ImportTestcontainers;
@@ -274,6 +277,37 @@ class DefaultQueryExecutorPostgresIntegrationTest {
 
         assertThat(read.rows()).extracting(row -> row.get(0)).containsExactly("date", "eggplant");
         assertThat(update.rowsAffected()).isEqualTo(2);
+    }
+
+    /**
+     * PostgreSQL runs every one of these, and none of them is filtered: the sub-select reads rows
+     * outside the policy (the LIMIT returns a row only because 'banana' exists, the UPDATE copies
+     * its name into a row inside the policy), and the last four change or copy such rows.
+     */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', textBlock = """
+            SELECT | SELECT name FROM items LIMIT (SELECT count(*) FROM items WHERE name = 'banana')
+            UPDATE | UPDATE items SET name = (SELECT name FROM items i WHERE i.qty = 4) WHERE qty = 7
+            INSERT | INSERT INTO items (id, name, qty) VALUES ('00000000-0000-0000-0000-000000000002', 'taken', 4) ON CONFLICT (id) DO UPDATE SET name = excluded.name
+            OTHER  | MERGE INTO items t USING (SELECT 'merged' AS name) s ON (t.qty = 5) WHEN MATCHED THEN UPDATE SET name = s.name
+            DDL    | CREATE TABLE items_copy AS SELECT * FROM items
+            OTHER  | EXPLAIN ANALYZE DELETE FROM items
+            """)
+    void rowSecurityRefusesAStatementItCannotFilter(QueryType type, String sql) {
+        var directive = new RowSecurityDirective(UUID.randomUUID(), "items", "qty",
+                RowSecurityOperator.GREATER_THAN, List.of(5));
+        var request = new QueryExecutionRequest(datasource.getId(), sql, type, null, null,
+                List.of(), List.of(), List.of(directive), false, null);
+
+        assertThatThrownBy(() -> executor.execute(request))
+                .isInstanceOf(UnrewritableRowSecurityException.class);
+
+        var left = (SelectExecutionResult) executor.execute(new QueryExecutionRequest(
+                datasource.getId(), "SELECT name, to_regclass('items_copy') IS NULL FROM items "
+                + "ORDER BY qty", QueryType.SELECT, null, null));
+        assertThat(left.rows()).extracting(row -> row.get(0))
+                .containsExactly("apple", "banana", "carrot", "date", "eggplant");
+        assertThat(left.rows()).extracting(row -> row.get(1)).containsOnly(true);
     }
 
     private UpdateExecutionResult writeUnder(RowSecurityDirective directive, QueryType type,

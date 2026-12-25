@@ -1252,7 +1252,16 @@ execution.
 - **Reject-to-422**: query shapes the rewriter cannot provably filter — a policied table inside a
   `UNION`/`INTERSECT`/`EXCEPT`, a CTE, a sub-select, an `INSERT … SELECT`, or an `UPDATE … FROM` /
   `DELETE … USING` join onto another policied table — raise `proxy.api.UnrewritableRowSecurityException`,
-  mapped to **HTTP 422** (`error=ROW_SECURITY_UNREWRITABLE`) rather than run unfiltered. Because this is
+  mapped to **HTTP 422** (`error=ROW_SECURITY_UNREWRITABLE`) rather than run unfiltered. The check
+  counts references, not names: a barrier or a target predicate filters the one reference it was
+  added to, so a second reference to the same table is refused too — a sub-select in `LIMIT`,
+  `OFFSET`, `QUALIFY` or a `WINDOW` definition, an `UPDATE` whose `SET` or `WHERE` reads its own
+  target, `UPDATE t … FROM t`. An `INSERT` is checked over the whole statement, not just its
+  `SELECT` (a `WITH` body, `SET`, conflict-action expressions, `RETURNING`), and one that changes
+  rows already in a policied table is refused: `ON CONFLICT … DO UPDATE`, `ON DUPLICATE KEY UPDATE`,
+  `INSERT OVERWRITE`. So are the statements outside the four rewritten kinds that read or change
+  rows of a policied table: `MERGE`, `REPLACE` / `UPSERT`, `CREATE TABLE … AS SELECT`,
+  `CREATE` / `ALTER VIEW` and `EXPLAIN` of a statement over one (`EXPLAIN ANALYZE` executes it). Because this is
   a client error the user can act on, `doExecute` **rethrows** it (and a parse-time `InvalidSqlException`)
   for an interactive execute so the controller returns 422; for a system-driven scheduled run there is no
   caller to surface to, so it is recorded as a `FAILED` execution instead of looping forever.

@@ -1252,7 +1252,10 @@ on a table — a primary access boundary at the row grain, enforced in the proxy
 - **Reject, don't leak.** Query shapes the rewriter cannot provably filter (a policied table inside a
   `UNION`, a CTE, a sub-select, an `INSERT … SELECT`, or an `UPDATE … FROM` / `DELETE … USING` join onto
   another policied table) are rejected with **HTTP 422** (`ROW_SECURITY_UNREWRITABLE`), never run
-  unfiltered. DML inside a `BEGIN…COMMIT` batch is rewritten per-statement so a user cannot wrap an
+  unfiltered. That includes a second reference to a table the statement already filters (a
+  sub-select in `LIMIT`, an `UPDATE` that reads its own target), an upsert onto a policied table
+  (`ON CONFLICT … DO UPDATE`, `ON DUPLICATE KEY UPDATE`), and `MERGE`, `REPLACE`,
+  `CREATE TABLE … AS SELECT`, `CREATE` / `ALTER VIEW` and `EXPLAIN` over one. DML inside a `BEGIN…COMMIT` batch is rewritten per-statement so a user cannot wrap an
   UPDATE to bypass the predicate. A MongoDB write batch (#1264) is rewritten the same way — every
   operation, before the first one runs — and an insert or an upsert into a policied collection
   rejects the whole batch with nothing written.
