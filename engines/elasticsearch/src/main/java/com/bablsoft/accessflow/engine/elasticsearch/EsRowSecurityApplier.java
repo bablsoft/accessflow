@@ -17,7 +17,7 @@ import java.util.UUID;
 /**
  * Applies resolved row-security predicates to a parsed {@link EsCommand} at parity with the SQL
  * {@code RowSecurityRewriter} and the Mongo {@code $match} injection: each {@link RowSecurityDirective}
- * whose {@code tableRef} matches the target index becomes a Query-DSL {@code filter} clause
+ * whose {@code tableRef} matches the target becomes a Query-DSL {@code filter} clause
  * ({@code EQUALS → term}, {@code IN → terms}, range operators → {@code range}, …; an empty value
  * list is the fail-closed {@code must_not match_all}). Clauses are spliced into a {@code bool} that
  * wraps the user query in {@code must} (never merged, so the rewrite is provably non-widening):
@@ -26,6 +26,9 @@ import java.util.UUID;
  *   <li>index / bulk into a policied index → rejected (HTTP 422), since a write cannot be filtered;</li>
  *   <li>DDL (create_index / put_mapping / delete_index) → unaffected.</li>
  * </ul>
+ * The target is not matched by its text alone. An alias or data stream is resolved to the indices
+ * behind it through the {@link TargetResolver}, and a directive on any of them applies; a pattern
+ * ({@code salarie*}) cannot be matched at all, so it is refused whenever a directive is present.
  * Row-security columns must be exact-match {@code keyword} fields — a {@code term} on an analysed
  * {@code text} field matches tokens, not the literal value (surfaced via introspection field types).
  */
@@ -40,27 +43,69 @@ class EsRowSecurityApplier {
         this.messages = messages;
     }
 
-    Applied apply(EsCommand command, List<RowSecurityDirective> directives) {
-        var matching = matching(command, directives);
-        if (matching.isEmpty()) {
+    /**
+     * Names everything a concrete target stands for on the cluster: the target itself, the
+     * indices behind it when it is an alias or a data stream, and the aliases and data stream it
+     * belongs to when it is an index. A result without the target itself means the cluster could
+     * not account for the name, and the command is refused.
+     */
+    @FunctionalInterface
+    interface TargetResolver {
+        Set<String> resolve(String target);
+    }
+
+    Applied apply(EsCommand command, List<RowSecurityDirective> directives,
+                  TargetResolver resolver) {
+        if (directives == null || directives.isEmpty()) {
             return new Applied(command, Set.of());
         }
         return switch (command.operation()) {
-            case SEARCH, COUNT, UPDATE_BY_QUERY, DELETE_BY_QUERY -> wrap(command, matching);
-            case INDEX, BULK -> throw new UnrewritableRowSecurityException(
-                    messages.get("error.row_security_search_insert_unsupported", command.index()));
             case CREATE_INDEX, PUT_MAPPING, DELETE_INDEX -> new Applied(command, Set.of());
+            case SEARCH, COUNT, UPDATE_BY_QUERY, DELETE_BY_QUERY -> {
+                var matching = matching(targetNames(command, resolver), directives);
+                yield matching.isEmpty() ? new Applied(command, Set.of()) : wrap(command, matching);
+            }
+            case INDEX, BULK -> {
+                if (!matching(targetNames(command, resolver), directives).isEmpty()) {
+                    throw new UnrewritableRowSecurityException(messages.get(
+                            "error.row_security_search_insert_unsupported", command.index()));
+                }
+                yield new Applied(command, Set.of());
+            }
         };
     }
 
-    /** The directives whose {@code tableRef} targets this command's index. */
-    private List<RowSecurityDirective> matching(EsCommand command,
-                                                List<RowSecurityDirective> directives) {
+    /**
+     * Every name the command's target stands for. A pattern may expand to a policied index and
+     * there is no filter that is right for all the indices it expands to, so it is refused while
+     * any directive is present, as is a name the cluster could not account for.
+     */
+    private Set<String> targetNames(EsCommand command, TargetResolver resolver) {
+        var target = command.index();
+        if (target.indexOf('*') >= 0) {
+            throw unresolvable();
+        }
+        var names = resolver.resolve(target);
+        if (names == null || !names.contains(target)) {
+            throw unresolvable();
+        }
+        return names;
+    }
+
+    private UnrewritableRowSecurityException unresolvable() {
+        return new UnrewritableRowSecurityException(
+                messages.get("error.row_security_subselect_unsupported"));
+    }
+
+    /** The directives whose {@code tableRef} targets one of the names the command stands for. */
+    private static List<RowSecurityDirective> matching(Set<String> names,
+                                                       List<RowSecurityDirective> directives) {
         var matching = new ArrayList<RowSecurityDirective>();
-        if (directives != null) {
-            for (var directive : directives) {
-                if (matchesIndex(directive.tableRef(), command.index())) {
+        for (var directive : directives) {
+            for (var name : names) {
+                if (matchesIndex(directive.tableRef(), name)) {
                     matching.add(directive);
+                    break;
                 }
             }
         }
@@ -70,23 +115,25 @@ class EsRowSecurityApplier {
     /**
      * Classify what {@link #apply} would do to this command without mutating or executing anything
      * (issue AF-630). Runs the same rewrite and reads the outcome off it, so the classification can
-     * never drift from the enforcement it predicts.
+     * never drift from the enforcement it predicts — with one limit: it runs offline, so the target
+     * is matched by name only and a policy reached through an alias is not seen here.
      */
     RowSecurityClassification classify(String engineId, EsCommand command,
                                        List<RowSecurityDirective> directives) {
-        var matching = matching(command, directives);
-        if (matching.isEmpty()) {
+        if (directives == null || directives.isEmpty()) {
             return RowSecurityClassification.notApplicable(engineId);
         }
         try {
-            var applied = apply(command, directives);
+            var applied = apply(command, directives, Set::of);
+            var matching = matching(Set.of(command.index()), directives);
+            if (matching.isEmpty() || applied.appliedPolicyIds().isEmpty()) {
+                // No directive names the target, or it is DDL against a policied index, which
+                // reads and affects no documents; APPLIED would pollute "newly filtered".
+                return RowSecurityClassification.notApplicable(engineId);
+            }
             return deniesEverything(matching)
                     ? RowSecurityClassification.denyAll(engineId, applied.appliedPolicyIds())
-                    : applied.appliedPolicyIds().isEmpty()
-                            // DDL against a policied index reads and affects no documents, so
-                            // nothing is filtered; APPLIED would pollute "newly filtered".
-                            ? RowSecurityClassification.notApplicable(engineId)
-                            : RowSecurityClassification.applied(engineId, applied.appliedPolicyIds());
+                    : RowSecurityClassification.applied(engineId, applied.appliedPolicyIds());
         } catch (UnrewritableRowSecurityException ex) {
             return RowSecurityClassification.failClosed(engineId, ex.getMessage());
         }
@@ -143,18 +190,17 @@ class EsRowSecurityApplier {
     }
 
     /**
-     * A directive's {@code tableRef} matches the index when the last dot-segment (e.g.
-     * {@code "es.logs" → "logs"}) equals the index name / pattern, case-insensitively. Matching is
-     * on the literal target string: a policy keyed to a concrete index does not inject when the user
-     * queries a broader wildcard pattern (documented allow-list caveat).
+     * A directive's {@code tableRef} matches a name when it is that name, or that name behind a
+     * schema prefix ({@code "es.logs"} matches {@code logs}), case-insensitively. Index names may
+     * themselves contain dots ({@code logs-2026.12.25}), so the reference is compared whole rather
+     * than cut at its last dot.
      */
     static boolean matchesIndex(String tableRef, String index) {
         if (tableRef == null || index == null) {
             return false;
         }
         var ref = tableRef.toLowerCase(Locale.ROOT).trim();
-        int dot = ref.lastIndexOf('.');
-        var refIndex = dot >= 0 ? ref.substring(dot + 1) : ref;
-        return refIndex.equals(index.toLowerCase(Locale.ROOT).trim());
+        var name = index.toLowerCase(Locale.ROOT).trim();
+        return ref.equals(name) || ref.endsWith("." + name);
     }
 }

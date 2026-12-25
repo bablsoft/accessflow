@@ -7,6 +7,7 @@ import com.bablsoft.accessflow.core.api.UnrewritableRowSecurityException;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -17,13 +18,16 @@ class EsRowSecurityApplierTest {
     private final EsQueryParser parser = new EsQueryParser(TestMessages.keyEcho());
     private final EsRowSecurityApplier applier = new EsRowSecurityApplier(TestMessages.keyEcho());
 
+    /** A target that is an index of that name and nothing else. */
+    private static final EsRowSecurityApplier.TargetResolver NAME_ONLY = Set::of;
+
     private static RowSecurityDirective directive(RowSecurityOperator op, Object... values) {
         return new RowSecurityDirective(UUID.randomUUID(), "logs", "tenant", op, List.of(values));
     }
 
     private EsRowSecurityApplier.Applied applySearch(RowSecurityDirective... directives) {
         return applier.apply(parser.parseCommand("{\"search\":\"logs\",\"query\":{\"match_all\":{}}}"),
-                List.of(directives));
+                List.of(directives), NAME_ONLY);
     }
 
     @Test
@@ -76,7 +80,8 @@ class EsRowSecurityApplierTest {
     void leavesCommandUntouchedWhenNoDirectiveMatchesTheIndex() {
         var unrelated = new RowSecurityDirective(UUID.randomUUID(), "other", "tenant",
                 RowSecurityOperator.EQUALS, List.of("acme"));
-        var applied = applier.apply(parser.parseCommand("{\"search\":\"logs\"}"), List.of(unrelated));
+        var applied = applier.apply(parser.parseCommand("{\"search\":\"logs\"}"), List.of(unrelated),
+                NAME_ONLY);
         assertThat(applied.appliedPolicyIds()).isEmpty();
         assertThat(applied.command().query()).isNull();
     }
@@ -85,21 +90,136 @@ class EsRowSecurityApplierTest {
     void rejectsWritesIntoAPoliciedIndexFailClosed() {
         var index = parser.parseCommand("{\"index\":\"logs\",\"document\":{\"a\":1}}");
         assertThatThrownBy(() -> applier.apply(index,
-                List.of(directive(RowSecurityOperator.EQUALS, "acme"))))
+                List.of(directive(RowSecurityOperator.EQUALS, "acme")), NAME_ONLY))
                 .isInstanceOf(UnrewritableRowSecurityException.class);
     }
 
     @Test
     void leavesDdlUnaffected() {
         var ddl = parser.parseCommand("{\"delete_index\":\"logs\"}");
-        var applied = applier.apply(ddl, List.of(directive(RowSecurityOperator.EQUALS, "acme")));
+        var applied = applier.apply(ddl, List.of(directive(RowSecurityOperator.EQUALS, "acme")),
+                NAME_ONLY);
         assertThat(applied.appliedPolicyIds()).isEmpty();
     }
 
     @Test
-    void matchesIndexOnLastDotSegmentCaseInsensitively() {
+    void matchesAnIndexWithOrWithoutASchemaPrefixCaseInsensitively() {
         assertThat(EsRowSecurityApplier.matchesIndex("es.Logs", "logs")).isTrue();
         assertThat(EsRowSecurityApplier.matchesIndex("logs", "other")).isFalse();
+        assertThat(EsRowSecurityApplier.matchesIndex("logs", "x.logs")).isFalse();
+        assertThat(EsRowSecurityApplier.matchesIndex(null, "logs")).isFalse();
+    }
+
+    @Test
+    void matchesAnIndexWhoseNameHasDots() {
+        assertThat(EsRowSecurityApplier.matchesIndex("logs-2026.12.25", "logs-2026.12.25")).isTrue();
+        assertThat(EsRowSecurityApplier.matchesIndex("default.logs-2026.12.25", "logs-2026.12.25"))
+                .isTrue();
+    }
+
+    // ---- targets that are not the policied index by name (A10) ----------------------------------
+
+    private static RowSecurityDirective salaries() {
+        return new RowSecurityDirective(UUID.randomUUID(), "salaries", "tenant",
+                RowSecurityOperator.EQUALS, List.of("acme"));
+    }
+
+    @Test
+    void refusesAPatternTargetWhenAnyDirectiveIsPresent() {
+        for (var sql : List.of(
+                "{\"search\":\"salarie*\"}",
+                "{\"count\":\"*\"}",
+                "{\"update_by_query\":\"sal*\"}",
+                "{\"delete_by_query\":\"salarie*\"}")) {
+            assertThatThrownBy(() -> applier.apply(parser.parseCommand(sql), List.of(salaries()),
+                    target -> {
+                        throw new AssertionError("a pattern is never resolved");
+                    }))
+                    .as(sql)
+                    .isInstanceOf(UnrewritableRowSecurityException.class)
+                    .hasMessageContaining("error.row_security_subselect_unsupported");
+        }
+    }
+
+    @Test
+    void refusesAPatternTargetEvenWhenTheDirectiveNamesAnotherIndex() {
+        var unrelated = new RowSecurityDirective(UUID.randomUUID(), "other", "tenant",
+                RowSecurityOperator.EQUALS, List.of("acme"));
+        assertThatThrownBy(() -> applier.apply(parser.parseCommand("{\"search\":\"logs-*\"}"),
+                List.of(unrelated), NAME_ONLY))
+                .isInstanceOf(UnrewritableRowSecurityException.class);
+    }
+
+    @Test
+    void leavesAPatternTargetAloneWhenThereIsNoDirective() {
+        var command = parser.parseCommand("{\"search\":\"logs-*\"}");
+        var applied = applier.apply(command, List.of(), target -> {
+            throw new AssertionError("nothing to resolve without a directive");
+        });
+        assertThat(applied.command()).isSameAs(command);
+        assertThat(applier.apply(command, null, NAME_ONLY).appliedPolicyIds()).isEmpty();
+    }
+
+    @Test
+    void filtersATargetThatResolvesToThePoliciedIndex() {
+        var directive = salaries();
+        var applied = applier.apply(parser.parseCommand("{\"search\":\"people\"}"),
+                List.of(directive), target -> Set.of("people", "salaries", "badges"));
+        assertThat(applied.appliedPolicyIds()).containsExactly(directive.policyId());
+        assertThat(EsJson.write(applied.command().query())).isEqualTo(
+                "{\"bool\":{\"must\":[{\"match_all\":{}}],"
+                        + "\"filter\":[{\"term\":{\"tenant\":\"acme\"}}]}}");
+    }
+
+    @Test
+    void filtersADeleteByQueryThroughAnAlias() {
+        var directive = salaries();
+        var applied = applier.apply(parser.parseCommand("{\"delete_by_query\":\"people\"}"),
+                List.of(directive), target -> Set.of("people", "salaries"));
+        assertThat(applied.appliedPolicyIds()).containsExactly(directive.policyId());
+    }
+
+    @Test
+    void refusesAWriteThroughAnAliasOfAPoliciedIndex() {
+        for (var sql : List.of(
+                "{\"index\":\"people\",\"document\":{\"a\":1}}",
+                "{\"bulk\":\"people\",\"operations\":[{\"document\":{\"a\":1}}]}")) {
+            assertThatThrownBy(() -> applier.apply(parser.parseCommand(sql), List.of(salaries()),
+                    target -> Set.of("people", "salaries")))
+                    .as(sql)
+                    .isInstanceOf(UnrewritableRowSecurityException.class)
+                    .hasMessageContaining("error.row_security_search_insert_unsupported");
+        }
+    }
+
+    @Test
+    void refusesATargetTheClusterCouldNotAccountFor() {
+        for (var sql : List.of(
+                "{\"search\":\"people\"}",
+                "{\"index\":\"people\",\"document\":{\"a\":1}}")) {
+            assertThatThrownBy(() -> applier.apply(parser.parseCommand(sql), List.of(salaries()),
+                    target -> Set.of()))
+                    .as(sql)
+                    .isInstanceOf(UnrewritableRowSecurityException.class)
+                    .hasMessageContaining("error.row_security_subselect_unsupported");
+        }
+    }
+
+    @Test
+    void neverResolvesTheTargetOfADdlCommand() {
+        var applied = applier.apply(parser.parseCommand("{\"delete_index\":\"salarie*\"}"),
+                List.of(salaries()), target -> {
+                    throw new AssertionError("DDL reads and writes no documents");
+                });
+        assertThat(applied.appliedPolicyIds()).isEmpty();
+    }
+
+    @Test
+    void classifyReportsFailClosedForAPatternTarget() {
+        var result = applier.classify("elasticsearch",
+                parser.parseCommand("{\"search\":\"salarie*\"}"), List.of(salaries()));
+        assertThat(result.outcome()).isEqualTo(RowSecurityOutcome.FAIL_CLOSED);
+        assertThat(result.reason()).contains("error.row_security_subselect_unsupported");
     }
 
     // ---- offline classification (AF-630) --------------------------------------------------------

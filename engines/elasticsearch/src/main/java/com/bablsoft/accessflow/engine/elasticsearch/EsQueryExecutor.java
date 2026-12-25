@@ -18,6 +18,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -62,11 +63,12 @@ class EsQueryExecutor {
                                  Duration timeout) {
         var start = clock.instant();
         var command = parser.parseCommand(request.sql());
-        var applied = rowSecurityApplier.apply(command, request.rowSecurityPredicates());
-        var cmd = applied.command();
-        var policyIds = applied.appliedPolicyIds();
-        var transport = clientManager.transport(descriptor);
         try {
+            var applied = rowSecurityApplier.apply(command, request.rowSecurityPredicates(),
+                    target -> resolveTarget(descriptor, target));
+            var cmd = applied.command();
+            var policyIds = applied.appliedPolicyIds();
+            var transport = clientManager.transport(descriptor);
             return switch (cmd.operation()) {
                 case SEARCH -> search(transport, cmd, request, maxRows, timeout, start, policyIds);
                 case COUNT -> count(transport, cmd, timeout, start, policyIds);
@@ -105,10 +107,11 @@ class EsQueryExecutor {
                 && command.operation() != EsOperation.DELETE_BY_QUERY) {
             return QueryDryRunResult.unsupported(engineId);
         }
-        var applied = rowSecurityApplier.apply(command, request.rowSecurityPredicates());
-        var cmd = applied.command();
-        var transport = clientManager.transport(descriptor);
         try {
+            var applied = rowSecurityApplier.apply(command, request.rowSecurityPredicates(),
+                    target -> resolveTarget(descriptor, target));
+            var cmd = applied.command();
+            var transport = clientManager.transport(descriptor);
             var body = EsJson.object();
             body.set("query", cmd.query() != null ? cmd.query() : EsJson.matchAll());
             // _validate/query?explain plans/validates the query without executing it.
@@ -135,10 +138,13 @@ class EsQueryExecutor {
                     && command.operation() != EsOperation.DELETE_BY_QUERY) {
                 return QueryAffectedRowsResult.unsupported(engineId);
             }
-            cmd = rowSecurityApplier.apply(command, request.rowSecurityPredicates()).command();
+            cmd = rowSecurityApplier.apply(command, request.rowSecurityPredicates(),
+                    target -> resolveTarget(descriptor, target)).command();
         } catch (InvalidSqlException | UnrewritableRowSecurityException ex) {
             // A preflight count never throws for shape reasons — fail closed to "unsupported".
             return QueryAffectedRowsResult.unsupported(engineId, ex.getMessage());
+        } catch (SearchTransportException ex) {
+            throw exceptionTranslator.translate(ex, timeout);
         }
         var transport = clientManager.transport(descriptor);
         try {
@@ -152,6 +158,75 @@ class EsQueryExecutor {
                     durationSince(start));
         } catch (SearchTransportException ex) {
             throw exceptionTranslator.translate(ex, timeout);
+        }
+    }
+
+    /**
+     * Asks the cluster what a concrete target name stands for (see {@link
+     * EsRowSecurityApplier.TargetResolver}); only called when a row-security directive is present.
+     * A name that is an index yields itself with its aliases and data stream; an alias or a data
+     * stream yields itself with the indices behind it. A name the cluster does not know — a read
+     * of it finds nothing and a write creates a new index — stands for itself alone. Any failure
+     * to ask fails the query, and a name that exists but that the answer leaves out yields an
+     * empty set, which the applier refuses.
+     */
+    private Set<String> resolveTarget(DatasourceConnectionDescriptor descriptor, String target) {
+        var transport = clientManager.transport(descriptor);
+        JsonNode response;
+        try {
+            response = EsJson.parse(transport.perform("GET", "/_resolve/index/" + target, Map.of(),
+                    null, JSON));
+        } catch (SearchTransportException ex) {
+            if (ex.statusCode() == 404) {
+                // Elasticsearch answers 404 for an unknown name.
+                return Set.of(target);
+            }
+            throw ex;
+        }
+        var names = new LinkedHashSet<String>();
+        for (var index : response.path("indices")) {
+            if (target.equals(index.path("name").asString(""))) {
+                names.add(target);
+                addNames(names, index.path("aliases"));
+                addNames(names, index.path("data_stream"));
+            }
+        }
+        for (var alias : response.path("aliases")) {
+            if (target.equals(alias.path("name").asString(""))) {
+                names.add(target);
+                addNames(names, alias.path("indices"));
+            }
+        }
+        for (var dataStream : response.path("data_streams")) {
+            if (target.equals(dataStream.path("name").asString(""))) {
+                names.add(target);
+                addNames(names, dataStream.path("backing_indices"));
+            }
+        }
+        // OpenSearch answers an unknown name with three empty lists instead of a 404, so an empty
+        // answer is only read as "unknown" once a second request confirms it.
+        return names.isEmpty() && !exists(transport, target) ? Set.of(target) : names;
+    }
+
+    private static boolean exists(SearchTransport transport, String target) {
+        try {
+            transport.perform("GET", path(target, "_alias"), Map.of(), null, JSON);
+            return true;
+        } catch (SearchTransportException ex) {
+            if (ex.statusCode() == 404) {
+                return false;
+            }
+            throw ex;
+        }
+    }
+
+    private static void addNames(Set<String> names, JsonNode node) {
+        if (node.isString()) {
+            names.add(node.asString());
+        } else if (node.isArray()) {
+            for (var element : node) {
+                addNames(names, element);
+            }
         }
     }
 
