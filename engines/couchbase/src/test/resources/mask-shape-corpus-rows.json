@@ -1,0 +1,3887 @@
+{
+  "  \n SELECT u.ssn AS x FROM users u ;" : [ {
+    "x" : "zq7secret.ada@corp.example"
+  }, {
+    "x" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT\tu.ssn\tAS\tx\tFROM\tusers\tu" : [ {
+    "x" : "zq7secret.ada@corp.example"
+  }, {
+    "x" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT '' || u.ssn || '!' AS s FROM users u" : [ {
+    "s" : "zq7secret.ada@corp.example!"
+  }, {
+    "s" : "zq7secret.bo@corp.example!"
+  } ],
+  "SELECT 'ssn' AS label, u.name FROM users u" : [ {
+    "label" : "ssn",
+    "name" : "Ada"
+  }, {
+    "label" : "ssn",
+    "name" : "Bo"
+  } ],
+  "SELECT (SELECT RAW o.item FROM orders o WHERE o.buyer != u.ssn) AS items FROM users u" : [ {
+    "items" : [ "book", "pen" ]
+  }, {
+    "items" : [ "book", "pen" ]
+  } ],
+  "SELECT (SELECT RAW x FROM users x) AS docs" : [ {
+    "docs" : [ {
+      "age" : 36,
+      "name" : "Ada",
+      "phone" : "555-0100",
+      "profile" : {
+        "city" : "X",
+        "ssn" : "nst4pii.ada@corp.example"
+      },
+      "ssn" : "zq7secret.ada@corp.example",
+      "tags" : [ "a", "b" ],
+      "team" : "eng"
+    }, {
+      "age" : 25,
+      "name" : "Bo",
+      "phone" : "555-0101",
+      "profile" : {
+        "city" : "Y",
+        "ssn" : "nst4pii.bo@corp.example"
+      },
+      "ssn" : "zq7secret.bo@corp.example",
+      "tags" : [ "c" ],
+      "team" : "ops"
+    } ]
+  } ],
+  "SELECT (SELECT RAW x.ssn FROM users x ORDER BY x.name)[0] AS s" : [ {
+    "s" : "zq7secret.ada@corp.example"
+  } ],
+  "SELECT (SELECT RAW x.ssn FROM users x) AS s" : [ {
+    "s" : [ "zq7secret.ada@corp.example", "zq7secret.bo@corp.example" ]
+  } ],
+  "SELECT (SELECT a.ssn FROM accounts a) AS found" : [ {
+    "found" : [ {
+      "ssn" : "acct9pii.cy@corp.example"
+    } ]
+  } ],
+  "SELECT (SELECT u.ssn, u.name FROM users u) AS found" : [ {
+    "found" : [ {
+      "name" : "Ada",
+      "ssn" : "zq7secret.ada@corp.example"
+    }, {
+      "name" : "Bo",
+      "ssn" : "zq7secret.bo@corp.example"
+    } ]
+  } ],
+  "SELECT (SELECT x FROM users x ORDER BY x.name)[0] AS first_doc" : [ {
+    "first_doc" : {
+      "x" : {
+        "phone" : "555-0100",
+        "profile" : {
+          "city" : "X",
+          "ssn" : "nst4pii.ada@corp.example"
+        },
+        "name" : "Ada",
+        "team" : "eng",
+        "age" : 36,
+        "ssn" : "zq7secret.ada@corp.example",
+        "tags" : [ "a", "b" ]
+      }
+    }
+  } ],
+  "SELECT (SELECT x.* FROM users x) AS docs" : [ {
+    "docs" : [ {
+      "age" : 36,
+      "name" : "Ada",
+      "phone" : "555-0100",
+      "profile" : {
+        "city" : "X",
+        "ssn" : "nst4pii.ada@corp.example"
+      },
+      "ssn" : "zq7secret.ada@corp.example",
+      "tags" : [ "a", "b" ],
+      "team" : "eng"
+    }, {
+      "age" : 25,
+      "name" : "Bo",
+      "phone" : "555-0101",
+      "profile" : {
+        "city" : "Y",
+        "ssn" : "nst4pii.bo@corp.example"
+      },
+      "ssn" : "zq7secret.bo@corp.example",
+      "tags" : [ "c" ],
+      "team" : "ops"
+    } ]
+  } ],
+  "SELECT (SELECT x.ssn AS inner_x FROM users x WHERE x.ssn = u.ssn)[0].inner_x AS s FROM users u" : [ {
+    "s" : "zq7secret.ada@corp.example"
+  }, {
+    "s" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT (u).ssn || '' FROM users u" : [ {
+    "$1" : "zq7secret.ada@corp.example"
+  }, {
+    "$1" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT (u.ssn) AS x FROM users u" : [ {
+    "x" : "zq7secret.ada@corp.example"
+  }, {
+    "x" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT (u.ssn) FROM users u" : [ {
+    "ssn" : "zq7secret.ada@corp.example"
+  }, {
+    "ssn" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT * FROM (SELECT * FROM users x) d" : [ {
+    "d" : {
+      "x" : {
+        "phone" : "555-0101",
+        "profile" : {
+          "city" : "Y",
+          "ssn" : "nst4pii.bo@corp.example"
+        },
+        "name" : "Bo",
+        "team" : "ops",
+        "age" : 25,
+        "ssn" : "zq7secret.bo@corp.example",
+        "tags" : [ "c" ]
+      }
+    }
+  }, {
+    "d" : {
+      "x" : {
+        "phone" : "555-0100",
+        "profile" : {
+          "city" : "X",
+          "ssn" : "nst4pii.ada@corp.example"
+        },
+        "name" : "Ada",
+        "team" : "eng",
+        "age" : 36,
+        "ssn" : "zq7secret.ada@corp.example",
+        "tags" : [ "a", "b" ]
+      }
+    }
+  } ],
+  "SELECT * FROM (SELECT u.ssn AS x FROM users u) d" : [ {
+    "d" : {
+      "x" : "zq7secret.ada@corp.example"
+    }
+  }, {
+    "d" : {
+      "x" : "zq7secret.bo@corp.example"
+    }
+  } ],
+  "SELECT * FROM (SELECT x.* FROM users x) d" : [ {
+    "d" : {
+      "age" : 25,
+      "name" : "Bo",
+      "phone" : "555-0101",
+      "profile" : {
+        "city" : "Y",
+        "ssn" : "nst4pii.bo@corp.example"
+      },
+      "ssn" : "zq7secret.bo@corp.example",
+      "tags" : [ "c" ],
+      "team" : "ops"
+    }
+  }, {
+    "d" : {
+      "age" : 36,
+      "name" : "Ada",
+      "phone" : "555-0100",
+      "profile" : {
+        "city" : "X",
+        "ssn" : "nst4pii.ada@corp.example"
+      },
+      "ssn" : "zq7secret.ada@corp.example",
+      "tags" : [ "a", "b" ],
+      "team" : "eng"
+    }
+  } ],
+  "SELECT * FROM accounts" : [ {
+    "accounts" : {
+      "owner" : "u::1",
+      "name" : "Cy",
+      "ssn" : "acct9pii.cy@corp.example"
+    }
+  } ],
+  "SELECT * FROM accounts a JOIN orders o ON o.uid = a.owner" : [ {
+    "a" : {
+      "owner" : "u::1",
+      "name" : "Cy",
+      "ssn" : "acct9pii.cy@corp.example"
+    },
+    "o" : {
+      "buyer" : "Ada",
+      "item" : "book",
+      "uid" : "u::1"
+    }
+  } ],
+  "SELECT * FROM default:itest._default.users" : [ {
+    "users" : {
+      "phone" : "555-0101",
+      "profile" : {
+        "city" : "Y",
+        "ssn" : "nst4pii.bo@corp.example"
+      },
+      "name" : "Bo",
+      "team" : "ops",
+      "age" : 25,
+      "ssn" : "zq7secret.bo@corp.example",
+      "tags" : [ "c" ]
+    }
+  }, {
+    "users" : {
+      "phone" : "555-0100",
+      "profile" : {
+        "city" : "X",
+        "ssn" : "nst4pii.ada@corp.example"
+      },
+      "name" : "Ada",
+      "team" : "eng",
+      "age" : 36,
+      "ssn" : "zq7secret.ada@corp.example",
+      "tags" : [ "a", "b" ]
+    }
+  } ],
+  "SELECT * FROM orders o JOIN users u ON KEYS o.uid" : [ {
+    "o" : {
+      "uid" : "u::1",
+      "item" : "book",
+      "buyer" : "Ada"
+    },
+    "u" : {
+      "phone" : "555-0100",
+      "profile" : {
+        "city" : "X",
+        "ssn" : "nst4pii.ada@corp.example"
+      },
+      "name" : "Ada",
+      "team" : "eng",
+      "age" : 36,
+      "ssn" : "zq7secret.ada@corp.example",
+      "tags" : [ "a", "b" ]
+    }
+  }, {
+    "o" : {
+      "uid" : "u::2",
+      "item" : "pen",
+      "buyer" : "Bo"
+    },
+    "u" : {
+      "phone" : "555-0101",
+      "profile" : {
+        "city" : "Y",
+        "ssn" : "nst4pii.bo@corp.example"
+      },
+      "name" : "Bo",
+      "team" : "ops",
+      "age" : 25,
+      "ssn" : "zq7secret.bo@corp.example",
+      "tags" : [ "c" ]
+    }
+  } ],
+  "SELECT * FROM orders o NEST users us ON KEYS o.uid" : [ {
+    "o" : {
+      "uid" : "u::1",
+      "item" : "book",
+      "buyer" : "Ada"
+    },
+    "us" : [ {
+      "phone" : "555-0100",
+      "profile" : {
+        "city" : "X",
+        "ssn" : "nst4pii.ada@corp.example"
+      },
+      "name" : "Ada",
+      "team" : "eng",
+      "age" : 36,
+      "ssn" : "zq7secret.ada@corp.example",
+      "tags" : [ "a", "b" ]
+    } ]
+  }, {
+    "o" : {
+      "uid" : "u::2",
+      "item" : "pen",
+      "buyer" : "Bo"
+    },
+    "us" : [ {
+      "phone" : "555-0101",
+      "profile" : {
+        "city" : "Y",
+        "ssn" : "nst4pii.bo@corp.example"
+      },
+      "name" : "Bo",
+      "team" : "ops",
+      "age" : 25,
+      "ssn" : "zq7secret.bo@corp.example",
+      "tags" : [ "c" ]
+    } ]
+  } ],
+  "SELECT * FROM users" : [ {
+    "users" : {
+      "phone" : "555-0101",
+      "profile" : {
+        "city" : "Y",
+        "ssn" : "nst4pii.bo@corp.example"
+      },
+      "name" : "Bo",
+      "team" : "ops",
+      "age" : 25,
+      "ssn" : "zq7secret.bo@corp.example",
+      "tags" : [ "c" ]
+    }
+  }, {
+    "users" : {
+      "phone" : "555-0100",
+      "profile" : {
+        "city" : "X",
+        "ssn" : "nst4pii.ada@corp.example"
+      },
+      "name" : "Ada",
+      "team" : "eng",
+      "age" : 36,
+      "ssn" : "zq7secret.ada@corp.example",
+      "tags" : [ "a", "b" ]
+    }
+  } ],
+  "SELECT * FROM users AS u WHERE u.age > 1 ORDER BY u.name LIMIT 10" : [ {
+    "u" : {
+      "phone" : "555-0101",
+      "profile" : {
+        "city" : "Y",
+        "ssn" : "nst4pii.bo@corp.example"
+      },
+      "name" : "Bo",
+      "team" : "ops",
+      "age" : 25,
+      "ssn" : "zq7secret.bo@corp.example",
+      "tags" : [ "c" ]
+    }
+  }, {
+    "u" : {
+      "phone" : "555-0100",
+      "profile" : {
+        "city" : "X",
+        "ssn" : "nst4pii.ada@corp.example"
+      },
+      "name" : "Ada",
+      "team" : "eng",
+      "age" : 36,
+      "ssn" : "zq7secret.ada@corp.example",
+      "tags" : [ "a", "b" ]
+    }
+  } ],
+  "SELECT * FROM users a, users b WHERE a.name < b.name" : [ {
+    "a" : {
+      "phone" : "555-0100",
+      "profile" : {
+        "city" : "X",
+        "ssn" : "nst4pii.ada@corp.example"
+      },
+      "name" : "Ada",
+      "team" : "eng",
+      "age" : 36,
+      "ssn" : "zq7secret.ada@corp.example",
+      "tags" : [ "a", "b" ]
+    },
+    "b" : {
+      "age" : 25,
+      "name" : "Bo",
+      "phone" : "555-0101",
+      "profile" : {
+        "city" : "Y",
+        "ssn" : "nst4pii.bo@corp.example"
+      },
+      "ssn" : "zq7secret.bo@corp.example",
+      "tags" : [ "c" ],
+      "team" : "ops"
+    }
+  } ],
+  "SELECT * FROM users u" : [ {
+    "u" : {
+      "phone" : "555-0101",
+      "profile" : {
+        "city" : "Y",
+        "ssn" : "nst4pii.bo@corp.example"
+      },
+      "name" : "Bo",
+      "team" : "ops",
+      "age" : 25,
+      "ssn" : "zq7secret.bo@corp.example",
+      "tags" : [ "c" ]
+    }
+  }, {
+    "u" : {
+      "phone" : "555-0100",
+      "profile" : {
+        "city" : "X",
+        "ssn" : "nst4pii.ada@corp.example"
+      },
+      "name" : "Ada",
+      "team" : "eng",
+      "age" : 36,
+      "ssn" : "zq7secret.ada@corp.example",
+      "tags" : [ "a", "b" ]
+    }
+  } ],
+  "SELECT * FROM users u JOIN orders o ON o.uid = META(u).id" : [ {
+    "o" : {
+      "buyer" : "Ada",
+      "item" : "book",
+      "uid" : "u::1"
+    },
+    "u" : {
+      "phone" : "555-0100",
+      "profile" : {
+        "city" : "X",
+        "ssn" : "nst4pii.ada@corp.example"
+      },
+      "name" : "Ada",
+      "team" : "eng",
+      "age" : 36,
+      "ssn" : "zq7secret.ada@corp.example",
+      "tags" : [ "a", "b" ]
+    }
+  }, {
+    "o" : {
+      "buyer" : "Bo",
+      "item" : "pen",
+      "uid" : "u::2"
+    },
+    "u" : {
+      "phone" : "555-0101",
+      "profile" : {
+        "city" : "Y",
+        "ssn" : "nst4pii.bo@corp.example"
+      },
+      "name" : "Bo",
+      "team" : "ops",
+      "age" : 25,
+      "ssn" : "zq7secret.bo@corp.example",
+      "tags" : [ "c" ]
+    }
+  } ],
+  "SELECT * FROM users u LEFT OUTER UNNEST u.tags AS t" : [ {
+    "t" : "a",
+    "u" : {
+      "phone" : "555-0100",
+      "profile" : {
+        "city" : "X",
+        "ssn" : "nst4pii.ada@corp.example"
+      },
+      "name" : "Ada",
+      "team" : "eng",
+      "age" : 36,
+      "ssn" : "zq7secret.ada@corp.example",
+      "tags" : [ "a", "b" ]
+    }
+  }, {
+    "t" : "b",
+    "u" : {
+      "phone" : "555-0100",
+      "profile" : {
+        "city" : "X",
+        "ssn" : "nst4pii.ada@corp.example"
+      },
+      "name" : "Ada",
+      "team" : "eng",
+      "age" : 36,
+      "ssn" : "zq7secret.ada@corp.example",
+      "tags" : [ "a", "b" ]
+    }
+  }, {
+    "t" : "c",
+    "u" : {
+      "phone" : "555-0101",
+      "profile" : {
+        "city" : "Y",
+        "ssn" : "nst4pii.bo@corp.example"
+      },
+      "name" : "Bo",
+      "team" : "ops",
+      "age" : 25,
+      "ssn" : "zq7secret.bo@corp.example",
+      "tags" : [ "c" ]
+    }
+  } ],
+  "SELECT * FROM users u LET x = 1" : [ {
+    "u" : {
+      "phone" : "555-0101",
+      "profile" : {
+        "city" : "Y",
+        "ssn" : "nst4pii.bo@corp.example"
+      },
+      "name" : "Bo",
+      "team" : "ops",
+      "age" : 25,
+      "ssn" : "zq7secret.bo@corp.example",
+      "tags" : [ "c" ]
+    }
+  }, {
+    "u" : {
+      "phone" : "555-0100",
+      "profile" : {
+        "city" : "X",
+        "ssn" : "nst4pii.ada@corp.example"
+      },
+      "name" : "Ada",
+      "team" : "eng",
+      "age" : 36,
+      "ssn" : "zq7secret.ada@corp.example",
+      "tags" : [ "a", "b" ]
+    }
+  } ],
+  "SELECT * FROM users u UNNEST u.tags t" : [ {
+    "t" : "a",
+    "u" : {
+      "phone" : "555-0100",
+      "profile" : {
+        "city" : "X",
+        "ssn" : "nst4pii.ada@corp.example"
+      },
+      "name" : "Ada",
+      "team" : "eng",
+      "age" : 36,
+      "ssn" : "zq7secret.ada@corp.example",
+      "tags" : [ "a", "b" ]
+    }
+  }, {
+    "t" : "b",
+    "u" : {
+      "phone" : "555-0100",
+      "profile" : {
+        "city" : "X",
+        "ssn" : "nst4pii.ada@corp.example"
+      },
+      "name" : "Ada",
+      "team" : "eng",
+      "age" : 36,
+      "ssn" : "zq7secret.ada@corp.example",
+      "tags" : [ "a", "b" ]
+    }
+  }, {
+    "t" : "c",
+    "u" : {
+      "phone" : "555-0101",
+      "profile" : {
+        "city" : "Y",
+        "ssn" : "nst4pii.bo@corp.example"
+      },
+      "name" : "Bo",
+      "team" : "ops",
+      "age" : 25,
+      "ssn" : "zq7secret.bo@corp.example",
+      "tags" : [ "c" ]
+    }
+  } ],
+  "SELECT * FROM users u USE KEYS ['u::1', 'u::2']" : [ {
+    "u" : {
+      "phone" : "555-0101",
+      "profile" : {
+        "city" : "Y",
+        "ssn" : "nst4pii.bo@corp.example"
+      },
+      "name" : "Bo",
+      "team" : "ops",
+      "age" : 25,
+      "ssn" : "zq7secret.bo@corp.example",
+      "tags" : [ "c" ]
+    }
+  }, {
+    "u" : {
+      "phone" : "555-0100",
+      "profile" : {
+        "city" : "X",
+        "ssn" : "nst4pii.ada@corp.example"
+      },
+      "name" : "Ada",
+      "team" : "eng",
+      "age" : 36,
+      "ssn" : "zq7secret.ada@corp.example",
+      "tags" : [ "a", "b" ]
+    }
+  } ],
+  "SELECT * FROM users u, orders o" : [ {
+    "o" : {
+      "buyer" : "Ada",
+      "item" : "book",
+      "uid" : "u::1"
+    },
+    "u" : {
+      "phone" : "555-0101",
+      "profile" : {
+        "city" : "Y",
+        "ssn" : "nst4pii.bo@corp.example"
+      },
+      "name" : "Bo",
+      "team" : "ops",
+      "age" : 25,
+      "ssn" : "zq7secret.bo@corp.example",
+      "tags" : [ "c" ]
+    }
+  }, {
+    "o" : {
+      "buyer" : "Ada",
+      "item" : "book",
+      "uid" : "u::1"
+    },
+    "u" : {
+      "phone" : "555-0100",
+      "profile" : {
+        "city" : "X",
+        "ssn" : "nst4pii.ada@corp.example"
+      },
+      "name" : "Ada",
+      "team" : "eng",
+      "age" : 36,
+      "ssn" : "zq7secret.ada@corp.example",
+      "tags" : [ "a", "b" ]
+    }
+  }, {
+    "o" : {
+      "buyer" : "Bo",
+      "item" : "pen",
+      "uid" : "u::2"
+    },
+    "u" : {
+      "phone" : "555-0101",
+      "profile" : {
+        "city" : "Y",
+        "ssn" : "nst4pii.bo@corp.example"
+      },
+      "name" : "Bo",
+      "team" : "ops",
+      "age" : 25,
+      "ssn" : "zq7secret.bo@corp.example",
+      "tags" : [ "c" ]
+    }
+  }, {
+    "o" : {
+      "buyer" : "Bo",
+      "item" : "pen",
+      "uid" : "u::2"
+    },
+    "u" : {
+      "phone" : "555-0100",
+      "profile" : {
+        "city" : "X",
+        "ssn" : "nst4pii.ada@corp.example"
+      },
+      "name" : "Ada",
+      "team" : "eng",
+      "age" : 36,
+      "ssn" : "zq7secret.ada@corp.example",
+      "tags" : [ "a", "b" ]
+    }
+  } ],
+  "SELECT *, u.age + 1 AS older FROM users u" : [ {
+    "u" : {
+      "phone" : "555-0101",
+      "profile" : {
+        "city" : "Y",
+        "ssn" : "nst4pii.bo@corp.example"
+      },
+      "name" : "Bo",
+      "team" : "ops",
+      "age" : 25,
+      "ssn" : "zq7secret.bo@corp.example",
+      "tags" : [ "c" ]
+    },
+    "older" : 26
+  }, {
+    "u" : {
+      "phone" : "555-0100",
+      "profile" : {
+        "city" : "X",
+        "ssn" : "nst4pii.ada@corp.example"
+      },
+      "name" : "Ada",
+      "team" : "eng",
+      "age" : 36,
+      "ssn" : "zq7secret.ada@corp.example",
+      "tags" : [ "a", "b" ]
+    },
+    "older" : 37
+  } ],
+  "SELECT ALL u.ssn FROM users u" : [ {
+    "ssn" : "zq7secret.ada@corp.example"
+  }, {
+    "ssn" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT ANY v IN [u.ssn] SATISFIES v LIKE 'zq7%' END AS s FROM users u" : [ {
+    "s" : true
+  }, {
+    "s" : true
+  } ],
+  "SELECT ANY v WITHIN u SATISFIES v LIKE 'zq7%' END AS s FROM users u" : [ {
+    "s" : true
+  }, {
+    "s" : true
+  } ],
+  "SELECT ARRAY [k, v] FOR k:v IN u WHEN k != 'name' END AS s FROM users u" : [ {
+    "s" : [ [ "age", 36 ], [ "phone", "555-0100" ], [ "profile", {
+      "city" : "X",
+      "ssn" : "nst4pii.ada@corp.example"
+    } ], [ "ssn", "zq7secret.ada@corp.example" ], [ "tags", [ "a", "b" ] ], [ "team", "eng" ] ]
+  }, {
+    "s" : [ [ "age", 25 ], [ "phone", "555-0101" ], [ "profile", {
+      "city" : "Y",
+      "ssn" : "nst4pii.bo@corp.example"
+    } ], [ "ssn", "zq7secret.bo@corp.example" ], [ "tags", [ "c" ] ], [ "team", "ops" ] ]
+  } ],
+  "SELECT ARRAY v FOR k:v IN a END AS s FROM accounts a" : [ {
+    "s" : [ "Cy", "u::1", "acct9pii.cy@corp.example" ]
+  } ],
+  "SELECT ARRAY v FOR k:v IN u END AS s FROM users u" : [ {
+    "s" : [ 36, "Ada", "555-0100", {
+      "city" : "X",
+      "ssn" : "nst4pii.ada@corp.example"
+    }, "zq7secret.ada@corp.example", [ "a", "b" ], "eng" ]
+  }, {
+    "s" : [ 25, "Bo", "555-0101", {
+      "city" : "Y",
+      "ssn" : "nst4pii.bo@corp.example"
+    }, "zq7secret.bo@corp.example", [ "c" ], "ops" ]
+  } ],
+  "SELECT ARRAY v FOR v IN [u] END AS w FROM users u" : [ {
+    "w" : [ {
+      "phone" : "555-0101",
+      "profile" : {
+        "city" : "Y",
+        "ssn" : "nst4pii.bo@corp.example"
+      },
+      "name" : "Bo",
+      "team" : "ops",
+      "age" : 25,
+      "ssn" : "zq7secret.bo@corp.example",
+      "tags" : [ "c" ]
+    } ]
+  }, {
+    "w" : [ {
+      "phone" : "555-0100",
+      "profile" : {
+        "city" : "X",
+        "ssn" : "nst4pii.ada@corp.example"
+      },
+      "name" : "Ada",
+      "team" : "eng",
+      "age" : 36,
+      "ssn" : "zq7secret.ada@corp.example",
+      "tags" : [ "a", "b" ]
+    } ]
+  } ],
+  "SELECT ARRAY v FOR v WITHIN a END AS s FROM accounts a" : [ {
+    "s" : [ "Cy", "u::1", "acct9pii.cy@corp.example" ]
+  } ],
+  "SELECT ARRAY v FOR v WITHIN u END AS s FROM users u" : [ {
+    "s" : [ 36, "Ada", "555-0100", {
+      "city" : "X",
+      "ssn" : "nst4pii.ada@corp.example"
+    }, "X", "nst4pii.ada@corp.example", "zq7secret.ada@corp.example", [ "a", "b" ], "a", "b", "eng" ]
+  }, {
+    "s" : [ 25, "Bo", "555-0101", {
+      "city" : "Y",
+      "ssn" : "nst4pii.bo@corp.example"
+    }, "Y", "nst4pii.bo@corp.example", "zq7secret.bo@corp.example", [ "c" ], "c", "ops" ]
+  } ],
+  "SELECT ARRAY v.ssn FOR v IN [u] END AS s FROM users u" : [ {
+    "s" : [ "zq7secret.ada@corp.example" ]
+  }, {
+    "s" : [ "zq7secret.bo@corp.example" ]
+  } ],
+  "SELECT ARRAY {'in': v} FOR v IN [u] WHEN v.age > 0 END AS w FROM users u" : [ {
+    "w" : [ {
+      "in" : {
+        "phone" : "555-0101",
+        "profile" : {
+          "city" : "Y",
+          "ssn" : "nst4pii.bo@corp.example"
+        },
+        "name" : "Bo",
+        "team" : "ops",
+        "age" : 25,
+        "ssn" : "zq7secret.bo@corp.example",
+        "tags" : [ "c" ]
+      }
+    } ]
+  }, {
+    "w" : [ {
+      "in" : {
+        "phone" : "555-0100",
+        "profile" : {
+          "city" : "X",
+          "ssn" : "nst4pii.ada@corp.example"
+        },
+        "name" : "Ada",
+        "team" : "eng",
+        "age" : 36,
+        "ssn" : "zq7secret.ada@corp.example",
+        "tags" : [ "a", "b" ]
+      }
+    } ]
+  } ],
+  "SELECT ARRAY_AGG(DISTINCT u.ssn) AS s FROM users u" : [ {
+    "s" : [ "zq7secret.ada@corp.example", "zq7secret.bo@corp.example" ]
+  } ],
+  "SELECT ARRAY_AGG(u) AS w FROM users u" : [ {
+    "w" : [ {
+      "age" : 25,
+      "name" : "Bo",
+      "phone" : "555-0101",
+      "profile" : {
+        "city" : "Y",
+        "ssn" : "nst4pii.bo@corp.example"
+      },
+      "ssn" : "zq7secret.bo@corp.example",
+      "tags" : [ "c" ],
+      "team" : "ops"
+    }, {
+      "age" : 36,
+      "name" : "Ada",
+      "phone" : "555-0100",
+      "profile" : {
+        "city" : "X",
+        "ssn" : "nst4pii.ada@corp.example"
+      },
+      "ssn" : "zq7secret.ada@corp.example",
+      "tags" : [ "a", "b" ],
+      "team" : "eng"
+    } ]
+  } ],
+  "SELECT ARRAY_AGG(u.ssn) AS s FROM users u" : [ {
+    "s" : [ "zq7secret.ada@corp.example", "zq7secret.bo@corp.example" ]
+  } ],
+  "SELECT CASE WHEN u.age > 0 THEN u END AS w FROM users u" : [ {
+    "w" : {
+      "phone" : "555-0101",
+      "profile" : {
+        "city" : "Y",
+        "ssn" : "nst4pii.bo@corp.example"
+      },
+      "name" : "Bo",
+      "team" : "ops",
+      "age" : 25,
+      "ssn" : "zq7secret.bo@corp.example",
+      "tags" : [ "c" ]
+    }
+  }, {
+    "w" : {
+      "phone" : "555-0100",
+      "profile" : {
+        "city" : "X",
+        "ssn" : "nst4pii.ada@corp.example"
+      },
+      "name" : "Ada",
+      "team" : "eng",
+      "age" : 36,
+      "ssn" : "zq7secret.ada@corp.example",
+      "tags" : [ "a", "b" ]
+    }
+  } ],
+  "SELECT CASE WHEN u.age > 30 THEN u.ssn ELSE 'none' END AS s FROM users u" : [ {
+    "s" : "none"
+  }, {
+    "s" : "zq7secret.ada@corp.example"
+  } ],
+  "SELECT CASE WHEN u.ssn LIKE 'zq7%' THEN 1 ELSE 0 END AS s FROM users u" : [ {
+    "s" : 1
+  }, {
+    "s" : 1
+  } ],
+  "SELECT CONCAT(u.name, ':', u.ssn) AS s FROM users u" : [ {
+    "s" : "Ada:zq7secret.ada@corp.example"
+  }, {
+    "s" : "Bo:zq7secret.bo@corp.example"
+  } ],
+  "SELECT COUNT(*) AS n FROM users u WHERE u.ssn IS NOT NULL" : [ {
+    "n" : 2
+  } ],
+  "SELECT COUNT(*) FROM users" : [ {
+    "$1" : 2
+  } ],
+  "SELECT COUNT(u.ssn) AS s FROM users u" : [ {
+    "s" : 2
+  } ],
+  "SELECT DISTINCT * FROM users u" : [ {
+    "u" : {
+      "phone" : "555-0101",
+      "profile" : {
+        "city" : "Y",
+        "ssn" : "nst4pii.bo@corp.example"
+      },
+      "name" : "Bo",
+      "team" : "ops",
+      "age" : 25,
+      "ssn" : "zq7secret.bo@corp.example",
+      "tags" : [ "c" ]
+    }
+  }, {
+    "u" : {
+      "phone" : "555-0100",
+      "profile" : {
+        "city" : "X",
+        "ssn" : "nst4pii.ada@corp.example"
+      },
+      "name" : "Ada",
+      "team" : "eng",
+      "age" : 36,
+      "ssn" : "zq7secret.ada@corp.example",
+      "tags" : [ "a", "b" ]
+    }
+  } ],
+  "SELECT DISTINCT RAW u.ssn FROM users u" : [ "zq7secret.ada@corp.example", "zq7secret.bo@corp.example" ],
+  "SELECT DISTINCT u.ssn AS x FROM users u" : [ {
+    "x" : "zq7secret.ada@corp.example"
+  }, {
+    "x" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT DISTINCT u.ssn FROM users u" : [ {
+    "ssn" : "zq7secret.ada@corp.example"
+  }, {
+    "ssn" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT ELEMENT ssn FROM users" : [ "zq7secret.ada@corp.example", "zq7secret.bo@corp.example" ],
+  "SELECT ELEMENT users FROM users" : [ {
+    "phone" : "555-0101",
+    "profile" : {
+      "city" : "Y",
+      "ssn" : "nst4pii.bo@corp.example"
+    },
+    "name" : "Bo",
+    "team" : "ops",
+    "age" : 25,
+    "ssn" : "zq7secret.bo@corp.example",
+    "tags" : [ "c" ]
+  }, {
+    "phone" : "555-0100",
+    "profile" : {
+      "city" : "X",
+      "ssn" : "nst4pii.ada@corp.example"
+    },
+    "name" : "Ada",
+    "team" : "eng",
+    "age" : 36,
+    "ssn" : "zq7secret.ada@corp.example",
+    "tags" : [ "a", "b" ]
+  } ],
+  "SELECT ENCODE_JSON (u) AS s FROM users u" : [ {
+    "s" : "{\"age\":25,\"name\":\"Bo\",\"phone\":\"555-0101\",\"profile\":{\"city\":\"Y\",\"ssn\":\"nst4pii.bo@corp.example\"},\"ssn\":\"zq7secret.bo@corp.example\",\"tags\":[\"c\"],\"team\":\"ops\"}"
+  }, {
+    "s" : "{\"age\":36,\"name\":\"Ada\",\"phone\":\"555-0100\",\"profile\":{\"city\":\"X\",\"ssn\":\"nst4pii.ada@corp.example\"},\"ssn\":\"zq7secret.ada@corp.example\",\"tags\":[\"a\",\"b\"],\"team\":\"eng\"}"
+  } ],
+  "SELECT ENCODE_JSON((SELECT RAW x FROM users x)) AS s" : [ {
+    "s" : "[{\"age\":36,\"name\":\"Ada\",\"phone\":\"555-0100\",\"profile\":{\"city\":\"X\",\"ssn\":\"nst4pii.ada@corp.example\"},\"ssn\":\"zq7secret.ada@corp.example\",\"tags\":[\"a\",\"b\"],\"team\":\"eng\"},{\"age\":25,\"name\":\"Bo\",\"phone\":\"555-0101\",\"profile\":{\"city\":\"Y\",\"ssn\":\"nst4pii.bo@corp.example\"},\"ssn\":\"zq7secret.bo@corp.example\",\"tags\":[\"c\"],\"team\":\"ops\"}]"
+  } ],
+  "SELECT ENCODE_JSON(/* c */u -- d\n) AS s FROM users u" : [ {
+    "s" : "{\"age\":25,\"name\":\"Bo\",\"phone\":\"555-0101\",\"profile\":{\"city\":\"Y\",\"ssn\":\"nst4pii.bo@corp.example\"},\"ssn\":\"zq7secret.bo@corp.example\",\"tags\":[\"c\"],\"team\":\"ops\"}"
+  }, {
+    "s" : "{\"age\":36,\"name\":\"Ada\",\"phone\":\"555-0100\",\"profile\":{\"city\":\"X\",\"ssn\":\"nst4pii.ada@corp.example\"},\"ssn\":\"zq7secret.ada@corp.example\",\"tags\":[\"a\",\"b\"],\"team\":\"eng\"}"
+  } ],
+  "SELECT ENCODE_JSON(SELF) AS s FROM users u" : [ {
+    "s" : "{\"u\":{\"phone\":\"555-0100\",\"profile\":{\"city\":\"X\",\"ssn\":\"nst4pii.ada@corp.example\"},\"name\":\"Ada\",\"team\":\"eng\",\"age\":36,\"ssn\":\"zq7secret.ada@corp.example\",\"tags\":[\"a\",\"b\"]}}"
+  }, {
+    "s" : "{\"u\":{\"phone\":\"555-0101\",\"profile\":{\"city\":\"Y\",\"ssn\":\"nst4pii.bo@corp.example\"},\"name\":\"Bo\",\"team\":\"ops\",\"age\":25,\"ssn\":\"zq7secret.bo@corp.example\",\"tags\":[\"c\"]}}"
+  } ],
+  "SELECT ENCODE_JSON([u]) AS s FROM users u" : [ {
+    "s" : "[{\"phone\":\"555-0100\",\"profile\":{\"city\":\"X\",\"ssn\":\"nst4pii.ada@corp.example\"},\"name\":\"Ada\",\"team\":\"eng\",\"age\":36,\"ssn\":\"zq7secret.ada@corp.example\",\"tags\":[\"a\",\"b\"]}]"
+  }, {
+    "s" : "[{\"phone\":\"555-0101\",\"profile\":{\"city\":\"Y\",\"ssn\":\"nst4pii.bo@corp.example\"},\"name\":\"Bo\",\"team\":\"ops\",\"age\":25,\"ssn\":\"zq7secret.bo@corp.example\",\"tags\":[\"c\"]}]"
+  } ],
+  "SELECT ENCODE_JSON(a) AS s FROM accounts a" : [ {
+    "s" : "{\"name\":\"Cy\",\"owner\":\"u::1\",\"ssn\":\"acct9pii.cy@corp.example\"}"
+  } ],
+  "SELECT ENCODE_JSON(d) AS s FROM (SELECT x.* FROM users x) d" : [ {
+    "s" : "{\"age\":25,\"name\":\"Bo\",\"phone\":\"555-0101\",\"profile\":{\"city\":\"Y\",\"ssn\":\"nst4pii.bo@corp.example\"},\"ssn\":\"zq7secret.bo@corp.example\",\"tags\":[\"c\"],\"team\":\"ops\"}"
+  }, {
+    "s" : "{\"age\":36,\"name\":\"Ada\",\"phone\":\"555-0100\",\"profile\":{\"city\":\"X\",\"ssn\":\"nst4pii.ada@corp.example\"},\"ssn\":\"zq7secret.ada@corp.example\",\"tags\":[\"a\",\"b\"],\"team\":\"eng\"}"
+  } ],
+  "SELECT ENCODE_JSON(d.x) AS s FROM (SELECT x FROM users x) d" : [ {
+    "s" : "{\"age\":25,\"name\":\"Bo\",\"phone\":\"555-0101\",\"profile\":{\"city\":\"Y\",\"ssn\":\"nst4pii.bo@corp.example\"},\"ssn\":\"zq7secret.bo@corp.example\",\"tags\":[\"c\"],\"team\":\"ops\"}"
+  }, {
+    "s" : "{\"age\":36,\"name\":\"Ada\",\"phone\":\"555-0100\",\"profile\":{\"city\":\"X\",\"ssn\":\"nst4pii.ada@corp.example\"},\"ssn\":\"zq7secret.ada@corp.example\",\"tags\":[\"a\",\"b\"],\"team\":\"eng\"}"
+  } ],
+  "SELECT ENCODE_JSON(g) AS s FROM users u GROUP BY u.team GROUP AS g" : [ {
+    "s" : "[{\"u\":{\"phone\":\"555-0100\",\"profile\":{\"city\":\"X\",\"ssn\":\"nst4pii.ada@corp.example\"},\"name\":\"Ada\",\"team\":\"eng\",\"age\":36,\"ssn\":\"zq7secret.ada@corp.example\",\"tags\":[\"a\",\"b\"]}}]"
+  }, {
+    "s" : "[{\"u\":{\"phone\":\"555-0101\",\"profile\":{\"city\":\"Y\",\"ssn\":\"nst4pii.bo@corp.example\"},\"name\":\"Bo\",\"team\":\"ops\",\"age\":25,\"ssn\":\"zq7secret.bo@corp.example\",\"tags\":[\"c\"]}}]"
+  } ],
+  "SELECT ENCODE_JSON(u) AS s FROM users u" : [ {
+    "s" : "{\"age\":25,\"name\":\"Bo\",\"phone\":\"555-0101\",\"profile\":{\"city\":\"Y\",\"ssn\":\"nst4pii.bo@corp.example\"},\"ssn\":\"zq7secret.bo@corp.example\",\"tags\":[\"c\"],\"team\":\"ops\"}"
+  }, {
+    "s" : "{\"age\":36,\"name\":\"Ada\",\"phone\":\"555-0100\",\"profile\":{\"city\":\"X\",\"ssn\":\"nst4pii.ada@corp.example\"},\"ssn\":\"zq7secret.ada@corp.example\",\"tags\":[\"a\",\"b\"],\"team\":\"eng\"}"
+  } ],
+  "SELECT ENCODE_JSON(u.profile) AS s FROM users u" : [ {
+    "s" : "{\"city\":\"X\",\"ssn\":\"nst4pii.ada@corp.example\"}"
+  }, {
+    "s" : "{\"city\":\"Y\",\"ssn\":\"nst4pii.bo@corp.example\"}"
+  } ],
+  "SELECT ENCODE_JSON(u.ssn) AS s FROM users u" : [ {
+    "s" : "\"zq7secret.ada@corp.example\""
+  }, {
+    "s" : "\"zq7secret.bo@corp.example\""
+  } ],
+  "SELECT ENCODE_JSON(us) AS s FROM orders o NEST users us ON KEYS o.uid" : [ {
+    "s" : "[{\"phone\":\"555-0100\",\"profile\":{\"city\":\"X\",\"ssn\":\"nst4pii.ada@corp.example\"},\"name\":\"Ada\",\"team\":\"eng\",\"age\":36,\"ssn\":\"zq7secret.ada@corp.example\",\"tags\":[\"a\",\"b\"]}]"
+  }, {
+    "s" : "[{\"phone\":\"555-0101\",\"profile\":{\"city\":\"Y\",\"ssn\":\"nst4pii.bo@corp.example\"},\"name\":\"Bo\",\"team\":\"ops\",\"age\":25,\"ssn\":\"zq7secret.bo@corp.example\",\"tags\":[\"c\"]}]"
+  } ],
+  "SELECT ENCODE_JSON({'in': u}) AS s FROM users u" : [ {
+    "s" : "{\"in\":{\"phone\":\"555-0100\",\"profile\":{\"city\":\"X\",\"ssn\":\"nst4pii.ada@corp.example\"},\"name\":\"Ada\",\"team\":\"eng\",\"age\":36,\"ssn\":\"zq7secret.ada@corp.example\",\"tags\":[\"a\",\"b\"]}}"
+  }, {
+    "s" : "{\"in\":{\"phone\":\"555-0101\",\"profile\":{\"city\":\"Y\",\"ssn\":\"nst4pii.bo@corp.example\"},\"name\":\"Bo\",\"team\":\"ops\",\"age\":25,\"ssn\":\"zq7secret.bo@corp.example\",\"tags\":[\"c\"]}}"
+  } ],
+  "SELECT FIRST v FOR v IN [u.ssn] END AS s FROM users u" : [ {
+    "s" : "zq7secret.ada@corp.example"
+  }, {
+    "s" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT FIRST v FOR v IN [u] END AS w FROM users u" : [ {
+    "w" : {
+      "phone" : "555-0101",
+      "profile" : {
+        "city" : "Y",
+        "ssn" : "nst4pii.bo@corp.example"
+      },
+      "name" : "Bo",
+      "team" : "ops",
+      "age" : 25,
+      "ssn" : "zq7secret.bo@corp.example",
+      "tags" : [ "c" ]
+    }
+  }, {
+    "w" : {
+      "phone" : "555-0100",
+      "profile" : {
+        "city" : "X",
+        "ssn" : "nst4pii.ada@corp.example"
+      },
+      "name" : "Ada",
+      "team" : "eng",
+      "age" : 36,
+      "ssn" : "zq7secret.ada@corp.example",
+      "tags" : [ "a", "b" ]
+    }
+  } ],
+  "SELECT FIRST v.val FOR v IN OBJECT_PAIRS(u) WHEN v.name = 'ssn' END AS s FROM users u" : [ {
+    "s" : "zq7secret.ada@corp.example"
+  }, {
+    "s" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT IFMISSING(d.zzz, d) AS w FROM (SELECT u.ssn AS x FROM users u) d" : [ {
+    "w" : {
+      "x" : "zq7secret.ada@corp.example"
+    }
+  }, {
+    "w" : {
+      "x" : "zq7secret.bo@corp.example"
+    }
+  } ],
+  "SELECT IFMISSING(u.zzz, u) AS w FROM users u" : [ {
+    "w" : {
+      "phone" : "555-0101",
+      "profile" : {
+        "city" : "Y",
+        "ssn" : "nst4pii.bo@corp.example"
+      },
+      "name" : "Bo",
+      "team" : "ops",
+      "age" : 25,
+      "ssn" : "zq7secret.bo@corp.example",
+      "tags" : [ "c" ]
+    }
+  }, {
+    "w" : {
+      "phone" : "555-0100",
+      "profile" : {
+        "city" : "X",
+        "ssn" : "nst4pii.ada@corp.example"
+      },
+      "name" : "Ada",
+      "team" : "eng",
+      "age" : 36,
+      "ssn" : "zq7secret.ada@corp.example",
+      "tags" : [ "a", "b" ]
+    }
+  } ],
+  "SELECT IFMISSINGORNULL(u.ssn, 'none') AS s FROM users u" : [ {
+    "s" : "zq7secret.ada@corp.example"
+  }, {
+    "s" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT INFER_VALUE(users) AS s FROM users" : [ {
+    "s" : [ {
+      "#docs" : 1,
+      "$schema" : "http://json-schema.org/draft-06/schema",
+      "Flavor" : "`age` = 25, `name` = \"Bo\", `phone` = \"555-0101\", `ssn` = \"zq7secret.bo@corp.example\", `team` = \"ops\"",
+      "properties" : {
+        "age" : {
+          "#docs" : 1,
+          "%docs" : 100,
+          "samples" : [ 25 ],
+          "type" : "number"
+        },
+        "name" : {
+          "#docs" : 1,
+          "%docs" : 100,
+          "samples" : [ "Bo" ],
+          "type" : "string"
+        },
+        "phone" : {
+          "#docs" : 1,
+          "%docs" : 100,
+          "samples" : [ "555-0101" ],
+          "type" : "string"
+        },
+        "profile" : {
+          "#docs" : 1,
+          "%docs" : 100,
+          "properties" : {
+            "city" : {
+              "#docs" : 1,
+              "%docs" : 100,
+              "samples" : [ "Y" ],
+              "type" : "string"
+            },
+            "ssn" : {
+              "#docs" : 1,
+              "%docs" : 100,
+              "samples" : [ "nst4pii.bo@corp.example" ],
+              "type" : "string"
+            }
+          },
+          "samples" : [ {
+            "city" : "Y",
+            "ssn" : "nst4pii.bo@corp.example"
+          } ],
+          "type" : "object"
+        },
+        "ssn" : {
+          "#docs" : 1,
+          "%docs" : 100,
+          "samples" : [ "zq7secret.bo@corp.example" ],
+          "type" : "string"
+        },
+        "tags" : {
+          "#docs" : 1,
+          "%docs" : 100,
+          "items" : {
+            "type" : "string"
+          },
+          "maxItems" : 1,
+          "minItems" : 1,
+          "samples" : [ [ "c" ] ],
+          "type" : "array"
+        },
+        "team" : {
+          "#docs" : 1,
+          "%docs" : 100,
+          "samples" : [ "ops" ],
+          "type" : "string"
+        }
+      },
+      "type" : "object"
+    } ]
+  }, {
+    "s" : [ {
+      "#docs" : 1,
+      "$schema" : "http://json-schema.org/draft-06/schema",
+      "Flavor" : "`age` = 36, `name` = \"Ada\", `phone` = \"555-0100\", `ssn` = \"zq7secret.ada@corp.example\", `team` = \"eng\"",
+      "properties" : {
+        "age" : {
+          "#docs" : 1,
+          "%docs" : 100,
+          "samples" : [ 36 ],
+          "type" : "number"
+        },
+        "name" : {
+          "#docs" : 1,
+          "%docs" : 100,
+          "samples" : [ "Ada" ],
+          "type" : "string"
+        },
+        "phone" : {
+          "#docs" : 1,
+          "%docs" : 100,
+          "samples" : [ "555-0100" ],
+          "type" : "string"
+        },
+        "profile" : {
+          "#docs" : 1,
+          "%docs" : 100,
+          "properties" : {
+            "city" : {
+              "#docs" : 1,
+              "%docs" : 100,
+              "samples" : [ "X" ],
+              "type" : "string"
+            },
+            "ssn" : {
+              "#docs" : 1,
+              "%docs" : 100,
+              "samples" : [ "nst4pii.ada@corp.example" ],
+              "type" : "string"
+            }
+          },
+          "samples" : [ {
+            "city" : "X",
+            "ssn" : "nst4pii.ada@corp.example"
+          } ],
+          "type" : "object"
+        },
+        "ssn" : {
+          "#docs" : 1,
+          "%docs" : 100,
+          "samples" : [ "zq7secret.ada@corp.example" ],
+          "type" : "string"
+        },
+        "tags" : {
+          "#docs" : 1,
+          "%docs" : 100,
+          "items" : {
+            "type" : "string"
+          },
+          "maxItems" : 2,
+          "minItems" : 2,
+          "samples" : [ [ "a", "b" ] ],
+          "type" : "array"
+        },
+        "team" : {
+          "#docs" : 1,
+          "%docs" : 100,
+          "samples" : [ "eng" ],
+          "type" : "string"
+        }
+      },
+      "type" : "object"
+    } ]
+  } ],
+  "SELECT JSON_ENCODE(users) AS s FROM users" : [ {
+    "s" : "{\"age\":25,\"name\":\"Bo\",\"phone\":\"555-0101\",\"profile\":{\"city\":\"Y\",\"ssn\":\"nst4pii.bo@corp.example\"},\"ssn\":\"zq7secret.bo@corp.example\",\"tags\":[\"c\"],\"team\":\"ops\"}"
+  }, {
+    "s" : "{\"age\":36,\"name\":\"Ada\",\"phone\":\"555-0100\",\"profile\":{\"city\":\"X\",\"ssn\":\"nst4pii.ada@corp.example\"},\"ssn\":\"zq7secret.ada@corp.example\",\"tags\":[\"a\",\"b\"],\"team\":\"eng\"}"
+  } ],
+  "SELECT LENGTH(u.ssn) AS s FROM users u" : [ {
+    "s" : 25
+  }, {
+    "s" : 26
+  } ],
+  "SELECT LOWER(ssn) AS s FROM users" : [ {
+    "s" : "zq7secret.ada@corp.example"
+  }, {
+    "s" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT MAX(u.ssn) AS s FROM users u" : [ {
+    "s" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT META(u).id AS id, u.name FROM users u" : [ {
+    "id" : "u::1",
+    "name" : "Ada"
+  }, {
+    "id" : "u::2",
+    "name" : "Bo"
+  } ],
+  "SELECT MIN(u.ssn) AS s, u.team FROM users u GROUP BY u.team" : [ {
+    "s" : "zq7secret.ada@corp.example",
+    "team" : "eng"
+  }, {
+    "s" : "zq7secret.bo@corp.example",
+    "team" : "ops"
+  } ],
+  "SELECT NOT u.ssn FROM users u" : [ {
+    "$1" : false
+  }, {
+    "$1" : false
+  } ],
+  "SELECT NTH_VALUE(u.ssn, 2) FROM FIRST OVER (ORDER BY u.name) AS s FROM users u" : null,
+  "SELECT OBJECT v.name: v.val FOR v IN OBJECT_PAIRS(u) END AS s FROM users u" : [ {
+    "s" : {
+      "age" : 25,
+      "name" : "Bo",
+      "phone" : "555-0101",
+      "profile" : {
+        "city" : "Y",
+        "ssn" : "nst4pii.bo@corp.example"
+      },
+      "ssn" : "zq7secret.bo@corp.example",
+      "tags" : [ "c" ],
+      "team" : "ops"
+    }
+  }, {
+    "s" : {
+      "age" : 36,
+      "name" : "Ada",
+      "phone" : "555-0100",
+      "profile" : {
+        "city" : "X",
+        "ssn" : "nst4pii.ada@corp.example"
+      },
+      "ssn" : "zq7secret.ada@corp.example",
+      "tags" : [ "a", "b" ],
+      "team" : "eng"
+    }
+  } ],
+  "SELECT OBJECT_ADD(u, 'q', 1) AS s FROM users u" : [ {
+    "s" : {
+      "age" : 25,
+      "name" : "Bo",
+      "phone" : "555-0101",
+      "profile" : {
+        "city" : "Y",
+        "ssn" : "nst4pii.bo@corp.example"
+      },
+      "q" : 1,
+      "ssn" : "zq7secret.bo@corp.example",
+      "tags" : [ "c" ],
+      "team" : "ops"
+    }
+  }, {
+    "s" : {
+      "age" : 36,
+      "name" : "Ada",
+      "phone" : "555-0100",
+      "profile" : {
+        "city" : "X",
+        "ssn" : "nst4pii.ada@corp.example"
+      },
+      "q" : 1,
+      "ssn" : "zq7secret.ada@corp.example",
+      "tags" : [ "a", "b" ],
+      "team" : "eng"
+    }
+  } ],
+  "SELECT OBJECT_ADD({}, u.ssn, 1).* FROM users u" : [ {
+    "zq7secret.ada@corp.example" : 1
+  }, {
+    "zq7secret.bo@corp.example" : 1
+  } ],
+  "SELECT OBJECT_CONCAT(u, {'q': 1}) AS s FROM users u" : [ {
+    "s" : {
+      "age" : 25,
+      "name" : "Bo",
+      "phone" : "555-0101",
+      "profile" : {
+        "city" : "Y",
+        "ssn" : "nst4pii.bo@corp.example"
+      },
+      "q" : 1,
+      "ssn" : "zq7secret.bo@corp.example",
+      "tags" : [ "c" ],
+      "team" : "ops"
+    }
+  }, {
+    "s" : {
+      "age" : 36,
+      "name" : "Ada",
+      "phone" : "555-0100",
+      "profile" : {
+        "city" : "X",
+        "ssn" : "nst4pii.ada@corp.example"
+      },
+      "q" : 1,
+      "ssn" : "zq7secret.ada@corp.example",
+      "tags" : [ "a", "b" ],
+      "team" : "eng"
+    }
+  } ],
+  "SELECT OBJECT_INNER_PAIRS(u) AS s FROM users u" : [ {
+    "s" : [ {
+      "name" : "age",
+      "val" : 25
+    }, {
+      "name" : "name",
+      "val" : "Bo"
+    }, {
+      "name" : "phone",
+      "val" : "555-0101"
+    }, {
+      "name" : "profile",
+      "val" : {
+        "city" : "Y",
+        "ssn" : "nst4pii.bo@corp.example"
+      }
+    }, {
+      "name" : "ssn",
+      "val" : "zq7secret.bo@corp.example"
+    }, {
+      "name" : "tags",
+      "val" : "c"
+    }, {
+      "name" : "team",
+      "val" : "ops"
+    } ]
+  }, {
+    "s" : [ {
+      "name" : "age",
+      "val" : 36
+    }, {
+      "name" : "name",
+      "val" : "Ada"
+    }, {
+      "name" : "phone",
+      "val" : "555-0100"
+    }, {
+      "name" : "profile",
+      "val" : {
+        "city" : "X",
+        "ssn" : "nst4pii.ada@corp.example"
+      }
+    }, {
+      "name" : "ssn",
+      "val" : "zq7secret.ada@corp.example"
+    }, {
+      "name" : "tags",
+      "val" : [ "a", "b" ]
+    }, {
+      "name" : "team",
+      "val" : "eng"
+    } ]
+  } ],
+  "SELECT OBJECT_INNER_VALUES(u) AS s FROM users u" : [ {
+    "s" : [ 36, "Ada", "555-0100", {
+      "city" : "X",
+      "ssn" : "nst4pii.ada@corp.example"
+    }, "zq7secret.ada@corp.example", [ "a", "b" ], "eng" ]
+  }, {
+    "s" : [ 25, "Bo", "555-0101", {
+      "city" : "Y",
+      "ssn" : "nst4pii.bo@corp.example"
+    }, "zq7secret.bo@corp.example", "c", "ops" ]
+  } ],
+  "SELECT OBJECT_LENGTH(u) AS s, TYPE(u) AS t FROM users u" : [ {
+    "s" : 7,
+    "t" : "object"
+  }, {
+    "s" : 7,
+    "t" : "object"
+  } ],
+  "SELECT OBJECT_NAMES(u) AS s FROM users u" : [ {
+    "s" : [ "age", "name", "phone", "profile", "ssn", "tags", "team" ]
+  }, {
+    "s" : [ "age", "name", "phone", "profile", "ssn", "tags", "team" ]
+  } ],
+  "SELECT OBJECT_PAIRS(u) AS s FROM users u" : [ {
+    "s" : [ {
+      "name" : "age",
+      "val" : 25
+    }, {
+      "name" : "name",
+      "val" : "Bo"
+    }, {
+      "name" : "phone",
+      "val" : "555-0101"
+    }, {
+      "name" : "profile",
+      "val" : {
+        "city" : "Y",
+        "ssn" : "nst4pii.bo@corp.example"
+      }
+    }, {
+      "name" : "ssn",
+      "val" : "zq7secret.bo@corp.example"
+    }, {
+      "name" : "tags",
+      "val" : [ "c" ]
+    }, {
+      "name" : "team",
+      "val" : "ops"
+    } ]
+  }, {
+    "s" : [ {
+      "name" : "age",
+      "val" : 36
+    }, {
+      "name" : "name",
+      "val" : "Ada"
+    }, {
+      "name" : "phone",
+      "val" : "555-0100"
+    }, {
+      "name" : "profile",
+      "val" : {
+        "city" : "X",
+        "ssn" : "nst4pii.ada@corp.example"
+      }
+    }, {
+      "name" : "ssn",
+      "val" : "zq7secret.ada@corp.example"
+    }, {
+      "name" : "tags",
+      "val" : [ "a", "b" ]
+    }, {
+      "name" : "team",
+      "val" : "eng"
+    } ]
+  } ],
+  "SELECT OBJECT_PUT(u, 'q', 1) AS s FROM users u" : [ {
+    "s" : {
+      "age" : 25,
+      "name" : "Bo",
+      "phone" : "555-0101",
+      "profile" : {
+        "city" : "Y",
+        "ssn" : "nst4pii.bo@corp.example"
+      },
+      "q" : 1,
+      "ssn" : "zq7secret.bo@corp.example",
+      "tags" : [ "c" ],
+      "team" : "ops"
+    }
+  }, {
+    "s" : {
+      "age" : 36,
+      "name" : "Ada",
+      "phone" : "555-0100",
+      "profile" : {
+        "city" : "X",
+        "ssn" : "nst4pii.ada@corp.example"
+      },
+      "q" : 1,
+      "ssn" : "zq7secret.ada@corp.example",
+      "tags" : [ "a", "b" ],
+      "team" : "eng"
+    }
+  } ],
+  "SELECT OBJECT_PUT(u, 'q', u.ssn) AS s FROM users u" : [ {
+    "s" : {
+      "age" : 25,
+      "name" : "Bo",
+      "phone" : "555-0101",
+      "profile" : {
+        "city" : "Y",
+        "ssn" : "nst4pii.bo@corp.example"
+      },
+      "q" : "zq7secret.bo@corp.example",
+      "ssn" : "zq7secret.bo@corp.example",
+      "tags" : [ "c" ],
+      "team" : "ops"
+    }
+  }, {
+    "s" : {
+      "age" : 36,
+      "name" : "Ada",
+      "phone" : "555-0100",
+      "profile" : {
+        "city" : "X",
+        "ssn" : "nst4pii.ada@corp.example"
+      },
+      "q" : "zq7secret.ada@corp.example",
+      "ssn" : "zq7secret.ada@corp.example",
+      "tags" : [ "a", "b" ],
+      "team" : "eng"
+    }
+  } ],
+  "SELECT OBJECT_REMOVE(u, 'name') AS s FROM users u" : [ {
+    "s" : {
+      "age" : 25,
+      "phone" : "555-0101",
+      "profile" : {
+        "city" : "Y",
+        "ssn" : "nst4pii.bo@corp.example"
+      },
+      "ssn" : "zq7secret.bo@corp.example",
+      "tags" : [ "c" ],
+      "team" : "ops"
+    }
+  }, {
+    "s" : {
+      "age" : 36,
+      "phone" : "555-0100",
+      "profile" : {
+        "city" : "X",
+        "ssn" : "nst4pii.ada@corp.example"
+      },
+      "ssn" : "zq7secret.ada@corp.example",
+      "tags" : [ "a", "b" ],
+      "team" : "eng"
+    }
+  } ],
+  "SELECT OBJECT_RENAME(u, 'ssn', 'x') AS s FROM users u" : [ {
+    "s" : {
+      "age" : 25,
+      "name" : "Bo",
+      "phone" : "555-0101",
+      "profile" : {
+        "city" : "Y",
+        "ssn" : "nst4pii.bo@corp.example"
+      },
+      "tags" : [ "c" ],
+      "team" : "ops",
+      "x" : "zq7secret.bo@corp.example"
+    }
+  }, {
+    "s" : {
+      "age" : 36,
+      "name" : "Ada",
+      "phone" : "555-0100",
+      "profile" : {
+        "city" : "X",
+        "ssn" : "nst4pii.ada@corp.example"
+      },
+      "tags" : [ "a", "b" ],
+      "team" : "eng",
+      "x" : "zq7secret.ada@corp.example"
+    }
+  } ],
+  "SELECT OBJECT_REPLACE(u, 'never', 'x') AS s FROM users u" : [ {
+    "s" : {
+      "age" : 25,
+      "name" : "Bo",
+      "phone" : "555-0101",
+      "profile" : {
+        "city" : "Y",
+        "ssn" : "nst4pii.bo@corp.example"
+      },
+      "ssn" : "zq7secret.bo@corp.example",
+      "tags" : [ "c" ],
+      "team" : "ops"
+    }
+  }, {
+    "s" : {
+      "age" : 36,
+      "name" : "Ada",
+      "phone" : "555-0100",
+      "profile" : {
+        "city" : "X",
+        "ssn" : "nst4pii.ada@corp.example"
+      },
+      "ssn" : "zq7secret.ada@corp.example",
+      "tags" : [ "a", "b" ],
+      "team" : "eng"
+    }
+  } ],
+  "SELECT OBJECT_UNWRAP({'a': u}).* FROM users u" : [ {
+    "age" : 25,
+    "name" : "Bo",
+    "phone" : "555-0101",
+    "profile" : {
+      "city" : "Y",
+      "ssn" : "nst4pii.bo@corp.example"
+    },
+    "ssn" : "zq7secret.bo@corp.example",
+    "tags" : [ "c" ],
+    "team" : "ops"
+  }, {
+    "age" : 36,
+    "name" : "Ada",
+    "phone" : "555-0100",
+    "profile" : {
+      "city" : "X",
+      "ssn" : "nst4pii.ada@corp.example"
+    },
+    "ssn" : "zq7secret.ada@corp.example",
+    "tags" : [ "a", "b" ],
+    "team" : "eng"
+  } ],
+  "SELECT OBJECT_VALUES(a) AS s FROM accounts a" : [ {
+    "s" : [ "Cy", "u::1", "acct9pii.cy@corp.example" ]
+  } ],
+  "SELECT OBJECT_VALUES(u) AS s FROM users u" : [ {
+    "s" : [ 36, "Ada", "555-0100", {
+      "city" : "X",
+      "ssn" : "nst4pii.ada@corp.example"
+    }, "zq7secret.ada@corp.example", [ "a", "b" ], "eng" ]
+  }, {
+    "s" : [ 25, "Bo", "555-0101", {
+      "city" : "Y",
+      "ssn" : "nst4pii.bo@corp.example"
+    }, "zq7secret.bo@corp.example", [ "c" ], "ops" ]
+  } ],
+  "SELECT OBJECT_VALUES(u) AS s FROM users u, [1, 2]" : null,
+  "SELECT OBJECT_VALUES(u)[3] AS s FROM users u" : [ {
+    "s" : {
+      "city" : "X",
+      "ssn" : "nst4pii.ada@corp.example"
+    }
+  }, {
+    "s" : {
+      "city" : "Y",
+      "ssn" : "nst4pii.bo@corp.example"
+    }
+  } ],
+  "SELECT OBJECT_VALUES(x) AS s FROM users u LET x = u" : [ {
+    "s" : [ 36, "Ada", "555-0100", {
+      "city" : "X",
+      "ssn" : "nst4pii.ada@corp.example"
+    }, "zq7secret.ada@corp.example", [ "a", "b" ], "eng" ]
+  }, {
+    "s" : [ 25, "Bo", "555-0101", {
+      "city" : "Y",
+      "ssn" : "nst4pii.bo@corp.example"
+    }, "zq7secret.bo@corp.example", [ "c" ], "ops" ]
+  } ],
+  "SELECT PAIRS(u) AS s FROM users u" : [ {
+    "s" : [ [ "ssn", "zq7secret.ada@corp.example" ], [ "tags", [ "a", "b" ] ], [ "tags", "a" ], [ "tags", "b" ], [ "name", "Ada" ], [ "profile", {
+      "city" : "X",
+      "ssn" : "nst4pii.ada@corp.example"
+    } ], [ "city", "X" ], [ "ssn", "nst4pii.ada@corp.example" ], [ "team", "eng" ], [ "age", 36 ], [ "phone", "555-0100" ] ]
+  }, {
+    "s" : [ [ "phone", "555-0101" ], [ "profile", {
+      "city" : "Y",
+      "ssn" : "nst4pii.bo@corp.example"
+    } ], [ "city", "Y" ], [ "ssn", "nst4pii.bo@corp.example" ], [ "name", "Bo" ], [ "team", "ops" ], [ "ssn", "zq7secret.bo@corp.example" ], [ "tags", [ "c" ] ], [ "tags", "c" ], [ "age", 25 ] ]
+  } ],
+  "SELECT RAW (SELECT RAW x FROM users x)" : [ [ {
+    "age" : 36,
+    "name" : "Ada",
+    "phone" : "555-0100",
+    "profile" : {
+      "city" : "X",
+      "ssn" : "nst4pii.ada@corp.example"
+    },
+    "ssn" : "zq7secret.ada@corp.example",
+    "tags" : [ "a", "b" ],
+    "team" : "eng"
+  }, {
+    "age" : 25,
+    "name" : "Bo",
+    "phone" : "555-0101",
+    "profile" : {
+      "city" : "Y",
+      "ssn" : "nst4pii.bo@corp.example"
+    },
+    "ssn" : "zq7secret.bo@corp.example",
+    "tags" : [ "c" ],
+    "team" : "ops"
+  } ] ],
+  "SELECT RAW (SELECT RAW x.ssn FROM users x)" : [ [ "zq7secret.ada@corp.example", "zq7secret.bo@corp.example" ] ],
+  "SELECT RAW ENCODE_JSON(u) FROM users u" : [ "{\"age\":25,\"name\":\"Bo\",\"phone\":\"555-0101\",\"profile\":{\"city\":\"Y\",\"ssn\":\"nst4pii.bo@corp.example\"},\"ssn\":\"zq7secret.bo@corp.example\",\"tags\":[\"c\"],\"team\":\"ops\"}", "{\"age\":36,\"name\":\"Ada\",\"phone\":\"555-0100\",\"profile\":{\"city\":\"X\",\"ssn\":\"nst4pii.ada@corp.example\"},\"ssn\":\"zq7secret.ada@corp.example\",\"tags\":[\"a\",\"b\"],\"team\":\"eng\"}" ],
+  "SELECT RAW OBJECT_ADD({}, u.ssn, 1) FROM users u" : [ {
+    "zq7secret.ada@corp.example" : 1
+  }, {
+    "zq7secret.bo@corp.example" : 1
+  } ],
+  "SELECT RAW OBJECT_VALUES(a) FROM accounts a" : [ [ "Cy", "u::1", "acct9pii.cy@corp.example" ] ],
+  "SELECT RAW OBJECT_VALUES(u) FROM users u" : [ [ 36, "Ada", "555-0100", {
+    "city" : "X",
+    "ssn" : "nst4pii.ada@corp.example"
+  }, "zq7secret.ada@corp.example", [ "a", "b" ], "eng" ], [ 25, "Bo", "555-0101", {
+    "city" : "Y",
+    "ssn" : "nst4pii.bo@corp.example"
+  }, "zq7secret.bo@corp.example", [ "c" ], "ops" ] ],
+  "SELECT RAW UPPER(u.ssn) FROM users u" : [ "ZQ7SECRET.ADA@CORP.EXAMPLE", "ZQ7SECRET.BO@CORP.EXAMPLE" ],
+  "SELECT RAW [u.name, u.ssn] FROM users u" : [ [ "Ada", "zq7secret.ada@corp.example" ], [ "Bo", "zq7secret.bo@corp.example" ] ],
+  "SELECT RAW [u] FROM users u" : [ [ {
+    "phone" : "555-0101",
+    "profile" : {
+      "city" : "Y",
+      "ssn" : "nst4pii.bo@corp.example"
+    },
+    "name" : "Bo",
+    "team" : "ops",
+    "age" : 25,
+    "ssn" : "zq7secret.bo@corp.example",
+    "tags" : [ "c" ]
+  } ], [ {
+    "phone" : "555-0100",
+    "profile" : {
+      "city" : "X",
+      "ssn" : "nst4pii.ada@corp.example"
+    },
+    "name" : "Ada",
+    "team" : "eng",
+    "age" : 36,
+    "ssn" : "zq7secret.ada@corp.example",
+    "tags" : [ "a", "b" ]
+  } ] ],
+  "SELECT RAW a FROM accounts a" : [ {
+    "owner" : "u::1",
+    "name" : "Cy",
+    "ssn" : "acct9pii.cy@corp.example"
+  } ],
+  "SELECT RAW a.ssn FROM accounts a" : [ "acct9pii.cy@corp.example" ],
+  "SELECT RAW d.x FROM (SELECT u.ssn AS x FROM users u) d" : [ "zq7secret.ada@corp.example", "zq7secret.bo@corp.example" ],
+  "SELECT RAW u FROM users u" : [ {
+    "phone" : "555-0101",
+    "profile" : {
+      "city" : "Y",
+      "ssn" : "nst4pii.bo@corp.example"
+    },
+    "name" : "Bo",
+    "team" : "ops",
+    "age" : 25,
+    "ssn" : "zq7secret.bo@corp.example",
+    "tags" : [ "c" ]
+  }, {
+    "phone" : "555-0100",
+    "profile" : {
+      "city" : "X",
+      "ssn" : "nst4pii.ada@corp.example"
+    },
+    "name" : "Ada",
+    "team" : "eng",
+    "age" : 36,
+    "ssn" : "zq7secret.ada@corp.example",
+    "tags" : [ "a", "b" ]
+  } ],
+  "SELECT RAW u.name FROM users u" : [ "Ada", "Bo" ],
+  "SELECT RAW u.ssn FROM users u" : [ "zq7secret.ada@corp.example", "zq7secret.bo@corp.example" ],
+  "SELECT RAW u.ssn FROM users u, [1, 2]" : null,
+  "SELECT RAW v FROM users u UNNEST OBJECT_VALUES(u) v" : [ "555-0100", "555-0101", "Ada", "Bo", "eng", "ops", "zq7secret.ada@corp.example", "zq7secret.bo@corp.example", 25, 36, [ "a", "b" ], [ "c" ], {
+    "city" : "X",
+    "ssn" : "nst4pii.ada@corp.example"
+  }, {
+    "city" : "Y",
+    "ssn" : "nst4pii.bo@corp.example"
+  } ],
+  "SELECT RAW x FROM users u LET x = u.ssn" : [ "zq7secret.ada@corp.example", "zq7secret.bo@corp.example" ],
+  "SELECT RAW {'w': u} FROM users u" : [ {
+    "w" : {
+      "phone" : "555-0101",
+      "profile" : {
+        "city" : "Y",
+        "ssn" : "nst4pii.bo@corp.example"
+      },
+      "name" : "Bo",
+      "team" : "ops",
+      "age" : 25,
+      "ssn" : "zq7secret.bo@corp.example",
+      "tags" : [ "c" ]
+    }
+  }, {
+    "w" : {
+      "phone" : "555-0100",
+      "profile" : {
+        "city" : "X",
+        "ssn" : "nst4pii.ada@corp.example"
+      },
+      "name" : "Ada",
+      "team" : "eng",
+      "age" : 36,
+      "ssn" : "zq7secret.ada@corp.example",
+      "tags" : [ "a", "b" ]
+    }
+  } ],
+  "SELECT RAW {'x': u.ssn} FROM users u" : [ {
+    "x" : "zq7secret.ada@corp.example"
+  }, {
+    "x" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT REVERSE(u.ssn) AS s FROM users u" : [ {
+    "s" : "elpmaxe.proc@ada.terces7qz"
+  }, {
+    "s" : "elpmaxe.proc@ob.terces7qz"
+  } ],
+  "SELECT SELF FROM users u" : [ {
+    "$1" : {
+      "u" : {
+        "phone" : "555-0101",
+        "profile" : {
+          "city" : "Y",
+          "ssn" : "nst4pii.bo@corp.example"
+        },
+        "name" : "Bo",
+        "team" : "ops",
+        "age" : 25,
+        "ssn" : "zq7secret.bo@corp.example",
+        "tags" : [ "c" ]
+      }
+    }
+  }, {
+    "$1" : {
+      "u" : {
+        "phone" : "555-0100",
+        "profile" : {
+          "city" : "X",
+          "ssn" : "nst4pii.ada@corp.example"
+        },
+        "name" : "Ada",
+        "team" : "eng",
+        "age" : 36,
+        "ssn" : "zq7secret.ada@corp.example",
+        "tags" : [ "a", "b" ]
+      }
+    }
+  } ],
+  "SELECT SPLIT(u.ssn, '@')[0] AS s FROM users u" : [ {
+    "s" : "zq7secret.ada"
+  }, {
+    "s" : "zq7secret.bo"
+  } ],
+  "SELECT SUBSTR(u.ssn, 0, 3) AS s FROM users u" : [ {
+    "s" : "zq7"
+  }, {
+    "s" : "zq7"
+  } ],
+  "SELECT TOKENS(u) AS s FROM users u" : [ {
+    "s" : [ 36, "0100", "team", "ssn", "X", "corp", "eng", "example", "tags", "b", "name", "555", "profile", "nst4pii", "city", "a", "ada", "zq7secret", "age", "Ada", "phone" ]
+  }, {
+    "s" : [ 25, "corp", "example", "bo", "Y", "phone", "0101", "ssn", "tags", "zq7secret", "c", "Bo", "team", "555", "profile", "age", "nst4pii", "name", "ops", "city" ]
+  } ],
+  "SELECT TOSTRING(a) AS s FROM accounts a" : [ {
+    "s" : null
+  } ],
+  "SELECT TOSTRING(u) AS s FROM users u" : [ {
+    "s" : null
+  }, {
+    "s" : null
+  } ],
+  "SELECT TOSTRING(u.ssn) AS s, u.name FROM users u" : [ {
+    "s" : "zq7secret.ada@corp.example",
+    "name" : "Ada"
+  }, {
+    "s" : "zq7secret.bo@corp.example",
+    "name" : "Bo"
+  } ],
+  "SELECT U FROM users U" : [ {
+    "U" : {
+      "phone" : "555-0101",
+      "profile" : {
+        "city" : "Y",
+        "ssn" : "nst4pii.bo@corp.example"
+      },
+      "name" : "Bo",
+      "team" : "ops",
+      "age" : 25,
+      "ssn" : "zq7secret.bo@corp.example",
+      "tags" : [ "c" ]
+    }
+  }, {
+    "U" : {
+      "phone" : "555-0100",
+      "profile" : {
+        "city" : "X",
+        "ssn" : "nst4pii.ada@corp.example"
+      },
+      "name" : "Ada",
+      "team" : "eng",
+      "age" : 36,
+      "ssn" : "zq7secret.ada@corp.example",
+      "tags" : [ "a", "b" ]
+    }
+  } ],
+  "SELECT UPPER(OBJECT_VALUES(u)[3]) AS s FROM users u" : [ {
+    "s" : null
+  }, {
+    "s" : null
+  } ],
+  "SELECT UPPER(a.ssn) AS x FROM accounts a" : [ {
+    "x" : "ACCT9PII.CY@CORP.EXAMPLE"
+  } ],
+  "SELECT UPPER(u.ssn) FROM users u" : [ {
+    "$1" : "ZQ7SECRET.ADA@CORP.EXAMPLE"
+  }, {
+    "$1" : "ZQ7SECRET.BO@CORP.EXAMPLE"
+  } ],
+  "SELECT VALUE TOKENS(u) FROM users u" : [ [ 36, "ada", "Ada", "phone", "nst4pii", "corp", "eng", "age", "zq7secret", "0100", "profile", "example", "a", "team", "name", "b", "tags", "X", "555", "city", "ssn" ], [ 25, "555", "Bo", "bo", "age", "profile", "name", "0101", "ops", "nst4pii", "ssn", "phone", "Y", "zq7secret", "c", "city", "team", "tags", "corp", "example" ] ],
+  "SELECT VALUE u FROM users u" : [ {
+    "phone" : "555-0101",
+    "profile" : {
+      "city" : "Y",
+      "ssn" : "nst4pii.bo@corp.example"
+    },
+    "name" : "Bo",
+    "team" : "ops",
+    "age" : 25,
+    "ssn" : "zq7secret.bo@corp.example",
+    "tags" : [ "c" ]
+  }, {
+    "phone" : "555-0100",
+    "profile" : {
+      "city" : "X",
+      "ssn" : "nst4pii.ada@corp.example"
+    },
+    "name" : "Ada",
+    "team" : "eng",
+    "age" : 36,
+    "ssn" : "zq7secret.ada@corp.example",
+    "tags" : [ "a", "b" ]
+  } ],
+  "SELECT VALUE u.ssn FROM users u" : [ "zq7secret.ada@corp.example", "zq7secret.bo@corp.example" ],
+  "SELECT [a.ssn] AS x FROM accounts a" : [ {
+    "x" : [ "acct9pii.cy@corp.example" ]
+  } ],
+  "SELECT [a] AS docs FROM accounts a" : [ {
+    "docs" : [ {
+      "owner" : "u::1",
+      "name" : "Cy",
+      "ssn" : "acct9pii.cy@corp.example"
+    } ]
+  } ],
+  "SELECT [u.name, u.ssn] AS s FROM users u" : [ {
+    "s" : [ "Ada", "zq7secret.ada@corp.example" ]
+  }, {
+    "s" : [ "Bo", "zq7secret.bo@corp.example" ]
+  } ],
+  "SELECT [u.ssn] AS s FROM users u" : [ {
+    "s" : [ "zq7secret.ada@corp.example" ]
+  }, {
+    "s" : [ "zq7secret.bo@corp.example" ]
+  } ],
+  "SELECT [u.ssn][0] AS s FROM users u" : [ {
+    "s" : "zq7secret.ada@corp.example"
+  }, {
+    "s" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT [u] AS w FROM users u" : [ {
+    "w" : [ {
+      "phone" : "555-0101",
+      "profile" : {
+        "city" : "Y",
+        "ssn" : "nst4pii.bo@corp.example"
+      },
+      "name" : "Bo",
+      "team" : "ops",
+      "age" : 25,
+      "ssn" : "zq7secret.bo@corp.example",
+      "tags" : [ "c" ]
+    } ]
+  }, {
+    "w" : [ {
+      "phone" : "555-0100",
+      "profile" : {
+        "city" : "X",
+        "ssn" : "nst4pii.ada@corp.example"
+      },
+      "name" : "Ada",
+      "team" : "eng",
+      "age" : 36,
+      "ssn" : "zq7secret.ada@corp.example",
+      "tags" : [ "a", "b" ]
+    } ]
+  } ],
+  "SELECT [u][0] AS w FROM users u" : [ {
+    "w" : {
+      "phone" : "555-0101",
+      "profile" : {
+        "city" : "Y",
+        "ssn" : "nst4pii.bo@corp.example"
+      },
+      "name" : "Bo",
+      "team" : "ops",
+      "age" : 25,
+      "ssn" : "zq7secret.bo@corp.example",
+      "tags" : [ "c" ]
+    }
+  }, {
+    "w" : {
+      "phone" : "555-0100",
+      "profile" : {
+        "city" : "X",
+        "ssn" : "nst4pii.ada@corp.example"
+      },
+      "name" : "Ada",
+      "team" : "eng",
+      "age" : 36,
+      "ssn" : "zq7secret.ada@corp.example",
+      "tags" : [ "a", "b" ]
+    }
+  } ],
+  "SELECT `encode_json`(u) AS s FROM users u" : [ {
+    "s" : "{\"age\":25,\"name\":\"Bo\",\"phone\":\"555-0101\",\"profile\":{\"city\":\"Y\",\"ssn\":\"nst4pii.bo@corp.example\"},\"ssn\":\"zq7secret.bo@corp.example\",\"tags\":[\"c\"],\"team\":\"ops\"}"
+  }, {
+    "s" : "{\"age\":36,\"name\":\"Ada\",\"phone\":\"555-0100\",\"profile\":{\"city\":\"X\",\"ssn\":\"nst4pii.ada@corp.example\"},\"ssn\":\"zq7secret.ada@corp.example\",\"tags\":[\"a\",\"b\"],\"team\":\"eng\"}"
+  } ],
+  "SELECT `my u`.ssn AS x FROM users AS `my u`" : [ {
+    "x" : "zq7secret.ada@corp.example"
+  }, {
+    "x" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT `u` FROM users `u`" : [ {
+    "u" : {
+      "phone" : "555-0101",
+      "profile" : {
+        "city" : "Y",
+        "ssn" : "nst4pii.bo@corp.example"
+      },
+      "name" : "Bo",
+      "team" : "ops",
+      "age" : 25,
+      "ssn" : "zq7secret.bo@corp.example",
+      "tags" : [ "c" ]
+    }
+  }, {
+    "u" : {
+      "phone" : "555-0100",
+      "profile" : {
+        "city" : "X",
+        "ssn" : "nst4pii.ada@corp.example"
+      },
+      "name" : "Ada",
+      "team" : "eng",
+      "age" : 36,
+      "ssn" : "zq7secret.ada@corp.example",
+      "tags" : [ "a", "b" ]
+    }
+  } ],
+  "SELECT `u`.`ssn` AS `y` FROM `users` `u`" : [ {
+    "y" : "zq7secret.ada@corp.example"
+  }, {
+    "y" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT `u`.ssn AS `x` FROM users AS `u`" : [ {
+    "x" : "zq7secret.ada@corp.example"
+  }, {
+    "x" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT `upper`(u.ssn) AS s FROM users u" : [ {
+    "s" : "ZQ7SECRET.ADA@CORP.EXAMPLE"
+  }, {
+    "s" : "ZQ7SECRET.BO@CORP.EXAMPLE"
+  } ],
+  "SELECT `users`.`ssn` AS x FROM `users`" : [ {
+    "x" : "zq7secret.ada@corp.example"
+  }, {
+    "x" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT a AS doc FROM accounts a" : [ {
+    "doc" : {
+      "owner" : "u::1",
+      "name" : "Cy",
+      "ssn" : "acct9pii.cy@corp.example"
+    }
+  } ],
+  "SELECT a FROM accounts a" : [ {
+    "a" : {
+      "owner" : "u::1",
+      "name" : "Cy",
+      "ssn" : "acct9pii.cy@corp.example"
+    }
+  } ],
+  "SELECT a.* FROM accounts a" : [ {
+    "name" : "Cy",
+    "owner" : "u::1",
+    "ssn" : "acct9pii.cy@corp.example"
+  } ],
+  "SELECT a.['ssn'] AS s FROM accounts a" : [ {
+    "s" : "acct9pii.cy@corp.example"
+  } ],
+  "SELECT a.b.c AS x FROM users u LET a = {'b': {'c': u.ssn}}" : [ {
+    "x" : "zq7secret.ada@corp.example"
+  }, {
+    "x" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT a.name, a.ssn FROM accounts a" : [ {
+    "name" : "Cy",
+    "ssn" : "acct9pii.cy@corp.example"
+  } ],
+  "SELECT a.ssn AS x FROM accounts a" : [ {
+    "x" : "acct9pii.cy@corp.example"
+  } ],
+  "SELECT a.ssn AS y FROM users u, [u] a" : [ {
+    "y" : "zq7secret.ada@corp.example"
+  }, {
+    "y" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT cross FROM users cross" : [ {
+    "cross" : {
+      "phone" : "555-0101",
+      "profile" : {
+        "city" : "Y",
+        "ssn" : "nst4pii.bo@corp.example"
+      },
+      "name" : "Bo",
+      "team" : "ops",
+      "age" : 25,
+      "ssn" : "zq7secret.bo@corp.example",
+      "tags" : [ "c" ]
+    }
+  }, {
+    "cross" : {
+      "phone" : "555-0100",
+      "profile" : {
+        "city" : "X",
+        "ssn" : "nst4pii.ada@corp.example"
+      },
+      "name" : "Ada",
+      "team" : "eng",
+      "age" : 36,
+      "ssn" : "zq7secret.ada@corp.example",
+      "tags" : [ "a", "b" ]
+    }
+  } ],
+  "SELECT cross.ssn AS x FROM users cross" : [ {
+    "x" : "zq7secret.ada@corp.example"
+  }, {
+    "x" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT d FROM (SELECT UPPER(u.ssn) FROM users u) d" : [ {
+    "d" : {
+      "$1" : "ZQ7SECRET.ADA@CORP.EXAMPLE"
+    }
+  }, {
+    "d" : {
+      "$1" : "ZQ7SECRET.BO@CORP.EXAMPLE"
+    }
+  } ],
+  "SELECT d FROM (SELECT a.ssn FROM accounts a) d" : [ {
+    "d" : {
+      "ssn" : "acct9pii.cy@corp.example"
+    }
+  } ],
+  "SELECT d FROM (SELECT u.ssn AS x FROM users u) d" : [ {
+    "d" : {
+      "x" : "zq7secret.ada@corp.example"
+    }
+  }, {
+    "d" : {
+      "x" : "zq7secret.bo@corp.example"
+    }
+  } ],
+  "SELECT d FROM (SELECT u.ssn FROM users u) d" : [ {
+    "d" : {
+      "ssn" : "zq7secret.ada@corp.example"
+    }
+  }, {
+    "d" : {
+      "ssn" : "zq7secret.bo@corp.example"
+    }
+  } ],
+  "SELECT d FROM (SELECT x.* FROM users x) d" : [ {
+    "d" : {
+      "age" : 25,
+      "name" : "Bo",
+      "phone" : "555-0101",
+      "profile" : {
+        "city" : "Y",
+        "ssn" : "nst4pii.bo@corp.example"
+      },
+      "ssn" : "zq7secret.bo@corp.example",
+      "tags" : [ "c" ],
+      "team" : "ops"
+    }
+  }, {
+    "d" : {
+      "age" : 36,
+      "name" : "Ada",
+      "phone" : "555-0100",
+      "profile" : {
+        "city" : "X",
+        "ssn" : "nst4pii.ada@corp.example"
+      },
+      "ssn" : "zq7secret.ada@corp.example",
+      "tags" : [ "a", "b" ],
+      "team" : "eng"
+    }
+  } ],
+  "SELECT d FROM (SELECT {'in': u.ssn} AS x FROM users u) d" : [ {
+    "d" : {
+      "x" : {
+        "in" : "zq7secret.ada@corp.example"
+      }
+    }
+  }, {
+    "d" : {
+      "x" : {
+        "in" : "zq7secret.bo@corp.example"
+      }
+    }
+  } ],
+  "SELECT d FROM users AS d WHERE d.age > 1" : [ {
+    "d" : {
+      "phone" : "555-0101",
+      "profile" : {
+        "city" : "Y",
+        "ssn" : "nst4pii.bo@corp.example"
+      },
+      "name" : "Bo",
+      "team" : "ops",
+      "age" : 25,
+      "ssn" : "zq7secret.bo@corp.example",
+      "tags" : [ "c" ]
+    }
+  }, {
+    "d" : {
+      "phone" : "555-0100",
+      "profile" : {
+        "city" : "X",
+        "ssn" : "nst4pii.ada@corp.example"
+      },
+      "name" : "Ada",
+      "team" : "eng",
+      "age" : 36,
+      "ssn" : "zq7secret.ada@corp.example",
+      "tags" : [ "a", "b" ]
+    }
+  } ],
+  "SELECT d.* FROM (SELECT * FROM users x) d" : [ {
+    "x" : {
+      "phone" : "555-0101",
+      "profile" : {
+        "city" : "Y",
+        "ssn" : "nst4pii.bo@corp.example"
+      },
+      "name" : "Bo",
+      "team" : "ops",
+      "age" : 25,
+      "ssn" : "zq7secret.bo@corp.example",
+      "tags" : [ "c" ]
+    }
+  }, {
+    "x" : {
+      "phone" : "555-0100",
+      "profile" : {
+        "city" : "X",
+        "ssn" : "nst4pii.ada@corp.example"
+      },
+      "name" : "Ada",
+      "team" : "eng",
+      "age" : 36,
+      "ssn" : "zq7secret.ada@corp.example",
+      "tags" : [ "a", "b" ]
+    }
+  } ],
+  "SELECT d.* FROM (SELECT RAW u.ssn FROM users u) d" : [ { }, { } ],
+  "SELECT d.* FROM (SELECT RAW x FROM users x) d" : [ {
+    "age" : 25,
+    "name" : "Bo",
+    "phone" : "555-0101",
+    "profile" : {
+      "city" : "Y",
+      "ssn" : "nst4pii.bo@corp.example"
+    },
+    "ssn" : "zq7secret.bo@corp.example",
+    "tags" : [ "c" ],
+    "team" : "ops"
+  }, {
+    "age" : 36,
+    "name" : "Ada",
+    "phone" : "555-0100",
+    "profile" : {
+      "city" : "X",
+      "ssn" : "nst4pii.ada@corp.example"
+    },
+    "ssn" : "zq7secret.ada@corp.example",
+    "tags" : [ "a", "b" ],
+    "team" : "eng"
+  } ],
+  "SELECT d.* FROM (SELECT UPPER(u.ssn) AS x FROM users u) d" : [ {
+    "x" : "ZQ7SECRET.ADA@CORP.EXAMPLE"
+  }, {
+    "x" : "ZQ7SECRET.BO@CORP.EXAMPLE"
+  } ],
+  "SELECT d.* FROM (SELECT u.ssn AS x FROM users u) d" : [ {
+    "x" : "zq7secret.ada@corp.example"
+  }, {
+    "x" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT d.* FROM (SELECT u.ssn || '' FROM users u) d" : [ {
+    "$1" : "zq7secret.ada@corp.example"
+  }, {
+    "$1" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT d.* FROM users AS d ORDER BY d.name" : [ {
+    "age" : 25,
+    "name" : "Bo",
+    "phone" : "555-0101",
+    "profile" : {
+      "city" : "Y",
+      "ssn" : "nst4pii.bo@corp.example"
+    },
+    "ssn" : "zq7secret.bo@corp.example",
+    "tags" : [ "c" ],
+    "team" : "ops"
+  }, {
+    "age" : 36,
+    "name" : "Ada",
+    "phone" : "555-0100",
+    "profile" : {
+      "city" : "X",
+      "ssn" : "nst4pii.ada@corp.example"
+    },
+    "ssn" : "zq7secret.ada@corp.example",
+    "tags" : [ "a", "b" ],
+    "team" : "eng"
+  } ],
+  "SELECT d.* FROM users u, [u] d" : [ {
+    "age" : 25,
+    "name" : "Bo",
+    "phone" : "555-0101",
+    "profile" : {
+      "city" : "Y",
+      "ssn" : "nst4pii.bo@corp.example"
+    },
+    "ssn" : "zq7secret.bo@corp.example",
+    "tags" : [ "c" ],
+    "team" : "ops"
+  }, {
+    "age" : 36,
+    "name" : "Ada",
+    "phone" : "555-0100",
+    "profile" : {
+      "city" : "X",
+      "ssn" : "nst4pii.ada@corp.example"
+    },
+    "ssn" : "zq7secret.ada@corp.example",
+    "tags" : [ "a", "b" ],
+    "team" : "eng"
+  } ],
+  "SELECT d.*, 1 AS one FROM (SELECT u.ssn AS x, u.name FROM users u) d" : [ {
+    "name" : "Ada",
+    "x" : "zq7secret.ada@corp.example",
+    "one" : 1
+  }, {
+    "name" : "Bo",
+    "x" : "zq7secret.bo@corp.example",
+    "one" : 1
+  } ],
+  "SELECT d.s AS y FROM (SELECT UPPER(u.ssn) AS s FROM users u) d" : [ {
+    "y" : "ZQ7SECRET.ADA@CORP.EXAMPLE"
+  }, {
+    "y" : "ZQ7SECRET.BO@CORP.EXAMPLE"
+  } ],
+  "SELECT d.s FROM (SELECT UPPER(u.ssn) AS s FROM users u) d" : [ {
+    "s" : "ZQ7SECRET.ADA@CORP.EXAMPLE"
+  }, {
+    "s" : "ZQ7SECRET.BO@CORP.EXAMPLE"
+  } ],
+  "SELECT d.ssn AS y FROM (SELECT RAW u FROM users u) d" : [ {
+    "y" : "zq7secret.ada@corp.example"
+  }, {
+    "y" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT d.ssn AS y FROM (SELECT u.* FROM users u) d" : [ {
+    "y" : "zq7secret.ada@corp.example"
+  }, {
+    "y" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT d.ssn AS y FROM (SELECT u.ssn FROM users u) d" : [ {
+    "y" : "zq7secret.ada@corp.example"
+  }, {
+    "y" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT d.vals AS s FROM (SELECT OBJECT_VALUES(x) AS vals FROM users x) d" : [ {
+    "s" : [ 36, "Ada", "555-0100", {
+      "city" : "X",
+      "ssn" : "nst4pii.ada@corp.example"
+    }, "zq7secret.ada@corp.example", [ "a", "b" ], "eng" ]
+  }, {
+    "s" : [ 25, "Bo", "555-0101", {
+      "city" : "Y",
+      "ssn" : "nst4pii.bo@corp.example"
+    }, "zq7secret.bo@corp.example", [ "c" ], "ops" ]
+  } ],
+  "SELECT d.x AS y FROM (SELECT u.ssn AS x FROM users u) AS d" : [ {
+    "y" : "zq7secret.ada@corp.example"
+  }, {
+    "y" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT d.x FROM (SELECT a.ssn AS x FROM accounts a) d" : [ {
+    "x" : "acct9pii.cy@corp.example"
+  } ],
+  "SELECT d.x FROM (SELECT u.ssn AS x FROM users u) d" : [ {
+    "x" : "zq7secret.ada@corp.example"
+  }, {
+    "x" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT d.x FROM (SELECT u.ssn AS x, u.name FROM users u) AS d WHERE d.name IS VALUED" : [ {
+    "x" : "zq7secret.ada@corp.example"
+  }, {
+    "x" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT d.x || '' AS y FROM (SELECT u.ssn AS x FROM users u) d" : [ {
+    "y" : "zq7secret.ada@corp.example"
+  }, {
+    "y" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT d.x.name, d FROM (SELECT x FROM users x) d" : [ {
+    "name" : "Bo",
+    "d" : {
+      "x" : {
+        "phone" : "555-0101",
+        "profile" : {
+          "city" : "Y",
+          "ssn" : "nst4pii.bo@corp.example"
+        },
+        "name" : "Bo",
+        "team" : "ops",
+        "age" : 25,
+        "ssn" : "zq7secret.bo@corp.example",
+        "tags" : [ "c" ]
+      }
+    }
+  }, {
+    "name" : "Ada",
+    "d" : {
+      "x" : {
+        "phone" : "555-0100",
+        "profile" : {
+          "city" : "X",
+          "ssn" : "nst4pii.ada@corp.example"
+        },
+        "name" : "Ada",
+        "team" : "eng",
+        "age" : 36,
+        "ssn" : "zq7secret.ada@corp.example",
+        "tags" : [ "a", "b" ]
+      }
+    }
+  } ],
+  "SELECT full FROM users full JOIN orders o ON o.uid = META(full).id" : [ {
+    "full" : {
+      "phone" : "555-0101",
+      "profile" : {
+        "city" : "Y",
+        "ssn" : "nst4pii.bo@corp.example"
+      },
+      "name" : "Bo",
+      "team" : "ops",
+      "age" : 25,
+      "ssn" : "zq7secret.bo@corp.example",
+      "tags" : [ "c" ]
+    }
+  }, {
+    "full" : {
+      "phone" : "555-0100",
+      "profile" : {
+        "city" : "X",
+        "ssn" : "nst4pii.ada@corp.example"
+      },
+      "name" : "Ada",
+      "team" : "eng",
+      "age" : 36,
+      "ssn" : "zq7secret.ada@corp.example",
+      "tags" : [ "a", "b" ]
+    }
+  } ],
+  "SELECT full.ssn AS x FROM users full JOIN orders o ON o.uid = META(full).id" : [ {
+    "x" : "zq7secret.ada@corp.example"
+  }, {
+    "x" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT g FROM users u GROUP BY u.team GROUP AS g" : [ {
+    "g" : [ {
+      "u" : {
+        "phone" : "555-0101",
+        "profile" : {
+          "city" : "Y",
+          "ssn" : "nst4pii.bo@corp.example"
+        },
+        "name" : "Bo",
+        "team" : "ops",
+        "age" : 25,
+        "ssn" : "zq7secret.bo@corp.example",
+        "tags" : [ "c" ]
+      }
+    } ]
+  }, {
+    "g" : [ {
+      "u" : {
+        "phone" : "555-0100",
+        "profile" : {
+          "city" : "X",
+          "ssn" : "nst4pii.ada@corp.example"
+        },
+        "name" : "Ada",
+        "team" : "eng",
+        "age" : 36,
+        "ssn" : "zq7secret.ada@corp.example",
+        "tags" : [ "a", "b" ]
+      }
+    } ]
+  } ],
+  "SELECT i FROM itest._default.users, users.tags i" : [ {
+    "i" : "a"
+  }, {
+    "i" : "b"
+  }, {
+    "i" : "c"
+  } ],
+  "SELECT j FROM orders o JOIN (SELECT u.ssn AS x, u.name FROM users u) j ON j.name = o.buyer" : [ {
+    "j" : {
+      "name" : "Ada",
+      "x" : "zq7secret.ada@corp.example"
+    }
+  }, {
+    "j" : {
+      "name" : "Bo",
+      "x" : "zq7secret.bo@corp.example"
+    }
+  } ],
+  "SELECT j.x FROM orders o JOIN (SELECT u.ssn AS x, u.name FROM users u) j ON j.name = o.buyer" : [ {
+    "x" : "zq7secret.ada@corp.example"
+  }, {
+    "x" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT name, ssn FROM users" : [ {
+    "name" : "Ada",
+    "ssn" : "zq7secret.ada@corp.example"
+  }, {
+    "name" : "Bo",
+    "ssn" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT o.item AS s FROM orders o EXCEPT SELECT UPPER(u.ssn) AS s FROM users u" : [ {
+    "s" : "book"
+  }, {
+    "s" : "pen"
+  } ],
+  "SELECT o.item AS x FROM orders o UNION (SELECT u.ssn AS x FROM users u)" : [ {
+    "x" : "book"
+  }, {
+    "x" : "pen"
+  }, {
+    "x" : "zq7secret.ada@corp.example"
+  }, {
+    "x" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT o.item AS x FROM orders o UNION SELECT a.ssn AS x FROM accounts a" : [ {
+    "x" : "acct9pii.cy@corp.example"
+  }, {
+    "x" : "book"
+  }, {
+    "x" : "pen"
+  } ],
+  "SELECT o.item AS x FROM orders o UNION SELECT u.ssn AS x FROM users u" : [ {
+    "x" : "book"
+  }, {
+    "x" : "pen"
+  }, {
+    "x" : "zq7secret.ada@corp.example"
+  }, {
+    "x" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT o.item FROM orders o WHERE o.buyer IN (SELECT RAW u.name FROM users u WHERE u.ssn IS VALUED)" : [ {
+    "item" : "book"
+  }, {
+    "item" : "pen"
+  } ],
+  "SELECT o.item, us FROM orders o NEST users us ON KEYS o.uid" : [ {
+    "item" : "book",
+    "us" : [ {
+      "phone" : "555-0100",
+      "profile" : {
+        "city" : "X",
+        "ssn" : "nst4pii.ada@corp.example"
+      },
+      "name" : "Ada",
+      "team" : "eng",
+      "age" : 36,
+      "ssn" : "zq7secret.ada@corp.example",
+      "tags" : [ "a", "b" ]
+    } ]
+  }, {
+    "item" : "pen",
+    "us" : [ {
+      "phone" : "555-0101",
+      "profile" : {
+        "city" : "Y",
+        "ssn" : "nst4pii.bo@corp.example"
+      },
+      "name" : "Bo",
+      "team" : "ops",
+      "age" : 25,
+      "ssn" : "zq7secret.bo@corp.example",
+      "tags" : [ "c" ]
+    } ]
+  } ],
+  "SELECT orders.ssn AS x FROM users AS orders" : [ {
+    "x" : "zq7secret.ada@corp.example"
+  }, {
+    "x" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT p.* FROM users u UNNEST OBJECT_PAIRS(u) p" : [ {
+    "name" : "age",
+    "val" : 25
+  }, {
+    "name" : "age",
+    "val" : 36
+  }, {
+    "name" : "name",
+    "val" : "Ada"
+  }, {
+    "name" : "name",
+    "val" : "Bo"
+  }, {
+    "name" : "phone",
+    "val" : "555-0100"
+  }, {
+    "name" : "phone",
+    "val" : "555-0101"
+  }, {
+    "name" : "profile",
+    "val" : {
+      "city" : "X",
+      "ssn" : "nst4pii.ada@corp.example"
+    }
+  }, {
+    "name" : "profile",
+    "val" : {
+      "city" : "Y",
+      "ssn" : "nst4pii.bo@corp.example"
+    }
+  }, {
+    "name" : "ssn",
+    "val" : "zq7secret.ada@corp.example"
+  }, {
+    "name" : "ssn",
+    "val" : "zq7secret.bo@corp.example"
+  }, {
+    "name" : "tags",
+    "val" : [ "a", "b" ]
+  }, {
+    "name" : "tags",
+    "val" : [ "c" ]
+  }, {
+    "name" : "team",
+    "val" : "eng"
+  }, {
+    "name" : "team",
+    "val" : "ops"
+  } ],
+  "SELECT p.ssn AS y FROM users u UNNEST [u] p" : [ {
+    "y" : "zq7secret.ada@corp.example"
+  }, {
+    "y" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT p.val AS s FROM users u UNNEST OBJECT_PAIRS(u) p" : [ {
+    "s" : "555-0100"
+  }, {
+    "s" : "555-0101"
+  }, {
+    "s" : "Ada"
+  }, {
+    "s" : "Bo"
+  }, {
+    "s" : "eng"
+  }, {
+    "s" : "ops"
+  }, {
+    "s" : "zq7secret.ada@corp.example"
+  }, {
+    "s" : "zq7secret.bo@corp.example"
+  }, {
+    "s" : 25
+  }, {
+    "s" : 36
+  }, {
+    "s" : [ "a", "b" ]
+  }, {
+    "s" : [ "c" ]
+  }, {
+    "s" : {
+      "city" : "X",
+      "ssn" : "nst4pii.ada@corp.example"
+    }
+  }, {
+    "s" : {
+      "city" : "Y",
+      "ssn" : "nst4pii.bo@corp.example"
+    }
+  } ],
+  "SELECT s FROM (SELECT RAW u.ssn FROM users u) s" : [ {
+    "s" : "zq7secret.ada@corp.example"
+  }, {
+    "s" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT s FROM users u LET s = LOWER(u.ssn)" : [ {
+    "s" : "zq7secret.ada@corp.example"
+  }, {
+    "s" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT s FROM users u LET s = OBJECT_VALUES(u)" : [ {
+    "s" : [ 36, "Ada", "555-0100", {
+      "city" : "X",
+      "ssn" : "nst4pii.ada@corp.example"
+    }, "zq7secret.ada@corp.example", [ "a", "b" ], "eng" ]
+  }, {
+    "s" : [ 25, "Bo", "555-0101", {
+      "city" : "Y",
+      "ssn" : "nst4pii.bo@corp.example"
+    }, "zq7secret.bo@corp.example", [ "c" ], "ops" ]
+  } ],
+  "SELECT s FROM users u UNNEST SPLIT(u.ssn, '@') AS s" : [ {
+    "s" : "corp.example"
+  }, {
+    "s" : "corp.example"
+  }, {
+    "s" : "zq7secret.ada"
+  }, {
+    "s" : "zq7secret.bo"
+  } ],
+  "SELECT s FROM users u UNNEST [u.ssn] s" : [ {
+    "s" : "zq7secret.ada@corp.example"
+  }, {
+    "s" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT s FROM users u, u.ssn AS s" : [ {
+    "s" : "zq7secret.ada@corp.example"
+  }, {
+    "s" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT s FROM users, users.ssn s" : [ {
+    "s" : "zq7secret.ada@corp.example"
+  }, {
+    "s" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT s.part FROM users u LET s = u.ssn" : [ { }, { } ],
+  "SELECT ssn AS x FROM default:itest._default.users" : [ {
+    "x" : "zq7secret.ada@corp.example"
+  }, {
+    "x" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT ssn AS x FROM users" : [ {
+    "x" : "zq7secret.ada@corp.example"
+  }, {
+    "x" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT ssn FROM users WHERE age > 30" : [ {
+    "ssn" : "zq7secret.ada@corp.example"
+  } ],
+  "SELECT t AS x FROM users u, u.ssn t" : [ {
+    "x" : "zq7secret.ada@corp.example"
+  }, {
+    "x" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT t AS x FROM users, users.ssn t" : [ {
+    "x" : "zq7secret.ada@corp.example"
+  }, {
+    "x" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT t.val AS s FROM users u, OBJECT_PAIRS(u) t" : [ {
+    "s" : "555-0100"
+  }, {
+    "s" : "555-0101"
+  }, {
+    "s" : "Ada"
+  }, {
+    "s" : "Bo"
+  }, {
+    "s" : "eng"
+  }, {
+    "s" : "ops"
+  }, {
+    "s" : "zq7secret.ada@corp.example"
+  }, {
+    "s" : "zq7secret.bo@corp.example"
+  }, {
+    "s" : 25
+  }, {
+    "s" : 36
+  }, {
+    "s" : [ "a", "b" ]
+  }, {
+    "s" : [ "c" ]
+  }, {
+    "s" : {
+      "city" : "X",
+      "ssn" : "nst4pii.ada@corp.example"
+    }
+  }, {
+    "s" : {
+      "city" : "Y",
+      "ssn" : "nst4pii.bo@corp.example"
+    }
+  } ],
+  "SELECT t.x FROM (SELECT d.x FROM (SELECT u.ssn AS x FROM users u) d) t" : [ {
+    "x" : "zq7secret.ada@corp.example"
+  }, {
+    "x" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT t.x FROM users u UNNEST (SELECT u.ssn AS x) t" : [ {
+    "x" : "zq7secret.ada@corp.example"
+  }, {
+    "x" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT t.y FROM (SELECT d.x AS y FROM (SELECT u.ssn AS x FROM users u) d) t" : [ {
+    "y" : "zq7secret.ada@corp.example"
+  }, {
+    "y" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT u . ssn AS x FROM users u" : [ {
+    "x" : "zq7secret.ada@corp.example"
+  }, {
+    "x" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT u AS `ssn` FROM users u" : [ {
+    "ssn" : {
+      "phone" : "555-0101",
+      "profile" : {
+        "city" : "Y",
+        "ssn" : "nst4pii.bo@corp.example"
+      },
+      "name" : "Bo",
+      "team" : "ops",
+      "age" : 25,
+      "ssn" : "zq7secret.bo@corp.example",
+      "tags" : [ "c" ]
+    }
+  }, {
+    "ssn" : {
+      "phone" : "555-0100",
+      "profile" : {
+        "city" : "X",
+        "ssn" : "nst4pii.ada@corp.example"
+      },
+      "name" : "Ada",
+      "team" : "eng",
+      "age" : 36,
+      "ssn" : "zq7secret.ada@corp.example",
+      "tags" : [ "a", "b" ]
+    }
+  } ],
+  "SELECT u AS doc FROM users u, [1, 2]" : null,
+  "SELECT u AS doc, u.name FROM users u" : [ {
+    "doc" : {
+      "phone" : "555-0101",
+      "profile" : {
+        "city" : "Y",
+        "ssn" : "nst4pii.bo@corp.example"
+      },
+      "name" : "Bo",
+      "team" : "ops",
+      "age" : 25,
+      "ssn" : "zq7secret.bo@corp.example",
+      "tags" : [ "c" ]
+    },
+    "name" : "Bo"
+  }, {
+    "doc" : {
+      "phone" : "555-0100",
+      "profile" : {
+        "city" : "X",
+        "ssn" : "nst4pii.ada@corp.example"
+      },
+      "name" : "Ada",
+      "team" : "eng",
+      "age" : 36,
+      "ssn" : "zq7secret.ada@corp.example",
+      "tags" : [ "a", "b" ]
+    },
+    "name" : "Ada"
+  } ],
+  "SELECT u FROM users u" : [ {
+    "u" : {
+      "phone" : "555-0101",
+      "profile" : {
+        "city" : "Y",
+        "ssn" : "nst4pii.bo@corp.example"
+      },
+      "name" : "Bo",
+      "team" : "ops",
+      "age" : 25,
+      "ssn" : "zq7secret.bo@corp.example",
+      "tags" : [ "c" ]
+    }
+  }, {
+    "u" : {
+      "phone" : "555-0100",
+      "profile" : {
+        "city" : "X",
+        "ssn" : "nst4pii.ada@corp.example"
+      },
+      "name" : "Ada",
+      "team" : "eng",
+      "age" : 36,
+      "ssn" : "zq7secret.ada@corp.example",
+      "tags" : [ "a", "b" ]
+    }
+  } ],
+  "SELECT u.* FROM users u" : [ {
+    "age" : 25,
+    "name" : "Bo",
+    "phone" : "555-0101",
+    "profile" : {
+      "city" : "Y",
+      "ssn" : "nst4pii.bo@corp.example"
+    },
+    "ssn" : "zq7secret.bo@corp.example",
+    "tags" : [ "c" ],
+    "team" : "ops"
+  }, {
+    "age" : 36,
+    "name" : "Ada",
+    "phone" : "555-0100",
+    "profile" : {
+      "city" : "X",
+      "ssn" : "nst4pii.ada@corp.example"
+    },
+    "ssn" : "zq7secret.ada@corp.example",
+    "tags" : [ "a", "b" ],
+    "team" : "eng"
+  } ],
+  "SELECT u.* FROM users u, [1, 2] WHERE u.ssn = 'x'" : null,
+  "SELECT u.*, u.age + 1 AS older FROM users u" : [ {
+    "age" : 25,
+    "name" : "Bo",
+    "phone" : "555-0101",
+    "profile" : {
+      "city" : "Y",
+      "ssn" : "nst4pii.bo@corp.example"
+    },
+    "ssn" : "zq7secret.bo@corp.example",
+    "tags" : [ "c" ],
+    "team" : "ops",
+    "older" : 26
+  }, {
+    "age" : 36,
+    "name" : "Ada",
+    "phone" : "555-0100",
+    "profile" : {
+      "city" : "X",
+      "ssn" : "nst4pii.ada@corp.example"
+    },
+    "ssn" : "zq7secret.ada@corp.example",
+    "tags" : [ "a", "b" ],
+    "team" : "eng",
+    "older" : 37
+  } ],
+  "SELECT u./* c */ssn AS x FROM users u" : [ {
+    "x" : "zq7secret.ada@corp.example"
+  }, {
+    "x" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT u.SSN AS x FROM users u" : [ { }, { } ],
+  "SELECT u.['s' || 'sn'] AS s FROM users u" : [ {
+    "s" : "zq7secret.ada@corp.example"
+  }, {
+    "s" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT u.['ssn'] AS s FROM users u" : [ {
+    "s" : "zq7secret.ada@corp.example"
+  }, {
+    "s" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT u.[LOWER('SSN')] AS s FROM users u" : [ {
+    "s" : "zq7secret.ada@corp.example"
+  }, {
+    "s" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT u.`Ssn` AS x FROM users u" : [ { }, { } ],
+  "SELECT u.`ssn` AS `my x` FROM users u" : [ {
+    "my x" : "zq7secret.ada@corp.example"
+  }, {
+    "my x" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT u.`ssn` AS x FROM users u" : [ {
+    "x" : "zq7secret.ada@corp.example"
+  }, {
+    "x" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT u.name AS n FROM users u, [1, 2]" : null,
+  "SELECT u.name AS x FROM users u INTERSECT SELECT u.ssn AS x FROM users u" : [ ],
+  "SELECT u.name FROM users u" : [ {
+    "name" : "Ada"
+  }, {
+    "name" : "Bo"
+  } ],
+  "SELECT u.name FROM users u /* u.ssn AS x */ -- , u.ssn\n" : [ {
+    "name" : "Ada"
+  }, {
+    "name" : "Bo"
+  } ],
+  "SELECT u.name FROM users u LET k = 1 WHERE u.ssn IS VALUED" : [ {
+    "name" : "Ada"
+  }, {
+    "name" : "Bo"
+  } ],
+  "SELECT u.name FROM users u ORDER BY u.ssn DESC LIMIT 3 OFFSET 0" : [ {
+    "name" : "Ada"
+  }, {
+    "name" : "Bo"
+  } ],
+  "SELECT u.name FROM users u UNION SELECT RAW u.ssn FROM users u" : [ "zq7secret.ada@corp.example", "zq7secret.bo@corp.example", {
+    "name" : "Ada"
+  }, {
+    "name" : "Bo"
+  } ],
+  "SELECT u.name FROM users u UNION SELECT u AS name FROM users u" : [ {
+    "name" : "Ada"
+  }, {
+    "name" : "Bo"
+  }, {
+    "name" : {
+      "phone" : "555-0101",
+      "profile" : {
+        "city" : "Y",
+        "ssn" : "nst4pii.bo@corp.example"
+      },
+      "name" : "Bo",
+      "team" : "ops",
+      "age" : 25,
+      "ssn" : "zq7secret.bo@corp.example",
+      "tags" : [ "c" ]
+    }
+  }, {
+    "name" : {
+      "phone" : "555-0100",
+      "profile" : {
+        "city" : "X",
+        "ssn" : "nst4pii.ada@corp.example"
+      },
+      "name" : "Ada",
+      "team" : "eng",
+      "age" : 36,
+      "ssn" : "zq7secret.ada@corp.example",
+      "tags" : [ "a", "b" ]
+    }
+  } ],
+  "SELECT u.name FROM users u WHERE ANY t IN u.tags SATISFIES t != u.ssn END" : [ {
+    "name" : "Ada"
+  }, {
+    "name" : "Bo"
+  } ],
+  "SELECT u.name FROM users u WHERE u.ssn = 'zq7secret.ada@corp.example'" : [ {
+    "name" : "Ada"
+  } ],
+  "SELECT u.name FROM users u WHERE u.ssn LIKE 'zq7%' ORDER BY u.ssn" : [ {
+    "name" : "Ada"
+  }, {
+    "name" : "Bo"
+  } ],
+  "SELECT u.name, (SELECT RAW x.ssn FROM users x) FROM users u" : [ {
+    "name" : "Ada",
+    "$1" : [ "zq7secret.ada@corp.example", "zq7secret.bo@corp.example" ]
+  }, {
+    "name" : "Bo",
+    "$1" : [ "zq7secret.ada@corp.example", "zq7secret.bo@corp.example" ]
+  } ],
+  "SELECT u.name, UPPER(u.name) AS n, u.age + 1 AS a FROM users u" : [ {
+    "name" : "Bo",
+    "n" : "BO",
+    "a" : 26
+  }, {
+    "name" : "Ada",
+    "n" : "ADA",
+    "a" : 37
+  } ],
+  "SELECT u.name, UPPER(u.ssn) AS s FROM users u" : [ {
+    "name" : "Ada",
+    "s" : "ZQ7SECRET.ADA@CORP.EXAMPLE"
+  }, {
+    "name" : "Bo",
+    "s" : "ZQ7SECRET.BO@CORP.EXAMPLE"
+  } ],
+  "SELECT u.name, o.item FROM users u JOIN orders o ON o.buyer = u.name AND u.ssn IS VALUED" : [ {
+    "name" : "Ada",
+    "item" : "book"
+  }, {
+    "name" : "Bo",
+    "item" : "pen"
+  } ],
+  "SELECT u.name, u.ssn AS x FROM users AS u WHERE u.age > 1 ORDER BY x LIMIT 5" : [ {
+    "name" : "Ada",
+    "x" : "zq7secret.ada@corp.example"
+  }, {
+    "name" : "Bo",
+    "x" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT u.name, u.ssn FROM users u" : [ {
+    "name" : "Ada",
+    "ssn" : "zq7secret.ada@corp.example"
+  }, {
+    "name" : "Bo",
+    "ssn" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT u.name, u.ssn FROM users u UNION ALL SELECT u.name, u.ssn FROM users u" : [ {
+    "name" : "Ada",
+    "ssn" : "zq7secret.ada@corp.example"
+  }, {
+    "name" : "Ada",
+    "ssn" : "zq7secret.ada@corp.example"
+  }, {
+    "name" : "Bo",
+    "ssn" : "zq7secret.bo@corp.example"
+  }, {
+    "name" : "Bo",
+    "ssn" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT u.name, u.ssn x FROM users u ORDER BY x" : [ {
+    "name" : "Ada",
+    "x" : "zq7secret.ada@corp.example"
+  }, {
+    "name" : "Bo",
+    "x" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT u.name, u.ssn || '' FROM users u" : [ {
+    "name" : "Ada",
+    "$1" : "zq7secret.ada@corp.example"
+  }, {
+    "name" : "Bo",
+    "$1" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT u.profile AS p FROM users u" : [ {
+    "p" : {
+      "city" : "X",
+      "ssn" : "nst4pii.ada@corp.example"
+    }
+  }, {
+    "p" : {
+      "city" : "Y",
+      "ssn" : "nst4pii.bo@corp.example"
+    }
+  } ],
+  "SELECT u.profile FROM users u" : [ {
+    "profile" : {
+      "city" : "X",
+      "ssn" : "nst4pii.ada@corp.example"
+    }
+  }, {
+    "profile" : {
+      "city" : "Y",
+      "ssn" : "nst4pii.bo@corp.example"
+    }
+  } ],
+  "SELECT u.ssn -- c\n AS x FROM users u" : [ {
+    "x" : "zq7secret.ada@corp.example"
+  }, {
+    "x" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT u.ssn = 'x' AS s FROM users u" : [ {
+    "s" : false
+  }, {
+    "s" : false
+  } ],
+  "SELECT u.ssn AS X FROM users u" : [ {
+    "X" : "zq7secret.ada@corp.example"
+  }, {
+    "X" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT u.ssn AS ssn FROM users u" : [ {
+    "ssn" : "zq7secret.ada@corp.example"
+  }, {
+    "ssn" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT u.ssn AS x\r\nFROM users u\r\n" : [ {
+    "x" : "zq7secret.ada@corp.example"
+  }, {
+    "x" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT u.ssn AS x FROM `itest`.`_default`.`users` u" : [ {
+    "x" : "zq7secret.ada@corp.example"
+  }, {
+    "x" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT u.ssn AS x FROM default:itest._default.users AS u" : [ {
+    "x" : "zq7secret.ada@corp.example"
+  }, {
+    "x" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT u.ssn AS x FROM itest._default.users u" : [ {
+    "x" : "zq7secret.ada@corp.example"
+  }, {
+    "x" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT u.ssn AS x FROM orders o JOIN users u ON KEYS o.uid" : [ {
+    "x" : "zq7secret.ada@corp.example"
+  }, {
+    "x" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT u.ssn AS x FROM users u" : [ {
+    "x" : "zq7secret.ada@corp.example"
+  }, {
+    "x" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT u.ssn AS x FROM users u EXCEPT SELECT o.item AS x FROM orders o" : [ {
+    "x" : "zq7secret.ada@corp.example"
+  }, {
+    "x" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT u.ssn AS x FROM users u UNION ALL SELECT o.item AS x FROM orders o" : [ {
+    "x" : "book"
+  }, {
+    "x" : "pen"
+  }, {
+    "x" : "zq7secret.ada@corp.example"
+  }, {
+    "x" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT u.ssn AS x FROM users u UNION SELECT u.ssn AS x FROM users u ORDER BY x LIMIT 2" : [ {
+    "x" : "zq7secret.ada@corp.example"
+  }, {
+    "x" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT u.ssn AS x FROM users u UNNEST u.tags t" : [ {
+    "x" : "zq7secret.ada@corp.example"
+  }, {
+    "x" : "zq7secret.ada@corp.example"
+  }, {
+    "x" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT u.ssn AS x FROM users u WHERE u.ssn = 'zq7secret.ada@corp.example'" : [ {
+    "x" : "zq7secret.ada@corp.example"
+  } ],
+  "SELECT u.ssn AS x FROM users u, [1, 2]" : null,
+  "SELECT u.ssn AS x, o.item FROM users u, orders o" : [ {
+    "x" : "zq7secret.ada@corp.example",
+    "item" : "book"
+  }, {
+    "x" : "zq7secret.bo@corp.example",
+    "item" : "book"
+  }, {
+    "x" : "zq7secret.ada@corp.example",
+    "item" : "pen"
+  }, {
+    "x" : "zq7secret.bo@corp.example",
+    "item" : "pen"
+  } ],
+  "SELECT u.ssn FROM itest._default.users u" : [ {
+    "ssn" : "zq7secret.ada@corp.example"
+  }, {
+    "ssn" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT u.ssn FROM users u JOIN orders o ON o.uid = META(u).id" : [ {
+    "ssn" : "zq7secret.ada@corp.example"
+  }, {
+    "ssn" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT u.ssn FROM users u ORDER BY u.ssn" : [ {
+    "ssn" : "zq7secret.ada@corp.example"
+  }, {
+    "ssn" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT u.ssn FROM users u UNION SELECT o.item FROM orders o" : [ {
+    "item" : "book"
+  }, {
+    "item" : "pen"
+  }, {
+    "ssn" : "zq7secret.ada@corp.example"
+  }, {
+    "ssn" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT u.ssn FROM users u USE KEYS 'u::1'" : [ {
+    "ssn" : "zq7secret.ada@corp.example"
+  } ],
+  "SELECT u.ssn IS NOT NULL AS s FROM users u" : [ {
+    "s" : true
+  }, {
+    "s" : true
+  } ],
+  "SELECT u.ssn x FROM users u" : [ {
+    "x" : "zq7secret.ada@corp.example"
+  }, {
+    "x" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT u.ssn || '' AS s FROM users u" : [ {
+    "s" : "zq7secret.ada@corp.example"
+  }, {
+    "s" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT u.ssn, COUNT(*) AS n FROM users u GROUP BY u.ssn" : [ {
+    "ssn" : "zq7secret.ada@corp.example",
+    "n" : 1
+  }, {
+    "ssn" : "zq7secret.bo@corp.example",
+    "n" : 1
+  } ],
+  "SELECT u.ssn, o.item FROM orders o JOIN users u ON KEYS o.uid" : [ {
+    "ssn" : "zq7secret.ada@corp.example",
+    "item" : "book"
+  }, {
+    "ssn" : "zq7secret.bo@corp.example",
+    "item" : "pen"
+  } ],
+  "SELECT u.ssn.part AS s FROM users u" : [ { }, { } ],
+  "SELECT u.ssn/* c */AS/* d */x FROM users u" : [ {
+    "x" : "zq7secret.ada@corp.example"
+  }, {
+    "x" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT u.tags[0] AS first_tag, u.profile.city FROM users u" : [ {
+    "first_tag" : "a",
+    "city" : "X"
+  }, {
+    "first_tag" : "c",
+    "city" : "Y"
+  } ],
+  "SELECT u.team FROM users u GROUP BY u.team, u.ssn" : [ {
+    "team" : "eng"
+  }, {
+    "team" : "ops"
+  } ],
+  "SELECT u.team, COUNT(*) AS n FROM users u GROUP BY u.team HAVING MAX(u.ssn) > 'a'" : [ {
+    "team" : "eng",
+    "n" : 1
+  }, {
+    "team" : "ops",
+    "n" : 1
+  } ],
+  "SELECT u.team, s FROM users u GROUP BY u.team LETTING s = MAX(u.ssn)" : [ {
+    "team" : "eng",
+    "s" : "zq7secret.ada@corp.example"
+  }, {
+    "team" : "ops",
+    "s" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT upper(u.ssn) AS s FROM users u" : [ {
+    "s" : "ZQ7SECRET.ADA@CORP.EXAMPLE"
+  }, {
+    "s" : "ZQ7SECRET.BO@CORP.EXAMPLE"
+  } ],
+  "SELECT users FROM default:itest._default.users" : [ {
+    "users" : {
+      "phone" : "555-0101",
+      "profile" : {
+        "city" : "Y",
+        "ssn" : "nst4pii.bo@corp.example"
+      },
+      "name" : "Bo",
+      "team" : "ops",
+      "age" : 25,
+      "ssn" : "zq7secret.bo@corp.example",
+      "tags" : [ "c" ]
+    }
+  }, {
+    "users" : {
+      "phone" : "555-0100",
+      "profile" : {
+        "city" : "X",
+        "ssn" : "nst4pii.ada@corp.example"
+      },
+      "name" : "Ada",
+      "team" : "eng",
+      "age" : 36,
+      "ssn" : "zq7secret.ada@corp.example",
+      "tags" : [ "a", "b" ]
+    }
+  } ],
+  "SELECT users FROM users" : [ {
+    "users" : {
+      "phone" : "555-0101",
+      "profile" : {
+        "city" : "Y",
+        "ssn" : "nst4pii.bo@corp.example"
+      },
+      "name" : "Bo",
+      "team" : "ops",
+      "age" : 25,
+      "ssn" : "zq7secret.bo@corp.example",
+      "tags" : [ "c" ]
+    }
+  }, {
+    "users" : {
+      "phone" : "555-0100",
+      "profile" : {
+        "city" : "X",
+        "ssn" : "nst4pii.ada@corp.example"
+      },
+      "name" : "Ada",
+      "team" : "eng",
+      "age" : 36,
+      "ssn" : "zq7secret.ada@corp.example",
+      "tags" : [ "a", "b" ]
+    }
+  } ],
+  "SELECT users.* FROM users" : [ {
+    "age" : 25,
+    "name" : "Bo",
+    "phone" : "555-0101",
+    "profile" : {
+      "city" : "Y",
+      "ssn" : "nst4pii.bo@corp.example"
+    },
+    "ssn" : "zq7secret.bo@corp.example",
+    "tags" : [ "c" ],
+    "team" : "ops"
+  }, {
+    "age" : 36,
+    "name" : "Ada",
+    "phone" : "555-0100",
+    "profile" : {
+      "city" : "X",
+      "ssn" : "nst4pii.ada@corp.example"
+    },
+    "ssn" : "zq7secret.ada@corp.example",
+    "tags" : [ "a", "b" ],
+    "team" : "eng"
+  } ],
+  "SELECT users.ssn AS x FROM default : itest._default.users" : [ {
+    "x" : "zq7secret.ada@corp.example"
+  }, {
+    "x" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT users.ssn AS x FROM users" : [ {
+    "x" : "zq7secret.ada@corp.example"
+  }, {
+    "x" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT users.ssn FROM users" : [ {
+    "ssn" : "zq7secret.ada@corp.example"
+  }, {
+    "ssn" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT v AS s FROM users u UNNEST OBJECT_VALUES(u) AS v" : [ {
+    "s" : "555-0100"
+  }, {
+    "s" : "555-0101"
+  }, {
+    "s" : "Ada"
+  }, {
+    "s" : "Bo"
+  }, {
+    "s" : "eng"
+  }, {
+    "s" : "ops"
+  }, {
+    "s" : "zq7secret.ada@corp.example"
+  }, {
+    "s" : "zq7secret.bo@corp.example"
+  }, {
+    "s" : 25
+  }, {
+    "s" : 36
+  }, {
+    "s" : [ "a", "b" ]
+  }, {
+    "s" : [ "c" ]
+  }, {
+    "s" : {
+      "city" : "X",
+      "ssn" : "nst4pii.ada@corp.example"
+    }
+  }, {
+    "s" : {
+      "city" : "Y",
+      "ssn" : "nst4pii.bo@corp.example"
+    }
+  } ],
+  "SELECT x AS y FROM users u LET x = u.ssn" : [ {
+    "y" : "zq7secret.ada@corp.example"
+  }, {
+    "y" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT x FROM (SELECT u.ssn AS x FROM users u) d" : [ {
+    "x" : "zq7secret.ada@corp.example"
+  }, {
+    "x" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT x FROM accounts a LET x = a.ssn" : [ {
+    "x" : "acct9pii.cy@corp.example"
+  } ],
+  "SELECT x FROM users u GROUP BY u.ssn AS x" : [ {
+    "x" : "zq7secret.ada@corp.example"
+  }, {
+    "x" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT x FROM users u LET x = u" : [ {
+    "x" : {
+      "phone" : "555-0101",
+      "profile" : {
+        "city" : "Y",
+        "ssn" : "nst4pii.bo@corp.example"
+      },
+      "name" : "Bo",
+      "team" : "ops",
+      "age" : 25,
+      "ssn" : "zq7secret.bo@corp.example",
+      "tags" : [ "c" ]
+    }
+  }, {
+    "x" : {
+      "phone" : "555-0100",
+      "profile" : {
+        "city" : "X",
+        "ssn" : "nst4pii.ada@corp.example"
+      },
+      "name" : "Ada",
+      "team" : "eng",
+      "age" : 36,
+      "ssn" : "zq7secret.ada@corp.example",
+      "tags" : [ "a", "b" ]
+    }
+  } ],
+  "SELECT x FROM users u LET x = u.ssn" : [ {
+    "x" : "zq7secret.ada@corp.example"
+  }, {
+    "x" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT x, COUNT(*) AS n FROM users u GROUP BY u.ssn x" : [ {
+    "x" : "zq7secret.ada@corp.example",
+    "n" : 1
+  }, {
+    "x" : "zq7secret.bo@corp.example",
+    "n" : 1
+  } ],
+  "SELECT x, u.name FROM users u LET k = 1, x = u.ssn WHERE x IS VALUED" : [ {
+    "x" : "zq7secret.ada@corp.example",
+    "name" : "Ada"
+  }, {
+    "x" : "zq7secret.bo@corp.example",
+    "name" : "Bo"
+  } ],
+  "SELECT x.* FROM users u LET x = {'k': u.ssn}" : [ {
+    "k" : "zq7secret.ada@corp.example"
+  }, {
+    "k" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT x.name, x FROM users u LET x = {'copy': u}" : [ {
+    "x" : {
+      "copy" : {
+        "phone" : "555-0101",
+        "profile" : {
+          "city" : "Y",
+          "ssn" : "nst4pii.bo@corp.example"
+        },
+        "name" : "Bo",
+        "team" : "ops",
+        "age" : 25,
+        "ssn" : "zq7secret.bo@corp.example",
+        "tags" : [ "c" ]
+      }
+    }
+  }, {
+    "x" : {
+      "copy" : {
+        "phone" : "555-0100",
+        "profile" : {
+          "city" : "X",
+          "ssn" : "nst4pii.ada@corp.example"
+        },
+        "name" : "Ada",
+        "team" : "eng",
+        "age" : 36,
+        "ssn" : "zq7secret.ada@corp.example",
+        "tags" : [ "a", "b" ]
+      }
+    }
+  } ],
+  "SELECT x.ssn AS y FROM users u LEFT JOIN LATERAL (SELECT u.ssn) x ON TRUE" : [ {
+    "y" : "zq7secret.ada@corp.example"
+  }, {
+    "y" : "zq7secret.bo@corp.example"
+  } ],
+  "SELECT {'a': {'b': [u.ssn]}} AS s FROM users u" : [ {
+    "s" : {
+      "a" : {
+        "b" : [ "zq7secret.ada@corp.example" ]
+      }
+    }
+  }, {
+    "s" : {
+      "a" : {
+        "b" : [ "zq7secret.bo@corp.example" ]
+      }
+    }
+  } ],
+  "SELECT {'a': {'b': [u]}} AS w FROM users u" : [ {
+    "w" : {
+      "a" : {
+        "b" : [ {
+          "phone" : "555-0101",
+          "profile" : {
+            "city" : "Y",
+            "ssn" : "nst4pii.bo@corp.example"
+          },
+          "name" : "Bo",
+          "team" : "ops",
+          "age" : 25,
+          "ssn" : "zq7secret.bo@corp.example",
+          "tags" : [ "c" ]
+        } ]
+      }
+    }
+  }, {
+    "w" : {
+      "a" : {
+        "b" : [ {
+          "phone" : "555-0100",
+          "profile" : {
+            "city" : "X",
+            "ssn" : "nst4pii.ada@corp.example"
+          },
+          "name" : "Ada",
+          "team" : "eng",
+          "age" : 36,
+          "ssn" : "zq7secret.ada@corp.example",
+          "tags" : [ "a", "b" ]
+        } ]
+      }
+    }
+  } ],
+  "SELECT {'w': a} AS doc FROM accounts a" : [ {
+    "doc" : {
+      "w" : {
+        "owner" : "u::1",
+        "name" : "Cy",
+        "ssn" : "acct9pii.cy@corp.example"
+      }
+    }
+  } ],
+  "SELECT {'wrapped': u} AS w FROM users u" : [ {
+    "w" : {
+      "wrapped" : {
+        "phone" : "555-0101",
+        "profile" : {
+          "city" : "Y",
+          "ssn" : "nst4pii.bo@corp.example"
+        },
+        "name" : "Bo",
+        "team" : "ops",
+        "age" : 25,
+        "ssn" : "zq7secret.bo@corp.example",
+        "tags" : [ "c" ]
+      }
+    }
+  }, {
+    "w" : {
+      "wrapped" : {
+        "phone" : "555-0100",
+        "profile" : {
+          "city" : "X",
+          "ssn" : "nst4pii.ada@corp.example"
+        },
+        "name" : "Ada",
+        "team" : "eng",
+        "age" : 36,
+        "ssn" : "zq7secret.ada@corp.example",
+        "tags" : [ "a", "b" ]
+      }
+    }
+  } ],
+  "SELECT {'x': u.ssn} AS s FROM users u" : [ {
+    "s" : {
+      "x" : "zq7secret.ada@corp.example"
+    }
+  }, {
+    "s" : {
+      "x" : "zq7secret.bo@corp.example"
+    }
+  } ],
+  "SELECT {'x': u.ssn}, [u.ssn], u.name FROM users u" : [ {
+    "$1" : {
+      "x" : "zq7secret.ada@corp.example"
+    },
+    "$2" : [ "zq7secret.ada@corp.example" ],
+    "name" : "Ada"
+  }, {
+    "$1" : {
+      "x" : "zq7secret.bo@corp.example"
+    },
+    "$2" : [ "zq7secret.bo@corp.example" ],
+    "name" : "Bo"
+  } ],
+  "SELECT {u.ssn: 1} AS s FROM users u" : [ {
+    "s" : {
+      "zq7secret.ada@corp.example" : 1
+    }
+  }, {
+    "s" : {
+      "zq7secret.bo@corp.example" : 1
+    }
+  } ],
+  "SELECT {u.ssn} AS s FROM users u" : [ {
+    "s" : {
+      "ssn" : "zq7secret.ada@corp.example"
+    }
+  }, {
+    "s" : {
+      "ssn" : "zq7secret.bo@corp.example"
+    }
+  } ],
+  "WITH a AS (SELECT u.ssn AS x FROM users u), b AS (SELECT a2.x AS y FROM a a2) SELECT b2.y FROM b b2" : [ {
+    "y" : "zq7secret.ada@corp.example"
+  }, {
+    "y" : "zq7secret.bo@corp.example"
+  } ],
+  "WITH c AS (SELECT 1 AS one) FROM users u SELECT u.ssn" : [ {
+    "ssn" : "zq7secret.ada@corp.example"
+  }, {
+    "ssn" : "zq7secret.bo@corp.example"
+  } ],
+  "WITH c AS (SELECT 1 AS one) FROM users u SELECT u.ssn AS x" : [ {
+    "x" : "zq7secret.ada@corp.example"
+  }, {
+    "x" : "zq7secret.bo@corp.example"
+  } ],
+  "WITH c AS (SELECT RAW x FROM users x) SELECT k AS doc FROM c k" : [ {
+    "doc" : {
+      "age" : 25,
+      "name" : "Bo",
+      "phone" : "555-0101",
+      "profile" : {
+        "city" : "Y",
+        "ssn" : "nst4pii.bo@corp.example"
+      },
+      "ssn" : "zq7secret.bo@corp.example",
+      "tags" : [ "c" ],
+      "team" : "ops"
+    }
+  }, {
+    "doc" : {
+      "age" : 36,
+      "name" : "Ada",
+      "phone" : "555-0100",
+      "profile" : {
+        "city" : "X",
+        "ssn" : "nst4pii.ada@corp.example"
+      },
+      "ssn" : "zq7secret.ada@corp.example",
+      "tags" : [ "a", "b" ],
+      "team" : "eng"
+    }
+  } ],
+  "WITH c AS (SELECT a.ssn AS x FROM accounts a) SELECT c.x FROM c" : [ {
+    "x" : "acct9pii.cy@corp.example"
+  } ],
+  "WITH c AS (SELECT u.ssn AS x FROM users u ORDER BY u.name) SELECT c[0].x AS y" : [ {
+    "y" : "zq7secret.ada@corp.example"
+  } ],
+  "WITH c AS (SELECT u.ssn AS x FROM users u) SELECT c" : [ {
+    "c" : [ {
+      "x" : "zq7secret.ada@corp.example"
+    }, {
+      "x" : "zq7secret.bo@corp.example"
+    } ]
+  } ],
+  "WITH c AS (SELECT u.ssn AS x FROM users u) SELECT c.x FROM c" : [ {
+    "x" : "zq7secret.ada@corp.example"
+  }, {
+    "x" : "zq7secret.bo@corp.example"
+  } ],
+  "WITH c AS (SELECT u.ssn AS x FROM users u) SELECT k FROM c k" : [ {
+    "k" : {
+      "x" : "zq7secret.ada@corp.example"
+    }
+  }, {
+    "k" : {
+      "x" : "zq7secret.bo@corp.example"
+    }
+  } ],
+  "WITH c AS (SELECT u.ssn AS x FROM users u) SELECT k.x AS y FROM c k" : [ {
+    "y" : "zq7secret.ada@corp.example"
+  }, {
+    "y" : "zq7secret.bo@corp.example"
+  } ],
+  "WITH c AS (SELECT u.ssn AS x FROM users u) SELECT x FROM c" : [ {
+    "x" : "zq7secret.ada@corp.example"
+  }, {
+    "x" : "zq7secret.bo@corp.example"
+  } ],
+  "WITH c AS (SELECT u.ssn FROM users u) SELECT k AS found FROM c k" : [ {
+    "found" : {
+      "ssn" : "zq7secret.ada@corp.example"
+    }
+  }, {
+    "found" : {
+      "ssn" : "zq7secret.bo@corp.example"
+    }
+  } ],
+  "WITH c AS (SELECT x.* FROM users x) SELECT c" : [ {
+    "c" : [ {
+      "age" : 36,
+      "name" : "Ada",
+      "phone" : "555-0100",
+      "profile" : {
+        "city" : "X",
+        "ssn" : "nst4pii.ada@corp.example"
+      },
+      "ssn" : "zq7secret.ada@corp.example",
+      "tags" : [ "a", "b" ],
+      "team" : "eng"
+    }, {
+      "age" : 25,
+      "name" : "Bo",
+      "phone" : "555-0101",
+      "profile" : {
+        "city" : "Y",
+        "ssn" : "nst4pii.bo@corp.example"
+      },
+      "ssn" : "zq7secret.bo@corp.example",
+      "tags" : [ "c" ],
+      "team" : "ops"
+    } ]
+  } ],
+  "WITH s AS (SELECT RAW u.ssn FROM users u) SELECT s" : [ {
+    "s" : [ "zq7secret.ada@corp.example", "zq7secret.bo@corp.example" ]
+  } ],
+  "WITH s AS (SELECT RAW u.ssn FROM users u) SELECT v AS y FROM s v" : [ {
+    "y" : "zq7secret.ada@corp.example"
+  }, {
+    "y" : "zq7secret.bo@corp.example"
+  } ],
+  "select u.ssn as x from users u" : [ {
+    "x" : "zq7secret.ada@corp.example"
+  }, {
+    "x" : "zq7secret.bo@corp.example"
+  } ]
+}

@@ -2132,6 +2132,28 @@ single `version` input as build-arg, version-bump target, and tag name.
 
 ### Upgrade notes
 
+- **An auto-approve routing policy no longer matches on a missing signal.** A condition that
+  negates a signal the query does not have — `not(estimated_rows > 1000)` with no cost estimate,
+  `not(source_ip(...))` with no recorded address, `not(referenced_table(payroll.*))` for a
+  statement that could not be re-read or reads a table its engine cannot name — used to be true,
+  and so could approve. An `AUTO_APPROVE` policy now matches only when its condition holds whatever
+  the missing signal would have been; such queries fall through to the next policy or the review
+  plan. `AUTO_REJECT`, `ESCALATE` and `REQUIRE_APPROVALS` policies are unchanged, and so is the AI
+  risk rating: `not(risk_level(HIGH))` still matches on a datasource with AI analysis switched off.
+  Review auto-approve policies that negate an estimate, a data-budget share, a query shape, a
+  source address, a user agent or the time since the last approval. See
+  [05-backend.md](05-backend.md) → "A missing signal".
+- **Engine plugins mask a column by what the statement reads.** On Snowflake, BigQuery,
+  Databricks, Couchbase, Cassandra / ScyllaDB, DynamoDB and Neo4j a masked or restricted column
+  returned under an alias keeps its policy, a value computed from it (a function, an aggregate, a
+  whole-row rendering such as `TO_JSON(u)` or `SELECT JSON *`) is `***`, and a result that cannot
+  be lined up is masked whole. Such values came back unmasked before. Reports that relied on a
+  computed value over a masked column — `count(ssn)`, `max(salary)` — now show `***`; grant the
+  reveal on the policy, or drop the mask, for the people who need them. On Elasticsearch /
+  OpenSearch the relevance `_score` is `***` when a scoring clause reads a masked field (a clause
+  under `bool.filter` does not count), and such a search reads the index mapping once, so the
+  datasource account should be allowed to. See [05-backend.md](05-backend.md) →
+  "Column-level masking".
 - **SAML metadata URL must be http(s) — breaking.** A stored `idp_metadata_url` that is not an
   `http` or `https` URL with a host (`file:`, `classpath:`, a bare path) is no longer loaded: SAML
   sign-in is off, with a `WARN` in the log, until the URL is changed. Saving such a URL — in the UI,

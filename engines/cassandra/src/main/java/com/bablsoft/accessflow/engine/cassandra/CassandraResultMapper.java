@@ -5,6 +5,7 @@ import com.bablsoft.accessflow.core.api.ColumnMasker;
 import com.bablsoft.accessflow.core.api.MaskingStrategy;
 import com.bablsoft.accessflow.core.api.ResultColumn;
 import com.bablsoft.accessflow.core.api.SelectExecutionResult;
+import com.bablsoft.accessflow.engine.cassandra.CassandraMaskScan.Mask;
 
 import java.sql.Types;
 import java.time.Duration;
@@ -12,7 +13,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -20,8 +20,11 @@ import java.util.UUID;
  * Materializes a page of CQL result rows into the engine-neutral {@link SelectExecutionResult}.
  * Unlike the document engines, CQL rows are already flat — the column set comes verbatim from the
  * driver's {@code ColumnDefinitions}, so no document-unwrap is needed. Restricted columns and
- * masking policies are applied per value via the shared {@link ColumnMasker} with the same
- * {@code table.column} → bare {@code column} precedence as the SQL and Couchbase engines.
+ * masking policies are applied per value via the shared {@link ColumnMasker}, from two sources: what
+ * {@link CassandraMaskScan} read off the statement's select list, by position, and the column's own
+ * name with the same {@code table.column} → bare {@code column} precedence as the SQL and Couchbase
+ * engines. A column is masked when either says so; the statement decides the strategy when it
+ * speaks, so {@code ssn AS phone} never takes a looser mask configured for {@code phone}.
  */
 class CassandraResultMapper {
 
@@ -32,20 +35,35 @@ class CassandraResultMapper {
     SelectExecutionResult materialize(List<CqlColumn> columns, List<List<Object>> fetched, int maxRows,
                                       Duration duration, List<String> restrictedColumns,
                                       List<ColumnMaskDirective> columnMasks) {
+        return materialize(columns, fetched, maxRows, duration, restrictedColumns, columnMasks,
+                CassandraMaskScan.Plan.NONE);
+    }
+
+    SelectExecutionResult materialize(List<CqlColumn> columns, List<List<Object>> fetched, int maxRows,
+                                      Duration duration, List<String> restrictedColumns,
+                                      List<ColumnMaskDirective> columnMasks,
+                                      CassandraMaskScan.Plan plan) {
         boolean truncated = fetched.size() > maxRows;
         var page = truncated ? fetched.subList(0, maxRows) : fetched;
         var matcher = new MaskMatcher(restrictedColumns, columnMasks);
         var appliedPolicyIds = new LinkedHashSet<UUID>();
+        // A select list that does not line up with the result decides no column, so it masks all.
+        boolean maskAll = plan.maskAll()
+                || (plan.slots() != null && plan.slots().size() != columns.size());
+        if (maskAll) {
+            appliedPolicyIds.addAll(plan.policyIds());
+        }
 
         var resultColumns = new ArrayList<ResultColumn>(columns.size());
-        var maskByIndex = new ArrayList<MaskMatcher.AppliedMask>(columns.size());
-        for (var column : columns) {
-            var mask = matcher.maskFor(column.name());
+        var maskByIndex = new ArrayList<Mask>(columns.size());
+        for (int i = 0; i < columns.size(); i++) {
+            var column = columns.get(i);
+            var mask = maskAll ? Mask.full(Set.of()) : maskFor(column, i, plan, matcher);
             maskByIndex.add(mask);
             resultColumns.add(new ResultColumn(column.name(), Types.OTHER, column.typeName(),
                     mask != null));
-            if (mask != null && mask.policyId() != null) {
-                appliedPolicyIds.add(mask.policyId());
+            if (mask != null) {
+                appliedPolicyIds.addAll(mask.policyIds());
             }
         }
 
@@ -63,7 +81,13 @@ class CassandraResultMapper {
                 Set.copyOf(appliedPolicyIds));
     }
 
-    private static Object maskValue(Object raw, MaskMatcher.AppliedMask mask) {
+    private static Mask maskFor(CqlColumn column, int index, CassandraMaskScan.Plan plan,
+                                MaskMatcher matcher) {
+        var fromStatement = plan.slots() == null ? null : plan.slots().get(index);
+        return fromStatement != null ? fromStatement : matcher.maskFor(column.name());
+    }
+
+    private static Object maskValue(Object raw, Mask mask) {
         if (raw == null) {
             return null;
         }
@@ -79,9 +103,6 @@ class CassandraResultMapper {
      * bare restricted-columns entry, which defaults to {@link MaskingStrategy#FULL}.
      */
     private static final class MaskMatcher {
-
-        record AppliedMask(MaskingStrategy strategy, Map<String, String> params, UUID policyId) {
-        }
 
         private final List<DirectiveRef> directives = new ArrayList<>();
         private final List<RefKeys> restricted = new ArrayList<>();
@@ -104,7 +125,7 @@ class CassandraResultMapper {
             }
         }
 
-        AppliedMask maskFor(String columnName) {
+        Mask maskFor(String columnName) {
             var column = columnName.toLowerCase(Locale.ROOT);
             ColumnMaskDirective best = null;
             int bestLevel = 0;
@@ -116,11 +137,12 @@ class CassandraResultMapper {
                 }
             }
             if (best != null) {
-                return new AppliedMask(best.strategy(), best.params(), best.policyId());
+                return new Mask(best.strategy(), best.params(),
+                        best.policyId() == null ? Set.of() : Set.of(best.policyId()));
             }
             for (var ref : restricted) {
                 if (ref.matchLevel(column) > 0) {
-                    return new AppliedMask(MaskingStrategy.FULL, Map.of(), null);
+                    return Mask.full(Set.of());
                 }
             }
             return null;

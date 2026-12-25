@@ -128,6 +128,41 @@ class SnowflakeQueryExecutorTest {
     }
 
     @Test
+    void aMaskFollowsTheColumnThroughTheStatement() throws SQLException {
+        var selectResult = selectResult(List.of(List.of("alice@example.com", "ALICE@EXAMPLE.COM")));
+        when(prepared.executeQuery()).thenReturn(selectResult);
+        var policyId = UUID.randomUUID();
+        var masks = List.of(new ColumnMaskDirective("users.address", MaskingStrategy.EMAIL,
+                java.util.Map.of(), policyId));
+
+        // The result's labels are ID and EMAIL: neither names the masked column.
+        var result = (SelectExecutionResult) executor.execute(
+                request("SELECT address AS id, upper(address) AS email FROM users",
+                        QueryType.SELECT, List.of(), List.of(), masks),
+                descriptor, 10, TIMEOUT);
+
+        assertThat(result.rows().get(0)).containsExactly("a***@example.com", "***");
+        assertThat(result.columns()).allSatisfy(c -> assertThat(c.restricted()).isTrue());
+        assertThat(result.appliedMaskingPolicyIds()).containsExactly(policyId);
+    }
+
+    @Test
+    void aStatementThatReturnsNoMaskedColumnIsUntouched() throws SQLException {
+        var selectResult = selectResult(List.of(List.of(1, "a@x.io")));
+        when(prepared.executeQuery()).thenReturn(selectResult);
+        var masks = List.of(new ColumnMaskDirective("users.address", MaskingStrategy.EMAIL,
+                java.util.Map.of(), UUID.randomUUID()));
+
+        var result = (SelectExecutionResult) executor.execute(
+                request("SELECT id, email FROM users WHERE address = 'x' ORDER BY address",
+                        QueryType.SELECT, List.of(), List.of(), masks),
+                descriptor, 10, TIMEOUT);
+
+        assertThat(result.rows().get(0)).containsExactly(1, "a@x.io");
+        assertThat(result.appliedMaskingPolicyIds()).isEmpty();
+    }
+
+    @Test
     void dryRunRunsExplainWithBindsAndMapsBytes() throws SQLException {
         var fixture = explainResult();
         when(prepared.executeQuery()).thenReturn(fixture);

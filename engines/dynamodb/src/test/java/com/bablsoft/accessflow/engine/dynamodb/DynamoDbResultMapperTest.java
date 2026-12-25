@@ -1,8 +1,10 @@
 package com.bablsoft.accessflow.engine.dynamodb;
 
 import com.bablsoft.accessflow.core.api.ColumnMaskDirective;
+import com.bablsoft.accessflow.core.api.ColumnMasker;
 import com.bablsoft.accessflow.core.api.MaskingStrategy;
 import com.bablsoft.accessflow.core.api.ResultColumn;
+import com.bablsoft.accessflow.core.api.SelectExecutionResult;
 import org.junit.jupiter.api.Test;
 import software.amazon.awssdk.services.dynamodb.model.AttributeValue;
 
@@ -187,5 +189,140 @@ class DynamoDbResultMapperTest {
         assertThat(result.columns()).extracting(ResultColumn::name).containsExactly("id", "a", "b");
         // Absent attribute renders as null.
         assertThat(result.rows().get(0).get(columnIndex(result.columns(), "b"))).isNull();
+    }
+
+    // ---- the statement's plan -------------------------------------------------------------------
+
+    private static final UUID SSN_POLICY = UUID.fromString("00000000-0000-0000-0000-0000000000b1");
+    private static final UUID PHONE_POLICY = UUID.fromString("00000000-0000-0000-0000-0000000000b2");
+    private static final ColumnMaskDirective SSN = new ColumnMaskDirective(
+            "Users.ssn", MaskingStrategy.PARTIAL, Map.of("visible_suffix", "4"), SSN_POLICY);
+    private static final ColumnMaskDirective PHONE = new ColumnMaskDirective(
+            "Users.contact.phone", MaskingStrategy.HASH, Map.of(), PHONE_POLICY);
+
+    private SelectExecutionResult run(String sql, Map<String, AttributeValue> item,
+                                      List<String> restricted, ColumnMaskDirective... masks) {
+        var statement = new PartiQlQueryParser(TestMessages.keyEcho()).parseStatement(sql);
+        var plan = DynamoDbMaskScan.scan(statement, restricted, List.of(masks));
+        return mapper.materialize(List.of(item), 10, Duration.ZERO, restricted, List.of(masks), plan);
+    }
+
+    private static Object cell(SelectExecutionResult result, String column) {
+        return result.rows().get(0).get(columnIndex(result.columns(), column));
+    }
+
+    @Test
+    void aPathBelowARestrictedAttributeIsMaskedUnderTheKeyItReturnsAs() {
+        var result = run("SELECT profile.city, id FROM Users",
+                item("city", AttributeValue.fromS("Paris"), "id", AttributeValue.fromS("u1")),
+                List.of("Users.profile"));
+        assertThat(cell(result, "city")).isEqualTo("***");
+        assertThat(cell(result, "id")).isEqualTo("u1");
+        assertThat(result.columns().get(columnIndex(result.columns(), "city")).restricted()).isTrue();
+        assertThat(result.columns().get(columnIndex(result.columns(), "id")).restricted()).isFalse();
+    }
+
+    @Test
+    void aPathBelowAMaskedAttributeTakesThatPolicysStrategy() {
+        var parent = new ColumnMaskDirective("Users.profile", MaskingStrategy.PARTIAL,
+                Map.of("visible_suffix", "2"), SSN_POLICY);
+        var result = run("SELECT profile.deep FROM Users",
+                item("deep", AttributeValue.fromM(Map.of("ssn", AttributeValue.fromS("123456")))),
+                List.of(), parent);
+        assertThat(cell(result, "deep")).isEqualTo(Map.of("ssn", ColumnMasker.apply(
+                MaskingStrategy.PARTIAL, "123456", Map.of("visible_suffix", "2"))));
+        assertThat(result.appliedMaskingPolicyIds()).containsExactly(SSN_POLICY);
+    }
+
+    @Test
+    void theStatementsMaskWinsOverTheOneTheReturnedKeyBorrows() {
+        // The key "ssn" would take the PARTIAL policy on the top-level ssn; the path read is
+        // inside the restricted profile.
+        var result = run("SELECT profile.ssn FROM Users",
+                item("ssn", AttributeValue.fromS("123-45-6789")), List.of("Users.profile"), SSN);
+        assertThat(cell(result, "ssn")).isEqualTo("***");
+        assertThat(result.appliedMaskingPolicyIds()).isEmpty();
+    }
+
+    @Test
+    void aMaskBelowTheSelectedPathIsAppliedInsideOnce() {
+        var contact = AttributeValue.fromM(Map.of("phone", AttributeValue.fromS("555-0100"),
+                "email", AttributeValue.fromS("a@x.io")));
+        var result = run("SELECT contact FROM Users", item("contact", contact), List.of(), PHONE);
+        @SuppressWarnings("unchecked")
+        var masked = (Map<String, Object>) cell(result, "contact");
+        assertThat(masked).containsEntry("email", "a@x.io").containsEntry("phone",
+                ColumnMasker.apply(MaskingStrategy.HASH,
+                        "555-0100", Map.of()));
+        assertThat(result.appliedMaskingPolicyIds()).containsExactly(PHONE_POLICY);
+    }
+
+    @Test
+    void aMaskBelowADeeperSelectedPathIsAppliedInside() {
+        var deep = new ColumnMaskDirective("Users.a.b.c.d", MaskingStrategy.FULL, Map.of(),
+                PHONE_POLICY);
+        var value = AttributeValue.fromM(Map.of("d", AttributeValue.fromS("secret"),
+                "e", AttributeValue.fromS("plain")));
+        var result = run("SELECT a.b.c FROM Users", item("c", value), List.of(), deep);
+        assertThat(cell(result, "c")).isEqualTo(Map.of("d", "***", "e", "plain"));
+        assertThat(result.appliedMaskingPolicyIds()).containsExactly(PHONE_POLICY);
+    }
+
+    @Test
+    void aKeyNoPlainPathAccountsForIsFullyMaskedOnceTheStatementMasksAnything() {
+        var result = run("SELECT scores[0], ssn, name FROM Users",
+                item("scores[0]", AttributeValue.fromN("7"),
+                        "ssn", AttributeValue.fromS("123-45-6789"),
+                        "name", AttributeValue.fromS("Ada")), List.of(), SSN);
+        assertThat(cell(result, "scores[0]")).isEqualTo("***");
+        assertThat(cell(result, "ssn")).isEqualTo(ColumnMasker.apply(MaskingStrategy.PARTIAL, "123-45-6789",
+                Map.of("visible_suffix", "4")));
+        assertThat(cell(result, "name")).isEqualTo("Ada");
+        assertThat(result.appliedMaskingPolicyIds()).containsExactly(SSN_POLICY);
+    }
+
+    @Test
+    void anIndexedPathThroughAMaskMasksEveryColumn() {
+        var result = run("SELECT id, tags[0] FROM Users",
+                item("id", AttributeValue.fromS("u1"), "tags[0]", AttributeValue.fromS("secret")),
+                List.of("tags"), SSN);
+        assertThat(result.rows().get(0)).containsOnly("***");
+        assertThat(result.columns()).extracting(ResultColumn::restricted).containsOnly(true);
+    }
+
+    @Test
+    void aPlanThatMasksAllKeepsNullsAndRecordsItsPolicies() {
+        var plan = new DynamoDbMaskScan.Plan(true, null, java.util.Set.of(SSN_POLICY));
+        var result = mapper.materialize(List.of(item("a", AttributeValue.fromS("x"),
+                        "b", AttributeValue.fromNul(true))), 10, Duration.ZERO, List.of(), List.of(),
+                plan);
+        assertThat(cell(result, "a")).isEqualTo("***");
+        assertThat(cell(result, "b")).isNull();
+        assertThat(result.appliedMaskingPolicyIds()).containsExactly(SSN_POLICY);
+    }
+
+    @Test
+    void aStatementThatReadsNoMaskedAttributeChangesNothing() {
+        var result = run("SELECT id, name, scores[0] FROM Users",
+                item("id", AttributeValue.fromS("u1"), "name", AttributeValue.fromS("Ada"),
+                        "scores[0]", AttributeValue.fromN("7")),
+                List.of("Users.profile"), SSN, PHONE);
+        assertThat(cell(result, "id")).isEqualTo("u1");
+        assertThat(cell(result, "name")).isEqualTo("Ada");
+        assertThat(cell(result, "scores[0]")).isEqualTo(new BigDecimal("7"));
+        assertThat(result.columns()).extracting(ResultColumn::restricted).containsOnly(false);
+        assertThat(result.appliedMaskingPolicyIds()).isEmpty();
+    }
+
+    @Test
+    void aKeyTheStatementLeavesAloneIsStillMaskedByItsName() {
+        // other.ssn is no masked path, but it returns under a masked attribute's name.
+        var result = run("SELECT other.ssn, contact.phone FROM Users",
+                item("ssn", AttributeValue.fromS("123-45-6789"),
+                        "phone", AttributeValue.fromS("555-0100")), List.of(), SSN, PHONE);
+        assertThat(cell(result, "ssn")).isEqualTo(ColumnMasker.apply(MaskingStrategy.PARTIAL, "123-45-6789",
+                Map.of("visible_suffix", "4")));
+        assertThat(result.appliedMaskingPolicyIds())
+                .containsExactlyInAnyOrder(SSN_POLICY, PHONE_POLICY);
     }
 }

@@ -240,6 +240,14 @@ class ConditionContextFactoryTest {
         assertThat(context.hasLimitClause()).isFalse();
         assertThat(context.queryShapes()).isEmpty();
         assertThat(context.shapesAnalyzed()).isFalse();
+        assertThat(context.statementAnalyzed()).isFalse();
+    }
+
+    @Test
+    void aStatementThatWasReadIsMarkedAnalyzed() {
+        var context = factory.forHistoricalRow(row(RiskLevel.LOW, 10), ZoneId.of("UTC"));
+
+        assertThat(context.statementAnalyzed()).isTrue();
     }
 
     @Test

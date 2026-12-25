@@ -34,7 +34,8 @@ import java.util.List;
  * host-computed statement timeout is enforced twice: server-side via {@code jobTimeoutMs} and
  * client-side by polling the job against the engine clock — on expiry the job is cancelled and a
  * timeout exception raised. SELECTs page at {@code maxRows + 1} to detect truncation, then map
- * through {@link BigQueryResultMapper} (which applies column masking). A deny-all row-security
+ * through {@link BigQueryResultMapper}, which applies column masking by column name and by what
+ * {@link BigQueryMaskScan} read off the submitted statement. A deny-all row-security
  * result short-circuits without touching BigQuery. DML (incl. MERGE) reports the job's
  * {@code numDmlAffectedRows}; DDL returns 0 affected rows. Dry-run (AF-445/AF-634) submits the
  * governed statement as a native BigQuery dry-run job — validated and estimated server-side,
@@ -87,8 +88,10 @@ class BigQueryQueryExecutor {
                 throw exceptionTranslator.translateJobError(error, timeout);
             }
             if (statement.kind().isRead()) {
+                var maskPlan = BigQueryMaskScan.plan(statement, request.restrictedColumns(),
+                        request.columnMasks());
                 var result = materializeSelect(completed, maxRows, start, timeout,
-                        request.restrictedColumns(), request.columnMasks());
+                        request.restrictedColumns(), request.columnMasks(), maskPlan);
                 return applied.appliedPolicyIds().isEmpty()
                         ? result
                         : result.withRowSecurityPolicyIds(applied.appliedPolicyIds());
@@ -244,7 +247,8 @@ class BigQueryQueryExecutor {
     private SelectExecutionResult materializeSelect(Job completed, int maxRows, Instant start,
                                                     Duration timeout,
                                                     List<String> restrictedColumns,
-                                                    List<com.bablsoft.accessflow.core.api.ColumnMaskDirective> columnMasks) {
+                                                    List<com.bablsoft.accessflow.core.api.ColumnMaskDirective> columnMasks,
+                                                    BigQueryMaskScan.Plan maskPlan) {
         try {
             var tableResult = completed.getQueryResults(
                     BigQuery.QueryResultsOption.pageSize(maxRows + 1L));
@@ -256,7 +260,7 @@ class BigQueryQueryExecutor {
                 }
             }
             return resultMapper.materialize(tableResult.getSchema().getFields(), rows, maxRows,
-                    durationSince(start), restrictedColumns, columnMasks);
+                    durationSince(start), restrictedColumns, columnMasks, maskPlan);
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
             throw new com.bablsoft.accessflow.core.api.QueryExecutionFailedException(

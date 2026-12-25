@@ -13,8 +13,8 @@
   "bundled": false,
   "driver": {
     "type": "url",
-    "url": "https://bablsoft.github.io/accessflow/engines/accessflow-engine-neo4j-1.0.9-all.jar",
-    "fileName": "accessflow-engine-neo4j-1.0.9-all.jar",
-    "sha256": "02c716f778f69b3bae51fb4a5a60c9aecd9435f0a69011f3abc0f9b5a8b8df4b"
+    "url": "https://bablsoft.github.io/accessflow/engines/accessflow-engine-neo4j-1.0.10-all.jar",
+    "fileName": "accessflow-engine-neo4j-1.0.10-all.jar",
+    "sha256": "45697a31bb6763a9bde3aed10677a547900189735037feae2401d970be6ef80f"
   }
 }

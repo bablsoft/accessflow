@@ -19,11 +19,13 @@ import com.datastax.oss.driver.api.core.cql.SimpleStatementBuilder;
 import com.datastax.oss.driver.api.core.metadata.Metadata;
 import com.datastax.oss.driver.api.core.metadata.schema.KeyspaceMetadata;
 import com.datastax.oss.driver.api.core.metadata.schema.TableMetadata;
+import com.datastax.oss.driver.api.core.metadata.schema.ViewMetadata;
 
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -34,9 +36,10 @@ import java.util.Set;
  * table's partition/clustering key columns from the live session metadata, applies row-security
  * predicates (rewritten CQL + named parameters, never concatenated values), and runs the statement.
  * SELECTs page through the driver capped at {@code maxRows + 1} to detect truncation without
- * buffering unbounded results, then map through {@link CassandraResultMapper} (which applies column
- * masking). DML returns 1 affected row (0 for a lightweight transaction whose condition did not
- * match); DDL returns 0. The host-computed statement timeout is applied per statement.
+ * buffering unbounded results, then map through {@link CassandraResultMapper}, which applies column
+ * masking by output name and by what {@link CassandraMaskScan} read off the select list. DML
+ * returns 1 affected row (0 for a lightweight transaction whose condition did not match); DDL
+ * returns 0. The host-computed statement timeout is applied per statement.
  */
 class CassandraQueryExecutor {
 
@@ -73,8 +76,11 @@ class CassandraQueryExecutor {
             if (statement.kind().isRead()) {
                 var columns = columns(resultSet.getColumnDefinitions());
                 var rows = fetchRows(resultSet, maxRows);
+                var maskPlan = CassandraMaskScan.scan(statement,
+                        tablesRead(session, statement, descriptor), request.restrictedColumns(),
+                        request.columnMasks());
                 var result = resultMapper.materialize(columns, rows, maxRows, durationSince(start),
-                        request.restrictedColumns(), request.columnMasks());
+                        request.restrictedColumns(), request.columnMasks(), maskPlan);
                 return applied.appliedPolicyIds().isEmpty()
                         ? result
                         : result.withRowSecurityPolicyIds(applied.appliedPolicyIds());
@@ -172,6 +178,42 @@ class CassandraQueryExecutor {
                 .flatMap(keyspace -> lookupTable(keyspace, target.table()))
                 .map(CassandraSchemaIntrospector::primaryKeyColumns)
                 .orElse(Set.of());
+    }
+
+    /**
+     * The statement's tables, plus the base table when the target is a materialized view: a view
+     * holds its base table's values, so a whole-row read of it reads the base table's masked
+     * columns.
+     */
+    private static Set<String> tablesRead(CqlSession session, CqlStatement statement,
+                                          DatasourceConnectionDescriptor descriptor) {
+        var target = statement.target();
+        var keyspaceName = target == null ? null
+                : target.keyspace() != null ? target.keyspace() : descriptor.databaseName();
+        if (keyspaceName == null || keyspaceName.isBlank()) {
+            return statement.tables();
+        }
+        return lookupKeyspace(session.getMetadata(), keyspaceName)
+                .flatMap(keyspace -> lookupView(keyspace, target.table()))
+                .map(view -> {
+                    var tables = new LinkedHashSet<>(statement.tables());
+                    tables.add(view.getKeyspace().asInternal() + "."
+                            + view.getBaseTable().asInternal());
+                    return Set.copyOf(tables);
+                })
+                .orElse(statement.tables());
+    }
+
+    private static Optional<ViewMetadata> lookupView(KeyspaceMetadata keyspace, String name) {
+        var view = keyspace.getView(CqlIdentifier.fromInternal(name));
+        if (view.isEmpty()) {
+            try {
+                view = keyspace.getView(CqlIdentifier.fromCql(name));
+            } catch (IllegalArgumentException ignored) {
+                // Not a valid CQL identifier — no view of that name.
+            }
+        }
+        return view;
     }
 
     private static Optional<KeyspaceMetadata> lookupKeyspace(Metadata metadata, String name) {

@@ -47,6 +47,15 @@ import java.util.UUID;
  * <p>{@code queryShapes} are the structural features re-derived from the SQL with the WHERE / LIMIT
  * signals (#940). {@code shapesAnalyzed} is {@code false} when the SQL could not be parsed or walked
  * (typically a non-SQL engine); the {@code query_shape} condition then fails closed.
+ *
+ * <p>{@code statementAnalyzed} is {@code false} when the statement could not be re-read at routing
+ * time, so {@code referencedTables}, {@code hasWhereClause} and {@code hasLimitClause} are
+ * placeholders, not facts about it. The conditions over them are then missing signals.
+ *
+ * <p><b>A missing signal.</b> A condition whose signal is absent evaluates to {@code false}, and a
+ * {@code not} around it to {@code true} — which is how a restrictive policy escalates unknown
+ * context. An {@code AUTO_APPROVE} policy is held to more: it matches only when its condition is
+ * true whatever the missing signals would have been (see {@code RoutingConditionEvaluator}).
  */
 public record ConditionContext(
         QueryType queryType,
@@ -69,12 +78,33 @@ public record ConditionContext(
         Set<QueryShape> queryShapes,
         boolean shapesAnalyzed,
         Long estimatedBytesScanned,
-        Integer dataBudgetUsedPercent) {
+        Integer dataBudgetUsedPercent,
+        boolean statementAnalyzed) {
 
     public ConditionContext {
         referencedTables = Set.copyOf(referencedTables == null ? Set.of() : referencedTables);
         requesterGroupIds = Set.copyOf(requesterGroupIds == null ? Set.of() : requesterGroupIds);
         queryShapes = Set.copyOf(queryShapes == null ? Set.of() : queryShapes);
+    }
+
+    /**
+     * Backward-compatible constructor without {@code statementAnalyzed}: the table and clause
+     * signals are taken as read from the statement.
+     */
+    public ConditionContext(QueryType queryType, Set<String> referencedTables, RiskLevel riskLevel,
+                            int riskScore, String requesterRoleName, Set<UUID> requesterGroupIds,
+                            LocalDateTime evaluatedAt, boolean hasWhereClause,
+                            boolean hasLimitClause, boolean transactional,
+                            String requesterIpAddress, String requesterUserAgent,
+                            boolean ciCdOrigin, Integer minutesSinceLastApproval,
+                            boolean anomalyActive, Long estimatedRows, String scanType,
+                            Set<QueryShape> queryShapes, boolean shapesAnalyzed,
+                            Long estimatedBytesScanned, Integer dataBudgetUsedPercent) {
+        this(queryType, referencedTables, riskLevel, riskScore, requesterRoleName,
+                requesterGroupIds, evaluatedAt, hasWhereClause, hasLimitClause, transactional,
+                requesterIpAddress, requesterUserAgent, ciCdOrigin, minutesSinceLastApproval,
+                anomalyActive, estimatedRows, scanType, queryShapes, shapesAnalyzed,
+                estimatedBytesScanned, dataBudgetUsedPercent, true);
     }
 
     /** Backward-compatible constructor without the #942 data-budget signal (defaults to absent). */

@@ -2,6 +2,7 @@ package com.bablsoft.accessflow.engine.neo4j;
 
 import com.bablsoft.accessflow.core.api.ColumnMaskDirective;
 import com.bablsoft.accessflow.core.api.MaskingStrategy;
+import com.bablsoft.accessflow.core.api.SelectExecutionResult;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
@@ -191,6 +192,168 @@ class Neo4jResultMapperTest {
                 List.of(List.of(42, node)), 100, Duration.ZERO, List.of(), List.of());
         assertThat(result.columns().get(0).typeName()).isEqualTo("number");
         assertThat(result.columns().get(1).typeName()).isEqualTo("node");
+    }
+
+    // ---- the statement as a second source ----------------------------------------------------------
+
+    private static final UUID OTHER_POLICY = UUID.randomUUID();
+    private static final List<ColumnMaskDirective> SSN_PARTIAL = List.of(
+            new ColumnMaskDirective("User.ssn", MaskingStrategy.PARTIAL, Map.of(), POLICY));
+    private static final String SSN = "123-45-6789";
+    private static final String SSN_MASKED = "*******6789";
+
+    private final CypherQueryParser parser = new CypherQueryParser(TestMessages.keyEcho());
+
+    private SelectExecutionResult run(String cypher, List<String> keys, List<Object> row,
+                                      List<ColumnMaskDirective> masks) {
+        return mapper.materialize(keys, List.of(row), 100, Duration.ZERO, List.of(), masks,
+                parser.parseStatement(cypher).tokens());
+    }
+
+    @Test
+    void aPropertyUnderAnotherNameKeepsItsOwnStrategy() {
+        var result = run("MATCH (u:User) RETURN u.ssn AS x, u.name AS n", List.of("x", "n"),
+                List.of(SSN, "Ada"), SSN_PARTIAL);
+        assertThat(result.rows().get(0)).containsExactly(SSN_MASKED, "Ada");
+        assertThat(result.columns().get(0).restricted()).isTrue();
+        assertThat(result.columns().get(1).restricted()).isFalse();
+        assertThat(result.appliedMaskingPolicyIds()).containsExactly(POLICY);
+    }
+
+    @Test
+    void aNewNameNeverBringsItsOwnLooserStrategy() {
+        var masks = List.of(
+                new ColumnMaskDirective("User.ssn", MaskingStrategy.PARTIAL, Map.of(), POLICY),
+                new ColumnMaskDirective("phone", MaskingStrategy.KEEP_FIRST, Map.of(), OTHER_POLICY));
+        var result = run("MATCH (u:User) RETURN u.ssn AS phone", List.of("phone"), List.of(SSN), masks);
+        assertThat(result.rows().get(0)).containsExactly(SSN_MASKED);
+        assertThat(result.appliedMaskingPolicyIds()).containsExactly(POLICY);
+    }
+
+    @Test
+    void aValueComputedFromThePropertyIsHiddenWhateverTheStrategy() {
+        var result = run("MATCH (u:User) RETURN reverse(u.ssn), collect(u.ssn) AS all, "
+                        + "{name: u.name, ssn: toUpper(u.ssn)} AS m, count(u.ssn) AS c",
+                List.of("reverse(u.ssn)", "all", "m", "c"),
+                List.of("9876-54-321", List.of(SSN), Map.of("name", "Ada", "ssn", SSN), 2L),
+                SSN_PARTIAL);
+        // PARTIAL keeps the last four characters: of the reversed value, the four it hides.
+        assertThat(result.rows().get(0)).containsExactly("***", List.of("***"),
+                Map.of("name", "***", "ssn", "***"), "***");
+        assertThat(result.columns()).allSatisfy(column -> assertThat(column.restricted()).isTrue());
+        assertThat(result.appliedMaskingPolicyIds()).containsExactly(POLICY);
+    }
+
+    @Test
+    void aNodeInAComputedColumnKeepsItsOwnLabelRule() {
+        var user = node("User", Map.of("ssn", SSN, "name", "Ada"));
+        var result = run("MATCH (u:User) RETURN [u, toUpper(u.ssn)] AS pair", List.of("pair"),
+                List.of(List.of(user, SSN)), SSN_PARTIAL);
+        var pair = (List<?>) result.rows().get(0).get(0);
+        assertThat(((Map<?, ?>) pair.get(0)).get("ssn")).isEqualTo(SSN_MASKED);
+        assertThat(((Map<?, ?>) pair.get(0)).get("name")).isEqualTo("Ada");
+        assertThat(pair.get(1)).isEqualTo("***");
+    }
+
+    @Test
+    void aKeyTheStatementComputesHidesTheColumnUnderEveryPolicy() {
+        var masks = List.of(
+                new ColumnMaskDirective("User.ssn", MaskingStrategy.PARTIAL, Map.of(), POLICY),
+                new ColumnMaskDirective("Account.iban", MaskingStrategy.HASH, Map.of(), OTHER_POLICY));
+        var result = run("MATCH (u:User) UNWIND keys(u) AS k RETURN k, u[k] AS v", List.of("k", "v"),
+                List.of("ssn", SSN), masks);
+        assertThat(result.rows().get(0)).containsExactly("ssn", "***");
+        assertThat(result.appliedMaskingPolicyIds()).containsExactlyInAnyOrder(POLICY, OTHER_POLICY);
+    }
+
+    @Test
+    void aPluginFunctionHidesTheWholeCell() {
+        var result = run("MATCH (u:User) RETURN apoc.map.fromPairs([[u.ssn, 1]]) AS m, u.name AS n",
+                List.of("m", "n"), List.of(Map.of(SSN, 1L), "Ada"), SSN_PARTIAL);
+        assertThat(result.rows().get(0)).containsExactly("***", "Ada");
+        assertThat(result.columns().get(0).restricted()).isTrue();
+    }
+
+    @Test
+    void aResultThatCannotBeLinedUpIsHiddenThroughout() {
+        var user = node("User", Map.of("ssn", SSN, "name", "Ada"));
+        var result = run("MATCH (u:User) RETURN *, toUpper(u.ssn)", List.of("u", "toUpper(u.ssn)"),
+                List.of(user, SSN), SSN_PARTIAL);
+        assertThat(result.rows().get(0)).containsExactly("***", "***");
+        assertThat(result.appliedMaskingPolicyIds()).containsExactly(POLICY);
+    }
+
+    @Test
+    void aHiddenColumnIsMarkedEvenWhenItsRowsHoldNothing() {
+        var row = new ArrayList<Object>();
+        row.add(null);
+        var result = run("MATCH (u:User) RETURN toUpper(u.ssn) AS x", List.of("x"), row, SSN_PARTIAL);
+        assertThat(result.rows().get(0).get(0)).isNull();
+        assertThat(result.columns().get(0).restricted()).isTrue();
+        assertThat(result.appliedMaskingPolicyIds()).containsExactly(POLICY);
+    }
+
+    @Test
+    void aFilterASortOrAGroupingOverThePropertyMasksNothing() {
+        var result = run("MATCH (u:User) WHERE u.ssn STARTS WITH '1' WITH u.ssn AS s, count(*) AS c, "
+                        + "collect(u.name) AS names ORDER BY s RETURN c, names",
+                List.of("c", "names"), List.of(2L, List.of("Ada")), SSN_PARTIAL);
+        assertThat(result.rows().get(0)).containsExactly(2L, List.of("Ada"));
+        assertThat(result.columns()).allSatisfy(column -> assertThat(column.restricted()).isFalse());
+        assertThat(result.appliedMaskingPolicyIds()).isEmpty();
+    }
+
+    @Test
+    void aStatementIsNotReadWhenNothingIsMasked() {
+        var result = run("MATCH (u:User) RETURN *, toUpper(u.ssn), apoc.convert.toJson(u) AS j",
+                List.of("u", "toUpper(u.ssn)", "j"), List.of("a", SSN, "{}"), List.of());
+        assertThat(result.rows().get(0)).containsExactly("a", SSN, "{}");
+        assertThat(result.columns()).allSatisfy(column -> assertThat(column.restricted()).isFalse());
+    }
+
+    @Test
+    void twoLabelsThatMaskAPropertyDifferentlyHideItWhereTheLabelIsNotKnown() {
+        var masks = List.of(
+                new ColumnMaskDirective("User.ssn", MaskingStrategy.PARTIAL, Map.of(), POLICY),
+                new ColumnMaskDirective("Account.ssn", MaskingStrategy.KEEP_FIRST, Map.of(), OTHER_POLICY));
+        var result = run("MATCH (u:User) RETURN u.ssn AS x, u", List.of("x", "u"),
+                List.of(SSN, node("User", Map.of("ssn", SSN))), masks);
+        assertThat(result.rows().get(0).get(0)).isEqualTo("***");
+        // Inside the node the label is known, and its own policy applies.
+        assertThat(((Map<?, ?>) result.rows().get(0).get(1)).get("ssn")).isEqualTo(SSN_MASKED);
+        assertThat(result.appliedMaskingPolicyIds()).containsExactlyInAnyOrder(POLICY, OTHER_POLICY);
+
+        var agreeing = List.of(
+                new ColumnMaskDirective("User.ssn", MaskingStrategy.PARTIAL, Map.of(), POLICY),
+                new ColumnMaskDirective("Account.ssn", MaskingStrategy.PARTIAL, Map.of(), OTHER_POLICY));
+        assertThat(run("MATCH (u:User) RETURN u.ssn AS x", List.of("x"), List.of(SSN), agreeing)
+                .rows().get(0)).containsExactly(SSN_MASKED);
+    }
+
+    @Test
+    void aMaskOnOneLabelCoversARenamedPropertyWhereverItCoversThePlainOne() {
+        // Outside a node the label is gone, so User.ssn has always masked a column named a.ssn,
+        // whatever a was matched as. The same property under another name is masked just as far.
+        var account = node("Account", Map.of("ssn", SSN));
+        var result = run("MATCH (a:Account) RETURN a.ssn, a.ssn AS x, toUpper(a.ssn) AS y, "
+                        + "collect(a.ssn) AS z, a",
+                List.of("a.ssn", "x", "y", "z", "a"),
+                List.of(SSN, SSN, SSN, List.of(SSN), account), SSN_PARTIAL);
+        assertThat(result.rows().get(0).subList(0, 4))
+                .containsExactly(SSN_MASKED, SSN_MASKED, "***", List.of("***"));
+        // The node itself says which labels it has, and an Account is no User.
+        assertThat(((Map<?, ?>) result.rows().get(0).get(4)).get("ssn")).isEqualTo(SSN);
+        assertThat(result.columns()).extracting(column -> column.restricted())
+                .containsExactly(true, true, true, true, false);
+    }
+
+    @Test
+    void aNodeUnderAMaskedKeyIsHiddenRatherThanRenderedThroughAStrategy() {
+        var holder = new LinkedHashMap<String, Object>();
+        holder.put("ssn", node("Other", Map.of("code", "raw-value")));
+        var result = mapper.materialize(List.of("m"), List.of(List.of(holder)), 100, Duration.ZERO,
+                List.of(), SSN_PARTIAL);
+        assertThat(((Map<?, ?>) result.rows().get(0).get(0)).get("ssn")).isEqualTo("***");
     }
 
     @Test

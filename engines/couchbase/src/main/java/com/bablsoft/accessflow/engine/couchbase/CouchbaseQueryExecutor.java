@@ -32,7 +32,8 @@ import java.util.Map;
  * (rewritten SQL + named parameters, never concatenated values), and runs the statement through
  * the bucket's default-scope query context. SELECTs stream through the reactive API capped at
  * {@code maxRows + 1} to detect truncation without buffering unbounded results, then map through
- * {@link CouchbaseResultMapper} (which applies column masking). DML returns the query service's
+ * {@link CouchbaseResultMapper}, which applies column masking by the name of a result field and
+ * by the {@link CouchbaseMaskScan} of the statement. DML returns the query service's
  * {@code mutationCount}; DDL returns 0 affected rows. The host-computed statement timeout is
  * applied per query via {@code QueryOptions.timeout}.
  */
@@ -69,9 +70,14 @@ class CouchbaseQueryExecutor {
         var scope = clusterManager.defaultScope(descriptor);
         try {
             if (statement.kind().isRead()) {
+                // Read from the statement as submitted: the row-security rewrite only adds a
+                // predicate, which returns nothing.
+                var maskPlan = CouchbaseMaskScan.plan(statement, request.restrictedColumns(),
+                        request.columnMasks());
                 var rows = fetchRows(scope, applied, maxRows, timeout);
                 var result = resultMapper.materialize(rows, unwrapKey(statement), maxRows,
-                        durationSince(start), request.restrictedColumns(), request.columnMasks());
+                        durationSince(start), request.restrictedColumns(), request.columnMasks(),
+                        maskPlan);
                 return applied.appliedPolicyIds().isEmpty()
                         ? result
                         : result.withRowSecurityPolicyIds(applied.appliedPolicyIds());

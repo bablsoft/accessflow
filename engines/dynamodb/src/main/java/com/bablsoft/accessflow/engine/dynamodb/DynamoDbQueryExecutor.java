@@ -26,8 +26,9 @@ import java.util.Map;
  * {@code DELETE}) or a JSON table-management command ({@link DynamoDbDdlCommand}). PartiQL flow:
  * re-parse, apply row-security predicates (rewritten PartiQL + positional {@code ?} parameters,
  * never concatenated), then run {@code ExecuteStatement}. SELECTs page through {@code NextToken}
- * capped at {@code maxRows + 1} to detect truncation, then map through {@link DynamoDbResultMapper}
- * (which applies column masking). A deny-all row-security result short-circuits to an empty result
+ * capped at {@code maxRows + 1} to detect truncation, then map through {@link DynamoDbResultMapper},
+ * which applies column masking by returned key and by what {@link DynamoDbMaskScan} read off the
+ * select list. A deny-all row-security result short-circuits to an empty result
  * without touching DynamoDB. DML returns 1 affected row (0 on deny-all); DDL runs the control-plane
  * call and returns 0. The host-computed statement timeout is applied per request.
  */
@@ -72,8 +73,10 @@ class DynamoDbQueryExecutor {
                             durationSince(start)).withRowSecurityPolicyIds(applied.appliedPolicyIds());
                 }
                 var items = executeRead(client, applied, maxRows, timeout);
+                var maskPlan = DynamoDbMaskScan.scan(statement, request.restrictedColumns(),
+                        request.columnMasks());
                 var result = resultMapper.materialize(items, maxRows, durationSince(start),
-                        request.restrictedColumns(), request.columnMasks());
+                        request.restrictedColumns(), request.columnMasks(), maskPlan);
                 return applied.appliedPolicyIds().isEmpty()
                         ? result
                         : result.withRowSecurityPolicyIds(applied.appliedPolicyIds());

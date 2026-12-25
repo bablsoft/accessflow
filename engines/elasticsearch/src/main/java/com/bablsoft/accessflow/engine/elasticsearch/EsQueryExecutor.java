@@ -70,7 +70,8 @@ class EsQueryExecutor {
             var policyIds = applied.appliedPolicyIds();
             var transport = clientManager.transport(descriptor);
             return switch (cmd.operation()) {
-                case SEARCH -> search(transport, cmd, request, maxRows, timeout, start, policyIds);
+                case SEARCH -> search(transport, cmd, command.query(), request, maxRows, timeout,
+                        start, policyIds);
                 case COUNT -> count(transport, cmd, timeout, start, policyIds);
                 case INDEX -> index(transport, cmd, start);
                 case BULK -> bulk(transport, cmd, start);
@@ -237,7 +238,14 @@ class EsQueryExecutor {
         }
     }
 
-    private QueryExecutionResult search(SearchTransport transport, EsCommand cmd,
+    /**
+     * Only {@code query}, {@code size}, {@code from}, {@code sort} and {@code _source} of the
+     * envelope reach the server, and only {@code _id}, {@code _index}, {@code _score} and
+     * {@code _source} of a hit come back. A field's values therefore return under the field's own
+     * path, which the mapper masks, and as the score a query computes from them, which is decided
+     * here from the query as submitted.
+     */
+    private QueryExecutionResult search(SearchTransport transport, EsCommand cmd, JsonNode userQuery,
                                         QueryExecutionRequest request, int maxRows, Duration timeout,
                                         Instant start, Set<UUID> policyIds) {
         int effectiveSize = cmd.size() != null ? Math.min(cmd.size(), maxRows) : maxRows;
@@ -263,8 +271,13 @@ class EsQueryExecutor {
             throw exceptionTranslator.timedOut(timeout);
         }
         var hits = response.path("hits").path("hits");
+        var matcher = new EsMaskMatcher(request.restrictedColumns(), request.columnMasks());
+        // A sorted search returns no score column, so there is nothing of it to decide.
+        var scoreMask = cmd.sort() != null ? null : EsScoreMask.of(userQuery, matcher,
+                () -> EsJson.parse(transport.perform("GET", path(cmd.index(), "_mapping"), Map.of(),
+                        null, JSON)));
         var result = resultMapper.materializeSearch(hits, cmd.sort() != null, effectiveSize,
-                durationSince(start), request.restrictedColumns(), request.columnMasks());
+                durationSince(start), matcher, scoreMask);
         return policyIds.isEmpty() ? result : result.withRowSecurityPolicyIds(policyIds);
     }
 

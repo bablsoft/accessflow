@@ -28,10 +28,14 @@ import java.util.UUID;
  * row is dropped) or when the statement result was already cut short, and reported as
  * {@code truncatedReason} — {@code BYTE_LIMIT} when the engine's {@code max-result-bytes} backstop
  * stopped the chunk stream (AF-633), {@code ROW_LIMIT} otherwise.
- * Masking is applied post-fetch with flat, case-insensitive column-name matching (a qualified
- * directive ref matches by its last segment): a restricted column without a directive collapses to
- * {@link MaskingStrategy#FULL}, directives apply through the shared {@link ColumnMasker}, and
- * masked columns are flagged on their {@link ResultColumn}. Also extracts the
+ * Masking is applied post-fetch from two sources, and a column is masked when either says so.
+ * The statement, as {@link DatabricksMaskScan} read it: a result column that is a masked column
+ * under another name takes that column's mask — {@code ssn AS phone} never the looser one
+ * configured for {@code phone} — and one computed from a masked column is masked
+ * {@link MaskingStrategy#FULL}. And the column's own name, with flat, case-insensitive matching (a
+ * qualified directive ref matches by its last segment): a restricted column without a directive
+ * collapses to {@link MaskingStrategy#FULL}, directives apply through the shared
+ * {@link ColumnMasker}, and masked columns are flagged on their {@link ResultColumn}. Also extracts the
  * {@code num_affected_rows} count Databricks returns as a one-row result for DML statements.
  */
 class DatabricksResultMapper {
@@ -42,6 +46,15 @@ class DatabricksResultMapper {
                                       int maxRows, Duration duration,
                                       List<String> restrictedColumns,
                                       List<ColumnMaskDirective> columnMasks) {
+        return materialize(result, maxRows, duration, restrictedColumns, columnMasks,
+                DatabricksMaskScan.Plan.NONE);
+    }
+
+    SelectExecutionResult materialize(DatabricksStatementClient.StatementResult result,
+                                      int maxRows, Duration duration,
+                                      List<String> restrictedColumns,
+                                      List<ColumnMaskDirective> columnMasks,
+                                      DatabricksMaskScan.Plan plan) {
         boolean truncated = result.rows().size() > maxRows || result.truncated();
         var page = result.rows().size() > maxRows ? result.rows().subList(0, maxRows)
                 : result.rows();
@@ -50,8 +63,30 @@ class DatabricksResultMapper {
         var appliedPolicyIds = new LinkedHashSet<UUID>();
         var columns = new ArrayList<ResultColumn>(result.columns().size());
         var masks = new ArrayList<AppliedMask>(result.columns().size());
+        var labels = new ArrayList<String>(result.columns().size());
         for (var column : result.columns()) {
-            var mask = maskFor(column.name(), restrictedColumns, columnMasks);
+            labels.add(column.name());
+        }
+        var verdicts = plan.resolve(labels);
+        for (int i = 0; i < result.columns().size(); i++) {
+            var column = result.columns().get(i);
+            var verdict = verdicts.get(i);
+            AppliedMask mask;
+            if (verdict == null) {
+                mask = maskFor(column.name(), restrictedColumns, columnMasks);
+            } else {
+                // The statement decides: the mask of the column it carries, or a full mask.
+                var carried = verdict.computed()
+                        ? null
+                        : maskFor(verdict.carried(), restrictedColumns, columnMasks);
+                mask = carried == null ? FULL : carried;
+                for (var source : verdict.sources()) {
+                    var policy = maskFor(source, restrictedColumns, columnMasks);
+                    if (policy != null && policy.policyId() != null) {
+                        appliedPolicyIds.add(policy.policyId());
+                    }
+                }
+            }
             masks.add(mask);
             columns.add(new ResultColumn(column.name(), sqlType(column.typeName()),
                     column.typeName(), mask != null));
@@ -187,6 +222,8 @@ class DatabricksResultMapper {
                                UUID policyId) {
     }
 
+    private static final AppliedMask FULL = new AppliedMask(MaskingStrategy.FULL, Map.of(), null);
+
     /**
      * Flat, case-insensitive resolution: an explicit directive (matched by its ref's last dot
      * segment) wins over a bare restricted-column entry, which defaults to FULL.
@@ -204,7 +241,7 @@ class DatabricksResultMapper {
         if (restrictedColumns != null) {
             for (var restricted : restrictedColumns) {
                 if (matches(restricted, column)) {
-                    return new AppliedMask(MaskingStrategy.FULL, Map.of(), null);
+                    return FULL;
                 }
             }
         }

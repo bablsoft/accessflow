@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "corpusVersion": "52581f79a94b",
-  "generatedAt": "2026-12-25T15:52:35.024Z",
-  "sourceCommit": "4842ef9fa6d6c9eab6f47dc58db80fca0b32d4cf",
-  "chunkCount": 665,
-  "sha256": "52581f79a94b9a55c1043615fcf342248f9211e4f3da4569a8debc0290ba2e0c",
+  "corpusVersion": "81fc31284658",
+  "generatedAt": "2026-12-25T20:16:44.895Z",
+  "sourceCommit": "8cd4b0a7dd8797fc963db2c5be6c4f69a208e723",
+  "chunkCount": 666,
+  "sha256": "81fc31284658197fd2aeca32f9db26fc8d14d369893ef62b9d93ce02eea375f9",
   "quickReferenceSha256": "275ec40556dcb071043caad7d8d97d80b776ee8b0a48e367370e5fbdec58142e",
   "sources": [
     {
@@ -221,7 +221,7 @@
       "url": "https://accessflow.io/docs/configuration/review-workflows/",
       "section": "Reference",
       "chunks": 32,
-      "sha256": "e04290015b26834ac857fe860bf7e64ed3cb09c629febea2c522ae67fd10eeaa"
+      "sha256": "f53b7c66e36b1151d48cce5226cc5d00b53749516c03aefd012eec86dc6abfeb"
     },
     {
       "path": "website/docs/configuration/users-roles/index.html",
@@ -420,8 +420,8 @@
       "title": "Deploying and configuring AccessFlow",
       "url": "https://github.com/bablsoft/accessflow/blob/main/docs/09-deployment.md",
       "section": "Deployment",
-      "chunks": 110,
-      "sha256": "c16776b708521347717315c51c3115f33a53f7687f9dde4c837f2bdf932b0902"
+      "chunks": 111,
+      "sha256": "294571a6cf30c853526c880a1196b9353d5f3e271086214c18f8a4702974a562"
     },
     {
       "path": "frontend/src/components/common/Sidebar.tsx",
