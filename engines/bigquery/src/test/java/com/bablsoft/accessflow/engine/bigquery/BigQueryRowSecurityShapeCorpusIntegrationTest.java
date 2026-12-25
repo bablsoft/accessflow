@@ -157,6 +157,30 @@ class BigQueryRowSecurityShapeCorpusIntegrationTest {
         assertThat(adminRows("SELECT 1 AS x /* a /* b */ UNION ALL SELECT 2")).hasSize(2);
     }
 
+    /**
+     * The three CTE cases the parser's table report rests on, checked against the emulator: a CTE
+     * name is the CTE after its definition, and the real table inside its own body.
+     */
+    @Test
+    void theServerResolvesCteNamesTheWayTheParserReportsThem() throws Exception {
+        var parser = new BigQueryQueryParser(TestMessages.keyEcho());
+        if (dirty) {
+            reset();
+        }
+
+        var aliased = "WITH s AS (SELECT * FROM orders) SELECT id FROM s";
+        assertThat(adminRows(aliased)).hasSize(6);
+        assertThat(parser.parse(aliased).referencedTables()).containsExactly("orders");
+
+        var shadowing = "WITH orders AS (SELECT * FROM orders) SELECT id FROM orders";
+        assertThat(adminRows(shadowing)).hasSize(6);
+        assertThat(parser.parse(shadowing).referencedTables()).containsExactly("orders");
+
+        var standalone = "WITH orders AS (SELECT 1 AS x) SELECT * FROM orders";
+        assertThat(adminRows(standalone)).containsExactly("[1]");
+        assertThat(parser.parse(standalone).referencedTables()).isEmpty();
+    }
+
     private static void assertConfined(Shape shape) throws InterruptedException {
         var probe = probe(shape);
         assumeTrue(probe.status() != Status.NOT_RUNNABLE, probe.detail());

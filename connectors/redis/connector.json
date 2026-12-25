@@ -13,8 +13,8 @@
   "bundled": false,
   "driver": {
     "type": "url",
-    "url": "https://bablsoft.github.io/accessflow/engines/accessflow-engine-redis-1.0.5-all.jar",
-    "fileName": "accessflow-engine-redis-1.0.5-all.jar",
-    "sha256": "544e8ab62ec573535672952a7a671ae10015a483c46cd31e4ee62bb2f5b1cacf"
+    "url": "https://bablsoft.github.io/accessflow/engines/accessflow-engine-redis-1.0.6-all.jar",
+    "fileName": "accessflow-engine-redis-1.0.6-all.jar",
+    "sha256": "5df86d2b1cecb7f58f04c1a7074eab03f15743aa1714af0ab78c0a73b99c9fbd"
   }
 }

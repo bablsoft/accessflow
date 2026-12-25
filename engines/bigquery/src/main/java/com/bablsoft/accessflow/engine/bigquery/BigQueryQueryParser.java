@@ -25,8 +25,9 @@ import java.util.Set;
  * ({@code GRANT}, {@code EXPORT}, {@code LOAD}, {@code ASSERT}, {@code SET}), routine/index/model
  * DDL, multi-statement input, and user-supplied {@code ?} / {@code @param} placeholders (the
  * positional binds are reserved for row security, and BigQuery forbids mixing parameter styles).
- * {@code referencedTables} carries lowercase dot-joined paths (CTE aliases excluded) for the
- * host's allow-list check.
+ * {@code referencedTables} carries every table the statement can read or write — see
+ * {@link BigQueryTableReferences}, which adds {@code *} where it cannot name one — as lowercase
+ * dot-joined paths for the host's allow-list and deny-list checks.
  */
 class BigQueryQueryParser {
 
@@ -153,10 +154,13 @@ class BigQueryQueryParser {
         }
 
         var tables = new LinkedHashSet<String>();
-        if (target != null) {
+        if (target != null && kind != BigQueryStatementKind.SELECT) {
+            // A SELECT's target is its first FROM item: the scan reports it unless it is a CTE.
             tables.add(target.normalized());
         }
-        boolean hasCommaJoin = collectFromAndJoinRefs(tokens, tables, cteNames);
+        var scan = BigQueryTableReferences.scan(tokens, kind);
+        tables.addAll(scan.tables());
+        boolean hasCommaJoin = scan.commaJoin();
         boolean hasWhere = hasTopLevelWord(tokens, "WHERE");
         boolean hasLimit = hasTopLevelWord(tokens, "LIMIT");
         return new BigQueryStatement(sql, kind, target, Set.copyOf(tables), hasWhere, hasLimit,
@@ -251,56 +255,7 @@ class BigQueryQueryParser {
         return requiredRef(tokens, i);
     }
 
-    // ---- table-ref collection ------------------------------------------------------------------
-
-    /**
-     * Collects every {@code FROM} / {@code JOIN} / {@code USING} table reference at any depth
-     * (subqueries included — the allow-list must see them), skipping subselects, {@code UNNEST}
-     * calls, aliases, and CTE names. Returns whether a top-level FROM lists more than one item
-     * (comma-join), which the row-security applier fails closed on.
-     */
-    private static boolean collectFromAndJoinRefs(List<Token> tokens, Set<String> tables,
-                                                  Set<String> cteNames) {
-        boolean commaJoin = false;
-        for (int i = 0; i < tokens.size(); i++) {
-            var token = tokens.get(i);
-            if (token.kind() != Kind.WORD) {
-                continue;
-            }
-            switch (token.value()) {
-                case "FROM" -> commaJoin |= collectFromList(tokens, i, tables, cteNames);
-                case "JOIN", "USING" -> collectRef(tokens, i + 1, tables, cteNames);
-                default -> { /* not a table introducer */ }
-            }
-        }
-        return commaJoin;
-    }
-
-    /** Walks the comma-separated FROM item list at the FROM token's depth. */
-    private static boolean collectFromList(List<Token> tokens, int fromIndex, Set<String> tables,
-                                           Set<String> cteNames) {
-        int depth = tokens.get(fromIndex).depth();
-        boolean commaJoin = false;
-        int i = fromIndex + 1;
-        while (i < tokens.size()) {
-            i = afterFromItem(tokens, i, tables, cteNames);
-            // Skip an optional alias ([AS] ident) after the item.
-            if (i < tokens.size() && tokens.get(i).isWord("AS")) {
-                i++;
-            }
-            if (i < tokens.size() && isIdentifier(tokens.get(i))
-                    && !FROM_STOP_WORDS.contains(tokens.get(i).value())) {
-                i++;
-            }
-            if (i < tokens.size() && tokens.get(i).depth() == depth && tokens.get(i).isSymbol(",")) {
-                commaJoin = true;
-                i++;
-                continue;
-            }
-            break;
-        }
-        return commaJoin;
-    }
+    // ---- the SELECT target ---------------------------------------------------------------------
 
     /** Consumes one FROM item (table ref, subselect, or UNNEST call), collecting table refs. */
     private static int afterFromItem(List<Token> tokens, int i, Set<String> tables,
@@ -334,17 +289,6 @@ class BigQueryQueryParser {
             }
         }
         return tokens.size();
-    }
-
-    private static void collectRef(List<Token> tokens, int i, Set<String> tables,
-                                   Set<String> cteNames) {
-        if (i < tokens.size() && (tokens.get(i).isSymbol("(") || tokens.get(i).isWord("UNNEST"))) {
-            return;
-        }
-        var ref = parseRef(tokens, i);
-        if (ref != null && !cteNames.contains(ref.ref().normalized())) {
-            tables.add(ref.ref().normalized());
-        }
     }
 
     private static BigQueryTableRef firstFromRef(List<Token> tokens, Set<String> cteNames) {

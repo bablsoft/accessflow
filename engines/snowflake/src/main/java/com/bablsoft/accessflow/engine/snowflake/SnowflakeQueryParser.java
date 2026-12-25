@@ -6,11 +6,9 @@ import com.bablsoft.accessflow.core.api.SqlParseResult;
 import com.bablsoft.accessflow.engine.snowflake.SnowflakeSqlTokenizer.Kind;
 import com.bablsoft.accessflow.engine.snowflake.SnowflakeSqlTokenizer.Token;
 
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Set;
 
 /**
@@ -27,9 +25,10 @@ import java.util.Set;
  * {@code COPY}, {@code PUT}, {@code USE}, {@code SET}, …) and {@code CREATE}/{@code ALTER}/
  * {@code DROP} of PROCEDURE / FUNCTION / TASK / STREAM / PIPE / STAGE / WAREHOUSE / USER / ROLE /
  * INTEGRATION / SHARE. A top-level {@code ?} placeholder is rejected up front — positional binds
- * are reserved for the row-security splice. {@code referencedTables} carries every table read or
- * written (subselects included, CTE names excluded), normalized to lowercase dot-joined form for
- * the host's allow-list check.
+ * are reserved for the row-security splice, and a {@code ->>} chain is rejected as the multiple
+ * statements it is. {@code referencedTables} carries every table the statement can read or write
+ * — see {@link SnowflakeTableReferences}, which adds {@code *} where it cannot name one —
+ * normalized to lowercase dot-joined form for the host's allow-list and deny-list checks.
  */
 class SnowflakeQueryParser {
 
@@ -44,13 +43,6 @@ class SnowflakeQueryParser {
     /** Unquoted words that can never open a table reference (a real table so named is quoted). */
     private static final Set<String> NON_TABLE_WORDS = Set.of(
             "SET", "VALUES", "SELECT", "WHERE", "LATERAL", "ON", "USING", "AS", "JOIN");
-    /** Clause keywords that end alias consumption in a FROM table list. */
-    private static final Set<String> REF_LIST_STOP = Set.of(
-            "WHERE", "GROUP", "HAVING", "QUALIFY", "ORDER", "LIMIT", "OFFSET", "FETCH", "JOIN",
-            "INNER", "LEFT", "RIGHT", "FULL", "CROSS", "NATURAL", "ON", "USING", "UNION",
-            "INTERSECT", "EXCEPT", "MINUS", "SET", "WHEN", "MATCHED", "AND", "OR", "SAMPLE",
-            "TABLESAMPLE", "AT", "BEFORE", "CHANGES", "PIVOT", "UNPIVOT", "RETURNING");
-
     private final EngineMessages messages;
 
     SnowflakeQueryParser(EngineMessages messages) {
@@ -71,6 +63,7 @@ class SnowflakeQueryParser {
         }
         try {
             var tokens = singleStatement(SnowflakeSqlTokenizer.tokenize(query));
+            rejectFlowOperator(tokens);
             rejectPlaceholders(tokens);
             return classify(query, tokens);
         } catch (SnowflakeParseException ex) {
@@ -105,6 +98,21 @@ class SnowflakeQueryParser {
         return statements.get(0);
     }
 
+    /**
+     * {@code ->>} chains whole statements, each with its own verb and tables: it is several
+     * statements however it is spelled, and is refused like any other multi-statement input.
+     */
+    private static void rejectFlowOperator(List<Token> tokens) {
+        for (int i = 0; i + 2 < tokens.size(); i++) {
+            if (tokens.get(i).isSymbol("-") && tokens.get(i + 1).isSymbol(">")
+                    && tokens.get(i + 2).isSymbol(">")
+                    && tokens.get(i).end() == tokens.get(i + 1).start()
+                    && tokens.get(i + 1).end() == tokens.get(i + 2).start()) {
+                throw new SnowflakeParseException("error.snowflake.multiple_statements");
+            }
+        }
+    }
+
     private static void rejectPlaceholders(List<Token> tokens) {
         for (var token : tokens) {
             if (token.isSymbol("?")) {
@@ -116,12 +124,11 @@ class SnowflakeQueryParser {
     // ---- classification ---------------------------------------------------------------------
 
     private SnowflakeStatement classify(String sql, List<Token> tokens) {
-        var cteNames = new LinkedHashSet<String>();
         int i = 0;
         boolean hasCte = false;
         if (tokens.get(0).isWord("WITH")) {
             hasCte = true;
-            i = skipCteList(tokens, cteNames);
+            i = skipCteList(tokens);
         }
         int afterCte = i;
         while (i < tokens.size() && tokens.get(i).isSymbol("(")) {
@@ -162,7 +169,12 @@ class SnowflakeQueryParser {
         if (target == null && kind != SnowflakeStatementKind.SELECT) {
             throw new SnowflakeParseException("error.snowflake.table_required");
         }
-        var tables = collectTables(tokens, cteNames, target);
+        var tables = new LinkedHashSet<String>();
+        if (target != null && kind != SnowflakeStatementKind.SELECT) {
+            // A SELECT's target is its first FROM item: the scan reports it unless it is a CTE.
+            tables.add(target.normalized());
+        }
+        tables.addAll(SnowflakeTableReferences.collect(tokens, kind));
         boolean hasWhere = hasWordAtDepth(tokens, "WHERE", mainDepth);
         boolean hasLimit = hasWordAtDepth(tokens, "LIMIT", mainDepth)
                 || hasWordAtDepth(tokens, "FETCH", mainDepth);
@@ -171,10 +183,9 @@ class SnowflakeQueryParser {
     }
 
     /**
-     * Skips the {@code WITH} CTE list, collecting the (lowercased) CTE names so they can be
-     * excluded from {@code referencedTables}. Returns the index of the main statement's verb.
+     * Skips the {@code WITH} CTE list. Returns the index of the main statement's verb.
      */
-    private static int skipCteList(List<Token> tokens, Set<String> cteNames) {
+    private static int skipCteList(List<Token> tokens) {
         int i = 1;
         if (i < tokens.size() && tokens.get(i).isWord("RECURSIVE")) {
             i++;
@@ -183,7 +194,6 @@ class SnowflakeQueryParser {
             if (i >= tokens.size() || !isIdentifier(tokens.get(i))) {
                 throw new SnowflakeParseException("error.snowflake.unsupported_statement", "WITH");
             }
-            cteNames.add(tokens.get(i).identifier().toLowerCase(Locale.ROOT));
             i++;
             if (i < tokens.size() && tokens.get(i).isSymbol("(")) {
                 i = skipParens(tokens, i); // optional column list
@@ -234,7 +244,7 @@ class SnowflakeQueryParser {
             if (token.depth() == depth && token.isWord(keyword)) {
                 var ref = dottedRef(tokens, i + 1);
                 if (ref != null && rejectFunctionCall) {
-                    int end = i + 1 + (ref.segments().size() * 2 - 1);
+                    int end = i + 1 + tokenLength(ref);
                     if (end < tokens.size() && tokens.get(end).isSymbol("(")) {
                         return null;
                     }
@@ -294,7 +304,10 @@ class SnowflakeQueryParser {
         return i;
     }
 
-    /** Parses a dotted {@code [db.][schema.]table} reference starting at {@code i}, else null. */
+    /**
+     * Parses a dotted {@code [db.][schema.]table} reference starting at {@code i}, else null.
+     * {@code db..table} leaves the schema segment empty.
+     */
     private static SnowflakeTableRef dottedRef(List<Token> tokens, int i) {
         if (i >= tokens.size() || !isIdentifier(tokens.get(i))) {
             return null;
@@ -305,12 +318,25 @@ class SnowflakeQueryParser {
         var segments = new ArrayList<String>();
         segments.add(tokens.get(i).identifier());
         int j = i + 1;
-        while (j + 1 < tokens.size() && tokens.get(j).isSymbol(".")
-                && isIdentifier(tokens.get(j + 1))) {
-            segments.add(tokens.get(j + 1).identifier());
-            j += 2;
+        while (j < tokens.size() && tokens.get(j).isSymbol(".")) {
+            boolean emptySchema = j + 1 < tokens.size() && tokens.get(j + 1).isSymbol(".");
+            int segment = emptySchema ? j + 2 : j + 1;
+            if (segment >= tokens.size() || !isIdentifier(tokens.get(segment))) {
+                break;
+            }
+            if (emptySchema) {
+                segments.add("");
+            }
+            segments.add(tokens.get(segment).identifier());
+            j = segment + 1;
         }
         return new SnowflakeTableRef(segments);
+    }
+
+    /** How many tokens {@code ref} spans: one per named segment plus the dots between them. */
+    private static int tokenLength(SnowflakeTableRef ref) {
+        long named = ref.segments().stream().filter(segment -> !segment.isEmpty()).count();
+        return (int) named + ref.segments().size() - 1;
     }
 
     private static boolean isIdentifier(Token token) {
@@ -319,108 +345,6 @@ class SnowflakeQueryParser {
 
     private static boolean hasWordAtDepth(List<Token> tokens, String word, int depth) {
         return tokens.stream().anyMatch(t -> t.depth() == depth && t.isWord(word));
-    }
-
-    // ---- referenced-table collection ----------------------------------------------------------
-
-    /**
-     * Collects every table referenced after a {@code FROM} / {@code JOIN} / {@code INTO} /
-     * {@code USING} introducer that sits in <em>query context</em> — the top level or inside a
-     * parenthesized subselect — so a {@code FROM} inside a scalar function call (e.g.
-     * {@code EXTRACT(month FROM ts)}) is never mistaken for a table source. Function-style refs
-     * ({@code TABLE(…)}, {@code LATERAL …}, {@code VALUES (…)}, {@code f(x)}) are skipped;
-     * comma-separated FROM lists collect every element; CTE names are excluded.
-     */
-    private static Set<String> collectTables(List<Token> tokens, Set<String> cteNames,
-                                             SnowflakeTableRef target) {
-        var refs = new ArrayList<SnowflakeTableRef>();
-        if (target != null) {
-            refs.add(target);
-        }
-        var queryContext = new ArrayDeque<Boolean>();
-        queryContext.push(Boolean.TRUE);
-        for (int i = 0; i < tokens.size(); i++) {
-            var token = tokens.get(i);
-            if (token.isSymbol("(")) {
-                var next = i + 1 < tokens.size() ? tokens.get(i + 1) : null;
-                queryContext.push(next != null && (next.isWord("SELECT") || next.isWord("WITH")));
-                continue;
-            }
-            if (token.isSymbol(")")) {
-                if (queryContext.size() > 1) {
-                    queryContext.pop();
-                }
-                continue;
-            }
-            if (!Boolean.TRUE.equals(queryContext.peek()) || token.kind() != Kind.WORD) {
-                continue;
-            }
-            switch (token.value()) {
-                case "FROM" -> collectRefList(tokens, i + 1, true, refs);
-                case "JOIN", "USING" -> collectRefList(tokens, i + 1, false, refs);
-                case "INTO" -> {
-                    var ref = dottedRef(tokens, i + 1);
-                    if (ref != null) {
-                        refs.add(ref);
-                    }
-                }
-                default -> {
-                    // not an introducer
-                }
-            }
-        }
-        var tables = new LinkedHashSet<String>();
-        for (var ref : refs) {
-            if (ref.segments().size() == 1 && cteNames.contains(ref.lastSegment())) {
-                continue;
-            }
-            tables.add(ref.normalized());
-        }
-        return tables;
-    }
-
-    /** Collects the (possibly comma-separated) table refs starting at {@code i}. */
-    private static void collectRefList(List<Token> tokens, int i, boolean commaList,
-                                       List<SnowflakeTableRef> refs) {
-        while (i < tokens.size()) {
-            var token = tokens.get(i);
-            if (token.isSymbol("(") || token.isWord("LATERAL")) {
-                return; // subselect / VALUES list / lateral flatten — no direct table ref here
-            }
-            if (!isIdentifier(token)) {
-                return;
-            }
-            var ref = dottedRef(tokens, i);
-            if (ref == null) {
-                return;
-            }
-            int end = i + (ref.segments().size() * 2 - 1);
-            if (end < tokens.size() && tokens.get(end).isSymbol("(")) {
-                return; // function-style ref: TABLE(...), VALUES(...) parsed as words, f(x)
-            }
-            if (!token.isWord("TABLE") && !token.isWord("VALUES")) {
-                refs.add(ref);
-            }
-            if (!commaList) {
-                return;
-            }
-            // Skip an optional alias ([AS] ident), then continue on a comma.
-            int j = end;
-            if (j < tokens.size() && tokens.get(j).isWord("AS")) {
-                j++;
-            }
-            if (j < tokens.size() && isIdentifier(tokens.get(j))
-                    && !(tokens.get(j).kind() == Kind.WORD
-                            && REF_LIST_STOP.contains(tokens.get(j).value()))) {
-                j++;
-            }
-            if (j < tokens.size() && tokens.get(j).isSymbol(",")
-                    && tokens.get(j).depth() == token.depth()) {
-                i = j + 1;
-                continue;
-            }
-            return;
-        }
     }
 
     private InvalidSqlException invalid(String key, Object... args) {

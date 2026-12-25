@@ -158,10 +158,11 @@ class SnowflakeQueryParserTest {
     }
 
     @Test
-    void skipsFunctionStyleAndLateralRefs() {
+    void skipsGeneratorsAndReportsOtherTableFunctionsByName() {
         assertThat(parser.parse("SELECT * FROM TABLE(GENERATOR(ROWCOUNT => 10))")
                 .referencedTables()).isEmpty();
-        assertThat(parser.parse("SELECT * FROM my_func(1)").referencedTables()).isEmpty();
+        assertThat(parser.parse("SELECT * FROM my_func(1)").referencedTables())
+                .containsExactly("my_func");
         assertThat(parser.parse("SELECT v.x FROM t, LATERAL FLATTEN(input => t.j) v")
                 .referencedTables()).containsExactly("t");
         assertThat(parser.parse("SELECT * FROM VALUES (1), (2)").referencedTables()).isEmpty();

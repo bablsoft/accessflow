@@ -1021,9 +1021,12 @@ allow-list and **always wins**; it also works with no allow-list at all. All gat
   a `denied_schemas` entry refuses every query — use `denied_tables` there. A denial only sees the
   references the parser or engine plugin reports, the same limit as the allow-list: views, function
   bodies and SQL-text functions (`query_to_xml`, `dblink`, `OPENQUERY`) are invisible to the AST walk,
-  MongoDB `$lookup` / `$unionWith` / `$graphLookup` read unreported collections, a Neo4j
-  statement is checked by the labels it names, not by other labels the same nodes carry, and Redis `KEYS` with a glob
-  reports no prefix. Pair a deny-list with database-side grants on the pool account where the table
+  and a Neo4j statement is checked by the labels it names, not by other labels the same nodes
+  carry. An engine plugin that cannot name a table for certain reports the marker `*`, which is
+  refused under an allow-list and under a deny-list: a MongoDB `$lookup` / `$graphLookup` /
+  `$unionWith` over a collection it cannot read off the text (a plain one is reported by name), a
+  Redis key listing that crosses prefixes, and a FROM item a SQL-shaped engine's parser does not
+  understand. Pair a deny-list with database-side grants on the pool account where the table
   must be unreachable even through those.
 
 ### Query-shape deny-lists (#940)

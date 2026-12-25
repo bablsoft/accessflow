@@ -6,6 +6,7 @@ import com.bablsoft.accessflow.core.api.SqlParseResult;
 import com.bablsoft.accessflow.engine.cassandra.CqlTokenizer.Kind;
 import com.bablsoft.accessflow.engine.cassandra.CqlTokenizer.Token;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -22,10 +23,24 @@ import java.util.Set;
  * with {@link InvalidSqlException} (HTTP 422) — including {@code BEGIN … BATCH} (the multi-statement
  * counterpart of the SQL engine's batch ban) and {@code CREATE}/{@code DROP FUNCTION}/{@code AGGREGATE}
  * (server-side code, the CQL counterpart of the MongoDB engine's {@code $where} ban).
- * {@code referencedTables} carries every referenced table (lowercased {@code table} or
- * {@code keyspace.table}) for the host's allow-list check.
+ * A submitted bind marker ({@code ?}, {@code :name}) is rejected too: bound values are reserved
+ * for row security.
+ *
+ * <p>{@code referencedTables} carries every table the statement can read or write (lowercased
+ * {@code table} or {@code keyspace.table}) for the host's allow-list and deny-list checks — the
+ * target, and whatever a {@code FROM}, {@code INTO} or {@code ON} names at any depth, a comma list
+ * or {@code JOIN} behind a FROM included — CQL or not, since the host lets a statement through on
+ * the names reported here. Where a table is
+ * reached that cannot be named, the set carries {@link #ANY_TABLE} instead.
  */
 class CqlQueryParser {
+
+    /**
+     * Reported in place of a table the statement reaches but does not name in a way this parser can
+     * read. No allow-list covers it and every deny-list refuses it, so only a submitter with
+     * neither gets such a statement through.
+     */
+    static final String ANY_TABLE = "*";
 
     private static final Set<String> DML_VERBS = Set.of("SELECT", "INSERT", "UPDATE", "DELETE");
     private static final Set<String> DDL_VERBS = Set.of("CREATE", "ALTER", "DROP");
@@ -34,6 +49,9 @@ class CqlQueryParser {
             "TABLE", "COLUMNFAMILY", "KEYSPACE", "INDEX", "TYPE", "VIEW");
     /** Keywords introducing a table reference for the allow-list scan. */
     private static final Set<String> REF_INTRODUCERS = Set.of("FROM", "INTO", "ON");
+    /** Where the table list behind a FROM is over, whatever dialect the statement was written in. */
+    private static final Set<String> FROM_LIST_END = Set.of("WHERE", "GROUP", "ORDER", "PER",
+            "LIMIT", "ALLOW", "IF", "USING", "BYPASS", "PRIMARY", "WITH", "UNION", "SET", "VALUES");
 
     private final EngineMessages messages;
 
@@ -61,6 +79,7 @@ class CqlQueryParser {
             rejectBatch(allTokens);
             var tokens = singleStatement(allTokens);
             rejectForbidden(tokens);
+            rejectBindMarkers(tokens);
             return classify(query, tokens);
         } catch (CqlParseException ex) {
             throw invalid(ex.messageKey(), ex.args());
@@ -123,6 +142,38 @@ class CqlQueryParser {
         }
         return token.isWord("CREATE") && "OR".equals(next) && "REPLACE".equals(wordAt(tokens, i + 2))
                 && ("FUNCTION".equals(wordAt(tokens, i + 3)) || "AGGREGATE".equals(wordAt(tokens, i + 3)));
+    }
+
+    /**
+     * The executor binds values for row-security predicates only, by name. A submitted marker would
+     * be left unbound — or, named like one of them, take a policy's value. A colon is a marker
+     * everywhere but between the key and the value of a {@code {…}} map or UDT literal.
+     */
+    private static void rejectBindMarkers(List<Token> tokens) {
+        var open = new ArrayDeque<String>();
+        for (int i = 0; i < tokens.size(); i++) {
+            var token = tokens.get(i);
+            if (token.kind() != Kind.SYMBOL) {
+                continue;
+            }
+            switch (token.text()) {
+                case "(", "[", "{" -> open.push(token.text());
+                case ")", "]", "}" -> open.pop();
+                case "?" -> throw new CqlParseException("error.cassandra.unsupported_statement", "?");
+                case ":" -> {
+                    var before = i == 0 ? null : tokens.get(i - 1);
+                    boolean separator = "{".equals(open.peek()) && before != null
+                            && !before.isSymbol("{") && !before.isSymbol(",") && !before.isSymbol(":");
+                    if (!separator) {
+                        throw new CqlParseException("error.cassandra.unsupported_statement",
+                                i + 1 < tokens.size() ? ":" + tokens.get(i + 1).text() : ":");
+                    }
+                }
+                default -> {
+                    // no other symbol binds a value
+                }
+            }
+        }
     }
 
     // ---- classification ---------------------------------------------------------------------
@@ -191,8 +242,14 @@ class CqlQueryParser {
             if (parsed != null) {
                 tables.add(parsed.ref().normalized());
             }
+            collectLikeSource(tokens, tables);
         }
         collectRefsAndWhere(tokens, tables);
+        // DROP KEYSPACE takes every table in it; DROP INDEX changes a table it does not name.
+        boolean dropsKeyspace = tokens.get(0).isWord("DROP") && "KEYSPACE".equals(wordAt(tokens, 1));
+        if (tables.isEmpty() || dropsKeyspace) {
+            tables.add(ANY_TABLE);
+        }
         return new CqlStatement(sql, CqlStatementKind.DDL, null, Set.copyOf(tables), false,
                 List.copyOf(tokens), -1);
     }
@@ -209,7 +266,21 @@ class CqlQueryParser {
         return null;
     }
 
-    /** OR-folds top-level WHERE and collects every FROM/INTO/ON table ref into {@code tables}. */
+    /** {@code CREATE TABLE copy LIKE source}: the source's definition is read. */
+    private static void collectLikeSource(List<Token> tokens, Set<String> tables) {
+        for (int i = 0; i < tokens.size(); i++) {
+            var parsed = tokens.get(i).isWord("LIKE") ? parseRef(tokens, i + 1) : null;
+            if (parsed != null) {
+                tables.add(parsed.ref().normalized());
+            }
+        }
+    }
+
+    /**
+     * OR-folds top-level WHERE and collects into {@code tables} every table a FROM / INTO / ON
+     * names, at any depth — a nested SELECT included, and each further entry of a comma list or
+     * JOIN behind FROM. An introducer with no name behind it adds {@link #ANY_TABLE}.
+     */
     private static boolean collectRefsAndWhere(List<Token> tokens, Set<String> tables) {
         boolean hasWhere = false;
         for (int i = 0; i < tokens.size(); i++) {
@@ -220,13 +291,38 @@ class CqlQueryParser {
             if (token.isWord("WHERE")) {
                 hasWhere |= token.depth() == 0;
             } else if (REF_INTRODUCERS.contains(token.value())) {
-                var parsed = parseRef(tokens, i + 1);
-                if (parsed != null) {
-                    tables.add(parsed.ref().normalized());
+                addRef(tokens, i + 1, tables);
+                if (token.isWord("FROM")) {
+                    collectFromList(tokens, i, tables);
                 }
             }
         }
         return hasWhere;
+    }
+
+    /**
+     * The entries behind the commas and JOINs of {@code FROM a, b JOIN c …} — not CQL, but reported
+     * all the same. JOIN counts here only: elsewhere {@code join} is an ordinary column name.
+     */
+    private static void collectFromList(List<Token> tokens, int from, Set<String> tables) {
+        int depth = tokens.get(from).depth();
+        for (int i = from + 1; i < tokens.size(); i++) {
+            var token = tokens.get(i);
+            boolean over = token.depth() < depth || (token.depth() == depth
+                    && token.kind() == Kind.WORD && FROM_LIST_END.contains(token.value()));
+            if (over) {
+                return;
+            }
+            if (token.depth() == depth && (token.isSymbol(",") || token.isWord("JOIN"))) {
+                addRef(tokens, i + 1, tables);
+            }
+        }
+    }
+
+    /** Adds the table named at {@code i}, or {@link #ANY_TABLE} when no name stands there. */
+    private static void addRef(List<Token> tokens, int i, Set<String> tables) {
+        var parsed = parseRef(tokens, i);
+        tables.add(parsed == null ? ANY_TABLE : parsed.ref().normalized());
     }
 
     // ---- table-ref parsing ------------------------------------------------------------------

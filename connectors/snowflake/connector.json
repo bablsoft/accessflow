@@ -13,8 +13,8 @@
   "bundled": false,
   "driver": {
     "type": "url",
-    "url": "https://bablsoft.github.io/accessflow/engines/accessflow-engine-snowflake-1.0.9-all.jar",
-    "fileName": "accessflow-engine-snowflake-1.0.9-all.jar",
-    "sha256": "9958a2e386d7b3649b0734f4fb8e1ffc68fd5b46cddaef6668cfa7d0805e921b"
+    "url": "https://bablsoft.github.io/accessflow/engines/accessflow-engine-snowflake-1.0.10-all.jar",
+    "fileName": "accessflow-engine-snowflake-1.0.10-all.jar",
+    "sha256": "3c4d8e13be6a57ead02e70ee902ef56cd8b6247057512cc48c0dceba46b23239"
   }
 }

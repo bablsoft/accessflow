@@ -13,8 +13,8 @@
   "bundled": false,
   "driver": {
     "type": "url",
-    "url": "https://bablsoft.github.io/accessflow/engines/accessflow-engine-mongodb-1.0.15-all.jar",
-    "fileName": "accessflow-engine-mongodb-1.0.15-all.jar",
-    "sha256": "c9377e59b4bbb2e6a191f7d16b62c37eceb9f0ac17b15f12752c1dcf9daf524a"
+    "url": "https://bablsoft.github.io/accessflow/engines/accessflow-engine-mongodb-1.0.16-all.jar",
+    "fileName": "accessflow-engine-mongodb-1.0.16-all.jar",
+    "sha256": "2b517b34aa4ace7871929d8b240e130e68ca2c3ca68f0031cf5a05c15bd459eb"
   }
 }

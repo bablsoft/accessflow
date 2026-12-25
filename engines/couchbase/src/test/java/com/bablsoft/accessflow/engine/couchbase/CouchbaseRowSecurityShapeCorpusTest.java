@@ -1,8 +1,10 @@
 package com.bablsoft.accessflow.engine.couchbase;
 
+import com.bablsoft.accessflow.core.api.AllowedTables;
 import com.bablsoft.accessflow.core.api.InvalidSqlException;
 import com.bablsoft.accessflow.core.api.RowSecurityDirective;
 import com.bablsoft.accessflow.core.api.RowSecurityOperator;
+import com.bablsoft.accessflow.core.api.SqlParseResult;
 import com.bablsoft.accessflow.core.api.UnrewritableRowSecurityException;
 import com.bablsoft.accessflow.engine.couchbase.SqlPlusPlusTokenizer.Kind;
 import com.bablsoft.accessflow.engine.couchbase.SqlPlusPlusTokenizer.Token;
@@ -11,6 +13,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
@@ -32,6 +35,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class CouchbaseRowSecurityShapeCorpusTest {
 
     static final String KEYSPACE = "users";
+    private static final String OTHER_KEYSPACE = "orders";
     static final RowSecurityDirective POLICY = new RowSecurityDirective(
             UUID.fromString("00000000-0000-0000-0000-00000000e119"), KEYSPACE, "team",
             RowSecurityOperator.EQUALS, List.of("eng"));
@@ -64,6 +68,55 @@ class CouchbaseRowSecurityShapeCorpusTest {
         assertThat(verdict.violations()).as("%s%n  rewritten: %s", shape, rewritten).isEmpty();
         assertThat(verdict.outcome()).as("%s%n  rewritten: %s", shape, rewritten)
                 .isEqualTo(shape.expected());
+    }
+
+    /**
+     * The host checks {@code referencedTables} against the user's table allow-list and deny-list,
+     * so a statement the parser accepts must report every keyspace it can reach — by name, or as
+     * {@link CouchbaseQueryParser#ANY_KEYSPACE} when it cannot name one.
+     */
+    @ParameterizedTest(name = "[{index}] {0}")
+    @MethodSource("corpus")
+    void everyAcceptedShapeReportsTheKeyspacesItReaches(Shape shape) {
+        SqlParseResult parsed;
+        try {
+            parsed = PARSER.parse(shape.sql());
+        } catch (InvalidSqlException ex) {
+            return;
+        }
+        var reported = parsed.referencedTables();
+        assertThat(reports(reported, KEYSPACE)).as("%s%n  reported: %s", shape, reported).isTrue();
+        if (names(shape.sql(), OTHER_KEYSPACE)) {
+            assertThat(reports(reported, OTHER_KEYSPACE))
+                    .as("%s%n  reported: %s", shape, reported).isTrue();
+        }
+    }
+
+    /** By name — bare or as the last segment of a qualified path, as the host normalises it. */
+    static boolean reports(Collection<String> referencedTables, String keyspace) {
+        for (var reference : referencedTables) {
+            var normalized = AllowedTables.normalizeEntry(reference);
+            if (CouchbaseQueryParser.ANY_KEYSPACE.equals(normalized) || keyspace.equals(normalized)
+                    || (normalized != null && normalized.endsWith("." + keyspace))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** An identifier spelled like the keyspace that is neither a qualifier nor an {@code AS} alias. */
+    private static boolean names(String sql, String keyspace) {
+        var tokens = SqlPlusPlusTokenizer.tokenize(sql);
+        for (int i = 0; i < tokens.size(); i++) {
+            var token = tokens.get(i);
+            boolean identifier = token.kind() == Kind.WORD || token.kind() == Kind.QUOTED_IDENT;
+            boolean qualifier = i + 1 < tokens.size() && tokens.get(i + 1).isSymbol(".");
+            boolean alias = i > 0 && tokens.get(i - 1).isWord("AS");
+            if (identifier && !qualifier && !alias && token.value().equalsIgnoreCase(keyspace)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Test

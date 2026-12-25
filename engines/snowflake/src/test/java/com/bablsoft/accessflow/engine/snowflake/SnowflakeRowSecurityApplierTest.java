@@ -466,7 +466,6 @@ class SnowflakeRowSecurityApplierTest {
             "SELECT orders FROM orders",
             "CREATE TABLE copy AS SELECT * FROM orders",
             "CREATE TABLE copy CLONE orders",
-            "SELECT * FROM orders ->> SELECT COUNT(*) FROM $1",
             "SELECT * FROM orders START WITH parent_id IS NULL CONNECT BY parent_id = PRIOR id",
             "SELECT * FROM orders WHERE limit = 5",
             "UPDATE orders SET offset = 5",

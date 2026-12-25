@@ -40,7 +40,47 @@ class RedisCommandParser {
     SqlParseResult parse(String query) {
         var parsed = parseCommand(query);
         return new SqlParseResult(parsed.command().queryType(), false, List.of(query),
-                parsed.keyPrefixes(), isKeyAddressedWrite(parsed.command()), false);
+                referencedPrefixes(parsed), isKeyAddressedWrite(parsed.command()), false);
+    }
+
+    /** Reported when a command reaches keys of prefixes it does not spell out. */
+    static final String ANY_PREFIX = "*";
+
+    /**
+     * The key prefixes the host checks against the allow-list and the deny-list. A {@code KEYS} /
+     * {@code SCAN} that does not stay inside one prefix ({@code KEYS *}, {@code SCAN 0},
+     * {@code KEYS us[e]r:*}) lists keys of any prefix, and {@code FLUSHDB} removes every key, so
+     * they also report {@link #ANY_PREFIX}, which neither list can vouch for. {@code DBSIZE}
+     * returns a count only and reports nothing.
+     */
+    private static Set<String> referencedPrefixes(ParsedRedisCommand parsed) {
+        if (!reachesAnyPrefix(parsed)) {
+            return parsed.keyPrefixes();
+        }
+        var prefixes = new LinkedHashSet<>(parsed.keyPrefixes());
+        prefixes.add(ANY_PREFIX);
+        return prefixes;
+    }
+
+    /** Whether the command lists or removes keys beyond the prefixes it names. */
+    static boolean reachesAnyPrefix(ParsedRedisCommand parsed) {
+        return switch (parsed.command().keyArity()) {
+            case PATTERN_FIRST -> !staysInOnePrefix(parsed.arg(0));
+            case SCAN_MATCH -> {
+                boolean matched = false;
+                for (int i = 1; i < parsed.argCount() - 1; i++) {
+                    if (parsed.arg(i).equalsIgnoreCase("MATCH")) {
+                        matched = true;
+                        if (!staysInOnePrefix(parsed.arg(i + 1))) {
+                            yield true;
+                        }
+                    }
+                }
+                yield !matched;
+            }
+            case NONE -> parsed.command() == RedisCommand.FLUSHDB;
+            default -> false;
+        };
     }
 
     /**

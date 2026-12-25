@@ -364,7 +364,6 @@ class BigQueryRowSecurityApplierTest {
             "SELECT * FROM `dataset1.*`",
             "WITH orders AS (SELECT * FROM orders) SELECT * FROM orders",
             "SELECT orders FROM orders",
-            "INSERT INTO archive SELECT o.* FROM UNNEST([1]) AS n WITH OFFSET AS pos, orders o",
             "CREATE TABLE dataset1.copy AS SELECT * FROM orders",
             "CREATE TABLE dataset1.copy CLONE orders",
             "CREATE TABLE dataset1.copy COPY orders",

@@ -191,6 +191,69 @@ class CouchbaseRowSecurityShapeCorpusIntegrationTest {
     }
 
     @Test
+    void aKeyspaceInParenthesesOrBehindLateralIsStillRead() {
+        assertThat(unfiltered("SELECT RAW COUNT(*) FROM (users) u WHERE TRUE")).containsExactly(4);
+        assertThat(unfiltered("SELECT RAW COUNT(*) FROM orders o JOIN LATERAL (users) u ON TRUE"))
+                .containsExactly(8);
+    }
+
+    // The parser leaves a FROM name out of referencedTables only where these show a CTE is read.
+    private static final String CTE = "WITH users AS (SELECT 1 AS one) ";
+
+    @Test
+    void aCteHidesAKeyspaceOnlyInItsOwnSpellingAndOutsideItsOwnBody() {
+        // the collection's documents have no field `one`: this row can only come from the CTE
+        assertThat(unfiltered(CTE + "SELECT RAW u.one FROM users u")).containsExactly(1);
+        assertThat(unfiltered("WITH `users` AS (SELECT 1 AS one) SELECT RAW u.one FROM users u"))
+                .containsExactly(1);
+        assertThat(unfiltered(CTE + "SELECT RAW u.one FROM `users` u")).containsExactly(1);
+        assertThat(unfiltered("WITH Users AS (SELECT 1 AS one)"
+                + " SELECT RAW COUNT(*) FROM users u WHERE TRUE")).containsExactly(4);
+        assertThat(unfiltered("WITH users AS (SELECT RAW COUNT(*) FROM users x WHERE TRUE)"
+                + " SELECT RAW u FROM users u")).containsExactly(4);
+        assertThat(unfiltered(CTE + "SELECT RAW COUNT(*) FROM itest._default.users u WHERE TRUE"))
+                .containsExactly(4);
+    }
+
+    @Test
+    void aCteIsReadFromEveryRowSourcePositionOfItsQuery() {
+        assertThat(unfiltered(CTE + "SELECT RAW COUNT(*) FROM orders o JOIN users u ON TRUE"))
+                .containsExactly(2);
+        assertThat(unfiltered(CTE + "SELECT RAW COUNT(*) FROM orders o, users u"))
+                .containsExactly(2);
+        assertThat(unfiltered(CTE + "SELECT RAW COUNT(*) FROM (users) u WHERE TRUE"))
+                .containsExactly(1);
+        assertThat(unfiltered(CTE + "SELECT RAW COUNT(*) FROM orders o JOIN LATERAL users u ON TRUE"))
+                .containsExactly(2);
+        assertThat(unfiltered(CTE + "SELECT RAW (SELECT RAW COUNT(*) FROM users x WHERE TRUE)[0]"))
+                .containsExactly(1);
+        assertThat(unfiltered(CTE + "SELECT RAW 0 UNION ALL SELECT RAW COUNT(*) FROM users x"
+                + " WHERE TRUE")).containsExactlyInAnyOrder(0, 1);
+    }
+
+    @Test
+    void aCteIsVisibleOnlyAfterItsDefinitionAndInsideItsOwnQuery() {
+        assertThat(unfiltered("WITH users AS (SELECT 1 AS one),"
+                + " c AS (SELECT RAW COUNT(*) FROM users x WHERE TRUE) SELECT RAW c[0]"))
+                .containsExactly(1);
+        assertThat(unfiltered("WITH c AS (SELECT RAW COUNT(*) FROM users x WHERE TRUE),"
+                + " users AS (SELECT 1 AS one) SELECT RAW c[0]")).containsExactly(4);
+        assertThat(unfiltered("SELECT RAW [(" + CTE + "SELECT RAW COUNT(*) FROM users x"
+                + " WHERE TRUE)[0], (SELECT RAW COUNT(*) FROM users y WHERE TRUE)[0]]"))
+                .containsExactly(List.of(1, 4));
+        assertThat(unfiltered("WITH RECURSIVE users AS (SELECT 1 AS n UNION ALL"
+                + " SELECT u.n + 1 AS n FROM users u WHERE u.n < 3) SELECT RAW COUNT(*) FROM users"))
+                .containsExactly(3);
+    }
+
+    @Test
+    void aBacktickedFunctionNameAndNamespaceResolveLikeBareOnes() {
+        assertThat(unfiltered("SELECT RAW `lower`('ABC')")).containsExactly("abc");
+        assertThat(unfiltered("SELECT RAW COUNT(*) > 0 FROM `system`:keyspaces"))
+                .containsExactly(true);
+    }
+
+    @Test
     void anUnusedNamedParameterIsNotAnError() {
         var options = requestPlus().parameters(JsonObject.create().put("af_rls_0", "eng"));
         assertThat(scope.query("SELECT RAW 1", options).rowsAs(Object.class)).containsExactly(1);
