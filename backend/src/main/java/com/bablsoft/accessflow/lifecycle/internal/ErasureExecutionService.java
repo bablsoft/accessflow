@@ -29,7 +29,6 @@ import tools.jackson.databind.node.ArrayNode;
 
 import java.time.Clock;
 import java.util.ArrayList;
-import java.util.Locale;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -118,11 +117,12 @@ public class ErasureExecutionService {
                 entity.getRawWhere(), null, null);
         String sql = "DELETE FROM " + table
                 + (compiled.whereClause() == null ? "" : " WHERE " + compiled.whereClause());
-        // referencedTables drives SELECT result-cache invalidation (AF-457) — erased rows must
-        // not survive in cached reads.
+        // referencedTables drives SELECT result-cache invalidation (AF-457). An empty set purges
+        // the datasource's whole cache: an entry read through a view or under another spelling of
+        // the table is not indexed under this name, and erased rows must not survive in any of them.
         var request = new QueryExecutionRequest(entity.getDatasourceId(), sql,
                 QueryType.DELETE, null, null, List.of(), List.of(), compiled.directives(),
-                false, null, softDeletes, Set.of(table.toLowerCase(Locale.ROOT)));
+                false, null, softDeletes, Set.of());
         var result = queryExecutor.execute(request);
         return result instanceof UpdateExecutionResult u ? u.rowsAffected() : 0;
     }

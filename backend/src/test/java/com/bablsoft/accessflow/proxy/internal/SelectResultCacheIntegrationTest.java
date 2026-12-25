@@ -106,6 +106,39 @@ class SelectResultCacheIntegrationTest {
     }
 
     @Test
+    void aWriteNamingTheBareTableInvalidatesAnEntryCachedUnderTheQualifiedName() {
+        var qualified = new QueryExecutionRequest(datasource.getId(),
+                "SELECT label FROM public.cache_items ORDER BY id", QueryType.SELECT, null, null,
+                java.util.List.of(), java.util.List.of(), java.util.List.of(), false, null,
+                java.util.List.of(), Set.of("public.cache_items"));
+        assertThat(((SelectExecutionResult) executor.execute(qualified)).rows().get(0))
+                .containsExactly("v1");
+        jdbcTemplate.update("UPDATE cache_items SET label = 'v2' WHERE id = 1");
+        assertThat(((SelectExecutionResult) executor.execute(qualified)).rows().get(0))
+                .containsExactly("v1");
+
+        executor.execute(new QueryExecutionRequest(datasource.getId(),
+                "DELETE FROM cache_items WHERE id = 1", QueryType.DELETE, null, null,
+                java.util.List.of(), java.util.List.of(), java.util.List.of(), false, null,
+                java.util.List.of(), Set.of("cache_items")));
+
+        assertThat(((SelectExecutionResult) executor.execute(qualified)).rows()).isEmpty();
+    }
+
+    @Test
+    void aWriteNamingTheQualifiedTableInvalidatesAnEntryCachedUnderTheBareName() {
+        assertThat(((SelectExecutionResult) executor.execute(select())).rows().get(0))
+                .containsExactly("v1");
+
+        executor.execute(new QueryExecutionRequest(datasource.getId(),
+                "DELETE FROM public.cache_items WHERE id = 1", QueryType.DELETE, null, null,
+                java.util.List.of(), java.util.List.of(), java.util.List.of(), false, null,
+                java.util.List.of(), Set.of("public.cache_items")));
+
+        assertThat(((SelectExecutionResult) executor.execute(select())).rows()).isEmpty();
+    }
+
+    @Test
     void selectWithoutOptInIsNeverCached() {
         datasource.setResultCacheEnabled(false);
         datasourceRepository.save(datasource);
