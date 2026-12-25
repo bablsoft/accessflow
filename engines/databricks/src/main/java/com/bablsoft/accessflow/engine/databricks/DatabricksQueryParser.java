@@ -6,11 +6,9 @@ import com.bablsoft.accessflow.core.api.SqlParseResult;
 import com.bablsoft.accessflow.engine.databricks.DatabricksSqlTokenizer.Kind;
 import com.bablsoft.accessflow.engine.databricks.DatabricksSqlTokenizer.Token;
 
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Set;
 
 /**
@@ -25,10 +23,10 @@ import java.util.Set;
  * functions, volumes, shares, catalogs, credentials, principals, etc. — are rejected with
  * {@link InvalidSqlException} (HTTP 422), as are {@code ?} positional and {@code :name} named
  * parameter markers in the user SQL (the engine reserves named parameters for row security);
- * everything off-list fails closed with the same key. {@code referencedTables} carries the
- * normalized (backticks stripped, lowercased, dot-joined) refs after FROM / JOIN / INTO /
- * OVERWRITE / UPDATE / MERGE USING / TRUNCATE / the DDL object name, descending into subselects
- * while skipping CTE names, aliases, {@code VALUES}, and {@code LATERAL VIEW} generators.
+ * everything off-list fails closed with the same key. {@code referencedTables} carries every
+ * table the statement can read or write — see {@link DatabricksTableReferences}, which adds
+ * {@code *} where it cannot name one — normalized (backticks stripped, lowercased, dot-joined) for
+ * the host's allow-list and deny-list checks.
  */
 class DatabricksQueryParser {
 
@@ -49,13 +47,6 @@ class DatabricksQueryParser {
     /** Words that can never start a table reference in a table position. */
     private static final Set<String> NON_TABLE_WORDS = Set.of(
             "VALUES", "LATERAL", "SELECT", "UNNEST", "WITH", "SET", "WHERE");
-
-    /** Depth-0 words that end a FROM comma-list (clause / join / set-op boundaries). */
-    private static final Set<String> FROM_BOUNDARY = Set.of(
-            "WHERE", "GROUP", "HAVING", "QUALIFY", "ORDER", "SORT", "CLUSTER", "DISTRIBUTE",
-            "LIMIT", "OFFSET", "JOIN", "INNER", "LEFT", "RIGHT", "FULL", "CROSS", "ANTI", "SEMI",
-            "NATURAL", "LATERAL", "ON", "USING", "UNION", "INTERSECT", "EXCEPT", "MINUS", "SELECT",
-            "SET", "WHEN", "VALUES", "WINDOW", "PIVOT", "UNPIVOT", "TABLESAMPLE", "RETURNING");
 
     private final EngineMessages messages;
 
@@ -127,12 +118,11 @@ class DatabricksQueryParser {
         if (first.kind() != Kind.WORD) {
             throw new DatabricksParseException("error.databricks.unsupported_statement", first.text());
         }
-        var cteNames = new LinkedHashSet<String>();
         int verbIndex = 0;
         boolean hasCte = false;
         if (first.isWord("WITH")) {
             hasCte = true;
-            verbIndex = walkCte(tokens, cteNames);
+            verbIndex = walkCte(tokens);
         }
         var verb = tokens.get(verbIndex);
         if (verb.kind() != Kind.WORD) {
@@ -156,14 +146,14 @@ class DatabricksQueryParser {
             throw new DatabricksParseException("error.databricks.unsupported_statement", verb.text());
         }
         collectTarget(tokens, verbIndex, kind, tables);
-        collectReferencedTables(tokens, kind, cteNames, tables);
+        tables.addAll(DatabricksTableReferences.collect(tokens, kind));
         return new DatabricksStatement(sql, kind, Set.copyOf(tables),
                 hasTopLevelWord(tokens, "WHERE"), hasTopLevelWord(tokens, "LIMIT"), hasCte,
                 List.copyOf(tokens));
     }
 
     /** Walks the {@code WITH name [(cols)] AS ( … ) [, …]} prefix; returns the main-verb index. */
-    private static int walkCte(List<Token> tokens, Set<String> cteNames) {
+    private static int walkCte(List<Token> tokens) {
         int i = 1;
         if (i < tokens.size() && tokens.get(i).isWord("RECURSIVE")) {
             i++;
@@ -172,7 +162,6 @@ class DatabricksQueryParser {
             if (i >= tokens.size() || !isIdentifier(tokens.get(i))) {
                 throw new DatabricksParseException("error.databricks.unsupported_statement", "WITH");
             }
-            cteNames.add(tokens.get(i).identifier().toLowerCase(Locale.ROOT));
             i++;
             if (i < tokens.size() && tokens.get(i).isSymbol("(")) {
                 i = closeIndex(tokens, i) + 1;
@@ -300,110 +289,6 @@ class DatabricksQueryParser {
             throw new DatabricksParseException("error.databricks.table_required");
         }
         return ref.ref().normalized();
-    }
-
-    // ---- referenced-table collection ----------------------------------------------------------
-
-    /**
-     * Scans the token stream for table references after FROM / JOIN / (MERGE) USING, descending
-     * only into paren groups that open a query scope ({@code (SELECT …} / {@code (WITH …}) so a
-     * {@code FROM} inside function arguments (e.g. {@code extract(day FROM ts)}) is never
-     * mistaken for a clause.
-     */
-    private static void collectReferencedTables(List<Token> tokens, DatabricksStatementKind kind,
-                                                Set<String> cteNames, Set<String> tables) {
-        var queryScope = new ArrayDeque<Boolean>();
-        queryScope.push(Boolean.TRUE);
-        for (int i = 0; i < tokens.size(); i++) {
-            var token = tokens.get(i);
-            if (token.isSymbol("(") || token.isSymbol("[") || token.isSymbol("{")) {
-                boolean opensQuery = token.isSymbol("(") && i + 1 < tokens.size()
-                        && (tokens.get(i + 1).isWord("SELECT") || tokens.get(i + 1).isWord("WITH"));
-                queryScope.push(opensQuery);
-                continue;
-            }
-            if (token.isSymbol(")") || token.isSymbol("]") || token.isSymbol("}")) {
-                if (queryScope.size() > 1) {
-                    queryScope.pop();
-                }
-                continue;
-            }
-            if (!Boolean.TRUE.equals(queryScope.peek()) || token.kind() != Kind.WORD) {
-                continue;
-            }
-            if (token.isWord("FROM")) {
-                collectFromList(tokens, i + 1, token.depth(), cteNames, tables);
-            } else if (token.isWord("JOIN")
-                    || (kind == DatabricksStatementKind.MERGE && token.isWord("USING"))) {
-                addRef(tokens, i + 1, cteNames, tables);
-            }
-        }
-    }
-
-    /** Collects the comma-separated table refs of one FROM clause (aliases skipped). */
-    private static void collectFromList(List<Token> tokens, int from, int depth,
-                                        Set<String> cteNames, Set<String> tables) {
-        int i = from;
-        while (i < tokens.size()) {
-            var token = tokens.get(i);
-            if (token.depth() < depth) {
-                return;
-            }
-            if (token.isSymbol("(") && token.depth() == depth) {
-                i = closeIndex(tokens, i) + 1; // subselect / parenthesized source — inner scope scanned separately
-            } else if (token.depth() == depth && isIdentifier(token)) {
-                var parsed = parseRef(tokens, i);
-                if (parsed != null) {
-                    addParsed(parsed.ref(), cteNames, tables);
-                    i = parsed.next();
-                } else {
-                    i++;
-                }
-            } else {
-                i++;
-            }
-            // Skim aliases/modifiers until the next comma (another source) or a clause boundary.
-            while (i < tokens.size()) {
-                var t = tokens.get(i);
-                if (t.depth() < depth) {
-                    return;
-                }
-                if (t.depth() > depth) {
-                    i++;
-                    continue;
-                }
-                if (t.isSymbol(",")) {
-                    i++;
-                    break;
-                }
-                if (t.kind() == Kind.WORD && FROM_BOUNDARY.contains(t.value())) {
-                    return;
-                }
-                i++;
-            }
-            if (i >= tokens.size()) {
-                return;
-            }
-        }
-    }
-
-    private static void addRef(List<Token> tokens, int index, Set<String> cteNames,
-                               Set<String> tables) {
-        if (index < tokens.size() && tokens.get(index).isSymbol("(")) {
-            return; // subselect — its contents are scanned by the scope walker
-        }
-        var parsed = parseRef(tokens, index);
-        if (parsed != null) {
-            addParsed(parsed.ref(), cteNames, tables);
-        }
-    }
-
-    private static void addParsed(DatabricksTableRef ref, Set<String> cteNames,
-                                  Set<String> tables) {
-        if (ref.segments().size() == 1 && cteNames.contains(ref.lastSegment())) {
-            return;
-        }
-        tables.add(ref.normalized());
     }
 
     // ---- ref parsing ---------------------------------------------------------------------------

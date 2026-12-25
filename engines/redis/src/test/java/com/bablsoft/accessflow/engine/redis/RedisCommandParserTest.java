@@ -39,8 +39,7 @@ class RedisCommandParserTest {
     void scanMatchPatternYieldsPrefixAndGlobOnlyYieldsNone() {
         assertThat(parser.parse("SCAN 0 MATCH orders:* COUNT 100").referencedTables())
                 .containsExactly("orders");
-        assertThat(parser.parse("KEYS *").referencedTables()).isEmpty();
-        assertThat(parser.parse("SCAN 0").referencedTables()).isEmpty();
+        assertThat(parser.parse("KEYS orders:*").referencedTables()).containsExactly("orders");
     }
 
     @Test
@@ -122,5 +121,28 @@ class RedisCommandParserTest {
     void scanReportsThePrefixOfEveryMatch() {
         assertThat(parser.parse("SCAN 0 MATCH public:* MATCH user:*").referencedTables())
                 .containsExactlyInAnyOrder("public", "user");
+    }
+
+    /** A listing that crosses prefixes names none of them; neither list can vouch for it. */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {
+            "KEYS *", "KEYS us[e]r:*", "KEYS user*", "SCAN 0", "SCAN 0 COUNT 10", "SCAN 0 MATCH *",
+            "FLUSHDB"
+    })
+    void aCommandThatReachesKeysOfAnyPrefixReportsTheAnyPrefixMarker(String command) {
+        assertThat(parser.parse(command).referencedTables())
+                .containsExactly(RedisCommandParser.ANY_PREFIX);
+    }
+
+    @Test
+    void aListingAcrossPrefixesKeepsThePrefixesItNames() {
+        assertThat(parser.parse("SCAN 0 MATCH public:* MATCH us[e]r:*").referencedTables())
+                .containsExactlyInAnyOrder("public", RedisCommandParser.ANY_PREFIX);
+    }
+
+    @Test
+    void aCommandThatReadsNoKeyReportsNothing() {
+        assertThat(parser.parse("DBSIZE").referencedTables()).isEmpty();
+        assertThat(parser.parse("KEYS public:*").referencedTables()).containsExactly("public");
     }
 }

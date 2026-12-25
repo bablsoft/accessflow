@@ -252,7 +252,7 @@ class MongoRowSecurityApplier {
             return;
         }
         var collections = new LinkedHashSet<String>();
-        if (!collectStageCollections(command.pipeline(), collections)) {
+        if (!MongoStageCollections.collect(command.pipeline(), collections)) {
             // A stage names its collection in a form this class cannot read.
             throw new UnrewritableRowSecurityException(messages.get(
                     "error.row_security_mongo_stage_unsupported",
@@ -266,48 +266,6 @@ class MongoRowSecurityApplier {
                 }
             }
         }
-    }
-
-    /** @return {@code false} when a stage's collection is not a plain name */
-    private static boolean collectStageCollections(Object node, Set<String> out) {
-        if (node instanceof List<?> list) {
-            for (var element : list) {
-                if (!collectStageCollections(element, out)) {
-                    return false;
-                }
-            }
-            return true;
-        }
-        if (!(node instanceof Document document)) {
-            return true;
-        }
-        for (var entry : document.entrySet()) {
-            var value = entry.getValue();
-            boolean known = switch (entry.getKey()) {
-                case "$lookup", "$graphLookup" -> value instanceof Document stage
-                        && addCollection(stage.get("from"), stage.containsKey("from"), out);
-                case "$unionWith" -> value instanceof Document stage
-                        ? addCollection(stage.get("coll"), stage.containsKey("coll"), out)
-                        : addCollection(value, true, out);
-                default -> true;
-            };
-            if (!known || !collectStageCollections(value, out)) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    /** A stage with no collection at all ({@code $lookup} over {@code $documents}) reads none. */
-    private static boolean addCollection(Object name, boolean present, Set<String> out) {
-        if (!present) {
-            return true;
-        }
-        if (name instanceof String collection) {
-            out.add(collection);
-            return true;
-        }
-        return false;
     }
 
     private static Document combine(List<Document> fragments) {

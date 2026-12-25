@@ -1,5 +1,6 @@
 package com.bablsoft.accessflow.engine.databricks;
 
+import com.bablsoft.accessflow.core.api.AllowedTables;
 import com.bablsoft.accessflow.core.api.InvalidSqlException;
 import com.bablsoft.accessflow.core.api.RowSecurityDirective;
 import com.bablsoft.accessflow.core.api.RowSecurityOperator;
@@ -171,7 +172,7 @@ class DatabricksRowSecurityShapeCorpusTest {
             filtered("SELECT EXTRACT(YEAR FROM created) AS y FROM orders ORDER BY y"),
             where("SELECT * FROM orders WHERE EXTRACT(YEAR FROM created) = 2026 OR b = 2",
                     "EXTRACT(YEAR FROM created) = 2026 OR b = 2"),
-            refused("SELECT * FROM orders WHERE a IS DISTINCT FROM b"),
+            where("SELECT * FROM orders WHERE a IS DISTINCT FROM b", "a IS DISTINCT FROM b"),
             refused("SELECT * EXCEPT (note) FROM orders"),
             refused("SELECT * EXCEPT (note, vip) FROM orders WHERE a = 1 OR b = 2 ORDER BY id"));
 
@@ -505,6 +506,50 @@ class DatabricksRowSecurityShapeCorpusTest {
         assertThat(verdict.violations())
                 .as("%s -> %s", shape, verdict.rewritten())
                 .isEmpty();
+    }
+
+    /** Statements that spell the policied table's name without reading it: an alias, a column. */
+    private static final Set<String> NAME_IS_NOT_A_TABLE = Set.of(
+            "SELECT * FROM shipments orders",
+            "SELECT * FROM shipments WHERE orders = 1",
+            "SELECT * FROM shipments LATERAL VIEW explode(tags) t AS tag, orders");
+
+    /** The other tables the corpus statements name. */
+    private static final Set<String> OTHER_TABLES = Set.of(
+            "shipments", "refs", "archive", "archive_a", "archive_b");
+
+    /**
+     * The host checks its table allow-list and deny-list against what the parser reports and
+     * nothing else, so every table a statement names has to be reported — or {@code *}, which
+     * the host refuses under either list. Names are compared the way the host normalises them.
+     */
+    @ParameterizedTest(name = "[{index}] {0}")
+    @MethodSource("corpus")
+    void everyTableAStatementNamesIsReportedToTheHost(Shape shape) {
+        Set<String> referenced;
+        try {
+            referenced = PARSER.parse(shape.sql()).referencedTables();
+        } catch (InvalidSqlException ex) {
+            return; // rejected outright: nothing reaches the host's table check
+        }
+        var reported = referenced.stream().map(AllowedTables::normalizeEntry).toList();
+        var named = new ArrayList<String>();
+        if (!NAME_IS_NOT_A_TABLE.contains(shape.sql())) {
+            named.add(TABLE);
+        }
+        var tokens = DatabricksSqlTokenizer.tokenize(shape.sql());
+        for (int i = 0; i < tokens.size(); i++) {
+            var name = AllowedTables.normalizeEntry(tokens.get(i).identifier());
+            if (isIdentifier(tokens.get(i)) && name != null
+                    && OTHER_TABLES.contains(name.substring(name.lastIndexOf('.') + 1))
+                    && !(i + 1 < tokens.size() && tokens.get(i + 1).isSymbol("."))) {
+                named.add(name.substring(name.lastIndexOf('.') + 1));
+            }
+        }
+        if (reported.stream().noneMatch(reference -> reference.contains("*"))) {
+            assertThat(named).allSatisfy(name -> assertThat(reported)
+                    .anyMatch(reference -> reference.equals(name) || reference.endsWith("." + name)));
+        }
     }
 
     /** The checker is the oracle here, so it is pinned against rewrites that must not pass. */

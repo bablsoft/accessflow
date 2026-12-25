@@ -76,23 +76,10 @@ class RedisRowSecurityClassifier {
         return blockingPrefix(parsed.keyPrefixes(), directives);
     }
 
+    /** A key listing, not {@code FLUSHDB}: DDL is outside row security, as in every engine. */
     private static boolean listsKeysAcrossPrefixes(ParsedRedisCommand parsed) {
-        return switch (parsed.command().keyArity()) {
-            case PATTERN_FIRST -> !RedisCommandParser.staysInOnePrefix(parsed.arg(0));
-            case SCAN_MATCH -> {
-                boolean matched = false;
-                for (int i = 1; i < parsed.argCount() - 1; i++) {
-                    if (parsed.arg(i).equalsIgnoreCase("MATCH")) {
-                        matched = true;
-                        if (!RedisCommandParser.staysInOnePrefix(parsed.arg(i + 1))) {
-                            yield true;
-                        }
-                    }
-                }
-                yield !matched;
-            }
-            default -> false;
-        };
+        return parsed.command() != RedisCommand.FLUSHDB
+                && RedisCommandParser.reachesAnyPrefix(parsed);
     }
 
     /** The first referenced prefix any directive targets, or {@code null} when none does. */

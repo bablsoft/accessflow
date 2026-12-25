@@ -53,6 +53,24 @@ class DatasourcePermissionCheckerTest {
         assertThat(rejected).containsExactly("secrets");
     }
 
+    /** An engine with case-sensitive names reports the table as written. */
+    @Test
+    void anAllowListEntryCoversAReferenceInAnotherCase() {
+        assertThat(DatasourcePermissionChecker.rejectedTables(List.of(), List.of("Users"),
+                Set.of("Users", "\"Orders\""))).containsExactly("\"Orders\"");
+        assertThat(DatasourcePermissionChecker.rejectedTables(List.of(), List.of("users"),
+                Set.of("USERS"))).isEmpty();
+    }
+
+    /** The marker an engine reports when it cannot name a table: no entry covers it. */
+    @Test
+    void theAnyTableMarkerIsNeverCoveredByAnAllowList() {
+        assertThat(DatasourcePermissionChecker.rejectedTables(List.of("public"),
+                List.of("users", "public.orders"), Set.of("users", "*"))).containsExactly("*");
+        assertThat(DatasourcePermissionChecker.rejectedTables(List.of(), List.of(), Set.of("*")))
+                .isEmpty();
+    }
+
     @Test
     void schemaAllowListAdmitsSchemaQualifiedTables() {
         var rejected = DatasourcePermissionChecker.rejectedTables(

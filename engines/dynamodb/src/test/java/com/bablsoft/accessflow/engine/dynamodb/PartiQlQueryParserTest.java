@@ -4,6 +4,8 @@ import com.bablsoft.accessflow.core.api.InvalidSqlException;
 import com.bablsoft.accessflow.core.api.QueryType;
 import org.junit.jupiter.api.Test;
 
+import java.util.Set;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -108,5 +110,50 @@ class PartiQlQueryParserTest {
                     .isInstanceOf(InvalidSqlException.class)
                     .hasMessageContaining("error.sql_lexical_ambiguous");
         }
+    }
+
+    // ---- referencedTables: what the host's allow-list and deny-list see --------------------------
+
+    private Set<String> tables(String sql) {
+        return parser.parse(sql).referencedTables();
+    }
+
+    /** DynamoDB runs none of these, but the allow-list must not rest on the server saying so. */
+    @Test
+    void reportsEveryTableOfACommaListAJoinAndANestedSelect() {
+        assertThat(tables("SELECT * FROM \"Orders\", \"Users\", Music"))
+                .containsExactlyInAnyOrder("Orders", "Users", "Music");
+        assertThat(tables("SELECT * FROM \"Orders\" AS o, \"Users\".\"TenantIndex\" AS u"))
+                .containsExactlyInAnyOrder("Orders", "Users");
+        assertThat(tables("SELECT * FROM \"Orders\" o INNER JOIN \"Users\" u ON o.uid = u.id"))
+                .containsExactlyInAnyOrder("Orders", "Users");
+        assertThat(tables("SELECT * FROM \"Orders\" WHERE EXISTS(SELECT * FROM \"Users\" "
+                + "WHERE id IN (SELECT id FROM \"Music\"))"))
+                .containsExactlyInAnyOrder("Orders", "Users", "Music");
+        assertThat(tables("UPDATE \"Orders\" SET total = 1 WHERE id IN (SELECT id FROM \"Users\")"))
+                .containsExactlyInAnyOrder("Orders", "Users");
+        assertThat(tables("INSERT INTO \"Orders\" SELECT * FROM \"Users\""))
+                .containsExactlyInAnyOrder("Orders", "Users");
+    }
+
+    @Test
+    void reportsTheWildcardWhereATableIsReachedButNotNamed() {
+        assertThat(tables("SELECT * FROM \"Orders\", (SELECT * FROM \"Users\")"))
+                .containsExactlyInAnyOrder("Orders", "Users", PartiQlQueryParser.ANY_TABLE);
+        assertThat(tables("SELECT * FROM \"Orders\" WHERE EXISTS(SELECT * FROM [1, 2])"))
+                .containsExactlyInAnyOrder("Orders", PartiQlQueryParser.ANY_TABLE);
+    }
+
+    @Test
+    void reportsNoMoreThanTheTableForOrdinaryPartiQl() {
+        assertThat(tables("SELECT a, b FROM \"Music\" WHERE id IN ['1', '2'] ORDER BY a, b"))
+                .containsExactly("Music");
+        assertThat(tables("SELECT * FROM \"Music\".\"GenreIndex\" WHERE g = 'rock'"))
+                .containsExactly("Music");
+        assertThat(tables("UPDATE \"Music\" SET tags = [1, 2], m = {'FROM': 'x'} WHERE id = '1' "
+                + "RETURNING ALL OLD *")).containsExactly("Music");
+        assertThat(tables("INSERT INTO \"Music\" VALUE {'id': '1', 'l': [1, 2]}"))
+                .containsExactly("Music");
+        assertThat(tables("DELETE FROM \"Music\" WHERE id = '1'")).containsExactly("Music");
     }
 }

@@ -337,6 +337,8 @@ class DynamoDbRowSecurityShapeCorpusTest {
                         "SELECT * FROM \"Orders\" WHERE EXISTS(SELECT * FROM \"Users\" "
                                 + "WHERE id = 'u3')"),
                 applierRefuses("second table in FROM", "SELECT * FROM \"Orders\", \"Users\""),
+                rejectedByServer("join with another table",
+                        "SELECT * FROM \"Users\" JOIN \"Orders\" ON id = oid"),
                 applierRefuses("second table in FROM, through an index",
                         "SELECT * FROM \"Orders\", \"Users\".\"TenantIndex\""),
                 applierRefuses("EXISTS sub-select beside the policied target",
