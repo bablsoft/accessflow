@@ -599,6 +599,7 @@ up due series. For each, `ApiRecurringOccurrenceService`:
    | `SUBMITTER_INACTIVE` | The submitter's account is inactive or gone. |
    | `CONNECTOR_INACTIVE` | The connector is inactive or gone. |
    | `OPERATION_REMOVED` | The connector has a catalog and the operation is no longer in it. |
+   | `OPERATION_MISMATCH` | The stored call is no longer the operation it names (step 2 of the [pipeline](#4-governed-call-pipeline)) — a schema revision changed the operation's verb or path, or the series was approved before that rule existed. Without the halt every occurrence would be refused at execution and end `FAILED`. |
    | `PERMISSION_EXPIRED` | The submitter's grants on the connector have all expired. |
    | `PERMISSION_LOST` | There is no grant, or it no longer covers the call: read or write, the operation, or variable overrides. |
    | `BUDGET_EXHAUSTED` | The connector's monthly budget is used up. |
@@ -606,7 +607,9 @@ up due series. For each, `ApiRecurringOccurrenceService`:
 
    Admin status is read from the submitter's current role, so a demoted admin needs a grant. A call
    approved as a write is still checked as one even if the catalog now calls it a read, and the reverse
-   change needs write access too.
+   change needs write access too. The operation match is made on the call as stored. A call that
+   stops matching only once connector variables are substituted is still refused at execution, and
+   that occurrence ends `FAILED` without halting the series.
 2. **Records the occurrence, then calls.** In one short transaction that locks the series, it adds the
    occurrence (`APPROVED`, `submission_reason = RECURRING`) and moves `recurrence_next_run_at` on. Only
    then is the upstream called. If two replicas race, one wins the slot. From here the slot is used up

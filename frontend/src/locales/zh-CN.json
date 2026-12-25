@@ -4417,6 +4417,7 @@
       "SUBMITTER_INACTIVE": "提交者的账户未启用",
       "CONNECTOR_INACTIVE": "连接器未启用",
       "OPERATION_REMOVED": "该操作已不在连接器目录中",
+      "OPERATION_MISMATCH": "已保存的调用不再与其指定的操作相符",
       "PERMISSION_EXPIRED": "提交者的访问权限已过期",
       "PERMISSION_LOST": "提交者已无权进行此调用",
       "BUDGET_EXHAUSTED": "连接器的月度预算已用完",

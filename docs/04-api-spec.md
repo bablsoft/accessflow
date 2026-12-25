@@ -9911,7 +9911,7 @@ Fields on the request view, each absent when it does not apply:
 |---|---|---|
 | `recurrence_rule` / `recurrence_until` | series | As submitted. Also on its `GET /api-reviews` queue row. |
 | `recurrence_next_run_at` | series | The next slot. Absent once the series has completed, halted or been cancelled. |
-| `recurrence_halted_reason` | series | Why it was halted, as a stable code: `ORGANIZATION_DISABLED`, `SUBMITTER_INACTIVE`, `CONNECTOR_INACTIVE`, `PERMISSION_LOST`, `PERMISSION_EXPIRED`, `OPERATION_REMOVED`, `BUDGET_EXHAUSTED`, `RULE_INVALID`. A halt is final: submit the request again. |
+| `recurrence_halted_reason` | series | Why it was halted, as a stable code: `ORGANIZATION_DISABLED`, `SUBMITTER_INACTIVE`, `CONNECTOR_INACTIVE`, `PERMISSION_LOST`, `PERMISSION_EXPIRED`, `OPERATION_REMOVED`, `OPERATION_MISMATCH` (the stored call is no longer the operation it names), `BUDGET_EXHAUSTED`, `RULE_INVALID`. A halt is final: submit the request again. |
 | `recurring_parent_id` | occurrence | The series it belongs to. |
 
 `APPROVED` without `recurrence_next_run_at` and without a halt reason means the series has completed.

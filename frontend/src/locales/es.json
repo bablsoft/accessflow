@@ -4417,6 +4417,7 @@
       "SUBMITTER_INACTIVE": "La cuenta del remitente no está activa",
       "CONNECTOR_INACTIVE": "El conector no está activo",
       "OPERATION_REMOVED": "La operación ya no está en el catálogo del conector",
+      "OPERATION_MISMATCH": "La llamada guardada ya no corresponde a la operación que nombra",
       "PERMISSION_EXPIRED": "El acceso del remitente ha caducado",
       "PERMISSION_LOST": "El remitente ya no tiene acceso a esta llamada",
       "BUDGET_EXHAUSTED": "El presupuesto mensual del conector está agotado",

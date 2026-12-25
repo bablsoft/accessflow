@@ -80,11 +80,12 @@ class ApiRecurringOccurrenceServiceTest {
         service = new ApiRecurringOccurrenceService(connectorRepository, stateService, executionService,
                 new ApiRequestAccessGuard(permissionResolver, schemaService), usageService,
                 organizationLookupService, userQueryService, rolePermissionResolver, new DefaultRecurrenceRuleService(), auditLogService,
-                Clock.fixed(NOW, ZoneOffset.UTC));
+                new tools.jackson.databind.ObjectMapper(), Clock.fixed(NOW, ZoneOffset.UTC));
         connector = new ApiConnectorEntity();
         connector.setId(UUID.randomUUID());
         connector.setOrganizationId(orgId);
         connector.setProtocol(ApiProtocol.REST);
+        connector.setBaseUrl("https://api.example.com");
         parent = request();
         parent.setRecurrenceRule("P1D");
         parent.setRecurrenceUntil(UNTIL);
@@ -245,6 +246,34 @@ class ApiRecurringOccurrenceServiceTest {
     }
 
     @Test
+    void haltsWhenTheStoredCallIsNoLongerTheOperationItNames() {
+        parent.setOperationId("listCharges");
+        // A new schema revision moved the operation: the stored call would now reach something else.
+        when(schemaService.listOperations(any(), any())).thenReturn(List.of(
+                new ApiOperation("listCharges", "GET", "/v2/charges", null, false, null, null)));
+        assertHalts("OPERATION_MISMATCH");
+    }
+
+    @Test
+    void haltsOnAStoredHeaderThatRetargetsTheCall() {
+        parent.setOperationId("listCharges");
+        parent.setRequestHeaders("{\"X-HTTP-Method-Override\":\"DELETE\"}");
+        when(schemaService.listOperations(any(), any())).thenReturn(List.of(
+                new ApiOperation("listCharges", "GET", "/charges", null, false, null, null)));
+        assertHalts("OPERATION_MISMATCH");
+    }
+
+    @Test
+    void runsWhileTheStoredCallIsStillItsOperation() {
+        parent.setOperationId("listCharges");
+        parent.setRequestHeaders("{\"Accept\":\"application/json\"}");
+        parent.setQueryParams("{\"limit\":\"10\"}");
+        when(schemaService.listOperations(any(), any())).thenReturn(List.of(
+                new ApiOperation("listCharges", "GET", "/charges", null, false, null, null)));
+        assertRuns();
+    }
+
+    @Test
     void haltsWhenTheGrantIsGone() {
         when(permissionResolver.resolve(connector.getId(), userId)).thenReturn(Optional.empty());
 
@@ -266,6 +295,7 @@ class ApiRecurringOccurrenceServiceTest {
     @Test
     void aCallApprovedAsAWriteStaysOneAfterTheCatalogReclassifiesIt() {
         parent.setOperationId("search");
+        parent.setRequestPath("/search");
         parent.setWrite(true);
         when(schemaService.listOperations(any(), any())).thenReturn(List.of(
                 new ApiOperation("search", "GET", "/search", null, false, null, null)));
@@ -275,6 +305,7 @@ class ApiRecurringOccurrenceServiceTest {
     @Test
     void aCallTheCatalogNowCallsAWriteNeedsWriteAccess() {
         parent.setOperationId("search");
+        parent.setRequestPath("/search");
         when(schemaService.listOperations(any(), any())).thenReturn(List.of(
                 new ApiOperation("search", "GET", "/search", null, true, null, null)));
         assertHalts("PERMISSION_LOST");

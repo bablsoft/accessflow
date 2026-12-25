@@ -4455,6 +4455,7 @@
       "SUBMITTER_INACTIVE": "제출자의 계정이 활성 상태가 아닙니다",
       "CONNECTOR_INACTIVE": "커넥터가 활성 상태가 아닙니다",
       "OPERATION_REMOVED": "작업이 커넥터 카탈로그에 더 이상 없습니다",
+      "OPERATION_MISMATCH": "저장된 호출이 지정한 작업과 더 이상 일치하지 않습니다",
       "PERMISSION_EXPIRED": "제출자의 액세스 권한이 만료되었습니다",
       "PERMISSION_LOST": "제출자에게 이 호출에 대한 액세스 권한이 더 이상 없습니다",
       "BUDGET_EXHAUSTED": "커넥터의 월 예산이 모두 소진되었습니다",
