@@ -657,16 +657,86 @@ class DatasourceControllerIntegrationTest {
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
-                        {"host":"new-host","connection_pool_size":42}
+                        {"username":"other-user","connection_pool_size":42}
                         """)
                 .exchange();
 
         assertThat(result).hasStatus(200);
-        assertThat(result).bodyJson().extractingPath("$.host").asString().isEqualTo("new-host");
+        assertThat(result).bodyJson().extractingPath("$.username").asString()
+                .isEqualTo("other-user");
         assertThat(result).bodyJson().extractingPath("$.connection_pool_size").asNumber()
                 .isEqualTo(42);
         var reloaded = datasourceRepository.findById(ds.getId()).orElseThrow();
         assertThat(reloaded.getPasswordEncrypted()).isEqualTo(oldEncrypted);
+    }
+
+    @Test
+    void updateDoesNotSendTheStoredPasswordToANewHost() {
+        var ds = saveDatasource(primaryOrg, "DS");
+        var oldHost = ds.getHost();
+        var oldEncrypted = ds.getPasswordEncrypted();
+
+        var refused = mvc.put().uri("/api/v1/datasources/" + ds.getId())
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"host":"new-host","connection_pool_size":42}
+                        """)
+                .exchange();
+
+        assertThat(refused).hasStatus(422);
+        assertThat(refused).bodyJson().extractingPath("$.error").asString()
+                .isEqualTo("DATASOURCE_SECRET_REQUIRED");
+        assertThat(refused).bodyJson().extractingPath("$.field").asString().isEqualTo("password");
+        // Nothing of the refused request is kept.
+        var untouched = datasourceRepository.findById(ds.getId()).orElseThrow();
+        assertThat(untouched.getHost()).isEqualTo(oldHost);
+        assertThat(untouched.getConnectionPoolSize()).isNotEqualTo(42);
+        assertThat(untouched.getPasswordEncrypted()).isEqualTo(oldEncrypted);
+
+        var accepted = mvc.put().uri("/api/v1/datasources/" + ds.getId())
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"host":"new-host","password":"typed-again"}
+                        """)
+                .exchange();
+
+        assertThat(accepted).hasStatus(200);
+        assertThat(accepted).bodyJson().extractingPath("$.host").asString().isEqualTo("new-host");
+    }
+
+    @Test
+    void updateDoesNotPutAReplicaOnTheDatasourcePasswordAtANewUrl() {
+        var ds = saveDatasource(primaryOrg, "DS");
+
+        var refused = mvc.put().uri("/api/v1/datasources/" + ds.getId())
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"read_replicas":[{"jdbc_url":"jdbc:postgresql://elsewhere:5432/app"}]}
+                        """)
+                .exchange();
+
+        assertThat(refused).hasStatus(422);
+        assertThat(refused).bodyJson().extractingPath("$.error").asString()
+                .isEqualTo("DATASOURCE_SECRET_REQUIRED");
+        assertThat(refused).bodyJson().extractingPath("$.field").asString()
+                .isEqualTo("read_replicas[0].password");
+        assertThat(jdbcTemplate.queryForObject(
+                "select count(*) from datasource_read_replicas where datasource_id = ?",
+                Integer.class, ds.getId())).isZero();
+
+        var accepted = mvc.put().uri("/api/v1/datasources/" + ds.getId())
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"read_replicas":[{"jdbc_url":"jdbc:postgresql://elsewhere:5432/app",
+                          "password":"its-own"}]}
+                        """)
+                .exchange();
+
+        assertThat(accepted).hasStatus(200);
     }
 
     @Test
@@ -690,7 +760,7 @@ class DatasourceControllerIntegrationTest {
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
-                        {"host":"other-host"}
+                        {"connection_pool_size":11}
                         """)
                 .exchange();
         assertThat(keep).hasStatus(200);
@@ -731,7 +801,7 @@ class DatasourceControllerIntegrationTest {
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
-                        {"host":"other-host"}
+                        {"connection_pool_size":11}
                         """)
                 .exchange();
         assertThat(keep).bodyJson().extractingPath("$.max_bytes_scanned_per_query").asNumber()

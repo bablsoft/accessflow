@@ -44,6 +44,7 @@ import com.bablsoft.accessflow.core.internal.persistence.repo.CustomJdbcDriverRe
 import com.bablsoft.accessflow.core.internal.persistence.entity.CustomJdbcDriverEntity;
 import com.bablsoft.accessflow.core.api.ReplicaEndpointInput;
 import com.bablsoft.accessflow.core.api.ReplicaPasswordRequiredException;
+import com.bablsoft.accessflow.core.api.DatasourceSecretRequiredException;
 import com.bablsoft.accessflow.core.api.DatasourceUrlCredentialsException;
 import com.bablsoft.accessflow.core.api.JdbcUrlCredentials;
 import com.bablsoft.accessflow.core.events.DatasourceCacheConfigChangedEvent;
@@ -84,6 +85,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -300,6 +302,7 @@ class DatasourceAdminServiceImpl implements DatasourceAdminService {
         var entity = loadInOrganization(id, organizationId);
         var before = poolFingerprint(entity);
         var cacheBefore = cacheFingerprint(entity);
+        var targetBefore = ConnectionTarget.of(entity);
         var wasActive = entity.isActive();
         if (command.name() != null && !command.name().equals(entity.getName())) {
             if (datasourceRepository.existsByOrganization_IdAndNameIgnoreCaseAndIdNot(
@@ -389,7 +392,8 @@ class DatasourceAdminServiceImpl implements DatasourceAdminService {
         if (command.reviewPlanId() != null) {
             entity.setReviewPlan(reviewPlanRepository.getReferenceById(command.reviewPlanId()));
         }
-        applyReplicasOnUpdate(entity, command.readReplicas());
+        requireSecretsForAMovedTarget(entity, targetBefore, command);
+        applyReplicasOnUpdate(entity, command.readReplicas(), command.password() != null);
         if (command.resultCacheEnabled() != null) {
             entity.setResultCacheEnabled(command.resultCacheEnabled());
         }
@@ -473,6 +477,45 @@ class DatasourceAdminServiceImpl implements DatasourceAdminService {
                                       String passwordEncrypted) {
     }
 
+    /**
+     * Where a datasource's stored secrets are sent. The database name counts: it is concatenated
+     * into the connection URL unvalidated, so it can carry a parameter that moves the connection.
+     */
+    private record ConnectionTarget(String host, Integer port, String databaseName,
+                                    String jdbcUrlOverride) {
+
+        static ConnectionTarget of(DatasourceEntity entity) {
+            return new ConnectionTarget(entity.getHost(), entity.getPort(),
+                    entity.getDatabaseName(), comparableUrl(entity.getJdbcUrlOverride()));
+        }
+    }
+
+    private static String comparableUrl(String url) {
+        return url == null ? null : url.strip();
+    }
+
+    /**
+     * A stored secret goes only to the target it was saved for. Someone who can edit the
+     * datasource but never saw the password must not be able to have it sent to a host of their
+     * choosing, so a change of target has to come with every stored secret that is sent there.
+     * The private-key passphrase is not one: it never leaves this process.
+     */
+    private static void requireSecretsForAMovedTarget(DatasourceEntity entity,
+                                                      ConnectionTarget before,
+                                                      UpdateDatasourceCommand command) {
+        if (before.equals(ConnectionTarget.of(entity))) {
+            return;
+        }
+        if (command.password() == null && entity.getPasswordEncrypted() != null) {
+            throw new DatasourceSecretRequiredException(
+                    DatasourceSecretRequiredException.Secret.PASSWORD, "password");
+        }
+        if (command.apiKey() == null && entity.getApiKeyEncrypted() != null) {
+            throw new DatasourceSecretRequiredException(
+                    DatasourceSecretRequiredException.Secret.API_KEY, "api_key");
+        }
+    }
+
     private record CacheFingerprint(boolean enabled, Integer ttlSeconds) {
     }
 
@@ -487,22 +530,47 @@ class DatasourceAdminServiceImpl implements DatasourceAdminService {
      * it — a {@code null} password keeps the stored secret, an empty one clears it (primary
      * credential fallback), a non-blank one is re-encrypted. Items without an {@code id} create
      * new rows. Stored rows absent from the list are removed (orphanRemoval).
+     *
+     * <p>A stored secret stays with the URL it was saved for. An endpoint's own password is not
+     * kept across a change of its URL, and an endpoint with no password of its own — which
+     * connects with the datasource's — may only sit at a URL that already did so, unless the
+     * request supplies the datasource password ({@code primaryPasswordSupplied}).
      */
-    private void applyReplicasOnUpdate(DatasourceEntity entity, List<ReplicaEndpointInput> inputs) {
+    private void applyReplicasOnUpdate(DatasourceEntity entity, List<ReplicaEndpointInput> inputs,
+                                       boolean primaryPasswordSupplied) {
         if (inputs == null) {
             return;
         }
         Map<UUID, DatasourceReadReplicaEntity> existing = new LinkedHashMap<>();
+        Set<String> urlsOnThePrimaryPassword = new HashSet<>();
         for (var replica : entity.getReadReplicas()) {
             existing.put(replica.getId(), replica);
+            if (replica.getPasswordEncrypted() == null) {
+                urlsOnThePrimaryPassword.add(comparableUrl(replica.getJdbcUrl()));
+            }
         }
+        boolean primaryPasswordGuarded = entity.getPasswordEncrypted() != null
+                && !primaryPasswordSupplied;
         List<DatasourceReadReplicaEntity> merged = new ArrayList<>();
         int position = 0;
         for (var input : inputs) {
             var current = input.id() != null ? existing.get(input.id()) : null;
             var field = replicaUrlField(position);
             if (current != null) {
-                current.setJdbcUrl(submittedUrl(input.jdbcUrl(), current.getJdbcUrl(), field));
+                var url = submittedUrl(input.jdbcUrl(), current.getJdbcUrl(), field);
+                boolean hadOwnPassword = current.getPasswordEncrypted() != null;
+                if (input.password() == null && hadOwnPassword
+                        && !Objects.equals(comparableUrl(current.getJdbcUrl()), comparableUrl(url))) {
+                    throw new DatasourceSecretRequiredException(
+                            DatasourceSecretRequiredException.Secret.REPLICA_PASSWORD,
+                            replicaPasswordField(position), position + 1);
+                }
+                boolean ownPassword = input.password() == null
+                        ? hadOwnPassword : !input.password().isEmpty();
+                if (primaryPasswordGuarded && !ownPassword) {
+                    requireUrlOnThePrimaryPassword(urlsOnThePrimaryPassword, url, position);
+                }
+                current.setJdbcUrl(url);
                 current.setUsername(blankToNull(input.username()));
                 if (input.password() != null) {
                     current.setPasswordEncrypted(
@@ -512,6 +580,9 @@ class DatasourceAdminServiceImpl implements DatasourceAdminService {
                 merged.add(current);
             } else {
                 requireNoUrlCredentials(input.jdbcUrl(), field);
+                if (primaryPasswordGuarded && (input.password() == null || input.password().isEmpty())) {
+                    requireUrlOnThePrimaryPassword(urlsOnThePrimaryPassword, input.jdbcUrl(), position);
+                }
                 merged.add(newReplica(entity, input, position++));
             }
         }
@@ -560,8 +631,21 @@ class DatasourceAdminServiceImpl implements DatasourceAdminService {
                 .anyMatch(stored -> stored != null && stored.strip().equals(url.strip()));
     }
 
+    private static void requireUrlOnThePrimaryPassword(Set<String> urlsOnThePrimaryPassword,
+                                                       String url, int position) {
+        if (!urlsOnThePrimaryPassword.contains(comparableUrl(url))) {
+            throw new DatasourceSecretRequiredException(
+                    DatasourceSecretRequiredException.Secret.REPLICA_PRIMARY_PASSWORD,
+                    replicaPasswordField(position), position + 1);
+        }
+    }
+
     private static String replicaUrlField(int index) {
         return "read_replicas[" + index + "].jdbc_url";
+    }
+
+    private static String replicaPasswordField(int index) {
+        return "read_replicas[" + index + "].password";
     }
 
     private void applyReplicasOnCreate(DatasourceEntity entity, List<ReplicaEndpointInput> inputs) {

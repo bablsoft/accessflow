@@ -348,6 +348,35 @@ describe('DatasourceSettingsPage — read replica section', () => {
     expect(body.read_replicas[0]!.password).toBeUndefined();
   });
 
+  it('puts the "enter it again" refusal on the password box the server names', async () => {
+    getDatasource.mockResolvedValue({
+      ...baseDs,
+      read_replicas: [
+        { id: 'rep-1', jdbc_url: 'jdbc:postgresql://replica:5432/app', username: 'ru' },
+      ],
+    });
+    const refusal = (field: string, detail: string) =>
+      Object.assign(new Error('failed'), {
+        isAxiosError: true,
+        response: { status: 422, data: { error: 'DATASOURCE_SECRET_REQUIRED', field, detail } },
+      });
+    updateDatasource.mockRejectedValueOnce(refusal('password', 'Enter the password again.'));
+    updateDatasource.mockRejectedValueOnce(
+      refusal('read_replicas[0].password', 'Enter that replica password.'),
+    );
+
+    render(wrap(<DatasourceSettingsPage />));
+    await waitFor(() => expect(screen.getByLabelText('Replica JDBC URL')).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole('button', { name: /Save changes/i }));
+    const password = screen.getByLabelText('Password').closest('.ant-form-item') as HTMLElement;
+    await waitFor(() => expect(password).toHaveTextContent('Enter the password again.'));
+
+    fireEvent.click(screen.getByRole('button', { name: /Save changes/i }));
+    const replica = screen.getByLabelText('Replica password').closest('.ant-form-item') as HTMLElement;
+    await waitFor(() => expect(replica).toHaveTextContent('Enter that replica password.'));
+  });
+
   it('saves a stored replica URL echoed back in its masked form (#1520)', async () => {
     const masked = 'jdbc:postgresql://replica:5432/app?password=<redacted>';
     getDatasource.mockResolvedValue({
