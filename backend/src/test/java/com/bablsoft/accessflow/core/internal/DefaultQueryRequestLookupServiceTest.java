@@ -105,6 +105,15 @@ class DefaultQueryRequestLookupServiceTest {
     }
 
     @Test
+    void findStrandedAnalysisIdsDelegatesToTheRepository() {
+        var id = UUID.randomUUID();
+        var cutoff = java.time.Instant.parse("2026-12-24T09:00:00Z");
+        when(queryRequestRepository.findStrandedAnalysisIds(cutoff)).thenReturn(java.util.List.of(id));
+
+        assertThat(service.findStrandedAnalysisIds(cutoff)).containsExactly(id);
+    }
+
+    @Test
     void findByIdReturnsEmptyWhenMissing() {
         var id = UUID.randomUUID();
         when(queryRequestRepository.findById(id)).thenReturn(Optional.empty());

@@ -157,4 +157,12 @@ public interface DeploymentRequestRepository extends JpaRepository<DeploymentReq
             ORDER BY r.last_verified_at NULLS FIRST
             """, nativeQuery = true)
     List<UUID> findVerificationDueIds();
+
+    // #580: still waiting for an analysis outcome long after submission.
+    @Query(value = """
+            SELECT id FROM deployment_requests
+            WHERE status = 'PENDING_AI'::query_status
+              AND created_at < :cutoff
+            """, nativeQuery = true)
+    List<UUID> findStrandedAnalysisIds(@Param("cutoff") Instant cutoff);
 }

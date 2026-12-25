@@ -31,7 +31,12 @@ export function PendingApprovalsWidget({ items, loading, error, onRetry }: Props
         pills: (
           <>
             <QueryTypePill type={it.query_type} size="sm" />
-            <RiskPill level={it.ai_risk_level ?? 'LOW'} score={it.ai_risk_score} size="sm" />
+            <RiskPill
+              level={it.ai_risk_level ?? 'LOW'}
+              score={it.ai_risk_score}
+              failed={it.ai_risk_level == null}
+              size="sm"
+            />
           </>
         ),
         primary: <span className="u-fw-500">{it.datasource_name ?? '—'}</span>,

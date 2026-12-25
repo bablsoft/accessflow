@@ -67,7 +67,7 @@
       "inLanguage": "en",
       "articleSection": "Configuration",
       "datePublished": "2026-08-03",
-      "dateModified": "2026-12-18",
+      "dateModified": "2026-12-24",
       "url": "https://accessflow.io/docs/configuration/ai/",
       "mainEntityOfPage": "https://accessflow.io/docs/configuration/ai/",
       "image": "https://accessflow.io/og-image.png",
@@ -228,6 +228,7 @@
           <nav class="docs-toc">
             <p class="docs-toc-label">AI</p>
             <a href="#cfg-ai">AI configurations</a>
+            <a href="#cfg-no-ai">Running without AI</a>
             <a href="#cfg-ai-analyses">AI analyses dashboard</a>
             <a href="#cfg-anomalies">Behavioural anomaly detection (UBA)</a>
             <a href="#cfg-approval-prediction">Approval-likelihood prediction</a>
@@ -275,7 +276,7 @@
           </nav>
           <span class="eyebrow">Documentation</span>
           <h1>AI configuration.</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-12-18">18 December 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-12-24">24 December 2026</time></p>
         </header>
 
 <section class="docs-section">
@@ -471,6 +472,30 @@
           </p>
 
           <!-- AI analyses dashboard -->
+        </section>
+
+<section class="docs-section">
+<h2 id="cfg-no-ai">Running without AI</h2>
+          <p>
+            AI is optional. A new installation has no AI configuration, and queries, API calls,
+            deployments and request groups all work without one: people submit, and your review plans
+            and routing policies decide. What changes:
+          </p>
+          <ul>
+            <li><strong>No risk level.</strong> The dashboard shows <em>AI N/A</em> and the request lists show a dash. A routing condition on risk never matches, so a negated one (NOT) matches <strong>every</strong> request. Check policies that auto-approve on &ldquo;not high risk&rdquo; before you turn AI off.</li>
+            <li><strong>No AI actions.</strong> The query editor has no <em>Analyze</em> button and no text-to-query box. In the API editor, <em>Analyze risk</em> is disabled with an explanation, and the box that drafts a call from plain English is hidden. The help assistant cannot be turned on.</li>
+            <li><strong>Automatic approval of reads.</strong> A review plan that requires AI review and auto-approves reads sends them to a reviewer instead, because nothing has scored them.</li>
+          </ul>
+          <p>
+            Leave AI analysis off on datasources, API connectors and pipelines you do not want scored.
+            If an analysis is attempted and fails, the request goes to a human reviewer, even when the
+            review plan would have approved it. The same happens when AccessFlow stops in the
+            middle of an analysis: after about an hour the request moves on by itself. Operators can
+            change that wait with <code>ACCESSFLOW_AI_STRANDED_ANALYSIS_AFTER</code> for queries,
+            <code>ACCESSFLOW_APIGOV_STRANDED_ANALYSIS_AFTER</code> for API calls,
+            <code>ACCESSFLOW_DEPLOYGOV_STRANDED_ANALYSIS_AFTER</code> for deployments and
+            <code>ACCESSFLOW_REQUESTGROUPS_STRANDED_ANALYSIS_AFTER</code> for request groups.
+          </p>
         </section>
 
 <section class="docs-section">

@@ -214,12 +214,11 @@ class QueryReviewStateMachine {
      * Resolves the bytes-scanned cap (#941) and makes sure the pre-flight estimate exists — when AI
      * was skipped, or when a cap applies — <em>before</em> the decision transaction reads anything.
      *
-     * <p>It runs in its own transaction on purpose. The estimate write is a check-then-insert
-     * that races the independent estimate listener on a unique key, and it updates the
-     * version-checked {@code query_requests} row. Inside the decision transaction a lost race would
+     * <p>It runs in its own transaction on purpose. The estimate write updates the
+     * version-checked {@code query_requests} row. Inside the decision transaction a failure would
      * mark that transaction rollback-only — and with it the transition, stranding the query in
-     * {@code PENDING_AI} — while a won race would leave the decision holding a stale query row.
-     * Here a lost race only fails this inner transaction; the winner's row is read afterwards.
+     * {@code PENDING_AI} — while a success would leave the decision holding a stale query row.
+     * Here a failure only fails this inner transaction.
      */
     private AppliedBytesCap prepare(UUID queryRequestId, boolean alwaysEstimate) {
         var template = new TransactionTemplate(transactionManager);
@@ -239,8 +238,7 @@ class QueryReviewStateMachine {
                 return cap;
             });
         } catch (RuntimeException ex) {
-            // Typically the estimate listener won the insert race. The cap itself is re-resolved
-            // below; a missing estimate is a missing estimate, never an error.
+            // The cap itself is re-resolved below; a missing estimate is never an error.
             log.warn("Pre-flight estimate preparation failed for query {}: {}", queryRequestId,
                     ex.getMessage());
             return resolveQuietly(queryRequestId);

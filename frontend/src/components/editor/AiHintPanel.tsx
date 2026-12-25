@@ -73,7 +73,7 @@ export function AiHintPanel({
           </div>
         ) : !analysis ? (
           <div className="muted u-text-xs u-text-center u-py-10 u-px-0">
-            {t('ai_panel.empty_prompt_analyze')}
+            {aiEnabled ? t('ai_panel.empty_prompt_analyze') : t('ai_panel.empty_disabled')}
           </div>
         ) : (
           <>

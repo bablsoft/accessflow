@@ -1,5 +1,6 @@
 package com.bablsoft.accessflow.ai.internal.web;
 
+import com.bablsoft.accessflow.ai.api.AiAnalysisDisabledException;
 import com.bablsoft.accessflow.ai.api.AiAnalysisException;
 import com.bablsoft.accessflow.ai.api.AiAnalysisParseException;
 import com.bablsoft.accessflow.ai.api.AiBudgetExceededException;
@@ -12,6 +13,7 @@ import com.bablsoft.accessflow.ai.api.AiConfigOrchestrationInvalidException;
 import com.bablsoft.accessflow.ai.api.AiConfigProviderInvalidException;
 import com.bablsoft.accessflow.ai.api.AiConfigRagInvalidException;
 import com.bablsoft.accessflow.ai.api.AiGuardrailViolationException;
+import com.bablsoft.accessflow.ai.api.AiNotConfiguredException;
 import com.bablsoft.accessflow.ai.api.AiRateLimitExceededException;
 import com.bablsoft.accessflow.ai.api.AiRateLimiterUnavailableException;
 import com.bablsoft.accessflow.ai.api.HelpAgentConfigInvalidException;
@@ -80,6 +82,24 @@ class AiAnalysisExceptionHandler {
         log.warn("AI provider call failed: {}", ex.getMessage(), ex);
         var pd = ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE, msg("error.ai_provider_unavailable"));
         pd.setProperty("error", "AI_PROVIDER_UNAVAILABLE");
+        pd.setProperty("timestamp", Instant.now().toString());
+        return pd;
+    }
+
+    // AI is optional, so both of these are ordinary answers and are not logged as provider failures.
+    // More specific than the AiAnalysisException handler → they take precedence.
+    @ExceptionHandler(AiNotConfiguredException.class)
+    ProblemDetail handleAiNotConfigured(AiNotConfiguredException ex) {
+        var pd = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, msg("error.ai.not_configured"));
+        pd.setProperty("error", "AI_NOT_CONFIGURED");
+        pd.setProperty("timestamp", Instant.now().toString());
+        return pd;
+    }
+
+    @ExceptionHandler(AiAnalysisDisabledException.class)
+    ProblemDetail handleAiAnalysisDisabled(AiAnalysisDisabledException ex) {
+        var pd = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, msg("error.ai.analysis_disabled"));
+        pd.setProperty("error", "AI_ANALYSIS_DISABLED");
         pd.setProperty("timestamp", Instant.now().toString());
         return pd;
     }

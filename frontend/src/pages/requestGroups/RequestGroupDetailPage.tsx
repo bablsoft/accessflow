@@ -20,6 +20,7 @@ import {
 import { fmtDate } from '@/utils/dateFormat';
 import { apiErrorMessage } from '@/utils/apiErrors';
 import { showApiError } from '@/utils/showApiError';
+import { pendingAiPoll } from '@/utils/pendingAiPoll';
 import { usePermission } from '@/utils/permissions';
 import { ApprovalTimeline } from '@/components/review/ApprovalTimeline';
 import { RequestGroupMemberPanel } from './RequestGroupMemberPanel';
@@ -43,6 +44,7 @@ export default function RequestGroupDetailPage() {
     queryKey: requestGroupKeys.detail(id),
     queryFn: () => getRequestGroup(id),
     enabled: !!id,
+    refetchInterval: (q) => pendingAiPoll(q.state.data?.status),
   });
 
   const refresh = () => {

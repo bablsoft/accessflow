@@ -183,7 +183,9 @@ is a second compose file that boots the same images on ports 5174 / 8081 with
 `ACCESSFLOW_BOOTSTRAP_ENABLED=false` — no admin pre-seeded. It exists so
 [`e2e/tests/auth-setup-wizard.spec.ts`](../e2e/tests/auth-setup-wizard.spec.ts)
 can drive the first-run setup wizard (`/setup`) against a backend that actually
-reports `setup_required: true`. The spec has its own Playwright config
+reports `setup_required: true`. The stack has no AI configuration either, so
+[`e2e/tests/no-ai-lifecycle.spec.ts`](../e2e/tests/no-ai-lifecycle.spec.ts) (#580)
+runs there too. Both share a Playwright config
 ([`e2e/playwright.setup.config.ts`](../e2e/playwright.setup.config.ts)) with
 `globalSetup`/`globalTeardown` that manage that stack, so a single command runs
 the whole thing:

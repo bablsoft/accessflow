@@ -274,6 +274,13 @@ level and score. **The listener lives in `deploygov`, not in `ai`.** `deploygov`
 `ai.api`; the reverse would make the module graph cyclic, so an `@ApplicationModuleListener` for
 `deploygov.events` inside `ai` is not an option.
 
+**Without an analysis.** A pipeline with AI off, or on but with no `ai_config_id` bound, skips the
+analysis and is decided without a risk level. A failed analysis — a bound configuration that was
+deleted counts as one — goes to human review. When the process stops before the analysis has an
+outcome, `StrandedDeploymentAnalysisJob` applies the same two rules once the request has waited
+`ACCESSFLOW_DEPLOYGOV_STRANDED_ANALYSIS_AFTER` (default one hour). It never calls a model
+([details](05-backend.md#running-without-ai-580)).
+
 **Linked queries in the analysis (#1033).** When the request carries linked query requests, the
 analyzer also sees them, in a prompt section labelled *Linked database changes* placed between the
 release metadata and the risk guidance. For each link, in `sequence_order`, the listener reads the

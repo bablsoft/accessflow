@@ -43,6 +43,7 @@ import {
 } from '@/utils/enumLabels';
 import { verificationStatusColor } from '@/utils/statusColors';
 import { isoDurationSeconds } from '@/components/deployments/verificationForm';
+import { pendingAiPoll } from '@/utils/pendingAiPoll';
 import { fmtDate } from '@/utils/dateFormat';
 import { apiErrorMessage } from '@/utils/apiErrors';
 import { showApiError } from '@/utils/showApiError';
@@ -109,7 +110,8 @@ export default function DeploymentDetailPage() {
     // A breach flips the request to FAILED; only the submitter gets a WebSocket push, so poll
     // while the window is open.
     refetchInterval: (query) =>
-      query.state.data?.verification_status === 'RUNNING' ? VERIFICATION_POLL_MS : false,
+      pendingAiPoll(query.state.data?.status) ||
+      (query.state.data?.verification_status === 'RUNNING' ? VERIFICATION_POLL_MS : false),
   });
   const request = requestQuery.data;
   const verificationStatus = request?.verification_status ?? 'PENDING';

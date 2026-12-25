@@ -36,7 +36,7 @@ export function RecentQueriesWidget({ items, loading, error, onRetry }: Props) {
             <RiskPill
               level={it.ai_risk_level ?? 'LOW'}
               score={it.ai_risk_score}
-              failed={it.ai_failed}
+              failed={it.ai_failed || it.ai_risk_level == null}
               size="sm"
             />
           </>

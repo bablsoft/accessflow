@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App } from 'antd';
@@ -142,6 +142,22 @@ describe('RequestGroupDetailPage', () => {
     });
     expect(screen.getByTestId('group-step-1')).toBeInTheDocument();
     expect(screen.getByText('nightly bundle')).toBeInTheDocument();
+  });
+
+  it('leaves PENDING_AI without a push (#580)', async () => {
+    getRequestGroupMock.mockResolvedValueOnce({ ...group([item({})]), status: 'PENDING_AI' });
+    getRequestGroupMock.mockResolvedValue(group([item({})]));
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      renderPage();
+      await screen.findByText('nightly bundle');
+      await act(() => vi.advanceTimersByTimeAsync(3_500));
+      expect(getRequestGroupMock).toHaveBeenCalledTimes(2);
+      await act(() => vi.advanceTimersByTimeAsync(3_500));
+      expect(getRequestGroupMock).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('expanding a step surfaces its embedded AI analysis', async () => {

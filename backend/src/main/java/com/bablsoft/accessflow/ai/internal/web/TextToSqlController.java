@@ -29,7 +29,8 @@ class TextToSqlController {
                     + "the full governance pipeline still applies.")
     @ApiResponse(responseCode = "200", description = "Generated SQL draft")
     @ApiResponse(responseCode = "400", description = "Validation error, or no AI configuration is bound")
-    @ApiResponse(responseCode = "409", description = "Text-to-SQL is disabled for this datasource")
+    @ApiResponse(responseCode = "409", description = "Text-to-SQL is disabled for this datasource "
+            + "(TEXT_TO_SQL_DISABLED) or its AI configuration cannot be used (AI_NOT_CONFIGURED)")
     @ApiResponse(responseCode = "422", description = "AI provider returned no usable SQL")
     @ApiResponse(responseCode = "503", description = "AI provider unavailable")
     GeneratedSqlResponse generateSql(@Valid @RequestBody GenerateSqlRequest request,

@@ -109,6 +109,12 @@ class DefaultQueryRequestLookupService implements QueryRequestLookupService {
 
     @Override
     @Transactional(readOnly = true)
+    public List<UUID> findStrandedAnalysisIds(Instant cutoff) {
+        return queryRequestRepository.findStrandedAnalysisIds(cutoff);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public PageResponse<QueryOccurrenceView> findOccurrences(UUID parentId, UUID organizationId,
                                                              PageRequest pageRequest) {
         var pageable = org.springframework.data.domain.PageRequest.of(

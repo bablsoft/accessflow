@@ -61,6 +61,7 @@ com.bablsoft.accessflow.apigov/
     ├── scheduled/   # ApiSchemaRefreshJob, ApiConnectorHealthJob (§9); ApiRequestRunJob (scheduled
     │                # runs + throttled retries, §10), RecurringApiRequestRunJob (§4),
     │                # StrandedApiExecutionJob (runs that died part-way, §4),
+    │                # StrandedApiAnalysisJob (analyses lost in a crash, §4),
     │                # ApiRequestTimeoutJob, ApiReviewEscalationJob
     └── web/         # ApiConnectorController, ApiSchemaController, ApiCallTemplateController,
                      # ApiOperationPaginationController,
@@ -368,7 +369,11 @@ campaigns](05-backend.md#access-recertification-campaigns-af-384) and §9 *Grant
    through `api.ApiRequestPathPolicy`.
 3. **AI risk.** `ApiRequestSubmittedEvent` → `ApiAnalysisListener` → `ai.api.ApiCallAnalyzer`
    (rate-limited, async), persisting into `ai_analyses` (keyed `api_request_id`) and publishing
-   completed/failed/skipped. Failure escalates to human review — never blocks.
+   completed/failed/skipped. Failure escalates to human review — never blocks. The analysis is skipped
+   when the connector has AI off **or no `ai_config_id` bound**; a bound configuration that was deleted is
+   a failure. A request whose analysis was lost in a crash is moved on by `StrandedApiAnalysisJob`
+   after `ACCESSFLOW_APIGOV_STRANDED_ANALYSIS_AFTER` (default one hour), without calling a model
+   ([details](05-backend.md#running-without-ai-580)).
 4. **Routing + review.** `ApiReviewStateMachine` applies the first matching `api_routing_policies`
    entry (`AUTO_APPROVE`/`AUTO_REJECT`/`REQUIRE_APPROVALS`/`ESCALATE`), else the connector's
    require-review flags + review plan. Policies can also match the connector's month-to-date budget

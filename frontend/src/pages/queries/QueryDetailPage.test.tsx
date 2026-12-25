@@ -724,6 +724,21 @@ describe('QueryDetailPage — AI analysis skipped surface (AF-307)', () => {
     expect(screen.queryByText('Awaiting analysis…')).toBeNull();
   });
 
+  it('leaves PENDING_AI without a push (#580)', async () => {
+    setUser('REVIEWER');
+    getQueryMock.mockResolvedValueOnce(pendingAiQuery());
+    getQueryMock.mockResolvedValue(skippedQuery());
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      render(wrap(<QueryDetailPage />));
+      await screen.findByText('Awaiting analysis…');
+      await act(() => vi.advanceTimersByTimeAsync(3_500));
+      expect(await screen.findByText('AI analysis (skipped)')).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('keeps the "Awaiting analysis…" fallback when status is still PENDING_AI', async () => {
     setUser('REVIEWER');
     getQueryMock.mockResolvedValue(pendingAiQuery());

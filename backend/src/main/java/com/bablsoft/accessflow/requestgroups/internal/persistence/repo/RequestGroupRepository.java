@@ -84,4 +84,13 @@ public interface RequestGroupRepository extends JpaRepository<RequestGroupEntity
                   )
             """, nativeQuery = true)
     List<UUID> findEscalationDueIds(@Param("now") Instant now);
+
+    // #580: still waiting for an analysis outcome long after submission. Measured from updated_at,
+    // because a group exists as a draft before it is submitted.
+    @Query(value = """
+            SELECT id FROM request_groups
+            WHERE status = 'PENDING_AI'::request_group_status
+              AND updated_at < :cutoff
+            """, nativeQuery = true)
+    List<UUID> findStrandedAnalysisIds(@Param("cutoff") Instant cutoff);
 }

@@ -27,6 +27,8 @@ class QueryAnalysisController {
     @Operation(summary = "Run AI analysis on the given SQL without persisting or executing it")
     @ApiResponse(responseCode = "200", description = "Analysis result")
     @ApiResponse(responseCode = "404", description = "Datasource not found or not accessible")
+    @ApiResponse(responseCode = "409", description = "AI analysis is off for the datasource "
+            + "(AI_ANALYSIS_DISABLED) or no usable AI configuration is bound (AI_NOT_CONFIGURED)")
     @ApiResponse(responseCode = "422", description = "AI provider returned an unparseable response")
     @ApiResponse(responseCode = "503", description = "AI provider unavailable")
     AiAnalysisResult analyze(@Valid @RequestBody AnalyzeQueryRequest request,
