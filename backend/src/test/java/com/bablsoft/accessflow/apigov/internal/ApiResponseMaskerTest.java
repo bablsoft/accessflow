@@ -251,6 +251,17 @@ class ApiResponseMaskerTest {
     }
 
     @Test
+    void redactWholeReplacesTheBodyAndReportsEveryPolicy() {
+        var first = mask(ApiMaskingMatcherType.JSON_PATH, "a", MaskingStrategy.FULL, Map.of());
+        var second = mask(ApiMaskingMatcherType.XML_PATH, "//b", MaskingStrategy.FULL, Map.of());
+
+        var redacted = masker.redactWhole(List.of(first, ResolvedApiMask.legacyRestrictedField("c"), second));
+
+        assertThat(redacted.body()).isEqualTo(ApiResponseMasker.REDACTED_BODY);
+        assertThat(redacted.matchedPolicyIds()).containsExactly(first.policyId(), second.policyId());
+    }
+
+    @Test
     void xmlDetectedByLeadingAngleBracketWithoutContentType() {
         var body = "<account><ssn>111</ssn></account>";
 

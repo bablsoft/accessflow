@@ -371,6 +371,68 @@ class ApiExecutionServiceTest {
         assertThat(result.getAppliedMaskingPolicyIds()).containsExactly(matched);
     }
 
+    // ── Partial content ───────────────────────────────────────────────────────
+
+    private ApiRequestEntity answered(int status, String contentType, String body) {
+        var entity = approved();
+        when(stateService.requireForUpdate(requestId)).thenReturn(entity);
+        when(connectorRepository.findById(connectorId)).thenReturn(Optional.of(connector()));
+        when(authApplier.authHeaders(any(), any(), anyInt())).thenReturn(java.util.Map.of());
+        when(permissionResolver.resolve(connectorId, userId)).thenReturn(Optional.empty());
+        when(executor.execute(any(ApiCallRequest.class))).thenReturn(
+                new ApiCallResult(status, 5, 40, false, body, contentType, null));
+        lenient().when(responseMasker.mask(any(), any(), any(), any())).thenAnswer(i -> i.getArgument(0));
+        lenient().when(responseMasker.redactWhole(any())).thenReturn(
+                new ApiResponseMasker.Masked("***", java.util.List.of()));
+        return entity;
+    }
+
+    @Test
+    void partialContentIsRedactedWholeWhileAMaskApplies() {
+        answered(206, "text/plain", "sn\":\"123-45-6789\"}");
+        maskSsn();
+
+        var result = service.execute(requestId);
+
+        assertThat(result.getResponseSnapshot()).isEqualTo("***");
+        verify(responseMasker, never()).maskAndReport(any(), any(), any(), any());
+    }
+
+    @Test
+    void multipartByteRangesAreRedactedWholeWhileAMaskApplies() {
+        answered(200, "Multipart/ByteRanges; boundary=x", "--x\r\nContent-Range: bytes 0-9/40\r\n\r\n{\"ssn\":\"1");
+        maskSsn();
+
+        assertThat(service.execute(requestId).getResponseSnapshot()).isEqualTo("***");
+    }
+
+    @Test
+    void partialContentIsLeftAloneWhenNoMaskApplies() {
+        answered(206, "application/octet-stream", "slice");
+
+        assertThat(service.execute(requestId).getResponseSnapshot()).isEqualTo("slice");
+        verify(responseMasker, never()).redactWhole(any());
+    }
+
+    @Test
+    void anInlineCallWithPartialContentIsRedactedToo() {
+        var orgId = UUID.randomUUID();
+        when(connectorRepository.findByIdAndOrganizationId(connectorId, orgId))
+                .thenReturn(Optional.of(connector()));
+        when(authApplier.authHeaders(any(), any(), anyInt())).thenReturn(java.util.Map.of());
+        when(permissionResolver.resolve(connectorId, userId)).thenReturn(Optional.empty());
+        when(executor.execute(any(ApiCallRequest.class))).thenReturn(
+                new ApiCallResult(206, 5, 40, false, "sn\":\"123\"}", "application/json", null));
+        when(responseMasker.redactWhole(any())).thenReturn(new ApiResponseMasker.Masked("***", java.util.List.of()));
+        maskSsn();
+
+        var result = service.executeInline(new ApiInlineExecutionService.ApiInlineExecutionCommand(
+                connectorId, orgId, userId, null, "GET", "/x", null, null, ApiBodyType.RAW, null, null,
+                null, null, false));
+
+        assertThat(result.responseSnapshot()).isEqualTo("***");
+    }
+
     @Test
     void mtlsConnectorWithoutMaterialFailsClosed() {
         var entity = approved();

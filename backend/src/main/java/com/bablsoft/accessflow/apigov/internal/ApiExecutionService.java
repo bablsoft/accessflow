@@ -56,6 +56,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -176,8 +177,7 @@ public class ApiExecutionService implements ApiInlineExecutionService {
         try {
             var result = fetched.merged();
             var masks = resolveMasks(connector, request.getSubmittedBy());
-            var masked = responseMasker.maskAndReport(result.body(), result.contentType(), masks,
-                    fetched.itemsPath());
+            var masked = mask(result, masks, fetched.itemsPath());
             // Only the policies that changed the body: one that found nothing did not mask anything.
             outcome = recorder.recordExecuted(id, fetched, masked.body(), masked.matchedPolicyIds());
         } catch (RuntimeException ex) {
@@ -314,8 +314,7 @@ public class ApiExecutionService implements ApiInlineExecutionService {
         try {
             var fetched = invoke(connector, transient_, !command.breakGlass());
             var result = fetched.merged();
-            var masked = responseMasker.mask(result.body(), result.contentType(),
-                    resolveMasks(connector, command.userId()), fetched.itemsPath());
+            var masked = mask(result, resolveMasks(connector, command.userId()), fetched.itemsPath()).body();
             accrueInline(connector, command, ApiUsageOutcome.EXECUTED, fetched.pagesFetched());
             return new ApiInlineExecutionResult(result.statusCode() < 400, result.statusCode(),
                     result.durationMs(), result.bytes(), result.truncated(),
@@ -609,6 +608,25 @@ public class ApiExecutionService implements ApiInlineExecutionService {
             masks.add(ResolvedApiMask.legacyRestrictedField(field));
         }
         return masks;
+    }
+
+    /**
+     * Partial content — a {@code 206}, or byte ranges in a multipart body — is a slice of the document
+     * the masks were written for, chosen by whoever set the {@code Range} header. No mask can find its
+     * field in a slice, so with any mask in force the whole body is redacted.
+     */
+    private ApiResponseMasker.Masked mask(ApiCallResult result, List<ResolvedApiMask> masks, String itemsPath) {
+        if (!masks.isEmpty() && isPartialContent(result)) {
+            log.warn("API response fully redacted: masks apply and the upstream answered with partial content "
+                    + "(status {})", result.statusCode());
+            return responseMasker.redactWhole(masks);
+        }
+        return responseMasker.maskAndReport(result.body(), result.contentType(), masks, itemsPath);
+    }
+
+    private static boolean isPartialContent(ApiCallResult result) {
+        return result.statusCode() == 206 || (result.contentType() != null
+                && result.contentType().strip().toLowerCase(Locale.ROOT).startsWith("multipart/byteranges"));
     }
 
     private List<String> restrictedFields(UUID connectorId, UUID userId) {

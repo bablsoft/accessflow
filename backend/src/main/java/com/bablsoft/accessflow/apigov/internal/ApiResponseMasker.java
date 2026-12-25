@@ -62,7 +62,7 @@ import java.util.regex.PatternSyntaxException;
  * <p>Masking fails closed: when a mask that applies cannot be evaluated (invalid XPath or regex, an
  * XPath that does not select nodes) or the body cannot be parsed in the format its masks target
  * (including a JSON body cut at the response cap), the whole body is replaced with
- * {@link #REDACTED_BODY} rather than returned raw.
+ * {@link #REDACTED_BODY} rather than returned raw. The caller does the same for partial content.
  */
 @Component
 public class ApiResponseMasker {
@@ -148,13 +148,19 @@ public class ApiResponseMasker {
         } catch (MaskingFailedException ex) {
             log.warn("API response fully redacted: masking policy {} could not be applied ({})",
                     ex.policyId, ex.getMessage());
-            for (var mask : masks) {
-                if (mask != null) {
-                    matched.add(mask.policyId());
-                }
-            }
-            return new Masked(REDACTED_BODY, policyIds(matched));
+            return redactWhole(masks);
         }
+    }
+
+    /** The whole-body redaction, for a response no mask can be applied to; reports every policy. */
+    public Masked redactWhole(List<ResolvedApiMask> masks) {
+        var all = new LinkedHashSet<UUID>();
+        for (var mask : masks) {
+            if (mask != null) {
+                all.add(mask.policyId());
+            }
+        }
+        return new Masked(REDACTED_BODY, policyIds(all));
     }
 
     /** Legacy restricted-field masks carry no policy id. */

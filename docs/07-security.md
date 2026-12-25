@@ -1216,8 +1216,11 @@ an access boundary.
   under `XML_PATH` masks; malformed JSON under `JSON_PATH`/`SCHEMA_FIELD` masks, which includes a
   JSON body cut at the response-size cap), the **whole** snapshot is replaced with `***` and a WARN
   names the policy id. The call itself is not failed: the upstream request has already run, so it
-  stays `EXECUTED` with the redacted snapshot. A body in a format no applicable mask targets (for
-  example an XML body with only JSON-path masks) is still returned as-is, regex masks aside.
+  stays `EXECUTED` with the redacted snapshot. Partial content (a `206`, or a `multipart/byteranges`
+  body) is redacted whole while any mask applies, since a slice chosen by the submitter's `Range`
+  header cannot be masked. A body in a format no applicable mask targets (for
+  example an XML body with only JSON-path masks) is still returned as-is, regex masks aside — also
+  when the submitter's own `Accept` header is what made the API answer in that format.
 - **A GraphQL caller cannot rename a masked field.** `JSON_PATH` / `SCHEMA_FIELD` masks (and the
   legacy `restricted_response_fields`) find a field by the keys of the response, and in GraphQL the
   caller chooses those keys with aliases. On a GraphQL connector, while such a mask applies to the
