@@ -165,6 +165,54 @@ class RoutingConditionCodecTest {
                 .isInstanceOf(IllegalRoutingPolicyException.class);
     }
 
+    /** A misspelled key must not leave an AND with no children, which matches every query. */
+    @Test
+    void fromJsonRejectsAKeyItDoesNotKnow() {
+        var mapper = JsonMapper.builder().build();
+        for (var json : List.of(
+                "{\"type\":\"and\",\"childs\":[{\"type\":\"has_where\",\"expected\":false}]}",
+                "{\"type\":\"and\",\"children\":[],\"childs\":[]}",
+                "{\"type\":\"query_type\",\"anyOf\":[\"DELETE\"]}",
+                "{\"type\":\"and\",\"children\":[{\"type\":\"referenced_table\","
+                        + "\"glob\":[\"payroll.*\"]}]}")) {
+            assertThatThrownBy(() -> codec.fromJson(mapper.readTree(json))).as(json)
+                    .isInstanceOf(IllegalRoutingPolicyException.class)
+                    .hasMessage("error.routing_policy_condition_invalid");
+        }
+    }
+
+    @Test
+    void fromJsonRejectsACombinatorWithoutItsChildrenList() {
+        var mapper = JsonMapper.builder().build();
+        for (var json : List.of("{\"type\":\"and\"}", "{\"type\":\"or\"}",
+                "{\"type\":\"not\",\"child\":{\"type\":\"and\"}}",
+                "{\"type\":\"and\",\"children\":{}}")) {
+            assertThatThrownBy(() -> codec.fromJson(mapper.readTree(json))).as(json)
+                    .isInstanceOf(IllegalRoutingPolicyException.class)
+                    .hasMessage("error.routing_policy_condition_invalid");
+        }
+    }
+
+    /** The builder's "any query" condition: an AND that says it has no children. */
+    @Test
+    void fromJsonKeepsTheDeliberateEmptyAnd() {
+        var json = JsonMapper.builder().build().readTree("{\"type\":\"and\",\"children\":[]}");
+
+        assertThat(codec.fromJson(json)).isEqualTo(new ConditionNode.And(List.of()));
+    }
+
+    /** A stored row is read leniently: a key a later version wrote must not break this one. */
+    @Test
+    void decodeOfAStoredConditionIgnoresAKeyItDoesNotKnow() {
+        var lenient = new RoutingConditionCodec(JsonMapper.builder()
+                .propertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE)
+                .disable(tools.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+                .build(), messageSource());
+
+        assertThat(lenient.decode("{\"type\":\"has_where\",\"expected\":true,\"added_later\":1}"))
+                .isEqualTo(new ConditionNode.HasWhereClause(true));
+    }
+
     @Test
     void toJsonAndFromJsonRoundTrip() {
         ConditionNode node = new ConditionNode.QueryTypeIn(Set.of(QueryType.SELECT));

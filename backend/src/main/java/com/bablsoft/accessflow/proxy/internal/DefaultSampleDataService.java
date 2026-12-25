@@ -12,6 +12,7 @@ import com.bablsoft.accessflow.core.api.DataBudgetStatusService;
 import com.bablsoft.accessflow.core.api.DataBudgetUsageRecord;
 import com.bablsoft.accessflow.core.api.DataBudgetUsageService;
 import com.bablsoft.accessflow.core.api.DataBudgetUsageSource;
+import com.bablsoft.accessflow.core.api.DataLifecycleDirectiveService;
 import com.bablsoft.accessflow.core.api.DatabaseSchemaView;
 import com.bablsoft.accessflow.core.api.DatasourceAdminService;
 import com.bablsoft.accessflow.core.api.DatasourceUserPermissionLookupService;
@@ -41,6 +42,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 
 @Service
 @RequiredArgsConstructor
@@ -57,6 +59,7 @@ class DefaultSampleDataService implements SampleDataService {
     private final DataBudgetStatusService dataBudgetStatusService;
     private final DataBudgetUsageService dataBudgetUsageService;
     private final AuditLogService auditLogService;
+    private final DataLifecycleDirectiveService lifecycleDirectiveService;
 
     @Override
     public SelectExecutionResult sample(UUID datasourceId, UUID organizationId, UUID userId,
@@ -92,15 +95,20 @@ class DefaultSampleDataService implements SampleDataService {
         var restrictedColumns = permission
                 .map(DatasourceUserPermissionView::restrictedColumns)
                 .orElse(List.of());
-        var columnMasks = maskingPolicyResolutionService
+        //    That includes the datasource's lifecycle policies, which apply to every reader: the
+        //    pseudonymization masks and the soft-delete read filter.
+        var columnMasks = Stream.concat(maskingPolicyResolutionService
                 .resolveApplicable(organizationId, datasourceId, userId).stream()
                 .map(m -> new ColumnMaskDirective(m.columnRef(), m.strategy(), m.params(),
-                        m.policyId()))
+                        m.policyId())),
+                lifecycleDirectiveService.resolveColumnMasks(organizationId, datasourceId).stream())
                 .toList();
-        var rowSecurityPredicates = rowSecurityResolutionService
+        var rowSecurityPredicates = Stream.concat(rowSecurityResolutionService
                 .resolveApplicable(organizationId, datasourceId, userId).stream()
                 .map(p -> new RowSecurityDirective(p.policyId(), p.tableRef(), p.columnName(),
-                        p.operator(), p.values()))
+                        p.operator(), p.values())),
+                lifecycleDirectiveService.resolveSoftDeleteFilters(organizationId, datasourceId)
+                        .stream())
                 .toList();
 
         // #934: a row-limit policy on the sampled table caps the preview like it caps a query.

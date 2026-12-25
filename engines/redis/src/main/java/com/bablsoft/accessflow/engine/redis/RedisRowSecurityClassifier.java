@@ -28,7 +28,7 @@ class RedisRowSecurityClassifier {
 
     /** Throws when any directive targets a prefix the parsed command references. */
     void failClosedOnRowSecurity(ParsedRedisCommand parsed, List<RowSecurityDirective> directives) {
-        var prefix = blockingPrefix(parsed.keyPrefixes(), directives);
+        var prefix = blockingPrefix(parsed, directives);
         if (prefix != null) {
             throw unrewritable(prefix);
         }
@@ -49,10 +49,50 @@ class RedisRowSecurityClassifier {
      */
     RowSecurityClassification classify(String engineId, ParsedRedisCommand parsed,
                                        List<RowSecurityDirective> directives) {
-        var prefix = blockingPrefix(parsed.keyPrefixes(), directives);
+        var prefix = blockingPrefix(parsed, directives);
         return prefix == null
                 ? RowSecurityClassification.notApplicable(engineId)
                 : RowSecurityClassification.failClosed(engineId, message(prefix));
+    }
+
+    /**
+     * The prefix whose policy blocks the command, or {@code null}. A {@code KEYS} / {@code SCAN}
+     * that does not stay inside one key prefix ({@code KEYS *}, {@code SCAN 0},
+     * {@code KEYS us[e]r:*}) can list the keys of any prefix, a policied one included, so under any
+     * policy it is blocked by the first of them.
+     */
+    private static String blockingPrefix(ParsedRedisCommand parsed,
+                                         List<RowSecurityDirective> directives) {
+        if (directives == null || directives.isEmpty()) {
+            return null;
+        }
+        if (listsKeysAcrossPrefixes(parsed)) {
+            for (var directive : directives) {
+                if (directive.tableRef() != null && !directive.tableRef().isBlank()) {
+                    return directive.tableRef().toLowerCase(Locale.ROOT).trim();
+                }
+            }
+        }
+        return blockingPrefix(parsed.keyPrefixes(), directives);
+    }
+
+    private static boolean listsKeysAcrossPrefixes(ParsedRedisCommand parsed) {
+        return switch (parsed.command().keyArity()) {
+            case PATTERN_FIRST -> !RedisCommandParser.staysInOnePrefix(parsed.arg(0));
+            case SCAN_MATCH -> {
+                boolean matched = false;
+                for (int i = 1; i < parsed.argCount() - 1; i++) {
+                    if (parsed.arg(i).equalsIgnoreCase("MATCH")) {
+                        matched = true;
+                        if (!RedisCommandParser.staysInOnePrefix(parsed.arg(i + 1))) {
+                            yield true;
+                        }
+                    }
+                }
+                yield !matched;
+            }
+            default -> false;
+        };
     }
 
     /** The first referenced prefix any directive targets, or {@code null} when none does. */
@@ -69,15 +109,22 @@ class RedisRowSecurityClassifier {
         return null;
     }
 
-    /** The referenced prefix a directive's tableRef targets (last dot-segment, lowercased), or null. */
+    /**
+     * The referenced prefix a directive's tableRef targets, or null: the reference itself, or what
+     * follows a dot in it ({@code "cache.user" → "user"}), lowercased. A key prefix may itself
+     * contain dots ({@code com.acme:1}), so the reference is tried whole first.
+     */
     private static String matchingPrefix(String tableRef, Set<String> prefixes) {
         if (tableRef == null) {
             return null;
         }
         var ref = tableRef.toLowerCase(Locale.ROOT).trim();
-        int dot = ref.lastIndexOf('.');
-        var candidate = dot >= 0 ? ref.substring(dot + 1) : ref;
-        return prefixes.contains(candidate) ? candidate : null;
+        for (var prefix : prefixes) {
+            if (!prefix.isEmpty() && (ref.equals(prefix) || ref.endsWith("." + prefix))) {
+                return prefix;
+            }
+        }
+        return null;
     }
 
     private UnrewritableRowSecurityException unrewritable(String prefix) {

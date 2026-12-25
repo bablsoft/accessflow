@@ -331,4 +331,24 @@ class BigQueryRowSecurityApplierTest {
                 .isEqualTo(RowSecurityOutcome.APPLIED);
         assertThat(statement.sql()).isEqualTo("SELECT * FROM ds.users WHERE active = true");
     }
+
+    /**
+     * A line comment runs to the end of its line. Appending the predicate to a line that ends in
+     * one would comment the policy out, so the line break the splice trims off has to go back.
+     */
+    @Test
+    void aLineCommentBeforeTheSplicePointDoesNotCommentThePolicyOut() {
+        var policy = directive("ds.users", "tenant", RowSecurityOperator.EQUALS, "acme");
+
+        var added = apply("SELECT * FROM ds.users -- everyone\nORDER BY id", policy);
+        var hashed = apply("SELECT * FROM ds.users # everyone\nLIMIT 5", policy);
+        var extended = apply("SELECT * FROM ds.users WHERE active -- active only\nLIMIT 5", policy);
+
+        assertThat(added.statement()).isEqualTo(
+                "SELECT * FROM ds.users -- everyone\nWHERE (`tenant` = ?) ORDER BY id");
+        assertThat(hashed.statement()).isEqualTo(
+                "SELECT * FROM ds.users # everyone\nWHERE (`tenant` = ?) LIMIT 5");
+        assertThat(extended.statement()).isEqualTo(
+                "SELECT * FROM ds.users WHERE (active -- active only\n) AND (`tenant` = ?) LIMIT 5");
+    }
 }

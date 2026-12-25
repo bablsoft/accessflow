@@ -354,4 +354,23 @@ class DatabricksRowSecurityApplierTest {
         assertThatThrownBy(() -> applier.apply(parse("INSERT INTO orders VALUES (1)"), directives))
                 .isInstanceOf(UnrewritableRowSecurityException.class);
     }
+
+    /**
+     * A line comment runs to the end of its line. Appending the predicate to a line that ends in
+     * one would comment the policy out, so the line break the splice trims off has to go back.
+     */
+    @Test
+    void aLineCommentBeforeTheSplicePointDoesNotCommentThePolicyOut() {
+        var policy = List.of(directive("orders", "tenant", RowSecurityOperator.EQUALS,
+                List.of("acme")));
+
+        var added = applier.apply(parse("SELECT * FROM orders -- all orders\nORDER BY id"), policy);
+        var extended = applier.apply(
+                parse("SELECT * FROM orders WHERE total > 5 -- big ones\nLIMIT 5"), policy);
+
+        assertThat(added.statement()).isEqualTo(
+                "SELECT * FROM orders -- all orders\nWHERE (`tenant` = :afp_1) ORDER BY id");
+        assertThat(extended.statement()).isEqualTo("SELECT * FROM orders "
+                + "WHERE (total > 5 -- big ones\n) AND (`tenant` = :afp_1) LIMIT 5");
+    }
 }

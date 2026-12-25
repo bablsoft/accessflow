@@ -189,7 +189,10 @@ class EsQueryParser {
         }
         for (int i = 0; i < index.length(); i++) {
             char c = index.charAt(i);
-            if (Character.isWhitespace(c) || c == '/' || c == '\\' || c == '"' || c == ',') {
+            // '%' too: the server percent-decodes the path, so "ord%65rs" would reach "orders"
+            // under a name neither a policy nor a deny-list entry matches.
+            if (Character.isWhitespace(c) || c == '/' || c == '\\' || c == '"' || c == ','
+                    || c == '%') {
                 throw new EsParseException("error.elasticsearch.invalid_index", index);
             }
         }

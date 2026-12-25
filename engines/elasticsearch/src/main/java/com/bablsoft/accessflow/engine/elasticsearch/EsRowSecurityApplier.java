@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 /**
  * Applies resolved row-security predicates to a parsed {@link EsCommand} at parity with the SQL
@@ -41,6 +42,7 @@ class EsRowSecurityApplier {
     }
 
     Applied apply(EsCommand command, List<RowSecurityDirective> directives) {
+        rejectPatternOverPolicied(command, directives);
         var matching = matching(command, directives);
         if (matching.isEmpty()) {
             return new Applied(command, Set.of());
@@ -51,6 +53,54 @@ class EsRowSecurityApplier {
                     messages.get("error.row_security_search_insert_unsupported", command.index()));
             case CREATE_INDEX, PUT_MAPPING, DELETE_INDEX -> new Applied(command, Set.of());
         };
+    }
+
+    /**
+     * The server expands an index pattern itself: {@code orders*} reads {@code orders} under a name
+     * no policy is keyed to, so the filter would never be added. A pattern that covers a policied
+     * index is refused; the submitter names the index instead.
+     */
+    private void rejectPatternOverPolicied(EsCommand command,
+                                           List<RowSecurityDirective> directives) {
+        var pattern = command.index();
+        if (directives == null || pattern == null
+                || (pattern.indexOf('*') < 0 && pattern.indexOf('?') < 0)) {
+            return;
+        }
+        var glob = glob(pattern);
+        for (var directive : directives) {
+            for (var name : indexNames(directive.tableRef())) {
+                if (glob.matcher(name).matches()) {
+                    throw new UnrewritableRowSecurityException(messages.get(
+                            "error.row_security_search_pattern_unsupported", pattern, name));
+                }
+            }
+        }
+    }
+
+    private static Pattern glob(String pattern) {
+        var regex = new StringBuilder();
+        for (var literal : pattern.toLowerCase(Locale.ROOT).trim().split("[*?]", -1)) {
+            if (!regex.isEmpty()) {
+                regex.append(".*");
+            }
+            regex.append(Pattern.quote(literal));
+        }
+        return Pattern.compile(regex.toString());
+    }
+
+    /** Every index a reference may name: the reference whole, and what follows each dot. */
+    private static List<String> indexNames(String tableRef) {
+        if (tableRef == null) {
+            return List.of();
+        }
+        var ref = tableRef.toLowerCase(Locale.ROOT).trim();
+        var names = new ArrayList<String>();
+        names.add(ref);
+        for (int dot = ref.indexOf('.'); dot >= 0; dot = ref.indexOf('.', dot + 1)) {
+            names.add(ref.substring(dot + 1));
+        }
+        return names;
     }
 
     /** The directives whose {@code tableRef} targets this command's index. */
@@ -75,11 +125,11 @@ class EsRowSecurityApplier {
     RowSecurityClassification classify(String engineId, EsCommand command,
                                        List<RowSecurityDirective> directives) {
         var matching = matching(command, directives);
-        if (matching.isEmpty()) {
-            return RowSecurityClassification.notApplicable(engineId);
-        }
         try {
             var applied = apply(command, directives);
+            if (matching.isEmpty()) {
+                return RowSecurityClassification.notApplicable(engineId);
+            }
             return deniesEverything(matching)
                     ? RowSecurityClassification.denyAll(engineId, applied.appliedPolicyIds())
                     : applied.appliedPolicyIds().isEmpty()
@@ -143,18 +193,18 @@ class EsRowSecurityApplier {
     }
 
     /**
-     * A directive's {@code tableRef} matches the index when the last dot-segment (e.g.
-     * {@code "es.logs" → "logs"}) equals the index name / pattern, case-insensitively. Matching is
-     * on the literal target string: a policy keyed to a concrete index does not inject when the user
-     * queries a broader wildcard pattern (documented allow-list caveat).
+     * A directive's {@code tableRef} matches the index when it is the index name, or the name
+     * behind a prefix ({@code "es.logs" → "logs"}), case-insensitively. An index name may itself
+     * contain dots ({@code logs.app}), so the name is compared whole — cutting the reference at its
+     * last dot would leave such an index without any policy. A wildcard pattern never matches here;
+     * {@link #rejectPatternOverPolicied} refuses the ones that cover a policied index.
      */
     static boolean matchesIndex(String tableRef, String index) {
         if (tableRef == null || index == null) {
             return false;
         }
         var ref = tableRef.toLowerCase(Locale.ROOT).trim();
-        int dot = ref.lastIndexOf('.');
-        var refIndex = dot >= 0 ? ref.substring(dot + 1) : ref;
-        return refIndex.equals(index.toLowerCase(Locale.ROOT).trim());
+        var name = index.toLowerCase(Locale.ROOT).trim();
+        return !name.isEmpty() && (ref.equals(name) || ref.endsWith("." + name));
     }
 }

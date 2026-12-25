@@ -4470,7 +4470,7 @@ All endpoints require `role=ADMIN` and operate within the caller's organization.
 **Response 201:** Full routing-policy object (see the list shape below). `Location` header points to `/api/v1/admin/routing-policies/{id}`.
 **Response 400:** Bean Validation failure on the request body. `error: VALIDATION_ERROR`.
 **Response 409:** Another policy in the organization already uses that `priority`. `error: ROUTING_POLICY_PRIORITY_CONFLICT`.
-**Response 422:** Malformed `condition` tree, or `required_approvals` does not match the chosen `action`. `error: ROUTING_POLICY_INVALID`.
+**Response 422:** Malformed `condition` tree, or `required_approvals` does not match the chosen `action`. `error: ROUTING_POLICY_INVALID`. A submitted condition is read strictly: a key a node does not have (`childs` for `children`, `anyOf` for `any_of`) and an `and` / `or` without its `children` array are malformed, not ignored — ignoring them would leave an `and` with no children, which matches every query. `{"type": "and", "children": []}` remains the deliberate "any query" condition.
 
 #### GET /admin/routing-policies — Response 200
 
@@ -11096,18 +11096,21 @@ required), `requiredApprovals` (≥1; required for `REQUIRE_APPROVALS` — the a
 `enabled` (default `true`), and `conditions`.
 
 `conditions` is a flat object; **every present key is AND-ed, an absent or empty key is
-unconstrained**, and `{}` matches everything:
+unconstrained**, and `{}` matches everything. On the wire the keys are snake_case, like every other
+request field; the camelCase names in the table below are the stored form. **An unknown key is
+`400`** (`validation.deployment_routing_policy.unknown_field`), not ignored: a misspelled or
+camelCase key would otherwise bind nothing and leave a policy that matches every deployment.
 
 ```json
 {
-  "environments": ["production", "prod-eu"],
-  "providers":    ["GITHUB_ACTIONS", "GITLAB_CI"],
-  "minRiskLevel": "HIGH",
-  "versionGlobs": ["2.*", "*-rc*"],
-  "daysOfWeek":   [5, 6, 7],
-  "startTime":    "16:00",
-  "endTime":      "23:59",
-  "timezone":     "Europe/Berlin"
+  "environments":   ["production", "prod-eu"],
+  "providers":      ["GITHUB_ACTIONS", "GITLAB_CI"],
+  "min_risk_level": "HIGH",
+  "version_globs":  ["2.*", "*-rc*"],
+  "days_of_week":   [5, 6, 7],
+  "start_time":     "16:00",
+  "end_time":       "23:59",
+  "timezone":       "Europe/Berlin"
 }
 ```
 

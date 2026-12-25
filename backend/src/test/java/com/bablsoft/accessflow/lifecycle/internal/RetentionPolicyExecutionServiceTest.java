@@ -116,6 +116,42 @@ class RetentionPolicyExecutionServiceTest {
         verify(auditLogService).record(any(AuditEntry.class));
     }
 
+    /** Without the read filter every run would stamp the marker again on rows already deleted. */
+    @Test
+    void execute_softDeleteMarksLiveRowsOnly() {
+        var softDelete = new com.bablsoft.accessflow.core.api.SoftDeleteDirective(POLICY, "events",
+                "deleted_at");
+        var liveRows = new com.bablsoft.accessflow.core.api.RowSecurityDirective(POLICY, "events",
+                "deleted_at", com.bablsoft.accessflow.core.api.RowSecurityOperator.IS_NULL,
+                java.util.List.of());
+        when(runRepository.findByIdForUpdate(RUN)).thenReturn(Optional.of(stagedRun()));
+        when(policyRepository.findById(POLICY))
+                .thenReturn(Optional.of(policy(LifecycleAction.SOFT_DELETE)));
+        when(directiveResolutionService.resolveSoftDeletes(ORG, DS))
+                .thenReturn(java.util.List.of(softDelete));
+        when(directiveResolutionService.resolveSoftDeleteFilters(ORG, DS))
+                .thenReturn(java.util.List.of(liveRows));
+        when(queryExecutor.execute(any())).thenReturn(new UpdateExecutionResult(2, Duration.ZERO));
+
+        assertThat(service.execute(RUN)).isTrue();
+
+        var captor = ArgumentCaptor.forClass(QueryExecutionRequest.class);
+        verify(queryExecutor).execute(captor.capture());
+        assertThat(captor.getValue().softDeleteDirectives()).containsExactly(softDelete);
+        assertThat(captor.getValue().rowSecurityPredicates()).containsExactly(liveRows);
+    }
+
+    @Test
+    void execute_hardDeleteDoesNotAskForTheSoftDeleteFilter() {
+        when(runRepository.findByIdForUpdate(RUN)).thenReturn(Optional.of(stagedRun()));
+        when(policyRepository.findById(POLICY)).thenReturn(Optional.of(policy(LifecycleAction.HARD_DELETE)));
+        when(queryExecutor.execute(any())).thenReturn(new UpdateExecutionResult(7, Duration.ZERO));
+
+        service.execute(RUN);
+
+        verify(directiveResolutionService, never()).resolveSoftDeleteFilters(any(), any());
+    }
+
     @Test
     void execute_pseudonymizeIsReadTimeNoDestructiveWrite() {
         when(runRepository.findByIdForUpdate(RUN)).thenReturn(Optional.of(stagedRun()));

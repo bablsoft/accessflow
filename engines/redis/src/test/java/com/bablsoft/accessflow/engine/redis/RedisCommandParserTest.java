@@ -116,4 +116,11 @@ class RedisCommandParserTest {
                 .allSatisfy(command ->
                         assertThat(parser.parse(command).hasWhereClause()).as(command).isFalse());
     }
+
+    /** The server applies the last MATCH given, so every one of them names a prefix. */
+    @Test
+    void scanReportsThePrefixOfEveryMatch() {
+        assertThat(parser.parse("SCAN 0 MATCH public:* MATCH user:*").referencedTables())
+                .containsExactlyInAnyOrder("public", "user");
+    }
 }

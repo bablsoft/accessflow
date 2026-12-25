@@ -1249,10 +1249,21 @@ on a table — a primary access boundary at the row grain, enforced in the proxy
 - **Reject, don't leak.** Query shapes the rewriter cannot provably filter (a policied table inside a
   `UNION`, a CTE, a sub-select, an `INSERT … SELECT`, or an `UPDATE … FROM` / `DELETE … USING` join onto
   another policied table) are rejected with **HTTP 422** (`ROW_SECURITY_UNREWRITABLE`), never run
-  unfiltered. DML inside a `BEGIN…COMMIT` batch is rewritten per-statement so a user cannot wrap an
+  unfiltered. The test is per **occurrence** of a policied table, not per name: a second reference to
+  a table that was already filtered — a self-join or multi-table form in an `UPDATE` / `DELETE`, a
+  sub-select onto the target in `SET` / `WHERE` / `RETURNING`, a sub-select in `LIMIT` / `OFFSET` /
+  `WINDOW` / `QUALIFY` of a `SELECT` — is rejected the same way. So are the statements that rewrite or
+  copy rows with no `WHERE` to add the predicate to: an upsert (`ON CONFLICT … DO UPDATE`,
+  `ON DUPLICATE KEY UPDATE`) into a policied table, `MERGE`, `REPLACE INTO`, and
+  `CREATE TABLE … AS SELECT` / `CREATE VIEW … AS SELECT` over one. Plain DDL (`ALTER`, `DROP`,
+  `TRUNCATE`) is not row-filtered; it is governed by `can_ddl`. See
+  [docs/05-backend.md](05-backend.md) → "Row-level security policies". DML inside a `BEGIN…COMMIT` batch is rewritten per-statement so a user cannot wrap an
   UPDATE to bypass the predicate. A MongoDB write batch (#1264) is rewritten the same way — every
   operation, before the first one runs — and an insert or an upsert into a policied collection
-  rejects the whole batch with nothing written.
+  rejects the whole batch with nothing written. A MongoDB aggregation whose `$lookup`,
+  `$graphLookup` or `$unionWith` reads a policied collection is rejected, an Elasticsearch index
+  pattern that covers a policied index is rejected, and a Redis key listing that crosses prefixes is
+  rejected under any policy; the engine sections of docs/05 give the exact rules.
 - **Composition.** Row security composes with the schema/table allow-list (checked at submission) and
   column masking (applied at result-read): the security-barrier subquery exposes all columns via
   `SELECT *`, so masking still finds them; rows are filtered first, then surviving rows' columns masked.

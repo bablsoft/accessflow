@@ -13,8 +13,8 @@
   "bundled": false,
   "driver": {
     "type": "url",
-    "url": "https://bablsoft.github.io/accessflow/engines/accessflow-engine-dynamodb-1.0.5-all.jar",
-    "fileName": "accessflow-engine-dynamodb-1.0.5-all.jar",
-    "sha256": "34fdc07016ee9ca7b9d157b69d33fe441eb6fa36b62109edca14afe3c45ffc9d"
+    "url": "https://bablsoft.github.io/accessflow/engines/accessflow-engine-dynamodb-1.0.6-all.jar",
+    "fileName": "accessflow-engine-dynamodb-1.0.6-all.jar",
+    "sha256": "c9b3987e4097f7d3052650f4fec5ba8aebe79e3610fe4ec77fa90602b6d16ef1"
   }
 }

@@ -438,7 +438,7 @@ class DeploygovWebModelsTest {
         var pipelineId = UUID.randomUUID();
         var conditions = new DeploymentRoutingConditionsRequest(List.of("production"),
                 List.of("GITHUB_ACTIONS"), RiskLevel.HIGH, List.of("2.*"), Set.of(5),
-                LocalTime.of(16, 0), LocalTime.of(23, 0), "Europe/Berlin");
+                LocalTime.of(16, 0), LocalTime.of(23, 0), "Europe/Berlin", null);
 
         var command = new CreateDeploymentRoutingPolicyRequest(pipelineId, "p", conditions,
                 DeploymentRoutingAction.ESCALATE, 2, 10, false).toCommand(UUID.randomUUID());
@@ -509,7 +509,7 @@ class DeploygovWebModelsTest {
         var conditions = new DeploymentRoutingConditionsRequest(
                 java.util.Arrays.asList("production", null, "  "), null, null,
                 java.util.Arrays.asList((String) null), java.util.Collections.singleton(null), null,
-                null, null).toConditions();
+                null, null, null).toConditions();
 
         assertThat(conditions.environments()).containsExactly("production");
         assertThat(conditions.versionGlobs()).isEmpty();

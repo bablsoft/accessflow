@@ -356,4 +356,21 @@ class CouchbaseRowSecurityApplierTest {
         assertThat(result.outcome()).isEqualTo(RowSecurityOutcome.APPLIED);
         assertThat(statement.sql()).isEqualTo("SELECT * FROM users WHERE age > 21");
     }
+
+    /**
+     * A line comment runs to the end of its line. Appending the predicate to a line that ends in
+     * one would comment the policy out, so the line break the splice trims off has to go back.
+     */
+    @Test
+    void aLineCommentBeforeTheSplicePointDoesNotCommentThePolicyOut() {
+        var policy = directive("users", "team", RowSecurityOperator.EQUALS, List.of("eng"));
+
+        var added = apply("SELECT name FROM users -- everyone\nORDER BY name", policy);
+        var extended = apply("SELECT name FROM users WHERE age > 21 -- adults\nLIMIT 5", policy);
+
+        assertThat(added.sql()).isEqualTo("SELECT name FROM users -- everyone\n"
+                + "WHERE (`users`.`team` = $af_rls_0) ORDER BY name");
+        assertThat(extended.sql()).isEqualTo("SELECT name FROM users "
+                + "WHERE (age > 21 -- adults\n) AND (`users`.`team` = $af_rls_0) LIMIT 5");
+    }
 }

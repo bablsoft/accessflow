@@ -62,6 +62,8 @@ class DefaultSampleDataServiceTest {
     private com.bablsoft.accessflow.core.api.DataBudgetUsageService dataBudgetUsageService;
     @Mock
     private com.bablsoft.accessflow.audit.api.AuditLogService auditLogService;
+    @Mock
+    private com.bablsoft.accessflow.core.api.DataLifecycleDirectiveService lifecycleDirectiveService;
 
     @InjectMocks
     private DefaultSampleDataService service;
@@ -181,6 +183,29 @@ class DefaultSampleDataServiceTest {
                 .satisfies(m -> assertThat(m.columnRef()).isEqualTo("public.users.email"));
         assertThat(req.rowSecurityPredicates()).singleElement()
                 .satisfies(p -> assertThat(p.values()).containsExactly("EU"));
+    }
+
+    /** A preview must not show pseudonymized values in the clear, nor soft-deleted rows. */
+    @Test
+    void lifecycleDirectivesAreForwardedToExecutor() {
+        when(permissionLookupService.findFor(userId, datasourceId))
+                .thenReturn(Optional.of(permission(true, List.of(), List.of(), List.of())));
+        var policyId = UUID.randomUUID();
+        var mask = new com.bablsoft.accessflow.core.api.ColumnMaskDirective("users.email",
+                MaskingStrategy.HASH, Map.of(), policyId);
+        var liveRows = new com.bablsoft.accessflow.core.api.RowSecurityDirective(policyId, "users",
+                "deleted_at", RowSecurityOperator.IS_NULL, List.of());
+        when(lifecycleDirectiveService.resolveColumnMasks(organizationId, datasourceId))
+                .thenReturn(List.of(mask));
+        when(lifecycleDirectiveService.resolveSoftDeleteFilters(organizationId, datasourceId))
+                .thenReturn(List.of(liveRows));
+
+        service.sample(datasourceId, organizationId, userId, false, "public", "users", 25);
+
+        var captor = ArgumentCaptor.forClass(SampleTableRequest.class);
+        verify(queryExecutor).sampleTable(captor.capture());
+        assertThat(captor.getValue().columnMasks()).containsExactly(mask);
+        assertThat(captor.getValue().rowSecurityPredicates()).containsExactly(liveRows);
     }
 
     @Test

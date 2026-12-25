@@ -190,14 +190,39 @@ class ApiResponseMaskerTest {
         assertThat(masked).contains("ssn=\"***\"").doesNotContain("111-22-3333");
     }
 
+    /** The submitter picks the format where the API negotiates it; the masks must not be skipped. */
     @Test
-    void xmlBodyWithoutXmlMasksIsReturnedUnchanged() {
-        var body = "<broken><ssn>1</ssn>";
+    void aBodyInTheFormatNoStructuralMaskTargetsIsRedacted() {
+        var jsonMask = mask(ApiMaskingMatcherType.JSON_PATH, "ssn", MaskingStrategy.FULL, Map.of());
+        var xmlMask = mask(ApiMaskingMatcherType.XML_PATH, "//ssn", MaskingStrategy.FULL, Map.of());
 
-        var masked = masker.mask(body, "application/xml", List.of(
-                mask(ApiMaskingMatcherType.JSON_PATH, "ssn", MaskingStrategy.FULL, Map.of())));
+        assertThat(masker.mask("<user><ssn>111-22-3333</ssn></user>", "application/xml",
+                List.of(jsonMask))).isEqualTo(ApiResponseMasker.REDACTED_BODY);
+        assertThat(masker.mask("{\"ssn\":\"111-22-3333\"}", "application/json",
+                List.of(xmlMask))).isEqualTo(ApiResponseMasker.REDACTED_BODY);
+    }
 
-        assertThat(masked).isEqualTo(body);
+    @Test
+    void aConnectorWithMasksForBothFormatsAppliesTheOnesThatFit() {
+        var masks = List.of(
+                mask(ApiMaskingMatcherType.JSON_PATH, "ssn", MaskingStrategy.FULL, Map.of()),
+                mask(ApiMaskingMatcherType.XML_PATH, "//ssn", MaskingStrategy.FULL, Map.of()));
+
+        assertThat(masker.mask("{\"ssn\":\"111-22-3333\"}", "application/json", masks))
+                .isEqualTo("{\"ssn\":\"***\"}");
+        assertThat(masker.mask("<user><ssn>111-22-3333</ssn></user>", "application/xml", masks))
+                .contains("<ssn>***</ssn>").doesNotContain("111-22-3333");
+    }
+
+    @Test
+    void aBodyThatIsNeitherFormatIsLeftToTheRegexMasks() {
+        var jsonMask = mask(ApiMaskingMatcherType.JSON_PATH, "ssn", MaskingStrategy.FULL, Map.of());
+
+        assertThat(masker.mask("ssn 111-22-3333", "text/plain", List.of(jsonMask)))
+                .isEqualTo("ssn 111-22-3333");
+        assertThat(masker.mask("{\"ssn\":\"1\"}", "application/json", List.of(
+                mask(ApiMaskingMatcherType.REGEX, "\"ssn\":\"(\\d+)\"", MaskingStrategy.FULL,
+                        Map.of())))).isEqualTo("{\"ssn\":\"***\"}");
     }
 
     @Test

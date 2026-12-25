@@ -198,4 +198,50 @@ class EsRowSecurityApplierTest {
         var applied = applySearch(directive(op, values));
         return EsJson.write(applied.command().query().get("bool").get("filter").get(0));
     }
+
+    // ---- index names and patterns ---------------------------------------------------------------
+
+    @Test
+    void aPolicyOnAnIndexWhoseNameHasDotsIsApplied() {
+        var command = parser.parseCommand("{\"search\":\"logs.app\"}");
+        var policy = new RowSecurityDirective(UUID.randomUUID(), "logs.app", "tenant",
+                RowSecurityOperator.EQUALS, List.of("acme"));
+        var prefixed = new RowSecurityDirective(UUID.randomUUID(), "es.logs.app", "tenant",
+                RowSecurityOperator.EQUALS, List.of("acme"));
+
+        assertThat(applier.apply(command, List.of(policy)).appliedPolicyIds()).hasSize(1);
+        assertThat(applier.apply(command, List.of(prefixed)).appliedPolicyIds()).hasSize(1);
+        assertThat(EsRowSecurityApplier.matchesIndex("es.logs", "logs")).isTrue();
+        assertThat(EsRowSecurityApplier.matchesIndex("syslogs", "logs")).isFalse();
+        assertThat(EsRowSecurityApplier.matchesIndex("logs", "")).isFalse();
+    }
+
+    /** The server expands a pattern itself, under a name no policy is keyed to. */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {
+            "{\"search\":\"logs*\"}", "{\"search\":\"*\"}", "{\"search\":\"l*s\"}",
+            "{\"count\":\"LOG*\"}",
+            "{\"delete_by_query\":\"lo*\",\"query\":{\"match_all\":{}}}",
+            "{\"update_by_query\":\"*gs\",\"query\":{\"match_all\":{}}}"
+    })
+    void anIndexPatternThatCoversAPoliciedIndexIsRejected(String json) {
+        var command = parser.parseCommand(json);
+        var policy = List.of(directive(RowSecurityOperator.EQUALS, "acme"));
+
+        assertThatThrownBy(() -> applier.apply(command, policy))
+                .isInstanceOf(UnrewritableRowSecurityException.class)
+                .hasMessageStartingWith("error.row_security_search_pattern_unsupported [");
+        assertThat(applier.classify("elasticsearch", command, policy).outcome())
+                .isEqualTo(RowSecurityOutcome.FAIL_CLOSED);
+    }
+
+    @Test
+    void anIndexPatternThatCoversNoPoliciedIndexIsLeftAlone() {
+        var command = parser.parseCommand("{\"search\":\"metrics-*\"}");
+        var policy = List.of(directive(RowSecurityOperator.EQUALS, "acme"));
+
+        assertThat(applier.apply(command, policy).command()).isEqualTo(command);
+        assertThat(applier.apply(parser.parseCommand("{\"search\":\"logs*\"}"), List.of())
+                .appliedPolicyIds()).isEmpty();
+    }
 }

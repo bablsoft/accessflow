@@ -214,14 +214,32 @@ class CouchbaseRowSecurityApplier {
         }
         if (whereIndex >= 0) {
             int clauseEnd = clauseEndOffset(tokens, whereIndex + 1);
-            var existing = sql.substring(tokens.get(whereIndex).end(), clauseEnd).strip();
+            var submitted = sql.substring(tokens.get(whereIndex).end(), clauseEnd);
+            var existing = submitted.strip();
             return sql.substring(0, tokens.get(whereIndex).start())
-                    + "WHERE (" + existing + ") AND " + predicate
+                    + "WHERE (" + existing + lineBreak(submitted) + ") AND " + predicate
                     + " " + sql.substring(clauseEnd);
         }
         int insertAt = clauseEndOffset(tokens, 0);
-        return sql.substring(0, insertAt).stripTrailing() + " WHERE " + predicate + " "
+        var head = sql.substring(0, insertAt);
+        var separator = lineBreak(head).isEmpty() ? " " : "\n";
+        return head.stripTrailing() + separator + "WHERE " + predicate + " "
                 + sql.substring(insertAt);
+    }
+
+    /**
+     * {@code "\n"} when the whitespace a splice trims off the end of {@code text} held a line
+     * break, else empty. A line comment runs to the end of its line, so anything appended to a line
+     * that ends in one is commented out — the policy predicate included. Putting the break back
+     * ends the comment first.
+     */
+    private static String lineBreak(String text) {
+        for (int i = text.length() - 1; i >= 0 && Character.isWhitespace(text.charAt(i)); i--) {
+            if (text.charAt(i) != ' ' && text.charAt(i) != '\t') {
+                return "\n";
+            }
+        }
+        return "";
     }
 
     /** Offset of the first depth-0 tail keyword at/after {@code from}, else the statement end. */

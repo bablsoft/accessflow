@@ -110,6 +110,8 @@ final class SqlStatementInspector extends TablesNamesFinder<Void> {
     private static final Set<String> ROW_COUNTING_FUNCTIONS = Set.of("count", "count_big");
 
     private final Set<String> recorded = new HashSet<>();
+    private final List<Table> tableNodes = new ArrayList<>();
+    private final Set<Table> seenTableNodes = Collections.newSetFromMap(new IdentityHashMap<>());
     private final Deque<Scope> scopes = new ArrayDeque<>();
     private final Deque<FromScope> fromScopes = new ArrayDeque<>();
     private final Set<ColumnReference> columns = new LinkedHashSet<>();
@@ -124,9 +126,11 @@ final class SqlStatementInspector extends TablesNamesFinder<Void> {
      * @param misparsed JSqlParser read a parenthesised {@code (TABLE t)} FROM item as a table named
      *     {@code TABLE} aliased {@code t}, so the real table is hidden from every check; the caller
      *     refuses the statement
+     * @param tableNodes every table reference, one entry per occurrence — {@code tables} cannot
+     *     tell a second reference to a table from the first
      */
     record Inspection(Set<String> tables, boolean writesData, Set<ColumnReference> columns,
-                      boolean misparsed) {
+                      boolean misparsed, List<Table> tableNodes) {
     }
 
     private record Scope(Set<WithItem<?>> declared, Set<String> names) {
@@ -148,7 +152,7 @@ final class SqlStatementInspector extends TablesNamesFinder<Void> {
         var inspector = new SqlStatementInspector();
         var tables = inspector.union(inspector.getTables(statement));
         return new Inspection(tables, inspector.writesData, Set.copyOf(inspector.columns),
-                inspector.misparsed);
+                inspector.misparsed, List.copyOf(inspector.tableNodes));
     }
 
     /**
@@ -177,6 +181,10 @@ final class SqlStatementInspector extends TablesNamesFinder<Void> {
         }
         if (!table.isTableVariable() && !hiddenByWithName(table)) {
             recorded.add(extractTableName(table));
+            // A WITH item is walked from the statement entry and again from the select body.
+            if (seenTableNodes.add(table)) {
+                tableNodes.add(table);
+            }
         }
         return super.visit(table, context);
     }

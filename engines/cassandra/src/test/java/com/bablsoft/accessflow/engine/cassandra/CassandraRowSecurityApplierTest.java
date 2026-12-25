@@ -234,4 +234,23 @@ class CassandraRowSecurityApplierTest {
                 List.of(directive("users", "tenant_id", RowSecurityOperator.EQUALS, List.of(7))));
         assertThat(result.engineId()).isEqualTo("scylladb");
     }
+
+    /**
+     * A line comment runs to the end of its line. Appending the predicate to a line that ends in
+     * one would comment the policy out, so the line break the splice trims off has to go back.
+     */
+    @Test
+    void aLineCommentBeforeTheSplicePointDoesNotCommentThePolicyOut() {
+        var policy = List.of(directive("users", "tenant_id", RowSecurityOperator.EQUALS, List.of(7)));
+
+        var added = applier.apply(parser.parseStatement(
+                "SELECT * FROM users -- everyone\nLIMIT 10"), policy, KEY_COLUMNS);
+        var extended = applier.apply(parser.parseStatement(
+                "SELECT * FROM users WHERE id = 1 // one row\nLIMIT 10"), policy, KEY_COLUMNS);
+
+        assertThat(added.cql()).isEqualTo(
+                "SELECT * FROM users -- everyone\nWHERE (\"tenant_id\" = :af_rls_0) LIMIT 10");
+        assertThat(extended.cql()).isEqualTo("SELECT * FROM users "
+                + "WHERE (id = 1 // one row\n) AND (\"tenant_id\" = :af_rls_0) LIMIT 10");
+    }
 }
