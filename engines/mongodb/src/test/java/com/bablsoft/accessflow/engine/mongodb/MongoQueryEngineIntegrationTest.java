@@ -340,6 +340,62 @@ class MongoQueryEngineIntegrationTest {
         assertThat(result.rows().get(0).get(emailIdx)).isEqualTo("a***@x.io");
     }
 
+    private static ColumnMaskDirective emailMask() {
+        return new ColumnMaskDirective("people.email", MaskingStrategy.EMAIL, Map.of(),
+                UUID.randomUUID());
+    }
+
+    @Test
+    void distinctValuesOfAMaskedFieldAreMasked() {
+        var result = (SelectExecutionResult) execute("db.people.distinct('email')",
+                QueryType.SELECT, 100, List.of(), List.of(emailMask()));
+        assertThat(result.columns()).extracting("name").containsExactly("email");
+        assertThat(result.rows()).hasSize(3).allSatisfy(row ->
+                assertThat(row.get(0).toString()).endsWith("***@x.io"));
+    }
+
+    @Test
+    void aMaskedFieldCannotComeBackUnderAnotherName() {
+        for (var query : List.of(
+                "db.people.aggregate([{ $project: { x: '$email' } }])",
+                "db.people.aggregate([{ $group: { _id: '$email' } }])",
+                "db.people.aggregate([{ $project: { x: { $toUpper: '$email' } } }])",
+                "db.people.find({}, { x: '$email' })",
+                "db.people.aggregate([{ $project: { x: { $objectToArray: '$$ROOT' } } }])")) {
+            // The server does return the address under the other name, or as a k/v pair.
+            assertThat(run(query).toString()).as(query).containsIgnoringCase("ada@x.io");
+            assertThatThrownBy(() -> execute(query, QueryType.SELECT, 100, List.of(),
+                    List.of(emailMask())))
+                    .as(query)
+                    .isInstanceOf(InvalidSqlException.class)
+                    .hasMessageStartingWith("error.mongo.masked_field_reference");
+        }
+    }
+
+    @Test
+    void aMaskFollowsItsFieldThroughAPipelineThatMovesWholeDocuments() {
+        run("db.notes.insertOne({ who: 'Ada' })");
+        for (var query : List.of(
+                "db.people.aggregate([{ $group: { _id: '$team', docs: { $push: '$$ROOT' } } }])",
+                "db.people.aggregate([{ $replaceRoot: { newRoot: { person: '$$ROOT' } } }])",
+                "db.notes.aggregate([{ $lookup: { from: 'people', localField: 'who',"
+                        + " foreignField: 'name', as: 'person' } }])",
+                "db.people.aggregate([{ $project: { name: 1, email: 1 } }])")) {
+            assertThat(run(query).toString()).as(query).contains("ada@x.io");
+            var masked = execute(query, QueryType.SELECT, 100, List.of(), List.of(emailMask()));
+            assertThat(masked.toString()).as(query).contains("a***@x.io")
+                    .doesNotContain("ada@x.io");
+        }
+    }
+
+    @Test
+    void aPipelineThatDoesNotReadTheMaskedFieldIsUnaffected() {
+        var result = (SelectExecutionResult) execute(
+                "db.people.aggregate([{ $group: { _id: '$team', total: { $sum: '$salary' } } }])",
+                QueryType.SELECT, 100, List.of(), List.of(emailMask()));
+        assertThat(result.rowCount()).isEqualTo(2);
+    }
+
     @Test
     void sampleTableReturnsCollectionDocuments() {
         var result = sample("people", 100, List.of(), List.of());

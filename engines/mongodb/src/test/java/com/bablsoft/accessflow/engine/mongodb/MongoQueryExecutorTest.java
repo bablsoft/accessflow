@@ -1,10 +1,14 @@
 package com.bablsoft.accessflow.engine.mongodb;
 
+import com.bablsoft.accessflow.core.api.ColumnMaskDirective;
+import com.bablsoft.accessflow.core.api.InvalidSqlException;
+import com.bablsoft.accessflow.core.api.MaskingStrategy;
 import com.bablsoft.accessflow.core.api.QueryExecutionFailedException;
 import com.bablsoft.accessflow.core.api.QueryExecutionRequest;
 import com.bablsoft.accessflow.core.api.QueryType;
 import com.bablsoft.accessflow.core.api.RowSecurityDirective;
 import com.bablsoft.accessflow.core.api.RowSecurityOperator;
+import com.bablsoft.accessflow.core.api.SelectExecutionResult;
 import com.bablsoft.accessflow.core.api.UnrewritableRowSecurityException;
 import com.bablsoft.accessflow.core.api.UpdateExecutionResult;
 import com.mongodb.MongoBulkWriteException;
@@ -42,6 +46,7 @@ import org.mockito.ArgumentMatchers;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -118,6 +123,47 @@ class MongoQueryExecutorTest {
 
     private void serverSays(Document hello) {
         when(database.runCommand(ArgumentMatchers.<Bson>any())).thenReturn(hello);
+    }
+
+    // ---- masked fields in reads that reshape their documents ----
+
+    private static QueryExecutionRequest masked(String query, String maskedField) {
+        var mask = new ColumnMaskDirective(maskedField, MaskingStrategy.FULL, Map.of(),
+                UUID.randomUUID());
+        return new QueryExecutionRequest(UUID.randomUUID(), query, QueryType.SELECT, null, null,
+                List.of(), List.of(mask), List.of(), false, List.of(query));
+    }
+
+    @Test
+    void distinctNamesItsColumnAfterTheKeySoAMaskFindsTheValues() {
+        serverSays(new Document("values", List.of("123", "456")));
+
+        var result = (SelectExecutionResult) executor.execute(
+                masked("db.users.distinct('profile.ssn')", "users.profile.ssn"), null, 100,
+                TIMEOUT);
+
+        assertThat(result.columns()).extracting("name").containsExactly("profile.ssn");
+        assertThat(result.rows()).containsExactly(List.of("***"), List.of("***"));
+    }
+
+    @Test
+    void distinctOnAFieldBelowAMaskedOneIsMasked() {
+        serverSays(new Document("values", List.of("NYC")));
+
+        var result = (SelectExecutionResult) executor.execute(
+                masked("db.users.distinct('profile.city')", "users.profile"), null, 100, TIMEOUT);
+
+        assertThat(result.rows()).containsExactly(List.of("***"));
+    }
+
+    @Test
+    void aReadThatRenamesAMaskedFieldIsRefusedBeforeTheDatabaseIsReached() {
+        assertThatThrownBy(() -> executor.execute(
+                masked("db.users.aggregate([{ $project: { x: '$ssn' } }])", "users.ssn"), null,
+                100, TIMEOUT))
+                .isInstanceOf(InvalidSqlException.class)
+                .hasMessage("error.mongo.masked_field_reference [$ssn]");
+        verify(clientManager, never()).database(any(), anyBoolean());
     }
 
     // ---- ordered batches ----
