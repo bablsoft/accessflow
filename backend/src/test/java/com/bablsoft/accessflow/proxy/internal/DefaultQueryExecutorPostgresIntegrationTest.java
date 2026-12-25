@@ -573,6 +573,34 @@ class DefaultQueryExecutorPostgresIntegrationTest {
         assertThat(((Number) check.rows().getFirst().get(1)).longValue()).isZero();
     }
 
+    @Test
+    void affectedRowCountDoesNotReadATableNamedLikeACte() throws Exception {
+        // A real table with the CTE's name: a count that lost the WITH clause would read it and
+        // answer 5 for a statement that deletes one row.
+        customerSql("DROP TABLE IF EXISTS doomed", "CREATE TABLE doomed AS SELECT qty FROM items");
+        try {
+            var result = executor.countAffectedRows(new QueryExecutionRequest(datasource.getId(),
+                    "WITH doomed AS (SELECT 3 AS qty) "
+                            + "DELETE FROM items WHERE qty IN (SELECT qty FROM doomed)",
+                    QueryType.DELETE, null, null));
+
+            assertThat(result.supported()).isFalse();
+            assertThat(result.affectedRows()).isNull();
+        } finally {
+            customerSql("DROP TABLE doomed");
+        }
+    }
+
+    private static void customerSql(String... statements) throws Exception {
+        try (var connection = DriverManager.getConnection(customerDb.getJdbcUrl(),
+                customerDb.getUsername(), customerDb.getPassword());
+             var statement = connection.createStatement()) {
+            for (var sql : statements) {
+                statement.execute(sql);
+            }
+        }
+    }
+
     private DatasourceEntity saveDatasource() {
         return saveDatasource(3);
     }

@@ -8,6 +8,7 @@ import net.sf.jsqlparser.statement.delete.Delete;
 import net.sf.jsqlparser.statement.select.AllColumns;
 import net.sf.jsqlparser.statement.select.PlainSelect;
 import net.sf.jsqlparser.statement.select.SelectItem;
+import net.sf.jsqlparser.statement.select.WithItem;
 import net.sf.jsqlparser.statement.update.Update;
 
 import java.util.ArrayList;
@@ -19,8 +20,10 @@ import java.util.Optional;
  * <target> [WHERE …]} so the proxy can report the exact number of rows the write would affect
  * (issue AF-624) without mutating data. Shapes whose count semantics are not provably identical —
  * joins, {@code UPDATE … FROM}, {@code DELETE … USING} — return empty so the caller degrades to
- * the EXPLAIN estimate. The rewritten SELECT still flows through the row-security rewriter, so the
- * count reflects the governed statement.
+ * the EXPLAIN estimate. So does a statement-level {@code WITH}: the count keeps the target and the
+ * WHERE only, and a name the WITH clause declared would then be read as a real table. The
+ * rewritten SELECT still flows through the row-security rewriter, so the count reflects the
+ * governed statement.
  */
 public final class AffectedRowCounter {
 
@@ -44,7 +47,8 @@ public final class AffectedRowCounter {
     private static Optional<String> toCountSql(Update update) {
         if ((update.getJoins() != null && !update.getJoins().isEmpty())
                 || (update.getStartJoins() != null && !update.getStartJoins().isEmpty())
-                || update.getFromItem() != null || update.getTable() == null) {
+                || update.getFromItem() != null || update.getTable() == null
+                || declaresWithItems(update.getWithItemsList())) {
             return Optional.empty();
         }
         return Optional.of(countSelect(update.getTable(),
@@ -54,10 +58,14 @@ public final class AffectedRowCounter {
     private static Optional<String> toCountSql(Delete delete) {
         if ((delete.getJoins() != null && !delete.getJoins().isEmpty())
                 || (delete.getUsingList() != null && !delete.getUsingList().isEmpty())
-                || delete.getTable() == null) {
+                || delete.getTable() == null || declaresWithItems(delete.getWithItemsList())) {
             return Optional.empty();
         }
         return Optional.of(countSelect(delete.getTable(), delete.getWhere()));
+    }
+
+    private static boolean declaresWithItems(List<WithItem<?>> withItems) {
+        return withItems != null && !withItems.isEmpty();
     }
 
     private static String countSelect(net.sf.jsqlparser.schema.Table table,
