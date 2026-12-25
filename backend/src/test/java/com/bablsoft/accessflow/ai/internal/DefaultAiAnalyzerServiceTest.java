@@ -1,6 +1,9 @@
 package com.bablsoft.accessflow.ai.internal;
 
 import com.bablsoft.accessflow.ai.api.AiAnalysisException;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.ParameterizedTest;
+import java.time.Duration;
 import com.bablsoft.accessflow.ai.api.AiAnalysisParseException;
 import com.bablsoft.accessflow.ai.api.AiAnalysisResult;
 import com.bablsoft.accessflow.ai.api.AiAnalyzerStrategy;
@@ -70,6 +73,8 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class DefaultAiAnalyzerServiceTest {
 
+    private static final Instant NOW = Instant.parse("2026-12-24T10:00:00Z");
+
     @Mock AiAnalyzerStrategy strategy;
     @Mock AiConfigRepository aiConfigRepository;
     @Mock DatasourceLookupService datasourceLookupService;
@@ -77,6 +82,7 @@ class DefaultAiAnalyzerServiceTest {
     @Mock QueryRequestLookupService queryRequestLookupService;
     @Mock DatasourceUserPermissionLookupService permissionLookupService;
     @Mock AiAnalysisPersistenceService aiAnalysisPersistenceService;
+    @Mock com.bablsoft.accessflow.core.api.AiAnalysisLookupService aiAnalysisLookupService;
     @Mock LocalizationConfigService localizationConfigService;
     @Mock DataClassificationQueryService dataClassificationQueryService;
     @Mock SqlParserService sqlParserService;
@@ -104,10 +110,10 @@ class DefaultAiAnalyzerServiceTest {
     void setUp() {
         service = new DefaultAiAnalyzerService(strategy, aiConfigRepository, promptRenderer, responseParser,
                 datasourceLookupService, datasourceAdminService, queryRequestLookupService,
-                permissionLookupService, aiAnalysisPersistenceService, localizationConfigService,
+                permissionLookupService, aiAnalysisPersistenceService, aiAnalysisLookupService, localizationConfigService,
                 dataClassificationQueryService, sqlParserService, eventPublisher, aiRateLimiter,
                 observationRegistry, queryCostEstimateService, meterRegistry,
-                maskingPolicyResolutionService);
+                maskingPolicyResolutionService, Clock.fixed(NOW, ZoneOffset.UTC));
         org.mockito.Mockito.lenient().when(localizationConfigService.getOrDefault(any()))
                 .thenReturn(new LocalizationConfigView(organizationId, List.of("en"), "en", "en"));
         org.mockito.Mockito.lenient().when(aiConfigRepository.findById(aiConfigId))
@@ -181,8 +187,8 @@ class DefaultAiAnalyzerServiceTest {
                 .thenReturn(Optional.of(descriptor(DbType.POSTGRESQL, false, aiConfigId)));
 
         assertThatThrownBy(() -> service.analyzePreview(datasourceId, "SELECT 1", userId, organizationId, false))
-                .isInstanceOf(AiAnalysisException.class)
-                .hasMessageContaining("disabled");
+                .isInstanceOf(com.bablsoft.accessflow.ai.api.AiAnalysisDisabledException.class);
+        verify(aiRateLimiter, never()).enforce(any());
     }
 
     @Test
@@ -191,8 +197,118 @@ class DefaultAiAnalyzerServiceTest {
                 .thenReturn(Optional.of(descriptor(DbType.POSTGRESQL, true, null)));
 
         assertThatThrownBy(() -> service.analyzePreview(datasourceId, "SELECT 1", userId, organizationId, false))
-                .isInstanceOf(AiAnalysisException.class)
-                .hasMessageContaining("No AI configuration");
+                .isInstanceOf(com.bablsoft.accessflow.ai.api.AiNotConfiguredException.class);
+        verify(aiRateLimiter, never()).enforce(any());
+    }
+
+    @Test
+    void analyzePreviewThrowsNotConfiguredWhenTheBoundConfigIsGone() {
+        when(datasourceLookupService.findById(datasourceId)).thenReturn(Optional.of(descriptor(DbType.POSTGRESQL)));
+        when(aiConfigRepository.findById(aiConfigId)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.analyzePreview(datasourceId, "SELECT 1", userId, organizationId, false))
+                .isInstanceOf(com.bablsoft.accessflow.ai.api.AiNotConfiguredException.class);
+        verify(aiRateLimiter, never()).enforce(any());
+    }
+
+    @Test
+    void analyzePreviewRefusesAConfigOfAnotherOrganization() {
+        var foreign = aiConfigEntity("model-x");
+        foreign.setOrganizationId(UUID.randomUUID());
+        when(datasourceLookupService.findById(datasourceId)).thenReturn(Optional.of(descriptor(DbType.POSTGRESQL)));
+        when(aiConfigRepository.findById(aiConfigId)).thenReturn(Optional.of(foreign));
+
+        assertThatThrownBy(() -> service.analyzePreview(datasourceId, "SELECT 1", userId, organizationId, false))
+                .isExactlyInstanceOf(AiAnalysisException.class)
+                .hasMessageContaining("does not belong");
+    }
+
+    // ── stranded analysis recovery (#580) ─────────────────────────────────────
+
+    @Test
+    void recoveryIgnoresAMissingQueryAndOneThatMovedOn() {
+        when(queryRequestLookupService.findById(queryRequestId)).thenReturn(Optional.empty(),
+                Optional.of(strandedSnapshot(QueryStatus.PENDING_REVIEW)));
+
+        assertThat(service.recoverStrandedAnalysis(queryRequestId)).isFalse();
+        assertThat(service.recoverStrandedAnalysis(queryRequestId)).isFalse();
+        verify(eventPublisher, never()).publishEvent(any());
+    }
+
+    @Test
+    void recoverySkipsTheAnalysisWhenAiIsOff() {
+        when(queryRequestLookupService.findById(queryRequestId))
+                .thenReturn(Optional.of(strandedSnapshot(QueryStatus.PENDING_AI)));
+        when(datasourceLookupService.findById(datasourceId))
+                .thenReturn(Optional.of(descriptor(DbType.POSTGRESQL, false, null)));
+
+        assertThat(service.recoverStrandedAnalysis(queryRequestId)).isTrue();
+
+        verify(eventPublisher).publishEvent(any(AiAnalysisSkippedEvent.class));
+        verify(aiAnalysisPersistenceService, never()).persist(any(), any());
+    }
+
+    /** An automatic approval would run it at once, long after the time its submitter chose. */
+    @ParameterizedTest
+    @CsvSource({"-1,true", "1,false"})
+    void recoverySendsAnOverdueScheduledQueryToReviewEvenWithAiOff(int hoursFromNow, boolean review) {
+        when(queryRequestLookupService.findById(queryRequestId)).thenReturn(Optional.of(
+                new QueryRequestSnapshot(queryRequestId, datasourceId, organizationId, userId, "SELECT 1",
+                        QueryType.SELECT, false, QueryStatus.PENDING_AI, NOW.plus(Duration.ofHours(hoursFromNow)),
+                        null, null, false)));
+        when(datasourceLookupService.findById(datasourceId))
+                .thenReturn(Optional.of(descriptor(DbType.POSTGRESQL, false, null)));
+
+        assertThat(service.recoverStrandedAnalysis(queryRequestId)).isTrue();
+
+        Class<?> expected = review ? AiAnalysisFailedEvent.class : AiAnalysisSkippedEvent.class;
+        verify(eventPublisher).publishEvent((Object) any(expected));
+        verify(aiAnalysisPersistenceService, never()).persist(any(), any());
+    }
+
+    @Test
+    void recoveryRecordsAFailedAnalysisWithoutCallingTheModel() {
+        when(queryRequestLookupService.findById(queryRequestId))
+                .thenReturn(Optional.of(strandedSnapshot(QueryStatus.PENDING_AI)));
+        when(datasourceLookupService.findById(datasourceId)).thenReturn(Optional.of(descriptor(DbType.POSTGRESQL)));
+
+        assertThat(service.recoverStrandedAnalysis(queryRequestId)).isTrue();
+
+        var command = ArgumentCaptor.forClass(PersistAiAnalysisCommand.class);
+        verify(aiAnalysisPersistenceService).persist(eq(queryRequestId), command.capture());
+        assertThat(command.getValue().failed()).isTrue();
+        verify(eventPublisher).publishEvent(any(AiAnalysisFailedEvent.class));
+        org.mockito.Mockito.verifyNoInteractions(strategy, aiRateLimiter);
+    }
+
+    @Test
+    void recoveryOfAQueryWhoseDatasourceIsGoneCountsAsFailed() {
+        when(queryRequestLookupService.findById(queryRequestId))
+                .thenReturn(Optional.of(strandedSnapshot(QueryStatus.PENDING_AI)));
+        when(datasourceLookupService.findById(datasourceId)).thenReturn(Optional.empty());
+
+        assertThat(service.recoverStrandedAnalysis(queryRequestId)).isTrue();
+        verify(eventPublisher).publishEvent(any(AiAnalysisFailedEvent.class));
+    }
+
+    /** Only the event was lost, or an earlier recovery already wrote the row: never add a second one. */
+    @Test
+    void recoveryKeepsAnAnalysisThatWasAlreadySaved() {
+        when(queryRequestLookupService.findById(queryRequestId))
+                .thenReturn(Optional.of(strandedSnapshot(QueryStatus.PENDING_AI)));
+        when(datasourceLookupService.findById(datasourceId)).thenReturn(Optional.of(descriptor(DbType.POSTGRESQL)));
+        when(aiAnalysisLookupService.findByQueryRequestId(queryRequestId)).thenReturn(Optional.of(
+                org.mockito.Mockito.mock(com.bablsoft.accessflow.core.api.AiAnalysisSummaryView.class)));
+
+        assertThat(service.recoverStrandedAnalysis(queryRequestId)).isTrue();
+
+        verify(aiAnalysisPersistenceService, never()).persist(any(), any());
+        verify(eventPublisher).publishEvent(any(AiAnalysisFailedEvent.class));
+    }
+
+    private QueryRequestSnapshot strandedSnapshot(QueryStatus status) {
+        return new QueryRequestSnapshot(queryRequestId, datasourceId, organizationId, userId, "SELECT 1",
+                QueryType.SELECT, false, status, null, null, null, false);
     }
 
     @Test
@@ -654,10 +770,10 @@ class DefaultAiAnalyzerServiceTest {
                 Clock.fixed(Instant.parse("2026-06-15T12:00:00Z"), ZoneOffset.UTC));
         var withRealLimiter = new DefaultAiAnalyzerService(strategy, aiConfigRepository, promptRenderer,
                 responseParser, datasourceLookupService, datasourceAdminService, queryRequestLookupService,
-                permissionLookupService, aiAnalysisPersistenceService, localizationConfigService,
+                permissionLookupService, aiAnalysisPersistenceService, aiAnalysisLookupService, localizationConfigService,
                 dataClassificationQueryService, sqlParserService, eventPublisher, realLimiter,
                 observationRegistry, queryCostEstimateService, meterRegistry,
-                maskingPolicyResolutionService);
+                maskingPolicyResolutionService, Clock.fixed(NOW, ZoneOffset.UTC));
         var snapshot = new QueryRequestSnapshot(queryRequestId, datasourceId, organizationId, userId,
                 "SELECT 1", QueryType.SELECT, false, QueryStatus.PENDING_AI, null, null, null, false);
         when(queryRequestLookupService.findById(queryRequestId)).thenReturn(Optional.of(snapshot));

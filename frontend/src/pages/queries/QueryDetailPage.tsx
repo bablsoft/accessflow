@@ -72,6 +72,7 @@ import {
 } from '@/api/reviews';
 import { apiErrorMessage, queryCancelErrorMessage, queryReplayErrorMessage, reviewErrorMessage } from '@/utils/apiErrors';
 import { showApiError } from '@/utils/showApiError';
+import { pendingAiPoll } from '@/utils/pendingAiPoll';
 import { userDisplay } from '@/utils/userDisplay';
 import type { LinkedTicketRef, QueryDetail, QueryOccurrence } from '@/types/api';
 import { QueryDiffCard } from './QueryDiffCard';
@@ -123,7 +124,8 @@ export function QueryDetailPage() {
     // #627: an active recurring series changes server-side on every occurrence — keep the
     // next-run cursor and derived series state fresh while the user watches the page.
     refetchInterval: (q) =>
-      q.state.data?.recurrence_next_run_at != null ? 15_000 : false,
+      pendingAiPoll(q.state.data?.status) ||
+      (q.state.data?.recurrence_next_run_at != null ? 15_000 : false),
   });
 
   const cancelMutation = useMutation({

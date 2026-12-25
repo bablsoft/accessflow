@@ -20,6 +20,9 @@ import java.util.List;
  *   <li>{@code confirmLockTtl} — ceiling of the per-request lock a confirm-execution that runs its
  *       linked query requests holds (#1032). It covers the whole linked sequence, not one link,
  *       and only expires the lock — it never stops a run.</li>
+ *   <li>{@code strandedAnalysisAfter} — how long a request may wait in {@code PENDING_AI} before
+ *       {@code StrandedDeploymentAnalysisJob} treats its analysis as lost (#580). Keep it above the
+ *       longest analysis: one model call may take ten minutes.</li>
  * </ul>
  *
  * <p>The jobs read their cadence keys directly through their {@code @Scheduled} placeholders; the
@@ -33,7 +36,8 @@ public record DeploygovProperties(Duration timeoutCheck, Duration releaseCheck,
                                   Duration escalationPollInterval, Duration verificationCheck,
                                   Duration verificationRequestTimeout,
                                   List<String> verificationAllowedHosts,
-                                  Duration confirmLockTtl) {
+                                  Duration confirmLockTtl,
+                                  Duration strandedAnalysisAfter) {
 
     public DeploygovProperties {
         if (timeoutCheck == null) {
@@ -54,6 +58,10 @@ public record DeploygovProperties(Duration timeoutCheck, Duration releaseCheck,
         }
         if (confirmLockTtl == null || confirmLockTtl.isZero() || confirmLockTtl.isNegative()) {
             confirmLockTtl = Duration.ofMinutes(30);
+        }
+        if (strandedAnalysisAfter == null || strandedAnalysisAfter.isZero()
+                || strandedAnalysisAfter.isNegative()) {
+            strandedAnalysisAfter = Duration.ofHours(1);
         }
         verificationAllowedHosts = verificationAllowedHosts == null
                 ? List.of() : List.copyOf(verificationAllowedHosts);

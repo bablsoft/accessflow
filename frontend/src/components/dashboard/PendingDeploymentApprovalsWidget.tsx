@@ -33,7 +33,12 @@ export function PendingDeploymentApprovalsWidget({ items, loading, error, onRetr
             <span className="mono u-text-xs u-fw-600">
               {it.version}
             </span>
-            <RiskPill level={it.ai_risk_level ?? 'LOW'} score={it.ai_risk_score} size="sm" />
+            <RiskPill
+              level={it.ai_risk_level ?? 'LOW'}
+              score={it.ai_risk_score}
+              failed={it.ai_risk_level == null}
+              size="sm"
+            />
           </>
         ),
         primary: (

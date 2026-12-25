@@ -53,7 +53,9 @@ class ApiAnalysisListener {
             return;
         }
         var connector = connectorRepository.findById(request.getConnectorId()).orElse(null);
-        if (connector == null || !connector.isAiAnalysisEnabled() || connector.getAiConfigId() == null) {
+        if (hasNoAnalysis(connector)) {
+            log.info("AI analysis skipped for API request {} — connector {} has no AI analysis",
+                    request.getId(), request.getConnectorId());
             eventPublisher.publishEvent(new ApiAnalysisSkippedEvent(request.getId(), "ai_disabled"));
             return;
         }
@@ -77,6 +79,11 @@ class ApiAnalysisListener {
             log.warn("AI analysis failed for API request {}: {}", request.getId(), ex.getMessage());
             eventPublisher.publishEvent(new ApiAnalysisFailedEvent(request.getId(), ex.getMessage()));
         }
+    }
+
+    /** Whether the connector has nothing to analyze with: gone, AI switched off, or no config bound. */
+    static boolean hasNoAnalysis(ApiConnectorEntity connector) {
+        return connector == null || !connector.isAiAnalysisEnabled() || connector.getAiConfigId() == null;
     }
 
     private String renderSchema(ApiConnectorEntity connector, UUID organizationId) {

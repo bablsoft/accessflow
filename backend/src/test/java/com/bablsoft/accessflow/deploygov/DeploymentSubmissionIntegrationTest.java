@@ -37,6 +37,8 @@ import com.bablsoft.accessflow.deploygov.api.FreezeBehavior;
 import com.bablsoft.accessflow.deploygov.api.GrantDeploymentPermissionCommand;
 import com.bablsoft.accessflow.deploygov.api.PipelineProvider;
 import com.bablsoft.accessflow.deploygov.api.SubmitDeploymentRequestCommand;
+import com.bablsoft.accessflow.deploygov.internal.StrandedDeploymentAnalysisReconciler;
+import com.bablsoft.accessflow.deploygov.internal.config.DeploygovProperties;
 import com.bablsoft.accessflow.deploygov.internal.persistence.repo.DeploymentFreezeWindowRepository;
 import com.bablsoft.accessflow.deploygov.internal.persistence.repo.DeploymentEnvironmentRepository;
 import com.bablsoft.accessflow.deploygov.internal.persistence.repo.DeploymentPipelineRepository;
@@ -44,13 +46,16 @@ import com.bablsoft.accessflow.deploygov.internal.persistence.repo.DeploymentPip
 import com.bablsoft.accessflow.deploygov.internal.persistence.repo.DeploymentRequestQueryRepository;
 import com.bablsoft.accessflow.deploygov.internal.persistence.repo.DeploymentRequestRepository;
 import com.bablsoft.accessflow.deploygov.internal.persistence.repo.DeploymentRoutingPolicyRepository;
+import com.bablsoft.accessflow.deploygov.internal.scheduled.StrandedDeploymentAnalysisJob;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.context.ImportTestcontainers;
+import org.springframework.jdbc.core.JdbcTemplate;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -89,6 +94,9 @@ class DeploymentSubmissionIntegrationTest {
     @Autowired QueryRequestRepository queryRequestRepository;
     @Autowired DeploymentRequestQueryRepository linkedQueryRepository;
     @Autowired CredentialEncryptionService encryptionService;
+    @Autowired StrandedDeploymentAnalysisReconciler reconciler;
+    @Autowired JdbcTemplate jdbcTemplate;
+    @Autowired Clock clock;
 
     private final List<UUID> seededQueryIds = new java.util.ArrayList<>();
     private final List<UUID> seededDatasourceIds = new java.util.ArrayList<>();
@@ -136,6 +144,43 @@ class DeploymentSubmissionIntegrationTest {
         assertThat(view.requiredApprovals()).isEqualTo(2);
         assertThat(view.aiAnalysisId()).isNull();
         assertThat(view.decisions()).isEmpty();
+    }
+
+    /** #580: nothing clears the reference when the AI configuration is deleted. */
+    @Test
+    void aPipelineWhoseAiConfigurationWasDeletedStillReachesReview() {
+        var fixture = fixture();
+        bindDeletedAiConfiguration(fixture);
+
+        var result = requestService.submit(command(fixture, "run-deleted-config"));
+
+        awaitStatus(result.request().id(), QueryStatus.PENDING_REVIEW);
+    }
+
+    /** #580: the analysis event lives in memory only, so a crash leaves the row in PENDING_AI. */
+    @Test
+    void aRequestWhoseAnalysisWasLostIsRecovered() {
+        var fixture = fixture();
+        var stranded = requestService.submit(command(fixture, "run-stranded")).request().id();
+        var recent = requestService.submit(command(fixture, "run-recent")).request().id();
+        awaitStatus(stranded, QueryStatus.PENDING_REVIEW);
+        awaitStatus(recent, QueryStatus.PENDING_REVIEW);
+        jdbcTemplate.update("update deployment_requests set status = 'PENDING_AI' where id in (?, ?)",
+                stranded, recent);
+        jdbcTemplate.update("update deployment_requests set created_at = now() - interval '2 hours' "
+                + "where id = ?", stranded);
+
+        new StrandedDeploymentAnalysisJob(requestRepository, reconciler,
+                new DeploygovProperties(null, null, null, null, null, null, null, null), clock).run();
+
+        awaitStatus(stranded, QueryStatus.PENDING_REVIEW);
+        assertThat(requestRepository.findById(recent).orElseThrow().getStatus())
+                .isEqualTo(QueryStatus.PENDING_AI);
+    }
+
+    private void bindDeletedAiConfiguration(Fixture fixture) {
+        jdbcTemplate.update("update deployment_pipelines set ai_analysis_enabled = true, ai_config_id = ? "
+                + "where id = ?", UUID.randomUUID(), fixture.pipelineId());
     }
 
     @Test

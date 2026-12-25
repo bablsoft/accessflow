@@ -200,6 +200,8 @@ class ApiRequestController {
     @PostMapping("/analyze")
     @Operation(summary = "Debounced AI risk preview of a draft API call")
     @ApiResponse(responseCode = "200", description = "Risk preview")
+    @ApiResponse(responseCode = "409", description = "AI analysis is off for the connector "
+            + "(AI_ANALYSIS_DISABLED) or no usable AI configuration is bound (AI_NOT_CONFIGURED)")
     @ApiResponse(responseCode = "422", description = "Unparseable AI response (AI_RESPONSE_INVALID) or a "
             + "guardrail pattern matched (AI_GUARDRAIL_BLOCKED)")
     @ApiResponse(responseCode = "429", description = "AI per-minute limit (AI_RATE_LIMIT_EXCEEDED) or monthly "
@@ -217,6 +219,7 @@ class ApiRequestController {
     @PostMapping("/generate")
     @Operation(summary = "Text-to-API: turn plain English into a draft call (schema connectors only)")
     @ApiResponse(responseCode = "200", description = "Draft call")
+    @ApiResponse(responseCode = "409", description = "No usable AI configuration is bound (AI_NOT_CONFIGURED)")
     @ApiResponse(responseCode = "422", description = "Text-to-API disabled or no schema, unparseable AI "
             + "response (AI_RESPONSE_INVALID) or a guardrail pattern matched (AI_GUARDRAIL_BLOCKED)")
     @ApiResponse(responseCode = "429", description = "AI per-minute limit (AI_RATE_LIMIT_EXCEEDED) or monthly "

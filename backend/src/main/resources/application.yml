@@ -218,6 +218,11 @@ accessflow:
       # a corpus whatever remote-refresh-enabled says.
       offline: ${ACCESSFLOW_HELP_CORPUS_OFFLINE:false}
   ai:
+    # A query still PENDING_AI this long after submission lost its analysis to a crash (#580): the
+    # stranded-analysis job sends it on, to human review unless AI is off for the target. It never calls
+    # a model. Keep it above the longest analysis; one model call may take up to ten minutes.
+    stranded-analysis-after: ${ACCESSFLOW_AI_STRANDED_ANALYSIS_AFTER:PT1H}
+    stranded-analysis-poll-interval: ${ACCESSFLOW_AI_STRANDED_ANALYSIS_POLL_INTERVAL:PT5M}
     rate-limit:
       # Per-organization AI guardrails (AF-55), enforced before every AiAnalyzerStrategy call so a
       # runaway editor or compromised account cannot drain the provider API key / monthly budget.
@@ -482,6 +487,11 @@ accessflow:
     # have no notification path, so there is no nudge half. ShedLock makes this safe under
     # horizontal scaling.
     escalation-poll-interval: ${ACCESSFLOW_REQUESTGROUPS_ESCALATION_POLL_INTERVAL:PT5M}
+    # A request group still PENDING_AI this long after submission lost its analysis to a crash (#580): the
+    # stranded-analysis job sends it on, to human review unless AI is off for the target. It never calls
+    # a model. Keep it above the longest analysis; one model call may take up to ten minutes.
+    stranded-analysis-after: ${ACCESSFLOW_REQUESTGROUPS_STRANDED_ANALYSIS_AFTER:PT1H}
+    stranded-analysis-poll-interval: ${ACCESSFLOW_REQUESTGROUPS_STRANDED_ANALYSIS_POLL_INTERVAL:PT5M}
   apigov:
     # Cadence at which ApiReviewEscalationJob (#622) escalates API requests past their connector
     # plan's escalation_after_hours and re-nudges undecided reviewers. Notify-only — it never
@@ -542,6 +552,11 @@ accessflow:
     # pagination-max-duration + 5 minutes.
     stranded-execution-after: ${ACCESSFLOW_APIGOV_STRANDED_EXECUTION_AFTER:PT15M}
     stranded-execution-poll-interval: ${ACCESSFLOW_APIGOV_STRANDED_EXECUTION_POLL_INTERVAL:PT1M}
+    # An API request still PENDING_AI this long after submission lost its analysis to a crash (#580): the
+    # stranded-analysis job sends it on, to human review unless AI is off for the target. It never calls
+    # a model. Keep it above the longest analysis; one model call may take up to ten minutes.
+    stranded-analysis-after: ${ACCESSFLOW_APIGOV_STRANDED_ANALYSIS_AFTER:PT1H}
+    stranded-analysis-poll-interval: ${ACCESSFLOW_APIGOV_STRANDED_ANALYSIS_POLL_INTERVAL:PT5M}
   serviceaccounts:
     # Default grace window when an admin rotates a service account's API key (#871): the old key
     # keeps authenticating for this long after the replacement is issued.
@@ -583,6 +598,11 @@ accessflow:
     # while it runs the linked query requests (#1032). It covers the whole linked sequence and only
     # expires the lock — it never stops a run — so set it above the slowest full set of migrations.
     confirm-lock-ttl: ${ACCESSFLOW_DEPLOYGOV_CONFIRM_LOCK_TTL:PT30M}
+    # A deployment request still PENDING_AI this long after submission lost its analysis to a crash (#580): the
+    # stranded-analysis job sends it on, to human review unless AI is off for the target. It never calls
+    # a model. Keep it above the longest analysis; one model call may take up to ten minutes.
+    stranded-analysis-after: ${ACCESSFLOW_DEPLOYGOV_STRANDED_ANALYSIS_AFTER:PT1H}
+    stranded-analysis-poll-interval: ${ACCESSFLOW_DEPLOYGOV_STRANDED_ANALYSIS_POLL_INTERVAL:PT5M}
   sqlreview:
     # How long an organization's custom SQL review rules (#1009) are cached before they are re-read.
     # An edit evicts the cache at once on the replica that made it; this bounds how long the other

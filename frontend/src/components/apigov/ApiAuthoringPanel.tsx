@@ -63,7 +63,11 @@ export function ApiAuthoringPanel({
             </ul>
           </div>
         ) : (
-          <span className="muted">{t('apiGov.editor.noPreview')}</span>
+          <span className="muted">
+            {connector && !authoring.canAnalyze
+              ? t('apiGov.editor.aiUnavailable')
+              : t('apiGov.editor.noPreview')}
+          </span>
         )}
       </Card>
 

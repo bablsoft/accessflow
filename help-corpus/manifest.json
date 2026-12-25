@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "corpusVersion": "cccb761ab60c",
-  "generatedAt": "2026-12-25T08:23:22.917Z",
-  "sourceCommit": "763662f2243a2cb1d35a001e867083e27f528d47",
-  "chunkCount": 659,
-  "sha256": "cccb761ab60c6e4621910bf93ccc10c247bfb7811cdc6e59dd411939f66a9290",
+  "corpusVersion": "493928007dcc",
+  "generatedAt": "2026-12-25T09:14:52.263Z",
+  "sourceCommit": "285b65cba584bcb7111ed3b4d09cc6066b0fe24a",
+  "chunkCount": 661,
+  "sha256": "493928007dcc5874834aa585570ad14f199318891b1736c8a4b984949c983439",
   "quickReferenceSha256": "275ec40556dcb071043caad7d8d97d80b776ee8b0a48e367370e5fbdec58142e",
   "sources": [
     {
@@ -172,8 +172,8 @@
       "title": "AI configuration",
       "url": "https://accessflow.io/docs/configuration/ai/",
       "section": "Reference",
-      "chunks": 14,
-      "sha256": "d0c369d86600adf5ba26286ad3992935ef557ea05e61c9c62baf2c0448534fca"
+      "chunks": 15,
+      "sha256": "e8ea9296e929624dc15976fcad62ff6011b755b0f4b496932741c6263c4fb7f4"
     },
     {
       "path": "website/docs/configuration/audit-compliance/index.html",
@@ -221,7 +221,7 @@
       "url": "https://accessflow.io/docs/configuration/review-workflows/",
       "section": "Reference",
       "chunks": 32,
-      "sha256": "40f33311bc857e3120330bc080b32908da08e6e81d1f7faec0e4003ba73d4bbf"
+      "sha256": "e04290015b26834ac857fe860bf7e64ed3cb09c629febea2c522ae67fd10eeaa"
     },
     {
       "path": "website/docs/configuration/users-roles/index.html",
@@ -420,8 +420,8 @@
       "title": "Deploying and configuring AccessFlow",
       "url": "https://github.com/bablsoft/accessflow/blob/main/docs/09-deployment.md",
       "section": "Deployment",
-      "chunks": 106,
-      "sha256": "20b656aac6c728ee33bd6871c22d75340e76bfc111ef87e56af938a7e3e0986f"
+      "chunks": 107,
+      "sha256": "6a472bb5d9d2c5a8c00c61e1dbc1575d865661eb7c58f3a00f25293b2520824c"
     },
     {
       "path": "frontend/src/components/common/Sidebar.tsx",
@@ -429,7 +429,7 @@
       "url": "https://accessflow.io/docs/",
       "section": "Navigation",
       "chunks": 9,
-      "sha256": "db204426737ee624b8c45c8dcd730dc341ef9106d346c41f750061537e8f86d1"
+      "sha256": "28d993d4e182683149397a57e3b7abdd5fc20c7403a843ad6a33692af2ba4366"
     }
   ]
 }

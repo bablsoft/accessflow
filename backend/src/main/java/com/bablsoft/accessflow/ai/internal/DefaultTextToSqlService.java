@@ -2,6 +2,7 @@ package com.bablsoft.accessflow.ai.internal;
 
 import com.bablsoft.accessflow.ai.api.AiAnalysisException;
 import com.bablsoft.accessflow.ai.api.AiAnalysisParseException;
+import com.bablsoft.accessflow.ai.api.AiNotConfiguredException;
 import com.bablsoft.accessflow.ai.api.AiAnalyzerStrategy;
 import com.bablsoft.accessflow.ai.api.GeneratedSqlResult;
 import com.bablsoft.accessflow.ai.api.TextToSqlDisabledException;
@@ -90,10 +91,10 @@ class DefaultTextToSqlService implements TextToSqlService {
     }
 
     private void verifySameOrg(UUID aiConfigId, UUID datasourceOrgId) {
-        var orgMatches = aiConfigRepository.findById(aiConfigId)
-                .map(e -> e.getOrganizationId().equals(datasourceOrgId))
-                .orElse(false);
-        if (!orgMatches) {
+        var config = aiConfigRepository.findById(aiConfigId)
+                .orElseThrow(() -> new AiNotConfiguredException(
+                        "The AI configuration bound to this datasource no longer exists"));
+        if (!config.getOrganizationId().equals(datasourceOrgId)) {
             throw new AiAnalysisException("AI configuration does not belong to this organization");
         }
     }

@@ -926,6 +926,23 @@ export async function setUserAttributesViaApi(
   }
 }
 
+// POST /api/v1/admin/users — an active user with a known password, in one call. The way to get a
+// second user on a stack without Mailcrab, where an invitation could never be accepted.
+export async function createUserViaApi(
+  request: APIRequestContext,
+  accessToken: string,
+  payload: { email: string; password: string; display_name?: string; role: string },
+): Promise<{ id: string }> {
+  const res = await request.post(`${apiBase()}/api/v1/admin/users`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    data: payload,
+  });
+  if (!res.ok()) {
+    throw new Error(`Create user via API failed: ${res.status()} ${await res.text()}`);
+  }
+  return (await res.json()) as { id: string };
+}
+
 export interface InvitedUser {
   id: string;
   email: string;

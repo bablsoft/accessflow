@@ -39,6 +39,8 @@ const baseConnector = {
   name: 'CRM',
   schema_present: true,
   text_to_api_enabled: true,
+  ai_analysis_enabled: true,
+  ai_config_id: 'aic-1',
   default_headers: {},
 } as unknown as ApiConnector;
 
@@ -52,7 +54,9 @@ function Harness({ connector }: { connector: ApiConnector | null }) {
   const authoring = useApiAuthoring({ connector, value, onChange: setValue });
   return (
     <>
-      <button onClick={authoring.analyze}>host-analyze</button>
+      <button onClick={authoring.analyze} disabled={!authoring.canAnalyze}>
+        host-analyze
+      </button>
       <div data-testid="verb-path">{`${value.verb} ${value.requestPath}`}</div>
       <div data-testid="raw-body">{value.composition.rawBody}</div>
       <ApiAuthoringPanel
@@ -104,6 +108,55 @@ describe('ApiAuthoringPanel', () => {
     expect(screen.queryByText('Text-to-API')).toBeNull();
     expect(listApiOperationsMock).not.toHaveBeenCalled();
     expect(screen.getByTestId('composer-stub')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['AI analysis is off', { ai_analysis_enabled: false }],
+    ['no AI configuration is bound', { ai_config_id: undefined }],
+  ])('explains the missing risk preview when %s (#580)', (_name, overrides) => {
+    listApiOperationsMock.mockResolvedValue([]);
+    render(wrap(<Harness connector={{ ...baseConnector, ...overrides } as ApiConnector} />));
+
+    expect(screen.getByRole('button', { name: 'host-analyze' })).toBeDisabled();
+    expect(screen.getByText(/AI is not set up for this connector/)).toBeInTheDocument();
+  });
+
+  it('hides text-to-API when no AI configuration is bound (#580)', () => {
+    listApiOperationsMock.mockResolvedValue([]);
+    const { rerender } = render(wrap(<Harness connector={baseConnector} />));
+    expect(screen.getByText('Describe the call in plain English')).toBeInTheDocument();
+
+    rerender(
+      wrap(<Harness connector={{ ...baseConnector, ai_config_id: undefined } as unknown as ApiConnector} />),
+    );
+    expect(screen.queryByText('Describe the call in plain English')).toBeNull();
+  });
+
+  it('drops the risk preview of another connector (#580)', async () => {
+    listApiOperationsMock.mockResolvedValue([]);
+    analyzeApiCallMock.mockResolvedValue({ risk_score: 90, risk_level: 'HIGH', summary: 'Of CRM', issues: [] });
+    const ui = (connector: ApiConnector) => (
+      <QueryClientProvider client={client}>
+        <App>
+          <Harness connector={connector} />
+        </App>
+      </QueryClientProvider>
+    );
+    const client = new QueryClient();
+    const { rerender } = render(ui(baseConnector));
+    fireEvent.click(screen.getByRole('button', { name: 'host-analyze' }));
+    expect(await screen.findByText('Of CRM')).toBeInTheDocument();
+
+    rerender(ui({ ...baseConnector, id: 'c-2', ai_config_id: undefined } as unknown as ApiConnector));
+
+    expect(screen.queryByText('Of CRM')).toBeNull();
+    expect(screen.getByText(/AI is not set up for this connector/)).toBeInTheDocument();
+  });
+
+  it('asks for a connector before it talks about AI', () => {
+    render(wrap(<Harness connector={null} />));
+
+    expect(screen.queryByText(/AI is not set up/)).toBeNull();
   });
 
   it('auto-fills verb and path when an operation is picked', async () => {

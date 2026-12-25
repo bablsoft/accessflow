@@ -132,7 +132,8 @@ final class NetworkZoneRules {
                 rule(Rule.PENDING_FOR_REVIEWER_SHORT, "findPendingForReviewer/6"),
                 // Scheduler id scans; they never run on a client request.
                 exempt("findTimedOutPendingReviewIds", "findEscalationDueIds", "findNudgeDueIds",
-                        "findScheduledDueIds", "findRecurringDueIds", "findStrandedExecutionIds"));
+                        "findScheduledDueIds", "findRecurringDueIds", "findStrandedExecutionIds",
+                        "findStrandedAnalysisIds"));
         guard(QueryResultPersistenceService.class, Map.of(), Map.of(), ignore(Set.of(), Set.of()),
                 checked("save", "find"));
         // A policy or budget is a child of the datasourceId named in the same call (each service

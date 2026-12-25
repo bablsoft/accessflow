@@ -23,16 +23,27 @@ class DefaultAiAnalysisPersistenceService implements AiAnalysisPersistenceServic
     private final AiAnalysisModelResultRepository modelResultRepository;
     private final QueryRequestRepository queryRequestRepository;
 
+    /**
+     * A query has at most one analysis: every lookup by query expects that. The stranded-analysis job
+     * can record a failure while a slow analysis is still running (#580), so under the row lock a real
+     * result replaces that failure, and nothing replaces a real result.
+     */
     @Override
     @Transactional
     public UUID persist(UUID queryRequestId, PersistAiAnalysisCommand command) {
-        if (!queryRequestRepository.existsById(queryRequestId)) {
-            throw new IllegalStateException("Query request not found: " + queryRequestId);
+        var queryRequest = queryRequestRepository.findByIdForUpdate(queryRequestId)
+                .orElseThrow(() -> new IllegalStateException("Query request not found: " + queryRequestId));
+        var existing = aiAnalysisRepository.findByQueryRequest_Id(queryRequestId).orElse(null);
+        if (existing != null && (command.failed() || !existing.isFailed())) {
+            return existing.getId();
         }
         var entity = newAnalysis(command);
-        entity.setQueryRequest(queryRequestRepository.getReferenceById(queryRequestId));
+        entity.setQueryRequest(queryRequest);
         var saved = aiAnalysisRepository.save(entity);
         queryRequestRepository.linkAiAnalysis(queryRequestId, saved.getId());
+        if (existing != null) {
+            aiAnalysisRepository.delete(existing);
+        }
         persistModelResults(saved.getId(), command);
         return saved.getId();
     }

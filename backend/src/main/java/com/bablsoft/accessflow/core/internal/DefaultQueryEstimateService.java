@@ -25,18 +25,22 @@ class DefaultQueryEstimateService implements QueryEstimatePersistenceService,
     private final QueryRequestRepository queryRequestRepository;
 
     /**
-     * Its own transaction: the submission's estimate listener and the AI analyzer both insert the
-     * estimate, and the loser's unique-key violation must fail only this insert, not the caller.
+     * Its own transaction: the submission's estimate listener and the AI analyzer (or, with AI off,
+     * the review state machine) race to insert the estimate. The lock makes the loser wait and return
+     * the winner's row; without it every such query logged a unique-key violation.
      */
     @Override
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public UUID persist(UUID queryRequestId, PersistQueryEstimateCommand command) {
+        queryEstimateRepository.lockInsert(
+                queryRequestId.getMostSignificantBits() ^ queryRequestId.getLeastSignificantBits());
+        // query_requests before query_estimates: a TRUNCATE … CASCADE locks them in that order too.
+        if (!queryRequestRepository.existsById(queryRequestId)) {
+            throw new IllegalStateException("Query request not found: " + queryRequestId);
+        }
         var existing = queryEstimateRepository.findByQueryRequestId(queryRequestId);
         if (existing.isPresent()) {
             return existing.get().getId();
-        }
-        if (!queryRequestRepository.existsById(queryRequestId)) {
-            throw new IllegalStateException("Query request not found: " + queryRequestId);
         }
         var entity = new QueryEstimateEntity();
         entity.setId(UUID.randomUUID());

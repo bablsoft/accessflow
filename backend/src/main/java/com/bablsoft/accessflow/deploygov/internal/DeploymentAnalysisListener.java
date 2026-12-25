@@ -17,6 +17,7 @@ import com.bablsoft.accessflow.deploygov.events.DeploymentAnalysisFailedEvent;
 import com.bablsoft.accessflow.deploygov.events.DeploymentAnalysisSkippedEvent;
 import com.bablsoft.accessflow.deploygov.events.DeploymentSubmittedEvent;
 import com.bablsoft.accessflow.deploygov.internal.persistence.entity.DeploymentEnvironmentEntity;
+import com.bablsoft.accessflow.deploygov.internal.persistence.entity.DeploymentPipelineEntity;
 import com.bablsoft.accessflow.deploygov.internal.persistence.entity.DeploymentRequestEntity;
 import com.bablsoft.accessflow.deploygov.internal.persistence.entity.DeploymentRequestQueryEntity;
 import com.bablsoft.accessflow.deploygov.internal.persistence.repo.DeploymentEnvironmentRepository;
@@ -120,7 +121,9 @@ class DeploymentAnalysisListener {
             return;
         }
         var pipeline = pipelineRepository.findById(request.getPipelineId()).orElse(null);
-        if (pipeline == null || !pipeline.isAiAnalysisEnabled() || pipeline.getAiConfigId() == null) {
+        if (hasNoAnalysis(pipeline)) {
+            log.info("AI analysis skipped for deployment request {} — pipeline {} has no AI analysis",
+                    request.getId(), request.getPipelineId());
             eventPublisher.publishEvent(
                     new DeploymentAnalysisSkippedEvent(request.getId(), "ai_disabled"));
             return;
@@ -147,6 +150,11 @@ class DeploymentAnalysisListener {
             eventPublisher.publishEvent(
                     new DeploymentAnalysisFailedEvent(request.getId(), ex.getMessage()));
         }
+    }
+
+    /** Whether the pipeline has nothing to analyze with: gone, AI switched off, or no config bound. */
+    static boolean hasNoAnalysis(DeploymentPipelineEntity pipeline) {
+        return pipeline == null || !pipeline.isAiAnalysisEnabled() || pipeline.getAiConfigId() == null;
     }
 
     private static String environmentName(DeploymentEnvironmentEntity environment) {

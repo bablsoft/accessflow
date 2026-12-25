@@ -911,6 +911,22 @@ describe('DeploymentDetailPage', () => {
       }
     });
 
+    it('leaves PENDING_AI without a push (#580)', async () => {
+      getDeploymentRequestMock.mockResolvedValueOnce({ ...baseRequest, status: 'PENDING_AI' });
+      getDeploymentRequestMock.mockResolvedValue({ ...baseRequest, status: 'PENDING_REVIEW' });
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        render(wrap(<DeploymentDetailPage />));
+        await screen.findByText('Ship the checkout fix');
+        await act(() => vi.advanceTimersByTimeAsync(3_500));
+        expect(getDeploymentRequestMock).toHaveBeenCalledTimes(2);
+        await act(() => vi.advanceTimersByTimeAsync(3_500));
+        expect(getDeploymentRequestMock).toHaveBeenCalledTimes(2);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('fetches no samples and shows no card while verification is PENDING', async () => {
       getDeploymentRequestMock.mockResolvedValue(baseRequest);
       getDeploymentGateMock.mockResolvedValue(releasableGate);

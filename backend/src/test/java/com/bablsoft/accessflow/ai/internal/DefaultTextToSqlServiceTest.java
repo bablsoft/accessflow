@@ -1,6 +1,7 @@
 package com.bablsoft.accessflow.ai.internal;
 
 import com.bablsoft.accessflow.ai.api.AiAnalysisException;
+import com.bablsoft.accessflow.ai.api.AiNotConfiguredException;
 import com.bablsoft.accessflow.ai.api.AiAnalysisParseException;
 import com.bablsoft.accessflow.ai.api.AiAnalyzerStrategy;
 import com.bablsoft.accessflow.ai.api.AiRateLimitExceededException;
@@ -211,6 +212,16 @@ class DefaultTextToSqlServiceTest {
         assertThatThrownBy(() -> service.generateSql(datasourceId, "x", userId, organizationId, false))
                 .isInstanceOf(AiRateLimitExceededException.class);
         verify(strategy, never()).generateSql(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void generateSqlSaysTheAiConfigIsMissingWhenItWasDeleted() {
+        when(aiConfigRepository.findById(aiConfigId)).thenReturn(Optional.empty());
+        when(datasourceLookupService.findById(datasourceId)).thenReturn(Optional.of(descriptor(true, aiConfigId)));
+
+        assertThatThrownBy(() -> service.generateSql(datasourceId, "x", userId, organizationId, false))
+                .isInstanceOf(AiNotConfiguredException.class);
+        verify(aiRateLimiter, never()).enforce(any());
     }
 
     @Test

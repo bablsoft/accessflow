@@ -183,6 +183,14 @@ public interface QueryRequestRepository
             """, nativeQuery = true)
     List<UUID> findStrandedExecutionIds();
 
+    // #580: still waiting for an analysis outcome long after submission. Partial index (V226).
+    @Query(value = """
+            SELECT id FROM query_requests
+            WHERE status = 'PENDING_AI'::query_status
+              AND created_at < :cutoff
+            """, nativeQuery = true)
+    List<UUID> findStrandedAnalysisIds(@Param("cutoff") Instant cutoff);
+
     // #627: due recurring-series parents. The partial index idx_query_requests_recurrence_due
     // (V132) keeps this a cheap scan over active series only.
     @Query(value = """

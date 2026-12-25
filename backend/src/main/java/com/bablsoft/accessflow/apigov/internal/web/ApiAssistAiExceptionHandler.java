@@ -1,9 +1,11 @@
 package com.bablsoft.accessflow.apigov.internal.web;
 
+import com.bablsoft.accessflow.ai.api.AiAnalysisDisabledException;
 import com.bablsoft.accessflow.ai.api.AiAnalysisException;
 import com.bablsoft.accessflow.ai.api.AiAnalysisParseException;
 import com.bablsoft.accessflow.ai.api.AiBudgetExceededException;
 import com.bablsoft.accessflow.ai.api.AiGuardrailViolationException;
+import com.bablsoft.accessflow.ai.api.AiNotConfiguredException;
 import com.bablsoft.accessflow.ai.api.AiRateLimitExceededException;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
@@ -55,6 +57,17 @@ class ApiAssistAiExceptionHandler {
     ProblemDetail handleGuardrailViolation(AiGuardrailViolationException ex) {
         log.warn("AI guardrail blocked an API-call prompt before the model call");
         return problem(HttpStatus.UNPROCESSABLE_CONTENT, "error.ai.guardrail_blocked", "AI_GUARDRAIL_BLOCKED");
+    }
+
+    // AI is optional, so the next two are ordinary answers and are not logged as provider failures.
+    @ExceptionHandler(AiNotConfiguredException.class)
+    ProblemDetail handleNotConfigured(AiNotConfiguredException ex) {
+        return problem(HttpStatus.CONFLICT, "error.ai.not_configured", "AI_NOT_CONFIGURED");
+    }
+
+    @ExceptionHandler(AiAnalysisDisabledException.class)
+    ProblemDetail handleAnalysisDisabled(AiAnalysisDisabledException ex) {
+        return problem(HttpStatus.CONFLICT, "error.ai.analysis_disabled", "AI_ANALYSIS_DISABLED");
     }
 
     @ExceptionHandler(AiAnalysisException.class)

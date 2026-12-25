@@ -93,4 +93,13 @@ describe('AiHintPanel optimizations', () => {
     expect(screen.queryByText('stale')).toBeNull();
     expect(screen.queryByRole('button', { name: /Re-run analysis/i })).toBeNull();
   });
+
+  it('does not point at an Analyze button that AI-off datasources do not have (#580)', () => {
+    const { rerender } = render(wrap(<AiHintPanel analyzing={false} analysis={null} aiEnabled={false} />));
+    expect(screen.getByText(/AI analysis is not available for this datasource/)).toBeInTheDocument();
+    expect(screen.queryByText(/Click Analyze/)).toBeNull();
+
+    rerender(wrap(<AiHintPanel analyzing={false} analysis={null} aiEnabled />));
+    expect(screen.getByText(/Click Analyze/)).toBeInTheDocument();
+  });
 });

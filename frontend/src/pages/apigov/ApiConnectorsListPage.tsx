@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { App, Button, Form, Input, Modal, Select, Switch, Tag } from 'antd';
 import { PlusOutlined } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
@@ -66,6 +66,15 @@ export default function ApiConnectorsListPage() {
     queryKey: aiConfigKeys.lists(),
     queryFn: listAiConfigs,
   });
+
+  // Without an AI configuration to pick, the default "on" would block the form. The list is also
+  // refused (403) to a role that manages connectors but not AI.
+  const noAiConfigs = aiConfigsQuery.isError || aiConfigsQuery.data?.length === 0;
+  useEffect(() => {
+    if (open && noAiConfigs && !form.isFieldTouched('ai_analysis_enabled')) {
+      form.setFieldValue('ai_analysis_enabled', false);
+    }
+  }, [open, noAiConfigs, form]);
 
   const reviewPlansQuery = useQuery({
     queryKey: reviewPlanKeys.lists(),
@@ -292,6 +301,7 @@ export default function ApiConnectorsListPage() {
             name="ai_analysis_enabled"
             label={t('apiGov.connectors.aiAnalysis')}
             valuePropName="checked"
+            extra={noAiConfigs ? t('apiGov.connectors.aiNoConfigs') : undefined}
           >
             <Switch />
           </Form.Item>

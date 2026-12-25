@@ -1,5 +1,5 @@
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
-import { loginViaApi } from '../helpers/datasources';
+import { createUserViaApi, loginViaApi } from '../helpers/datasources';
 import { login } from '../helpers/login';
 import { findRowAcrossPages } from '../helpers/ui';
 
@@ -93,21 +93,6 @@ async function deleteUserViaApi(
       `Admin user cleanup (${id}) returned ${res.status()}: ${await res.text()}`,
     );
   }
-}
-
-async function createUserViaApi(
-  request: APIRequestContext,
-  accessToken: string,
-  payload: { email: string; password: string; display_name?: string; role: string },
-): Promise<{ id: string }> {
-  const res = await request.post(`${apiBase()}/api/v1/admin/users`, {
-    headers: { Authorization: `Bearer ${accessToken}` },
-    data: payload,
-  });
-  if (!res.ok()) {
-    throw new Error(`Create user via API failed: ${res.status()} ${await res.text()}`);
-  }
-  return (await res.json()) as { id: string };
 }
 
 // AF-275 covers the /admin/users CRUD flows:

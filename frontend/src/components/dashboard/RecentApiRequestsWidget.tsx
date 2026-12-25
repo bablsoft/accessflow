@@ -34,7 +34,12 @@ export function RecentApiRequestsWidget({ items, loading, error, onRetry }: Prop
               {it.verb}
             </span>
             <StatusPill status={it.status} size="sm" />
-            <RiskPill level={it.ai_risk_level ?? 'LOW'} score={it.ai_risk_score} size="sm" />
+            <RiskPill
+              level={it.ai_risk_level ?? 'LOW'}
+              score={it.ai_risk_score}
+              failed={it.ai_risk_level == null}
+              size="sm"
+            />
           </>
         ),
         primary: (

@@ -1,6 +1,8 @@
 package com.bablsoft.accessflow.apigov.internal;
 
+import com.bablsoft.accessflow.ai.api.AiAnalysisDisabledException;
 import com.bablsoft.accessflow.ai.api.AiAnalysisResult;
+import com.bablsoft.accessflow.ai.api.AiNotConfiguredException;
 import com.bablsoft.accessflow.ai.api.ApiCallAnalyzer;
 import com.bablsoft.accessflow.ai.api.GeneratedApiCall;
 import com.bablsoft.accessflow.apigov.api.ApiAssistService;
@@ -27,6 +29,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -56,6 +59,7 @@ class DefaultApiAssistServiceTest {
         c.setOrganizationId(orgId);
         c.setProtocol(ApiProtocol.REST);
         c.setTextToApiEnabled(textToApi);
+        c.setAiConfigId(UUID.randomUUID());
         return c;
     }
 
@@ -131,5 +135,25 @@ class DefaultApiAssistServiceTest {
         var draft = service.generate(connectorId, orgId, userId, true, "create a pet", "en");
 
         assertThat(draft.draft()).isEqualTo("POST /pets {}");
+    }
+
+    /** The analyzer spends a rate-limit slot first, so a connector without AI must never reach it. */
+    @Test
+    void aConnectorWithoutAiIsRefusedBeforeTheAnalyzer() {
+        var off = connector(true);
+        off.setAiAnalysisEnabled(false);
+        var unbound = connector(true);
+        unbound.setAiConfigId(null);
+        when(connectorRepository.findByIdAndOrganizationId(connectorId, orgId))
+                .thenReturn(Optional.of(off), Optional.of(unbound), Optional.of(unbound));
+        var input = new ApiAssistService.AnalyzeInput(null, "GET", "/pets", null, null);
+
+        assertThatThrownBy(() -> service.analyze(connectorId, orgId, userId, true, input))
+                .isInstanceOf(AiAnalysisDisabledException.class);
+        assertThatThrownBy(() -> service.analyzeDetailed(connectorId, orgId, userId, true, input))
+                .isInstanceOf(AiNotConfiguredException.class);
+        assertThatThrownBy(() -> service.generate(connectorId, orgId, userId, true, "do a thing", "en"))
+                .isInstanceOf(AiNotConfiguredException.class);
+        verifyNoInteractions(apiCallAnalyzer);
     }
 }
