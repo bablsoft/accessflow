@@ -49,12 +49,12 @@ class DiscordNotificationStrategy implements NotificationChannelStrategy {
                     .body(body)
                     .retrieve()
                     .toBodilessEntity();
-            log.debug("Posted Discord {} to {}", description, config.webhookUrl());
+            log.debug("Posted Discord {} to {}", description, config.webhookUrl().getHost());
         } catch (RestClientResponseException ex) {
             throw new NotificationDeliveryException(
                     "Discord delivery returned HTTP " + ex.getStatusCode().value(), ex);
         } catch (RuntimeException ex) {
-            throw new NotificationDeliveryException("Discord delivery failed", ex);
+            throw UrlSecretFailure.of("Discord delivery failed", ex);
         }
     }
 }

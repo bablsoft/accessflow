@@ -49,12 +49,12 @@ class MsTeamsNotificationStrategy implements NotificationChannelStrategy {
                     .body(body)
                     .retrieve()
                     .toBodilessEntity();
-            log.debug("Posted MS Teams {} to {}", description, config.webhookUrl());
+            log.debug("Posted MS Teams {} to {}", description, config.webhookUrl().getHost());
         } catch (RestClientResponseException ex) {
             throw new NotificationDeliveryException(
                     "MS Teams delivery returned HTTP " + ex.getStatusCode().value(), ex);
         } catch (RuntimeException ex) {
-            throw new NotificationDeliveryException("MS Teams delivery failed", ex);
+            throw UrlSecretFailure.of("MS Teams delivery failed", ex);
         }
     }
 }
