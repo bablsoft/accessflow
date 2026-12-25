@@ -1,12 +1,15 @@
 package com.bablsoft.accessflow.workflow.internal.web.model;
 
 import com.bablsoft.accessflow.workflow.api.RoutingAction;
+import com.fasterxml.jackson.annotation.JsonAnySetter;
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import tools.jackson.databind.JsonNode;
 
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -14,6 +17,11 @@ import java.util.UUID;
  * {@code "type"}-discriminated wire shape); the controller converts it to the pure
  * {@code ConditionNode} via the codec. {@code requiredApprovals} is only meaningful (and required)
  * for {@code REQUIRE_APPROVALS} / {@code ESCALATE} — that coupling is validated in the service.
+ *
+ * <p>{@code unrecognized} collects every key that is not a field of this request. The
+ * application's mapper ignores unknown properties, and here that would drop a misspelled or
+ * camelCase {@code datasourceId} and leave a policy that applies to every datasource of the
+ * organization, so a non-empty map fails validation instead.
  */
 public record CreateRoutingPolicyRequest(
         @NotBlank(message = "{validation.routing_policy_name.required}")
@@ -40,5 +48,10 @@ public record CreateRoutingPolicyRequest(
         Integer requiredApprovals,
 
         @Size(max = 500, message = "{validation.routing_policy_reason.max}")
-        String reason
+        String reason,
+
+        @JsonAnySetter
+        @Schema(hidden = true)
+        @Size(max = 0, message = "{validation.routing_policy_unknown_field}")
+        Map<String, Object> unrecognized
 ) {}

@@ -49,7 +49,7 @@ class ErasureConditionValidator {
                   String rawWhere, String cronSchedule) {
         boolean hasStructured = conditions != null && !conditions.isEmpty();
         boolean hasRawWhere = rawWhere != null && !rawWhere.isBlank();
-        // An unknown datasource is surfaced elsewhere; don't over-reject here.
+        // An unknown or foreign datasource is refused by LifecycleDatasourceGuard before this runs.
         var dbType = datasourceLookupService.findById(datasourceId).map(d -> d.dbType());
 
         if ((hasStructured || hasRawWhere) && dbType.map(t -> !SQL_FAMILY.contains(t)).orElse(false)) {

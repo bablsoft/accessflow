@@ -67,7 +67,7 @@ class ErasureScopeAnalyzerTest {
         var policy = new RetentionPolicyEntity();
         policy.setTargetTable("users");
         policy.setAction(LifecycleAction.SOFT_DELETE);
-        when(policyRepository.findAllByDatasourceIdAndEnabledTrue(DS)).thenReturn(List.of(policy));
+        when(policyRepository.findAllByOrganizationIdAndDatasourceIdAndEnabledTrue(ORG, DS)).thenReturn(List.of(policy));
 
         analyzer.onSubmitted(new ErasureRequestSubmittedEvent(REQ, ORG, DS));
 
@@ -90,7 +90,8 @@ class ErasureScopeAnalyzerTest {
         assertThat(entity.getStatus()).isEqualTo(ErasureStatus.PENDING_REVIEW);
         assertThat(entity.getScopeSnapshot()).contains("audit_events");
         // The request carries its own scope, so enabled policies are not consulted.
-        verify(policyRepository, never()).findAllByDatasourceIdAndEnabledTrue(any());
+        verify(policyRepository, never())
+                .findAllByOrganizationIdAndDatasourceIdAndEnabledTrue(any(), any());
     }
 
     @Test

@@ -99,7 +99,7 @@ class AdminRoutingPolicyControllerTest {
     void createDelegatesAndAudits() {
         when(service.create(any(CreateRoutingPolicyCommand.class))).thenReturn(view("Block"));
         var request = new CreateRoutingPolicyRequest("Block", null, null, 1, true,
-                codec.toJson(condition), RoutingAction.AUTO_REJECT, null, "blocked");
+                codec.toJson(condition), RoutingAction.AUTO_REJECT, null, "blocked", null);
 
         var response = controller.create(request, authentication, auditContext);
 
@@ -113,7 +113,7 @@ class AdminRoutingPolicyControllerTest {
         when(service.update(eq(policyId), eq(organizationId), any(UpdateRoutingPolicyCommand.class)))
                 .thenReturn(view("Renamed"));
         var request = new UpdateRoutingPolicyRequest("Renamed", null, null, 1, true,
-                codec.toJson(condition), RoutingAction.AUTO_REJECT, null, null);
+                codec.toJson(condition), RoutingAction.AUTO_REJECT, null, null, null);
 
         var response = controller.update(policyId, request, authentication, auditContext);
 

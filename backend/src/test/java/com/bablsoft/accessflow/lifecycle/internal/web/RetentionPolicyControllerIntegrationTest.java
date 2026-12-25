@@ -4,11 +4,14 @@ import com.bablsoft.accessflow.TestcontainersConfig;
 import com.bablsoft.accessflow.audit.api.AuditLogQuery;
 import com.bablsoft.accessflow.audit.api.AuditLogService;
 import com.bablsoft.accessflow.core.api.AuthProviderType;
+import com.bablsoft.accessflow.core.api.DbType;
 import com.bablsoft.accessflow.core.api.PageRequest;
 import com.bablsoft.accessflow.core.api.UserRoleType;
 import com.bablsoft.accessflow.core.api.UserView;
+import com.bablsoft.accessflow.core.internal.persistence.entity.DatasourceEntity;
 import com.bablsoft.accessflow.core.internal.persistence.entity.OrganizationEntity;
 import com.bablsoft.accessflow.core.internal.persistence.entity.UserEntity;
+import com.bablsoft.accessflow.core.internal.persistence.repo.DatasourceRepository;
 import com.bablsoft.accessflow.core.internal.persistence.repo.OrganizationRepository;
 import com.bablsoft.accessflow.core.internal.persistence.repo.UserRepository;
 import com.bablsoft.accessflow.lifecycle.internal.persistence.repo.RetentionPolicyRepository;
@@ -39,6 +42,7 @@ class RetentionPolicyControllerIntegrationTest {
     @Autowired WebApplicationContext context;
     @Autowired UserRepository userRepository;
     @Autowired OrganizationRepository organizationRepository;
+    @Autowired DatasourceRepository datasourceRepository;
     @Autowired RetentionPolicyRepository policyRepository;
     @Autowired PasswordEncoder passwordEncoder;
     @Autowired JwtService jwtService;
@@ -47,6 +51,7 @@ class RetentionPolicyControllerIntegrationTest {
 
     private MockMvcTester mvc;
     private OrganizationEntity organization;
+    private UUID datasourceId;
     private String adminToken;
     private String analystToken;
 
@@ -59,6 +64,7 @@ class RetentionPolicyControllerIntegrationTest {
         org.setName("Primary");
         org.setSlug("primary-" + UUID.randomUUID());
         organization = organizationRepository.save(org);
+        datasourceId = saveDatasource(organization);
         adminToken = token(saveUser(org, "admin@example.com", UserRoleType.ADMIN), org);
         analystToken = token(saveUser(org, "analyst@example.com", UserRoleType.ANALYST), org);
     }
@@ -68,6 +74,7 @@ class RetentionPolicyControllerIntegrationTest {
         jdbcTemplate.update("DELETE FROM lifecycle_runs");
         jdbcTemplate.update("DELETE FROM retention_policies");
         jdbcTemplate.update("DELETE FROM audit_log");
+        jdbcTemplate.update("DELETE FROM datasources");
         userRepository.deleteAll();
         organizationRepository.deleteAll();
     }
@@ -79,7 +86,7 @@ class RetentionPolicyControllerIntegrationTest {
                  "target_table":"orders","target_columns":["email"],
                  "timestamp_column":"created_at","retention_window":"%s",
                  %s"action":"%s","enabled":true}
-                """.formatted(UUID.randomUUID(), window, transformLine, action);
+                """.formatted(datasourceId, window, transformLine, action);
     }
 
     @Test
@@ -152,6 +159,54 @@ class RetentionPolicyControllerIntegrationTest {
         assertThat(res).bodyJson().extractingPath("$.reason").asString().isEqualTo("NO_TARGET");
     }
 
+    /** The datasource id is the caller's to choose; it must be one of their own organization. */
+    @Test
+    void createReturns404ForADatasourceOfAnotherOrganization() {
+        var foreignDatasource = saveDatasource(saveOrganization("Other"));
+
+        var res = mvc.post().uri("/api/v1/lifecycle/policies")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(createBody("P30D", "SOFT_DELETE", null)
+                        .replace(datasourceId.toString(), foreignDatasource.toString()))
+                .exchange();
+
+        assertThat(res).hasStatus(404);
+        assertThat(res).bodyJson().extractingPath("$.error").asString()
+                .isEqualTo("DATASOURCE_NOT_FOUND");
+        assertThat(policyRepository.findAll()).isEmpty();
+    }
+
+    @Test
+    void createReturns404ForADatasourceThatDoesNotExist() {
+        var res = mvc.post().uri("/api/v1/lifecycle/policies")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(createBody("P30D", "HARD_DELETE", null)
+                        .replace(datasourceId.toString(), UUID.randomUUID().toString()))
+                .exchange();
+
+        assertThat(res).hasStatus(404);
+        assertThat(policyRepository.findAll()).isEmpty();
+    }
+
+    /** A policy stored by another organization against this datasource id is never read here. */
+    @Test
+    void thePolicyLookupByDatasourceIsScopedToTheOrganization() {
+        var create = mvc.post().uri("/api/v1/lifecycle/policies")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(createBody("P30D", "SOFT_DELETE", null))
+                .exchange();
+        assertThat(create).hasStatus(201);
+        var other = saveOrganization("Other");
+
+        assertThat(policyRepository.findAllByOrganizationIdAndDatasourceIdAndEnabledTrue(
+                organization.getId(), datasourceId)).hasSize(1);
+        assertThat(policyRepository.findAllByOrganizationIdAndDatasourceIdAndEnabledTrue(
+                other.getId(), datasourceId)).isEmpty();
+    }
+
     @Test
     void createReturns400OnInvalidWindow() {
         var res = mvc.post().uri("/api/v1/lifecycle/policies")
@@ -195,6 +250,31 @@ class RetentionPolicyControllerIntegrationTest {
     @Test
     void listReturns401WithoutToken() {
         assertThat(mvc.get().uri("/api/v1/lifecycle/policies").exchange()).hasStatus(401);
+    }
+
+    private UUID saveDatasource(OrganizationEntity org) {
+        var datasource = new DatasourceEntity();
+        datasource.setId(UUID.randomUUID());
+        datasource.setOrganization(org);
+        datasource.setName("ds-" + UUID.randomUUID());
+        datasource.setDbType(DbType.POSTGRESQL);
+        datasource.setHost("h");
+        datasource.setPort(5432);
+        datasource.setDatabaseName("db");
+        datasource.setUsername("u");
+        datasource.setPasswordEncrypted("ENC");
+        datasource.setAiAnalysisEnabled(false);
+        datasource.setActive(true);
+        datasource.setCreatedAt(Instant.now());
+        return datasourceRepository.save(datasource).getId();
+    }
+
+    private OrganizationEntity saveOrganization(String name) {
+        var org = new OrganizationEntity();
+        org.setId(UUID.randomUUID());
+        org.setName(name);
+        org.setSlug(name.toLowerCase() + "-" + UUID.randomUUID());
+        return organizationRepository.save(org);
     }
 
     private UserEntity saveUser(OrganizationEntity org, String email, UserRoleType role) {

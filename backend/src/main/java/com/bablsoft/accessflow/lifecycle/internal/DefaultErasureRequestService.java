@@ -28,6 +28,7 @@ class DefaultErasureRequestService implements ErasureRequestService {
     private final ErasureRequestViewMapper mapper;
     private final ErasureConditionValidator conditionValidator;
     private final ErasureConditionCodec conditionCodec;
+    private final LifecycleDatasourceGuard datasourceGuard;
     private final ApplicationEventPublisher eventPublisher;
     private final Clock clock;
 
@@ -35,6 +36,7 @@ class DefaultErasureRequestService implements ErasureRequestService {
     @Transactional
     public ErasureRequestView submit(SubmitErasureCommand command) {
         validateShape(command);
+        datasourceGuard.requireInOrganization(command.datasourceId(), command.organizationId());
         conditionValidator.validate(command.datasourceId(), command.targetTable(),
                 command.conditions(), command.rawWhere(), null);
         var entity = new DeletionRequestEntity();

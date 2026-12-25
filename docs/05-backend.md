@@ -3382,6 +3382,18 @@ carrying a `lifecycle_transform`). CRUD lives at `/api/v1/lifecycle/policies` (`
 (matched tables, best-effort estimated rows via `proxy.api.QueryDryRunService`, method) without
 executing. `RetentionPolicyScanJob` stages eligible runs (see [§ Scheduled jobs](#scheduled-jobs-and-clustering)).
 
+**A policy's datasource is one of its own organization.** A policy and an erasure request name
+their datasource by a bare id the caller supplies, and what they carry is then applied to that
+datasource: pseudonymization masks and the soft-delete rewrite on every query, and the deletes
+themselves. `LifecycleDatasourceGuard` therefore refuses a datasource that does not exist or
+belongs to another organization (`404 DATASOURCE_NOT_FOUND`, one answer for both) when a policy is
+created, updated or previewed and when an erasure request is submitted, and again in
+`RetentionPolicyExecutionService` and `ErasureExecutionService` before anything is deleted, for a
+row written before the check existed (the run ends `FAILED`). The read side does not rely on that
+alone: policies are looked up by organization **and** datasource
+(`findAllByOrganizationIdAndDatasourceIdAndEnabledTrue`), in directive resolution and in erasure
+scope detection, so a policy another organization stored against the same id is never read.
+
 **Right-to-erasure.** `deletion_requests` flow an erasure state machine
 (`PENDING_SCOPE_AI → PENDING_REVIEW → APPROVED → EXECUTED`, + `REJECTED`/`FAILED`/`CANCELLED`) mirroring
 the query-review lifecycle, with async scope detection (`ErasureScopeAnalyzer`, the AI plug-in point)

@@ -1,17 +1,21 @@
 package com.bablsoft.accessflow.workflow.internal.web.model;
 
 import com.bablsoft.accessflow.workflow.api.RoutingAction;
+import com.fasterxml.jackson.annotation.JsonAnySetter;
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import tools.jackson.databind.JsonNode;
 
+import java.util.Map;
 import java.util.UUID;
 
 /**
  * Full-replace update request for a routing policy (PUT semantics). Mirrors
- * {@link CreateRoutingPolicyRequest}.
+ * {@link CreateRoutingPolicyRequest}, its unknown-key guard included: a full replace with a
+ * misspelled {@code datasourceId} would widen the policy to the whole organization.
  */
 public record UpdateRoutingPolicyRequest(
         @NotBlank(message = "{validation.routing_policy_name.required}")
@@ -38,5 +42,10 @@ public record UpdateRoutingPolicyRequest(
         Integer requiredApprovals,
 
         @Size(max = 500, message = "{validation.routing_policy_reason.max}")
-        String reason
+        String reason,
+
+        @JsonAnySetter
+        @Schema(hidden = true)
+        @Size(max = 0, message = "{validation.routing_policy_unknown_field}")
+        Map<String, Object> unrecognized
 ) {}

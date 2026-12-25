@@ -32,6 +32,7 @@ class DefaultRetentionPolicyService implements RetentionPolicyService {
     private final LifecyclePreviewCalculator previewCalculator;
     private final ErasureConditionValidator conditionValidator;
     private final ErasureConditionCodec conditionCodec;
+    private final LifecycleDatasourceGuard datasourceGuard;
     private final Clock clock;
 
     @Override
@@ -39,6 +40,7 @@ class DefaultRetentionPolicyService implements RetentionPolicyService {
     public RetentionPolicyView create(CreateRetentionPolicyCommand command) {
         validate(command.targetTable(), command.classificationTag(), command.action(),
                 command.transformType(), command.retentionWindow());
+        datasourceGuard.requireInOrganization(command.datasourceId(), command.organizationId());
         conditionValidator.validate(command.datasourceId(), command.targetTable(),
                 command.conditions(), command.rawWhere(), command.cronSchedule());
         var entity = new RetentionPolicyEntity();
@@ -64,6 +66,7 @@ class DefaultRetentionPolicyService implements RetentionPolicyService {
                 command.transformType(), command.retentionWindow());
         var entity = repository.findByIdAndOrganizationId(command.policyId(), command.organizationId())
                 .orElseThrow(() -> new RetentionPolicyNotFoundException(command.policyId()));
+        datasourceGuard.requireInOrganization(entity.getDatasourceId(), entity.getOrganizationId());
         conditionValidator.validate(entity.getDatasourceId(), command.targetTable(),
                 command.conditions(), command.rawWhere(), command.cronSchedule());
         apply(entity, command.name(), command.description(), command.targetTable(),
@@ -99,7 +102,9 @@ class DefaultRetentionPolicyService implements RetentionPolicyService {
         // No surrounding @Transactional: the calculator delegates to the proxy's dry-run, whose
         // own datasource lookup may throw (e.g. datasource not pooled). The calculator swallows that
         // into a best-effort -1 estimate, but a surrounding tx would already be marked rollback-only.
-        return previewCalculator.preview(load(policyId, organizationId));
+        var policy = load(policyId, organizationId);
+        datasourceGuard.requireInOrganization(policy.getDatasourceId(), policy.getOrganizationId());
+        return previewCalculator.preview(policy);
     }
 
     private RetentionPolicyEntity load(UUID policyId, UUID organizationId) {

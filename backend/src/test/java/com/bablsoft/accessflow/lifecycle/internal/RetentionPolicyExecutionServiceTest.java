@@ -1,5 +1,6 @@
 package com.bablsoft.accessflow.lifecycle.internal;
 
+import com.bablsoft.accessflow.core.api.DatasourceNotFoundException;
 import com.bablsoft.accessflow.audit.api.AuditEntry;
 import com.bablsoft.accessflow.audit.api.AuditLogService;
 import com.bablsoft.accessflow.core.api.QueryExecutionRequest;
@@ -30,6 +31,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.doThrow;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
@@ -49,6 +52,7 @@ class RetentionPolicyExecutionServiceTest {
     @Mock SqlParserService sqlParserService;
     @Mock LifecycleDirectiveResolutionService directiveResolutionService;
     @Mock QueryExecutor queryExecutor;
+    @Mock LifecycleDatasourceGuard datasourceGuard;
     @Mock AuditLogService auditLogService;
 
     private RetentionPolicyExecutionService service;
@@ -60,7 +64,7 @@ class RetentionPolicyExecutionServiceTest {
         service = new RetentionPolicyExecutionService(runRepository, policyRepository,
                 new ErasurePredicateCompiler(sqlParserService),
                 new ErasureConditionCodec(objectMapper), directiveResolutionService, queryExecutor,
-                auditLogService, objectMapper, clock);
+                datasourceGuard, auditLogService, objectMapper, clock);
     }
 
     private LifecycleRunEntity stagedRun() {
@@ -114,6 +118,24 @@ class RetentionPolicyExecutionServiceTest {
         assertThat(runCaptor.getValue().getStatus()).isEqualTo(LifecycleRunStatus.COMPLETED);
         assertThat(runCaptor.getValue().getAffectedRows()).isEqualTo(7);
         verify(auditLogService).record(any(AuditEntry.class));
+    }
+
+    /** A policy written before the create-time check may still name a foreign datasource. */
+    @Test
+    void execute_deletesNothingOnADatasourceOfAnotherOrganization() {
+        when(runRepository.findByIdForUpdate(RUN)).thenReturn(Optional.of(stagedRun()));
+        when(policyRepository.findById(POLICY))
+                .thenReturn(Optional.of(policy(LifecycleAction.HARD_DELETE)));
+        doThrow(new DatasourceNotFoundException(DS)).when(datasourceGuard)
+                .requireInOrganization(DS, ORG);
+
+        assertThat(service.execute(RUN)).isTrue();
+
+        verifyNoInteractions(queryExecutor);
+        var runCaptor = ArgumentCaptor.forClass(LifecycleRunEntity.class);
+        verify(runRepository).save(runCaptor.capture());
+        assertThat(runCaptor.getValue().getStatus()).isEqualTo(LifecycleRunStatus.FAILED);
+        verify(auditLogService, never()).record(any(AuditEntry.class));
     }
 
     /** Without the read filter every run would stamp the marker again on rows already deleted. */
