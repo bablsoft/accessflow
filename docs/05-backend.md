@@ -1045,10 +1045,12 @@ it applies equally with no allow-list at all.
     every reference is unqualified, so **any `denied_schemas` entry refuses every query**. Use
     `denied_tables` there.
   - *Reported references only.* A denial can only match what the parser or engine plugin reports as
-    referenced; the allow-list has the same limit. Known under-reporting: MongoDB aggregation stages
-    `$lookup` / `$unionWith` / `$graphLookup` read collections that are not reported; a Neo4j statement
-    is checked by the labels it names, not by other labels the same nodes carry; Redis `KEYS` with a glob
-    reports no key prefixes. On the relational path, views, function bodies and SQL-text functions are
+    referenced; the allow-list has the same limit. Known under-reporting: a Neo4j statement
+    is checked by the labels it names, not by other labels the same nodes carry. A MongoDB pipeline
+    reports the collections it joins (`$lookup` / `$unionWith` / `$graphLookup`), and a Redis command
+    reports the key prefixes it names; a join whose source cannot be named, and a Redis command that
+    reaches keys it does not name by prefix (`KEYS *`, a `SCAN` without `MATCH`), report `*`, which no
+    allow-list covers and every deny-list refuses. On the relational path, views, function bodies and SQL-text functions are
     opaque, as for the allow-list.
   - *Removing a grant can widen access.* A denial lives on a grant row. Revoking or expiring that row —
     an attestation revoke, JIT or grant expiry, an admin revoke — removes its denial with it, and another

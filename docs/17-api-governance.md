@@ -232,8 +232,11 @@ lists the providers enabled in the deployment.
 - **Scope.** The connector-variable `secret` (an HMAC signing key) is still local ciphertext only; a
   reference typed there is used as the literal key.
 - **Audit.** Each resolve writes `API_CONNECTOR_SECRET_RESOLVED` or
-  `API_CONNECTOR_SECRET_RESOLUTION_FAILED` against the connector, with the provider and the
-  reference (a store path) as metadata.
+  `API_CONNECTOR_SECRET_RESOLUTION_FAILED` against the connector. A success carries the provider and
+  the reference (a store path) as metadata. A failure carries the provider, the reference as
+  `<provider>:<redacted>` and the kind of failure — never the path, because the text after the
+  prefix may be a password that was read as a reference
+  ([docs/07](07-security.md#external-secret-stores-af-448)).
   Because nothing is cached, a connector whose credential is a reference writes one row per
   referenced value per call (and per OAuth2 token fetch / mTLS context build) — a deliberate cost
   of the audit trail. OAuth2 and mTLS secrets are resolved far less often, because the token and
