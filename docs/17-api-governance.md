@@ -798,8 +798,24 @@ value — same precedence as the SQL path, resolved via `core.api.UserQueryServi
 the result with the legacy per-permission `restricted_response_fields` (FULL masks, back-compat), and
 `ApiResponseMasker.mask(body, contentType, masks)` applies them — JSON-tree masks to JSON bodies,
 XPath masks to XML bodies, regex over whatever remains — reusing `core.api.ColumnMasker.apply`. The
-body is masked **once**, before the snapshot is stored, so the raw value never persists. Applied
-policy ids are recorded on the `API_REQUEST_EXECUTED` audit metadata.
+body is masked **once**, before the snapshot is stored, so the raw value never persists. The ids
+of the policies that changed the body are recorded on the `API_REQUEST_EXECUTED` audit metadata; a
+policy that resolved for the caller but matched nothing in this response is not listed, so the row
+never claims a mask that did not happen (a whole-body redaction lists every policy).
+
+**GraphQL aliases.** A dot-path mask finds its field by the keys of the response, and a GraphQL
+caller chooses those keys: `{ user { s: ssn } }` returns `ssn` under `s`, where a mask on
+`data.user.ssn` does not look, and `{ u: user { ssn } }` moves the path the same way. So on a
+GraphQL connector, when a `JSON_PATH` / `SCHEMA_FIELD` mask or a legacy `restricted_response_fields`
+entry applies to the caller, `GraphQlAliasGuard` reads the document before the call goes out
+(`ApiExecutionService`, every way a call runs, break-glass and request-group members included). A
+call that gives an alias to a field named anywhere in a mask path is not sent, and the request ends
+`FAILED` with a message naming the field; an alias on any other field is fine. A document that
+cannot be read with certainty — sent in a `query` URL parameter, as a persisted query or a batch,
+or not valid GraphQL — is refused the same way while such a mask applies. Callers no dot-path mask
+applies to are not affected. A `REGEX` mask reads the text and is not checked: one that keys on a
+field name (`"ssn":"([^"]+)"`) can still be sidestepped with an alias, so on GraphQL prefer a
+dot-path mask or a regex over the value's shape.
 
 **Masking fails closed (#1108).** Policies are evaluated one at a time, and no error path returns
 the raw body. If a policy that applies cannot be evaluated (an invalid XPath or regex, or an XPath

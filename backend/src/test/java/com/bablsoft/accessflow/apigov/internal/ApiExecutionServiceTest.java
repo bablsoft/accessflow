@@ -111,6 +111,10 @@ class ApiExecutionServiceTest {
                 secretResolutionService, paginationService,
                 new ApiPaginationFollower(JsonMapper.builder().build()), accessGuard);
         lenient().when(accessGuard.sendsWhatItNames(any(), any(), any())).thenReturn(true);
+        // A test that stubs mask(...) decides the body; no policy is reported as matched.
+        lenient().when(responseMasker.maskAndReport(any(), any(), any(), any()))
+                .thenAnswer(i -> new ApiResponseMasker.Masked(responseMasker.mask(i.getArgument(0),
+                        i.getArgument(1), i.getArgument(2), i.getArgument(3)), java.util.List.of()));
         lenient().when(secretResolutionService.isReference(any()))
                 .thenAnswer(i -> i.getArgument(0) instanceof String v && v.startsWith("vault:"));
         lenient().when(rateLimiter.tryAcquire(any(), any())).thenReturn(ApiConnectorRateLimiter.ALLOWED);
@@ -250,6 +254,121 @@ class ApiExecutionServiceTest {
         assertThat(result.getErrorMessage()).isEqualTo("not the operation");
         verify(stateService).apply(entity, QueryStatus.FAILED);
         verify(executor, never()).execute(any(ApiCallRequest.class));
+    }
+
+    // ── GraphQL aliases and dot-path masks ────────────────────────────────────
+
+    private ApiRequestEntity graphQlRequest(String document) {
+        var entity = approved();
+        entity.setVerb("POST");
+        entity.setRequestPath("");
+        entity.setRequestContentType("application/json");
+        entity.setRequestBody(JsonMapper.builder().build().writeValueAsString(java.util.Map.of("query", document)));
+        var graphQl = connector();
+        graphQl.setProtocol(ApiProtocol.GRAPHQL);
+        when(stateService.requireForUpdate(requestId)).thenReturn(entity);
+        when(connectorRepository.findById(connectorId)).thenReturn(Optional.of(graphQl));
+        lenient().when(authApplier.authHeaders(any(), any(), anyInt())).thenReturn(java.util.Map.of());
+        lenient().when(permissionResolver.resolve(connectorId, userId)).thenReturn(Optional.empty());
+        lenient().when(executor.execute(any(ApiCallRequest.class))).thenReturn(
+                new ApiCallResult(200, 5, 2, false, "{\"data\":{}}", "application/json", null));
+        lenient().when(responseMasker.mask(any(), any(), any(), any())).thenReturn("{\"data\":{}}");
+        return entity;
+    }
+
+    private void maskSsn() {
+        when(maskingResolutionService.resolveApplicable(any(), any(), any())).thenReturn(java.util.List.of(
+                new ResolvedApiMask(UUID.randomUUID(), com.bablsoft.accessflow.apigov.api.ApiMaskingMatcherType.JSON_PATH,
+                        null, "data.user.ssn", com.bablsoft.accessflow.core.api.MaskingStrategy.FULL, java.util.Map.of())));
+    }
+
+    @Test
+    void aGraphQlCallThatRenamesAMaskedFieldIsNotSent() {
+        var entity = graphQlRequest("{ user(id: 1) { s: ssn } }");
+        maskSsn();
+        when(messageSource.getMessage(org.mockito.ArgumentMatchers.eq("apigov.execution.graphql_alias_masked"),
+                any(), any(java.util.Locale.class))).thenAnswer(i -> "renames " + i.<Object[]>getArgument(1)[0]);
+
+        var result = service.execute(requestId);
+
+        assertThat(result.getErrorMessage()).isEqualTo("renames ssn");
+        verify(stateService).apply(entity, QueryStatus.FAILED);
+        verify(executor, never()).execute(any(ApiCallRequest.class));
+    }
+
+    @Test
+    void aGraphQlCallThatCannotBeReadIsNotSentWhileADotPathMaskApplies() {
+        var entity = graphQlRequest("{ user { ssn } }");
+        entity.setRequestBody("{\"id\":\"persisted-1\"}");
+        maskSsn();
+        when(messageSource.getMessage(org.mockito.ArgumentMatchers.eq("apigov.execution.graphql_unreadable_masked"),
+                any(), any(java.util.Locale.class))).thenReturn("cannot be read");
+
+        var result = service.execute(requestId);
+
+        assertThat(result.getErrorMessage()).isEqualTo("cannot be read");
+        verify(executor, never()).execute(any(ApiCallRequest.class));
+    }
+
+    @Test
+    void aGraphQlCallThatRenamesNothingMaskedIsSent() {
+        var entity = graphQlRequest("{ user(id: 1) { first: name ssn } }");
+        maskSsn();
+
+        service.execute(requestId);
+
+        verify(stateService).apply(entity, QueryStatus.EXECUTED);
+        verify(executor).execute(any(ApiCallRequest.class));
+    }
+
+    @Test
+    void aGraphQlAliasIsFineWhenNoDotPathMaskApplies() {
+        var entity = graphQlRequest("{ user(id: 1) { s: ssn } }");
+
+        service.execute(requestId);
+
+        verify(stateService).apply(entity, QueryStatus.EXECUTED);
+    }
+
+    @Test
+    void onARestConnectorTheGraphQlCheckDoesNotRun() {
+        var entity = approved();
+        when(stateService.requireForUpdate(requestId)).thenReturn(entity);
+        when(connectorRepository.findById(connectorId)).thenReturn(Optional.of(connector()));
+        when(authApplier.authHeaders(any(), any(), anyInt())).thenReturn(java.util.Map.of());
+        when(permissionResolver.resolve(connectorId, userId)).thenReturn(Optional.empty());
+        when(executor.execute(any(ApiCallRequest.class))).thenReturn(
+                new ApiCallResult(200, 5, 2, false, "{}", "application/json", null));
+        when(responseMasker.mask(any(), any(), any(), any())).thenReturn("{}");
+        maskSsn();
+
+        service.execute(requestId);
+
+        verify(stateService).apply(entity, QueryStatus.EXECUTED);
+    }
+
+    @Test
+    void onlyThePoliciesThatMatchedAreRecordedOnTheRequest() {
+        var entity = approved();
+        var matched = UUID.randomUUID();
+        when(stateService.requireForUpdate(requestId)).thenReturn(entity);
+        when(connectorRepository.findById(connectorId)).thenReturn(Optional.of(connector()));
+        when(authApplier.authHeaders(any(), any(), anyInt())).thenReturn(java.util.Map.of());
+        when(permissionResolver.resolve(connectorId, userId)).thenReturn(Optional.empty());
+        when(executor.execute(any(ApiCallRequest.class))).thenReturn(
+                new ApiCallResult(200, 5, 2, false, "{\"ssn\":\"1\"}", "application/json", null));
+        // Two policies resolve for the caller; the masker says one of them changed the body.
+        when(maskingResolutionService.resolveApplicable(any(), any(), any())).thenReturn(java.util.List.of(
+                new ResolvedApiMask(matched, com.bablsoft.accessflow.apigov.api.ApiMaskingMatcherType.JSON_PATH, null,
+                        "ssn", com.bablsoft.accessflow.core.api.MaskingStrategy.FULL, java.util.Map.of()),
+                new ResolvedApiMask(UUID.randomUUID(), com.bablsoft.accessflow.apigov.api.ApiMaskingMatcherType.JSON_PATH,
+                        null, "card", com.bablsoft.accessflow.core.api.MaskingStrategy.FULL, java.util.Map.of())));
+        org.mockito.Mockito.doReturn(new ApiResponseMasker.Masked("{\"ssn\":\"***\"}", java.util.List.of(matched)))
+                .when(responseMasker).maskAndReport(any(), any(), any(), any());
+
+        var result = service.execute(requestId);
+
+        assertThat(result.getAppliedMaskingPolicyIds()).containsExactly(matched);
     }
 
     @Test

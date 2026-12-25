@@ -93,6 +93,44 @@ class GraphQlDocumentInspectorTest {
         assertThat(GraphQlDocumentInspector.inspect(document)).isEmpty();
     }
 
+    // ── Aliases ───────────────────────────────────────────────────────────────
+
+    @Test
+    void listsTheFieldsThatCarryAnAliasAtAnyDepthAndInFragments() {
+        var aliased = GraphQlDocumentInspector.aliasedFields(
+                "query Q($id: ID = 1) { u: user(id: $id, filter: {name: \"a: b\", tags: [\"x\"]}) @include(if: true)"
+                        + " { name s: ssn ...F ... on Admin { level: rank } } }"
+                        + " fragment F on User { mail: email }");
+
+        assertThat(aliased.orElseThrow()).containsExactlyInAnyOrder("user", "ssn", "rank", "email");
+    }
+
+    @Test
+    void aDocumentWithoutAliasesListsNone() {
+        assertThat(GraphQlDocumentInspector.aliasedFields(
+                "mutation M($in: UserInput!) { createUser(input: $in, opts: {a: 1}) { id ssn } }").orElseThrow())
+                .isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "{ user { ssn }",
+        "{ user(id: 1)) { ssn } }",
+        "{ user { s: \"x\" } }",
+        "{ user { : ssn } }",
+        "{ user { s: } }",
+        "{ us\u00e9r { ssn } }",
+        "{ user(id: \"unterminated) { ssn } }"
+    })
+    void listsNoAliasesForADocumentItCannotRead(String document) {
+        assertThat(GraphQlDocumentInspector.aliasedFields(document)).isEmpty();
+    }
+
+    @Test
+    void listsNoAliasesForNull() {
+        assertThat(GraphQlDocumentInspector.aliasedFields(null)).isEmpty();
+    }
+
     @Test
     void givesNoAnswerForNull() {
         assertThat(GraphQlDocumentInspector.inspect(null)).isEmpty();

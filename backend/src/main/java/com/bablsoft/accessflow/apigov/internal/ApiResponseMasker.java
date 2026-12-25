@@ -32,9 +32,11 @@ import java.io.StringWriter;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Matcher;
@@ -102,8 +104,22 @@ public class ApiResponseMasker {
      * the merged text only, without the envelope that surrounded the items. Null = an ordinary body.
      */
     public String mask(String body, String contentType, List<ResolvedApiMask> masks, String itemsPath) {
+        return maskAndReport(body, contentType, masks, itemsPath).body();
+    }
+
+    /**
+     * The masked body and the policies that changed it. A policy that resolved for the caller but
+     * found nothing to mask in this body is not among them, so the audit row never claims a mask that
+     * did not happen. When the whole body is redacted, every policy is reported.
+     */
+    public record Masked(String body, List<UUID> matchedPolicyIds) {
+    }
+
+    /** As {@link #mask(String, String, List, String)}, also reporting which policies matched. */
+    public Masked maskAndReport(String body, String contentType, List<ResolvedApiMask> masks,
+                                String itemsPath) {
         if (body == null || body.isBlank() || masks == null || masks.isEmpty()) {
-            return body;
+            return new Masked(body, List.of());
         }
         var jsonTreeMasks = new ArrayList<ResolvedApiMask>();
         var xmlMasks = new ArrayList<ResolvedApiMask>();
@@ -119,20 +135,31 @@ public class ApiResponseMasker {
             }
         }
 
+        var matched = new LinkedHashSet<UUID>();
         try {
             var result = body;
             var json = parseJson(contentType, result, jsonTreeMasks);
             if (json != null) {
-                result = applyJsonMasks(json, jsonTreeMasks, itemsPath);
+                result = applyJsonMasks(json, jsonTreeMasks, itemsPath, matched);
             } else if (looksLikeXml(contentType, result)) {
-                result = applyXmlMasks(result, xmlMasks);
+                result = applyXmlMasks(result, xmlMasks, matched);
             }
-            return applyRegexMasks(result, regexMasks);
+            return new Masked(applyRegexMasks(result, regexMasks, matched), policyIds(matched));
         } catch (MaskingFailedException ex) {
             log.warn("API response fully redacted: masking policy {} could not be applied ({})",
                     ex.policyId, ex.getMessage());
-            return REDACTED_BODY;
+            for (var mask : masks) {
+                if (mask != null) {
+                    matched.add(mask.policyId());
+                }
+            }
+            return new Masked(REDACTED_BODY, policyIds(matched));
         }
+    }
+
+    /** Legacy restricted-field masks carry no policy id. */
+    private static List<UUID> policyIds(Set<UUID> matched) {
+        return matched.stream().filter(Objects::nonNull).toList();
     }
 
     /**
@@ -159,36 +186,43 @@ public class ApiResponseMasker {
         return trimmed.startsWith("{") || trimmed.startsWith("[");
     }
 
-    private String applyJsonMasks(JsonNode root, List<ResolvedApiMask> masks, String itemsPath) {
+    private String applyJsonMasks(JsonNode root, List<ResolvedApiMask> masks, String itemsPath,
+                                  Set<UUID> matched) {
         if (masks.isEmpty()) {
             return objectMapper.writeValueAsString(root);
         }
         for (var mask : masks) {
             // split drops a trailing dot, so compare the path the way it is applied.
             var path = String.join(".", mask.fieldRef().split("\\."));
+            boolean masked;
             if (itemsPath != null && (itemsPath + ".").startsWith(path + ".")) {
-                maskAllLeaves(root, mask.strategy(), mask.params());
-                continue;
+                masked = maskAllLeaves(root, mask.strategy(), mask.params());
+            } else {
+                masked = applyPath(root, path.split("\\."), 0, mask.strategy(), mask.params());
+                if (itemsPath != null && path.startsWith(itemsPath + ".")) {
+                    masked |= applyPath(root, path.substring(itemsPath.length() + 1).split("\\."), 0,
+                            mask.strategy(), mask.params());
+                }
             }
-            applyPath(root, path.split("\\."), 0, mask.strategy(), mask.params());
-            if (itemsPath != null && path.startsWith(itemsPath + ".")) {
-                applyPath(root, path.substring(itemsPath.length() + 1).split("\\."), 0, mask.strategy(),
-                        mask.params());
+            if (masked) {
+                matched.add(mask.policyId());
             }
         }
         return objectMapper.writeValueAsString(root);
     }
 
-    private void applyPath(JsonNode node, String[] segments, int index, MaskingStrategy strategy,
-                           Map<String, String> params) {
+    /** True when a value was masked. */
+    private boolean applyPath(JsonNode node, String[] segments, int index, MaskingStrategy strategy,
+                              Map<String, String> params) {
         if (node == null || index >= segments.length) {
-            return;
+            return false;
         }
+        var masked = false;
         if (node instanceof ArrayNode array) {
             for (var element : array) {
-                applyPath(element, segments, index, strategy, params);
+                masked |= applyPath(element, segments, index, strategy, params);
             }
-            return;
+            return masked;
         }
         if (node instanceof ObjectNode object) {
             var key = segments[index];
@@ -196,23 +230,28 @@ public class ApiResponseMasker {
                 var value = object.get(key);
                 if (value != null && value.isValueNode() && !value.isNull()) {
                     object.put(key, ColumnMasker.apply(strategy, value.asString(), params));
+                    masked = true;
                 } else if (value != null) {
-                    maskAllLeaves(value, strategy, params);
+                    masked = maskAllLeaves(value, strategy, params);
                 }
             } else {
-                applyPath(object.get(key), segments, index + 1, strategy, params);
+                masked = applyPath(object.get(key), segments, index + 1, strategy, params);
             }
         }
+        return masked;
     }
 
-    private void maskAllLeaves(JsonNode node, MaskingStrategy strategy, Map<String, String> params) {
+    /** True when a value was masked. */
+    private boolean maskAllLeaves(JsonNode node, MaskingStrategy strategy, Map<String, String> params) {
+        var masked = false;
         if (node instanceof ObjectNode object) {
             for (var name : object.propertyStream().map(Map.Entry::getKey).toList()) {
                 var child = object.get(name);
                 if (child != null && child.isValueNode() && !child.isNull()) {
                     object.put(name, ColumnMasker.apply(strategy, child.asString(), params));
+                    masked = true;
                 } else {
-                    maskAllLeaves(child, strategy, params);
+                    masked |= maskAllLeaves(child, strategy, params);
                 }
             }
         } else if (node instanceof ArrayNode array) {
@@ -220,11 +259,13 @@ public class ApiResponseMasker {
                 var element = array.get(i);
                 if (element.isValueNode() && !element.isNull()) {
                     array.set(i, ColumnMasker.apply(strategy, element.asString(), params));
+                    masked = true;
                 } else {
-                    maskAllLeaves(element, strategy, params);
+                    masked |= maskAllLeaves(element, strategy, params);
                 }
             }
         }
+        return masked;
     }
 
     static boolean looksLikeXml(String contentType, String body) {
@@ -234,7 +275,7 @@ public class ApiResponseMasker {
         return body.stripLeading().startsWith("<");
     }
 
-    private String applyXmlMasks(String body, List<ResolvedApiMask> masks) {
+    private String applyXmlMasks(String body, List<ResolvedApiMask> masks, Set<UUID> matched) {
         if (masks.isEmpty()) {
             return body;
         }
@@ -248,7 +289,10 @@ public class ApiResponseMasker {
         var localNames = localNameView(doc, masks.getFirst());
         var applied = false;
         for (var mask : masks) {
-            applied |= applyXPath(doc, localNames, xpathFactory, mask);
+            if (applyXPath(doc, localNames, xpathFactory, mask)) {
+                applied = true;
+                matched.add(mask.policyId());
+            }
         }
         return applied ? serialize(doc, masks.getFirst()) : body;
     }
@@ -338,18 +382,18 @@ public class ApiResponseMasker {
         }
     }
 
-    private String applyRegexMasks(String body, List<ResolvedApiMask> masks) {
+    private String applyRegexMasks(String body, List<ResolvedApiMask> masks, Set<UUID> matched) {
         if (masks.isEmpty() || body == null) {
             return body;
         }
         var result = body;
         for (var mask : masks) {
-            result = applyRegex(result, mask);
+            result = applyRegex(result, mask, matched);
         }
         return result;
     }
 
-    private String applyRegex(String body, ResolvedApiMask mask) {
+    private String applyRegex(String body, ResolvedApiMask mask, Set<UUID> matched) {
         Pattern pattern;
         try {
             pattern = Pattern.compile(mask.fieldRef());
@@ -360,6 +404,7 @@ public class ApiResponseMasker {
         var out = new StringBuilder();
         var hasGroup = matcher.groupCount() >= 1;
         while (matcher.find()) {
+            matched.add(mask.policyId());
             if (hasGroup && matcher.group(1) != null) {
                 var prefix = body.substring(matcher.start(), matcher.start(1));
                 var suffix = body.substring(matcher.end(1), matcher.end());

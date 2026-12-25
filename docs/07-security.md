@@ -1218,8 +1218,17 @@ an access boundary.
   names the policy id. The call itself is not failed: the upstream request has already run, so it
   stays `EXECUTED` with the redacted snapshot. A body in a format no applicable mask targets (for
   example an XML body with only JSON-path masks) is still returned as-is, regex masks aside.
-- **Audit.** The ids of the policies that applied are recorded in the `API_REQUEST_EXECUTED` audit
-  metadata (`appliedMaskingPolicyIds`). Policy/tag mutations emit
+- **A GraphQL caller cannot rename a masked field.** `JSON_PATH` / `SCHEMA_FIELD` masks (and the
+  legacy `restricted_response_fields`) find a field by the keys of the response, and in GraphQL the
+  caller chooses those keys with aliases. On a GraphQL connector, while such a mask applies to the
+  caller, a call whose document gives an alias to a field named in a mask path — the field itself or
+  one on the way to it — is not sent and ends `FAILED`, and so is a call whose document AccessFlow
+  cannot read (a `query` URL parameter, a persisted query, a batch). `REGEX` masks that key on a
+  field name are not covered: on GraphQL, write a dot-path mask or match the value's shape.
+- **Audit.** The ids of the policies that changed the response are recorded in the
+  `API_REQUEST_EXECUTED` audit metadata (`appliedMaskingPolicyIds`): a policy that resolved for the
+  caller but found nothing to mask in this body is not listed, and a whole-body redaction lists
+  every policy. Policy/tag mutations emit
   `API_CONNECTOR_MASKING_POLICY_CREATED/UPDATED/DELETED` and
   `API_CONNECTOR_CLASSIFICATION_TAG_ADDED/REMOVED` audit actions.
 - **Routing policies (#1330).** `/admin/api-routing-policies` is gated by `API_CONNECTOR_MANAGE`,

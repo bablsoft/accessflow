@@ -198,6 +198,58 @@ class ApiResponseMaskerTest {
                 .contains("id=\"7\"");
     }
 
+    // ── Which policies matched ────────────────────────────────────────────────
+
+    @Test
+    void onlyThePoliciesThatMaskedSomethingAreReported() {
+        var hit = mask(ApiMaskingMatcherType.JSON_PATH, "data.user.ssn", MaskingStrategy.FULL, Map.of());
+        var miss = mask(ApiMaskingMatcherType.JSON_PATH, "data.user.card", MaskingStrategy.FULL, Map.of());
+        var regexHit = mask(ApiMaskingMatcherType.REGEX, "Ada", MaskingStrategy.FULL, Map.of());
+        var regexMiss = mask(ApiMaskingMatcherType.REGEX, "\\d{16}", MaskingStrategy.FULL, Map.of());
+
+        var masked = masker.maskAndReport("{\"data\":{\"user\":{\"ssn\":\"123\",\"name\":\"Ada\"}}}",
+                "application/json", List.of(hit, miss, regexHit, regexMiss), null);
+
+        assertThat(masked.body()).doesNotContain("123").doesNotContain("Ada");
+        assertThat(masked.matchedPolicyIds()).containsExactly(hit.policyId(), regexHit.policyId());
+    }
+
+    @Test
+    void aRenamedKeyIsNotReportedAsMasked() {
+        var policy = mask(ApiMaskingMatcherType.JSON_PATH, "data.user.ssn", MaskingStrategy.FULL, Map.of());
+
+        var masked = masker.maskAndReport("{\"data\":{\"user\":{\"s\":\"123\"}}}", "application/json",
+                List.of(policy), null);
+
+        assertThat(masked.matchedPolicyIds()).isEmpty();
+    }
+
+    @Test
+    void anXmlPolicyIsReportedOnlyWhenItMatched() {
+        var hit = mask(ApiMaskingMatcherType.XML_PATH, "//ssn", MaskingStrategy.FULL, Map.of());
+        var miss = mask(ApiMaskingMatcherType.XML_PATH, "//card", MaskingStrategy.FULL, Map.of());
+
+        var masked = masker.maskAndReport("<a><ssn>1</ssn></a>", "application/xml", List.of(hit, miss), null);
+
+        assertThat(masked.matchedPolicyIds()).containsExactly(hit.policyId());
+    }
+
+    @Test
+    void aWholeBodyRedactionReportsEveryPolicyAndALegacyFieldReportsNone() {
+        var broken = mask(ApiMaskingMatcherType.REGEX, "(", MaskingStrategy.FULL, Map.of());
+        var other = mask(ApiMaskingMatcherType.JSON_PATH, "nowhere", MaskingStrategy.FULL, Map.of());
+
+        var redacted = masker.maskAndReport("{\"a\":1}", "application/json", List.of(broken, other), null);
+        var legacy = masker.maskAndReport("{\"a\":1}", "application/json",
+                List.of(ResolvedApiMask.legacyRestrictedField("a")), null);
+
+        assertThat(redacted.body()).isEqualTo(ApiResponseMasker.REDACTED_BODY);
+        assertThat(redacted.matchedPolicyIds()).containsExactlyInAnyOrder(broken.policyId(), other.policyId());
+        assertThat(legacy.body()).contains("***");
+        assertThat(legacy.matchedPolicyIds()).isEmpty();
+        assertThat(masker.maskAndReport(null, null, List.of(other), null).matchedPolicyIds()).isEmpty();
+    }
+
     @Test
     void xmlDetectedByLeadingAngleBracketWithoutContentType() {
         var body = "<account><ssn>111</ssn></account>";

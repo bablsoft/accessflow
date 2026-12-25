@@ -41,6 +41,57 @@ final class GraphQlDocumentInspector {
         }
     }
 
+    /**
+     * The names of the fields the document gives an alias, anywhere in it: operations, nested
+     * selections and fragments. An alias changes the key a field has in the response. Empty when the
+     * text cannot be read with certainty.
+     *
+     * <p>Arguments, variable definitions and input values are always inside parentheses, so a colon
+     * outside them can only separate an alias from its field.
+     */
+    static Optional<Set<String>> aliasedFields(String document) {
+        var tokens = document == null ? null : tokenize(document);
+        if (tokens == null) {
+            return Optional.empty();
+        }
+        var aliased = new LinkedHashSet<String>();
+        var closers = new ArrayList<String>();
+        int valueDepth = 0;
+        for (int i = 0; i < tokens.size(); i++) {
+            var token = tokens.get(i);
+            switch (token) {
+                case "(" -> {
+                    closers.add(")");
+                    valueDepth++;
+                }
+                case "[" -> {
+                    closers.add("]");
+                    valueDepth++;
+                }
+                case "{" -> closers.add("}");
+                case ")", "]", "}" -> {
+                    if (closers.isEmpty() || !closers.removeLast().equals(token)) {
+                        return Optional.empty();
+                    }
+                    if (!token.equals("}")) {
+                        valueDepth--;
+                    }
+                }
+                case ":" -> {
+                    if (valueDepth == 0) {
+                        if (i == 0 || i + 1 >= tokens.size() || !isName(tokens.get(i - 1))
+                                || !isName(tokens.get(i + 1))) {
+                            return Optional.empty();
+                        }
+                        aliased.add(tokens.get(i + 1));
+                    }
+                }
+                default -> { /* a name, value or other punctuator */ }
+            }
+        }
+        return closers.isEmpty() ? Optional.of(aliased) : Optional.empty();
+    }
+
     /** Thrown inside the reader for a shape it does not model; never leaves this class. */
     private static final class UnreadableException extends RuntimeException {
         UnreadableException() {

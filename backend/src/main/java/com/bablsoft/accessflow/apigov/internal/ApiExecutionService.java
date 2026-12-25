@@ -14,6 +14,7 @@ import com.bablsoft.accessflow.apigov.api.ApiOperationPaginationAdminService;
 import com.bablsoft.accessflow.apigov.api.ApiPaginationConfig;
 import com.bablsoft.accessflow.apigov.api.ApiPaginationSource;
 import com.bablsoft.accessflow.apigov.api.ApiPaginationStopReason;
+import com.bablsoft.accessflow.apigov.api.ApiProtocol;
 import com.bablsoft.accessflow.apigov.api.ApiUsageOutcome;
 import com.bablsoft.accessflow.apigov.api.ApiVariableRequestContext;
 import com.bablsoft.accessflow.apigov.api.ResolvedApiMask;
@@ -56,7 +57,6 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -176,8 +176,10 @@ public class ApiExecutionService implements ApiInlineExecutionService {
         try {
             var result = fetched.merged();
             var masks = resolveMasks(connector, request.getSubmittedBy());
-            var masked = responseMasker.mask(result.body(), result.contentType(), masks, fetched.itemsPath());
-            outcome = recorder.recordExecuted(id, fetched, masked, appliedPolicyIds(masks));
+            var masked = responseMasker.maskAndReport(result.body(), result.contentType(), masks,
+                    fetched.itemsPath());
+            // Only the policies that changed the body: one that found nothing did not mask anything.
+            outcome = recorder.recordExecuted(id, fetched, masked.body(), masked.matchedPolicyIds());
         } catch (RuntimeException ex) {
             // If this write fails too, the request stays claimed and StrandedApiExecutionJob ends it.
             log.error("API request {} was answered, but its response could not be recorded", id, ex);
@@ -491,7 +493,31 @@ public class ApiExecutionService implements ApiInlineExecutionService {
             throw new ApiExecutionException(messageSource.getMessage("apigov.execution.operation_mismatch",
                     new Object[]{request.getOperationId()}, LocaleContextHolder.getLocale()));
         }
+        requireNoMaskedFieldRenamed(connector, request, substituted);
         return new SentCall(substituted, send(substituted, resolved), resolved);
+    }
+
+    /**
+     * A GraphQL caller names the keys of the response, and a dot-path mask finds its field by them.
+     * A call that renames a masked field is refused before it goes out, never masked on a guess.
+     */
+    private void requireNoMaskedFieldRenamed(ApiConnectorEntity connector, ApiRequestEntity request,
+                                             ApiCallRequest call) {
+        if (connector.getProtocol() != ApiProtocol.GRAPHQL) {
+            return;
+        }
+        var violation = GraphQlAliasGuard.check(new ApiOperationMatcher.SentCall(call.baseUrl(), call.verb(),
+                        call.path(), readMap(request.getRequestHeaders()), call.queryParams(), call.bodyType(),
+                        call.contentType(), call.body()),
+                resolveMasks(connector, request.getSubmittedBy())).orElse(null);
+        if (violation == null) {
+            return;
+        }
+        throw new ApiExecutionException(violation.field() == null
+                ? messageSource.getMessage("apigov.execution.graphql_unreadable_masked", null,
+                        LocaleContextHolder.getLocale())
+                : messageSource.getMessage("apigov.execution.graphql_alias_masked",
+                        new Object[]{violation.field()}, LocaleContextHolder.getLocale()));
     }
 
     private ApiCallResult send(ApiCallRequest call, ResolvedApiVariables resolved) {
@@ -583,10 +609,6 @@ public class ApiExecutionService implements ApiInlineExecutionService {
             masks.add(ResolvedApiMask.legacyRestrictedField(field));
         }
         return masks;
-    }
-
-    private static List<UUID> appliedPolicyIds(List<ResolvedApiMask> masks) {
-        return masks.stream().map(ResolvedApiMask::policyId).filter(Objects::nonNull).distinct().toList();
     }
 
     private List<String> restrictedFields(UUID connectorId, UUID userId) {

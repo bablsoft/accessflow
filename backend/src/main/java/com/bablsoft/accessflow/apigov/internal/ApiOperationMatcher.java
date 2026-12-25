@@ -23,6 +23,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -293,26 +294,33 @@ final class ApiOperationMatcher {
     // ---- GraphQL ----------------------------------------------------------------------------------
 
     private static boolean graphQlMatches(ApiOperation operation, SentCall call) {
+        var read = graphQlDocument(call).flatMap(GraphQlDocumentInspector::inspect);
+        return read.isPresent()
+                && read.get().operationType().equalsIgnoreCase(operation.verb())
+                && read.get().rootFields().equals(Set.of(operation.operationId()));
+    }
+
+    /**
+     * The GraphQL document of a call, when the call carries it the one way that is read with
+     * certainty: a JSON body with nothing but {@code query}, {@code variables} and
+     * {@code operationName}. Empty otherwise.
+     */
+    static Optional<String> graphQlDocument(SentCall call) {
         // Some servers read the document from the URL, or from a form body, in preference to JSON.
         if (!isRawBody(call) || hasQueryParameter(call, "query") || !contentTypes(call).stream()
                 .allMatch(type -> mediaType(type).equals("application/json") && isUtf8(type))) {
-            return false;
+            return Optional.empty();
         }
-        String document;
         try {
             var envelope = STRICT_JSON.readTree(call.body());
             if (envelope == null || !envelope.isObject() || !envelope.path("query").isString()
                     || !GRAPHQL_ENVELOPE_KEYS.containsAll(envelope.propertyNames())) {
-                return false;
+                return Optional.empty();
             }
-            document = envelope.path("query").asString();
+            return Optional.of(envelope.path("query").asString());
         } catch (JacksonException ex) {
-            return false;
+            return Optional.empty();
         }
-        var read = GraphQlDocumentInspector.inspect(document);
-        return read.isPresent()
-                && read.get().operationType().equalsIgnoreCase(operation.verb())
-                && read.get().rootFields().equals(Set.of(operation.operationId()));
     }
 
     private static String mediaType(String contentType) {
