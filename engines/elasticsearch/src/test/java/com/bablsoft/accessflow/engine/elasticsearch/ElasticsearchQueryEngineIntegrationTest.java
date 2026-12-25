@@ -5,6 +5,7 @@ import com.bablsoft.accessflow.core.api.ConnectionTestResult;
 import com.bablsoft.accessflow.core.api.DatasourceConnectionDescriptor;
 import com.bablsoft.accessflow.core.api.DatasourceConnectionTestException;
 import com.bablsoft.accessflow.core.api.DbType;
+import com.bablsoft.accessflow.core.api.InvalidSqlException;
 import com.bablsoft.accessflow.core.api.MaskingStrategy;
 import com.bablsoft.accessflow.core.api.QueryAffectedRowsResult;
 import com.bablsoft.accessflow.core.api.QueryDryRunResult;
@@ -27,6 +28,12 @@ import org.junit.jupiter.api.Test;
 import org.testcontainers.elasticsearch.ElasticsearchContainer;
 import org.testcontainers.utility.DockerImageName;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
@@ -225,6 +232,36 @@ class ElasticsearchQueryEngineIntegrationTest {
             var user = (Map<String, Object>) row.get(userCol);
             assertThat((String) user.get("email")).contains("***@");
         }
+    }
+
+    /** A request sent straight to the container, past the engine. */
+    private static String raw(String method, String path, String body) {
+        var builder = HttpRequest.newBuilder(URI.create("http://" + container.getHttpHostAddress() + path))
+                .header("Content-Type", "application/json");
+        builder.method(method, body == null ? HttpRequest.BodyPublishers.noBody()
+                : HttpRequest.BodyPublishers.ofString(body));
+        try {
+            var response = HttpClient.newHttpClient().send(builder.build(),
+                    HttpResponse.BodyHandlers.ofString());
+            assertThat(response.statusCode()).as(response.body()).isLessThan(300);
+            return response.body();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        }
+    }
+
+    @Test
+    void theServerDecodesAPercentEncodedIndexNameWhichTheParserRefuses() {
+        seed("logs-encoded");
+        // %6c is "l": the server reads the path segment decoded, so the name the governance
+        // checks saw would not be the index that answered.
+        assertThat(raw("GET", "/%6cogs-encoded/_count", null)).contains("\"count\":3");
+        assertThatThrownBy(() -> engine.parse("{\"count\":\"%6cogs-encoded\"}"))
+                .isInstanceOf(InvalidSqlException.class)
+                .hasMessageContaining("error.elasticsearch.invalid_index");
     }
 
     // All four sample tests reuse a single index. seed() re-indexes the same three fixed-id docs
