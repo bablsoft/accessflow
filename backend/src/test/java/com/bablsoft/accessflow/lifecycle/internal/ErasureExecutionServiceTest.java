@@ -1,5 +1,6 @@
 package com.bablsoft.accessflow.lifecycle.internal;
 
+import com.bablsoft.accessflow.core.api.DatasourceNotFoundException;
 import com.bablsoft.accessflow.audit.api.AuditEntry;
 import com.bablsoft.accessflow.audit.api.AuditLogService;
 import com.bablsoft.accessflow.core.api.QueryExecutionRequest;
@@ -28,6 +29,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.doThrow;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
@@ -53,6 +56,8 @@ class ErasureExecutionServiceTest {
     @Mock
     private QueryExecutor queryExecutor;
     @Mock
+    private LifecycleDatasourceGuard datasourceGuard;
+    @Mock
     private AuditLogService auditLogService;
 
     private ErasureExecutionService service;
@@ -63,7 +68,8 @@ class ErasureExecutionServiceTest {
         var objectMapper = new tools.jackson.databind.ObjectMapper();
         service = new ErasureExecutionService(requestRepository, runRepository,
                 directiveResolutionService, new ErasurePredicateCompiler(sqlParserService),
-                new ErasureConditionCodec(objectMapper), queryExecutor, auditLogService,
+                new ErasureConditionCodec(objectMapper), queryExecutor, datasourceGuard,
+                auditLogService,
                 objectMapper, clock);
     }
 
@@ -151,6 +157,22 @@ class ErasureExecutionServiceTest {
 
         assertThat(entity.getStatus()).isEqualTo(ErasureStatus.FAILED);
         assertThat(entity.getFailureReason()).contains("users");
+    }
+
+    /** A request written before the submit-time check may still name a foreign datasource. */
+    @Test
+    void execute_deletesNothingOnADatasourceOfAnotherOrganization() {
+        var entity = request(ErasureStatus.APPROVED, "{\"tables\":[\"users\",\"orders\"]}");
+        when(requestRepository.findByIdForUpdate(REQ)).thenReturn(Optional.of(entity));
+        when(directiveResolutionService.resolveSoftDeletes(ORG, DS)).thenReturn(List.of());
+        doThrow(new DatasourceNotFoundException(DS)).when(datasourceGuard)
+                .requireInOrganization(DS, ORG);
+
+        assertThat(service.execute(REQ)).isTrue();
+
+        verifyNoInteractions(queryExecutor);
+        assertThat(entity.getStatus()).isEqualTo(ErasureStatus.FAILED);
+        assertThat(entity.getFailureReason()).contains("users", "orders");
     }
 
     @Test

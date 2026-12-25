@@ -66,7 +66,8 @@ class ErasureScopeAnalyzer {
             tables.add(entity.getTargetTable());
         } else {
             for (RetentionPolicyEntity policy
-                    : policyRepository.findAllByDatasourceIdAndEnabledTrue(entity.getDatasourceId())) {
+                    : policyRepository.findAllByOrganizationIdAndDatasourceIdAndEnabledTrue(
+                            entity.getOrganizationId(), entity.getDatasourceId())) {
                 if (policy.getTargetTable() != null && !policy.getTargetTable().isBlank()) {
                     tables.add(policy.getTargetTable());
                 }

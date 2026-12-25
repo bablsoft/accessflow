@@ -17,5 +17,10 @@ public interface RetentionPolicyRepository extends JpaRepository<RetentionPolicy
 
     List<RetentionPolicyEntity> findAllByEnabledTrue();
 
-    List<RetentionPolicyEntity> findAllByDatasourceIdAndEnabledTrue(UUID datasourceId);
+    /**
+     * A policy names its datasource by a bare id, so the organization is part of the lookup: a
+     * policy another organization wrote against this id is never read for this one.
+     */
+    List<RetentionPolicyEntity> findAllByOrganizationIdAndDatasourceIdAndEnabledTrue(
+            UUID organizationId, UUID datasourceId);
 }

@@ -1,5 +1,6 @@
 package com.bablsoft.accessflow.lifecycle.internal;
 
+import com.bablsoft.accessflow.core.api.DatasourceNotFoundException;
 import com.bablsoft.accessflow.core.api.PageRequest;
 import com.bablsoft.accessflow.core.api.SortOrder;
 import com.bablsoft.accessflow.lifecycle.api.DeletionRequestInvalidStateException;
@@ -28,6 +29,8 @@ import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.UUID;
 
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.doThrow;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -53,6 +56,8 @@ class DefaultErasureRequestServiceTest {
     @Mock
     private ErasureConditionCodec conditionCodec;
     @Mock
+    private LifecycleDatasourceGuard datasourceGuard;
+    @Mock
     private ApplicationEventPublisher eventPublisher;
 
     private DefaultErasureRequestService service;
@@ -61,7 +66,7 @@ class DefaultErasureRequestServiceTest {
     void setUp() {
         var clock = Clock.fixed(Instant.parse("2026-06-29T00:00:00Z"), ZoneOffset.UTC);
         service = new DefaultErasureRequestService(repository, mapper, conditionValidator,
-                conditionCodec, eventPublisher, clock);
+                conditionCodec, datasourceGuard, eventPublisher, clock);
     }
 
     @Test
@@ -74,6 +79,19 @@ class DefaultErasureRequestServiceTest {
 
         verify(repository).save(any(DeletionRequestEntity.class));
         verify(eventPublisher).publishEvent(any(ErasureRequestSubmittedEvent.class));
+    }
+
+    @Test
+    void submit_refusesADatasourceOfAnotherOrganization() {
+        doThrow(new DatasourceNotFoundException(DS)).when(datasourceGuard)
+                .requireInOrganization(DS, ORG);
+
+        assertThatThrownBy(() -> service.submit(new SubmitErasureCommand(ORG, DS,
+                LifecycleSubjectType.EMAIL, "user@example.com", null, null, null, null, "GDPR",
+                USER))).isInstanceOf(DatasourceNotFoundException.class);
+
+        verify(repository, never()).save(any());
+        verifyNoInteractions(eventPublisher, conditionValidator);
     }
 
     @Test

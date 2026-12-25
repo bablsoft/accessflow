@@ -87,7 +87,7 @@ class AdminDeploymentRoutingPolicyControllerTest {
         when(routingPolicyService.create(any())).thenReturn(view());
 
         var response = controller.create(new CreateDeploymentRoutingPolicyRequest(null,
-                "freeze fridays", null, DeploymentRoutingAction.AUTO_REJECT, null, null, null),
+                "freeze fridays", null, DeploymentRoutingAction.AUTO_REJECT, null, null, null, null),
                 auth());
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
@@ -108,7 +108,7 @@ class AdminDeploymentRoutingPolicyControllerTest {
                 "Europe/Berlin", null);
 
         controller.create(new CreateDeploymentRoutingPolicyRequest(null, "freeze fridays", conditions,
-                DeploymentRoutingAction.REQUIRE_APPROVALS, 2, 10, false), auth());
+                DeploymentRoutingAction.REQUIRE_APPROVALS, 2, 10, false, null), auth());
 
         var captor = ArgumentCaptor.forClass(CreateDeploymentRoutingPolicyCommand.class);
         verify(routingPolicyService).create(captor.capture());
@@ -124,7 +124,7 @@ class AdminDeploymentRoutingPolicyControllerTest {
         when(routingPolicyService.update(eq(policyId), eq(orgId), any())).thenReturn(view());
 
         var response = controller.update(policyId, new UpdateDeploymentRoutingPolicyRequest(null,
-                true, "renamed", null, null, null, 20, false), auth());
+                true, "renamed", null, null, null, 20, false, null), auth());
 
         assertThat(response.id()).isEqualTo(policyId);
         var captor = ArgumentCaptor.forClass(UpdateDeploymentRoutingPolicyCommand.class);

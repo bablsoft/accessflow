@@ -1,5 +1,6 @@
 package com.bablsoft.accessflow.lifecycle.internal;
 
+import com.bablsoft.accessflow.core.api.DatasourceNotFoundException;
 import com.bablsoft.accessflow.core.api.PageRequest;
 import com.bablsoft.accessflow.core.api.SortOrder;
 import com.bablsoft.accessflow.lifecycle.api.CreateRetentionPolicyCommand;
@@ -30,6 +31,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.doThrow;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -56,6 +59,8 @@ class DefaultRetentionPolicyServiceTest {
     private ErasureConditionValidator conditionValidator;
     @Mock
     private ErasureConditionCodec conditionCodec;
+    @Mock
+    private LifecycleDatasourceGuard datasourceGuard;
 
     private DefaultRetentionPolicyService service;
 
@@ -63,7 +68,7 @@ class DefaultRetentionPolicyServiceTest {
     void setUp() {
         var clock = Clock.fixed(Instant.parse("2026-06-29T00:00:00Z"), ZoneOffset.UTC);
         service = new DefaultRetentionPolicyService(repository, mapper, previewCalculator,
-                conditionValidator, conditionCodec, clock);
+                conditionValidator, conditionCodec, datasourceGuard, clock);
     }
 
     private CreateRetentionPolicyCommand create(LifecycleAction action, LifecycleTransform transform,
@@ -82,6 +87,19 @@ class DefaultRetentionPolicyServiceTest {
 
         assertThat(view).isNotNull();
         verify(repository).save(any(RetentionPolicyEntity.class));
+    }
+
+    @Test
+    void create_refusesADatasourceOfAnotherOrganization() {
+        doThrow(new DatasourceNotFoundException(DS)).when(datasourceGuard)
+                .requireInOrganization(DS, ORG);
+
+        assertThatThrownBy(() -> service.create(
+                create(LifecycleAction.HARD_DELETE, null, "orders", "P30D")))
+                .isInstanceOf(DatasourceNotFoundException.class);
+
+        verifyNoInteractions(conditionValidator);
+        verify(repository, never()).save(any());
     }
 
     @Test
@@ -126,6 +144,26 @@ class DefaultRetentionPolicyServiceTest {
                 null, null, null, true);
         assertThatThrownBy(() -> service.update(cmd))
                 .isInstanceOf(RetentionPolicyNotFoundException.class);
+    }
+
+    /** A policy written before the create-time check may still name a foreign datasource. */
+    @Test
+    void update_refusesAPolicyWhoseDatasourceIsNotTheOrganizations() {
+        var entity = new RetentionPolicyEntity();
+        entity.setId(POLICY);
+        entity.setOrganizationId(ORG);
+        entity.setDatasourceId(DS);
+        when(repository.findByIdAndOrganizationId(POLICY, ORG)).thenReturn(Optional.of(entity));
+        doThrow(new DatasourceNotFoundException(DS)).when(datasourceGuard)
+                .requireInOrganization(DS, ORG);
+        var cmd = new UpdateRetentionPolicyCommand(POLICY, ORG, "Retention", null, "orders",
+                List.of(), null, "created_at", "P30D", LifecycleAction.HARD_DELETE, null, null,
+                null, null, null, true);
+
+        assertThatThrownBy(() -> service.update(cmd))
+                .isInstanceOf(DatasourceNotFoundException.class);
+
+        verify(repository, never()).save(any());
     }
 
     @Test
@@ -196,6 +234,21 @@ class DefaultRetentionPolicyServiceTest {
         when(repository.findByIdAndOrganizationId(POLICY, ORG)).thenReturn(Optional.of(entity));
         service.delete(POLICY, ORG);
         verify(repository).delete(entity);
+    }
+
+    @Test
+    void preview_refusesAPolicyWhoseDatasourceIsNotTheOrganizations() {
+        var entity = new RetentionPolicyEntity();
+        entity.setOrganizationId(ORG);
+        entity.setDatasourceId(DS);
+        when(repository.findByIdAndOrganizationId(POLICY, ORG)).thenReturn(Optional.of(entity));
+        doThrow(new DatasourceNotFoundException(DS)).when(datasourceGuard)
+                .requireInOrganization(DS, ORG);
+
+        assertThatThrownBy(() -> service.preview(POLICY, ORG))
+                .isInstanceOf(DatasourceNotFoundException.class);
+
+        verifyNoInteractions(previewCalculator);
     }
 
     @Test

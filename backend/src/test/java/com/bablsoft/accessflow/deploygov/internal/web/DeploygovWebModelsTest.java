@@ -425,7 +425,7 @@ class DeploygovWebModelsTest {
         var orgId = UUID.randomUUID();
 
         var command = new CreateDeploymentRoutingPolicyRequest(null, "p", null,
-                DeploymentRoutingAction.AUTO_REJECT, null, null, null).toCommand(orgId);
+                DeploymentRoutingAction.AUTO_REJECT, null, null, null, null).toCommand(orgId);
 
         assertThat(command.organizationId()).isEqualTo(orgId);
         assertThat(command.conditions()).isEqualTo(DeploymentRoutingConditions.NONE);
@@ -441,7 +441,7 @@ class DeploygovWebModelsTest {
                 LocalTime.of(16, 0), LocalTime.of(23, 0), "Europe/Berlin", null);
 
         var command = new CreateDeploymentRoutingPolicyRequest(pipelineId, "p", conditions,
-                DeploymentRoutingAction.ESCALATE, 2, 10, false).toCommand(UUID.randomUUID());
+                DeploymentRoutingAction.ESCALATE, 2, 10, false, null).toCommand(UUID.randomUUID());
 
         assertThat(command.pipelineId()).isEqualTo(pipelineId);
         assertThat(command.conditions().environments()).containsExactly("production");
@@ -460,7 +460,7 @@ class DeploygovWebModelsTest {
     @Test
     void updateRoutingPolicyRequestLeavesAbsentConditionsNull() {
         var command = new UpdateDeploymentRoutingPolicyRequest(null, true, "renamed", null, null,
-                null, 20, false).toCommand();
+                null, 20, false, null).toCommand();
 
         assertThat(command.clearPipeline()).isTrue();
         assertThat(command.name()).isEqualTo("renamed");

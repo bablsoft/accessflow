@@ -327,7 +327,9 @@ conjunction in the order environment → provider → risk → version glob → 
 condition object matches everything, which is why the admin API refuses a key it does not know
 (`400`, `validation.deployment_routing_policy.unknown_field`): the request keys are snake_case
 (`version_globs`, `min_risk_level`), and a misspelled or camelCase key would otherwise bind nothing
-and leave exactly that match-everything object. A policy scoped to a `pipeline_id` that does not match is
+and leave exactly that match-everything object. The same holds one level up: an unknown key next to
+`conditions` is `400` too, because a dropped `pipelineId` would leave the policy scoped to every
+pipeline of the organization. A policy scoped to a `pipeline_id` that does not match is
 skipped, and a policy whose conditions cannot be read or evaluated is **skipped with a warning,
 never matched**.
 

@@ -1798,6 +1798,11 @@ A `PSEUDONYMIZE` retention policy applies an **irreversible** read-time transfor
 columns, enforced through the same post-fetch `ColumnMasker` as masking policies (the proxy returns
 transformed values; the raw data is never sent over the wire).
 
+A retention policy or erasure request can only name a datasource of its own organization: the id
+is checked when it is written and again before a run deletes anything, and policies are read by
+organization and datasource together. See [docs/05-backend.md](05-backend.md) → "Data Lifecycle
+Manager".
+
 - **Per-org salt.** `SHA256_SALTED` / `TOKENIZATION` transforms are salted with a per-organization
   secret held in `lifecycle_salt`, **AES-256-GCM encrypted** at rest (`CredentialEncryptionService`)
   and `@JsonIgnore`d — it is never serialized in any response. The plaintext salt is only ever passed

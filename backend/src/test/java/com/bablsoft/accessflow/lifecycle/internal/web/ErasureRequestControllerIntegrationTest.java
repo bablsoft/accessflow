@@ -2,10 +2,13 @@ package com.bablsoft.accessflow.lifecycle.internal.web;
 
 import com.bablsoft.accessflow.TestcontainersConfig;
 import com.bablsoft.accessflow.core.api.AuthProviderType;
+import com.bablsoft.accessflow.core.api.DbType;
 import com.bablsoft.accessflow.core.api.UserRoleType;
 import com.bablsoft.accessflow.core.api.UserView;
+import com.bablsoft.accessflow.core.internal.persistence.entity.DatasourceEntity;
 import com.bablsoft.accessflow.core.internal.persistence.entity.OrganizationEntity;
 import com.bablsoft.accessflow.core.internal.persistence.entity.UserEntity;
+import com.bablsoft.accessflow.core.internal.persistence.repo.DatasourceRepository;
 import com.bablsoft.accessflow.core.internal.persistence.repo.OrganizationRepository;
 import com.bablsoft.accessflow.core.internal.persistence.repo.UserRepository;
 import com.bablsoft.accessflow.lifecycle.api.ErasureStatus;
@@ -39,6 +42,7 @@ class ErasureRequestControllerIntegrationTest {
     @Autowired WebApplicationContext context;
     @Autowired UserRepository userRepository;
     @Autowired OrganizationRepository organizationRepository;
+    @Autowired DatasourceRepository datasourceRepository;
     @Autowired DeletionRequestRepository deletionRequestRepository;
     @Autowired PasswordEncoder passwordEncoder;
     @Autowired JwtService jwtService;
@@ -53,12 +57,8 @@ class ErasureRequestControllerIntegrationTest {
     void setUp() {
         mvc = MockMvcTester.from(context, builder -> builder.apply(springSecurity()).build());
         cleanup();
-        datasourceId = UUID.randomUUID();
-        var org = new OrganizationEntity();
-        org.setId(UUID.randomUUID());
-        org.setName("Primary");
-        org.setSlug("primary-" + UUID.randomUUID());
-        org = organizationRepository.save(org);
+        var org = saveOrganization("Primary");
+        datasourceId = saveDatasource(org);
         adminToken = token(saveUser(org, "admin@example.com", UserRoleType.ADMIN), org);
         userToken = token(saveUser(org, "user@example.com", UserRoleType.ANALYST), org);
     }
@@ -68,6 +68,7 @@ class ErasureRequestControllerIntegrationTest {
         jdbcTemplate.update("DELETE FROM deletion_request_decisions");
         jdbcTemplate.update("DELETE FROM deletion_requests");
         jdbcTemplate.update("DELETE FROM audit_log");
+        jdbcTemplate.update("DELETE FROM datasources");
         userRepository.deleteAll();
         organizationRepository.deleteAll();
     }
@@ -89,6 +90,26 @@ class ErasureRequestControllerIntegrationTest {
                 assertThat(deletionRequestRepository.findById(id).orElseThrow().getStatus())
                         .isEqualTo(ErasureStatus.PENDING_REVIEW));
         return id;
+    }
+
+    /** The datasource id is the caller's to choose; it must be one of their own organization. */
+    @Test
+    void submitReturns404ForADatasourceOfAnotherOrganization() {
+        var foreignDatasource = saveDatasource(saveOrganization("Other"));
+
+        var res = mvc.post().uri("/api/v1/lifecycle/erasure-requests")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + userToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"datasource_id":"%s","subject_type":"EMAIL",
+                         "subject_identifier":"someone@example.com","reason":"GDPR"}
+                        """.formatted(foreignDatasource))
+                .exchange();
+
+        assertThat(res).hasStatus(404);
+        assertThat(res).bodyJson().extractingPath("$.error").asString()
+                .isEqualTo("DATASOURCE_NOT_FOUND");
+        assertThat(deletionRequestRepository.findAll()).isEmpty();
     }
 
     @Test
@@ -179,6 +200,31 @@ class ErasureRequestControllerIntegrationTest {
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + userToken)
                 .contentType(MediaType.APPLICATION_JSON).content("{}").exchange())
                 .hasStatus(403);
+    }
+
+    private UUID saveDatasource(OrganizationEntity org) {
+        var datasource = new DatasourceEntity();
+        datasource.setId(UUID.randomUUID());
+        datasource.setOrganization(org);
+        datasource.setName("ds-" + UUID.randomUUID());
+        datasource.setDbType(DbType.POSTGRESQL);
+        datasource.setHost("h");
+        datasource.setPort(5432);
+        datasource.setDatabaseName("db");
+        datasource.setUsername("u");
+        datasource.setPasswordEncrypted("ENC");
+        datasource.setAiAnalysisEnabled(false);
+        datasource.setActive(true);
+        datasource.setCreatedAt(Instant.now());
+        return datasourceRepository.save(datasource).getId();
+    }
+
+    private OrganizationEntity saveOrganization(String name) {
+        var org = new OrganizationEntity();
+        org.setId(UUID.randomUUID());
+        org.setName(name);
+        org.setSlug(name.toLowerCase() + "-" + UUID.randomUUID());
+        return organizationRepository.save(org);
     }
 
     private UserEntity saveUser(OrganizationEntity org, String email, UserRoleType role) {

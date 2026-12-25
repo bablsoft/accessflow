@@ -17,6 +17,8 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -37,6 +39,7 @@ class DefaultLifecycleDirectiveResolutionServiceTest {
                                          String table, String... columns) {
         var p = new RetentionPolicyEntity();
         p.setId(UUID.randomUUID());
+        p.setOrganizationId(ORG);
         p.setDatasourceId(DS);
         p.setAction(action);
         p.setTransformType(transform);
@@ -47,7 +50,7 @@ class DefaultLifecycleDirectiveResolutionServiceTest {
 
     @Test
     void emptyWhenNoPseudonymizePolicies() {
-        when(policyRepository.findAllByDatasourceIdAndEnabledTrue(DS))
+        when(policyRepository.findAllByOrganizationIdAndDatasourceIdAndEnabledTrue(ORG, DS))
                 .thenReturn(List.of(policy(LifecycleAction.HARD_DELETE, null, "orders", "email")));
 
         assertThat(service.resolveColumnMasks(ORG, DS)).isEmpty();
@@ -56,7 +59,7 @@ class DefaultLifecycleDirectiveResolutionServiceTest {
 
     @Test
     void saltedHashDirectivePerColumn() {
-        when(policyRepository.findAllByDatasourceIdAndEnabledTrue(DS)).thenReturn(List.of(
+        when(policyRepository.findAllByOrganizationIdAndDatasourceIdAndEnabledTrue(ORG, DS)).thenReturn(List.of(
                 policy(LifecycleAction.PSEUDONYMIZE, LifecycleTransform.SHA256_SALTED, "users",
                         "email", "ssn")));
         when(saltService.currentSalt(ORG)).thenReturn("S");
@@ -72,9 +75,24 @@ class DefaultLifecycleDirectiveResolutionServiceTest {
                 .containsExactlyInAnyOrder("users.email", "users.ssn");
     }
 
+    /** The lookup carries the organization, so a policy of another one is never read. */
+    @Test
+    void readsOnlyTheOrganizationsOwnPolicies() {
+        when(policyRepository.findAllByOrganizationIdAndDatasourceIdAndEnabledTrue(ORG, DS))
+                .thenReturn(List.of());
+
+        assertThat(service.resolveColumnMasks(ORG, DS)).isEmpty();
+        assertThat(service.resolveSoftDeleteFilters(ORG, DS)).isEmpty();
+        assertThat(service.resolveSoftDeletes(ORG, DS)).isEmpty();
+
+        verify(policyRepository, times(3))
+                .findAllByOrganizationIdAndDatasourceIdAndEnabledTrue(ORG, DS);
+        verifyNoMoreInteractions(policyRepository);
+    }
+
     @Test
     void formatPreservingNeedsNoSalt() {
-        when(policyRepository.findAllByDatasourceIdAndEnabledTrue(DS)).thenReturn(List.of(
+        when(policyRepository.findAllByOrganizationIdAndDatasourceIdAndEnabledTrue(ORG, DS)).thenReturn(List.of(
                 policy(LifecycleAction.PSEUDONYMIZE, LifecycleTransform.FORMAT_PRESERVING, null,
                         "phone")));
 
@@ -90,7 +108,7 @@ class DefaultLifecycleDirectiveResolutionServiceTest {
 
     @Test
     void tokenizationUsesPrefixedSalt() {
-        when(policyRepository.findAllByDatasourceIdAndEnabledTrue(DS)).thenReturn(List.of(
+        when(policyRepository.findAllByOrganizationIdAndDatasourceIdAndEnabledTrue(ORG, DS)).thenReturn(List.of(
                 policy(LifecycleAction.PSEUDONYMIZE, LifecycleTransform.TOKENIZATION, "t", "c")));
         when(saltService.currentSalt(ORG)).thenReturn("S");
 
@@ -103,7 +121,7 @@ class DefaultLifecycleDirectiveResolutionServiceTest {
         var withMarker = policy(LifecycleAction.SOFT_DELETE, null, "orders");
         withMarker.setSoftDeleteColumn("archived_at");
         var defaultMarker = policy(LifecycleAction.SOFT_DELETE, null, "events");
-        when(policyRepository.findAllByDatasourceIdAndEnabledTrue(DS))
+        when(policyRepository.findAllByOrganizationIdAndDatasourceIdAndEnabledTrue(ORG, DS))
                 .thenReturn(List.of(withMarker, defaultMarker));
 
         var filters = service.resolveSoftDeleteFilters(ORG, DS);
@@ -118,7 +136,7 @@ class DefaultLifecycleDirectiveResolutionServiceTest {
 
     @Test
     void softDeleteIgnoresNonSoftDeletePolicies() {
-        when(policyRepository.findAllByDatasourceIdAndEnabledTrue(DS)).thenReturn(List.of(
+        when(policyRepository.findAllByOrganizationIdAndDatasourceIdAndEnabledTrue(ORG, DS)).thenReturn(List.of(
                 policy(LifecycleAction.HARD_DELETE, null, "orders"),
                 policy(LifecycleAction.PSEUDONYMIZE, LifecycleTransform.FORMAT_PRESERVING, "u", "c")));
         assertThat(service.resolveSoftDeleteFilters(ORG, DS)).isEmpty();
@@ -130,7 +148,7 @@ class DefaultLifecycleDirectiveResolutionServiceTest {
         var p = policy(LifecycleAction.PSEUDONYMIZE, LifecycleTransform.SHA256_SALTED, "t");
         p.setTargetColumns(new String[0]);
         lenient().when(saltService.currentSalt(ORG)).thenReturn("S");
-        when(policyRepository.findAllByDatasourceIdAndEnabledTrue(DS)).thenReturn(List.of(p));
+        when(policyRepository.findAllByOrganizationIdAndDatasourceIdAndEnabledTrue(ORG, DS)).thenReturn(List.of(p));
 
         assertThat(service.resolveColumnMasks(ORG, DS)).isEmpty();
     }

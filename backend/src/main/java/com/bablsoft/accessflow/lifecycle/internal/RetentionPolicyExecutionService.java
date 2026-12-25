@@ -67,6 +67,7 @@ public class RetentionPolicyExecutionService {
     private final ErasureConditionCodec conditionCodec;
     private final LifecycleDirectiveResolutionService directiveResolutionService;
     private final QueryExecutor queryExecutor;
+    private final LifecycleDatasourceGuard datasourceGuard;
     private final AuditLogService auditLogService;
     private final ObjectMapper objectMapper;
     private final Clock clock;
@@ -115,6 +116,9 @@ public class RetentionPolicyExecutionService {
         if (table == null || table.isBlank() || !IDENTIFIER.matcher(table).matches()) {
             throw new IllegalStateException("retention policy has no executable target table");
         }
+        // A policy written before the create-time check may name another organization's
+        // datasource; nothing is deleted there.
+        datasourceGuard.requireInOrganization(policy.getDatasourceId(), policy.getOrganizationId());
         ZonedDateTime cutoff = RetentionWindow.parse(policy.getRetentionWindow())
                 .cutoffFrom(ZonedDateTime.now(clock));
         var compiled = predicateCompiler.compile(policy.getId(), table, null, null,

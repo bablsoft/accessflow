@@ -61,6 +61,7 @@ public class ErasureExecutionService {
     private final ErasurePredicateCompiler predicateCompiler;
     private final ErasureConditionCodec conditionCodec;
     private final QueryExecutor queryExecutor;
+    private final LifecycleDatasourceGuard datasourceGuard;
     private final AuditLogService auditLogService;
     private final ObjectMapper objectMapper;
     private final Clock clock;
@@ -117,6 +118,9 @@ public class ErasureExecutionService {
         if (!IDENTIFIER.matcher(table).matches()) {
             throw new IllegalArgumentException("unsafe table identifier: " + table);
         }
+        // A request written before the submit-time check may name another organization's
+        // datasource; nothing is deleted there.
+        datasourceGuard.requireInOrganization(entity.getDatasourceId(), entity.getOrganizationId());
         // AF-519: predicates come from the request's own config (subject and/or structured
         // conditions and/or raw WHERE); a subject-only request compiles to exactly the pre-AF-519
         // single subject predicate. Values are bound — only the validated raw WHERE text is inlined.

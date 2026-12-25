@@ -29,7 +29,9 @@ class DefaultLifecycleDirectiveResolutionService implements LifecycleDirectiveRe
     @Override
     @Transactional(readOnly = true)
     public List<ColumnMaskDirective> resolveColumnMasks(UUID organizationId, UUID datasourceId) {
-        var policies = policyRepository.findAllByDatasourceIdAndEnabledTrue(datasourceId).stream()
+        var policies = policyRepository
+                .findAllByOrganizationIdAndDatasourceIdAndEnabledTrue(organizationId, datasourceId)
+                .stream()
                 .filter(p -> p.getAction() == LifecycleAction.PSEUDONYMIZE
                         && p.getTransformType() != null
                         && p.getTargetColumns() != null && p.getTargetColumns().length > 0)
@@ -54,7 +56,7 @@ class DefaultLifecycleDirectiveResolutionService implements LifecycleDirectiveRe
     @Override
     @Transactional(readOnly = true)
     public List<RowSecurityDirective> resolveSoftDeleteFilters(UUID organizationId, UUID datasourceId) {
-        return softDeletePolicies(datasourceId).stream()
+        return softDeletePolicies(organizationId, datasourceId).stream()
                 .map(p -> new RowSecurityDirective(p.getId(), p.getTargetTable(), markerColumn(p),
                         RowSecurityOperator.IS_NULL, List.of()))
                 .toList();
@@ -63,13 +65,15 @@ class DefaultLifecycleDirectiveResolutionService implements LifecycleDirectiveRe
     @Override
     @Transactional(readOnly = true)
     public List<SoftDeleteDirective> resolveSoftDeletes(UUID organizationId, UUID datasourceId) {
-        return softDeletePolicies(datasourceId).stream()
+        return softDeletePolicies(organizationId, datasourceId).stream()
                 .map(p -> new SoftDeleteDirective(p.getId(), p.getTargetTable(), markerColumn(p)))
                 .toList();
     }
 
-    private List<RetentionPolicyEntity> softDeletePolicies(UUID datasourceId) {
-        return policyRepository.findAllByDatasourceIdAndEnabledTrue(datasourceId).stream()
+    private List<RetentionPolicyEntity> softDeletePolicies(UUID organizationId, UUID datasourceId) {
+        return policyRepository
+                .findAllByOrganizationIdAndDatasourceIdAndEnabledTrue(organizationId, datasourceId)
+                .stream()
                 .filter(p -> p.getAction() == LifecycleAction.SOFT_DELETE
                         && p.getTargetTable() != null && !p.getTargetTable().isBlank())
                 .toList();

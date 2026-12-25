@@ -4471,7 +4471,7 @@ All endpoints require `role=ADMIN` and operate within the caller's organization.
 `name`, `condition`, and `action` are **required**. `datasource_id` is optional (null = org-wide). `priority` must be unique within the organization. `required_approvals` is required (and only meaningful) for `action: REQUIRE_APPROVALS` (absolute minimum approvers) and `action: ESCALATE` (delta added to the review-plan minimum, default 1); it must be null for `AUTO_APPROVE` / `AUTO_REJECT`. The `condition` is the typed `"type"`-discriminated tree documented in the data model — including the AF-446 client-context operands `source_ip` (CIDR allow-list; deny via `not`), `user_agent`, `time_since_last_approval`, and `cicd_origin`, which **fail closed** when their signal is absent. A malformed CIDR in a `source_ip` leaf is rejected with **422** `ROUTING_POLICY_INVALID`. The `query_shape` operand (#940) — `{"type": "query_shape", "any_of": ["JOIN", "SUBQUERY"]}` — matches a query that has any listed shape (`JOIN`, `UNION`, `SUBQUERY`, `CTE`, `GROUP_BY`, `HAVING`, `AGGREGATE`, `WINDOW_FUNCTION`) anywhere in the statement; an empty `any_of` is rejected with **422** `ROUTING_POLICY_INVALID`, and the leaf fails closed when the SQL cannot be parsed for its shape. Routing re-parses the stored SQL text with JSqlParser whatever the engine, so on a plugin datasource the leaf matches only when that text happens to be standard SQL JSqlParser can read (often true for a warehouse, never for a MongoDB or Redis command). Pair it with `ESCALATE` or `REQUIRE_APPROVALS` to send, say, every joined query to a second reviewer, or with `AUTO_REJECT` to refuse it outright; a grant's `denied_shapes` refuses at submission instead. The `estimated_bytes_scanned` operand (#941) — `{"type": "estimated_bytes_scanned", "operator": "GT", "value": 1000000000000}` — compares the warehouse's pre-flight bytes-scanned estimate (raw bytes, `value ≥ 0`) and, like `estimated_rows`, **fails closed**: it is `false` whenever no bytes estimate exists, which is every engine except BigQuery, Snowflake and Databricks. It is the advisory counterpart of the datasource and grant bytes-scanned cap. The `data_budget_used_percent` operand (#942) — `{"type": "data_budget_used_percent", "operator": "GTE", "value": 80}` — compares the share of the submitter's most-used applying data budget on the datasource, as a whole percent (`value ≥ 0`; usage may exceed 100). It **fails closed**: `false` when no budget applies, for a non-SELECT, and in the policy simulator's historical replay (past usage is not reconstructed). Pair it with `ESCALATE` to send a heavy reader's queries to a second reviewer before the budget itself stops them.
 
 **Response 201:** Full routing-policy object (see the list shape below). `Location` header points to `/api/v1/admin/routing-policies/{id}`.
-**Response 400:** Bean Validation failure on the request body. `error: VALIDATION_ERROR`.
+**Response 400:** Bean Validation failure on the request body. `error: VALIDATION_ERROR`. This includes a key the body does not have (`validation.routing_policy_unknown_field`), on `POST` and `PUT`: a camelCase or misspelled `datasource_id` would otherwise be dropped and leave a policy for every datasource of the organization.
 **Response 409:** Another policy in the organization already uses that `priority`. `error: ROUTING_POLICY_PRIORITY_CONFLICT`.
 **Response 422:** Malformed `condition` tree, or `required_approvals` does not match the chosen `action`. `error: ROUTING_POLICY_INVALID`. A submitted condition is read strictly: a key a node does not have (`childs` for `children`, `anyOf` for `any_of`) and an `and` / `or` without its `children` array are malformed, not ignored — ignoring them would leave an `and` with no children, which matches every query. `{"type": "and", "children": []}` remains the deliberate "any query" condition.
 
@@ -4512,7 +4512,7 @@ Single routing-policy object (same shape as a list element). **Response 404:** `
 
 #### PUT /admin/routing-policies/{id}
 
-Full replace — same body as `POST`. **Response 200:** updated policy object. **Response 404:** `ROUTING_POLICY_NOT_FOUND`. **Response 409:** `ROUTING_POLICY_PRIORITY_CONFLICT`. **Response 422:** `ROUTING_POLICY_INVALID`.
+Full replace — same body as `POST`, unknown keys refused the same way (`400`). **Response 200:** updated policy object. **Response 404:** `ROUTING_POLICY_NOT_FOUND`. **Response 409:** `ROUTING_POLICY_PRIORITY_CONFLICT`. **Response 422:** `ROUTING_POLICY_INVALID`.
 
 #### DELETE /admin/routing-policies/{id}
 
@@ -11105,15 +11105,18 @@ and review plan.
 | `GET` | `/admin/deployment-routing-policies` | List the org's policies in ascending `priority` order (not paginated). |
 | `GET` | `/admin/deployment-routing-policies/{id}` | Get one policy. `404 DEPLOYMENT_ROUTING_POLICY_NOT_FOUND`. |
 | `POST` | `/admin/deployment-routing-policies` | Create (`201`, `Location` header). `409 DEPLOYMENT_ROUTING_POLICY_PRIORITY_CONFLICT`, `400 DEPLOYMENT_ROUTING_POLICY_INVALID`. |
-| `PUT` | `/admin/deployment-routing-policies/{id}` | Update. Omitted/null fields stay unchanged; pass `clearPipeline: true` to widen a pipeline-scoped policy to the whole org. Re-checks the priority guard, excluding the policy itself. |
+| `PUT` | `/admin/deployment-routing-policies/{id}` | Update. Omitted/null fields stay unchanged; pass `clear_pipeline: true` to widen a pipeline-scoped policy to the whole org. Re-checks the priority guard, excluding the policy itself. |
 | `DELETE` | `/admin/deployment-routing-policies/{id}` | Delete (`204`). |
 
-Body fields: `pipelineId` (nullable — null scopes the policy to every pipeline in the org), `name`
+Body fields: `pipeline_id` (nullable — null scopes the policy to every pipeline in the org), `name`
 (1–255, required), `action` (`AUTO_APPROVE` / `AUTO_REJECT` / `REQUIRE_APPROVALS` / `ESCALATE`,
-required), `requiredApprovals` (≥1; required for `REQUIRE_APPROVALS` — the absolute approver count,
+required), `required_approvals` (≥1; required for `REQUIRE_APPROVALS` — the absolute approver count,
 **replacing** the plan's — and for `ESCALATE` — a delta **added** to the resolved count, default
 `1`; must be null for `AUTO_APPROVE` / `AUTO_REJECT`), `priority` (unique within the organization),
-`enabled` (default `true`), and `conditions`.
+`enabled` (default `true`), and `conditions`. **A key the body does not have is `400`**
+(`validation.deployment_routing_policy.unknown_field`), on create and on update: a camelCase or
+misspelled `pipeline_id` would otherwise be dropped and leave a policy for every pipeline of the
+organization, and on update — where a null field means "unchanged" — a silent no-op.
 
 `conditions` is a flat object; **every present key is AND-ed, an absent or empty key is
 unconstrained**, and `{}` matches everything. On the wire the keys are snake_case, like every other
@@ -11560,8 +11563,8 @@ Base path `/api/v1/lifecycle`. All retention-policy endpoints are **ADMIN-gated*
 |--------|------|-------------|
 | `GET` | `/lifecycle/policies` | **Admin.** List retention policies. Paginated (`page`, `size`). Without a `sort` the order is `createdAt,desc` (newest first) with `id,asc` as the tie-breaker. |
 | `GET` | `/lifecycle/policies/{id}` | **Admin.** Get a single policy. `404 RETENTION_POLICY_NOT_FOUND`. |
-| `POST` | `/lifecycle/policies` | **Admin.** Create a policy. `201`. Body: `{datasourceId, name, description?, targetTable?, targetColumns?, classificationTag?, timestampColumn, retentionWindow, action, transformType?, softDeleteColumn?, conditions?, rawWhere?, cronSchedule?, enabled?}` (AF-519 adds `conditions`/`rawWhere`/`cronSchedule`). `400 INVALID_RETENTION_POLICY` (`reason`: `NO_TARGET`/`TRANSFORM_REQUIRED`/`TRANSFORM_NOT_ALLOWED`/`INVALID_WINDOW`); `422 INVALID_ERASURE_CONFIG` (`reason`: `CONDITION_COLUMN_REQUIRED`/`CONDITION_VALUE_ARITY`/`INVALID_RAW_WHERE`/`INVALID_CRON`/`UNSUPPORTED_DATASOURCE`). |
-| `PUT` | `/lifecycle/policies/{id}` | **Admin.** Update a policy. `200`. Same body (no `datasourceId`). |
+| `POST` | `/lifecycle/policies` | **Admin.** Create a policy. `201`. Body: `{datasourceId, name, description?, targetTable?, targetColumns?, classificationTag?, timestampColumn, retentionWindow, action, transformType?, softDeleteColumn?, conditions?, rawWhere?, cronSchedule?, enabled?}` (AF-519 adds `conditions`/`rawWhere`/`cronSchedule`). `400 INVALID_RETENTION_POLICY` (`reason`: `NO_TARGET`/`TRANSFORM_REQUIRED`/`TRANSFORM_NOT_ALLOWED`/`INVALID_WINDOW`); `422 INVALID_ERASURE_CONFIG` (`reason`: `CONDITION_COLUMN_REQUIRED`/`CONDITION_VALUE_ARITY`/`INVALID_RAW_WHERE`/`INVALID_CRON`/`UNSUPPORTED_DATASOURCE`); `404 DATASOURCE_NOT_FOUND` when `datasourceId` does not exist or belongs to another organization — the same answer for both. |
+| `PUT` | `/lifecycle/policies/{id}` | **Admin.** Update a policy. `200`. Same body (no `datasourceId`). `404 DATASOURCE_NOT_FOUND` when the policy's datasource is not one of the organization's. |
 | `DELETE` | `/lifecycle/policies/{id}` | **Admin.** Delete a policy. `204`. |
 | `POST` | `/lifecycle/policies/{id}/preview` | **Admin.** Dry-run impact (matched tables, best-effort estimated rows via the proxy's non-committing dry-run, method) **without executing**. `200`. |
 
@@ -11581,7 +11584,7 @@ Self-service (any authenticated user):
 
 | Method | Path | Description |
 |--------|------|-------------|
-| `POST` | `/lifecycle/erasure-requests` | Submit an erasure request. `202` (AI scope detection runs async → `PENDING_REVIEW`). Body: `{datasourceId, subjectType?, subjectIdentifier?, targetTable?, targetColumns?, conditions?, rawWhere?, reason?}` (AF-519: subject is optional; provide a subject and/or a target table + conditions/rawWhere). `422 INVALID_ERASURE_CONFIG` (`reason` incl. `EMPTY_REQUEST`/`TARGET_TABLE_REQUIRED`). |
+| `POST` | `/lifecycle/erasure-requests` | Submit an erasure request. `202` (AI scope detection runs async → `PENDING_REVIEW`). Body: `{datasourceId, subjectType?, subjectIdentifier?, targetTable?, targetColumns?, conditions?, rawWhere?, reason?}` (AF-519: subject is optional; provide a subject and/or a target table + conditions/rawWhere). `422 INVALID_ERASURE_CONFIG` (`reason` incl. `EMPTY_REQUEST`/`TARGET_TABLE_REQUIRED`).; `404 DATASOURCE_NOT_FOUND` when `datasourceId` does not exist or belongs to another organization. |
 | `GET` | `/lifecycle/erasure-requests` | List the caller's own requests. Paginated. Without a `sort` the order is `createdAt,desc` (newest first) with `id,asc` as the tie-breaker. |
 | `GET` | `/lifecycle/erasure-requests/{id}` | Get one of the caller's requests. `404 DELETION_REQUEST_NOT_FOUND`. |
 | `POST` | `/lifecycle/erasure-requests/{id}/cancel` | Cancel while `PENDING_SCOPE_AI`/`PENDING_REVIEW`. `204`. `409 DELETION_REQUEST_INVALID_STATE`. |
