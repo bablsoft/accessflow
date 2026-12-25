@@ -401,15 +401,19 @@ public class DefaultRequestGroupService implements RequestGroupService {
                     throw new RequestGroupPermissionException(
                             "Break-glass requires can_break_glass on every member target");
                 }
+                // As for a standalone break-glass query: the emergency waives review, not the
+                // capability, so a reader cannot write or run DDL through a group. Admins included.
+                if (!hasCapability(perm.get(), item.getQueryType())) {
+                    throw new RequestGroupPermissionException(
+                            "Break-glass requires the read, write or DDL capability for every member");
+                }
                 verifyTableAndColumnScope(item, perm.get());
                 return;
             }
             if (admin) {
                 return;
             }
-            var write = item.getQueryType() != QueryType.SELECT;
-            var ddl = item.getQueryType() == QueryType.DDL;
-            var ok = perm.map(p -> ddl ? p.canDdl() : write ? p.canWrite() : p.canRead()).orElse(false);
+            var ok = perm.map(p -> hasCapability(p, item.getQueryType())).orElse(false);
             if (!ok) {
                 throw new RequestGroupPermissionException(
                         "You are not permitted to run this query on the selected datasource");
@@ -418,6 +422,14 @@ public class DefaultRequestGroupService implements RequestGroupService {
         } else {
             requireApiCallAllowed(item, organizationId, submitterId, admin, breakGlass);
         }
+    }
+
+    /** Anything that is neither a read nor DDL needs {@code can_write}. */
+    private static boolean hasCapability(DatasourceUserPermissionView permission, QueryType type) {
+        if (type == QueryType.DDL) {
+            return permission.canDdl();
+        }
+        return type == QueryType.SELECT ? permission.canRead() : permission.canWrite();
     }
 
     /**

@@ -659,6 +659,47 @@ class DefaultRequestGroupServiceCrudTest {
         verify(executionService).execute(group.getId(), userId, "break_glass");
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(value = QueryType.class,
+            names = {"INSERT", "UPDATE", "DELETE", "DDL", "OTHER"})
+    void breakGlassSubmitStillNeedsTheCapabilityForTheStatement(QueryType type) {
+        var group = draftGroup();
+        var item = new RequestGroupItemEntity();
+        item.setTargetKind(com.bablsoft.accessflow.requestgroups.api.RequestGroupTargetKind.QUERY);
+        item.setDatasourceId(datasourceId);
+        item.setQueryType(type);
+        when(groupRepository.findByIdAndOrganizationIdForUpdate(group.getId(), orgId)).thenReturn(Optional.of(group));
+        when(itemRepository.findByGroupIdOrderBySequenceOrderAsc(group.getId())).thenReturn(List.of(item));
+        // Read and break-glass only: an emergency must not turn a reader into a writer.
+        when(datasourcePermissionLookupService.findFor(userId, datasourceId))
+                .thenReturn(Optional.of(dsPerm(true, false, true)));
+
+        // An admin too: break-glass has no admin exemption.
+        assertThatThrownBy(() -> service.submit(new SubmitRequestGroupCommand(group.getId(), orgId, userId,
+                true, true, null, null, null)))
+                .isInstanceOf(RequestGroupPermissionException.class)
+                .hasMessageContaining("capability");
+        verify(stateService, never()).apply(any(), any());
+        verify(executionService, never()).execute(any(), any(), any());
+    }
+
+    @Test
+    void breakGlassSubmitOfADdlMemberNeedsCanDdlNotCanWrite() {
+        var group = draftGroup();
+        var item = new RequestGroupItemEntity();
+        item.setTargetKind(com.bablsoft.accessflow.requestgroups.api.RequestGroupTargetKind.QUERY);
+        item.setDatasourceId(datasourceId);
+        item.setQueryType(QueryType.DDL);
+        when(groupRepository.findByIdAndOrganizationIdForUpdate(group.getId(), orgId)).thenReturn(Optional.of(group));
+        when(itemRepository.findByGroupIdOrderBySequenceOrderAsc(group.getId())).thenReturn(List.of(item));
+        when(datasourcePermissionLookupService.findFor(userId, datasourceId))
+                .thenReturn(Optional.of(dsPerm(true, true, true)));
+
+        assertThatThrownBy(() -> service.submit(new SubmitRequestGroupCommand(group.getId(), orgId, userId,
+                false, true, null, null, null)))
+                .isInstanceOf(RequestGroupPermissionException.class);
+    }
+
     @Test
     void cancelByNonSubmitterIsRejected() {
         var group = draftGroup();

@@ -2115,7 +2115,10 @@ security posture — every per-member control still fires, and the group aggrega
 - **Break-glass requires every member target.** A break-glass group
   (`submission_reason = EMERGENCY_ACCESS`) requires a non-expired `can_break_glass` grant on **every**
   member target — datasources and connectors alike. A single member lacking it fails the whole group;
-  the bundle cannot be used to smuggle one un-eligible target past emergency access.
+  the bundle cannot be used to smuggle one un-eligible target past emergency access. A `QUERY`
+  member also needs the capability for its statement (`can_read`, `can_write` or `can_ddl`), as a
+  standalone break-glass query does: the emergency waives review, never the capability, so a
+  read-only grant with `can_break_glass` cannot write or run DDL through a group.
 - **Union of approvers, satisfy every plan.** The group's eligible approvers = the **union** across all
   member plans, and the group reaches `APPROVED` only when **every** member plan's per-stage
   `min_approvals_required` is satisfied. No member's review policy is loosened by being grouped.

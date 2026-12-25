@@ -6200,7 +6200,11 @@ permission for its target — `core.api.DatasourceUserPermissionLookupService` f
 the same call: read or write from the catalog operation it names (else the verb), the operation
 allow-list, the operation being in the catalog, and the member sending the operation it names
 ([docs/17 §4](17-api-governance.md#4-governed-call-pipeline)). A **break-glass group**
-(`submission_reason = EMERGENCY_ACCESS`) requires `can_break_glass` on **every** member target.
+(`submission_reason = EMERGENCY_ACCESS`) requires `can_break_glass` on **every** member target, and
+for a `QUERY` member the capability for its statement too — `can_read`, `can_write` or `can_ddl`, as
+standalone break-glass does — from everyone, `QUERY_ADMIN` holders included. A statement that is
+neither a read nor DDL (`MERGE`, `CALL`, …) needs `can_write`, as on the ordinary group path;
+standalone break-glass refuses such a statement outright.
 A `QUERY` member is also held to the permission's table scope, exactly as a standalone query is:
 every referenced table must be covered by `allowed_schemas` / `allowed_tables` (matched through
 `core.api.AllowedTables`, with `DatasourcePermissionChecker.rejectedTables` semantics — both lists
