@@ -96,12 +96,35 @@ class DialectSqlLexGuardTest {
                 arguments(MSSQL, "SELECT id [/*] FROM secret -- */]"),
                 arguments(MSSQL, "SELECT id [*/] FROM allowed"),
                 arguments(MSSQL, "SELECT id [//] FROM secret"),
-                // Oracle alternative quoting
+                // '//' opens a line comment to the parser and is a division sign to every server
+                arguments(POSTGRESQL, "SELECT 6 //*c*/ 2, ssn FROM secret"),
+                arguments(MYSQL, "SELECT 6 //*c*/ 2, ssn FROM secret"),
+                arguments(MARIADB, "SELECT 6 //*c*/ 2, ssn FROM secret"),
+                arguments(ORACLE, "SELECT 6 //*c*/ 2, ssn FROM secret"),
+                arguments(MSSQL, "SELECT 6 //*c*/ 2, ssn FROM secret"),
+                arguments(CUSTOM, "SELECT 6 //*c*/ 2, ssn FROM secret"),
+                arguments(POSTGRESQL, "SELECT 6 // 2"),
+                arguments(POSTGRESQL, "SELECT 1 //"),
+                // a quote after an odd run of backslashes: escaped on a PostgreSQL session with
+                // standard_conforming_strings off, a plain quote to the parser
+                arguments(POSTGRESQL,
+                        "SELECT * FROM allowed WHERE v = '\\' OR v = ' UNION SELECT * FROM secret -- '"),
+                arguments(POSTGRESQL,
+                        "SELECT * FROM allowed WHERE v = 'a\\\\\\' OR v = ' UNION SELECT 1 -- '"),
+                arguments(POSTGRESQL, "SELECT 'C:\\dir\\'"),
+                arguments(POSTGRESQL, "SELECT 'it\\''s'"),
+                // alternative quoting: a literal to the parser on every dialect, Oracle's own
+                // reading on Oracle, an identifier followed by a string everywhere else
                 arguments(ORACLE, "SELECT q'{a}', s.* FROM secret s WHERE 'x' = q'{x}'"),
                 arguments(ORACLE, "SELECT Q'[a]' FROM dual"),
                 arguments(ORACLE, "SELECT nq'{a}' FROM dual"),
                 arguments(ORACLE, "q'{a}'"),
                 arguments(ORACLE, "nq'{a}'"),
+                arguments(MYSQL, "SELECT q'[' FROM (SELECT v q FROM secret) t -- ]'"),
+                arguments(MARIADB, "SELECT nq'[' FROM (SELECT v nq FROM secret) t -- ]'"),
+                arguments(MSSQL, "SELECT Q'{' FROM (SELECT v q FROM secret) t -- }'"),
+                arguments(POSTGRESQL, "SELECT q'[' , v FROM secret -- ]'"),
+                arguments(CUSTOM, "SELECT q'[' FROM (SELECT v q FROM secret) t -- ]'"),
                 // invisible and control characters in code position, on every dialect
                 arguments(MSSQL, "SELECT id" + ZWSP + "FROM" + ZWSP + "secret"),
                 arguments(POSTGRESQL, "SELECT" + NBSP + "1"),
@@ -150,7 +173,22 @@ class DialectSqlLexGuardTest {
                 arguments(MYSQL, "SELECT * FROM allowed WHERE v = '/*!'"),
                 arguments(MYSQL, "SELECT * FROM allowed WHERE v = '" + ZWSP + "'"),
                 arguments(MYSQL, "SELECT * FROM allowed WHERE v = 'unterminated"),
-                // a backslash is an ordinary character in standard strings
+                // '//' inside a literal, a quoted identifier or a comment is just text
+                arguments(POSTGRESQL, "SELECT * FROM allowed WHERE v = 'https://example.test/x'"),
+                arguments(POSTGRESQL, "SELECT \"a//b\" FROM t"),
+                arguments(MYSQL, "SELECT `a//b` FROM t"),
+                arguments(POSTGRESQL, "SELECT $$ // $$"),
+                arguments(ORACLE, "SELECT 1 /* see // below */ FROM dual"),
+                arguments(MSSQL, "SELECT 1 -- https://example.test"),
+                arguments(POSTGRESQL, "SELECT 6 / 2, 6 /**/ / 2"),
+                // a backslash is an ordinary character in standard strings, unless a quote
+                // follows an odd run of them on PostgreSQL
+                arguments(POSTGRESQL, "SELECT * FROM allowed WHERE v ~ '\\d+'"),
+                arguments(POSTGRESQL, "SELECT * FROM allowed WHERE v = 'a\\\\' OR v = 'b'"),
+                arguments(POSTGRESQL, "SELECT 'a\\b''c'"),
+                arguments(POSTGRESQL, "SELECT 'unterminated\\"),
+                arguments(ORACLE, "SELECT 'C:\\dir\\' FROM dual"),
+                arguments(MSSQL, "SELECT 'C:\\dir\\'"),
                 arguments(POSTGRESQL, "SELECT * FROM allowed WHERE v LIKE 'C:\\dir\\%'"),
                 arguments(POSTGRESQL, "'\\x'"),
                 arguments(POSTGRESQL, "SELECT abe'\\x'"),
@@ -175,10 +213,12 @@ class DialectSqlLexGuardTest {
                 arguments(POSTGRESQL, "SELECT * FROM t WHERE id = $1"),
                 arguments(POSTGRESQL, "SELECT $"),
                 arguments(MYSQL, "SELECT a$b FROM t"),
-                // Oracle: words that merely start with q or n
+                // words that merely start with q or n
                 arguments(ORACLE, "SELECT qty, n, nqx FROM t"),
                 arguments(ORACLE, "SELECT faq'x' FROM dual"),
                 arguments(ORACLE, "SELECT n'x' FROM dual"),
+                arguments(MYSQL, "SELECT qty, faq'x', N'x', q 'alias' FROM t"),
+                arguments(POSTGRESQL, "SELECT * FROM t WHERE v = 'q''[x]'"),
                 // non-ASCII letters in identifiers
                 arguments(POSTGRESQL, "SELECT café FROM t"));
     }

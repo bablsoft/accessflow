@@ -109,6 +109,10 @@ class DefaultQueryExecutor implements QueryExecutor {
                                                  ProxyPoolProperties.Execution execProps,
                                                  Observation observation) {
         if (engineCatalog.isEngineManaged(descriptor.dbType())) {
+            // The JDBC path refuses an inactive datasource when its pool is built; an engine has none.
+            if (!descriptor.active()) {
+                throw new DatasourceUnavailableException(msg("error.datasource_unavailable_inactive"));
+            }
             return engineCatalog.engineFor(descriptor.dbType())
                     .execute(new QueryEngineExecutionRequest(
                             request, descriptor, effectiveMaxRows, effectiveTimeout));
@@ -173,7 +177,8 @@ class DefaultQueryExecutor implements QueryExecutor {
                     var result = runSelect(statement, effectiveMaxRows,
                             execProps.maxResultBytes(), descriptor.dbType(), start,
                             request.restrictedColumns(), request.columnMasks(),
-                            rewrite.appliedPolicyIds());
+                            rewrite.appliedPolicyIds(), StatementMaskAnalyzer.plan(request.sql(),
+                                    request.restrictedColumns(), request.columnMasks()));
                     if (cacheable) {
                         resultCache.put(request.datasourceId(), cacheKey,
                                 request.referencedTables(), resultCache.ttlFor(descriptor), result);
@@ -189,7 +194,8 @@ class DefaultQueryExecutor implements QueryExecutor {
         } catch (SQLException ex) {
             log.debug("SQL execution failed for datasource {}: {}",
                     request.datasourceId(), ex.getMessage());
-            throw sqlExceptionTranslator.translate(ex, effectiveTimeout, LocaleContextHolder.getLocale());
+            throw sqlExceptionTranslator.translate(ex, effectiveTimeout,
+                    LocaleContextHolder.getLocale(), hidesValues(request));
         }
     }
 
@@ -464,7 +470,8 @@ class DefaultQueryExecutor implements QueryExecutor {
         } catch (SQLException ex) {
             log.debug("Transactional SQL execution failed for datasource {}: {}",
                     request.datasourceId(), ex.getMessage());
-            throw sqlExceptionTranslator.translate(ex, effectiveTimeout, LocaleContextHolder.getLocale());
+            throw sqlExceptionTranslator.translate(ex, effectiveTimeout,
+                    LocaleContextHolder.getLocale(), hidesValues(request));
         }
     }
 
@@ -557,12 +564,14 @@ class DefaultQueryExecutor implements QueryExecutor {
                                            long maxResultBytes, DbType dbType, Instant start,
                                            List<String> restrictedColumns,
                                            List<ColumnMaskDirective> columnMasks,
-                                           java.util.Set<java.util.UUID> appliedRowSecurityPolicyIds)
+                                           java.util.Set<java.util.UUID> appliedRowSecurityPolicyIds,
+                                           StatementMaskPlan maskPlan)
             throws SQLException {
         statement.setMaxRows(effectiveMaxRows + 1);
         try (var resultSet = statement.executeQuery()) {
             SelectExecutionResult result = rowMapper.materialize(resultSet, effectiveMaxRows,
-                    maxResultBytes, dbType, durationSince(start), restrictedColumns, columnMasks);
+                    maxResultBytes, dbType, durationSince(start), restrictedColumns, columnMasks,
+                    null, maskPlan);
             return appliedRowSecurityPolicyIds.isEmpty()
                     ? result
                     : result.withRowSecurityPolicyIds(appliedRowSecurityPolicyIds);
@@ -582,6 +591,15 @@ class DefaultQueryExecutor implements QueryExecutor {
         for (int i = 0; i < binds.size(); i++) {
             statement.setObject(i + 1, binds.get(i));
         }
+    }
+
+    /**
+     * Whether the request keeps values from its reader — a mask, a hidden column or a row-security
+     * predicate — so that a driver error must not hand one back in its text.
+     */
+    private static boolean hidesValues(QueryExecutionRequest request) {
+        return !request.columnMasks().isEmpty() || !request.restrictedColumns().isEmpty()
+                || !request.rowSecurityPredicates().isEmpty();
     }
 
     private void refuseLexicallyAmbiguous(String sql, DbType dbType) {

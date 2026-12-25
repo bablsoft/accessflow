@@ -80,8 +80,19 @@ JDK + project types (enforced by `ApiPackageDependencyTest`).
 An admin registers an **API connector**: `name` (unique per org), `protocol`
 (`REST`/`SOAP`/`GRAPHQL`/`GRPC`), `base_url`, optional `default_headers`, per-call `timeout_ms`,
 `tls_verify`, and an `auth_method`
-(`NONE`/`API_KEY`/`BEARER_TOKEN`/`BASIC`/`OAUTH2_CLIENT_CREDENTIALS`/`CUSTOM_HEADER`/`MTLS`). Where
-the auth material lives depends on the method:
+(`NONE`/`API_KEY`/`BEARER_TOKEN`/`BASIC`/`OAUTH2_CLIENT_CREDENTIALS`/`CUSTOM_HEADER`/`MTLS`).
+
+**Default headers are not for credentials.** They are stored unencrypted, and the request editor
+shows them, values included, to everyone who can use the connector. A header that carries a
+credential by definition or wide convention (`Authorization`, `Cookie`, `X-API-Key`, … — the list is
+in [docs/04 → Connectors](04-api-spec.md#connectors)) is refused on create and
+update (`422 API_CONNECTOR_HEADER_NOT_ALLOWED`). The list is a guard against the obvious mistake,
+not a classification: a credential under a name of your own is still accepted, so keep every secret
+in the auth settings below or in a secret [variable](#6-dynamic-variables-af-613). A connector saved
+before the check keeps the header until an admin removes it; meanwhile its value is shown only to
+`API_CONNECTOR_MANAGE` holders.
+
+Where the auth material lives depends on the method:
 
 **Static credentials.** The four header-based methods take a `credentials` map, serialized and
 **AES-256-GCM encrypted** via `core.api.CredentialEncryptionService` as one blob in
@@ -221,8 +232,11 @@ lists the providers enabled in the deployment.
 - **Scope.** The connector-variable `secret` (an HMAC signing key) is still local ciphertext only; a
   reference typed there is used as the literal key.
 - **Audit.** Each resolve writes `API_CONNECTOR_SECRET_RESOLVED` or
-  `API_CONNECTOR_SECRET_RESOLUTION_FAILED` against the connector, with the provider and the
-  reference (a store path) as metadata.
+  `API_CONNECTOR_SECRET_RESOLUTION_FAILED` against the connector. A success carries the provider and
+  the reference (a store path) as metadata. A failure carries the provider, the reference as
+  `<provider>:<redacted>` and the kind of failure — never the path, because the text after the
+  prefix may be a password that was read as a reference
+  ([docs/07](07-security.md#external-secret-stores-af-448)).
   Because nothing is cached, a connector whose credential is a reference writes one row per
   referenced value per call (and per OAuth2 token fetch / mTLS context build) — a deliberate cost
   of the audit trail. OAuth2 and mTLS secrets are resolved far less often, because the token and
@@ -262,6 +276,28 @@ offers one audited call to replace them.
 Certificate expiry is separate from secret age and has no notification of its own. Request and
 response shapes are in [docs/04-api-spec.md](04-api-spec.md); the stamp's write path and the job's
 once-per-episode guard are in [docs/05-backend.md](05-backend.md).
+
+### A stored secret stays with its host
+
+Connector secrets are write-only: whoever edits a connector cannot read them. They must not be read
+for that person by moving the URL they are sent to. So an update that changes the **origin** —
+scheme, host or port — of a URL is refused with `422 API_CONNECTOR_SECRET_REQUIRED` (`field` names
+the URL) unless the same request replaces or clears every stored secret that would be sent there:
+
+| URL that moved | Stored secrets that must be replaced or cleared |
+|---|---|
+| `base_url` | `credentials`, and `oauth2_client_secret` / `oauth2_refresh_token` / `oauth2_password` — the token they buy is sent to the base URL |
+| `oauth2_token_uri` | `oauth2_client_secret`, `oauth2_refresh_token`, `oauth2_password` |
+
+A new path on the same origin (`/v1` → `/v2`) needs nothing. A URL that does not parse counts as
+moved. The check reads what is stored, not the auth method in force: a secret left behind with auth
+switched to `NONE` would be sent again once auth is switched back, so it counts too — clear it with
+an empty `credentials` map or an empty OAuth2 secret. The mTLS key is not covered, because a TLS
+handshake proves possession of a key without disclosing it. Connector variables
+([§6](#6-dynamic-variables-af-613)) are not covered either: a secret-bearing variable is still
+substituted into calls to the new host, so review them when a connector is moved. The rule is the
+one deployment verification credentials follow
+([docs/07](07-security.md#deployment-governance-security-epic-af-682)).
 
 ## 2. Schema ingestion & operation catalog
 
@@ -352,11 +388,49 @@ campaigns](05-backend.md#access-recertification-campaigns-af-384) and §9 *Grant
 
 1. **Permission + classification.** Non-admins need an active connector permission with the right
    capability (read vs write); a call is classified write from its schema operation, else from the
-   verb (REST mutating verbs; SOAP/GraphQL/gRPC default to write = fail-safe to review).
-   `allowed_operations` scopes which operations a user may call.
+   verb. On REST only `GET`, `HEAD` and `OPTIONS` are reads: any other verb (`MERGE`, `PURGE`, a
+   vendor verb) is a write, and `TRACE` and `CONNECT` are refused. SOAP/GraphQL/gRPC default to write
+   = fail-safe to review. `allowed_operations` scopes which operations a user may call; under a
+   non-empty list a call that names no operation is refused (`403`), since it names nothing the list
+   could admit, and so is an operation the list names but the connector's schema does not hold —
+   with nothing to compare the call with, the name proves nothing.
 2. **Schema validation.** When the connector has a schema and an `operation_id` is supplied, it must
    exist in the catalog (else `422 API_REQUEST_VALIDATION_ERROR`). Free-form calls (no `operation_id`)
-   are accepted and always routed to review.
+   are accepted and classified from the verb as above. **On a connector that has a schema, a
+   free-form call always goes to review** (step 4): it was compared with nothing, so neither the
+   connector's `require_review_reads` / `require_review_writes = false`, nor a review plan that waives
+   human approval, nor an `AUTO_APPROVE` routing policy approves it. A connector with no schema is
+   unaffected: there every call is free-form, and its review settings decide.
+   **The request must be the operation it names** (else the same `422`). The operation id decides
+   read/write, the allow-list and the `write` / `verbs` / `operations` routing conditions, so
+   `ApiOperationMatcher` compares it with what would be sent:
+   - **REST** — the verb is the operation's verb, and the path matches its template below the base
+     URL: literal segments equal, one non-empty segment per `{parameter}` (no `..`, also not as
+     `..;x`; no encoded `/`). When another operation of the same verb matches the same path more
+     specifically (`/customers/export` beside `/customers/{id}`), the path is that operation's, as a
+     router would decide.
+   - **GraphQL** — the verb is the operation's type; the call goes to the base URL itself (an empty
+     path, `/`, or the base URL written out); the content type, if set, is `application/json` in
+     UTF-8; and the body is a JSON object with no keys other than `query`, `variables` and
+     `operationName`, whose `query` holds exactly one operation of that type selecting only that root
+     field. Aliases and fragment definitions are fine; a fragment spread at the root, a `query`
+     parameter in the URL, a duplicate JSON key or a persisted query is not.
+   - **SOAP** — the call goes to the base URL itself; the content type, if set, is `text/xml` or
+     `application/soap+xml` in UTF-8; the `Body` holds exactly one element, named as the operation;
+     and an action the submitter sets — the `SOAPAction` header, the content type's `action`
+     parameter or a WS-Addressing `Action` header in the envelope — is empty or ends in that name. A
+     document/literal service whose body element is not the operation name cannot name the operation.
+   - **Every protocol** — no `X-HTTP-Method-Override` (or `_method` parameter), `X-Original-URL`,
+     `X-Rewrite-URL`, `Content-Encoding` or `Transfer-Encoding` header from the submitter: each makes
+     a server run, serve or decode something other than what was compared.
+   - gRPC is not checked: such calls are not executed.
+
+   Anything AccessFlow cannot read with certainty is refused, never guessed — the upstream server is
+   what finally reads the request. To send something else, submit without an `operation_id`. The same
+   comparison runs again on the call as it goes out, after connector variables are substituted, for
+   every way a request runs (manual, scheduled, recurring, request-group member): a call that is no
+   longer its operation is not sent and the request ends `FAILED`. That includes a request approved
+   before this rule existed.
    **Origin check.** Separately from the schema, and for free-form calls too, the path stays on the
    connector (#1523): `request_path` is relative to `base_url`, and an absolute one (starting
    `http://` or `https://`) must keep the base URL's scheme, host and port, else
@@ -367,6 +441,10 @@ campaigns](05-backend.md#access-recertification-campaigns-af-384) and §9 *Grant
    `https://gateway.example/tenant-a`, a path to `/tenant-b/…` on the same host is allowed, and the
    reviewer sees it. The rule lives once in `client/ApiRequestOrigin`; request-group drafts reach it
    through `api.ApiRequestPathPolicy`.
+   **Request-group members.** An API member of a [request group](04-api-spec.md#request-chaining--grouping-af-501)
+   is held to steps 1 and 2 as well, through `api.ApiCallAccessPolicy`: when the draft is saved and
+   again when the group is submitted, so a call cannot be bundled that could not be submitted on its
+   own.
 3. **AI risk.** `ApiRequestSubmittedEvent` → `ApiAnalysisListener` → `ai.api.ApiCallAnalyzer`
    (rate-limited, async), persisting into `ai_analyses` (keyed `api_request_id`) and publishing
    completed/failed/skipped. Failure escalates to human review — never blocks. The analysis is skipped
@@ -376,7 +454,12 @@ campaigns](05-backend.md#access-recertification-campaigns-af-384) and §9 *Grant
    ([details](05-backend.md#running-without-ai-580)).
 4. **Routing + review.** `ApiReviewStateMachine` applies the first matching `api_routing_policies`
    entry (`AUTO_APPROVE`/`AUTO_REJECT`/`REQUIRE_APPROVALS`/`ESCALATE`), else the connector's
-   require-review flags + review plan. Policies can also match the connector's month-to-date budget
+   require-review flags + review plan. A call that names no operation of the connector's catalog —
+   a free-form call, or one whose operation has since left the catalog — is the exception: an
+   `AUTO_APPROVE` match is not applied to it (the other three actions are), and it goes to review
+   whatever the flags and the plan say, needing the plan's approval count, or one. The rule is in
+   `ApiDecisionEvaluator`, so the decision trace ([§7](#7-decision-trace-af-967)) shows it. A
+   break-glass call skips this step as before. Policies can also match the connector's month-to-date budget
    (`budgetExhausted`, `minBudgetUsedPercent` — [§10](#10-rate-limits-quotas--call-budgets-epic-970)).
    Admins manage the policies on the connector's **Routing policies** settings tab or through
    `/api/v1/admin/api-routing-policies` (#1330, below).
@@ -444,7 +527,12 @@ moment. Within that run a call is repeated only after an OAuth2 `401`, with a fr
 
 - **The claim.** Just before the first upstream call, `ApiExecutionRecorder.claim` locks the request row,
   checks that it is `APPROVED` and unclaimed, takes the rate-limit slot, stamps `execution_started_at` and
-  commits. A second execute gets `409 API_REQUEST_EXECUTION_IN_PROGRESS`: it spends no rate-limit slot and
+  commits. An approved request can wait for days (a schedule, a throttle), so the claim first checks two
+  things that were true at approval: the connector is still active, and the submitter's account is. If
+  either is not, nothing is claimed, sent or charged, no rate-limit slot is spent, and the request ends
+  `FAILED` saying which — for a manual execute, the scheduled run and a throttle retry alike (the
+  recurring recheck applies the same two rules before each occurrence). An API member of a request
+  group fails the same way when its connector is inactive. A second execute gets `409 API_REQUEST_EXECUTION_IN_PROGRESS`: it spends no rate-limit slot and
   sends nothing. A claimed request can no longer be cancelled either (the same `409`), and
   `ApiRequestRunJob` skips it. A request deferred by a rate limit is *not* claimed, so its retry works as
   before.
@@ -482,7 +570,7 @@ priority are not ordered by whatever the database returns.
 
 | Action | Effect |
 |---|---|
-| `AUTO_APPROVE` | The call is approved without review. |
+| `AUTO_APPROVE` | The call is approved without review. Not applied to a call that names no operation of a connector's catalog: that call goes to review. |
 | `AUTO_REJECT` | The call is rejected. |
 | `REQUIRE_APPROVALS` | The call goes to review needing `required_approvals` approvals, replacing the plan's count. |
 | `ESCALATE` | The call goes to review needing the plan's minimum **plus** `required_approvals`. |
@@ -552,6 +640,7 @@ up due series. For each, `ApiRecurringOccurrenceService`:
    | `SUBMITTER_INACTIVE` | The submitter's account is inactive or gone. |
    | `CONNECTOR_INACTIVE` | The connector is inactive or gone. |
    | `OPERATION_REMOVED` | The connector has a catalog and the operation is no longer in it. |
+   | `OPERATION_MISMATCH` | The stored call is no longer the operation it names (step 2 of the [pipeline](#4-governed-call-pipeline)) — a schema revision changed the operation's verb or path, or the series was approved before that rule existed. Without the halt every occurrence would be refused at execution and end `FAILED`. |
    | `PERMISSION_EXPIRED` | The submitter's grants on the connector have all expired. |
    | `PERMISSION_LOST` | There is no grant, or it no longer covers the call: read or write, the operation, or variable overrides. |
    | `BUDGET_EXHAUSTED` | The connector's monthly budget is used up. |
@@ -559,7 +648,9 @@ up due series. For each, `ApiRecurringOccurrenceService`:
 
    Admin status is read from the submitter's current role, so a demoted admin needs a grant. A call
    approved as a write is still checked as one even if the catalog now calls it a read, and the reverse
-   change needs write access too.
+   change needs write access too. The operation match is made on the call as stored. A call that
+   stops matching only once connector variables are substituted is still refused at execution, and
+   that occurrence ends `FAILED` without halting the series.
 2. **Records the occurrence, then calls.** In one short transaction that locks the series, it adds the
    occurrence (`APPROVED`, `submission_reason = RECURRING`) and moves `recurrence_next_run_at` on. Only
    then is the upstream called. If two replicas race, one wins the slot. From here the slot is used up
@@ -724,7 +815,14 @@ column, a mask/tag targets it four ways via the `api_masking_matcher_type` enum:
 - `JSON_PATH` — a dot-path into the JSON body (e.g. `user.email`), descending through arrays; a path
   landing on a sub-tree masks every leaf beneath it.
 - `XML_PATH` — an XPath into an XML/SOAP body, evaluated with an XXE-hardened parser (same
-  `DocumentBuilderFactory` setup as `WsdlSchemaParser`).
+  `DocumentBuilderFactory` setup as `WsdlSchemaParser`). **A step matches by local name, whatever
+  the namespace prefix**: `//ssn` masks `<ssn>` and `<ns2:ssn>` alike, and `//user/@card` masks
+  `a:card`. A policy cannot name a prefix (see below), and prefixes are the sender's choice, so the
+  masker evaluates each XPath twice — on the body as parsed, and on a copy in which every element
+  and attribute carries its local name only (`XmlLocalNameView`) — and masks what either selects.
+  The body is parsed without namespace awareness on purpose: with it, an unprefixed step would stop
+  matching an element in a default namespace. Two prefixed attributes of one element with the same
+  local name (`a:id` beside `b:id`) cannot be told apart this way, and such a body is redacted whole.
 - `REGEX` — a regular expression over a JSON or text body; the first capturing group (or the whole
   match when there is none) is masked.
 
@@ -741,8 +839,24 @@ value — same precedence as the SQL path, resolved via `core.api.UserQueryServi
 the result with the legacy per-permission `restricted_response_fields` (FULL masks, back-compat), and
 `ApiResponseMasker.mask(body, contentType, masks)` applies them — JSON-tree masks to JSON bodies,
 XPath masks to XML bodies, regex over whatever remains — reusing `core.api.ColumnMasker.apply`. The
-body is masked **once**, before the snapshot is stored, so the raw value never persists. Applied
-policy ids are recorded on the `API_REQUEST_EXECUTED` audit metadata.
+body is masked **once**, before the snapshot is stored, so the raw value never persists. The ids
+of the policies that changed the body are recorded on the `API_REQUEST_EXECUTED` audit metadata; a
+policy that resolved for the caller but matched nothing in this response is not listed, so the row
+never claims a mask that did not happen (a whole-body redaction lists every policy).
+
+**GraphQL aliases.** A dot-path mask finds its field by the keys of the response, and a GraphQL
+caller chooses those keys: `{ user { s: ssn } }` returns `ssn` under `s`, where a mask on
+`data.user.ssn` does not look, and `{ u: user { ssn } }` moves the path the same way. So on a
+GraphQL connector, when a `JSON_PATH` / `SCHEMA_FIELD` mask or a legacy `restricted_response_fields`
+entry applies to the caller, `GraphQlAliasGuard` reads the document before the call goes out
+(`ApiExecutionService`, every way a call runs, break-glass and request-group members included). A
+call that gives an alias to a field named anywhere in a mask path is not sent, and the request ends
+`FAILED` with a message naming the field; an alias on any other field is fine. A document that
+cannot be read with certainty — sent in a `query` URL parameter, as a persisted query or a batch,
+or not valid GraphQL — is refused the same way while such a mask applies. Callers no dot-path mask
+applies to are not affected. A `REGEX` mask reads the text and is not checked: one that keys on a
+field name (`"ssn":"([^"]+)"`) can still be sidestepped with an alias, so on GraphQL prefer a
+dot-path mask or a regex over the value's shape.
 
 **Masking fails closed (#1108).** Policies are evaluated one at a time, and no error path returns
 the raw body. If a policy that applies cannot be evaluated (an invalid XPath or regex, or an XPath
@@ -763,6 +877,15 @@ the call to get a masked body. An `XML_PATH` or `REGEX` policy that cannot be ev
 when it is saved (see below). Policies saved before that check existed, and policies derived from
 classification tags, are not checked and can still reach this path.
 
+**Partial content is redacted whole.** A `206` answer, or a `multipart/byteranges` body, is a slice
+of the document the masks were written for, cut where the submitter's `Range` header says. No mask
+can find its field in a slice, so while any mask applies to the caller the whole snapshot becomes
+`***` (`ApiExecutionService`, for requests and request-group members). Without a mask in force the
+slice is stored as received. Content negotiation is the case described above: an XML body under
+dot-path masks only, or a JSON body under `XML_PATH` masks only, is redacted whole, while a body
+that is neither JSON nor XML — CSV from an API that honours the submitter's `Accept` header — is
+still returned as received, regex masks aside.
+
 **Field references are validated on write (#1110).** Create and update reject, with `422
 ILLEGAL_API_MASKING_POLICY`, an `XML_PATH` or `REGEX` field reference the masker could not evaluate,
 so a typo is caught when the policy is saved rather than showing up as redacted responses.
@@ -770,11 +893,16 @@ so a typo is caught when the policy is saved rather than showing up as redacted 
 node-set against an empty document. That is the same evaluation the masker runs, so it also rejects
 expressions that compile but do not select nodes, such as `count(//ssn)`. It also rejects namespace
 prefixes (`//ns:ssn`), because response bodies are parsed without namespace awareness and a prefixed
-step never matches, and `$variables`, because the masker binds none and evaluation would throw. A
-`REGEX` must compile with `java.util.regex.Pattern`. `SCHEMA_FIELD` and `JSON_PATH` references are only
-checked for blank. The admin form runs the same check in the browser: the browser's XPath engine for
-`XML_PATH`, and a JavaScript `RegExp` for `REGEX`, after rewriting Java-only syntax such as `(?i)` and
-possessive quantifiers. The server's check is the authoritative one. Classification tags that derive
+step never matches — write the local name (`//ssn`), which matches under any prefix — and `$variables`, because the masker binds none and evaluation would throw. A
+`REGEX` must compile with `java.util.regex.Pattern`. A `SCHEMA_FIELD` or `JSON_PATH` reference must
+be a dot-path of field names (`customer.ssn`): the masker splits it on dots, compares each part with
+a key as written and descends through arrays by itself, so a JSONPath root (`$.customer.ssn`), an
+index or wildcard (`users[0].ssn`, `users.*.ssn`), an empty part or a part padded with whitespace
+would save and then match nothing, leaving the field unmasked. A key may contain spaces inside
+(`Account Number`). A policy stored before this check keeps its reference until it is next saved.
+The admin form runs the `XML_PATH` and `REGEX` checks in the browser as well: the browser's XPath
+engine for `XML_PATH`, and a JavaScript `RegExp` for `REGEX`, after rewriting Java-only syntax such as
+`(?i)` and possessive quantifiers. The server's check is the authoritative one. Classification tags that derive
 a masking policy do not run this check yet.
 
 **Classification tags** (`api_connector_classification_tag`, admin CRUD under
@@ -873,7 +1001,7 @@ gate, at execution time, or in a separate submission mode. One trace covers the 
 | `SCHEMA_VALIDATION` | the operation is in the catalog; a free-form call is `SKIP`, not a denial |
 | `OPERATION_PERMISSION` | the effective connector permission (direct ∪ group), capability, `allowed_operations`, and the `QUERY_ADMIN` short-circuit |
 | `ROUTING_POLICIES` | **every** enabled policy in priority order with its `matched` flag — a policy that nearly matched is usually the most useful line in a trace |
-| `REVIEW_REQUIREMENT` | the connector's require-review flags folded with its review plan |
+| `REVIEW_REQUIREMENT` | the connector's require-review flags folded with its review plan; a call that names no operation of the connector's catalog is sent to review here whatever they say |
 | `ELIGIBLE_REVIEWERS` | the plan's approver rules, else the `API_REQUEST_REVIEW` holders, minus the submitter |
 | `RESPONSE_MASKING` | which masking rules resolve — see below |
 | `BREAK_GLASS` | whether the submitter could bypass everything above. Informational |

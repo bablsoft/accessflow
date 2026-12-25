@@ -2,6 +2,7 @@ package com.bablsoft.accessflow.notifications.internal.web;
 
 import com.bablsoft.accessflow.notifications.api.NotificationChannelConfigException;
 import com.bablsoft.accessflow.notifications.api.NotificationChannelNotFoundException;
+import com.bablsoft.accessflow.notifications.api.NotificationChannelSecretRequiredException;
 import com.bablsoft.accessflow.notifications.api.NotificationDeliveryException;
 import com.bablsoft.accessflow.notifications.api.SlackAppConfigNotFoundException;
 import com.bablsoft.accessflow.notifications.api.SlackAppConfigValidationException;
@@ -30,6 +31,17 @@ class NotificationsExceptionHandler {
     ProblemDetail handleNotFound(NotificationChannelNotFoundException ex) {
         var pd = ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, msg("error.notification_channel_not_found"));
         pd.setProperty("error", "NOTIFICATION_CHANNEL_NOT_FOUND");
+        pd.setProperty("timestamp", Instant.now().toString());
+        return pd;
+    }
+
+    @ExceptionHandler(NotificationChannelSecretRequiredException.class)
+    ProblemDetail handleSecretRequired(NotificationChannelSecretRequiredException ex) {
+        var pd = ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_CONTENT,
+                messageSource.getMessage("error.notification_channel_secret_required",
+                        new Object[]{ex.field()}, LocaleContextHolder.getLocale()));
+        pd.setProperty("error", "NOTIFICATION_CHANNEL_SECRET_REQUIRED");
+        pd.setProperty("field", ex.field());
         pd.setProperty("timestamp", Instant.now().toString());
         return pd;
     }

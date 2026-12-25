@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static com.bablsoft.accessflow.sqlreview.internal.rules.RuleTestSupport.apply;
 import static com.bablsoft.accessflow.sqlreview.internal.rules.RuleTestSupport.context;
@@ -45,6 +46,23 @@ class ProtectedTableRuleTest {
                 .containsExactlyInAnyOrder(Map.of("table", "audit_log", "glob", "Audit_Log"),
                         Map.of("table", "payroll.salaries", "glob", "payroll.*"));
         assertThat(findings).extracting(f -> f.lineNumber()).containsExactlyInAnyOrder(2, 3);
+    }
+
+    @Test
+    void aTableNamedLikeADerivedTableAliasIsStillProtected() {
+        // The stock finder drops every name equal to any alias in the statement; the proxy
+        // parser's set, carried on the context, does not.
+        var sql = "SELECT * FROM salaries WHERE EXISTS (SELECT 1 FROM (SELECT 1) AS salaries)";
+        var params = Map.of("globs", List.of("salaries"));
+        assertThat(rule.apply(context(sql), params)).isEmpty();
+
+        var findings = rule.apply(new SqlRuleContext(0, RuleTestSupport.parse(sql), false, true,
+                Set.of("salaries")), params);
+
+        assertThat(findings).singleElement().satisfies(finding -> {
+            assertThat(finding.args()).isEqualTo(Map.of("table", "salaries", "glob", "salaries"));
+            assertThat(finding.lineNumber()).isEqualTo(1);
+        });
     }
 
     @Test

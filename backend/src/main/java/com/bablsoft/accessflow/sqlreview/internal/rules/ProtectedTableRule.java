@@ -59,7 +59,7 @@ public final class ProtectedTableRule implements SqlRule {
         }
         var walker = StatementWalker.walk(context.statement());
         var findings = new ArrayList<SqlReviewFinding>();
-        for (String table : TableNames.referencedTables(context.statement())) {
+        for (String table : context.referencedTables()) {
             var matched = firstMatch(globs, table);
             if (matched != null) {
                 findings.add(context.finding(this, anchorFor(walker.tables(), table),

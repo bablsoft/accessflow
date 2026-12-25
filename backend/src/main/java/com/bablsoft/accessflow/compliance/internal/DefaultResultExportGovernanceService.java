@@ -10,10 +10,15 @@ import com.bablsoft.accessflow.compliance.events.SensitiveResultExportedEvent;
 import com.bablsoft.accessflow.core.api.DataClassification;
 import com.bablsoft.accessflow.core.api.DataClassificationQueryService;
 import com.bablsoft.accessflow.core.api.DataClassificationTagView;
+import com.bablsoft.accessflow.core.api.DeniedColumns;
 import com.bablsoft.accessflow.core.api.ExportPolicyMode;
 import com.bablsoft.accessflow.core.api.ExportPolicyResolutionService;
 import com.bablsoft.accessflow.core.api.ExportPolicyView;
+import com.bablsoft.accessflow.core.api.InvalidSqlException;
+import com.bablsoft.accessflow.core.api.QueryEngineCatalog;
 import com.bablsoft.accessflow.core.api.QueryResultPersistenceService;
+import com.bablsoft.accessflow.core.api.SqlParseResult;
+import com.bablsoft.accessflow.proxy.api.SqlParserService;
 import com.bablsoft.accessflow.workflow.api.QuerySnapshotService;
 import com.bablsoft.accessflow.workflow.api.QuerySnapshotView;
 import lombok.RequiredArgsConstructor;
@@ -35,10 +40,13 @@ import java.util.UUID;
 /**
  * Combines an exporter's applicable export policies with the classifications actually present in
  * the persisted result (#626). Classification presence is computed at export time: a table-level
- * tag on a referenced table classifies every returned column of that table; a column-level tag
- * matches returned columns by name, case-insensitively (best-effort for document engines whose
- * result columns are field unions). Table matching reuses {@link TableNameNormalizer} so tags and
- * {@code referenced_tables} fold identically here and in the classified-access report.
+ * tag on a referenced table classifies every returned column of that table. A column-level tag is
+ * present when a returned column carries its name (case-insensitively), or when the snapshotted
+ * statement references the tagged column at all — so {@code SELECT ssn AS x}, {@code upper(ssn)}
+ * and {@code row_to_json(u)} cannot return it unnoticed under another name. A statement whose
+ * columns cannot be read (an engine plugin's, or one that no longer parses) is taken to reference
+ * every tagged column of the tables it touches. Table matching reuses {@link TableNameNormalizer}
+ * so tags and {@code referenced_tables} fold identically here and in the classified-access report.
  */
 @Service
 @RequiredArgsConstructor
@@ -56,6 +64,8 @@ class DefaultResultExportGovernanceService implements ResultExportGovernanceServ
     private final AuditLogService auditLogService;
     private final ApplicationEventPublisher eventPublisher;
     private final ObjectMapper objectMapper;
+    private final SqlParserService sqlParserService;
+    private final QueryEngineCatalog engineCatalog;
 
     @Override
     public ExportDecision decide(UUID organizationId, UUID queryRequestId, UUID requesterUserId) {
@@ -197,6 +207,7 @@ class DefaultResultExportGovernanceService implements ResultExportGovernanceServ
                 .map(c -> c.toLowerCase(Locale.ROOT))
                 .toList();
         var present = EnumSet.noneOf(DataClassification.class);
+        var statement = new StatementColumns(snapshot);
         for (var referenced : snapshot.referencedTables()) {
             var refNormalized = TableNameNormalizer.normalize(referenced);
             for (var tag : tags) {
@@ -204,7 +215,7 @@ class DefaultResultExportGovernanceService implements ResultExportGovernanceServ
                         TableNameNormalizer.normalize(tag.tableName()))) {
                     continue;
                 }
-                if (matchesColumns(tag, lowerColumns)) {
+                if (matchesColumns(tag, lowerColumns) || statement.reads(tag)) {
                     present.add(tag.classification());
                 }
             }
@@ -218,6 +229,57 @@ class DefaultResultExportGovernanceService implements ResultExportGovernanceServ
         }
         var tagged = tag.columnName().trim().toLowerCase(Locale.ROOT);
         return lowerColumns.contains(tagged);
+    }
+
+    /**
+     * The columns the snapshotted statement references, read once and only when a column-level
+     * tag is not already answered by the result's own column names. Matching is
+     * {@link DeniedColumns}', the one used to refuse a denied column: a reference anywhere in the
+     * statement counts, a {@code *} or whole-row read reaches every column of its table, and a
+     * statement that was not column-analyzed reaches everything.
+     */
+    private final class StatementColumns {
+
+        private final QuerySnapshotView snapshot;
+        private boolean read;
+        private SqlParseResult parsed;
+
+        private StatementColumns(QuerySnapshotView snapshot) {
+            this.snapshot = snapshot;
+        }
+
+        boolean reads(DataClassificationTagView tag) {
+            var parsedStatement = parsed();
+            if (parsedStatement == null) {
+                return true;
+            }
+            var entry = tag.tableName().trim() + "." + tag.columnName().trim();
+            return !DeniedColumns.rejected(List.of(entry), parsedStatement).isEmpty();
+        }
+
+        /** {@code null} when the statement's columns cannot be known. */
+        private SqlParseResult parsed() {
+            if (!read) {
+                read = true;
+                parsed = parse();
+            }
+            return parsed;
+        }
+
+        private SqlParseResult parse() {
+            // An engine plugin's parser reports no columns, and JSqlParser must not be asked to
+            // guess at another engine's dialect.
+            if (snapshot.dbType() == null || engineCatalog.isEngineManaged(snapshot.dbType())) {
+                return null;
+            }
+            try {
+                return sqlParserService.parse(snapshot.sqlText());
+            } catch (InvalidSqlException ex) {
+                log.warn("Statement of query {} no longer parses; treating every tagged column "
+                        + "of its tables as exported", snapshot.queryRequestId());
+                return null;
+            }
+        }
     }
 
     /** Column names from the persisted result snapshot; empty when no result is stored. */

@@ -64,7 +64,7 @@
         "articleSection": "Connectors",
         "inLanguage": "en",
         "datePublished": "2026-09-01",
-        "dateModified": "2026-09-15",
+        "dateModified": "2026-12-25",
         "url": "https://accessflow.io/connectors/redis/",
         "mainEntityOfPage": "https://accessflow.io/connectors/redis/",
         "image": "https://accessflow.io/og-image.png",
@@ -248,7 +248,7 @@
           </nav>
           <span class="eyebrow">Connector</span>
           <h1>Redis access governance — every command reviewed before it runs</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-09-15">15 September 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-12-25">25 December 2026</time></p>
           <p>AccessFlow governs Redis through the same submit, analyse, approve, execute pipeline as a SQL database, but the model underneath is genuinely different: Redis speaks commands rather than queries, so governance is a strict allow-list rather than a parser, and row-level security has no meaning at all — which AccessFlow handles by refusing, not by ignoring.</p>
           <dl class="engine-facts">
             <div><dt>Family</dt><dd>Key-value</dd></div>
@@ -276,7 +276,7 @@
         <section class="docs-section scroll-pad" id="language">
           <h2>What AccessFlow understands</h2>
           <p>A submission is a single redis-cli command, tokenized quote-aware. Multi-line and multi-command input is rejected — the key-value analogue of the SQL multi-statement ban. The command is then matched against a strict allow-list and classified: reads like <code>GET</code>, <code>MGET</code>, <code>HGETALL</code>, <code>SCAN</code>, <code>TTL</code>, <code>LRANGE</code>, <code>SMEMBERS</code> and <code>ZRANGE</code> are <code>SELECT</code>; conditional creates like <code>SETNX</code> are <code>INSERT</code>; mutators like <code>SET</code>, <code>HSET</code>, <code>LPUSH</code>, <code>EXPIRE</code> and <code>INCR</code> are <code>UPDATE</code>; removals like <code>DEL</code>, <code>UNLINK</code>, <code>HDEL</code> and <code>LPOP</code> are <code>DELETE</code>; and <code>FLUSHDB</code> is DDL.</p>
-          <p>Grants target a key <strong>prefix</strong> — the text before the first colon, so <code>orders:2026:11</code> belongs to <code>orders</code>. Multi-key and two-key commands contribute every operand's prefix, and <code>SCAN</code> and <code>KEYS</code> derive theirs from the match pattern. A command with no derivable prefix contributes nothing, and the host treats an empty set as no tables detected, which denies rather than allows.</p>
+          <p>Grants target a key <strong>prefix</strong> — the text before the first colon, so <code>orders:2026:11</code> belongs to <code>orders</code>. Multi-key and two-key commands contribute every operand's prefix, and <code>SCAN</code> and <code>KEYS</code> derive theirs from the match pattern. A command that reaches keys it does not name by prefix — <code>KEYS *</code>, <code>SCAN 0</code> with no match pattern, a pattern with a wildcard before its first colon, <code>FLUSHDB</code> — is treated as touching every key, and so is a command on a key whose prefix is empty or contains a wildcard character. If your access is limited to certain prefixes, or some are denied to you, AccessFlow refuses such a command, so name a prefix instead. <code>DBSIZE</code>, which only returns the number of keys, is not refused. Users without such limits can keep using these commands.</p>
         </section>
 
         <section class="docs-section scroll-pad" id="refuses">
@@ -286,8 +286,8 @@
 
         <section class="docs-section scroll-pad" id="row-security">
           <h2>Row-level security fails closed, on purpose</h2>
-          <p>A row-level predicate has no meaning in a key-value store — there are no rows to filter. Rather than silently ignoring a policy, which would hand the user unfiltered access to keys an administrator believed were restricted, AccessFlow <strong>refuses the command</strong> with HTTP 422 when a policy targets a referenced key prefix. A policy targeting a prefix the command does not touch is simply not relevant and is ignored.</p>
-          <p>Field masking does work. A hash read exposes its field names as columns, so a rule on <code>session.token</code> redacts that field; strings, lists, sets and sorted sets expose a synthetic value column that a whole-column rule can mask.</p>
+          <p>A row-level predicate has no meaning in a key-value store — there are no rows to filter. Rather than silently ignoring a policy, which would hand the user unfiltered access to keys an administrator believed were restricted, AccessFlow <strong>refuses the command</strong> with HTTP 422 when a policy targets a referenced key prefix. A policy targeting a prefix the command does not touch is simply not relevant and is ignored. One exception: a key listing that is not confined to a single prefix, such as <code>KEYS *</code>, <code>SCAN 0</code> or <code>KEYS user*</code>, could list protected keys, so it is refused whenever any row policy applies to you.</p>
+          <p>Field masking does work. A hash read exposes its field names as columns, so a rule on <code>session.token</code> redacts that field; strings, lists, sets and sorted sets expose a synthetic value column that a whole-column rule can mask. A hash value returned without its field name, as from <code>HVALS</code> or <code>HINCRBY</code>, is masked as the field it belongs to.</p>
         </section>
 
         <section class="docs-section scroll-pad" id="example">

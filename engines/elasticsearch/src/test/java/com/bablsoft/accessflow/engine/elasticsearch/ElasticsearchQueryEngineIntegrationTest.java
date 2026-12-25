@@ -5,6 +5,7 @@ import com.bablsoft.accessflow.core.api.ConnectionTestResult;
 import com.bablsoft.accessflow.core.api.DatasourceConnectionDescriptor;
 import com.bablsoft.accessflow.core.api.DatasourceConnectionTestException;
 import com.bablsoft.accessflow.core.api.DbType;
+import com.bablsoft.accessflow.core.api.InvalidSqlException;
 import com.bablsoft.accessflow.core.api.MaskingStrategy;
 import com.bablsoft.accessflow.core.api.QueryAffectedRowsResult;
 import com.bablsoft.accessflow.core.api.QueryDryRunResult;
@@ -20,6 +21,7 @@ import com.bablsoft.accessflow.core.api.RowSecurityOperator;
 import com.bablsoft.accessflow.core.api.SampleTableRequest;
 import com.bablsoft.accessflow.core.api.SelectExecutionResult;
 import com.bablsoft.accessflow.core.api.SslMode;
+import com.bablsoft.accessflow.core.api.UnrewritableRowSecurityException;
 import com.bablsoft.accessflow.core.api.UpdateExecutionResult;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -27,6 +29,12 @@ import org.junit.jupiter.api.Test;
 import org.testcontainers.elasticsearch.ElasticsearchContainer;
 import org.testcontainers.utility.DockerImageName;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
@@ -225,6 +233,149 @@ class ElasticsearchQueryEngineIntegrationTest {
             var user = (Map<String, Object>) row.get(userCol);
             assertThat((String) user.get("email")).contains("***@");
         }
+    }
+
+    /** A request the engine has no command for (aliases), sent straight to the container. */
+    private static String raw(String method, String path, String body) {
+        var builder = HttpRequest.newBuilder(URI.create("http://" + container.getHttpHostAddress() + path))
+                .header("Content-Type", "application/json");
+        builder.method(method, body == null ? HttpRequest.BodyPublishers.noBody()
+                : HttpRequest.BodyPublishers.ofString(body));
+        try {
+            var response = HttpClient.newHttpClient().send(builder.build(),
+                    HttpResponse.BodyHandlers.ofString());
+            assertThat(response.statusCode()).as(response.body()).isLessThan(300);
+            return response.body();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static void alias(String index, String alias) {
+        raw("PUT", "/" + index + "/_alias/" + alias, null);
+    }
+
+    @Test
+    void rowSecurityFollowsAnAliasToThePoliciedIndex() {
+        seed("rls-aliased");
+        alias("rls-aliased", "rls-people");
+        var policyId = UUID.randomUUID();
+        var directive = new RowSecurityDirective(policyId, "rls-aliased", "tenant",
+                RowSecurityOperator.EQUALS, List.of("acme"));
+
+        var search = (SelectExecutionResult) exec("{\"search\":\"rls-people\"}", QueryType.SELECT,
+                List.of(), List.of(directive));
+        assertThat(search.rowCount()).isEqualTo(2);
+        assertThat(search.appliedRowSecurityPolicyIds()).containsExactly(policyId);
+
+        var count = (SelectExecutionResult) exec("{\"count\":\"rls-people\"}", QueryType.SELECT,
+                List.of(), List.of(directive));
+        assertThat(count.rows().get(0).get(0)).isEqualTo(2L);
+
+        assertThat(countAffected("{\"delete_by_query\":\"rls-people\"}", List.of(directive))
+                .affectedRows()).isEqualTo(2L);
+        assertThat(dryRun("{\"search\":\"rls-people\"}", List.of(directive))
+                .appliedRowSecurityPolicyIds()).containsExactly(policyId);
+    }
+
+    @Test
+    void rowSecurityAppliesAPolicyKeyedToTheAliasWhenTheIndexIsNamed() {
+        seed("rls-backing");
+        alias("rls-backing", "rls-front");
+        var directive = new RowSecurityDirective(UUID.randomUUID(), "rls-front", "tenant",
+                RowSecurityOperator.EQUALS, List.of("acme"));
+        var search = (SelectExecutionResult) exec("{\"search\":\"rls-backing\"}", QueryType.SELECT,
+                List.of(), List.of(directive));
+        assertThat(search.rowCount()).isEqualTo(2);
+    }
+
+    @Test
+    void rowSecurityRefusesAWriteThroughAnAliasOfAPoliciedIndex() {
+        seed("rls-write-target");
+        alias("rls-write-target", "rls-write-alias");
+        var directive = new RowSecurityDirective(UUID.randomUUID(), "rls-write-target", "tenant",
+                RowSecurityOperator.EQUALS, List.of("acme"));
+        assertThatThrownBy(() -> exec(
+                "{\"index\":\"rls-write-alias\",\"id\":\"9\",\"document\":{\"tenant\":\"globex\"}}",
+                QueryType.INSERT, List.of(), List.of(directive)))
+                .isInstanceOf(UnrewritableRowSecurityException.class);
+        assertThatThrownBy(() -> exec(
+                "{\"bulk\":\"rls-write-alias\",\"operations\":[{\"document\":{\"tenant\":\"globex\"}}]}",
+                QueryType.INSERT, List.of(), List.of(directive)))
+                .isInstanceOf(UnrewritableRowSecurityException.class);
+        var count = (SelectExecutionResult) exec("{\"count\":\"rls-write-target\"}", QueryType.SELECT);
+        assertThat(count.rows().get(0).get(0)).isEqualTo(3L);
+    }
+
+    @Test
+    void rowSecurityRefusesAPatternThatWouldExpandToThePoliciedIndex() {
+        seed("rls-pattern");
+        var directive = new RowSecurityDirective(UUID.randomUUID(), "rls-pattern", "tenant",
+                RowSecurityOperator.EQUALS, List.of("acme"));
+        assertThatThrownBy(() -> exec("{\"search\":\"rls-patter*\"}", QueryType.SELECT, List.of(),
+                List.of(directive)))
+                .isInstanceOf(UnrewritableRowSecurityException.class);
+        assertThatThrownBy(() -> exec("{\"delete_by_query\":\"rls-patter*\"}", QueryType.DELETE,
+                List.of(), List.of(directive)))
+                .isInstanceOf(UnrewritableRowSecurityException.class);
+        var count = (SelectExecutionResult) exec("{\"count\":\"rls-pattern\"}", QueryType.SELECT);
+        assertThat(count.rows().get(0).get(0)).isEqualTo(3L);
+        // Without a directive a pattern is still an ordinary read.
+        var open = (SelectExecutionResult) exec("{\"count\":\"rls-patter*\"}", QueryType.SELECT);
+        assertThat(open.rows().get(0).get(0)).isEqualTo(3L);
+    }
+
+    @Test
+    void rowSecurityRefusesAPatternThatReachesThePoliciedIndexThroughAnAlias() {
+        seed("rls-hidden");
+        alias("rls-hidden", "staff-view");
+        var directive = new RowSecurityDirective(UUID.randomUUID(), "rls-hidden", "tenant",
+                RowSecurityOperator.EQUALS, List.of("acme"));
+        // The pattern covers no policied name, yet the server expands it to the alias.
+        var open = (SelectExecutionResult) exec("{\"count\":\"staff-vie*\"}", QueryType.SELECT);
+        assertThat(open.rows().get(0).get(0)).isEqualTo(3L);
+        assertThatThrownBy(() -> exec("{\"count\":\"staff-vie*\"}", QueryType.SELECT, List.of(),
+                List.of(directive)))
+                .isInstanceOf(UnrewritableRowSecurityException.class)
+                .hasMessageContaining("error.row_security_search_pattern_unsupported");
+        assertThatThrownBy(() -> exec("{\"delete_by_query\":\"staff-vie*\"}", QueryType.DELETE,
+                List.of(), List.of(directive)))
+                .isInstanceOf(UnrewritableRowSecurityException.class);
+    }
+
+    @Test
+    void aPatternThatReachesNoPoliciedIndexStillRunsUnderADirectiveOnAnotherIndex() {
+        seed("rls-open-1");
+        var directive = new RowSecurityDirective(UUID.randomUUID(), "rls-elsewhere", "tenant",
+                RowSecurityOperator.EQUALS, List.of("acme"));
+        var count = (SelectExecutionResult) exec("{\"count\":\"rls-open-*\"}", QueryType.SELECT,
+                List.of(), List.of(directive));
+        assertThat(count.rows().get(0).get(0)).isEqualTo(3L);
+        assertThat(count.appliedRowSecurityPolicyIds()).isEmpty();
+    }
+
+    @Test
+    void aWriteCreatesANewIndexWhileADirectiveOnAnotherIndexIsPresent() {
+        var directive = new RowSecurityDirective(UUID.randomUUID(), "rls-elsewhere", "tenant",
+                RowSecurityOperator.EQUALS, List.of("acme"));
+        var written = (UpdateExecutionResult) exec(
+                "{\"index\":\"rls-not-there-yet\",\"id\":\"1\",\"document\":{\"tenant\":\"x\"}}",
+                QueryType.INSERT, List.of(), List.of(directive));
+        assertThat(written.rowsAffected()).isEqualTo(1);
+    }
+
+    @Test
+    void theServerDecodesAPercentEncodedIndexNameWhichTheParserRefuses() {
+        seed("logs-encoded");
+        // %6c is "l": the server reads the path segment decoded, so the name the governance
+        // checks saw would not be the index that answered.
+        assertThat(raw("GET", "/%6cogs-encoded/_count", null)).contains("\"count\":3");
+        assertThatThrownBy(() -> engine.parse("{\"count\":\"%6cogs-encoded\"}"))
+                .isInstanceOf(InvalidSqlException.class)
+                .hasMessageContaining("error.elasticsearch.invalid_index");
     }
 
     // All four sample tests reuse a single index. seed() re-indexes the same three fixed-id docs

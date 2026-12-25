@@ -33,8 +33,10 @@ import com.bablsoft.accessflow.apigov.api.ApiSchemaRevisionAlreadyAcceptedExcept
 import com.bablsoft.accessflow.apigov.api.ApiSchemaRevisionNotFoundException;
 import com.bablsoft.accessflow.apigov.api.ApiSchemaParseException;
 import com.bablsoft.accessflow.apigov.api.DuplicateApiConnectorNameException;
+import com.bablsoft.accessflow.apigov.api.IllegalApiConnectorHeaderException;
 import com.bablsoft.accessflow.apigov.api.IllegalApiConnectorMtlsMaterialException;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorRotationEmptyException;
+import com.bablsoft.accessflow.apigov.api.ApiConnectorSecretRequiredException;
 import com.bablsoft.accessflow.apigov.api.IllegalApiConnectorVariableException;
 import com.bablsoft.accessflow.apigov.api.ApiRequestExecutionInProgressException;
 import com.bablsoft.accessflow.apigov.api.IllegalApiRequestStateException;
@@ -353,6 +355,26 @@ class ApiGovExceptionHandler {
                         LocaleContextHolder.getLocale()),
                 "API_CONNECTOR_MTLS_INVALID");
         pd.setProperty("reason", ex.reason());
+        return pd;
+    }
+
+    @ExceptionHandler(IllegalApiConnectorHeaderException.class)
+    ProblemDetail handleIllegalHeader(IllegalApiConnectorHeaderException ex) {
+        var pd = problem(HttpStatus.UNPROCESSABLE_CONTENT,
+                messageSource.getMessage("error.api_connector_credential_header", new Object[] {ex.header()},
+                        LocaleContextHolder.getLocale()),
+                "API_CONNECTOR_HEADER_NOT_ALLOWED");
+        pd.setProperty("header", ex.header());
+        return pd;
+    }
+
+    @ExceptionHandler(ApiConnectorSecretRequiredException.class)
+    ProblemDetail handleSecretRequired(ApiConnectorSecretRequiredException ex) {
+        var pd = problem(HttpStatus.UNPROCESSABLE_CONTENT,
+                messageSource.getMessage("error.api_connector_secret_required", new Object[] {ex.field()},
+                        LocaleContextHolder.getLocale()),
+                "API_CONNECTOR_SECRET_REQUIRED");
+        pd.setProperty("field", ex.field());
         return pd;
     }
 

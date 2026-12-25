@@ -1,7 +1,6 @@
 package com.bablsoft.accessflow.apigov.internal;
 
 import com.bablsoft.accessflow.apigov.api.ApiMaskingMatcherType;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -38,9 +37,23 @@ class ApiMaskingFieldRefValidatorTest {
                 .contains(ApiMaskingFieldRefValidator.INVALID_REGEX_KEY);
     }
 
-    @Test
-    void doesNotSyntaxCheckSchemaFieldOrJsonPath() {
-        assertThat(ApiMaskingFieldRefValidator.validate(ApiMaskingMatcherType.SCHEMA_FIELD, "(")).isEmpty();
-        assertThat(ApiMaskingFieldRefValidator.validate(ApiMaskingMatcherType.JSON_PATH, "user[")).isEmpty();
+    @ParameterizedTest
+    @ValueSource(strings = {"ssn", "customer.ssn", "data.items.card_number", "user.e-mail", "a.$ref",
+            "Account Number", "customer.Date of birth", "price($)", "élève.nom"})
+    void acceptsADotPathOfFieldNames(String path) {
+        assertThat(ApiMaskingFieldRefValidator.validate(ApiMaskingMatcherType.JSON_PATH, path)).isEmpty();
+        assertThat(ApiMaskingFieldRefValidator.validate(ApiMaskingMatcherType.SCHEMA_FIELD, path)).isEmpty();
+    }
+
+    /** Each of these saves today and then matches nothing, so the field is returned unmasked. */
+    @ParameterizedTest
+    @ValueSource(strings = {"$.user.ssn", "$", "$..ssn", "users[0].ssn", "users[*].ssn", "users[].ssn",
+            "users.*.ssn", "*", ".ssn", "user.", "user..ssn", "user. ssn", "user .ssn", "user.\tssn",
+            "['user']['ssn']"})
+    void rejectsAPathTheMaskerCouldNeverMatch(String path) {
+        assertThat(ApiMaskingFieldRefValidator.validate(ApiMaskingMatcherType.JSON_PATH, path))
+                .contains(ApiMaskingFieldRefValidator.INVALID_PATH_KEY);
+        assertThat(ApiMaskingFieldRefValidator.validate(ApiMaskingMatcherType.SCHEMA_FIELD, path))
+                .contains(ApiMaskingFieldRefValidator.INVALID_PATH_KEY);
     }
 }

@@ -17,6 +17,7 @@ import com.bablsoft.accessflow.core.internal.persistence.repo.OrganizationReposi
 import com.bablsoft.accessflow.core.internal.persistence.repo.UserRepository;
 import com.bablsoft.accessflow.proxy.api.DatasourceConnectionPoolManager;
 import com.bablsoft.accessflow.proxy.api.QueryExecutor;
+import com.bablsoft.accessflow.proxy.api.SqlParserService;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -53,6 +54,7 @@ class DefaultQueryExecutorLexicalInjectionMysqlIntegrationTest {
             .withCommand("--default-authentication-plugin=mysql_native_password");
 
     @Autowired QueryExecutor executor;
+    @Autowired SqlParserService sqlParserService;
     @Autowired DatasourceConnectionPoolManager poolManager;
     @Autowired DatasourceRepository datasourceRepository;
     @Autowired DatasourceUserPermissionRepository permissionRepository;
@@ -118,10 +120,36 @@ class DefaultQueryExecutorLexicalInjectionMysqlIntegrationTest {
             "SELECT * FROM allowed #x /*\n UNION SELECT * FROM secret -- */",
             "SELECT * FROM allowed /* /* */ UNION SELECT * FROM secret -- */",
             "SELECT * FROM allowed WHERE '\\' = ' UNION SELECT * FROM secret -- '",
-            "SELECT * FROM allowed WHERE \"\\\" = \" UNION SELECT * FROM secret -- \""})
+            "SELECT * FROM allowed WHERE \"\\\" = \" UNION SELECT * FROM secret -- \"",
+            "SELECT 6 //*c*/ 2, v FROM secret",
+            "SELECT q'[' FROM (SELECT v q FROM secret) t -- ]'",
+            "SELECT nq'[' FROM (SELECT v nq FROM secret) t -- ]'"})
     void theBackstopRefusesALexicalDifferential(String sql) {
         assertThatThrownBy(() -> executor.execute(read(sql)))
                 .isInstanceOf(QueryExecutionFailedException.class);
+    }
+
+    /**
+     * Why the two shapes above are refused: MySQL reads {@code secret} in a statement the parser
+     * reads as naming no table at all — {@code //} is a line comment to the parser and a division
+     * to the server, {@code q'[ … ]'} one literal to the parser and a column with a string alias
+     * to the server.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "SELECT 6 //*c*/ 2, v FROM secret",
+            "SELECT 1, q'[' FROM (SELECT v q FROM secret) t -- ]'",
+            "SELECT 1, nq'[' FROM (SELECT v nq FROM secret) t -- ]'"})
+    void theServerReadsATableTheParserNeverSees(String sql) throws Exception {
+        assertThat(sqlParserService.parse(sql).referencedTables()).isEmpty();
+
+        try (var connection = DriverManager.getConnection(customerDb.getJdbcUrl(),
+                customerDb.getUsername(), customerDb.getPassword());
+             var statement = connection.prepareStatement(sql);
+             var rows = statement.executeQuery()) {
+            assertThat(rows.next()).isTrue();
+            assertThat(rows.getString(2)).isEqualTo("s");
+        }
     }
 
     @ParameterizedTest

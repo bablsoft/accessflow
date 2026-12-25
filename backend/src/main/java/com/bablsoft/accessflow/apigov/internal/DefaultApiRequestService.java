@@ -139,6 +139,10 @@ public class DefaultApiRequestService implements ApiRequestService {
         var bodyType = command.bodyType() == null ? ApiBodyType.RAW : command.bodyType();
         ApiRequestCompositionRules.enforceBodySize(bodyType, command.requestBody(), command.formFields(),
                 requestProperties.maxRequestBodyBytes());
+        accessGuard.requireSendsWhatItNames(connector, command.operationId(),
+                new ApiOperationMatcher.SentCall(connector.getBaseUrl(), command.verb(), command.requestPath(),
+                        command.requestHeaders(), command.queryParams(), bodyType,
+                        command.requestContentType(), command.requestBody()));
         var variableOverrides = validateVariableOverrides(connector, command, permission);
 
         var entity = new ApiRequestEntity();

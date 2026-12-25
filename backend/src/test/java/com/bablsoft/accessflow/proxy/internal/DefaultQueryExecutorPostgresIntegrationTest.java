@@ -25,6 +25,7 @@ import com.bablsoft.accessflow.core.api.InvalidSqlException;
 import com.bablsoft.accessflow.core.api.RowSecurityDirective;
 import com.bablsoft.accessflow.core.api.SampleTableRequest;
 import com.bablsoft.accessflow.core.api.SelectExecutionResult;
+import com.bablsoft.accessflow.core.api.SoftDeleteDirective;
 import com.bablsoft.accessflow.core.api.UnrewritableRowSecurityException;
 import com.bablsoft.accessflow.core.api.UpdateExecutionResult;
 
@@ -36,6 +37,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.context.ImportTestcontainers;
@@ -169,6 +172,57 @@ class DefaultQueryExecutorPostgresIntegrationTest {
     }
 
     @Test
+    void anEnvelopeOfUpsertsKeepsItsConflictClause() {
+        var result = executeEnvelope("""
+                BEGIN;
+                INSERT INTO items (id, name, qty) VALUES ('00000000-0000-0000-0000-000000000001', 'taken', 1) ON CONFLICT (id) DO NOTHING;
+                INSERT INTO items (id, name, qty) VALUES ('00000000-0000-0000-0000-000000000021', 'new', 2) ON CONFLICT (id) DO NOTHING;
+                COMMIT;
+                """);
+
+        assertThat(result.rowsAffected()).isEqualTo(1L);
+        assertThat(column("SELECT name FROM items WHERE qty <= 3 ORDER BY qty"))
+                .containsExactly("new", "apple");
+    }
+
+    @Test
+    void aBatchedEnvelopeStoresTheValuesTheStatementsWrote() throws Exception {
+        try (var connection = DriverManager.getConnection(customerDb.getJdbcUrl(),
+                customerDb.getUsername(), customerDb.getPassword());
+             var statement = connection.createStatement()) {
+            statement.execute("DROP TABLE IF EXISTS ledger");
+            statement.execute("CREATE TABLE ledger (holder text, amount numeric(30, 10))");
+        }
+
+        var result = executeEnvelope("""
+                BEGIN;
+                INSERT INTO ledger (holder, amount) VALUES ('O''Brien', 123456789012345678.1234567891);
+                INSERT INTO ledger (holder, amount) VALUES ('it''s', 99999999999999999999);
+                COMMIT;
+                """);
+
+        assertThat(result.rowsAffected()).isEqualTo(2L);
+        assertThat(column("SELECT holder FROM ledger ORDER BY amount"))
+                .containsExactly("O'Brien", "it's");
+        assertThat(column("SELECT amount FROM ledger ORDER BY amount"))
+                .containsExactly(new java.math.BigDecimal("123456789012345678.1234567891"),
+                        new java.math.BigDecimal("99999999999999999999.0000000000"));
+    }
+
+    private UpdateExecutionResult executeEnvelope(String sql) {
+        var parsed = sqlParserService.parse(sql, DbType.POSTGRESQL);
+        return (UpdateExecutionResult) executor.execute(new QueryExecutionRequest(
+                datasource.getId(), sql, parsed.type(), null, null, List.of(), true,
+                parsed.statements()));
+    }
+
+    private List<Object> column(String sql) {
+        var rows = (SelectExecutionResult) executor.execute(new QueryExecutionRequest(
+                datasource.getId(), sql, QueryType.SELECT, null, null));
+        return rows.rows().stream().map(row -> row.get(0)).toList();
+    }
+
+    @Test
     void rowSecurityPredicateFiltersSelectedRows() {
         var policyId = UUID.randomUUID();
         var directive = new RowSecurityDirective(policyId, "items", "qty",
@@ -259,6 +313,53 @@ class DefaultQueryExecutorPostgresIntegrationTest {
                 null));
         assertThat(left.rows()).extracting(row -> row.get(0))
                 .containsExactly("apple", "banana", "carrot", "updated");
+    }
+
+    @Test
+    void rowSecurityHoldsForADatabaseQualifiedTableName() {
+        var directive = new RowSecurityDirective(UUID.randomUUID(), "public.items", "qty",
+                RowSecurityOperator.GREATER_THAN, List.of(5));
+
+        var read = (SelectExecutionResult) executor.execute(new QueryExecutionRequest(
+                datasource.getId(), "SELECT name FROM customer.public.items ORDER BY qty",
+                QueryType.SELECT, null, null, List.of(), List.of(), List.of(directive), false,
+                null));
+        var update = writeUnder(directive, QueryType.UPDATE,
+                "UPDATE customer.public.items SET name = 'updated'");
+
+        assertThat(read.rows()).extracting(row -> row.get(0)).containsExactly("date", "eggplant");
+        assertThat(update.rowsAffected()).isEqualTo(2);
+    }
+
+    /**
+     * PostgreSQL runs every one of these, and none of them is filtered: the sub-select reads rows
+     * outside the policy (the LIMIT returns a row only because 'banana' exists, the UPDATE copies
+     * its name into a row inside the policy), and the last four change or copy such rows.
+     */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', textBlock = """
+            SELECT | SELECT name FROM items LIMIT (SELECT count(*) FROM items WHERE name = 'banana')
+            UPDATE | UPDATE items SET name = (SELECT name FROM items i WHERE i.qty = 4) WHERE qty = 7
+            INSERT | INSERT INTO items (id, name, qty) VALUES ('00000000-0000-0000-0000-000000000002', 'taken', 4) ON CONFLICT (id) DO UPDATE SET name = excluded.name
+            OTHER  | MERGE INTO items t USING (SELECT 'merged' AS name) s ON (t.qty = 5) WHEN MATCHED THEN UPDATE SET name = s.name
+            DDL    | CREATE TABLE items_copy AS SELECT * FROM items
+            OTHER  | EXPLAIN ANALYZE DELETE FROM items
+            """)
+    void rowSecurityRefusesAStatementItCannotFilter(QueryType type, String sql) {
+        var directive = new RowSecurityDirective(UUID.randomUUID(), "items", "qty",
+                RowSecurityOperator.GREATER_THAN, List.of(5));
+        var request = new QueryExecutionRequest(datasource.getId(), sql, type, null, null,
+                List.of(), List.of(), List.of(directive), false, null);
+
+        assertThatThrownBy(() -> executor.execute(request))
+                .isInstanceOf(UnrewritableRowSecurityException.class);
+
+        var left = (SelectExecutionResult) executor.execute(new QueryExecutionRequest(
+                datasource.getId(), "SELECT name, to_regclass('items_copy') IS NULL FROM items "
+                + "ORDER BY qty", QueryType.SELECT, null, null));
+        assertThat(left.rows()).extracting(row -> row.get(0))
+                .containsExactly("apple", "banana", "carrot", "date", "eggplant");
+        assertThat(left.rows()).extracting(row -> row.get(1)).containsOnly(true);
     }
 
     /** carrot (5) is outside the policy, date (6) inside it; each statement reaches carrot. */
@@ -448,6 +549,39 @@ class DefaultQueryExecutorPostgresIntegrationTest {
     }
 
     @Test
+    void aFailureUnderAMaskNeverHandsBackAValueTheServerQuoted() {
+        var mask = new ColumnMaskDirective("public.items.name", MaskingStrategy.FULL, Map.of(),
+                UUID.randomUUID());
+        var cast = "SELECT name::integer FROM items WHERE qty = 3";
+        var nullName = "UPDATE items SET name = NULL WHERE qty = 3";
+
+        // What PostgreSQL says: the value it could not cast, and the whole failing row.
+        assertThatThrownBy(() -> executor.execute(new QueryExecutionRequest(datasource.getId(),
+                cast, QueryType.SELECT, null, null)))
+                .isInstanceOfSatisfying(QueryExecutionFailedException.class, ex ->
+                        assertThat(ex.detail()).contains("\"apple\""));
+        assertThatThrownBy(() -> executor.execute(new QueryExecutionRequest(datasource.getId(),
+                nullName, QueryType.UPDATE, null, null)))
+                .isInstanceOfSatisfying(QueryExecutionFailedException.class, ex ->
+                        assertThat(ex.detail()).contains("Failing row contains"));
+
+        assertThatThrownBy(() -> executor.execute(new QueryExecutionRequest(datasource.getId(),
+                cast, QueryType.SELECT, null, null, List.of(), List.of(mask), List.of(), false,
+                null)))
+                .isInstanceOfSatisfying(QueryExecutionFailedException.class, ex -> {
+                    assertThat(ex.detail()).isEqualTo(
+                            "ERROR: invalid input syntax for type integer: ***");
+                    assertThat(ex.sqlState()).isEqualTo("22P02");
+                });
+        assertThatThrownBy(() -> executor.execute(new QueryExecutionRequest(datasource.getId(),
+                nullName, QueryType.UPDATE, null, null, List.of(), List.of(mask), List.of(), false,
+                null)))
+                .isInstanceOfSatisfying(QueryExecutionFailedException.class, ex ->
+                        assertThat(ex.detail()).startsWith("ERROR: null value in column ***")
+                                .doesNotContain("Failing row", "00000000"));
+    }
+
+    @Test
     void sampleTableReturnsRowsForRelationalDatasource() {
         var result = executor.sampleTable(new SampleTableRequest(
                 datasource.getId(), "public", "items", 50, null));
@@ -481,6 +615,99 @@ class DefaultQueryExecutorPostgresIntegrationTest {
         assertThat(result.rows()).noneSatisfy(row ->
                 assertThat(row.get(nameIdx)).isEqualTo("apple"));
         assertThat(result.appliedMaskingPolicyIds()).containsExactly(policyId);
+    }
+
+    // ---- masking by the column read, not the name returned ---------------------------------------
+
+    private static final UUID NAME_POLICY = UUID.randomUUID();
+    private static final List<String> RAW_NAMES =
+            List.of("apple", "banana", "carrot", "date", "eggplant");
+
+    /** {@code items.name} keeps its last two characters; {@code items.qty} is restricted. */
+    private SelectExecutionResult masked(String sql) {
+        var mask = new ColumnMaskDirective("public.items.name", MaskingStrategy.PARTIAL,
+                Map.of("visible_suffix", "2"), NAME_POLICY);
+        return (SelectExecutionResult) executor.execute(new QueryExecutionRequest(
+                datasource.getId(), sql, QueryType.SELECT, null, null,
+                List.of("public.items.qty"), List.of(mask), List.of(), false, null));
+    }
+
+    private static void assertNoRawName(SelectExecutionResult result) {
+        assertThat(result.rows()).isNotEmpty();
+        for (var row : result.rows()) {
+            for (var cell : row) {
+                var text = String.valueOf(cell).toLowerCase(java.util.Locale.ROOT);
+                assertThat(RAW_NAMES).noneMatch(text::contains);
+            }
+        }
+    }
+
+    @Test
+    void anAliasedMaskedColumnKeepsItsPolicyStrategy() {
+        var result = masked("SELECT name AS label, qty AS amount FROM items ORDER BY id");
+
+        assertThat(result.rows().getFirst()).containsExactly("***le", "***");
+        assertThat(result.columns()).allSatisfy(column -> assertThat(column.restricted()).isTrue());
+        assertThat(result.appliedMaskingPolicyIds()).containsExactly(NAME_POLICY);
+        assertNoRawName(result);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {
+            "SELECT upper(name) FROM items",
+            "SELECT name || '' FROM items",
+            "SELECT name::text FROM items",
+            "SELECT reverse(name) AS name FROM items",
+            "SELECT string_agg(name, ',') FROM items",
+            "SELECT row_to_json(i) FROM items i",
+            "SELECT i FROM items i",
+            "SELECT i.*::text FROM items i",
+            "SELECT to_jsonb(d) FROM (SELECT name FROM items) d",
+            "SELECT (SELECT max(name) FROM items)",
+            "SELECT x FROM (SELECT name AS x FROM items) d",
+            "SELECT * FROM (SELECT upper(name) AS x FROM items) d",
+            "WITH c(x) AS (SELECT name FROM items) SELECT x FROM c",
+            "SELECT 'n/a' AS label UNION ALL SELECT name FROM items",
+            "SELECT 'n/a', 1 UNION ALL SELECT * FROM (SELECT name, qty FROM items) d",
+            "SELECT v FROM items i, LATERAL (SELECT i.name AS v) l",
+            "SELECT u FROM items i, unnest(ARRAY[i.name]) AS u",
+            "SELECT a FROM items AS i(a, b, c)",
+            "WITH RECURSIVE r(a, b) AS (SELECT name::varchar, 'x'::varchar FROM items "
+                    + "UNION ALL SELECT 'y'::varchar, a FROM r WHERE b = 'x') SELECT b FROM r"
+    })
+    void aMaskedColumnNeverComesBackRawWhateverItIsReturnedAs(String sql) {
+        var result = masked(sql);
+
+        assertNoRawName(result);
+        assertThat(result.appliedMaskingPolicyIds()).contains(NAME_POLICY);
+    }
+
+    @Test
+    void anAggregateOverARestrictedColumnIsMasked() {
+        var result = masked("SELECT max(qty), sum(qty) AS total, count(*) FROM items");
+
+        assertThat(result.rows().getFirst()).containsExactly("***", "***", 5L);
+    }
+
+    @Test
+    void ordinaryQueriesKeepTheirUnmaskedColumns() {
+        var star = masked("SELECT * FROM items ORDER BY qty");
+        assertThat(star.columns()).extracting(c -> c.restricted()).containsExactly(false, true, true);
+        assertThat(star.rows().getFirst().get(0)).isEqualTo("00000000-0000-0000-0000-000000000001");
+        assertThat(star.rows().getFirst().get(1)).isEqualTo("***le");
+        assertThat(star.rows().getFirst().get(2)).isEqualTo("***");
+
+        // A masked column in a predicate or a sort does not mask what the statement returns.
+        var filtered = masked("SELECT id, length(id::text) AS n FROM items WHERE name = 'apple' "
+                + "ORDER BY name");
+        assertThat(filtered.columns()).noneMatch(c -> c.restricted());
+        assertThat(filtered.rows().getFirst())
+                .containsExactly("00000000-0000-0000-0000-000000000001", 36);
+        assertThat(filtered.appliedMaskingPolicyIds()).isEmpty();
+
+        var derived = masked("SELECT d.id FROM (SELECT id, name FROM items) d ORDER BY 1");
+        assertThat(derived.columns()).noneMatch(c -> c.restricted());
+        assertThat(derived.rows()).hasSize(5);
     }
 
     @Test
@@ -596,6 +823,57 @@ class DefaultQueryExecutorPostgresIntegrationTest {
                 QueryType.SELECT, null, null));
         assertThat(check.rows().getFirst().get(0)).isEqualTo("auto");
         assertThat(((Number) check.rows().getFirst().get(1)).longValue()).isZero();
+    }
+
+    @Test
+    void affectedRowCountDoesNotReadATableNamedLikeACte() throws Exception {
+        // A real table with the CTE's name: a count that lost the WITH clause would read it and
+        // answer 5 for a statement that deletes one row.
+        customerSql("DROP TABLE IF EXISTS doomed", "CREATE TABLE doomed AS SELECT qty FROM items");
+        try {
+            var result = executor.countAffectedRows(new QueryExecutionRequest(datasource.getId(),
+                    "WITH doomed AS (SELECT 3 AS qty) "
+                            + "DELETE FROM items WHERE qty IN (SELECT qty FROM doomed)",
+                    QueryType.DELETE, null, null));
+
+            assertThat(result.supported()).isFalse();
+            assertThat(result.affectedRows()).isNull();
+        } finally {
+            customerSql("DROP TABLE doomed");
+        }
+    }
+
+    @Test
+    void softDeleteThroughACteMarksOnlyTheRowsTheDeleteNamed() throws Exception {
+        customerSql("DROP TABLE IF EXISTS notes",
+                "CREATE TABLE notes (id integer PRIMARY KEY, deleted_at timestamptz)",
+                "INSERT INTO notes (id) VALUES (1), (2), (3)");
+        try {
+            var soft = new SoftDeleteDirective(UUID.randomUUID(), "notes", "deleted_at");
+
+            var result = (UpdateExecutionResult) executor.execute(new QueryExecutionRequest(
+                    datasource.getId(), "WITH doomed AS (SELECT 2 AS id) "
+                    + "DELETE FROM notes WHERE id IN (SELECT id FROM doomed)", QueryType.DELETE,
+                    null, null, List.of(), List.of(), List.of(), false, null, List.of(soft)));
+
+            assertThat(result.rowsAffected()).isEqualTo(1);
+            var marked = (SelectExecutionResult) executor.execute(new QueryExecutionRequest(
+                    datasource.getId(), "SELECT id FROM notes WHERE deleted_at IS NOT NULL",
+                    QueryType.SELECT, null, null));
+            assertThat(marked.rows()).extracting(row -> row.get(0)).containsExactly(2);
+        } finally {
+            customerSql("DROP TABLE notes");
+        }
+    }
+
+    private static void customerSql(String... statements) throws Exception {
+        try (var connection = DriverManager.getConnection(customerDb.getJdbcUrl(),
+                customerDb.getUsername(), customerDb.getPassword());
+             var statement = connection.createStatement()) {
+            for (var sql : statements) {
+                statement.execute(sql);
+            }
+        }
     }
 
     private DatasourceEntity saveDatasource() {

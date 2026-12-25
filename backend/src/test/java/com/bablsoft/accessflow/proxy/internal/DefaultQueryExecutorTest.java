@@ -204,6 +204,39 @@ class DefaultQueryExecutorTest {
     }
 
     @Test
+    void selectMasksAColumnReturnedUnderAnAliasOrInsideAnExpression() throws SQLException {
+        var rs = mock(ResultSet.class);
+        var metadata = mock(ResultSetMetaData.class);
+        when(metadata.getColumnCount()).thenReturn(2);
+        when(metadata.getColumnLabel(1)).thenReturn("contact");
+        when(metadata.getColumnLabel(2)).thenReturn("upper");
+        when(metadata.getColumnType(1)).thenReturn(Types.VARCHAR);
+        when(metadata.getColumnType(2)).thenReturn(Types.VARCHAR);
+        when(metadata.getColumnTypeName(1)).thenReturn("varchar");
+        when(metadata.getColumnTypeName(2)).thenReturn("text");
+        when(metadata.getSchemaName(1)).thenReturn("public");
+        when(metadata.getTableName(1)).thenReturn("users");
+        when(rs.getMetaData()).thenReturn(metadata);
+        when(rs.getString(1)).thenReturn("jane@example.com");
+        when(rs.getObject(2)).thenReturn("JANE@EXAMPLE.COM");
+        when(rs.wasNull()).thenReturn(false);
+        when(rs.next()).thenReturn(true, false);
+        when(statement.executeQuery()).thenReturn(rs);
+
+        var policyId = UUID.randomUUID();
+        var request = new QueryExecutionRequest(datasourceId,
+                "SELECT email AS contact, upper(email) FROM users", QueryType.SELECT, null, null,
+                List.of(), List.of(new ColumnMaskDirective("public.users.email",
+                        MaskingStrategy.EMAIL, Map.of(), policyId)), List.of(), false, null);
+
+        var result = (SelectExecutionResult) executor.execute(request);
+
+        assertThat(result.rows().getFirst()).containsExactly("j***@example.com", "***");
+        assertThat(result.columns()).allSatisfy(column -> assertThat(column.restricted()).isTrue());
+        assertThat(result.appliedMaskingPolicyIds()).containsExactly(policyId);
+    }
+
+    @Test
     void updateExecutesUpdateAndReturnsAffected() throws SQLException {
         when(statement.executeLargeUpdate()).thenReturn(7L);
 
@@ -255,6 +288,85 @@ class DefaultQueryExecutorTest {
                 .isInstanceOf(QueryExecutionFailedException.class)
                 .satisfies(ex -> assertThat(((QueryExecutionFailedException) ex).sqlState())
                         .isEqualTo("42P01"));
+    }
+
+    @Test
+    void aFailureKeepsTheDriverMessageWhenTheRequestHidesNothing() throws SQLException {
+        when(statement.executeQuery()).thenThrow(new SQLException(
+                "ERROR: invalid input syntax for type integer: \"123-45-6789\"", "22P02", 0));
+
+        var request = new QueryExecutionRequest(datasourceId, "SELECT ssn::int FROM users",
+                QueryType.SELECT, null, null);
+
+        assertThatThrownBy(() -> executor.execute(request))
+                .isInstanceOfSatisfying(QueryExecutionFailedException.class, ex ->
+                        assertThat(ex.detail()).contains("123-45-6789"));
+    }
+
+    @Test
+    void aFailureNeverQuotesAValueWhenTheRequestMasksAColumn() throws SQLException {
+        when(statement.executeQuery()).thenThrow(new SQLException(
+                "ERROR: invalid input syntax for type integer: \"123-45-6789\"", "22P02", 0));
+
+        var request = new QueryExecutionRequest(datasourceId, "SELECT ssn::int FROM users",
+                QueryType.SELECT, null, null, List.of(),
+                List.of(new ColumnMaskDirective("public.users.ssn", MaskingStrategy.FULL,
+                        Map.of(), UUID.randomUUID())), List.of(), false, null);
+
+        assertThatThrownBy(() -> executor.execute(request))
+                .isInstanceOfSatisfying(QueryExecutionFailedException.class, ex ->
+                        assertThat(ex.detail())
+                                .isEqualTo("ERROR: invalid input syntax for type integer: ***"));
+    }
+
+    @Test
+    void aFailureNeverQuotesAValueWhenTheRequestHidesAColumn() throws SQLException {
+        when(statement.executeQuery()).thenThrow(new SQLException(
+                "ERROR: invalid input syntax for type integer: \"123-45-6789\"", "22P02", 0));
+
+        var request = new QueryExecutionRequest(datasourceId, "SELECT ssn::int FROM users",
+                QueryType.SELECT, null, null, List.of("ssn"), List.of(), List.of(), false, null);
+
+        assertThatThrownBy(() -> executor.execute(request))
+                .isInstanceOfSatisfying(QueryExecutionFailedException.class, ex ->
+                        assertThat(ex.detail()).doesNotContain("123-45-6789"));
+    }
+
+    @Test
+    void aFailureNeverQuotesAValueWhenTheRequestIsRowSecured() throws SQLException {
+        when(statement.executeLargeUpdate()).thenThrow(new SQLException(
+                "ERROR: null value in column \"name\" violates not-null constraint\n"
+                        + "  Detail: Failing row contains (5, null, 123-45-6789).", "23502", 0));
+        var directive = new RowSecurityDirective(UUID.randomUUID(), "t", "region",
+                RowSecurityOperator.EQUALS, List.of("EU"));
+
+        var request = new QueryExecutionRequest(datasourceId,
+                "UPDATE t SET name = NULL WHERE id = 5", QueryType.UPDATE, null, null, List.of(),
+                List.of(), List.of(directive), false, null);
+
+        assertThatThrownBy(() -> executor.execute(request))
+                .isInstanceOfSatisfying(QueryExecutionFailedException.class, ex ->
+                        assertThat(ex.detail()).isEqualTo(
+                                "ERROR: null value in column *** violates not-null constraint"));
+    }
+
+    @Test
+    void aTransactionalFailureNeverQuotesAValueWhenTheRequestMasksAColumn() throws SQLException {
+        when(statement.executeLargeUpdate()).thenThrow(new SQLException(
+                "ERROR: new row violates check constraint \"age_check\"\n"
+                        + "  Detail: Failing row contains (5, jane, 123-45-6789).", "23514", 0));
+
+        var request = new QueryExecutionRequest(datasourceId,
+                "BEGIN; UPDATE users SET age = -1 WHERE id = 5; COMMIT;", QueryType.UPDATE, null,
+                null, List.of(),
+                List.of(new ColumnMaskDirective("public.users.ssn", MaskingStrategy.FULL,
+                        Map.of(), UUID.randomUUID())), List.of(), true,
+                List.of("UPDATE users SET age = -1 WHERE id = 5"));
+
+        assertThatThrownBy(() -> executor.execute(request))
+                .isInstanceOfSatisfying(QueryExecutionFailedException.class, ex ->
+                        assertThat(ex.detail())
+                                .isEqualTo("ERROR: new row violates check constraint ***"));
     }
 
     @Test
@@ -672,6 +784,28 @@ class DefaultQueryExecutorTest {
         assertThat(captor.getValue().descriptor()).isSameAs(mongoDescriptor);
         assertThat(captor.getValue().effectiveMaxRows()).isEqualTo(2_000);
         assertThat(captor.getValue().effectiveTimeout()).isEqualTo(Duration.ofSeconds(30));
+    }
+
+    /** The JDBC path refuses an inactive datasource when its pool is created; an engine has no pool. */
+    @Test
+    void anInactiveEngineManagedDatasourceIsRefusedBeforeTheEngineIsReached() {
+        var inactive = new DatasourceConnectionDescriptor(datasourceId, UUID.randomUUID(),
+                DbType.MONGODB, "h", 27017, "db", "u", "ENC", SslMode.DISABLE, 10, 2_000,
+                false, null, false, null, null, null, null, null, null, false);
+        when(lookupService.findById(datasourceId)).thenReturn(Optional.of(inactive));
+        when(engineCatalog.isEngineManaged(DbType.MONGODB)).thenReturn(true);
+        when(messageSource.getMessage(org.mockito.ArgumentMatchers.eq(
+                "error.datasource_unavailable_inactive"), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any(java.util.Locale.class)))
+                .thenReturn("not active");
+
+        var request = new QueryExecutionRequest(datasourceId, "db.users.find({})",
+                QueryType.SELECT, null, null);
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> executor.execute(request))
+                .isInstanceOf(com.bablsoft.accessflow.proxy.api.DatasourceUnavailableException.class)
+                .hasMessage("not active");
+        verify(engineCatalog, org.mockito.Mockito.never()).engineFor(org.mockito.ArgumentMatchers.any());
     }
 
     @Test

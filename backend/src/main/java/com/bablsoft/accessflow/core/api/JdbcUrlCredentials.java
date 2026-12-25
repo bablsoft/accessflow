@@ -30,8 +30,10 @@ public final class JdbcUrlCredentials {
     private static final Pattern PATH_PARAMETER =
             Pattern.compile("[?;]|[:,/]\\s*([A-Za-z0-9_.\\-]+)\\s*=\\s*");
 
+    // keyvaultproviderclientkey in full: SQL Server's own clientKey is a file location.
     private static final String[] SECRET_TERMS = {"password", "passwd", "pwd", "secret",
-        "credential", "apikey", "token", "privatekey", "accesskey"};
+        "credential", "apikey", "token", "privatekey", "accesskey", "passphrase", "passcode",
+        "pvtkey", "keyvaultproviderclientkey"};
     // A key ending in one of these names a setting about a secret, not the secret itself
     // (private_key_file, passwordCharacterEncoding, sslpasswordcallback, accessTokenCallbackClass).
     private static final String[] SETTING_SUFFIXES = {"file", "path", "url", "uri", "type",
@@ -57,18 +59,42 @@ public final class JdbcUrlCredentials {
         }
         var redacted = replaceGroup(ORACLE_USER_SLASH_PASSWORD, url);
         redacted = replaceGroup(USERINFO, redacted);
-        redacted = redactPathParameters(redacted);
-        var matcher = PARAMETER.matcher(redacted);
+        return redactParameters(redactPathParameters(redacted));
+    }
+
+    private static String redactParameters(String url) {
+        var matcher = PARAMETER.matcher(url);
         var out = new StringBuilder();
-        while (matcher.find()) {
-            var value = matcher.group(4).strip();
-            var replacement = isSecretKey(matcher.group(2)) && isSecretValue(value)
-                    ? matcher.group(1) + matcher.group(2) + matcher.group(3) + REDACTED
-                    : matcher.group();
-            matcher.appendReplacement(out, Matcher.quoteReplacement(replacement));
+        int copied = 0;
+        int from = 0;
+        while (matcher.find(from)) {
+            from = matcher.end();
+            if (isSecretKey(matcher.group(2))) {
+                int end = parameterValueEnd(url, matcher);
+                if (isSecretValue(url.substring(matcher.start(4), end).strip())) {
+                    out.append(url, copied, matcher.start(4)).append(REDACTED);
+                    copied = end;
+                    from = end;
+                }
+            }
         }
-        matcher.appendTail(out);
-        return out.toString();
+        return out.append(url, copied, url.length()).toString();
+    }
+
+    // PARAMETER stops a value at a bracket, which closes it only in a descriptor: (PASSWORD=x).
+    // Anywhere else the bracket is part of the value (?password=(x)), which runs to the next & or ;.
+    private static int parameterValueEnd(String url, Matcher matcher) {
+        int end = matcher.end();
+        if (end == url.length() || (url.charAt(end) != '(' && url.charAt(end) != ')')) {
+            return end;
+        }
+        if (url.charAt(end) == ')' && matcher.group(1).charAt(0) == '(') {
+            return end;
+        }
+        while (end < url.length() && url.charAt(end) != '&' && url.charAt(end) != ';') {
+            end++;
+        }
+        return end;
     }
 
     private static String replaceGroup(Pattern pattern, String input) {

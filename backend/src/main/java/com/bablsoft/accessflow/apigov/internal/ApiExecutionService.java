@@ -14,6 +14,7 @@ import com.bablsoft.accessflow.apigov.api.ApiOperationPaginationAdminService;
 import com.bablsoft.accessflow.apigov.api.ApiPaginationConfig;
 import com.bablsoft.accessflow.apigov.api.ApiPaginationSource;
 import com.bablsoft.accessflow.apigov.api.ApiPaginationStopReason;
+import com.bablsoft.accessflow.apigov.api.ApiProtocol;
 import com.bablsoft.accessflow.apigov.api.ApiUsageOutcome;
 import com.bablsoft.accessflow.apigov.api.ApiVariableRequestContext;
 import com.bablsoft.accessflow.apigov.api.ResolvedApiMask;
@@ -55,8 +56,8 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -105,6 +106,7 @@ public class ApiExecutionService implements ApiInlineExecutionService {
     private final SecretResolutionService secretResolutionService;
     private final ApiOperationPaginationAdminService paginationService;
     private final ApiPaginationFollower paginationFollower;
+    private final ApiRequestAccessGuard accessGuard;
 
     /** What started an execution — selects who writes the outcome audit row and its trigger. */
     public enum ExecutionTrigger {
@@ -144,6 +146,7 @@ public class ApiExecutionService implements ApiInlineExecutionService {
         return switch (recorder.claim(apiRequestId)) {
             case ApiExecutionRecorder.Claimed claimed -> run(claimed.request(), claimed.connector(), trigger);
             case ApiExecutionRecorder.Deferred deferred -> throw deferral(deferred, trigger);
+            case ApiExecutionRecorder.Refused refused -> notSent(refused, trigger);
         };
     }
 
@@ -175,8 +178,9 @@ public class ApiExecutionService implements ApiInlineExecutionService {
         try {
             var result = fetched.merged();
             var masks = resolveMasks(connector, request.getSubmittedBy());
-            var masked = responseMasker.mask(result.body(), result.contentType(), masks, fetched.itemsPath());
-            outcome = recorder.recordExecuted(id, fetched, masked, appliedPolicyIds(masks));
+            var masked = mask(result, masks, fetched.itemsPath());
+            // Only the policies that changed the body: one that found nothing did not mask anything.
+            outcome = recorder.recordExecuted(id, fetched, masked.body(), masked.matchedPolicyIds());
         } catch (RuntimeException ex) {
             // If this write fails too, the request stays claimed and StrandedApiExecutionJob ends it.
             log.error("API request {} was answered, but its response could not be recorded", id, ex);
@@ -184,6 +188,13 @@ public class ApiExecutionService implements ApiInlineExecutionService {
                     fetched.pagesFetched());
         }
         return ended(outcome, trigger);
+    }
+
+    /** The connector or the submitter was switched off after approval: the request ends without a call. */
+    private ApiRequestEntity notSent(ApiExecutionRecorder.Refused refused, ExecutionTrigger trigger) {
+        log.warn("API request {} not sent: {}", refused.request().getId(), refused.reason());
+        return ended(recorder.recordNotSent(refused.request().getId(), message(refused.reason().messageKey())),
+                trigger);
     }
 
     private ApiRequestEntity ended(ApiExecutionRecorder.Outcome outcome, ExecutionTrigger trigger) {
@@ -280,6 +291,11 @@ public class ApiExecutionService implements ApiInlineExecutionService {
         var connector = connectorRepository
                 .findByIdAndOrganizationId(command.connectorId(), command.organizationId())
                 .orElseThrow(() -> new ApiExecutionException("Connector no longer exists"));
+        if (!connector.isActive()) {
+            // Switched off after the group was approved: the member fails, nothing is sent or charged.
+            return new ApiInlineExecutionResult(false, 0, null, null, false, null, null, null, null,
+                    message(ApiExecutionRecorder.RefusalReason.CONNECTOR_INACTIVE.messageKey()));
+        }
         // A detached (never-persisted) request entity reuses the full invoke() plumbing — connector
         // auth, default + per-call headers, response cap — without touching the api_requests table.
         var transient_ = new ApiRequestEntity();
@@ -311,8 +327,7 @@ public class ApiExecutionService implements ApiInlineExecutionService {
         try {
             var fetched = invoke(connector, transient_, !command.breakGlass());
             var result = fetched.merged();
-            var masked = responseMasker.mask(result.body(), result.contentType(),
-                    resolveMasks(connector, command.userId()), fetched.itemsPath());
+            var masked = mask(result, resolveMasks(connector, command.userId()), fetched.itemsPath()).body();
             accrueInline(connector, command, ApiUsageOutcome.EXECUTED, fetched.pagesFetched());
             return new ApiInlineExecutionResult(result.statusCode() < 400, result.statusCode(),
                     result.durationMs(), result.bytes(), result.truncated(),
@@ -476,7 +491,45 @@ public class ApiExecutionService implements ApiInlineExecutionService {
         var resolved = variableResolutionService.resolve(connector.getOrganizationId(),
                 connector.getId(), context, readMap(request.getVariableOverrides()));
         var substituted = ApiRequestVariableSubstitution.apply(raw, resolved);
+        // The request matched its operation when it was submitted. A substituted variable must not
+        // turn it into another call. The submitter's own headers are read as stored: the rules on
+        // them refuse a placeholder at submission, so substitution has nothing to change there.
+        if (accessGuard.isRefusedVerb(connector, substituted.verb())) {
+            throw new ApiExecutionException(messageSource.getMessage("apigov.execution.verb_refused",
+                    new Object[]{substituted.verb().strip()}, LocaleContextHolder.getLocale()));
+        }
+        if (!accessGuard.sendsWhatItNames(connector, request.getOperationId(),
+                new ApiOperationMatcher.SentCall(substituted.baseUrl(), substituted.verb(), substituted.path(),
+                        readMap(request.getRequestHeaders()), substituted.queryParams(),
+                        substituted.bodyType(), substituted.contentType(), substituted.body()))) {
+            throw new ApiExecutionException(messageSource.getMessage("apigov.execution.operation_mismatch",
+                    new Object[]{request.getOperationId()}, LocaleContextHolder.getLocale()));
+        }
+        requireNoMaskedFieldRenamed(connector, request, substituted);
         return new SentCall(substituted, send(substituted, resolved), resolved);
+    }
+
+    /**
+     * A GraphQL caller names the keys of the response, and a dot-path mask finds its field by them.
+     * A call that renames a masked field is refused before it goes out, never masked on a guess.
+     */
+    private void requireNoMaskedFieldRenamed(ApiConnectorEntity connector, ApiRequestEntity request,
+                                             ApiCallRequest call) {
+        if (connector.getProtocol() != ApiProtocol.GRAPHQL) {
+            return;
+        }
+        var violation = GraphQlAliasGuard.check(new ApiOperationMatcher.SentCall(call.baseUrl(), call.verb(),
+                        call.path(), readMap(request.getRequestHeaders()), call.queryParams(), call.bodyType(),
+                        call.contentType(), call.body()),
+                resolveMasks(connector, request.getSubmittedBy())).orElse(null);
+        if (violation == null) {
+            return;
+        }
+        throw new ApiExecutionException(violation.field() == null
+                ? messageSource.getMessage("apigov.execution.graphql_unreadable_masked", null,
+                        LocaleContextHolder.getLocale())
+                : messageSource.getMessage("apigov.execution.graphql_alias_masked",
+                        new Object[]{violation.field()}, LocaleContextHolder.getLocale()));
     }
 
     private ApiCallResult send(ApiCallRequest call, ResolvedApiVariables resolved) {
@@ -570,8 +623,23 @@ public class ApiExecutionService implements ApiInlineExecutionService {
         return masks;
     }
 
-    private static List<UUID> appliedPolicyIds(List<ResolvedApiMask> masks) {
-        return masks.stream().map(ResolvedApiMask::policyId).filter(Objects::nonNull).distinct().toList();
+    /**
+     * Partial content — a {@code 206}, or byte ranges in a multipart body — is a slice of the document
+     * the masks were written for, chosen by whoever set the {@code Range} header. No mask can find its
+     * field in a slice, so with any mask in force the whole body is redacted.
+     */
+    private ApiResponseMasker.Masked mask(ApiCallResult result, List<ResolvedApiMask> masks, String itemsPath) {
+        if (!masks.isEmpty() && isPartialContent(result)) {
+            log.warn("API response fully redacted: masks apply and the upstream answered with partial content "
+                    + "(status {})", result.statusCode());
+            return responseMasker.redactWhole(masks);
+        }
+        return responseMasker.maskAndReport(result.body(), result.contentType(), masks, itemsPath);
+    }
+
+    private static boolean isPartialContent(ApiCallResult result) {
+        return result.statusCode() == 206 || (result.contentType() != null
+                && result.contentType().strip().toLowerCase(Locale.ROOT).startsWith("multipart/byteranges"));
     }
 
     private List<String> restrictedFields(UUID connectorId, UUID userId) {

@@ -50,16 +50,37 @@ class RedisCommandParser {
      * The key prefixes the host checks against the allow-list and the deny-list. A {@code KEYS} /
      * {@code SCAN} that does not stay inside one prefix ({@code KEYS *}, {@code SCAN 0},
      * {@code KEYS us[e]r:*}) lists keys of any prefix, and {@code FLUSHDB} removes every key, so
-     * they also report {@link #ANY_PREFIX}, which neither list can vouch for. {@code DBSIZE}
+     * they also report {@link #ANY_PREFIX}, which neither list can vouch for. So does a command
+     * that names an exact key whose prefix no entry can spell ({@code GET :1},
+     * {@code GET us?r:1}): left out, the key would pass an allow-list unchecked. {@code DBSIZE}
      * returns a count only and reports nothing.
      */
     private static Set<String> referencedPrefixes(ParsedRedisCommand parsed) {
-        if (!reachesAnyPrefix(parsed)) {
+        if (!reachesAnyPrefix(parsed) && !namesAKeyWithoutAPrefix(parsed)) {
             return parsed.keyPrefixes();
         }
         var prefixes = new LinkedHashSet<>(parsed.keyPrefixes());
         prefixes.add(ANY_PREFIX);
         return prefixes;
+    }
+
+    /** Whether a key the command names exactly has an empty prefix or one with a glob character. */
+    private static boolean namesAKeyWithoutAPrefix(ParsedRedisCommand parsed) {
+        var args = parsed.args();
+        return switch (parsed.command().keyArity()) {
+            case FIRST -> prefixOf(args.get(0)) == null;
+            case FIRST_TWO -> prefixOf(args.get(0)) == null || prefixOf(args.get(1)) == null;
+            case ALL -> args.stream().anyMatch(key -> prefixOf(key) == null);
+            case ALTERNATING -> {
+                for (int i = 0; i < args.size(); i += 2) {
+                    if (prefixOf(args.get(i)) == null) {
+                        yield true;
+                    }
+                }
+                yield false;
+            }
+            case NONE, PATTERN_FIRST, SCAN_MATCH -> false;
+        };
     }
 
     /** Whether the command lists or removes keys beyond the prefixes it names. */
@@ -212,15 +233,20 @@ class RedisCommandParser {
 
     /** Lowercased text before the first {@code :}; skipped if it still carries a glob metacharacter. */
     private static void addPrefix(Set<String> prefixes, String key) {
+        var prefix = prefixOf(key);
+        if (prefix != null) {
+            prefixes.add(prefix);
+        }
+    }
+
+    /** The prefix of a key, or {@code null} when it is empty or carries a glob metacharacter. */
+    private static String prefixOf(String key) {
         if (key == null || key.isBlank()) {
-            return;
+            return null;
         }
         int colon = key.indexOf(':');
         var prefix = (colon >= 0 ? key.substring(0, colon) : key).toLowerCase(Locale.ROOT);
-        if (prefix.isEmpty() || containsGlob(prefix)) {
-            return;
-        }
-        prefixes.add(prefix);
+        return prefix.isEmpty() || containsGlob(prefix) ? null : prefix;
     }
 
     /**

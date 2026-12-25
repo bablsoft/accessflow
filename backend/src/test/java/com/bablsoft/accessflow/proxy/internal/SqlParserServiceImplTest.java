@@ -136,12 +136,31 @@ class SqlParserServiceImplTest {
     }
 
     @Test
-    void transactionalBatchOrsWhereClauseAcrossStatements() {
-        var result = service.parse(
+    void transactionalBatchHasNoWhereClauseWhenOneUpdateOrDeleteLacksIt() {
+        var unfilteredUpdate = service.parse(
                 "BEGIN; UPDATE users SET active = false; DELETE FROM users WHERE id = 1; COMMIT;");
+        var unfilteredDelete = service.parse(
+                "BEGIN; UPDATE users SET active = false WHERE id = 1; DELETE FROM users; COMMIT;");
 
-        assertThat(result.transactional()).isTrue();
+        assertThat(unfilteredUpdate.transactional()).isTrue();
+        assertThat(unfilteredUpdate.hasWhereClause()).isFalse();
+        assertThat(unfilteredDelete.hasWhereClause()).isFalse();
+    }
+
+    @Test
+    void transactionalBatchHasAWhereClauseWhenEveryUpdateAndDeleteDoes() {
+        var result = service.parse("BEGIN; INSERT INTO users (id) VALUES (1); "
+                + "UPDATE users SET active = false WHERE id = 1; DELETE FROM users WHERE id = 2; COMMIT;");
+
         assertThat(result.hasWhereClause()).isTrue();
+    }
+
+    @Test
+    void transactionalBatchOfInsertsHasNoWhereClause() {
+        var result = service.parse("BEGIN; INSERT INTO users (id) VALUES (1); "
+                + "INSERT INTO users (id) SELECT id FROM staging WHERE id > 1; COMMIT;");
+
+        assertThat(result.hasWhereClause()).isFalse();
     }
 
     @Test

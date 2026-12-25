@@ -101,7 +101,8 @@ class QueryDecisionEvaluatorDecisionHookTest {
         lenient().when(sqlParserService.parse(any()))
                 .thenReturn(new SqlParseResult(QueryType.SELECT, "SELECT 1"));
         evaluator = new QueryDecisionEvaluator(reviewPlanLookupService, contextFactory,
-                sqlParserService, routingPolicyEngine, accessGrantLookupService);
+                (sql, dbType) -> sqlParserService.parse(sql), datasourceLookupService,
+                routingPolicyEngine, accessGrantLookupService);
     }
 
     @Test

@@ -13,10 +13,12 @@ import com.bablsoft.accessflow.core.api.DbType;
  * begin and end. They do not always agree — MySQL and MariaDB execute the body of a
  * {@code /*! … *}{@code /} comment, treat {@code --} as a comment only when whitespace follows,
  * read {@code #} to end of line, escape {@code \} inside strings, and read {@code "…"} as a string;
- * PostgreSQL escapes {@code \} inside an {@code E'…'} string; Oracle does not nest block comments
- * and has {@code q'…'} alternate quoting; and several servers split tokens on Unicode separators
- * JSqlParser folds into an identifier. Each disagreement lets a reader name one table to the gate
- * and read another from the server.
+ * PostgreSQL escapes {@code \} inside an {@code E'…'} string, and inside every string on a session
+ * with {@code standard_conforming_strings} off; Oracle does not nest block comments; JSqlParser
+ * reads {@code //} as a line comment and {@code q'[…]'} as one literal on every dialect, where a
+ * server divides and (Oracle aside) sees an identifier and a string; and several servers split
+ * tokens on Unicode separators JSqlParser folds into an identifier. Each disagreement lets a reader
+ * name one table to the gate and read another from the server.
  *
  * <p>Rather than re-implement every server's lexer, this guard refuses any statement that contains
  * a construct whose interpretation is not provably identical across the two. It is deliberately a
@@ -26,8 +28,9 @@ import com.bablsoft.accessflow.core.api.DbType;
  *
  * <p>The cost is a small, documented set of false positives (rejected rather than mis-authorised):
  * a MySQL / MariaDB single-quoted string containing a backslash or a double-quoted string, a
- * PostgreSQL {@code E'…'} string containing a backslash, and an Oracle {@code q'…'} literal. Each
- * can be rewritten with a bound parameter or doubled quotes. Documented in
+ * PostgreSQL {@code E'…'} string containing a backslash or a plain string with a quote right after
+ * an odd run of backslashes, a {@code q'…'} literal, and a {@code //} operator. Each can be
+ * rewritten with a bound parameter, doubled quotes or a space. Documented in
  * {@code docs/07-security.md}.
  */
 final class DialectSqlLexGuard {
@@ -59,7 +62,6 @@ final class DialectSqlLexGuard {
                 || dbType == DbType.CUSTOM;
         boolean nestsBlockComments = dbType == DbType.POSTGRESQL || dbType == DbType.MSSQL;
         boolean postgres = dbType == DbType.POSTGRESQL;
-        boolean oracle = dbType == DbType.ORACLE;
         int n = sql.length();
         int i = 0;
         while (i < n) {
@@ -92,6 +94,11 @@ final class DialectSqlLexGuard {
                 i++;
                 continue;
             }
+            // '//' is a line comment to JSqlParser and a division sign (then whatever follows, a
+            // block comment included) to every server
+            if (c == '/' && i + 1 < n && sql.charAt(i + 1) == '/') {
+                return true;
+            }
             // /* block comment, /*! executable comment, nested comments
             if (c == '/' && i + 1 < n && sql.charAt(i + 1) == '*') {
                 if (mysqlFamily && isExecutableComment(sql, i)) {
@@ -119,7 +126,7 @@ final class DialectSqlLexGuard {
             // ' single-quoted string
             if (c == '\'') {
                 boolean escapes = mysqlFamily || (postgres && isEscapeStringPrefix(sql, i));
-                int end = endOfSingleQuote(sql, i, escapes);
+                int end = endOfSingleQuote(sql, i, escapes, postgres);
                 if (end < 0) {
                     return true; // a backslash whose escaping the two lexers read differently
                 }
@@ -150,8 +157,10 @@ final class DialectSqlLexGuard {
                 i = end;
                 continue;
             }
-            // Oracle q'…' / nq'…' alternate quoting: JSqlParser's match is greedy and disagrees
-            if (oracle && isAlternateQuoteStart(sql, i)) {
+            // q'…' / nq'…' alternate quoting. JSqlParser reads it as one literal on every dialect:
+            // against Oracle its match is greedy and disagrees, and every other server reads an
+            // identifier followed by an ordinary string that ends at the next quote.
+            if (isAlternateQuoteStart(sql, i)) {
                 return true;
             }
             i++;
@@ -247,22 +256,38 @@ final class DialectSqlLexGuard {
      * The index just past a single-quoted string opening at {@code open}, or {@code -1} when
      * {@code escapes} and the body holds a backslash: with backslash escaping the server's string
      * ends somewhere JSqlParser's (in the configuration AccessFlow uses) does not.
+     *
+     * <p>{@code mayEscape} is a server that escapes with a backslash only on some sessions
+     * (PostgreSQL with {@code standard_conforming_strings} off, which a session can switch for
+     * itself). The two readings of a string part only at a quote that follows an odd run of
+     * backslashes — escaped under one, a quote under the other — so that alone answers {@code -1}.
      */
-    private static int endOfSingleQuote(String sql, int open, boolean escapes) {
+    private static int endOfSingleQuote(String sql, int open, boolean escapes, boolean mayEscape) {
         int n = sql.length();
         int i = open + 1;
+        int backslashRun = 0;
         while (i < n) {
             char c = sql.charAt(i);
-            if (escapes && c == '\\') {
-                return -1;
+            if (c == '\\') {
+                if (escapes) {
+                    return -1;
+                }
+                backslashRun++;
+                i++;
+                continue;
             }
             if (c == '\'') {
+                if (mayEscape && backslashRun % 2 == 1) {
+                    return -1;
+                }
+                backslashRun = 0;
                 if (i + 1 < n && sql.charAt(i + 1) == '\'') {
                     i += 2; // doubled quote stays inside the string
                     continue;
                 }
                 return i + 1;
             }
+            backslashRun = 0;
             i++;
         }
         return n; // unterminated; JSqlParser will reject it

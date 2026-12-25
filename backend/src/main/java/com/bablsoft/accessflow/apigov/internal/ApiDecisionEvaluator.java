@@ -1,6 +1,7 @@
 package com.bablsoft.accessflow.apigov.internal;
 
 import com.bablsoft.accessflow.apigov.api.ApiDecisionStepKind;
+import com.bablsoft.accessflow.apigov.api.ApiRoutingAction;
 import com.bablsoft.accessflow.apigov.internal.routing.ApiRoutingPolicyEngine;
 import com.bablsoft.accessflow.core.api.AiOutcome;
 import com.bablsoft.accessflow.core.api.DecisionTrace;
@@ -22,7 +23,8 @@ import java.util.List;
  *
  * <p>The chain is the one production has always run: routing policies first (first enabled policy by
  * ascending priority whose condition matches wins), then the connector's require-review flags folded
- * with its review plan. What changed is that deciding and applying are no longer interleaved.
+ * with its review plan. On a connector with a catalog, a call that names no operation of it is never
+ * approved by any of them. What changed is that deciding and applying are no longer interleaved.
  * {@link ApiReviewStateMachine} applies the {@link ApiDecision}; the API-call simulator replays a
  * hypothetical call through this same method. A simulator with its own copy of these rules would
  * disagree with enforcement the first time either side changed, which would make it worse than
@@ -53,12 +55,20 @@ class ApiDecisionEvaluator {
         var steps = new ArrayList<DecisionTraceStep>(2);
 
         var match = routingEngine.evaluate(input.organizationId(), input.connectorId(), context);
-        if (match != null) {
-            return routed(input, match, plan, steps);
+        if (match == null) {
+            steps.add(DecisionTraceStep.of(ApiDecisionStepKind.ROUTING_POLICIES, StepOutcome.NO_MATCH,
+                    "apigov.decision.routing.no_match"));
+            return byConnectorPolicy(input, plan, steps);
         }
-        steps.add(DecisionTraceStep.of(ApiDecisionStepKind.ROUTING_POLICIES, StepOutcome.NO_MATCH,
-                "apigov.decision.routing.no_match"));
-        return byConnectorPolicy(input, plan, steps);
+        if (match.action() == ApiRoutingAction.AUTO_APPROVE && input.namesNoCatalogOperation()) {
+            // The policy's conditions matched what the call claims to be, and a call that names no
+            // catalog operation was compared with nothing. Every other action only adds scrutiny.
+            steps.add(new DecisionTraceStep(ApiDecisionStepKind.ROUTING_POLICIES, StepOutcome.MATCH,
+                    "apigov.decision.routing.auto_approve_not_applied",
+                    List.of(String.valueOf(match.policyName())), matchDetails(match, null)));
+            return byConnectorPolicy(input, plan, steps);
+        }
+        return routed(input, match, plan, steps);
     }
 
     /**
@@ -96,18 +106,24 @@ class ApiDecisionEvaluator {
             case ESCALATE -> new RoutedEffect(ApiDecisionKind.ROUTING_ESCALATE,
                     QueryStatus.PENDING_REVIEW, effectiveForEscalate(match, plan));
         };
-        var details = new LinkedHashMap<String, Object>();
-        details.put("matched_policy_id", match.policyId());
-        details.put("matched_policy_name", match.policyName());
-        details.put("action", match.action().name());
-        details.put("effective_min_approvals", effect.effectiveApprovals());
         steps.add(new DecisionTraceStep(ApiDecisionStepKind.ROUTING_POLICIES, StepOutcome.MATCH,
                 "apigov.decision.routing.matched",
-                List.of(String.valueOf(match.policyName()), match.action().name()), details));
+                List.of(String.valueOf(match.policyName()), match.action().name()),
+                matchDetails(match, effect.effectiveApprovals())));
         steps.add(DecisionTraceStep.of(ApiDecisionStepKind.REVIEW_REQUIREMENT, StepOutcome.SKIP,
                 "apigov.decision.review.skipped_routing_decided", connectorDetails(input, plan)));
         return new ApiDecision(effect.kind(), effect.nextStatus(), match, effect.effectiveApprovals(),
                 new DecisionTrace(steps, effect.nextStatus()));
+    }
+
+    private static LinkedHashMap<String, Object> matchDetails(ApiRoutingPolicyEngine.RoutingMatch match,
+                                                              Integer effectiveApprovals) {
+        var details = new LinkedHashMap<String, Object>();
+        details.put("matched_policy_id", match.policyId());
+        details.put("matched_policy_name", match.policyName());
+        details.put("action", match.action().name());
+        details.put("effective_min_approvals", effectiveApprovals);
+        return details;
     }
 
     /** The effect of one matched routing action, so the switch stays an exhaustive expression. */
@@ -116,9 +132,10 @@ class ApiDecisionEvaluator {
     }
 
     /**
-     * No policy matched: the connector's per-capability require-review flag decides, except that a
+     * No policy decided: the connector's per-capability require-review flag decides, except that a
      * review plan explicitly waiving human approval overrides it. Mirrors the live listener exactly,
-     * including the "a connector with no plan still needs one approval" default.
+     * including the "a connector with no plan still needs one approval" default. A call that names
+     * no catalog operation goes to review whatever the flags and the plan say.
      */
     private ApiDecision byConnectorPolicy(ApiDecisionInput input, ReviewPlanSnapshot plan,
                                           List<DecisionTraceStep> steps) {
@@ -131,14 +148,20 @@ class ApiDecisionEvaluator {
             needsReview = false;
             reasonKey = "apigov.decision.review.plan_waives_approval";
         }
+        var kind = ApiDecisionKind.CONNECTOR_PENDING_REVIEW;
+        if (!needsReview && input.namesNoCatalogOperation()) {
+            needsReview = true;
+            reasonKey = "apigov.decision.review.required_no_operation";
+            kind = ApiDecisionKind.UNNAMED_PENDING_REVIEW;
+        }
         var details = connectorDetails(input, plan);
         if (needsReview) {
-            int approvals = plan != null ? plan.minApprovalsRequired() : 1;
+            // A plan that waives approval may carry no count; someone still has to decide.
+            int approvals = Math.max(1, plan != null ? plan.minApprovalsRequired() : 1);
             details.put("effective_min_approvals", approvals);
             steps.add(DecisionTraceStep.of(ApiDecisionStepKind.REVIEW_REQUIREMENT, StepOutcome.DENY,
                     reasonKey, details));
-            return new ApiDecision(ApiDecisionKind.CONNECTOR_PENDING_REVIEW,
-                    QueryStatus.PENDING_REVIEW, null, approvals,
+            return new ApiDecision(kind, QueryStatus.PENDING_REVIEW, null, approvals,
                     new DecisionTrace(steps, QueryStatus.PENDING_REVIEW));
         }
         steps.add(DecisionTraceStep.of(ApiDecisionStepKind.REVIEW_REQUIREMENT, StepOutcome.ALLOW,

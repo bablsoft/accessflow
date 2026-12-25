@@ -1,6 +1,8 @@
 package com.bablsoft.accessflow.proxy.internal.dryrun;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -51,6 +53,26 @@ class AffectedRowCounterTest {
     void deleteUsingIsUnsupported() {
         assertThat(AffectedRowCounter.toCountSql(
                 "DELETE FROM orders USING users WHERE orders.user_id = users.id")).isEmpty();
+    }
+
+    /** The count keeps the table and the WHERE only, so a WITH name would turn into a real table. */
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "WITH x AS (SELECT 1 AS id) UPDATE users SET active = false "
+                    + "WHERE id IN (SELECT id FROM x)",
+            "WITH x AS (SELECT 1 AS id) DELETE FROM users WHERE id IN (SELECT id FROM x)",
+            "WITH x AS (SELECT 1 AS id) DELETE FROM users"
+    })
+    void writeUnderAWithClauseIsUnsupported(String sql) {
+        assertThat(AffectedRowCounter.toCountSql(sql)).isEmpty();
+    }
+
+    @Test
+    void withClauseInsideTheWhereIsKept() {
+        var count = AffectedRowCounter.toCountSql(
+                "DELETE FROM users WHERE id IN (WITH x AS (SELECT 1 AS id) SELECT id FROM x)");
+        assertThat(count).hasValue("SELECT COUNT(*) FROM users "
+                + "WHERE id IN (WITH x AS (SELECT 1 AS id) SELECT id FROM x)");
     }
 
     @Test

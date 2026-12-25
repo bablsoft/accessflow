@@ -36,10 +36,43 @@ class RedisCommandParserTest {
     }
 
     @Test
-    void scanMatchPatternYieldsPrefixAndGlobOnlyYieldsNone() {
+    void scanAndKeysPatternYieldsItsPrefix() {
         assertThat(parser.parse("SCAN 0 MATCH orders:* COUNT 100").referencedTables())
                 .containsExactly("orders");
         assertThat(parser.parse("KEYS orders:*").referencedTables()).containsExactly("orders");
+        assertThat(parser.parse("KEYS orders").referencedTables()).containsExactly("orders");
+    }
+
+    /** Left out, such a key would leave the set short, and an empty set passes an allow-list. */
+    @Test
+    void anExactKeyWhosePrefixCannotBeNamedReportsTheAnyPrefixMarker() {
+        assertThat(List.of("GET us?r:1", "GET :1", "GET \"\"", "DEL *", "COPY * [a]:1"))
+                .allSatisfy(command -> assertThat(parser.parse(command).referencedTables())
+                        .as(command).containsExactly(RedisCommandParser.ANY_PREFIX));
+        assertThat(parser.parse("MGET user:1 se?sion:2").referencedTables())
+                .containsExactlyInAnyOrder("user", RedisCommandParser.ANY_PREFIX);
+        assertThat(parser.parse("COPY src:1 :2").referencedTables())
+                .containsExactlyInAnyOrder("src", RedisCommandParser.ANY_PREFIX);
+        assertThat(parser.parse("MSET a:1 v1 :2 v2").referencedTables())
+                .containsExactlyInAnyOrder("a", RedisCommandParser.ANY_PREFIX);
+    }
+
+    @Test
+    void aCommandThatNamesItsKeysReportsNoAnyPrefixMarker() {
+        assertThat(List.of("GET user:1", "KEYS orders:*", "SCAN 0 MATCH orders:*", "MGET a:1 b:2",
+                "COPY src:1 dst:2", "HSET user:1 name ada", "DEL user:1 user:2",
+                "MSET a:1 * b:2 ?"))
+                .allSatisfy(command -> assertThat(parser.parse(command).referencedTables())
+                        .as(command).doesNotContain(RedisCommandParser.ANY_PREFIX));
+    }
+
+    @Test
+    void aRepeatedScanOptionIsReadTheWayTheServerReadsIt() {
+        // The server accepts an option given twice and applies the last, so every MATCH counts.
+        assertThat(parser.parse("SCAN 0 MATCH orders:* COUNT 10 Match secret:*").referencedTables())
+                .containsExactlyInAnyOrder("orders", "secret");
+        assertThat(parser.parse("SCAN 0 COUNT 10 COUNT 100000").referencedTables())
+                .containsExactly(RedisCommandParser.ANY_PREFIX);
     }
 
     @Test

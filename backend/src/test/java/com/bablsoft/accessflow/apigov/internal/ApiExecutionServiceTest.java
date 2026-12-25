@@ -78,6 +78,7 @@ class ApiExecutionServiceTest {
     @Mock private ConnectorOAuth2TokenService oauth2TokenService;
     @Mock private ApiCallExecutor executor;
     @Mock private ApiResponseMasker responseMasker;
+    @Mock private com.bablsoft.accessflow.core.api.UserQueryService userQueryService;
     @Mock private com.bablsoft.accessflow.apigov.api.ApiConnectorMaskingResolutionService maskingResolutionService;
     @Mock private ApiRequestStateService stateService;
     @Mock private ApplicationEventPublisher eventPublisher;
@@ -91,6 +92,7 @@ class ApiExecutionServiceTest {
     @Mock private MessageSource messageSource;
     @Mock private SecretResolutionService secretResolutionService;
     @Mock private ApiOperationPaginationAdminService paginationService;
+    @Mock private ApiRequestAccessGuard accessGuard;
 
     private final Clock clock = Clock.fixed(Instant.parse("2026-11-09T10:00:00Z"), ZoneOffset.UTC);
 
@@ -108,7 +110,12 @@ class ApiExecutionServiceTest {
                 new ApigovRequestProperties(5_242_880L, 8_000_000L, 65_536L, 8192, 500, 0, null, null, 0, null),
                 rateLimiter, auditLogService, clock, usageService, sslContextProvider, messageSource,
                 secretResolutionService, paginationService,
-                new ApiPaginationFollower(JsonMapper.builder().build()));
+                new ApiPaginationFollower(JsonMapper.builder().build()), accessGuard);
+        lenient().when(accessGuard.sendsWhatItNames(any(), any(), any())).thenReturn(true);
+        // A test that stubs mask(...) decides the body; no policy is reported as matched.
+        lenient().when(responseMasker.maskAndReport(any(), any(), any(), any()))
+                .thenAnswer(i -> new ApiResponseMasker.Masked(responseMasker.mask(i.getArgument(0),
+                        i.getArgument(1), i.getArgument(2), i.getArgument(3)), java.util.List.of()));
         lenient().when(secretResolutionService.isReference(any()))
                 .thenAnswer(i -> i.getArgument(0) instanceof String v && v.startsWith("vault:"));
         lenient().when(rateLimiter.tryAcquire(any(), any())).thenReturn(ApiConnectorRateLimiter.ALLOWED);
@@ -127,8 +134,13 @@ class ApiExecutionServiceTest {
             i.<ApiRequestEntity>getArgument(0).setStatus(i.getArgument(1));
             return null;
         }).when(stateService).apply(any(), any());
+        lenient().when(userQueryService.findById(userId)).thenReturn(Optional.of(
+                new com.bablsoft.accessflow.core.api.UserView(userId, "a@example.com", "Ada",
+                        com.bablsoft.accessflow.core.api.UserRoleType.ANALYST, UUID.randomUUID(), true,
+                        com.bablsoft.accessflow.core.api.AuthProviderType.LOCAL, null, null, null, false,
+                        Instant.parse("2026-11-09T10:00:00Z"))));
         return new ApiExecutionRecorder(stateService, requestRepository, connectorRepository, rateLimiter,
-                usageService, eventPublisher, recorderClock);
+                usageService, eventPublisher, userQueryService, recorderClock);
     }
 
     private ApiRequestEntity approved() {
@@ -228,6 +240,265 @@ class ApiExecutionServiceTest {
 
         assertThat(result.getErrorMessage()).isEqualTo("boom");
         verify(stateService).apply(entity, QueryStatus.FAILED);
+    }
+
+    @Test
+    void aCallThatIsNotTheOperationItNamesIsNotSent() {
+        var entity = approved();
+        entity.setOperationId("listData");
+        when(stateService.requireForUpdate(requestId)).thenReturn(entity);
+        when(connectorRepository.findById(connectorId)).thenReturn(Optional.of(connector()));
+        lenient().when(authApplier.authHeaders(any(), any(), anyInt())).thenReturn(java.util.Map.of());
+        lenient().when(permissionResolver.resolve(connectorId, userId)).thenReturn(Optional.empty());
+        when(accessGuard.sendsWhatItNames(any(), org.mockito.ArgumentMatchers.eq("listData"), any()))
+                .thenReturn(false);
+        when(messageSource.getMessage(org.mockito.ArgumentMatchers.eq("apigov.execution.operation_mismatch"),
+                any(), any(java.util.Locale.class))).thenReturn("not the operation");
+
+        var result = service.execute(requestId);
+
+        assertThat(result.getErrorMessage()).isEqualTo("not the operation");
+        verify(stateService).apply(entity, QueryStatus.FAILED);
+        verify(executor, never()).execute(any(ApiCallRequest.class));
+    }
+
+    // ── GraphQL aliases and dot-path masks ────────────────────────────────────
+
+    private ApiRequestEntity graphQlRequest(String document) {
+        var entity = approved();
+        entity.setVerb("POST");
+        entity.setRequestPath("");
+        entity.setRequestContentType("application/json");
+        entity.setRequestBody(JsonMapper.builder().build().writeValueAsString(java.util.Map.of("query", document)));
+        var graphQl = connector();
+        graphQl.setProtocol(ApiProtocol.GRAPHQL);
+        when(stateService.requireForUpdate(requestId)).thenReturn(entity);
+        when(connectorRepository.findById(connectorId)).thenReturn(Optional.of(graphQl));
+        lenient().when(authApplier.authHeaders(any(), any(), anyInt())).thenReturn(java.util.Map.of());
+        lenient().when(permissionResolver.resolve(connectorId, userId)).thenReturn(Optional.empty());
+        lenient().when(executor.execute(any(ApiCallRequest.class))).thenReturn(
+                new ApiCallResult(200, 5, 2, false, "{\"data\":{}}", "application/json", null));
+        lenient().when(responseMasker.mask(any(), any(), any(), any())).thenReturn("{\"data\":{}}");
+        return entity;
+    }
+
+    private void maskSsn() {
+        when(maskingResolutionService.resolveApplicable(any(), any(), any())).thenReturn(java.util.List.of(
+                new ResolvedApiMask(UUID.randomUUID(), com.bablsoft.accessflow.apigov.api.ApiMaskingMatcherType.JSON_PATH,
+                        null, "data.user.ssn", com.bablsoft.accessflow.core.api.MaskingStrategy.FULL, java.util.Map.of())));
+    }
+
+    @Test
+    void aGraphQlCallThatRenamesAMaskedFieldIsNotSent() {
+        var entity = graphQlRequest("{ user(id: 1) { s: ssn } }");
+        maskSsn();
+        when(messageSource.getMessage(org.mockito.ArgumentMatchers.eq("apigov.execution.graphql_alias_masked"),
+                any(), any(java.util.Locale.class))).thenAnswer(i -> "renames " + i.<Object[]>getArgument(1)[0]);
+
+        var result = service.execute(requestId);
+
+        assertThat(result.getErrorMessage()).isEqualTo("renames ssn");
+        verify(stateService).apply(entity, QueryStatus.FAILED);
+        verify(executor, never()).execute(any(ApiCallRequest.class));
+    }
+
+    @Test
+    void aGraphQlCallThatCannotBeReadIsNotSentWhileADotPathMaskApplies() {
+        var entity = graphQlRequest("{ user { ssn } }");
+        entity.setRequestBody("{\"id\":\"persisted-1\"}");
+        maskSsn();
+        when(messageSource.getMessage(org.mockito.ArgumentMatchers.eq("apigov.execution.graphql_unreadable_masked"),
+                any(), any(java.util.Locale.class))).thenReturn("cannot be read");
+
+        var result = service.execute(requestId);
+
+        assertThat(result.getErrorMessage()).isEqualTo("cannot be read");
+        verify(executor, never()).execute(any(ApiCallRequest.class));
+    }
+
+    @Test
+    void aGraphQlCallThatRenamesNothingMaskedIsSent() {
+        var entity = graphQlRequest("{ user(id: 1) { first: name ssn } }");
+        maskSsn();
+
+        service.execute(requestId);
+
+        verify(stateService).apply(entity, QueryStatus.EXECUTED);
+        verify(executor).execute(any(ApiCallRequest.class));
+    }
+
+    @Test
+    void aGraphQlAliasIsFineWhenNoDotPathMaskApplies() {
+        var entity = graphQlRequest("{ user(id: 1) { s: ssn } }");
+
+        service.execute(requestId);
+
+        verify(stateService).apply(entity, QueryStatus.EXECUTED);
+    }
+
+    @Test
+    void onARestConnectorTheGraphQlCheckDoesNotRun() {
+        var entity = approved();
+        when(stateService.requireForUpdate(requestId)).thenReturn(entity);
+        when(connectorRepository.findById(connectorId)).thenReturn(Optional.of(connector()));
+        when(authApplier.authHeaders(any(), any(), anyInt())).thenReturn(java.util.Map.of());
+        when(permissionResolver.resolve(connectorId, userId)).thenReturn(Optional.empty());
+        when(executor.execute(any(ApiCallRequest.class))).thenReturn(
+                new ApiCallResult(200, 5, 2, false, "{}", "application/json", null));
+        when(responseMasker.mask(any(), any(), any(), any())).thenReturn("{}");
+        maskSsn();
+
+        service.execute(requestId);
+
+        verify(stateService).apply(entity, QueryStatus.EXECUTED);
+    }
+
+    @Test
+    void onlyThePoliciesThatMatchedAreRecordedOnTheRequest() {
+        var entity = approved();
+        var matched = UUID.randomUUID();
+        when(stateService.requireForUpdate(requestId)).thenReturn(entity);
+        when(connectorRepository.findById(connectorId)).thenReturn(Optional.of(connector()));
+        when(authApplier.authHeaders(any(), any(), anyInt())).thenReturn(java.util.Map.of());
+        when(permissionResolver.resolve(connectorId, userId)).thenReturn(Optional.empty());
+        when(executor.execute(any(ApiCallRequest.class))).thenReturn(
+                new ApiCallResult(200, 5, 2, false, "{\"ssn\":\"1\"}", "application/json", null));
+        // Two policies resolve for the caller; the masker says one of them changed the body.
+        when(maskingResolutionService.resolveApplicable(any(), any(), any())).thenReturn(java.util.List.of(
+                new ResolvedApiMask(matched, com.bablsoft.accessflow.apigov.api.ApiMaskingMatcherType.JSON_PATH, null,
+                        "ssn", com.bablsoft.accessflow.core.api.MaskingStrategy.FULL, java.util.Map.of()),
+                new ResolvedApiMask(UUID.randomUUID(), com.bablsoft.accessflow.apigov.api.ApiMaskingMatcherType.JSON_PATH,
+                        null, "card", com.bablsoft.accessflow.core.api.MaskingStrategy.FULL, java.util.Map.of())));
+        org.mockito.Mockito.doReturn(new ApiResponseMasker.Masked("{\"ssn\":\"***\"}", java.util.List.of(matched)))
+                .when(responseMasker).maskAndReport(any(), any(), any(), any());
+
+        var result = service.execute(requestId);
+
+        assertThat(result.getAppliedMaskingPolicyIds()).containsExactly(matched);
+    }
+
+    // ── A deferred run after the connector or the submitter was switched off ──
+
+    @Test
+    void aScheduledRequestOnAnInactiveConnectorIsNotSentAndEndsFailed() {
+        var entity = approved();
+        var inactive = connector();
+        inactive.setActive(false);
+        when(stateService.requireForUpdate(requestId)).thenReturn(entity);
+        when(connectorRepository.findById(connectorId)).thenReturn(Optional.of(inactive));
+        when(messageSource.getMessage(org.mockito.ArgumentMatchers.eq("apigov.execution.connector_inactive"),
+                any(), any(java.util.Locale.class))).thenReturn("connector inactive");
+
+        var result = service.execute(requestId, ExecutionTrigger.SCHEDULED);
+
+        assertThat(result.getStatus()).isEqualTo(QueryStatus.FAILED);
+        assertThat(result.getErrorMessage()).isEqualTo("connector inactive");
+        assertThat(result.getExecutionStartedAt()).isNull();
+        verify(executor, never()).execute(any(ApiCallRequest.class));
+        verify(rateLimiter, never()).tryAcquire(any(), any());
+        // The job has no caller to audit for it.
+        var audit = org.mockito.ArgumentCaptor.forClass(com.bablsoft.accessflow.audit.api.AuditEntry.class);
+        verify(auditLogService).record(audit.capture());
+        assertThat(audit.getValue().action())
+                .isEqualTo(com.bablsoft.accessflow.audit.api.AuditAction.API_REQUEST_FAILED);
+        assertThat(audit.getValue().metadata()).containsEntry("trigger", "scheduled");
+    }
+
+    @Test
+    void aRequestWhoseSubmitterWasDeactivatedIsNotSentWhoeverRunsIt() {
+        var entity = approved();
+        when(stateService.requireForUpdate(requestId)).thenReturn(entity);
+        when(connectorRepository.findById(connectorId)).thenReturn(Optional.of(connector()));
+        when(userQueryService.findById(userId)).thenReturn(Optional.empty());
+        when(messageSource.getMessage(org.mockito.ArgumentMatchers.eq("apigov.execution.submitter_inactive"),
+                any(), any(java.util.Locale.class))).thenReturn("submitter inactive");
+
+        var result = service.execute(requestId);
+
+        assertThat(result.getStatus()).isEqualTo(QueryStatus.FAILED);
+        assertThat(result.getErrorMessage()).isEqualTo("submitter inactive");
+        verify(executor, never()).execute(any(ApiCallRequest.class));
+    }
+
+    @Test
+    void anInlineCallToAnInactiveConnectorIsNotSent() {
+        var orgId = UUID.randomUUID();
+        var inactive = connector();
+        inactive.setActive(false);
+        when(connectorRepository.findByIdAndOrganizationId(connectorId, orgId)).thenReturn(Optional.of(inactive));
+        when(messageSource.getMessage(org.mockito.ArgumentMatchers.eq("apigov.execution.connector_inactive"),
+                any(), any(java.util.Locale.class))).thenReturn("connector inactive");
+
+        var result = service.executeInline(new ApiInlineExecutionService.ApiInlineExecutionCommand(
+                connectorId, orgId, userId, null, "GET", "/x", null, null, ApiBodyType.RAW, null, null,
+                null, null, false));
+
+        assertThat(result.success()).isFalse();
+        assertThat(result.errorMessage()).isEqualTo("connector inactive");
+        verify(executor, never()).execute(any(ApiCallRequest.class));
+        verify(rateLimiter, never()).tryAcquire(any(), any());
+    }
+
+    // ── Partial content ───────────────────────────────────────────────────────
+
+    private ApiRequestEntity answered(int status, String contentType, String body) {
+        var entity = approved();
+        when(stateService.requireForUpdate(requestId)).thenReturn(entity);
+        when(connectorRepository.findById(connectorId)).thenReturn(Optional.of(connector()));
+        when(authApplier.authHeaders(any(), any(), anyInt())).thenReturn(java.util.Map.of());
+        when(permissionResolver.resolve(connectorId, userId)).thenReturn(Optional.empty());
+        when(executor.execute(any(ApiCallRequest.class))).thenReturn(
+                new ApiCallResult(status, 5, 40, false, body, contentType, null));
+        lenient().when(responseMasker.mask(any(), any(), any(), any())).thenAnswer(i -> i.getArgument(0));
+        lenient().when(responseMasker.redactWhole(any())).thenReturn(
+                new ApiResponseMasker.Masked("***", java.util.List.of()));
+        return entity;
+    }
+
+    @Test
+    void partialContentIsRedactedWholeWhileAMaskApplies() {
+        answered(206, "text/plain", "sn\":\"123-45-6789\"}");
+        maskSsn();
+
+        var result = service.execute(requestId);
+
+        assertThat(result.getResponseSnapshot()).isEqualTo("***");
+        verify(responseMasker, never()).maskAndReport(any(), any(), any(), any());
+    }
+
+    @Test
+    void multipartByteRangesAreRedactedWholeWhileAMaskApplies() {
+        answered(200, "Multipart/ByteRanges; boundary=x", "--x\r\nContent-Range: bytes 0-9/40\r\n\r\n{\"ssn\":\"1");
+        maskSsn();
+
+        assertThat(service.execute(requestId).getResponseSnapshot()).isEqualTo("***");
+    }
+
+    @Test
+    void partialContentIsLeftAloneWhenNoMaskApplies() {
+        answered(206, "application/octet-stream", "slice");
+
+        assertThat(service.execute(requestId).getResponseSnapshot()).isEqualTo("slice");
+        verify(responseMasker, never()).redactWhole(any());
+    }
+
+    @Test
+    void anInlineCallWithPartialContentIsRedactedToo() {
+        var orgId = UUID.randomUUID();
+        when(connectorRepository.findByIdAndOrganizationId(connectorId, orgId))
+                .thenReturn(Optional.of(connector()));
+        when(authApplier.authHeaders(any(), any(), anyInt())).thenReturn(java.util.Map.of());
+        when(permissionResolver.resolve(connectorId, userId)).thenReturn(Optional.empty());
+        when(executor.execute(any(ApiCallRequest.class))).thenReturn(
+                new ApiCallResult(206, 5, 40, false, "sn\":\"123\"}", "application/json", null));
+        when(responseMasker.redactWhole(any())).thenReturn(new ApiResponseMasker.Masked("***", java.util.List.of()));
+        maskSsn();
+
+        var result = service.executeInline(new ApiInlineExecutionService.ApiInlineExecutionCommand(
+                connectorId, orgId, userId, null, "GET", "/x", null, null, ApiBodyType.RAW, null, null,
+                null, null, false));
+
+        assertThat(result.responseSnapshot()).isEqualTo("***");
     }
 
     @Test
@@ -542,7 +813,7 @@ class ApiExecutionServiceTest {
                 new ApigovRequestProperties(5_242_880L, 8_000_000L, 65_536L, 8192, 500, 0, null, null, 0, null),
                 rateLimiter, auditLogService, clock, usageService, sslContextProvider, messageSource,
                 secretResolutionService, paginationService,
-                new ApiPaginationFollower(JsonMapper.builder().build()));
+                new ApiPaginationFollower(JsonMapper.builder().build()), accessGuard);
         var entity = approved();
         entity.setRequestPath("{{target}}/x");
         when(stateService.requireForUpdate(requestId)).thenReturn(entity);
@@ -556,6 +827,73 @@ class ApiExecutionServiceTest {
 
         assertThat(entity.getErrorMessage()).isEqualTo("apigov.execution.cross_origin_path");
         verify(stateService).apply(entity, QueryStatus.FAILED);
+    }
+
+    @Test
+    void aVariableThatTurnsTheCallIntoAnotherOperationStopsIt() {
+        var schemaService = org.mockito.Mockito.mock(com.bablsoft.accessflow.apigov.api.ApiSchemaService.class);
+        when(schemaService.listOperations(any(), any())).thenReturn(java.util.List.of(
+                new com.bablsoft.accessflow.apigov.api.ApiOperation("getCustomer", "GET", "/customers/{id}",
+                        null, false, null, null)));
+        var realGuard = new ApiRequestAccessGuard(permissionResolver, schemaService);
+        ApiExecutionService guarded = new ApiExecutionService(recorder(clock), connectorRepository, permissionResolver,
+                encryptionService, authApplier, oauth2TokenService, executor, responseMasker,
+                maskingResolutionService, JsonMapper.builder().build(), variableResolutionService,
+                new ApigovRequestProperties(5_242_880L, 8_000_000L, 65_536L, 8192, 500, 0, null, null, 0, null),
+                rateLimiter, auditLogService, clock, usageService, sslContextProvider, messageSource,
+                secretResolutionService, paginationService,
+                new ApiPaginationFollower(JsonMapper.builder().build()), realGuard);
+        var entity = approved();
+        entity.setOperationId("getCustomer");
+        // One segment as stored, so it matched at submission; three once the variable is filled in.
+        entity.setRequestPath("/customers/{{id}}");
+        when(stateService.requireForUpdate(requestId)).thenReturn(entity);
+        when(connectorRepository.findById(connectorId)).thenReturn(Optional.of(connector()));
+        lenient().when(authApplier.authHeaders(any(), any(), anyInt())).thenReturn(java.util.Map.of());
+        lenient().when(permissionResolver.resolve(connectorId, userId)).thenReturn(Optional.empty());
+        when(variableResolutionService.resolve(any(), any(), any(), any())).thenReturn(
+                new com.bablsoft.accessflow.apigov.api.ResolvedApiVariables(
+                        java.util.Map.of("id", "42/../../admin"), java.util.List.of()));
+        when(messageSource.getMessage(org.mockito.ArgumentMatchers.eq("apigov.execution.operation_mismatch"),
+                any(), any(java.util.Locale.class))).thenReturn("not the operation");
+
+        guarded.execute(requestId);
+
+        assertThat(entity.getErrorMessage()).isEqualTo("not the operation");
+        verify(stateService).apply(entity, QueryStatus.FAILED);
+        verify(executor, never()).execute(any(ApiCallRequest.class));
+    }
+
+    @Test
+    void aVariableThatKeepsTheCallOnItsOperationIsSent() {
+        var schemaService = org.mockito.Mockito.mock(com.bablsoft.accessflow.apigov.api.ApiSchemaService.class);
+        when(schemaService.listOperations(any(), any())).thenReturn(java.util.List.of(
+                new com.bablsoft.accessflow.apigov.api.ApiOperation("getCustomer", "GET", "/customers/{id}",
+                        null, false, null, null)));
+        ApiExecutionService guarded = new ApiExecutionService(recorder(clock), connectorRepository, permissionResolver,
+                encryptionService, authApplier, oauth2TokenService, executor, responseMasker,
+                maskingResolutionService, JsonMapper.builder().build(), variableResolutionService,
+                new ApigovRequestProperties(5_242_880L, 8_000_000L, 65_536L, 8192, 500, 0, null, null, 0, null),
+                rateLimiter, auditLogService, clock, usageService, sslContextProvider, messageSource,
+                secretResolutionService, paginationService,
+                new ApiPaginationFollower(JsonMapper.builder().build()),
+                new ApiRequestAccessGuard(permissionResolver, schemaService));
+        var entity = approved();
+        entity.setOperationId("getCustomer");
+        entity.setRequestPath("/customers/{{id}}");
+        when(stateService.requireForUpdate(requestId)).thenReturn(entity);
+        when(connectorRepository.findById(connectorId)).thenReturn(Optional.of(connector()));
+        lenient().when(authApplier.authHeaders(any(), any(), anyInt())).thenReturn(java.util.Map.of());
+        lenient().when(permissionResolver.resolve(connectorId, userId)).thenReturn(Optional.empty());
+        when(variableResolutionService.resolve(any(), any(), any(), any())).thenReturn(
+                new com.bablsoft.accessflow.apigov.api.ResolvedApiVariables(
+                        java.util.Map.of("id", "42"), java.util.List.of()));
+        when(executor.execute(any(ApiCallRequest.class)))
+                .thenReturn(new ApiCallResult(200, 5, 2, false, "{}", "application/json", null));
+
+        guarded.execute(requestId);
+
+        verify(stateService).apply(entity, QueryStatus.EXECUTED);
     }
 
     @Test
@@ -1144,7 +1482,7 @@ class ApiExecutionServiceTest {
                 new ApigovRequestProperties(5_242_880L, 8_000_000L, 65_536L, 8192, 500, 0, null, null, maxPages,
                         java.time.Duration.ofMinutes(5)),
                 rateLimiter, auditLogService, serviceClock, usageService, sslContextProvider, messageSource,
-                secretResolutionService, paginationService, new ApiPaginationFollower(JsonMapper.builder().build()));
+                secretResolutionService, paginationService, new ApiPaginationFollower(JsonMapper.builder().build()), accessGuard);
     }
 
     private ApiRequestEntity paginatedRequest(ApiConnectorEntity connector) {

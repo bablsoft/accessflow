@@ -1,5 +1,6 @@
 package com.bablsoft.accessflow.apigov.internal;
 
+import com.bablsoft.accessflow.apigov.api.ApiBodyType;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorQuotaExceededException;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorUsageService;
 import com.bablsoft.accessflow.apigov.api.ApiRequestPermissionException;
@@ -22,6 +23,8 @@ import com.bablsoft.accessflow.core.api.UserView;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 
 import java.time.Clock;
 import java.time.DateTimeException;
@@ -51,9 +54,13 @@ public class ApiRecurringOccurrenceService {
         PERMISSION_LOST,
         PERMISSION_EXPIRED,
         OPERATION_REMOVED,
+        OPERATION_MISMATCH,
         BUDGET_EXHAUSTED,
         RULE_INVALID
     }
+
+    private static final TypeReference<Map<String, String>> MAP_TYPE = new TypeReference<>() {
+    };
 
     private final ApiConnectorRepository connectorRepository;
     private final ApiRequestStateService stateService;
@@ -65,6 +72,7 @@ public class ApiRecurringOccurrenceService {
     private final RolePermissionResolver rolePermissionResolver;
     private final RecurrenceRuleService recurrenceRuleService;
     private final AuditLogService auditLogService;
+    private final ObjectMapper objectMapper;
     private final Clock clock;
 
     /**
@@ -173,6 +181,10 @@ public class ApiRecurringOccurrenceService {
         } catch (ApiRequestValidationException ex) {
             return Optional.of(HaltReason.OPERATION_REMOVED);
         }
+        // The executor would refuse it on every tick; the series could never run again.
+        if (!accessGuard.sendsWhatItNames(connector, request.getOperationId(), storedCall(connector, request))) {
+            return Optional.of(HaltReason.OPERATION_MISMATCH);
+        }
         // Resolved from the role held now: a demoted admin needs a grant like anyone else.
         boolean admin = rolePermissionResolver.resolve(submitter.roleId(), submitter.role())
                 .contains(Permission.QUERY_ADMIN);
@@ -196,6 +208,27 @@ public class ApiRecurringOccurrenceService {
             return Optional.of(HaltReason.BUDGET_EXHAUSTED);
         }
         return Optional.empty();
+    }
+
+    /** The call as stored, before variables are substituted: what submission compared. */
+    private ApiOperationMatcher.SentCall storedCall(ApiConnectorEntity connector, ApiRequestEntity request) {
+        return new ApiOperationMatcher.SentCall(connector.getBaseUrl(), request.getVerb(),
+                request.getRequestPath(), readMap(request.getRequestHeaders()),
+                readMap(request.getQueryParams()),
+                request.getBodyType() == null ? ApiBodyType.RAW : request.getBodyType(),
+                request.getRequestContentType(), request.getRequestBody());
+    }
+
+    /** Read as the executor reads a stored request: what does not parse is not sent. */
+    private Map<String, String> readMap(String json) {
+        if (json == null || json.isBlank()) {
+            return Map.of();
+        }
+        try {
+            return objectMapper.readValue(json, MAP_TYPE);
+        } catch (RuntimeException ex) {
+            return Map.of();
+        }
     }
 
     private static boolean hasOverrides(ApiRequestEntity request) {

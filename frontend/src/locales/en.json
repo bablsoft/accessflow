@@ -4455,6 +4455,7 @@
       "SUBMITTER_INACTIVE": "The submitter’s account is not active",
       "CONNECTOR_INACTIVE": "The connector is not active",
       "OPERATION_REMOVED": "The operation is no longer in the connector’s catalog",
+      "OPERATION_MISMATCH": "The stored call no longer matches the operation it names",
       "PERMISSION_EXPIRED": "The submitter’s access has expired",
       "PERMISSION_LOST": "The submitter no longer has access to this call",
       "BUDGET_EXHAUSTED": "The connector’s monthly budget is used up",

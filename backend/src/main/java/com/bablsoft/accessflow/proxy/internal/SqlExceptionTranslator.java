@@ -23,9 +23,26 @@ class SqlExceptionTranslator {
             "70100"  // MySQL: connection was killed
     );
 
+    /** Stands for text a driver quoted; language-neutral, like a masked cell. */
+    static final String REDACTED = "***";
+
+    /** ASCII quotes, and the typographic ones a server with translated messages prints. */
+    private static final String QUOTES =
+            "'\"\u2018\u2019\u201a\u201c\u201d\u201e\u00ab\u00bb\u2039\u203a";
+
     private final MessageSource messageSource;
 
     QueryExecutionException translate(SQLException ex, Duration configuredTimeout, Locale locale) {
+        return translate(ex, configuredTimeout, locale, false);
+    }
+
+    /**
+     * @param hidesValues the request carried a column mask, a hidden column or a row-security
+     *                    predicate: the driver's message is then stored without the text it
+     *                    quotes, which is where a server prints the value it failed on
+     */
+    QueryExecutionException translate(SQLException ex, Duration configuredTimeout, Locale locale,
+                                      boolean hidesValues) {
         if (ex instanceof SQLTimeoutException
                 || (ex.getSQLState() != null && TIMEOUT_SQL_STATES.contains(ex.getSQLState()))) {
             return new QueryExecutionTimeoutException(
@@ -35,9 +52,45 @@ class SqlExceptionTranslator {
         }
         return new QueryExecutionFailedException(
                 messageSource.getMessage("error.query_execution_failed", null, locale),
-                ex.getMessage(),
+                hidesValues ? withoutQuotedText(ex.getMessage()) : ex.getMessage(),
                 ex.getSQLState(),
                 ex.getErrorCode(),
                 ex);
+    }
+
+    /**
+     * The first line of a driver message with everything from its first quote character to its
+     * last replaced by {@value #REDACTED}. A server quotes the value it could not cast or convert
+     * (and identifiers, which go with it); the value may hold quote characters of its own, so
+     * pairing quotes would let it end the redaction early. Later lines are dropped: PostgreSQL
+     * prints a failing row and a conflicting key there unquoted. When a later line holds a quote
+     * the first line may end inside a value, so nothing after its first quote is kept.
+     */
+    static String withoutQuotedText(String message) {
+        if (message == null) {
+            return null;
+        }
+        int lineEnd = 0;
+        while (lineEnd < message.length() && message.charAt(lineEnd) != '\n'
+                && message.charAt(lineEnd) != '\r') {
+            lineEnd++;
+        }
+        int open = -1;
+        int close = -1;
+        for (int i = 0; i < lineEnd; i++) {
+            if (QUOTES.indexOf(message.charAt(i)) >= 0) {
+                open = open < 0 ? i : open;
+                close = i;
+            }
+        }
+        if (open < 0) {
+            return message.substring(0, lineEnd);
+        }
+        boolean valueMayRunOn = close == open;
+        for (int i = lineEnd; i < message.length() && !valueMayRunOn; i++) {
+            valueMayRunOn = QUOTES.indexOf(message.charAt(i)) >= 0;
+        }
+        return message.substring(0, open) + REDACTED
+                + (valueMayRunOn ? "" : message.substring(close + 1, lineEnd));
     }
 }

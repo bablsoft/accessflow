@@ -88,4 +88,36 @@ class ColumnRefKeysTest {
         assertThat(ColumnRefKeys.parse("customers.email")
                 .matchLevel(null, "customers", "email")).isEqualTo(2);
     }
+
+    @Test
+    void specificityCountsTheNamedLevels() {
+        assertThat(ColumnRefKeys.parse("ssn").specificity()).isEqualTo(1);
+        assertThat(ColumnRefKeys.parse("users.ssn").specificity()).isEqualTo(2);
+        assertThat(ColumnRefKeys.parse("public.users.ssn").specificity()).isEqualTo(3);
+    }
+
+    @Test
+    void aBareRefCoversEveryTable() {
+        assertThat(ColumnRefKeys.parse("ssn").coversTable("users")).isTrue();
+        assertThat(ColumnRefKeys.parse("ssn").coversTable("hr.payroll")).isTrue();
+    }
+
+    @Test
+    void aTableRefCoversThatTableInAnySchema() {
+        var keys = ColumnRefKeys.parse("users.ssn");
+        assertThat(keys.coversTable("users")).isTrue();
+        assertThat(keys.coversTable("hr.users")).isTrue();
+        assertThat(keys.coversTable("orders")).isFalse();
+        assertThat(keys.coversTable("users.orders")).isFalse();
+    }
+
+    @Test
+    void aFullRefComparesTheSchemaOnlyWhenTheTableCarriesOne() {
+        var keys = ColumnRefKeys.parse("public.users.ssn");
+        assertThat(keys.coversTable("users")).isTrue();
+        assertThat(keys.coversTable("public.users")).isTrue();
+        assertThat(keys.coversTable("db.public.users")).isTrue();
+        assertThat(keys.coversTable("audit.users")).isFalse();
+        assertThat(keys.coversTable("public.orders")).isFalse();
+    }
 }

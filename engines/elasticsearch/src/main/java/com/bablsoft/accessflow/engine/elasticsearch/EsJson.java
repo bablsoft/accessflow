@@ -13,6 +13,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
  * Strict-JSON helpers for the Elasticsearch / OpenSearch engine: parse the query envelope, scan it
@@ -25,13 +26,21 @@ import java.util.Set;
 final class EsJson {
 
     /**
-     * Field names that execute server-side scripts (any Painless entry point) or reach
-     * cluster-level APIs — rejected anywhere in the envelope tree. {@code _source} is deliberately
+     * Field names that reach cluster-level APIs, carry a query the scan cannot read ({@code
+     * wrapper} holds it Base64-encoded) or fetch a document from another index ({@code
+     * indexed_shape}) — rejected anywhere in the envelope tree. {@code _source} is deliberately
      * NOT here: it is the legitimate field-selection option.
      */
     private static final Set<String> FORBIDDEN = Set.of(
-            "script", "script_fields", "script_score", "scripted_metric", "runtime_mappings",
-            "_cluster", "_nodes", "_snapshot");
+            "runtime_mappings", "wrapper", "indexed_shape", "_cluster", "_nodes", "_snapshot");
+
+    /**
+     * Any key that names a script (any Painless entry point): {@code script}, {@code _script},
+     * {@code script_fields}, {@code scripted_metric}, {@code minimum_should_match_script}, … The
+     * word must start the key or follow a non-letter, so a field called {@code description} or
+     * {@code transcript} is not caught.
+     */
+    private static final Pattern SCRIPT_KEY = Pattern.compile("(?:^|[^a-z])script");
 
     private static final JsonMapper MAPPER = JsonMapper.builder().build();
     private static final JsonNodeFactory NF = JsonNodeFactory.instance;
@@ -166,7 +175,7 @@ final class EsJson {
         };
     }
 
-    /** Recursively reject any forbidden field name anywhere in the parsed envelope. */
+    /** Recursively reject any forbidden field name or query form anywhere in the parsed envelope. */
     static void assertNoForbiddenConstructs(JsonNode node) {
         if (node == null) {
             return;
@@ -174,8 +183,12 @@ final class EsJson {
         if (node.isObject()) {
             for (var entry : node.properties()) {
                 var name = entry.getKey();
-                if (name != null && FORBIDDEN.contains(name.toLowerCase(Locale.ROOT))) {
-                    throw new EsParseException("error.elasticsearch.forbidden_construct", name);
+                if (name != null) {
+                    var key = name.toLowerCase(Locale.ROOT);
+                    if (FORBIDDEN.contains(key) || SCRIPT_KEY.matcher(key).find()) {
+                        throw new EsParseException("error.elasticsearch.forbidden_construct", name);
+                    }
+                    assertNoStoredDocumentRead(key, entry.getValue());
                 }
                 assertNoForbiddenConstructs(entry.getValue());
             }
@@ -184,6 +197,62 @@ final class EsJson {
                 assertNoForbiddenConstructs(element);
             }
         }
+    }
+
+    /**
+     * The query forms that take their values from a stored document instead of the request: a
+     * {@code terms} lookup, a {@code more_like_this} document reference and a {@code percolate}
+     * of a stored document. The document is read by index and id, past the table allow-list and
+     * row security, and what it holds can be inferred from which hits come back.
+     */
+    private static void assertNoStoredDocumentRead(String key, JsonNode value) {
+        if (!value.isObject()) {
+            return;
+        }
+        switch (key) {
+            case "terms" -> {
+                for (var field : value.properties()) {
+                    if (field.getValue().isObject() && field.getValue().has("index")) {
+                        throw forbidden("terms lookup");
+                    }
+                }
+            }
+            case "more_like_this" -> {
+                if (value.has("ids") || value.has("docs")
+                        || referencesDocument(value.get("like"))
+                        || referencesDocument(value.get("unlike"))) {
+                    throw forbidden("more_like_this document reference");
+                }
+            }
+            case "percolate" -> {
+                if (value.has("index") || value.has("id")) {
+                    throw forbidden("percolate stored document");
+                }
+            }
+            default -> {
+                // No stored-document form.
+            }
+        }
+    }
+
+    /** {@code like} / {@code unlike} take free text; any object there names or supplies a document. */
+    private static boolean referencesDocument(JsonNode like) {
+        if (like == null) {
+            return false;
+        }
+        if (like.isArray()) {
+            for (var element : like) {
+                if (element.isObject()) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        return like.isObject();
+    }
+
+    private static EsParseException forbidden(String construct) {
+        return new EsParseException("error.elasticsearch.forbidden_construct", construct);
     }
 
     /** Convert a response node into a JSON-serialisable Java value (scalars / Map / List). */

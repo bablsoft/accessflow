@@ -42,6 +42,7 @@ import com.bablsoft.accessflow.core.api.ColumnMaskDirective;
 import com.bablsoft.accessflow.core.api.InvalidSqlException;
 import com.bablsoft.accessflow.core.api.QueryExecutionFailedException;
 import com.bablsoft.accessflow.core.api.QueryExecutionRequest;
+import com.bablsoft.accessflow.proxy.api.DatasourceUnavailableException;
 import com.bablsoft.accessflow.proxy.api.QueryExecutor;
 import com.bablsoft.accessflow.proxy.api.QueryParser;
 import com.bablsoft.accessflow.core.api.RowSecurityDirective;
@@ -419,6 +420,11 @@ class DefaultQueryLifecycleService implements QueryLifecycleService {
         var startedAt = Instant.now();
         var stamped = false;
         try {
+            // A system-driven run (scheduled, linked, recurring) fires after its approval with
+            // nobody present. Rechecked first: the pre-flight estimate below can reach the target.
+            if (!surfaceClientErrors) {
+                requireStillRunnable(query);
+            }
             // #941: re-checked here, not only when the query left PENDING_AI — scheduled, recurring
             // and break-glass runs execute later or without that decision, and the cap may have
             // been lowered since. A refusal is recorded as a failed execution.
@@ -634,6 +640,26 @@ class DefaultQueryLifecycleService implements QueryLifecycleService {
             return recordFailure(query, actorUserId, trigger, startedAt, ex.getCause(), true);
         } catch (RuntimeException ex) {
             return recordFailure(query, actorUserId, trigger, startedAt, ex);
+        }
+    }
+
+    /**
+     * Refuses a deferred run whose submitter was deactivated, or whose datasource was switched
+     * off, since the approval; the caller records the refusal as a failed execution. A datasource
+     * that is gone is left to the lookup that follows.
+     */
+    private void requireStillRunnable(QueryRequestSnapshot query) {
+        var submitterActive = userQueryService.findById(query.submittedByUserId())
+                .filter(com.bablsoft.accessflow.core.api.UserView::active)
+                .isPresent();
+        if (!submitterActive) {
+            throw new AccessDeniedException(msg("error.deferred_run_submitter_inactive"));
+        }
+        var switchedOff = datasourceLookupService.findById(query.datasourceId())
+                .filter(descriptor -> !descriptor.active())
+                .isPresent();
+        if (switchedOff) {
+            throw new DatasourceUnavailableException(msg("error.datasource_unavailable_inactive"));
         }
     }
 

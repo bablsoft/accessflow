@@ -9,6 +9,7 @@ import com.bablsoft.accessflow.core.api.SelectExecutionResult;
 import java.sql.Types;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -21,12 +22,16 @@ import java.util.UUID;
  * field-name columns; or a payload column with N rows). Restricted columns and masking policies are
  * applied per value via the shared {@link ColumnMasker}, with the same {@code prefix.field} → bare
  * {@code field} precedence the SQL and MongoDB engines use, so a masking policy on a key-prefix
- * "table" (e.g. {@code session.token}) redacts the matching column.
+ * "table" (e.g. {@code session.token}) redacts the matching column. A reply that carries a hash
+ * field's value without the field's name ({@code HVALS}, {@code HINCRBY}) is still masked as that
+ * field.
  */
 class RedisResultMapper {
 
     static final String VALUE_COLUMN = "value";
     static final String KEY_COLUMN = "key";
+    static final String MEMBER_COLUMN = "member";
+    static final String SCORE_COLUMN = "score";
 
     /** A single scalar / string / value-returning reply: one {@code value} column, one row. */
     SelectExecutionResult singleValue(Object value, Duration duration, List<String> restricted,
@@ -69,7 +74,62 @@ class RedisResultMapper {
         return materialize(List.copyOf(fields), List.of(row), false, duration, restricted, masks);
     }
 
-    /** A collection reply (list/set/zset/hkeys/hvals): a single payload column, N rows, capped. */
+    /**
+     * {@code HVALS}: the hash's values under one {@code value} column, capped. The reply itself names
+     * no fields, so the caller reads the whole hash and each value takes the mask of its field, or
+     * else a mask on {@code value}.
+     */
+    SelectExecutionResult hashValues(Map<String, String> hash, int maxRows, Duration duration,
+                                     List<String> restricted, List<ColumnMaskDirective> masks) {
+        var matcher = new MaskMatcher(restricted, masks);
+        var valueMask = matcher.maskFor(VALUE_COLUMN);
+        var appliedPolicyIds = new LinkedHashSet<UUID>();
+        boolean masked = valueMask != null;
+        if (masked && valueMask.policyId() != null) {
+            appliedPolicyIds.add(valueMask.policyId());
+        }
+        var rows = new ArrayList<List<Object>>(Math.min(hash.size(), maxRows));
+        for (var entry : hash.entrySet()) {
+            if (rows.size() >= maxRows) {
+                break;
+            }
+            var fieldMask = matcher.maskFor(entry.getKey());
+            var mask = fieldMask != null ? fieldMask : valueMask;
+            if (fieldMask != null) {
+                masked = true;
+                if (fieldMask.policyId() != null) {
+                    appliedPolicyIds.add(fieldMask.policyId());
+                }
+            }
+            rows.add(singleRow(mask == null ? entry.getValue() : maskValue(entry.getValue(), mask)));
+        }
+        var column = new ResultColumn(VALUE_COLUMN, Types.VARCHAR, "string", masked);
+        return new SelectExecutionResult(List.of(column), rows, rows.size(), hash.size() > maxRows,
+                duration, appliedPolicyIds);
+    }
+
+    /**
+     * The value of one hash field returned by a write ({@code HINCRBY}): a {@code value} column,
+     * masked as that field as well.
+     */
+    SelectExecutionResult fieldValue(String field, Object value, Duration duration,
+                                     List<String> restricted, List<ColumnMaskDirective> masks) {
+        return materialize(List.of(VALUE_COLUMN), List.of(field), List.of(singleRow(value)), false,
+                duration, restricted, masks);
+    }
+
+    /**
+     * {@code ZRANGE … WITHSCORES}: {@code member},{@code score} columns. The member is what a plain
+     * {@code ZRANGE} returns as {@code value}, so a mask on {@code value} covers it too.
+     */
+    SelectExecutionResult membersWithScores(List<List<Object>> rows, boolean truncated,
+                                            Duration duration, List<String> restricted,
+                                            List<ColumnMaskDirective> masks) {
+        return materialize(List.of(MEMBER_COLUMN, SCORE_COLUMN), Arrays.asList(VALUE_COLUMN, null),
+                rows, truncated, duration, restricted, masks);
+    }
+
+    /** A collection reply (list/set/zset/hkeys): a single payload column, N rows, capped. */
     SelectExecutionResult collection(List<String> values, int maxRows, Duration duration,
                                      List<String> restricted, List<ColumnMaskDirective> masks) {
         return column(VALUE_COLUMN, values, false, maxRows, duration, restricted, masks);
@@ -81,7 +141,7 @@ class RedisResultMapper {
         return column(KEY_COLUMN, keys, moreToScan, maxRows, duration, restricted, masks);
     }
 
-    /** A custom column/row shape (e.g. {@code ZRANGE … WITHSCORES} → {@code member},{@code score}). */
+    /** A custom column/row shape (the sampled keys of a prefix). */
     SelectExecutionResult rows(List<String> columnNames, List<List<Object>> rows, boolean truncated,
                                Duration duration, List<String> restricted,
                                List<ColumnMaskDirective> masks) {
@@ -104,6 +164,17 @@ class RedisResultMapper {
                                               boolean truncated, Duration duration,
                                               List<String> restricted,
                                               List<ColumnMaskDirective> masks) {
+        return materialize(columnNames, List.of(), rows, truncated, duration, restricted, masks);
+    }
+
+    /**
+     * @param alsoMaskedAs per column, a second name whose mask applies to it when its own name has
+     *                     none; shorter than {@code columnNames} or holding {@code null} for no such name
+     */
+    private SelectExecutionResult materialize(List<String> columnNames, List<String> alsoMaskedAs,
+                                              List<List<Object>> rows, boolean truncated,
+                                              Duration duration, List<String> restricted,
+                                              List<ColumnMaskDirective> masks) {
         var matcher = new MaskMatcher(restricted, masks);
         var appliedPolicyIds = new LinkedHashSet<UUID>();
         var columnMasks = new ArrayList<MaskMatcher.AppliedMask>(columnNames.size());
@@ -111,6 +182,10 @@ class RedisResultMapper {
         for (int c = 0; c < columnNames.size(); c++) {
             var name = columnNames.get(c);
             var mask = matcher.maskFor(name);
+            var otherName = c < alsoMaskedAs.size() ? alsoMaskedAs.get(c) : null;
+            if (mask == null && otherName != null) {
+                mask = matcher.maskFor(otherName);
+            }
             columnMasks.add(mask);
             columns.add(new ResultColumn(name, jdbcType(sample(rows, c)), typeName(sample(rows, c)),
                     mask != null));

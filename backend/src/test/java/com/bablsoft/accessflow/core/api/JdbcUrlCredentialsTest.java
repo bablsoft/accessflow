@@ -44,6 +44,16 @@ class JdbcUrlCredentialsTest {
         "jdbc:postgresql://h/db?password=a,b:c&ssl=true|jdbc:postgresql://h/db?password=<redacted>&ssl=true",
         "jdbc:postgresql://h/db?password=a,token=b&ssl=true|jdbc:postgresql://h/db?password=<redacted>&ssl=true",
         "jdbc:sqlserver://h;password=a,b;encrypt=true|jdbc:sqlserver://h;password=<redacted>;encrypt=true",
+        "jdbc:postgresql://h/db?password=(Secret123)&ssl=true|jdbc:postgresql://h/db?password=<redacted>&ssl=true",
+        "jdbc:postgresql://h/db?ssl=true&password=(Secret123)|jdbc:postgresql://h/db?ssl=true&password=<redacted>",
+        "jdbc:sqlserver://h;password=)x(;encrypt=true|jdbc:sqlserver://h;password=<redacted>;encrypt=true",
+        "jdbc:postgresql://h/db?password=true(x)&ssl=true|jdbc:postgresql://h/db?password=<redacted>&ssl=true",
+        "jdbc:postgresql://h/db?password=a(b)c&ssl=true|jdbc:postgresql://h/db?password=<redacted>&ssl=true",
+        "jdbc:mysql://address=(host=h)(password=(x))/db|jdbc:mysql://address=(host=h)(password=<redacted>",
+        "jdbc:sqlserver://h;keyVaultProviderClientId=id;keyVaultProviderClientKey=k;encrypt=true|jdbc:sqlserver://h;keyVaultProviderClientId=id;keyVaultProviderClientKey=<redacted>;encrypt=true",
+        "jdbc:snowflake://a/?user=u&passcode=123456|jdbc:snowflake://a/?user=u&passcode=<redacted>",
+        "jdbc:databricks://h:443;Auth_JWT_Key_Passphrase=x;TokenCachePassPhrase=y|jdbc:databricks://h:443;Auth_JWT_Key_Passphrase=<redacted>;TokenCachePassPhrase=<redacted>",
+        "jdbc:bigquery://h:443;OAuthType=0;OAuthPvtKey=abc;ProjectId=p|jdbc:bigquery://h:443;OAuthType=0;OAuthPvtKey=<redacted>;ProjectId=p",
     })
     void masksEveryEmbeddedCredential(String url, String expected) {
         assertThat(JdbcUrlCredentials.containsCredentials(url)).isTrue();
@@ -79,6 +89,12 @@ class JdbcUrlCredentialsTest {
         "jdbc:mysql://h1:3306,h2:3306/db?sessionVariables=wait_timeout=1,default_password_lifetime=0",
         "jdbc:postgresql://[::1]:5432,[::2]:5432/app?options=a:b,c",
         "jdbc:sqlserver://h:1433;applicationName=a,b:c",
+        "jdbc:oracle:thin:@(DESCRIPTION=(PASSWORD=)(HOST=h))",
+        "jdbc:mysql://address=(host=h)(password=)/db",
+        "jdbc:sqlserver://h;clientCertificate=/c.pem;clientKey=/k.pem",
+        "jdbc:snowflake://a/?passcodeInPassword=true",
+        "jdbc:databricks://h:443;Auth_JWT_Key_File=/k.pem",
+        "jdbc:bigquery://h:443;OAuthType=0;OAuthPvtKeyPath=/k.json",
     })
     void leavesCredentialFreeUrlsUntouched(String url) {
         assertThat(JdbcUrlCredentials.containsCredentials(url)).isFalse();

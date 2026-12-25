@@ -142,7 +142,7 @@ public class DefaultSqlReviewCustomRuleService implements SqlReviewCustomRuleSer
             // As in live evaluation: SHOW / DESCRIBE have no syntax tree for a rule to walk (#1246).
             return SqlReviewResult.clean();
         }
-        var statements = SqlStatementParser.parse(sqlParserService.parse(sql, dbType));
+        var statements = SqlStatementParser.parse(sqlParserService.parse(sql, dbType), sqlParserService);
         // The evaluator skips OFF rules; a draft saved OFF (to be switched on per ruleset) must still
         // show whether its condition matches, so the test run treats OFF as WARN.
         var severity = draft.defaultSeverity() == SqlReviewSeverity.OFF ? SqlReviewSeverity.WARN : draft.defaultSeverity();

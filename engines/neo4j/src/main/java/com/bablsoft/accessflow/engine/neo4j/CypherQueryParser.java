@@ -24,12 +24,13 @@ import java.util.Set;
  * DELETE; {@code CREATE}/{@code MERGE}/{@code INSERT} → INSERT; {@code SET} → UPDATE; a pure read
  * ({@code MATCH … RETURN}, {@code SHOW …}) → SELECT. Schema commands ({@code CREATE}/{@code DROP}/
  * {@code ALTER} of an INDEX / CONSTRAINT / DATABASE / ALIAS / USER / ROLE) → DDL. Everything that
- * could run server-side code or exfiltrate — {@code LOAD CSV} and {@code CALL} of a procedure
+ * could run server-side code or exfiltrate — {@code LOAD CSV}, {@code CALL} of a procedure
  * outside a small read-only allow-list (the Cypher counterpart of the MongoDB engine's
- * {@code $where} ban) — and multi-statement input fail closed with {@link InvalidSqlException}
- * (HTTP 422). {@code referencedTables} carries every node label and relationship type the statement
- * touches (lowercased) for the host's allow-list check, and {@link #ANY_LABEL} when it can reach
- * something it does not name.
+ * {@code $where} ban), a function that runs Cypher text handed to it, and {@code USE}, which
+ * leaves the datasource's database — and multi-statement input fail closed with
+ * {@link InvalidSqlException} (HTTP 422). {@code referencedTables} carries every node label and
+ * relationship type the statement touches (lowercased) for the host's allow-list check, and
+ * {@link #ANY_LABEL} when it can reach something it does not name.
  */
 class CypherQueryParser {
 
@@ -95,6 +96,9 @@ class CypherQueryParser {
             var kind = classify(tokens);
             var labels = collectLabels(tokens, kind);
             var references = new LinkedHashSet<>(labels.values());
+            if (callsPluginFunction(tokens)) {
+                references.add(ANY_LABEL);
+            }
             if (kind == CypherStatementKind.DDL) {
                 return new CypherStatement(query, kind, references, List.of(), Set.of(), false, false,
                         tokens);
@@ -115,6 +119,20 @@ class CypherQueryParser {
         } catch (CypherParseException ex) {
             throw invalid(ex.messageKey(), ex.args());
         }
+    }
+
+    /**
+     * Whether the statement calls a function that does not ship with the server. A plugin function
+     * can return nodes of any label without a pattern, so the statement reaches what it does not name.
+     */
+    private static boolean callsPluginFunction(List<Token> tokens) {
+        for (int i = 0; i < tokens.size(); i++) {
+            var function = CypherClauses.namespacedFunction(tokens, i);
+            if (function != null && !CypherClauses.isBuiltInFunction(function)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // ---- statement splitting ------------------------------------------------------------------
@@ -160,6 +178,10 @@ class CypherQueryParser {
             if (function != null && CypherClauses.runsQueryText(function)) {
                 throw new CypherParseException("error.neo4j.procedure_forbidden", function);
             }
+            // The server runs what follows USE against the graph it names, not the datasource's.
+            if (isUseClause(tokens, i)) {
+                throw new CypherParseException("error.neo4j.unsupported_statement", token.text());
+            }
             // SHOW TRANSACTIONS … TERMINATE TRANSACTIONS … would end other sessions' work as a read.
             if (token.isWord("TERMINATE") && ("TRANSACTION".equals(wordAt(tokens, i + 1))
                     || "TRANSACTIONS".equals(wordAt(tokens, i + 1)))) {
@@ -190,6 +212,16 @@ class CypherQueryParser {
         if (!ALLOWED_PROCEDURES.contains(name.toString().toLowerCase(Locale.ROOT))) {
             throw new CypherParseException("error.neo4j.procedure_forbidden", name.toString());
         }
+    }
+
+    /**
+     * Whether the word at {@code index} is a {@code USE} clause: a graph name follows it, quoted or
+     * not. A variable called {@code use} that a word follows reads the same and is refused with it;
+     * quoted as {@code `use`} it is a name.
+     */
+    private static boolean isUseClause(List<Token> tokens, int index) {
+        return tokens.get(index).isWord("USE") && index + 1 < tokens.size()
+                && tokens.get(index + 1).isIdentifier() && !CypherClauses.isPrefixedName(tokens, index);
     }
 
     // ---- classification -----------------------------------------------------------------------
@@ -265,7 +297,7 @@ class CypherQueryParser {
                 || (tokens.get(index).depth() == 0 && index + 1 >= tokens.size());
     }
 
-    /** The first recognized leading clause keyword (skipping a {@code USE db} prefix). */
+    /** The first recognized leading clause keyword. */
     private static int firstClauseKeyword(List<Token> tokens) {
         for (int i = 0; i < tokens.size(); i++) {
             var token = tokens.get(i);
@@ -273,9 +305,6 @@ class CypherQueryParser {
                 continue;
             }
             var value = token.value();
-            if (value.equals("USE")) {
-                continue;
-            }
             if (isLeadingClause(value) || CypherClauses.isInsertClause(tokens, i)) {
                 return i;
             }

@@ -78,7 +78,10 @@ is the target index / pattern: `search`/`count`/`get`/`mget` → SELECT (get/mge
 `delete_by_query` → DELETE, `create_index`/`put_mapping`/`delete_index` → DDL. `script` /
 `script_fields` / `runtime_mappings` / Painless and cluster/system-index targets are rejected with
 422. Row security wraps the user query in `bool.filter` (keyword fields only — `term` on analysed
-`text` fails closed; writes into a policied index are rejected). Field masking via the shared
+`text` fails closed; writes into a policied index are rejected). The target is resolved on the
+cluster first, so a policy also applies through an alias or data stream; a pattern target is refused
+when it covers a policied index, by name or through an alias or data stream it expands to. Field
+masking via the shared
 `core.api.ColumnMasker` applies recursively by dot-path so a `user.email` mask redacts the nested
 leaf. Introspection reads `_mapping`, flagging a synthetic `_id` keyword column as the primary key.
 

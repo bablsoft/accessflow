@@ -48,7 +48,7 @@ public final class StatementFacts {
         var statement = context.statement();
         var walker = StatementWalker.walk(statement);
         this.queryType = classify(statement);
-        this.tables = TableNames.referencedTables(statement);
+        this.tables = context.referencedTables();
         this.columns = columnsOf(walker.columns());
         this.functions = functionsOf(walker.functions());
         this.hasWhere = WhereClauses.hasWhere(statement);

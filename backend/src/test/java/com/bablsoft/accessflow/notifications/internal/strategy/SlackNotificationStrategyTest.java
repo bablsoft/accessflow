@@ -1,5 +1,7 @@
 package com.bablsoft.accessflow.notifications.internal.strategy;
 
+import ch.qos.logback.classic.spi.ThrowableProxy;
+import ch.qos.logback.classic.spi.ThrowableProxyUtil;
 import com.bablsoft.accessflow.core.api.QueryType;
 import com.bablsoft.accessflow.core.api.RiskLevel;
 import com.bablsoft.accessflow.notifications.api.NotificationChannelType;
@@ -106,6 +108,19 @@ class SlackNotificationStrategyTest {
         assertThatThrownBy(() -> strategy.deliver(ctx(NotificationEventType.AI_HIGH_RISK), channel()))
                 .isInstanceOf(NotificationDeliveryException.class)
                 .hasMessageContaining("Slack delivery failed");
+    }
+
+    @Test
+    void webhookUrlNeverReachesTheLoggedException() throws Exception {
+        when(slack.send(anyString(), any(Payload.class))).thenThrow(new IOException(
+                "unexpected end of stream on https://hooks.slack.com/services/abc"));
+
+        assertThatThrownBy(() -> strategy.deliver(ctx(NotificationEventType.AI_HIGH_RISK), channel()))
+                .isInstanceOf(NotificationDeliveryException.class)
+                .hasMessageContaining("Slack delivery failed")
+                .hasMessageContaining("IOException")
+                .satisfies(ex -> assertThat(ThrowableProxyUtil.asString(new ThrowableProxy(ex)))
+                        .doesNotContain("services/abc"));
     }
 
     @Test

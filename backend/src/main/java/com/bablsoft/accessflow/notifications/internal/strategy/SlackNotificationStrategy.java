@@ -81,7 +81,7 @@ class SlackNotificationStrategy implements NotificationChannelStrategy {
         try {
             response = slack.send(config.webhookUrl().toString(), payload);
         } catch (IOException ex) {
-            throw new NotificationDeliveryException("Slack delivery failed", ex);
+            throw UrlSecretFailure.of("Slack delivery failed", ex);
         }
         if (response.getCode() == null || response.getCode() < 200 || response.getCode() >= 300) {
             throw new NotificationDeliveryException(
@@ -89,6 +89,6 @@ class SlackNotificationStrategy implements NotificationChannelStrategy {
                             + (response.getBody() != null ? ": " + response.getBody() : ""));
         }
         log.debug("Posted Slack {} to {} ({})",
-                description, config.webhookUrl(), response.getCode());
+                description, config.webhookUrl().getHost(), response.getCode());
     }
 }

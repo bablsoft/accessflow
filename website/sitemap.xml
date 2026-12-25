@@ -50,31 +50,31 @@
   </url>
   <url>
     <loc>https://accessflow.io/connectors/postgresql/</loc>
-    <lastmod>2026-12-01</lastmod>
+    <lastmod>2026-12-25</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>
   </url>
   <url>
     <loc>https://accessflow.io/connectors/mysql/</loc>
-    <lastmod>2026-12-10</lastmod>
+    <lastmod>2026-12-25</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>
   </url>
   <url>
     <loc>https://accessflow.io/connectors/mariadb/</loc>
-    <lastmod>2026-12-10</lastmod>
+    <lastmod>2026-12-25</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>
   </url>
   <url>
     <loc>https://accessflow.io/connectors/oracle/</loc>
-    <lastmod>2026-11-30</lastmod>
+    <lastmod>2026-12-25</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>
   </url>
   <url>
     <loc>https://accessflow.io/connectors/mssql/</loc>
-    <lastmod>2026-11-30</lastmod>
+    <lastmod>2026-12-25</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>
   </url>
@@ -104,7 +104,7 @@
   </url>
   <url>
     <loc>https://accessflow.io/connectors/mongodb/</loc>
-    <lastmod>2026-12-01</lastmod>
+    <lastmod>2026-12-25</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>
   </url>
@@ -116,7 +116,7 @@
   </url>
   <url>
     <loc>https://accessflow.io/connectors/redis/</loc>
-    <lastmod>2026-09-15</lastmod>
+    <lastmod>2026-12-25</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>
   </url>
@@ -140,19 +140,19 @@
   </url>
   <url>
     <loc>https://accessflow.io/connectors/elasticsearch/</loc>
-    <lastmod>2026-09-15</lastmod>
+    <lastmod>2026-12-25</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>
   </url>
   <url>
     <loc>https://accessflow.io/connectors/opensearch/</loc>
-    <lastmod>2026-09-15</lastmod>
+    <lastmod>2026-12-25</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>
   </url>
   <url>
     <loc>https://accessflow.io/connectors/neo4j/</loc>
-    <lastmod>2026-12-23</lastmod>
+    <lastmod>2026-12-25</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>
   </url>

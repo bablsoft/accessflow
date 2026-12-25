@@ -4417,6 +4417,7 @@
       "SUBMITTER_INACTIVE": "Das Konto des Einreichers ist nicht aktiv",
       "CONNECTOR_INACTIVE": "Der Konnektor ist nicht aktiv",
       "OPERATION_REMOVED": "Die Operation ist nicht mehr im Katalog des Konnektors",
+      "OPERATION_MISMATCH": "Der gespeicherte Aufruf entspricht nicht mehr der Operation, die er nennt",
       "PERMISSION_EXPIRED": "Der Zugriff des Einreichers ist abgelaufen",
       "PERMISSION_LOST": "Der Einreicher hat keinen Zugriff mehr auf diesen Aufruf",
       "BUDGET_EXHAUSTED": "Das Monatsbudget des Konnektors ist aufgebraucht",

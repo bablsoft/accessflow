@@ -25,6 +25,9 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.neo4j.driver.AuthTokens;
+import org.neo4j.driver.GraphDatabase;
+import org.neo4j.driver.SessionConfig;
 import org.testcontainers.neo4j.Neo4jContainer;
 
 import java.time.Clock;
@@ -130,6 +133,45 @@ class Neo4jQueryEngineIntegrationTest {
     }
 
     @Test
+    void useIsRefusedBecauseTheServerRoutesItToAnotherDatabase() {
+        // The server itself: from a session on the datasource's database, USE reaches another one.
+        try (var driver = GraphDatabase.driver(NEO4J.getBoltUrl(), AuthTokens.basic("neo4j", PASSWORD));
+             var session = driver.session(SessionConfig.forDatabase(DATABASE))) {
+            assertThat(session.run("USE `system` CALL db.info() YIELD name RETURN name").single()
+                    .get("name").asString()).isEqualTo("system");
+        }
+        for (var cypher : List.of(
+                "USE `system` CALL db.labels() YIELD label RETURN label",
+                "USE system CALL db.labels() YIELD label RETURN label",
+                "CALL { USE `neo4j` MATCH (u:User) RETURN u } RETURN u")) {
+            assertThatThrownBy(() -> engine.parse(cypher)).as(cypher)
+                    .isInstanceOf(InvalidSqlException.class).hasMessageContaining("unsupported_statement");
+        }
+    }
+
+    @Test
+    void everyNamespacedFunctionTheServerBuildsInParsesAndOneThatRunsCypherTextDoesNot() {
+        var builtIn = (SelectExecutionResult) run(
+                "SHOW BUILT IN FUNCTIONS YIELD name WHERE name CONTAINS '.' RETURN name");
+        assertThat(builtIn.rows()).isNotEmpty();
+        for (var row : builtIn.rows()) {
+            var name = String.valueOf(row.get(0));
+            assertThat(engine.parse("RETURN " + name + "() AS x").type()).as(name)
+                    .isEqualTo(QueryType.SELECT);
+            // Row security refuses a function it does not know as the server's own: only the
+            // composite-database graph lookups may be left out of its list.
+            assertThat(CypherClauses.isBuiltInFunction(name) || name.startsWith("graph.")).as(name)
+                    .isTrue();
+        }
+        var truncated = (SelectExecutionResult) run(
+                "RETURN toString(date.truncate('month', date('2026-03-15'))) AS d");
+        assertThat(truncated.rows().get(0).get(0)).isEqualTo("2026-03-01");
+        assertThatThrownBy(() -> engine.parse(
+                "RETURN apoc.cypher.runFirstColumnSingle('MATCH (u:User) RETURN u.email', {}) AS v"))
+                .isInstanceOf(InvalidSqlException.class).hasMessageContaining("procedure_forbidden");
+    }
+
+    @Test
     void rowSecurityPredicateProvablyFiltersExcludedNodes() {
         var directive = new RowSecurityDirective(UUID.randomUUID(), "User", "region",
                 RowSecurityOperator.EQUALS, List.of("EU"));
@@ -171,6 +213,53 @@ class Neo4jQueryEngineIntegrationTest {
             assertThat(String.valueOf(node.get("email"))).contains("***");
         });
         assertThat(result.appliedMaskingPolicyIds()).containsExactly(mask.policyId());
+    }
+
+    @Test
+    void columnMaskReachesAPropertyReturnedOutsideItsNode() {
+        var mask = new ColumnMaskDirective("User.email", MaskingStrategy.FULL, Map.of(),
+                UUID.randomUUID());
+        // The server names an unaliased column by its expression, which is what the mapper reads.
+        var named = (SelectExecutionResult) execute(
+                "MATCH (u:User) RETURN u.email, collect(u.email), properties(u), u{.*}",
+                QueryType.SELECT, 100, List.of(), List.of(mask));
+        assertThat(named.columns()).extracting("name")
+                .containsExactly("u.email", "collect(u.email)", "properties(u)", "u");
+        for (var cypher : List.of(
+                "MATCH (u:User) RETURN u.email",
+                "MATCH (u:User) RETURN u.`email`",
+                "MATCH (u:User) RETURN collect(u.email)",
+                "MATCH (u:User) RETURN properties(u)",
+                "MATCH (u:User) RETURN u{.*}",
+                "MATCH (u:User) RETURN u{.*, _labels: ['Other']}",
+                "MATCH (u:User) RETURN collect(u{.email})",
+                "MATCH (u:User) RETURN {a: u.email, b: [u.email]}")) {
+            var result = (SelectExecutionResult) execute(cypher, QueryType.SELECT, 100, List.of(),
+                    List.of(mask));
+            assertThat(result.rows()).as(cypher).isNotEmpty();
+            assertThat(String.valueOf(result.rows())).as(cypher).doesNotContain("@x.io");
+            assertThat(result.appliedMaskingPolicyIds()).as(cypher).containsExactly(mask.policyId());
+        }
+    }
+
+    @Test
+    void columnMaskFollowsLabelsThroughPathsAndRelationships() {
+        run("MATCH (a:User {id: 10}), (b:User {id: 20}) CREATE (a)-[:KNOWS {email: 'rel@x.io'}]->(b)");
+        var mask = new ColumnMaskDirective("User.email", MaskingStrategy.FULL, Map.of(),
+                UUID.randomUUID());
+        var result = (SelectExecutionResult) execute(
+                "MATCH p = (a:User)-[r:KNOWS]->(b:User) RETURN p, r", QueryType.SELECT, 100, List.of(),
+                List.of(mask));
+        var path = (List<?>) result.rows().get(0).get(0);
+        assertThat(path).hasSize(3);
+        assertThat(((Map<?, ?>) path.get(0)).get("email")).isEqualTo("***");
+        assertThat(((Map<?, ?>) path.get(0)).get("_labels")).isEqualTo(List.of("User"));
+        assertThat(((Map<?, ?>) path.get(2)).get("email")).isEqualTo("***");
+        // The relationship is no User, so the User mask leaves its own property alone.
+        var relationship = (Map<?, ?>) result.rows().get(0).get(1);
+        assertThat(relationship.get("_type")).isEqualTo("KNOWS");
+        assertThat(relationship.get("email")).isEqualTo("rel@x.io");
+        assertThat(result.columns()).extracting("typeName").containsExactly("list", "relationship");
     }
 
     @Test

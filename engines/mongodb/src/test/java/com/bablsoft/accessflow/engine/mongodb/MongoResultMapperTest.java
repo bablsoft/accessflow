@@ -164,4 +164,68 @@ class MongoResultMapperTest {
         var profile = (Map<String, Object>) result.rows().get(0).get(0);
         assertThat(profile).containsEntry("ssn", "***").containsEntry("city", "NYC");
     }
+
+    // ---- reshaped results: a mask follows its field name ----------------------------------------
+
+    @Test
+    void aReshapedResultKeepsAMaskOnItsFieldUnderAnotherParent() {
+        var policyId = UUID.randomUUID();
+        var mask = new ColumnMaskDirective("users.profile.ssn", MaskingStrategy.FULL, Map.of(),
+                policyId);
+        var docs = List.of(new Document("p", new Document("ssn", "123").append("city", "NYC"))
+                .append("docs", List.of(new Document("profile", new Document("SSN", "456")))));
+
+        var reshaped = mapper.materialize(docs, 10, Duration.ZERO, List.of(), List.of(mask), true);
+        assertThat(reshaped.rows().get(0).get(0)).isEqualTo(Map.of("ssn", "***", "city", "NYC"));
+        assertThat(reshaped.rows().get(0).get(1))
+                .isEqualTo(List.of(Map.of("profile", Map.of("SSN", "***"))));
+        assertThat(reshaped.appliedMaskingPolicyIds()).containsExactly(policyId);
+
+        // A plain read keeps matching by path, as before.
+        var plain = mapper.materialize(docs, 10, Duration.ZERO, List.of(), List.of(mask));
+        assertThat(plain.rows().get(0).get(0)).isEqualTo(Map.of("ssn", "123", "city", "NYC"));
+    }
+
+    @Test
+    void aReshapedResultKeepsARestrictedFieldHiddenUnderAnotherParent() {
+        var docs = List.of(new Document("joined", List.of(new Document("salary", 5))));
+        var result = mapper.materialize(docs, 10, Duration.ZERO, List.of("users.salary"),
+                List.of(), true);
+        assertThat(result.rows().get(0).get(0)).isEqualTo(List.of(Map.of("salary", "***")));
+    }
+
+    @Test
+    void aReshapedResultPrefersTheRuleThatMatchesThePath() {
+        var byName = new ColumnMaskDirective("users.email", MaskingStrategy.FULL, Map.of(),
+                UUID.randomUUID());
+        var byPath = new ColumnMaskDirective("leads.contact.email", MaskingStrategy.EMAIL,
+                Map.of(), UUID.randomUUID());
+        var docs = List.of(new Document("contact", new Document("email", "ada@example.com")));
+        var result = mapper.materialize(docs, 10, Duration.ZERO, List.of(),
+                List.of(byName, byPath), true);
+        assertThat(result.rows().get(0).get(0)).isEqualTo(Map.of("email", "a***@example.com"));
+        assertThat(result.appliedMaskingPolicyIds()).containsExactly(byPath.policyId());
+    }
+
+    @Test
+    void aColumnNamedAfterADottedPathIsMaskedByARuleOnItsParent() {
+        var policyId = UUID.randomUUID();
+        var mask = new ColumnMaskDirective("users.profile", MaskingStrategy.FULL, Map.of(),
+                policyId);
+        var docs = List.of(new Document("profile.city", "NYC"));
+        var result = mapper.materialize(docs, 10, Duration.ZERO, List.of(), List.of(mask));
+        assertThat(result.rows().get(0).get(0)).isEqualTo("***");
+        assertThat(result.columns().get(0).restricted()).isTrue();
+        assertThat(result.appliedMaskingPolicyIds()).containsExactly(policyId);
+    }
+
+    @Test
+    void aColumnNamedAfterAnIndexedPathFollowsTheFieldName() {
+        var mask = new ColumnMaskDirective("users.contacts.email", MaskingStrategy.FULL, Map.of(),
+                null);
+        var docs = List.of(new Document("contacts.0.email", "a@example.com"));
+        var result = mapper.materialize(docs, 10, Duration.ZERO, List.of(), List.of(mask), true);
+        assertThat(result.rows().get(0).get(0)).isEqualTo("***");
+        assertThat(result.columns().get(0).restricted()).isTrue();
+    }
 }

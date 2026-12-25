@@ -68,6 +68,7 @@ class MongoQueryExecutor {
     private final MongoQueryParser parser;
     private final MongoRowSecurityApplier rowSecurityApplier;
     private final MongoResultMapper resultMapper;
+    private final MongoMaskGuard maskGuard;
     private final MongoExceptionTranslator exceptionTranslator;
     private final EngineMessages messages;
     private final Clock clock;
@@ -80,6 +81,7 @@ class MongoQueryExecutor {
         this.parser = parser;
         this.rowSecurityApplier = rowSecurityApplier;
         this.resultMapper = resultMapper;
+        this.maskGuard = new MongoMaskGuard(messages);
         this.exceptionTranslator = exceptionTranslator;
         this.messages = messages;
         this.clock = clock;
@@ -97,12 +99,15 @@ class MongoQueryExecutor {
         var command = applied.command();
         var policyIds = applied.appliedPolicyIds();
         boolean read = command.operation().isRead();
+        // Refused before anything is read: a masked field may not come back under another name.
+        boolean reshaped = read && maskGuard.inspect(command, request.restrictedColumns(),
+                request.columnMasks());
         var database = clientManager.database(descriptor, read);
         try {
             if (read) {
                 var docs = runRead(database, command, maxRows, timeout);
                 var result = resultMapper.materialize(docs, maxRows, durationSince(start),
-                        request.restrictedColumns(), request.columnMasks());
+                        request.restrictedColumns(), request.columnMasks(), reshaped);
                 return policyIds.isEmpty() ? result : result.withRowSecurityPolicyIds(policyIds);
             }
             long affected = runWrite(database, command);
@@ -320,7 +325,8 @@ class MongoQueryExecutor {
             if (out.size() >= cap) {
                 break;
             }
-            out.add(new Document("value", value));
+            // Named after the key, so a mask on that field finds the values.
+            out.add(new Document(command.distinctKey(), value));
         }
         return out;
     }

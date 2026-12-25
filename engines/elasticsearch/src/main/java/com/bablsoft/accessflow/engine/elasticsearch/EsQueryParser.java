@@ -28,6 +28,12 @@ class EsQueryParser {
             "search", "count", "get", "mget", "index", "bulk",
             "update_by_query", "delete_by_query", "create_index", "put_mapping", "delete_index");
 
+    /** Commands whose target must be one name: the server takes no pattern for them. */
+    private static final Set<String> SINGLE_TARGET_KEYS = Set.of("index", "bulk", "create_index");
+
+    /** Longest index name the server accepts (bytes; the grammar below is ASCII). */
+    private static final int MAX_INDEX_LENGTH = 255;
+
     private final EngineMessages messages;
 
     EsQueryParser(EngineMessages messages) {
@@ -66,7 +72,7 @@ class EsQueryParser {
             EsJson.assertNoForbiddenConstructs(root);
             var key = commandKey(root);
             var index = requireText(root, key, "index");
-            validateIndex(index);
+            validateIndex(index, !SINGLE_TARGET_KEYS.contains(key));
             var command = build(key, index, root);
             validate(command);
             return command;
@@ -107,7 +113,7 @@ class EsQueryParser {
             case "mget" -> mget(index, root);
             case "index" -> EsCommand.builder(EsOperation.INDEX, index)
                     .document(requireObject(root, "document"))
-                    .docId(text(root, "id"))
+                    .docId(pathSafeId(text(root, "id")))
                     .build();
             case "bulk" -> EsCommand.builder(EsOperation.BULK, index)
                     .bulkItems(bulkItems(root))
@@ -179,7 +185,14 @@ class EsQueryParser {
         }
     }
 
-    private void validateIndex(String index) {
+    /**
+     * A positive grammar, not a deny-list: lowercase ASCII letters, digits and {@code - _ . +},
+     * plus {@code *} where the operation takes a pattern. The name goes into the request path
+     * as written, so anything the server would decode or read as syntax ({@code %73alaries},
+     * date math, a remote-cluster prefix) must be refused here — the allow-list and row security
+     * are checked against this text, not against what the server makes of it.
+     */
+    private void validateIndex(String index, boolean patternAllowed) {
         if (index == null || index.isBlank()) {
             throw new EsParseException("error.elasticsearch.index_required");
         }
@@ -187,15 +200,41 @@ class EsQueryParser {
             // System / internal indices and the cluster-API namespace are off-limits.
             throw new EsParseException("error.elasticsearch.forbidden_construct", index);
         }
+        if (index.length() > MAX_INDEX_LENGTH || index.startsWith("-") || index.startsWith("+")) {
+            throw new EsParseException("error.elasticsearch.invalid_index", index);
+        }
         for (int i = 0; i < index.length(); i++) {
             char c = index.charAt(i);
-            // '%' too: the server percent-decodes the path, so "ord%65rs" would reach "orders"
-            // under a name neither a policy nor a deny-list entry matches.
-            if (Character.isWhitespace(c) || c == '/' || c == '\\' || c == '"' || c == ','
-                    || c == '%') {
+            // '%' is outside the grammar too: the server percent-decodes the path, so "ord%65rs"
+            // would reach "orders" under a name neither a policy nor a deny-list entry matches.
+            boolean allowed = c >= 'a' && c <= 'z' || c >= '0' && c <= '9'
+                    || c == '-' || c == '_' || c == '.' || c == '+'
+                    || c == '*' && patternAllowed;
+            if (!allowed) {
                 throw new EsParseException("error.elasticsearch.invalid_index", index);
             }
         }
+    }
+
+    /**
+     * The document id of an {@code index} command becomes a path segment, so it must not be able
+     * to end the segment, start a query string or be decoded into either.
+     */
+    private static String pathSafeId(String id) {
+        if (id == null) {
+            return null;
+        }
+        if (id.isEmpty() || id.equals(".") || id.equals("..")) {
+            throw new EsParseException("error.elasticsearch.argument_required", "id");
+        }
+        for (int i = 0; i < id.length(); i++) {
+            char c = id.charAt(i);
+            if (c == '/' || c == '?' || c == '#' || c == '%' || c == '\\'
+                    || Character.isWhitespace(c) || Character.isISOControl(c)) {
+                throw new EsParseException("error.elasticsearch.argument_required", "id");
+            }
+        }
+        return id;
     }
 
     private static boolean isMatchAll(JsonNode query) {

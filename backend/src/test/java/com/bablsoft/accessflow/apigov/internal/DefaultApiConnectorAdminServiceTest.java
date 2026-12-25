@@ -555,6 +555,7 @@ class DefaultApiConnectorAdminServiceTest {
     @Test
     void updateLeavesOauth2SecretUnchangedWhenNull() {
         var entity = persistedConnector();
+        entity.setOauth2TokenUri("https://idp/old");
         entity.setOauth2ClientSecretEncrypted("EXISTING");
         when(connectorRepository.findByIdAndOrganizationId(entity.getId(), orgId)).thenReturn(Optional.of(entity));
         when(connectorRepository.save(any())).thenAnswer(i -> i.getArgument(0));
@@ -1108,6 +1109,200 @@ class DefaultApiConnectorAdminServiceTest {
 
     private static ReviewPlanSnapshot planSnapshot(UUID planId, UUID organizationId) {
         return new ReviewPlanSnapshot(planId, organizationId, true, true, 2, false, 1, List.of(), List.of());
+    }
+
+    // ── Default headers are not a place for credentials ───────────────────────
+
+    @Test
+    void createRefusesACredentialAmongTheDefaultHeaders() {
+        var cmd = new CreateApiConnectorCommand(orgId, "Open", ApiProtocol.REST, "https://x",
+                Map.of("Accept", "application/json", "Authorization", "Bearer abc"), null,
+                null, null, ApiAuthMethod.NONE, null,
+                null, null, null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+
+        assertThatThrownBy(() -> service.create(cmd))
+                .isInstanceOfSatisfying(com.bablsoft.accessflow.apigov.api.IllegalApiConnectorHeaderException.class,
+                        ex -> assertThat(ex.header()).isEqualTo("Authorization"));
+        verify(connectorRepository, never()).save(any());
+    }
+
+    @Test
+    void updateRefusesACredentialAmongTheDefaultHeaders() {
+        var entity = persistedConnector();
+        when(connectorRepository.findByIdAndOrganizationId(entity.getId(), orgId)).thenReturn(Optional.of(entity));
+        var cmd = new UpdateApiConnectorCommand(null, null, Map.of("x-api-key", "k"), null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null,
+                null, null, null);
+
+        assertThatThrownBy(() -> service.update(entity.getId(), orgId, cmd))
+                .isInstanceOf(com.bablsoft.accessflow.apigov.api.IllegalApiConnectorHeaderException.class);
+        verify(connectorRepository, never()).save(any());
+    }
+
+    @Test
+    void ordinaryDefaultHeadersAreStored() {
+        var entity = persistedConnector();
+        when(connectorRepository.findByIdAndOrganizationId(entity.getId(), orgId)).thenReturn(Optional.of(entity));
+        when(connectorRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+        var cmd = new UpdateApiConnectorCommand(null, null, Map.of("Accept", "application/json"), null, null, null,
+                null, null, null, null, null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null,
+                null, null, null);
+
+        assertThat(service.update(entity.getId(), orgId, cmd).defaultHeaders())
+                .containsEntry("Accept", "application/json");
+    }
+
+    // ── A stored secret does not follow the connector to another host ─────────
+
+    /** baseUrl, credentials, tokenUri and the three OAuth2 secrets; everything else unchanged. */
+    private static UpdateApiConnectorCommand retarget(String baseUrl, Map<String, String> credentials,
+                                                     String tokenUri, String clientSecret,
+                                                     String refreshToken, String password) {
+        return new UpdateApiConnectorCommand(null, baseUrl, null, null, null, null, null, credentials,
+                tokenUri, null, clientSecret, null, null, refreshToken, null, password, null, null,
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null,
+                null, null, null);
+    }
+
+    private ApiConnectorEntity connectorWithApiKey() {
+        var entity = persistedConnector();
+        entity.setAuthMethod(ApiAuthMethod.API_KEY);
+        entity.setAuthCredentialsEncrypted("ENC-KEY");
+        lenient().when(connectorRepository.findByIdAndOrganizationId(entity.getId(), orgId))
+                .thenReturn(Optional.of(entity));
+        lenient().when(connectorRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+        return entity;
+    }
+
+    private ApiConnectorEntity connectorWithOauth2() {
+        var entity = persistedConnector();
+        entity.setAuthMethod(ApiAuthMethod.OAUTH2_CLIENT_CREDENTIALS);
+        entity.setOauth2TokenUri("https://idp.example.com/oauth/token");
+        entity.setOauth2ClientSecretEncrypted("ENC-SECRET");
+        lenient().when(connectorRepository.findByIdAndOrganizationId(entity.getId(), orgId))
+                .thenReturn(Optional.of(entity));
+        lenient().when(connectorRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+        return entity;
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"https://attacker.example", "http://api.stripe.com",
+            "https://api.stripe.com:8443", "https://api.stripe.com.attacker.example/v1", "not a url"})
+    void movingTheBaseUrlToAnotherOriginNeedsTheStoredCredentialsAgain(String baseUrl) {
+        var entity = connectorWithApiKey();
+
+        assertThatThrownBy(() -> service.update(entity.getId(), orgId,
+                retarget(baseUrl, null, null, null, null, null)))
+                .isInstanceOfSatisfying(com.bablsoft.accessflow.apigov.api.ApiConnectorSecretRequiredException.class,
+                        ex -> assertThat(ex.field()).isEqualTo("base_url"));
+        assertThat(entity.getBaseUrl()).isEqualTo("https://api.stripe.com");
+        verify(connectorRepository, never()).save(any());
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"https://api.stripe.com/v2", "https://API.stripe.com",
+            "https://api.stripe.com:443/v1"})
+    void aNewPathOnTheSameOriginKeepsTheStoredCredentials(String baseUrl) {
+        var entity = connectorWithApiKey();
+
+        service.update(entity.getId(), orgId, retarget(baseUrl, null, null, null, null, null));
+
+        assertThat(entity.getBaseUrl()).isEqualTo(baseUrl);
+        assertThat(entity.getAuthCredentialsEncrypted()).isEqualTo("ENC-KEY");
+    }
+
+    @Test
+    void movingTheBaseUrlWithNewOrClearedCredentialsIsAccepted() {
+        var entity = connectorWithApiKey();
+        when(encryptionService.encrypt(any())).thenReturn("ENC-NEW");
+
+        service.update(entity.getId(), orgId,
+                retarget("https://other.example", Map.of("api_key", "k2"), null, null, null, null));
+        assertThat(entity.getAuthCredentialsEncrypted()).isEqualTo("ENC-NEW");
+
+        service.update(entity.getId(), orgId, retarget("https://third.example", Map.of(), null, null, null, null));
+        assertThat(entity.getAuthCredentialsEncrypted()).isNull();
+        assertThat(entity.getBaseUrl()).isEqualTo("https://third.example");
+    }
+
+    @Test
+    void storedCredentialsCountEvenWhenTheRequestSwitchesAuthOff() {
+        // Otherwise: move the host with auth off, then switch auth back on in a second request.
+        var entity = connectorWithApiKey();
+        var command = new UpdateApiConnectorCommand(null, "https://attacker.example", null, null, null, null,
+                ApiAuthMethod.NONE, null, null, null, null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null,
+                null, null, null);
+
+        assertThatThrownBy(() -> service.update(entity.getId(), orgId, command))
+                .isInstanceOf(com.bablsoft.accessflow.apigov.api.ApiConnectorSecretRequiredException.class);
+    }
+
+    @Test
+    void aConnectorWithoutStoredSecretsMayMoveFreely() {
+        var entity = persistedConnector();
+        when(connectorRepository.findByIdAndOrganizationId(entity.getId(), orgId)).thenReturn(Optional.of(entity));
+        when(connectorRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+
+        service.update(entity.getId(), orgId, retarget("https://other.example", null,
+                "https://idp.example.com/token", null, null, null));
+
+        assertThat(entity.getBaseUrl()).isEqualTo("https://other.example");
+        assertThat(entity.getOauth2TokenUri()).isEqualTo("https://idp.example.com/token");
+    }
+
+    @Test
+    void movingTheTokenEndpointNeedsTheStoredOauth2SecretsAgain() {
+        var entity = connectorWithOauth2();
+        entity.setOauth2RefreshTokenEncrypted("ENC-REFRESH");
+
+        assertThatThrownBy(() -> service.update(entity.getId(), orgId,
+                retarget(null, null, "https://attacker.example/token", null, null, null)))
+                .isInstanceOfSatisfying(com.bablsoft.accessflow.apigov.api.ApiConnectorSecretRequiredException.class,
+                        ex -> assertThat(ex.field()).isEqualTo("oauth2_token_uri"));
+        // One of the two stored secrets is not enough.
+        assertThatThrownBy(() -> service.update(entity.getId(), orgId,
+                retarget(null, null, "https://attacker.example/token", "s2", null, null)))
+                .isInstanceOf(com.bablsoft.accessflow.apigov.api.ApiConnectorSecretRequiredException.class);
+        assertThat(entity.getOauth2TokenUri()).isEqualTo("https://idp.example.com/oauth/token");
+    }
+
+    @Test
+    void movingTheTokenEndpointWithEveryStoredSecretSuppliedIsAccepted() {
+        var entity = connectorWithOauth2();
+        entity.setOauth2PasswordEncrypted("ENC-PASSWORD");
+        when(encryptionService.encrypt(any())).thenReturn("ENC-NEW");
+
+        service.update(entity.getId(), orgId,
+                retarget(null, null, "https://idp2.example.com/token", "s2", null, ""));
+
+        assertThat(entity.getOauth2TokenUri()).isEqualTo("https://idp2.example.com/token");
+        assertThat(entity.getOauth2ClientSecretEncrypted()).isEqualTo("ENC-NEW");
+        assertThat(entity.getOauth2PasswordEncrypted()).isNull();
+    }
+
+    @Test
+    void aNewPathOnTheSameTokenHostKeepsTheStoredSecrets() {
+        var entity = connectorWithOauth2();
+
+        service.update(entity.getId(), orgId,
+                retarget(null, null, "https://idp.example.com/realms/x/token", null, null, null));
+
+        assertThat(entity.getOauth2ClientSecretEncrypted()).isEqualTo("ENC-SECRET");
+    }
+
+    @Test
+    void movingTheBaseUrlOfAnOauth2ConnectorNeedsItsSecretsToo() {
+        // The token those secrets buy would be sent to the new host.
+        var entity = connectorWithOauth2();
+
+        assertThatThrownBy(() -> service.update(entity.getId(), orgId,
+                retarget("https://attacker.example", null, null, null, null, null)))
+                .isInstanceOfSatisfying(com.bablsoft.accessflow.apigov.api.ApiConnectorSecretRequiredException.class,
+                        ex -> assertThat(ex.field()).isEqualTo("base_url"));
     }
 
     private ApiConnectorEntity persistedConnector() {

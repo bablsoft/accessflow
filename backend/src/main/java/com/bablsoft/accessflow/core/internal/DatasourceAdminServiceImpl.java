@@ -43,6 +43,7 @@ import com.bablsoft.accessflow.core.api.UpdateDatasourceCommand;
 import com.bablsoft.accessflow.core.internal.persistence.repo.CustomJdbcDriverRepository;
 import com.bablsoft.accessflow.core.internal.persistence.entity.CustomJdbcDriverEntity;
 import com.bablsoft.accessflow.core.api.ReplicaEndpointInput;
+import com.bablsoft.accessflow.core.api.ReplicaPasswordRequiredException;
 import com.bablsoft.accessflow.core.api.DatasourceUrlCredentialsException;
 import com.bablsoft.accessflow.core.api.JdbcUrlCredentials;
 import com.bablsoft.accessflow.core.events.DatasourceCacheConfigChangedEvent;
@@ -548,6 +549,17 @@ class DatasourceAdminServiceImpl implements DatasourceAdminService {
                 .orElse(url);
     }
 
+    /**
+     * The stored password goes to the stored URL only. The whole URL is compared, not its host
+     * and port: a parameter can move the connection too ({@code serverName}, a SOCKS proxy).
+     */
+    private static boolean isStoredReplicaUrl(DatasourceEntity entity, UUID replicaId, String url) {
+        return entity.getReadReplicas().stream()
+                .filter(replica -> replicaId.equals(replica.getId()))
+                .map(DatasourceReadReplicaEntity::getJdbcUrl)
+                .anyMatch(stored -> stored != null && stored.strip().equals(url.strip()));
+    }
+
     private static String replicaUrlField(int index) {
         return "read_replicas[" + index + "].jdbc_url";
     }
@@ -621,6 +633,9 @@ class DatasourceAdminServiceImpl implements DatasourceAdminService {
         if (command.password() != null && !command.password().isEmpty()) {
             plaintextPassword = command.password();
         } else if (storedPassword != null) {
+            if (!isStoredReplicaUrl(entity, command.replicaId(), url)) {
+                throw new ReplicaPasswordRequiredException();
+            }
             plaintextPassword = secretResolutionService.resolve(
                     storedPassword, entity.getId(), organizationId);
         } else {

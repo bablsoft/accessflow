@@ -14,12 +14,15 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.io.TempDir;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigInteger;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.SecureRandom;
@@ -121,6 +124,26 @@ class DynamicRelyingPartyRegistrationRepositoryTest {
         entity.setIdpMetadataUrl("   ");
         lenient().when(organizationLookupService.singleOrganization()).thenReturn(orgId);
         lenient().when(samlConfigRepository.findByOrganizationId(orgId)).thenReturn(Optional.of(entity));
+
+        assertThat(newRepo().findByRegistrationId(DynamicRelyingPartyRegistrationRepository.REGISTRATION_ID))
+                .isNull();
+    }
+
+    @Test
+    void neverReadsAMetadataLocationThatIsNotAnHttpUrl(@TempDir Path dir) throws Exception {
+        // A stored file: location with valid metadata would build a registration if it were read.
+        var file = Files.writeString(dir.resolve("idp-metadata.xml"), idpMetadataXml(
+                idpKey.certificate(), "https://idp.example.com", "https://idp.example.com/sso"));
+        var entity = baseEntity();
+        entity.setActive(true);
+        entity.setIdpMetadataUrl(file.toUri().toString());
+        entity.setSigningCertPem("ENC(cert)");
+        lenient().when(organizationLookupService.singleOrganization()).thenReturn(orgId);
+        lenient().when(samlConfigRepository.findByOrganizationId(orgId)).thenReturn(Optional.of(entity));
+        lenient().when(encryptionService.decrypt("ENC(cert)")).thenReturn(idpKey.certificatePem());
+        lenient().when(spKeyProvider.resolve(orgId)).thenReturn(new SamlSpKeyProvider.SpKeyPair(
+                spKey.keyPair().getPrivate(), spKey.certificate(),
+                spKey.privateKeyPem(), spKey.certificatePem()));
 
         assertThat(newRepo().findByRegistrationId(DynamicRelyingPartyRegistrationRepository.REGISTRATION_ID))
                 .isNull();

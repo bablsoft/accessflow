@@ -1,6 +1,7 @@
 package com.bablsoft.accessflow.apigov.internal;
 
 import com.bablsoft.accessflow.apigov.api.ApiConnectorUsageService;
+import com.bablsoft.accessflow.apigov.api.ApiSchemaService;
 import com.bablsoft.accessflow.apigov.events.ApiAnalysisCompletedEvent;
 import com.bablsoft.accessflow.apigov.events.ApiAnalysisFailedEvent;
 import com.bablsoft.accessflow.apigov.events.ApiAnalysisSkippedEvent;
@@ -39,6 +40,7 @@ class ApiReviewStateMachine {
     private final ApiRequestStateService stateService;
     private final ApplicationEventPublisher eventPublisher;
     private final ApiConnectorUsageService usageService;
+    private final ApiSchemaService schemaService;
 
     @ApplicationModuleListener
     void onCompleted(ApiAnalysisCompletedEvent event) {
@@ -80,7 +82,7 @@ class ApiReviewStateMachine {
                         QueryStatus.REJECTED, "routing:" + decision.routingMatch().policyId()));
             }
             case ROUTING_REQUIRE_APPROVALS, ROUTING_ESCALATE, CONNECTOR_PENDING_REVIEW,
-                 AI_FAILED_PENDING_REVIEW ->
+                 UNNAMED_PENDING_REVIEW, AI_FAILED_PENDING_REVIEW ->
                     routeToReview(request, decision.effectiveApprovals() != null
                             ? decision.effectiveApprovals() : 1);
             case CONNECTOR_APPROVED -> approve(request, null);
@@ -96,8 +98,10 @@ class ApiReviewStateMachine {
         return new ApiDecisionInput(request.getOrganizationId(), connector.getId(),
                 connector.getReviewPlanId(), connector.isRequireReviewReads(),
                 connector.isRequireReviewWrites(), request.getVerb(), request.isWrite(),
-                request.getOperationId(), aiOutcome, riskLevel,
-                usageService.budgetUsedPercent(connector.getId()));
+                request.getOperationId(),
+                ApiDecisionInput.namesNoCatalogOperation(request.getOperationId(),
+                        schemaService.listOperations(connector.getId(), connector.getOrganizationId())),
+                aiOutcome, riskLevel, usageService.budgetUsedPercent(connector.getId()));
     }
 
     private void approve(ApiRequestEntity request, UUID policyId) {

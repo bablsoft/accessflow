@@ -169,14 +169,20 @@ class SqlParserServiceImpl implements SqlParserService {
         var referencedTables = new HashSet<String>();
         var referencedColumns = new HashSet<ColumnReference>();
         var shapes = EnumSet.noneOf(QueryShape.class);
-        boolean anyWhere = false;
+        // A batch has a WHERE only when every UPDATE and DELETE in it does: one filtered statement
+        // must not answer for an unfiltered one beside it.
+        boolean filteredWrite = false;
+        boolean unfilteredWrite = false;
         boolean anyLimit = false;
         boolean shapesAnalyzed = true;
         for (Statement statement : statements) {
             var analysis = analyze(statement, classify(statement));
             referencedTables.addAll(analysis.tables());
             referencedColumns.addAll(analysis.columns());
-            anyWhere = anyWhere || hasWhere(statement);
+            if (statement instanceof Update || statement instanceof Delete) {
+                filteredWrite = filteredWrite || hasWhere(statement);
+                unfilteredWrite = unfilteredWrite || !hasWhere(statement);
+            }
             anyLimit = anyLimit || hasLimit(statement);
             var statementShapes = detectShapes(statement);
             statementShapes.ifPresent(shapes::addAll);
@@ -184,7 +190,7 @@ class SqlParserServiceImpl implements SqlParserService {
         }
         // Every inner statement is INSERT / UPDATE / DELETE here, so each was fully analyzed.
         return new SqlParseResult(representativeType, true, statementSlices, referencedTables,
-                anyWhere, anyLimit, referencedColumns, true, shapesAnalyzed ? shapes : Set.of(),
+                filteredWrite && !unfilteredWrite, anyLimit, referencedColumns, true, shapesAnalyzed ? shapes : Set.of(),
                 shapesAnalyzed);
     }
 

@@ -234,6 +234,87 @@ class MongoQueryEngineIntegrationTest {
     }
 
     @Test
+    void aPipelineCannotReadAPoliciedCollectionThroughAJoin() {
+        var policy = List.of(salesOnly());
+        // The union would add all three people, two of them outside the policy.
+        var union = "db.notes.aggregate([{ $unionWith: 'people' }])";
+        assertThat(engine.parse(union).referencedTables())
+                .containsExactlyInAnyOrder("notes", "people");
+        assertThat(((SelectExecutionResult) run(union)).rowCount()).isEqualTo(3);
+        assertThatThrownBy(() -> execute(union, QueryType.SELECT, 100, policy, List.of()))
+                .isInstanceOf(UnrewritableRowSecurityException.class);
+
+        // The pipeline's own $match does not reach the copy of the collection it unions in.
+        var selfUnion = "db.people.aggregate([{ $unionWith: 'people' }])";
+        assertThatThrownBy(() -> execute(selfUnion, QueryType.SELECT, 100, policy, List.of()))
+                .isInstanceOf(UnrewritableRowSecurityException.class);
+
+        var lookup = "db.notes.aggregate([{ $lookup: { from: 'people', pipeline: [], as: 'p' } }])";
+        assertThatThrownBy(() -> execute(lookup, QueryType.SELECT, 100, policy, List.of()))
+                .isInstanceOf(UnrewritableRowSecurityException.class);
+    }
+
+    @Test
+    void aNegatedPolicyHidesADocumentWhoseFieldIsNotOfTheComparedType() {
+        // MongoDB compares by BSON type: on its own, a string never equals the number 100, so a
+        // $ne against the string matches every document.
+        assertThat(count("people", "{ salary: { $ne: '100' } }")).isEqualTo(3);
+        assertThat(count("people", "{ salary: { $nin: ['100', '90'] } }")).isEqualTo(3);
+
+        // The policy value is text and the field is a number: the comparison cannot speak for
+        // any of these documents, so none is shown.
+        assertThat(filteredCount("people", "salary", RowSecurityOperator.NOT_EQUALS, "100"))
+                .isZero();
+        assertThat(filteredCount("people", "salary", RowSecurityOperator.NOT_IN, "100", "90"))
+                .isZero();
+        // A value of the field's own type excludes what it names.
+        assertThat(filteredCount("people", "salary", RowSecurityOperator.NOT_EQUALS, 100))
+                .isEqualTo(2);
+        assertThat(filteredCount("people", "salary", RowSecurityOperator.NOT_IN, 100, 90))
+                .isEqualTo(1);
+        assertThat(filteredCount("people", "team", RowSecurityOperator.NOT_EQUALS, "eng"))
+                .isEqualTo(1);
+    }
+
+    @Test
+    void aNegatedPolicyHidesADocumentThatLacksTheField() {
+        run("db.flags.insertMany([{ hidden: true }, { hidden: false }, { rate: 2 }])");
+
+        assertThat(count("flags", "{ hidden: { $ne: true } }")).isEqualTo(2);
+        assertThat(filteredCount("flags", "hidden", RowSecurityOperator.NOT_EQUALS, true))
+                .isEqualTo(1);
+    }
+
+    private long filteredCount(String collection, String field, RowSecurityOperator operator,
+                               Object... values) {
+        var directive = new RowSecurityDirective(UUID.randomUUID(), collection, field, operator,
+                List.of(values));
+        return ((SelectExecutionResult) execute("db." + collection + ".find({})",
+                QueryType.SELECT, 100, List.of(directive), List.of())).rowCount();
+    }
+
+    @Test
+    void aFindProjectionCannotRunServerSideJavaScript() {
+        // The server does evaluate $function in a find projection (aggregation expressions are
+        // allowed there since MongoDB 4.4), so the parser has to refuse it like anywhere else.
+        var function = new org.bson.Document("$function", new org.bson.Document("body",
+                "function(name) { return name + '!'; }")
+                .append("args", List.of("$name")).append("lang", "js"));
+        try (var client = com.mongodb.client.MongoClients.create(MONGO.getConnectionString())) {
+            var first = client.getDatabase(descriptor.databaseName()).getCollection("people")
+                    .find(new org.bson.Document("name", "Ada"))
+                    .projection(new org.bson.Document("shout", function)).first();
+            assertThat(first).containsEntry("shout", "Ada!");
+        }
+
+        assertThatThrownBy(() -> run("db.people.find({ name: 'Ada' }, { shout: { $function: {"
+                + " body: \"function(name) { return name + '!'; }\", args: ['$name'],"
+                + " lang: 'js' } } })"))
+                .isInstanceOf(InvalidSqlException.class)
+                .hasMessage("error.mongo.forbidden_operator [$function]");
+    }
+
+    @Test
     void columnMaskRedactsField() {
         var mask = new ColumnMaskDirective("people.email", MaskingStrategy.EMAIL, Map.of(),
                 UUID.randomUUID());
@@ -241,6 +322,62 @@ class MongoQueryEngineIntegrationTest {
                 QueryType.SELECT, 100, List.of(), List.of(mask));
         int emailIdx = result.columns().stream().map(c -> c.name()).toList().indexOf("email");
         assertThat(result.rows().get(0).get(emailIdx)).isEqualTo("a***@x.io");
+    }
+
+    private static ColumnMaskDirective emailMask() {
+        return new ColumnMaskDirective("people.email", MaskingStrategy.EMAIL, Map.of(),
+                UUID.randomUUID());
+    }
+
+    @Test
+    void distinctValuesOfAMaskedFieldAreMasked() {
+        var result = (SelectExecutionResult) execute("db.people.distinct('email')",
+                QueryType.SELECT, 100, List.of(), List.of(emailMask()));
+        assertThat(result.columns()).extracting("name").containsExactly("email");
+        assertThat(result.rows()).hasSize(3).allSatisfy(row ->
+                assertThat(row.get(0).toString()).endsWith("***@x.io"));
+    }
+
+    @Test
+    void aMaskedFieldCannotComeBackUnderAnotherName() {
+        for (var query : List.of(
+                "db.people.aggregate([{ $project: { x: '$email' } }])",
+                "db.people.aggregate([{ $group: { _id: '$email' } }])",
+                "db.people.aggregate([{ $project: { x: { $toUpper: '$email' } } }])",
+                "db.people.find({}, { x: '$email' })",
+                "db.people.aggregate([{ $project: { x: { $objectToArray: '$$ROOT' } } }])")) {
+            // The server does return the address under the other name, or as a k/v pair.
+            assertThat(run(query).toString()).as(query).containsIgnoringCase("ada@x.io");
+            assertThatThrownBy(() -> execute(query, QueryType.SELECT, 100, List.of(),
+                    List.of(emailMask())))
+                    .as(query)
+                    .isInstanceOf(InvalidSqlException.class)
+                    .hasMessageStartingWith("error.mongo.masked_field_reference");
+        }
+    }
+
+    @Test
+    void aMaskFollowsItsFieldThroughAPipelineThatMovesWholeDocuments() {
+        run("db.notes.insertOne({ who: 'Ada' })");
+        for (var query : List.of(
+                "db.people.aggregate([{ $group: { _id: '$team', docs: { $push: '$$ROOT' } } }])",
+                "db.people.aggregate([{ $replaceRoot: { newRoot: { person: '$$ROOT' } } }])",
+                "db.notes.aggregate([{ $lookup: { from: 'people', localField: 'who',"
+                        + " foreignField: 'name', as: 'person' } }])",
+                "db.people.aggregate([{ $project: { name: 1, email: 1 } }])")) {
+            assertThat(run(query).toString()).as(query).contains("ada@x.io");
+            var masked = execute(query, QueryType.SELECT, 100, List.of(), List.of(emailMask()));
+            assertThat(masked.toString()).as(query).contains("a***@x.io")
+                    .doesNotContain("ada@x.io");
+        }
+    }
+
+    @Test
+    void aPipelineThatDoesNotReadTheMaskedFieldIsUnaffected() {
+        var result = (SelectExecutionResult) execute(
+                "db.people.aggregate([{ $group: { _id: '$team', total: { $sum: '$salary' } } }])",
+                QueryType.SELECT, 100, List.of(), List.of(emailMask()));
+        assertThat(result.rowCount()).isEqualTo(2);
     }
 
     @Test

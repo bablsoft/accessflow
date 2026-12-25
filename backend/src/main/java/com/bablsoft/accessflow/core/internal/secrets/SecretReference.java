@@ -39,13 +39,22 @@ record SecretReference(String provider, String path, String field) {
     }
 
     /**
+     * The only form of a reference that may reach a log line, an audit row or an error detail on
+     * a failure path. A password that starts with a provider prefix is read as a reference, so
+     * the text after the prefix has to be treated as a secret until the store has resolved it.
+     */
+    static String redacted(String raw) {
+        return isReference(raw) ? raw.substring(0, raw.indexOf(':') + 1) + "<redacted>" : "<redacted>";
+    }
+
+    /**
      * Parse and shape-validate a reference. Callers must have checked {@link #isReference}.
      *
      * @throws InvalidSecretReferenceException when the reference is malformed
      */
     static SecretReference parse(String raw) {
         if (!isReference(raw)) {
-            throw new InvalidSecretReferenceException(raw);
+            throw new InvalidSecretReferenceException(redacted(raw));
         }
         int colon = raw.indexOf(':');
         String provider = raw.substring(0, colon);
@@ -54,20 +63,20 @@ record SecretReference(String provider, String path, String field) {
             case PROVIDER_VAULT -> parseVault(raw, remainder);
             case PROVIDER_AWS -> parseAws(raw, remainder);
             case PROVIDER_AZURE -> parseAzure(raw, remainder);
-            default -> throw new InvalidSecretReferenceException(raw);
+            default -> throw new InvalidSecretReferenceException(redacted(raw));
         };
     }
 
     private static SecretReference parseVault(String raw, String remainder) {
         int hash = remainder.lastIndexOf('#');
         if (hash <= 0 || hash == remainder.length() - 1) {
-            throw new InvalidSecretReferenceException(raw);
+            throw new InvalidSecretReferenceException(redacted(raw));
         }
         String path = remainder.substring(0, hash);
         String field = remainder.substring(hash + 1);
         int slash = path.indexOf('/');
         if (slash <= 0 || slash == path.length() - 1) {
-            throw new InvalidSecretReferenceException(raw);
+            throw new InvalidSecretReferenceException(redacted(raw));
         }
         return new SecretReference(PROVIDER_VAULT, path, field);
     }
@@ -77,14 +86,14 @@ record SecretReference(String provider, String path, String field) {
         String secretId = hash >= 0 ? remainder.substring(0, hash) : remainder;
         String field = hash >= 0 ? remainder.substring(hash + 1) : null;
         if (secretId.isBlank() || (field != null && field.isBlank())) {
-            throw new InvalidSecretReferenceException(raw);
+            throw new InvalidSecretReferenceException(redacted(raw));
         }
         return new SecretReference(PROVIDER_AWS, secretId, field);
     }
 
     private static SecretReference parseAzure(String raw, String remainder) {
         if (!AZURE_SECRET_NAME.matcher(remainder).matches()) {
-            throw new InvalidSecretReferenceException(raw);
+            throw new InvalidSecretReferenceException(redacted(raw));
         }
         return new SecretReference(PROVIDER_AZURE, remainder, null);
     }

@@ -35,6 +35,17 @@ class StatementFactsTest {
     }
 
     @Test
+    void tablesComeFromTheContextAndFunctionsFromEveryPosition() {
+        var sql = "SELECT string_agg(a, ',' ORDER BY pg_sleep(1)) FROM salaries "
+                + "WHERE EXISTS (SELECT 1 FROM (SELECT 1) AS salaries)";
+        var facts = new SqlRuleContext(0, RuleTestSupport.parse(sql), false, true,
+                java.util.Set.of("salaries")).facts();
+
+        assertThat(facts.tables()).containsExactly("salaries");
+        assertThat(facts.functions()).containsExactly("pg_sleep", "string_agg");
+    }
+
+    @Test
     void collectsUpdateAssignmentColumns() {
         assertThat(facts("UPDATE users SET ssn = NULL WHERE id = 1").columns()).contains("ssn", "id");
     }

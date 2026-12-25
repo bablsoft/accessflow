@@ -1,5 +1,7 @@
 package com.bablsoft.accessflow.notifications.internal.strategy;
 
+import ch.qos.logback.classic.spi.ThrowableProxy;
+import ch.qos.logback.classic.spi.ThrowableProxyUtil;
 import com.bablsoft.accessflow.core.api.QueryType;
 import com.bablsoft.accessflow.core.api.RiskLevel;
 import com.bablsoft.accessflow.notifications.api.NotificationChannelType;
@@ -110,6 +112,28 @@ class DiscordNotificationStrategyTest {
         nextResponseCode.set(403);
         assertThatThrownBy(() -> strategy.sendTest(channel, null))
                 .isInstanceOf(NotificationDeliveryException.class);
+    }
+
+    @Test
+    void secretInTheUrlNeverReachesTheLoggedExceptionOnAnHttpError() {
+        nextResponseCode.set(500);
+        assertThatThrownBy(() -> strategy.deliver(ctx(NotificationEventType.QUERY_APPROVED), channel))
+                .isInstanceOf(NotificationDeliveryException.class)
+                .hasMessageContaining("500")
+                .satisfies(ex -> assertThat(logged(ex)).doesNotContain("/webhook"));
+    }
+
+    @Test
+    void secretInTheUrlNeverReachesTheLoggedExceptionWhenTheHostIsUnreachable() {
+        server.stop(0);
+        assertThatThrownBy(() -> strategy.deliver(ctx(NotificationEventType.QUERY_APPROVED), channel))
+                .isInstanceOf(NotificationDeliveryException.class)
+                .hasMessageContaining("ResourceAccessException")
+                .satisfies(ex -> assertThat(logged(ex)).doesNotContain("/webhook"));
+    }
+
+    private static String logged(Throwable ex) {
+        return ThrowableProxyUtil.asString(new ThrowableProxy(ex));
     }
 
     private void handle(HttpExchange exchange) throws IOException {

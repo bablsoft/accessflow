@@ -111,6 +111,27 @@ class SecretReferenceTest {
         assertThatThrownBy(() -> SecretReference.parse("just-a-password"))
                 .isInstanceOf(InvalidSecretReferenceException.class)
                 .satisfies(ex -> assertThat(((InvalidSecretReferenceException) ex).reference())
-                        .isEqualTo("just-a-password"));
+                        .isEqualTo("<redacted>"));
+    }
+
+    // A password that starts with a provider prefix is read as a reference: never echo it.
+    @ParameterizedTest
+    @ValueSource(strings = {"vault:Summer2026!", "azure:P@ssw0rd!", "aws:#Summer2026"})
+    void malformedReferenceIsNeverEchoed(String raw) {
+        var provider = raw.substring(0, raw.indexOf(':'));
+        assertThatThrownBy(() -> SecretReference.parse(raw))
+                .isInstanceOf(InvalidSecretReferenceException.class)
+                .satisfies(ex -> {
+                    assertThat(((InvalidSecretReferenceException) ex).reference())
+                            .isEqualTo(provider + ":<redacted>");
+                    assertThat(ex.getMessage()).doesNotContain(raw.substring(raw.indexOf(':') + 1));
+                });
+    }
+
+    @Test
+    void redactedKeepsOnlyTheProvider() {
+        assertThat(SecretReference.redacted("aws:prod/db#password")).isEqualTo("aws:<redacted>");
+        assertThat(SecretReference.redacted("just-a-password")).isEqualTo("<redacted>");
+        assertThat(SecretReference.redacted(null)).isEqualTo("<redacted>");
     }
 }

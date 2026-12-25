@@ -58,7 +58,7 @@ import java.util.UUID;
 @RequiredArgsConstructor
 class DefaultApiCallSimulationService implements ApiCallSimulationService {
 
-    private static final Set<String> MUTATING_VERBS = Set.of("POST", "PUT", "PATCH", "DELETE");
+    private static final Set<String> READ_VERBS = Set.of("GET", "HEAD", "OPTIONS");
 
     private final ApiConnectorLookupService connectorLookupService;
     private final ApiSchemaService schemaService;
@@ -103,7 +103,9 @@ class DefaultApiCallSimulationService implements ApiCallSimulationService {
         var decisionInput = new ApiDecisionInput(organizationId, connector.id(),
                 connector.reviewPlanId(), connector.requireReviewReads(),
                 connector.requireReviewWrites(), input.verb(), classification.write(),
-                input.operationId(), input.aiOutcome(), input.riskLevel(),
+                input.operationId(),
+                ApiDecisionInput.namesNoCatalogOperation(input.operationId(), operations),
+                input.aiOutcome(), input.riskLevel(),
                 usageService.budgetUsedPercent(connector.id()));
         var decision = decisionEvaluator.evaluate(decisionInput);
         steps.addAll(withFullPolicyList(decision, decisionInput));
@@ -155,8 +157,8 @@ class DefaultApiCallSimulationService implements ApiCallSimulationService {
             }
         }
         if (connector.protocol() == ApiProtocol.REST) {
-            boolean write = input.verb() != null
-                    && MUTATING_VERBS.contains(input.verb().toUpperCase(Locale.ROOT));
+            boolean write = input.verb() != null && !input.verb().isBlank()
+                    && !READ_VERBS.contains(input.verb().strip().toUpperCase(Locale.ROOT));
             return new Classification(write, ClassificationSource.REST_VERB);
         }
         return new Classification(true, ClassificationSource.PROTOCOL_DEFAULT);
@@ -251,10 +253,10 @@ class DefaultApiCallSimulationService implements ApiCallSimulationService {
                     StepOutcome.DENY, "apigov.simulation.permission.read_missing", details));
             return false;
         }
-        // An empty allow-list means "every operation", and a free-form call is not scoped by it —
-        // both exactly as the submit path treats them.
-        if (!permission.allowedOperations().isEmpty() && input.operationId() != null
-                && !permission.allowedOperations().contains(input.operationId())) {
+        // An empty allow-list means "every operation"; under a non-empty one a free-form call is
+        // refused, since it names nothing the list could admit — both exactly as the submit path.
+        if (!permission.allowedOperations().isEmpty() && (input.operationId() == null
+                || !permission.allowedOperations().contains(input.operationId()))) {
             steps.add(DecisionTraceStep.of(ApiDecisionStepKind.OPERATION_PERMISSION,
                     StepOutcome.DENY, "apigov.simulation.permission.operation_not_allowed", details));
             return false;

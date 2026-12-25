@@ -1,13 +1,12 @@
 package com.bablsoft.accessflow.workflow.internal.routing;
 
 import java.net.InetAddress;
-import java.net.UnknownHostException;
 import java.util.Arrays;
 
 /**
  * Matches an IP literal against CIDR blocks ({@code address/prefix}), IPv4 and IPv6. Parsing is
- * <strong>literal-only</strong> — an input is validated as a numeric IP shape before any
- * {@link InetAddress} call, so a malformed entry can never trigger a DNS lookup. Used by
+ * <strong>literal-only</strong> — {@link InetAddress#ofLiteral} never resolves a name, so no input
+ * can trigger a DNS lookup. Used by
  * {@link RoutingConditionEvaluator} for
  * {@link com.bablsoft.accessflow.workflow.api.ConditionNode.SourceIpMatches} and by the routing
  * policy service to validate CIDR syntax at create / update time.
@@ -69,8 +68,8 @@ final class CidrMatcher {
 
     /**
      * Parses a numeric IP literal to its address bytes, or {@code null} if it is not a literal.
-     * The character allow-list ({@code 0-9 a-f A-F . :}) guarantees {@link InetAddress#getByName}
-     * never performs name resolution.
+     * {@link InetAddress#getByName} must not be used here: it resolves anything that is not a
+     * literal, and a hostname can be spelt with hex letters and a dot alone ({@code db.de}).
      */
     private static byte[] toBytes(String ip) {
         if (ip == null) {
@@ -81,8 +80,8 @@ final class CidrMatcher {
             return null;
         }
         try {
-            return InetAddress.getByName(trimmed).getAddress();
-        } catch (UnknownHostException ex) {
+            return InetAddress.ofLiteral(trimmed).getAddress();
+        } catch (IllegalArgumentException ex) {
             return null;
         }
     }

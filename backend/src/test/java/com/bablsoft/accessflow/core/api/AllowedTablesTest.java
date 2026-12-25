@@ -42,4 +42,19 @@ class AllowedTablesTest {
         assertThat(AllowedTables.coveringEntry(schemas, tables, ".invoice")).isNull();
         assertThat(AllowedTables.coveringEntry(schemas, tables, "hr.salary")).isNull();
     }
+
+    @Test
+    void aSchemaNeverCoversANameThatReachesAnotherDatabase() {
+        var schemas = List.of("hr", "salary@remote");
+        var tables = List.of("hr.bonus@remote");
+
+        assertThat(AllowedTables.coveringEntry(schemas, tables, "hr.salary")).isEqualTo("hr");
+        assertThat(AllowedTables.coveringEntry(schemas, tables, "hr.salary@remote")).isNull();
+        assertThat(AllowedTables.coveringEntry(schemas, tables, "hr.salary@remote.example.com"))
+                .isNull();
+        assertThat(AllowedTables.coveringEntry(schemas, tables, "salary@remote.example.com"))
+                .isNull();
+        assertThat(AllowedTables.coveringEntry(schemas, tables, "hr.bonus@remote"))
+                .isEqualTo("hr.bonus@remote");
+    }
 }

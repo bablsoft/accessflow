@@ -107,7 +107,7 @@ class DefaultSecretResolutionServiceTest {
                 .hasMessage("resolution failed: aws");
 
         verify(eventPublisher).publishEvent(new SecretReferenceResolutionFailedEvent(
-                "aws", "aws:my-secret", DS_ID, ORG_ID, "provider not enabled"));
+                "aws", "aws:<redacted>", DS_ID, ORG_ID, "provider not enabled"));
     }
 
     @Test
@@ -119,7 +119,42 @@ class DefaultSecretResolutionServiceTest {
                 .hasMessage("resolution failed: vault");
 
         verify(eventPublisher).publishEvent(new SecretReferenceResolutionFailedEvent(
-                "vault", "vault:secret/prod/db#password", DS_ID, ORG_ID, "boom"));
+                "vault", "vault:<redacted>", DS_ID, ORG_ID, "boom"));
+    }
+
+    // A real password that starts with a provider prefix is stored as a reference and fails here.
+    @Test
+    void failedResolutionNeverEchoesTheReferenceText() {
+        var logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory
+                .getLogger(DefaultSecretResolutionService.class);
+        var appender = new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>();
+        appender.start();
+        logger.addAppender(appender);
+        when(vaultStore.fetch(any())).thenThrow(new SecretStoreFetchException("Vault read failed",
+                new IllegalStateException("Status 403 Forbidden [Summer/data/2026]: denied")));
+        try {
+            assertThatThrownBy(() -> service.resolve("vault:Summer/2026#Pa55word", DS_ID, ORG_ID))
+                    .isInstanceOf(SecretResolutionException.class)
+                    .satisfies(ex -> {
+                        var thrown = (SecretResolutionException) ex;
+                        assertThat(thrown.reference()).isEqualTo("vault:<redacted>");
+                        assertThat(ch.qos.logback.classic.spi.ThrowableProxyUtil.asString(
+                                new ch.qos.logback.classic.spi.ThrowableProxy(ex)))
+                                .doesNotContain("Summer").doesNotContain("Pa55word");
+                    });
+        } finally {
+            logger.detachAppender(appender);
+        }
+
+        verify(eventPublisher).publishEvent(new SecretReferenceResolutionFailedEvent("vault",
+                "vault:<redacted>", DS_ID, ORG_ID, "Vault read failed (IllegalStateException)"));
+        assertThat(appender.list).hasSize(1);
+        var line = appender.list.getFirst();
+        assertThat(line.getFormattedMessage())
+                .contains("provider=vault").contains(DS_ID.toString())
+                .contains("Vault read failed (IllegalStateException)")
+                .doesNotContain("Summer").doesNotContain("Pa55word");
+        assertThat(line.getThrowableProxy()).isNull();
     }
 
     @Test
@@ -128,7 +163,7 @@ class DefaultSecretResolutionServiceTest {
                 .isInstanceOf(SecretResolutionException.class);
 
         verify(eventPublisher).publishEvent(new SecretReferenceResolutionFailedEvent(
-                "vault", "vault:no-field", DS_ID, ORG_ID, "malformed reference"));
+                "vault", "vault:<redacted>", DS_ID, ORG_ID, "malformed reference"));
     }
 
     @Test
@@ -153,7 +188,7 @@ class DefaultSecretResolutionServiceTest {
                 .hasMessage("resolution failed: vault");
 
         verify(eventPublisher).publishEvent(new SecretReferenceResolutionFailedEvent(
-                "vault", "vault:secret/api#token", null, ORG_ID, "boom", connectorId));
+                "vault", "vault:<redacted>", null, ORG_ID, "boom", connectorId));
     }
 
     @Test

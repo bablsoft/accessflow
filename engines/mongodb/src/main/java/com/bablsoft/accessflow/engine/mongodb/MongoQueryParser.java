@@ -590,6 +590,10 @@ class MongoQueryParser {
         }
         MongoJson.assertNoForbiddenOperators(command.filter());
         MongoJson.assertNoForbiddenOperators(command.update());
+        // A find projection takes aggregation expressions, $function included.
+        MongoJson.assertNoForbiddenOperators(command.projection());
+        MongoJson.assertNoForbiddenOperators(command.sort());
+        MongoJson.assertNoForbiddenOperators(command.options());
         command.pipeline().forEach(MongoJson::assertNoForbiddenOperators);
         command.documents().forEach(MongoJson::assertNoForbiddenOperators);
         if (command.operation() == MongoOperation.AGGREGATE && command.pipeline().isEmpty()) {

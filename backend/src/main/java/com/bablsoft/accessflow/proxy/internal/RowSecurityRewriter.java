@@ -24,6 +24,7 @@ import net.sf.jsqlparser.expression.operators.relational.ParenthesedExpressionLi
 import net.sf.jsqlparser.parser.CCJSqlParserUtil;
 import net.sf.jsqlparser.schema.Column;
 import net.sf.jsqlparser.schema.Table;
+import net.sf.jsqlparser.statement.ExplainStatement;
 import net.sf.jsqlparser.statement.Statement;
 import net.sf.jsqlparser.statement.create.table.CreateTable;
 import net.sf.jsqlparser.statement.create.view.AlterView;
@@ -63,8 +64,8 @@ import java.util.UUID;
  * the predicate is ANDed (qualified to the target) onto the parenthesised submitted WHERE clause.
  * Comparison values are always bound as JDBC parameters — never string-concatenated. Statement
  * shapes the rewriter cannot provably filter (UNION, CTE, sub-selects onto policied tables,
- * INSERT…SELECT, UPDATE…FROM/DELETE…USING joins, an upsert into a policied table, MERGE,
- * REPLACE, CREATE TABLE/VIEW … AS SELECT) are rejected with
+ * INSERT…SELECT, UPDATE…FROM/DELETE…USING joins, an upsert into or INSERT OVERWRITE of a
+ * policied table, MERGE, REPLACE, CREATE TABLE/VIEW … AS SELECT, EXPLAIN) are rejected with
  * {@link UnrewritableRowSecurityException} (HTTP 422) rather than run unfiltered.
  *
  * <p>The rule every path ends on: each <em>occurrence</em> of a policied table in the statement
@@ -180,6 +181,11 @@ class RowSecurityRewriter {
         if ((delete.getJoins() != null && !delete.getJoins().isEmpty())
                 || (delete.getUsingList() != null && !delete.getUsingList().isEmpty())) {
             throw reject("error.row_security_dml_join_unsupported");
+        }
+        // These narrow the rows too, but not the same way on an UPDATE; without them the UPDATE
+        // would mark rows the DELETE never named.
+        if (delete.getForPortionClause() != null || delete.getPreferringClause() != null) {
+            throw reject("error.row_security_subselect_unsupported");
         }
         var update = new Update();
         update.setTable(delete.getTable());
@@ -385,10 +391,14 @@ class RowSecurityRewriter {
         var target = insert.getTable();
         // An upsert is not a plain INSERT: on a key collision it rewrites the existing row, whoever
         // that row belongs to, and there is no WHERE of the submitter's to add the predicate to.
-        if (updatesExistingRows(insert) && target != null
-                && (!matching(target, directives).isEmpty()
-                        || matchingSoftDelete(target, softDeletes) != null)) {
+        var protectedTarget = target != null && (!matching(target, directives).isEmpty()
+                || matchingSoftDelete(target, softDeletes) != null);
+        if (protectedTarget && updatesExistingRows(insert)) {
             throw reject("error.row_security_upsert_unsupported");
+        }
+        // INSERT OVERWRITE replaces the rows already there, the ones the policy hides included.
+        if (protectedTarget && insert.isOverwrite()) {
+            throw reject("error.row_security_subselect_unsupported");
         }
         var policied = policied(insert, directives);
         // An INSERT…SELECT that reads a policied table would copy its rows out unfiltered.
@@ -417,14 +427,16 @@ class RowSecurityRewriter {
     /**
      * Plain DDL reads and changes no rows, so row security does not apply to it. The statements
      * here do read or change rows and have no WHERE the predicate could be added to, so over a
-     * policied table they are refused: MERGE and REPLACE rewrite existing rows, and CREATE TABLE …
+     * policied table they are refused: MERGE and REPLACE rewrite existing rows, CREATE TABLE …
      * AS SELECT / CREATE or ALTER VIEW … AS SELECT copy or expose the rows their query reads under
-     * a name no policy covers.
+     * a name no policy covers, and EXPLAIN reports on — with ANALYZE, runs — the statement it
+     * wraps as submitted.
      */
     private void rejectUnfilterable(Statement statement, List<RowSecurityDirective> directives) {
         Statement rowSource = switch (statement) {
             case Merge merge -> merge;
             case Upsert upsert -> upsert;
+            case ExplainStatement explain -> explain;
             case CreateTable create -> create.getSelect();
             case CreateView view -> view.getSelect();
             case AlterView view -> view.getSelect();

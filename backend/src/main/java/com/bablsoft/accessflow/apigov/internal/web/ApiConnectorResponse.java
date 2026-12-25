@@ -6,6 +6,7 @@ import com.bablsoft.accessflow.apigov.api.ApiConnectorView;
 import com.bablsoft.accessflow.apigov.api.ApiProtocol;
 import com.bablsoft.accessflow.apigov.api.Oauth2ClientAuth;
 import com.bablsoft.accessflow.apigov.api.Oauth2GrantType;
+import com.bablsoft.accessflow.apigov.internal.ApiConnectorDefaultHeaders;
 
 import java.time.Instant;
 import java.util.Map;
@@ -59,7 +60,18 @@ public record ApiConnectorResponse(
         ApiPaginationConfigResponse paginationDefaults) {
 
     static ApiConnectorResponse from(ApiConnectorView v) {
-        return new ApiConnectorResponse(v.id(), v.name(), v.protocol(), v.baseUrl(), v.defaultHeaders(),
+        return from(v, true);
+    }
+
+    /**
+     * Default headers are shown to everyone who can use the connector, so that a submitter sees what
+     * goes out with a call. A credential stored among them before that was refused is shown only to
+     * someone who can manage the connector, and so remove it.
+     */
+    static ApiConnectorResponse from(ApiConnectorView v, boolean canManage) {
+        var defaultHeaders = canManage ? v.defaultHeaders()
+                : ApiConnectorDefaultHeaders.withoutCredentialValues(v.defaultHeaders());
+        return new ApiConnectorResponse(v.id(), v.name(), v.protocol(), v.baseUrl(), defaultHeaders,
                 v.traceHeaderMapping(), v.timeoutMs(), v.tlsVerify(), v.authMethod(), v.hasCredentials(),
                 v.oauth2TokenUri(), v.oauth2ClientId(), v.oauth2Scopes(), v.oauth2Audience(),
                 v.oauth2Username(), v.oauth2GrantType(), v.oauth2ClientAuth(),

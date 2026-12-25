@@ -2,6 +2,7 @@ package com.bablsoft.accessflow.notifications.internal.codec;
 
 import com.bablsoft.accessflow.core.api.CredentialEncryptionService;
 import com.bablsoft.accessflow.notifications.api.NotificationChannelConfigException;
+import com.bablsoft.accessflow.notifications.api.NotificationChannelSecretRequiredException;
 import com.bablsoft.accessflow.notifications.api.NotificationChannelType;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
@@ -704,6 +705,103 @@ class ChannelConfigCodecTest {
         var rotated = codec.mergeForPersistence(NotificationChannelType.JIRA, original, Map.of(
                 "api_token", "rotated"));
         assertThat(codec.decodeJira(rotated).apiTokenPlain()).isEqualTo("rotated");
+    }
+
+    // A stored secret must not follow the channel to another host (the deploygov #1333 rule).
+
+    @Test
+    void jiraRefusesAChangedOriginUnlessTheTokenIsSentAgain() {
+        var stored = codec.encodeForPersistence(NotificationChannelType.JIRA, jiraInput());
+
+        for (var moved : new String[]{"https://attacker.example", "http://example.atlassian.net",
+            "https://example.atlassian.net:8443", "https://example.atlassian.net.attacker.example"}) {
+            for (var token : new Object[]{null, "********", " "}) {
+                var partial = new java.util.HashMap<String, Object>();
+                partial.put("base_url", moved);
+                partial.put("api_token", token);
+                assertThatThrownBy(() -> codec.mergeForPersistence(
+                        NotificationChannelType.JIRA, stored, partial))
+                        .as(moved + " with token " + token)
+                        .isInstanceOf(NotificationChannelSecretRequiredException.class)
+                        .satisfies(ex -> assertThat(((NotificationChannelSecretRequiredException) ex)
+                                .field()).isEqualTo("api_token"));
+            }
+        }
+
+        var merged = codec.mergeForPersistence(NotificationChannelType.JIRA, stored,
+                Map.of("base_url", "https://attacker.example", "api_token", "new-token"));
+        assertThat(codec.decodeJira(merged).apiTokenPlain()).isEqualTo("new-token");
+    }
+
+    @Test
+    void jiraKeepsTheTokenWhileTheOriginIsTheSame() {
+        var stored = codec.encodeForPersistence(NotificationChannelType.JIRA, jiraInput());
+
+        for (var same : new String[]{"https://example.atlassian.net/jira",
+            "HTTPS://EXAMPLE.atlassian.net", "https://example.atlassian.net:443/"}) {
+            var merged = codec.mergeForPersistence(NotificationChannelType.JIRA, stored,
+                    Map.of("base_url", same, "api_token", "********"));
+            assertThat(codec.decodeJira(merged).apiTokenPlain()).as(same).isEqualTo("jira-token");
+        }
+        var untouched = codec.mergeForPersistence(NotificationChannelType.JIRA, stored,
+                Map.of("issue_type", "Task"));
+        assertThat(codec.decodeJira(untouched).apiTokenPlain()).isEqualTo("jira-token");
+    }
+
+    @Test
+    void serviceNowRefusesAChangedOriginUnlessThePasswordIsSentAgain() {
+        var stored = codec.encodeForPersistence(NotificationChannelType.SERVICENOW,
+                serviceNowInput());
+
+        assertThatThrownBy(() -> codec.mergeForPersistence(NotificationChannelType.SERVICENOW,
+                stored, Map.of("instance_url", "https://attacker.example", "password", "********")))
+                .isInstanceOf(NotificationChannelSecretRequiredException.class)
+                .satisfies(ex -> assertThat(((NotificationChannelSecretRequiredException) ex)
+                        .field()).isEqualTo("password"));
+
+        var merged = codec.mergeForPersistence(NotificationChannelType.SERVICENOW, stored,
+                Map.of("instance_url", "https://other.service-now.com", "password", "new-pw"));
+        assertThat(codec.decodeServiceNow(merged).passwordPlain()).isEqualTo("new-pw");
+        var samePath = codec.mergeForPersistence(NotificationChannelType.SERVICENOW, stored,
+                Map.of("instance_url", "https://dev1234.service-now.com/", "password", "********"));
+        assertThat(codec.decodeServiceNow(samePath).passwordPlain()).isEqualTo("sn-pw");
+    }
+
+    @Test
+    void emailRefusesAChangedSmtpHostOrPortUnlessThePasswordIsSentAgain() {
+        var stored = codec.encodeForPersistence(NotificationChannelType.EMAIL, Map.of(
+                "smtp_host", "smtp.example.com", "smtp_port", 587, "smtp_user", "u",
+                "smtp_password", "secret-pw", "from_address", "from@example.com"));
+
+        for (var partial : java.util.List.<Map<String, Object>>of(
+                Map.of("smtp_host", "smtp.attacker.example"),
+                Map.of("smtp_port", 2525),
+                Map.of("smtp_host", "smtp.attacker.example", "smtp_password", "********"))) {
+            assertThatThrownBy(() -> codec.mergeForPersistence(
+                    NotificationChannelType.EMAIL, stored, partial))
+                    .as(partial.toString())
+                    .isInstanceOf(NotificationChannelSecretRequiredException.class)
+                    .satisfies(ex -> assertThat(((NotificationChannelSecretRequiredException) ex)
+                            .field()).isEqualTo("smtp_password"));
+        }
+
+        var moved = codec.mergeForPersistence(NotificationChannelType.EMAIL, stored,
+                Map.of("smtp_host", "smtp.other.example", "smtp_password", "new-pw"));
+        assertThat(codec.decodeEmail(moved).smtpPasswordPlain()).isEqualTo("new-pw");
+        var same = codec.mergeForPersistence(NotificationChannelType.EMAIL, stored,
+                Map.of("smtp_host", "SMTP.example.com", "smtp_port", "587", "from_name", "AF"));
+        assertThat(codec.decodeEmail(same).smtpPasswordPlain()).isEqualTo("secret-pw");
+    }
+
+    @Test
+    void webhookUrlMayChangeBecauseItsSecretOnlySignsAndIsNeverSent() {
+        var stored = codec.encodeForPersistence(NotificationChannelType.WEBHOOK, Map.of(
+                "url", "https://h.example/x", "secret", "old-secret"));
+
+        var merged = codec.mergeForPersistence(NotificationChannelType.WEBHOOK, stored,
+                Map.of("url", "https://elsewhere.example/y", "secret", "********"));
+
+        assertThat(codec.decodeWebhook(merged).secretPlain()).isEqualTo("old-secret");
     }
 
     /**

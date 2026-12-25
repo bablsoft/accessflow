@@ -112,6 +112,155 @@ class ApiResponseMaskerTest {
         assertThat(masked).contains("<ssn>***</ssn>").contains("<name>Ada</name>");
     }
 
+    private static final String SOAP_BODY = "<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\""
+            + " xmlns:ns2=\"urn:hr\"><soap:Body><ns2:getUserResponse><ns2:name>Ada</ns2:name>"
+            + "<ns2:ssn>123-45-6789</ns2:ssn></ns2:getUserResponse></soap:Body></soap:Envelope>";
+
+    @Test
+    void anUnprefixedStepMasksAPrefixedElement() {
+        // A prefixed step cannot be saved, so //ssn is how an admin names this field.
+        var masked = masker.mask(SOAP_BODY, "text/xml", List.of(
+                mask(ApiMaskingMatcherType.XML_PATH, "//ssn", MaskingStrategy.FULL, Map.of())));
+
+        assertThat(masked).doesNotContain("123-45-6789").contains("<ns2:ssn>***</ns2:ssn>")
+                .contains("<ns2:name>Ada</ns2:name>").contains("xmlns:ns2=\"urn:hr\"");
+    }
+
+    @Test
+    void aPathOfUnprefixedStepsMasksPrefixedElements() {
+        var masked = masker.mask(SOAP_BODY, "text/xml", List.of(mask(ApiMaskingMatcherType.XML_PATH,
+                "/Envelope/Body/getUserResponse/ssn", MaskingStrategy.FULL, Map.of())));
+
+        assertThat(masked).doesNotContain("123-45-6789").contains("<ns2:name>Ada</ns2:name>");
+    }
+
+    @Test
+    void anElementInADefaultNamespaceIsStillMasked() {
+        var body = "<user xmlns=\"urn:hr\"><name>Ada</name><ssn>123-45-6789</ssn></user>";
+
+        var masked = masker.mask(body, "application/xml", List.of(
+                mask(ApiMaskingMatcherType.XML_PATH, "/user/ssn", MaskingStrategy.FULL, Map.of())));
+
+        assertThat(masked).doesNotContain("123-45-6789").contains("<name>Ada</name>")
+                .contains("xmlns=\"urn:hr\"");
+    }
+
+    @Test
+    void aStepThatNamesThePrefixedElementThroughNameStillWorks() {
+        var masked = masker.mask(SOAP_BODY, "text/xml", List.of(mask(ApiMaskingMatcherType.XML_PATH,
+                "//*[name()='ns2:ssn']", MaskingStrategy.FULL, Map.of())));
+
+        assertThat(masked).doesNotContain("123-45-6789").contains("<ns2:name>Ada</ns2:name>");
+    }
+
+    @Test
+    void aPrefixedAttributeIsMaskedByItsLocalName() {
+        var body = "<a:user xmlns:a=\"urn:hr\" a:card=\"4111111111111111\" id=\"7\"><a:name>Ada</a:name></a:user>";
+
+        var masked = masker.mask(body, "application/xml", List.of(
+                mask(ApiMaskingMatcherType.XML_PATH, "//user/@card", MaskingStrategy.FULL, Map.of())));
+
+        assertThat(masked).doesNotContain("4111111111111111").contains("id=\"7\"")
+                .contains("<a:name>Ada</a:name>");
+    }
+
+    @Test
+    void anElementMatchedBothWaysIsMaskedOnce() {
+        var body = "<r><card>4111111111111111</card><x:card xmlns:x=\"urn:x\">5500000000000004</x:card></r>";
+
+        var masked = masker.mask(body, "application/xml", List.of(mask(ApiMaskingMatcherType.XML_PATH,
+                "//card", MaskingStrategy.PARTIAL, Map.of("visible_suffix", "4"))));
+
+        // Masked twice, the first card would lose its visible suffix.
+        assertThat(masked).contains("1111</card>").contains("0004</x:card>")
+                .doesNotContain("4111111111111111").doesNotContain("5500000000000004");
+    }
+
+    @Test
+    void twoPrefixedAttributesOfOneLocalNameRedactTheWholeBody() {
+        var body = "<user xmlns:a=\"urn:a\" xmlns:b=\"urn:b\" a:card=\"4111111111111111\""
+                + " b:card=\"5500000000000004\"/>";
+
+        var masked = masker.mask(body, "application/xml", List.of(
+                mask(ApiMaskingMatcherType.XML_PATH, "//ssn", MaskingStrategy.FULL, Map.of())));
+
+        assertThat(masked).isEqualTo(ApiResponseMasker.REDACTED_BODY);
+    }
+
+    @Test
+    void aPrefixedAndAnUnprefixedAttributeOfOneNameAreBothMasked() {
+        var body = "<user xmlns:a=\"urn:a\" a:card=\"4111111111111111\" card=\"5500000000000004\" id=\"7\"/>";
+
+        var masked = masker.mask(body, "application/xml", List.of(
+                mask(ApiMaskingMatcherType.XML_PATH, "//@card", MaskingStrategy.FULL, Map.of())));
+
+        assertThat(masked).doesNotContain("4111111111111111").doesNotContain("5500000000000004")
+                .contains("id=\"7\"");
+    }
+
+    // ── Which policies matched ────────────────────────────────────────────────
+
+    @Test
+    void onlyThePoliciesThatMaskedSomethingAreReported() {
+        var hit = mask(ApiMaskingMatcherType.JSON_PATH, "data.user.ssn", MaskingStrategy.FULL, Map.of());
+        var miss = mask(ApiMaskingMatcherType.JSON_PATH, "data.user.card", MaskingStrategy.FULL, Map.of());
+        var regexHit = mask(ApiMaskingMatcherType.REGEX, "Ada", MaskingStrategy.FULL, Map.of());
+        var regexMiss = mask(ApiMaskingMatcherType.REGEX, "\\d{16}", MaskingStrategy.FULL, Map.of());
+
+        var masked = masker.maskAndReport("{\"data\":{\"user\":{\"ssn\":\"123\",\"name\":\"Ada\"}}}",
+                "application/json", List.of(hit, miss, regexHit, regexMiss), null);
+
+        assertThat(masked.body()).doesNotContain("123").doesNotContain("Ada");
+        assertThat(masked.matchedPolicyIds()).containsExactly(hit.policyId(), regexHit.policyId());
+    }
+
+    @Test
+    void aRenamedKeyIsNotReportedAsMasked() {
+        var policy = mask(ApiMaskingMatcherType.JSON_PATH, "data.user.ssn", MaskingStrategy.FULL, Map.of());
+
+        var masked = masker.maskAndReport("{\"data\":{\"user\":{\"s\":\"123\"}}}", "application/json",
+                List.of(policy), null);
+
+        assertThat(masked.matchedPolicyIds()).isEmpty();
+    }
+
+    @Test
+    void anXmlPolicyIsReportedOnlyWhenItMatched() {
+        var hit = mask(ApiMaskingMatcherType.XML_PATH, "//ssn", MaskingStrategy.FULL, Map.of());
+        var miss = mask(ApiMaskingMatcherType.XML_PATH, "//card", MaskingStrategy.FULL, Map.of());
+
+        var masked = masker.maskAndReport("<a><ssn>1</ssn></a>", "application/xml", List.of(hit, miss), null);
+
+        assertThat(masked.matchedPolicyIds()).containsExactly(hit.policyId());
+    }
+
+    @Test
+    void aWholeBodyRedactionReportsEveryPolicyAndALegacyFieldReportsNone() {
+        var broken = mask(ApiMaskingMatcherType.REGEX, "(", MaskingStrategy.FULL, Map.of());
+        var other = mask(ApiMaskingMatcherType.JSON_PATH, "nowhere", MaskingStrategy.FULL, Map.of());
+
+        var redacted = masker.maskAndReport("{\"a\":1}", "application/json", List.of(broken, other), null);
+        var legacy = masker.maskAndReport("{\"a\":1}", "application/json",
+                List.of(ResolvedApiMask.legacyRestrictedField("a")), null);
+
+        assertThat(redacted.body()).isEqualTo(ApiResponseMasker.REDACTED_BODY);
+        assertThat(redacted.matchedPolicyIds()).containsExactlyInAnyOrder(broken.policyId(), other.policyId());
+        assertThat(legacy.body()).contains("***");
+        assertThat(legacy.matchedPolicyIds()).isEmpty();
+        assertThat(masker.maskAndReport(null, null, List.of(other), null).matchedPolicyIds()).isEmpty();
+    }
+
+    @Test
+    void redactWholeReplacesTheBodyAndReportsEveryPolicy() {
+        var first = mask(ApiMaskingMatcherType.JSON_PATH, "a", MaskingStrategy.FULL, Map.of());
+        var second = mask(ApiMaskingMatcherType.XML_PATH, "//b", MaskingStrategy.FULL, Map.of());
+
+        var redacted = masker.redactWhole(List.of(first, ResolvedApiMask.legacyRestrictedField("c"), second));
+
+        assertThat(redacted.body()).isEqualTo(ApiResponseMasker.REDACTED_BODY);
+        assertThat(redacted.matchedPolicyIds()).containsExactly(first.policyId(), second.policyId());
+    }
+
     @Test
     void xmlDetectedByLeadingAngleBracketWithoutContentType() {
         var body = "<account><ssn>111</ssn></account>";

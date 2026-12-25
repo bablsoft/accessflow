@@ -68,7 +68,7 @@ class TelegramNotificationStrategy implements NotificationChannelStrategy {
             throw new NotificationDeliveryException(
                     "Telegram delivery returned HTTP " + ex.getStatusCode().value(), ex);
         } catch (RuntimeException ex) {
-            throw new NotificationDeliveryException("Telegram delivery failed", ex);
+            throw UrlSecretFailure.of("Telegram delivery failed", ex);
         }
     }
 }

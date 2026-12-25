@@ -162,6 +162,33 @@ class MongoQueryParserTest {
     }
 
     @Test
+    void rejectsAForbiddenOperatorInAFindProjection() {
+        var keyEcho = new MongoQueryParser(TestMessages.keyEcho());
+        assertThatThrownBy(() -> keyEcho.parse("db.users.find({}, { x: { $function: {"
+                + " body: 'function() { return 1; }', args: [], lang: 'js' } } })"))
+                .isInstanceOf(InvalidSqlException.class)
+                .hasMessage("error.mongo.forbidden_operator [$function]");
+        assertThatThrownBy(() -> keyEcho.parse("{ \"find\": \"users\", \"projection\":"
+                + " { \"x\": { \"$function\": { \"body\": \"function() {}\", \"args\": [],"
+                + " \"lang\": \"js\" } } } }"))
+                .isInstanceOf(InvalidSqlException.class)
+                .hasMessage("error.mongo.forbidden_operator [$function]");
+    }
+
+    @Test
+    void rejectsAForbiddenOperatorInASortOrInOptions() {
+        var keyEcho = new MongoQueryParser(TestMessages.keyEcho());
+        assertThatThrownBy(() -> keyEcho.parse(
+                "db.users.find({}).sort({ x: { $function: { body: 'f', args: [], lang: 'js' } } })"))
+                .isInstanceOf(InvalidSqlException.class)
+                .hasMessage("error.mongo.forbidden_operator [$function]");
+        assertThatThrownBy(() -> keyEcho.parse(
+                "db.createCollection('v', { viewOn: 'users', pipeline: [{ $out: 'copy' }] })"))
+                .isInstanceOf(InvalidSqlException.class)
+                .hasMessage("error.mongo.forbidden_operator [$out]");
+    }
+
+    @Test
     void rejectsForbiddenWhereOperator() {
         assertThatThrownBy(() -> parser.parse("db.users.find({ $where: 'this.x > 1' })"))
                 .isInstanceOf(InvalidSqlException.class);

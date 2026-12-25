@@ -3,12 +3,15 @@ package com.bablsoft.accessflow.apigov.internal;
 import com.bablsoft.accessflow.apigov.api.ApiOperation;
 import com.bablsoft.accessflow.apigov.api.ApiProtocol;
 import com.bablsoft.accessflow.apigov.api.ApiRequestPermissionException;
+import com.bablsoft.accessflow.apigov.api.ApiRequestValidationException;
 import com.bablsoft.accessflow.apigov.api.ApiSchemaService;
+import com.bablsoft.accessflow.apigov.internal.ApiOperationMatcher.SentCall;
 import com.bablsoft.accessflow.apigov.internal.EffectiveApiConnectorPermissionResolver.ResolvedApiConnectorPermission;
 import com.bablsoft.accessflow.apigov.internal.persistence.entity.ApiConnectorEntity;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
+import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
 
@@ -20,7 +23,9 @@ import java.util.UUID;
 @RequiredArgsConstructor
 class ApiRequestAccessGuard {
 
-    private static final Set<String> MUTATING_VERBS = Set.of("POST", "PUT", "PATCH", "DELETE");
+    // A safe-list: any verb outside it (MERGE, PURGE, PROPPATCH, a vendor verb) is a write.
+    private static final Set<String> READ_VERBS = Set.of("GET", "HEAD", "OPTIONS");
+    private static final Set<String> REFUSED_VERBS = Set.of("TRACE", "CONNECT");
 
     private final EffectiveApiConnectorPermissionResolver permissionResolver;
     private final ApiSchemaService schemaService;
@@ -34,7 +39,7 @@ class ApiRequestAccessGuard {
             }
         }
         if (connector.getProtocol() == ApiProtocol.REST) {
-            return verb != null && MUTATING_VERBS.contains(verb.toUpperCase());
+            return verb != null && !verb.isBlank() && !READ_VERBS.contains(verb.strip().toUpperCase(Locale.ROOT));
         }
         // SOAP/GraphQL/gRPC without a matching operation: treat as write (fail-safe to review).
         return true;
@@ -65,10 +70,55 @@ class ApiRequestAccessGuard {
             throw new ApiRequestPermissionException("Read access not granted on this connector");
         }
         var allowed = permission.allowedOperations();
-        if (!allowed.isEmpty() && operationId != null && !allowed.contains(operationId)) {
+        if (!allowed.isEmpty() && operationId == null) {
+            // A call that names no operation cannot be held to a list of operations.
+            throw new ApiRequestPermissionException(
+                    "Your access to this connector is limited to listed operations; name one of them");
+        }
+        if (!allowed.isEmpty() && !allowed.contains(operationId)) {
             throw new ApiRequestPermissionException("Operation not in your allow-list for this connector");
         }
+        if (!allowed.isEmpty() && schemaService.listOperations(connector.getId(), connector.getOrganizationId())
+                .stream().noneMatch(o -> operationId.equals(o.operationId()))) {
+            // Without the operation in the catalog there is nothing to hold the call to.
+            throw new ApiRequestPermissionException(
+                    "Your access is limited to listed operations, and this one is not in the connector schema");
+        }
         return permission;
+    }
+
+    /**
+     * Refuses a request that names a catalog operation but sends something else — another verb or
+     * path, a GraphQL document selecting other fields, another SOAP body. The operation id decides
+     * read/write, the allow-list and routing, so it has to be true.
+     */
+    void requireSendsWhatItNames(ApiConnectorEntity connector, String operationId, SentCall call) {
+        if (isRefusedVerb(connector, call.verb())) {
+            throw new ApiRequestValidationException("Verb " + call.verb().strip() + " is not supported");
+        }
+        if (!sendsWhatItNames(connector, operationId, call)) {
+            throw new ApiRequestValidationException("Request does not match operation '" + operationId
+                    + "': send that operation's own verb, path and payload, or name no operation");
+        }
+    }
+
+    /** TRACE echoes the request back, connector credentials included; CONNECT opens a tunnel. */
+    boolean isRefusedVerb(ApiConnectorEntity connector, String verb) {
+        return connector.getProtocol() == ApiProtocol.REST && verb != null
+                && REFUSED_VERBS.contains(verb.strip().toUpperCase(Locale.ROOT));
+    }
+
+    /** True for a request naming no operation, or one the catalog no longer holds: nothing to compare. */
+    boolean sendsWhatItNames(ApiConnectorEntity connector, String operationId, SentCall call) {
+        if (operationId == null) {
+            return true;
+        }
+        var catalog = schemaService.listOperations(connector.getId(), connector.getOrganizationId());
+        return catalog.stream()
+                .filter(o -> operationId.equals(o.operationId()))
+                .findFirst()
+                .map(operation -> ApiOperationMatcher.matches(connector.getProtocol(), operation, catalog, call))
+                .orElse(true);
     }
 
     /** Overrides need their own capability, which an admin does not hold implicitly (AF-613). */

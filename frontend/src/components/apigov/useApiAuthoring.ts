@@ -97,7 +97,17 @@ export function useApiAuthoring({ connector, value, onChange }: UseApiAuthoringA
       onChange({
         ...value,
         operationId: operationId ?? null,
-        ...(op ? { verb: op.verb, requestPath: op.path } : {}),
+        // Only a REST operation has a path of its own. GraphQL and SOAP serve every operation from
+        // the connector's base URL, and a call naming one must go there.
+        ...(op
+          ? {
+              verb: op.verb,
+              requestPath:
+                connector?.protocol === 'GRAPHQL' || connector?.protocol === 'SOAP'
+                  ? connector.base_url
+                  : op.path,
+            }
+          : {}),
       });
     },
     analyzing: analyzeMutation.isPending,

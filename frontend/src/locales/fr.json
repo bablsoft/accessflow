@@ -4417,6 +4417,7 @@
       "SUBMITTER_INACTIVE": "Le compte du demandeur n’est pas actif",
       "CONNECTOR_INACTIVE": "Le connecteur n’est pas actif",
       "OPERATION_REMOVED": "L’opération n’est plus dans le catalogue du connecteur",
+      "OPERATION_MISMATCH": "L’appel enregistré ne correspond plus à l’opération qu’il nomme",
       "PERMISSION_EXPIRED": "L’accès du demandeur a expiré",
       "PERMISSION_LOST": "Le demandeur n’a plus accès à cet appel",
       "BUDGET_EXHAUSTED": "Le budget mensuel du connecteur est épuisé",

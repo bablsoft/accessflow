@@ -71,8 +71,21 @@ class JdbcResultRowMapper {
                                       List<ColumnMaskDirective> columnMasks,
                                       Predicate<List<Object>> rowFilter)
             throws SQLException {
+        return materialize(rs, maxRows, maxResultBytes, dbType, duration, restrictedColumns,
+                columnMasks, rowFilter, StatementMaskPlan.NONE);
+    }
+
+    /**
+     * @param maskPlan what the statement that produced {@code rs} says reaches each column, so a
+     *        masked column is masked under an alias or inside an expression too
+     */
+    SelectExecutionResult materialize(ResultSet rs, int maxRows, long maxResultBytes, DbType dbType,
+                                      Duration duration, List<String> restrictedColumns,
+                                      List<ColumnMaskDirective> columnMasks,
+                                      Predicate<List<Object>> rowFilter, StatementMaskPlan maskPlan)
+            throws SQLException {
         var metadata = rs.getMetaData();
-        var resolver = ColumnMaskResolver.build(metadata, restrictedColumns, columnMasks);
+        var resolver = ColumnMaskResolver.build(metadata, restrictedColumns, columnMasks, maskPlan);
         var columns = describeColumns(metadata, resolver);
         var rows = new ArrayList<List<Object>>();
         boolean truncated = false;

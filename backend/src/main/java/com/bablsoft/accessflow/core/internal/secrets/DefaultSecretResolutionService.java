@@ -14,6 +14,7 @@ import org.springframework.context.MessageSource;
 import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.stereotype.Service;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -24,12 +25,15 @@ import java.util.UUID;
  * to local AES-256-GCM decryption (no event). References are parsed, dispatched to the enabled
  * {@link SecretStore} and fetched on every call — resolved plaintext is never cached here; the
  * store SDKs own auth-token refresh. Every external resolve publishes a success or failure
- * event for the audit module; events carry the reference (not a secret) and never the value.
+ * event for the audit module; events never carry the value. Only a success carries the reference:
+ * until the store has resolved it, the text may be a password that starts with a provider prefix,
+ * so a failure names the provider alone — in the log line, the event and the exception.
  */
 @Service
 class DefaultSecretResolutionService implements SecretResolutionService {
 
     private static final Logger log = LoggerFactory.getLogger(DefaultSecretResolutionService.class);
+    private static final int MAX_CAUSE_DEPTH = 5;
     private static final List<String> PROVIDER_ORDER = List.of(
             SecretReference.PROVIDER_VAULT, SecretReference.PROVIDER_AWS, SecretReference.PROVIDER_AZURE);
 
@@ -80,17 +84,17 @@ class DefaultSecretResolutionService implements SecretResolutionService {
             reference = SecretReference.parse(storedCredential);
         } catch (InvalidSecretReferenceException ex) {
             // Only reachable when the stored value drifted after write-time validation.
-            throw failure(provider, storedCredential, owner, "malformed reference", ex);
+            throw failure(provider, owner, "malformed reference");
         }
         SecretStore store = stores.get(provider);
         if (store == null) {
-            throw failure(provider, storedCredential, owner, "provider not enabled", null);
+            throw failure(provider, owner, "provider not enabled");
         }
         String value;
         try {
             value = store.fetch(reference);
         } catch (SecretStoreFetchException ex) {
-            throw failure(provider, storedCredential, owner, ex.getMessage(), ex);
+            throw failure(provider, owner, describe(ex));
         }
         eventPublisher.publishEvent(new SecretReferenceResolvedEvent(
                 provider, storedCredential, datasourceId, organizationId, apiConnectorId));
@@ -115,18 +119,27 @@ class DefaultSecretResolutionService implements SecretResolutionService {
         return PROVIDER_ORDER.stream().filter(stores::containsKey).toList();
     }
 
-    private SecretResolutionException failure(String provider, String reference, Owner owner,
-                                              String error, Throwable cause) {
-        log.error("Secret reference resolution failed (provider={}, reference={}): {}",
-                provider, reference, error, cause);
+    private SecretResolutionException failure(String provider, Owner owner, String error) {
+        String reference = provider + ":<redacted>";
+        log.error("Secret reference resolution failed (provider={}, datasource={}, apiConnector={}): {}",
+                provider, owner.datasourceId(), owner.apiConnectorId(), error);
         eventPublisher.publishEvent(new SecretReferenceResolutionFailedEvent(
                 provider, reference, owner.datasourceId(), owner.organizationId(), error,
                 owner.apiConnectorId()));
         String message = messageSource.getMessage("error.secret_resolution_failed",
                 new Object[]{provider}, LocaleContextHolder.getLocale());
-        return cause == null
-                ? new SecretResolutionException(provider, reference, message)
-                : new SecretResolutionException(provider, reference, message, cause);
+        return new SecretResolutionException(provider, reference, message);
+    }
+
+    // The store's own message, then the SDK failure by class only: SDK messages quote the secret
+    // path, and a JSON parse error quotes the secret value.
+    private static String describe(SecretStoreFetchException ex) {
+        var classes = new ArrayList<String>();
+        for (var t = ex.getCause(); t != null && classes.size() < MAX_CAUSE_DEPTH; t = t.getCause()) {
+            classes.add(t.getClass().getSimpleName());
+        }
+        return classes.isEmpty() ? ex.getMessage()
+                : ex.getMessage() + " (" + String.join(" <- ", classes) + ")";
     }
 
     private record Owner(UUID datasourceId, UUID apiConnectorId, UUID organizationId) {

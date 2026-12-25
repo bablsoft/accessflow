@@ -46,6 +46,18 @@ class MongoResultMapper {
     SelectExecutionResult materialize(List<Document> fetched, int maxRows, Duration duration,
                                       List<String> restrictedColumns,
                                       List<ColumnMaskDirective> columnMasks) {
+        return materialize(fetched, maxRows, duration, restrictedColumns, columnMasks, false);
+    }
+
+    /**
+     * @param reshaped the read can return a field under another parent than it has in the
+     *                 collection (see {@link MongoMaskGuard}). A rule then also covers any value
+     *                 whose field name is the rule's last segment, wherever it sits: the path a
+     *                 rule was written for no longer says where the field ended up.
+     */
+    SelectExecutionResult materialize(List<Document> fetched, int maxRows, Duration duration,
+                                      List<String> restrictedColumns,
+                                      List<ColumnMaskDirective> columnMasks, boolean reshaped) {
         boolean truncated = fetched.size() > maxRows;
         var docs = truncated ? fetched.subList(0, maxRows) : fetched;
 
@@ -54,12 +66,12 @@ class MongoResultMapper {
             fieldOrder.addAll(doc.keySet());
         }
         var fields = new ArrayList<>(fieldOrder);
-        var matcher = new MaskMatcher(restrictedColumns, columnMasks);
+        var matcher = new MaskMatcher(restrictedColumns, columnMasks, reshaped);
         var appliedPolicyIds = new LinkedHashSet<UUID>();
 
         var columns = new ArrayList<ResultColumn>(fields.size());
         for (var field : fields) {
-            var mask = matcher.maskForPath(field);
+            var mask = matcher.maskForColumn(field);
             columns.add(new ResultColumn(field, Types.OTHER, bsonTypeName(firstNonNull(docs, field)),
                     mask != null || matcher.hasRuleAtOrUnder(field)));
             if (mask != null && mask.policyId() != null) {
@@ -76,12 +88,37 @@ class MongoResultMapper {
                 // With no rules at all there is nothing to find, so skip the walk entirely rather
                 // than deep-copying every document of a large result.
                 row.add(matcher.isEmpty() ? converted
-                        : maskValue(converted, field, matcher, appliedPolicyIds));
+                        : maskColumn(converted, field, matcher, appliedPolicyIds));
             }
             rows.add(row);
         }
         return new SelectExecutionResult(columns, rows, rows.size(), truncated, duration,
                 Set.copyOf(appliedPolicyIds));
+    }
+
+    /**
+     * A column named after a dotted path (a {@code distinct} key) holds a value that sits under
+     * each prefix of that path, so a rule on a parent covers it as it would in the document.
+     */
+    private static Object maskColumn(Object value, String field, MaskMatcher matcher,
+                                     LinkedHashSet<UUID> appliedPolicyIds) {
+        var parent = matcher.maskAbove(field);
+        if (value != null && parent != null) {
+            return applyMask(parent, value, appliedPolicyIds);
+        }
+        return maskValue(value, field, matcher, appliedPolicyIds);
+    }
+
+    private static Object applyMask(MaskMatcher.AppliedMask mask, Object value,
+                                    LinkedHashSet<UUID> appliedPolicyIds) {
+        if (mask.policyId() != null) {
+            appliedPolicyIds.add(mask.policyId());
+        }
+        if (mask.strategy() == MaskingStrategy.FULL) {
+            // Redact the whole subtree rather than leaking its keys and shape.
+            return ColumnMasker.FULL_MASK;
+        }
+        return ColumnMasker.apply(mask.strategy(), String.valueOf(value), mask.params());
     }
 
     private static Object maskValue(Object value, String path, MaskMatcher matcher,
@@ -91,14 +128,7 @@ class MongoResultMapper {
         }
         var mask = matcher.maskForPath(path);
         if (mask != null) {
-            if (mask.policyId() != null) {
-                appliedPolicyIds.add(mask.policyId());
-            }
-            if (mask.strategy() == MaskingStrategy.FULL) {
-                // Redact the whole subtree rather than leaking its keys and shape.
-                return ColumnMasker.FULL_MASK;
-            }
-            return ColumnMasker.apply(mask.strategy(), String.valueOf(value), mask.params());
+            return applyMask(mask, value, appliedPolicyIds);
         }
         if (value instanceof Map<?, ?> map) {
             var out = new LinkedHashMap<String, Object>();
@@ -215,8 +245,11 @@ class MongoResultMapper {
 
         private final List<DirectiveRef> directives = new ArrayList<>();
         private final List<String> restricted = new ArrayList<>();
+        private final boolean followNames;
 
-        MaskMatcher(List<String> restrictedColumns, List<ColumnMaskDirective> columnMasks) {
+        MaskMatcher(List<String> restrictedColumns, List<ColumnMaskDirective> columnMasks,
+                    boolean followNames) {
+            this.followNames = followNames;
             if (columnMasks != null) {
                 for (var directive : columnMasks) {
                     if (directive != null && directive.columnRef() != null
@@ -258,7 +291,44 @@ class MongoResultMapper {
                     return new AppliedMask(MaskingStrategy.FULL, Map.of(), null);
                 }
             }
+            return followNames ? maskForName(lastSegment(column)) : null;
+        }
+
+        /** The first rule written for a field of this name, whatever path it was written with. */
+        private AppliedMask maskForName(String name) {
+            for (var ref : directives) {
+                if (lastSegment(ref.ref()).equals(name)) {
+                    var directive = ref.directive();
+                    return new AppliedMask(directive.strategy(), directive.params(),
+                            directive.policyId());
+                }
+            }
+            for (var ref : restricted) {
+                if (lastSegment(ref).equals(name)) {
+                    return new AppliedMask(MaskingStrategy.FULL, Map.of(), null);
+                }
+            }
             return null;
+        }
+
+        /** The mask on the nearest-to-root strict prefix of a dotted column name, if any. */
+        AppliedMask maskAbove(String column) {
+            for (int dot = column.indexOf('.'); dot >= 0; dot = column.indexOf('.', dot + 1)) {
+                var mask = maskForPath(column.substring(0, dot));
+                if (mask != null) {
+                    return mask;
+                }
+            }
+            return null;
+        }
+
+        AppliedMask maskForColumn(String column) {
+            var parent = maskAbove(column);
+            return parent != null ? parent : maskForPath(column);
+        }
+
+        private static String lastSegment(String path) {
+            return path.substring(path.lastIndexOf('.') + 1);
         }
 
         boolean hasRuleAtOrUnder(String top) {
@@ -284,9 +354,7 @@ class MongoResultMapper {
             if (ref.equals(path)) {
                 return 2;
             }
-            int dot = path.lastIndexOf('.');
-            var last = dot >= 0 ? path.substring(dot + 1) : path;
-            return ref.equals(last) ? 1 : 0;
+            return ref.equals(lastSegment(path)) ? 1 : 0;
         }
 
         private static boolean atOrUnder(String ref, String top) {

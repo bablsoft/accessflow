@@ -551,6 +551,39 @@ class JdbcResultRowMapperTest {
     }
 
     @Test
+    void theStatementPlanMasksAColumnTheMetadataCannotName() throws SQLException {
+        var metadata = mock(ResultSetMetaData.class);
+        when(metadata.getColumnCount()).thenReturn(2);
+        when(metadata.getColumnLabel(1)).thenReturn("id");
+        when(metadata.getColumnLabel(2)).thenReturn("x");
+        when(metadata.getColumnType(1)).thenReturn(Types.INTEGER);
+        when(metadata.getColumnType(2)).thenReturn(Types.VARCHAR);
+        when(metadata.getColumnTypeName(1)).thenReturn("int4");
+        when(metadata.getColumnTypeName(2)).thenReturn("varchar");
+
+        var rs = mock(ResultSet.class);
+        when(rs.getMetaData()).thenReturn(metadata);
+        when(rs.next()).thenReturn(true, false);
+        when(rs.getObject(1)).thenReturn(7);
+        when(rs.getInt(1)).thenReturn(7);
+        when(rs.getObject(2)).thenReturn("123-45-6789");
+        when(rs.wasNull()).thenReturn(false);
+        var restricted = List.of("public.users.ssn");
+
+        var unplanned = mapper.materialize(rs, 10, Long.MAX_VALUE, DbType.POSTGRESQL, Duration.ZERO,
+                restricted, List.of(), null);
+        when(rs.next()).thenReturn(true, false);
+        var planned = mapper.materialize(rs, 10, Long.MAX_VALUE, DbType.POSTGRESQL, Duration.ZERO,
+                restricted, List.of(), null,
+                StatementMaskAnalyzer.plan("SELECT id, ssn AS x FROM users", restricted, List.of()));
+
+        assertThat(unplanned.columns().get(1).restricted()).isFalse();
+        assertThat(planned.columns().get(0).restricted()).isFalse();
+        assertThat(planned.columns().get(1).restricted()).isTrue();
+        assertThat(planned.rows().getFirst()).containsExactly(7, "***");
+    }
+
+    @Test
     void restrictedColumnIsMaskedAndFlagged() throws SQLException {
         var metadata = mock(ResultSetMetaData.class);
         when(metadata.getColumnCount()).thenReturn(2);

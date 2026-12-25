@@ -53,7 +53,7 @@ The realtime endpoint at `/ws` is exempt from `JwtAuthenticationFilter` and auth
 All JWT mechanisms remain in place. Additionally:
 
 - SP-initiated flow is exposed at `GET /api/v1/auth/saml/init/default` (302 to IdP). IdP-initiated flows also work because Spring Security SAML2 accepts unsolicited SAMLResponses at `POST /api/v1/auth/saml/acs`.
-- Configuration is **fully DB-driven** (`saml_config` row per organization). Admins paste the IdP metadata URL + IdP signing certificate from `/admin/saml`; no `spring.security.saml2.*` properties.
+- Configuration is **fully DB-driven** (`saml_config` row per organization). Admins paste the IdP metadata URL + IdP signing certificate from `/admin/saml`; no `spring.security.saml2.*` properties. The metadata URL must be `http` or `https` with a host: Spring's resource loader would also read a `file:` or `classpath:` location, so the save refuses one (`422 SAML_CONFIG_INVALID`, bootstrap included) and a stored one is never loaded — SAML stays off, with a `WARN`, until the URL is corrected.
 - The SP signing keypair (used to sign AuthnRequests and shipped in `GET /api/v1/auth/saml/metadata/{registrationId}`) follows a **hybrid env-var override + auto-generate fallback** sourcing model:
   - When both `ACCESSFLOW_SAML_SP_SIGNING_KEY_PEM` and `ACCESSFLOW_SAML_SP_SIGNING_CERT_PEM` are populated, those values are used verbatim. The operator owns rotation; AccessFlow never persists this material.
   - Otherwise, on the first call that needs the keypair (`/init`, `/metadata`, or `/acs`) AccessFlow generates a self-signed RSA-2048 keypair, encrypts the private key with `ENCRYPTION_KEY` (AES-256-GCM via `CredentialEncryptionService`), and persists both PEMs into `saml_config.sp_private_key_pem` / `saml_config.sp_certificate_pem` so the values survive restarts.
@@ -210,6 +210,10 @@ SSO. Implemented by the standalone `scim` module.
   JIT grants through the ordinary revocation path (system-attributed). Outstanding access
   tokens expire naturally within `ACCESSFLOW_JWT_ACCESS_TOKEN_EXPIRY` (default 15 minutes).
   The same event unifies admin-UI deactivation, so all paths behave identically.
+  Work the user left approved does not run on their behalf afterwards: a scheduled or linked
+  query, a recurring occurrence and a scheduled request group recheck the submitter when they
+  fire and end `FAILED` instead (a recurring series halts) — see
+  [docs/05-backend.md → deferred-run recheck](05-backend.md#deferred-run-recheck).
 - **Group provenance.** SCIM-pushed memberships carry `source = SCIM` in
   `user_group_memberships`, disjoint from admin `MANUAL` rows and SSO-login `IDP` rows — no
   path can overwrite another's memberships. Deleting a group over SCIM cascades its
@@ -901,6 +905,7 @@ A distinct submission mode that **skips pre-approval** for genuine emergencies, 
 
 - Restricted columns can still be referenced in SQL (WHERE, JOIN, GROUP BY, etc.). The system does not reject the query; it masks the value in the SELECT response and informs the AI reviewer.
 - Masking happens in `JdbcResultRowMapper` before rows are added to the in-memory result and before they are written to `query_request_results.rows`. The raw value never lands in our database. The sentinel is `"***"`; `null` stays `null`.
+- On the relational engines a value is masked by the column it is **read from**, not the name it is returned under: `SELECT ssn AS x`, `upper(ssn)`, `row_to_json(u)`, a `UNION` branch, a derived table or `WITH` item that renames the column are all masked, and a result whose shape cannot be decided is masked whole rather than refused. A value computed from a restricted column is always `***`. The rule is in [docs/05-backend.md](05-backend.md) → "Column-level masking". **Engine plugins** match on the output name only, so there a restricted field returned under another name or inside an expression is not masked — use `denied_columns` or the allow-list where that matters.
 - The AI analyzer renders `*RESTRICTED*` markers next to flagged columns in the schema context and is instructed to emit `RESTRICTED_COLUMN_ACCESS` issues (severity `LOW`) — the workflow state machine ignores this category for auto-rejection logic.
 - For high-confidentiality data where the value must never be retrievable at all, use `denied_columns` (below), a `denied_tables` entry (#939) or an `allowed_tables` omission for the whole table, or a database-side view that excludes the column.
 
@@ -1025,9 +1030,9 @@ allow-list and **always wins**; it also works with no allow-list at all. All gat
   carry. An engine plugin that cannot name a table for certain reports the marker `*`, which is
   refused under an allow-list and under a deny-list: a MongoDB `$lookup` / `$graphLookup` /
   `$unionWith` over a collection it cannot read off the text (a plain one is reported by name), a
-  Redis key listing that crosses prefixes, and a FROM item a SQL-shaped engine's parser does not
-  understand. Pair a deny-list with database-side grants on the pool account where the table
-  must be unreachable even through those.
+  Redis key listing that crosses prefixes or key whose prefix cannot be named (`GET :1`), and a
+  FROM item a SQL-shaped engine's parser does not understand. Pair a deny-list with database-side
+  grants on the pool account where the table must be unreachable even through those.
 
 ### Query-shape deny-lists (#940)
 
@@ -1163,6 +1168,20 @@ value-rendering control, not an access boundary:
 - **No unmasked persistence.** Masking is applied at result-read time in the proxy (`ColumnMasker`),
   before serialization and before the `query_request_results` snapshot is stored. The raw value is read
   transiently into the masker and discarded; for `FULL` the raw value is never materialized at all.
+- **No value in a failure message.** A server quotes the value it could not cast or convert
+  (`invalid input syntax for type integer: "123-45-6789"`), and PostgreSQL prints the whole failing
+  row under a constraint violation, so a statement built to fail could read a masked column, or a
+  row that row-level security hides, out of the stored `error_message`. When the request carries a
+  column mask, a restricted column or a row-security predicate, `SqlExceptionTranslator` therefore
+  stores only the first line of the driver's message, with everything from its first quote
+  character to its last replaced by `***` (and nothing after the first quote when a later line
+  quotes too, since the first line may then end inside a value). Quotes are not paired: a value
+  can carry quotes of its own. The SQLSTATE and vendor code are kept. The cost is that identifiers
+  go with the values (`column *** does not exist`), for every failed statement of a user some
+  mask, restricted column or row-security policy on the datasource applies to. **Known limits:** a
+  value the server prints unquoted on the first line is kept (SQL Server's *The duplicate key
+  value is (…)*, Oracle's `ORA-29257: host … unknown`); engine plugins report their own failure
+  text; and whether a statement fails at all still tells its author one bit.
 - **Audit.** The ids of the policies that actually applied to a result are recorded in the
   `QUERY_EXECUTED` audit metadata (`applied_masking_policy_ids`). Unmasked values are never logged or
   stored. Policy create/update/delete emit `MASKING_POLICY_CREATED/UPDATED/DELETED` audit actions.
@@ -1202,10 +1221,24 @@ an access boundary.
   under `XML_PATH` masks; malformed JSON under `JSON_PATH`/`SCHEMA_FIELD` masks, which includes a
   JSON body cut at the response-size cap), the **whole** snapshot is replaced with `***` and a WARN
   names the policy id. The call itself is not failed: the upstream request has already run, so it
-  stays `EXECUTED` with the redacted snapshot. A body in a format no applicable mask targets (for
-  example an XML body with only JSON-path masks) is still returned as-is, regex masks aside.
-- **Audit.** The ids of the policies that applied are recorded in the `API_REQUEST_EXECUTED` audit
-  metadata (`appliedMaskingPolicyIds`). Policy/tag mutations emit
+  stays `EXECUTED` with the redacted snapshot. Partial content (a `206`, or a `multipart/byteranges`
+  body) is redacted whole while any mask applies, since a slice chosen by the submitter's `Range`
+  header cannot be masked. A body in the format **none** of the structural masks can read — an XML
+  body with only JSON-path masks, or a JSON body with only `XML_PATH` masks — is redacted whole as
+  well: the submitter picks the format wherever the API negotiates it (an `Accept` header, a
+  `format` parameter), so passing it through would hand back the fields the masks name. A body that
+  is neither JSON nor XML (CSV, plain text) is still returned as-is, regex masks aside.
+- **A GraphQL caller cannot rename a masked field.** `JSON_PATH` / `SCHEMA_FIELD` masks (and the
+  legacy `restricted_response_fields`) find a field by the keys of the response, and in GraphQL the
+  caller chooses those keys with aliases. On a GraphQL connector, while such a mask applies to the
+  caller, a call whose document gives an alias to a field named in a mask path — the field itself or
+  one on the way to it — is not sent and ends `FAILED`, and so is a call whose document AccessFlow
+  cannot read (a `query` URL parameter, a persisted query, a batch). `REGEX` masks that key on a
+  field name are not covered: on GraphQL, write a dot-path mask or match the value's shape.
+- **Audit.** The ids of the policies that changed the response are recorded in the
+  `API_REQUEST_EXECUTED` audit metadata (`appliedMaskingPolicyIds`): a policy that resolved for the
+  caller but found nothing to mask in this body is not listed, and a whole-body redaction lists
+  every policy. Policy/tag mutations emit
   `API_CONNECTOR_MASKING_POLICY_CREATED/UPDATED/DELETED` and
   `API_CONNECTOR_CLASSIFICATION_TAG_ADDED/REMOVED` audit actions.
 - **Routing policies (#1330).** `/admin/api-routing-policies` is gated by `API_CONNECTOR_MANAGE`,
@@ -1257,15 +1290,19 @@ on a table — a primary access boundary at the row grain, enforced in the proxy
   sub-select onto the target in `SET` / `WHERE` / `RETURNING`, a sub-select in `LIMIT` / `OFFSET` /
   `WINDOW` / `QUALIFY` of a `SELECT` — is rejected the same way. So are the statements that rewrite or
   copy rows with no `WHERE` to add the predicate to: an upsert (`ON CONFLICT … DO UPDATE`,
-  `ON DUPLICATE KEY UPDATE`) into a policied table, `MERGE`, `REPLACE INTO`, and
-  `CREATE TABLE … AS SELECT` / `CREATE VIEW … AS SELECT` over one. Plain DDL (`ALTER`, `DROP`,
+  `ON DUPLICATE KEY UPDATE`) into a policied table or an `INSERT OVERWRITE` of one, `MERGE`,
+  `REPLACE INTO`, and `CREATE TABLE … AS SELECT` / `CREATE` or `ALTER VIEW … AS SELECT` over one —
+  and `EXPLAIN` of a statement over a policied table, which reports on (with `ANALYZE`, runs) the
+  statement as submitted. Plain DDL (`ALTER`, `DROP`,
   `TRUNCATE`) is not row-filtered; it is governed by `can_ddl`. See
   [docs/05-backend.md](05-backend.md) → "Row-level security policies". DML inside a `BEGIN…COMMIT` batch is rewritten per-statement so a user cannot wrap an
   UPDATE to bypass the predicate. A MongoDB write batch (#1264) is rewritten the same way — every
   operation, before the first one runs — and an insert or an upsert into a policied collection
   rejects the whole batch with nothing written. A MongoDB aggregation whose `$lookup`,
   `$graphLookup` or `$unionWith` reads a policied collection is rejected, an Elasticsearch index
-  pattern that covers a policied index is rejected, and a Redis key listing that crosses prefixes is
+  pattern that covers a policied index — by name, or through an alias or data stream it expands to
+  on the cluster — is rejected (a concrete alias or data stream is resolved, so its policy applies),
+  and a Redis key listing that crosses prefixes is
   rejected under any policy; the engine sections of docs/05 give the exact rules. The engines that
   splice text share a set of guards — the engine must read the text as the server does or refuse it
   (a lone carriage return is rejected), every mention of a policied table is counted independently
@@ -1797,7 +1834,9 @@ database unencrypted, so connection URLs are not allowed to carry credentials at
   the last `@` before the path ends it), Oracle's `jdbc:oracle:thin:user/password@`, or the value
   of a parameter after `?`, `&`, `;`, `(`, `,`, `:` or `/` whose name — lower-cased, with `_`, `-`
   and `.` removed — contains `password`, `passwd`, `pwd`, `secret`, `credential`, `apikey`, `token`,
-  `privatekey` or `accesskey`, or is Teradata's `LOGDATA`. Two kinds of parameter are settings rather than secrets and pass:
+  `privatekey`, `accesskey`, `passphrase`, `passcode`, `pvtkey` (BigQuery's `OAuthPvtKey`) or
+  `keyvaultproviderclientkey` (SQL Server; its plain `clientKey` is a file location and passes), or
+  is Teradata's `LOGDATA`. Two kinds of parameter are settings rather than secrets and pass:
   a name ending in `file`, `path`, `url`, `uri`, `type`, `class`, `classname`, `callback`, `encoding`,
   `charset`, `provider`, `mode`, `method` or `plugin` (`private_key_file`,
   `passwordCharacterEncoding`, `sslpasswordcallback`, `credentialType`, `CredentialsProvider`),
@@ -1815,14 +1854,22 @@ database unencrypted, so connection URLs are not allowed to carry credentials at
   not detected: a path parameter after a raw `?` or `;` inside another path value; a parameter after
   a `,` in the query string, which the Neo4j JDBC 4.x driver accepts (`?user=…,password=…`); and the
   userinfo password of a later host when an earlier one has only a username
-  (`//u1@h1,u2:p2@h2`). A raw `;`, `(` or `)` in the value of a parameter after `?`, `&`, `;` or `(`
-  is detected, but ends the mask early, so a read shows the rest of that value.
+  (`//u1@h1,u2:p2@h2`). After `?`, `&` or `;` a `(` or `)` is part of the value, wherever it stands
+  (`?password=(x)`), and the mask runs to the next `&` or `;`. After `(` a value ends at the first
+  `)`, and an empty one (`(PASSWORD=)`) is no credential; a `(` inside it extends the mask to the
+  next `&` or `;`, or to the end of the URL. A raw `;` in a parameter value, and a raw `)` in a
+  value that follows `(`, are detected but end the mask early, so a read shows the rest of that
+  value.
 - **Write** — `DatasourceAdminServiceImpl` refuses a credential on create and update with 422
   `DATASOURCE_URL_CONTAINS_CREDENTIALS` and a `field`, never the value. It is the one chokepoint,
   so the UI, the REST API, the Terraform provider and the bootstrap reconciler all get the refusal.
   One exception keeps forms working: a submitted URL equal to the **masked form of the stored URL**
   (for a replica, matched by `id`) keeps the stored value unchanged. `POST …/test-replica` applies
-  the same substitution, so testing a masked replica row connects with the stored URL.
+  the same substitution, so testing a masked replica row connects with the stored URL. That
+  endpoint sends a replica's stored password to the replica's stored URL only: any other URL
+  without a password in the same request is refused (`422 DATASOURCE_REPLICA_PASSWORD_REQUIRED`)
+  before a connection is opened, so the test cannot be pointed at another host to collect a
+  password the caller never saw.
 - **Read** — `DatasourceResponse` returns connection URLs only to `DATASOURCE_MANAGE` holders, with
   every credential replaced by `<redacted>`. Grantees, and `QUERY_ADMIN` holders without
   `DATASOURCE_MANAGE`, get no `jdbc_url_override` and an empty `read_replicas` list. Masking is in
@@ -1838,11 +1885,11 @@ Rows written before this rule keep working. To find them, run on the AccessFlow 
 ```sql
 SELECT 'datasource' AS kind, id, name AS label FROM datasources
  WHERE jdbc_url_override ~* '://[^/?#@[:space:]:;]*:[^/?#[:space:];]+@|^jdbc:oracle:[a-z0-9]+:[^/@:[:space:]]+/[^[:space:]]+@'
-    OR regexp_replace(lower(jdbc_url_override), '[_.-]', '', 'g') ~ '[?&;(,:/][[:space:]]*[a-z0-9]*(password|passwd|pwd|secret|credential|apikey|token|privatekey|accesskey|logdata)[a-z0-9]*[[:space:]]*=[[:space:]]*[^[:space:]]'
+    OR regexp_replace(lower(jdbc_url_override), '[_.-]', '', 'g') ~ '[?&;(,:/][[:space:]]*[a-z0-9]*(password|passwd|pwd|secret|credential|apikey|token|privatekey|accesskey|passphrase|passcode|pvtkey|keyvaultproviderclientkey|logdata)[a-z0-9]*[[:space:]]*=[[:space:]]*[^[:space:]]'
 UNION ALL
 SELECT 'read_replica', r.id, d.name FROM datasource_read_replicas r JOIN datasources d ON d.id = r.datasource_id
  WHERE r.jdbc_url ~* '://[^/?#@[:space:]:;]*:[^/?#[:space:];]+@|^jdbc:oracle:[a-z0-9]+:[^/@:[:space:]]+/[^[:space:]]+@'
-    OR regexp_replace(lower(r.jdbc_url), '[_.-]', '', 'g') ~ '[?&;(,:/][[:space:]]*[a-z0-9]*(password|passwd|pwd|secret|credential|apikey|token|privatekey|accesskey|logdata)[a-z0-9]*[[:space:]]*=[[:space:]]*[^[:space:]]';
+    OR regexp_replace(lower(r.jdbc_url), '[_.-]', '', 'g') ~ '[?&;(,:/][[:space:]]*[a-z0-9]*(password|passwd|pwd|secret|credential|apikey|token|privatekey|accesskey|passphrase|passcode|pvtkey|keyvaultproviderclientkey|logdata)[a-z0-9]*[[:space:]]*=[[:space:]]*[^[:space:]]';
 ```
 
 The query is deliberately broader than the detector: it normalises parameter names the same way but
@@ -1868,9 +1915,16 @@ verbatim in the credential column and resolved through the store at credential-u
 
 Semantics and guarantees:
 
-- **Detection is unambiguous** — AES-GCM ciphertext is Base64 and can never contain `:`, so a
-  lowercase `vault:` / `aws:` / `azure:` prefix always means "reference". Anything else is
-  encrypted locally exactly as before (the local AES layer remains the default and fallback).
+- **Detection is by prefix** — AES-GCM ciphertext is Base64 and can never contain `:`, so a
+  stored value with a lowercase `vault:` / `aws:` / `azure:` prefix is never ciphertext. Anything
+  else is encrypted locally exactly as before (the local AES layer remains the default and
+  fallback). The prefix is the only marker, so a **raw password that itself starts with one of
+  the three prefixes is read as a reference** and cannot be stored: with that provider disabled
+  the save is refused (`400 SECRET_PROVIDER_DISABLED`), with a malformed remainder it is refused
+  (`400 INVALID_SECRET_REFERENCE`), and otherwise it is saved unencrypted as a reference that
+  fails at first use. Because the text after the prefix may therefore be a password, no failure
+  path echoes it: the error detail, the log line and the audit row name the provider and show
+  the rest as `<redacted>`.
 - **Resolve-at-use, never cached.** References are resolved at JDBC pool init, native-engine
   client construction, test-connection, and schema introspection. The resolved plaintext follows
   the same drop-after-pool-init discipline as decryption (Security rule #4); AccessFlow never
@@ -1879,9 +1933,14 @@ Semantics and guarantees:
   `400 INVALID_SECRET_REFERENCE`; a reference to a provider that is not enabled returns
   `400 SECRET_PROVIDER_DISABLED`. Store failures at use time surface as
   `502 SECRET_RESOLUTION_FAILED`.
-- **Every external resolve is audited** — `DATASOURCE_SECRET_RESOLVED` /
-  `DATASOURCE_SECRET_RESOLUTION_FAILED` rows carry the provider and the reference (a store path,
-  never the secret value).
+- **Every external resolve is audited** — a `DATASOURCE_SECRET_RESOLVED` row carries the provider
+  and the reference (a store path the store has just resolved, never the secret value). A
+  `DATASOURCE_SECRET_RESOLUTION_FAILED` row carries the provider, `reference` as
+  `<provider>:<redacted>`, and an `error` that names the kind of failure and the store client's
+  exception classes — never the path, the field or the store's own message, which can quote
+  either (or, for a secret that is not the expected JSON, its value). The owning datasource or
+  connector is on the row; the same applies to the `API_CONNECTOR_SECRET_*` rows and to the
+  `ERROR` log line.
 - **Rotation caveat.** Rotating the secret in the external store does not restart live
   connection pools — the new value is picked up on the next pool creation (credential change,
   pool eviction, or restart). Re-save or test the datasource to force a refresh.
@@ -1930,6 +1989,19 @@ posture as the query proxy:
   without material fails closed (`422 API_SCHEMA_FETCH_ERROR`, a recorded refresh error). mTLS does
   not cover the OAuth2 token endpoint or the gRPC TCP probe. `tls_verify = false` is honoured for every HTTP connector (no certificate or hostname
   verification, one `WARN` per context build).
+- **No credentials among default headers.** `default_headers` are stored unencrypted and returned
+  to everyone who can use the connector (the request editor shows them). Well-known credential
+  headers (`Authorization`, `Proxy-Authorization`, `Cookie`, `X-API-Key` and similar) are refused
+  there on create and update (`422 API_CONNECTOR_HEADER_NOT_ALLOWED`); one stored before the check
+  is returned to callers without `API_CONNECTOR_MANAGE` as `***`. The name list cannot be complete:
+  a credential under another header name is not detected.
+- **A stored secret stays with its host.** A connector update that moves `base_url` or
+  `oauth2_token_uri` to another origin (scheme, host or port) is refused with
+  `422 API_CONNECTOR_SECRET_REQUIRED` unless the same request replaces or clears every stored secret
+  that would be sent there (`credentials` and the OAuth2 secrets for the base URL, the OAuth2
+  secrets for the token endpoint), so someone who can edit a connector but never saw its secret
+  cannot have it delivered to a host of their choosing. The mTLS key and connector variables are
+  not covered — see [docs/17 §1](17-api-governance.md#a-stored-secret-stays-with-its-host).
 - **Credential age and rotation (#1019).** `credentials_rotated_at` records when a connector's
   secrets were last set, and the `API_CONNECTOR_SECRET_STALE` warning fires once per episode when
   secrets AccessFlow stores are older than `ACCESSFLOW_APIGOV_SECRET_MAX_AGE`. It is advisory: no
@@ -2085,11 +2157,17 @@ security posture — every per-member control still fires, and the group aggrega
   submitter's permission for its target — `datasource_user_permissions` for a query member,
   `api_connector_user_permissions` (AF-500) for an API member. A user can only bundle a datasource /
   connector they are permitted to use; an un-permitted target is rejected (403), exactly as a
-  standalone submission would be. Read/write classification is enforced per member.
+  standalone submission would be. Read/write classification is enforced per member. An API member
+  goes through the checks of a standalone API request (`apigov.api.ApiCallAccessPolicy`): the
+  catalog operation it names decides read or write, the operation allow-list applies, and the
+  member must send the operation it names.
 - **Break-glass requires every member target.** A break-glass group
   (`submission_reason = EMERGENCY_ACCESS`) requires a non-expired `can_break_glass` grant on **every**
   member target — datasources and connectors alike. A single member lacking it fails the whole group;
-  the bundle cannot be used to smuggle one un-eligible target past emergency access.
+  the bundle cannot be used to smuggle one un-eligible target past emergency access. A `QUERY`
+  member also needs the capability for its statement (`can_read`, `can_write` or `can_ddl`), as a
+  standalone break-glass query does: the emergency waives review, never the capability, so a
+  read-only grant with `can_break_glass` cannot write or run DDL through a group.
 - **Union of approvers, satisfy every plan.** The group's eligible approvers = the **union** across all
   member plans, and the group reaches `APPROVED` only when **every** member plan's per-stage
   `min_approvals_required` is satisfied. No member's review policy is loosened by being grouped.
@@ -2272,6 +2350,25 @@ token or one named header with a secret value — for a target that needs it. Th
 - **Never echoed.** Fetch failures are reported by fixed reason strings and exception class names,
   never by message, URL or header; the credential records redact their `toString`.
 
+**The same rule for other write-only secrets.** A stored secret that AccessFlow sends to an
+admin-chosen address is reused only for the address it was saved for. An update that changes the
+scheme, host or port of that address without the secret in the same request is refused with 422,
+so someone who can edit the object but never saw the secret cannot collect it:
+
+| Object | Address | Secret | Refusal |
+|---|---|---|---|
+| Notification channel (EMAIL) | `smtp_host`, `smtp_port` | `smtp_password` | `NOTIFICATION_CHANNEL_SECRET_REQUIRED` |
+| Notification channel (SERVICENOW / JIRA) | `instance_url` / `base_url` | `password` / `api_token` | `NOTIFICATION_CHANNEL_SECRET_REQUIRED` |
+| AI config | `endpoint` (or `provider` while it is empty); `rag_endpoint`; `embedding_endpoint` / `embedding_provider`; each `models[]` entry | `api_key`; `rag_api_key`; `embedding_api_key`; `models[n].api_key` | `AI_CONFIG_SECRET_REQUIRED` |
+| Audit sink (SPLUNK_HEC) | `url` | `token` | `AUDIT_SINK_SECRET_REQUIRED` |
+| Read-replica connection test | the endpoint's stored `jdbc_url`, compared whole | the endpoint's stored password | `DATASOURCE_REPLICA_PASSWORD_REQUIRED` |
+
+Each refusal names the secret in `field` and never a value. A path-only change keeps the stored
+secret. Secrets that only sign or verify are outside the rule because they are never sent: the
+webhook `secret`, the ticketing `webhook_secret`, the HTTPS-batch sink `secret` and the S3 sink's
+secret access key. Not covered: saving a datasource or a read replica with a new host, port or URL
+still keeps its stored password.
+
 ### Outbound address policy (#1332)
 
 Every guard on an admin-supplied URL classifies addresses with one JDK-only class,
@@ -2402,14 +2499,14 @@ AccessFlow uses defense-in-depth against injection attacks:
    | Dialect | Refused outside a string or quoted identifier |
    |---|---|
    | MySQL, MariaDB, `CUSTOM` | executable comments `/*! … */` and `/*M! … */` (the server runs their body); `--` not followed by whitespace or a control character (not a comment on the server); any `#` (a comment on the server, not to the parser); a nested `/*` inside a block comment (the server does not nest); a lone carriage return inside a line comment (the parser ends the comment there, the server at the line feed); a backslash inside a `'…'` string (the server escapes with it); any `"…"` (a string on the server, an identifier to the parser); `$$` (a dollar-quoted string to the parser) |
-   | PostgreSQL | a backslash inside an `E'…'` string; a lone carriage return inside a line comment |
-   | Oracle | a nested `/*`; a lone carriage return inside a line comment; `q'…'` / `nq'…'` alternative quoting (the parser's match is greedy) |
+   | PostgreSQL | a backslash inside an `E'…'` string; a quote directly after an odd run of backslashes inside a plain `'…'` string (on a session with `standard_conforming_strings` off the server reads it as escaped, the parser as a quote — and a session can switch that setting for itself with `SELECT set_config(…)`, which names no table); a lone carriage return inside a line comment |
+   | Oracle | a nested `/*`; a lone carriage return inside a line comment |
    | SQL Server | a lone carriage return inside a line comment; a `[ … ]` identifier whose body holds a quote, a backtick or a comment marker (the parser has no square-bracket quoting and lexes the body as code) |
-   | every relational dialect | an ASCII control character other than tab / CR / LF, and any non-ASCII space, line / paragraph separator or format character (zero-width space, BOM, …) — the parser folds some into an identifier where a server splits tokens on them |
+   | every relational dialect | `//` (a line comment to the parser, a division sign to every server — `6 //*c*/ 2, ssn FROM secret` is `6` to the parser and `6 / 2, ssn FROM secret` to the server); `q'…'` / `nq'…'` alternative quoting (one literal to the parser on every dialect: against Oracle its match is greedy, and every other server reads an identifier followed by an ordinary string — a column with a string alias on MySQL, MariaDB and SQL Server, a typed literal on PostgreSQL); an ASCII control character other than tab / CR / LF, and any non-ASCII space, line / paragraph separator or format character (zero-width space, BOM, …) — the parser folds some into an identifier where a server splits tokens on them |
 
    `CUSTOM` is held to the MySQL rules because an uploaded driver may speak the MySQL protocol. The check runs in `SqlParserService.parse(sql, dbType)` — so submission, break-glass, request-group members, the access simulator, dry-run, SQL review, recurring ticks (re-parsed each run) and execution-time re-parses all inherit it — and again in `DefaultQueryExecutor` in front of every path that sends submitted text to the server (single statements, transactional envelopes, `EXPLAIN` planning, affected-row counts), so a statement stored `APPROVED` or scheduled before the check existed, and an erasure or retention policy's raw `WHERE`, are refused before a connection is taken. An already-approved query refused at execution is recorded `FAILED` (a scheduled run) or answered 422 (an interactive one); a recurring series is halted. A recognised MySQL / MariaDB metadata statement is exempt: it is re-rendered from its parsed form, never executed as written.
 
-   *False positives, by design.* On MySQL / MariaDB a `"…"` string and a `'…'` string containing a backslash are refused even when harmless — write strings in single quotes and double an embedded quote (`'it''s'`); on PostgreSQL an `E'…'` string with a backslash escape; on Oracle any `q'…'` literal; on SQL Server a bracketed name containing a quote or comment marker. Executing JSqlParser's deparsed statement instead of the submitted text was considered and not taken: the deparse is faithful only to what JSqlParser understood, so it would silently change legitimate statements (MySQL `"…"` strings would run as identifiers, optimizer hints would vanish), and the parser would still be reading the text with lexing rules the server does not share. Parsing each dialect with JSqlParser's own dialect preset was not taken either: it closes some cases (backslash escapes, `#`) but not executable comments, `--` spacing, comment nesting or alternative quoting, and it changes how every passing statement is read. **Known limit:** with no square-bracket quoting, the parser does not read ordinary SQL Server `[ … ]` identifiers in a `FROM` clause at all (it refuses them as unparseable) — a usability gap, not a bypass.
+   *False positives, by design.* On MySQL / MariaDB a `"…"` string and a `'…'` string containing a backslash are refused even when harmless — write strings in single quotes and double an embedded quote (`'it''s'`); on PostgreSQL an `E'…'` string with a backslash escape and a plain string whose closing or doubled quote directly follows an odd run of backslashes (`'C:\dir\'` — write `'C:\dir' || chr(92)`; `'C:\dir'` and a regex such as `'\d+'` pass); on every dialect any `q'…'` literal and a `//` operator (PostgreSQL allows a user-defined one — call its function instead); on SQL Server a bracketed name containing a quote or comment marker. Executing JSqlParser's deparsed statement instead of the submitted text was considered and not taken: the deparse is faithful only to what JSqlParser understood, so it would silently change legitimate statements (MySQL `"…"` strings would run as identifiers, optimizer hints would vanish), and the parser would still be reading the text with lexing rules the server does not share. Parsing each dialect with JSqlParser's own dialect preset was not taken either: it closes some cases (backslash escapes, `#`) but not executable comments, `--` spacing, comment nesting or alternative quoting, and it changes how every passing statement is read. **Known limit:** with no square-bracket quoting, the parser does not read ordinary SQL Server `[ … ]` identifiers in a `FROM` clause at all (it refuses them as unparseable) — a usability gap, not a bypass.
 
 2. **PreparedStatement only** — The proxy engine uses `PreparedStatement` exclusively for everything that executes. No string concatenation or interpolation is used to build queries. Transactional batches use one `PreparedStatement` per inner statement, never `Statement.execute()` of a stacked string, and `QueryExecutor.dryRun` refuses a transactional envelope outright rather than planning one, so no stacked string reaches a dialect planner either.
 

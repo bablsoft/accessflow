@@ -267,6 +267,10 @@ class DefaultSqlReviewServiceTest {
         var sql = "BEGIN; DELETE FROM a; DELETE FROM b WHERE id = 1; COMMIT;";
         when(sqlParserService.parse(eq(sql), any())).thenReturn(new SqlParseResult(QueryType.DELETE, true,
                 List.of("DELETE FROM a", "DELETE FROM b WHERE id = 1"), Set.of("a", "b")));
+        when(sqlParserService.parse("DELETE FROM a"))
+                .thenReturn(new SqlParseResult(QueryType.DELETE, "DELETE FROM a"));
+        when(sqlParserService.parse("DELETE FROM b WHERE id = 1"))
+                .thenReturn(new SqlParseResult(QueryType.DELETE, "DELETE FROM b WHERE id = 1"));
         var fallback = ruleset(null, true);
         when(rulesetRepository.findByOrganizationIdAndEnvironmentIsNull(ORG)).thenReturn(Optional.of(fallback));
         when(ruleConfigRepository.findAllByRuleset_IdOrderByRuleIdAsc(fallback.getId())).thenReturn(List.of());

@@ -197,6 +197,42 @@ class SelectResultCacheTest {
     }
 
     @Test
+    void putIndexesAQualifiedTableUnderItsBareNameToo() {
+        cache.put(datasourceId, "abc", Set.of("Public.Customers"), Duration.ofSeconds(30),
+                sampleResult());
+
+        var valueKey = SelectResultCache.VALUE_PREFIX + datasourceId + ":abc";
+        verify(setOps).add(
+                SelectResultCache.INDEX_PREFIX + datasourceId + ":public.customers", valueKey);
+        verify(setOps).add(
+                SelectResultCache.INDEX_PREFIX + datasourceId + ":customers", valueKey);
+    }
+
+    @Test
+    void invalidatingABareNameDropsEntriesCachedUnderAQualifiedOne() {
+        var bareKey = SelectResultCache.INDEX_PREFIX + datasourceId + ":customers";
+        when(setOps.members(bareKey)).thenReturn(Set.of("k1"));
+
+        cache.invalidateTables(datasourceId, Set.of("customers"));
+
+        verify(redisTemplate).delete(Set.of("k1"));
+        verify(redisTemplate).delete(bareKey);
+    }
+
+    @Test
+    void invalidatingAQualifiedNameDropsEntriesCachedUnderTheBareOne() {
+        var qualifiedKey = SelectResultCache.INDEX_PREFIX + datasourceId + ":public.customers";
+        var bareKey = SelectResultCache.INDEX_PREFIX + datasourceId + ":customers";
+        when(setOps.members(bareKey)).thenReturn(Set.of("k1"));
+
+        cache.invalidateTables(datasourceId, Set.of("PUBLIC.customers"));
+
+        verify(redisTemplate).delete(Set.of("k1"));
+        verify(redisTemplate).delete(bareKey);
+        verify(redisTemplate).delete(qualifiedKey);
+    }
+
+    @Test
     void invalidateTablesWithEmptySetPurgesWholeDatasource() {
         var allKey = SelectResultCache.INDEX_PREFIX + datasourceId + ":__all__";
         when(setOps.members(allKey)).thenReturn(Set.of("k1"));

@@ -1,6 +1,7 @@
 package com.bablsoft.accessflow.audit.internal.codec;
 
 import com.bablsoft.accessflow.audit.api.AuditSinkConfigException;
+import com.bablsoft.accessflow.audit.api.AuditSinkSecretRequiredException;
 import com.bablsoft.accessflow.audit.api.AuditSinkType;
 import com.bablsoft.accessflow.core.api.CredentialEncryptionService;
 import org.junit.jupiter.api.Test;
@@ -370,6 +371,36 @@ class AuditSinkConfigCodecTest {
                 "token", "rotated"));
 
         assertThat(codec.decodeSplunkHec(merged).tokenPlain()).isEqualTo("rotated");
+    }
+
+    // A stored token must not follow the sink to another host (the deploygov #1333 rule).
+    @Test
+    void splunkRefusesAChangedOriginUnlessTheTokenIsSentAgain() {
+        var original = codec.encodeForPersistence(AuditSinkType.SPLUNK_HEC, Map.of(
+                "url", "https://splunk.example.com:8088/services/collector",
+                "token", "hec-token"));
+
+        for (var moved : new String[]{"https://attacker.example:8088/services/collector",
+            "http://splunk.example.com:8088/services/collector",
+            "https://splunk.example.com/services/collector"}) {
+            for (var partial : java.util.List.<Map<String, Object>>of(
+                    Map.of("url", moved), Map.of("url", moved, "token", "********"),
+                    Map.of("url", moved, "token", " "))) {
+                assertThatThrownBy(() -> codec.mergeForPersistence(
+                        AuditSinkType.SPLUNK_HEC, original, partial))
+                        .as(partial.toString())
+                        .isInstanceOf(AuditSinkSecretRequiredException.class)
+                        .satisfies(ex -> assertThat(((AuditSinkSecretRequiredException) ex).field())
+                                .isEqualTo("token"));
+            }
+        }
+
+        var rotated = codec.mergeForPersistence(AuditSinkType.SPLUNK_HEC, original, Map.of(
+                "url", "https://other.example:8088/services/collector", "token", "new-token"));
+        assertThat(codec.decodeSplunkHec(rotated).tokenPlain()).isEqualTo("new-token");
+        var samePath = codec.mergeForPersistence(AuditSinkType.SPLUNK_HEC, original, Map.of(
+                "url", "https://SPLUNK.example.com:8088/services/collector/event", "index", "x"));
+        assertThat(codec.decodeSplunkHec(samePath).tokenPlain()).isEqualTo("hec-token");
     }
 
     @Test

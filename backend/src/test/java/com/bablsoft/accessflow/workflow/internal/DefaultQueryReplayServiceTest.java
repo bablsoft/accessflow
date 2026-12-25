@@ -38,6 +38,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -77,9 +78,27 @@ class DefaultQueryReplayServiceTest {
     }
 
     private QuerySnapshotView snapshot(DbType dbType, List<String> referenced) {
-        return new QuerySnapshotView(UUID.randomUUID(), originalQueryId, orgId, sourceDsId, userId,
+        return snapshotSubmittedBy(userId, dbType, referenced);
+    }
+
+    private QuerySnapshotView snapshotSubmittedBy(UUID submitter, DbType dbType,
+                                                  List<String> referenced) {
+        return new QuerySnapshotView(UUID.randomUUID(), originalQueryId, orgId, sourceDsId, submitter,
                 "SELECT * FROM users", QueryType.SELECT, false, dbType, referenced, "src-hash",
                 "{}", "[]", 3L, 9, Instant.now(), Instant.now(), null);
+    }
+
+    private void givenSomeoneElsesSnapshotAndACompatibleTarget() {
+        when(querySnapshotService.find(originalQueryId, orgId)).thenReturn(Optional.of(
+                snapshotSubmittedBy(UUID.randomUUID(), DbType.POSTGRESQL, List.of("public.users"))));
+        lenient().when(datasourceAdminService.getForUser(targetDsId, orgId, userId))
+                .thenReturn(target(DbType.POSTGRESQL, true));
+        lenient().when(datasourceAdminService.getForAdmin(targetDsId, orgId))
+                .thenReturn(target(DbType.POSTGRESQL, true));
+        lenient().when(datasourceAdminService.introspectSchemaForSystem(targetDsId, orgId))
+                .thenReturn(schemaWith("users"));
+        lenient().when(querySubmissionService.submit(any()))
+                .thenReturn(new QuerySubmissionResult(UUID.randomUUID(), QueryStatus.PENDING_AI));
     }
 
     private DatasourceView target(DbType dbType, boolean active) {
@@ -147,6 +166,46 @@ class DefaultQueryReplayServiceTest {
 
         verify(datasourceAdminService).getForAdmin(targetDsId, orgId);
         verify(datasourceAdminService, org.mockito.Mockito.never()).getForUser(any(), any(), any());
+    }
+
+    @Test
+    void someoneElsesQueryIsNotFoundForACallerWhoMayNotReadIt() {
+        givenSomeoneElsesSnapshotAndACompatibleTarget();
+
+        assertThatThrownBy(() -> service.replay(command(false)))
+                .isInstanceOf(QuerySnapshotNotFoundException.class);
+
+        // Refused before the target is looked at, so the answer cannot depend on it.
+        verify(datasourceAdminService, never()).getForUser(any(), any(), any());
+        verify(querySubmissionService, never()).submit(any());
+    }
+
+    @Test
+    void aQueryAdminReplaysSomeoneElsesQuery() {
+        givenSomeoneElsesSnapshotAndACompatibleTarget();
+
+        service.replay(command(true));
+
+        verify(querySubmissionService).submit(any());
+    }
+
+    @Test
+    void aCallerWhoMayViewAllQueriesReplaysSomeoneElsesQuery() {
+        givenSomeoneElsesSnapshotAndACompatibleTarget();
+
+        service.replay(new ReplayCommand(originalQueryId, targetDsId, userId, orgId, false,
+                "1.2.3.4", "curl", null, APP, true));
+
+        verify(querySubmissionService).submit(any());
+    }
+
+    @Test
+    void theOlderCommandConstructorsDoNotGrantViewAll() {
+        assertThat(command(false).canViewAllQueries()).isFalse();
+        assertThat(new ReplayCommand(originalQueryId, targetDsId, userId, orgId, false,
+                "1.2.3.4", "curl", null).canViewAllQueries()).isFalse();
+        assertThat(new ReplayCommand(originalQueryId, targetDsId, userId, orgId, false,
+                "1.2.3.4", "curl").canViewAllQueries()).isFalse();
     }
 
     @Test

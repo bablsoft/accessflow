@@ -72,7 +72,12 @@ specifics:
   the allow-list and this set is rejected as an unsupported command.
 - **Allow-list semantics.** `referencedTables` carries the key **prefix** (text before the first
   `:`): `orders:*` → `orders`, `user:42` → `user`, bare `foo` → `foo`. Schema allow-lists,
-  permissions, and row-security policies target this key namespace.
+  permissions, and row-security policies target this key namespace. A `KEYS` / `SCAN` that does
+  not stay inside one prefix (`KEYS *`, `SCAN 0`, `KEYS us[e]r:*`), like `FLUSHDB`, reports the
+  any-prefix marker `*`, which the host refuses under an allow-list or a deny-list. So does a
+  command that names an exact key with no prefix an entry can spell (`GET :1`, `GET us?r:1`).
+  `DBSIZE`, which returns a count only, reports nothing. A `SCAN` reports the prefix of every
+  `MATCH` it carries, since the server applies the last one.
 - **Row security fails closed.** Row-level predicates have no meaning in a key-value model: when a
   row-security policy targets a referenced key prefix, execution is rejected with a distinct 422
   (`error.row_security_redis_unsupported`).

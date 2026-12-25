@@ -88,7 +88,10 @@ class SqlReviewEvaluatorTest {
     void envelopeStatementsCarryTheirOwnIndicesAndNoLines() {
         var parsed = new SqlParseResult(QueryType.DELETE, true,
                 List.of("DELETE FROM a", "DELETE FROM b WHERE id = 1", "UPDATE c SET x = 1"), java.util.Set.of());
-        var statements = SqlStatementParser.parse(parsed);
+        var parser = org.mockito.Mockito.mock(com.bablsoft.accessflow.proxy.api.SqlParserService.class);
+        org.mockito.Mockito.when(parser.parse(org.mockito.ArgumentMatchers.anyString()))
+                .thenThrow(new com.bablsoft.accessflow.core.api.InvalidSqlException("unread"));
+        var statements = SqlStatementParser.parse(parsed, parser);
         var rules = List.of(
                 ResolvedRule.defaults(new MissingWhereOnDeleteRule()),
                 ResolvedRule.defaults(new DmlWithoutTransactionRule()));

@@ -64,7 +64,7 @@
         "articleSection": "Connectors",
         "inLanguage": "en",
         "datePublished": "2026-09-01",
-        "dateModified": "2026-12-23",
+        "dateModified": "2026-12-25",
         "url": "https://accessflow.io/connectors/neo4j/",
         "mainEntityOfPage": "https://accessflow.io/connectors/neo4j/",
         "image": "https://accessflow.io/og-image.png",
@@ -248,7 +248,7 @@
           </nav>
           <span class="eyebrow">Connector</span>
           <h1>Neo4j access governance — every Cypher statement reviewed before it runs</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-12-23">23 December 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-12-25">25 December 2026</time></p>
           <p>AccessFlow governs Neo4j through the same submit, analyse, approve, execute pipeline as a SQL database. Cypher is the one language where row-level security needed a genuinely new shape: there is no single WHERE clause to splice into, so predicates are attached to each MATCH that binds a node of the policied label — and anything that cannot be attached provably fails closed.</p>
           <dl class="engine-facts">
             <div><dt>Family</dt><dd>Graph</dd></div>
@@ -286,6 +286,7 @@
           <p><code>LOAD CSV</code> is refused with HTTP 422 — it reads from a URL inside the database, which is the Cypher analogue of the server-side-execution ban every other engine has.</p>
           <p>A <code>CALL</code> to a stored procedure is refused unless the procedure is on a small read-only allow-list covering schema introspection — labels, relationship types, property keys and the schema visualisations. A <code>CALL { … }</code> subquery, which is ordinary Cypher rather than a procedure invocation, is allowed.</p>
           <p>AccessFlow also refuses text that Neo4j could read differently from the way it was reviewed: <code>\uXXXX</code> escapes outside a string. Label expressions that do not name every label they match, such as <code>(n:!User)</code>, are refused because your grants could not be checked against them. Ending another session with <code>TERMINATE TRANSACTIONS</code> is refused as well.</p>
+          <p>A <code>USE</code> clause is refused, because it would run the query against a different database from the one the datasource is for. So is a library function that runs a query of its own, such as <code>apoc.cypher.runFirstColumnSingle(…)</code>. Other functions from an installed library can return any node, so they are refused for a user whose access is limited to certain labels or rows, and work for everyone else. Cypher's built-in functions, including <code>date</code>, <code>datetime</code>, <code>duration</code> and <code>point</code>, work as before.</p>
         </section>
 
         <section class="docs-section scroll-pad" id="row-security">

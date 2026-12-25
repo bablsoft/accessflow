@@ -24,6 +24,11 @@ const SECRET_TERMS = [
   'token',
   'privatekey',
   'accesskey',
+  'passphrase',
+  'passcode',
+  'pvtkey',
+  // In full: SQL Server's own clientKey is a file location.
+  'keyvaultproviderclientkey',
 ];
 // A key ending in one of these names a setting about a secret, not the secret itself.
 const SETTING_SUFFIXES = [
@@ -92,6 +97,38 @@ function redactPathParameters(url: string): string {
   return out + url.slice(copied);
 }
 
+// PARAMETER stops a value at a bracket, which closes it only in a descriptor: (PASSWORD=x).
+// Anywhere else the bracket is part of the value (?password=(x)), which runs to the next & or ;.
+function parameterValueEnd(url: string, separator: string, matchEnd: number): number {
+  const next = url[matchEnd];
+  if ((next !== '(' && next !== ')') || (next === ')' && separator.startsWith('('))) {
+    return matchEnd;
+  }
+  let end = matchEnd;
+  while (end < url.length && url[end] !== '&' && url[end] !== ';') {
+    end++;
+  }
+  return end;
+}
+
+function redactParameters(url: string): string {
+  const pattern = new RegExp(PARAMETER);
+  let out = '';
+  let copied = 0;
+  for (let match = pattern.exec(url); match !== null; match = pattern.exec(url)) {
+    if (isSecretKey(match[2] ?? '')) {
+      const valueStart = pattern.lastIndex - (match[4] ?? '').length;
+      const end = parameterValueEnd(url, match[1] ?? '', pattern.lastIndex);
+      if (isSecretValue(url.slice(valueStart, end))) {
+        out += url.slice(copied, valueStart) + REDACTED;
+        copied = end;
+        pattern.lastIndex = end;
+      }
+    }
+  }
+  return out + url.slice(copied);
+}
+
 /** Whether a URL parameter carries a secret rather than a setting about one. */
 export function isSecretParameter(key: string, value: string): boolean {
   return isSecretKey(key) && isSecretValue(value);
@@ -104,10 +141,7 @@ export function redactUrlCredentials(url: string): string {
   const withoutUserinfo = url
     .replace(ORACLE_USER_SLASH_PASSWORD, (_m, head: string, _pw: string, at: string) => head + REDACTED + at)
     .replace(USERINFO, (_m, head: string, _pw: string, at: string) => head + REDACTED + at);
-  return redactPathParameters(withoutUserinfo)
-    .replace(PARAMETER, (match, sep: string, key: string, eq: string, value: string) =>
-      isSecretParameter(key, value) ? sep + key + eq + REDACTED : match,
-    );
+  return redactParameters(redactPathParameters(withoutUserinfo));
 }
 
 export function urlContainsCredentials(url: string | null | undefined): boolean {

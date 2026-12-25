@@ -6,6 +6,7 @@ import com.bablsoft.accessflow.audit.api.AuditLogService;
 import com.bablsoft.accessflow.audit.api.AuditResourceType;
 import com.bablsoft.accessflow.compliance.api.ExportDecision;
 import com.bablsoft.accessflow.compliance.events.SensitiveResultExportedEvent;
+import com.bablsoft.accessflow.core.api.ColumnReference;
 import com.bablsoft.accessflow.core.api.DataClassification;
 import com.bablsoft.accessflow.core.api.DataClassificationQueryService;
 import com.bablsoft.accessflow.core.api.DataClassificationTagView;
@@ -13,8 +14,12 @@ import com.bablsoft.accessflow.core.api.DbType;
 import com.bablsoft.accessflow.core.api.ExportPolicyMode;
 import com.bablsoft.accessflow.core.api.ExportPolicyResolutionService;
 import com.bablsoft.accessflow.core.api.ExportPolicyView;
+import com.bablsoft.accessflow.core.api.InvalidSqlException;
+import com.bablsoft.accessflow.core.api.QueryEngineCatalog;
 import com.bablsoft.accessflow.core.api.QueryResultPersistenceService;
 import com.bablsoft.accessflow.core.api.QueryType;
+import com.bablsoft.accessflow.core.api.SqlParseResult;
+import com.bablsoft.accessflow.proxy.api.SqlParserService;
 import com.bablsoft.accessflow.workflow.api.QuerySnapshotService;
 import com.bablsoft.accessflow.workflow.api.QuerySnapshotView;
 import org.junit.jupiter.api.BeforeEach;
@@ -29,6 +34,7 @@ import tools.jackson.databind.ObjectMapper;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -48,6 +54,8 @@ class DefaultResultExportGovernanceServiceTest {
     @Mock QueryResultPersistenceService queryResultPersistenceService;
     @Mock AuditLogService auditLogService;
     @Mock ApplicationEventPublisher eventPublisher;
+    @Mock SqlParserService sqlParserService;
+    @Mock QueryEngineCatalog engineCatalog;
 
     private DefaultResultExportGovernanceService service;
 
@@ -62,13 +70,25 @@ class DefaultResultExportGovernanceServiceTest {
         service = new DefaultResultExportGovernanceService(exportPolicyResolutionService,
                 dataClassificationQueryService, querySnapshotService,
                 queryResultPersistenceService, auditLogService, eventPublisher,
-                new ObjectMapper());
+                new ObjectMapper(), sqlParserService, engineCatalog);
     }
 
+    private static final String SQL = "SELECT * FROM customers";
+
     private QuerySnapshotView snapshot(List<String> referencedTables) {
+        return snapshot(referencedTables, DbType.POSTGRESQL);
+    }
+
+    private QuerySnapshotView snapshot(List<String> referencedTables, DbType dbType) {
         return new QuerySnapshotView(UUID.randomUUID(), queryId, orgId, datasourceId, userId,
-                "SELECT * FROM customers", QueryType.SELECT, false, DbType.POSTGRESQL,
+                SQL, QueryType.SELECT, false, dbType,
                 referencedTables, "hash", null, null, 5L, 10, t, t, null);
+    }
+
+    /** What the proxy parser reports for the snapshot's statement. */
+    private void statementReads(ColumnReference... references) {
+        when(sqlParserService.parse(SQL)).thenReturn(new SqlParseResult(QueryType.SELECT, false,
+                List.of(SQL), Set.of("customers"), false, false, Set.of(references), true));
     }
 
     private DataClassificationTagView tag(String table, String column, DataClassification c) {
@@ -297,11 +317,95 @@ class DefaultResultExportGovernanceServiceTest {
                         tag("customers", "card_number", DataClassification.PCI)));
         when(exportPolicyResolutionService.resolveApplicable(orgId, datasourceId, userId))
                 .thenReturn(List.of());
+        statementReads(new ColumnReference(Set.of("customers"), "ssn"),
+                new ColumnReference(Set.of("customers"), "email"));
 
         var decision = service.decide(snapshot(List.of("customers")), List.of("Ssn", "email"),
                 userId);
 
         assertThat(decision.classificationsPresent()).containsExactly(DataClassification.PII);
+    }
+
+    @Test
+    void anAliasedOrComputedClassifiedColumnIsStillPresent() {
+        when(dataClassificationQueryService.findByDatasource(datasourceId, orgId))
+                .thenReturn(List.of(
+                        tag("public.customers", "SSN", DataClassification.PII),
+                        tag("customers", "card_number", DataClassification.PCI)));
+        var deny = policy(ExportPolicyMode.DENY_CLASSIFIED, null, List.of(DataClassification.PII));
+        when(exportPolicyResolutionService.resolveApplicable(orgId, datasourceId, userId))
+                .thenReturn(List.of(deny));
+        // SELECT upper(ssn) AS x FROM customers: no result column is called ssn.
+        statementReads(new ColumnReference(Set.of("customers"), "ssn"));
+
+        var decision = service.decide(snapshot(List.of("customers")), List.of("x"), userId);
+
+        assertThat(decision.classificationsPresent()).containsExactly(DataClassification.PII);
+        assertThat(decision.allowed()).isFalse();
+    }
+
+    @Test
+    void aWholeRowReadCarriesEveryColumnTagOfItsTable() {
+        when(dataClassificationQueryService.findByDatasource(datasourceId, orgId))
+                .thenReturn(List.of(
+                        tag("customers", "ssn", DataClassification.PII),
+                        tag("orders", "card_number", DataClassification.PCI)));
+        when(exportPolicyResolutionService.resolveApplicable(orgId, datasourceId, userId))
+                .thenReturn(List.of());
+        // SELECT row_to_json(c) FROM customers c JOIN orders o …
+        statementReads(ColumnReference.wildcard(Set.of("customers")),
+                new ColumnReference(Set.of("orders"), "id"));
+
+        var decision = service.decide(snapshot(List.of("customers", "orders")),
+                List.of("row_to_json"), userId);
+
+        assertThat(decision.classificationsPresent()).containsExactly(DataClassification.PII);
+    }
+
+    @Test
+    void aStatementThatCannotBeReadFailsClosedForEveryColumnTagOfAReferencedTable() {
+        when(dataClassificationQueryService.findByDatasource(datasourceId, orgId))
+                .thenReturn(List.of(
+                        tag("customers", "ssn", DataClassification.PII),
+                        tag("elsewhere", "card_number", DataClassification.PCI)));
+        when(exportPolicyResolutionService.resolveApplicable(orgId, datasourceId, userId))
+                .thenReturn(List.of());
+        when(sqlParserService.parse(SQL)).thenThrow(new InvalidSqlException("bad"));
+
+        var decision = service.decide(snapshot(List.of("customers")), List.of("x"), userId);
+
+        assertThat(decision.classificationsPresent()).containsExactly(DataClassification.PII);
+    }
+
+    @Test
+    void anEnginePluginStatementIsNeverParsedAndFailsClosed() {
+        when(dataClassificationQueryService.findByDatasource(datasourceId, orgId))
+                .thenReturn(List.of(tag("customers", "ssn", DataClassification.PII)));
+        when(exportPolicyResolutionService.resolveApplicable(orgId, datasourceId, userId))
+                .thenReturn(List.of());
+        when(engineCatalog.isEngineManaged(DbType.MONGODB)).thenReturn(true);
+
+        var plugin = service.decide(snapshot(List.of("customers"), DbType.MONGODB), List.of("x"),
+                userId);
+        var unknownEngine = service.decide(snapshot(List.of("customers"), null), List.of("x"),
+                userId);
+
+        assertThat(plugin.classificationsPresent()).containsExactly(DataClassification.PII);
+        assertThat(unknownEngine.classificationsPresent()).containsExactly(DataClassification.PII);
+        verifyNoInteractions(sqlParserService);
+    }
+
+    @Test
+    void theStatementIsNotParsedWhenTheResultAlreadyNamesEveryTaggedColumn() {
+        when(dataClassificationQueryService.findByDatasource(datasourceId, orgId))
+                .thenReturn(List.of(tag("customers", "ssn", DataClassification.PII)));
+        when(exportPolicyResolutionService.resolveApplicable(orgId, datasourceId, userId))
+                .thenReturn(List.of());
+
+        var decision = service.decide(snapshot(List.of("customers")), List.of("ssn"), userId);
+
+        assertThat(decision.classificationsPresent()).containsExactly(DataClassification.PII);
+        verifyNoInteractions(sqlParserService, engineCatalog);
     }
 
     @Test

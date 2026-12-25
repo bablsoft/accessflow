@@ -113,6 +113,54 @@ class MongoRowSecurityApplierTest {
         assertThat(MongoRowSecurityApplier.matchesCollection(null, "users")).isFalse();
     }
 
+    @Test
+    void matchesACollectionWhoseNameHasDots() {
+        assertThat(MongoRowSecurityApplier.matchesCollection("fs.files", "fs.files")).isTrue();
+        assertThat(MongoRowSecurityApplier.matchesCollection("MyDb.fs.files", "FS.Files")).isTrue();
+        assertThat(MongoRowSecurityApplier.matchesCollection("files", "fs.files")).isFalse();
+        assertThat(MongoRowSecurityApplier.matchesCollection("xfs.files", "fs.files")).isFalse();
+    }
+
+    @Test
+    void filtersACollectionWhoseNameHasDots() {
+        var command = parser.parseCommand("db.getCollection('crm.customers').find({})");
+        var directive = eq("crm.customers", "tenant", 7);
+        var applied = applier.apply(command, List.of(directive));
+        assertThat(applied.command().filter()).isEqualTo(new Document("tenant", 7));
+        assertThat(applied.appliedPolicyIds()).containsExactly(directive.policyId());
+    }
+
+    @Test
+    void positiveOperatorsStillCompareThePolicyValueAsText() {
+        var command = parser.parseCommand("db.users.find({})");
+        assertThat(applier.apply(command, List.of(eq("users", "f", "5"))).command().filter())
+                .isEqualTo(new Document("f", "5"));
+        var in = new RowSecurityDirective(UUID.randomUUID(), "users", "f",
+                RowSecurityOperator.IN, List.of("5", "true"));
+        assertThat(applier.apply(command, List.of(in)).command().filter())
+                .isEqualTo(new Document("f", new Document("$in", List.of("5", "true"))));
+    }
+
+    @Test
+    void aJoinedCollectionIsMatchedToItsPolicyWhateverItsCase() {
+        var command = parser.parseCommand("db.orders.aggregate([{ $graphLookup: { from: 'Users',"
+                + " startWith: '$a', connectFromField: 'a', connectToField: 'b', as: 'x' } }])");
+        assertThatThrownBy(() -> applier.apply(command, List.of(eq("users", "tenant", 7))))
+                .isInstanceOf(UnrewritableRowSecurityException.class)
+                .hasMessageStartingWith("error.row_security_mongo_stage_unsupported [");
+    }
+
+    @Test
+    void aJoinOfACollectionWithoutAPolicyStillFiltersThePipelinesOwnCollection() {
+        var command = parser.parseCommand("db.orders.aggregate([{ $lookup: { from: 'items',"
+                + " localField: 'i', foreignField: '_id', as: 'x' } }])");
+        var directive = eq("orders", "tenant", 7);
+        var applied = applier.apply(command, List.of(directive, eq("users", "tenant", 7)));
+        assertThat(applied.command().pipeline().get(0))
+                .isEqualTo(new Document("$match", new Document("tenant", 7)));
+        assertThat(applied.appliedPolicyIds()).containsExactly(directive.policyId());
+    }
+
     // ---- offline classification (AF-630) --------------------------------------------------------
 
     @Test

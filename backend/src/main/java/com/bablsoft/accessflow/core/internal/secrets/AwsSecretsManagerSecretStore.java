@@ -36,11 +36,11 @@ class AwsSecretsManagerSecretStore implements SecretStore {
                     .secretString();
         } catch (RuntimeException ex) {
             throw new SecretStoreFetchException(
-                    "AWS Secrets Manager read failed for " + reference.path(), ex);
+                    "AWS Secrets Manager read failed", ex);
         }
         if (secretString == null) {
             throw new SecretStoreFetchException(
-                    "AWS secret " + reference.path() + " has no SecretString (binary secrets are not supported)");
+                    "AWS secret has no SecretString (binary secrets are not supported)");
         }
         if (reference.field() == null) {
             return secretString;
@@ -50,13 +50,12 @@ class AwsSecretsManagerSecretStore implements SecretStore {
             root = objectMapper.readTree(secretString);
         } catch (RuntimeException ex) {
             throw new SecretStoreFetchException(
-                    "AWS secret " + reference.path() + " is not a JSON object; cannot extract field '"
-                            + reference.field() + "'", ex);
+                    "AWS secret is not a JSON object; cannot extract the referenced field", ex);
         }
         JsonNode field = root.get(reference.field());
         if (field == null || !field.isValueNode() || field.isNull()) {
             throw new SecretStoreFetchException(
-                    "AWS secret field '" + reference.field() + "' missing in " + reference.path());
+                    "AWS secret field missing");
         }
         return field.asString();
     }

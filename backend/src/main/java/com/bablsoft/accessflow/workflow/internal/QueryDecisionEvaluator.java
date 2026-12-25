@@ -3,13 +3,14 @@ package com.bablsoft.accessflow.workflow.internal;
 import com.bablsoft.accessflow.access.api.AccessGrantLookupService;
 import com.bablsoft.accessflow.access.api.AccessGrantView;
 import com.bablsoft.accessflow.core.api.ByteSizeFormat;
+import com.bablsoft.accessflow.core.api.DatasourceLookupService;
 import com.bablsoft.accessflow.core.api.QueryRequestSnapshot;
 import com.bablsoft.accessflow.core.api.QueryStatus;
 import com.bablsoft.accessflow.core.api.QueryType;
 import com.bablsoft.accessflow.core.api.ReviewPlanLookupService;
 import com.bablsoft.accessflow.core.api.ReviewPlanSnapshot;
 import com.bablsoft.accessflow.core.api.RiskLevel;
-import com.bablsoft.accessflow.proxy.api.SqlParserService;
+import com.bablsoft.accessflow.proxy.api.QueryParser;
 import com.bablsoft.accessflow.core.api.AiOutcome;
 import com.bablsoft.accessflow.workflow.api.ConditionContext;
 import com.bablsoft.accessflow.workflow.api.QueryDecisionStepKind;
@@ -69,8 +70,10 @@ class QueryDecisionEvaluator {
     private final ConditionContextFactory conditionContextFactory;
     // The grant fast path re-parses on its own: it must fail CLOSED on a parse failure, whereas the
     // context builder degrades to empty table signals, which here would read as "no tables" and
-    // wrongly satisfy the grant's table scope.
-    private final SqlParserService sqlParserService;
+    // wrongly satisfy the grant's table scope. It parses with the datasource's own engine, as
+    // submission did: the SQL parser alone can read fewer tables than the gate checked.
+    private final QueryParser queryParser;
+    private final DatasourceLookupService datasourceLookupService;
     private final RoutingPolicyEngine routingPolicyEngine;
     private final AccessGrantLookupService accessGrantLookupService;
 
@@ -546,7 +549,9 @@ class QueryDecisionEvaluator {
         }
         Set<String> referencedTables;
         try {
-            referencedTables = sqlParserService.parse(query.sqlText()).referencedTables();
+            var dbType = datasourceLookupService.findById(query.datasourceId()).orElseThrow()
+                    .dbType();
+            referencedTables = queryParser.parse(query.sqlText(), dbType).referencedTables();
         } catch (RuntimeException ex) {
             log.warn("Grant fast-path: failed to re-parse SQL for query {}; failing closed",
                     query.id());

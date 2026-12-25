@@ -113,6 +113,48 @@ class ApiConnectorControllerTest {
         verify(service).listForUser(eq(orgId), eq(userId), any());
     }
 
+    private ApiConnectorView viewWithHeaders(Map<String, String> headers) {
+        var v = view();
+        return new ApiConnectorView(v.id(), v.organizationId(), v.name(), v.protocol(), v.baseUrl(), headers,
+                v.traceHeaderMapping(), v.timeoutMs(), v.tlsVerify(), v.authMethod(), v.hasCredentials(),
+                v.oauth2TokenUri(), v.oauth2ClientId(), v.oauth2Scopes(), v.oauth2Audience(), v.oauth2Username(),
+                v.oauth2GrantType(), v.oauth2ClientAuth(), v.oauth2ClientSecretConfigured(),
+                v.oauth2RefreshTokenConfigured(), v.oauth2PasswordConfigured(), v.reviewPlanId(),
+                v.aiAnalysisEnabled(), v.aiConfigId(), v.textToApiEnabled(), v.requireReviewReads(),
+                v.requireReviewWrites(), v.maxResponseBytes(), v.active(), v.schemaPresent(),
+                v.healthCheckIntervalMinutes(), v.lastProbeStatus(), v.lastProbeAt(), v.createdAt(),
+                v.callsPerMinute(), v.callsPerDay(), v.perUserSharePercent(), v.costPerCallMicros(),
+                v.monthlyBudgetMicros(), v.mtlsConfigured(), v.mtlsCertSubject(), v.mtlsCertFingerprintSha256(),
+                v.mtlsCertNotAfter(), v.credentialsRotatedAt(), v.credentialsStale(), v.paginationDefaults());
+    }
+
+    @Test
+    void aGranteeSeesDefaultHeadersButNotACredentialStoredAmongThem() {
+        var stored = viewWithHeaders(Map.of("Accept", "application/json", "Authorization", "Bearer abc"));
+        when(service.getForUser(connectorId, orgId, userId)).thenReturn(stored);
+        when(service.listForUser(eq(orgId), eq(userId), any()))
+                .thenReturn(new PageResponse<>(List.of(stored), 0, 20, 1, 1));
+
+        var one = controller.get(connectorId, auth(UserRoleType.ANALYST));
+        var listed = controller.list(auth(UserRoleType.ANALYST), Pageable.ofSize(20)).content().getFirst();
+
+        assertThat(one.defaultHeaders()).containsEntry("Accept", "application/json")
+                .containsEntry("Authorization", "***");
+        assertThat(listed.defaultHeaders()).containsEntry("Authorization", "***");
+    }
+
+    @Test
+    void aConnectorManagerSeesTheStoredDefaultHeadersSoTheyCanBeFixed() {
+        var stored = viewWithHeaders(Map.of("Authorization", "Bearer abc"));
+        when(service.getForAdmin(connectorId, orgId)).thenReturn(stored);
+        when(service.listForAdmin(eq(orgId), any())).thenReturn(new PageResponse<>(List.of(stored), 0, 20, 1, 1));
+
+        assertThat(controller.get(connectorId, auth(UserRoleType.ADMIN)).defaultHeaders())
+                .containsEntry("Authorization", "Bearer abc");
+        assertThat(controller.list(auth(UserRoleType.ADMIN), Pageable.ofSize(20)).content().getFirst()
+                .defaultHeaders()).containsEntry("Authorization", "Bearer abc");
+    }
+
     @Test
     void getAdminVsUserRoutes() {
         when(service.getForAdmin(connectorId, orgId)).thenReturn(view());

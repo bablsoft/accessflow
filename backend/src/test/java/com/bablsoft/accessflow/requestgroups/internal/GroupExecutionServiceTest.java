@@ -79,6 +79,8 @@ class GroupExecutionServiceTest {
     private com.bablsoft.accessflow.core.api.TableAccessScopeService tableAccessScopeService;
     @Mock
     private com.bablsoft.accessflow.core.api.DataLifecycleDirectiveService lifecycleDirectiveService;
+    @Mock
+    private com.bablsoft.accessflow.core.api.UserQueryService userQueryService;
     @InjectMocks
     private GroupExecutionService service;
 
@@ -101,10 +103,114 @@ class GroupExecutionServiceTest {
     }
 
     private static com.bablsoft.accessflow.core.api.DatasourceConnectionDescriptor descriptor() {
+        return descriptor(true);
+    }
+
+    private static com.bablsoft.accessflow.core.api.DatasourceConnectionDescriptor descriptor(
+            boolean active) {
         return new com.bablsoft.accessflow.core.api.DatasourceConnectionDescriptor(
                 UUID.randomUUID(), UUID.randomUUID(), com.bablsoft.accessflow.core.api.DbType.POSTGRESQL,
                 "h", 5432, "db", "u", "ENC", com.bablsoft.accessflow.core.api.SslMode.DISABLE,
-                10, 1000, false, null, false, null, null, null, null, null, null, true);
+                10, 1000, false, null, false, null, null, null, null, null, null, active);
+    }
+
+    private com.bablsoft.accessflow.core.api.UserView submitter(boolean active) {
+        return new com.bablsoft.accessflow.core.api.UserView(group.getSubmittedBy(),
+                "sub@example.com", "Sub", com.bablsoft.accessflow.core.api.UserRoleType.ANALYST,
+                group.getOrganizationId(), active,
+                com.bablsoft.accessflow.core.api.AuthProviderType.LOCAL, null, null, null, false,
+                java.time.Instant.parse("2026-01-01T00:00:00Z"));
+    }
+
+    // ── deferred runs recheck the submitter; every run rechecks the datasource ──
+
+    @Test
+    void aScheduledRunOfADeactivatedSubmittersGroupRunsNoMember() {
+        var items = new ArrayList<>(List.of(apiItem(0), apiItem(1)));
+        when(itemRepository.findByGroupIdOrderBySequenceOrderAsc(group.getId())).thenReturn(items);
+        when(userQueryService.findById(group.getSubmittedBy()))
+                .thenReturn(java.util.Optional.of(submitter(false)));
+        when(messageSource.getMessage(org.mockito.ArgumentMatchers.eq(
+                "error.deferred_run_submitter_inactive"), any(), any()))
+                .thenReturn("submitter inactive");
+
+        service.execute(group.getId(), null, "scheduled");
+
+        verify(apiInlineExecutionService, org.mockito.Mockito.never()).executeInline(any());
+        assertThat(items.get(0).getStatus()).isEqualTo(RequestGroupItemStatus.FAILED);
+        assertThat(items.get(0).getErrorMessage()).isEqualTo("submitter inactive");
+        assertThat(items.get(1).getStatus()).isEqualTo(RequestGroupItemStatus.SKIPPED);
+        verify(stateService).apply(group, RequestGroupStatus.FAILED);
+    }
+
+    @Test
+    void aScheduledRunOfAGoneSubmittersGroupRunsNoMemberEvenWhenItContinuesOnError() {
+        group.setContinueOnError(true);
+        var items = new ArrayList<>(List.of(apiItem(0), apiItem(1)));
+        when(itemRepository.findByGroupIdOrderBySequenceOrderAsc(group.getId())).thenReturn(items);
+        when(userQueryService.findById(group.getSubmittedBy())).thenReturn(java.util.Optional.empty());
+        when(messageSource.getMessage(org.mockito.ArgumentMatchers.eq(
+                "error.deferred_run_submitter_inactive"), any(), any()))
+                .thenReturn("submitter inactive");
+
+        service.execute(group.getId(), null, "scheduled");
+
+        verify(apiInlineExecutionService, org.mockito.Mockito.never()).executeInline(any());
+        assertThat(items).extracting(RequestGroupItemEntity::getStatus)
+                .containsOnly(RequestGroupItemStatus.FAILED);
+        verify(stateService).apply(group, RequestGroupStatus.FAILED);
+    }
+
+    @Test
+    void aScheduledRunOfAnActiveSubmittersGroupRuns() {
+        var items = new ArrayList<>(List.of(apiItem(0)));
+        when(itemRepository.findByGroupIdOrderBySequenceOrderAsc(group.getId())).thenReturn(items);
+        when(userQueryService.findById(group.getSubmittedBy()))
+                .thenReturn(java.util.Optional.of(submitter(true)));
+        when(apiInlineExecutionService.executeInline(any())).thenReturn(ok());
+
+        service.execute(group.getId(), null, "scheduled");
+
+        assertThat(items.get(0).getStatus()).isEqualTo(RequestGroupItemStatus.EXECUTED);
+        verify(stateService).apply(group, RequestGroupStatus.EXECUTED);
+    }
+
+    /** Someone is running it now: only a run nobody is present for rechecks the submitter. */
+    @Test
+    void aManualRunDoesNotRecheckTheSubmitter() {
+        var items = new ArrayList<>(List.of(apiItem(0)));
+        when(itemRepository.findByGroupIdOrderBySequenceOrderAsc(group.getId())).thenReturn(items);
+        when(apiInlineExecutionService.executeInline(any())).thenReturn(ok());
+
+        service.execute(group.getId(), UUID.randomUUID(), "manual");
+
+        assertThat(items.get(0).getStatus()).isEqualTo(RequestGroupItemStatus.EXECUTED);
+        verify(userQueryService, org.mockito.Mockito.never()).findById(any());
+    }
+
+    @Test
+    void aQueryMemberOnADatasourceThatWasSwitchedOffFailsWithoutReachingIt() {
+        var item = new RequestGroupItemEntity();
+        item.setId(UUID.randomUUID());
+        item.setGroupId(group.getId());
+        item.setSequenceOrder(0);
+        item.setTargetKind(RequestGroupTargetKind.QUERY);
+        item.setDatasourceId(UUID.randomUUID());
+        item.setSqlText("SELECT 1");
+        item.setQueryType(com.bablsoft.accessflow.core.api.QueryType.SELECT);
+        when(itemRepository.findByGroupIdOrderBySequenceOrderAsc(group.getId()))
+                .thenReturn(new ArrayList<>(List.of(item)));
+        when(datasourceLookupService.findById(item.getDatasourceId()))
+                .thenReturn(java.util.Optional.of(descriptor(false)));
+        when(messageSource.getMessage(org.mockito.ArgumentMatchers.eq(
+                "error.datasource_unavailable_inactive"), any(), any())).thenReturn("not active");
+
+        service.execute(group.getId(), null, "manual");
+
+        assertThat(item.getStatus()).isEqualTo(RequestGroupItemStatus.FAILED);
+        assertThat(item.getErrorMessage()).isEqualTo("not active");
+        verify(queryExecutor, org.mockito.Mockito.never()).execute(any());
+        verify(queryCostEstimateService, org.mockito.Mockito.never()).estimateBytesScanned(any());
     }
 
     private RequestGroupItemEntity apiItem(int order) {

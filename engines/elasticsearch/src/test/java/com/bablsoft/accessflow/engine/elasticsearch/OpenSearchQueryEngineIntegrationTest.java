@@ -14,6 +14,7 @@ import com.bablsoft.accessflow.core.api.RowSecurityDirective;
 import com.bablsoft.accessflow.core.api.RowSecurityOperator;
 import com.bablsoft.accessflow.core.api.SelectExecutionResult;
 import com.bablsoft.accessflow.core.api.SslMode;
+import com.bablsoft.accessflow.core.api.UnrewritableRowSecurityException;
 import com.bablsoft.accessflow.core.api.UpdateExecutionResult;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -22,6 +23,10 @@ import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.utility.DockerImageName;
 
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
@@ -29,6 +34,7 @@ import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * Proves the second {@link com.bablsoft.accessflow.core.api.QueryEngine} provider — the OpenSearch
@@ -125,5 +131,51 @@ class OpenSearchQueryEngineIntegrationTest {
         var schema = engine.introspectSchema(descriptor);
         assertThat(schema.schemas().get(0).tables()).anyMatch(t -> t.name().equals("events"));
         assertThat(engine.testConnection(descriptor).ok()).isTrue();
+    }
+
+    @Test
+    void rowSecurityFollowsAnAliasAndRefusesWhatItCannotMatch() throws Exception {
+        exec("{\"bulk\":\"payroll\",\"operations\":["
+                + "{\"document\":{\"tenant\":\"acme\"}},{\"document\":{\"tenant\":\"globex\"}}]}",
+                QueryType.INSERT, List.of(), List.of());
+        // The engine has no alias command, so the alias is created straight on the container.
+        var created = HttpClient.newHttpClient().send(HttpRequest.newBuilder(URI.create("http://"
+                        + CONTAINER.getHost() + ":" + CONTAINER.getMappedPort(9200)
+                        + "/payroll/_alias/staff"))
+                .PUT(HttpRequest.BodyPublishers.noBody()).build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertThat(created.statusCode()).as(created.body()).isEqualTo(200);
+
+        var policyId = UUID.randomUUID();
+        var directive = new RowSecurityDirective(policyId, "payroll", "tenant",
+                RowSecurityOperator.EQUALS, List.of("acme"));
+        var viaAlias = (SelectExecutionResult) exec("{\"search\":\"staff\"}", QueryType.SELECT,
+                List.of(), List.of(directive));
+        assertThat(viaAlias.rowCount()).isEqualTo(1);
+        assertThat(viaAlias.appliedRowSecurityPolicyIds()).containsExactly(policyId);
+
+        assertThatThrownBy(() -> exec("{\"index\":\"staff\",\"document\":{\"tenant\":\"globex\"}}",
+                QueryType.INSERT, List.of(), List.of(directive)))
+                .isInstanceOf(UnrewritableRowSecurityException.class);
+        assertThatThrownBy(() -> exec("{\"search\":\"payrol*\"}", QueryType.SELECT, List.of(),
+                List.of(directive)))
+                .isInstanceOf(UnrewritableRowSecurityException.class);
+
+        // A pattern that reaches the policied index only through the alias is refused as well,
+        // and one that reaches nothing policied still runs.
+        assertThatThrownBy(() -> exec("{\"search\":\"staf*\"}", QueryType.SELECT, List.of(),
+                List.of(directive)))
+                .isInstanceOf(UnrewritableRowSecurityException.class);
+        var elsewhere = new RowSecurityDirective(UUID.randomUUID(), "not-payroll", "tenant",
+                RowSecurityOperator.EQUALS, List.of("acme"));
+        var unfiltered = (SelectExecutionResult) exec("{\"search\":\"payrol*\"}",
+                QueryType.SELECT, List.of(), List.of(elsewhere));
+        assertThat(unfiltered.rowCount()).isEqualTo(2);
+
+        // A name the cluster does not know yet stands for itself, so the write still goes through.
+        var fresh = (UpdateExecutionResult) exec(
+                "{\"index\":\"payroll-archive\",\"document\":{\"tenant\":\"x\"}}",
+                QueryType.INSERT, List.of(), List.of(directive));
+        assertThat(fresh.rowsAffected()).isEqualTo(1);
     }
 }

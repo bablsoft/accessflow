@@ -14,15 +14,26 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * Maps each JDBC result-set column index onto the masking that applies to it, combining two
- * sources with the same match precedence used by the legacy restricted-columns feature:
+ * Maps each JDBC result-set column index onto the masking that applies to it. A column is masked
+ * when either of two sources says so.
+ *
+ * <p><b>The statement</b> ({@link StatementMaskPlan}): the masks that reach the column through the
+ * select item it came from, whatever the item is called. A computed value, or one that may be any
+ * of several columns, is rendered as {@code "***"}; a bare column takes the strategy of the most
+ * specific policy on the column it reads.
+ *
+ * <p><b>Result-set metadata</b>, matched against the column's own schema, table and label:
  *
  * <ol>
  *   <li>Exact {@code schema.table.column} (case-insensitive) when the driver supplies both.</li>
  *   <li>{@code table.column} when only the table is available.</li>
- *   <li>Bare {@code column} — over-masks when the driver omits table metadata (computed
- *       expressions, aliased output, some CTEs).</li>
+ *   <li>Bare {@code column}, by the output label.</li>
  * </ol>
+ *
+ * <p>This is what masks the columns a {@code *} expands to, which the statement does not name. For
+ * a bare-column select item its strategy is used only when the label is that column's own name: a
+ * label can be chosen by the submitter, and {@code ssn AS phone} must not get the strategy
+ * configured for {@code phone}.
  *
  * <p>Explicit {@link ColumnMaskDirective}s (from masking policies) take precedence over a bare
  * {@code restricted_columns} entry, which defaults to {@link MaskingStrategy#FULL} ({@code "***"})
@@ -44,6 +55,12 @@ final class ColumnMaskResolver {
 
     static ColumnMaskResolver build(ResultSetMetaData metadata, List<String> restrictedColumns,
                                     List<ColumnMaskDirective> columnMasks) throws SQLException {
+        return build(metadata, restrictedColumns, columnMasks, StatementMaskPlan.NONE);
+    }
+
+    static ColumnMaskResolver build(ResultSetMetaData metadata, List<String> restrictedColumns,
+                                    List<ColumnMaskDirective> columnMasks, StatementMaskPlan plan)
+            throws SQLException {
         int columnCount = metadata.getColumnCount();
         var masks = new AppliedMask[columnCount];
         var appliedPolicyIds = new LinkedHashSet<UUID>();
@@ -51,27 +68,90 @@ final class ColumnMaskResolver {
         var directiveRefs = parseDirectives(columnMasks);
         var restrictedRefs = parseRestricted(restrictedColumns);
 
+        var labels = new String[columnCount];
         for (int i = 1; i <= columnCount; i++) {
-            var schema = safeLower(metadata.getSchemaName(i));
-            var table = safeLower(metadata.getTableName(i));
-            var column = safeLower(columnLabel(metadata, i));
-            if (column == null) {
-                continue;
-            }
-            var directive = bestDirective(directiveRefs, schema, table, column);
-            if (directive != null) {
-                masks[i - 1] = new AppliedMask(directive.strategy(), directive.params(),
-                        directive.policyId());
-                if (directive.policyId() != null) {
-                    appliedPolicyIds.add(directive.policyId());
+            labels[i - 1] = safeLower(columnLabel(metadata, i));
+        }
+        var taints = plan.resolve(labels);
+
+        for (int i = 1; i <= columnCount; i++) {
+            var column = labels[i - 1];
+            AppliedMask byMetadata = null;
+            if (column != null) {
+                var schema = safeLower(metadata.getSchemaName(i));
+                var table = safeLower(metadata.getTableName(i));
+                var directive = bestDirective(directiveRefs, schema, table, column);
+                if (directive != null) {
+                    byMetadata = new AppliedMask(directive.strategy(), directive.params(),
+                            directive.policyId());
+                } else if (matchesAny(restrictedRefs, schema, table, column)) {
+                    byMetadata = new AppliedMask(MaskingStrategy.FULL, Map.of(), null);
                 }
-                continue;
             }
-            if (matchesAny(restrictedRefs, schema, table, column)) {
-                masks[i - 1] = new AppliedMask(MaskingStrategy.FULL, Map.of(), null);
+            var taint = taints[i - 1];
+            if (taint.isEmpty()) {
+                masks[i - 1] = byMetadata;
+            } else {
+                masks[i - 1] = byStatement(taint, column, byMetadata, appliedPolicyIds);
+            }
+            if (masks[i - 1] != null && masks[i - 1].policyId() != null) {
+                appliedPolicyIds.add(masks[i - 1].policyId());
             }
         }
         return new ColumnMaskResolver(masks, Set.copyOf(appliedPolicyIds));
+    }
+
+    /**
+     * The mask for a column the statement says a masked column reaches. Anything but one bare
+     * column is {@code "***"}: a strategy that keeps part of a value cannot be applied to a value
+     * computed from it without showing what it hides.
+     */
+    private static AppliedMask byStatement(StatementMaskAnalyzer.Taint taint, String label,
+                                           AppliedMask byMetadata, Set<UUID> appliedPolicyIds) {
+        var sources = new LinkedHashSet<String>();
+        taint.masks().forEach(mask -> sources.add(mask.keys().bare()));
+        if (!taint.derived() && sources.size() == 1) {
+            if (byMetadata != null && sources.iterator().next().equals(label)) {
+                return byMetadata;
+            }
+            var directive = mostSpecific(taint);
+            if (directive != null) {
+                return new AppliedMask(directive.strategy(), directive.params(),
+                        directive.policyId());
+            }
+        }
+        for (var mask : taint.masks()) {
+            if (mask.directive() != null && mask.directive().policyId() != null) {
+                appliedPolicyIds.add(mask.directive().policyId());
+            }
+        }
+        return new AppliedMask(MaskingStrategy.FULL, Map.of(), null);
+    }
+
+    /**
+     * The directive naming the column most precisely, or {@code null} when there is none or two
+     * equally precise ones disagree — the statement cannot say which schema's table it read.
+     */
+    private static ColumnMaskDirective mostSpecific(StatementMaskAnalyzer.Taint taint) {
+        ColumnMaskDirective best = null;
+        int bestLevel = 0;
+        boolean ambiguous = false;
+        for (var mask : taint.masks()) {
+            var directive = mask.directive();
+            if (directive == null) {
+                continue;
+            }
+            int level = mask.keys().specificity();
+            if (level > bestLevel) {
+                best = directive;
+                bestLevel = level;
+                ambiguous = false;
+            } else if (level == bestLevel && (directive.strategy() != best.strategy()
+                    || !directive.params().equals(best.params()))) {
+                ambiguous = true;
+            }
+        }
+        return ambiguous ? null : best;
     }
 
     boolean isMasked(int oneBasedIndex) {

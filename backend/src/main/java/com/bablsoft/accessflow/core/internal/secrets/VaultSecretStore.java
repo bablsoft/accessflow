@@ -35,16 +35,16 @@ class VaultSecretStore implements SecretStore {
         try {
             response = vaultOperations.read(readPath);
         } catch (RuntimeException ex) {
-            throw new SecretStoreFetchException("Vault read failed for " + readPath, ex);
+            throw new SecretStoreFetchException("Vault read failed", ex);
         }
         if (response == null || response.getData() == null) {
-            throw new SecretStoreFetchException("Vault secret not found at " + readPath);
+            throw new SecretStoreFetchException("Vault secret not found");
         }
         Map<String, Object> data = response.getData();
         if (kvVersion == 2) {
             Object inner = data.get("data");
             if (!(inner instanceof Map<?, ?> innerMap)) {
-                throw new SecretStoreFetchException("Vault secret not found at " + readPath);
+                throw new SecretStoreFetchException("Vault secret not found");
             }
             return extractField(innerMap, reference);
         }
@@ -55,7 +55,7 @@ class VaultSecretStore implements SecretStore {
         Object value = data.get(reference.field());
         if (value == null) {
             throw new SecretStoreFetchException(
-                    "Vault secret field '" + reference.field() + "' missing at " + reference.path());
+                    "Vault secret field missing");
         }
         return String.valueOf(value);
     }

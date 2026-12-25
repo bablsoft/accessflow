@@ -22,6 +22,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -221,6 +223,19 @@ class DefaultQueryExecutorMssqlIntegrationTest {
 
         var result = (SelectExecutionResult) executor.execute(new QueryExecutionRequest(
                 datasource.getId(), "SELECT qty FROM dbo.rich", QueryType.SELECT, null, null,
+                List.of(), List.of(), List.of(directive), false, null, List.of()));
+
+        assertThat(result.rowCount()).isEqualTo(2);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"master.dbo.rich", "master..rich"})
+    void rowSecurityHoldsForADatabaseQualifiedTableName(String table) {
+        var directive = new RowSecurityDirective(UUID.randomUUID(), "dbo.rich", "region",
+                RowSecurityOperator.EQUALS, List.of("EU"));
+
+        var result = (SelectExecutionResult) executor.execute(new QueryExecutionRequest(
+                datasource.getId(), "SELECT qty FROM " + table, QueryType.SELECT, null, null,
                 List.of(), List.of(), List.of(directive), false, null, List.of()));
 
         assertThat(result.rowCount()).isEqualTo(2);

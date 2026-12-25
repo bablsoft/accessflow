@@ -1420,6 +1420,27 @@ class DatasourceControllerIntegrationTest {
     }
 
     @Test
+    void testReplicaRefusesTheStoredPasswordForAChangedUrl() {
+        var ds = saveContainerDatasourceWithReplica(primaryOrg, "DS-Replica-Changed-Url");
+        var pg = TestcontainersConfig.postgres;
+        var separator = pg.getJdbcUrl().contains("?") ? "&" : "?";
+        var body = String.format(
+                "{\"jdbc_url\":\"%s\",\"username\":\"%s\",\"replica_id\":\"%s\"}",
+                pg.getJdbcUrl() + separator + "ApplicationName=changed", pg.getUsername(),
+                ds.getReadReplicas().get(0).getId());
+
+        var result = mvc.post().uri("/api/v1/datasources/" + ds.getId() + "/test-replica")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body)
+                .exchange();
+
+        assertThat(result).hasStatus(422);
+        assertThat(result).bodyJson().extractingPath("$.error")
+                .isEqualTo("DATASOURCE_REPLICA_PASSWORD_REQUIRED");
+    }
+
+    @Test
     void testReplicaWithoutPasswordAndWithoutReplicaIdReturns422() {
         var ds = saveContainerDatasourceWithReplica(primaryOrg, "DS-Replica-NoId");
         var body = String.format(

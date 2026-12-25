@@ -3,6 +3,7 @@ package com.bablsoft.accessflow.audit.internal.web;
 import com.bablsoft.accessflow.audit.api.AuditSinkConfigException;
 import com.bablsoft.accessflow.audit.api.AuditSinkNameConflictException;
 import com.bablsoft.accessflow.audit.api.AuditSinkNotFoundException;
+import com.bablsoft.accessflow.audit.api.AuditSinkSecretRequiredException;
 import com.bablsoft.accessflow.audit.api.AuditSinkTestFailedException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -51,6 +52,16 @@ class AuditSinkExceptionHandlerTest {
         assertThat(pd.getProperties()).containsEntry("error", "AUDIT_SINK_NAME_EXISTS");
         assertThat(pd.getDetail()).isEqualTo("error.audit_sink_name_exists");
         assertThat(pd.getProperties()).containsKey("timestamp");
+    }
+
+    @Test
+    void secretRequiredMapsTo422AndNamesTheField() {
+        var pd = handler.handleSecretRequired(new AuditSinkSecretRequiredException("token"));
+
+        assertThat(pd.getStatus()).isEqualTo(422);
+        assertThat(pd.getProperties()).containsEntry("error", "AUDIT_SINK_SECRET_REQUIRED")
+                .containsEntry("field", "token");
+        assertThat(pd.getDetail()).isEqualTo("error.audit_sink_secret_required");
     }
 
     @Test

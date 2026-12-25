@@ -319,6 +319,27 @@ class DefaultApiCallSimulationServiceTest {
         assertThat(step.reasonKey()).isEqualTo("apigov.simulation.schema.free_form");
     }
 
+    @Test
+    void theEvaluatorIsToldThatAFreeFormCallNamesNoOperationOfTheCatalog() {
+        service.simulate(organizationId, input(null, "GET"));
+
+        var captor = org.mockito.ArgumentCaptor.forClass(ApiDecisionInput.class);
+        verify(decisionEvaluator).evaluate(captor.capture());
+        assertThat(captor.getValue().namesNoCatalogOperation()).isTrue();
+    }
+
+    @Test
+    void aNamedOperationAndAConnectorWithoutACatalogAreNotFlagged() {
+        service.simulate(organizationId, input("deleteCustomer", "DELETE"));
+        when(schemaService.listOperations(connectorId, organizationId)).thenReturn(List.of());
+        service.simulate(organizationId, input(null, "GET"));
+
+        var captor = org.mockito.ArgumentCaptor.forClass(ApiDecisionInput.class);
+        verify(decisionEvaluator, org.mockito.Mockito.times(2)).evaluate(captor.capture());
+        assertThat(captor.getAllValues()).extracting(ApiDecisionInput::namesNoCatalogOperation)
+                .containsExactly(false, false);
+    }
+
     // ── 4. Permission ─────────────────────────────────────────────────────────
 
     @Test
@@ -357,6 +378,28 @@ class DefaultApiCallSimulationServiceTest {
 
         assertThat(step(result.steps(), ApiDecisionStepKind.OPERATION_PERMISSION).reasonKey())
                 .isEqualTo("apigov.simulation.permission.read_missing");
+    }
+
+    @Test
+    void aFreeFormCallIsDeniedUnderAnAllowList() {
+        when(permissionResolver.resolve(connectorId, userId))
+                .thenReturn(Optional.of(permission(true, true, List.of("getCustomer"), false)));
+
+        var result = service.simulate(organizationId, input(null, "GET"));
+
+        assertThat(step(result.steps(), ApiDecisionStepKind.OPERATION_PERMISSION).reasonKey())
+                .isEqualTo("apigov.simulation.permission.operation_not_allowed");
+    }
+
+    @Test
+    void aVerbOutsideTheSafeListIsAWriteForAFreeFormRestCall() {
+        when(permissionResolver.resolve(connectorId, userId))
+                .thenReturn(Optional.of(permission(true, false, List.of(), false)));
+
+        var result = service.simulate(organizationId, input(null, "MERGE"));
+
+        assertThat(step(result.steps(), ApiDecisionStepKind.OPERATION_PERMISSION).reasonKey())
+                .isEqualTo("apigov.simulation.permission.write_missing");
     }
 
     @Test

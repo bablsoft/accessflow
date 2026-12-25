@@ -103,6 +103,8 @@ class ErasureExecutionServiceTest {
         assertThat(captor.getAllValues()).allSatisfy(r -> {
             assertThat(r.queryType()).isEqualTo(QueryType.DELETE);
             assertThat(r.sql()).startsWith("DELETE FROM ");
+            // No table named: the executor purges the datasource's whole result cache.
+            assertThat(r.referencedTables()).isEmpty();
             // Subject value is bound via a row-security predicate, never concatenated.
             assertThat(r.sql()).doesNotContain("user@example.com");
             assertThat(r.rowSecurityPredicates()).singleElement()

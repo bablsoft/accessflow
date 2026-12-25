@@ -8,7 +8,13 @@ import com.bablsoft.accessflow.apigov.internal.persistence.entity.ApiConnectorEn
 import com.bablsoft.accessflow.apigov.internal.persistence.entity.ApiRequestEntity;
 import com.bablsoft.accessflow.apigov.internal.persistence.repo.ApiConnectorRepository;
 import com.bablsoft.accessflow.apigov.internal.persistence.repo.ApiRequestRepository;
+import com.bablsoft.accessflow.core.api.AuthProviderType;
 import com.bablsoft.accessflow.core.api.QueryStatus;
+import com.bablsoft.accessflow.core.api.UserRoleType;
+import com.bablsoft.accessflow.core.internal.persistence.entity.OrganizationEntity;
+import com.bablsoft.accessflow.core.internal.persistence.entity.UserEntity;
+import com.bablsoft.accessflow.core.internal.persistence.repo.OrganizationRepository;
+import com.bablsoft.accessflow.core.internal.persistence.repo.UserRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -35,11 +41,29 @@ class ApiRequestThrottleIntegrationTest {
     @Autowired private ApiConnectorRepository connectorRepository;
     @Autowired private ApiRequestRepository requestRepository;
     @Autowired private StringRedisTemplate redisTemplate;
+    @Autowired private OrganizationRepository organizationRepository;
+    @Autowired private UserRepository userRepository;
 
     @Test
     void throttleStampSurvivesTheQuotaException() {
-        var orgId = UUID.randomUUID();
-        var userId = UUID.randomUUID();
+        // A run is refused for a submitter whose account is not active, so the submitter is a real one.
+        var org = new OrganizationEntity();
+        org.setId(UUID.randomUUID());
+        org.setName("Throttle-" + UUID.randomUUID());
+        org.setSlug("throttle-" + UUID.randomUUID());
+        organizationRepository.save(org);
+        var user = new UserEntity();
+        user.setId(UUID.randomUUID());
+        user.setEmail("throttle-" + UUID.randomUUID() + "@example.com");
+        user.setDisplayName("Throttle");
+        user.setPasswordHash("x");
+        user.setRole(UserRoleType.ANALYST);
+        user.setAuthProvider(AuthProviderType.LOCAL);
+        user.setActive(true);
+        user.setOrganization(org);
+        userRepository.save(user);
+        var orgId = org.getId();
+        var userId = user.getId();
         var connector = new ApiConnectorEntity();
         connector.setId(UUID.randomUUID());
         connector.setOrganizationId(orgId);

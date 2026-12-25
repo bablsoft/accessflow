@@ -5,6 +5,8 @@ import net.sf.jsqlparser.schema.Table;
 import net.sf.jsqlparser.statement.Statement;
 import net.sf.jsqlparser.statement.StatementVisitor;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import static com.bablsoft.accessflow.sqlreview.internal.rules.RuleTestSupport.parse;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -40,6 +42,38 @@ class StatementWalkerTest {
         assertThat(StatementWalker.walk(parse("DELETE FROM t ORDER BY sleep(1) LIMIT 1")).functions())
                 .extracting(Function::getName).containsExactly("sleep");
         assertThat(StatementWalker.walk(parse("SELECT id FROM t LIMIT 5 OFFSET 2")).functions()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "SELECT rank() OVER (PARTITION BY pg_sleep(1) ORDER BY a) FROM t",
+            "SELECT array_agg(a ORDER BY pg_sleep(1)) FROM t",
+            "SELECT string_agg(a, ',' ORDER BY pg_sleep(1)) FROM t",
+            "SELECT json_object(KEY 'k' VALUE pg_sleep(1))",
+            "SELECT ARRAY_AGG(a LIMIT pg_sleep(1)) FROM t",
+            "SELECT ANY_VALUE(a HAVING MAX pg_sleep(1)) FROM t",
+            "SELECT max(a) KEEP (DENSE_RANK FIRST ORDER BY pg_sleep(1)) FROM t",
+            "SELECT GROUP_CONCAT(DISTINCT a ORDER BY pg_sleep(1) SEPARATOR ',') FROM t",
+            "SELECT * FROM t WHERE (pg_sleep(1) = 1) IS UNKNOWN",
+            "SELECT (ARRAY[1,2])[pg_sleep(1)] FROM t",
+            "SELECT (ARRAY[1,2])[1:pg_sleep(1)] FROM t",
+            "SELECT (ARRAY[1,2])[pg_sleep(1):2] FROM t",
+            "SELECT substring(a FROM pg_sleep(1) FOR 2) FROM t",
+            "SELECT TOP (pg_sleep(1)) * FROM t",
+            "SELECT * FROM t WHERE MATCH (a) AGAINST (pg_sleep(1))",
+            "SELECT * FROM JSON_TABLE(pg_sleep(1), '$[*]' COLUMNS (v text PATH '$')) jt"
+    })
+    void reachesThePositionsTheUpstreamFinderSkips(String sql) {
+        assertThat(StatementWalker.walk(parse(sql)).functions()).extracting(Function::getName)
+                .contains("pg_sleep");
+    }
+
+    @Test
+    void reachesASubqueryInsideAnAggregateOrderBy() {
+        var walker = StatementWalker.walk(parse(
+                "SELECT string_agg(a, ',' ORDER BY (SELECT s FROM secret LIMIT 1)) FROM t"));
+        assertThat(walker.tables()).extracting(Table::getName).containsExactly("secret", "t");
+        assertThat(walker.plainSelects()).hasSize(2);
     }
 
     @Test
