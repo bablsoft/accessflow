@@ -1236,7 +1236,9 @@ execution.
 - **Rewrite** (`proxy.internal.RowSecurityRewriter`): re-parses the statement with JSqlParser and, for
   each top-level FROM/JOIN reference to a policied table, replaces the `Table` with a **security-barrier
   derived table** `(SELECT * FROM t WHERE <predicate>) t` (alias preserved, so self-joins each get
-  their own barrier and bind). For UPDATE/DELETE the predicate is ANDed (qualified to the target) onto
+  their own barrier and bind). A reference matches a policy on the table name and, when both sides
+  name one, the schema — the segment next to the table name, so a policy on `public.orders` covers
+  `orders`, `mydb.public.orders` and `mydb..orders` alike. For UPDATE/DELETE the predicate is ANDed (qualified to the target) onto
   the submitted `WHERE` clause, which is parenthesised first so an `OR` in it cannot reach rows outside
   the policy: `WHERE (a OR b) AND <predicate>`. Comparison values are bound as **JDBC parameters** (`?`) — never
   string-concatenated. Empty value lists / unresolvable variables emit an always-false `1=0`. The rewrite

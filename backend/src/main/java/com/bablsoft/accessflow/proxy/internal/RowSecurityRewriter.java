@@ -437,7 +437,10 @@ class RowSecurityRewriter {
         var norm = SqlParserServiceImpl.normalizeIdentifier(tableName);
         var dot = norm.lastIndexOf('.');
         var name = dot < 0 ? norm : norm.substring(dot + 1);
-        var schema = dot < 0 ? "" : norm.substring(0, dot);
+        // Only the segment next to the table name is its schema: db.schema.table has a database
+        // in front of it, and db..table leaves the schema unnamed.
+        var prefix = dot < 0 ? "" : norm.substring(0, dot);
+        var schema = prefix.substring(prefix.lastIndexOf('.') + 1);
         for (var directive : directives) {
             if (matches(directive, schema, name)) {
                 return true;

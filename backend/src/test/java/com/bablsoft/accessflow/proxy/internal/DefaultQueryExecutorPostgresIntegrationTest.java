@@ -260,6 +260,22 @@ class DefaultQueryExecutorPostgresIntegrationTest {
                 .containsExactly("apple", "banana", "carrot", "updated");
     }
 
+    @Test
+    void rowSecurityHoldsForADatabaseQualifiedTableName() {
+        var directive = new RowSecurityDirective(UUID.randomUUID(), "public.items", "qty",
+                RowSecurityOperator.GREATER_THAN, List.of(5));
+
+        var read = (SelectExecutionResult) executor.execute(new QueryExecutionRequest(
+                datasource.getId(), "SELECT name FROM customer.public.items ORDER BY qty",
+                QueryType.SELECT, null, null, List.of(), List.of(), List.of(directive), false,
+                null));
+        var update = writeUnder(directive, QueryType.UPDATE,
+                "UPDATE customer.public.items SET name = 'updated'");
+
+        assertThat(read.rows()).extracting(row -> row.get(0)).containsExactly("date", "eggplant");
+        assertThat(update.rowsAffected()).isEqualTo(2);
+    }
+
     private UpdateExecutionResult writeUnder(RowSecurityDirective directive, QueryType type,
                                              String sql) {
         return (UpdateExecutionResult) executor.execute(new QueryExecutionRequest(

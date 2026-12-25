@@ -84,6 +84,37 @@ class RowSecurityRewriterTest {
         assertThat(result.binds()).containsExactly("EU");
     }
 
+    /** Only the segment next to the table name is its schema; an empty one leaves it unnamed. */
+    @ParameterizedTest
+    @ValueSource(strings = {"mydb.public.orders", "srv.mydb.public.orders", "mydb..orders",
+            "\"MyDb\".\"public\".\"orders\""})
+    void schemaQualifiedPolicyCoversADatabaseQualifiedReference(String table) {
+        var directive = dir("public.orders", "region", RowSecurityOperator.EQUALS, "EU");
+
+        var select = rewriter.rewrite("SELECT * FROM " + table, List.of(directive));
+        var update = rewriter.rewrite("UPDATE " + table + " SET status = 'x'", List.of(directive));
+        var delete = rewriter.rewrite("DELETE FROM " + table, List.of(directive));
+
+        assertThat(select.sql()).contains("(SELECT * FROM " + table + " WHERE region = ?)");
+        assertThat(update.sql()).startsWith("UPDATE " + table + " SET status = 'x' WHERE ")
+                .endsWith("region = ?");
+        assertThat(delete.sql()).startsWith("DELETE FROM " + table + " WHERE ")
+                .endsWith("region = ?");
+        assertThat(List.of(select, update, delete)).allSatisfy(result -> {
+            assertThat(result.binds()).containsExactly("EU");
+            assertThat(result.appliedPolicyIds()).containsExactly(directive.policyId());
+        });
+    }
+
+    @Test
+    void policyOnAnotherSchemaLeavesADatabaseQualifiedReferenceAlone() {
+        var sql = "SELECT * FROM mydb.public.orders";
+        var result = rewriter.rewrite(sql,
+                List.of(dir("sales.orders", "region", RowSecurityOperator.EQUALS, "EU")));
+        assertThat(result.sql()).isEqualTo(sql);
+        assertThat(result.appliedPolicyIds()).isEmpty();
+    }
+
     @Test
     void existingAliasIsPreserved() {
         var result = rewriter.rewrite("SELECT o.id FROM orders o",
