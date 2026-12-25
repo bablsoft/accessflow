@@ -503,12 +503,18 @@ sent. Setting a cap on an engine without a bytes estimate is **422** `BYTES_SCAN
 `environment` follows the `clear_ai_config` shape (#861): omitted or `null` leaves it unchanged,
 `"clear_environment": true` unsets it, and a non-null `environment` wins when both are sent.
 
-`read_replicas` is a **full-list replacement merged by endpoint id**: omitting the field keeps the current endpoints, an empty array deletes them all, and a non-empty array replaces the list — items whose `id` matches a stored endpoint update it (a `null`/omitted `password` keeps the stored secret, an empty string clears it back to the primary-credential fallback, a non-blank value re-encrypts with a fresh IV), items without an `id` create new endpoints, and stored endpoints absent from the array are removed.
+`read_replicas` is a **full-list replacement merged by endpoint id**: omitting the field keeps the current endpoints, an empty array deletes them all, and a non-empty array replaces the list — items whose `id` matches a stored endpoint update it (a `null`/omitted `password` keeps the stored secret while the endpoint's `jdbc_url` is unchanged, an empty string clears it back to the primary-credential fallback, a non-blank value re-encrypts with a fresh IV), items without an `id` create new endpoints, and stored endpoints absent from the array are removed.
 
 **Response 200:** Updated datasource object.
 **Response 404:** Datasource does not exist in the caller's organization. `error: DATASOURCE_NOT_FOUND`.
 **Response 409:** Renaming would conflict with another datasource in the same organization. `error: DATASOURCE_NAME_ALREADY_EXISTS`.
 **Response 422:** A bytes-scanned cap on an engine without a bytes estimate. `error: BYTES_SCANNED_CAP_NOT_SUPPORTED`, with `dbType`.
+**Response 422:** The update would send a stored secret somewhere it has not been sent before, without that secret in the same request. `error: DATASOURCE_SECRET_REQUIRED`, with `field` naming what to supply — never a value:
+- `password` — `host`, `port`, `database_name` or `jdbc_url_override` changed. Send `password` again.
+- `api_key` — the same change on a datasource that stores an API key. Send `api_key` again, or an empty string to clear it.
+- `read_replicas[n].password` — endpoint `n` (zero-based, in the submitted list) changed its `jdbc_url` and has a stored password of its own: send that password. Or the endpoint has no password of its own and would use the datasource password at a URL that has not used it before (a new endpoint, a moved one, or one whose own password is being cleared): send the datasource `password`, or give the endpoint its own.
+
+A value sent back unchanged is not a change. See [07-security.md](07-security.md) → "The same rule for other write-only secrets".
 
 ### DELETE /datasources/{id}
 

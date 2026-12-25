@@ -641,6 +641,27 @@ class GlobalExceptionHandlerTest {
                 .containsEntry("error", "DATASOURCE_REPLICA_PASSWORD_REQUIRED");
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+            "PASSWORD, password, error.datasource_password_required",
+            "API_KEY, api_key, error.datasource_api_key_required",
+            "REPLICA_PASSWORD, read_replicas[1].password, error.datasource_replica_password_required",
+            "REPLICA_PRIMARY_PASSWORD, read_replicas[1].password,"
+                    + " error.datasource_replica_primary_password_required"})
+    void datasourceSecretRequiredReturns422NamingTheFieldToSupply(
+            com.bablsoft.accessflow.core.api.DatasourceSecretRequiredException.Secret secret,
+            String field, String messageKey) {
+        var pd = handler.handleDatasourceSecretRequired(
+                new com.bablsoft.accessflow.core.api.DatasourceSecretRequiredException(
+                        secret, field, 2));
+
+        assertThat(pd.getStatus()).isEqualTo(422);
+        assertThat(pd.getDetail()).isEqualTo(messageKey);
+        assertThat(pd.getProperties())
+                .containsEntry("error", "DATASOURCE_SECRET_REQUIRED")
+                .containsEntry("field", field);
+    }
+
     @Test
     void samlConfigInvalidReturns422WithTheResolvedMessage() {
         var pd = handler.handleSamlConfigInvalid(

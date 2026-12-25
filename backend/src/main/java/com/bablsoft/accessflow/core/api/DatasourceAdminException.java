@@ -15,7 +15,8 @@ public sealed class DatasourceAdminException extends RuntimeException
                 MissingAiConfigForDatasourceException,
                 TableNotFoundException,
                 DatasourceUrlCredentialsException,
-                ReplicaPasswordRequiredException {
+                ReplicaPasswordRequiredException,
+                DatasourceSecretRequiredException {
 
     protected DatasourceAdminException(String message) {
         super(message);

@@ -2367,12 +2367,33 @@ so someone who can edit the object but never saw the secret cannot collect it:
 | AI config | `endpoint` (or `provider` while it is empty); `rag_endpoint`; `embedding_endpoint` / `embedding_provider`; each `models[]` entry | `api_key`; `rag_api_key`; `embedding_api_key`; `models[n].api_key` | `AI_CONFIG_SECRET_REQUIRED` |
 | Audit sink (SPLUNK_HEC) | `url` | `token` | `AUDIT_SINK_SECRET_REQUIRED` |
 | Read-replica connection test | the endpoint's stored `jdbc_url`, compared whole | the endpoint's stored password | `DATASOURCE_REPLICA_PASSWORD_REQUIRED` |
+| Datasource | `host`, `port`, `database_name`, `jdbc_url_override` (compared whole) | `password`; `api_key` | `DATASOURCE_SECRET_REQUIRED` |
+| Datasource read replica | the endpoint's `jdbc_url`, compared whole | the endpoint's own password, or the datasource `password` when it has none | `DATASOURCE_SECRET_REQUIRED` |
 
 Each refusal names the secret in `field` and never a value. A path-only change keeps the stored
 secret. Secrets that only sign or verify are outside the rule because they are never sent: the
 webhook `secret`, the ticketing `webhook_secret`, the HTTPS-batch sink `secret` and the S3 sink's
-secret access key. Not covered: saving a datasource or a read replica with a new host, port or URL
-still keeps its stored password.
+secret access key.
+
+**Datasources.** `PUT /datasources/{id}` follows the rule with three differences
+(`DatasourceAdminServiceImpl`):
+
+- **The database name counts as part of the address.** It is concatenated into the connection URL
+  without validation, so it can carry a parameter that moves the connection. A connection URL is
+  compared whole for the same reason, as the replica test already does. Changing `username` or
+  `ssl_mode` does not need the password.
+- **`api_key` may be cleared instead of replaced** (an empty string), as on an API connector. The
+  Snowflake private-key passphrase is outside the rule: it never leaves AccessFlow.
+- **A read replica with no password of its own connects with the datasource's.** So an endpoint may
+  use the datasource password only at a URL that already used it. Adding such an endpoint, moving
+  one, or clearing an endpoint's own password needs the datasource `password` in the same request;
+  the refusal names `read_replicas[n].password`, because giving the endpoint its own password is
+  the other way to save. An endpoint's own stored password is not kept across a change of its URL,
+  and the datasource password does not stand in for it.
+
+A value sent back unchanged is not a change, so a form that resubmits every field keeps working. A
+password stored as a secret reference (`vault:` / `aws:` / `azure:`) follows the same rule: the
+reference is sent again.
 
 ### Outbound address policy (#1332)
 
