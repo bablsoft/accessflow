@@ -28,4 +28,15 @@ public record ApiSchemaResponse(
                 v.detectedAuthMethod(), v.refreshIntervalMinutes(), v.autoAcceptAdditions(), v.currentRevisionId(), v.lastRefreshAt(),
                 v.lastRefreshError(), v.createdAt());
     }
+
+    /**
+     * For a caller who cannot manage connectors: the source URL may carry a token, and a refresh
+     * error quotes that URL and the upstream's answer.
+     */
+    static ApiSchemaResponse withoutSource(ApiSchemaView v) {
+        return new ApiSchemaResponse(v.id(), v.schemaType(), null, v.operationCount(),
+                v.totalOperationCount(), OperationFilterResponse.from(v.operationFilter()),
+                v.detectedAuthMethod(), v.refreshIntervalMinutes(), v.autoAcceptAdditions(), v.currentRevisionId(), v.lastRefreshAt(),
+                null, v.createdAt());
+    }
 }

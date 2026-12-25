@@ -98,13 +98,20 @@ class ApiSchemaController {
     }
 
     @GetMapping("/schemas")
-    @Operation(summary = "List a connector's uploaded schemas")
+    @Operation(summary = "List a connector's uploaded schemas",
+            description = "Readable by anyone who can see the connector. source_url and "
+                    + "last_refresh_error are returned only to API_CONNECTOR_MANAGE holders.")
     @ApiResponse(responseCode = "200", description = "Schema list")
-    @ApiResponse(responseCode = "404", description = "Connector not found")
+    @ApiResponse(responseCode = "404", description = "Connector not found or not accessible")
     List<ApiSchemaResponse> list(@PathVariable UUID connectorId, Authentication authentication) {
         var caller = claims(authentication);
+        boolean manager = caller.has(Permission.API_CONNECTOR_MANAGE);
+        // Visibility check, as for the operations: others must hold an active permission.
+        if (!manager && !isAdmin(caller)) {
+            connectorService.getForUser(connectorId, caller.organizationId(), caller.userId());
+        }
         return schemaService.list(connectorId, caller.organizationId()).stream()
-                .map(ApiSchemaResponse::from)
+                .map(view -> manager ? ApiSchemaResponse.from(view) : ApiSchemaResponse.withoutSource(view))
                 .toList();
     }
 

@@ -138,6 +138,47 @@ class ApiSchemaControllerTest {
     }
 
     @Test
+    void listForAGranteeChecksTheGrantAndHidesWhereTheSchemaComesFrom() {
+        var view = new ApiSchemaView(UUID.randomUUID(), connectorId, ApiSchemaType.OPENAPI,
+                "https://internal.example/openapi.json?token=abc", 3, 5, OperationFilter.EMPTY, null, 60, true,
+                revisionId, Instant.now(), "GET https://internal.example/openapi.json: 401", Instant.now());
+        when(schemaService.list(connectorId, orgId)).thenReturn(List.of(view));
+
+        var listed = controller.list(connectorId, auth(UserRoleType.ANALYST));
+
+        verify(connectorService).getForUser(connectorId, orgId, userId);
+        assertThat(listed).hasSize(1);
+        assertThat(listed.getFirst().sourceUrl()).isNull();
+        assertThat(listed.getFirst().lastRefreshError()).isNull();
+        assertThat(listed.getFirst().operationCount()).isEqualTo(3);
+    }
+
+    @Test
+    void listForSomeoneWithoutAGrantIsNotFound() {
+        when(connectorService.getForUser(connectorId, orgId, userId))
+                .thenThrow(new com.bablsoft.accessflow.apigov.api.ApiConnectorNotFoundException(connectorId));
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () -> controller.list(connectorId, auth(UserRoleType.ANALYST)))
+                .isInstanceOf(com.bablsoft.accessflow.apigov.api.ApiConnectorNotFoundException.class);
+        verifyNoInteractions(schemaService);
+    }
+
+    @Test
+    void listForAnAdminSkipsTheGrantCheckAndKeepsTheSource() {
+        var view = new ApiSchemaView(UUID.randomUUID(), connectorId, ApiSchemaType.OPENAPI,
+                "https://internal.example/openapi.json", 3, 5, OperationFilter.EMPTY, null, 60, true,
+                revisionId, Instant.now(), "fetch failed", Instant.now());
+        when(schemaService.list(connectorId, orgId)).thenReturn(List.of(view));
+
+        var listed = controller.list(connectorId, auth(UserRoleType.ADMIN));
+
+        verifyNoInteractions(connectorService);
+        assertThat(listed.getFirst().sourceUrl()).isEqualTo("https://internal.example/openapi.json");
+        assertThat(listed.getFirst().lastRefreshError()).isEqualTo("fetch failed");
+    }
+
+    @Test
     void deleteAudits() {
         controller.delete(connectorId, UUID.randomUUID(), auth(UserRoleType.ADMIN), auditContext);
 
