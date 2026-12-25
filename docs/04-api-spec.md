@@ -6519,7 +6519,7 @@ Required `config` keys per sink type (secrets marked † are write-only/masked):
 
 #### PUT /admin/audit-sinks/{id}
 
-Partial update. Any field omitted is left unchanged; `config` is merged key-wise onto the stored config. `type` is immutable — it is not updatable. Sending a masked secret value (`"********"`) preserves the existing ciphertext.
+Partial update. Any field omitted is left unchanged; `config` is merged key-wise onto the stored config. `type` is immutable — it is not updatable. Sending a masked secret value (`"********"`) preserves the existing ciphertext — except that a `SPLUNK_HEC` sink whose `url` changes scheme, host or port needs `token` in the same request: the stored token is sent only to the host it was saved for.
 
 **Request body:**
 ```json
@@ -6535,7 +6535,7 @@ Partial update. Any field omitted is left unchanged; `config` is merged key-wise
 **Response 200:** The updated sink.
 **Response 404:** Sink not found in caller's organization. `error: AUDIT_SINK_NOT_FOUND`.
 **Response 409:** Another sink in the organization already uses the new name. `error: AUDIT_SINK_NAME_EXISTS`.
-**Response 422:** Resulting config is invalid. `error: AUDIT_SINK_CONFIG_INVALID`.
+**Response 422:** Resulting config is invalid. `error: AUDIT_SINK_CONFIG_INVALID`. Or the sink's host changed and its secret was not sent again: `error: AUDIT_SINK_SECRET_REQUIRED`, with `field: token`.
 
 #### DELETE /admin/audit-sinks/{id}
 

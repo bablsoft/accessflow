@@ -2295,6 +2295,25 @@ token or one named header with a secret value — for a target that needs it. Th
 - **Never echoed.** Fetch failures are reported by fixed reason strings and exception class names,
   never by message, URL or header; the credential records redact their `toString`.
 
+**The same rule for other write-only secrets.** A stored secret that AccessFlow sends to an
+admin-chosen address is reused only for the address it was saved for. An update that changes the
+scheme, host or port of that address without the secret in the same request is refused with 422,
+so someone who can edit the object but never saw the secret cannot collect it:
+
+| Object | Address | Secret | Refusal |
+|---|---|---|---|
+| Notification channel (EMAIL) | `smtp_host`, `smtp_port` | `smtp_password` | `NOTIFICATION_CHANNEL_SECRET_REQUIRED` |
+| Notification channel (SERVICENOW / JIRA) | `instance_url` / `base_url` | `password` / `api_token` | `NOTIFICATION_CHANNEL_SECRET_REQUIRED` |
+| AI config | `endpoint` (or `provider` while it is empty); `rag_endpoint`; `embedding_endpoint` / `embedding_provider`; each `models[]` entry | `api_key`; `rag_api_key`; `embedding_api_key`; `models[n].api_key` | `AI_CONFIG_SECRET_REQUIRED` |
+| Audit sink (SPLUNK_HEC) | `url` | `token` | `AUDIT_SINK_SECRET_REQUIRED` |
+| Read-replica connection test | the endpoint's stored `jdbc_url`, compared whole | the endpoint's stored password | `DATASOURCE_REPLICA_PASSWORD_REQUIRED` |
+
+Each refusal names the secret in `field` and never a value. A path-only change keeps the stored
+secret. Secrets that only sign or verify are outside the rule because they are never sent: the
+webhook `secret`, the ticketing `webhook_secret`, the HTTPS-batch sink `secret` and the S3 sink's
+secret access key. Not covered: saving a datasource or a read replica with a new host, port or URL
+still keeps its stored password.
+
 ### Outbound address policy (#1332)
 
 Every guard on an admin-supplied URL classifies addresses with one JDK-only class,

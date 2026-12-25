@@ -1,6 +1,7 @@
 package com.bablsoft.accessflow.audit.internal.codec;
 
 import com.bablsoft.accessflow.audit.api.AuditSinkConfigException;
+import com.bablsoft.accessflow.audit.api.AuditSinkSecretRequiredException;
 import com.bablsoft.accessflow.audit.api.AuditSinkType;
 import com.bablsoft.accessflow.core.api.CredentialEncryptionService;
 import lombok.RequiredArgsConstructor;
@@ -76,11 +77,13 @@ public class AuditSinkConfigCodec {
             return existingJson;
         }
         var existing = readJson(existingJson);
+        var storedTarget = sentSecretTarget(type, existing);
         var sanitized = sanitizeInput(partial);
         for (var entry : sanitized.entrySet()) {
             existing.put(entry.getKey(), entry.getValue());
         }
         passThroughMaskedSecrets(existing);
+        requireSecretForChangedTarget(type, storedTarget, existing);
         validate(type, existing);
         encryptSensitive(existing);
         return writeJson(existing);
@@ -180,6 +183,47 @@ public class AuditSinkConfigCodec {
         if (!hasPlaintext && !hasCipher) {
             throw new AuditSinkConfigException("Missing required config key: " + plainKey);
         }
+    }
+
+    /**
+     * A stored secret is sent to the host it was saved for, and to no other: when an update
+     * changes the scheme, host or port a sink authenticates to, the secret has to come with it.
+     * Only the Splunk HEC token is sent as such; the HTTPS-batch secret and the S3 secret access
+     * key only sign and never leave.
+     */
+    private static void requireSecretForChangedTarget(AuditSinkType type, String storedTarget,
+                                                      Map<String, Object> merged) {
+        if (type != AuditSinkType.SPLUNK_HEC
+                || stringOrNull(merged.get(KEY_TOKEN_ENCRYPTED)) == null) {
+            return;
+        }
+        var resupplied = stringOrNull(merged.get(KEY_TOKEN));
+        if (resupplied != null && !resupplied.isBlank()) {
+            return;
+        }
+        if (storedTarget == null || !storedTarget.equals(sentSecretTarget(type, merged))) {
+            throw new AuditSinkSecretRequiredException(KEY_TOKEN);
+        }
+    }
+
+    /** Scheme, host and effective port the sink's secret is sent to, or {@code null}. */
+    private static String sentSecretTarget(AuditSinkType type, Map<String, Object> config) {
+        var url = type == AuditSinkType.SPLUNK_HEC ? stringOrNull(config.get(KEY_URL)) : null;
+        if (url == null) {
+            return null;
+        }
+        URI uri;
+        try {
+            uri = new URI(url.strip());
+        } catch (URISyntaxException ex) {
+            return null;
+        }
+        if (uri.getScheme() == null || uri.getHost() == null) {
+            return null;
+        }
+        var scheme = uri.getScheme().toLowerCase(java.util.Locale.ROOT);
+        int port = uri.getPort() >= 0 ? uri.getPort() : "https".equals(scheme) ? 443 : 80;
+        return scheme + "://" + uri.getHost().toLowerCase(java.util.Locale.ROOT) + ":" + port;
     }
 
     private void passThroughMaskedSecrets(Map<String, Object> config) {
