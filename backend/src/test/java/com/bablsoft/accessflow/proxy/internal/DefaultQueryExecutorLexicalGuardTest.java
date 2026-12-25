@@ -155,7 +155,7 @@ class DefaultQueryExecutorLexicalGuardTest {
 
     @Test
     void anOrdinaryStatementStillRuns() throws SQLException {
-        when(statement.executeLargeUpdate()).thenReturn(3L);
+        when(statement.getLargeUpdateCount()).thenReturn(3L);
 
         var result = (UpdateExecutionResult) executor.execute(request(
                 "UPDATE orders SET status = 'paid' WHERE id = 1 -- settle", QueryType.UPDATE));
@@ -168,7 +168,7 @@ class DefaultQueryExecutorLexicalGuardTest {
     @Test
     void theSameTextRunsOnPostgres() throws SQLException {
         givenDatasource(DbType.POSTGRESQL);
-        when(statement.executeLargeUpdate()).thenReturn(1L);
+        when(statement.getLargeUpdateCount()).thenReturn(1L);
 
         var sql = "DELETE FROM orders WHERE id = 1 /*! not executable here */";
         var result = (UpdateExecutionResult) executor.execute(request(sql, QueryType.DELETE));
