@@ -525,6 +525,39 @@ class DefaultQueryExecutorPostgresIntegrationTest {
     }
 
     @Test
+    void aFailureUnderAMaskNeverHandsBackAValueTheServerQuoted() {
+        var mask = new ColumnMaskDirective("public.items.name", MaskingStrategy.FULL, Map.of(),
+                UUID.randomUUID());
+        var cast = "SELECT name::integer FROM items WHERE qty = 3";
+        var nullName = "UPDATE items SET name = NULL WHERE qty = 3";
+
+        // What PostgreSQL says: the value it could not cast, and the whole failing row.
+        assertThatThrownBy(() -> executor.execute(new QueryExecutionRequest(datasource.getId(),
+                cast, QueryType.SELECT, null, null)))
+                .isInstanceOfSatisfying(QueryExecutionFailedException.class, ex ->
+                        assertThat(ex.detail()).contains("\"apple\""));
+        assertThatThrownBy(() -> executor.execute(new QueryExecutionRequest(datasource.getId(),
+                nullName, QueryType.UPDATE, null, null)))
+                .isInstanceOfSatisfying(QueryExecutionFailedException.class, ex ->
+                        assertThat(ex.detail()).contains("Failing row contains"));
+
+        assertThatThrownBy(() -> executor.execute(new QueryExecutionRequest(datasource.getId(),
+                cast, QueryType.SELECT, null, null, List.of(), List.of(mask), List.of(), false,
+                null)))
+                .isInstanceOfSatisfying(QueryExecutionFailedException.class, ex -> {
+                    assertThat(ex.detail()).isEqualTo(
+                            "ERROR: invalid input syntax for type integer: ***");
+                    assertThat(ex.sqlState()).isEqualTo("22P02");
+                });
+        assertThatThrownBy(() -> executor.execute(new QueryExecutionRequest(datasource.getId(),
+                nullName, QueryType.UPDATE, null, null, List.of(), List.of(mask), List.of(), false,
+                null)))
+                .isInstanceOfSatisfying(QueryExecutionFailedException.class, ex ->
+                        assertThat(ex.detail()).startsWith("ERROR: null value in column ***")
+                                .doesNotContain("Failing row", "00000000"));
+    }
+
+    @Test
     void sampleTableReturnsRowsForRelationalDatasource() {
         var result = executor.sampleTable(new SampleTableRequest(
                 datasource.getId(), "public", "items", 50, null));

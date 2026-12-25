@@ -258,6 +258,85 @@ class DefaultQueryExecutorTest {
     }
 
     @Test
+    void aFailureKeepsTheDriverMessageWhenTheRequestHidesNothing() throws SQLException {
+        when(statement.executeQuery()).thenThrow(new SQLException(
+                "ERROR: invalid input syntax for type integer: \"123-45-6789\"", "22P02", 0));
+
+        var request = new QueryExecutionRequest(datasourceId, "SELECT ssn::int FROM users",
+                QueryType.SELECT, null, null);
+
+        assertThatThrownBy(() -> executor.execute(request))
+                .isInstanceOfSatisfying(QueryExecutionFailedException.class, ex ->
+                        assertThat(ex.detail()).contains("123-45-6789"));
+    }
+
+    @Test
+    void aFailureNeverQuotesAValueWhenTheRequestMasksAColumn() throws SQLException {
+        when(statement.executeQuery()).thenThrow(new SQLException(
+                "ERROR: invalid input syntax for type integer: \"123-45-6789\"", "22P02", 0));
+
+        var request = new QueryExecutionRequest(datasourceId, "SELECT ssn::int FROM users",
+                QueryType.SELECT, null, null, List.of(),
+                List.of(new ColumnMaskDirective("public.users.ssn", MaskingStrategy.FULL,
+                        Map.of(), UUID.randomUUID())), List.of(), false, null);
+
+        assertThatThrownBy(() -> executor.execute(request))
+                .isInstanceOfSatisfying(QueryExecutionFailedException.class, ex ->
+                        assertThat(ex.detail())
+                                .isEqualTo("ERROR: invalid input syntax for type integer: ***"));
+    }
+
+    @Test
+    void aFailureNeverQuotesAValueWhenTheRequestHidesAColumn() throws SQLException {
+        when(statement.executeQuery()).thenThrow(new SQLException(
+                "ERROR: invalid input syntax for type integer: \"123-45-6789\"", "22P02", 0));
+
+        var request = new QueryExecutionRequest(datasourceId, "SELECT ssn::int FROM users",
+                QueryType.SELECT, null, null, List.of("ssn"), List.of(), List.of(), false, null);
+
+        assertThatThrownBy(() -> executor.execute(request))
+                .isInstanceOfSatisfying(QueryExecutionFailedException.class, ex ->
+                        assertThat(ex.detail()).doesNotContain("123-45-6789"));
+    }
+
+    @Test
+    void aFailureNeverQuotesAValueWhenTheRequestIsRowSecured() throws SQLException {
+        when(statement.executeLargeUpdate()).thenThrow(new SQLException(
+                "ERROR: null value in column \"name\" violates not-null constraint\n"
+                        + "  Detail: Failing row contains (5, null, 123-45-6789).", "23502", 0));
+        var directive = new RowSecurityDirective(UUID.randomUUID(), "t", "region",
+                RowSecurityOperator.EQUALS, List.of("EU"));
+
+        var request = new QueryExecutionRequest(datasourceId,
+                "UPDATE t SET name = NULL WHERE id = 5", QueryType.UPDATE, null, null, List.of(),
+                List.of(), List.of(directive), false, null);
+
+        assertThatThrownBy(() -> executor.execute(request))
+                .isInstanceOfSatisfying(QueryExecutionFailedException.class, ex ->
+                        assertThat(ex.detail()).isEqualTo(
+                                "ERROR: null value in column *** violates not-null constraint"));
+    }
+
+    @Test
+    void aTransactionalFailureNeverQuotesAValueWhenTheRequestMasksAColumn() throws SQLException {
+        when(statement.executeLargeUpdate()).thenThrow(new SQLException(
+                "ERROR: new row violates check constraint \"age_check\"\n"
+                        + "  Detail: Failing row contains (5, jane, 123-45-6789).", "23514", 0));
+
+        var request = new QueryExecutionRequest(datasourceId,
+                "BEGIN; UPDATE users SET age = -1 WHERE id = 5; COMMIT;", QueryType.UPDATE, null,
+                null, List.of(),
+                List.of(new ColumnMaskDirective("public.users.ssn", MaskingStrategy.FULL,
+                        Map.of(), UUID.randomUUID())), List.of(), true,
+                List.of("UPDATE users SET age = -1 WHERE id = 5"));
+
+        assertThatThrownBy(() -> executor.execute(request))
+                .isInstanceOfSatisfying(QueryExecutionFailedException.class, ex ->
+                        assertThat(ex.detail())
+                                .isEqualTo("ERROR: new row violates check constraint ***"));
+    }
+
+    @Test
     void missingDatasourceThrowsUnavailable() {
         when(lookupService.findById(datasourceId)).thenReturn(Optional.empty());
 

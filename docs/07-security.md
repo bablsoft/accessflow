@@ -1163,6 +1163,20 @@ value-rendering control, not an access boundary:
 - **No unmasked persistence.** Masking is applied at result-read time in the proxy (`ColumnMasker`),
   before serialization and before the `query_request_results` snapshot is stored. The raw value is read
   transiently into the masker and discarded; for `FULL` the raw value is never materialized at all.
+- **No value in a failure message.** A server quotes the value it could not cast or convert
+  (`invalid input syntax for type integer: "123-45-6789"`), and PostgreSQL prints the whole failing
+  row under a constraint violation, so a statement built to fail could read a masked column, or a
+  row that row-level security hides, out of the stored `error_message`. When the request carries a
+  column mask, a restricted column or a row-security predicate, `SqlExceptionTranslator` therefore
+  stores only the first line of the driver's message, with everything from its first quote
+  character to its last replaced by `***` (and nothing after the first quote when a later line
+  quotes too, since the first line may then end inside a value). Quotes are not paired: a value
+  can carry quotes of its own. The SQLSTATE and vendor code are kept. The cost is that identifiers
+  go with the values (`column *** does not exist`), for every failed statement of a user some
+  mask, restricted column or row-security policy on the datasource applies to. **Known limits:** a
+  value the server prints unquoted on the first line is kept (SQL Server's *The duplicate key
+  value is (…)*, Oracle's `ORA-29257: host … unknown`); engine plugins report their own failure
+  text; and whether a statement fails at all still tells its author one bit.
 - **Audit.** The ids of the policies that actually applied to a result are recorded in the
   `QUERY_EXECUTED` audit metadata (`applied_masking_policy_ids`). Unmasked values are never logged or
   stored. Policy create/update/delete emit `MASKING_POLICY_CREATED/UPDATED/DELETED` audit actions.

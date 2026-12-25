@@ -193,7 +193,8 @@ class DefaultQueryExecutor implements QueryExecutor {
         } catch (SQLException ex) {
             log.debug("SQL execution failed for datasource {}: {}",
                     request.datasourceId(), ex.getMessage());
-            throw sqlExceptionTranslator.translate(ex, effectiveTimeout, LocaleContextHolder.getLocale());
+            throw sqlExceptionTranslator.translate(ex, effectiveTimeout,
+                    LocaleContextHolder.getLocale(), hidesValues(request));
         }
     }
 
@@ -468,7 +469,8 @@ class DefaultQueryExecutor implements QueryExecutor {
         } catch (SQLException ex) {
             log.debug("Transactional SQL execution failed for datasource {}: {}",
                     request.datasourceId(), ex.getMessage());
-            throw sqlExceptionTranslator.translate(ex, effectiveTimeout, LocaleContextHolder.getLocale());
+            throw sqlExceptionTranslator.translate(ex, effectiveTimeout,
+                    LocaleContextHolder.getLocale(), hidesValues(request));
         }
     }
 
@@ -586,6 +588,15 @@ class DefaultQueryExecutor implements QueryExecutor {
         for (int i = 0; i < binds.size(); i++) {
             statement.setObject(i + 1, binds.get(i));
         }
+    }
+
+    /**
+     * Whether the request keeps values from its reader — a mask, a hidden column or a row-security
+     * predicate — so that a driver error must not hand one back in its text.
+     */
+    private static boolean hidesValues(QueryExecutionRequest request) {
+        return !request.columnMasks().isEmpty() || !request.restrictedColumns().isEmpty()
+                || !request.rowSecurityPredicates().isEmpty();
     }
 
     private void refuseLexicallyAmbiguous(String sql, DbType dbType) {
