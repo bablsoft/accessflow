@@ -129,6 +129,65 @@ class MongoRowSecurityApplierTest {
         assertThat(applied.appliedPolicyIds()).containsExactly(directive.policyId());
     }
 
+    // ---- collections a pipeline joins ---------------------------------------------------------
+
+    private static final String UNFILTERABLE = "error.row_security_subselect_unsupported";
+
+    @Test
+    void rejectsAPipelineThatJoinsAPoliciedCollection() {
+        var policy = List.of(eq("users", "tenant", 7));
+        for (var pipeline : List.of(
+                "[{ $lookup: { from: 'users', localField: 'u', foreignField: '_id', as: 'x' } }]",
+                "[{ $graphLookup: { from: 'Users', startWith: '$a', connectFromField: 'a',"
+                        + " connectToField: 'b', as: 'x' } }]",
+                "[{ $unionWith: 'users' }]",
+                "[{ $unionWith: { coll: 'users', pipeline: [{ $match: { a: 1 } }] } }]",
+                "[{ $facet: { a: [{ $lookup: { from: 'users', as: 'x', pipeline: [] } }] } }]")) {
+            var command = parser.parseCommand("db.orders.aggregate(" + pipeline + ")");
+            assertThatThrownBy(() -> applier.apply(command, policy))
+                    .as(pipeline)
+                    .isInstanceOf(UnrewritableRowSecurityException.class)
+                    .hasMessage(UNFILTERABLE);
+        }
+    }
+
+    @Test
+    void rejectsAPipelineThatJoinsItsOwnPoliciedCollection() {
+        var command = parser.parseCommand("db.users.aggregate([{ $unionWith: 'users' }])");
+        assertThatThrownBy(() -> applier.apply(command, List.of(eq("users", "tenant", 7))))
+                .isInstanceOf(UnrewritableRowSecurityException.class)
+                .hasMessage(UNFILTERABLE);
+    }
+
+    @Test
+    void rejectsAPipelineThatDoesNotNameWhatItJoinsUnderAnyPolicy() {
+        var command = parser.parseCommand(
+                "db.orders.aggregate([{ $lookup: { from: { db: 'x', coll: 'y' }, as: 'o' } }])");
+        assertThatThrownBy(() -> applier.apply(command, List.of(eq("users", "tenant", 7))))
+                .isInstanceOf(UnrewritableRowSecurityException.class)
+                .hasMessage(UNFILTERABLE);
+        assertThat(applier.apply(command, List.of()).command()).isSameAs(command);
+    }
+
+    @Test
+    void aJoinOfACollectionWithoutAPolicyStillFiltersThePipelinesOwnCollection() {
+        var command = parser.parseCommand("db.orders.aggregate([{ $lookup: { from: 'items',"
+                + " localField: 'i', foreignField: '_id', as: 'x' } }])");
+        var directive = eq("orders", "tenant", 7);
+        var applied = applier.apply(command, List.of(directive, eq("users", "tenant", 7)));
+        assertThat(applied.command().pipeline().get(0))
+                .isEqualTo(new Document("$match", new Document("tenant", 7)));
+        assertThat(applied.appliedPolicyIds()).containsExactly(directive.policyId());
+    }
+
+    @Test
+    void classifyFailsClosedForAJoinOfAPoliciedCollection() {
+        var command = parser.parseCommand("db.orders.aggregate([{ $unionWith: 'users' }])");
+        var result = applier.classify("mongodb", command, List.of(eq("users", "tenant", 7)));
+        assertThat(result.outcome()).isEqualTo(RowSecurityOutcome.FAIL_CLOSED);
+        assertThat(result.reason()).isEqualTo(UNFILTERABLE);
+    }
+
     // ---- offline classification (AF-630) --------------------------------------------------------
 
     @Test

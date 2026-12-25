@@ -284,6 +284,25 @@ class MongoQueryParserTest {
     }
 
     @Test
+    void anAggregateReportsTheCollectionsItsPipelineJoins() {
+        var result = parser.parse("""
+                db.orders.aggregate([
+                  { $lookup: { from: 'Users', localField: 'u', foreignField: '_id', as: 'user' } },
+                  { $unionWith: { coll: 'archive', pipeline: [
+                      { $graphLookup: { from: 'staff', startWith: '$a', connectFromField: 'a',
+                                        connectToField: 'b', as: 's' } }] } }])""");
+        assertThat(result.referencedTables())
+                .containsExactlyInAnyOrder("orders", "users", "archive", "staff");
+    }
+
+    @Test
+    void anAggregateThatDoesNotNameWhatItJoinsReportsAnUnknownCollection() {
+        var result = parser.parse(
+                "db.orders.aggregate([{ $lookup: { from: { db: 'x', coll: 'y' }, as: 'o' } }])");
+        assertThat(result.referencedTables()).containsExactlyInAnyOrder("orders", "*");
+    }
+
+    @Test
     void aBatchReportsEveryCollectionAndTheStrongestWriteKind() {
         var result = parser.parse(
                 "db.Orders.insertOne({ a: 1 }); db.users.updateMany({ a: 1 }, { $set: { b: 2 } });"

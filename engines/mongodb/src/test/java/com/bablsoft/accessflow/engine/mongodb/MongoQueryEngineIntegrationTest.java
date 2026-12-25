@@ -234,6 +234,27 @@ class MongoQueryEngineIntegrationTest {
     }
 
     @Test
+    void aPipelineCannotReadAPoliciedCollectionThroughAJoin() {
+        var policy = List.of(salesOnly());
+        // The union would add all three people, two of them outside the policy.
+        var union = "db.notes.aggregate([{ $unionWith: 'people' }])";
+        assertThat(engine.parse(union).referencedTables())
+                .containsExactlyInAnyOrder("notes", "people");
+        assertThat(((SelectExecutionResult) run(union)).rowCount()).isEqualTo(3);
+        assertThatThrownBy(() -> execute(union, QueryType.SELECT, 100, policy, List.of()))
+                .isInstanceOf(UnrewritableRowSecurityException.class);
+
+        // The pipeline's own $match does not reach the copy of the collection it unions in.
+        var selfUnion = "db.people.aggregate([{ $unionWith: 'people' }])";
+        assertThatThrownBy(() -> execute(selfUnion, QueryType.SELECT, 100, policy, List.of()))
+                .isInstanceOf(UnrewritableRowSecurityException.class);
+
+        var lookup = "db.notes.aggregate([{ $lookup: { from: 'people', pipeline: [], as: 'p' } }])";
+        assertThatThrownBy(() -> execute(lookup, QueryType.SELECT, 100, policy, List.of()))
+                .isInstanceOf(UnrewritableRowSecurityException.class);
+    }
+
+    @Test
     void columnMaskRedactsField() {
         var mask = new ColumnMaskDirective("people.email", MaskingStrategy.EMAIL, Map.of(),
                 UUID.randomUUID());

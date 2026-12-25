@@ -22,7 +22,8 @@ import java.util.UUID;
  * …; an empty value list is the fail-closed deny-all). Fragments are {@code $and}-combined and:
  * <ul>
  *   <li>find / count / distinct / update / delete → merged into the operation filter;</li>
- *   <li>aggregate → prepended as a {@code $match} stage;</li>
+ *   <li>aggregate → prepended as a {@code $match} stage; a pipeline that joins a policied
+ *       collection is rejected, since the filter does not reach what a join reads;</li>
  *   <li>insert or upsert into a policied collection → rejected (HTTP 422), since an insert cannot
  *       be filtered;</li>
  *   <li>DDL → unaffected.</li>
@@ -43,6 +44,7 @@ class MongoRowSecurityApplier {
     }
 
     Applied apply(MongoCommand command, List<RowSecurityDirective> directives) {
+        rejectUnfilteredSources(command, directives);
         var matching = matching(command, directives);
         if (matching.isEmpty()) {
             return new Applied(command, Set.of());
@@ -118,6 +120,28 @@ class MongoRowSecurityApplier {
                 : RowSecurityClassification.notApplicable(engineId);
     }
 
+    /**
+     * The filter is merged into the command's own collection only. A collection the pipeline
+     * joins ({@code $lookup}, {@code $graphLookup}, {@code $unionWith}) is read unfiltered, so a
+     * policy on one refuses the pipeline — also when it is the command's own collection joined a
+     * second time. A source the pipeline does not name could be any collection, so it is refused
+     * under any policy at all.
+     */
+    private void rejectUnfilteredSources(MongoCommand command,
+                                         List<RowSecurityDirective> directives) {
+        if (directives == null || directives.isEmpty()) {
+            return;
+        }
+        for (var source : MongoPipelineSources.of(command.pipeline())) {
+            boolean policied = MongoPipelineSources.UNKNOWN.equals(source)
+                    || directives.stream().anyMatch(d -> matchesCollection(d.tableRef(), source));
+            if (policied) {
+                throw new UnrewritableRowSecurityException(
+                        messages.get("error.row_security_subselect_unsupported"));
+            }
+        }
+    }
+
     /** The directives whose {@code tableRef} targets this command's collection. */
     private List<RowSecurityDirective> matching(MongoCommand command,
                                                 List<RowSecurityDirective> directives) {
@@ -140,11 +164,11 @@ class MongoRowSecurityApplier {
     RowSecurityClassification classify(String engineId, MongoCommand command,
                                        List<RowSecurityDirective> directives) {
         var matching = matching(command, directives);
-        if (matching.isEmpty()) {
-            return RowSecurityClassification.notApplicable(engineId);
-        }
         try {
             var applied = apply(command, directives);
+            if (matching.isEmpty()) {
+                return RowSecurityClassification.notApplicable(engineId);
+            }
             if (command.operation().queryType() == QueryType.DDL) {
                 // DDL against a policied collection reads and affects no documents, so nothing is
                 // filtered. Reporting APPLIED here would land every historical DDL row in the

@@ -7,6 +7,7 @@ import org.bson.Document;
 
 import java.util.ArrayList;
 import java.util.EnumSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -67,11 +68,15 @@ class MongoQueryParser {
             boolean hasFilter = (command.filter() != null && !command.filter().isEmpty())
                     || command.pipeline().stream().anyMatch(stage -> stage.containsKey("$match"));
             boolean hasLimit = command.limit() != null;
+            // An aggregate also reads the collections its pipeline joins.
+            var collections = new LinkedHashSet<String>();
+            collections.add(command.collection().toLowerCase(Locale.ROOT));
+            collections.addAll(MongoPipelineSources.of(command.pipeline()));
             return new SqlParseResult(
                     command.operation().queryType(),
                     false,
                     List.of(query),
-                    Set.of(command.collection().toLowerCase(Locale.ROOT)),
+                    collections,
                     hasFilter,
                     hasLimit && command.operation().isRead());
         }
