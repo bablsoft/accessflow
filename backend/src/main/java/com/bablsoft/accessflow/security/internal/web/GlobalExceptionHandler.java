@@ -87,6 +87,7 @@ import com.bablsoft.accessflow.security.api.PasswordResetTokenNotFoundException;
 import com.bablsoft.accessflow.security.api.PasswordResetTokenRevokedException;
 import com.bablsoft.accessflow.security.api.OAuth2ConfigInvalidException;
 import com.bablsoft.accessflow.security.api.OAuth2ConfigNotFoundException;
+import com.bablsoft.accessflow.security.api.SamlConfigInvalidException;
 import com.bablsoft.accessflow.security.api.ServiceAccountSignInException;
 import com.bablsoft.accessflow.security.api.SystemSmtpNotConfiguredForInviteException;
 import com.bablsoft.accessflow.security.api.StepUpRequiredException;
@@ -928,6 +929,15 @@ class GlobalExceptionHandler {
         // Message resolved at throw site via MessageSource.
         var pd = ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_CONTENT, ex.getMessage());
         pd.setProperty("error", "OAUTH2_CONFIG_INVALID");
+        pd.setProperty("timestamp", Instant.now().toString());
+        return pd;
+    }
+
+    @ExceptionHandler(SamlConfigInvalidException.class)
+    ProblemDetail handleSamlConfigInvalid(SamlConfigInvalidException ex) {
+        // Message resolved at throw site via MessageSource.
+        var pd = ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_CONTENT, ex.getMessage());
+        pd.setProperty("error", "SAML_CONFIG_INVALID");
         pd.setProperty("timestamp", Instant.now().toString());
         return pd;
     }

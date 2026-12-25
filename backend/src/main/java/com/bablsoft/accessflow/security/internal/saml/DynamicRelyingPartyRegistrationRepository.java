@@ -107,6 +107,11 @@ public class DynamicRelyingPartyRegistrationRepository
             log.warn("SAML config active for org {} but idp_metadata_url is empty — skipping", organizationId);
             return null;
         }
+        if (!SamlMetadataLocation.isHttpUrl(entity.getIdpMetadataUrl())) {
+            log.warn("SAML config active for org {} but idp_metadata_url is not an http(s) URL — skipping",
+                    organizationId);
+            return null;
+        }
         if (entity.getSigningCertPem() == null || entity.getSigningCertPem().isBlank()) {
             log.warn("SAML config active for org {} but signing_cert_pem is empty — skipping", organizationId);
             return null;
@@ -118,7 +123,7 @@ public class DynamicRelyingPartyRegistrationRepository
         var spSigning = Saml2X509Credential.signing(spKey.privateKey(), spKey.certificate());
 
         var builder = RelyingPartyRegistrations
-                .fromMetadataLocation(entity.getIdpMetadataUrl())
+                .fromMetadataLocation(entity.getIdpMetadataUrl().trim())
                 .registrationId(REGISTRATION_ID);
         if (entity.getSpEntityId() != null && !entity.getSpEntityId().isBlank()) {
             builder.entityId(entity.getSpEntityId());

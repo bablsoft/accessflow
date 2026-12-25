@@ -631,6 +631,16 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
+    void samlConfigInvalidReturns422WithTheResolvedMessage() {
+        var pd = handler.handleSamlConfigInvalid(
+                new com.bablsoft.accessflow.security.api.SamlConfigInvalidException("resolved"));
+
+        assertThat(pd.getStatus()).isEqualTo(422);
+        assertThat(pd.getDetail()).isEqualTo("resolved");
+        assertThat(pd.getProperties()).containsEntry("error", "SAML_CONFIG_INVALID");
+    }
+
+    @Test
     void systemSmtpNotConfiguredReturns422() {
         var pd = handler.handleSystemSmtpNotConfigured(
                 new com.bablsoft.accessflow.core.api.SystemSmtpNotConfiguredException());

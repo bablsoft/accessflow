@@ -1,14 +1,18 @@
 package com.bablsoft.accessflow.security.internal;
 
 import com.bablsoft.accessflow.core.api.CredentialEncryptionService;
+import com.bablsoft.accessflow.security.api.SamlConfigInvalidException;
 import com.bablsoft.accessflow.security.api.SamlConfigService;
 import com.bablsoft.accessflow.security.api.SamlConfigView;
 import com.bablsoft.accessflow.security.api.UpdateSamlConfigCommand;
 import com.bablsoft.accessflow.security.internal.persistence.entity.SamlConfigEntity;
 import com.bablsoft.accessflow.security.internal.persistence.repo.SamlConfigRepository;
+import com.bablsoft.accessflow.security.internal.saml.SamlMetadataLocation;
 import com.bablsoft.accessflow.security.internal.saml.events.SamlConfigUpdatedEvent;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.context.MessageSource;
+import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -22,6 +26,7 @@ class DefaultSamlConfigService implements SamlConfigService {
     private final SamlConfigRepository repository;
     private final CredentialEncryptionService encryptionService;
     private final ApplicationEventPublisher eventPublisher;
+    private final MessageSource messageSource;
 
     @Override
     @Transactional(readOnly = true)
@@ -37,6 +42,7 @@ class DefaultSamlConfigService implements SamlConfigService {
         var entity = repository.findByOrganizationId(organizationId)
                 .orElseGet(() -> seed(organizationId));
         if (command.idpMetadataUrl() != null) {
+            requireHttpMetadataUrl(command.idpMetadataUrl());
             entity.setIdpMetadataUrl(blankToNull(command.idpMetadataUrl()));
         }
         if (command.idpEntityId() != null) {
@@ -77,6 +83,13 @@ class DefaultSamlConfigService implements SamlConfigService {
         var saved = repository.save(entity);
         eventPublisher.publishEvent(new SamlConfigUpdatedEvent(organizationId));
         return toView(saved);
+    }
+
+    private void requireHttpMetadataUrl(String submitted) {
+        if (!submitted.isBlank() && !SamlMetadataLocation.isHttpUrl(submitted)) {
+            throw new SamlConfigInvalidException(messageSource.getMessage(
+                    "error.saml.metadata_url_invalid", null, LocaleContextHolder.getLocale()));
+        }
     }
 
     private void applySigningCert(SamlConfigEntity entity, String submitted) {

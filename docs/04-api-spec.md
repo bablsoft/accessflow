@@ -7707,10 +7707,11 @@ Partial update. Any omitted field is left unchanged. Sending `"signing_cert_pem"
 }
 ```
 
-Validation: free-text fields ≤ 1024 chars (idp/sp/acs/slo URLs and entity IDs), attribute names ≤ 255 chars. `signing_cert_pem` must be a PEM-encoded X.509 certificate (`-----BEGIN CERTIFICATE-----…-----END CERTIFICATE-----`), the mask sentinel `"********"` (preserves the existing ciphertext), or an empty string (clears the cert) — anything else is rejected with `400 VALIDATION_ERROR`.
+Validation: free-text fields ≤ 1024 chars (idp/sp/acs/slo URLs and entity IDs), attribute names ≤ 255 chars. `signing_cert_pem` must be a PEM-encoded X.509 certificate (`-----BEGIN CERTIFICATE-----…-----END CERTIFICATE-----`), the mask sentinel `"********"` (preserves the existing ciphertext), or an empty string (clears the cert) — anything else is rejected with `400 VALIDATION_ERROR`. `idp_metadata_url` must be an `http` or `https` URL with a host (an empty string clears it); a `file:` or `classpath:` location, or a bare path, is rejected with `422 SAML_CONFIG_INVALID`.
 
 **Response 200:** Updated configuration (same shape as GET, `signing_cert_pem` replaced with `"********"` if set).
 **Response 400:** Validation error.
+**Response 422:** `SAML_CONFIG_INVALID` — `idp_metadata_url` is not an `http(s)` URL with a host.
 
 ### SCIM Configuration (`/admin/scim-config`, `/admin/scim/tokens`) *(ADMIN only)* (#621)
 
