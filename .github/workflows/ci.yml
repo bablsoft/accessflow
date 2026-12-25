@@ -533,15 +533,6 @@ jobs:
     outputs:
       # Set only when this run uploaded cache parts; the value is how many there must be.
       cache-parts: ${{ steps.cache-part.outputs.artifact-id && strategy.job-total }}
-    env:
-      # maven.repo.local.head puts a second local repository in front of ~/.m2/repository: Maven
-      # reads both and writes only to the head, so the head holds exactly what the Backend job's
-      # cache lacks. The retryHandler settings wait up to 150 s per request on a 429/503 from
-      # Maven Central instead of the default 30 s.
-      MAVEN_ARGS: >-
-        -Dmaven.repo.local.head=~/.m2/engine-repository
-        -Daether.connector.http.retryHandler.count=5
-        -Daether.connector.http.retryHandler.interval=10000
 
     steps:
       - name: Checkout code
@@ -554,6 +545,23 @@ jobs:
           distribution: "temurin"
           # With a working cache there is almost nothing to list, so a gap in it is visible.
           show-download-progress: true
+
+      # Maven reads both local repositories and writes only to engine-repository, so that one holds
+      # exactly what the Backend job's cache lacks. Do not use maven.repo.local.head for this:
+      # Maven 3.9 then still writes imported BOMs to ~/.m2/repository, which is not saved.
+      # The retryHandler settings wait up to 150 s per request on a 429/503 from Maven Central
+      # instead of the default 30 s.
+      - name: Configure Maven
+        run: |
+          {
+            printf 'MAVEN_ARGS='
+            printf '%s ' \
+              "-Dmaven.repo.local=$HOME/.m2/engine-repository" \
+              "-Dmaven.repo.local.tail=$HOME/.m2/repository" \
+              -Daether.connector.http.retryHandler.count=5 \
+              -Daether.connector.http.retryHandler.interval=10000
+            echo
+          } >> "$GITHUB_ENV"
 
       # Read-only here: the Backend job is the one writer of this cache.
       - name: Restore the backend Maven cache
@@ -573,9 +581,9 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: ~/.m2/engine-repository
-          key: ${{ runner.os }}-engines-maven-${{ hashFiles('backend/pom.xml', 'engines/*/pom.xml') }}
+          key: ${{ runner.os }}-engine-plugins-maven-${{ hashFiles('backend/pom.xml', 'engines/*/pom.xml') }}
           restore-keys: |
-            ${{ runner.os }}-engines-maven-
+            ${{ runner.os }}-engine-plugins-maven-
 
       - name: Install backend plain jar (plugins compile against core.api)
         run: mvn -B -f backend/pom.xml install -DskipTests
@@ -659,7 +667,7 @@ jobs:
         uses: actions/cache/save@v6
         with:
           path: ~/.m2/engine-repository
-          key: ${{ runner.os }}-engines-maven-${{ hashFiles('backend/pom.xml', 'engines/*/pom.xml') }}
+          key: ${{ runner.os }}-engine-plugins-maven-${{ hashFiles('backend/pom.xml', 'engines/*/pom.xml') }}
 
   terraform:
     name: Terraform provider
