@@ -422,4 +422,33 @@ class SnowflakeRowSecurityApplierTest {
                 directive("orders", "tenant", RowSecurityOperator.EQUALS, "acme"));
         assertThat(result.outcome()).isEqualTo(RowSecurityOutcome.FAIL_CLOSED);
     }
+
+    /**
+     * A line comment runs to the end of its line. Appending the predicate to a line that ends in
+     * one would comment the policy out, so the line break the splice trims off has to go back.
+     */
+    @Test
+    void aLineCommentBeforeTheSplicePointDoesNotCommentThePolicyOut() {
+        var policy = List.of(directive("orders", "tenant", RowSecurityOperator.EQUALS, "acme"));
+
+        var added = applier.apply(parser.parseStatement(
+                "SELECT * FROM orders -- all orders\nORDER BY id"), policy);
+        var extended = applier.apply(parser.parseStatement(
+                "SELECT * FROM orders WHERE status = 'OPEN' // open only\nLIMIT 5"), policy);
+
+        assertThat(added.statement()).isEqualTo(
+                "SELECT * FROM orders -- all orders\nWHERE (\"tenant\" = ?) ORDER BY id");
+        assertThat(extended.statement()).isEqualTo("SELECT * FROM orders "
+                + "WHERE (status = 'OPEN' // open only\n) AND (\"tenant\" = ?) LIMIT 5");
+    }
+
+    @Test
+    void aStatementOnOneLineKeepsItsShape() {
+        var applied = applier.apply(parser.parseStatement(
+                "SELECT * FROM orders /* all */ ORDER BY id -- newest last"),
+                List.of(directive("orders", "tenant", RowSecurityOperator.EQUALS, "acme")));
+
+        assertThat(applied.statement()).isEqualTo(
+                "SELECT * FROM orders /* all */ WHERE (\"tenant\" = ?) ORDER BY id -- newest last");
+    }
 }

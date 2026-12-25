@@ -67,8 +67,9 @@ class MongoRowSecurityApplierTest {
         var directive = new RowSecurityDirective(UUID.randomUUID(), "users", "tenant",
                 RowSecurityOperator.IN, List.of());
         var applied = applier.apply(command, List.of(directive));
+        // On _id, which every document has — never on the policy field, which a document may lack.
         assertThat(applied.command().filter())
-                .isEqualTo(new Document("tenant", new Document("$exists", false)));
+                .isEqualTo(new Document("_id", new Document("$exists", false)));
     }
 
     @Test
@@ -340,5 +341,109 @@ class MongoRowSecurityApplierTest {
         var directive = eq("users", "tenant", 7);
         assertThat(applier.classify("mongodb", batch, List.of(directive)))
                 .isEqualTo(applier.classify("mongodb", batch.single(), List.of(directive)));
+    }
+
+    // ---- negated operators ----------------------------------------------------------------------
+
+    /** $ne / $nin alone match a document where the field is missing or holds another type. */
+    @Test
+    void negatedOperatorsRequireTheFieldToHoldTheComparedType() {
+        var command = parser.parseCommand("db.users.find({})");
+
+        var notEquals = applier.apply(command, List.of(new RowSecurityDirective(UUID.randomUUID(),
+                "users", "level", RowSecurityOperator.NOT_EQUALS, List.of("5"))));
+        var notIn = applier.apply(command, List.of(new RowSecurityDirective(UUID.randomUUID(),
+                "users", "level", RowSecurityOperator.NOT_IN, List.of("5", "6"))));
+        var mixed = applier.apply(command, List.of(new RowSecurityDirective(UUID.randomUUID(),
+                "users", "level", RowSecurityOperator.NOT_IN, List.of("5", 6, true))));
+
+        assertThat(notEquals.command().filter()).isEqualTo(new Document("level",
+                new Document("$ne", "5").append("$type", "string")));
+        assertThat(notIn.command().filter()).isEqualTo(new Document("level",
+                new Document("$nin", List.of("5", "6")).append("$type", "string")));
+        assertThat(mixed.command().filter()).isEqualTo(new Document("level",
+                new Document("$nin", List.of("5", 6, true))
+                        .append("$type", List.of("string", "number", "bool"))));
+    }
+
+    @Test
+    void negatedOperatorOverAnUntypedValueRequiresTheFieldToExist() {
+        var value = UUID.randomUUID();
+        var applied = applier.apply(parser.parseCommand("db.users.find({})"),
+                List.of(new RowSecurityDirective(UUID.randomUUID(), "users", "owner",
+                        RowSecurityOperator.NOT_EQUALS, List.of(value))));
+
+        assertThat(applied.command().filter()).isEqualTo(new Document("owner",
+                new Document("$ne", value).append("$exists", true)));
+    }
+
+    // ---- collection names with dots -------------------------------------------------------------
+
+    @Test
+    void aPolicyOnACollectionWhoseNameHasDotsIsApplied() {
+        var command = parser.parseCommand("db.getCollection(\"app.events\").find({})");
+
+        assertThat(applier.apply(command, List.of(eq("app.events", "tenant", 7)))
+                .appliedPolicyIds()).hasSize(1);
+        assertThat(applier.apply(command, List.of(eq("mydb.app.events", "tenant", 7)))
+                .appliedPolicyIds()).hasSize(1);
+        assertThat(applier.apply(command, List.of(eq("events", "tenant", 7)))
+                .appliedPolicyIds()).isEmpty();
+        assertThat(MongoRowSecurityApplier.matchesCollection("mydb.users", "users")).isTrue();
+        assertThat(MongoRowSecurityApplier.matchesCollection("superusers", "users")).isFalse();
+        assertThat(MongoRowSecurityApplier.matchesCollection("users", "")).isFalse();
+    }
+
+    // ---- stages that read a collection on their own ---------------------------------------------
+
+    /** The prepended $match filters the outer stream only; these stages read past it. */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {
+            "db.orders.aggregate([{ $unionWith: 'orders' }])",
+            "db.orders.aggregate([{ $unionWith: { coll: 'orders', pipeline: [] } }])",
+            "db.orders.aggregate([{ $lookup: { from: 'orders', pipeline: [], as: 'all' } }])",
+            "db.orders.aggregate([{ $graphLookup: { from: 'orders', startWith: '$p', "
+                    + "connectFromField: 'p', connectToField: '_id', as: 'tree' } }])",
+            "db.public.aggregate([{ $lookup: { from: 'orders', localField: 'a', "
+                    + "foreignField: 'b', as: 'o' } }])",
+            "db.public.aggregate([{ $facet: { x: [{ $unionWith: 'orders' }] } }])",
+            "db.public.aggregate([{ $lookup: { from: 'other', as: 'o', pipeline: "
+                    + "[{ $unionWith: 'orders' }] } }])",
+            "db.public.aggregate([{ $unionWith: 'mydb.orders' }])"
+    })
+    void aStageThatReadsAPoliciedCollectionIsRejected(String shell) {
+        var command = parser.parseCommand(shell);
+        var policy = List.of(eq("orders", "tenant", 7), eq("mydb.orders", "tenant", 7));
+
+        assertThatThrownBy(() -> applier.apply(command, policy))
+                .isInstanceOf(UnrewritableRowSecurityException.class)
+                .hasMessageStartingWith("error.row_security_mongo_stage_unsupported [");
+        assertThat(applier.classify("mongodb", command, policy).outcome())
+                .isEqualTo(RowSecurityOutcome.FAIL_CLOSED);
+    }
+
+    @Test
+    void aStageWhoseCollectionIsNotAPlainNameIsRejectedUnderAnyPolicy() {
+        var command = parser.parseCommand(
+                "db.public.aggregate([{ $lookup: { from: { db: 'x', coll: 'orders' }, as: 'o' } }])");
+
+        assertThatThrownBy(() -> applier.apply(command, List.of(eq("orders", "tenant", 7))))
+                .isInstanceOf(UnrewritableRowSecurityException.class);
+        assertThat(applier.apply(command, List.of()).appliedPolicyIds()).isEmpty();
+    }
+
+    @Test
+    void aStageThatReadsOnlyUnpoliciedCollectionsIsLeftInPlace() {
+        var joined = parser.parseCommand(
+                "db.orders.aggregate([{ $lookup: { from: 'items', localField: 'a', "
+                        + "foreignField: 'b', as: 'i' } }])");
+        var literal = parser.parseCommand(
+                "db.public.aggregate([{ $lookup: { as: 'd', pipeline: "
+                        + "[{ $documents: [{ a: 1 }] }] } }])");
+        var policy = List.of(eq("orders", "tenant", 7));
+
+        assertThat(applier.apply(joined, policy).command().pipeline()).hasSize(2)
+                .first().isEqualTo(new Document("$match", new Document("tenant", 7)));
+        assertThat(applier.apply(literal, policy).command()).isEqualTo(literal);
     }
 }

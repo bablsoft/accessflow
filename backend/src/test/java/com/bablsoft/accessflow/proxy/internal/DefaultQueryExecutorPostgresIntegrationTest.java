@@ -25,6 +25,7 @@ import com.bablsoft.accessflow.core.api.InvalidSqlException;
 import com.bablsoft.accessflow.core.api.RowSecurityDirective;
 import com.bablsoft.accessflow.core.api.SampleTableRequest;
 import com.bablsoft.accessflow.core.api.SelectExecutionResult;
+import com.bablsoft.accessflow.core.api.UnrewritableRowSecurityException;
 import com.bablsoft.accessflow.core.api.UpdateExecutionResult;
 
 import java.util.Map;
@@ -258,6 +259,30 @@ class DefaultQueryExecutorPostgresIntegrationTest {
                 null));
         assertThat(left.rows()).extracting(row -> row.get(0))
                 .containsExactly("apple", "banana", "carrot", "updated");
+    }
+
+    /** carrot (5) is outside the policy, date (6) inside it; each statement reaches carrot. */
+    @Test
+    void rowSecurityRefusesAWriteThatReachesARowOutsideThePolicyAnotherWay() {
+        var directive = new RowSecurityDirective(UUID.randomUUID(), "items", "qty",
+                RowSecurityOperator.GREATER_THAN, List.of(5));
+        var statements = Map.of(
+                "UPDATE items SET name = (SELECT max(i.name) FROM items i WHERE i.qty = 5) "
+                        + "WHERE name = 'date'", QueryType.UPDATE,
+                "UPDATE items t SET name = o.name FROM items o WHERE o.qty = 5 AND t.name = 'date'",
+                QueryType.UPDATE,
+                "INSERT INTO items (id, name, qty) VALUES "
+                        + "('00000000-0000-0000-0000-000000000003', 'taken', 9) "
+                        + "ON CONFLICT (id) DO UPDATE SET name = 'taken', qty = 9", QueryType.INSERT);
+
+        statements.forEach((sql, type) -> assertThatThrownBy(() -> writeUnder(directive, type, sql))
+                .as(sql).isInstanceOf(UnrewritableRowSecurityException.class));
+
+        var rows = (SelectExecutionResult) executor.execute(new QueryExecutionRequest(
+                datasource.getId(), "SELECT name, qty FROM items ORDER BY qty", QueryType.SELECT,
+                null, null));
+        assertThat(rows.rows()).extracting(row -> row.get(0) + ":" + row.get(1))
+                .containsExactly("apple:3", "banana:4", "carrot:5", "date:6", "eggplant:7");
     }
 
     private UpdateExecutionResult writeUnder(RowSecurityDirective directive, QueryType type,

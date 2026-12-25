@@ -5,6 +5,7 @@ import com.bablsoft.accessflow.workflow.api.IllegalRoutingPolicyException;
 import org.springframework.context.MessageSource;
 import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -19,11 +20,19 @@ import tools.jackson.databind.ObjectMapper;
 public class RoutingConditionCodec {
 
     private final ObjectMapper mapper;
+    private final ObjectMapper inboundMapper;
     private final MessageSource messageSource;
 
     public RoutingConditionCodec(ObjectMapper objectMapper, MessageSource messageSource) {
         this.mapper = objectMapper.rebuild()
                 .addMixIn(ConditionNode.class, ConditionNodeMixin.class)
+                .build();
+        // A condition an admin submits is read strictly. The application's mapper ignores unknown
+        // properties, and here that would turn a misspelled key into something else entirely:
+        // "childs" for "children" leaves an AND with no children, which matches every query.
+        this.inboundMapper = objectMapper.rebuild()
+                .addMixIn(ConditionNode.class, ConditionNodeMixin.class)
+                .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
                 .build();
         this.messageSource = messageSource;
     }
@@ -54,10 +63,31 @@ public class RoutingConditionCodec {
         if (json == null || json.isNull() || json.isEmpty()) {
             throw new IllegalRoutingPolicyException(msg("error.routing_policy_condition_required"));
         }
+        requireChildren(json);
         try {
-            return mapper.treeToValue(json, ConditionNode.class);
+            return inboundMapper.treeToValue(json, ConditionNode.class);
         } catch (RuntimeException ex) {
             throw new IllegalRoutingPolicyException(msg("error.routing_policy_condition_invalid"), ex);
+        }
+    }
+
+    /**
+     * An {@code and} / {@code or} must carry its {@code children} list, even an empty one: an empty
+     * {@code and} is the deliberate "any query" condition, and a combinator with the list left out
+     * must not be read as one.
+     */
+    private void requireChildren(JsonNode node) {
+        if (node == null || !node.isContainer()) {
+            return;
+        }
+        if (node.isObject()) {
+            var type = node.path("type").asString("");
+            if (("and".equals(type) || "or".equals(type)) && !node.path("children").isArray()) {
+                throw new IllegalRoutingPolicyException(msg("error.routing_policy_condition_invalid"));
+            }
+        }
+        for (JsonNode child : node) {
+            requireChildren(child);
         }
     }
 

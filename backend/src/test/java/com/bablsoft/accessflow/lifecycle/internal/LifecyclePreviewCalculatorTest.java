@@ -71,6 +71,29 @@ class LifecyclePreviewCalculatorTest {
                 });
     }
 
+    /** Counting marked rows too would report work on every scan and stage a run for ever. */
+    @Test
+    void preview_softDeleteCountsLiveRowsOnly() {
+        var sql = org.mockito.ArgumentCaptor.forClass(String.class);
+        when(queryDryRunService.dryRun(any(), sql.capture(), any(), any(), eq(true))).thenReturn(
+                QueryDryRunResult.of("postgresql", QueryType.SELECT, 0L, null, null, Set.of(),
+                        Duration.ZERO));
+        var custom = policy(LifecycleAction.SOFT_DELETE, null, "orders");
+        custom.setSoftDeleteColumn("archived_at");
+        var unsafe = policy(LifecycleAction.SOFT_DELETE, null, "orders");
+        unsafe.setSoftDeleteColumn("x IS NULL OR 1=1 --");
+
+        calculator.preview(policy(LifecycleAction.SOFT_DELETE, null, "orders"));
+        calculator.preview(custom);
+        calculator.preview(unsafe);
+        calculator.preview(policy(LifecycleAction.HARD_DELETE, null, "orders"));
+
+        assertThat(sql.getAllValues().get(0)).endsWith("' AND deleted_at IS NULL");
+        assertThat(sql.getAllValues().get(1)).endsWith("' AND archived_at IS NULL");
+        assertThat(sql.getAllValues().get(2)).doesNotContain("IS NULL");
+        assertThat(sql.getAllValues().get(3)).doesNotContain("IS NULL");
+    }
+
     @Test
     void preview_nullEstimateBecomesUnknown() {
         when(queryDryRunService.dryRun(any(), any(), any(), any(), anyBoolean()))

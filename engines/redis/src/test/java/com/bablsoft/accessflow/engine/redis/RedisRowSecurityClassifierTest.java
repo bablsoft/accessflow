@@ -118,4 +118,53 @@ class RedisRowSecurityClassifierTest {
         assertThatThrownBy(() -> classifier.failClosedOnRowSecurity(parsed, directives))
                 .isInstanceOf(UnrewritableRowSecurityException.class);
     }
+
+    @Test
+    void aPolicyOnAPrefixWithDotsIsApplied() {
+        var parsed = parser.parseCommand("GET com.acme:42");
+
+        assertThat(classifier.classify(ENGINE, parsed, List.of(directive("com.acme"))).outcome())
+                .isEqualTo(RowSecurityOutcome.FAIL_CLOSED);
+        assertThat(classifier.classify(ENGINE, parsed, List.of(directive("cache.com.acme")))
+                .outcome()).isEqualTo(RowSecurityOutcome.FAIL_CLOSED);
+        assertThat(classifier.classify(ENGINE, parsed, List.of(directive("acme"))).outcome())
+                .isEqualTo(RowSecurityOutcome.NOT_APPLICABLE);
+    }
+
+    /** Each can list the keys of a prefix the command never spells out. */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {
+            "KEYS *", "KEYS us[e]r:*", "KEYS user*", "KEYS u\\ser:*", "KEYS ?ser:*", "SCAN 0",
+            "SCAN 0 COUNT 10", "SCAN 0 MATCH *", "SCAN 0 MATCH public:* MATCH us[e]r:*",
+            "SCAN 0 MATCH public:* MATCH user:*"
+    })
+    void aKeyListingThatCanReachAPoliciedPrefixFailsClosed(String command) {
+        var parsed = parser.parseCommand(command);
+        var directives = List.of(directive("user"));
+
+        assertThat(classifier.classify(ENGINE, parsed, directives).outcome())
+                .isEqualTo(RowSecurityOutcome.FAIL_CLOSED);
+        assertThatThrownBy(() -> classifier.failClosedOnRowSecurity(parsed, directives))
+                .isInstanceOf(UnrewritableRowSecurityException.class);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {
+            "KEYS public:*", "KEYS public:us[e]r:*", "KEYS exact", "SCAN 0 MATCH public:* COUNT 10",
+            "SCAN 0 MATCH public:a* MATCH public:b*"
+    })
+    void aKeyListingInsideAnotherPrefixIsLeftAlone(String command) {
+        var parsed = parser.parseCommand(command);
+
+        assertThat(classifier.classify(ENGINE, parsed, List.of(directive("user"))).outcome())
+                .isEqualTo(RowSecurityOutcome.NOT_APPLICABLE);
+    }
+
+    @Test
+    void aKeyListingAcrossPrefixesIsLeftAloneWithoutAnyPolicy() {
+        var parsed = parser.parseCommand("KEYS *");
+
+        assertThat(classifier.classify(ENGINE, parsed, List.of()).outcome())
+                .isEqualTo(RowSecurityOutcome.NOT_APPLICABLE);
+    }
 }

@@ -160,9 +160,9 @@ class RedisCommandParser {
             case PATTERN_FIRST -> addPrefix(prefixes, args.get(0));
             case SCAN_MATCH -> {
                 for (int i = 1; i < args.size() - 1; i++) {
+                    // Every MATCH, not the first: the server applies the last one given.
                     if (args.get(i).equalsIgnoreCase("MATCH")) {
                         addPrefix(prefixes, args.get(i + 1));
-                        break;
                     }
                 }
             }
@@ -181,6 +181,21 @@ class RedisCommandParser {
             return;
         }
         prefixes.add(prefix);
+    }
+
+    /**
+     * Whether a {@code KEYS} / {@code SCAN MATCH} pattern stays inside one key prefix: the text
+     * before its first {@code :} — the whole pattern when it has none — is a literal. {@code *},
+     * {@code us[e]r:*}, {@code user*} and {@code u\ser:*} are not: each can list keys of a prefix
+     * the pattern never spells out.
+     */
+    static boolean staysInOnePrefix(String pattern) {
+        if (pattern == null || pattern.isBlank()) {
+            return false;
+        }
+        int colon = pattern.indexOf(':');
+        var prefix = colon >= 0 ? pattern.substring(0, colon) : pattern;
+        return !prefix.isEmpty() && !containsGlob(prefix) && prefix.indexOf('\\') < 0;
     }
 
     private static boolean containsGlob(String s) {

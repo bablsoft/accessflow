@@ -213,4 +213,35 @@ class DynamoDbRowSecurityApplierTest {
         assertThat(result.outcome()).isEqualTo(RowSecurityOutcome.APPLIED);
         assertThat(statement.sql()).isEqualTo(before);
     }
+
+    /**
+     * A line comment runs to the end of its line. Appending the predicate to a line that ends in
+     * one would comment the policy out, so the line break the splice trims off has to go back.
+     */
+    @Test
+    void aLineCommentBeforeTheSplicePointDoesNotCommentThePolicyOut() {
+        var policy = List.of(directive("Music", "tenant", RowSecurityOperator.EQUALS, "acme"));
+
+        var added = applier.apply(parser.parseStatement(
+                "SELECT * FROM \"Music\" -- everything\nORDER BY plays"), policy);
+        var extended = applier.apply(parser.parseStatement(
+                "SELECT * FROM \"Music\" WHERE g = 'rock' -- rock only\nORDER BY plays"), policy);
+
+        assertThat(added.statement()).isEqualTo(
+                "SELECT * FROM \"Music\" -- everything\nWHERE (\"tenant\" = ?) ORDER BY plays");
+        assertThat(extended.statement()).isEqualTo("SELECT * FROM \"Music\" "
+                + "WHERE (g = 'rock' -- rock only\n) AND (\"tenant\" = ?) ORDER BY plays");
+    }
+
+    @Test
+    void aPolicyOnATableWhoseNameHasDotsIsApplied() {
+        var statement = parser.parseStatement("SELECT * FROM \"prod.orders\"");
+
+        assertThat(applier.apply(statement, List.of(directive("prod.orders", "tenant",
+                RowSecurityOperator.EQUALS, "acme"))).appliedPolicyIds()).hasSize(1);
+        assertThat(applier.apply(statement, List.of(directive("aws.prod.orders", "tenant",
+                RowSecurityOperator.EQUALS, "acme"))).appliedPolicyIds()).hasSize(1);
+        assertThat(applier.apply(statement, List.of(directive("orders", "tenant",
+                RowSecurityOperator.EQUALS, "acme"))).appliedPolicyIds()).isEmpty();
+    }
 }

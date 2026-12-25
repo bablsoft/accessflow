@@ -77,6 +77,8 @@ class GroupExecutionServiceTest {
     private com.bablsoft.accessflow.core.api.DataBudgetUsageService dataBudgetUsageService;
     @Mock
     private com.bablsoft.accessflow.core.api.TableAccessScopeService tableAccessScopeService;
+    @Mock
+    private com.bablsoft.accessflow.core.api.DataLifecycleDirectiveService lifecycleDirectiveService;
     @InjectMocks
     private GroupExecutionService service;
 
@@ -303,6 +305,38 @@ class GroupExecutionServiceTest {
 
         assertThat(item.getStatus()).isEqualTo(RequestGroupItemStatus.FAILED);
         assertThat(item.getErrorMessage()).isEqualTo("no estimate");
+    }
+
+    /** A member must not hard-delete, show deleted rows or skip pseudonymization. */
+    @Test
+    void aQueryMemberRunsUnderTheDatasourcesLifecyclePolicies() {
+        var item = queryItem();
+        var policyId = UUID.randomUUID();
+        var mask = new com.bablsoft.accessflow.core.api.ColumnMaskDirective("customers.email",
+                com.bablsoft.accessflow.core.api.MaskingStrategy.HASH, java.util.Map.of(), policyId);
+        var liveRows = new com.bablsoft.accessflow.core.api.RowSecurityDirective(policyId,
+                "customers", "deleted_at",
+                com.bablsoft.accessflow.core.api.RowSecurityOperator.IS_NULL, List.of());
+        var softDelete = new com.bablsoft.accessflow.core.api.SoftDeleteDirective(policyId,
+                "customers", "deleted_at");
+        when(lifecycleDirectiveService.resolveColumnMasks(group.getOrganizationId(),
+                item.getDatasourceId())).thenReturn(List.of(mask));
+        when(lifecycleDirectiveService.resolveSoftDeleteFilters(group.getOrganizationId(),
+                item.getDatasourceId())).thenReturn(List.of(liveRows));
+        when(lifecycleDirectiveService.resolveSoftDeletes(group.getOrganizationId(),
+                item.getDatasourceId())).thenReturn(List.of(softDelete));
+        when(queryExecutor.execute(any())).thenReturn(
+                new com.bablsoft.accessflow.core.api.SelectExecutionResult(
+                        List.of(), List.of(), 1L, false, java.time.Duration.ofMillis(3)));
+
+        service.execute(group.getId(), null, "manual");
+
+        var request = org.mockito.ArgumentCaptor.forClass(
+                com.bablsoft.accessflow.core.api.QueryExecutionRequest.class);
+        verify(queryExecutor).execute(request.capture());
+        assertThat(request.getValue().columnMasks()).containsExactly(mask);
+        assertThat(request.getValue().rowSecurityPredicates()).containsExactly(liveRows);
+        assertThat(request.getValue().softDeleteDirectives()).containsExactly(softDelete);
     }
 
     @Test

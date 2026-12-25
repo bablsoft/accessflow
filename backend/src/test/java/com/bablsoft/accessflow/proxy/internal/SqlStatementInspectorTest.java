@@ -18,6 +18,25 @@ class SqlStatementInspectorTest {
     }
 
     @Test
+    void recordsEveryOccurrenceOfATableNotOnlyItsName() {
+        var inspection = SqlStatementInspector.inspect(parse(
+                "UPDATE orders o SET note = (SELECT max(o2.note) FROM orders o2) WHERE o.id = 1"));
+
+        assertThat(inspection.tables()).containsExactly("orders");
+        assertThat(inspection.tableNodes()).hasSize(2)
+                .allSatisfy(table -> assertThat(table.getName()).isEqualTo("orders"));
+    }
+
+    @Test
+    void columnQualifiersAndWithNamesAreNotTableOccurrences() {
+        var inspection = SqlStatementInspector.inspect(parse(
+                "WITH c AS (SELECT * FROM orders) SELECT c.id, orders.id FROM c JOIN orders ON true"));
+
+        assertThat(inspection.tableNodes()).extracting(table -> table.getName())
+                .containsExactly("orders", "orders");
+    }
+
+    @Test
     void flagsDataModifyingWithItemOfEveryKind() {
         assertThat(SqlStatementInspector.inspect(parse(
                 "WITH d AS (DELETE FROM secret RETURNING *) SELECT * FROM d")).writesData()).isTrue();

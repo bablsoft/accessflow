@@ -6,6 +6,7 @@ import com.bablsoft.accessflow.audit.api.AuditLogService;
 import com.bablsoft.accessflow.audit.api.AuditResourceType;
 import com.bablsoft.accessflow.core.api.QueryExecutionRequest;
 import com.bablsoft.accessflow.core.api.QueryType;
+import com.bablsoft.accessflow.core.api.RowSecurityDirective;
 import com.bablsoft.accessflow.core.api.SoftDeleteDirective;
 import com.bablsoft.accessflow.core.api.UpdateExecutionResult;
 import com.bablsoft.accessflow.lifecycle.api.ErasureStatus;
@@ -36,6 +37,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 /**
  * Executes an APPROVED right-to-erasure request (AF-499): for each table in the immutable scope
@@ -80,13 +82,18 @@ public class ErasureExecutionService {
         var tables = scopeTables(entity);
         var softDeletes = directiveResolutionService
                 .resolveSoftDeletes(entity.getOrganizationId(), entity.getDatasourceId());
+        // On a soft-delete table the DELETE becomes a marker UPDATE; it must leave the rows that
+        // are already marked alone, as it does for a user's DELETE.
+        var softDeleteFilters = softDeletes.isEmpty() ? List.<RowSecurityDirective>of()
+                : directiveResolutionService.resolveSoftDeleteFilters(
+                        entity.getOrganizationId(), entity.getDatasourceId());
 
         long totalAffected = 0;
         var perTable = objectMapper.createArrayNode();
         var failures = new ArrayList<String>();
         for (String table : tables) {
             try {
-                long affected = eraseTable(entity, table, softDeletes);
+                long affected = eraseTable(entity, table, softDeletes, softDeleteFilters);
                 totalAffected += affected;
                 perTable.add(objectMapper.createObjectNode().put("table", table)
                         .put("affected_rows", affected));
@@ -106,7 +113,8 @@ public class ErasureExecutionService {
     }
 
     private long eraseTable(DeletionRequestEntity entity, String table,
-                            List<SoftDeleteDirective> softDeletes) {
+                            List<SoftDeleteDirective> softDeletes,
+                            List<RowSecurityDirective> softDeleteFilters) {
         if (!IDENTIFIER.matcher(table).matches()) {
             throw new IllegalArgumentException("unsafe table identifier: " + table);
         }
@@ -120,8 +128,10 @@ public class ErasureExecutionService {
                 + (compiled.whereClause() == null ? "" : " WHERE " + compiled.whereClause());
         // referencedTables drives SELECT result-cache invalidation (AF-457) — erased rows must
         // not survive in cached reads.
+        var directives = Stream.concat(compiled.directives().stream(), softDeleteFilters.stream())
+                .toList();
         var request = new QueryExecutionRequest(entity.getDatasourceId(), sql,
-                QueryType.DELETE, null, null, List.of(), List.of(), compiled.directives(),
+                QueryType.DELETE, null, null, List.of(), List.of(), directives,
                 false, null, softDeletes, Set.of(table.toLowerCase(Locale.ROOT)));
         var result = queryExecutor.execute(request);
         return result instanceof UpdateExecutionResult u ? u.rowsAffected() : 0;

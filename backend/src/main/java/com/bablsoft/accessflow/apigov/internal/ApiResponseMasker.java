@@ -119,8 +119,10 @@ public class ApiResponseMasker {
             var result = body;
             var json = parseJson(contentType, result, jsonTreeMasks);
             if (json != null) {
+                requireMasksForFormat(jsonTreeMasks, xmlMasks, "a JSON body");
                 result = applyJsonMasks(json, jsonTreeMasks, itemsPath);
             } else if (looksLikeXml(contentType, result)) {
+                requireMasksForFormat(xmlMasks, jsonTreeMasks, "an XML body");
                 result = applyXmlMasks(result, xmlMasks);
             }
             return applyRegexMasks(result, regexMasks);
@@ -128,6 +130,21 @@ public class ApiResponseMasker {
             log.warn("API response fully redacted: masking policy {} could not be applied ({})",
                     ex.policyId, ex.getMessage());
             return REDACTED_BODY;
+        }
+    }
+
+    /**
+     * The submitter picks the response format where the API negotiates it (an {@code Accept}
+     * header, a {@code format} parameter). When every structural mask is written for the other
+     * format, none of them can be applied to this body, and passing it through would hand back the
+     * very fields they name — so the body is redacted instead.
+     */
+    private static void requireMasksForFormat(List<ResolvedApiMask> forThisFormat,
+                                              List<ResolvedApiMask> forTheOtherFormat,
+                                              String format) {
+        if (forThisFormat.isEmpty() && !forTheOtherFormat.isEmpty()) {
+            throw new MaskingFailedException(forTheOtherFormat.getFirst(),
+                    "the response is " + format + ", which this policy's matcher cannot read");
         }
     }
 

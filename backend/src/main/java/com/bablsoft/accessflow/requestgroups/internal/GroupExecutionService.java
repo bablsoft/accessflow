@@ -22,6 +22,7 @@ import com.bablsoft.accessflow.core.api.QueryType;
 import com.bablsoft.accessflow.core.api.DatasourceNotFoundException;
 import com.bablsoft.accessflow.core.api.MaskingPolicyResolutionService;
 import com.bablsoft.accessflow.core.api.QueryExecutionRequest;
+import com.bablsoft.accessflow.core.api.DataLifecycleDirectiveService;
 import com.bablsoft.accessflow.core.api.RowSecurityDirective;
 import com.bablsoft.accessflow.core.api.RowLimitPolicyResolutionService;
 import com.bablsoft.accessflow.core.api.RowSecurityResolutionService;
@@ -57,6 +58,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 /**
  * Runs an APPROVED group's members in {@code sequence_order}. Query members go through the proxy
@@ -93,6 +95,7 @@ public class GroupExecutionService {
     private final DataBudgetStatusService dataBudgetStatusService;
     private final DataBudgetUsageService dataBudgetUsageService;
     private final TableAccessScopeService tableAccessScopeService;
+    private final DataLifecycleDirectiveService lifecycleDirectiveService;
 
     /** Execute an APPROVED group. Idempotent: silently returns if it is not APPROVED (or not yet due). */
     public void execute(UUID groupId, UUID actorUserId, String trigger) {
@@ -185,17 +188,25 @@ public class GroupExecutionService {
                 .map(p -> p.restrictedColumns())
                 .orElse(List.of());
         Integer rowLimitOverride = permission.map(p -> p.rowLimitOverride()).orElse(null);
-        var columnMasks = maskingPolicyResolutionService
+        // The datasource's lifecycle policies apply to a member as they do to a standalone query:
+        // pseudonymization masks, the soft-delete read filter and the DELETE → UPDATE rewrite.
+        var columnMasks = Stream.concat(maskingPolicyResolutionService
                 .resolveApplicable(group.getOrganizationId(), item.getDatasourceId(), group.getSubmittedBy())
                 .stream()
-                .map(m -> new ColumnMaskDirective(m.columnRef(), m.strategy(), m.params(), m.policyId()))
+                .map(m -> new ColumnMaskDirective(m.columnRef(), m.strategy(), m.params(), m.policyId())),
+                lifecycleDirectiveService
+                        .resolveColumnMasks(group.getOrganizationId(), item.getDatasourceId()).stream())
                 .toList();
-        var rowSecurity = rowSecurityResolutionService
+        var rowSecurity = Stream.concat(rowSecurityResolutionService
                 .resolveApplicable(group.getOrganizationId(), item.getDatasourceId(), group.getSubmittedBy())
                 .stream()
                 .map(p -> new RowSecurityDirective(p.policyId(), p.tableRef(), p.columnName(),
-                        p.operator(), p.values()))
+                        p.operator(), p.values())),
+                lifecycleDirectiveService.resolveSoftDeleteFilters(group.getOrganizationId(),
+                        item.getDatasourceId()).stream())
                 .toList();
+        var softDeletes = lifecycleDirectiveService
+                .resolveSoftDeletes(group.getOrganizationId(), item.getDatasourceId());
         var parsed = queryParser.parse(item.getSqlText(), dbType);
         if (parsed.type() != item.getQueryType()) {
             // Permitted and reviewed as another type: that approval does not cover what would run now.
@@ -210,7 +221,7 @@ public class GroupExecutionService {
         var request = new QueryExecutionRequest(
                 item.getDatasourceId(), item.getSqlText(), item.getQueryType(), rowLimitOverride,
                 null, restrictedColumns, columnMasks, rowSecurity, parsed.transactional(),
-                parsed.statements(), List.of(), parsed.referencedTables());
+                parsed.statements(), softDeletes, parsed.referencedTables());
         if (item.getQueryType() == QueryType.SELECT && parsed.referencedTables().isEmpty()) {
             // #1246: what a SHOW TABLES member may list — the same rule, and the same "a read that
             // names no table" trigger, as a standalone query.

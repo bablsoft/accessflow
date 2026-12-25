@@ -100,6 +100,9 @@ class EsQueryParserTest {
                 .isInstanceOf(InvalidSqlException.class);
         assertThatThrownBy(() -> parser.parse("{\"search\":\"a b\"}"))
                 .isInstanceOf(InvalidSqlException.class);
+        // The server percent-decodes the path: this would reach "orders" under another spelling.
+        assertThatThrownBy(() -> parser.parse("{\"search\":\"ord%65rs\"}"))
+                .isInstanceOf(InvalidSqlException.class);
     }
 
     @Test
