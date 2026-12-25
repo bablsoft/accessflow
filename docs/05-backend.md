@@ -1219,8 +1219,9 @@ execution.
 - **Rewrite** (`proxy.internal.RowSecurityRewriter`): re-parses the statement with JSqlParser and, for
   each top-level FROM/JOIN reference to a policied table, replaces the `Table` with a **security-barrier
   derived table** `(SELECT * FROM t WHERE <predicate>) t` (alias preserved, so self-joins each get
-  their own barrier and bind). For UPDATE/DELETE the predicate is ANDed (qualified to the target) into
-  the `WHERE` clause. Comparison values are bound as **JDBC parameters** (`?`) — never
+  their own barrier and bind). For UPDATE/DELETE the predicate is ANDed (qualified to the target) onto
+  the submitted `WHERE` clause, which is parenthesised first so an `OR` in it cannot reach rows outside
+  the policy: `WHERE (a OR b) AND <predicate>`. Comparison values are bound as **JDBC parameters** (`?`) — never
   string-concatenated. Empty value lists / unresolvable variables emit an always-false `1=0`. The rewrite
   is a pure no-op when no directives apply (no re-parse, zero hot-path overhead).
 - **Parameter binding** is the one place the proxy binds positional parameters. Because submitted SQL is

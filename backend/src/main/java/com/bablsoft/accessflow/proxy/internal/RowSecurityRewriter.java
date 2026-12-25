@@ -52,11 +52,11 @@ import java.util.UUID;
  *
  * <p>For SELECT, every top-level FROM/JOIN reference to a policied table is replaced with a
  * security-barrier derived table {@code (SELECT * FROM t WHERE <predicate>) t}. For UPDATE/DELETE
- * the predicate is ANDed (qualified to the target) into the WHERE clause. Comparison values are
- * always bound as JDBC parameters — never string-concatenated. Statement shapes the rewriter
- * cannot provably filter (UNION, CTE, sub-selects onto policied tables, INSERT…SELECT,
- * UPDATE…FROM/DELETE…USING joins) are rejected with {@link UnrewritableRowSecurityException}
- * (HTTP 422) rather than run unfiltered.
+ * the predicate is ANDed (qualified to the target) onto the parenthesised submitted WHERE clause.
+ * Comparison values are always bound as JDBC parameters — never string-concatenated. Statement
+ * shapes the rewriter cannot provably filter (UNION, CTE, sub-selects onto policied tables,
+ * INSERT…SELECT, UPDATE…FROM/DELETE…USING joins) are rejected with
+ * {@link UnrewritableRowSecurityException} (HTTP 422) rather than run unfiltered.
  */
 @Component
 @RequiredArgsConstructor
@@ -323,14 +323,17 @@ class RowSecurityRewriter {
         }
         var matching = matching(target, directives);
         var qualifier = target.getAlias() != null ? target.getAlias().getName() : target.getName();
-        Expression where = getWhere.get();
-        for (var directive : matching) {
-            var predicate = predicate(new Column(new Table(qualifier), directive.columnName()),
-                    directive, binds);
-            where = where == null ? predicate : new AndExpression(where, predicate);
-            applied.add(directive.policyId());
-        }
-        if (where != getWhere.get()) {
+        if (!matching.isEmpty()) {
+            // Grouped, because AND binds tighter than OR: "a OR b AND <predicate>" would leave
+            // every row matching "a" outside the policy.
+            var submitted = getWhere.get();
+            Expression where = submitted == null ? null : new ParenthesedExpressionList<>(submitted);
+            for (var directive : matching) {
+                var predicate = predicate(new Column(new Table(qualifier), directive.columnName()),
+                        directive, binds);
+                where = where == null ? predicate : new AndExpression(where, predicate);
+                applied.add(directive.policyId());
+            }
             setWhere.accept(where);
         }
         // The only policied table we can filter in an UPDATE/DELETE is the mutation target. Any
