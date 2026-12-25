@@ -40,8 +40,9 @@ final class XmlLocalNameView {
     /**
      * Empty when the document has no prefixed element or attribute: the copy would be the document.
      *
-     * @throws AmbiguousLocalNameException two prefixed attributes of one element share a local
-     *                                     name, so the copy cannot hold both
+     * @throws UnrepresentableNameException two prefixed attributes of one element share a local
+     *                                      name, or a name has nothing after its prefix, so the
+     *                                      copy cannot hold the document
      */
     static Optional<XmlLocalNameView> of(Document document) {
         var root = document.getDocumentElement();
@@ -124,7 +125,8 @@ final class XmlLocalNameView {
                 var name = localName(attribute.getNodeName());
                 if (element.hasAttribute(name)) {
                     if (prefixedOnes) {
-                        throw new AmbiguousLocalNameException(name);
+                        throw new UnrepresentableNameException(
+                                "two prefixed attributes named '" + name + "' on one element");
                     }
                     continue;
                 }
@@ -144,13 +146,17 @@ final class XmlLocalNameView {
     }
 
     private static String localName(String name) {
-        return name.substring(name.indexOf(':') + 1);
+        var local = name.substring(name.indexOf(':') + 1);
+        if (local.isEmpty() || local.indexOf(':') >= 0) {
+            throw new UnrepresentableNameException("a name that is not a prefix and a local name: '" + name + "'");
+        }
+        return local;
     }
 
-    static final class AmbiguousLocalNameException extends RuntimeException {
+    static final class UnrepresentableNameException extends RuntimeException {
 
-        AmbiguousLocalNameException(String localName) {
-            super("two prefixed attributes named '" + localName + "' on one element");
+        UnrepresentableNameException(String reason) {
+            super(reason);
         }
     }
 }

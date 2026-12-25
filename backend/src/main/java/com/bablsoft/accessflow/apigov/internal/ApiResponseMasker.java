@@ -306,7 +306,7 @@ public class ApiResponseMasker {
     private static XmlLocalNameView localNameView(Document doc, ResolvedApiMask mask) {
         try {
             return XmlLocalNameView.of(doc).orElse(null);
-        } catch (XmlLocalNameView.AmbiguousLocalNameException ex) {
+        } catch (XmlLocalNameView.UnrepresentableNameException ex) {
             throw new MaskingFailedException(mask, "XML body has " + ex.getMessage());
         }
     }

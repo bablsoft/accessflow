@@ -69,7 +69,17 @@ class XmlLocalNameViewTest {
         var document = parse("<user xmlns:a=\"urn:a\" xmlns:b=\"urn:b\" a:id=\"1\" b:id=\"2\"/>");
 
         assertThatThrownBy(() -> XmlLocalNameView.of(document))
-                .isInstanceOf(XmlLocalNameView.AmbiguousLocalNameException.class);
+                .isInstanceOf(XmlLocalNameView.UnrepresentableNameException.class);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"<a:><x>1</x></a:>", "<r><a:b:c>1</a:b:c></r>",
+            "<r a:=\"1\"/>"})
+    void aNameThatIsNotAPrefixAndALocalNameCannotBeCopied(String xml) throws Exception {
+        var document = parse(xml);
+
+        assertThatThrownBy(() -> XmlLocalNameView.of(document))
+                .isInstanceOf(XmlLocalNameView.UnrepresentableNameException.class);
     }
 
     @Test
