@@ -5,6 +5,8 @@ import com.bablsoft.accessflow.core.api.RowSecurityDirective;
 import com.bablsoft.accessflow.core.api.SoftDeleteDirective;
 import com.bablsoft.accessflow.core.api.UnrewritableRowSecurityException;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.context.MessageSource;
 
 import java.util.List;
@@ -178,7 +180,7 @@ class RowSecurityRewriterTest {
     void updateAndsPredicateIntoExistingWhere() {
         var result = rewriter.rewrite("UPDATE orders SET status = 'x' WHERE id = 1",
                 List.of(dir("orders", "region", RowSecurityOperator.EQUALS, "EU")));
-        assertThat(result.sql()).contains("WHERE id = 1 AND orders.region = ?");
+        assertThat(result.sql()).contains("WHERE (id = 1) AND orders.region = ?");
         assertThat(result.binds()).containsExactly("EU");
         assertThat(questionMarks(result.sql())).isEqualTo(1);
     }
@@ -202,8 +204,33 @@ class RowSecurityRewriterTest {
     void deleteAndsPredicateIntoWhere() {
         var result = rewriter.rewrite("DELETE FROM orders WHERE id = 1",
                 List.of(dir("orders", "region", RowSecurityOperator.EQUALS, "EU")));
-        assertThat(result.sql()).contains("WHERE id = 1 AND orders.region = ?");
+        assertThat(result.sql()).contains("WHERE (id = 1) AND orders.region = ?");
         assertThat(result.binds()).containsExactly("EU");
+    }
+
+    /** Each operator binds looser than AND, so an ungrouped WHERE would escape the policy. */
+    @ParameterizedTest
+    @ValueSource(strings = {"id = 1 OR id = 2", "id = 1 XOR id = 2"})
+    void policyCoversTheWholeWhereOfAnUpdateOrDelete(String where) {
+        var directive = dir("orders", "region", RowSecurityOperator.EQUALS, "EU");
+
+        assertThat(rewriter.rewrite("UPDATE orders SET status = 'x' WHERE " + where,
+                List.of(directive)).sql())
+                .isEqualTo("UPDATE orders SET status = 'x' WHERE (" + where
+                        + ") AND orders.region = ?");
+        assertThat(rewriter.rewrite("DELETE FROM orders WHERE " + where, List.of(directive)).sql())
+                .isEqualTo("DELETE FROM orders WHERE (" + where + ") AND orders.region = ?");
+    }
+
+    @Test
+    void everyPolicyCoversTheWholeWhereOfAnUpdate() {
+        var result = rewriter.rewrite("UPDATE orders SET status = 'x' WHERE id = 1 OR id = 2",
+                List.of(dir("orders", "region", RowSecurityOperator.EQUALS, "EU"),
+                        dir("orders", "tier", RowSecurityOperator.GREATER_THAN, 3)));
+
+        assertThat(result.sql()).endsWith(
+                "WHERE (id = 1 OR id = 2) AND orders.region = ? AND orders.tier > ?");
+        assertThat(result.binds()).containsExactly("EU", 3);
     }
 
     // ---- reject (HTTP 422) ----------------------------------------------------------------------
@@ -319,6 +346,14 @@ class RowSecurityRewriterTest {
     }
 
     @Test
+    void softDeleteOnlyTouchesLiveRowsWhenTheWhereHasAnOr() {
+        var result = rewriter.rewrite("DELETE FROM orders WHERE id = 5 OR id = 6",
+                List.of(isNull("orders", "deleted_at")), List.of(soft("orders", "deleted_at")));
+
+        assertThat(result.sql()).endsWith("WHERE (id = 5 OR id = 6) AND orders.deleted_at IS NULL");
+    }
+
+    @Test
     void softDeleteUsesConfiguredMarkerColumn() {
         var result = rewriter.rewrite("DELETE FROM orders WHERE id = 5", List.of(),
                 List.of(soft("orders", "archived_at")));
@@ -393,7 +428,7 @@ class RowSecurityRewriterTest {
         var result = rewriter.rewrite("DELETE FROM orders WHERE id = 1",
                 List.of(dir("orders", "region", RowSecurityOperator.NOT_EQUALS, "EU")));
 
-        assertThat(result.numberedSql()).contains("WHERE id = 1 AND orders.region <> $1");
+        assertThat(result.numberedSql()).contains("WHERE (id = 1) AND orders.region <> $1");
     }
 
     @Test

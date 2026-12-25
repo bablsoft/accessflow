@@ -242,6 +242,32 @@ class DefaultQueryExecutorPostgresIntegrationTest {
     }
 
     @Test
+    void rowSecurityHoldsForAWriteWhoseWhereHasAnOr() {
+        var directive = new RowSecurityDirective(UUID.randomUUID(), "items", "qty",
+                RowSecurityOperator.GREATER_THAN, List.of(5));
+        // apple (3) and carrot (5) are outside the policy, date (6) and eggplant (7) inside it.
+        var update = writeUnder(directive, QueryType.UPDATE,
+                "UPDATE items SET name = 'updated' WHERE name = 'apple' OR name = 'date'");
+        var delete = writeUnder(directive, QueryType.DELETE,
+                "DELETE FROM items WHERE name = 'carrot' OR name = 'eggplant'");
+
+        assertThat(update.rowsAffected()).isEqualTo(1);
+        assertThat(delete.rowsAffected()).isEqualTo(1);
+        var left = (SelectExecutionResult) executor.execute(new QueryExecutionRequest(
+                datasource.getId(), "SELECT name FROM items ORDER BY qty", QueryType.SELECT, null,
+                null));
+        assertThat(left.rows()).extracting(row -> row.get(0))
+                .containsExactly("apple", "banana", "carrot", "updated");
+    }
+
+    private UpdateExecutionResult writeUnder(RowSecurityDirective directive, QueryType type,
+                                             String sql) {
+        return (UpdateExecutionResult) executor.execute(new QueryExecutionRequest(
+                datasource.getId(), sql, type, null, null, List.of(), List.of(),
+                List.of(directive), false, null));
+    }
+
+    @Test
     void selectOneReturnsSingleRow() {
         var result = (SelectExecutionResult) executor.execute(new QueryExecutionRequest(
                 datasource.getId(), "SELECT 1", QueryType.SELECT, null, null));
