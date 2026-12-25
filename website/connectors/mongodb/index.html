@@ -64,7 +64,7 @@
         "articleSection": "Connectors",
         "inLanguage": "en",
         "datePublished": "2026-09-01",
-        "dateModified": "2026-12-01",
+        "dateModified": "2026-12-25",
         "url": "https://accessflow.io/connectors/mongodb/",
         "mainEntityOfPage": "https://accessflow.io/connectors/mongodb/",
         "image": "https://accessflow.io/og-image.png",
@@ -250,7 +250,7 @@
           </nav>
           <span class="eyebrow">Connector</span>
           <h1>MongoDB access governance — every command reviewed before it runs</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-12-01">1 December 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-12-25">25 December 2026</time></p>
           <p>AccessFlow governs MongoDB through the same pipeline as a SQL database: a submitted command is parsed, classified, risk-scored by the AI analyzer, routed to an approver, and only then executed — with row-level security injected into the filter and fields masked on the way out. MongoDB is not a SQL database, so AccessFlow governs it through an AccessFlow engine the catalog installs on demand.</p>
           <dl class="engine-facts">
             <div><dt>Family</dt><dd>Document</dd></div>
@@ -280,6 +280,7 @@
           <p>Both MongoDB query forms are accepted, auto-detected by their leading token. The <strong>shell</strong> form covers <code>db.users.find({…}).limit(10)</code>, <code>aggregate</code>, the insert, update, replace and delete families, <code>bulkWrite</code>, <code>createIndex</code>, <code>createCollection</code>, <code>drop</code>, <code>distinct</code> and <code>countDocuments</code>. The <strong>JSON command</strong> form is the native command document — <code>{ "find": "users", "filter": {…} }</code> and its equivalents.</p>
           <p>Arguments are read by a relaxed JSON parser that tolerates single quotes, unquoted keys, comments and trailing commas, and falls back to MongoDB's own lenient reader so shell constructors like <code>ObjectId(…)</code>, <code>ISODate(…)</code> and <code>NumberDecimal(…)</code> parse too — which matters because AI-drafted <code>insertMany</code> statements are full of them.</p>
           <p>Each operation maps onto the same query types the SQL engines use: find, aggregate, count and distinct are reads; the insert family is <code>INSERT</code>; update, replace and findAndModify are <code>UPDATE</code>; the delete family is <code>DELETE</code>; collection and index management is <code>DDL</code>. So the permission model, routing policies and approval chains apply completely unchanged.</p>
+          <p>An aggregation is checked for every collection it reads, not only the one it runs on: a collection joined with <code>$lookup</code>, <code>$graphLookup</code> or <code>$unionWith</code> has to be covered by your grants too. A join that does not name a fixed collection is refused for a user whose access is limited to certain collections, or who has some denied.</p>
         </section>
 
         <section class="docs-section scroll-pad" id="batches">
@@ -302,6 +303,7 @@
           <h2>Row-level security and masking</h2>
           <p>A row-security policy becomes a filter fragment merged into the find, update or delete filter, or prepended to an aggregation pipeline as a <code>$match</code> stage. An <code>INSERT</code> into a collection carrying a policy is rejected outright — a write cannot be filtered into existence — and so is an upsert, which becomes an insert when nothing matches. In a batch, every write is checked before the first one runs, so one write that cannot be filtered stops the whole batch with nothing changed. A policy with an empty value list is a deny-all rather than a no-op, so a misconfigured policy denies rather than exposes.</p>
           <p>Result documents are flattened into the same tabular result shape the SQL engines produce — columns are the ordered union of top-level fields, with nested objects and arrays preserved — and masks are applied per value by the same masker every other engine uses. BSON scalars are normalised on the way out: an ObjectId becomes hex, a Decimal128 a decimal, a date an ISO string, binary base64.</p>
+          <p>A row policy filters the collection a pipeline runs on, so a pipeline that joins a collection whose policy applies to you is refused. A masked field stays masked under any name: <code>distinct</code> returns its values in a column named after the field, and when a mask applies to you, a query that renames a masked field or computes a value from it, such as <code>{$project: {x: "$ssn"}}</code>, is refused. Return the field under its own name instead.</p>
         </section>
 
         <section class="docs-section scroll-pad" id="example">
