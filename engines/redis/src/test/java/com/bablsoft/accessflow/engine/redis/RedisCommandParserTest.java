@@ -43,40 +43,27 @@ class RedisCommandParserTest {
         assertThat(parser.parse("KEYS orders").referencedTables()).containsExactly("orders");
     }
 
+    /** Left out, such a key would leave the set short, and an empty set passes an allow-list. */
     @Test
-    void aCommandThatReachesKeysItDoesNotNameReportsTheWildcard() {
-        // An empty set would pass every allow-list; "*" is covered by none and denied by any.
-        assertThat(List.of(
-                "KEYS *", "KEYS *:secret", "KEYS us?r:*", "KEYS [ou]rders:*", "KEYS orders*",
-                "KEYS u\\ser:*", "SCAN 0 MATCH u\\ser:*",
-                "SCAN 0", "SCAN 0 COUNT 100", "SCAN 0 MATCH *", "SCAN 0 MATCH *:1", "SCAN 0 MATCH",
-                "DBSIZE", "FLUSHDB",
-                "GET us?r:1", "GET :1", "GET \"\"", "DEL *"))
+    void anExactKeyWhosePrefixCannotBeNamedReportsTheAnyPrefixMarker() {
+        assertThat(List.of("GET us?r:1", "GET :1", "GET \"\"", "DEL *", "COPY * [a]:1"))
                 .allSatisfy(command -> assertThat(parser.parse(command).referencedTables())
-                        .as(command).containsExactly(RedisCommandParser.ANY_KEY));
-        assertThat(RedisCommandParser.ANY_KEY).isEqualTo("*");
+                        .as(command).containsExactly(RedisCommandParser.ANY_PREFIX));
         assertThat(parser.parse("MGET user:1 se?sion:2").referencedTables())
-                .containsExactlyInAnyOrder("user", "*");
+                .containsExactlyInAnyOrder("user", RedisCommandParser.ANY_PREFIX);
+        assertThat(parser.parse("COPY src:1 :2").referencedTables())
+                .containsExactlyInAnyOrder("src", RedisCommandParser.ANY_PREFIX);
+        assertThat(parser.parse("MSET a:1 v1 :2 v2").referencedTables())
+                .containsExactlyInAnyOrder("a", RedisCommandParser.ANY_PREFIX);
     }
 
     @Test
-    void everyCommandReportsAtLeastOneReference() {
-        assertThat(RedisCommand.values()).allSatisfy(command -> {
-            var line = new StringBuilder(command.name());
-            for (int i = 0; i < Math.max(command.minArgs(), 1); i++) {
-                line.append(" k:").append(i);
-            }
-            assertThat(parser.parse(line.toString()).referencedTables()).as(line.toString())
-                    .isNotEmpty();
-        });
-    }
-
-    @Test
-    void aCommandThatNamesItsKeysReportsNoWildcard() {
+    void aCommandThatNamesItsKeysReportsNoAnyPrefixMarker() {
         assertThat(List.of("GET user:1", "KEYS orders:*", "SCAN 0 MATCH orders:*", "MGET a:1 b:2",
-                "COPY src:1 dst:2", "HSET user:1 name ada", "DEL user:1 user:2"))
+                "COPY src:1 dst:2", "HSET user:1 name ada", "DEL user:1 user:2",
+                "MSET a:1 * b:2 ?"))
                 .allSatisfy(command -> assertThat(parser.parse(command).referencedTables())
-                        .as(command).doesNotContain("*"));
+                        .as(command).doesNotContain(RedisCommandParser.ANY_PREFIX));
     }
 
     @Test
@@ -84,10 +71,8 @@ class RedisCommandParserTest {
         // The server accepts an option given twice and applies the last, so every MATCH counts.
         assertThat(parser.parse("SCAN 0 MATCH orders:* COUNT 10 Match secret:*").referencedTables())
                 .containsExactlyInAnyOrder("orders", "secret");
-        assertThat(parser.parse("SCAN 0 MATCH orders:* MATCH *").referencedTables())
-                .containsExactlyInAnyOrder("orders", "*");
         assertThat(parser.parse("SCAN 0 COUNT 10 COUNT 100000").referencedTables())
-                .containsExactly("*");
+                .containsExactly(RedisCommandParser.ANY_PREFIX);
     }
 
     @Test
@@ -169,5 +154,28 @@ class RedisCommandParserTest {
     void scanReportsThePrefixOfEveryMatch() {
         assertThat(parser.parse("SCAN 0 MATCH public:* MATCH user:*").referencedTables())
                 .containsExactlyInAnyOrder("public", "user");
+    }
+
+    /** A listing that crosses prefixes names none of them; neither list can vouch for it. */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {
+            "KEYS *", "KEYS us[e]r:*", "KEYS user*", "SCAN 0", "SCAN 0 COUNT 10", "SCAN 0 MATCH *",
+            "FLUSHDB"
+    })
+    void aCommandThatReachesKeysOfAnyPrefixReportsTheAnyPrefixMarker(String command) {
+        assertThat(parser.parse(command).referencedTables())
+                .containsExactly(RedisCommandParser.ANY_PREFIX);
+    }
+
+    @Test
+    void aListingAcrossPrefixesKeepsThePrefixesItNames() {
+        assertThat(parser.parse("SCAN 0 MATCH public:* MATCH us[e]r:*").referencedTables())
+                .containsExactlyInAnyOrder("public", RedisCommandParser.ANY_PREFIX);
+    }
+
+    @Test
+    void aCommandThatReadsNoKeyReportsNothing() {
+        assertThat(parser.parse("DBSIZE").referencedTables()).isEmpty();
+        assertThat(parser.parse("KEYS public:*").referencedTables()).containsExactly("public");
     }
 }

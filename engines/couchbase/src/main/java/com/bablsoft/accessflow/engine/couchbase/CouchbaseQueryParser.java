@@ -22,8 +22,11 @@ import java.util.Set;
  * {@link InvalidSqlException} (HTTP 422) — including the {@code CURL()} function (server-side
  * exfiltration), JavaScript UDF statements ({@code CREATE}/{@code EXECUTE}/{@code DROP FUNCTION}),
  * and {@code system:*} keyspaces, the SQL++ counterparts of the MongoDB engine's {@code $where}
- * ban. {@code referencedTables} carries every referenced keyspace path (lowercased,
- * {@code collection} or {@code bucket.scope.collection}) for the host's allow-list check.
+ * ban. {@code referencedTables} carries every keyspace path the statement can read or write
+ * (lowercased, {@code collection} or {@code bucket.scope.collection}) for the host's allow-list
+ * and deny-list. It errs on the side of naming too much — a FROM item that is really an outer
+ * alias is reported too, a CTE only when the server would resolve the name to the CTE — and holds
+ * {@link #ANY_KEYSPACE} when a row source cannot be named.
  */
 class CouchbaseQueryParser {
 
@@ -41,6 +44,18 @@ class CouchbaseQueryParser {
     private static final Set<String> KEYS_CLAUSE_END =
             Set.of("SET", "UNSET", "WHERE", "LIMIT", "RETURNING", "LET");
 
+    /**
+     * Reported in {@code referencedTables} when the statement can reach a keyspace the parser
+     * cannot name. The host refuses such a statement under an allow-list and under a deny-list.
+     */
+    static final String ANY_KEYSPACE = "*";
+
+    /** Words that end a FROM clause at their own nesting depth. */
+    private static final Set<String> FROM_CLAUSE_END = Set.of(
+            "LET", "WHERE", "GROUP", "LETTING", "HAVING", "WINDOW", "ORDER", "LIMIT", "OFFSET",
+            "UNION", "INTERSECT", "EXCEPT", "SELECT", "RETURNING", "SET", "UNSET", "WHEN",
+            "VALUES");
+
     private final EngineMessages messages;
 
     CouchbaseQueryParser(EngineMessages messages) {
@@ -54,7 +69,7 @@ class CouchbaseQueryParser {
                 statement.kind().queryType(),
                 false,
                 List.of(query),
-                statement.keyspaces(),
+                statement.referencedTables(),
                 statement.hasWhere() || isKeyAddressedWrite(statement),
                 statement.hasLimit() && statement.kind().isRead());
     }
@@ -142,10 +157,11 @@ class CouchbaseQueryParser {
         for (int i = 0; i < tokens.size(); i++) {
             var token = tokens.get(i);
             var next = i + 1 < tokens.size() ? tokens.get(i + 1) : null;
-            if (token.isWord("CURL") && next != null && next.isSymbol("(")) {
+            // The server resolves a backticked function name and namespace like a bare one.
+            if (isNamed(token, "CURL") && next != null && next.isSymbol("(")) {
                 throw new CouchbaseParseException("error.couchbase.curl_forbidden");
             }
-            if (token.isWord("SYSTEM") && next != null && next.isSymbol(":")) {
+            if (isNamed(token, "SYSTEM") && next != null && next.isSymbol(":")) {
                 throw new CouchbaseParseException("error.couchbase.system_keyspace_forbidden");
             }
             if (token.kind() == Kind.QUOTED_IDENT
@@ -156,6 +172,11 @@ class CouchbaseQueryParser {
                 throw new CouchbaseParseException("error.couchbase.udf_forbidden");
             }
         }
+    }
+
+    private static boolean isNamed(Token token, String upper) {
+        return token.isWord(upper)
+                || (token.kind() == Kind.QUOTED_IDENT && token.value().equalsIgnoreCase(upper));
     }
 
     /** {@code CREATE [OR REPLACE] FUNCTION}, {@code EXECUTE FUNCTION}, {@code DROP FUNCTION}. */
@@ -280,7 +301,8 @@ class CouchbaseQueryParser {
                 default -> { /* not structural */ }
             }
             if (isKeyspaceIntroducer(tokens, i, token, kind)) {
-                var parsed = parseRef(tokens, i + 1);
+                boolean lateral = i + 1 < tokens.size() && tokens.get(i + 1).isWord("LATERAL");
+                var parsed = parseRef(tokens, lateral ? i + 2 : i + 1);
                 if (parsed != null && !isCteAlias(parsed.ref(), cteNames)) {
                     keyspaces.add(parsed.ref().normalized());
                     boolean isTargetPosition = token.depth() == 0 && target == null
@@ -298,14 +320,273 @@ class CouchbaseQueryParser {
         }
         return new CouchbaseStatement(sql, kind, target, targetTokenIndex, targetAlias,
                 Set.copyOf(keyspaces),
+                Set.copyOf(referencedTables(tokens, kind, verbIndex, target, keyspaces)),
                 hasWhere, hasLimit, hasCte, hasSubquery, hasJoinLike, hasUseKeys, hasSetOperation,
                 List.copyOf(tokens));
     }
 
+    // ---- referenced tables: the allow-list view ---------------------------------------------
+
+    /**
+     * Every keyspace the statement can read or write: the write target, the objects a DDL
+     * statement names, and every row source — each term of a FROM list at any depth, a
+     * parenthesised keyspace, a {@code LATERAL} term, a MERGE source, the keyspace of
+     * {@code DROP INDEX ks.idx} and of {@code UPDATE STATISTICS}. A name is left out only when the
+     * server resolves it to a CTE ({@link #isCteReference}); a row source that is not a name adds
+     * {@link #ANY_KEYSPACE}.
+     */
+    private static Set<String> referencedTables(List<Token> tokens, CouchbaseStatementKind kind,
+                                                int verbIndex, KeyspaceRef target,
+                                                Set<String> keyspaces) {
+        var referenced = new LinkedHashSet<String>();
+        boolean statistics = kind == CouchbaseStatementKind.UPDATE
+                && tokens.get(verbIndex + 1).isWord("STATISTICS");
+        if (kind == CouchbaseStatementKind.DDL) {
+            referenced.addAll(keyspaces);
+        } else if (target != null && !statistics) {
+            // INTO and UPDATE targets; a FROM target is found again by the walk below.
+            referenced.add(target.normalized());
+        }
+        var ctes = cteBindings(tokens);
+        var fromDepths = new LinkedHashSet<Integer>();
+        for (int i = 0; i < tokens.size(); i++) {
+            var token = tokens.get(i);
+            int depth = token.depth();
+            // Back at this depth, every FROM clause nested deeper has closed.
+            fromDepths.removeIf(open -> open > depth);
+            if (token.isSymbol(",") && fromDepths.contains(depth)) {
+                addRowSource(tokens, i + 1, ctes, referenced);
+            }
+            if (token.kind() != Kind.WORD) {
+                continue;
+            }
+            switch (token.value()) {
+                case "FROM" -> {
+                    fromDepths.add(depth);
+                    addRowSource(tokens, i + 1, ctes, referenced);
+                }
+                case "JOIN", "NEST" -> addRowSource(tokens, i + 1, ctes, referenced);
+                case "USING" -> {
+                    if (kind == CouchbaseStatementKind.MERGE && depth == 0) {
+                        addRowSource(tokens, i + 1, ctes, referenced);
+                    }
+                }
+                default -> {
+                    if (FROM_CLAUSE_END.contains(token.value())) {
+                        fromDepths.remove(depth);
+                    }
+                }
+            }
+        }
+        if (kind == CouchbaseStatementKind.DDL) {
+            addDroppedIndexKeyspace(tokens, referenced);
+        }
+        if (statistics) {
+            addStatisticsKeyspace(tokens, verbIndex + 2, referenced);
+        }
+        return referenced;
+    }
+
+    /**
+     * Reports the row source starting at {@code i}: a keyspace path, bare or in parentheses, by
+     * name; nothing for a sub-query (its own FROM is walked), for an inline array or object and
+     * for a reference to a CTE; {@link #ANY_KEYSPACE} for anything else — a parameter, a literal,
+     * a function call, an expression in parentheses.
+     */
+    private static void addRowSource(List<Token> tokens, int i, List<CteBinding> ctes,
+                                     Set<String> referenced) {
+        if (i < tokens.size() && tokens.get(i).isWord("LATERAL")) {
+            i++;
+        }
+        int first = i;
+        while (i < tokens.size() && tokens.get(i).isSymbol("(")) {
+            i++;
+        }
+        if (i >= tokens.size()) {
+            referenced.add(ANY_KEYSPACE);
+            return;
+        }
+        var token = tokens.get(i);
+        boolean parenthesised = i > first;
+        if (parenthesised
+                && (token.isWord("SELECT") || token.isWord("FROM") || token.isWord("WITH"))) {
+            return;
+        }
+        if (token.isSymbol("[") || token.isSymbol("{")) {
+            return;
+        }
+        var parsed = parseRef(tokens, i);
+        var next = parsed != null && parsed.nextIndex() < tokens.size()
+                ? tokens.get(parsed.nextIndex()) : null;
+        boolean named = parsed != null
+                && (next == null || !next.isSymbol("("))
+                && (!parenthesised || (next != null && next.isSymbol(")")));
+        // One unqualified identifier, no namespace: the only spelling that can name a CTE.
+        if (named && parsed.nextIndex() == i + 1 && isCteReference(tokens, ctes, i)) {
+            return;
+        }
+        referenced.add(named ? parsed.ref().normalized() : ANY_KEYSPACE);
+    }
+
+    /**
+     * One {@code WITH name AS ( … )} definition.
+     *
+     * @param name      the name exactly as written (the server's identifiers are case-sensitive)
+     * @param recursive defined under {@code WITH RECURSIVE}
+     * @param bodyStart token index of the parenthesis that opens the definition
+     * @param bodyEnd   token index of the parenthesis that closes it
+     * @param scopeEnd  token index at which the query the WITH clause belongs to ends
+     */
+    private record CteBinding(String name, boolean recursive, int bodyStart, int bodyEnd,
+                              int scopeEnd) {
+    }
+
+    /** Every CTE definition of every WITH clause in the statement, at any depth. */
+    private static List<CteBinding> cteBindings(List<Token> tokens) {
+        var bindings = new ArrayList<CteBinding>();
+        for (int with = 0; with < tokens.size(); with++) {
+            if (!tokens.get(with).isWord("WITH")) {
+                continue;
+            }
+            int depth = tokens.get(with).depth();
+            int i = with + 1;
+            boolean recursive = i + 1 < tokens.size() && tokens.get(i).isWord("RECURSIVE")
+                    && !tokens.get(i + 1).isWord("AS");
+            if (recursive) {
+                i++;
+            }
+            var names = new ArrayList<Token>();
+            var bodies = new ArrayList<int[]>();
+            while (i + 2 < tokens.size() && isIdentifier(tokens.get(i))
+                    && tokens.get(i + 1).isWord("AS") && tokens.get(i + 2).isSymbol("(")) {
+                int bodyEnd = i + 3;
+                while (bodyEnd < tokens.size() && !(tokens.get(bodyEnd).isSymbol(")")
+                        && tokens.get(bodyEnd).depth() == depth)) {
+                    bodyEnd++;
+                }
+                if (bodyEnd == tokens.size()) {
+                    break;
+                }
+                names.add(tokens.get(i));
+                bodies.add(new int[]{i + 2, bodyEnd});
+                i = bodyEnd + 1;
+                if (i >= tokens.size() || !tokens.get(i).isSymbol(",")) {
+                    break;
+                }
+                i++;
+            }
+            int scopeEnd = i;
+            while (scopeEnd < tokens.size() && tokens.get(scopeEnd).depth() >= depth) {
+                scopeEnd++;
+            }
+            for (int n = 0; n < names.size(); n++) {
+                bindings.add(new CteBinding(identifierName(names.get(n)), recursive,
+                        bodies.get(n)[0], bodies.get(n)[1], scopeEnd));
+            }
+        }
+        return bindings;
+    }
+
+    /**
+     * Whether the identifier at {@code reference} names a CTE rather than a keyspace, by the rules
+     * the server was observed to follow: the spelling matches a CTE exactly, the reference lies
+     * in the query that WITH clause belongs to (sub-queries and later set-operation branches
+     * included), and it comes after the CTE's definition. Inside its own definition a name is the
+     * keyspace — except in the recursive branch of a {@code WITH RECURSIVE} definition.
+     */
+    private static boolean isCteReference(List<Token> tokens, List<CteBinding> ctes,
+                                          int reference) {
+        var name = identifierName(tokens.get(reference));
+        boolean resolved = false;
+        for (var cte : ctes) {
+            if (!cte.name().equals(name)) {
+                continue;
+            }
+            if (reference > cte.bodyStart() && reference < cte.bodyEnd()) {
+                if (!cte.recursive() || !followsUnion(tokens, cte.bodyStart(), reference)) {
+                    return false;
+                }
+                resolved = true;
+            } else if (reference > cte.bodyEnd() && reference < cte.scopeEnd()) {
+                resolved = true;
+            }
+        }
+        return resolved;
+    }
+
+    /** A UNION at the top level of the definition opened at {@code bodyStart}, before {@code end}. */
+    private static boolean followsUnion(List<Token> tokens, int bodyStart, int end) {
+        int depth = tokens.get(bodyStart).depth() + 1;
+        for (int i = bodyStart + 1; i < end; i++) {
+            if (tokens.get(i).isWord("UNION") && tokens.get(i).depth() == depth) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isIdentifier(Token token) {
+        return token.kind() == Kind.WORD || token.kind() == Kind.QUOTED_IDENT;
+    }
+
+    /** The identifier as the server compares it: case kept, backticks removed. */
+    private static String identifierName(Token token) {
+        return token.kind() == Kind.QUOTED_IDENT ? token.value() : token.text();
+    }
+
+    /** {@code DROP INDEX ks.idx}, the form without {@code ON}: the path minus the index name. */
+    private static void addDroppedIndexKeyspace(List<Token> tokens, Set<String> referenced) {
+        if (tokens.get(0).isWord("DROP") && tokens.get(1).isWord("INDEX")
+                && tokens.stream().noneMatch(t -> t.isWord("ON"))) {
+            int i = 2;
+            if (i + 1 < tokens.size() && tokens.get(i).isWord("IF")
+                    && tokens.get(i + 1).isWord("EXISTS")) {
+                i += 2;
+            }
+            var parsed = parseRef(tokens, i);
+            if (parsed != null && parsed.ref().parts().size() > 1) {
+                var parts = parsed.ref().parts();
+                referenced.add(String.join(".", parts.subList(0, parts.size() - 1)));
+            }
+        }
+        if (referenced.isEmpty()) {
+            referenced.add(ANY_KEYSPACE);
+        }
+    }
+
+    /**
+     * {@code UPDATE STATISTICS [FOR] ks(…)} and its {@code INDEX … ON ks} forms. The structural
+     * pass reads the reserved word {@code STATISTICS} as the target; the keyspace follows it.
+     */
+    private static void addStatisticsKeyspace(List<Token> tokens, int i, Set<String> referenced) {
+        if (i < tokens.size() && tokens.get(i).isWord("FOR")) {
+            i++;
+        }
+        boolean named = false;
+        if (i < tokens.size() && !tokens.get(i).isWord("INDEX")) {
+            var parsed = parseRef(tokens, i);
+            if (parsed != null) {
+                referenced.add(parsed.ref().normalized());
+                named = true;
+            }
+        }
+        for (int j = i; j < tokens.size(); j++) {
+            var parsed = tokens.get(j).isWord("ON") ? parseRef(tokens, j + 1) : null;
+            if (parsed != null) {
+                referenced.add(parsed.ref().normalized());
+                named = true;
+            }
+        }
+        if (!named) {
+            referenced.add(ANY_KEYSPACE);
+        }
+    }
+
     /**
      * CTE binding names ({@code WITH x AS (…), y AS (…) SELECT …}): every depth-0 identifier
-     * followed by {@code AS} before the main verb. Excluded from {@code referencedTables}, like
-     * the JSqlParser path excludes CTE aliases.
+     * followed by {@code AS} before the main verb, compared case-insensitively. Used for the
+     * row-security view of the statement only; {@code referencedTables} decides per reference
+     * ({@link #isCteReference}).
      */
     private static Set<String> cteNames(List<Token> tokens, int verbIndex) {
         var names = new LinkedHashSet<String>();

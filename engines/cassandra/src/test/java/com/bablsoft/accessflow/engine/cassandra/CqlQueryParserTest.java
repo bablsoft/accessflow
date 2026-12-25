@@ -4,6 +4,8 @@ import com.bablsoft.accessflow.core.api.InvalidSqlException;
 import com.bablsoft.accessflow.core.api.QueryType;
 import org.junit.jupiter.api.Test;
 
+import java.util.Set;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -135,6 +137,87 @@ class CqlQueryParserTest {
             assertThatThrownBy(() -> parser.parse(cql)).as(cql)
                     .isInstanceOf(InvalidSqlException.class)
                     .hasMessageContaining("error.sql_lexical_ambiguous");
+        }
+    }
+
+    // ---- referencedTables: what the host's allow-list and deny-list see --------------------------
+
+    private Set<String> tables(String cql) {
+        return parser.parse(cql).referencedTables();
+    }
+
+    /** None of these is CQL, but the allow-list must not rest on the server saying so. */
+    @Test
+    void reportsEveryTableOfACommaListAJoinAndANestedSelect() {
+        assertThat(tables("SELECT * FROM a, ks.b, \"C\"")).containsExactlyInAnyOrder("a", "ks.b", "C");
+        assertThat(tables("SELECT * FROM a x, b y WHERE x.id = y.id"))
+                .containsExactlyInAnyOrder("a", "b");
+        assertThat(tables("SELECT * FROM a x INNER JOIN ks.b y ON x.id = y.id WHERE x.id = 1"))
+                .contains("a", "ks.b");
+        assertThat(tables("SELECT * FROM a WHERE id IN (SELECT id FROM b WHERE x IN "
+                + "(SELECT x FROM c, d)) LIMIT 1")).containsExactlyInAnyOrder("a", "b", "c", "d");
+        assertThat(tables("INSERT INTO a (id) SELECT id FROM b")).containsExactlyInAnyOrder("a", "b");
+        assertThat(tables("UPDATE a SET x = 1 WHERE id IN (SELECT id FROM b)"))
+                .containsExactlyInAnyOrder("a", "b");
+    }
+
+    @Test
+    void reportsTheSourceOfAMaterializedViewAndOfCreateTableLike() {
+        assertThat(tables("CREATE MATERIALIZED VIEW app.by_name AS SELECT * FROM app.users "
+                + "WHERE name IS NOT NULL PRIMARY KEY (name, id)"))
+                .containsExactlyInAnyOrder("app.by_name", "app.users");
+        assertThat(tables("CREATE TABLE copy LIKE app.users"))
+                .containsExactlyInAnyOrder("copy", "app.users");
+    }
+
+    @Test
+    void reportsTheWildcardWhereATableIsReachedButNotNamed() {
+        assertThat(tables("SELECT * FROM a, (SELECT 1)"))
+                .containsExactlyInAnyOrder("a", CqlQueryParser.ANY_TABLE);
+        assertThat(tables("SELECT * FROM a WHERE id IN (SELECT id FROM (SELECT 1))"))
+                .contains("a", CqlQueryParser.ANY_TABLE);
+        // An index is dropped by its own name, a keyspace with every table in it.
+        assertThat(tables("DROP INDEX IF EXISTS app.users_email"))
+                .containsExactly(CqlQueryParser.ANY_TABLE);
+        assertThat(tables("DROP KEYSPACE app")).contains(CqlQueryParser.ANY_TABLE);
+    }
+
+    @Test
+    void reportsNoMoreThanTheTableForOrdinaryCql() {
+        assertThat(tables("SELECT a, b FROM t WHERE id IN (1, 2) GROUP BY a, b ORDER BY a, b"))
+                .containsExactly("t");
+        assertThat(tables("DELETE a, b FROM t USING TIMESTAMP 1 WHERE id = 1")).containsExactly("t");
+        assertThat(tables("UPDATE t SET m = {'FROM': 'x'}, l = [1, 2] WHERE id = 1"))
+                .containsExactly("t");
+        // join is no CQL keyword: outside a FROM list it is a column like any other.
+        assertThat(tables("SELECT join FROM t WHERE join = 1")).containsExactly("t");
+        assertThat(tables("CREATE INDEX t_c ON t (c)")).containsExactly("t");
+        assertThat(tables("CREATE MATERIALIZED VIEW v AS SELECT * FROM t "
+                + "WHERE c IS NOT NULL PRIMARY KEY (c, id)")).containsExactlyInAnyOrder("v", "t");
+        assertThat(tables("TRUNCATE t")).containsExactly("t");
+    }
+
+    /** Bound values are reserved for row security; a submitted marker could take a policy's. */
+    @Test
+    void rejectsSubmittedBindMarkers() {
+        for (var cql : new String[] {"SELECT * FROM t WHERE id = ?", "SELECT * FROM t WHERE id = :id",
+                "SELECT * FROM t WHERE id = :af_rls_0", "SELECT * FROM t LIMIT :n",
+                "SELECT * FROM t WHERE id IN :ids", "INSERT INTO t (id, m) VALUES (:id, {'k': :v})",
+                "UPDATE t SET m = {:k: 'v'} WHERE id = 1", "UPDATE t SET l = [1, :x] WHERE id = 1",
+                "UPDATE t USING TTL :ttl SET a = 1 WHERE id = 1"}) {
+            assertThatThrownBy(() -> parser.parse(cql)).as(cql)
+                    .isInstanceOf(InvalidSqlException.class)
+                    .hasMessageContaining("error.cassandra.unsupported_statement");
+        }
+    }
+
+    @Test
+    void acceptsTheColonOfAMapOrUdtLiteral() {
+        for (var cql : new String[] {"UPDATE t SET m = {'k': 'v', 'l': 'w'} WHERE id = 1",
+                "INSERT INTO t (id, addr) VALUES (1, {street: 'x', zip: 5, at: now()})",
+                "UPDATE t SET m = m + {'k': {'n': 1}} WHERE id = 1",
+                "INSERT INTO t JSON '{\"id\": 1, \"q\": \"a?b:c\"}'"}) {
+            assertThat(parser.parse(cql).referencedTables()).as(cql).containsExactly("t");
         }
     }
 }

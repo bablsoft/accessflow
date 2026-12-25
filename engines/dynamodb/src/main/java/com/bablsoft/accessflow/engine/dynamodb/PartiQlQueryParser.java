@@ -8,6 +8,7 @@ import com.bablsoft.accessflow.engine.dynamodb.PartiQlTokenizer.Kind;
 import com.bablsoft.accessflow.engine.dynamodb.PartiQlTokenizer.Token;
 
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -21,11 +22,27 @@ import java.util.Set;
  * {@code UpdateTable} → DDL. Everything else fails closed with {@link InvalidSqlException} (HTTP 422)
  * — including multiple statements, transaction/batch verbs ({@code EXECUTE TRANSACTION},
  * {@code BEGIN}), the DynamoDB counterpart of the SQL engine's batch ban, and a {@code ?}
- * placeholder, since bound values are reserved for row security. {@code referencedTables}
- * carries the (case-preserved) table name for the host's allow-list check; an index access resolves
- * to its base table.
+ * placeholder, since bound values are reserved for row security.
+ *
+ * <p>{@code referencedTables} carries every table the statement can read or write (case-preserved)
+ * for the host's allow-list and deny-list checks: the target, and whatever a {@code FROM} or
+ * {@code INTO} names at any depth, a comma list or {@code JOIN} behind a FROM included — whether
+ * DynamoDB would run it or not, since the host lets a statement through on the names reported
+ * here. An index access resolves to its base table. Where a table is reached that cannot be named,
+ * the set carries {@link #ANY_TABLE} instead.
  */
 class PartiQlQueryParser {
+
+    /**
+     * Reported in place of a table the statement reaches but does not name in a way this parser can
+     * read. No allow-list covers it and every deny-list refuses it, so only a submitter with
+     * neither gets such a statement through.
+     */
+    static final String ANY_TABLE = "*";
+
+    /** Where the table list behind a FROM is over, whatever dialect the statement was written in. */
+    private static final Set<String> FROM_LIST_END = Set.of("WHERE", "ORDER", "RETURNING", "GROUP",
+            "HAVING", "LIMIT", "OFFSET", "UNION", "SET", "REMOVE", "VALUE", "VALUES");
 
     private static final Set<String> DML_VERBS = Set.of("SELECT", "INSERT", "UPDATE", "DELETE");
     private static final Set<String> TRANSACTION_VERBS = Set.of(
@@ -121,7 +138,10 @@ class PartiQlQueryParser {
             throw new PartiQlParseException("error.dynamodb.table_required");
         }
         boolean hasWhere = hasTopLevelWord(tokens, "WHERE");
-        return new PartiQlStatement(sql, kind, target, Set.of(target.normalized()), hasWhere,
+        var tables = new LinkedHashSet<String>();
+        tables.add(target.normalized());
+        collectTables(tokens, tables);
+        return new PartiQlStatement(sql, kind, target, Set.copyOf(tables), hasWhere,
                 List.copyOf(tokens), targetIndex);
     }
 
@@ -157,6 +177,46 @@ class PartiQlQueryParser {
                 throw new PartiQlParseException("error.dynamodb.unsupported_statement", "?");
             }
         }
+    }
+
+    /**
+     * Collects into {@code tables} every table a FROM / INTO names, at any depth — a nested SELECT
+     * included — and each further entry of a comma list or JOIN behind FROM. DynamoDB runs none of
+     * those, but the allow-list must not rest on that. An introducer with no name behind it adds
+     * {@link #ANY_TABLE}.
+     */
+    private static void collectTables(List<Token> tokens, Set<String> tables) {
+        for (int i = 0; i < tokens.size(); i++) {
+            var token = tokens.get(i);
+            if (token.isWord("FROM") || token.isWord("INTO")) {
+                addRef(tokens, i + 1, tables);
+            }
+            if (token.isWord("FROM")) {
+                collectFromList(tokens, i, tables);
+            }
+        }
+    }
+
+    /** JOIN counts here only, behind a FROM: elsewhere the word has no business naming a table. */
+    private static void collectFromList(List<Token> tokens, int from, Set<String> tables) {
+        int depth = tokens.get(from).depth();
+        for (int i = from + 1; i < tokens.size(); i++) {
+            var token = tokens.get(i);
+            boolean over = token.depth() < depth || (token.depth() == depth
+                    && token.kind() == Kind.WORD && FROM_LIST_END.contains(token.value()));
+            if (over) {
+                return;
+            }
+            if (token.depth() == depth && (token.isSymbol(",") || token.isWord("JOIN"))) {
+                addRef(tokens, i + 1, tables);
+            }
+        }
+    }
+
+    /** Adds the table named at {@code i}, or {@link #ANY_TABLE} when no name stands there. */
+    private static void addRef(List<Token> tokens, int i, Set<String> tables) {
+        var ref = parseRef(tokens, i);
+        tables.add(ref == null ? ANY_TABLE : ref.normalized());
     }
 
     /** Parse a {@code "table"[."index"]} reference starting at {@code i}; an index resolves to the base table. */

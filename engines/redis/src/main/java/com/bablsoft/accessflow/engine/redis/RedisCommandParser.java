@@ -23,19 +23,12 @@ import java.util.Set;
  * <p>{@code referencedTables} carries the key <em>prefix</em> (text before the first {@code :}) of
  * every key argument — {@code orders:*}→{@code orders}, {@code user:42}→{@code user}, bare
  * {@code foo}→{@code foo} — so schema allow-lists, permissions, and row-security policies target a
- * meaningful key namespace. A command that reaches keys it does not name by prefix reports
- * {@link #ANY_KEY} instead, so the set is never empty: the host lets an empty set through.
+ * meaningful key namespace. Glob-only prefixes (e.g. {@code *}) contribute nothing (deny by
+ * "no tables detected").
  */
 class RedisCommandParser {
 
     private static final char[] GLOB_CHARS = {'*', '?', '['};
-
-    /**
-     * Reported for keys a command reaches without naming their prefix: a pattern that globs before
-     * its first {@code :}, a {@code SCAN} with no {@code MATCH}, a command over the whole keyspace
-     * ({@code DBSIZE}, {@code FLUSHDB}). No allow-list covers it and every deny-list refuses it.
-     */
-    static final String ANY_KEY = "*";
 
     private final EngineMessages messages;
 
@@ -47,7 +40,68 @@ class RedisCommandParser {
     SqlParseResult parse(String query) {
         var parsed = parseCommand(query);
         return new SqlParseResult(parsed.command().queryType(), false, List.of(query),
-                parsed.keyPrefixes(), isKeyAddressedWrite(parsed.command()), false);
+                referencedPrefixes(parsed), isKeyAddressedWrite(parsed.command()), false);
+    }
+
+    /** Reported when a command reaches keys of prefixes it does not spell out. */
+    static final String ANY_PREFIX = "*";
+
+    /**
+     * The key prefixes the host checks against the allow-list and the deny-list. A {@code KEYS} /
+     * {@code SCAN} that does not stay inside one prefix ({@code KEYS *}, {@code SCAN 0},
+     * {@code KEYS us[e]r:*}) lists keys of any prefix, and {@code FLUSHDB} removes every key, so
+     * they also report {@link #ANY_PREFIX}, which neither list can vouch for. So does a command
+     * that names an exact key whose prefix no entry can spell ({@code GET :1},
+     * {@code GET us?r:1}): left out, the key would pass an allow-list unchecked. {@code DBSIZE}
+     * returns a count only and reports nothing.
+     */
+    private static Set<String> referencedPrefixes(ParsedRedisCommand parsed) {
+        if (!reachesAnyPrefix(parsed) && !namesAKeyWithoutAPrefix(parsed)) {
+            return parsed.keyPrefixes();
+        }
+        var prefixes = new LinkedHashSet<>(parsed.keyPrefixes());
+        prefixes.add(ANY_PREFIX);
+        return prefixes;
+    }
+
+    /** Whether a key the command names exactly has an empty prefix or one with a glob character. */
+    private static boolean namesAKeyWithoutAPrefix(ParsedRedisCommand parsed) {
+        var args = parsed.args();
+        return switch (parsed.command().keyArity()) {
+            case FIRST -> prefixOf(args.get(0)) == null;
+            case FIRST_TWO -> prefixOf(args.get(0)) == null || prefixOf(args.get(1)) == null;
+            case ALL -> args.stream().anyMatch(key -> prefixOf(key) == null);
+            case ALTERNATING -> {
+                for (int i = 0; i < args.size(); i += 2) {
+                    if (prefixOf(args.get(i)) == null) {
+                        yield true;
+                    }
+                }
+                yield false;
+            }
+            case NONE, PATTERN_FIRST, SCAN_MATCH -> false;
+        };
+    }
+
+    /** Whether the command lists or removes keys beyond the prefixes it names. */
+    static boolean reachesAnyPrefix(ParsedRedisCommand parsed) {
+        return switch (parsed.command().keyArity()) {
+            case PATTERN_FIRST -> !staysInOnePrefix(parsed.arg(0));
+            case SCAN_MATCH -> {
+                boolean matched = false;
+                for (int i = 1; i < parsed.argCount() - 1; i++) {
+                    if (parsed.arg(i).equalsIgnoreCase("MATCH")) {
+                        matched = true;
+                        if (!staysInOnePrefix(parsed.arg(i + 1))) {
+                            yield true;
+                        }
+                    }
+                }
+                yield !matched;
+            }
+            case NONE -> parsed.command() == RedisCommand.FLUSHDB;
+            default -> false;
+        };
     }
 
     /**
@@ -152,7 +206,7 @@ class RedisCommandParser {
     private static Set<String> keyPrefixes(RedisCommand command, List<String> args) {
         var prefixes = new LinkedHashSet<String>();
         switch (command.keyArity()) {
-            case NONE -> prefixes.add(ANY_KEY);
+            case NONE -> { /* no key */ }
             case FIRST -> addPrefix(prefixes, args.get(0));
             case FIRST_TWO -> {
                 addPrefix(prefixes, args.get(0));
@@ -164,46 +218,35 @@ class RedisCommandParser {
                     addPrefix(prefixes, args.get(i));
                 }
             }
-            case PATTERN_FIRST -> addPatternPrefix(prefixes, args.get(0));
+            case PATTERN_FIRST -> addPrefix(prefixes, args.get(0));
             case SCAN_MATCH -> {
-                boolean matched = false;
                 for (int i = 1; i < args.size() - 1; i++) {
                     // Every MATCH, not the first: the server applies the last one given.
                     if (args.get(i).equalsIgnoreCase("MATCH")) {
-                        addPatternPrefix(prefixes, args.get(i + 1));
-                        matched = true;
+                        addPrefix(prefixes, args.get(i + 1));
                     }
-                }
-                if (!matched) {
-                    // A scan with no pattern walks the whole keyspace.
-                    prefixes.add(ANY_KEY);
                 }
             }
         }
         return prefixes;
     }
 
-    /**
-     * Lowercased text before the first {@code :}, or {@link #ANY_KEY} when there is none to name: no
-     * key or pattern at all, an empty prefix, or one that carries a glob metacharacter.
-     */
+    /** Lowercased text before the first {@code :}; skipped if it still carries a glob metacharacter. */
     private static void addPrefix(Set<String> prefixes, String key) {
+        var prefix = prefixOf(key);
+        if (prefix != null) {
+            prefixes.add(prefix);
+        }
+    }
+
+    /** The prefix of a key, or {@code null} when it is empty or carries a glob metacharacter. */
+    private static String prefixOf(String key) {
         if (key == null || key.isBlank()) {
-            prefixes.add(ANY_KEY);
-            return;
+            return null;
         }
         int colon = key.indexOf(':');
         var prefix = (colon >= 0 ? key.substring(0, colon) : key).toLowerCase(Locale.ROOT);
-        prefixes.add(prefix.isBlank() || containsGlob(prefix) ? ANY_KEY : prefix);
-    }
-
-    /** The prefix of a pattern that stays inside one, or {@link #ANY_KEY} for one that does not. */
-    private static void addPatternPrefix(Set<String> prefixes, String pattern) {
-        if (staysInOnePrefix(pattern)) {
-            addPrefix(prefixes, pattern);
-        } else {
-            prefixes.add(ANY_KEY);
-        }
+        return prefix.isEmpty() || containsGlob(prefix) ? null : prefix;
     }
 
     /**

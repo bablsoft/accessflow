@@ -135,8 +135,10 @@ class CassandraRowSecurityShapeCorpusTest {
                 filtered("select, function and alias",
                         "SELECT id, writetime(name) AS written FROM users WHERE id = 10"),
                 filtered("select, lower-case keywords", "select * from users where id = 10 limit 5"),
-                filtered("select, a bind marker named like the policy's",
+                parserRefuses("select, a bind marker named like the policy's",
                         "SELECT * FROM users WHERE id = :af_rls_0"),
+                parserRefuses("select, an anonymous bind marker",
+                        "SELECT * FROM users WHERE id = ?"),
                 filtered("select, two relations",
                         "SELECT * FROM users WHERE id = 10 AND name = 'Ada' ALLOW FILTERING"),
                 filtered("select, range pair",
@@ -369,6 +371,8 @@ class CassandraRowSecurityShapeCorpusTest {
                         "SELECT * FROM other_ks.users"),
                 applierRefuses("sub-select over the policied table (not CQL)",
                         "SELECT * FROM events WHERE id IN (SELECT id FROM users)"),
+                applierRefuses("second table in FROM (not CQL)", "SELECT * FROM events, users"),
+                rejectedByServer("join (not CQL)", "SELECT * FROM users JOIN events ON id = eid"),
                 applierRefuses("policied table named twice",
                         "SELECT * FROM users WHERE id IN (SELECT id FROM users)"),
                 // The cost of counting every mention: a column or alias of the table's name.
@@ -416,6 +420,7 @@ class CassandraRowSecurityShapeCorpusTest {
                 ddl("CREATE INDEX", "CREATE INDEX users_email ON users (email)"),
                 ddl("ALTER TABLE", "ALTER TABLE users ADD nickname text"),
                 ddl("DROP TABLE", "DROP TABLE users"),
+                ddl("CREATE TABLE … LIKE the table", "CREATE TABLE users_copy LIKE users"),
                 ddl("CREATE TABLE", "CREATE TABLE users (tenant_id int, id int, "
                         + "PRIMARY KEY (tenant_id, id))"),
                 applierRefuses("CREATE MATERIALIZED VIEW over the table",

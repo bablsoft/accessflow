@@ -2187,11 +2187,12 @@ single `version` input as build-arg, version-bump target, and tag name.
   parsed again when they run, so each of these can fail a stored query or halt a recurring series
   (details in the Redis, MongoDB and Neo4j engine sections of
   [05-backend.md](05-backend.md#redis-engine)):
-  - **Redis** — a command that reaches keys it does not name by prefix (`KEYS *`, a `SCAN` without
-    `MATCH`, a pattern with a wildcard before its first `:`, `DBSIZE`, `FLUSHDB`) is refused for a
-    user with an allow-list or a deny-list; and a key listing that crosses prefixes (`KEYS *`,
-    `SCAN 0`, `KEYS user*`) is refused for a user any row-security policy on the datasource applies
-    to.
+  - **Redis** — a key listing that does not stay inside one key prefix (`KEYS *`, a `SCAN` without
+    `MATCH`, a pattern with a wildcard before its first `:`), a command that names a key whose
+    prefix is empty or holds a wildcard character (`GET :1`), and `FLUSHDB` are refused for a user
+    with an allow-list or a deny-list (`DBSIZE`, which returns a count only, still runs); and a key
+    listing that crosses prefixes (`KEYS *`, `SCAN 0`, `KEYS user*`) is refused for a user any
+    row-security policy on the datasource applies to.
   - **MongoDB** — `distinct` returns its column under the key's name instead of `value`; an
     aggregation is checked for every collection it joins with `$lookup`, `$graphLookup` or
     `$unionWith`, so it is refused when one of them is outside the allow-list or on the deny-list,

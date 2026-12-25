@@ -60,6 +60,28 @@ class MongoQueryParser {
         this.messages = messages;
     }
 
+    /** Reported when a stage reads a collection it does not name by a plain string. */
+    static final String ANY_COLLECTION = "*";
+
+    /**
+     * The command's own collection and every collection a pipeline stage reads on its own
+     * ({@code $lookup}, {@code $graphLookup}, {@code $unionWith}). The host checks these against the
+     * allow-list and the deny-list; a stage whose collection cannot be read off the text reports
+     * {@link #ANY_COLLECTION}, which neither list can vouch for.
+     */
+    private static Set<String> referencedCollections(MongoCommand command) {
+        var collections = new LinkedHashSet<String>();
+        collections.add(command.collection().toLowerCase(Locale.ROOT));
+        var staged = new LinkedHashSet<String>();
+        if (!MongoStageCollections.collect(command.pipeline(), staged)) {
+            collections.add(ANY_COLLECTION);
+        }
+        for (var collection : staged) {
+            collections.add(collection.toLowerCase(Locale.ROOT));
+        }
+        return collections;
+    }
+
     /** Engine-neutral parse result for the workflow layer (query type, collection, routing hints). */
     SqlParseResult parse(String query) {
         var batch = parseBatch(query);
@@ -68,15 +90,11 @@ class MongoQueryParser {
             boolean hasFilter = (command.filter() != null && !command.filter().isEmpty())
                     || command.pipeline().stream().anyMatch(stage -> stage.containsKey("$match"));
             boolean hasLimit = command.limit() != null;
-            // An aggregate also reads the collections its pipeline joins.
-            var collections = new LinkedHashSet<String>();
-            collections.add(command.collection().toLowerCase(Locale.ROOT));
-            collections.addAll(MongoPipelineSources.of(command.pipeline()));
             return new SqlParseResult(
                     command.operation().queryType(),
                     false,
                     List.of(query),
-                    collections,
+                    referencedCollections(command),
                     hasFilter,
                     hasLimit && command.operation().isRead());
         }

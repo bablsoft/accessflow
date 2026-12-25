@@ -63,7 +63,11 @@ final class DatasourcePermissionChecker {
         }
         var rejected = new TreeSet<String>();
         for (String table : referencedTables) {
-            if (coveringEntry(allowedSchemas, allowedTables, table) == null) {
+            // Entries are compared case-insensitively, so the reference is normalised the same way:
+            // an engine with case-sensitive names (DynamoDB) reports "Users" as written, and
+            // compared verbatim no entry could ever cover it.
+            var normalized = AllowedTables.normalizeEntry(table);
+            if (normalized == null || coveringEntry(allowedSchemas, allowedTables, normalized) == null) {
                 rejected.add(table);
             }
         }

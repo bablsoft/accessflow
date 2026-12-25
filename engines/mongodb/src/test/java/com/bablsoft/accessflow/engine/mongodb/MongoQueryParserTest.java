@@ -311,25 +311,6 @@ class MongoQueryParserTest {
     }
 
     @Test
-    void anAggregateReportsTheCollectionsItsPipelineJoins() {
-        var result = parser.parse("""
-                db.orders.aggregate([
-                  { $lookup: { from: 'Users', localField: 'u', foreignField: '_id', as: 'user' } },
-                  { $unionWith: { coll: 'archive', pipeline: [
-                      { $graphLookup: { from: 'staff', startWith: '$a', connectFromField: 'a',
-                                        connectToField: 'b', as: 's' } }] } }])""");
-        assertThat(result.referencedTables())
-                .containsExactlyInAnyOrder("orders", "users", "archive", "staff");
-    }
-
-    @Test
-    void anAggregateThatDoesNotNameWhatItJoinsReportsAnUnknownCollection() {
-        var result = parser.parse(
-                "db.orders.aggregate([{ $lookup: { from: { db: 'x', coll: 'y' }, as: 'o' } }])");
-        assertThat(result.referencedTables()).containsExactlyInAnyOrder("orders", "*");
-    }
-
-    @Test
     void aBatchReportsEveryCollectionAndTheStrongestWriteKind() {
         var result = parser.parse(
                 "db.Orders.insertOne({ a: 1 }); db.users.updateMany({ a: 1 }, { $set: { b: 2 } });"
@@ -936,5 +917,30 @@ class MongoQueryParserTest {
         assertThatThrownBy(() -> strict.parse(query)).as(query)
                 .isInstanceOf(InvalidSqlException.class)
                 .hasMessageStartingWith(expectedKey);
+    }
+
+    /** The host checks these against the allow-list and the deny-list. */
+    @Test
+    void reportsTheCollectionsAPipelineStageReadsOnItsOwn() {
+        assertThat(parser.parse("db.orders.aggregate([{ $lookup: { from: 'Users', localField: 'u', "
+                + "foreignField: '_id', as: 'user' } }])").referencedTables())
+                .containsExactlyInAnyOrder("orders", "users");
+        assertThat(parser.parse("db.orders.aggregate([{ $unionWith: 'archive' }, "
+                + "{ $graphLookup: { from: 'tree', startWith: '$p', connectFromField: 'p', "
+                + "connectToField: '_id', as: 't' } }])").referencedTables())
+                .containsExactlyInAnyOrder("orders", "archive", "tree");
+        assertThat(parser.parse("db.orders.aggregate([{ $facet: { a: [{ $lookup: { from: 'items', "
+                + "as: 'i', pipeline: [{ $unionWith: { coll: 'salaries', pipeline: [] } }] } }] } }])")
+                .referencedTables())
+                .containsExactlyInAnyOrder("orders", "items", "salaries");
+        assertThat(parser.parse("db.orders.aggregate([{ $match: { a: 1 } }])").referencedTables())
+                .containsExactly("orders");
+    }
+
+    @Test
+    void reportsAnyCollectionWhenAStageDoesNotNameItsCollectionPlainly() {
+        assertThat(parser.parse("db.orders.aggregate([{ $lookup: { from: { db: 'x', coll: 'users' }, "
+                + "as: 'u' } }])").referencedTables())
+                .containsExactlyInAnyOrder("orders", MongoQueryParser.ANY_COLLECTION);
     }
 }

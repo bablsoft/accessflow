@@ -18,7 +18,13 @@ import java.util.Set;
  * @param targetTokenIndex index in {@link #tokens()} of the last path segment of the target
  *                       reference, or {@code -1} when there is no target
  * @param targetAlias    the explicit alias of the target keyspace, or {@code null}
- * @param keyspaces      normalized dotted paths of every referenced keyspace (any depth)
+ * @param keyspaces      normalized dotted paths of the keyspaces found at a position the
+ *                       row-security splice reasons about (CTE names left out) — its input, and
+ *                       the count rewriter's
+ * @param referencedTables every keyspace the statement can read or write, for the host's
+ *                       allow-list and deny-list: a superset of {@code keyspaces} that leaves
+ *                       out only a name the server resolves to a CTE, and holds
+ *                       {@link CouchbaseQueryParser#ANY_KEYSPACE} when a row source cannot be named
  * @param hasWhere       a top-level WHERE clause is present
  * @param hasLimit       a top-level LIMIT clause is present
  * @param hasCte         the statement opens with a WITH (CTE) clause
@@ -35,6 +41,7 @@ record CouchbaseStatement(
         int targetTokenIndex,
         String targetAlias,
         Set<String> keyspaces,
+        Set<String> referencedTables,
         boolean hasWhere,
         boolean hasLimit,
         boolean hasCte,
