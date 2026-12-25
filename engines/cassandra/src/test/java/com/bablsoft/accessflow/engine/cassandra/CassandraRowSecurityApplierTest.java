@@ -7,6 +7,7 @@ import com.bablsoft.accessflow.core.api.UnrewritableRowSecurityException;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -48,6 +49,110 @@ class CassandraRowSecurityApplierTest {
                 .contains("WHERE id = 1 AND \"tenant_id\" = :af_rls_0");
         assertThat(applied.parameters()).containsEntry("af_rls_0", 7);
         assertThat(applied.appliedPolicyIds()).containsExactly(POLICY);
+    }
+
+    // ---- a relation the statement already carries ------------------------------------------------
+
+    private CassandraRowSecurityApplier.Applied applyHeld(String cql, RowSecurityOperator op,
+                                                          Object... values) {
+        return applier.apply(parser.parseStatement(cql),
+                List.of(directive("users", "tenant_id", op, List.of(values))), KEY_COLUMNS);
+    }
+
+    /**
+     * CQL takes one relation per column once an equality is involved, and an UPDATE or DELETE has
+     * to name its whole primary key — so a second relation on the policy column made the server
+     * refuse every such write. The statement's own relation is the policy here.
+     */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {
+            "SELECT * FROM users WHERE tenant_id = 7",
+            "SELECT * FROM users WHERE tenant_id = 7 AND id = 1 LIMIT 5",
+            "SELECT * FROM users WHERE id = 1 AND tenant_id = 7 ALLOW FILTERING",
+            "UPDATE users SET name = 'x' WHERE tenant_id = 7 AND id = 1",
+            "UPDATE users USING TTL 60 SET name = 'x' WHERE tenant_id = 7 AND id = 1 IF EXISTS",
+            "DELETE FROM users WHERE tenant_id = 7 AND id = 1",
+            "DELETE FROM users WHERE \"tenant_id\" = 7 AND id = 1",
+            "DELETE FROM users WHERE TENANT_ID = 7 AND id = 1",
+            "SELECT * FROM users WHERE tenant_id IN (7)",
+            "SELECT * FROM users WHERE tenant_id = '7'",
+            "SELECT * FROM users WHERE tenant_id = $$7$$"
+    })
+    void aStatementThatAlreadyRestrictsThePolicyColumnToItsValueIsLeftAsItIs(String cql) {
+        var applied = applyHeld(cql, RowSecurityOperator.EQUALS, 7);
+
+        assertThat(applied.cql()).isEqualTo(cql);
+        assertThat(applied.parameters()).isEmpty();
+        assertThat(applied.appliedPolicyIds()).containsExactly(POLICY);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {
+            "DELETE FROM users WHERE tenant_id = 7 AND id = 1",
+            "DELETE FROM users WHERE tenant_id IN (7, 9) AND id = 1",
+            "SELECT * FROM users WHERE tenant_id IN (9)"
+    })
+    void anInPolicyIsHeldByValuesInsideIt(String cql) {
+        var applied = applyHeld(cql, RowSecurityOperator.IN, 7, 9);
+
+        assertThat(applied.cql()).isEqualTo(cql);
+        assertThat(applied.appliedPolicyIds()).containsExactly(POLICY);
+    }
+
+    /** The statement names rows the policy excludes. */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {
+            "SELECT * FROM users WHERE tenant_id = 8",
+            "DELETE FROM users WHERE tenant_id = 8 AND id = 1",
+            "UPDATE users SET name = 'x' WHERE tenant_id IN (7, 8) AND id = 1",
+            "SELECT * FROM users WHERE tenant_id = '07'",
+            "SELECT * FROM users WHERE tenant_id = 7.0"
+    })
+    void aStatementThatNamesAValueOutsideThePolicyIsRefused(String cql) {
+        assertThatThrownBy(() -> applyHeld(cql, RowSecurityOperator.EQUALS, 7))
+                .isInstanceOf(UnrewritableRowSecurityException.class)
+                .hasMessageStartingWith("error.row_security_cassandra_unrewritable");
+    }
+
+    /** Anything but = or IN over literals is still given the policy relation, as before. */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {
+            "SELECT * FROM users WHERE tenant_id > 3",
+            "SELECT * FROM users WHERE tenant_id = toInt(7)",
+            "SELECT * FROM users WHERE tenant_id IN (7, toInt(8))",
+            "SELECT * FROM users WHERE tenant_id IN ()",
+            "SELECT * FROM users WHERE (tenant_id, id) = (7, 1)",
+            "SELECT * FROM users WHERE tenant_id = 7 AND tenant_id = 7",
+            "SELECT * FROM users WHERE id = 1"
+    })
+    void anyOtherRelationOnThePolicyColumnStillGetsThePolicyAppended(String cql) {
+        var applied = applyHeld(cql, RowSecurityOperator.EQUALS, 7);
+
+        assertThat(applied.cql()).contains("AND \"tenant_id\" = :af_rls_0");
+        assertThat(applied.parameters()).containsEntry("af_rls_0", 7);
+    }
+
+    @Test
+    void aRangePolicyIsNeverTakenAsHeld() {
+        var applied = applyHeld("SELECT * FROM users WHERE tenant_id = 7",
+                RowSecurityOperator.LESS_THAN, 10);
+
+        assertThat(applied.cql()).contains("AND \"tenant_id\" < :af_rls_0");
+    }
+
+    @Test
+    void aPolicyThatIsHeldAndOneThatIsNotAreAppliedTogether() {
+        var second = new RowSecurityDirective(UUID.randomUUID(), "users", "region",
+                RowSecurityOperator.EQUALS, List.of("eu"));
+        var applied = applier.apply(
+                parser.parseStatement("SELECT * FROM users WHERE tenant_id = 7"),
+                List.of(directive("users", "tenant_id", RowSecurityOperator.EQUALS, List.of(7)),
+                        second), Set.of("tenant_id", "region"));
+
+        assertThat(applied.cql()).isEqualTo(
+                "SELECT * FROM users WHERE tenant_id = 7 AND \"region\" = :af_rls_0 ");
+        assertThat(applied.parameters()).containsOnly(Map.entry("af_rls_0", "eu"));
+        assertThat(applied.appliedPolicyIds()).containsExactlyInAnyOrder(POLICY, second.policyId());
     }
 
     @Test

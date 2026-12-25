@@ -166,6 +166,9 @@ class DatabricksRowSecurityShapeCorpusTest {
             filtered("SELECT * FROM orders PIVOT (SUM(total) FOR status IN ('A', 'B')) ORDER BY id"),
             filtered("SELECT * FROM orders UNPIVOT (amount FOR kind IN (net, gross))"),
             refused("SELECT * FROM orders LATERAL VIEW explode(tags) t AS tag"),
+            // The pattern is matched, and its measures computed, before a trailing WHERE filters.
+            refused("SELECT * FROM orders MATCH_RECOGNIZE(PARTITION BY status ORDER BY id "
+                    + "MEASURES FIRST(a.total) AS t PATTERN (a b*) DEFINE b AS total > 1)"),
             where("SELECT status, percentile_cont(0.5) WITHIN GROUP (ORDER BY total) FROM orders "
                     + "WHERE a = 1 OR b = 2 GROUP BY status", "a = 1 OR b = 2"),
             filtered("SELECT status, SUM(total) OVER (PARTITION BY status ORDER BY id) FROM orders"),

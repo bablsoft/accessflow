@@ -57,8 +57,23 @@ class EsRowSecurityApplier {
         Set<String> resolve(String target);
     }
 
+    /**
+     * The mapping of a target, as {@code GET /<target>/_mapping} answers. Read only when a policy
+     * applies to the command.
+     */
+    @FunctionalInterface
+    interface MappingReader {
+        JsonNode read(String target);
+    }
+
+    /** Without a cluster to ask for field types: the offline classification. */
     Applied apply(EsCommand command, List<RowSecurityDirective> directives,
                   TargetResolver resolver) {
+        return apply(command, directives, resolver, null);
+    }
+
+    Applied apply(EsCommand command, List<RowSecurityDirective> directives,
+                  TargetResolver resolver, MappingReader mappings) {
         if (directives == null || directives.isEmpty()) {
             return new Applied(command, Set.of());
         }
@@ -67,7 +82,11 @@ class EsRowSecurityApplier {
             case CREATE_INDEX, PUT_MAPPING, DELETE_INDEX -> new Applied(command, Set.of());
             case SEARCH, COUNT, UPDATE_BY_QUERY, DELETE_BY_QUERY -> {
                 var matching = matching(targetNames(command, directives, resolver), directives);
-                yield matching.isEmpty() ? new Applied(command, Set.of()) : wrap(command, matching);
+                if (matching.isEmpty()) {
+                    yield new Applied(command, Set.of());
+                }
+                requireExactFields(command, matching, mappings);
+                yield wrap(command, matching);
             }
             case INDEX, BULK -> {
                 if (!matching(targetNames(command, directives, resolver), directives).isEmpty()) {
@@ -222,6 +241,37 @@ class EsRowSecurityApplier {
             }
         }
         return false;
+    }
+
+    /**
+     * A policy value is compared with {@code term}, which is only the comparison the policy means
+     * on a field indexed whole. On an analysed {@code text} field it matches tokens: tenant
+     * {@code acme} would also see {@code Acme West}, and a negated policy every row that differs
+     * in case. Such a field is refused; the policy belongs on its {@code keyword} sub-field. A
+     * field no target index maps holds no value to compare and is left alone.
+     */
+    private void requireExactFields(EsCommand command, List<RowSecurityDirective> matching,
+                                    MappingReader mappings) {
+        if (mappings == null) {
+            return;
+        }
+        JsonNode mapping = null;
+        for (var directive : matching) {
+            if (directive.operator() == RowSecurityOperator.IS_NULL || directive.values().isEmpty()) {
+                // exists and the deny-all clause compare no value.
+                continue;
+            }
+            if (mapping == null) {
+                mapping = mappings.read(command.index());
+            }
+            for (var type : EsFieldTypes.typesOf(mapping, directive.columnName())) {
+                if (!EsFieldTypes.isExact(type)) {
+                    throw new UnrewritableRowSecurityException(messages.get(
+                            "error.row_security_search_field_not_exact", directive.columnName(),
+                            type, command.index()));
+                }
+            }
+        }
     }
 
     private Applied wrap(EsCommand command, List<RowSecurityDirective> matching) {

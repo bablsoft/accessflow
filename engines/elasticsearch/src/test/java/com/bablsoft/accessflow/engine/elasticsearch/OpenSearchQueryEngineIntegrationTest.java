@@ -101,7 +101,7 @@ class OpenSearchQueryEngineIntegrationTest {
         assertThat(all.rowCount()).isEqualTo(2);
 
         var policyId = UUID.randomUUID();
-        var directive = new RowSecurityDirective(policyId, "events", "tenant",
+        var directive = new RowSecurityDirective(policyId, "events", "tenant.keyword",
                 RowSecurityOperator.EQUALS, List.of("acme"));
         var mask = new ColumnMaskDirective("user.email", MaskingStrategy.EMAIL, Map.of(),
                 UUID.randomUUID());
@@ -147,7 +147,7 @@ class OpenSearchQueryEngineIntegrationTest {
         assertThat(created.statusCode()).as(created.body()).isEqualTo(200);
 
         var policyId = UUID.randomUUID();
-        var directive = new RowSecurityDirective(policyId, "payroll", "tenant",
+        var directive = new RowSecurityDirective(policyId, "payroll", "tenant.keyword",
                 RowSecurityOperator.EQUALS, List.of("acme"));
         var viaAlias = (SelectExecutionResult) exec("{\"search\":\"staff\"}", QueryType.SELECT,
                 List.of(), List.of(directive));
@@ -166,7 +166,7 @@ class OpenSearchQueryEngineIntegrationTest {
         assertThatThrownBy(() -> exec("{\"search\":\"staf*\"}", QueryType.SELECT, List.of(),
                 List.of(directive)))
                 .isInstanceOf(UnrewritableRowSecurityException.class);
-        var elsewhere = new RowSecurityDirective(UUID.randomUUID(), "not-payroll", "tenant",
+        var elsewhere = new RowSecurityDirective(UUID.randomUUID(), "not-payroll", "tenant.keyword",
                 RowSecurityOperator.EQUALS, List.of("acme"));
         var unfiltered = (SelectExecutionResult) exec("{\"search\":\"payrol*\"}",
                 QueryType.SELECT, List.of(), List.of(elsewhere));

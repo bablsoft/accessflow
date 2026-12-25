@@ -84,6 +84,9 @@ class BigQueryRowSecurityApplier {
             // After |> a WHERE filters the piped result, which |> SET or an alias can overwrite.
             throw unrewritable(statement, policied);
         }
+        if (hasPatternMatch(tokens)) {
+            throw unrewritable(statement, policied);
+        }
         if (statement.kind() == BigQueryStatementKind.DDL) {
             if (tokens.stream().anyMatch(t -> t.kind() == Kind.WORD && ROW_SOURCES.contains(t.value()))) {
                 // CTAS, CREATE VIEW … AS, CLONE and COPY copy or expose the policied rows unfiltered.
@@ -177,6 +180,14 @@ class BigQueryRowSecurityApplier {
             throw new UnrewritableRowSecurityException(messages.get(
                     "error.row_security_bigquery_unrewritable", targetName(statement)));
         }
+    }
+
+    /**
+     * {@code MATCH_RECOGNIZE}: rows are matched against the pattern, and its measures computed,
+     * before a trailing WHERE filters anything, so the pattern would run over every tenant's rows.
+     */
+    private static boolean hasPatternMatch(List<Token> tokens) {
+        return tokens.stream().anyMatch(token -> token.isWord("MATCH_RECOGNIZE"));
     }
 
     /** {@code |>}, the pipe operator, anywhere in the statement. */

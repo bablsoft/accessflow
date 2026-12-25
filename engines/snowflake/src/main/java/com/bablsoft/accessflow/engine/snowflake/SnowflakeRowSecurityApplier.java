@@ -119,7 +119,8 @@ class SnowflakeRowSecurityApplier {
                 || hasJoin(tokens)
                 || hasSetOperation(tokens)
                 || hasCommaInFromList(tokens)
-                || hasHierarchy(tokens)) {
+                || hasHierarchy(tokens)
+                || hasPatternMatch(tokens)) {
             throw unrewritable(statement, matching);
         }
         var parameters = new ArrayList<Object>();
@@ -273,6 +274,14 @@ class SnowflakeRowSecurityApplier {
             }
         }
         return false;
+    }
+
+    /**
+     * {@code MATCH_RECOGNIZE}: rows are matched against the pattern, and its measures computed,
+     * before a trailing WHERE filters anything, so the pattern would run over every tenant's rows.
+     */
+    private static boolean hasPatternMatch(List<Token> tokens) {
+        return tokens.stream().anyMatch(token -> token.isWord("MATCH_RECOGNIZE"));
     }
 
     /** {@code ->>}, Snowflake's flow operator, anywhere in the statement. */

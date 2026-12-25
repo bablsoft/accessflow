@@ -93,6 +93,9 @@ class DatabricksRowSecurityApplier {
             // After a pipe a WHERE filters the piped result, which |> SET or an alias can overwrite.
             throw unrewritable(table);
         }
+        if (hasPatternMatch(tokens)) {
+            throw unrewritable(table);
+        }
         if (statement.kind() == DatabricksStatementKind.DDL) {
             if (readsRows(tokens)) {
                 // CTAS, CREATE VIEW … AS and CLONE copy or expose the policied rows unfiltered.
@@ -189,6 +192,14 @@ class DatabricksRowSecurityApplier {
     private UnrewritableRowSecurityException unrewritable(String table) {
         return new UnrewritableRowSecurityException(messages.get(
                 "error.row_security_databricks_unrewritable", table));
+    }
+
+    /**
+     * {@code MATCH_RECOGNIZE}: rows are matched against the pattern, and its measures computed,
+     * before a trailing WHERE filters anything, so the pattern would run over every tenant's rows.
+     */
+    private static boolean hasPatternMatch(List<Token> tokens) {
+        return tokens.stream().anyMatch(token -> token.isWord("MATCH_RECOGNIZE"));
     }
 
     /**

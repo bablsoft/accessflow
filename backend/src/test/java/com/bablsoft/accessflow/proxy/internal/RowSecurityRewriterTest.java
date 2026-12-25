@@ -335,6 +335,46 @@ class RowSecurityRewriterTest {
                 dir("orders", "region", RowSecurityOperator.EQUALS, "EU"));
     }
 
+    /**
+     * A column qualified by its table's own name reads the wrapped rows: the derived table keeps
+     * that name. It used to be refused as if it were a second, unfiltered reference.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "SELECT orders.id FROM orders",
+            "SELECT orders.id, orders.note FROM orders WHERE orders.id = 1",
+            "SELECT orders.region, count(*) FROM orders GROUP BY orders.region "
+                    + "HAVING count(orders.id) > 1 ORDER BY orders.region",
+            "SELECT orders.id, c.name FROM orders JOIN customers c ON c.id = orders.cid",
+            "SELECT * FROM public.orders WHERE orders.id = 1",
+            "SELECT * FROM orders WHERE EXISTS (SELECT 1 FROM items WHERE items.oid = orders.id)",
+            "SELECT \"orders\".id FROM orders"
+    })
+    void aColumnQualifiedByItsOwnTableNameIsRewritten(String sql) {
+        var directive = dir("orders", "region", RowSecurityOperator.EQUALS, "EU");
+
+        var result = rewriter.rewrite(sql, List.of(directive));
+
+        assertThat(result.sql()).contains("FROM (SELECT * FROM")
+                .contains("region = ?");
+        assertThat(result.appliedPolicyIds()).containsExactly(directive.policyId());
+    }
+
+    /**
+     * A qualifier the wrapped rows do not answer to stays refused: a schema-qualified one would
+     * fail on the server, and the table's own name is no longer a row source once it has an alias.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "SELECT public.orders.id FROM public.orders",
+            "SELECT orders.id FROM orders o",
+            "SELECT o.id FROM orders o WHERE EXISTS (SELECT 1 FROM items i WHERE i.oid = orders.id)"
+    })
+    void aQualifierThatIsNotOneOfTheQuerysOwnRowSourcesIsRejected(String sql) {
+        assertReject(sql, "error.row_security_subselect_unsupported",
+                dir("orders", "region", RowSecurityOperator.EQUALS, "EU"));
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {
             "SELECT o.* FROM orders o WHERE o.id = 1",

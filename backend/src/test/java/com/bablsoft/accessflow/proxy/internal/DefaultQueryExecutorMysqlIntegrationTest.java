@@ -281,6 +281,23 @@ class DefaultQueryExecutorMysqlIntegrationTest {
                 .containsExactly("o'brien@acme.example:42", "sam@acme.example:7");
     }
 
+    /** A column qualified by its table's own name reads the filtered rows; it used to be refused. */
+    @Test
+    void rowSecurityFiltersAStatementThatQualifiesColumnsWithTheTableName() {
+        var directive = new RowSecurityDirective(UUID.randomUUID(), "members", "tenant",
+                RowSecurityOperator.EQUALS, List.of("42"));
+        for (var sql : List.of(
+                "SELECT members.email FROM members ORDER BY members.id",
+                "SELECT `members`.email FROM members WHERE members.id > 0")) {
+            var result = (SelectExecutionResult) executor.execute(new QueryExecutionRequest(
+                    datasource.getId(), sql, QueryType.SELECT, null, null, List.of(), List.of(),
+                    List.of(directive), false, null));
+
+            assertThat(result.rows()).as(sql).extracting(row -> row.get(0))
+                    .containsExactly("o'brien@acme.example");
+        }
+    }
+
     private QueryExecutionRequest rowSecured(String column, String value) {
         var directive = new RowSecurityDirective(UUID.randomUUID(), "members", column,
                 RowSecurityOperator.EQUALS, List.of(value));
