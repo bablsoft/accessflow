@@ -1,8 +1,6 @@
 package com.bablsoft.accessflow.requestgroups.internal;
 
-import com.bablsoft.accessflow.apigov.api.ApiConnectorGovernanceView;
-import com.bablsoft.accessflow.apigov.api.ApiConnectorLookupService;
-import com.bablsoft.accessflow.apigov.api.ApiProtocol;
+import com.bablsoft.accessflow.apigov.api.ApiCallAccessPolicy;
 import com.bablsoft.accessflow.core.api.ApproverRule;
 import com.bablsoft.accessflow.core.api.ReviewPlanLookupService;
 import com.bablsoft.accessflow.core.api.ReviewPlanSnapshot;
@@ -25,6 +23,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 
@@ -36,7 +35,7 @@ class GroupReviewPlanResolverTest {
     @Mock
     private ReviewerEligibilityService reviewerEligibilityService;
     @Mock
-    private ApiConnectorLookupService apiConnectorLookupService;
+    private ApiCallAccessPolicy apiCallAccessPolicy;
     @InjectMocks
     private GroupReviewPlanResolver resolver;
 
@@ -68,10 +67,19 @@ class GroupReviewPlanResolverTest {
     }
 
     private void givenConnector(UUID connectorId, UUID reviewPlanId) {
-        when(apiConnectorLookupService.findGovernanceView(connectorId, group.getOrganizationId()))
-                .thenReturn(Optional.of(new ApiConnectorGovernanceView(connectorId,
-                        group.getOrganizationId(), "crm", ApiProtocol.REST, true, true, reviewPlanId,
-                        false, false)));
+        givenConnector(connectorId, reviewPlanId, false, false);
+    }
+
+    private void givenConnector(UUID connectorId, UUID reviewPlanId, boolean requiredByConnector,
+                                boolean namesNoCatalogOperation) {
+        when(apiCallAccessPolicy.reviewNeed(eq(connectorId), eq(group.getOrganizationId()), any(), any()))
+                .thenReturn(Optional.of(new ApiCallAccessPolicy.ApiCallReviewNeed(reviewPlanId,
+                        requiredByConnector, namesNoCatalogOperation)));
+    }
+
+    private ReviewPlanSnapshot waivingPlan(ApproverRule... approvers) {
+        return new ReviewPlanSnapshot(UUID.randomUUID(), group.getOrganizationId(), false, false,
+                0, false, 1, List.of(approvers), List.of());
     }
 
     private ReviewPlanSnapshot plan(int minApprovals, ApproverRule... approvers) {
@@ -144,6 +152,71 @@ class GroupReviewPlanResolverTest {
     }
 
     @Test
+    void anApiMemberOnAPlanlessConnectorRequiresReviewWhenTheConnectorDoesForItsKindOfCall() {
+        var connectorId = UUID.randomUUID();
+        givenConnector(connectorId, null, true, false);
+
+        var resolution = resolver.resolve(group, List.of(apiItem(connectorId)));
+
+        // One approval and no approver of its own, as the same call gets on its own.
+        assertThat(resolution.requiresHumanApproval()).isTrue();
+        assertThat(resolution.requiredApprovals()).isEqualTo(1);
+        assertThat(resolution.eligibleUserIds()).isEmpty();
+        assertThat(resolution.eligibleRoleNames()).isEmpty();
+    }
+
+    @Test
+    void anApiMemberNamingNoCatalogOperationRequiresReviewWithoutAPlan() {
+        var connectorId = UUID.randomUUID();
+        givenConnector(connectorId, null, false, true);
+
+        var resolution = resolver.resolve(group, List.of(apiItem(connectorId)));
+
+        assertThat(resolution.requiresHumanApproval()).isTrue();
+        assertThat(resolution.requiredApprovals()).isEqualTo(1);
+    }
+
+    @Test
+    void anApiMemberNamingNoCatalogOperationRequiresReviewEvenUnderAPlanThatWaivesApproval() {
+        var connectorId = UUID.randomUUID();
+        var planId = UUID.randomUUID();
+        givenConnector(connectorId, planId, false, true);
+        when(reviewPlanLookupService.findById(planId))
+                .thenReturn(Optional.of(waivingPlan(new ApproverRule(null, "REVIEWER", 1))));
+
+        var resolution = resolver.resolve(group, List.of(apiItem(connectorId)));
+
+        assertThat(resolution.requiresHumanApproval()).isTrue();
+        assertThat(resolution.requiredApprovals()).isEqualTo(1);
+        assertThat(resolution.eligibleRoleNames()).containsExactly("REVIEWER");
+    }
+
+    @Test
+    void aNamedApiMemberUnderAPlanThatWaivesApprovalDoesNotRequireReview() {
+        var connectorId = UUID.randomUUID();
+        var planId = UUID.randomUUID();
+        // The connector's flag is on, but its plan waives approval, as for the call on its own.
+        givenConnector(connectorId, planId, true, false);
+        when(reviewPlanLookupService.findById(planId)).thenReturn(Optional.of(waivingPlan()));
+
+        var resolution = resolver.resolve(group, List.of(apiItem(connectorId)));
+
+        assertThat(resolution.requiresHumanApproval()).isFalse();
+    }
+
+    @Test
+    void theResolverAsksAboutTheMembersOwnOperationAndVerb() {
+        var connectorId = UUID.randomUUID();
+        var item = apiItem(connectorId);
+        item.setOperationId("deleteUser");
+        item.setVerb("DELETE");
+        when(apiCallAccessPolicy.reviewNeed(connectorId, group.getOrganizationId(), "deleteUser", "DELETE"))
+                .thenReturn(Optional.of(new ApiCallAccessPolicy.ApiCallReviewNeed(null, true, false)));
+
+        assertThat(resolver.resolve(group, List.of(item)).requiresHumanApproval()).isTrue();
+    }
+
+    @Test
     void anApiMemberOnAPlanlessConnectorDoesNotRequireReview() {
         var connectorId = UUID.randomUUID();
         var apiItem = apiItem(connectorId);
@@ -173,7 +246,7 @@ class GroupReviewPlanResolverTest {
     @Test
     void anApiMemberWhoseConnectorWasDeletedRequiresReviewAndNamesNoApprover() {
         var apiItem = apiItem(UUID.randomUUID());
-        when(apiConnectorLookupService.findGovernanceView(any(), any())).thenReturn(Optional.empty());
+        when(apiCallAccessPolicy.reviewNeed(any(), any(), any(), any())).thenReturn(Optional.empty());
 
         var resolution = resolver.resolve(group, List.of(apiItem));
 
@@ -187,7 +260,7 @@ class GroupReviewPlanResolverTest {
     @Test
     void aDeletedConnectorKeepsTheOtherMembersThresholdAndApprovers() {
         var ds = UUID.randomUUID();
-        when(apiConnectorLookupService.findGovernanceView(any(), any())).thenReturn(Optional.empty());
+        when(apiCallAccessPolicy.reviewNeed(any(), any(), any(), any())).thenReturn(Optional.empty());
         when(reviewPlanLookupService.findForDatasource(ds))
                 .thenReturn(Optional.of(plan(3, new ApproverRule(null, "REVIEWER", 1))));
 
@@ -202,7 +275,7 @@ class GroupReviewPlanResolverTest {
     void propagatesWhenConnectorLookupFails() {
         var connectorId = UUID.randomUUID();
         var apiItem = apiItem(connectorId);
-        when(apiConnectorLookupService.findGovernanceView(connectorId, group.getOrganizationId()))
+        when(apiCallAccessPolicy.reviewNeed(eq(connectorId), eq(group.getOrganizationId()), any(), any()))
                 .thenThrow(new RuntimeException("db down"));
 
         org.assertj.core.api.Assertions
