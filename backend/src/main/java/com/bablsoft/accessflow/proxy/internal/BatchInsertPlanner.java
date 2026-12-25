@@ -16,8 +16,11 @@ import net.sf.jsqlparser.schema.Column;
 import net.sf.jsqlparser.statement.insert.Insert;
 import net.sf.jsqlparser.statement.select.Values;
 
+import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.StringJoiner;
 
 /**
  * Groups the statements of a {@code BEGIN…COMMIT} envelope into JDBC-batchable runs (AF-457).
@@ -28,6 +31,11 @@ import java.util.List;
  * {@code addBatch()}/{@code executeLargeBatch()}. Everything else stays a {@link SingleStep} on
  * the existing per-statement path. (A single multi-row {@code VALUES (...),(...)} INSERT is
  * already one statement/one round trip and is deliberately left untouched.)
+ *
+ * <p>A batch runs a template, not the statement, so a statement is folded only when the template
+ * and its binds say everything the statement does: nothing but the table, the column list and
+ * the {@code VALUES} row (no {@code ON CONFLICT}, {@code IGNORE}, {@code RETURNING}, …), and
+ * only literals whose bound value is the value the server would read from the text.
  */
 final class BatchInsertPlanner {
 
@@ -125,15 +133,30 @@ final class BatchInsertPlanner {
             literals.add(literal);
         }
         String table = insert.getTable().getFullyQualifiedName();
-        String columnList = insert.getColumns() == null ? ""
-                : insert.getColumns().stream()
-                        .map(Column::getFullyQualifiedName)
-                        .reduce((a, b) -> a + "," + b)
-                        .orElse("");
+        List<String> columns = insert.getColumns() == null ? List.of()
+                : insert.getColumns().stream().map(Column::getFullyQualifiedName).toList();
+        if (!plainInsertText(table, columns, row).equals(insert.toString())) {
+            return null;
+        }
+        String columnList = String.join(",", columns);
         String template = "INSERT INTO " + table
                 + (columnList.isEmpty() ? "" : " (" + columnList + ")")
                 + " VALUES (" + "?, ".repeat(literals.size() - 1) + "?)";
         return new InsertShape(table, columnList, literals.size(), literals, template);
+    }
+
+    /**
+     * The statement as it reads when it holds nothing but what the template keeps. A statement
+     * that deparses to anything else carries a clause the template would drop.
+     */
+    private static String plainInsertText(String table, List<String> columns, List<?> row) {
+        var text = new StringBuilder("INSERT INTO ").append(table);
+        if (!columns.isEmpty()) {
+            text.append(" (").append(String.join(", ", columns)).append(")");
+        }
+        var values = new StringJoiner(", ", " VALUES (", ")");
+        row.forEach(expression -> values.add(expression.toString()));
+        return text.append(values).toString();
     }
 
     private static final Object NOT_A_LITERAL = new Object();
@@ -141,9 +164,9 @@ final class BatchInsertPlanner {
     private static Object literalValue(Expression expression) {
         return switch (expression) {
             case NullValue ignored -> null;
-            case LongValue value -> value.getValue();
-            case DoubleValue value -> value.getValue();
-            case StringValue value -> value.getValue();
+            case LongValue value -> integerValue(value);
+            case DoubleValue value -> decimalValue(value.toString());
+            case StringValue value -> stringValue(value);
             case BooleanValue value -> value.getValue();
             case DateValue value -> value.getValue();
             case TimeValue value -> value.getValue();
@@ -152,11 +175,49 @@ final class BatchInsertPlanner {
                 var inner = literalValue(signed.getExpression());
                 yield switch (inner) {
                     case Long longValue -> -longValue;
-                    case Double doubleValue -> -doubleValue;
+                    case BigDecimal decimal -> decimal.negate();
                     case null, default -> NOT_A_LITERAL;
                 };
             }
             default -> NOT_A_LITERAL;
         };
+    }
+
+    /** A {@code long} when it fits; otherwise every digit, never an overflow. */
+    private static Object integerValue(LongValue value) {
+        BigInteger integer = value.getBigIntegerValue();
+        return integer.bitLength() < Long.SIZE ? (Object) integer.longValue()
+                : new BigDecimal(integer);
+    }
+
+    /**
+     * A plain decimal is bound exactly. An exponent form is an approximate number to some servers
+     * and an exact one to others, so it stays in the statement text.
+     */
+    private static Object decimalValue(String text) {
+        boolean digits = false;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c >= '0' && c <= '9') {
+                digits = true;
+            } else if (c != '.') {
+                return NOT_A_LITERAL;
+            }
+        }
+        return digits ? new BigDecimal(text) : NOT_A_LITERAL;
+    }
+
+    /**
+     * The text of an ordinary {@code '…'} literal with each doubled quote read as the one quote it
+     * stands for. A prefixed literal ({@code N'…'}, {@code E'…'}), a dollar-quoted one, and one
+     * holding a backslash (an escape on some servers and sessions) stay in the statement text.
+     */
+    private static Object stringValue(StringValue value) {
+        String text = value.getValue();
+        if (value.getPrefix() != null || !"'".equals(value.getQuoteStr())
+                || text.indexOf('\\') >= 0) {
+            return NOT_A_LITERAL;
+        }
+        return text.replace("''", "'");
     }
 }

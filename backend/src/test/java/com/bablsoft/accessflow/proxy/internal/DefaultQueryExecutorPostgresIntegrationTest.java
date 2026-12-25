@@ -172,6 +172,57 @@ class DefaultQueryExecutorPostgresIntegrationTest {
     }
 
     @Test
+    void anEnvelopeOfUpsertsKeepsItsConflictClause() {
+        var result = executeEnvelope("""
+                BEGIN;
+                INSERT INTO items (id, name, qty) VALUES ('00000000-0000-0000-0000-000000000001', 'taken', 1) ON CONFLICT (id) DO NOTHING;
+                INSERT INTO items (id, name, qty) VALUES ('00000000-0000-0000-0000-000000000021', 'new', 2) ON CONFLICT (id) DO NOTHING;
+                COMMIT;
+                """);
+
+        assertThat(result.rowsAffected()).isEqualTo(1L);
+        assertThat(column("SELECT name FROM items WHERE qty <= 3 ORDER BY qty"))
+                .containsExactly("new", "apple");
+    }
+
+    @Test
+    void aBatchedEnvelopeStoresTheValuesTheStatementsWrote() throws Exception {
+        try (var connection = DriverManager.getConnection(customerDb.getJdbcUrl(),
+                customerDb.getUsername(), customerDb.getPassword());
+             var statement = connection.createStatement()) {
+            statement.execute("DROP TABLE IF EXISTS ledger");
+            statement.execute("CREATE TABLE ledger (holder text, amount numeric(30, 10))");
+        }
+
+        var result = executeEnvelope("""
+                BEGIN;
+                INSERT INTO ledger (holder, amount) VALUES ('O''Brien', 123456789012345678.1234567891);
+                INSERT INTO ledger (holder, amount) VALUES ('it''s', 99999999999999999999);
+                COMMIT;
+                """);
+
+        assertThat(result.rowsAffected()).isEqualTo(2L);
+        assertThat(column("SELECT holder FROM ledger ORDER BY amount"))
+                .containsExactly("O'Brien", "it's");
+        assertThat(column("SELECT amount FROM ledger ORDER BY amount"))
+                .containsExactly(new java.math.BigDecimal("123456789012345678.1234567891"),
+                        new java.math.BigDecimal("99999999999999999999.0000000000"));
+    }
+
+    private UpdateExecutionResult executeEnvelope(String sql) {
+        var parsed = sqlParserService.parse(sql, DbType.POSTGRESQL);
+        return (UpdateExecutionResult) executor.execute(new QueryExecutionRequest(
+                datasource.getId(), sql, parsed.type(), null, null, List.of(), true,
+                parsed.statements()));
+    }
+
+    private List<Object> column(String sql) {
+        var rows = (SelectExecutionResult) executor.execute(new QueryExecutionRequest(
+                datasource.getId(), sql, QueryType.SELECT, null, null));
+        return rows.rows().stream().map(row -> row.get(0)).toList();
+    }
+
+    @Test
     void rowSecurityPredicateFiltersSelectedRows() {
         var policyId = UUID.randomUUID();
         var directive = new RowSecurityDirective(policyId, "items", "qty",
