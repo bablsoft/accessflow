@@ -975,7 +975,7 @@ exceeding it streams returns `413 CUSTOM_DRIVER_TOO_LARGE`.
 - If both `allowed_schemas` and `allowed_tables` are null or empty → no check (status quo "all tables permitted").
 - Otherwise, for each normalised referenced table `T`:
   - allow if `T` appears verbatim in `allowed_tables`;
-  - allow if `T` is `schema.table` and `schema` appears in `allowed_schemas`;
+  - allow if `T` is `schema.table`, holds no `@`, and `schema` appears in `allowed_schemas`;
   - otherwise reject.
 - Rejection throws `AccessDeniedException` → HTTP 403 (`error: FORBIDDEN`) and emits a `WARN` log with the rejected table list, the user id, and the datasource id. The localised detail uses the `error.permission.table_not_allowed` message bundle key.
 - Then, whatever the allow-list said, every referenced table is checked against the permission's `denied_schemas` / `denied_tables` (#939) — see "Table / schema deny-lists" below. A hit is a 403 with `error.permission.table_denied`. The denial runs with or without an allow-list, and always wins.
@@ -984,6 +984,7 @@ Edge cases:
 
 - **Unqualified references** (`SELECT * FROM users`) match `allowed_tables` only when the bare table name is listed without a schema prefix. An admin who set `allowed_schemas=['public']` must either add the unqualified name to `allowed_tables` or require fully-qualified SQL. The parser cannot know PostgreSQL's runtime `search_path`, so the conservative reject-by-default keeps the gate predictable.
 - **Quoted mixed-case identifiers** (`"Public"."Users"`) are lowercased — case-insensitive matching is v1.0's behaviour across the board.
+- **Database-link references** (Oracle `hr.salary@remote`) name a table of another database, so `allowed_schemas=['hr']` does not cover them: a referenced name containing `@` is allowed only when it is listed whole in `allowed_tables` (`hr.salary@remote`). The same holds for a quoted identifier that itself contains `@`. `denied_schemas` still denies such a name by its schema prefix.
 - **Admins** (`SubmissionInput.isAdmin=true`) bypass the entire permission lookup, including the allow-list check.
 
 ### Table / schema deny-lists (#939)

@@ -50,11 +50,18 @@ public final class AllowedTables {
      * Which allow-list entry covers {@code table} — the qualified table itself, or the schema whose
      * prefix it carries — or {@code null} when none does. Both lists and {@code table} must already
      * be {@link #normalize}d.
+     *
+     * <p>A name holding {@code @} is covered only when listed whole in {@code allowedTables}:
+     * {@code hr.salary@remote} is an Oracle database-link reference, a table of another database,
+     * and the local schema {@code hr} says nothing about it.
      */
     public static String coveringEntry(List<String> allowedSchemas, List<String> allowedTables,
                                        String table) {
         if (allowedTables.contains(table)) {
             return table;
+        }
+        if (table.indexOf('@') >= 0) {
+            return null;
         }
         int dotIdx = table.indexOf('.');
         if (dotIdx > 0) {
