@@ -215,6 +215,53 @@ class Neo4jQueryEngineIntegrationTest {
     }
 
     @Test
+    void columnMaskReachesAPropertyReturnedOutsideItsNode() {
+        var mask = new ColumnMaskDirective("User.email", MaskingStrategy.FULL, Map.of(),
+                UUID.randomUUID());
+        // The server names an unaliased column by its expression, which is what the mapper reads.
+        var named = (SelectExecutionResult) execute(
+                "MATCH (u:User) RETURN u.email, collect(u.email), properties(u), u{.*}",
+                QueryType.SELECT, 100, List.of(), List.of(mask));
+        assertThat(named.columns()).extracting("name")
+                .containsExactly("u.email", "collect(u.email)", "properties(u)", "u");
+        for (var cypher : List.of(
+                "MATCH (u:User) RETURN u.email",
+                "MATCH (u:User) RETURN u.`email`",
+                "MATCH (u:User) RETURN collect(u.email)",
+                "MATCH (u:User) RETURN properties(u)",
+                "MATCH (u:User) RETURN u{.*}",
+                "MATCH (u:User) RETURN u{.*, _labels: ['Other']}",
+                "MATCH (u:User) RETURN collect(u{.email})",
+                "MATCH (u:User) RETURN {a: u.email, b: [u.email]}")) {
+            var result = (SelectExecutionResult) execute(cypher, QueryType.SELECT, 100, List.of(),
+                    List.of(mask));
+            assertThat(result.rows()).as(cypher).isNotEmpty();
+            assertThat(String.valueOf(result.rows())).as(cypher).doesNotContain("@x.io");
+            assertThat(result.appliedMaskingPolicyIds()).as(cypher).containsExactly(mask.policyId());
+        }
+    }
+
+    @Test
+    void columnMaskFollowsLabelsThroughPathsAndRelationships() {
+        run("MATCH (a:User {id: 10}), (b:User {id: 20}) CREATE (a)-[:KNOWS {email: 'rel@x.io'}]->(b)");
+        var mask = new ColumnMaskDirective("User.email", MaskingStrategy.FULL, Map.of(),
+                UUID.randomUUID());
+        var result = (SelectExecutionResult) execute(
+                "MATCH p = (a:User)-[r:KNOWS]->(b:User) RETURN p, r", QueryType.SELECT, 100, List.of(),
+                List.of(mask));
+        var path = (List<?>) result.rows().get(0).get(0);
+        assertThat(path).hasSize(3);
+        assertThat(((Map<?, ?>) path.get(0)).get("email")).isEqualTo("***");
+        assertThat(((Map<?, ?>) path.get(0)).get("_labels")).isEqualTo(List.of("User"));
+        assertThat(((Map<?, ?>) path.get(2)).get("email")).isEqualTo("***");
+        // The relationship is no User, so the User mask leaves its own property alone.
+        var relationship = (Map<?, ?>) result.rows().get(0).get(1);
+        assertThat(relationship.get("_type")).isEqualTo("KNOWS");
+        assertThat(relationship.get("email")).isEqualTo("rel@x.io");
+        assertThat(result.columns()).extracting("typeName").containsExactly("list", "relationship");
+    }
+
+    @Test
     void sampleTableReturnsNodes() {
         var result = sample("User", 100, List.of(), List.of());
         assertThat(result.rowCount()).isEqualTo(3);
