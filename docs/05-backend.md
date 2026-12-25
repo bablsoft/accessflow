@@ -6195,8 +6195,11 @@ rows) and publishes `RequestGroupItemExecutedEvent`; the group publishes
 `RequestGroupStatusChangedEvent`.
 
 **Build-time permission validation.** On submit, every member is validated against the submitter's
-permission for its target — `core.api.DatasourceUserPermissionLookupService` for query members, a new
-`apigov.api` connector-permission lookup for API members. A **break-glass group**
+permission for its target — `core.api.DatasourceUserPermissionLookupService` for query members, and
+`apigov.api.ApiCallAccessPolicy` for API members, which applies what `POST /api-requests` applies to
+the same call: read or write from the catalog operation it names (else the verb), the operation
+allow-list, the operation being in the catalog, and the member sending the operation it names
+([docs/17 §4](17-api-governance.md#4-governed-call-pipeline)). A **break-glass group**
 (`submission_reason = EMERGENCY_ACCESS`) requires `can_break_glass` on **every** member target.
 A `QUERY` member is also held to the permission's table scope, exactly as a standalone query is:
 every referenced table must be covered by `allowed_schemas` / `allowed_tables` (matched through

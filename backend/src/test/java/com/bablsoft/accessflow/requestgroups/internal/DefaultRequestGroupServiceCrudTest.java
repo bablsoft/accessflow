@@ -5,10 +5,11 @@ import com.bablsoft.accessflow.requestgroups.internal.persistence.entity.GroupRe
 import com.bablsoft.accessflow.requestgroups.api.GroupReviewProgressView;
 import com.bablsoft.accessflow.requestgroups.api.GroupReviewService;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorLookupService;
-import com.bablsoft.accessflow.apigov.api.ApiConnectorPermissionLookupService;
+import com.bablsoft.accessflow.apigov.api.ApiCallAccessPolicy;
 import com.bablsoft.accessflow.apigov.api.ApiRequestPathNotAllowedException;
 import com.bablsoft.accessflow.apigov.api.ApiRequestPathPolicy;
-import com.bablsoft.accessflow.apigov.api.ApiConnectorPermissionLookupService.ApiConnectorPermissionLookupView;
+import com.bablsoft.accessflow.apigov.api.ApiRequestPermissionException;
+import com.bablsoft.accessflow.apigov.api.ApiRequestValidationException;
 import com.bablsoft.accessflow.audit.api.AuditLogService;
 import com.bablsoft.accessflow.core.api.AiAnalysisLookupService;
 import com.bablsoft.accessflow.core.api.DatasourceLookupService;
@@ -79,7 +80,7 @@ class DefaultRequestGroupServiceCrudTest {
     @Mock private DatasourceLookupService datasourceLookupService;
     @Mock private AiAnalysisLookupService aiAnalysisLookupService;
     @Mock private DatasourceUserPermissionLookupService datasourcePermissionLookupService;
-    @Mock private ApiConnectorPermissionLookupService apiConnectorPermissionLookupService;
+    @Mock private ApiCallAccessPolicy apiCallAccessPolicy;
     @Mock private ApiRequestPathPolicy apiRequestPathPolicy;
     @Mock private ApiConnectorLookupService apiConnectorLookupService;
     @Mock private UserQueryService userQueryService;
@@ -101,7 +102,7 @@ class DefaultRequestGroupServiceCrudTest {
         service = new DefaultRequestGroupService(groupRepository, itemRepository, decisionRepository,
                 groupReviewService, reviewProgressService, stateService,
                 executionService, queryParser, datasourceLookupService, aiAnalysisLookupService,
-                datasourcePermissionLookupService, apiConnectorPermissionLookupService,
+                datasourcePermissionLookupService, apiCallAccessPolicy,
                 apiRequestPathPolicy, apiConnectorLookupService, userQueryService, sqlReviewService,
                 sqlReviewFindingService, auditLogService, eventPublisher, objectMapper);
         lenient().when(groupRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
@@ -116,10 +117,6 @@ class DefaultRequestGroupServiceCrudTest {
     private DatasourceUserPermissionView dsPerm(boolean read, boolean write, boolean bg) {
         return new DatasourceUserPermissionView(UUID.randomUUID(), userId, datasourceId, read, write,
                 false, bg, List.of(), List.of(), List.of(), null, List.of(), List.of(), List.of(), null, null);
-    }
-
-    private ApiConnectorPermissionLookupView apiPerm(boolean read, boolean write, boolean bg) {
-        return new ApiConnectorPermissionLookupView(connectorId, userId, read, write, bg, false, List.of(), null);
     }
 
     private RequestGroupItemInput queryInput() {
@@ -150,8 +147,6 @@ class DefaultRequestGroupServiceCrudTest {
         when(queryParser.parse(any(), any())).thenReturn(new SqlParseResult(QueryType.SELECT, "SELECT 1"));
         when(datasourcePermissionLookupService.findFor(userId, datasourceId))
                 .thenReturn(Optional.of(dsPerm(true, false, false)));
-        when(apiConnectorPermissionLookupService.findFor(connectorId, userId))
-                .thenReturn(Optional.of(apiPerm(true, false, false)));
         when(itemRepository.findByGroupIdOrderBySequenceOrderAsc(any()))
                 .thenReturn(List.of(new RequestGroupItemEntity()));
 
@@ -161,12 +156,56 @@ class DefaultRequestGroupServiceCrudTest {
         assertThat(view.name()).isEqualTo("bundle");
         verify(itemRepository, org.mockito.Mockito.times(2)).save(any());
         verify(apiRequestPathPolicy).requireAllowed(connectorId, orgId, "/x");
+        // The whole stored call is checked, as a single request would be, not just its verb.
+        verify(apiCallAccessPolicy).requireAllowed(new ApiCallAccessPolicy.ApiCallAccessCheck(connectorId,
+                orgId, userId, false, false, "op", "GET", "/x", "{}", "{}",
+                com.bablsoft.accessflow.apigov.api.ApiBodyType.RAW, null, null));
+    }
+
+    @Test
+    void createDraftRefusesAnApiMemberTheSubmitterCouldNotSubmitOnItsOwn() {
+        org.mockito.Mockito.doThrow(new ApiRequestPermissionException("Operation not in your allow-list"))
+                .when(apiCallAccessPolicy).requireAllowed(any());
+
+        assertThatThrownBy(() -> service.createDraft(new CreateRequestGroupCommand(orgId, userId, false,
+                "bundle", null, false, List.of(apiInput()))))
+                .isInstanceOf(RequestGroupPermissionException.class)
+                .hasMessage("Operation not in your allow-list");
+        verify(itemRepository, never()).save(any());
+    }
+
+    @Test
+    void createDraftRefusesAnApiMemberThatDoesNotSendTheOperationItNames() {
+        org.mockito.Mockito.doThrow(new ApiRequestValidationException("Request does not match operation 'op'"))
+                .when(apiCallAccessPolicy).requireAllowed(any());
+
+        assertThatThrownBy(() -> service.createDraft(new CreateRequestGroupCommand(orgId, userId, false,
+                "bundle", null, false, List.of(apiInput()))))
+                .isInstanceOf(com.bablsoft.accessflow.requestgroups.api.RequestGroupValidationException.class)
+                .hasMessage("Request does not match operation 'op'");
+        verify(itemRepository, never()).save(any());
+    }
+
+    @Test
+    void submitRechecksAnApiMemberWithTheBreakGlassFlag() {
+        var group = draftGroup();
+        var api = persistedApiItem();
+        when(groupRepository.findByIdAndOrganizationIdForUpdate(group.getId(), orgId)).thenReturn(Optional.of(group));
+        when(itemRepository.findByGroupIdOrderBySequenceOrderAsc(group.getId())).thenReturn(List.of(api));
+        org.mockito.Mockito.doThrow(new ApiRequestPermissionException("Break-glass is not permitted"))
+                .when(apiCallAccessPolicy).requireAllowed(new ApiCallAccessPolicy.ApiCallAccessCheck(
+                        connectorId, orgId, userId, true, true, null, "POST", "/v1/tickets",
+                        "{\"X-Trace\":\"1\"}", "{\"dryRun\":\"true\"}",
+                        com.bablsoft.accessflow.apigov.api.ApiBodyType.RAW, "application/json", "{\"a\":1}"));
+
+        assertThatThrownBy(() -> service.submit(new SubmitRequestGroupCommand(group.getId(), orgId, userId,
+                true, true, null, null, null)))
+                .isInstanceOf(RequestGroupPermissionException.class);
+        verify(stateService, never()).apply(any(), any());
     }
 
     @Test
     void createDraftRefusesAnApiMemberWhosePathLeavesTheConnectorOrigin() {
-        when(apiConnectorPermissionLookupService.findFor(connectorId, userId))
-                .thenReturn(Optional.of(apiPerm(true, false, false)));
         org.mockito.Mockito.doThrow(new ApiRequestPathNotAllowedException())
                 .when(apiRequestPathPolicy).requireAllowed(connectorId, orgId, "/x");
 
@@ -560,8 +599,6 @@ class DefaultRequestGroupServiceCrudTest {
                 .thenReturn(List.of(query, api));
         when(datasourcePermissionLookupService.findFor(userId, datasourceId))
                 .thenReturn(Optional.of(dsPerm(true, false, false)));
-        when(apiConnectorPermissionLookupService.findFor(connectorId, userId))
-                .thenReturn(Optional.of(apiPerm(true, true, false)));
         var review = new SqlReviewResult(true, List.of(new SqlReviewFinding("select_star",
                 SqlReviewSeverity.BLOCK, 0, 1, Map.of())));
         when(sqlReviewService.evaluate(orgId, datasourceId, "SELECT * FROM t")).thenReturn(review);

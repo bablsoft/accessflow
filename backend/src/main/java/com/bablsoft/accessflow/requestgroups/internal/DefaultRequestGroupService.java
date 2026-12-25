@@ -1,10 +1,12 @@
 package com.bablsoft.accessflow.requestgroups.internal;
 
 import com.bablsoft.accessflow.apigov.api.ApiBodyType;
+import com.bablsoft.accessflow.apigov.api.ApiCallAccessPolicy;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorGovernanceView;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorLookupService;
-import com.bablsoft.accessflow.apigov.api.ApiConnectorPermissionLookupService;
 import com.bablsoft.accessflow.apigov.api.ApiRequestPathPolicy;
+import com.bablsoft.accessflow.apigov.api.ApiRequestPermissionException;
+import com.bablsoft.accessflow.apigov.api.ApiRequestValidationException;
 import com.bablsoft.accessflow.audit.api.AuditAction;
 import com.bablsoft.accessflow.audit.api.AuditEntry;
 import com.bablsoft.accessflow.audit.api.AuditLogService;
@@ -79,7 +81,6 @@ import java.util.UUID;
 public class DefaultRequestGroupService implements RequestGroupService {
 
     private static final Logger log = LoggerFactory.getLogger(DefaultRequestGroupService.class);
-    private static final Set<String> READ_VERBS = Set.of("GET", "HEAD", "OPTIONS");
 
     private final RequestGroupRepository groupRepository;
     private final RequestGroupItemRepository itemRepository;
@@ -92,7 +93,7 @@ public class DefaultRequestGroupService implements RequestGroupService {
     private final DatasourceLookupService datasourceLookupService;
     private final AiAnalysisLookupService aiAnalysisLookupService;
     private final DatasourceUserPermissionLookupService datasourcePermissionLookupService;
-    private final ApiConnectorPermissionLookupService apiConnectorPermissionLookupService;
+    private final ApiCallAccessPolicy apiCallAccessPolicy;
     private final ApiRequestPathPolicy apiRequestPathPolicy;
     private final ApiConnectorLookupService apiConnectorLookupService;
     private final UserQueryService userQueryService;
@@ -153,7 +154,8 @@ public class DefaultRequestGroupService implements RequestGroupService {
         // Re-validate each member's permission at submit (break-glass requires can_break_glass on
         // every target — for everyone, including admins).
         for (RequestGroupItemEntity item : items) {
-            validatePermission(item, group.getSubmittedBy(), command.admin(), command.breakGlass());
+            validatePermission(item, group.getOrganizationId(), group.getSubmittedBy(), command.admin(),
+                    command.breakGlass());
         }
         // Deterministic SQL review per QUERY member, on both branches (#864): a member's BLOCK forces
         // the whole group to human review in GroupAiAnalysisListener; break-glass records the
@@ -281,7 +283,7 @@ public class DefaultRequestGroupService implements RequestGroupService {
         int order = 0;
         for (RequestGroupItemInput input : inputs) {
             var item = buildItem(group, input, order++);
-            validatePermission(item, submitterId, admin, breakGlass);
+            validatePermission(item, group.getOrganizationId(), submitterId, admin, breakGlass);
             if (item.getTargetKind() == RequestGroupTargetKind.API_CALL) {
                 // #1523: the connector's credentials go wherever the path points; refused at draft
                 // time, and the executor re-checks the final URL when the group runs.
@@ -390,8 +392,8 @@ public class DefaultRequestGroupService implements RequestGroupService {
         }
     }
 
-    private void validatePermission(RequestGroupItemEntity item, UUID submitterId, boolean admin,
-                                    boolean breakGlass) {
+    private void validatePermission(RequestGroupItemEntity item, UUID organizationId, UUID submitterId,
+                                    boolean admin, boolean breakGlass) {
         if (item.getTargetKind() == RequestGroupTargetKind.QUERY) {
             var perm = datasourcePermissionLookupService.findFor(submitterId, item.getDatasourceId());
             if (breakGlass) {
@@ -414,23 +416,26 @@ public class DefaultRequestGroupService implements RequestGroupService {
             }
             verifyTableAndColumnScope(item, perm.get());
         } else {
-            var perm = apiConnectorPermissionLookupService.findFor(item.getApiConnectorId(), submitterId);
-            if (breakGlass) {
-                if (perm.isEmpty() || !perm.get().canBreakGlass()) {
-                    throw new RequestGroupPermissionException(
-                            "Break-glass requires can_break_glass on every member target");
-                }
-                return;
-            }
-            if (admin) {
-                return;
-            }
-            var write = !READ_VERBS.contains(item.getVerb());
-            var ok = perm.map(p -> write ? p.canWrite() : p.canRead()).orElse(false);
-            if (!ok) {
-                throw new RequestGroupPermissionException(
-                        "You are not permitted to call this connector");
-            }
+            requireApiCallAllowed(item, organizationId, submitterId, admin, breakGlass);
+        }
+    }
+
+    /**
+     * An API member meets the rules the same call meets when submitted on its own: read or write
+     * from the catalog operation it names, the operation allow-list, and sending what it names.
+     */
+    private void requireApiCallAllowed(RequestGroupItemEntity item, UUID organizationId, UUID submitterId,
+                                       boolean admin, boolean breakGlass) {
+        try {
+            apiCallAccessPolicy.requireAllowed(new ApiCallAccessPolicy.ApiCallAccessCheck(
+                    item.getApiConnectorId(), organizationId, submitterId, admin, breakGlass,
+                    item.getOperationId(), item.getVerb(), item.getRequestPath(), item.getRequestHeaders(),
+                    item.getQueryParams(), item.getBodyType(), item.getRequestContentType(),
+                    item.getRequestBody()));
+        } catch (ApiRequestPermissionException ex) {
+            throw new RequestGroupPermissionException(ex.getMessage());
+        } catch (ApiRequestValidationException ex) {
+            throw new RequestGroupValidationException(ex.getMessage());
         }
     }
 

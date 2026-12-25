@@ -2108,7 +2108,10 @@ security posture — every per-member control still fires, and the group aggrega
   submitter's permission for its target — `datasource_user_permissions` for a query member,
   `api_connector_user_permissions` (AF-500) for an API member. A user can only bundle a datasource /
   connector they are permitted to use; an un-permitted target is rejected (403), exactly as a
-  standalone submission would be. Read/write classification is enforced per member.
+  standalone submission would be. Read/write classification is enforced per member. An API member
+  goes through the checks of a standalone API request (`apigov.api.ApiCallAccessPolicy`): the
+  catalog operation it names decides read or write, the operation allow-list applies, and the
+  member must send the operation it names.
 - **Break-glass requires every member target.** A break-glass group
   (`submission_reason = EMERGENCY_ACCESS`) requires a non-expired `can_break_glass` grant on **every**
   member target — datasources and connectors alike. A single member lacking it fails the whole group;
