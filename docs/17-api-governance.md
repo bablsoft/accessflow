@@ -865,7 +865,13 @@ masks target — malformed XML with `XML_PATH` masks, or malformed JSON with `JS
 masks (a JSON response cut at the response-size cap is malformed by construction) — the masker
 replaces the **whole** response snapshot with `***` and logs a WARN naming the policy id. A body
 "looks like" JSON when its content type contains `json` or it starts with `{`/`[`, and like XML when
-its content type contains `xml` or it starts with `<`. The request is not failed — the upstream call
+its content type contains `xml` or it starts with `<`. The same holds when the body arrives in the
+format **none** of the structural masks can read: an XML body on a connector whose only structural
+masks are `JSON_PATH` / `SCHEMA_FIELD` (or legacy `restricted_response_fields`), or a JSON body where
+they are all `XML_PATH`. The submitter picks the format wherever the API negotiates it — an `Accept`
+header, a `format` parameter — so passing such a body through would hand back the very fields the
+masks name. A connector with masks for both formats applies the ones that fit; a body that is
+neither JSON nor XML is left to the `REGEX` masks. The request is not failed — the upstream call
 has already executed — so it stays `EXECUTED` with the redacted snapshot; fix the policy and resubmit
 the call to get a masked body. An `XML_PATH` or `REGEX` policy that cannot be evaluated is rejected
 when it is saved (see below). Policies saved before that check existed, and policies derived from

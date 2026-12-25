@@ -13,13 +13,14 @@ import java.util.Set;
  * {@code $lookup}, {@code $graphLookup} and {@code $unionWith}, at any depth (a join stage may sit
  * in the sub-pipeline of another, or under {@code $facet}).
  *
- * <p>The allow-list, the deny-list and row security all work from collection names, so a stage
- * whose source is not a plain name — an object, or no name at all — is reported as
- * {@link #UNKNOWN} instead of being left out.
+ * <p>This is what the parser reports as referenced tables: the allow-list and the deny-list work
+ * from collection names, so a stage whose source is not a plain name — an object, or no name at
+ * all — is reported as {@link #UNKNOWN} instead of being left out. Refusing a join onto a policied
+ * collection is {@link MongoRowSecurityApplier}'s job, not this class's.
  */
 final class MongoPipelineSources {
 
-    /** A source the pipeline does not name; no allow-list covers it and no row filter reaches it. */
+    /** A source the pipeline does not name; no allow-list covers it and every deny-list refuses it. */
     static final String UNKNOWN = "*";
 
     private MongoPipelineSources() {

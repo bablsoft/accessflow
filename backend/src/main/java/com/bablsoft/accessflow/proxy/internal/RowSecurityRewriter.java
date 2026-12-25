@@ -47,7 +47,9 @@ import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -62,10 +64,13 @@ import java.util.UUID;
  * the predicate is ANDed (qualified to the target) onto the parenthesised submitted WHERE clause.
  * Comparison values are always bound as JDBC parameters — never string-concatenated. Statement
  * shapes the rewriter cannot provably filter (UNION, CTE, sub-selects onto policied tables,
- * INSERT…SELECT, UPDATE…FROM/DELETE…USING joins, a second reference to a table already filtered,
- * an upsert onto a policied table, and MERGE / REPLACE / CREATE … AS SELECT / EXPLAIN over one)
- * are rejected with {@link UnrewritableRowSecurityException} (HTTP 422) rather than run
- * unfiltered.
+ * INSERT…SELECT, UPDATE…FROM/DELETE…USING joins, an upsert into or INSERT OVERWRITE of a
+ * policied table, MERGE, REPLACE, CREATE TABLE/VIEW … AS SELECT, EXPLAIN) are rejected with
+ * {@link UnrewritableRowSecurityException} (HTTP 422) rather than run unfiltered.
+ *
+ * <p>The rule every path ends on: each <em>occurrence</em> of a policied table in the statement
+ * must be one this class filtered itself. Table names are not enough — a second reference to a
+ * table that was filtered once (a self-join, a sub-select, a CTE) has the same name as the first.
  */
 @Component
 @RequiredArgsConstructor
@@ -128,11 +133,11 @@ class RowSecurityRewriter {
         switch (statement) {
             case Select select -> rewriteSelect(select, rowSecurity, binds, applied);
             case Update update -> rewriteDml(update.getTable(), update, rowSecurity, binds, applied,
-                    update::getWhere, update::setWhere, update::setTable);
+                    update::getWhere, update::setWhere);
             case Delete delete -> rewriteDml(delete.getTable(), delete, rowSecurity, binds, applied,
-                    delete::getWhere, delete::setWhere, delete::setTable);
-            case Insert insert -> rejectInsertOnPolicied(insert, rowSecurity);
-            default -> rejectOtherOnPolicied(statement, rowSecurity);
+                    delete::getWhere, delete::setWhere);
+            case Insert insert -> rejectInsertOnPolicied(insert, rowSecurity, soft);
+            default -> rejectUnfilterable(statement, rowSecurity);
         }
         if (applied.isEmpty()) {
             return RewriteResult.noop(sql);
@@ -171,8 +176,8 @@ class RowSecurityRewriter {
     }
 
     private Update toSoftDeleteUpdate(Delete delete, SoftDeleteDirective directive) {
-        // Only a single-table DELETE is convertible; DELETE … USING / multi-table joins would
-        // change semantics when expressed as an UPDATE, so reject them fail-closed.
+        // Only a plain DELETE FROM t [WHERE …] is convertible; DELETE … USING / multi-table joins
+        // would change semantics when expressed as an UPDATE, so reject them fail-closed.
         if ((delete.getJoins() != null && !delete.getJoins().isEmpty())
                 || (delete.getUsingList() != null && !delete.getUsingList().isEmpty())) {
             throw reject("error.row_security_dml_join_unsupported");
@@ -188,12 +193,13 @@ class RowSecurityRewriter {
         if (delete.getWhere() != null) {
             update.setWhere(delete.getWhere());
         }
-        // What else decides which rows the DELETE names carries over as written. RETURNING does
-        // not: the write path reads no rows back, and PostgreSQL's driver reports an update that
-        // returns some as failed after it has run.
+        // The clauses that narrow or shape the DELETE narrow the UPDATE the same way: without the
+        // LIMIT, "DELETE … ORDER BY id LIMIT 1" would mark every matching row.
         update.setWithItemsList(delete.getWithItemsList());
         update.setOrderByElements(delete.getOrderByElements());
         update.setLimit(delete.getLimit());
+        update.setReturningClause(delete.getReturningClause());
+        update.setOutputClause(delete.getOutputClause());
         return update;
     }
 
@@ -210,7 +216,8 @@ class RowSecurityRewriter {
 
     private void rewriteSelect(Select select, List<RowSecurityDirective> directives,
                                Binds binds, Set<UUID> applied) {
-        if (!touchesPolicied(select, directives)) {
+        var policied = policied(select, directives);
+        if (policied.isEmpty()) {
             return;
         }
         if (!(select instanceof PlainSelect plain)) {
@@ -226,11 +233,14 @@ class RowSecurityRewriter {
         // position (WHERE, HAVING, JOIN ON, select items, GROUP BY, ORDER BY).
         rejectIfPoliciedInExpressions(plain, directives);
 
-        var barriers = new ArrayList<PlainSelect>();
+        var wrapped = new HashSet<String>();
+        Set<Table> wrappedNodes = Collections.newSetFromMap(new IdentityHashMap<>());
         if (plain.getFromItem() instanceof Table fromTable) {
             var matching = matching(fromTable, directives);
             if (!matching.isEmpty()) {
-                plain.setFromItem(wrap(fromTable, matching, binds, applied, barriers));
+                wrapped.add(normalizedFqn(fromTable));
+                wrappedNodes.add(fromTable);
+                plain.setFromItem(wrap(fromTable, matching, binds, applied));
             }
         }
         if (plain.getJoins() != null) {
@@ -238,33 +248,23 @@ class RowSecurityRewriter {
                 if (join.getRightItem() instanceof Table joinTable) {
                     var matching = matching(joinTable, directives);
                     if (!matching.isEmpty()) {
-                        join.setRightItem(wrap(joinTable, matching, binds, applied, barriers));
+                        wrapped.add(normalizedFqn(joinTable));
+                        wrappedNodes.add(joinTable);
+                        join.setRightItem(wrap(joinTable, matching, binds, applied));
                     }
                 }
             }
         }
-        // Backstop: outside the barriers built above no policied table may remain. Judged by
-        // occurrence, not by name: a barrier filters the reference it wraps, not a second one to
-        // the same table in a position not handled here (a sub-select in LIMIT, QUALIFY, WINDOW).
-        if (policiedOutside(select, barriers, directives)) {
+        // Backstop: every policied table referenced anywhere must have been wrapped above. A
+        // leftover means it appears in a position we did not handle — reject rather than leak.
+        var leftover = new HashSet<>(policied.names());
+        leftover.removeAll(wrapped);
+        if (!leftover.isEmpty()) {
             throw reject("error.row_security_subselect_unsupported");
         }
-    }
-
-    private boolean policiedOutside(Select select, List<PlainSelect> barriers,
-                                    List<RowSecurityDirective> directives) {
-        var filtered = new ArrayList<FromItem>(barriers.size());
-        for (var barrier : barriers) {
-            filtered.add(barrier.getFromItem());
-            barrier.setFromItem(null);
-        }
-        try {
-            return touchesPolicied(select, directives);
-        } finally {
-            for (int i = 0; i < barriers.size(); i++) {
-                barriers.get(i).setFromItem(filtered.get(i));
-            }
-        }
+        // The same, per occurrence: a sub-select in LIMIT / OFFSET / FETCH / TOP / DISTINCT ON /
+        // WINDOW / QUALIFY / START WITH onto a table that is also in FROM has an empty leftover.
+        rejectUnfilteredOccurrences(policied, wrappedNodes, "error.row_security_subselect_unsupported");
     }
 
     private void rejectIfDerivedFromItems(PlainSelect plain) {
@@ -321,7 +321,7 @@ class RowSecurityRewriter {
     }
 
     private FromItem wrap(Table table, List<RowSecurityDirective> matching, Binds binds,
-                          Set<UUID> applied, List<PlainSelect> barriers) {
+                          Set<UUID> applied) {
         var outerAlias = table.getAlias() != null ? table.getAlias() : new Alias(table.getName());
         table.setAlias(null);
         var inner = new PlainSelect();
@@ -334,7 +334,6 @@ class RowSecurityRewriter {
             applied.add(directive.policyId());
         }
         inner.setWhere(where);
-        barriers.add(inner);
         var barrier = new net.sf.jsqlparser.statement.select.ParenthesedSelect();
         barrier.setSelect(inner);
         barrier.setAlias(outerAlias);
@@ -346,9 +345,9 @@ class RowSecurityRewriter {
     private void rewriteDml(Table target, Statement statement, List<RowSecurityDirective> directives,
                             Binds binds, Set<UUID> applied,
                             java.util.function.Supplier<Expression> getWhere,
-                            java.util.function.Consumer<Expression> setWhere,
-                            java.util.function.Consumer<Table> setTarget) {
-        if (!touchesPolicied(statement, directives)) {
+                            java.util.function.Consumer<Expression> setWhere) {
+        var policied = policied(statement, directives);
+        if (policied.isEmpty()) {
             return;
         }
         if (target == null) {
@@ -369,75 +368,83 @@ class RowSecurityRewriter {
             }
             setWhere.accept(where);
         }
-        // The only policied table we can filter in an UPDATE/DELETE is the mutation target, where
-        // it is the target. Any other policied reference (UPDATE…FROM, DELETE…USING, a sub-select)
-        // cannot be filtered, a second one to the target's own table included.
-        if (policiedBesidesTarget(statement, target, setTarget, directives)) {
+        // The only policied table we can filter in an UPDATE/DELETE is the mutation target. Any
+        // other policied reference (UPDATE…FROM, DELETE…USING, a sub-select) cannot be filtered.
+        var leftover = new HashSet<>(policied.names());
+        leftover.remove(normalizedFqn(target));
+        if (!leftover.isEmpty()) {
             throw reject("error.row_security_dml_join_unsupported");
         }
-    }
-
-    /** The target is swapped for a name no policy carries, so only the other references count. */
-    private boolean policiedBesidesTarget(Statement statement, Table target,
-                                          java.util.function.Consumer<Table> setTarget,
-                                          List<RowSecurityDirective> directives) {
-        setTarget.accept(new Table("af_target_" + UUID.randomUUID().toString().replace("-", "")));
-        try {
-            return touchesPolicied(statement, directives);
-        } finally {
-            setTarget.accept(target);
-        }
+        // A second reference to the target itself — a self-join, a multi-table UPDATE / DELETE
+        // naming it twice, a sub-select in SET / WHERE / RETURNING, a CTE over it — is not covered
+        // by the predicate above, which is qualified to the first one.
+        Set<Table> filtered = Collections.newSetFromMap(new IdentityHashMap<>());
+        filtered.add(target);
+        rejectUnfilteredOccurrences(policied, filtered, "error.row_security_subselect_unsupported");
     }
 
     // ---- INSERT ---------------------------------------------------------------------------------
 
-    private void rejectInsertOnPolicied(Insert insert, List<RowSecurityDirective> directives) {
-        if (!touchesPolicied(insert, directives)) {
-            return;
-        }
-        // An INSERT that only adds rows is outside row-security enforcement. One that also changes
-        // rows already in a policied table would change them unfiltered.
+    private void rejectInsertOnPolicied(Insert insert, List<RowSecurityDirective> directives,
+                                        List<SoftDeleteDirective> softDeletes) {
+        // A plain INSERT is outside row-security enforcement: it adds a row and reads none.
         var target = insert.getTable();
-        if (target != null && !matching(target, directives).isEmpty()
-                && changesExistingRows(insert)) {
+        // An upsert is not a plain INSERT: on a key collision it rewrites the existing row, whoever
+        // that row belongs to, and there is no WHERE of the submitter's to add the predicate to.
+        var protectedTarget = target != null && (!matching(target, directives).isEmpty()
+                || matchingSoftDelete(target, softDeletes) != null);
+        if (protectedTarget && updatesExistingRows(insert)) {
+            throw reject("error.row_security_upsert_unsupported");
+        }
+        // INSERT OVERWRITE replaces the rows already there, the ones the policy hides included.
+        if (protectedTarget && insert.isOverwrite()) {
             throw reject("error.row_security_subselect_unsupported");
         }
-        // Everything but the target reads: the SELECT, a WITH body, SET and conflict-action
-        // expressions, RETURNING. Reading a policied table there would leak its rows.
-        if (target == null
-                || policiedBesidesTarget(insert, target, insert::setTable, directives)) {
+        var policied = policied(insert, directives);
+        // An INSERT…SELECT that reads a policied table would copy its rows out unfiltered.
+        if (insert.getSelect() != null && referencesPolicied(insert.getSelect(), directives)) {
             throw reject("error.row_security_insert_select_unsupported");
         }
+        // So would a read from anywhere else in the statement: a WITH on the INSERT itself, a
+        // sub-select in RETURNING or in the conflict action.
+        Set<Table> unread = Collections.newSetFromMap(new IdentityHashMap<>());
+        if (target != null) {
+            unread.add(target);
+        }
+        rejectUnfilteredOccurrences(policied, unread, "error.row_security_subselect_unsupported");
     }
 
-    private static boolean changesExistingRows(Insert insert) {
-        return insert.getDuplicateAction() != null || insert.isOverwrite()
-                || (insert.getConflictAction() != null && insert.getConflictAction()
-                        .getConflictActionType() == ConflictActionType.DO_UPDATE);
+    private static boolean updatesExistingRows(Insert insert) {
+        if (insert.getDuplicateUpdateSets() != null && !insert.getDuplicateUpdateSets().isEmpty()) {
+            return true; // MySQL / MariaDB ON DUPLICATE KEY UPDATE
+        }
+        return insert.getConflictAction() != null
+                && insert.getConflictAction().getConflictActionType() == ConflictActionType.DO_UPDATE;
     }
 
-    // ---- everything else ------------------------------------------------------------------------
+    // ---- statements with nothing to filter ------------------------------------------------------
 
-    private void rejectOtherOnPolicied(Statement statement, List<RowSecurityDirective> directives) {
-        // These read or change rows without being one of the four statements rewritten above, so
-        // on a policied table they would run unfiltered. Any other DDL / OTHER statement reads no
-        // row and changes none.
-        var unfiltered = switch (statement) {
-            case Merge merge -> touchesPolicied(merge, directives);
-            case Upsert upsert -> touchesPolicied(upsert, directives);
-            case ExplainStatement explain -> touchesPolicied(explain, directives);
-            case CreateTable create -> readsPolicied(create.getSelect(), directives);
-            case CreateView view -> readsPolicied(view.getSelect(), directives);
-            case AlterView view -> readsPolicied(view.getSelect(), directives);
-            default -> false;
+    /**
+     * Plain DDL reads and changes no rows, so row security does not apply to it. The statements
+     * here do read or change rows and have no WHERE the predicate could be added to, so over a
+     * policied table they are refused: MERGE and REPLACE rewrite existing rows, CREATE TABLE …
+     * AS SELECT / CREATE or ALTER VIEW … AS SELECT copy or expose the rows their query reads under
+     * a name no policy covers, and EXPLAIN reports on — with ANALYZE, runs — the statement it
+     * wraps as submitted.
+     */
+    private void rejectUnfilterable(Statement statement, List<RowSecurityDirective> directives) {
+        Statement rowSource = switch (statement) {
+            case Merge merge -> merge;
+            case Upsert upsert -> upsert;
+            case ExplainStatement explain -> explain;
+            case CreateTable create -> create.getSelect();
+            case CreateView view -> view.getSelect();
+            case AlterView view -> view.getSelect();
+            default -> null;
         };
-        if (unfiltered) {
+        if (rowSource != null && !policied(rowSource, directives).isEmpty()) {
             throw reject("error.row_security_subselect_unsupported");
         }
-    }
-
-    private boolean readsPolicied(Select select, List<RowSecurityDirective> directives) {
-        return select != null && referencesPolicied(select, directives);
     }
 
     // ---- predicate building ---------------------------------------------------------------------
@@ -522,10 +529,9 @@ class RowSecurityRewriter {
         var norm = SqlParserServiceImpl.normalizeIdentifier(tableName);
         var dot = norm.lastIndexOf('.');
         var name = dot < 0 ? norm : norm.substring(dot + 1);
-        // Only the segment next to the table name is its schema: db.schema.table has a database
-        // in front of it, and db..table leaves the schema unnamed.
-        var prefix = dot < 0 ? "" : norm.substring(0, dot);
-        var schema = prefix.substring(prefix.lastIndexOf('.') + 1);
+        var qualifier = dot < 0 ? "" : norm.substring(0, dot);
+        // Only the schema, as matching(Table) reads it: "db.public.orders" is in schema "public".
+        var schema = qualifier.substring(qualifier.lastIndexOf('.') + 1);
         for (var directive : directives) {
             if (matches(directive, schema, name)) {
                 return true;
@@ -534,23 +540,49 @@ class RowSecurityRewriter {
         return false;
     }
 
-    private Set<String> policiedReferenced(Statement statement,
-                                           List<RowSecurityDirective> directives) {
-        Set<String> raw;
+    private static String normalizedFqn(Table table) {
+        return SqlParserServiceImpl.normalizeIdentifier(table.getFullyQualifiedName());
+    }
+
+    /** The policied tables a statement references: by name, and once per occurrence. */
+    private record Policied(Set<String> names, List<Table> occurrences) {
+
+        boolean isEmpty() {
+            return names.isEmpty() && occurrences.isEmpty();
+        }
+    }
+
+    private Policied policied(Statement statement, List<RowSecurityDirective> directives) {
+        SqlStatementInspector.Inspection inspection;
         try {
-            raw = SqlStatementInspector.inspect(statement).tables();
+            inspection = SqlStatementInspector.inspect(statement);
         } catch (RuntimeException ex) {
             throw reject("error.row_security_subselect_unsupported");
         }
-        var out = new HashSet<String>();
-        if (raw != null) {
-            for (var name : raw) {
+        var names = new HashSet<String>();
+        if (inspection.tables() != null) {
+            for (var name : inspection.tables()) {
                 if (isPolicied(name, directives)) {
-                    out.add(SqlParserServiceImpl.normalizeIdentifier(name));
+                    names.add(SqlParserServiceImpl.normalizeIdentifier(name));
                 }
             }
         }
-        return out;
+        var occurrences = new ArrayList<Table>();
+        for (var table : inspection.tableNodes()) {
+            if (!matching(table, directives).isEmpty()) {
+                occurrences.add(table);
+            }
+        }
+        return new Policied(names, occurrences);
+    }
+
+    /** Refuses the statement when a policied table occurs anywhere but in {@code filtered}. */
+    private void rejectUnfilteredOccurrences(Policied policied, Set<Table> filtered, String key) {
+        for (var occurrence : policied.occurrences()) {
+            if (!filtered.contains(occurrence)) {
+                throw reject(key);
+            }
+        }
     }
 
     private boolean referencesPolicied(Expression expression, List<RowSecurityDirective> directives) {
@@ -575,11 +607,7 @@ class RowSecurityRewriter {
     }
 
     private boolean referencesPolicied(Select select, List<RowSecurityDirective> directives) {
-        return touchesPolicied(select, directives);
-    }
-
-    private boolean touchesPolicied(Statement statement, List<RowSecurityDirective> directives) {
-        return !policiedReferenced(statement, directives).isEmpty();
+        return !policied(select, directives).isEmpty();
     }
 
     // ---- helpers --------------------------------------------------------------------------------

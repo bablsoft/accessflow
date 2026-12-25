@@ -230,6 +230,51 @@ class EsQueryExecutorTest {
     }
 
     @Test
+    void refusesAPatternTheClusterExpandsToAnAliasOfAPoliciedIndex() {
+        when(clientManager.transport(descriptor)).thenReturn(transport);
+        givenTargetResolvesTo("peop*", "{\"indices\":[],\"aliases\":[{\"name\":\"people\","
+                + "\"indices\":[\"badges\",\"salaries\"]}],\"data_streams\":[]}");
+        assertThatThrownBy(() -> executor.execute(
+                request("{\"search\":\"peop*\"}", QueryType.SELECT,
+                        List.of(tenantPolicyOn("salaries"))),
+                descriptor, 100, TIMEOUT))
+                .isInstanceOf(UnrewritableRowSecurityException.class)
+                .hasMessageContaining("error.row_security_search_pattern_unsupported");
+        verify(transport, never()).perform(eq("POST"), anyString(), anyMap(), any(), anyString());
+    }
+
+    @Test
+    void refusesAPatternTheClusterExpandsToADataStreamOrAnIndexUnderAPoliciedAlias() {
+        when(clientManager.transport(descriptor)).thenReturn(transport);
+        givenTargetResolvesTo("ev*", "{\"indices\":[{\"name\":\"evidence\","
+                + "\"aliases\":[\"cases\"]}],\"aliases\":[],\"data_streams\":["
+                + "{\"name\":\"events\",\"backing_indices\":[\".ds-events-000001\"]}]}");
+        for (var policied : List.of("cases", ".ds-events-000001", "events")) {
+            assertThatThrownBy(() -> executor.execute(
+                    request("{\"count\":\"ev*\"}", QueryType.SELECT,
+                            List.of(tenantPolicyOn(policied))),
+                    descriptor, 100, TIMEOUT))
+                    .as(policied)
+                    .isInstanceOf(UnrewritableRowSecurityException.class);
+        }
+        verify(transport, never()).perform(eq("POST"), anyString(), anyMap(), any(), anyString());
+    }
+
+    @Test
+    void runsAPatternUnfilteredWhenNothingItExpandsToIsPolicied() {
+        givenTransportReturns("{\"count\":4}");
+        givenTargetResolvesTo("logs-*", "{\"indices\":[{\"name\":\"logs-1\"},"
+                + "{\"name\":\"logs-2\",\"aliases\":[\"logs-current\"]}],"
+                + "\"aliases\":[],\"data_streams\":[]}");
+        var result = executor.countAffectedRows("elasticsearch",
+                request("{\"delete_by_query\":\"logs-*\"}", QueryType.DELETE,
+                        List.of(tenantPolicyOn("salaries"))),
+                descriptor, TIMEOUT);
+        assertThat(result.supported()).isTrue();
+        assertThat(sentQuery("/logs-*/_count").has("bool")).isFalse();
+    }
+
+    @Test
     void refusesAPatternTargetUnderRowSecurityWithoutCallingTheCluster() {
         var rls = List.of(tenantPolicyOn("salaries"));
         assertThatThrownBy(() -> executor.execute(

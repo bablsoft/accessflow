@@ -324,7 +324,10 @@ the concurrency backstop (the raced `DataIntegrityViolationException` naming the
 to the same `409`). Conditions are a typed JSON record — `environments`, `providers`,
 `minRiskLevel`, `versionGlobs`, `daysOfWeek` + `startTime`/`endTime`/`timezone` — evaluated as a
 conjunction in the order environment → provider → risk → version glob → time window. An empty
-condition object matches everything. A policy scoped to a `pipeline_id` that does not match is
+condition object matches everything, which is why the admin API refuses a key it does not know
+(`400`, `validation.deployment_routing_policy.unknown_field`): the request keys are snake_case
+(`version_globs`, `min_risk_level`), and a misspelled or camelCase key would otherwise bind nothing
+and leave exactly that match-everything object. A policy scoped to a `pipeline_id` that does not match is
 skipped, and a policy whose conditions cannot be read or evaluated is **skipped with a warning,
 never matched**.
 

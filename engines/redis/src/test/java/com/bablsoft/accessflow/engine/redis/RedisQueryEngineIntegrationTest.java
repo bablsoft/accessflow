@@ -133,10 +133,13 @@ class RedisQueryEngineIntegrationTest {
     }
 
     @Test
-    void scanWithARepeatedOptionIsRefused() {
+    void scanWithARepeatedMatchReportsEveryPrefixBecauseTheServerAppliesTheLast() {
         run("MSET orders:1 a secret:1 b");
-        assertThatThrownBy(() -> run("SCAN 0 MATCH orders:* MATCH secret:*"))
-                .hasMessageContaining("error.redis.argument_required");
+        var repeated = "SCAN 0 MATCH orders:* MATCH secret:* COUNT 100";
+        assertThat(engine.parse(repeated).referencedTables())
+                .containsExactlyInAnyOrder("orders", "secret");
+        assertThat(((SelectExecutionResult) run(repeated)).rows())
+                .containsExactly(List.of("secret:1"));
         var scan = (SelectExecutionResult) run("SCAN 0 COUNT 100 MATCH orders:*");
         assertThat(scan.rows()).containsExactly(List.of("orders:1"));
     }

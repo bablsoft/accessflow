@@ -6,8 +6,8 @@ import com.bablsoft.accessflow.apigov.api.ApiPaginationStopReason;
 import com.bablsoft.accessflow.audit.api.AuditLogService;
 import com.bablsoft.accessflow.core.api.DatasourceLookupService;
 import com.bablsoft.accessflow.core.api.DatasourceUserPermissionLookupService;
-import com.bablsoft.accessflow.core.api.ExecutionDirectiveResolutionService;
-import com.bablsoft.accessflow.core.api.ExecutionDirectives;
+import com.bablsoft.accessflow.core.api.MaskingPolicyResolutionService;
+import com.bablsoft.accessflow.core.api.RowSecurityResolutionService;
 import com.bablsoft.accessflow.proxy.api.QueryExecutor;
 import com.bablsoft.accessflow.proxy.api.QueryParser;
 import com.bablsoft.accessflow.requestgroups.api.RequestGroupItemStatus;
@@ -52,7 +52,9 @@ class GroupExecutionServiceTest {
     @Mock
     private DatasourceUserPermissionLookupService permissionLookupService;
     @Mock
-    private ExecutionDirectiveResolutionService executionDirectiveResolutionService;
+    private MaskingPolicyResolutionService maskingPolicyResolutionService;
+    @Mock
+    private RowSecurityResolutionService rowSecurityResolutionService;
     @Mock
     private com.bablsoft.accessflow.core.api.RowLimitPolicyResolutionService rowLimitPolicyResolutionService;
     @Mock
@@ -76,6 +78,8 @@ class GroupExecutionServiceTest {
     @Mock
     private com.bablsoft.accessflow.core.api.TableAccessScopeService tableAccessScopeService;
     @Mock
+    private com.bablsoft.accessflow.core.api.DataLifecycleDirectiveService lifecycleDirectiveService;
+    @Mock
     private com.bablsoft.accessflow.core.api.UserQueryService userQueryService;
     @InjectMocks
     private GroupExecutionService service;
@@ -87,9 +91,6 @@ class GroupExecutionServiceTest {
         org.mockito.Mockito.lenient().when(dataBudgetStatusService.statusFor(any(), any()))
                 .thenAnswer(inv -> com.bablsoft.accessflow.core.api.DataBudgetStatus.none(
                         inv.getArgument(0)));
-        org.mockito.Mockito.lenient()
-                .when(executionDirectiveResolutionService.resolve(any(), any(), any()))
-                .thenReturn(new ExecutionDirectives(List.of(), List.of(), List.of()));
         group = new RequestGroupEntity();
         group.setId(UUID.randomUUID());
         group.setOrganizationId(UUID.randomUUID());
@@ -339,6 +340,8 @@ class GroupExecutionServiceTest {
         when(itemRepository.findByGroupIdOrderBySequenceOrderAsc(group.getId()))
                 .thenReturn(new ArrayList<>(List.of(item)));
         when(permissionLookupService.findFor(any(), any())).thenReturn(java.util.Optional.empty());
+        when(maskingPolicyResolutionService.resolveApplicable(any(), any(), any())).thenReturn(List.of());
+        when(rowSecurityResolutionService.resolveApplicable(any(), any(), any())).thenReturn(List.of());
         when(datasourceLookupService.findById(any())).thenReturn(java.util.Optional.of(descriptor()));
         when(queryParser.parse(any(), any()))
                 .thenReturn(new com.bablsoft.accessflow.core.api.SqlParseResult(
@@ -360,43 +363,6 @@ class GroupExecutionServiceTest {
         assertThat(item.getStatus()).isEqualTo(RequestGroupItemStatus.FAILED);
         assertThat(item.getErrorMessage()).isEqualTo("type changed");
         verify(queryExecutor, org.mockito.Mockito.never()).execute(any());
-    }
-
-    /** A member runs under the lifecycle policies a standalone query runs under (soft delete included). */
-    @Test
-    void aQueryMemberCarriesEveryResolvedDirectiveIncludingTheSoftDeleteRewrite() {
-        var item = queryItem();
-        item.setSqlText("DELETE FROM orders WHERE id = 1");
-        item.setQueryType(com.bablsoft.accessflow.core.api.QueryType.DELETE);
-        when(queryParser.parse(any(), any()))
-                .thenReturn(new com.bablsoft.accessflow.core.api.SqlParseResult(
-                        com.bablsoft.accessflow.core.api.QueryType.DELETE,
-                        "DELETE FROM orders WHERE id = 1"));
-        var pseudonymize = new com.bablsoft.accessflow.core.api.ColumnMaskDirective("orders.email",
-                com.bablsoft.accessflow.core.api.MaskingStrategy.HASH, java.util.Map.of(),
-                UUID.randomUUID());
-        var liveRowsOnly = new com.bablsoft.accessflow.core.api.RowSecurityDirective(
-                UUID.randomUUID(), "orders", "deleted_at",
-                com.bablsoft.accessflow.core.api.RowSecurityOperator.IS_NULL, List.of());
-        var softDelete = new com.bablsoft.accessflow.core.api.SoftDeleteDirective(UUID.randomUUID(),
-                "orders", "deleted_at");
-        when(executionDirectiveResolutionService.resolve(group.getOrganizationId(),
-                item.getDatasourceId(), group.getSubmittedBy()))
-                .thenReturn(new ExecutionDirectives(List.of(pseudonymize), List.of(liveRowsOnly),
-                        List.of(softDelete)));
-        when(queryExecutor.execute(any())).thenReturn(
-                new com.bablsoft.accessflow.core.api.UpdateExecutionResult(1L,
-                        java.time.Duration.ofMillis(3)));
-
-        service.execute(group.getId(), null, "manual");
-
-        var captor = org.mockito.ArgumentCaptor.forClass(
-                com.bablsoft.accessflow.core.api.QueryExecutionRequest.class);
-        verify(queryExecutor).execute(captor.capture());
-        assertThat(captor.getValue().softDeleteDirectives()).containsExactly(softDelete);
-        assertThat(captor.getValue().rowSecurityPredicates()).containsExactly(liveRowsOnly);
-        assertThat(captor.getValue().columnMasks()).containsExactly(pseudonymize);
-        assertThat(item.getStatus()).isEqualTo(RequestGroupItemStatus.EXECUTED);
     }
 
     private void givenBytesCap(RequestGroupItemEntity item,
@@ -445,6 +411,38 @@ class GroupExecutionServiceTest {
 
         assertThat(item.getStatus()).isEqualTo(RequestGroupItemStatus.FAILED);
         assertThat(item.getErrorMessage()).isEqualTo("no estimate");
+    }
+
+    /** A member must not hard-delete, show deleted rows or skip pseudonymization. */
+    @Test
+    void aQueryMemberRunsUnderTheDatasourcesLifecyclePolicies() {
+        var item = queryItem();
+        var policyId = UUID.randomUUID();
+        var mask = new com.bablsoft.accessflow.core.api.ColumnMaskDirective("customers.email",
+                com.bablsoft.accessflow.core.api.MaskingStrategy.HASH, java.util.Map.of(), policyId);
+        var liveRows = new com.bablsoft.accessflow.core.api.RowSecurityDirective(policyId,
+                "customers", "deleted_at",
+                com.bablsoft.accessflow.core.api.RowSecurityOperator.IS_NULL, List.of());
+        var softDelete = new com.bablsoft.accessflow.core.api.SoftDeleteDirective(policyId,
+                "customers", "deleted_at");
+        when(lifecycleDirectiveService.resolveColumnMasks(group.getOrganizationId(),
+                item.getDatasourceId())).thenReturn(List.of(mask));
+        when(lifecycleDirectiveService.resolveSoftDeleteFilters(group.getOrganizationId(),
+                item.getDatasourceId())).thenReturn(List.of(liveRows));
+        when(lifecycleDirectiveService.resolveSoftDeletes(group.getOrganizationId(),
+                item.getDatasourceId())).thenReturn(List.of(softDelete));
+        when(queryExecutor.execute(any())).thenReturn(
+                new com.bablsoft.accessflow.core.api.SelectExecutionResult(
+                        List.of(), List.of(), 1L, false, java.time.Duration.ofMillis(3)));
+
+        service.execute(group.getId(), null, "manual");
+
+        var request = org.mockito.ArgumentCaptor.forClass(
+                com.bablsoft.accessflow.core.api.QueryExecutionRequest.class);
+        verify(queryExecutor).execute(request.capture());
+        assertThat(request.getValue().columnMasks()).containsExactly(mask);
+        assertThat(request.getValue().rowSecurityPredicates()).containsExactly(liveRows);
+        assertThat(request.getValue().softDeleteDirectives()).containsExactly(softDelete);
     }
 
     @Test
@@ -686,6 +684,8 @@ class GroupExecutionServiceTest {
         var items = new ArrayList<>(List.of(item));
         when(itemRepository.findByGroupIdOrderBySequenceOrderAsc(group.getId())).thenReturn(items);
         when(permissionLookupService.findFor(any(), any())).thenReturn(java.util.Optional.empty());
+        when(maskingPolicyResolutionService.resolveApplicable(any(), any(), any())).thenReturn(List.of());
+        when(rowSecurityResolutionService.resolveApplicable(any(), any(), any())).thenReturn(List.of());
         when(datasourceLookupService.findById(any())).thenReturn(java.util.Optional.of(descriptor()));
         when(queryParser.parse(any(), any()))
                 .thenReturn(new com.bablsoft.accessflow.core.api.SqlParseResult(
@@ -719,6 +719,8 @@ class GroupExecutionServiceTest {
                                 UUID.randomUUID(), group.getSubmittedBy(), item.getDatasourceId(),
                                 true, false, false, false, List.of(), List.of(),
                                 List.of("public.users.ssn"), null, List.of(), List.of(), List.of(), 100, null)));
+        when(maskingPolicyResolutionService.resolveApplicable(any(), any(), any())).thenReturn(List.of());
+        when(rowSecurityResolutionService.resolveApplicable(any(), any(), any())).thenReturn(List.of());
         when(datasourceLookupService.findById(any())).thenReturn(java.util.Optional.of(descriptor()));
         when(queryParser.parse(any(), any()))
                 .thenReturn(new com.bablsoft.accessflow.core.api.SqlParseResult(
@@ -754,6 +756,8 @@ class GroupExecutionServiceTest {
                                 UUID.randomUUID(), group.getSubmittedBy(), item.getDatasourceId(),
                                 true, false, false, false, List.of(), List.of(),
                                 List.of("public.users.ssn"), null, List.of(), List.of(), List.of(), 100, null)));
+        when(maskingPolicyResolutionService.resolveApplicable(any(), any(), any())).thenReturn(List.of());
+        when(rowSecurityResolutionService.resolveApplicable(any(), any(), any())).thenReturn(List.of());
         when(datasourceLookupService.findById(any())).thenReturn(java.util.Optional.of(descriptor()));
         when(queryParser.parse(any(), any()))
                 .thenReturn(new com.bablsoft.accessflow.core.api.SqlParseResult(

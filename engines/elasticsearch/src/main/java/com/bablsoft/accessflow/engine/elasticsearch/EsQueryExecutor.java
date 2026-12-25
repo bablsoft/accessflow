@@ -162,16 +162,17 @@ class EsQueryExecutor {
     }
 
     /**
-     * Asks the cluster what a concrete target name stands for (see {@link
-     * EsRowSecurityApplier.TargetResolver}); only called when a row-security directive is present.
-     * A name that is an index yields itself with its aliases and data stream; an alias or a data
-     * stream yields itself with the indices behind it. A name the cluster does not know — a read
-     * of it finds nothing and a write creates a new index — stands for itself alone. Any failure
-     * to ask fails the query, and a name that exists but that the answer leaves out yields an
-     * empty set, which the applier refuses.
+     * Asks the cluster what a target stands for (see {@link EsRowSecurityApplier.TargetResolver});
+     * only called when a row-security directive is present. A name that is an index yields itself
+     * with its aliases and data stream; an alias or a data stream yields itself with the indices
+     * behind it. A name the cluster does not know — a read of it finds nothing and a write creates
+     * a new index — stands for itself alone. Any failure to ask fails the query, and a name that
+     * exists but that the answer leaves out yields an empty set, which the applier refuses. A
+     * pattern yields everything it expands to, in the same detail.
      */
     private Set<String> resolveTarget(DatasourceConnectionDescriptor descriptor, String target) {
         var transport = clientManager.transport(descriptor);
+        boolean pattern = target.indexOf('*') >= 0;
         JsonNode response;
         try {
             response = EsJson.parse(transport.perform("GET", "/_resolve/index/" + target, Map.of(),
@@ -179,29 +180,35 @@ class EsQueryExecutor {
         } catch (SearchTransportException ex) {
             if (ex.statusCode() == 404) {
                 // Elasticsearch answers 404 for an unknown name.
-                return Set.of(target);
+                return pattern ? Set.of() : Set.of(target);
             }
             throw ex;
         }
         var names = new LinkedHashSet<String>();
         for (var index : response.path("indices")) {
-            if (target.equals(index.path("name").asString(""))) {
-                names.add(target);
+            var name = index.path("name").asString("");
+            if (pattern || target.equals(name)) {
+                names.add(name);
                 addNames(names, index.path("aliases"));
                 addNames(names, index.path("data_stream"));
             }
         }
         for (var alias : response.path("aliases")) {
-            if (target.equals(alias.path("name").asString(""))) {
-                names.add(target);
+            var name = alias.path("name").asString("");
+            if (pattern || target.equals(name)) {
+                names.add(name);
                 addNames(names, alias.path("indices"));
             }
         }
         for (var dataStream : response.path("data_streams")) {
-            if (target.equals(dataStream.path("name").asString(""))) {
-                names.add(target);
+            var name = dataStream.path("name").asString("");
+            if (pattern || target.equals(name)) {
+                names.add(name);
                 addNames(names, dataStream.path("backing_indices"));
             }
+        }
+        if (pattern) {
+            return names;
         }
         // OpenSearch answers an unknown name with three empty lists instead of a 404, so an empty
         // answer is only read as "unknown" once a second request confirms it.

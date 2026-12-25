@@ -116,6 +116,30 @@ class ErasureExecutionServiceTest {
         verify(auditLogService).record(any(AuditEntry.class));
     }
 
+    /** On a soft-delete table the erasure marks rows, and leaves the already marked ones alone. */
+    @Test
+    void execute_onASoftDeleteTableErasesLiveRowsOnly() {
+        var policyId = java.util.UUID.randomUUID();
+        var softDelete = new com.bablsoft.accessflow.core.api.SoftDeleteDirective(policyId, "users",
+                "deleted_at");
+        var liveRows = new com.bablsoft.accessflow.core.api.RowSecurityDirective(policyId, "users",
+                "deleted_at", com.bablsoft.accessflow.core.api.RowSecurityOperator.IS_NULL,
+                List.of());
+        var entity = request(ErasureStatus.APPROVED, "{\"tables\":[\"users\"]}");
+        when(requestRepository.findByIdForUpdate(REQ)).thenReturn(Optional.of(entity));
+        when(directiveResolutionService.resolveSoftDeletes(ORG, DS)).thenReturn(List.of(softDelete));
+        when(directiveResolutionService.resolveSoftDeleteFilters(ORG, DS))
+                .thenReturn(List.of(liveRows));
+        when(queryExecutor.execute(any())).thenReturn(new UpdateExecutionResult(1, Duration.ZERO));
+
+        assertThat(service.execute(REQ)).isTrue();
+
+        var captor = ArgumentCaptor.forClass(QueryExecutionRequest.class);
+        verify(queryExecutor).execute(captor.capture());
+        assertThat(captor.getValue().softDeleteDirectives()).containsExactly(softDelete);
+        assertThat(captor.getValue().rowSecurityPredicates()).hasSize(2).contains(liveRows);
+    }
+
     @Test
     void execute_marksFailedWhenATableErrors() {
         var entity = request(ErasureStatus.APPROVED, "{\"tables\":[\"users\"]}");

@@ -164,38 +164,23 @@ class RedisCommandParser {
                     addPrefix(prefixes, args.get(i));
                 }
             }
-            case PATTERN_FIRST -> addPrefix(prefixes, args.get(0));
-            case SCAN_MATCH -> addPrefix(prefixes, scanOptions(args).match());
-        }
-        return prefixes;
-    }
-
-    /** The options of {@code SCAN cursor [MATCH pattern] [COUNT n]}; {@code null} for one not given. */
-    record ScanOptions(String match, String count) {
-    }
-
-    /**
-     * Reads the {@code SCAN} options once, for the gate and the executor alike. An option given twice
-     * is refused: one of the two would be checked and the other applied.
-     */
-    static ScanOptions scanOptions(List<String> args) {
-        String match = null;
-        String count = null;
-        for (int i = 1; i < args.size() - 1; i++) {
-            var option = args.get(i).toUpperCase(Locale.ROOT);
-            if (option.equals("MATCH")) {
-                if (match != null) {
-                    throw new RedisParseException("error.redis.argument_required", "SCAN MATCH");
+            case PATTERN_FIRST -> addPatternPrefix(prefixes, args.get(0));
+            case SCAN_MATCH -> {
+                boolean matched = false;
+                for (int i = 1; i < args.size() - 1; i++) {
+                    // Every MATCH, not the first: the server applies the last one given.
+                    if (args.get(i).equalsIgnoreCase("MATCH")) {
+                        addPatternPrefix(prefixes, args.get(i + 1));
+                        matched = true;
+                    }
                 }
-                match = args.get(++i);
-            } else if (option.equals("COUNT")) {
-                if (count != null) {
-                    throw new RedisParseException("error.redis.argument_required", "SCAN COUNT");
+                if (!matched) {
+                    // A scan with no pattern walks the whole keyspace.
+                    prefixes.add(ANY_KEY);
                 }
-                count = args.get(++i);
             }
         }
-        return new ScanOptions(match, count);
+        return prefixes;
     }
 
     /**
@@ -210,6 +195,30 @@ class RedisCommandParser {
         int colon = key.indexOf(':');
         var prefix = (colon >= 0 ? key.substring(0, colon) : key).toLowerCase(Locale.ROOT);
         prefixes.add(prefix.isBlank() || containsGlob(prefix) ? ANY_KEY : prefix);
+    }
+
+    /** The prefix of a pattern that stays inside one, or {@link #ANY_KEY} for one that does not. */
+    private static void addPatternPrefix(Set<String> prefixes, String pattern) {
+        if (staysInOnePrefix(pattern)) {
+            addPrefix(prefixes, pattern);
+        } else {
+            prefixes.add(ANY_KEY);
+        }
+    }
+
+    /**
+     * Whether a {@code KEYS} / {@code SCAN MATCH} pattern stays inside one key prefix: the text
+     * before its first {@code :} — the whole pattern when it has none — is a literal. {@code *},
+     * {@code us[e]r:*}, {@code user*} and {@code u\ser:*} are not: each can list keys of a prefix
+     * the pattern never spells out.
+     */
+    static boolean staysInOnePrefix(String pattern) {
+        if (pattern == null || pattern.isBlank()) {
+            return false;
+        }
+        int colon = pattern.indexOf(':');
+        var prefix = colon >= 0 ? pattern.substring(0, colon) : pattern;
+        return !prefix.isEmpty() && !containsGlob(prefix) && prefix.indexOf('\\') < 0;
     }
 
     private static boolean containsGlob(String s) {

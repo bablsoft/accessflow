@@ -205,6 +205,8 @@ class EsQueryParser {
         }
         for (int i = 0; i < index.length(); i++) {
             char c = index.charAt(i);
+            // '%' is outside the grammar too: the server percent-decodes the path, so "ord%65rs"
+            // would reach "orders" under a name neither a policy nor a deny-list entry matches.
             boolean allowed = c >= 'a' && c <= 'z' || c >= '0' && c <= '9'
                     || c == '-' || c == '_' || c == '.' || c == '+'
                     || c == '*' && patternAllowed;

@@ -21,6 +21,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -295,12 +296,13 @@ class RedisQueryExecutor {
                                       List<com.bablsoft.accessflow.core.api.ColumnMaskDirective> masks,
                                       Instant start) {
         var params = new ScanParams();
-        var options = RedisCommandParser.scanOptions(p.args());
-        if (options.match() != null) {
-            params.match(options.match());
-        }
-        if (options.count() != null) {
-            params.count((int) l(options.count()));
+        for (int i = 1; i < p.argCount() - 1; i++) {
+            var token = p.arg(i).toUpperCase(Locale.ROOT);
+            if (token.equals("MATCH")) {
+                params.match(p.arg(++i));
+            } else if (token.equals("COUNT")) {
+                params.count((int) l(p.arg(++i)));
+            }
         }
         var result = jedis.scan(p.arg(0), params);
         boolean more = !ScanParams.SCAN_POINTER_START.equals(result.getCursor());

@@ -6,19 +6,14 @@ import com.bablsoft.accessflow.core.api.RowSecurityClassification;
 import com.bablsoft.accessflow.core.api.RowSecurityDirective;
 import com.bablsoft.accessflow.core.api.RowSecurityOperator;
 import com.bablsoft.accessflow.core.api.UnrewritableRowSecurityException;
-import org.bson.BsonBinary;
 import org.bson.Document;
-import org.bson.types.Decimal128;
-import org.bson.types.ObjectId;
 
-import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
-import java.util.regex.Pattern;
 
 /**
  * Applies resolved row-security predicates to a parsed {@link MongoCommand} at parity with the SQL
@@ -27,8 +22,9 @@ import java.util.regex.Pattern;
  * …; an empty value list is the fail-closed deny-all). Fragments are {@code $and}-combined and:
  * <ul>
  *   <li>find / count / distinct / update / delete → merged into the operation filter;</li>
- *   <li>aggregate → prepended as a {@code $match} stage; a pipeline that joins a policied
- *       collection is rejected, since the filter does not reach what a join reads;</li>
+ *   <li>aggregate → prepended as a {@code $match} stage; a stage that reads a policied collection
+ *       on its own ({@code $lookup}, {@code $graphLookup}, {@code $unionWith}, at any depth) is
+ *       rejected (HTTP 422), since the {@code $match} filters the outer stream only;</li>
  *   <li>insert or upsert into a policied collection → rejected (HTTP 422), since an insert cannot
  *       be filtered;</li>
  *   <li>DDL → unaffected.</li>
@@ -42,12 +38,6 @@ class MongoRowSecurityApplier {
     record AppliedBatch(MongoBatch batch, Set<UUID> appliedPolicyIds) {
     }
 
-    /** Longer text is no number, boolean, ObjectId or UUID; skipping it bounds the parsing. */
-    private static final int MAX_TYPED_VALUE_LENGTH = 64;
-
-    private static final Pattern CANONICAL_UUID = Pattern.compile(
-            "\\p{XDigit}{8}(-\\p{XDigit}{4}){3}-\\p{XDigit}{12}");
-
     private final EngineMessages messages;
 
     MongoRowSecurityApplier(EngineMessages messages) {
@@ -55,7 +45,7 @@ class MongoRowSecurityApplier {
     }
 
     Applied apply(MongoCommand command, List<RowSecurityDirective> directives) {
-        rejectUnfilteredSources(command, directives);
+        rejectStagesReadingPolicied(command, directives);
         var matching = matching(command, directives);
         if (matching.isEmpty()) {
             return new Applied(command, Set.of());
@@ -131,28 +121,6 @@ class MongoRowSecurityApplier {
                 : RowSecurityClassification.notApplicable(engineId);
     }
 
-    /**
-     * The filter is merged into the command's own collection only. A collection the pipeline
-     * joins ({@code $lookup}, {@code $graphLookup}, {@code $unionWith}) is read unfiltered, so a
-     * policy on one refuses the pipeline — also when it is the command's own collection joined a
-     * second time. A source the pipeline does not name could be any collection, so it is refused
-     * under any policy at all.
-     */
-    private void rejectUnfilteredSources(MongoCommand command,
-                                         List<RowSecurityDirective> directives) {
-        if (directives == null || directives.isEmpty()) {
-            return;
-        }
-        for (var source : MongoPipelineSources.of(command.pipeline())) {
-            boolean policied = MongoPipelineSources.UNKNOWN.equals(source)
-                    || directives.stream().anyMatch(d -> matchesCollection(d.tableRef(), source));
-            if (policied) {
-                throw new UnrewritableRowSecurityException(
-                        messages.get("error.row_security_subselect_unsupported"));
-            }
-        }
-    }
-
     /** The directives whose {@code tableRef} targets this command's collection. */
     private List<RowSecurityDirective> matching(MongoCommand command,
                                                 List<RowSecurityDirective> directives) {
@@ -216,85 +184,130 @@ class MongoRowSecurityApplier {
             return new Document(field, null);
         }
         if (values.isEmpty()) {
-            // Fail-closed: a predicate no document can satisfy (every document has an _id).
-            return new Document(field, new Document("$exists", false));
+            // Fail-closed: a predicate no document can satisfy (every document has an _id). Not
+            // on the policy field — a document without that field would satisfy it.
+            return new Document("_id", new Document("$exists", false));
         }
         var first = values.get(0);
         return switch (directive.operator()) {
             case IS_NULL -> new Document(field, null); // unreachable (handled above)
             case EQUALS -> new Document(field, first);
-            case NOT_EQUALS -> excluding(field, List.of(first));
+            case NOT_EQUALS -> negated(field, "$ne", first, values);
             case LESS_THAN -> new Document(field, new Document("$lt", first));
             case LESS_THAN_OR_EQUAL -> new Document(field, new Document("$lte", first));
             case GREATER_THAN -> new Document(field, new Document("$gt", first));
             case GREATER_THAN_OR_EQUAL -> new Document(field, new Document("$gte", first));
             case IN -> new Document(field, new Document("$in", values));
-            case NOT_IN -> new Document(field, new Document("$nin", everyForm(values)));
+            case NOT_IN -> negated(field, "$nin", values, values);
         };
     }
 
-    private static Document excluding(String field, List<Object> values) {
-        var forms = everyForm(values);
-        return new Document(field, forms.size() == 1
-                ? new Document("$ne", forms.get(0))
-                : new Document("$nin", forms));
+    /**
+     * {@code $ne} and {@code $nin} also match a document where the field is missing or holds
+     * another BSON type — the number 5 is not equal to the string {@code "5"} — so on their own
+     * they let every such document through. A negated policy therefore also requires the field to
+     * hold the type it is compared with: a document the comparison cannot speak for is not shown.
+     */
+    private static Document negated(String field, String operator, Object operand,
+                                    List<Object> values) {
+        var condition = new Document(operator, operand);
+        var types = bsonTypes(values);
+        if (types.isEmpty()) {
+            condition.append("$exists", true);
+        } else {
+            condition.append("$type", types.size() == 1 ? types.get(0) : types);
+        }
+        return new Document(field, condition);
     }
 
-    /**
-     * MongoDB compares by BSON type and a policy value is text, so {@code {$ne: "5"}} matches a
-     * document whose field is the number 5: a negated predicate on a non-string field would let
-     * every document through. Each text value is therefore also excluded as the number, boolean,
-     * ObjectId and UUID it can stand for. The list only grows, so the predicate only narrows.
-     * Positive operators need no such care: a type they do not match stays hidden.
-     */
-    private static List<Object> everyForm(List<Object> values) {
-        var forms = new LinkedHashSet<Object>();
+    /** The {@code $type} aliases of the compared values, or empty when one of them has none. */
+    private static List<String> bsonTypes(List<Object> values) {
+        var types = new LinkedHashSet<String>();
         for (var value : values) {
-            forms.add(value);
-            if (value instanceof String text && text.length() <= MAX_TYPED_VALUE_LENGTH) {
-                addTypedForms(text.strip(), forms);
+            switch (value) {
+                case String ignored -> types.add("string");
+                case Boolean ignored -> types.add("bool");
+                case Number ignored -> types.add("number");
+                case null, default -> {
+                    return List.of();
+                }
             }
         }
-        return List.copyOf(forms);
+        return List.copyOf(types);
     }
 
-    private static void addTypedForms(String text, Set<Object> forms) {
-        addNumber(text, forms);
-        if (text.equalsIgnoreCase("true") || text.equalsIgnoreCase("false")) {
-            forms.add(Boolean.parseBoolean(text));
+    // ---- stages that read a collection on their own ---------------------------------------------
+
+    /**
+     * {@code $lookup}, {@code $graphLookup} and {@code $unionWith} read a collection — the
+     * pipeline's own or another — past the {@code $match} this class prepends, which filters the
+     * outer stream only. One that reads a policied collection cannot be filtered from here, so the
+     * aggregation is refused. They are found at any depth: inside {@code $facet}, or inside another
+     * such stage's own pipeline.
+     */
+    private void rejectStagesReadingPolicied(MongoCommand command,
+                                             List<RowSecurityDirective> directives) {
+        if (command.operation() != MongoOperation.AGGREGATE || directives == null
+                || directives.isEmpty() || command.pipeline() == null) {
+            return;
         }
-        if (ObjectId.isValid(text)) {
-            forms.add(new ObjectId(text));
+        var collections = new LinkedHashSet<String>();
+        if (!collectStageCollections(command.pipeline(), collections)) {
+            // A stage names its collection in a form this class cannot read.
+            throw new UnrewritableRowSecurityException(messages.get(
+                    "error.row_security_mongo_stage_unsupported",
+                    directives.get(0).tableRef()));
         }
-        if (CANONICAL_UUID.matcher(text).matches()) {
-            forms.add(new BsonBinary(UUID.fromString(text)));
+        for (var collection : collections) {
+            for (var directive : directives) {
+                if (matchesCollection(directive.tableRef(), collection)) {
+                    throw new UnrewritableRowSecurityException(messages.get(
+                            "error.row_security_mongo_stage_unsupported", collection));
+                }
+            }
         }
     }
 
-    /** MongoDB compares numbers by value across its numeric types, so one form per value is enough. */
-    private static void addNumber(String text, Set<Object> forms) {
-        BigDecimal number;
-        try {
-            number = new BigDecimal(text);
-        } catch (NumberFormatException notANumber) {
-            return;
+    /** @return {@code false} when a stage's collection is not a plain name */
+    private static boolean collectStageCollections(Object node, Set<String> out) {
+        if (node instanceof List<?> list) {
+            for (var element : list) {
+                if (!collectStageCollections(element, out)) {
+                    return false;
+                }
+            }
+            return true;
         }
-        try {
-            forms.add(number.longValueExact());
-            return;
-        } catch (ArithmeticException fractionalOrTooLarge) {
-            // Falls through to the decimal and floating-point forms.
+        if (!(node instanceof Document document)) {
+            return true;
         }
-        try {
-            forms.add(new Decimal128(number));
-        } catch (NumberFormatException outOfRange) {
-            // Not a value a decimal field can hold.
+        for (var entry : document.entrySet()) {
+            var value = entry.getValue();
+            boolean known = switch (entry.getKey()) {
+                case "$lookup", "$graphLookup" -> value instanceof Document stage
+                        && addCollection(stage.get("from"), stage.containsKey("from"), out);
+                case "$unionWith" -> value instanceof Document stage
+                        ? addCollection(stage.get("coll"), stage.containsKey("coll"), out)
+                        : addCollection(value, true, out);
+                default -> true;
+            };
+            if (!known || !collectStageCollections(value, out)) {
+                return false;
+            }
         }
-        // A double field holds the nearest binary value, which is not the decimal one.
-        double binary = number.doubleValue();
-        if (Double.isFinite(binary)) {
-            forms.add(binary);
+        return true;
+    }
+
+    /** A stage with no collection at all ({@code $lookup} over {@code $documents}) reads none. */
+    private static boolean addCollection(Object name, boolean present, Set<String> out) {
+        if (!present) {
+            return true;
         }
+        if (name instanceof String collection) {
+            out.add(collection);
+            return true;
+        }
+        return false;
     }
 
     private static Document combine(List<Document> fragments) {
@@ -316,10 +329,10 @@ class MongoRowSecurityApplier {
     }
 
     /**
-     * A directive's {@code tableRef} matches the collection when it is the collection name, or
-     * ends with it after a dot ({@code "mydb.users"} matches {@code users}), case-insensitively.
-     * A collection name may itself contain dots ({@code fs.files}), so the name is compared whole
-     * rather than by its last segment.
+     * A directive's {@code tableRef} matches the collection when it is the collection name, or the
+     * name behind a database prefix ({@code "mydb.users" → "users"}), case-insensitively. A
+     * collection name may itself contain dots ({@code app.events}), so the name is compared whole
+     * — cutting the reference at its last dot would leave such a collection without any policy.
      */
     static boolean matchesCollection(String tableRef, String collection) {
         if (tableRef == null || collection == null) {
@@ -327,6 +340,6 @@ class MongoRowSecurityApplier {
         }
         var ref = tableRef.toLowerCase(Locale.ROOT).trim();
         var name = collection.toLowerCase(Locale.ROOT).trim();
-        return ref.equals(name) || ref.endsWith("." + name);
+        return !name.isEmpty() && (ref.equals(name) || ref.endsWith("." + name));
     }
 }

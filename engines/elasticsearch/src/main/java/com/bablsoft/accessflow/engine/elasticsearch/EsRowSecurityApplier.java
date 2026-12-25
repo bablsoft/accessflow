@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 /**
  * Applies resolved row-security predicates to a parsed {@link EsCommand} at parity with the SQL
@@ -27,8 +28,9 @@ import java.util.UUID;
  *   <li>DDL (create_index / put_mapping / delete_index) → unaffected.</li>
  * </ul>
  * The target is not matched by its text alone. An alias or data stream is resolved to the indices
- * behind it through the {@link TargetResolver}, and a directive on any of them applies; a pattern
- * ({@code salarie*}) cannot be matched at all, so it is refused whenever a directive is present.
+ * behind it through the {@link TargetResolver}, and a directive on any of them applies. A pattern
+ * ({@code salarie*}) cannot be filtered, so one that covers a policied index — by name, or through
+ * what it expands to on the cluster — is refused.
  * Row-security columns must be exact-match {@code keyword} fields — a {@code term} on an analysed
  * {@code text} field matches tokens, not the literal value (surfaced via introspection field types).
  */
@@ -44,10 +46,11 @@ class EsRowSecurityApplier {
     }
 
     /**
-     * Names everything a concrete target stands for on the cluster: the target itself, the
+     * Names what a target stands for on the cluster. For a concrete name: the name itself, the
      * indices behind it when it is an alias or a data stream, and the aliases and data stream it
-     * belongs to when it is an index. A result without the target itself means the cluster could
-     * not account for the name, and the command is refused.
+     * belongs to when it is an index — a result without the name itself means the cluster could
+     * not account for it, and the command is refused. For a pattern: everything it expands to, in
+     * the same detail.
      */
     @FunctionalInterface
     interface TargetResolver {
@@ -59,14 +62,15 @@ class EsRowSecurityApplier {
         if (directives == null || directives.isEmpty()) {
             return new Applied(command, Set.of());
         }
+        rejectPatternOverPolicied(command, directives);
         return switch (command.operation()) {
             case CREATE_INDEX, PUT_MAPPING, DELETE_INDEX -> new Applied(command, Set.of());
             case SEARCH, COUNT, UPDATE_BY_QUERY, DELETE_BY_QUERY -> {
-                var matching = matching(targetNames(command, resolver), directives);
+                var matching = matching(targetNames(command, directives, resolver), directives);
                 yield matching.isEmpty() ? new Applied(command, Set.of()) : wrap(command, matching);
             }
             case INDEX, BULK -> {
-                if (!matching(targetNames(command, resolver), directives).isEmpty()) {
+                if (!matching(targetNames(command, directives, resolver), directives).isEmpty()) {
                     throw new UnrewritableRowSecurityException(messages.get(
                             "error.row_security_search_insert_unsupported", command.index()));
                 }
@@ -76,16 +80,83 @@ class EsRowSecurityApplier {
     }
 
     /**
-     * Every name the command's target stands for. A pattern may expand to a policied index and
-     * there is no filter that is right for all the indices it expands to, so it is refused while
-     * any directive is present, as is a name the cluster could not account for.
+     * The server expands an index pattern itself: {@code orders*} reads {@code orders} under a name
+     * no policy is keyed to, so the filter would never be added. A pattern that covers a policied
+     * index is refused; the submitter names the index instead.
      */
-    private Set<String> targetNames(EsCommand command, TargetResolver resolver) {
-        var target = command.index();
-        if (target.indexOf('*') >= 0) {
-            throw unresolvable();
+    private void rejectPatternOverPolicied(EsCommand command,
+                                           List<RowSecurityDirective> directives) {
+        var pattern = command.index();
+        if (directives == null || !isPattern(pattern)) {
+            return;
         }
+        var glob = glob(pattern);
+        for (var directive : directives) {
+            for (var name : indexNames(directive.tableRef())) {
+                if (glob.matcher(name).matches()) {
+                    throw patternOverPolicied(pattern, name);
+                }
+            }
+        }
+    }
+
+    private static boolean isPattern(String target) {
+        return target != null && (target.indexOf('*') >= 0 || target.indexOf('?') >= 0);
+    }
+
+    private UnrewritableRowSecurityException patternOverPolicied(String pattern, String name) {
+        return new UnrewritableRowSecurityException(messages.get(
+                "error.row_security_search_pattern_unsupported", pattern, name));
+    }
+
+    private static Pattern glob(String pattern) {
+        var regex = new StringBuilder();
+        for (var literal : pattern.toLowerCase(Locale.ROOT).trim().split("[*?]", -1)) {
+            if (!regex.isEmpty()) {
+                regex.append(".*");
+            }
+            regex.append(Pattern.quote(literal));
+        }
+        return Pattern.compile(regex.toString());
+    }
+
+    /** Every index a reference may name: the reference whole, and what follows each dot. */
+    private static List<String> indexNames(String tableRef) {
+        if (tableRef == null) {
+            return List.of();
+        }
+        var ref = tableRef.toLowerCase(Locale.ROOT).trim();
+        var names = new ArrayList<String>();
+        names.add(ref);
+        for (int dot = ref.indexOf('.'); dot >= 0; dot = ref.indexOf('.', dot + 1)) {
+            names.add(ref.substring(dot + 1));
+        }
+        return names;
+    }
+
+    /**
+     * Every name the command's target stands for; a concrete name the cluster could not account
+     * for is refused. A pattern reaches here only when it covers no policied index by name
+     * ({@link #rejectPatternOverPolicied}); it is still refused when what it expands to on the
+     * cluster — an alias, a data stream — leads to one, and otherwise stands for no policied name.
+     */
+    private Set<String> targetNames(EsCommand command, List<RowSecurityDirective> directives,
+                                    TargetResolver resolver) {
+        var target = command.index();
         var names = resolver.resolve(target);
+        if (isPattern(target)) {
+            if (names == null) {
+                throw unresolvable();
+            }
+            for (var name : names) {
+                for (var directive : directives) {
+                    if (matchesIndex(directive.tableRef(), name)) {
+                        throw patternOverPolicied(target, name);
+                    }
+                }
+            }
+            return Set.of();
+        }
         if (names == null || !names.contains(target)) {
             throw unresolvable();
         }
@@ -191,9 +262,10 @@ class EsRowSecurityApplier {
 
     /**
      * A directive's {@code tableRef} matches a name when it is that name, or that name behind a
-     * schema prefix ({@code "es.logs"} matches {@code logs}), case-insensitively. Index names may
-     * themselves contain dots ({@code logs-2026.12.25}), so the reference is compared whole rather
-     * than cut at its last dot.
+     * prefix ({@code "es.logs" → "logs"}), case-insensitively. An index name may itself contain
+     * dots ({@code logs.app}), so the name is compared whole — cutting the reference at its last
+     * dot would leave such an index without any policy. A wildcard pattern never matches here;
+     * {@link #rejectPatternOverPolicied} refuses the ones that cover a policied index.
      */
     static boolean matchesIndex(String tableRef, String index) {
         if (tableRef == null || index == null) {
@@ -201,6 +273,6 @@ class EsRowSecurityApplier {
         }
         var ref = tableRef.toLowerCase(Locale.ROOT).trim();
         var name = index.toLowerCase(Locale.ROOT).trim();
-        return ref.equals(name) || ref.endsWith("." + name);
+        return !name.isEmpty() && (ref.equals(name) || ref.endsWith("." + name));
     }
 }

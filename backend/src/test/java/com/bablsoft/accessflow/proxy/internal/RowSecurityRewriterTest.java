@@ -84,37 +84,6 @@ class RowSecurityRewriterTest {
         assertThat(result.binds()).containsExactly("EU");
     }
 
-    /** Only the segment next to the table name is its schema; an empty one leaves it unnamed. */
-    @ParameterizedTest
-    @ValueSource(strings = {"mydb.public.orders", "srv.mydb.public.orders", "mydb..orders",
-            "\"MyDb\".\"public\".\"orders\""})
-    void schemaQualifiedPolicyCoversADatabaseQualifiedReference(String table) {
-        var directive = dir("public.orders", "region", RowSecurityOperator.EQUALS, "EU");
-
-        var select = rewriter.rewrite("SELECT * FROM " + table, List.of(directive));
-        var update = rewriter.rewrite("UPDATE " + table + " SET status = 'x'", List.of(directive));
-        var delete = rewriter.rewrite("DELETE FROM " + table, List.of(directive));
-
-        assertThat(select.sql()).contains("(SELECT * FROM " + table + " WHERE region = ?)");
-        assertThat(update.sql()).startsWith("UPDATE " + table + " SET status = 'x' WHERE ")
-                .endsWith("region = ?");
-        assertThat(delete.sql()).startsWith("DELETE FROM " + table + " WHERE ")
-                .endsWith("region = ?");
-        assertThat(List.of(select, update, delete)).allSatisfy(result -> {
-            assertThat(result.binds()).containsExactly("EU");
-            assertThat(result.appliedPolicyIds()).containsExactly(directive.policyId());
-        });
-    }
-
-    @Test
-    void policyOnAnotherSchemaLeavesADatabaseQualifiedReferenceAlone() {
-        var sql = "SELECT * FROM mydb.public.orders";
-        var result = rewriter.rewrite(sql,
-                List.of(dir("sales.orders", "region", RowSecurityOperator.EQUALS, "EU")));
-        assertThat(result.sql()).isEqualTo(sql);
-        assertThat(result.appliedPolicyIds()).isEmpty();
-    }
-
     @Test
     void existingAliasIsPreserved() {
         var result = rewriter.rewrite("SELECT o.id FROM orders o",
@@ -325,36 +294,215 @@ class RowSecurityRewriterTest {
         assertThat(result.binds()).isEmpty();
     }
 
-    /** A wrapped FROM does not filter a second reference to the same table elsewhere. */
+    // ---- a second reference to a table that was already filtered --------------------------------
+
+    /** The target is filtered once; every other reference to it reads or writes unfiltered rows. */
     @ParameterizedTest
     @ValueSource(strings = {
-            "SELECT * FROM orders LIMIT (SELECT count(*) FROM orders)",
-            "SELECT * FROM orders OFFSET (SELECT count(*) FROM orders)",
-            "SELECT * FROM orders FETCH FIRST (SELECT count(*) FROM orders) ROWS ONLY",
-            "SELECT DISTINCT ON ((SELECT max(id) FROM orders)) * FROM orders",
-            "SELECT * FROM orders QUALIFY row_number() OVER (ORDER BY id) "
-                    + "< (SELECT count(*) FROM orders)",
-            "SELECT sum(total) OVER w FROM orders "
-                    + "WINDOW w AS (PARTITION BY (SELECT max(id) FROM orders))"
+            "UPDATE orders SET note = (SELECT max(note) FROM orders) WHERE id = 1",
+            "UPDATE orders SET note = 'x' WHERE EXISTS (SELECT 1 FROM orders o2 WHERE o2.id = 99)",
+            "UPDATE orders o SET note = o2.note FROM orders o2 WHERE o2.id = 99 AND o.id = 1",
+            "UPDATE orders o JOIN orders o2 ON o2.id = 99 SET o.note = o2.note WHERE o.id = 1",
+            "UPDATE orders o, orders o2 SET o2.note = 'x' WHERE o.id = 1 AND o2.id = 99",
+            "UPDATE orders SET note = 'x' WHERE id = 1 RETURNING (SELECT max(note) FROM orders)",
+            "UPDATE orders SET note = 'x' WHERE id = 1 ORDER BY (SELECT max(note) FROM orders) LIMIT 1",
+            "WITH c AS (SELECT * FROM orders) UPDATE orders SET note = (SELECT max(note) FROM c)",
+            "DELETE o2 FROM orders o1 JOIN orders o2 ON o2.id = 99 WHERE o1.id = 1",
+            "DELETE o1, o2 FROM orders o1 JOIN orders o2 ON o2.id = 99 WHERE o1.id = 1",
+            "DELETE FROM orders USING orders o2 WHERE orders.id = 1 AND o2.note = 'x'",
+            "DELETE FROM orders o WHERE o.id = 1 OR o.id IN (SELECT id FROM orders)"
     })
-    void secondReferenceToAWrappedTableIsRejected(String sql) {
+    void secondReferenceToTheTargetOfAnUpdateOrDeleteIsRejected(String sql) {
         assertReject(sql, "error.row_security_subselect_unsupported",
                 dir("orders", "region", RowSecurityOperator.EQUALS, "EU"));
     }
 
-    /** Only the target of a write is filtered, and only where it is the target. */
+    /** Clauses outside WHERE / HAVING / ORDER BY, over a table that is also in FROM. */
     @ParameterizedTest
     @ValueSource(strings = {
-            "UPDATE orders SET total = (SELECT max(total) FROM orders)",
-            "UPDATE orders SET status = 'x' WHERE id IN (SELECT parent_id FROM orders)",
-            "UPDATE orders SET status = 'x' FROM orders o2 WHERE orders.parent_id = o2.id",
-            "UPDATE orders SET status = 'x' RETURNING (SELECT count(*) FROM orders)",
-            "DELETE FROM orders WHERE id IN (SELECT parent_id FROM orders)",
-            "DELETE FROM orders USING orders o2 WHERE orders.parent_id = o2.id",
-            "DELETE FROM orders WHERE id = 1 ORDER BY (SELECT max(id) FROM orders) LIMIT 1"
+            "SELECT * FROM orders LIMIT (SELECT count(*) FROM orders o2 WHERE o2.note = 'x')",
+            "SELECT * FROM orders OFFSET (SELECT count(*) FROM orders o2)",
+            "SELECT * FROM orders FETCH FIRST (SELECT count(*) FROM orders o2) ROWS ONLY",
+            "SELECT TOP ((SELECT count(*) FROM orders o2)) * FROM orders",
+            "SELECT DISTINCT ON ((SELECT max(note) FROM orders)) * FROM orders",
+            "SELECT * FROM orders WINDOW w AS (ORDER BY (SELECT max(note) FROM orders))",
+            "SELECT * FROM orders QUALIFY (SELECT count(*) FROM orders o2) > 0",
+            "SELECT * FROM orders START WITH id = (SELECT max(id) FROM orders) "
+                    + "CONNECT BY PRIOR id = pid"
     })
-    void secondReferenceToTheTargetOfAWriteIsRejected(String sql) {
-        assertReject(sql, "error.row_security_dml_join_unsupported",
+    void subSelectOntoAFilteredTableInAnyOtherClauseIsRejected(String sql) {
+        assertReject(sql, "error.row_security_subselect_unsupported",
+                dir("orders", "region", RowSecurityOperator.EQUALS, "EU"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "SELECT o.* FROM orders o WHERE o.id = 1",
+            "SELECT a.id FROM orders a JOIN orders b ON a.pid = b.id",
+            "SELECT * FROM orders o WHERE o.id IN (SELECT oid FROM items WHERE items.x = o.note)",
+            "UPDATE orders SET note = 'x' WHERE orders.id IN (SELECT oid FROM items)",
+            "UPDATE orders o SET status = 'x' FROM customers c WHERE o.cid = c.id",
+            "DELETE orders FROM orders WHERE orders.id = 5"
+    })
+    void everyReferenceFilteredStillRewrites(String sql) {
+        var directive = dir("orders", "region", RowSecurityOperator.EQUALS, "EU");
+
+        var result = rewriter.rewrite(sql, List.of(directive));
+
+        assertThat(result.appliedPolicyIds()).containsExactly(directive.policyId());
+        assertThat(questionMarks(result.sql())).isEqualTo(result.binds().size());
+    }
+
+    @Test
+    void databaseQualifiedReferenceToASchemaQualifiedPolicyIsFiltered() {
+        var result = rewriter.rewrite("SELECT * FROM mydb.public.orders",
+                List.of(dir("public.orders", "region", RowSecurityOperator.EQUALS, "EU")));
+
+        assertThat(result.sql())
+                .isEqualTo("SELECT * FROM (SELECT * FROM mydb.public.orders WHERE region = ?) AS orders");
+    }
+
+    // ---- INSERT ---------------------------------------------------------------------------------
+
+    /** On a key collision an upsert rewrites the existing row, whoever it belongs to. */
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "INSERT INTO orders (id, note) VALUES (99, 'x') ON CONFLICT (id) DO UPDATE SET note = 'y'",
+            "INSERT INTO orders (id, note) VALUES (99, 'x') ON DUPLICATE KEY UPDATE note = 'y'"
+    })
+    void upsertIntoAPoliciedTableIsRejected(String sql) {
+        assertReject(sql, "error.row_security_upsert_unsupported",
+                dir("orders", "region", RowSecurityOperator.EQUALS, "EU"));
+    }
+
+    @Test
+    void upsertIntoASoftDeleteTargetIsRejectedWithoutAReadFilter() {
+        assertThatThrownBy(() -> rewriter.rewrite(
+                "INSERT INTO orders (id) VALUES (5) ON CONFLICT (id) DO UPDATE SET deleted_at = NULL",
+                List.of(), List.of(soft("orders", "deleted_at"))))
+                .isInstanceOf(UnrewritableRowSecurityException.class)
+                .hasMessage("error.row_security_upsert_unsupported");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "INSERT INTO orders (id) VALUES (1) ON CONFLICT (id) DO NOTHING",
+            "INSERT INTO items (a) VALUES (1) ON CONFLICT (a) DO UPDATE SET a = 2",
+            "INSERT INTO items (a) VALUES (1) ON DUPLICATE KEY UPDATE a = 2"
+    })
+    void insertThatRewritesNoPoliciedRowIsNoOp(String sql) {
+        var result = rewriter.rewrite(sql,
+                List.of(dir("orders", "region", RowSecurityOperator.EQUALS, "EU")));
+
+        assertThat(result.sql()).isEqualTo(sql);
+        assertThat(result.appliedPolicyIds()).isEmpty();
+    }
+
+    /** A read of a policied table from anywhere in an INSERT, not only its SELECT. */
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "WITH c AS (SELECT * FROM orders) INSERT INTO items SELECT * FROM c",
+            "INSERT INTO items (a) VALUES (1) RETURNING (SELECT max(note) FROM orders)",
+            "INSERT INTO items (a) VALUES (1) ON CONFLICT (a) DO UPDATE SET a = "
+                    + "(SELECT max(note) FROM orders)",
+            "INSERT INTO items (a) VALUES (1) ON DUPLICATE KEY UPDATE a = (SELECT max(note) FROM orders)"
+    })
+    void insertReadingAPoliciedTableOutsideItsSelectIsRejected(String sql) {
+        assertReject(sql, "error.row_security_subselect_unsupported",
+                dir("orders", "region", RowSecurityOperator.EQUALS, "EU"));
+    }
+
+    @Test
+    void insertSelectFromItsOwnPoliciedTargetIsRejected() {
+        assertReject("INSERT INTO orders SELECT * FROM orders",
+                "error.row_security_insert_select_unsupported",
+                dir("orders", "region", RowSecurityOperator.EQUALS, "EU"));
+    }
+
+    // ---- statements with nothing to filter ------------------------------------------------------
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "MERGE INTO orders o USING (SELECT 99 AS id) s ON (o.id = s.id) "
+                    + "WHEN MATCHED THEN UPDATE SET note = 'x'",
+            "MERGE INTO items USING orders o ON (items.id = o.id) "
+                    + "WHEN NOT MATCHED THEN INSERT (id, note) VALUES (o.id, o.note)",
+            "REPLACE INTO orders (id, note) VALUES (99, 'x')",
+            "REPLACE INTO items (a) SELECT note FROM orders",
+            "CREATE TABLE copy AS SELECT * FROM orders",
+            "CREATE VIEW v AS SELECT * FROM orders",
+            "CREATE OR REPLACE VIEW v AS SELECT * FROM orders"
+    })
+    void statementThatReadsOrRewritesPoliciedRowsWithoutAWhereIsRejected(String sql) {
+        assertReject(sql, "error.row_security_subselect_unsupported",
+                dir("orders", "region", RowSecurityOperator.EQUALS, "EU"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "ALTER TABLE orders ADD COLUMN x int",
+            "CREATE INDEX i ON orders (id)",
+            "CREATE TABLE orders_backup (id int)",
+            "DROP TABLE orders",
+            "TRUNCATE TABLE orders",
+            "CREATE TABLE copy AS SELECT * FROM customers",
+            "CREATE VIEW v AS SELECT * FROM customers",
+            "MERGE INTO items USING customers s ON (items.id = s.id) "
+                    + "WHEN MATCHED THEN UPDATE SET a = s.x"
+    })
+    void statementThatReadsNoPoliciedRowIsLeftAlone(String sql) {
+        var result = rewriter.rewrite(sql,
+                List.of(dir("orders", "region", RowSecurityOperator.EQUALS, "EU")));
+
+        assertThat(result.sql()).isEqualTo(sql);
+        assertThat(result.appliedPolicyIds()).isEmpty();
+    }
+
+    // ---- shapes beyond the ones above -----------------------------------------------------------
+
+    /** Only the segment next to the table name is its schema; an empty one leaves it unnamed. */
+    @ParameterizedTest
+    @ValueSource(strings = {"mydb.public.orders", "srv.mydb.public.orders", "mydb..orders",
+            "\"MyDb\".\"public\".\"orders\""})
+    void schemaQualifiedPolicyCoversADatabaseQualifiedReference(String table) {
+        var directive = dir("public.orders", "region", RowSecurityOperator.EQUALS, "EU");
+
+        var select = rewriter.rewrite("SELECT * FROM " + table, List.of(directive));
+        var update = rewriter.rewrite("UPDATE " + table + " SET status = 'x'", List.of(directive));
+        var delete = rewriter.rewrite("DELETE FROM " + table, List.of(directive));
+
+        assertThat(select.sql()).contains("(SELECT * FROM " + table + " WHERE region = ?)");
+        assertThat(update.sql()).startsWith("UPDATE " + table + " SET status = 'x' WHERE ")
+                .endsWith("region = ?");
+        assertThat(delete.sql()).startsWith("DELETE FROM " + table + " WHERE ")
+                .endsWith("region = ?");
+        assertThat(List.of(select, update, delete)).allSatisfy(result -> {
+            assertThat(result.binds()).containsExactly("EU");
+            assertThat(result.appliedPolicyIds()).containsExactly(directive.policyId());
+        });
+    }
+
+    @Test
+    void policyOnAnotherSchemaLeavesADatabaseQualifiedReferenceAlone() {
+        var sql = "SELECT * FROM mydb.public.orders";
+        var result = rewriter.rewrite(sql,
+                List.of(dir("sales.orders", "region", RowSecurityOperator.EQUALS, "EU")));
+        assertThat(result.sql()).isEqualTo(sql);
+        assertThat(result.appliedPolicyIds()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "UPDATE orders SET status = 'x' WHERE id IN (SELECT parent_id FROM orders)",
+            "DELETE FROM orders WHERE id IN (SELECT parent_id FROM orders)",
+            "DELETE FROM orders WHERE id = 1 ORDER BY (SELECT max(id) FROM orders) LIMIT 1",
+            "SELECT sum(total) OVER w FROM orders "
+                    + "WINDOW w AS (PARTITION BY (SELECT max(id) FROM orders))",
+            "SELECT * FROM orders QUALIFY row_number() OVER (ORDER BY id) "
+                    + "< (SELECT count(*) FROM orders)"
+    })
+    void furtherSecondReferencesToAFilteredTableAreRejected(String sql) {
+        assertReject(sql, "error.row_security_subselect_unsupported",
                 dir("orders", "region", RowSecurityOperator.EQUALS, "EU"));
     }
 
@@ -373,43 +521,49 @@ class RowSecurityRewriterTest {
                 "DELETE o FROM orders o WHERE (o.id = 1) AND o.region = ?");
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {
-            "WITH x AS (SELECT * FROM orders) INSERT INTO archive SELECT * FROM x",
-            "INSERT INTO archive WITH x AS (SELECT * FROM orders) SELECT * FROM x",
-            "INSERT INTO archive (a) VALUES (1) "
-                    + "ON CONFLICT (id) DO UPDATE SET a = (SELECT max(a) FROM orders)",
-            "INSERT INTO archive (a) VALUES (1) "
-                    + "ON DUPLICATE KEY UPDATE a = (SELECT max(a) FROM orders)",
-            "INSERT INTO archive SET a = (SELECT max(a) FROM orders)",
-            "INSERT INTO archive (a) VALUES (1) RETURNING (SELECT max(a) FROM orders)",
-            "INSERT INTO orders (a) VALUES (1) RETURNING (SELECT max(a) FROM orders)",
-            "INSERT INTO orders SELECT * FROM orders",
-            "INSERT ALL INTO orders (id) VALUES (1) INTO archive (id) VALUES (2) SELECT 1 FROM dual"
-    })
-    void insertThatReadsAPoliciedTableIsRejected(String sql) {
-        assertReject(sql, "error.row_security_insert_select_unsupported",
+    @Test
+    void insertWhoseSelectDeclaresAWithOverAPoliciedTableIsRejected() {
+        assertReject("INSERT INTO archive WITH x AS (SELECT * FROM orders) SELECT * FROM x",
+                "error.row_security_insert_select_unsupported",
                 dir("orders", "region", RowSecurityOperator.EQUALS, "EU"));
     }
 
-    /** These change rows that already exist, which no predicate was added to. */
     @ParameterizedTest
     @ValueSource(strings = {
-            "INSERT INTO orders (id, a) VALUES (1, 2) ON CONFLICT (id) DO UPDATE SET a = excluded.a",
-            "INSERT INTO orders (id, a) VALUES (1, 2) ON DUPLICATE KEY UPDATE a = 3",
-            "INSERT OVERWRITE TABLE orders SELECT * FROM staging"
+            "INSERT INTO archive SET a = (SELECT max(a) FROM orders)",
+            "INSERT INTO orders (a) VALUES (1) RETURNING (SELECT max(a) FROM orders)",
+            "INSERT ALL WHEN (SELECT count(*) FROM orders) > 0 THEN INTO archive (id) VALUES (1) "
+                    + "SELECT 1 FROM dual",
+            "INSERT ALL INTO archive (id) VALUES ((SELECT max(id) FROM orders)) SELECT 1 FROM dual"
     })
-    void insertThatChangesExistingRowsOfAPoliciedTableIsRejected(String sql) {
+    void insertReadingAPoliciedTableInAnyOtherPositionIsRejected(String sql) {
         assertReject(sql, "error.row_security_subselect_unsupported",
                 dir("orders", "region", RowSecurityOperator.EQUALS, "EU"));
     }
 
+    /** INSERT OVERWRITE replaces the rows already there, which no predicate was added to. */
+    @Test
+    void insertOverwriteOfAPoliciedTableIsRejected() {
+        assertReject("INSERT OVERWRITE TABLE orders SELECT * FROM staging",
+                "error.row_security_subselect_unsupported",
+                dir("orders", "region", RowSecurityOperator.EQUALS, "EU"));
+    }
+
+    @Test
+    void insertOverwriteOfASoftDeleteTargetIsRejectedWithoutAReadFilter() {
+        assertThatThrownBy(() -> rewriter.rewrite(
+                "INSERT OVERWRITE TABLE orders SELECT * FROM staging",
+                List.of(), List.of(soft("orders", "deleted_at"))))
+                .isInstanceOf(UnrewritableRowSecurityException.class)
+                .hasMessage("error.row_security_subselect_unsupported");
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {
-            "INSERT INTO orders (id, a) VALUES (1, 2) ON CONFLICT (id) DO NOTHING",
             "INSERT INTO orders (id, a) VALUES (1, 2) RETURNING *",
             "INSERT INTO orders SELECT * FROM staging",
-            "INSERT INTO archive (id, a) VALUES (1, 2) ON CONFLICT (id) DO UPDATE SET a = excluded.a"
+            "INSERT ALL INTO orders (id) VALUES (1) INTO archive (id) VALUES (2) SELECT 1 FROM dual",
+            "INSERT OVERWRITE TABLE archive SELECT * FROM staging"
     })
     void insertThatOnlyAddsRowsIsLeftAlone(String sql) {
         var result = rewriter.rewrite(sql,
@@ -418,46 +572,30 @@ class RowSecurityRewriterTest {
         assertThat(result.appliedPolicyIds()).isEmpty();
     }
 
-    /** Statements outside SELECT / INSERT / UPDATE / DELETE that still read or change rows. */
+    /** EXPLAIN reports on — with ANALYZE, runs — the statement it wraps, as submitted. */
     @ParameterizedTest
     @ValueSource(strings = {
-            "MERGE INTO orders o USING staging s ON (o.id = s.id) "
-                    + "WHEN MATCHED THEN UPDATE SET o.a = s.a",
-            "MERGE INTO archive t USING orders s ON (t.id = s.id) "
-                    + "WHEN MATCHED THEN UPDATE SET t.a = s.a",
-            "REPLACE INTO orders (id, a) VALUES (1, 2)",
-            "REPLACE INTO archive SELECT * FROM orders",
             "INSERT OR REPLACE INTO orders (id, a) VALUES (1, 2)",
-            "CREATE TABLE copy AS SELECT * FROM orders",
-            "CREATE VIEW v AS SELECT * FROM orders",
             "CREATE MATERIALIZED VIEW v AS SELECT * FROM orders",
             "ALTER VIEW v AS SELECT * FROM orders",
             "EXPLAIN SELECT * FROM orders",
             "EXPLAIN ANALYZE DELETE FROM orders",
             "EXPLAIN (ANALYZE) UPDATE orders SET a = 1"
     })
-    void otherStatementThatReadsOrChangesPoliciedRowsIsRejected(String sql) {
+    void explainAndTheOtherRowSourcesOverAPoliciedTableAreRejected(String sql) {
         assertReject(sql, "error.row_security_subselect_unsupported",
                 dir("orders", "region", RowSecurityOperator.EQUALS, "EU"));
     }
 
     @ParameterizedTest
     @ValueSource(strings = {
-            "CREATE TABLE orders (id int)",
-            "ALTER TABLE orders ADD COLUMN z int",
-            "CREATE INDEX i ON orders (a)",
-            "DROP TABLE orders",
             "EXPLAIN orders",
-            "CREATE TABLE copy AS SELECT * FROM customers",
-            "CREATE VIEW v AS SELECT * FROM customers",
-            "ALTER VIEW v AS SELECT * FROM customers",
-            "MERGE INTO archive t USING customers s ON (t.id = s.id) "
-                    + "WHEN MATCHED THEN UPDATE SET t.a = s.a",
-            "REPLACE INTO archive (id, a) VALUES (1, 2)",
             "EXPLAIN SELECT * FROM customers",
+            "ALTER VIEW v AS SELECT * FROM customers",
+            "REPLACE INTO archive (id, a) VALUES (1, 2)",
             "SET search_path = app"
     })
-    void otherStatementThatTouchesNoPoliciedRowIsLeftAlone(String sql) {
+    void explainAndTheOtherRowSourcesOverNoPoliciedTableAreLeftAlone(String sql) {
         var result = rewriter.rewrite(sql,
                 List.of(dir("orders", "region", RowSecurityOperator.EQUALS, "EU")));
         assertThat(result.sql()).isEqualTo(sql);
@@ -523,13 +661,22 @@ class RowSecurityRewriterTest {
         assertThat(result.sql()).endsWith("WHERE (id = 5 OR id = 6) AND orders.deleted_at IS NULL");
     }
 
+    /** Without the LIMIT the rewrite would mark every matching row, not the one the DELETE named. */
     @Test
-    void softDeleteKeepsTheOrderAndLimitOfTheDelete() {
-        var result = rewriter.rewrite("DELETE FROM orders WHERE status = 'old' ORDER BY id LIMIT 3",
-                List.of(isNull("orders", "deleted_at")), List.of(soft("orders", "deleted_at")));
+    void softDeleteKeepsTheClausesThatNarrowTheDelete() {
+        var directives = List.of(isNull("orders", "deleted_at"));
+        var softDeletes = List.of(soft("orders", "deleted_at"));
 
-        assertThat(result.sql()).isEqualTo("UPDATE orders SET deleted_at = CURRENT_TIMESTAMP "
-                + "WHERE (status = 'old') AND orders.deleted_at IS NULL ORDER BY id LIMIT 3");
+        assertThat(rewriter.rewrite("DELETE FROM orders WHERE status = 'old' ORDER BY id LIMIT 1",
+                directives, softDeletes).sql())
+                .isEqualTo("UPDATE orders SET deleted_at = CURRENT_TIMESTAMP "
+                        + "WHERE (status = 'old') AND orders.deleted_at IS NULL ORDER BY id LIMIT 1");
+        assertThat(rewriter.rewrite("DELETE FROM orders WHERE id = 5 RETURNING id",
+                directives, softDeletes).sql()).endsWith("orders.deleted_at IS NULL RETURNING id");
+        assertThat(rewriter.rewrite(
+                "WITH c AS (SELECT 5 AS id) DELETE FROM orders WHERE id IN (SELECT id FROM c)",
+                directives, softDeletes).sql())
+                .startsWith("WITH c AS (SELECT 5 AS id) UPDATE orders SET deleted_at = ");
     }
 
     @Test
@@ -549,17 +696,7 @@ class RowSecurityRewriterTest {
                         + "DELETE FROM orders WHERE id IN (SELECT id FROM old)",
                 List.of(isNull("orders", "deleted_at")), List.of(soft("orders", "deleted_at"))))
                 .isInstanceOf(UnrewritableRowSecurityException.class)
-                .hasMessage("error.row_security_dml_join_unsupported");
-    }
-
-    /** The write path reads no rows back, so the clause has nothing to return to. */
-    @Test
-    void softDeleteLeavesOffTheReturningClauseOfTheDelete() {
-        var result = rewriter.rewrite("DELETE FROM orders WHERE id = 5 RETURNING id",
-                List.of(), List.of(soft("orders", "deleted_at")));
-
-        assertThat(result.sql()).isEqualTo(
-                "UPDATE orders SET deleted_at = CURRENT_TIMESTAMP WHERE id = 5");
+                .hasMessage("error.row_security_subselect_unsupported");
     }
 
     /** Clauses that narrow the rows, but not the same way on an UPDATE. */

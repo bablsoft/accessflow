@@ -32,6 +32,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 /**
  * Executes STAGED retention-policy {@code lifecycle_runs} (AF-519 — previously runs were staged but
@@ -125,10 +126,16 @@ public class RetentionPolicyExecutionService {
                 ? directiveResolutionService.resolveSoftDeletes(
                         policy.getOrganizationId(), policy.getDatasourceId())
                 : List.of();
+        // A soft delete marks live rows only: without the read filter every run would stamp the
+        // marker again on the rows an earlier run already deleted.
+        var directives = softDeletes.isEmpty() ? compiled.directives()
+                : Stream.concat(compiled.directives().stream(), directiveResolutionService
+                        .resolveSoftDeleteFilters(policy.getOrganizationId(),
+                                policy.getDatasourceId()).stream()).toList();
         // referencedTables drives SELECT result-cache invalidation (AF-457) — retention-expired
         // rows must not survive in cached reads.
         var request = new QueryExecutionRequest(policy.getDatasourceId(), sql, QueryType.DELETE,
-                null, null, List.of(), List.of(), compiled.directives(), false, null, softDeletes,
+                null, null, List.of(), List.of(), directives, false, null, softDeletes,
                 Set.of(table.toLowerCase(Locale.ROOT)));
         var result = queryExecutor.execute(request);
         return result instanceof UpdateExecutionResult u ? u.rowsAffected() : 0;

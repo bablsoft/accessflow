@@ -255,50 +255,34 @@ class MongoQueryEngineIntegrationTest {
     }
 
     @Test
-    void aNegatedPolicyOnANonStringFieldStillExcludesTheValue() {
+    void aNegatedPolicyHidesADocumentWhoseFieldIsNotOfTheComparedType() {
         // MongoDB compares by BSON type: on its own, a string never equals the number 100, so a
         // $ne against the string matches every document.
         assertThat(count("people", "{ salary: { $ne: '100' } }")).isEqualTo(3);
         assertThat(count("people", "{ salary: { $nin: ['100', '90'] } }")).isEqualTo(3);
 
-        var notEquals = new RowSecurityDirective(UUID.randomUUID(), "people", "salary",
-                RowSecurityOperator.NOT_EQUALS, List.of("100"));
-        var result = (SelectExecutionResult) execute("db.people.find({})", QueryType.SELECT, 100,
-                List.of(notEquals), List.of());
-        assertThat(result.rowCount()).isEqualTo(2);
-
-        var notIn = new RowSecurityDirective(UUID.randomUUID(), "people", "salary",
-                RowSecurityOperator.NOT_IN, List.of("100", "90"));
-        result = (SelectExecutionResult) execute("db.people.find({})", QueryType.SELECT, 100,
-                List.of(notIn), List.of());
-        assertThat(result.rowCount()).isEqualTo(1);
+        // The policy value is text and the field is a number: the comparison cannot speak for
+        // any of these documents, so none is shown.
+        assertThat(filteredCount("people", "salary", RowSecurityOperator.NOT_EQUALS, "100"))
+                .isZero();
+        assertThat(filteredCount("people", "salary", RowSecurityOperator.NOT_IN, "100", "90"))
+                .isZero();
+        // A value of the field's own type excludes what it names.
+        assertThat(filteredCount("people", "salary", RowSecurityOperator.NOT_EQUALS, 100))
+                .isEqualTo(2);
+        assertThat(filteredCount("people", "salary", RowSecurityOperator.NOT_IN, 100, 90))
+                .isEqualTo(1);
+        assertThat(filteredCount("people", "team", RowSecurityOperator.NOT_EQUALS, "eng"))
+                .isEqualTo(1);
     }
 
     @Test
-    void aNegatedPolicyExcludesBooleanDecimalAndObjectIdValues() {
-        run("db.flags.insertMany(["
-                + "{ _id: ObjectId('65a000000000000000000001'), hidden: true, rate: NumberDecimal('0.1') },"
-                + "{ _id: ObjectId('65a000000000000000000002'), hidden: false, rate: 0.1 },"
-                + "{ _id: ObjectId('65a000000000000000000003'), rate: 2 } ])");
+    void aNegatedPolicyHidesADocumentThatLacksTheField() {
+        run("db.flags.insertMany([{ hidden: true }, { hidden: false }, { rate: 2 }])");
 
-        assertThat(filteredCount("flags", "hidden", RowSecurityOperator.NOT_EQUALS, "true"))
-                .isEqualTo(2);
-        assertThat(filteredCount("flags", "rate", RowSecurityOperator.NOT_EQUALS, "0.1"))
+        assertThat(count("flags", "{ hidden: { $ne: true } }")).isEqualTo(2);
+        assertThat(filteredCount("flags", "hidden", RowSecurityOperator.NOT_EQUALS, true))
                 .isEqualTo(1);
-        assertThat(filteredCount("flags", "_id", RowSecurityOperator.NOT_IN,
-                "65a000000000000000000001", "65a000000000000000000003")).isEqualTo(1);
-        // A string field keeps its plain comparison.
-        assertThat(filteredCount("people", "team", RowSecurityOperator.NOT_EQUALS, "eng"))
-                .isEqualTo(1);
-
-        var owner = UUID.fromString("0f8fad5b-d9cb-469f-a165-70867728950e");
-        try (var client = com.mongodb.client.MongoClients.create(MONGO.getConnectionString())) {
-            client.getDatabase(descriptor.databaseName()).getCollection("owned").insertMany(List.of(
-                    new org.bson.Document("owner", new org.bson.BsonBinary(owner)),
-                    new org.bson.Document("owner", new org.bson.BsonBinary(UUID.randomUUID()))));
-        }
-        assertThat(filteredCount("owned", "owner", RowSecurityOperator.NOT_EQUALS,
-                owner.toString())).isEqualTo(1);
     }
 
     private long filteredCount(String collection, String field, RowSecurityOperator operator,

@@ -125,7 +125,7 @@ class EsRowSecurityApplierTest {
     }
 
     @Test
-    void refusesAPatternTargetWhenAnyDirectiveIsPresent() {
+    void refusesAPatternThatCoversAPoliciedIndexWithoutAskingTheCluster() {
         for (var sql : List.of(
                 "{\"search\":\"salarie*\"}",
                 "{\"count\":\"*\"}",
@@ -133,21 +133,48 @@ class EsRowSecurityApplierTest {
                 "{\"delete_by_query\":\"salarie*\"}")) {
             assertThatThrownBy(() -> applier.apply(parser.parseCommand(sql), List.of(salaries()),
                     target -> {
-                        throw new AssertionError("a pattern is never resolved");
+                        throw new AssertionError("the name alone settles it");
                     }))
                     .as(sql)
                     .isInstanceOf(UnrewritableRowSecurityException.class)
-                    .hasMessageContaining("error.row_security_subselect_unsupported");
+                    .hasMessageContaining("error.row_security_search_pattern_unsupported");
         }
     }
 
     @Test
-    void refusesAPatternTargetEvenWhenTheDirectiveNamesAnotherIndex() {
-        var unrelated = new RowSecurityDirective(UUID.randomUUID(), "other", "tenant",
-                RowSecurityOperator.EQUALS, List.of("acme"));
+    void refusesAPatternThatExpandsToAnAliasOrDataStreamOfAPoliciedIndex() {
+        // "peop*" covers no policied name, but the cluster expands it to the alias "people",
+        // which stands for the policied index.
+        for (var sql : List.of(
+                "{\"search\":\"peop*\"}",
+                "{\"count\":\"peop*\"}",
+                "{\"delete_by_query\":\"peop*\"}")) {
+            assertThatThrownBy(() -> applier.apply(parser.parseCommand(sql), List.of(salaries()),
+                    target -> Set.of("people", "salaries", "badges")))
+                    .as(sql)
+                    .isInstanceOf(UnrewritableRowSecurityException.class)
+                    .hasMessageContaining("error.row_security_search_pattern_unsupported")
+                    .hasMessageContaining("peop*");
+        }
+    }
+
+    @Test
+    void leavesAPatternAloneWhenNothingItExpandsToIsPolicied() {
+        var command = parser.parseCommand("{\"search\":\"logs-*\"}");
+        var applied = applier.apply(command, List.of(salaries()),
+                target -> Set.of("logs-2026.12.24", "logs-2026.12.25", "logs"));
+        assertThat(applied.command()).isSameAs(command);
+        assertThat(applied.appliedPolicyIds()).isEmpty();
+        assertThat(applier.apply(command, List.of(salaries()), target -> Set.of()).command())
+                .isSameAs(command);
+    }
+
+    @Test
+    void refusesAPatternTheClusterCouldNotExpand() {
         assertThatThrownBy(() -> applier.apply(parser.parseCommand("{\"search\":\"logs-*\"}"),
-                List.of(unrelated), NAME_ONLY))
-                .isInstanceOf(UnrewritableRowSecurityException.class);
+                List.of(salaries()), target -> null))
+                .isInstanceOf(UnrewritableRowSecurityException.class)
+                .hasMessageContaining("error.row_security_subselect_unsupported");
     }
 
     @Test
@@ -207,11 +234,12 @@ class EsRowSecurityApplierTest {
 
     @Test
     void neverResolvesTheTargetOfADdlCommand() {
-        var applied = applier.apply(parser.parseCommand("{\"delete_index\":\"salarie*\"}"),
-                List.of(salaries()), target -> {
-                    throw new AssertionError("DDL reads and writes no documents");
-                });
-        assertThat(applied.appliedPolicyIds()).isEmpty();
+        for (var sql : List.of("{\"delete_index\":\"salaries\"}", "{\"delete_index\":\"logs-*\"}")) {
+            var applied = applier.apply(parser.parseCommand(sql), List.of(salaries()), target -> {
+                throw new AssertionError("DDL reads and writes no documents");
+            });
+            assertThat(applied.appliedPolicyIds()).as(sql).isEmpty();
+        }
     }
 
     @Test
@@ -219,7 +247,7 @@ class EsRowSecurityApplierTest {
         var result = applier.classify("elasticsearch",
                 parser.parseCommand("{\"search\":\"salarie*\"}"), List.of(salaries()));
         assertThat(result.outcome()).isEqualTo(RowSecurityOutcome.FAIL_CLOSED);
-        assertThat(result.reason()).contains("error.row_security_subselect_unsupported");
+        assertThat(result.reason()).contains("error.row_security_search_pattern_unsupported");
     }
 
     // ---- offline classification (AF-630) --------------------------------------------------------
@@ -317,5 +345,65 @@ class EsRowSecurityApplierTest {
     private String filterJson(RowSecurityOperator op, Object... values) {
         var applied = applySearch(directive(op, values));
         return EsJson.write(applied.command().query().get("bool").get("filter").get(0));
+    }
+
+    // ---- index names and patterns ---------------------------------------------------------------
+
+    @Test
+    void aPolicyOnAnIndexWhoseNameHasDotsIsApplied() {
+        var command = parser.parseCommand("{\"search\":\"logs.app\"}");
+        var policy = new RowSecurityDirective(UUID.randomUUID(), "logs.app", "tenant",
+                RowSecurityOperator.EQUALS, List.of("acme"));
+        var prefixed = new RowSecurityDirective(UUID.randomUUID(), "es.logs.app", "tenant",
+                RowSecurityOperator.EQUALS, List.of("acme"));
+
+        assertThat(applier.apply(command, List.of(policy), NAME_ONLY).appliedPolicyIds())
+                .hasSize(1);
+        assertThat(applier.apply(command, List.of(prefixed), NAME_ONLY).appliedPolicyIds())
+                .hasSize(1);
+        assertThat(EsRowSecurityApplier.matchesIndex("es.logs", "logs")).isTrue();
+        assertThat(EsRowSecurityApplier.matchesIndex("syslogs", "logs")).isFalse();
+        assertThat(EsRowSecurityApplier.matchesIndex("logs", "")).isFalse();
+    }
+
+    /** The server expands a pattern itself, under a name no policy is keyed to. */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {
+            "{\"search\":\"logs*\"}", "{\"search\":\"*\"}", "{\"search\":\"l*s\"}",
+            "{\"delete_by_query\":\"lo*\",\"query\":{\"match_all\":{}}}",
+            "{\"update_by_query\":\"*gs\",\"query\":{\"match_all\":{}}}"
+    })
+    void anIndexPatternThatCoversAPoliciedIndexIsRejected(String json) {
+        var command = parser.parseCommand(json);
+        var policy = List.of(directive(RowSecurityOperator.EQUALS, "acme"));
+
+        assertThatThrownBy(() -> applier.apply(command, policy, NAME_ONLY))
+                .isInstanceOf(UnrewritableRowSecurityException.class)
+                .hasMessageStartingWith("error.row_security_search_pattern_unsupported [");
+        assertThat(applier.classify("elasticsearch", command, policy).outcome())
+                .isEqualTo(RowSecurityOutcome.FAIL_CLOSED);
+    }
+
+    /** The parser's grammar refuses an upper-case name, so this command is built directly. */
+    @Test
+    void anIndexPatternIsComparedWithAPoliciedIndexWhateverItsCase() {
+        var command = EsCommand.builder(EsOperation.COUNT, "LOG*").build();
+        var policy = List.of(directive(RowSecurityOperator.EQUALS, "acme"));
+
+        assertThatThrownBy(() -> applier.apply(command, policy, NAME_ONLY))
+                .isInstanceOf(UnrewritableRowSecurityException.class)
+                .hasMessageStartingWith("error.row_security_search_pattern_unsupported [");
+        assertThat(applier.classify("elasticsearch", command, policy).outcome())
+                .isEqualTo(RowSecurityOutcome.FAIL_CLOSED);
+    }
+
+    @Test
+    void anIndexPatternThatCoversNoPoliciedIndexIsLeftAlone() {
+        var command = parser.parseCommand("{\"search\":\"metrics-*\"}");
+        var policy = List.of(directive(RowSecurityOperator.EQUALS, "acme"));
+
+        assertThat(applier.apply(command, policy, NAME_ONLY).command()).isEqualTo(command);
+        assertThat(applier.apply(parser.parseCommand("{\"search\":\"logs*\"}"), List.of(), NAME_ONLY)
+                .appliedPolicyIds()).isEmpty();
     }
 }

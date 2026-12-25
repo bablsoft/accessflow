@@ -1,6 +1,7 @@
 package com.bablsoft.accessflow.proxy.internal;
 
 import com.bablsoft.accessflow.core.api.AllowedTables;
+import com.bablsoft.accessflow.core.api.ColumnMaskDirective;
 import com.bablsoft.accessflow.audit.api.AuditAction;
 import com.bablsoft.accessflow.audit.api.AuditEntry;
 import com.bablsoft.accessflow.audit.api.AuditLogService;
@@ -11,14 +12,17 @@ import com.bablsoft.accessflow.core.api.DataBudgetStatusService;
 import com.bablsoft.accessflow.core.api.DataBudgetUsageRecord;
 import com.bablsoft.accessflow.core.api.DataBudgetUsageService;
 import com.bablsoft.accessflow.core.api.DataBudgetUsageSource;
+import com.bablsoft.accessflow.core.api.DataLifecycleDirectiveService;
 import com.bablsoft.accessflow.core.api.DatabaseSchemaView;
 import com.bablsoft.accessflow.core.api.DatasourceAdminService;
 import com.bablsoft.accessflow.core.api.DatasourceUserPermissionLookupService;
 import com.bablsoft.accessflow.core.api.DatasourceUserPermissionView;
 import com.bablsoft.accessflow.core.api.DeniedColumns;
 import com.bablsoft.accessflow.core.api.DeniedTables;
-import com.bablsoft.accessflow.core.api.ExecutionDirectiveResolutionService;
+import com.bablsoft.accessflow.core.api.MaskingPolicyResolutionService;
 import com.bablsoft.accessflow.core.api.RowLimitPolicyResolutionService;
+import com.bablsoft.accessflow.core.api.RowSecurityDirective;
+import com.bablsoft.accessflow.core.api.RowSecurityResolutionService;
 import com.bablsoft.accessflow.core.api.SampleTableRequest;
 import com.bablsoft.accessflow.core.api.SelectExecutionResult;
 import com.bablsoft.accessflow.core.api.TableNotFoundException;
@@ -38,6 +42,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 
 @Service
 @RequiredArgsConstructor
@@ -46,13 +51,15 @@ class DefaultSampleDataService implements SampleDataService {
 
     private final DatasourceAdminService datasourceAdminService;
     private final DatasourceUserPermissionLookupService permissionLookupService;
-    private final ExecutionDirectiveResolutionService executionDirectiveResolutionService;
+    private final MaskingPolicyResolutionService maskingPolicyResolutionService;
+    private final RowSecurityResolutionService rowSecurityResolutionService;
     private final RowLimitPolicyResolutionService rowLimitPolicyResolutionService;
     private final QueryExecutor queryExecutor;
     private final MessageSource messageSource;
     private final DataBudgetStatusService dataBudgetStatusService;
     private final DataBudgetUsageService dataBudgetUsageService;
     private final AuditLogService auditLogService;
+    private final DataLifecycleDirectiveService lifecycleDirectiveService;
 
     @Override
     public SelectExecutionResult sample(UUID datasourceId, UUID organizationId, UUID userId,
@@ -84,14 +91,25 @@ class DefaultSampleDataService implements SampleDataService {
             }
         }
 
-        // 2. Resolve the caller's directives exactly as DefaultQueryLifecycleService.doExecute:
-        //    the same resolver, so the preview hides what a query hides (masked and pseudonymized
-        //    columns, rows outside row security, soft-deleted rows).
+        // 2. Resolve the caller's directives exactly as DefaultQueryLifecycleService.doExecute.
         var restrictedColumns = permission
                 .map(DatasourceUserPermissionView::restrictedColumns)
                 .orElse(List.of());
-        var directives = executionDirectiveResolutionService.resolve(organizationId, datasourceId,
-                userId);
+        //    That includes the datasource's lifecycle policies, which apply to every reader: the
+        //    pseudonymization masks and the soft-delete read filter.
+        var columnMasks = Stream.concat(maskingPolicyResolutionService
+                .resolveApplicable(organizationId, datasourceId, userId).stream()
+                .map(m -> new ColumnMaskDirective(m.columnRef(), m.strategy(), m.params(),
+                        m.policyId())),
+                lifecycleDirectiveService.resolveColumnMasks(organizationId, datasourceId).stream())
+                .toList();
+        var rowSecurityPredicates = Stream.concat(rowSecurityResolutionService
+                .resolveApplicable(organizationId, datasourceId, userId).stream()
+                .map(p -> new RowSecurityDirective(p.policyId(), p.tableRef(), p.columnName(),
+                        p.operator(), p.values())),
+                lifecycleDirectiveService.resolveSoftDeleteFilters(organizationId, datasourceId)
+                        .stream())
+                .toList();
 
         // #934: a row-limit policy on the sampled table caps the preview like it caps a query.
         Integer rowLimitOverride = permission.map(DatasourceUserPermissionView::rowLimitOverride)
@@ -121,8 +139,8 @@ class DefaultSampleDataService implements SampleDataService {
 
         // 3. Execute via the proxy executor — RLS rewrite + post-fetch masking + row cap + timeout.
         var result = queryExecutor.sampleTable(new SampleTableRequest(datasourceId, target.schema(),
-                target.table(), restrictedColumns, directives.columnMasks(),
-                directives.rowSecurityPredicates(), rowLimit, null));
+                target.table(), restrictedColumns, columnMasks, rowSecurityPredicates,
+                rowLimit, null));
         if (budget.isEmpty()) {
             return result;
         }

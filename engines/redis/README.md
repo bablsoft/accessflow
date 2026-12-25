@@ -73,8 +73,9 @@ specifics:
 - **Allow-list semantics.** `referencedTables` carries the key **prefix** (text before the first
   `:`): `orders:*` → `orders`, `user:42` → `user`, bare `foo` → `foo`. Schema allow-lists,
   permissions, and row-security policies target this key namespace. A command that reaches keys it
-  does not name by prefix (`KEYS *`, `SCAN 0`, `DBSIZE`, `FLUSHDB`, a pattern that globs before its
-  first `:`) reports `*`, which no allow-list covers and every deny-list refuses.
+  does not name by prefix (`KEYS *`, `SCAN 0`, `DBSIZE`, `FLUSHDB`, a pattern that globs or escapes
+  before its first `:`) reports `*`, which no allow-list covers and every deny-list refuses. A
+  `SCAN` reports the prefix of every `MATCH` it carries, since the server applies the last one.
 - **Row security fails closed.** Row-level predicates have no meaning in a key-value model: when a
   row-security policy targets a referenced key prefix, execution is rejected with a distinct 422
   (`error.row_security_redis_unsupported`).

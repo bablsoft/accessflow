@@ -161,6 +161,17 @@ class OpenSearchQueryEngineIntegrationTest {
                 List.of(directive)))
                 .isInstanceOf(UnrewritableRowSecurityException.class);
 
+        // A pattern that reaches the policied index only through the alias is refused as well,
+        // and one that reaches nothing policied still runs.
+        assertThatThrownBy(() -> exec("{\"search\":\"staf*\"}", QueryType.SELECT, List.of(),
+                List.of(directive)))
+                .isInstanceOf(UnrewritableRowSecurityException.class);
+        var elsewhere = new RowSecurityDirective(UUID.randomUUID(), "not-payroll", "tenant",
+                RowSecurityOperator.EQUALS, List.of("acme"));
+        var unfiltered = (SelectExecutionResult) exec("{\"search\":\"payrol*\"}",
+                QueryType.SELECT, List.of(), List.of(elsewhere));
+        assertThat(unfiltered.rowCount()).isEqualTo(2);
+
         // A name the cluster does not know yet stands for itself, so the write still goes through.
         var fresh = (UpdateExecutionResult) exec(
                 "{\"index\":\"payroll-archive\",\"document\":{\"tenant\":\"x\"}}",

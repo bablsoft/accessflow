@@ -48,6 +48,7 @@ class RedisCommandParserTest {
         // An empty set would pass every allow-list; "*" is covered by none and denied by any.
         assertThat(List.of(
                 "KEYS *", "KEYS *:secret", "KEYS us?r:*", "KEYS [ou]rders:*", "KEYS orders*",
+                "KEYS u\\ser:*", "SCAN 0 MATCH u\\ser:*",
                 "SCAN 0", "SCAN 0 COUNT 100", "SCAN 0 MATCH *", "SCAN 0 MATCH *:1", "SCAN 0 MATCH",
                 "DBSIZE", "FLUSHDB",
                 "GET us?r:1", "GET :1", "GET \"\"", "DEL *"))
@@ -79,30 +80,14 @@ class RedisCommandParserTest {
     }
 
     @Test
-    void rejectsAScanOptionGivenTwice() {
-        // The gate would read the first MATCH and the executor apply the last.
-        assertThat(List.of(
-                "SCAN 0 MATCH orders:* MATCH secret:*",
-                "SCAN 0 match orders:* COUNT 10 Match secret:*",
-                "SCAN 0 MATCH COUNT MATCH secret:*",
-                "SCAN 0 COUNT 10 COUNT 100000"))
-                .allSatisfy(command -> assertThatThrownBy(() -> parser.parse(command)).as(command)
-                        .isInstanceOf(InvalidSqlException.class)
-                        .hasMessageContaining("error.redis.argument_required"));
-    }
-
-    @Test
-    void readsScanOptionsOnceForTheGateAndTheExecutor() {
-        var options = RedisCommandParser.scanOptions(List.of("0", "COUNT", "50", "match", "orders:*"));
-        assertThat(options.match()).isEqualTo("orders:*");
-        assertThat(options.count()).isEqualTo("50");
-        // A pattern spelled like an option is the value of the MATCH before it, not a second option.
-        assertThat(RedisCommandParser.scanOptions(List.of("0", "MATCH", "match")).match())
-                .isEqualTo("match");
-        assertThat(parser.parse("SCAN 0 MATCH match COUNT 5").referencedTables()).containsExactly("match");
-        var none = RedisCommandParser.scanOptions(List.of("0"));
-        assertThat(none.match()).isNull();
-        assertThat(none.count()).isNull();
+    void aRepeatedScanOptionIsReadTheWayTheServerReadsIt() {
+        // The server accepts an option given twice and applies the last, so every MATCH counts.
+        assertThat(parser.parse("SCAN 0 MATCH orders:* COUNT 10 Match secret:*").referencedTables())
+                .containsExactlyInAnyOrder("orders", "secret");
+        assertThat(parser.parse("SCAN 0 MATCH orders:* MATCH *").referencedTables())
+                .containsExactlyInAnyOrder("orders", "*");
+        assertThat(parser.parse("SCAN 0 COUNT 10 COUNT 100000").referencedTables())
+                .containsExactly("*");
     }
 
     @Test
@@ -177,5 +162,12 @@ class RedisCommandParserTest {
                 "FLUSHDB"))
                 .allSatisfy(command ->
                         assertThat(parser.parse(command).hasWhereClause()).as(command).isFalse());
+    }
+
+    /** The server applies the last MATCH given, so every one of them names a prefix. */
+    @Test
+    void scanReportsThePrefixOfEveryMatch() {
+        assertThat(parser.parse("SCAN 0 MATCH public:* MATCH user:*").referencedTables())
+                .containsExactlyInAnyOrder("public", "user");
     }
 }

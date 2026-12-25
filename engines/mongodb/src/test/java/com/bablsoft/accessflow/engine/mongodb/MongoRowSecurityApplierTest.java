@@ -5,13 +5,9 @@ import com.bablsoft.accessflow.core.api.RowSecurityDirective;
 import com.bablsoft.accessflow.core.api.RowSecurityOperator;
 import com.bablsoft.accessflow.core.api.RowSecurityOutcome;
 import com.bablsoft.accessflow.core.api.UnrewritableRowSecurityException;
-import org.bson.BsonBinary;
 import org.bson.Document;
-import org.bson.types.Decimal128;
-import org.bson.types.ObjectId;
 import org.junit.jupiter.api.Test;
 
-import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
 
@@ -71,8 +67,9 @@ class MongoRowSecurityApplierTest {
         var directive = new RowSecurityDirective(UUID.randomUUID(), "users", "tenant",
                 RowSecurityOperator.IN, List.of());
         var applied = applier.apply(command, List.of(directive));
+        // On _id, which every document has — never on the policy field, which a document may lack.
         assertThat(applied.command().filter())
-                .isEqualTo(new Document("tenant", new Document("$exists", false)));
+                .isEqualTo(new Document("_id", new Document("$exists", false)));
     }
 
     @Test
@@ -133,75 +130,6 @@ class MongoRowSecurityApplierTest {
         assertThat(applied.appliedPolicyIds()).containsExactly(directive.policyId());
     }
 
-    // ---- negated operators and BSON types -----------------------------------------------------
-
-    private Document negated(RowSecurityOperator operator, Object... values) {
-        var command = parser.parseCommand("db.users.find({})");
-        var directive = new RowSecurityDirective(UUID.randomUUID(), "users", "f", operator,
-                List.of(values));
-        return applier.apply(command, List.of(directive)).command().filter();
-    }
-
-    @Test
-    void aNegatedPlainStringKeepsItsSimpleForm() {
-        assertThat(negated(RowSecurityOperator.NOT_EQUALS, "eng"))
-                .isEqualTo(new Document("f", new Document("$ne", "eng")));
-        assertThat(negated(RowSecurityOperator.NOT_IN, "a", "b"))
-                .isEqualTo(new Document("f", new Document("$nin", List.of("a", "b"))));
-    }
-
-    @Test
-    void aNegatedValueIsAlsoExcludedInTheOtherBsonTypesItCanStandFor() {
-        assertThat(negated(RowSecurityOperator.NOT_EQUALS, "5"))
-                .isEqualTo(new Document("f", new Document("$nin", List.of("5", 5L))));
-        assertThat(negated(RowSecurityOperator.NOT_EQUALS, "-12.50"))
-                .isEqualTo(new Document("f", new Document("$nin", List.of("-12.50",
-                        new Decimal128(new BigDecimal("-12.50")), -12.5d))));
-        assertThat(negated(RowSecurityOperator.NOT_EQUALS, "TRUE"))
-                .isEqualTo(new Document("f", new Document("$nin", List.of("TRUE", true))));
-        assertThat(negated(RowSecurityOperator.NOT_EQUALS, "65a000000000000000000001"))
-                .isEqualTo(new Document("f", new Document("$nin", List.of(
-                        "65a000000000000000000001", new ObjectId("65a000000000000000000001")))));
-        var uuid = UUID.fromString("0f8fad5b-d9cb-469f-a165-70867728950e");
-        assertThat(negated(RowSecurityOperator.NOT_EQUALS, uuid.toString()))
-                .isEqualTo(new Document("f", new Document("$nin", List.of(uuid.toString(),
-                        new BsonBinary(uuid)))));
-    }
-
-    @Test
-    void notInExpandsEveryValue() {
-        assertThat(negated(RowSecurityOperator.NOT_IN, "5", "eng", "false"))
-                .isEqualTo(new Document("f", new Document("$nin",
-                        List.of("5", 5L, "eng", "false", false))));
-    }
-
-    @Test
-    void aValueThatIsBothADigitStringAndAnObjectIdIsExcludedAsBoth() {
-        var digits = "123456789012345678901234";
-        assertThat(negated(RowSecurityOperator.NOT_EQUALS, digits))
-                .isEqualTo(new Document("f", new Document("$nin", List.of(digits,
-                        new Decimal128(new BigDecimal(digits)), 1.2345678901234568E23,
-                        new ObjectId(digits)))));
-    }
-
-    @Test
-    void aNumberTooLargeToStoreAddsNoNumericForm() {
-        assertThat(negated(RowSecurityOperator.NOT_EQUALS, "1e999999999"))
-                .isEqualTo(new Document("f", new Document("$ne", "1e999999999")));
-    }
-
-    @Test
-    void aNumberTooSmallToStoreIsExcludedAsTheZeroADoubleHoldsForIt() {
-        assertThat(negated(RowSecurityOperator.NOT_EQUALS, "1e-999999999"))
-                .isEqualTo(new Document("f", new Document("$nin", List.of("1e-999999999", 0.0d))));
-    }
-
-    @Test
-    void aNegatedValueThatIsNotTextIsUsedAsItIs() {
-        assertThat(negated(RowSecurityOperator.NOT_EQUALS, 7))
-                .isEqualTo(new Document("f", new Document("$ne", 7)));
-    }
-
     @Test
     void positiveOperatorsStillCompareThePolicyValueAsText() {
         var command = parser.parseCommand("db.users.find({})");
@@ -213,44 +141,13 @@ class MongoRowSecurityApplierTest {
                 .isEqualTo(new Document("f", new Document("$in", List.of("5", "true"))));
     }
 
-    // ---- collections a pipeline joins ---------------------------------------------------------
-
-    private static final String UNFILTERABLE = "error.row_security_subselect_unsupported";
-
     @Test
-    void rejectsAPipelineThatJoinsAPoliciedCollection() {
-        var policy = List.of(eq("users", "tenant", 7));
-        for (var pipeline : List.of(
-                "[{ $lookup: { from: 'users', localField: 'u', foreignField: '_id', as: 'x' } }]",
-                "[{ $graphLookup: { from: 'Users', startWith: '$a', connectFromField: 'a',"
-                        + " connectToField: 'b', as: 'x' } }]",
-                "[{ $unionWith: 'users' }]",
-                "[{ $unionWith: { coll: 'users', pipeline: [{ $match: { a: 1 } }] } }]",
-                "[{ $facet: { a: [{ $lookup: { from: 'users', as: 'x', pipeline: [] } }] } }]")) {
-            var command = parser.parseCommand("db.orders.aggregate(" + pipeline + ")");
-            assertThatThrownBy(() -> applier.apply(command, policy))
-                    .as(pipeline)
-                    .isInstanceOf(UnrewritableRowSecurityException.class)
-                    .hasMessage(UNFILTERABLE);
-        }
-    }
-
-    @Test
-    void rejectsAPipelineThatJoinsItsOwnPoliciedCollection() {
-        var command = parser.parseCommand("db.users.aggregate([{ $unionWith: 'users' }])");
+    void aJoinedCollectionIsMatchedToItsPolicyWhateverItsCase() {
+        var command = parser.parseCommand("db.orders.aggregate([{ $graphLookup: { from: 'Users',"
+                + " startWith: '$a', connectFromField: 'a', connectToField: 'b', as: 'x' } }])");
         assertThatThrownBy(() -> applier.apply(command, List.of(eq("users", "tenant", 7))))
                 .isInstanceOf(UnrewritableRowSecurityException.class)
-                .hasMessage(UNFILTERABLE);
-    }
-
-    @Test
-    void rejectsAPipelineThatDoesNotNameWhatItJoinsUnderAnyPolicy() {
-        var command = parser.parseCommand(
-                "db.orders.aggregate([{ $lookup: { from: { db: 'x', coll: 'y' }, as: 'o' } }])");
-        assertThatThrownBy(() -> applier.apply(command, List.of(eq("users", "tenant", 7))))
-                .isInstanceOf(UnrewritableRowSecurityException.class)
-                .hasMessage(UNFILTERABLE);
-        assertThat(applier.apply(command, List.of()).command()).isSameAs(command);
+                .hasMessageStartingWith("error.row_security_mongo_stage_unsupported [");
     }
 
     @Test
@@ -262,14 +159,6 @@ class MongoRowSecurityApplierTest {
         assertThat(applied.command().pipeline().get(0))
                 .isEqualTo(new Document("$match", new Document("tenant", 7)));
         assertThat(applied.appliedPolicyIds()).containsExactly(directive.policyId());
-    }
-
-    @Test
-    void classifyFailsClosedForAJoinOfAPoliciedCollection() {
-        var command = parser.parseCommand("db.orders.aggregate([{ $unionWith: 'users' }])");
-        var result = applier.classify("mongodb", command, List.of(eq("users", "tenant", 7)));
-        assertThat(result.outcome()).isEqualTo(RowSecurityOutcome.FAIL_CLOSED);
-        assertThat(result.reason()).isEqualTo(UNFILTERABLE);
     }
 
     // ---- offline classification (AF-630) --------------------------------------------------------
@@ -500,5 +389,109 @@ class MongoRowSecurityApplierTest {
         var directive = eq("users", "tenant", 7);
         assertThat(applier.classify("mongodb", batch, List.of(directive)))
                 .isEqualTo(applier.classify("mongodb", batch.single(), List.of(directive)));
+    }
+
+    // ---- negated operators ----------------------------------------------------------------------
+
+    /** $ne / $nin alone match a document where the field is missing or holds another type. */
+    @Test
+    void negatedOperatorsRequireTheFieldToHoldTheComparedType() {
+        var command = parser.parseCommand("db.users.find({})");
+
+        var notEquals = applier.apply(command, List.of(new RowSecurityDirective(UUID.randomUUID(),
+                "users", "level", RowSecurityOperator.NOT_EQUALS, List.of("5"))));
+        var notIn = applier.apply(command, List.of(new RowSecurityDirective(UUID.randomUUID(),
+                "users", "level", RowSecurityOperator.NOT_IN, List.of("5", "6"))));
+        var mixed = applier.apply(command, List.of(new RowSecurityDirective(UUID.randomUUID(),
+                "users", "level", RowSecurityOperator.NOT_IN, List.of("5", 6, true))));
+
+        assertThat(notEquals.command().filter()).isEqualTo(new Document("level",
+                new Document("$ne", "5").append("$type", "string")));
+        assertThat(notIn.command().filter()).isEqualTo(new Document("level",
+                new Document("$nin", List.of("5", "6")).append("$type", "string")));
+        assertThat(mixed.command().filter()).isEqualTo(new Document("level",
+                new Document("$nin", List.of("5", 6, true))
+                        .append("$type", List.of("string", "number", "bool"))));
+    }
+
+    @Test
+    void negatedOperatorOverAnUntypedValueRequiresTheFieldToExist() {
+        var value = UUID.randomUUID();
+        var applied = applier.apply(parser.parseCommand("db.users.find({})"),
+                List.of(new RowSecurityDirective(UUID.randomUUID(), "users", "owner",
+                        RowSecurityOperator.NOT_EQUALS, List.of(value))));
+
+        assertThat(applied.command().filter()).isEqualTo(new Document("owner",
+                new Document("$ne", value).append("$exists", true)));
+    }
+
+    // ---- collection names with dots -------------------------------------------------------------
+
+    @Test
+    void aPolicyOnACollectionWhoseNameHasDotsIsApplied() {
+        var command = parser.parseCommand("db.getCollection(\"app.events\").find({})");
+
+        assertThat(applier.apply(command, List.of(eq("app.events", "tenant", 7)))
+                .appliedPolicyIds()).hasSize(1);
+        assertThat(applier.apply(command, List.of(eq("mydb.app.events", "tenant", 7)))
+                .appliedPolicyIds()).hasSize(1);
+        assertThat(applier.apply(command, List.of(eq("events", "tenant", 7)))
+                .appliedPolicyIds()).isEmpty();
+        assertThat(MongoRowSecurityApplier.matchesCollection("mydb.users", "users")).isTrue();
+        assertThat(MongoRowSecurityApplier.matchesCollection("superusers", "users")).isFalse();
+        assertThat(MongoRowSecurityApplier.matchesCollection("users", "")).isFalse();
+    }
+
+    // ---- stages that read a collection on their own ---------------------------------------------
+
+    /** The prepended $match filters the outer stream only; these stages read past it. */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {
+            "db.orders.aggregate([{ $unionWith: 'orders' }])",
+            "db.orders.aggregate([{ $unionWith: { coll: 'orders', pipeline: [] } }])",
+            "db.orders.aggregate([{ $lookup: { from: 'orders', pipeline: [], as: 'all' } }])",
+            "db.orders.aggregate([{ $graphLookup: { from: 'orders', startWith: '$p', "
+                    + "connectFromField: 'p', connectToField: '_id', as: 'tree' } }])",
+            "db.public.aggregate([{ $lookup: { from: 'orders', localField: 'a', "
+                    + "foreignField: 'b', as: 'o' } }])",
+            "db.public.aggregate([{ $facet: { x: [{ $unionWith: 'orders' }] } }])",
+            "db.public.aggregate([{ $lookup: { from: 'other', as: 'o', pipeline: "
+                    + "[{ $unionWith: 'orders' }] } }])",
+            "db.public.aggregate([{ $unionWith: 'mydb.orders' }])"
+    })
+    void aStageThatReadsAPoliciedCollectionIsRejected(String shell) {
+        var command = parser.parseCommand(shell);
+        var policy = List.of(eq("orders", "tenant", 7), eq("mydb.orders", "tenant", 7));
+
+        assertThatThrownBy(() -> applier.apply(command, policy))
+                .isInstanceOf(UnrewritableRowSecurityException.class)
+                .hasMessageStartingWith("error.row_security_mongo_stage_unsupported [");
+        assertThat(applier.classify("mongodb", command, policy).outcome())
+                .isEqualTo(RowSecurityOutcome.FAIL_CLOSED);
+    }
+
+    @Test
+    void aStageWhoseCollectionIsNotAPlainNameIsRejectedUnderAnyPolicy() {
+        var command = parser.parseCommand(
+                "db.public.aggregate([{ $lookup: { from: { db: 'x', coll: 'orders' }, as: 'o' } }])");
+
+        assertThatThrownBy(() -> applier.apply(command, List.of(eq("orders", "tenant", 7))))
+                .isInstanceOf(UnrewritableRowSecurityException.class);
+        assertThat(applier.apply(command, List.of()).appliedPolicyIds()).isEmpty();
+    }
+
+    @Test
+    void aStageThatReadsOnlyUnpoliciedCollectionsIsLeftInPlace() {
+        var joined = parser.parseCommand(
+                "db.orders.aggregate([{ $lookup: { from: 'items', localField: 'a', "
+                        + "foreignField: 'b', as: 'i' } }])");
+        var literal = parser.parseCommand(
+                "db.public.aggregate([{ $lookup: { as: 'd', pipeline: "
+                        + "[{ $documents: [{ a: 1 }] }] } }])");
+        var policy = List.of(eq("orders", "tenant", 7));
+
+        assertThat(applier.apply(joined, policy).command().pipeline()).hasSize(2)
+                .first().isEqualTo(new Document("$match", new Document("tenant", 7)));
+        assertThat(applier.apply(literal, policy).command()).isEqualTo(literal);
     }
 }

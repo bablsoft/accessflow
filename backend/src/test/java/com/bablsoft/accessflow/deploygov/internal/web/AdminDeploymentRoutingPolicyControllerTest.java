@@ -105,7 +105,7 @@ class AdminDeploymentRoutingPolicyControllerTest {
         when(routingPolicyService.create(any())).thenReturn(view());
         var conditions = new DeploymentRoutingConditionsRequest(List.of("production"), null,
                 RiskLevel.HIGH, List.of("2.*"), Set.of(5), LocalTime.of(16, 0), LocalTime.of(23, 0),
-                "Europe/Berlin");
+                "Europe/Berlin", null);
 
         controller.create(new CreateDeploymentRoutingPolicyRequest(null, "freeze fridays", conditions,
                 DeploymentRoutingAction.REQUIRE_APPROVALS, 2, 10, false), auth());

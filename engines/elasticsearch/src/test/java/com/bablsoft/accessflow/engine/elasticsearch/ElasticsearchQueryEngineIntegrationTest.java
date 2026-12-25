@@ -329,6 +329,35 @@ class ElasticsearchQueryEngineIntegrationTest {
     }
 
     @Test
+    void rowSecurityRefusesAPatternThatReachesThePoliciedIndexThroughAnAlias() {
+        seed("rls-hidden");
+        alias("rls-hidden", "staff-view");
+        var directive = new RowSecurityDirective(UUID.randomUUID(), "rls-hidden", "tenant",
+                RowSecurityOperator.EQUALS, List.of("acme"));
+        // The pattern covers no policied name, yet the server expands it to the alias.
+        var open = (SelectExecutionResult) exec("{\"count\":\"staff-vie*\"}", QueryType.SELECT);
+        assertThat(open.rows().get(0).get(0)).isEqualTo(3L);
+        assertThatThrownBy(() -> exec("{\"count\":\"staff-vie*\"}", QueryType.SELECT, List.of(),
+                List.of(directive)))
+                .isInstanceOf(UnrewritableRowSecurityException.class)
+                .hasMessageContaining("error.row_security_search_pattern_unsupported");
+        assertThatThrownBy(() -> exec("{\"delete_by_query\":\"staff-vie*\"}", QueryType.DELETE,
+                List.of(), List.of(directive)))
+                .isInstanceOf(UnrewritableRowSecurityException.class);
+    }
+
+    @Test
+    void aPatternThatReachesNoPoliciedIndexStillRunsUnderADirectiveOnAnotherIndex() {
+        seed("rls-open-1");
+        var directive = new RowSecurityDirective(UUID.randomUUID(), "rls-elsewhere", "tenant",
+                RowSecurityOperator.EQUALS, List.of("acme"));
+        var count = (SelectExecutionResult) exec("{\"count\":\"rls-open-*\"}", QueryType.SELECT,
+                List.of(), List.of(directive));
+        assertThat(count.rows().get(0).get(0)).isEqualTo(3L);
+        assertThat(count.appliedRowSecurityPolicyIds()).isEmpty();
+    }
+
+    @Test
     void aWriteCreatesANewIndexWhileADirectiveOnAnotherIndexIsPresent() {
         var directive = new RowSecurityDirective(UUID.randomUUID(), "rls-elsewhere", "tenant",
                 RowSecurityOperator.EQUALS, List.of("acme"));

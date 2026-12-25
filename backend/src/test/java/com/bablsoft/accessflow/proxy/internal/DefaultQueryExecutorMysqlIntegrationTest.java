@@ -24,6 +24,7 @@ import com.bablsoft.accessflow.proxy.api.QueryExecutor;
 import com.bablsoft.accessflow.core.api.SelectExecutionResult;
 import com.bablsoft.accessflow.core.api.SoftDeleteDirective;
 import com.bablsoft.accessflow.core.api.TableAccessScope;
+import com.bablsoft.accessflow.core.api.UnrewritableRowSecurityException;
 import com.bablsoft.accessflow.core.api.UpdateExecutionResult;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
@@ -38,6 +39,7 @@ import org.testcontainers.mysql.MySQLContainer;
 
 import java.sql.DriverManager;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -253,6 +255,30 @@ class DefaultQueryExecutorMysqlIntegrationTest {
         var member = disclosed.plan().children().getFirst();
         assertThat(member.detail()).isEqualTo("(`customer`.`members`.`season` = <row-security>)");
         assertThat(planText(disclosed)).doesNotContainPattern("\\b2024\\b");
+    }
+
+    /** Member 1 is in tenant 42, member 2 in tenant 7; each statement reaches member 2. */
+    @Test
+    void rowSecurityRefusesAWriteThatReachesARowOutsideThePolicyAnotherWay() {
+        var directive = new RowSecurityDirective(UUID.randomUUID(), "members", "tenant",
+                RowSecurityOperator.EQUALS, List.of("42"));
+        var statements = Map.of(
+                "UPDATE members m, members o SET o.email = 'taken' WHERE m.id = 1 AND o.id = 2",
+                QueryType.UPDATE,
+                "DELETE o FROM members m JOIN members o ON o.id = 2 WHERE m.id = 1",
+                QueryType.DELETE,
+                "INSERT INTO members VALUES (2, 'taken', 42, '2024-01-01', 2024) "
+                        + "ON DUPLICATE KEY UPDATE tenant = 42, email = 'taken'", QueryType.INSERT);
+
+        statements.forEach((sql, type) -> assertThatThrownBy(() -> executor.execute(
+                new QueryExecutionRequest(datasource.getId(), sql, type, null, null, List.of(),
+                        List.of(), List.of(directive), false, null)))
+                .as(sql).isInstanceOf(UnrewritableRowSecurityException.class));
+
+        var rows = (SelectExecutionResult) executor.execute(
+                read("SELECT email, tenant FROM members ORDER BY id"));
+        assertThat(rows.rows()).extracting(row -> row.get(0) + ":" + row.get(1))
+                .containsExactly("o'brien@acme.example:42", "sam@acme.example:7");
     }
 
     private QueryExecutionRequest rowSecured(String column, String value) {
