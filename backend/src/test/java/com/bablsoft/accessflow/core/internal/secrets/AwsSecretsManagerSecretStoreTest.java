@@ -67,7 +67,8 @@ class AwsSecretsManagerSecretStoreTest {
 
         assertThatThrownBy(() -> store().fetch(SecretReference.parse("aws:prod/db")))
                 .isInstanceOf(SecretStoreFetchException.class)
-                .hasMessageContaining("binary");
+                .hasMessageContaining("binary")
+                .satisfies(ex -> assertThat(ex.getMessage()).doesNotContain("prod/db"));
     }
 
     @Test
@@ -78,7 +79,7 @@ class AwsSecretsManagerSecretStoreTest {
 
         assertThatThrownBy(() -> store().fetch(SecretReference.parse("aws:prod/db#password")))
                 .isInstanceOf(SecretStoreFetchException.class)
-                .hasMessageContaining("password");
+                .hasMessage("AWS secret field missing");
     }
 
     @Test
@@ -87,7 +88,8 @@ class AwsSecretsManagerSecretStoreTest {
                 .thenReturn(GetSecretValueResponse.builder().secretString("not json").build());
 
         assertThatThrownBy(() -> store().fetch(SecretReference.parse("aws:prod/db#password")))
-                .isInstanceOf(SecretStoreFetchException.class);
+                .isInstanceOf(SecretStoreFetchException.class)
+                .hasMessage("AWS secret is not a JSON object; cannot extract the referenced field");
     }
 
     @Test
@@ -97,6 +99,7 @@ class AwsSecretsManagerSecretStoreTest {
 
         assertThatThrownBy(() -> store().fetch(SecretReference.parse("aws:prod/db")))
                 .isInstanceOf(SecretStoreFetchException.class)
+                .hasMessage("AWS Secrets Manager read failed")
                 .hasCauseInstanceOf(ResourceNotFoundException.class);
     }
 }

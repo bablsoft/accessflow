@@ -39,7 +39,7 @@ class AzureKeyVaultSecretStoreTest {
 
         assertThatThrownBy(() -> new AzureKeyVaultSecretStore(secretClient).fetch(REF))
                 .isInstanceOf(SecretStoreFetchException.class)
-                .hasMessageContaining("no value");
+                .hasMessage("Azure Key Vault secret has no value");
     }
 
     @Test
@@ -49,6 +49,7 @@ class AzureKeyVaultSecretStoreTest {
 
         assertThatThrownBy(() -> new AzureKeyVaultSecretStore(secretClient).fetch(REF))
                 .isInstanceOf(SecretStoreFetchException.class)
+                .hasMessage("Azure Key Vault read failed")
                 .hasCauseInstanceOf(IllegalStateException.class);
     }
 }

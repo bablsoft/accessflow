@@ -323,7 +323,8 @@ each `read_replicas[].password`, `api_key`, `private_key_passphrase`) accept an 
 **reference** instead of a raw value — `vault:<mount>/<path>#<field>`, `aws:<name-or-arn>[#jsonField]`, or
 `azure:<secret-name>`. References are stored verbatim (not encrypted) and resolved through the
 store at credential-use time. Error responses on the create/update endpoints:
-`400 INVALID_SECRET_REFERENCE` (malformed reference), `400 SECRET_PROVIDER_DISABLED` (reference
+`400 INVALID_SECRET_REFERENCE` (malformed reference; the detail names the provider prefix only,
+never the submitted text), `400 SECRET_PROVIDER_DISABLED` (reference
 for a provider that is not enabled). Test-connection / schema / execution paths surface
 `502 SECRET_RESOLUTION_FAILED` when the external store cannot be reached or the secret/field is
 missing.

@@ -1875,9 +1875,16 @@ verbatim in the credential column and resolved through the store at credential-u
 
 Semantics and guarantees:
 
-- **Detection is unambiguous** — AES-GCM ciphertext is Base64 and can never contain `:`, so a
-  lowercase `vault:` / `aws:` / `azure:` prefix always means "reference". Anything else is
-  encrypted locally exactly as before (the local AES layer remains the default and fallback).
+- **Detection is by prefix** — AES-GCM ciphertext is Base64 and can never contain `:`, so a
+  stored value with a lowercase `vault:` / `aws:` / `azure:` prefix is never ciphertext. Anything
+  else is encrypted locally exactly as before (the local AES layer remains the default and
+  fallback). The prefix is the only marker, so a **raw password that itself starts with one of
+  the three prefixes is read as a reference** and cannot be stored: with that provider disabled
+  the save is refused (`400 SECRET_PROVIDER_DISABLED`), with a malformed remainder it is refused
+  (`400 INVALID_SECRET_REFERENCE`), and otherwise it is saved unencrypted as a reference that
+  fails at first use. Because the text after the prefix may therefore be a password, no failure
+  path echoes it: the error detail, the log line and the audit row name the provider and show
+  the rest as `<redacted>`.
 - **Resolve-at-use, never cached.** References are resolved at JDBC pool init, native-engine
   client construction, test-connection, and schema introspection. The resolved plaintext follows
   the same drop-after-pool-init discipline as decryption (Security rule #4); AccessFlow never
@@ -1886,9 +1893,14 @@ Semantics and guarantees:
   `400 INVALID_SECRET_REFERENCE`; a reference to a provider that is not enabled returns
   `400 SECRET_PROVIDER_DISABLED`. Store failures at use time surface as
   `502 SECRET_RESOLUTION_FAILED`.
-- **Every external resolve is audited** — `DATASOURCE_SECRET_RESOLVED` /
-  `DATASOURCE_SECRET_RESOLUTION_FAILED` rows carry the provider and the reference (a store path,
-  never the secret value).
+- **Every external resolve is audited** — a `DATASOURCE_SECRET_RESOLVED` row carries the provider
+  and the reference (a store path the store has just resolved, never the secret value). A
+  `DATASOURCE_SECRET_RESOLUTION_FAILED` row carries the provider, `reference` as
+  `<provider>:<redacted>`, and an `error` that names the kind of failure and the store client's
+  exception classes — never the path, the field or the store's own message, which can quote
+  either (or, for a secret that is not the expected JSON, its value). The owning datasource or
+  connector is on the row; the same applies to the `API_CONNECTOR_SECRET_*` rows and to the
+  `ERROR` log line.
 - **Rotation caveat.** Rotating the secret in the external store does not restart live
   connection pools — the new value is picked up on the next pool creation (credential change,
   pool eviction, or restart). Re-save or test the datasource to force a refresh.

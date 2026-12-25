@@ -28,11 +28,11 @@ class AzureKeyVaultSecretStore implements SecretStore {
             secret = secretClient.getSecret(reference.path());
         } catch (RuntimeException ex) {
             throw new SecretStoreFetchException(
-                    "Azure Key Vault read failed for " + reference.path(), ex);
+                    "Azure Key Vault read failed", ex);
         }
         if (secret == null || secret.getValue() == null) {
             throw new SecretStoreFetchException(
-                    "Azure Key Vault secret " + reference.path() + " has no value");
+                    "Azure Key Vault secret has no value");
         }
         return secret.getValue();
     }

@@ -52,7 +52,7 @@ class VaultSecretStoreTest {
 
         assertThatThrownBy(() -> new VaultSecretStore(vaultOperations, 2).fetch(REF))
                 .isInstanceOf(SecretStoreFetchException.class)
-                .hasMessageContaining("not found");
+                .hasMessage("Vault secret not found");
     }
 
     @Test
@@ -73,7 +73,7 @@ class VaultSecretStoreTest {
 
         assertThatThrownBy(() -> new VaultSecretStore(vaultOperations, 2).fetch(REF))
                 .isInstanceOf(SecretStoreFetchException.class)
-                .hasMessageContaining("password")
+                .hasMessage("Vault secret field missing")
                 .satisfies(ex -> assertThat(ex.getMessage()).doesNotContain("top-secret-value"));
     }
 
@@ -83,6 +83,7 @@ class VaultSecretStoreTest {
 
         assertThatThrownBy(() -> new VaultSecretStore(vaultOperations, 2).fetch(REF))
                 .isInstanceOf(SecretStoreFetchException.class)
+                .hasMessage("Vault read failed")
                 .hasCauseInstanceOf(IllegalStateException.class);
     }
 }
