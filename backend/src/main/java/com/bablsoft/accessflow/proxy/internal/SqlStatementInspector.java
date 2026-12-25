@@ -30,6 +30,7 @@ import net.sf.jsqlparser.statement.select.ParenthesedFromItem;
 import net.sf.jsqlparser.statement.select.ParenthesedSelect;
 import net.sf.jsqlparser.statement.select.PlainSelect;
 import net.sf.jsqlparser.statement.select.Select;
+import net.sf.jsqlparser.statement.select.SelectItem;
 import net.sf.jsqlparser.statement.select.SetOperationList;
 import net.sf.jsqlparser.statement.select.TableStatement;
 import net.sf.jsqlparser.statement.select.WithItem;
@@ -83,6 +84,11 @@ import java.util.function.Supplier;
  * columns by position ({@code users AS u(a, b)}). {@code COUNT(*)} is not a column reference,
  * but any other function's {@code *} is, and a {@code NATURAL} join is a wildcard over the tables
  * it joins.
+ *
+ * <p>For result masking the references are also kept per select item ({@link Inspection#selectItems}),
+ * a nested item's being its enclosing item's too. Beside them go the item's <em>loose names</em>:
+ * the column names that did not resolve to exactly one real table, and so may name an output of a
+ * derived table or {@code WITH} item — where the reference itself, by design, records nothing.
  */
 final class SqlStatementInspector extends TablesNamesFinder<Void> {
 
@@ -112,7 +118,9 @@ final class SqlStatementInspector extends TablesNamesFinder<Void> {
     private final Set<String> recorded = new HashSet<>();
     private final Deque<Scope> scopes = new ArrayDeque<>();
     private final Deque<FromScope> fromScopes = new ArrayDeque<>();
-    private final Set<ColumnReference> columns = new LinkedHashSet<>();
+    private final Map<SelectItem<?>, ItemColumns> selectItems = new IdentityHashMap<>();
+    private Set<ColumnReference> columns = new LinkedHashSet<>();
+    private Set<String> looseNames = new HashSet<>();
     private final Set<AllColumns> rowCountingStars = Collections.newSetFromMap(new IdentityHashMap<>());
     private boolean writesData;
     private boolean misparsed;
@@ -124,9 +132,18 @@ final class SqlStatementInspector extends TablesNamesFinder<Void> {
      * @param misparsed JSqlParser read a parenthesised {@code (TABLE t)} FROM item as a table named
      *     {@code TABLE} aliased {@code t}, so the real table is hidden from every check; the caller
      *     refuses the statement
+     * @param selectItems what each select item references, keyed by identity
      */
     record Inspection(Set<String> tables, boolean writesData, Set<ColumnReference> columns,
-                      boolean misparsed) {
+                      boolean misparsed, Map<SelectItem<?>, ItemColumns> selectItems) {
+    }
+
+    /**
+     * @param looseNames names of the columns that did not resolve to exactly one real table, plus
+     *     the alias of a derived table or {@code WITH} item read whole ({@code d.*},
+     *     {@code d.to_jsonb})
+     */
+    record ItemColumns(Set<ColumnReference> references, Set<String> looseNames) {
     }
 
     private record Scope(Set<WithItem<?>> declared, Set<String> names) {
@@ -148,7 +165,19 @@ final class SqlStatementInspector extends TablesNamesFinder<Void> {
         var inspector = new SqlStatementInspector();
         var tables = inspector.union(inspector.getTables(statement));
         return new Inspection(tables, inspector.writesData, Set.copyOf(inspector.columns),
-                inspector.misparsed);
+                inspector.misparsed, inspector.selectItems);
+    }
+
+    /**
+     * An expression walked on its own, outside any FROM scope: a qualified column keeps its
+     * qualifier as its one candidate, an unqualified one has none, and the tables include the
+     * qualifiers (the finder's expression mode).
+     */
+    static Inspection inspectExpression(Expression expression) {
+        var inspector = new SqlStatementInspector();
+        var tables = inspector.union(inspector.getTables(expression));
+        return new Inspection(tables, inspector.writesData, Set.copyOf(inspector.columns),
+                inspector.misparsed, inspector.selectItems);
     }
 
     /**
@@ -322,6 +351,23 @@ final class SqlStatementInspector extends TablesNamesFinder<Void> {
     }
 
     @Override
+    public <S> Void visit(SelectItem<?> item, S context) {
+        var outerColumns = columns;
+        var outerNames = looseNames;
+        columns = new LinkedHashSet<>();
+        looseNames = new HashSet<>();
+        try {
+            return super.visit(item, context);
+        } finally {
+            selectItems.put(item, new ItemColumns(Set.copyOf(columns), Set.copyOf(looseNames)));
+            outerColumns.addAll(columns);
+            outerNames.addAll(looseNames);
+            columns = outerColumns;
+            looseNames = outerNames;
+        }
+    }
+
+    @Override
     public <S> Void visit(Column column, S context) {
         super.visit(column, context);
         var qualifier = column.getTable() == null ? null : column.getTable().getName();
@@ -331,10 +377,17 @@ final class SqlStatementInspector extends TablesNamesFinder<Void> {
         }
         if (qualifier == null || qualifier.isBlank()) {
             columns.add(new ColumnReference(unqualifiedCandidates(), name));
+            looseNames.add(name);
             recordWholeRowReference(name);
             return null;
         }
         var candidates = resolveQualifier(column.getTable());
+        if (candidates == null || candidates.size() != 1) {
+            looseNames.add(name);
+            if (ROW_FUNCTIONS.contains(name)) {
+                looseNames.add(key(qualifier));
+            }
+        }
         if (candidates != null) {
             columns.add(new ColumnReference(candidates, name));
             if (ROW_FUNCTIONS.contains(name)) {
@@ -364,6 +417,8 @@ final class SqlStatementInspector extends TablesNamesFinder<Void> {
             var candidates = resolveQualifier(allTableColumns.getTable());
             if (candidates != null) {
                 columns.add(ColumnReference.wildcard(candidates));
+            } else {
+                looseNames.add(key(allTableColumns.getTable().getName()));
             }
         }
         return null;

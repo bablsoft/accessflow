@@ -204,6 +204,39 @@ class DefaultQueryExecutorTest {
     }
 
     @Test
+    void selectMasksAColumnReturnedUnderAnAliasOrInsideAnExpression() throws SQLException {
+        var rs = mock(ResultSet.class);
+        var metadata = mock(ResultSetMetaData.class);
+        when(metadata.getColumnCount()).thenReturn(2);
+        when(metadata.getColumnLabel(1)).thenReturn("contact");
+        when(metadata.getColumnLabel(2)).thenReturn("upper");
+        when(metadata.getColumnType(1)).thenReturn(Types.VARCHAR);
+        when(metadata.getColumnType(2)).thenReturn(Types.VARCHAR);
+        when(metadata.getColumnTypeName(1)).thenReturn("varchar");
+        when(metadata.getColumnTypeName(2)).thenReturn("text");
+        when(metadata.getSchemaName(1)).thenReturn("public");
+        when(metadata.getTableName(1)).thenReturn("users");
+        when(rs.getMetaData()).thenReturn(metadata);
+        when(rs.getString(1)).thenReturn("jane@example.com");
+        when(rs.getObject(2)).thenReturn("JANE@EXAMPLE.COM");
+        when(rs.wasNull()).thenReturn(false);
+        when(rs.next()).thenReturn(true, false);
+        when(statement.executeQuery()).thenReturn(rs);
+
+        var policyId = UUID.randomUUID();
+        var request = new QueryExecutionRequest(datasourceId,
+                "SELECT email AS contact, upper(email) FROM users", QueryType.SELECT, null, null,
+                List.of(), List.of(new ColumnMaskDirective("public.users.email",
+                        MaskingStrategy.EMAIL, Map.of(), policyId)), List.of(), false, null);
+
+        var result = (SelectExecutionResult) executor.execute(request);
+
+        assertThat(result.rows().getFirst()).containsExactly("j***@example.com", "***");
+        assertThat(result.columns()).allSatisfy(column -> assertThat(column.restricted()).isTrue());
+        assertThat(result.appliedMaskingPolicyIds()).containsExactly(policyId);
+    }
+
+    @Test
     void updateExecutesUpdateAndReturnsAffected() throws SQLException {
         when(statement.executeLargeUpdate()).thenReturn(7L);
 

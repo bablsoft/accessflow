@@ -48,6 +48,11 @@ class SelectResultCache {
     static final String VALUE_PREFIX = "accessflow:proxy:resultcache:";
     static final String INDEX_PREFIX = "accessflow:proxy:resultcache:idx:";
     static final String ALL_TABLES = "__all__";
+    /**
+     * Part of every key. Entries hold post-mask rows, so a change to how a statement's columns are
+     * masked must not be answered from an entry masked the old way: bump it with such a change.
+     */
+    private static final String MASKING_VERSION = "|masking-2";
     /** Index sets outlive their members slightly so invalidation never misses a live entry. */
     private static final Duration INDEX_TTL_SLACK = Duration.ofSeconds(60);
 
@@ -204,7 +209,7 @@ class SelectResultCache {
                         + new java.util.TreeMap<>(mask.params()) + "|" + mask.policyId())
                 .sorted()
                 .forEach(mask -> canonical.append(mask).append(' '));
-        canonical.append(effectiveMaxRows);
+        canonical.append(effectiveMaxRows).append(MASKING_VERSION);
         return sha256Hex(canonical.toString());
     }
 

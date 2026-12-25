@@ -11,6 +11,59 @@ import static org.assertj.core.api.Assertions.assertThat;
 class SqlStatementInspectorColumnsTest {
 
     @Test
+    void referencesAreKeptPerSelectItemWithANestedItemCountedForItsOuterOne() throws Exception {
+        var select = (net.sf.jsqlparser.statement.select.PlainSelect) CCJSqlParserUtil.parse(
+                "SELECT c.id, (SELECT max(o.total) FROM orders o WHERE o.customer_id = c.id), d.x, y "
+                        + "FROM customer c JOIN (SELECT 1 AS x) d ON true WHERE c.ssn = '1'");
+        var items = SqlStatementInspector.inspect(select).selectItems();
+        var first = items.get(select.getSelectItems().get(0));
+        var second = items.get(select.getSelectItems().get(1));
+        var third = items.get(select.getSelectItems().get(2));
+        var fourth = items.get(select.getSelectItems().get(3));
+
+        assertThat(first.references()).containsExactly(ref("id", "customer"));
+        assertThat(first.looseNames()).isEmpty();
+        assertThat(second.references()).containsExactlyInAnyOrder(ref("total", "orders"),
+                ref("customer_id", "orders"), ref("id", "customer"));
+        // A column of a derived table records nothing; its name is all that is known of it.
+        assertThat(third.references()).isEmpty();
+        assertThat(third.looseNames()).containsExactly("x");
+        assertThat(fourth.references()).containsExactly(ref("y", "customer"));
+        assertThat(fourth.looseNames()).containsExactly("y");
+        // The WHERE column belongs to no select item, and to the statement as before.
+        assertThat(SqlStatementInspector.inspect(select).columns()).contains(ref("ssn", "customer"));
+    }
+
+    @Test
+    void aDerivedTableReadWholeLeavesItsAliasAsALooseName() throws Exception {
+        var select = (net.sf.jsqlparser.statement.select.PlainSelect) CCJSqlParserUtil.parse(
+                "SELECT to_jsonb(d.*), d.to_jsonb, d FROM (SELECT 1 AS x) d");
+        var items = SqlStatementInspector.inspect(select).selectItems();
+
+        assertThat(items.get(select.getSelectItems().get(0)).looseNames()).containsExactly("d");
+        assertThat(items.get(select.getSelectItems().get(1)).looseNames())
+                .containsExactlyInAnyOrder("to_jsonb", "d");
+        assertThat(items.get(select.getSelectItems().get(2)).looseNames()).containsExactly("d");
+    }
+
+    @Test
+    void anExpressionWalkedOnItsOwnKeepsAQualifierAsTheOnlyCandidate() throws Exception {
+        var constant = SqlStatementInspector.inspectExpression(
+                CCJSqlParserUtil.parseExpression("generate_series(1, 10)"));
+        assertThat(constant.columns()).isEmpty();
+        assertThat(constant.tables()).isEmpty();
+
+        var fed = SqlStatementInspector.inspectExpression(CCJSqlParserUtil.parseExpression("f(u.tags, n)"));
+        assertThat(fed.columns()).containsExactlyInAnyOrder(ref("tags", "u"),
+                new ColumnReference(Set.of(), "n"));
+
+        var query = SqlStatementInspector.inspectExpression(
+                CCJSqlParserUtil.parseExpression("f((SELECT a FROM t))"));
+        assertThat(query.tables()).containsExactly("t");
+        assertThat(query.selectItems()).hasSize(1);
+    }
+
+    @Test
     void selectItemResolvesToItsTable() {
         assertThat(columns("SELECT national_id FROM customer"))
                 .containsExactly(ref("national_id", "customer"));

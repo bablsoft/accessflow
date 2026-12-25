@@ -177,7 +177,8 @@ class DefaultQueryExecutor implements QueryExecutor {
                     var result = runSelect(statement, effectiveMaxRows,
                             execProps.maxResultBytes(), descriptor.dbType(), start,
                             request.restrictedColumns(), request.columnMasks(),
-                            rewrite.appliedPolicyIds());
+                            rewrite.appliedPolicyIds(), StatementMaskAnalyzer.plan(request.sql(),
+                                    request.restrictedColumns(), request.columnMasks()));
                     if (cacheable) {
                         resultCache.put(request.datasourceId(), cacheKey,
                                 request.referencedTables(), resultCache.ttlFor(descriptor), result);
@@ -563,12 +564,14 @@ class DefaultQueryExecutor implements QueryExecutor {
                                            long maxResultBytes, DbType dbType, Instant start,
                                            List<String> restrictedColumns,
                                            List<ColumnMaskDirective> columnMasks,
-                                           java.util.Set<java.util.UUID> appliedRowSecurityPolicyIds)
+                                           java.util.Set<java.util.UUID> appliedRowSecurityPolicyIds,
+                                           StatementMaskPlan maskPlan)
             throws SQLException {
         statement.setMaxRows(effectiveMaxRows + 1);
         try (var resultSet = statement.executeQuery()) {
             SelectExecutionResult result = rowMapper.materialize(resultSet, effectiveMaxRows,
-                    maxResultBytes, dbType, durationSince(start), restrictedColumns, columnMasks);
+                    maxResultBytes, dbType, durationSince(start), restrictedColumns, columnMasks,
+                    null, maskPlan);
             return appliedRowSecurityPolicyIds.isEmpty()
                     ? result
                     : result.withRowSecurityPolicyIds(appliedRowSecurityPolicyIds);

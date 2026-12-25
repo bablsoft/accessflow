@@ -593,6 +593,99 @@ class DefaultQueryExecutorPostgresIntegrationTest {
         assertThat(result.appliedMaskingPolicyIds()).containsExactly(policyId);
     }
 
+    // ---- masking by the column read, not the name returned ---------------------------------------
+
+    private static final UUID NAME_POLICY = UUID.randomUUID();
+    private static final List<String> RAW_NAMES =
+            List.of("apple", "banana", "carrot", "date", "eggplant");
+
+    /** {@code items.name} keeps its last two characters; {@code items.qty} is restricted. */
+    private SelectExecutionResult masked(String sql) {
+        var mask = new ColumnMaskDirective("public.items.name", MaskingStrategy.PARTIAL,
+                Map.of("visible_suffix", "2"), NAME_POLICY);
+        return (SelectExecutionResult) executor.execute(new QueryExecutionRequest(
+                datasource.getId(), sql, QueryType.SELECT, null, null,
+                List.of("public.items.qty"), List.of(mask), List.of(), false, null));
+    }
+
+    private static void assertNoRawName(SelectExecutionResult result) {
+        assertThat(result.rows()).isNotEmpty();
+        for (var row : result.rows()) {
+            for (var cell : row) {
+                var text = String.valueOf(cell).toLowerCase(java.util.Locale.ROOT);
+                assertThat(RAW_NAMES).noneMatch(text::contains);
+            }
+        }
+    }
+
+    @Test
+    void anAliasedMaskedColumnKeepsItsPolicyStrategy() {
+        var result = masked("SELECT name AS label, qty AS amount FROM items ORDER BY id");
+
+        assertThat(result.rows().getFirst()).containsExactly("***le", "***");
+        assertThat(result.columns()).allSatisfy(column -> assertThat(column.restricted()).isTrue());
+        assertThat(result.appliedMaskingPolicyIds()).containsExactly(NAME_POLICY);
+        assertNoRawName(result);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {
+            "SELECT upper(name) FROM items",
+            "SELECT name || '' FROM items",
+            "SELECT name::text FROM items",
+            "SELECT reverse(name) AS name FROM items",
+            "SELECT string_agg(name, ',') FROM items",
+            "SELECT row_to_json(i) FROM items i",
+            "SELECT i FROM items i",
+            "SELECT i.*::text FROM items i",
+            "SELECT to_jsonb(d) FROM (SELECT name FROM items) d",
+            "SELECT (SELECT max(name) FROM items)",
+            "SELECT x FROM (SELECT name AS x FROM items) d",
+            "SELECT * FROM (SELECT upper(name) AS x FROM items) d",
+            "WITH c(x) AS (SELECT name FROM items) SELECT x FROM c",
+            "SELECT 'n/a' AS label UNION ALL SELECT name FROM items",
+            "SELECT 'n/a', 1 UNION ALL SELECT * FROM (SELECT name, qty FROM items) d",
+            "SELECT v FROM items i, LATERAL (SELECT i.name AS v) l",
+            "SELECT u FROM items i, unnest(ARRAY[i.name]) AS u",
+            "SELECT a FROM items AS i(a, b, c)",
+            "WITH RECURSIVE r(a, b) AS (SELECT name::varchar, 'x'::varchar FROM items "
+                    + "UNION ALL SELECT 'y'::varchar, a FROM r WHERE b = 'x') SELECT b FROM r"
+    })
+    void aMaskedColumnNeverComesBackRawWhateverItIsReturnedAs(String sql) {
+        var result = masked(sql);
+
+        assertNoRawName(result);
+        assertThat(result.appliedMaskingPolicyIds()).contains(NAME_POLICY);
+    }
+
+    @Test
+    void anAggregateOverARestrictedColumnIsMasked() {
+        var result = masked("SELECT max(qty), sum(qty) AS total, count(*) FROM items");
+
+        assertThat(result.rows().getFirst()).containsExactly("***", "***", 5L);
+    }
+
+    @Test
+    void ordinaryQueriesKeepTheirUnmaskedColumns() {
+        var star = masked("SELECT * FROM items ORDER BY qty");
+        assertThat(star.columns()).extracting(c -> c.restricted()).containsExactly(false, true, true);
+        assertThat(star.rows().getFirst().get(0)).isEqualTo("00000000-0000-0000-0000-000000000001");
+        assertThat(star.rows().getFirst().get(1)).isEqualTo("***le");
+        assertThat(star.rows().getFirst().get(2)).isEqualTo("***");
+
+        // A masked column in a predicate or a sort does not mask what the statement returns.
+        var filtered = masked("SELECT id, length(id::text) AS n FROM items WHERE name = 'apple' "
+                + "ORDER BY name");
+        assertThat(filtered.columns()).noneMatch(c -> c.restricted());
+        assertThat(filtered.rows().getFirst())
+                .containsExactly("00000000-0000-0000-0000-000000000001", 36);
+        assertThat(filtered.appliedMaskingPolicyIds()).isEmpty();
+
+        var derived = masked("SELECT d.id FROM (SELECT id, name FROM items) d ORDER BY 1");
+        assertThat(derived.columns()).noneMatch(c -> c.restricted());
+        assertThat(derived.rows()).hasSize(5);
+    }
+
     @Test
     void sampleTableHonoursRowCap() {
         var result = executor.sampleTable(new SampleTableRequest(

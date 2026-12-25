@@ -333,6 +333,46 @@ class DefaultQueryExecutorMysqlIntegrationTest {
     }
 
     @Test
+    void aMaskedColumnIsMaskedUnderAnAliasAndInsideAnExpression() {
+        var policyId = UUID.randomUUID();
+        var mask = new com.bablsoft.accessflow.core.api.ColumnMaskDirective("customer.members.email",
+                com.bablsoft.accessflow.core.api.MaskingStrategy.EMAIL, java.util.Map.of(), policyId);
+        java.util.function.Function<String, SelectExecutionResult> run = sql ->
+                (SelectExecutionResult) executor.execute(new QueryExecutionRequest(
+                        datasource.getId(), sql, QueryType.SELECT, null, null,
+                        List.of("customer.members.tenant"), List.of(mask), List.of(), false, null));
+
+        var aliased = run.apply("SELECT `email` AS contact, tenant AS t, id FROM members ORDER BY id");
+        assertThat(aliased.rows().get(1)).containsExactly("s***@acme.example", "***", 2);
+        assertThat(aliased.appliedMaskingPolicyIds()).containsExactly(policyId);
+
+        for (String sql : List.of(
+                "SELECT upper(email) FROM members",
+                "SELECT concat(email, '') FROM members",
+                "SELECT group_concat(email ORDER BY id SEPARATOR ',') FROM members",
+                "SELECT x FROM (SELECT email AS x FROM members) d",
+                "SELECT * FROM (SELECT upper(email) AS x FROM members) d",
+                "SELECT 'n/a' AS label UNION ALL SELECT email FROM members",
+                "WITH c(x) AS (SELECT email FROM members) SELECT x FROM c",
+                "SELECT (SELECT max(email) FROM members)")) {
+            var result = run.apply(sql);
+            assertThat(result.rows()).as(sql).isNotEmpty();
+            assertThat(result.rows()).as(sql).allSatisfy(row -> assertThat(row).allSatisfy(cell ->
+                    assertThat(String.valueOf(cell).toLowerCase(java.util.Locale.ROOT))
+                            .doesNotContain("brien").doesNotContain("sam@")));
+            assertThat(result.appliedMaskingPolicyIds()).as(sql).contains(policyId);
+        }
+
+        var star = run.apply("SELECT * FROM members ORDER BY id");
+        assertThat(star.columns()).extracting(ResultColumn::restricted)
+                .containsExactly(false, true, true, false, false);
+        assertThat(star.rows().getFirst().get(1)).isEqualTo("o***@acme.example");
+        var clean = run.apply("SELECT id, season FROM members WHERE email LIKE 'sam%'");
+        assertThat(clean.columns()).noneMatch(ResultColumn::restricted);
+        assertThat(clean.rows()).hasSize(1);
+    }
+
+    @Test
     void selectMapsBlobToBase64AndJsonAsString() {
         var result = (SelectExecutionResult) executor.execute(new QueryExecutionRequest(
                 datasource.getId(), "SELECT payload, photo, qty FROM rich",

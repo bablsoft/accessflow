@@ -126,4 +126,122 @@ class ColumnMaskResolverTest {
 
         assertThat(resolver.isMasked(1)).isFalse();
     }
+
+    // ---- statement-derived masks ---------------------------------------------------------------
+
+    private static final UUID SSN_POLICY = UUID.randomUUID();
+    private static final ColumnMaskDirective SSN_PARTIAL = new ColumnMaskDirective(
+            "public.users.ssn", MaskingStrategy.PARTIAL, Map.of("visible_suffix", "2"), SSN_POLICY);
+
+    private static ColumnMaskResolver resolve(String sql, List<String> restricted,
+                                              List<ColumnMaskDirective> directives, Col... cols)
+            throws SQLException {
+        return ColumnMaskResolver.build(metadata(cols), restricted, directives,
+                StatementMaskAnalyzer.plan(sql, restricted, directives));
+    }
+
+    @Test
+    void anAliasedColumnTakesThePolicyOfTheColumnItReads() throws SQLException {
+        var resolver = resolve("SELECT id, ssn AS x FROM users", List.of(), List.of(SSN_PARTIAL),
+                new Col("public", "users", "id"), new Col("public", "users", "x"));
+
+        assertThat(resolver.isMasked(1)).isFalse();
+        assertThat(resolver.maskFor(2).strategy()).isEqualTo(MaskingStrategy.PARTIAL);
+        assertThat(resolver.maskFor(2).params()).containsEntry("visible_suffix", "2");
+        assertThat(resolver.appliedPolicyIds()).containsExactly(SSN_POLICY);
+    }
+
+    @Test
+    void aComputedValueIsFullyMaskedAndStillNamesItsPolicy() throws SQLException {
+        var resolver = resolve("SELECT upper(ssn) FROM users", List.of(), List.of(SSN_PARTIAL),
+                new Col(null, null, "upper"));
+
+        assertThat(resolver.maskFor(1).strategy()).isEqualTo(MaskingStrategy.FULL);
+        assertThat(resolver.maskFor(1).policyId()).isNull();
+        assertThat(resolver.appliedPolicyIds()).containsExactly(SSN_POLICY);
+    }
+
+    @Test
+    void aComputedValueReturnedUnderTheColumnsOwnNameIsNotGivenItsStrategy() throws SQLException {
+        var resolver = resolve("SELECT substr(ssn, 1, 5) AS ssn FROM users", List.of(),
+                List.of(SSN_PARTIAL), new Col(null, null, "ssn"));
+
+        assertThat(resolver.maskFor(1).strategy()).isEqualTo(MaskingStrategy.FULL);
+    }
+
+    @Test
+    void aColumnUnderItsOwnNameKeepsTheMetadataMatch() throws SQLException {
+        var hr = new ColumnMaskDirective("hr.users.ssn", MaskingStrategy.HASH, Map.of(),
+                UUID.randomUUID());
+        var resolver = resolve("SELECT ssn FROM users", List.of(), List.of(SSN_PARTIAL, hr),
+                new Col("hr", "users", "ssn"));
+
+        // The statement cannot say which schema's users it read; the driver can.
+        assertThat(resolver.maskFor(1).strategy()).isEqualTo(MaskingStrategy.HASH);
+        assertThat(resolver.appliedPolicyIds()).containsExactly(hr.policyId());
+    }
+
+    @Test
+    void anAliasCannotBorrowALooserPolicy() throws SQLException {
+        var phone = new ColumnMaskDirective("public.users.phone", MaskingStrategy.PARTIAL,
+                Map.of("visible_suffix", "8"), UUID.randomUUID());
+        var ssn = new ColumnMaskDirective("public.users.ssn", MaskingStrategy.FULL, Map.of(),
+                SSN_POLICY);
+        var resolver = resolve("SELECT ssn AS phone FROM users", List.of(), List.of(phone, ssn),
+                new Col("public", "users", "phone"));
+
+        assertThat(resolver.maskFor(1).strategy()).isEqualTo(MaskingStrategy.FULL);
+        assertThat(resolver.appliedPolicyIds()).containsExactly(SSN_POLICY);
+    }
+
+    @Test
+    void anAliasedRestrictedColumnIsFullyMasked() throws SQLException {
+        var resolver = resolve("SELECT salary AS pay FROM users", List.of("public.users.salary"),
+                List.of(), new Col("public", "users", "pay"));
+
+        assertThat(resolver.maskFor(1).strategy()).isEqualTo(MaskingStrategy.FULL);
+        assertThat(resolver.appliedPolicyIds()).isEmpty();
+    }
+
+    @Test
+    void theMostSpecificDirectiveOnTheColumnReadWins() throws SQLException {
+        var bare = new ColumnMaskDirective("ssn", MaskingStrategy.HASH, Map.of(), UUID.randomUUID());
+        var resolver = resolve("SELECT ssn AS x FROM users", List.of("public.users.ssn"),
+                List.of(bare, SSN_PARTIAL), new Col(null, null, "x"));
+
+        assertThat(resolver.maskFor(1).strategy()).isEqualTo(MaskingStrategy.PARTIAL);
+    }
+
+    @Test
+    void equallySpecificDirectivesThatDisagreeFallBackToFull() throws SQLException {
+        var other = new ColumnMaskDirective("audit.users.ssn", MaskingStrategy.HASH, Map.of(),
+                UUID.randomUUID());
+        var same = new ColumnMaskDirective("hr.users.ssn", MaskingStrategy.PARTIAL,
+                Map.of("visible_suffix", "2"), UUID.randomUUID());
+        var disagreeing = resolve("SELECT ssn AS x FROM users", List.of(),
+                List.of(SSN_PARTIAL, other), new Col(null, null, "x"));
+        var agreeing = resolve("SELECT ssn AS x FROM users", List.of(), List.of(SSN_PARTIAL, same),
+                new Col(null, null, "x"));
+
+        assertThat(disagreeing.maskFor(1).strategy()).isEqualTo(MaskingStrategy.FULL);
+        assertThat(disagreeing.appliedPolicyIds()).hasSize(2);
+        assertThat(agreeing.maskFor(1).strategy()).isEqualTo(MaskingStrategy.PARTIAL);
+    }
+
+    @Test
+    void aColumnThatMayBeEitherOfTwoMaskedColumnsIsFullyMasked() throws SQLException {
+        var resolver = resolve("SELECT ssn FROM users UNION ALL SELECT salary FROM users",
+                List.of("public.users.salary"), List.of(SSN_PARTIAL), new Col(null, null, "ssn"));
+
+        assertThat(resolver.maskFor(1).strategy()).isEqualTo(MaskingStrategy.FULL);
+        assertThat(resolver.appliedPolicyIds()).containsExactly(SSN_POLICY);
+    }
+
+    @Test
+    void aColumnWithNoLabelIsStillMaskedByTheStatement() throws SQLException {
+        var resolver = resolve("SELECT upper(ssn) FROM users", List.of(), List.of(SSN_PARTIAL),
+                new Col(null, null, " "));
+
+        assertThat(resolver.maskFor(1).strategy()).isEqualTo(MaskingStrategy.FULL);
+    }
 }
