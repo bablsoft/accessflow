@@ -107,7 +107,8 @@ class DefaultQueryExecutorTest {
         var healthRegistry = new ReplicaHealthRegistry(clock,
                 new ProxyReplicaProperties(null, null, null));
         var router = new RoutingDataSourceResolver(poolManager, healthRegistry, lookupService,
-                auditLogService, messageSource, observationRegistry);
+                auditLogService, messageSource, observationRegistry,
+                new PooledSessionReset(new ProxySessionProperties(false)));
         when(dryRunPlanner.supportedTypes()).thenReturn(java.util.Set.of(DbType.POSTGRESQL));
         var dryRunRegistry = new DryRunPlannerRegistry(List.of(dryRunPlanner));
         executor = new DefaultQueryExecutor(router, lookupService, properties,
@@ -502,7 +503,8 @@ class DefaultQueryExecutorTest {
         var healthRegistry = new ReplicaHealthRegistry(clock,
                 new ProxyReplicaProperties(null, null, null));
         var router = new RoutingDataSourceResolver(poolManager, healthRegistry, lookupService,
-                auditLogService, messageSource, observationRegistry);
+                auditLogService, messageSource, observationRegistry,
+                new PooledSessionReset(new ProxySessionProperties(false)));
         var chunkedExecutor = new DefaultQueryExecutor(router, lookupService, chunkedProperties,
                 rowMapper, translator, new RowSecurityRewriter(messageSource),
                 engineCatalog, new DryRunPlannerRegistry(List.of(dryRunPlanner)), resultCache,
