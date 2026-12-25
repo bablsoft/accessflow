@@ -30,9 +30,12 @@ import javax.xml.xpath.XPathFactoryConfigurationException;
 
 import java.io.StringWriter;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -45,7 +48,8 @@ import java.util.regex.PatternSyntaxException;
  * <ul>
  *   <li>{@code JSON_PATH} / {@code SCHEMA_FIELD} — a dot-path into the JSON body, descending through
  *       arrays; a path landing on a sub-tree masks every leaf beneath it.</li>
- *   <li>{@code XML_PATH} — an XPath into an XML/SOAP body, masking each matched element's text.</li>
+ *   <li>{@code XML_PATH} — an XPath into an XML/SOAP body, masking each matched element's text. A
+ *       step matches an element or attribute by its local name, whatever its namespace prefix.</li>
  *   <li>{@code REGEX} — a regular expression over a JSON or text body; the first capturing group
  *       (or the whole match when there is none) is masked.</li>
  * </ul>
@@ -241,11 +245,20 @@ public class ApiResponseMasker {
         } catch (XPathFactoryConfigurationException ignored) {
             // best-effort secure processing
         }
+        var localNames = localNameView(doc, masks.getFirst());
         var applied = false;
         for (var mask : masks) {
-            applied |= applyXPath(doc, xpathFactory, mask);
+            applied |= applyXPath(doc, localNames, xpathFactory, mask);
         }
         return applied ? serialize(doc, masks.getFirst()) : body;
+    }
+
+    private static XmlLocalNameView localNameView(Document doc, ResolvedApiMask mask) {
+        try {
+            return XmlLocalNameView.of(doc).orElse(null);
+        } catch (XmlLocalNameView.AmbiguousLocalNameException ex) {
+            throw new MaskingFailedException(mask, "XML body has " + ex.getMessage());
+        }
     }
 
     private static Document parseXml(String body, ResolvedApiMask mask) {
@@ -256,16 +269,34 @@ public class ApiResponseMasker {
         }
     }
 
-    private static boolean applyXPath(Document doc, XPathFactory xpathFactory, ResolvedApiMask mask) {
-        NodeList nodes;
+    /**
+     * Masks what the XPath selects on the document as parsed, and what it selects by local name: a
+     * masking XPath cannot name a prefix, so an unprefixed step has to reach {@code <ns:ssn>} too.
+     */
+    private static boolean applyXPath(Document doc, XmlLocalNameView localNames, XPathFactory xpathFactory,
+                                      ResolvedApiMask mask) {
+        // Each node once and in a stable order: one that both evaluations select is not masked twice.
+        Set<Node> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        var targets = new ArrayList<Node>();
         try {
-            nodes = (NodeList) xpathFactory.newXPath().evaluate(mask.fieldRef(), doc, XPathConstants.NODESET);
+            var nodes = (NodeList) xpathFactory.newXPath().evaluate(mask.fieldRef(), doc, XPathConstants.NODESET);
+            for (var i = 0; i < nodes.getLength(); i++) {
+                if (seen.add(nodes.item(i))) {
+                    targets.add(nodes.item(i));
+                }
+            }
+            if (localNames != null) {
+                for (var node : localNames.select(xpathFactory.newXPath(), mask.fieldRef())) {
+                    if (seen.add(node)) {
+                        targets.add(node);
+                    }
+                }
+            }
         } catch (XPathExpressionException ex) {
             throw new MaskingFailedException(mask, "invalid XPath '" + mask.fieldRef() + "'");
         }
         var applied = false;
-        for (var i = 0; i < nodes.getLength(); i++) {
-            var target = nodes.item(i);
+        for (var target : targets) {
             var current = textValue(target);
             if (current != null && !current.isEmpty()) {
                 try {

@@ -774,7 +774,14 @@ column, a mask/tag targets it four ways via the `api_masking_matcher_type` enum:
 - `JSON_PATH` — a dot-path into the JSON body (e.g. `user.email`), descending through arrays; a path
   landing on a sub-tree masks every leaf beneath it.
 - `XML_PATH` — an XPath into an XML/SOAP body, evaluated with an XXE-hardened parser (same
-  `DocumentBuilderFactory` setup as `WsdlSchemaParser`).
+  `DocumentBuilderFactory` setup as `WsdlSchemaParser`). **A step matches by local name, whatever
+  the namespace prefix**: `//ssn` masks `<ssn>` and `<ns2:ssn>` alike, and `//user/@card` masks
+  `a:card`. A policy cannot name a prefix (see below), and prefixes are the sender's choice, so the
+  masker evaluates each XPath twice — on the body as parsed, and on a copy in which every element
+  and attribute carries its local name only (`XmlLocalNameView`) — and masks what either selects.
+  The body is parsed without namespace awareness on purpose: with it, an unprefixed step would stop
+  matching an element in a default namespace. Two prefixed attributes of one element with the same
+  local name (`a:id` beside `b:id`) cannot be told apart this way, and such a body is redacted whole.
 - `REGEX` — a regular expression over a JSON or text body; the first capturing group (or the whole
   match when there is none) is masked.
 
@@ -814,7 +821,7 @@ so a typo is caught when the policy is saved rather than showing up as redacted 
 node-set against an empty document. That is the same evaluation the masker runs, so it also rejects
 expressions that compile but do not select nodes, such as `count(//ssn)`. It also rejects namespace
 prefixes (`//ns:ssn`), because response bodies are parsed without namespace awareness and a prefixed
-step never matches, and `$variables`, because the masker binds none and evaluation would throw. A
+step never matches — write the local name (`//ssn`), which matches under any prefix — and `$variables`, because the masker binds none and evaluation would throw. A
 `REGEX` must compile with `java.util.regex.Pattern`. A `SCHEMA_FIELD` or `JSON_PATH` reference must
 be a dot-path of field names (`customer.ssn`): the masker splits it on dots, compares each part with
 a key as written and descends through arrays by itself, so a JSONPath root (`$.customer.ssn`), an
