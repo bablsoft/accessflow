@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   REDACTED,
+  isSecretParameter,
   noUrlCredentialsRule,
   redactUrlCredentials,
   urlContainsCredentials,
@@ -81,5 +82,11 @@ describe('jdbcUrlCredentials', () => {
     await expect(validate(masked, masked)).resolves.toBeUndefined();
     await expect(validate('jdbc:x://h/db')).resolves.toBeUndefined();
     await expect(validate(undefined)).resolves.toBeUndefined();
+  });
+
+  it('tells a secret parameter from a setting about one', () => {
+    expect(isSecretParameter('x-api-key', 'k')).toBe(true);
+    expect(isSecretParameter('private_key_file', '/k.p8')).toBe(false);
+    expect(isSecretParameter('password', '')).toBe(false);
   });
 });

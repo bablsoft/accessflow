@@ -108,3 +108,34 @@ test('admin creates a PostgreSQL datasource through the wizard', async ({ page }
   await page.waitForURL(/\/datasources\/[0-9a-f-]{36}\/settings$/, { timeout: 15_000 });
   await expect(page.getByText('Datasource created')).toBeVisible();
 });
+
+// The same database, described by one connection string instead of six fields (#1442). `fill` plus
+// Apply rather than a clipboard paste, which headless browsers gate behind a permission.
+test('admin fills the wizard from a connection string', async ({ page }) => {
+  await login(page);
+  await page.goto('/datasources/new');
+
+  const connectionString = page.getByLabel('Connection string', { exact: true });
+  await connectionString.fill(
+    `postgres://${TARGET_USERNAME}:${TARGET_PASSWORD}@${TARGET_HOST}:5432/${TARGET_DATABASE}?sslmode=disable`,
+  );
+  await page.getByRole('button', { name: 'Apply', exact: true }).click();
+
+  // The string picked PostgreSQL, so the wizard is already on the connection step.
+  await expect(page.locator('#host')).toHaveValue(TARGET_HOST);
+  await expect(page.locator('#database_name')).toHaveValue(TARGET_DATABASE);
+  await expect(page.locator('#username')).toHaveValue(TARGET_USERNAME);
+  await expect(page.locator('#password')).toHaveValue(TARGET_PASSWORD);
+  await expect(page.getByRole('spinbutton', { name: /Port/ })).toHaveValue('5432');
+  await expect(page.locator('.ant-form-item').filter({ hasText: 'SSL mode' })).toContainText(
+    'Disable',
+  );
+  await expect(connectionString).toHaveValue('');
+  await expect(page.getByText('PostgreSQL connection string applied')).toBeVisible();
+  expect(new URL(page.url()).search).toBe('?step=connection');
+
+  await page.locator('#name').fill(`Pasted Postgres ${Date.now()}`);
+  await page.getByRole('button', { name: 'Save and test' }).click();
+  await page.getByRole('button', { name: 'Test connection' }).click();
+  await expect(page.getByText(/Connected · \d+ ms/)).toBeVisible({ timeout: 15_000 });
+});

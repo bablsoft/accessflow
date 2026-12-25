@@ -92,6 +92,11 @@ function redactPathParameters(url: string): string {
   return out + url.slice(copied);
 }
 
+/** Whether a URL parameter carries a secret rather than a setting about one. */
+export function isSecretParameter(key: string, value: string): boolean {
+  return isSecretKey(key) && isSecretValue(value);
+}
+
 export function redactUrlCredentials(url: string): string {
   if (!url.trim()) {
     return url;
@@ -101,7 +106,7 @@ export function redactUrlCredentials(url: string): string {
     .replace(USERINFO, (_m, head: string, _pw: string, at: string) => head + REDACTED + at);
   return redactPathParameters(withoutUserinfo)
     .replace(PARAMETER, (match, sep: string, key: string, eq: string, value: string) =>
-      isSecretKey(key) && isSecretValue(value) ? sep + key + eq + REDACTED : match,
+      isSecretParameter(key, value) ? sep + key + eq + REDACTED : match,
     );
 }
 
