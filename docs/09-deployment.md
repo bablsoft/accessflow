@@ -2160,8 +2160,10 @@ single `version` input as build-arg, version-bump target, and tag name.
   target stands for (`GET /_resolve/index/<target>`), so a policy on an index also covers its
   aliases and data streams. The datasource account must be allowed to resolve index names — the
   `indices:admin/resolve/index` action, part of `view_index_metadata` on Elasticsearch — or those
-  queries fail. An index pattern (`orders-*`) is refused for such a user; name the index, alias or
-  data stream. For every user, an index name must now be lowercase ASCII letters, digits and
+  queries fail. An index pattern (`orders-*`) is refused only when it covers an index that has a
+  policy for that user — by name, or through an alias or data stream it expands to; name the index,
+  alias or data stream instead. A pattern over indices without a policy runs as before. For every
+  user, an index name must now be lowercase ASCII letters, digits and
   `-` `_` `.` `+` (with `*` where a pattern is allowed): a percent sign, an uppercase alias name or
   date math is refused. See
   [05-backend.md → Elasticsearch engine](05-backend.md#elasticsearch-engine).
@@ -2187,13 +2189,18 @@ single `version` input as build-arg, version-bump target, and tag name.
   [05-backend.md](05-backend.md#redis-engine)):
   - **Redis** — a command that reaches keys it does not name by prefix (`KEYS *`, a `SCAN` without
     `MATCH`, a pattern with a wildcard before its first `:`, `DBSIZE`, `FLUSHDB`) is refused for a
-    user with an allow-list or a deny-list.
+    user with an allow-list or a deny-list; and a key listing that crosses prefixes (`KEYS *`,
+    `SCAN 0`, `KEYS user*`) is refused for a user any row-security policy on the datasource applies
+    to.
   - **MongoDB** — `distinct` returns its column under the key's name instead of `value`; an
     aggregation is checked for every collection it joins with `$lookup`, `$graphLookup` or
     `$unionWith`, so it is refused when one of them is outside the allow-list or on the deny-list,
-    and fails when one carries a row-security policy.
-  - **Neo4j** — a `USE` clause, and a function in a namespace other than Cypher's own
-    (`apoc.cypher.runFirstColumnSingle(…)`), are refused.
+    and fails when one carries a row-security policy. A `NOT_EQUALS` / `NOT_IN` row-security policy
+    now hides a document whose field is missing or holds another type than the policy value (a
+    number where the value is text); it used to show such documents.
+  - **Neo4j** — a `USE` clause is refused, and so is a function that runs query text of its own
+    (`apoc.cypher.runFirstColumnSingle(…)`). Any other plugin function still works for a user with
+    no label allow-list, deny-list or row policy, and is refused for a user who has one.
 - **Credentials in connection URLs: more forms recognised — breaking.** The check described in the
   two notes below missed a parameter value that begins with `(` or `)` (`?password=(Secret123)`),
   and the parameter names `passphrase`, `passcode`, `pvtkey` (BigQuery's `OAuthPvtKey`) and SQL

@@ -10,8 +10,11 @@ import java.util.Locale;
  * rewriter ({@link DatabricksRowSecurityApplier}): each token carries its source offsets and the
  * paren/bracket/brace nesting depth at which it appears. Comments ({@code --} line and
  * {@code /* … *}{@code /} block), single- and double-quoted strings (both with backslash escapes
- * and quote doubling), and backtick-quoted identifiers (with {@code ``} doubling) are single
- * tokens, so keywords inside them can never be mistaken for clause boundaries. A {@code :name}
+ * and quote doubling), {@code r'…'} raw strings (no escapes at all), and backtick-quoted
+ * identifiers (with {@code ``} doubling) are single tokens, so keywords inside them can never be
+ * mistaken for clause boundaries. Where Spark's lexer would read the text differently — a lone
+ * CR, a line comment ending in a backslash, a block comment that opens another one — the
+ * statement is refused ({@code error.databricks.unsupported_statement}). A {@code :name}
  * named-parameter marker is lexed as one {@link Kind#NAMED_PARAM} token (the classifier rejects
  * it), while the {@code ::} cast shorthand is a single {@code ::} symbol and a bare {@code :} is a
  * plain symbol — neither counts as a parameter marker. Unterminated literals/comments or
@@ -51,6 +54,7 @@ final class DatabricksSqlTokenizer {
 
     /** Tokenize a full submission (possibly several {@code ;}-separated statements). */
     static List<Token> tokenize(String sql) {
+        rejectLoneCarriageReturn(sql);
         var tokens = new ArrayList<Token>();
         int depth = 0;
         int i = 0;
@@ -89,6 +93,18 @@ final class DatabricksSqlTokenizer {
                     end++;
                 }
                 var word = sql.substring(i, end);
+                if (word.equalsIgnoreCase("r") && end < n
+                        && (sql.charAt(end) == '\'' || sql.charAt(end) == '"')) {
+                    // Raw string literal (r'…' / R"…"): nothing inside escapes anything.
+                    int close = sql.indexOf(sql.charAt(end), end + 1);
+                    if (close < 0) {
+                        throw new DatabricksParseException("error.databricks.unbalanced");
+                    }
+                    tokens.add(new Token(Kind.STRING, sql.substring(i, close + 1),
+                            sql.substring(i, close + 1), depth, i, close + 1));
+                    i = close + 1;
+                    continue;
+                }
                 tokens.add(new Token(Kind.WORD, word, word.toUpperCase(Locale.ROOT), depth, i, end));
                 i = end;
                 continue;
@@ -150,15 +166,43 @@ final class DatabricksSqlTokenizer {
         return tokens;
     }
 
+    /**
+     * A CR that is not part of a CRLF. Spark ends a line comment at it, this lexer only at LF, so
+     * text after it would be live for the server and commented out here.
+     */
+    private static void rejectLoneCarriageReturn(String sql) {
+        for (int i = sql.indexOf('\r'); i >= 0; i = sql.indexOf('\r', i + 1)) {
+            if (i + 1 >= sql.length() || sql.charAt(i + 1) != '\n') {
+                throw new DatabricksParseException("error.databricks.unsupported_statement", "\\r");
+            }
+        }
+    }
+
+    /**
+     * End offset (exclusive) of the line comment starting at {@code from}. Spark carries a line
+     * comment on past a backslash-newline, so the next line would be commented out for the server
+     * and live here: refused.
+     */
     private static int lineCommentEnd(String sql, int from) {
         int end = sql.indexOf('\n', from);
+        if (end > from && sql.charAt(end - 1) == '\\') {
+            throw new DatabricksParseException("error.databricks.unsupported_statement", "--");
+        }
         return end < 0 ? sql.length() : end + 1;
     }
 
+    /**
+     * End offset (exclusive) of the block comment starting at {@code from}. Spark nests block
+     * comments, so one that opens another inside ends somewhere else for the server: refused.
+     */
     private static int blockCommentEnd(String sql, int from) {
         int end = sql.indexOf("*/", from + 2);
         if (end < 0) {
             throw new DatabricksParseException("error.databricks.unbalanced");
+        }
+        int nested = sql.indexOf("/*", from + 2);
+        if (nested >= 0 && nested < end) {
+            throw new DatabricksParseException("error.databricks.unsupported_statement", "/*");
         }
         return end + 2;
     }

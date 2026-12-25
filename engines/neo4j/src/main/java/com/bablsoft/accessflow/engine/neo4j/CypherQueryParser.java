@@ -26,11 +26,11 @@ import java.util.Set;
  * {@code ALTER} of an INDEX / CONSTRAINT / DATABASE / ALIAS / USER / ROLE) → DDL. Everything that
  * could run server-side code or exfiltrate — {@code LOAD CSV}, {@code CALL} of a procedure
  * outside a small read-only allow-list (the Cypher counterpart of the MongoDB engine's
- * {@code $where} ban), a function in a namespace that is not Cypher's own, and {@code USE}, which
+ * {@code $where} ban), a function that runs Cypher text handed to it, and {@code USE}, which
  * leaves the datasource's database — and multi-statement input fail closed with
- * {@link InvalidSqlException} (HTTP 422). {@code referencedTables} carries every node label and relationship type the statement
- * touches (lowercased) for the host's allow-list check, and {@link #ANY_LABEL} when it can reach
- * something it does not name.
+ * {@link InvalidSqlException} (HTTP 422). {@code referencedTables} carries every node label and
+ * relationship type the statement touches (lowercased) for the host's allow-list check, and
+ * {@link #ANY_LABEL} when it can reach something it does not name.
  */
 class CypherQueryParser {
 
@@ -38,15 +38,6 @@ class CypherQueryParser {
     private static final Set<String> ALLOWED_PROCEDURES = Set.of(
             "db.labels", "db.relationshiptypes", "db.propertykeys", "db.schema.visualization",
             "db.schema.nodetypeproperties", "db.schema.reltypeproperties");
-
-    /**
-     * Namespaces of Cypher's own functions ({@code date.truncate}, {@code point.distance}). A
-     * function in any other namespace is an installed one ({@code apoc.cypher.runFirstColumnSingle})
-     * that can run a query of its own, so it is refused like a procedure outside the allow-list.
-     */
-    private static final Set<String> BUILT_IN_FUNCTION_NAMESPACES = Set.of(
-            "date", "datetime", "localdatetime", "localtime", "time", "duration", "point",
-            "vector.similarity");
 
     /** DDL object keywords following CREATE/DROP/ALTER that make the statement schema/admin DDL. */
     private static final Set<String> DDL_OBJECTS = Set.of(
@@ -105,8 +96,12 @@ class CypherQueryParser {
             var kind = classify(tokens);
             var labels = collectLabels(tokens, kind);
             var references = new LinkedHashSet<>(labels.values());
+            if (callsPluginFunction(tokens)) {
+                references.add(ANY_LABEL);
+            }
             if (kind == CypherStatementKind.DDL) {
-                return new CypherStatement(query, kind, references, List.of(), Set.of(), false, tokens);
+                return new CypherStatement(query, kind, references, List.of(), Set.of(), false, false,
+                        tokens);
             }
             var scan = CypherPatternScanner.scan(tokens);
             var loose = new LinkedHashSet<String>();
@@ -116,7 +111,7 @@ class CypherQueryParser {
                 }
             });
             var statement = new CypherStatement(query, kind, references, scan.nodes(), loose,
-                    scan.unnamedInterior(), tokens);
+                    scan.unnamedInterior(), scan.unnamedRelationship(), tokens);
             if (scan.unnamedRelationship() || statement.reachesUnnamedNodes()) {
                 references.add(ANY_LABEL);
             }
@@ -124,6 +119,20 @@ class CypherQueryParser {
         } catch (CypherParseException ex) {
             throw invalid(ex.messageKey(), ex.args());
         }
+    }
+
+    /**
+     * Whether the statement calls a function that does not ship with the server. A plugin function
+     * can return nodes of any label without a pattern, so the statement reaches what it does not name.
+     */
+    private static boolean callsPluginFunction(List<Token> tokens) {
+        for (int i = 0; i < tokens.size(); i++) {
+            var function = CypherClauses.namespacedFunction(tokens, i);
+            if (function != null && !CypherClauses.isBuiltInFunction(function)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // ---- statement splitting ------------------------------------------------------------------
@@ -164,8 +173,10 @@ class CypherQueryParser {
             if (token.isWord("CALL")) {
                 rejectDisallowedProcedure(tokens, i);
             }
-            if (token.isSymbol("(")) {
-                rejectInstalledFunction(tokens, i);
+            // A function that runs Cypher text is the same escape as the procedure next to it.
+            var function = CypherClauses.namespacedFunction(tokens, i);
+            if (function != null && CypherClauses.runsQueryText(function)) {
+                throw new CypherParseException("error.neo4j.procedure_forbidden", function);
             }
             // The server runs what follows USE against the graph it names, not the datasource's.
             if (isUseClause(tokens, i)) {
@@ -200,38 +211,6 @@ class CypherQueryParser {
         }
         if (!ALLOWED_PROCEDURES.contains(name.toString().toLowerCase(Locale.ROOT))) {
             throw new CypherParseException("error.neo4j.procedure_forbidden", name.toString());
-        }
-    }
-
-    /**
-     * Refuses {@code a.b(…)} unless {@code a} is one of Cypher's own namespaces. A procedure after
-     * {@code CALL} has its own allow-list; {@code expr.name(…)} is no Cypher at all and is refused.
-     */
-    private static void rejectInstalledFunction(List<Token> tokens, int openIndex) {
-        int nameIndex = openIndex - 1;
-        if (nameIndex < 1 || !tokens.get(nameIndex).isIdentifier()
-                || !tokens.get(nameIndex - 1).isSymbol(".")) {
-            return; // a plain function, a keyword or a pattern
-        }
-        int start = nameIndex;
-        while (start >= 2 && tokens.get(start - 1).isSymbol(".") && tokens.get(start - 2).isIdentifier()) {
-            start -= 2;
-        }
-        var namespace = new StringBuilder();
-        for (int i = start; i < nameIndex - 1; i++) {
-            namespace.append(tokens.get(i).isSymbol(".") ? "." : tokens.get(i).identifier());
-        }
-        var name = namespace + "." + tokens.get(nameIndex).identifier();
-        if (start > 0 && tokens.get(start - 1).isWord("CALL")) {
-            if (!ALLOWED_PROCEDURES.contains(name.toLowerCase(Locale.ROOT))) {
-                throw new CypherParseException("error.neo4j.procedure_forbidden", name);
-            }
-            return;
-        }
-        boolean qualifiesAnExpression = start > 0 && tokens.get(start - 1).isSymbol(".");
-        if (qualifiesAnExpression || !BUILT_IN_FUNCTION_NAMESPACES.contains(
-                namespace.toString().toLowerCase(Locale.ROOT))) {
-            throw new CypherParseException("error.neo4j.unsupported_statement", name + "()");
         }
     }
 
@@ -289,8 +268,7 @@ class CypherQueryParser {
         boolean set = false;
         for (int i = 0; i < tokens.size(); i++) {
             var token = tokens.get(i);
-            if (token.kind() != Kind.WORD
-                    || (token.depth() != 0 && !CypherClauses.isClauseKeyword(tokens, i))) {
+            if (token.kind() != Kind.WORD || !isWriteClause(tokens, i)) {
                 continue;
             }
             switch (token.value()) {
@@ -308,6 +286,15 @@ class CypherQueryParser {
             return CypherStatementKind.INSERT;
         }
         return set ? CypherStatementKind.UPDATE : CypherStatementKind.SELECT;
+    }
+
+    /**
+     * A name that certainly is one ({@code set.active}, {@code n.delete}) writes nothing. At the top
+     * level a word that ends the statement still counts as a clause, as it always has.
+     */
+    private static boolean isWriteClause(List<Token> tokens, int index) {
+        return CypherClauses.isClauseKeyword(tokens, index)
+                || (tokens.get(index).depth() == 0 && index + 1 >= tokens.size());
     }
 
     /** The first recognized leading clause keyword. */

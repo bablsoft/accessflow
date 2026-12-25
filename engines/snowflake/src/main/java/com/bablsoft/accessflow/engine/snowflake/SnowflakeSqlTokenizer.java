@@ -10,7 +10,9 @@ import java.util.Locale;
  * ({@link SnowflakeRowSecurityApplier}): each token carries its source offsets and the paren
  * nesting depth at which it appears (so clause boundaries are only recognized at the statement's
  * top level), and the {@code ?} placeholder is a single symbol. Comments ({@code --}, {@code //},
- * {@code /* … *}{@code /}) are skipped; single-quoted strings (with {@code ''} doubling <em>and</em>
+ * {@code /* … *}{@code /}) are skipped — a lone CR anywhere, or a block comment that opens another
+ * one, is refused ({@code error.snowflake.unsupported_statement}) because the server may read it
+ * differently; single-quoted strings (with {@code ''} doubling <em>and</em>
  * Snowflake's backslash escapes), {@code "quoted identifiers"} (with {@code ""} doubling), and
  * {@code $$dollar-quoted$$} blocks (procedure bodies — treated as opaque strings) are single
  * tokens, so keywords inside them can never be mistaken for clause boundaries. Unterminated
@@ -54,6 +56,7 @@ final class SnowflakeSqlTokenizer {
 
     /** Tokenize a full submission (possibly several {@code ;}-separated statements). */
     static List<Token> tokenize(String sql) {
+        rejectLoneCarriageReturn(sql);
         var tokens = new ArrayList<Token>();
         int depth = 0;
         int i = 0;
@@ -138,6 +141,18 @@ final class SnowflakeSqlTokenizer {
         return tokens;
     }
 
+    /**
+     * A CR that is not part of a CRLF. Whether it ends a line comment is the server's call, so text
+     * after it could be live for the server and commented out here, or the reverse.
+     */
+    private static void rejectLoneCarriageReturn(String sql) {
+        for (int i = sql.indexOf('\r'); i >= 0; i = sql.indexOf('\r', i + 1)) {
+            if (i + 1 >= sql.length() || sql.charAt(i + 1) != '\n') {
+                throw new SnowflakeParseException("error.snowflake.unsupported_statement", "\\r");
+            }
+        }
+    }
+
     private static boolean isWordPart(char c) {
         return Character.isLetterOrDigit(c) || c == '_' || c == '$';
     }
@@ -147,10 +162,18 @@ final class SnowflakeSqlTokenizer {
         return end < 0 ? sql.length() : end + 1;
     }
 
+    /**
+     * End offset (exclusive) of the block comment starting at {@code from}. A comment that opens
+     * another one inside is refused: a server that nests comments would end it somewhere else.
+     */
     private static int blockCommentEnd(String sql, int from) {
         int end = sql.indexOf("*/", from + 2);
         if (end < 0) {
             throw new SnowflakeParseException("error.snowflake.unbalanced");
+        }
+        int nested = sql.indexOf("/*", from + 2);
+        if (nested >= 0 && nested < end) {
+            throw new SnowflakeParseException("error.snowflake.unsupported_statement", "/*");
         }
         return end + 2;
     }

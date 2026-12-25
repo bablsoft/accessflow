@@ -286,7 +286,7 @@
 
         <section class="docs-section scroll-pad" id="row-security">
           <h2>Row-level security fails closed, on purpose</h2>
-          <p>A row-level predicate has no meaning in a key-value store — there are no rows to filter. Rather than silently ignoring a policy, which would hand the user unfiltered access to keys an administrator believed were restricted, AccessFlow <strong>refuses the command</strong> with HTTP 422 when a policy targets a referenced key prefix. A policy targeting a prefix the command does not touch is simply not relevant and is ignored.</p>
+          <p>A row-level predicate has no meaning in a key-value store — there are no rows to filter. Rather than silently ignoring a policy, which would hand the user unfiltered access to keys an administrator believed were restricted, AccessFlow <strong>refuses the command</strong> with HTTP 422 when a policy targets a referenced key prefix. A policy targeting a prefix the command does not touch is simply not relevant and is ignored. One exception: a key listing that is not confined to a single prefix, such as <code>KEYS *</code>, <code>SCAN 0</code> or <code>KEYS user*</code>, could list protected keys, so it is refused whenever any row policy applies to you.</p>
           <p>Field masking does work. A hash read exposes its field names as columns, so a rule on <code>session.token</code> redacts that field; strings, lists, sets and sorted sets expose a synthetic value column that a whole-column rule can mask. A hash value returned without its field name, as from <code>HVALS</code> or <code>HINCRBY</code>, is masked as the field it belongs to.</p>
         </section>
 

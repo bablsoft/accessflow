@@ -25,11 +25,15 @@ import java.util.UUID;
  * signal: the executor returns nothing without touching DynamoDB. INSERT into a policied table is
  * rejected outright (it has no WHERE clause), mirroring the MongoDB / Cassandra engines; DDL is
  * unaffected.
+ *
+ * <p>The rewrite constrains one table reference: the statement's target. A statement that names a
+ * policied table anywhere else is refused, as is one carrying a clause DynamoDB's PartiQL does not
+ * have ({@code LIMIT}, {@code GROUP BY}, {@code HAVING}, {@code OFFSET}) where a clause would start.
  */
 class DynamoDbRowSecurityApplier {
 
-    /** Keywords that can follow the WHERE clause at depth 0 (= the splice boundary). */
-    private static final Set<String> WHERE_TAIL = Set.of("ORDER", "RETURNING");
+    /** PartiQL clause keywords DynamoDB does not support; under a policy they are refused. */
+    private static final Set<String> FOREIGN_CLAUSES = Set.of("LIMIT", "GROUP", "HAVING", "OFFSET");
 
     /**
      * @param statement     the rewritten PartiQL (unchanged when no policy matches or on deny-all)
@@ -50,12 +54,19 @@ class DynamoDbRowSecurityApplier {
 
     Applied apply(PartiQlStatement statement, List<RowSecurityDirective> directives) {
         var matching = matchingDirectives(statement, directives);
+        var references = policiedReferences(statement, directives);
         if (matching.isEmpty()) {
+            if (!references.isEmpty()) {
+                throw unrewritable(statement.tokens().get(references.get(0)).identifier());
+            }
             return new Applied(statement.sql(), List.of(), Set.of(), false);
         }
         if (statement.kind() == PartiQlStatementKind.INSERT) {
             throw new UnrewritableRowSecurityException(messages.get(
                     "error.row_security_dynamodb_insert_unsupported", targetName(statement)));
+        }
+        if (references.size() != 1 || references.get(0) != statement.targetIndex()) {
+            throw unrewritable(targetName(statement));
         }
         var parameters = new ArrayList<Object>();
         var policyIds = new LinkedHashSet<UUID>();
@@ -93,11 +104,11 @@ class DynamoDbRowSecurityApplier {
      */
     RowSecurityClassification classify(String engineId, PartiQlStatement statement,
                                        List<RowSecurityDirective> directives) {
-        if (matchingDirectives(statement, directives).isEmpty()) {
-            return RowSecurityClassification.notApplicable(engineId);
-        }
         try {
             var applied = apply(statement, directives);
+            if (applied.appliedPolicyIds().isEmpty()) {
+                return RowSecurityClassification.notApplicable(engineId);
+            }
             return applied.denyAll()
                     ? RowSecurityClassification.denyAll(engineId, applied.appliedPolicyIds())
                     : RowSecurityClassification.applied(engineId, applied.appliedPolicyIds());
@@ -145,26 +156,37 @@ class DynamoDbRowSecurityApplier {
 
     // ---- WHERE splice ---------------------------------------------------------------------------
 
-    private static String splice(PartiQlStatement statement, String predicate) {
+    /**
+     * ANDs {@code predicate} onto the statement's parenthesised top-level WHERE condition, or adds
+     * a WHERE clause behind the target table when there is none. Refuses a shape it cannot place
+     * the clause in for certain: a WHERE keyword that is not the single one behind the target, an
+     * empty condition, or a clause keyword it cannot vouch for.
+     */
+    private String splice(PartiQlStatement statement, String predicate) {
         var sql = statement.sql();
         var tokens = statement.tokens();
         int whereIndex = -1;
         for (int i = 0; i < tokens.size(); i++) {
-            var token = tokens.get(i);
-            if (token.depth() == 0 && token.isWord("WHERE")) {
+            if (tokens.get(i).depth() == 0 && tokens.get(i).isWord("WHERE")) {
+                if (whereIndex >= 0 || i < statement.targetIndex()) {
+                    throw unrewritable(targetName(statement));
+                }
                 whereIndex = i;
-                break;
             }
         }
         if (whereIndex >= 0) {
-            int clauseEnd = clauseEndOffset(tokens, whereIndex + 1);
+            int tail = clauseStart(statement, whereIndex + 1);
+            if (tail == whereIndex + 1) {
+                throw unrewritable(targetName(statement));
+            }
+            int clauseEnd = offsetOf(tokens, tail);
             var submitted = sql.substring(tokens.get(whereIndex).end(), clauseEnd);
             var existing = submitted.strip();
             return (sql.substring(0, tokens.get(whereIndex).start())
                     + "WHERE (" + existing + lineBreak(submitted) + ") AND " + predicate
                     + " " + sql.substring(clauseEnd)).stripTrailing();
         }
-        int insertAt = clauseEndOffset(tokens, 0);
+        int insertAt = offsetOf(tokens, clauseStart(statement, statement.targetIndex() + 1));
         var head = sql.substring(0, insertAt);
         var separator = lineBreak(head).isEmpty() ? " " : "\n";
         return (head.stripTrailing() + separator + "WHERE " + predicate + " "
@@ -186,15 +208,41 @@ class DynamoDbRowSecurityApplier {
         return "";
     }
 
-    /** Offset of the first depth-0 tail keyword at/after {@code from}, else the statement end. */
-    private static int clauseEndOffset(List<Token> tokens, int from) {
+    /**
+     * Index of the first depth-0 token at/after {@code from} that opens a clause behind WHERE —
+     * {@code ORDER BY} or {@code RETURNING ALL|MODIFIED …}, the two DynamoDB has — else the token
+     * count. Either keyword without its clause may be an attribute of that name or a broken
+     * statement; which, this scan cannot tell, so it refuses. So it does for the clauses DynamoDB
+     * lacks: splicing in front of one would vouch for a statement the server has no reading of.
+     */
+    private int clauseStart(PartiQlStatement statement, int from) {
+        var tokens = statement.tokens();
         for (int i = from; i < tokens.size(); i++) {
             var token = tokens.get(i);
-            if (token.depth() == 0 && token.kind() == Kind.WORD && WHERE_TAIL.contains(token.value())) {
-                return token.start();
+            if (token.depth() != 0 || token.kind() != Kind.WORD) {
+                continue;
+            }
+            var next = i + 1 < tokens.size() && tokens.get(i + 1).kind() == Kind.WORD
+                    ? tokens.get(i + 1).value() : "";
+            boolean opensClause = switch (token.value()) {
+                case "ORDER" -> next.equals("BY");
+                case "RETURNING" -> next.equals("ALL") || next.equals("MODIFIED");
+                default -> false;
+            };
+            if (opensClause) {
+                return i;
+            }
+            if (token.isWord("ORDER") || token.isWord("RETURNING")
+                    || FOREIGN_CLAUSES.contains(token.value())) {
+                throw unrewritable(targetName(statement));
             }
         }
-        return tokens.get(tokens.size() - 1).end();
+        return tokens.size();
+    }
+
+    /** Source offset of the token at {@code index}, or the statement's end past the last one. */
+    private static int offsetOf(List<Token> tokens, int index) {
+        return index < tokens.size() ? tokens.get(index).start() : tokens.get(tokens.size() - 1).end();
     }
 
     // ---- directive matching ---------------------------------------------------------------------
@@ -215,6 +263,35 @@ class DynamoDbRowSecurityApplier {
     }
 
     /**
+     * Token indexes of every identifier that names a policied table — bare or quoted, compared the
+     * way {@link #matchingDirectives} compares — and is the head of its path: {@code "Users"} in
+     * {@code "Users"."TenantIndex"} counts, an index or nested attribute behind a dot does not.
+     * This is deliberately independent of the parser's table extraction: the splice constrains the
+     * target reference only, so any other mention of a policied table would go unfiltered. The cost
+     * is that an attribute spelled exactly like a policied table is refused too.
+     */
+    private static List<Integer> policiedReferences(PartiQlStatement statement,
+                                                    List<RowSecurityDirective> directives) {
+        var references = new ArrayList<Integer>();
+        if (directives == null || directives.isEmpty()) {
+            return references;
+        }
+        var tokens = statement.tokens();
+        for (int i = 0; i < tokens.size(); i++) {
+            var token = tokens.get(i);
+            boolean identifier = token.kind() == Kind.WORD || token.kind() == Kind.QUOTED_IDENT;
+            if (!identifier || (i > 0 && tokens.get(i - 1).isSymbol("."))) {
+                continue;
+            }
+            var name = token.identifier().toLowerCase(Locale.ROOT);
+            if (directives.stream().anyMatch(directive -> namesTable(directive.tableRef(), name))) {
+                references.add(i);
+            }
+        }
+        return references;
+    }
+
+    /**
      * The reference is the table name, or the name behind a prefix. A DynamoDB table name may
      * itself contain dots ({@code prod.orders}), so it is compared whole — cutting the reference at
      * its last dot would leave such a table without any policy.
@@ -230,5 +307,10 @@ class DynamoDbRowSecurityApplier {
 
     private static String targetName(PartiQlStatement statement) {
         return statement.target() == null ? "" : statement.target().normalized();
+    }
+
+    private UnrewritableRowSecurityException unrewritable(String table) {
+        return new UnrewritableRowSecurityException(messages.get(
+                "error.row_security_dynamodb_unrewritable", table));
     }
 }

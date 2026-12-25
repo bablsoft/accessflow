@@ -104,11 +104,11 @@ class CouchbaseRowSecurityApplierTest {
 
     @Test
     void rewritesUpdateAndDelete() {
-        var update = apply("UPDATE users SET bonus = 1 WHERE team = 'eng' RETURNING META(users).id",
+        var update = apply("UPDATE users SET bonus = 1 WHERE team = 'eng' RETURNING META().id",
                 directive("users", "region", RowSecurityOperator.NOT_EQUALS, List.of("emea")));
         assertThat(update.sql()).isEqualTo(
                 "UPDATE users SET bonus = 1 WHERE (team = 'eng') AND "
-                        + "(`users`.`region` != $af_rls_0) RETURNING META(users).id");
+                        + "(`users`.`region` != $af_rls_0) RETURNING META().id");
 
         var delete = apply("DELETE FROM users",
                 directive("users", "age", RowSecurityOperator.LESS_THAN, List.of(18)));
@@ -215,7 +215,6 @@ class CouchbaseRowSecurityApplierTest {
                 "SELECT * FROM orders WHERE uid IN (SELECT RAW id FROM users)",
                 "SELECT * FROM orders o JOIN users u ON o.uid = META(u).id",
                 "SELECT * FROM orders o UNNEST o.items i JOIN users u ON i.uid = META(u).id",
-                "SELECT * FROM users USE KEYS ['k1']",
                 "SELECT * FROM users UNION SELECT * FROM admins"}) {
             assertThatThrownBy(() -> apply(sql, d))
                     .as(sql)
@@ -329,7 +328,6 @@ class CouchbaseRowSecurityApplierTest {
                 "SELECT * FROM orders WHERE uid IN (SELECT RAW id FROM users)",
                 "SELECT * FROM orders o JOIN users u ON o.uid = META(u).id",
                 "SELECT * FROM orders o UNNEST o.items i JOIN users u ON i.uid = META(u).id",
-                "SELECT * FROM users USE KEYS ['k1']",
                 "SELECT * FROM users UNION SELECT * FROM admins"}) {
             var result = classify(sql, d);
             assertThat(result.outcome()).as(sql).isEqualTo(RowSecurityOutcome.FAIL_CLOSED);
@@ -372,5 +370,121 @@ class CouchbaseRowSecurityApplierTest {
                 + "WHERE (`users`.`team` = $af_rls_0) ORDER BY name");
         assertThat(extended.sql()).isEqualTo("SELECT name FROM users "
                 + "WHERE (age > 21 -- adults\n) AND (`users`.`team` = $af_rls_0) LIMIT 5");
+    }
+
+    // ---- occurrence guard ----------------------------------------------------------------------
+
+    @Test
+    void refusesAKeyspaceReferenceTheParserDidNotRecognise() {
+        var d = directive("users", "team", RowSecurityOperator.EQUALS, List.of("eng"));
+        for (var sql : new String[]{
+                "SELECT u.name FROM orders o, users u",
+                "SELECT a.name FROM users a, users b",
+                "SELECT u.name FROM (users) u",
+                "SELECT u.name FROM orders o JOIN LATERAL users u ON TRUE",
+                "WITH USERS AS (SELECT 1 AS one) SELECT u.name FROM users u",
+                "MERGE INTO orders t USING (users) s ON META(s).id = t.uid"
+                        + " WHEN MATCHED THEN UPDATE SET t.owner = s.name",
+                "INSERT INTO orders (KEY UUID(), VALUE x) SELECT x FROM (users) x",
+                "UPDATE STATISTICS FOR users(age)"}) {
+            assertThatThrownBy(() -> apply(sql, d))
+                    .as(sql)
+                    .isInstanceOf(UnrewritableRowSecurityException.class)
+                    .hasMessageContaining("error.row_security_couchbase_unrewritable");
+            assertThat(classify(sql, d).outcome()).as(sql)
+                    .isEqualTo(RowSecurityOutcome.FAIL_CLOSED);
+        }
+    }
+
+    @Test
+    void refusesTheKeyspaceNameUsedAsAWholeDocumentReference() {
+        var d = directive("users", "team", RowSecurityOperator.EQUALS, List.of("eng"));
+        for (var sql : new String[]{
+                "SELECT users FROM users",
+                "SELECT COUNT(users) FROM users",
+                "SELECT META(users, 1).id FROM users",
+                "SELECT META (o).id FROM orders o, users"}) {
+            assertThatThrownBy(() -> apply(sql, d))
+                    .as(sql)
+                    .isInstanceOf(UnrewritableRowSecurityException.class);
+        }
+    }
+
+    /** META's argument names a keyspace already in scope; it cannot bring one in. */
+    @Test
+    void theKeyspaceNameAsTheArgumentOfMetaIsNotASecondReference() {
+        var d = directive("users", "team", RowSecurityOperator.EQUALS, List.of("eng"));
+
+        assertThat(apply("SELECT META(users).id FROM users", d).sql())
+                .isEqualTo("SELECT META(users).id FROM users WHERE (`users`.`team` = $af_rls_0) ");
+        assertThat(apply("UPDATE users SET bonus = 1 RETURNING META(users).id", d).sql())
+                .isEqualTo("UPDATE users SET bonus = 1 WHERE (`users`.`team` = $af_rls_0) "
+                        + "RETURNING META(users).id");
+    }
+
+    @Test
+    void aQualifierSpelledLikeTheKeyspaceIsNotAnotherReference() {
+        var applied = apply("SELECT users.name FROM users WHERE users.age > 21",
+                directive("users", "team", RowSecurityOperator.EQUALS, List.of("eng")));
+        assertThat(applied.sql()).isEqualTo("SELECT users.name FROM users "
+                + "WHERE (users.age > 21) AND (`users`.`team` = $af_rls_0) ");
+    }
+
+    @Test
+    void ddlNamingARowSourceOverAPoliciedKeyspaceIsRefused() {
+        var d = directive("users", "team", RowSecurityOperator.EQUALS, List.of("eng"));
+        assertThatThrownBy(() -> apply("CREATE INDEX idx ON orders(age)"
+                + " WHERE age IN (SELECT RAW x.age FROM users x)", d))
+                .isInstanceOf(UnrewritableRowSecurityException.class);
+        assertThat(apply("CREATE INDEX idx ON users(age) WHERE team = 'sales'", d)
+                .appliedPolicyIds()).isEmpty();
+    }
+
+    // ---- USE KEYS and clause boundaries ----------------------------------------------------------
+
+    @Test
+    void useKeysIsFilteredLikeUsePrimaryKeys() {
+        var d = directive("users", "team", RowSecurityOperator.EQUALS, List.of("eng"));
+        assertThat(apply("SELECT * FROM users USE KEYS ['k1']", d).sql()).isEqualTo(
+                "SELECT * FROM users USE KEYS ['k1'] WHERE (`users`.`team` = $af_rls_0) ");
+        assertThat(apply("DELETE FROM users USE PRIMARY KEYS ['k1'] WHERE age > 1", d).sql())
+                .isEqualTo("DELETE FROM users USE PRIMARY KEYS ['k1'] "
+                        + "WHERE (age > 1) AND (`users`.`team` = $af_rls_0) ");
+        assertThat(apply("UPDATE users USE KEYS 'k1' SET bonus = 1", d).sql()).isEqualTo(
+                "UPDATE users USE KEYS 'k1' SET bonus = 1 WHERE (`users`.`team` = $af_rls_0) ");
+    }
+
+    @Test
+    void refusesAClauseKeywordThatDoesNotStartAClause() {
+        var d = directive("users", "team", RowSecurityOperator.EQUALS, List.of("eng"));
+        for (var sql : new String[]{
+                "SELECT name FROM users u WHERE u.offset = 1 OR TRUE",
+                "SELECT u.limit FROM users u",
+                "SELECT name FROM users ORDER name",
+                "SELECT name FROM users WHERE age > 1 GROUP team",
+                "UPDATE users SET limit = 5",
+                "SELECT name FROM users LIMIT 5 WHERE age > 1",
+                "SELECT name FROM users u WHERE u.where = 1",
+                "SELECT name FROM users WHERE age > 1 WHERE age < 9"}) {
+            assertThatThrownBy(() -> apply(sql, d))
+                    .as(sql)
+                    .isInstanceOf(UnrewritableRowSecurityException.class);
+        }
+    }
+
+    @Test
+    void recognisesEveryTailClauseAsABoundary() {
+        var applied = apply("SELECT team, n FROM users GROUP BY team LETTING n = COUNT(*)"
+                        + " HAVING n > 0 ORDER BY team LIMIT 10 OFFSET 0",
+                directive("users", "team", RowSecurityOperator.EQUALS, List.of("eng")));
+        assertThat(applied.sql()).startsWith(
+                "SELECT team, n FROM users WHERE (`users`.`team` = $af_rls_0) GROUP BY team");
+        for (var tail : new String[]{"LETTING n = COUNT(*)", "HAVING COUNT(*) > 0",
+                "WINDOW w AS (ORDER BY age)", "LIMIT $n", "OFFSET (1)", "LIMIT -1"}) {
+            assertThat(apply("SELECT name FROM users " + tail,
+                    directive("users", "team", RowSecurityOperator.EQUALS, List.of("eng"))).sql())
+                    .as(tail)
+                    .isEqualTo("SELECT name FROM users WHERE (`users`.`team` = $af_rls_0) " + tail);
+        }
     }
 }

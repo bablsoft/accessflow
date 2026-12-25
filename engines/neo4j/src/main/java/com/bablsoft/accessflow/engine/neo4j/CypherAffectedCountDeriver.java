@@ -22,15 +22,17 @@ final class CypherAffectedCountDeriver {
     /** Depth-0 keywords that begin / end a clause (mirrors the parser's clause boundaries). */
     private static final Set<String> CLAUSE_KEYWORDS = Set.of(
             "MATCH", "OPTIONAL", "WHERE", "RETURN", "WITH", "CREATE", "MERGE", "SET", "DELETE",
-            "DETACH", "REMOVE", "UNWIND", "CALL", "FOREACH", "ORDER", "SKIP", "LIMIT", "UNION",
-            "USE", "ON", "YIELD");
+            "DETACH", "NODETACH", "REMOVE", "UNWIND", "CALL", "FOREACH", "ORDER", "SKIP", "LIMIT",
+            "OFFSET", "UNION", "USE", "ON", "YIELD", "FINISH");
     /** Clause keywords permitted in the read prefix ahead of the first write clause. */
     private static final Set<String> PREFIX_READ = Set.of("MATCH", "OPTIONAL", "WHERE");
     /** Clause keywords that start the write region of an UPDATE / DELETE statement. */
-    private static final Set<String> WRITE_STARTERS = Set.of("SET", "DELETE", "DETACH", "REMOVE");
+    private static final Set<String> WRITE_STARTERS = Set.of(
+            "SET", "DELETE", "DETACH", "NODETACH", "REMOVE");
     /** Clause keywords permitted after the write region (further writes + a trailing RETURN). */
     private static final Set<String> AFTER_WRITE = Set.of(
-            "SET", "DELETE", "DETACH", "REMOVE", "RETURN", "ORDER", "SKIP", "LIMIT");
+            "SET", "DELETE", "DETACH", "NODETACH", "REMOVE", "RETURN", "ORDER", "SKIP", "LIMIT",
+            "OFFSET", "FINISH");
 
     private CypherAffectedCountDeriver() {
     }
@@ -53,8 +55,8 @@ final class CypherAffectedCountDeriver {
                 return null; // GQL's CREATE: the prefix up to the write is not a pure read
             }
             if (token.depth() != 0 || token.kind() != Kind.WORD
-                    || !CLAUSE_KEYWORDS.contains(token.value())) {
-                continue;
+                    || !CLAUSE_KEYWORDS.contains(token.value()) || !CypherClauses.isBoundary(tokens, i)) {
+                continue; // a variable or a property spelled like a clause starts none
             }
             var value = token.value();
             if (writeStart < 0) {
@@ -72,6 +74,11 @@ final class CypherAffectedCountDeriver {
         if (writeStart < 0 || !sawMatch) {
             return null; // nothing to count: no write clause, or no MATCH selecting the rows
         }
-        return statement.cypher().substring(0, writeStart).strip() + " RETURN count(*) AS affected";
+        var prefix = statement.cypher().substring(0, writeStart);
+        var readPrefix = prefix.stripTrailing();
+        // The prefix may end in a line comment: what is appended has to start on a line of its own.
+        var trimmed = prefix.substring(readPrefix.length());
+        var separator = trimmed.contains("\n") || trimmed.contains("\r") ? "\n" : " ";
+        return readPrefix.strip() + separator + "RETURN count(*) AS affected";
     }
 }

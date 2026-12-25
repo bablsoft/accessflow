@@ -1026,8 +1026,10 @@ allow-list and **always wins**; it also works with no allow-list at all. All gat
   a `denied_schemas` entry refuses every query — use `denied_tables` there. A denial only sees the
   references the parser or engine plugin reports, the same limit as the allow-list: views, function
   bodies and SQL-text functions (`query_to_xml`, `dblink`, `OPENQUERY`) are invisible to the AST walk,
-  a Neo4j statement is checked by the labels it names, not by other labels the same nodes carry, and Redis `KEYS` with a glob
-  reports no prefix. Pair a deny-list with database-side grants on the pool account where the table
+  and a Neo4j statement is checked by the labels it names, not by other labels the same nodes carry.
+  A MongoDB pipeline reports the collections it joins, and a join whose source cannot be named, or a
+  Redis command that reaches keys it does not name by prefix (`KEYS *`, a `SCAN` without `MATCH`),
+  reports `*`, which every deny-list refuses. Pair a deny-list with database-side grants on the pool account where the table
   must be unreachable even through those.
 
 ### Query-shape deny-lists (#940)
@@ -1219,9 +1221,11 @@ an access boundary.
   names the policy id. The call itself is not failed: the upstream request has already run, so it
   stays `EXECUTED` with the redacted snapshot. Partial content (a `206`, or a `multipart/byteranges`
   body) is redacted whole while any mask applies, since a slice chosen by the submitter's `Range`
-  header cannot be masked. A body in a format no applicable mask targets (for
-  example an XML body with only JSON-path masks) is still returned as-is, regex masks aside — also
-  when the submitter's own `Accept` header is what made the API answer in that format.
+  header cannot be masked. A body in the format **none** of the structural masks can read — an XML
+  body with only JSON-path masks, or a JSON body with only `XML_PATH` masks — is redacted whole as
+  well: the submitter picks the format wherever the API negotiates it (an `Accept` header, a
+  `format` parameter), so passing it through would hand back the fields the masks name. A body that
+  is neither JSON nor XML (CSV, plain text) is still returned as-is, regex masks aside.
 - **A GraphQL caller cannot rename a masked field.** `JSON_PATH` / `SCHEMA_FIELD` masks (and the
   legacy `restricted_response_fields`) find a field by the keys of the response, and in GraphQL the
   caller chooses those keys with aliases. On a GraphQL connector, while such a mask applies to the
@@ -1279,25 +1283,30 @@ on a table — a primary access boundary at the row grain, enforced in the proxy
 - **Reject, don't leak.** Query shapes the rewriter cannot provably filter (a policied table inside a
   `UNION`, a CTE, a sub-select, an `INSERT … SELECT`, or an `UPDATE … FROM` / `DELETE … USING` join onto
   another policied table) are rejected with **HTTP 422** (`ROW_SECURITY_UNREWRITABLE`), never run
-  unfiltered. That includes a second reference to a table the statement already filters (a
-  sub-select in `LIMIT`, an `UPDATE` that reads its own target), an upsert onto a policied table
-  (`ON CONFLICT … DO UPDATE`, `ON DUPLICATE KEY UPDATE`), and `MERGE`, `REPLACE`,
-  `CREATE TABLE … AS SELECT`, `CREATE` / `ALTER VIEW` and `EXPLAIN` over one. DML inside a `BEGIN…COMMIT` batch is rewritten per-statement so a user cannot wrap an
   unfiltered. The test is per **occurrence** of a policied table, not per name: a second reference to
   a table that was already filtered — a self-join or multi-table form in an `UPDATE` / `DELETE`, a
   sub-select onto the target in `SET` / `WHERE` / `RETURNING`, a sub-select in `LIMIT` / `OFFSET` /
   `WINDOW` / `QUALIFY` of a `SELECT` — is rejected the same way. So are the statements that rewrite or
   copy rows with no `WHERE` to add the predicate to: an upsert (`ON CONFLICT … DO UPDATE`,
-  `ON DUPLICATE KEY UPDATE`) into a policied table, `MERGE`, `REPLACE INTO`, and
-  `CREATE TABLE … AS SELECT` / `CREATE VIEW … AS SELECT` over one. Plain DDL (`ALTER`, `DROP`,
+  `ON DUPLICATE KEY UPDATE`) into a policied table or an `INSERT OVERWRITE` of one, `MERGE`,
+  `REPLACE INTO`, and `CREATE TABLE … AS SELECT` / `CREATE` or `ALTER VIEW … AS SELECT` over one —
+  and `EXPLAIN` of a statement over a policied table, which reports on (with `ANALYZE`, runs) the
+  statement as submitted. Plain DDL (`ALTER`, `DROP`,
   `TRUNCATE`) is not row-filtered; it is governed by `can_ddl`. See
   [docs/05-backend.md](05-backend.md) → "Row-level security policies". DML inside a `BEGIN…COMMIT` batch is rewritten per-statement so a user cannot wrap an
   UPDATE to bypass the predicate. A MongoDB write batch (#1264) is rewritten the same way — every
   operation, before the first one runs — and an insert or an upsert into a policied collection
   rejects the whole batch with nothing written. A MongoDB aggregation whose `$lookup`,
   `$graphLookup` or `$unionWith` reads a policied collection is rejected, an Elasticsearch index
-  pattern that covers a policied index is rejected, and a Redis key listing that crosses prefixes is
-  rejected under any policy; the engine sections of docs/05 give the exact rules.
+  pattern that covers a policied index — by name, or through an alias or data stream it expands to
+  on the cluster — is rejected (a concrete alias or data stream is resolved, so its policy applies),
+  and a Redis key listing that crosses prefixes is
+  rejected under any policy; the engine sections of docs/05 give the exact rules. The engines that
+  splice text share a set of guards — the engine must read the text as the server does or refuse it
+  (a lone carriage return is rejected), every mention of a policied table is counted independently
+  of the parser, and constructs that move rows past a `WHERE` are refused — pinned by a
+  statement-shape corpus per engine; see docs/05 → "Row security in the engine plugins: shared
+  guards".
 - **Composition.** Row security composes with the schema/table allow-list (checked at submission) and
   column masking (applied at result-read): the security-barrier subquery exposes all columns via
   `SELECT *`, so masking still finds them; rows are filtered first, then surviving rows' columns masked.

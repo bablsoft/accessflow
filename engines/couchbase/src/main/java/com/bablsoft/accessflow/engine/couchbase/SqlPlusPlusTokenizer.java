@@ -9,10 +9,19 @@ import java.util.Locale;
  * classifier ({@link CouchbaseQueryParser}) and the WHERE-splice rewriter
  * ({@link CouchbaseRowSecurityApplier}): each token carries its source offsets and the
  * paren/bracket/brace nesting depth at which it appears. Comments ({@code --} and
- * {@code /* … *}{@code /}) are skipped; string literals ({@code '…'} / {@code "…"}, with doubling
- * and backslash escapes) and backtick-escaped identifiers are single tokens, so keywords inside
- * them can never be mistaken for clause boundaries. Unterminated literals/comments or unbalanced
- * brackets raise {@link CouchbaseParseException} ({@code error.couchbase.unbalanced}).
+ * {@code /* … *}{@code /}) are skipped; string literals ({@code '…'} / {@code "…"}, with
+ * backslash escapes) and backtick-escaped identifiers are single tokens, so keywords inside
+ * them can never be mistaken for clause boundaries. A doubled quote continues a {@code '…'} string
+ * and a backticked identifier but not a {@code "…"} string, which the server ends at the first
+ * unescaped {@code "}. Unterminated literals/comments or unbalanced brackets raise
+ * {@link CouchbaseParseException} ({@code error.couchbase.unbalanced}).
+ *
+ * <p>Two things the server reads differently are refused outright
+ * ({@code error.sql_lexical_ambiguous}). A carriage return that is not part of a CRLF pair: the
+ * server ends a {@code --} comment there, so whatever follows on the same line would run on the
+ * server without ever having been classified here. And a backslash inside a backticked identifier:
+ * the server unescapes it, so an escaped spelling of a keyspace names that keyspace and an escaped
+ * backtick does not end the identifier.
  */
 final class SqlPlusPlusTokenizer {
 
@@ -43,6 +52,7 @@ final class SqlPlusPlusTokenizer {
 
     /** Tokenize a full submission (possibly several {@code ;}-separated statements). */
     static List<Token> tokenize(String sql) {
+        rejectLoneCarriageReturn(sql);
         var tokens = new ArrayList<Token>();
         int depth = 0;
         int i = 0;
@@ -71,6 +81,10 @@ final class SqlPlusPlusTokenizer {
             }
             if (c == '`') {
                 int end = quotedEnd(sql, i, '`', false);
+                int backslash = sql.indexOf('\\', i);
+                if (backslash >= 0 && backslash < end) {
+                    throw new CouchbaseParseException("error.sql_lexical_ambiguous");
+                }
                 var inner = sql.substring(i + 1, end - 1).replace("``", "`");
                 tokens.add(new Token(Kind.QUOTED_IDENT, sql.substring(i, end), inner, depth, i, end));
                 i = end;
@@ -131,6 +145,14 @@ final class SqlPlusPlusTokenizer {
         return tokens;
     }
 
+    private static void rejectLoneCarriageReturn(String sql) {
+        for (int i = sql.indexOf('\r'); i >= 0; i = sql.indexOf('\r', i + 1)) {
+            if (i + 1 >= sql.length() || sql.charAt(i + 1) != '\n') {
+                throw new CouchbaseParseException("error.sql_lexical_ambiguous");
+            }
+        }
+    }
+
     private static int lineCommentEnd(String sql, int from) {
         int end = sql.indexOf('\n', from);
         return end < 0 ? sql.length() : end + 1;
@@ -144,11 +166,12 @@ final class SqlPlusPlusTokenizer {
         return end + 2;
     }
 
-    /** End offset (exclusive) of a quoted run starting at {@code from}; handles doubling, and
-     *  backslash escapes for string literals. */
+    /** End offset (exclusive) of a quoted run starting at {@code from}; handles backslash escapes
+     *  for string literals, and doubling for everything but a double-quoted string. */
     private static int quotedEnd(String sql, int from, char quote, boolean backslashEscapes) {
         int i = from + 1;
         int n = sql.length();
+        boolean doubling = quote != '"';
         while (i < n) {
             char c = sql.charAt(i);
             if (backslashEscapes && c == '\\' && i + 1 < n) {
@@ -156,7 +179,7 @@ final class SqlPlusPlusTokenizer {
                 continue;
             }
             if (c == quote) {
-                if (i + 1 < n && sql.charAt(i + 1) == quote) {
+                if (doubling && i + 1 < n && sql.charAt(i + 1) == quote) {
                     i += 2;
                     continue;
                 }

@@ -13,8 +13,8 @@
   "bundled": false,
   "driver": {
     "type": "url",
-    "url": "https://bablsoft.github.io/accessflow/engines/accessflow-engine-cassandra-1.0.3-all.jar",
-    "fileName": "accessflow-engine-cassandra-1.0.3-all.jar",
-    "sha256": "44e529d74abcddd09e04fec8fa1136e28736351dbe2a48eb3c7f37623a6beade"
+    "url": "https://bablsoft.github.io/accessflow/engines/accessflow-engine-cassandra-1.0.4-all.jar",
+    "fileName": "accessflow-engine-cassandra-1.0.4-all.jar",
+    "sha256": "f89c695ef44e3426de8bd9284561115964acaabd16f1e57f7cfb4948129b31af"
   }
 }

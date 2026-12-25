@@ -18,6 +18,7 @@ import java.util.Set;
  * @param tables   normalized refs of every referenced table
  * @param hasWhere a top-level WHERE clause is present
  * @param tokens   the statement's tokens, offsets relative to {@link #sql()}
+ * @param targetIndex index into {@link #tokens()} of the token that names the target table
  */
 record PartiQlStatement(
         String sql,
@@ -25,5 +26,6 @@ record PartiQlStatement(
         PartiQlTableRef target,
         Set<String> tables,
         boolean hasWhere,
-        List<Token> tokens) {
+        List<Token> tokens,
+        int targetIndex) {
 }

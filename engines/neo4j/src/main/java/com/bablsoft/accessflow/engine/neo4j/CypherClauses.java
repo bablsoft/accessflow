@@ -4,6 +4,7 @@ import com.bablsoft.accessflow.engine.neo4j.CypherTokenizer.Kind;
 import com.bablsoft.accessflow.engine.neo4j.CypherTokenizer.Token;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
 /**
@@ -17,8 +18,28 @@ final class CypherClauses {
     /** Keywords that begin or end a clause, so also the pattern and the {@code WHERE} before them. */
     private static final Set<String> BOUNDARIES = Set.of(
             "MATCH", "OPTIONAL", "WHERE", "RETURN", "WITH", "CREATE", "MERGE", "SET", "DELETE",
-            "DETACH", "REMOVE", "UNWIND", "CALL", "FOREACH", "ORDER", "SKIP", "LIMIT", "UNION",
-            "USE", "ON", "YIELD");
+            "DETACH", "NODETACH", "REMOVE", "UNWIND", "CALL", "FOREACH", "ORDER", "SKIP", "LIMIT",
+            "OFFSET", "UNION", "USE", "ON", "YIELD", "FINISH");
+    /**
+     * Cypher 25 clauses the engine does not model. Row security refuses a statement that uses one,
+     * and the pattern scanner ends the clause before it, so nothing after it is read as a node.
+     */
+    private static final Set<String> UNMODELLED_CLAUSES = Set.of(
+            "LET", "FILTER", "NEXT", "SEARCH", "FOR", "WHEN");
+    /** Keywords that need an operand after them, so no clause starts right behind one. */
+    private static final Set<String> OPERAND_WORDS = Set.of(
+            "WHERE", "AND", "OR", "XOR", "NOT", "IN", "CONTAINS", "AS", "BY", "RETURN", "WITH", "UNWIND",
+            "SET", "DELETE", "REMOVE", "LIMIT", "SKIP", "OFFSET", "YIELD", "CASE", "WHEN", "THEN", "ELSE",
+            "IS", "DISTINCT");
+    /** Operators that need an operand after them: a keyword behind one is a variable. */
+    private static final Set<String> OPERAND_SYMBOLS = Set.of("=", "<", ">", ",", "~", "/", "%", "^", "-");
+    /** Namespaces of the functions that ship with the server; none of them reads the graph. */
+    private static final Set<String> BUILT_IN_NAMESPACES = Set.of(
+            "date", "datetime", "localdatetime", "localtime", "time", "duration", "point", "vector");
+    private static final String NAME_FROM_ELEMENT_ID = "db.namefromelementid";
+    /** Functions and procedures that take Cypher text and run it. */
+    private static final List<String> QUERY_RUNNING_FAMILIES = List.of(
+            "apoc.cypher.", "apoc.do.", "apoc.when", "apoc.case", "apoc.periodic.", "apoc.trigger.");
     /** Clauses that take a {@code *} operand, which otherwise marks a variable being multiplied. */
     private static final Set<String> STAR_CLAUSES = Set.of("RETURN", "WITH", "YIELD");
     /** What follows {@code IS} when it tests a value rather than a label. */
@@ -54,6 +75,9 @@ final class CypherClauses {
         if (isPrefixedName(tokens, index)) {
             return false;
         }
+        if (token.isWord("FINISH")) {
+            return isFinishClause(tokens, index);
+        }
         if (STAR_CLAUSES.contains(token.value()) && index + 1 < tokens.size()
                 && tokens.get(index + 1).isSymbol("*")) {
             return true;
@@ -66,6 +90,119 @@ final class CypherClauses {
             return false; // USING JOIN ON n
         }
         return isClauseKeyword(tokens, index);
+    }
+
+    /**
+     * {@code FINISH} takes no operand, so what follows says little: it is the clause when what
+     * precedes it is complete, and a variable where an operand is due ({@code RETURN finish}).
+     */
+    private static boolean isFinishClause(List<Token> tokens, int index) {
+        if (tokens.get(index).enclosing() == '[' || index == 0 || tokens.get(index - 1).isSymbol("(")
+                || followsAnOperator(tokens, index)) {
+            return false;
+        }
+        return !isSymbolIn(tokens, index + 1, Set.of(":", ".", ",", "|", "&", "*", "="));
+    }
+
+    /** Whether an operand is due at {@code index}: the token before it is an operator or needs one. */
+    private static boolean followsAnOperator(List<Token> tokens, int index) {
+        if (index == 0) {
+            return false;
+        }
+        var previous = tokens.get(index - 1);
+        return isSymbolIn(tokens, index - 1, OPERAND_SYMBOLS)
+                || (previous.kind() == Kind.WORD && !endsExpression(tokens, index - 1));
+    }
+
+    /**
+     * Whether a clause may start at {@code index}: the token before it completes an expression or a
+     * pattern. {@code WHERE limit < 5} leaves the row-security splice no certain end of the
+     * condition, and it refuses rather than guess.
+     */
+    static boolean followsACompleteExpression(List<Token> tokens, int index) {
+        return index == 0 || endsExpression(tokens, index - 1);
+    }
+
+    private static boolean endsExpression(List<Token> tokens, int index) {
+        var token = tokens.get(index);
+        if (token.kind() == Kind.SYMBOL) {
+            return isSymbolIn(tokens, index, Set.of(")", "]", "}")) || isStarProjection(tokens, index);
+        }
+        if (token.kind() != Kind.WORD || !OPERAND_WORDS.contains(token.value())) {
+            return true;
+        }
+        return isPrefixedName(tokens, index) || isSymbolIn(tokens, index - 1, OPERAND_SYMBOLS);
+    }
+
+    /** The {@code *} of {@code WITH *}, as opposed to a multiplication waiting for its operand. */
+    private static boolean isStarProjection(List<Token> tokens, int index) {
+        return tokens.get(index).isSymbol("*") && index > 0 && tokens.get(index - 1).kind() == Kind.WORD
+                && STAR_CLAUSES.contains(tokens.get(index - 1).value());
+    }
+
+    /**
+     * Whether the word at {@code index} is a Cypher 25 clause the engine does not model. Errs towards
+     * "clause": only a word that certainly is a name, or the {@code WHEN} of a {@code CASE}, is not.
+     */
+    static boolean isUnmodelledClause(List<Token> tokens, int index) {
+        var token = tokens.get(index);
+        if (token.kind() != Kind.WORD || !UNMODELLED_CLAUSES.contains(token.value())
+                || index + 1 >= tokens.size() || token.enclosing() == '[') {
+            return false;
+        }
+        if (hasNameNeighbours(tokens, index) || followsAnOperator(tokens, index)) {
+            return false;
+        }
+        return !token.isWord("WHEN") || !isInsideCase(tokens, index);
+    }
+
+    private static boolean isInsideCase(List<Token> tokens, int index) {
+        int depth = tokens.get(index).depth();
+        int open = 0;
+        for (int i = index - 1; i >= 0 && tokens.get(i).depth() >= depth; i--) {
+            if (tokens.get(i).depth() == depth && tokens.get(i).isWord("END")) {
+                open--;
+            } else if (tokens.get(i).depth() == depth && tokens.get(i).isWord("CASE")) {
+                open++;
+            }
+        }
+        return open > 0;
+    }
+
+    /**
+     * The dotted name of the function called at the parenthesis {@code open}, or {@code null} when it
+     * opens something else, a plain function such as {@code count(…)}, or a {@code CALL}ed procedure.
+     */
+    static String namespacedFunction(List<Token> tokens, int open) {
+        if (!tokens.get(open).isSymbol("(") || open < 3 || !tokens.get(open - 1).isIdentifier()
+                || !tokens.get(open - 2).isSymbol(".")) {
+            return null;
+        }
+        int start = open - 1;
+        while (start >= 2 && tokens.get(start - 1).isSymbol(".") && tokens.get(start - 2).isIdentifier()) {
+            start -= 2;
+        }
+        if (start > 0 && tokens.get(start - 1).isWord("CALL")) {
+            return null;
+        }
+        var name = new StringBuilder();
+        for (int i = start; i < open; i++) {
+            name.append(tokens.get(i).isSymbol(".") ? "." : tokens.get(i).identifier());
+        }
+        return name.toString();
+    }
+
+    /** Whether the function runs Cypher text handed to it, like the procedures of its family. */
+    static boolean runsQueryText(String function) {
+        var name = function.toLowerCase(Locale.ROOT);
+        return QUERY_RUNNING_FAMILIES.stream().anyMatch(name::startsWith);
+    }
+
+    /** Whether the function ships with the server, where none reads nodes or relationships. */
+    static boolean isBuiltInFunction(String function) {
+        var name = function.toLowerCase(Locale.ROOT);
+        return name.equals(NAME_FROM_ELEMENT_ID)
+                || BUILT_IN_NAMESPACES.contains(name.substring(0, name.indexOf('.')));
     }
 
     /** Whether the word at {@code index} is a property, label or parameter name by what precedes it. */
@@ -149,8 +286,10 @@ final class CypherClauses {
                 && !(index > 1 && tokens.get(index - 2).isSymbol("|"));
     }
 
+    /** No clause starts behind an operator, so {@code x > limit} compares with a variable. */
     private static boolean hasNameNeighbours(List<Token> tokens, int index) {
         return isSymbolIn(tokens, index - 1, NAME_PREFIXES)
+                || isSymbolIn(tokens, index - 1, OPERAND_SYMBOLS)
                 || (isSymbolIn(tokens, index + 1, NAME_SUFFIXES) && !isDecimal(tokens, index + 1));
     }
 

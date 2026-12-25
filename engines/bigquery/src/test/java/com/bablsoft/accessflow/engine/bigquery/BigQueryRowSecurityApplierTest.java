@@ -6,6 +6,8 @@ import com.bablsoft.accessflow.core.api.RowSecurityOperator;
 import com.bablsoft.accessflow.core.api.RowSecurityOutcome;
 import com.bablsoft.accessflow.core.api.UnrewritableRowSecurityException;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.List;
 import java.util.UUID;
@@ -350,5 +352,59 @@ class BigQueryRowSecurityApplierTest {
                 "SELECT * FROM ds.users # everyone\nWHERE (`tenant` = ?) LIMIT 5");
         assertThat(extended.statement()).isEqualTo(
                 "SELECT * FROM ds.users WHERE (active -- active only\n) AND (`tenant` = ?) LIMIT 5");
+    }
+
+    // ---- occurrence guard, DDL row sources, clause boundaries --------------------------------------
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "SELECT o.note FROM UNNEST([1, 2]) AS n WITH OFFSET AS pos, orders o",
+            "SELECT o.note FROM shipments TABLESAMPLE SYSTEM (10 PERCENT), orders o",
+            "SELECT * FROM `dataset1.order*`",
+            "SELECT * FROM `dataset1.*`",
+            "WITH orders AS (SELECT * FROM orders) SELECT * FROM orders",
+            "SELECT orders FROM orders",
+            "INSERT INTO archive SELECT o.* FROM UNNEST([1]) AS n WITH OFFSET AS pos, orders o",
+            "CREATE TABLE dataset1.copy AS SELECT * FROM orders",
+            "CREATE TABLE dataset1.copy CLONE orders",
+            "CREATE TABLE dataset1.copy COPY orders",
+            "SELECT * FROM orders |> WHERE TRUE",
+            "SELECT id, (FROM orders |> AGGREGATE COUNT(*)) AS n FROM orders",
+            "SELECT * FROM orders WHERE offset = 3",
+            "UPDATE orders SET offset = 5",
+    })
+    void refusesAPoliciedTableItCannotProvablyFilter(String sql) {
+        var policy = directive("orders", "tenant", RowSecurityOperator.EQUALS, "acme");
+        assertThatThrownBy(() -> apply(sql, policy))
+                .isInstanceOf(UnrewritableRowSecurityException.class)
+                .hasMessageContaining("error.row_security_bigquery_")
+                .hasMessageContaining("orders");
+        assertThat(classify(sql, policy).outcome()).isEqualTo(RowSecurityOutcome.FAIL_CLOSED);
+    }
+
+    @Test
+    void aWildcardTableThatCannotCoverThePoliciedOneStillPasses() {
+        var applied = apply("SELECT * FROM `dataset1.ship*`",
+                directive("orders", "tenant", RowSecurityOperator.EQUALS, "acme"));
+        assertThat(applied.statement()).isEqualTo("SELECT * FROM `dataset1.ship*`");
+        assertThat(applied.appliedPolicyIds()).isEmpty();
+    }
+
+    @Test
+    void plainDdlOnAPoliciedTableStillPasses() {
+        var policy = directive("orders", "tenant", RowSecurityOperator.EQUALS, "acme");
+        for (var sql : List.of("ALTER TABLE orders ADD COLUMN archived BOOL", "DROP TABLE orders",
+                "CREATE TABLE dataset1.like_orders LIKE orders")) {
+            var applied = apply(sql, policy);
+            assertThat(applied.statement()).isEqualTo(sql);
+            assertThat(applied.appliedPolicyIds()).isEmpty();
+        }
+    }
+
+    @Test
+    void aTailKeywordAheadOfTheTableIsNotASpliceBoundary() {
+        var applied = apply("SELECT offset FROM orders",
+                directive("orders", "tenant", RowSecurityOperator.EQUALS, "acme"));
+        assertThat(applied.statement()).isEqualTo("SELECT offset FROM orders WHERE (`tenant` = ?)");
     }
 }

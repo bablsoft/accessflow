@@ -451,4 +451,75 @@ class SnowflakeRowSecurityApplierTest {
         assertThat(applied.statement()).isEqualTo(
                 "SELECT * FROM orders /* all */ WHERE (\"tenant\" = ?) ORDER BY id -- newest last");
     }
+
+    // ---- occurrence guard, DDL row sources, clause boundaries --------------------------------------
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "SELECT * FROM (SELECT 1 AS x) d, orders",
+            "SELECT * FROM shipments SAMPLE (10), orders",
+            "SELECT * FROM (orders)",
+            "SELECT * FROM IDENTIFIER('orders')",
+            "SELECT * FROM TABLE('analytics.sales.orders')",
+            "SELECT * FROM analytics..orders",
+            "WITH orders AS (SELECT * FROM orders) SELECT * FROM orders",
+            "SELECT orders FROM orders",
+            "CREATE TABLE copy AS SELECT * FROM orders",
+            "CREATE TABLE copy CLONE orders",
+            "SELECT * FROM orders ->> SELECT COUNT(*) FROM $1",
+            "SELECT * FROM orders START WITH parent_id IS NULL CONNECT BY parent_id = PRIOR id",
+            "SELECT * FROM orders WHERE limit = 5",
+            "UPDATE orders SET offset = 5",
+    })
+    void refusesAPoliciedTableItCannotProvablyFilter(String sql) {
+        var policy = directive("orders", "tenant", RowSecurityOperator.EQUALS, "acme");
+        assertThatThrownBy(() -> applier.apply(parser.parseStatement(sql), List.of(policy)))
+                .isInstanceOf(UnrewritableRowSecurityException.class)
+                .hasMessageContaining("error.row_security_snowflake_unrewritable")
+                .hasMessageContaining("orders");
+        assertThat(classify(sql, policy).outcome()).isEqualTo(RowSecurityOutcome.FAIL_CLOSED);
+    }
+
+    @Test
+    void anIndirectTableNameIsRefusedUnderAnyDirectiveAndPassesUnderNone() {
+        var statement = parser.parseStatement("SELECT * FROM IDENTIFIER('orders')");
+        var unrelated = directive("customers", "tenant", RowSecurityOperator.EQUALS, "acme");
+        assertThatThrownBy(() -> applier.apply(statement, List.of(unrelated)))
+                .isInstanceOf(UnrewritableRowSecurityException.class);
+        assertThat(applier.apply(statement, List.of()).statement())
+                .isEqualTo("SELECT * FROM IDENTIFIER('orders')");
+    }
+
+    @Test
+    void aTableFunctionIsNotAnIndirectName() {
+        var applied = applier.apply(
+                parser.parseStatement("SELECT * FROM TABLE(GENERATOR(ROWCOUNT => 3))"),
+                List.of(directive("orders", "tenant", RowSecurityOperator.EQUALS, "acme")));
+        assertThat(applied.statement()).isEqualTo("SELECT * FROM TABLE(GENERATOR(ROWCOUNT => 3))");
+        assertThat(applied.appliedPolicyIds()).isEmpty();
+    }
+
+    @Test
+    void plainDdlOnAPoliciedTableStillPasses() {
+        var policy = List.of(directive("orders", "tenant", RowSecurityOperator.EQUALS, "acme"));
+        for (var sql : List.of("ALTER TABLE orders ADD COLUMN archived BOOLEAN", "DROP TABLE orders",
+                "CREATE TABLE like_orders LIKE orders")) {
+            var applied = applier.apply(parser.parseStatement(sql), policy);
+            assertThat(applied.statement()).isEqualTo(sql);
+            assertThat(applied.appliedPolicyIds()).isEmpty();
+        }
+    }
+
+    @Test
+    void placesThePredicateAtTheRealClauseBoundary() {
+        var policy = List.of(directive("orders", "tenant", RowSecurityOperator.EQUALS, "acme"));
+        assertThat(applier.apply(parser.parseStatement("SELECT * FROM orders FOR UPDATE"), policy)
+                .statement()).isEqualTo("SELECT * FROM orders WHERE (\"tenant\" = ?) FOR UPDATE");
+        assertThat(applier.apply(parser.parseStatement(
+                "SELECT LISTAGG(id, ',') WITHIN GROUP (ORDER BY id) FROM orders"), policy).statement())
+                .isEqualTo("SELECT LISTAGG(id, ',') WITHIN GROUP (ORDER BY id) FROM orders "
+                        + "WHERE (\"tenant\" = ?)");
+        assertThat(applier.apply(parser.parseStatement("SELECT limit, offset FROM orders"), policy)
+                .statement()).isEqualTo("SELECT limit, offset FROM orders WHERE (\"tenant\" = ?)");
+    }
 }

@@ -97,27 +97,7 @@ class CypherQueryParserTest {
     }
 
     @Test
-    void rejectsNamespacedFunctionOutsideTheBuiltIns() {
-        assertThat(List.of(
-                "RETURN apoc.cypher.runFirstColumnSingle('MATCH (s:Secret) RETURN s.v', {}) AS v",
-                "MATCH (u:User) RETURN apoc.cypher.runFirstColumnMany('MATCH (s) RETURN s', {}) AS v",
-                "RETURN `apoc`.`cypher`.`runFirstColumnSingle`('RETURN 1', {}) AS v",
-                "RETURN APOC . cypher /* c */ . runFirstColumnSingle ('RETURN 1', {}) AS v",
-                "MATCH (u:User) WHERE gds.util.asNode(u.id) IS NOT NULL RETURN u",
-                "RETURN [x IN [1] | my.udf(x)] AS v",
-                "CALL { RETURN genai.vector.encode('x', 'OpenAI', {}) AS v } RETURN v",
-                "RETURN graph.names() AS g",
-                "RETURN date.evil.truncate('month', date()) AS d",
-                "MATCH (u:User) RETURN (u).name.first('x') AS v"))
-                .allSatisfy(cypher -> assertThatThrownBy(() -> parser.parse(cypher)).as(cypher)
-                        .isInstanceOf(InvalidSqlException.class)
-                        .hasMessageContaining("error.neo4j.unsupported_statement"));
-        assertThatThrownBy(() -> parser.parse("RETURN apoc.cypher.runFirstColumnSingle('RETURN 1', {})"))
-                .hasMessageContaining("apoc.cypher.runFirstColumnSingle");
-    }
-
-    @Test
-    void allowsNamespacedBuiltInFunctionsAndPlainOnes() {
+    void aNamespacedFunctionThatRunsNoCypherTextParses() {
         assertThat(List.of(
                 "RETURN date.truncate('month', date()) AS d",
                 "RETURN DATETIME.fromEpochMillis(0) AS d, localdatetime.realtime() AS l",
@@ -599,5 +579,73 @@ class CypherQueryParserTest {
                 "CREATE (n)", "INSERT (n)", "RETURN 1", "SHOW DATABASES", "CALL db.labels()",
                 "CREATE INDEX i FOR (u:User) ON (u.id)"))
                 .allSatisfy(cypher -> assertThat(references(cypher)).as(cypher).doesNotContain("*"));
+    }
+
+    // ---- functions that run Cypher text, and names spelled like write clauses ----------------------
+
+    @Test
+    void rejectsAFunctionThatRunsCypherTextLikeTheProcedureOfItsFamily() {
+        assertThat(List.of(
+                "RETURN apoc.cypher.runFirstColumnMany('MATCH (u:User) RETURN u.name', {}) AS names",
+                "MATCH (a:Audit) RETURN apoc.cypher.runFirstColumnSingle('MATCH (u) RETURN count(u)', {}) AS c",
+                "RETURN `apoc`.`cypher`.`runFirstColumnSingle`('RETURN 1', {}) AS c",
+                "RETURN APOC . cypher /* c */ . runFirstColumnSingle ('RETURN 1', {}) AS c",
+                "RETURN [x IN [1] | apoc.cypher.runFirstColumnSingle('RETURN 1', {})] AS c",
+                "CALL { RETURN apoc.do.when(true, 'MATCH (n) DETACH DELETE n', '', {}) AS c } RETURN c",
+                "RETURN apoc.when(true, 'MATCH (n) DETACH DELETE n', '', {}) AS x",
+                "RETURN apoc.periodic.iterate('MATCH (n) RETURN n', 'DETACH DELETE n', {}) AS x"))
+                .allSatisfy(cypher -> assertThatThrownBy(() -> parser.parse(cypher)).as(cypher)
+                        .isInstanceOf(InvalidSqlException.class)
+                        .hasMessageContaining("error.neo4j.procedure_forbidden"));
+        assertThatThrownBy(() -> parser.parse("RETURN apoc.cypher.runFirstColumnSingle('RETURN 1', {})"))
+                .hasMessageContaining("apoc.cypher.runFirstColumnSingle");
+        assertThat(parser.parse("MATCH (u:User) RETURN u.cypher, date.truncate('day', u.joined)").type())
+                .isEqualTo(QueryType.SELECT);
+    }
+
+    @Test
+    void aPluginFunctionReachesWhatTheStatementDoesNotName() {
+        assertThat(List.of(
+                "UNWIND range(0, 9) AS id RETURN gds.util.asNode(id) AS n",
+                "RETURN apoc.map.fromNodes('User', 'name') AS users",
+                "MATCH (a:Audit) RETURN apoc.node.degree(a) AS degree",
+                "MATCH (a:Audit) RETURN [x IN [1] | my.udf(x)] AS v",
+                "MATCH (a:Audit) CALL { RETURN `gds`.`util`.`asNode`(0) AS n } RETURN n",
+                "MATCH (a:Audit) WHERE GDS . util /* c */ . asNode (a.id) IS NOT NULL RETURN a",
+                "RETURN graph.names() AS g"))
+                .allSatisfy(cypher -> {
+                    assertThat(parser.parse(cypher).type()).as(cypher).isEqualTo(QueryType.SELECT);
+                    assertThat(references(cypher)).as(cypher).contains("*");
+                });
+        assertThat(references("MATCH (a:Audit) RETURN apoc.node.degree(a) AS degree"))
+                .containsExactlyInAnyOrder("audit", "*");
+    }
+
+    @Test
+    void aBuiltInOrPlainFunctionReachesNothingOfItsOwn() {
+        assertThat(List.of(
+                "MATCH (u:User) RETURN date.truncate('month', u.joined) AS d",
+                "MATCH (u:User) RETURN duration.between(u.created, datetime.realtime()) AS age",
+                "MATCH (u:User) WHERE point.distance(u.at, point({x: 1, y: 2})) < 10 RETURN u",
+                "MATCH (u:User) RETURN vector.similarity.cosine(u.embedding, [1.0]) AS s",
+                "MATCH (u:User) RETURN db.nameFromElementId(elementId(u)) AS db",
+                "MATCH (u:User) RETURN toUpper(u.name), count(u), u.active, date().year",
+                "MATCH (u:User) WHERE u.active MATCH (u)-[:OWNS]->(a:Account) RETURN count(a)",
+                "CALL db.labels() YIELD label RETURN label",
+                "CREATE INDEX i FOR (u:User) ON (u.id)"))
+                .allSatisfy(cypher -> assertThat(references(cypher)).as(cypher).doesNotContain("*"));
+    }
+
+    @Test
+    void aVariableOrPropertySpelledLikeAWriteClauseStaysARead() {
+        assertThat(List.of(
+                "MATCH (set:User) WHERE set.active OR true RETURN set.name AS name",
+                "MATCH (n:User) WHERE n.id = delete.id RETURN n.remove AS x, n.id AS y",
+                "MATCH (n:User) WHERE n.age > create RETURN n.id AS id"))
+                .allSatisfy(cypher ->
+                        assertThat(parser.parse(cypher).type()).as(cypher).isEqualTo(QueryType.SELECT));
+        assertThat(parser.parse("MATCH (set:User) WHERE set.active SET set.x = 1").type())
+                .isEqualTo(QueryType.UPDATE);
+        assertThat(parser.parse("MATCH (n:User) RETURN n.x AS set").type()).isEqualTo(QueryType.UPDATE);
     }
 }

@@ -881,10 +881,10 @@ classification tags, are not checked and can still reach this path.
 of the document the masks were written for, cut where the submitter's `Range` header says. No mask
 can find its field in a slice, so while any mask applies to the caller the whole snapshot becomes
 `***` (`ApiExecutionService`, for requests and request-group members). Without a mask in force the
-slice is stored as received. Content negotiation is a different matter and is **not** closed: a
-response in a format no applicable mask targets — CSV or XML from an API that honours the
-submitter's `Accept` header, under JSON-path masks only — is still returned as received, regex
-masks aside, as described above.
+slice is stored as received. Content negotiation is the case described above: an XML body under
+dot-path masks only, or a JSON body under `XML_PATH` masks only, is redacted whole, while a body
+that is neither JSON nor XML — CSV from an API that honours the submitter's `Accept` header — is
+still returned as received, regex masks aside.
 
 **Field references are validated on write (#1110).** Create and update reject, with `422
 ILLEGAL_API_MASKING_POLICY`, an `XML_PATH` or `REGEX` field reference the masker could not evaluate,

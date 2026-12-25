@@ -373,4 +373,68 @@ class DatabricksRowSecurityApplierTest {
         assertThat(extended.statement()).isEqualTo("SELECT * FROM orders "
                 + "WHERE (total > 5 -- big ones\n) AND (`tenant` = :afp_1) LIMIT 5");
     }
+
+    // ---- occurrence guard, DDL row sources, clause boundaries --------------------------------------
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "SELECT * FROM shipments TABLESAMPLE (10 PERCENT), orders",
+            "SELECT * FROM (orders)",
+            "SELECT * FROM IDENTIFIER('orders')",
+            "SELECT * FROM shipments WHERE EXISTS (TABLE orders)",
+            "SELECT * FROM shipments UNION ALL TABLE orders",
+            "WITH o AS (FROM orders SELECT *) SELECT * FROM o",
+            "WITH orders AS (SELECT * FROM orders) SELECT * FROM orders",
+            "SELECT orders FROM orders",
+            "INSERT INTO archive TABLE orders",
+            "CREATE TABLE copy AS SELECT * FROM orders",
+            "CREATE TABLE copy AS TABLE orders",
+            "CREATE TABLE copy DEEP CLONE orders",
+            "SELECT * FROM orders |> WHERE TRUE",
+            "SELECT * FROM orders | WHERE TRUE",
+            "SELECT * FROM orders WHERE sort = 1",
+            "UPDATE orders SET sort = 5",
+    })
+    void refusesAPoliciedTableItCannotProvablyFilter(String sql) {
+        var policy = tenantEquals("orders");
+        assertThatThrownBy(() -> applier.apply(parse(sql), List.of(policy)))
+                .isInstanceOf(UnrewritableRowSecurityException.class)
+                .hasMessageContaining("error.row_security_databricks_")
+                .hasMessageContaining("orders");
+        assertThat(classify(sql, policy).outcome()).isEqualTo(RowSecurityOutcome.FAIL_CLOSED);
+    }
+
+    @Test
+    void anIndirectTableNameIsRefusedUnderAnyDirectiveAndPassesUnderNone() {
+        var statement = parse("SELECT * FROM IDENTIFIER('orders')");
+        assertThatThrownBy(() -> applier.apply(statement, List.of(tenantEquals("customers"))))
+                .isInstanceOf(UnrewritableRowSecurityException.class);
+        assertThat(applier.apply(statement, List.of()).statement())
+                .isEqualTo("SELECT * FROM IDENTIFIER('orders')");
+    }
+
+    @Test
+    void plainDdlOnAPoliciedTableStillPasses() {
+        for (var sql : List.of("ALTER TABLE orders ADD COLUMN archived BOOLEAN", "DROP TABLE orders",
+                "CREATE TABLE like_orders LIKE orders")) {
+            var applied = applier.apply(parse(sql), List.of(tenantEquals("orders")));
+            assertThat(applied.statement()).isEqualTo(sql);
+            assertThat(applied.appliedPolicyIds()).isEmpty();
+        }
+    }
+
+    @Test
+    void placesThePredicateAtTheRealClauseBoundary() {
+        var policy = List.of(tenantEquals("orders"));
+        assertThat(applier.apply(parse(
+                "SELECT id, SUM(total) OVER w FROM orders WINDOW w AS (PARTITION BY status)"), policy)
+                .statement()).isEqualTo("SELECT id, SUM(total) OVER w FROM orders "
+                        + "WHERE (`tenant` = :afp_1) WINDOW w AS (PARTITION BY status)");
+        assertThat(applier.apply(parse(
+                "SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY total) FROM orders"), policy)
+                .statement()).isEqualTo("SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY total) "
+                        + "FROM orders WHERE (`tenant` = :afp_1)");
+        assertThat(applier.apply(parse("SELECT sort, cluster FROM orders"), policy).statement())
+                .isEqualTo("SELECT sort, cluster FROM orders WHERE (`tenant` = :afp_1)");
+    }
 }

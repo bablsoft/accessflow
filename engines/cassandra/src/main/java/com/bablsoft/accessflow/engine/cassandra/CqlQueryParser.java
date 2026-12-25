@@ -163,21 +163,20 @@ class CqlQueryParser {
 
     private CqlStatement analyseDml(String sql, List<Token> tokens, CqlStatementKind kind) {
         var tables = new LinkedHashSet<String>();
-        CqlTableRef target = switch (kind) {
+        ParsedRef parsed = switch (kind) {
             case SELECT, DELETE -> refAfter(tokens, "FROM");
             case INSERT -> refAfter(tokens, "INTO");
-            case UPDATE -> {
-                var parsed = parseRef(tokens, 1);
-                yield parsed == null ? null : parsed.ref();
-            }
+            case UPDATE -> parseRef(tokens, 1);
             default -> null;
         };
-        if (target == null) {
+        if (parsed == null) {
             throw new CqlParseException("error.cassandra.keyspace_required");
         }
+        var target = parsed.ref();
         tables.add(target.normalized());
         boolean hasWhere = collectRefsAndWhere(tokens, tables);
-        return new CqlStatement(sql, kind, target, Set.copyOf(tables), hasWhere, List.copyOf(tokens));
+        return new CqlStatement(sql, kind, target, Set.copyOf(tables), hasWhere, List.copyOf(tokens),
+                parsed.nextIndex() - 1);
     }
 
     private CqlStatement analyseDdl(String sql, List<Token> tokens) {
@@ -195,7 +194,7 @@ class CqlQueryParser {
         }
         collectRefsAndWhere(tokens, tables);
         return new CqlStatement(sql, CqlStatementKind.DDL, null, Set.copyOf(tables), false,
-                List.copyOf(tokens));
+                List.copyOf(tokens), -1);
     }
 
     /** The table a {@code CREATE/ALTER/DROP TABLE|TYPE|…} (or {@code … INDEX … ON}) targets. */
@@ -235,11 +234,10 @@ class CqlQueryParser {
     private record ParsedRef(CqlTableRef ref, int nextIndex) {
     }
 
-    private static CqlTableRef refAfter(List<Token> tokens, String keyword) {
+    private static ParsedRef refAfter(List<Token> tokens, String keyword) {
         for (int i = 0; i < tokens.size(); i++) {
             if (tokens.get(i).depth() == 0 && tokens.get(i).isWord(keyword)) {
-                var parsed = parseRef(tokens, i + 1);
-                return parsed == null ? null : parsed.ref();
+                return parseRef(tokens, i + 1);
             }
         }
         return null;

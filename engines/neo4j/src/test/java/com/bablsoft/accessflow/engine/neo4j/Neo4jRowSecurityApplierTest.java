@@ -11,6 +11,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.EnumSource.Mode;
 
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -479,5 +480,190 @@ class Neo4jRowSecurityApplierTest {
                 .cypher()).contains("USING INDEX u:User(id) WHERE ( u.id = 1 ) AND (u.region");
         assertThat(apply("MATCH (u:User) USING SCAN u:User RETURN u", euUsers()).cypher())
                 .contains("USING SCAN u:User  WHERE (u.region = $af_rls_0) RETURN u");
+    }
+
+    // ---- a directive on a relationship type ------------------------------------------------------
+
+    private static final Set<String> RELATIONSHIP_TYPES = Set.of("knows", "seen");
+
+    private Neo4jRowSecurityApplier.Applied applyKnowingTheTypes(String cypher,
+                                                                 RowSecurityDirective... directives) {
+        return applier.apply(parser.parseStatement(cypher), List.of(directives), () -> RELATIONSHIP_TYPES);
+    }
+
+    private RowSecurityDirective recentKnows() {
+        return directive("KNOWS", "since", RowSecurityOperator.GREATER_THAN, 2020);
+    }
+
+    @Test
+    void refusesAStatementThatNamesAPoliciedRelationshipType() {
+        assertThat(List.of(
+                "MATCH (a:User)-[k:KNOWS]->(b:User) RETURN k.since",
+                "MATCH (a:User)-[:KNOWS]->(b:User) RETURN b",
+                "MATCH (a:User)-[k:SEEN|KNOWS]->(b) RETURN k",
+                "MATCH (a:User) WHERE EXISTS { (a)-[:KNOWS]->(b:User) } RETURN a",
+                "MATCH (a:User), (b:User) CREATE (a)-[:KNOWS]->(b)"))
+                .allSatisfy(cypher -> assertThatThrownBy(() -> applyKnowingTheTypes(cypher, recentKnows()))
+                        .as(cypher).isInstanceOf(UnrewritableRowSecurityException.class)
+                        .hasMessageContaining("error.row_security_neo4j_unrewritable"));
+    }
+
+    @Test
+    void refusesARelationshipPatternThatMayMatchAPoliciedTypeWithoutNamingIt() {
+        assertThat(List.of(
+                "MATCH (a:User)-[k]->(b:User) RETURN type(k), k.since",
+                "MATCH (a:User)-->(b:User) RETURN b",
+                "MATCH (a)-[k]->(b) RETURN k",
+                "MATCH (a:User)-[*1..2]->(b:User) RETURN b",
+                "MATCH (a:User), (b:User) WHERE (a)--(b) RETURN a",
+                "MATCH (a:User) RETURN COUNT { (a)-->(b:User) } AS c"))
+                .allSatisfy(cypher -> assertThatThrownBy(() -> applyKnowingTheTypes(cypher, recentKnows()))
+                        .as(cypher).isInstanceOf(UnrewritableRowSecurityException.class)
+                        .hasMessageContaining("error.row_security_neo4j_unrewritable [knows]"));
+    }
+
+    @Test
+    void aRelationshipTypeIsNeverReportedAsApplied() {
+        // The unlabelled node still gets the predicate that guards a label of the same name, but no
+        // relationship is filtered by it, so the policy on the type is not listed.
+        var applied = applyKnowingTheTypes("MATCH (o:Order)<-[:PLACED]-(u) RETURN u", recentKnows());
+        assertThat(applied.cypher()).contains("labels(u)").contains("u.since > $af_rls_1");
+        assertThat(applied.appliedPolicyIds()).isEmpty();
+        var untouched = applyKnowingTheTypes("MATCH (o:Order)<-[:PLACED]-(u:User) RETURN u", recentKnows());
+        assertThat(untouched.cypher()).isEqualTo("MATCH (o:Order)<-[:PLACED]-(u:User) RETURN u");
+        assertThat(untouched.appliedPolicyIds()).isEmpty();
+    }
+
+    @Test
+    void aLabelPolicyStillNarrowsAnUntypedPattern() {
+        var applied = applyKnowingTheTypes("MATCH (a:Audit)-->(x) RETURN x", euUsers());
+        assertThat(applied.cypher()).contains(UNLESS_USER.formatted("x", "x"));
+        assertThat(applied.appliedPolicyIds()).containsExactly(POLICY);
+    }
+
+    @Test
+    void theRelationshipTypesAreAskedForOnlyWhenTheStatementLeavesSomethingUnnamed() {
+        var asked = new int[1];
+        applier.apply(parser.parseStatement("MATCH (u:User)-[:SEEN]->(a:Audit) RETURN u"), List.of(euUsers()),
+                () -> {
+                    asked[0]++;
+                    return RELATIONSHIP_TYPES;
+                });
+        assertThat(asked[0]).isZero();
+        applier.apply(parser.parseStatement("MATCH (u:User)-->(a:Audit), (n) RETURN u, n"),
+                List.of(euUsers()), () -> {
+                    asked[0]++;
+                    return RELATIONSHIP_TYPES;
+                });
+        assertThat(asked[0]).isOne();
+    }
+
+    @Test
+    void withoutTheTypesOfTheDatabaseADirectiveIsReadAsOneOnALabel() {
+        var applied = apply("MATCH (a)-[k]->(b) RETURN k", recentKnows());
+        assertThat(applied.appliedPolicyIds()).containsExactly(POLICY);
+    }
+
+    // ---- clauses and names the splice has to tell apart --------------------------------------------
+
+    @Test
+    void thePredicateGoesBeforeFinishNodetachAndOffset() {
+        assertThat(apply("MATCH (u:User) FINISH", euUsers()).cypher())
+                .isEqualTo("MATCH (u:User)  WHERE (u.region = $af_rls_0) FINISH");
+        assertThat(apply("MATCH (u:User) WHERE u.active FINISH", euUsers()).cypher())
+                .isEqualTo("MATCH (u:User) WHERE ( u.active ) AND (u.region = $af_rls_0) FINISH");
+        assertThat(apply("MATCH (u:User) NODETACH DELETE u", euUsers()).cypher())
+                .isEqualTo("MATCH (u:User)  WHERE (u.region = $af_rls_0) NODETACH DELETE u");
+        assertThat(apply("MATCH (u:User) WHERE u.id > 0 OFFSET 1 RETURN u", euUsers()).cypher())
+                .isEqualTo("MATCH (u:User) WHERE ( u.id > 0 ) AND (u.region = $af_rls_0) OFFSET 1 RETURN u");
+        assertThat(apply("CALL { MATCH (u:User) FINISH }", euUsers()).cypher())
+                .isEqualTo("CALL { MATCH (u:User)  WHERE (u.region = $af_rls_0) FINISH }");
+        assertThat(apply("MATCH (n) OFFSET (0) RETURN n", euUsers()).cypher())
+                .contains("(n)  WHERE ((none(af_rls_label IN labels(n)").contains(") OFFSET (0) RETURN n");
+    }
+
+    @Test
+    void aKeywordBehindAnOperatorIsAnOperandOfTheCondition() {
+        assertThat(apply("MATCH (u:User) WHERE u.age > limit OR u.id = skip RETURN u", euUsers()).cypher())
+                .isEqualTo("MATCH (u:User) WHERE ( u.age > limit OR u.id = skip ) AND (u.region = $af_rls_0)"
+                        + " RETURN u");
+        assertThat(apply("MATCH (u:User) WHERE u.id = u.age - offset RETURN u.finish, finish", euUsers())
+                .cypher()).contains("WHERE ( u.id = u.age - offset ) AND (u.region = $af_rls_0) RETURN");
+    }
+
+    @Test
+    void refusesAConditionWhoseEndWouldBeAGuess() {
+        assertRefused("error.row_security_neo4j_unrewritable",
+                "MATCH (u:User) WHERE limit < u.age RETURN u",
+                "MATCH (u:User) WHERE u.active AND skip RETURN u",
+                "MATCH (u:User) WHERE NOT order RETURN u",
+                "MATCH (u:User) WHERE u.age > CASE WHEN u.active THEN limit ELSE 0 END RETURN u",
+                "MATCH (u:User) WHERE u.id IN set RETURN u");
+    }
+
+    // ---- what is not modelled ------------------------------------------------------------------------
+
+    @Test
+    void refusesACypher25ClauseUnderAnyDirective() {
+        var unrelated = directive("Account", "region", RowSecurityOperator.EQUALS, "EU");
+        assertThat(List.of(
+                "MATCH (n) FILTER (n:Order) OR true RETURN n",
+                "MATCH (n) LET isOrder = (n:Order) RETURN n, isOrder",
+                "MATCH (u:User) FILTER WHERE u.active RETURN u",
+                "MATCH (u:User) RETURN u NEXT RETURN u.name AS name",
+                "MATCH (u:User) FOR x IN [1, 2] RETURN u, x",
+                "MATCH (u:User) SEARCH u IN (VECTOR INDEX idx FOR [1.0] LIMIT 3) RETURN u",
+                "CALL () { WHEN true THEN RETURN 1 AS x ELSE RETURN 2 AS x } RETURN x",
+                "MATCH (o:Order) LET ref = o.ref RETURN ref"))
+                .allSatisfy(cypher -> {
+                    assertThatThrownBy(() -> apply(cypher, euUsers())).as(cypher)
+                            .isInstanceOf(UnrewritableRowSecurityException.class);
+                    assertThatThrownBy(() -> apply(cypher, unrelated)).as(cypher)
+                            .isInstanceOf(UnrewritableRowSecurityException.class);
+                    assertThat(classify(cypher, unrelated).outcome()).as(cypher)
+                            .isEqualTo(RowSecurityOutcome.FAIL_CLOSED);
+                    assertThat(apply(cypher).cypher()).as(cypher).isEqualTo(cypher);
+                });
+    }
+
+    @Test
+    void namesSpelledLikeCypher25ClausesAreNotRefused() {
+        assertThat(List.of(
+                "MATCH (u:User) RETURN u.name AS next",
+                "MATCH (u:User) WITH u, u.filter AS filter WHERE filter > 1 RETURN u, filter",
+                "MATCH (search:User) WHERE search.let = 1 RETURN search.for",
+                "MATCH (u:User) WHERE CASE u.region WHEN 'EU' THEN true ELSE false END RETURN u",
+                "MATCH (u:User) WHERE CASE WHEN u.id = 1 THEN true END RETURN u"))
+                .allSatisfy(cypher -> assertThat(apply(cypher, euUsers()).appliedPolicyIds()).as(cypher)
+                        .containsExactly(POLICY));
+    }
+
+    @Test
+    void refusesAFunctionThatDoesNotShipWithTheServer() {
+        var unrelated = directive("Account", "region", RowSecurityOperator.EQUALS, "EU");
+        assertThat(List.of(
+                "RETURN apoc.map.fromNodes('User', 'name') AS users",
+                "UNWIND range(0, 9) AS id RETURN gds.util.asNode(id) AS n",
+                "MATCH (a:Audit) RETURN apoc.node.degree(a) AS degree",
+                "MATCH (a:Audit) RETURN `apoc`.`node`.`degree`(a) AS degree",
+                "RETURN custom.usersOf('EU') AS users"))
+                .allSatisfy(cypher -> {
+                    assertThatThrownBy(() -> apply(cypher, unrelated)).as(cypher)
+                            .isInstanceOf(UnrewritableRowSecurityException.class);
+                    assertThat(apply(cypher).cypher()).as(cypher).isEqualTo(cypher);
+                });
+    }
+
+    @Test
+    void leavesTheFunctionsOfTheServerAlone() {
+        assertThat(List.of(
+                "MATCH (u:User) WHERE u.joined > date.truncate('year', date()) RETURN u",
+                "MATCH (u:User) RETURN duration.inDays(u.joined, datetime.realtime()).days AS days",
+                "MATCH (u:User) RETURN point.distance(u.home, point({x: 0, y: 0})) AS d",
+                "MATCH (u:User) RETURN vector.similarity.cosine(u.embedding, [1.0, 2.0]) AS s",
+                "MATCH (u:User) RETURN db.nameFromElementId(elementId(u)) AS db, toUpper(u.name) AS name",
+                "CALL db.labels() YIELD label MATCH (u:User) RETURN label, u"))
+                .allSatisfy(cypher -> assertThat(apply(cypher, euUsers()).appliedPolicyIds()).as(cypher)
+                        .containsExactly(POLICY));
     }
 }

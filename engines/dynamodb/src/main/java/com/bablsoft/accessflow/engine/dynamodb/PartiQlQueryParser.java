@@ -19,8 +19,9 @@ import java.util.Set;
  * SELECT; {@code INSERT} → INSERT; {@code UPDATE} → UPDATE; {@code DELETE} → DELETE. The JSON form
  * ({@link DynamoDbDdlCommand}) wraps a single {@code CreateTable} / {@code DeleteTable} /
  * {@code UpdateTable} → DDL. Everything else fails closed with {@link InvalidSqlException} (HTTP 422)
- * — including multiple statements and transaction/batch verbs ({@code EXECUTE TRANSACTION},
- * {@code BEGIN}), the DynamoDB counterpart of the SQL engine's batch ban. {@code referencedTables}
+ * — including multiple statements, transaction/batch verbs ({@code EXECUTE TRANSACTION},
+ * {@code BEGIN}), the DynamoDB counterpart of the SQL engine's batch ban, and a {@code ?}
+ * placeholder, since bound values are reserved for row security. {@code referencedTables}
  * carries the (case-preserved) table name for the host's allow-list check; an index access resolves
  * to its base table.
  */
@@ -107,19 +108,21 @@ class PartiQlQueryParser {
         if (!DML_VERBS.contains(first.value())) {
             throw new PartiQlParseException("error.dynamodb.unsupported_statement", first.text());
         }
+        rejectPlaceholders(tokens);
         var kind = kindOf(first.value());
-        PartiQlTableRef target = switch (kind) {
-            case SELECT, DELETE -> refAfter(tokens, "FROM");
-            case INSERT -> refAfter(tokens, "INTO");
-            case UPDATE -> parseRef(tokens, 1);
-            default -> null;
+        int targetIndex = switch (kind) {
+            case SELECT, DELETE -> indexAfter(tokens, "FROM");
+            case INSERT -> indexAfter(tokens, "INTO");
+            case UPDATE -> 1;
+            default -> -1;
         };
+        var target = targetIndex < 0 ? null : parseRef(tokens, targetIndex);
         if (target == null) {
             throw new PartiQlParseException("error.dynamodb.table_required");
         }
         boolean hasWhere = hasTopLevelWord(tokens, "WHERE");
         return new PartiQlStatement(sql, kind, target, Set.of(target.normalized()), hasWhere,
-                List.copyOf(tokens));
+                List.copyOf(tokens), targetIndex);
     }
 
     private static PartiQlStatementKind kindOf(String verb) {
@@ -134,13 +137,26 @@ class PartiQlQueryParser {
 
     // ---- table-ref parsing ------------------------------------------------------------------
 
-    private static PartiQlTableRef refAfter(List<Token> tokens, String keyword) {
+    /** Index of the token behind the first top-level {@code keyword}, or {@code -1}. */
+    private static int indexAfter(List<Token> tokens, String keyword) {
         for (int i = 0; i < tokens.size(); i++) {
             if (tokens.get(i).depth() == 0 && tokens.get(i).isWord(keyword)) {
-                return parseRef(tokens, i + 1);
+                return i + 1;
             }
         }
-        return null;
+        return -1;
+    }
+
+    /**
+     * The executor binds values for row-security predicates only, positionally. A submitted
+     * {@code ?} would take one of them — and decide which predicate, if any, gets the rest.
+     */
+    private static void rejectPlaceholders(List<Token> tokens) {
+        for (var token : tokens) {
+            if (token.isSymbol("?")) {
+                throw new PartiQlParseException("error.dynamodb.unsupported_statement", "?");
+            }
+        }
     }
 
     /** Parse a {@code "table"[."index"]} reference starting at {@code i}; an index resolves to the base table. */

@@ -150,24 +150,25 @@ class Neo4jQueryEngineIntegrationTest {
     }
 
     @Test
-    void everyNamespacedFunctionTheServerBuildsInIsAcceptedAndNoOtherIs() {
+    void everyNamespacedFunctionTheServerBuildsInParsesAndOneThatRunsCypherTextDoesNot() {
         var builtIn = (SelectExecutionResult) run(
                 "SHOW BUILT IN FUNCTIONS YIELD name WHERE name CONTAINS '.' RETURN name");
         assertThat(builtIn.rows()).isNotEmpty();
         for (var row : builtIn.rows()) {
             var name = String.valueOf(row.get(0));
-            if (name.startsWith("graph.")) {
-                continue; // composite-database graph lookups, refused with USE
-            }
             assertThat(engine.parse("RETURN " + name + "() AS x").type()).as(name)
                     .isEqualTo(QueryType.SELECT);
+            // Row security refuses a function it does not know as the server's own: only the
+            // composite-database graph lookups may be left out of its list.
+            assertThat(CypherClauses.isBuiltInFunction(name) || name.startsWith("graph.")).as(name)
+                    .isTrue();
         }
         var truncated = (SelectExecutionResult) run(
                 "RETURN toString(date.truncate('month', date('2026-03-15'))) AS d");
         assertThat(truncated.rows().get(0).get(0)).isEqualTo("2026-03-01");
         assertThatThrownBy(() -> engine.parse(
                 "RETURN apoc.cypher.runFirstColumnSingle('MATCH (u:User) RETURN u.email', {}) AS v"))
-                .isInstanceOf(InvalidSqlException.class).hasMessageContaining("unsupported_statement");
+                .isInstanceOf(InvalidSqlException.class).hasMessageContaining("procedure_forbidden");
     }
 
     @Test

@@ -118,4 +118,23 @@ class CqlQueryParserTest {
         assertThat(result.type()).isEqualTo(QueryType.SELECT);
         assertThat(result.referencedTables()).containsExactly("users");
     }
+
+    @Test
+    void recordsWhichTokenNamesTheTargetTable() {
+        var bare = parser.parseStatement("SELECT * FROM users WHERE id = 1");
+        assertThat(bare.tokens().get(bare.targetIndex()).text()).isEqualTo("users");
+        var qualified = parser.parseStatement("UPDATE app.\"Users\" SET name = 'x' WHERE id = 1");
+        assertThat(qualified.tokens().get(qualified.targetIndex()).text()).isEqualTo("\"Users\"");
+        assertThat(parser.parseStatement("TRUNCATE users").targetIndex()).isEqualTo(-1);
+    }
+
+    @Test
+    void rejectsTextTheServerWouldLexDifferently() {
+        for (var cql : new String[] {"SELECT * FROM users -- c\rWHERE id = 1",
+                "SELECT * FROM users -- c", "SELECT * FROM users WHERE id > 5LIMIT 3"}) {
+            assertThatThrownBy(() -> parser.parse(cql)).as(cql)
+                    .isInstanceOf(InvalidSqlException.class)
+                    .hasMessageContaining("error.sql_lexical_ambiguous");
+        }
+    }
 }
