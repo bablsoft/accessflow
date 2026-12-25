@@ -54,6 +54,22 @@ class CidrMatcherTest {
     }
 
     @Test
+    void hostnameMadeOfHexLettersIsNeverResolved() {
+        // db.de is a registered domain spelt with hex letters and a dot only.
+        var everything = List.of("0.0.0.0/0", "::/0");
+        assertThat(CidrMatcher.matchesAny(everything, "db.de")).isFalse();
+        assertThat(CidrMatcher.matchesAny(everything, "c0ffee.de")).isFalse();
+        assertThat(CidrMatcher.isValidCidr("db.de/24")).isFalse();
+        assertThat(CidrMatcher.isValidCidr("bad.cafe/24")).isFalse();
+    }
+
+    @Test
+    void shortAndMappedLiteralsKeepTheirMeaning() {
+        assertThat(CidrMatcher.matchesAny(List.of("10.0.0.0/8"), "10.1")).isTrue();
+        assertThat(CidrMatcher.matchesAny(List.of("1.2.3.0/24"), "::ffff:1.2.3.4")).isTrue();
+    }
+
+    @Test
     void unparseableCidrEntryIsSkipped() {
         assertThat(CidrMatcher.matchesAny(List.of("garbage", "203.0.113.0/24"), "203.0.113.7"))
                 .isTrue();
