@@ -310,6 +310,27 @@ class MongoQueryEngineIntegrationTest {
     }
 
     @Test
+    void aFindProjectionCannotRunServerSideJavaScript() {
+        // The server does evaluate $function in a find projection (aggregation expressions are
+        // allowed there since MongoDB 4.4), so the parser has to refuse it like anywhere else.
+        var function = new org.bson.Document("$function", new org.bson.Document("body",
+                "function(name) { return name + '!'; }")
+                .append("args", List.of("$name")).append("lang", "js"));
+        try (var client = com.mongodb.client.MongoClients.create(MONGO.getConnectionString())) {
+            var first = client.getDatabase(descriptor.databaseName()).getCollection("people")
+                    .find(new org.bson.Document("name", "Ada"))
+                    .projection(new org.bson.Document("shout", function)).first();
+            assertThat(first).containsEntry("shout", "Ada!");
+        }
+
+        assertThatThrownBy(() -> run("db.people.find({ name: 'Ada' }, { shout: { $function: {"
+                + " body: \"function(name) { return name + '!'; }\", args: ['$name'],"
+                + " lang: 'js' } } })"))
+                .isInstanceOf(InvalidSqlException.class)
+                .hasMessage("error.mongo.forbidden_operator [$function]");
+    }
+
+    @Test
     void columnMaskRedactsField() {
         var mask = new ColumnMaskDirective("people.email", MaskingStrategy.EMAIL, Map.of(),
                 UUID.randomUUID());

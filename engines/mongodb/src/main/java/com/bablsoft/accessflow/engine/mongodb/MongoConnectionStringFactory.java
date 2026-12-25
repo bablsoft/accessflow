@@ -42,6 +42,7 @@ final class MongoConnectionStringFactory {
                     decryptedPassword);
         }
         var host = descriptor.host() == null ? "localhost" : descriptor.host();
+        requirePlainHost(host);
         var port = descriptor.port() == null ? 27017 : descriptor.port();
         var sb = new StringBuilder("mongodb://");
         if (descriptor.username() != null && !descriptor.username().isBlank()) {
@@ -57,6 +58,19 @@ final class MongoConnectionStringFactory {
         }
         sb.append('?').append(String.join("&", queryParams(descriptor, options)));
         return sb.toString();
+    }
+
+    /**
+     * The host is written into the URI as it is. A character that ends the host part would turn
+     * the rest of it into userinfo, a database name or options the datasource never declared.
+     */
+    private static void requirePlainHost(String host) {
+        for (int i = 0; i < host.length(); i++) {
+            if ("@/?#".indexOf(host.charAt(i)) >= 0) {
+                throw new IllegalArgumentException(
+                        "The MongoDB host must not contain '@', '/', '?' or '#'");
+            }
+        }
     }
 
     private static String withCredentials(String override, String username, String password) {

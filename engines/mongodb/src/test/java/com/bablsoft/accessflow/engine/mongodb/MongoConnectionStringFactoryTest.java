@@ -9,9 +9,11 @@ import java.time.Duration;
 import com.bablsoft.accessflow.core.api.SslMode;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class MongoConnectionStringFactoryTest {
 
@@ -124,6 +126,25 @@ class MongoConnectionStringFactoryTest {
         var override = "mongodb://h1:27017/db?appName=ops@example";
         assertThat(factory.build(descriptor("h", 1, "db", "svc", SslMode.DISABLE, override), "pw",
                 options)).isEqualTo("mongodb://svc:pw@h1:27017/db?appName=ops@example");
+    }
+
+    @Test
+    void refusesAHostThatWouldChangeTheShapeOfTheUri() {
+        for (var host : List.of("real.host/?tls=false&x=", "evil.example@real.host",
+                "real.host?authSource=other", "real.host#frag")) {
+            assertThatThrownBy(() -> factory.build(
+                    descriptor(host, 27017, "db", "svc", SslMode.VERIFY_FULL, null), "pw", options))
+                    .as(host)
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+    }
+
+    @Test
+    void acceptsAHostListAndAnIpv6Literal() {
+        assertThat(factory.build(descriptor("h1:27017,h2", 27017, "db", null, SslMode.DISABLE,
+                null), "", options)).startsWith("mongodb://h1:27017,h2:27017/db?");
+        assertThat(factory.build(descriptor("[::1]", 27017, "db", null, SslMode.DISABLE, null),
+                "", options)).startsWith("mongodb://[::1]:27017/db?");
     }
 
     @Test
