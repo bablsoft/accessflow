@@ -62,6 +62,72 @@ class EsJsonTest {
                 .isInstanceOf(EsParseException.class);
     }
 
+    private static void assertForbidden(String json) {
+        assertThatThrownBy(() -> EsJson.assertNoForbiddenConstructs(EsJson.parse(json)))
+                .as(json)
+                .isInstanceOf(EsParseException.class)
+                .extracting(e -> ((EsParseException) e).messageKey())
+                .isEqualTo("error.elasticsearch.forbidden_construct");
+    }
+
+    @Test
+    void forbidsEveryKeyThatNamesAScript() {
+        assertForbidden("{\"sort\":[{\"_script\":{\"type\":\"number\",\"script\":\"1\"}}]}");
+        assertForbidden("{\"sort\":{\"_script\":{\"type\":\"number\"}}}");
+        assertForbidden("{\"query\":{\"terms_set\":{\"tags\":{\"terms\":[\"a\"],"
+                + "\"minimum_should_match_script\":{\"source\":\"1\"}}}}}");
+        assertForbidden("{\"aggs\":{\"a\":{\"bucket_script\":{}}}}");
+        assertForbidden("{\"aggs\":{\"a\":{\"scripted_metric\":{\"init_script\":\"1\"}}}}");
+        assertForbidden("{\"query\":{\"x\":{\"Script\":{}}}}");
+    }
+
+    @Test
+    void allowsFieldNamesThatMerelyContainTheLettersOfScript() {
+        EsJson.assertNoForbiddenConstructs(EsJson.parse(
+                "{\"query\":{\"bool\":{\"must\":[{\"match\":{\"description\":\"x\"}},"
+                        + "{\"term\":{\"subscription_id\":\"7\"}},"
+                        + "{\"exists\":{\"field\":\"transcript\"}}]}},"
+                        + "\"document\":{\"manuscript\":\"m\",\"prescriptions\":[]}}"));
+    }
+
+    @Test
+    void forbidsTheWrapperQueryWhoseInnerQueryIsNeverScanned() {
+        // The value is a Base64-encoded query: {"script":{"script":"1"}} would hide in it.
+        assertForbidden("{\"query\":{\"wrapper\":{\"query\":\"eyJtYXRjaF9hbGwiOnt9fQ==\"}}}");
+        assertForbidden("{\"query\":{\"bool\":{\"filter\":[{\"wrapper\":{\"query\":\"e30=\"}}]}}}");
+    }
+
+    @Test
+    void forbidsQueriesThatReadADocumentFromAnotherIndex() {
+        assertForbidden("{\"query\":{\"terms\":{\"user\":"
+                + "{\"index\":\"salaries\",\"id\":\"1\",\"path\":\"ssn\"}}}}");
+        assertForbidden("{\"query\":{\"more_like_this\":{\"fields\":[\"t\"],"
+                + "\"like\":[{\"_index\":\"salaries\",\"_id\":\"1\"}]}}}");
+        assertForbidden("{\"query\":{\"more_like_this\":{\"like\":{\"_id\":\"1\"}}}}");
+        assertForbidden("{\"query\":{\"more_like_this\":{\"like\":\"text\","
+                + "\"unlike\":[\"text\",{\"_index\":\"salaries\",\"_id\":\"1\"}]}}}");
+        assertForbidden("{\"query\":{\"more_like_this\":{\"ids\":[\"1\"]}}}");
+        assertForbidden("{\"query\":{\"more_like_this\":{\"docs\":[{\"_id\":\"1\"}]}}}");
+        assertForbidden("{\"query\":{\"percolate\":{\"field\":\"q\","
+                + "\"index\":\"salaries\",\"id\":\"1\"}}}");
+        assertForbidden("{\"query\":{\"percolate\":{\"field\":\"q\",\"id\":\"1\"}}}");
+        assertForbidden("{\"query\":{\"geo_shape\":{\"location\":{\"indexed_shape\":"
+                + "{\"index\":\"shapes\",\"id\":\"1\",\"path\":\"location\"}}}}}");
+    }
+
+    @Test
+    void allowsTheSameQueriesWhenTheyCarryTheirValuesInline() {
+        EsJson.assertNoForbiddenConstructs(EsJson.parse(
+                "{\"query\":{\"bool\":{\"must\":["
+                        + "{\"terms\":{\"user\":[\"a\",\"b\"],\"boost\":1.0}},"
+                        + "{\"more_like_this\":{\"fields\":[\"t\"],\"like\":[\"some text\"],"
+                        + "\"unlike\":\"other text\"}},"
+                        + "{\"percolate\":{\"field\":\"q\",\"document\":{\"m\":\"x\"}}},"
+                        + "{\"geo_shape\":{\"location\":{\"shape\":{\"type\":\"point\","
+                        + "\"coordinates\":[1,2]}}}}]}},"
+                        + "\"document\":{\"terms\":{\"payment\":{\"days\":30}}}}"));
+    }
+
     @Test
     void allowsSourceFieldSelectionWhichIsNotForbidden() {
         EsJson.assertNoForbiddenConstructs(EsJson.parse("{\"query\":{\"match_all\":{}},\"_source\":[\"a\"]}"));
