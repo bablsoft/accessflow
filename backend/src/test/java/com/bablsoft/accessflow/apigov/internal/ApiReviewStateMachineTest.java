@@ -53,6 +53,7 @@ class ApiReviewStateMachineTest {
     @Mock private ApiRequestStateService stateService;
     @Mock private ApplicationEventPublisher eventPublisher;
     @Mock private com.bablsoft.accessflow.apigov.api.ApiConnectorUsageService usageService;
+    @Mock private com.bablsoft.accessflow.apigov.api.ApiSchemaService schemaService;
 
     private ApiReviewStateMachine machine;
 
@@ -64,7 +65,7 @@ class ApiReviewStateMachineTest {
     @BeforeEach
     void setUp() {
         machine = new ApiReviewStateMachine(requestRepository, connectorRepository, decisionEvaluator,
-                stateService, eventPublisher, usageService);
+                stateService, eventPublisher, usageService, schemaService);
     }
 
     private ApiRequestEntity pendingAi(boolean write) {
@@ -125,6 +126,36 @@ class ApiReviewStateMachineTest {
         assertThat(captor.getValue().write()).isTrue();
         assertThat(captor.getValue().requireReviewWrites()).isTrue();
         assertThat(captor.getValue().organizationId()).isEqualTo(orgId);
+    }
+
+    @Test
+    void theEvaluatorIsToldWhenTheCallNamesNoOperationOfTheConnectorsCatalog() {
+        var catalog = List.of(new com.bablsoft.accessflow.apigov.api.ApiOperation("listUsers", "GET",
+                "/users", null, false, null, null));
+        when(decisionEvaluator.evaluate(any())).thenReturn(
+                decision(ApiDecisionKind.UNNAMED_PENDING_REVIEW, QueryStatus.PENDING_REVIEW, null, 1));
+
+        // No operation, an operation the catalog does not hold, a catalog operation, and no catalog.
+        assertThat(namesNoCatalogOperation(null, catalog)).isTrue();
+        assertThat(namesNoCatalogOperation("gone", catalog)).isTrue();
+        assertThat(namesNoCatalogOperation("listUsers", catalog)).isFalse();
+        assertThat(namesNoCatalogOperation(null, List.of())).isFalse();
+    }
+
+    private boolean namesNoCatalogOperation(String operationId,
+                                            List<com.bablsoft.accessflow.apigov.api.ApiOperation> catalog) {
+        var request = pendingAi(false);
+        request.setOperationId(operationId);
+        when(requestRepository.findById(requestId)).thenReturn(Optional.of(request));
+        when(connectorRepository.findById(connectorId)).thenReturn(Optional.of(connector(false, false)));
+        when(schemaService.listOperations(connectorId, orgId)).thenReturn(catalog);
+        org.mockito.Mockito.clearInvocations(decisionEvaluator);
+
+        machine.decide(requestId, AiOutcome.SKIPPED, null);
+
+        var captor = ArgumentCaptor.forClass(ApiDecisionInput.class);
+        verify(decisionEvaluator).evaluate(captor.capture());
+        return captor.getValue().namesNoCatalogOperation();
     }
 
     @Test
@@ -190,7 +221,7 @@ class ApiReviewStateMachineTest {
     void everyReviewKindRecordsTheEvaluatorsApprovalCount() {
         for (var kind : List.of(ApiDecisionKind.ROUTING_REQUIRE_APPROVALS,
                 ApiDecisionKind.ROUTING_ESCALATE, ApiDecisionKind.CONNECTOR_PENDING_REVIEW,
-                ApiDecisionKind.AI_FAILED_PENDING_REVIEW)) {
+                ApiDecisionKind.UNNAMED_PENDING_REVIEW, ApiDecisionKind.AI_FAILED_PENDING_REVIEW)) {
             var request = pendingAi(true);
             when(requestRepository.findById(requestId)).thenReturn(Optional.of(request));
             when(connectorRepository.findById(connectorId))

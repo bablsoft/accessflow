@@ -103,7 +103,9 @@ class DefaultApiCallSimulationService implements ApiCallSimulationService {
         var decisionInput = new ApiDecisionInput(organizationId, connector.id(),
                 connector.reviewPlanId(), connector.requireReviewReads(),
                 connector.requireReviewWrites(), input.verb(), classification.write(),
-                input.operationId(), input.aiOutcome(), input.riskLevel(),
+                input.operationId(),
+                ApiDecisionInput.namesNoCatalogOperation(input.operationId(), operations),
+                input.aiOutcome(), input.riskLevel(),
                 usageService.budgetUsedPercent(connector.id()));
         var decision = decisionEvaluator.evaluate(decisionInput);
         steps.addAll(withFullPolicyList(decision, decisionInput));

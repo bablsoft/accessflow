@@ -54,7 +54,15 @@ class ApiDecisionEvaluatorTest {
     private ApiDecisionInput input(boolean write, boolean requireReads, boolean requireWrites,
                                    UUID reviewPlanId, AiOutcome aiOutcome, RiskLevel risk) {
         return new ApiDecisionInput(organizationId, connectorId, reviewPlanId, requireReads,
-                requireWrites, write ? "POST" : "GET", write, "op-1", aiOutcome, risk, null);
+                requireWrites, write ? "POST" : "GET", write, "op-1", false, aiOutcome, risk, null);
+    }
+
+    /** A call that names no operation, on a connector that has a schema catalog. */
+    private ApiDecisionInput unnamed(boolean write, boolean requireReads, boolean requireWrites,
+                                     UUID reviewPlanId) {
+        return new ApiDecisionInput(organizationId, connectorId, reviewPlanId, requireReads,
+                requireWrites, write ? "POST" : "GET", write, null, true, AiOutcome.COMPLETED,
+                RiskLevel.LOW, null);
     }
 
     private void stubMatch(ApiRoutingAction action, Integer requiredApprovals) {
@@ -142,6 +150,86 @@ class ApiDecisionEvaluatorTest {
         assertThat(details).containsKey("review_plan_id");
         assertThat(details.get("review_plan_id")).isNull();
         assertThat(details.get("requires_human_approval")).isNull();
+    }
+
+    // ── A call that names no catalog operation ────────────────────────────────
+
+    @Test
+    void anUnnamedCallIsNeverApprovedByTheConnectorFlags() {
+        var decision = evaluator.evaluate(unnamed(false, false, false, null));
+
+        assertThat(decision.kind()).isEqualTo(ApiDecisionKind.UNNAMED_PENDING_REVIEW);
+        assertThat(decision.nextStatus()).isEqualTo(QueryStatus.PENDING_REVIEW);
+        assertThat(decision.effectiveApprovals()).isEqualTo(1);
+        assertThat(decision.trace().resultingStatus()).isEqualTo(QueryStatus.PENDING_REVIEW);
+        assertThat(step(decision.trace(), ApiDecisionStepKind.REVIEW_REQUIREMENT))
+                .satisfies(s -> {
+                    assertThat(s.outcome()).isEqualTo(StepOutcome.DENY);
+                    assertThat(s.reasonKey()).isEqualTo("apigov.decision.review.required_no_operation");
+                    assertThat(s.details()).containsEntry("effective_min_approvals", 1);
+                });
+    }
+
+    @Test
+    void anUnnamedCallIsNeverApprovedByAPlanThatWaivesApproval() {
+        when(reviewPlanLookupService.findById(planId)).thenReturn(Optional.of(plan(0, false)));
+
+        var decision = evaluator.evaluate(unnamed(true, true, true, planId));
+
+        assertThat(decision.kind()).isEqualTo(ApiDecisionKind.UNNAMED_PENDING_REVIEW);
+        assertThat(decision.effectiveApprovals()).isEqualTo(1);
+        assertThat(step(decision.trace(), ApiDecisionStepKind.REVIEW_REQUIREMENT).reasonKey())
+                .isEqualTo("apigov.decision.review.required_no_operation");
+    }
+
+    @Test
+    void anUnnamedCallThatTheConnectorReviewsAnywayKeepsTheConnectorsReasonAndCount() {
+        when(reviewPlanLookupService.findById(planId)).thenReturn(Optional.of(plan(3, true)));
+
+        var decision = evaluator.evaluate(unnamed(true, false, true, planId));
+
+        assertThat(decision.kind()).isEqualTo(ApiDecisionKind.CONNECTOR_PENDING_REVIEW);
+        assertThat(decision.effectiveApprovals()).isEqualTo(3);
+        assertThat(step(decision.trace(), ApiDecisionStepKind.REVIEW_REQUIREMENT).reasonKey())
+                .isEqualTo("apigov.decision.review.required_write");
+    }
+
+    @Test
+    void routingAutoApproveDoesNotApplyToAnUnnamedCall() {
+        stubMatch(ApiRoutingAction.AUTO_APPROVE, null);
+        when(reviewPlanLookupService.findById(planId)).thenReturn(Optional.of(plan(2, true)));
+
+        var decision = evaluator.evaluate(unnamed(false, false, false, planId));
+
+        assertThat(decision.kind()).isEqualTo(ApiDecisionKind.UNNAMED_PENDING_REVIEW);
+        assertThat(decision.nextStatus()).isEqualTo(QueryStatus.PENDING_REVIEW);
+        assertThat(decision.routingMatch()).isNull();
+        assertThat(decision.effectiveApprovals()).isEqualTo(2);
+        var routing = step(decision.trace(), ApiDecisionStepKind.ROUTING_POLICIES);
+        assertThat(routing.outcome()).isEqualTo(StepOutcome.MATCH);
+        assertThat(routing.reasonKey()).isEqualTo("apigov.decision.routing.auto_approve_not_applied");
+        assertThat(routing.reasonArgs()).containsExactly("the policy");
+        assertThat(routing.details())
+                .containsEntry("matched_policy_id", policyId)
+                .containsEntry("action", "AUTO_APPROVE");
+        assertThat(step(decision.trace(), ApiDecisionStepKind.REVIEW_REQUIREMENT).reasonKey())
+                .isEqualTo("apigov.decision.review.required_no_operation");
+    }
+
+    @Test
+    void theOtherRoutingActionsStillApplyToAnUnnamedCall() {
+        stubMatch(ApiRoutingAction.AUTO_REJECT, null);
+        assertThat(evaluator.evaluate(unnamed(false, false, false, null)).kind())
+                .isEqualTo(ApiDecisionKind.ROUTING_AUTO_REJECT);
+
+        stubMatch(ApiRoutingAction.REQUIRE_APPROVALS, 4);
+        var required = evaluator.evaluate(unnamed(false, false, false, null));
+        assertThat(required.kind()).isEqualTo(ApiDecisionKind.ROUTING_REQUIRE_APPROVALS);
+        assertThat(required.effectiveApprovals()).isEqualTo(4);
+
+        stubMatch(ApiRoutingAction.ESCALATE, 1);
+        assertThat(evaluator.evaluate(unnamed(false, false, false, null)).kind())
+                .isEqualTo(ApiDecisionKind.ROUTING_ESCALATE);
     }
 
     // ── Routing ───────────────────────────────────────────────────────────────
@@ -292,7 +380,7 @@ class ApiDecisionEvaluatorTest {
     @Test
     void theRoutingContextCarriesTheBudgetUsedPercent() {
         evaluator.evaluate(new ApiDecisionInput(organizationId, connectorId, null, false, false,
-                "GET", false, "op-1", AiOutcome.SKIPPED, null, 87));
+                "GET", false, "op-1", false, AiOutcome.SKIPPED, null, 87));
 
         var captor = ArgumentCaptor.forClass(ApiRoutingPolicyEngine.RoutingContext.class);
         verify(routingEngine).evaluate(org.mockito.ArgumentMatchers.eq(organizationId),

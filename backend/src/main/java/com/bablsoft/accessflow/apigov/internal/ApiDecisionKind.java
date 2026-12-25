@@ -25,6 +25,12 @@ enum ApiDecisionKind {
     /** No policy matched and the connector's flags or its review plan require human review. */
     CONNECTOR_PENDING_REVIEW,
 
+    /**
+     * The call names no operation of the connector's catalog, and only that sent it to review: the
+     * connector's flags, its plan or an {@code AUTO_APPROVE} policy would have approved it.
+     */
+    UNNAMED_PENDING_REVIEW,
+
     /** AI analysis failed, so the call goes to human review without consulting anything else. */
     AI_FAILED_PENDING_REVIEW
 }

@@ -360,7 +360,11 @@ campaigns](05-backend.md#access-recertification-campaigns-af-384) and §9 *Grant
    with nothing to compare the call with, the name proves nothing.
 2. **Schema validation.** When the connector has a schema and an `operation_id` is supplied, it must
    exist in the catalog (else `422 API_REQUEST_VALIDATION_ERROR`). Free-form calls (no `operation_id`)
-   are accepted and classified from the verb as above.
+   are accepted and classified from the verb as above. **On a connector that has a schema, a
+   free-form call always goes to review** (step 4): it was compared with nothing, so neither the
+   connector's `require_review_reads` / `require_review_writes = false`, nor a review plan that waives
+   human approval, nor an `AUTO_APPROVE` routing policy approves it. A connector with no schema is
+   unaffected: there every call is free-form, and its review settings decide.
    **The request must be the operation it names** (else the same `422`). The operation id decides
    read/write, the allow-list and the `write` / `verbs` / `operations` routing conditions, so
    `ApiOperationMatcher` compares it with what would be sent:
@@ -414,7 +418,12 @@ campaigns](05-backend.md#access-recertification-campaigns-af-384) and §9 *Grant
    ([details](05-backend.md#running-without-ai-580)).
 4. **Routing + review.** `ApiReviewStateMachine` applies the first matching `api_routing_policies`
    entry (`AUTO_APPROVE`/`AUTO_REJECT`/`REQUIRE_APPROVALS`/`ESCALATE`), else the connector's
-   require-review flags + review plan. Policies can also match the connector's month-to-date budget
+   require-review flags + review plan. A call that names no operation of the connector's catalog —
+   a free-form call, or one whose operation has since left the catalog — is the exception: an
+   `AUTO_APPROVE` match is not applied to it (the other three actions are), and it goes to review
+   whatever the flags and the plan say, needing the plan's approval count, or one. The rule is in
+   `ApiDecisionEvaluator`, so the decision trace ([§7](#7-decision-trace-af-967)) shows it. A
+   break-glass call skips this step as before. Policies can also match the connector's month-to-date budget
    (`budgetExhausted`, `minBudgetUsedPercent` — [§10](#10-rate-limits-quotas--call-budgets-epic-970)).
    Admins manage the policies on the connector's **Routing policies** settings tab or through
    `/api/v1/admin/api-routing-policies` (#1330, below).
@@ -520,7 +529,7 @@ priority are not ordered by whatever the database returns.
 
 | Action | Effect |
 |---|---|
-| `AUTO_APPROVE` | The call is approved without review. |
+| `AUTO_APPROVE` | The call is approved without review. Not applied to a call that names no operation of a connector's catalog: that call goes to review. |
 | `AUTO_REJECT` | The call is rejected. |
 | `REQUIRE_APPROVALS` | The call goes to review needing `required_approvals` approvals, replacing the plan's count. |
 | `ESCALATE` | The call goes to review needing the plan's minimum **plus** `required_approvals`. |
@@ -905,7 +914,7 @@ gate, at execution time, or in a separate submission mode. One trace covers the 
 | `SCHEMA_VALIDATION` | the operation is in the catalog; a free-form call is `SKIP`, not a denial |
 | `OPERATION_PERMISSION` | the effective connector permission (direct ∪ group), capability, `allowed_operations`, and the `QUERY_ADMIN` short-circuit |
 | `ROUTING_POLICIES` | **every** enabled policy in priority order with its `matched` flag — a policy that nearly matched is usually the most useful line in a trace |
-| `REVIEW_REQUIREMENT` | the connector's require-review flags folded with its review plan |
+| `REVIEW_REQUIREMENT` | the connector's require-review flags folded with its review plan; a call that names no operation of the connector's catalog is sent to review here whatever they say |
 | `ELIGIBLE_REVIEWERS` | the plan's approver rules, else the `API_REQUEST_REVIEW` holders, minus the submitter |
 | `RESPONSE_MASKING` | which masking rules resolve — see below |
 | `BREAK_GLASS` | whether the submitter could bypass everything above. Informational |
