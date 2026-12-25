@@ -2539,7 +2539,18 @@ one bean that knows the eighteen, in catalog order. The expression-level rules s
 `PlainSelect` and `Table` it traverses — select list, FROM/JOIN, WHERE, HAVING, UPDATE SET,
 INSERT…SELECT, every subquery — and additionally descends into GROUP BY, ORDER BY, LIMIT and OFFSET
 expressions, which the finder skips because they cannot name tables (`ORDER BY pg_sleep(10)` must
-not hide a banned function). `TableNames.normalize` mirrors the proxy's `normalizeIdentifier`
+not hide a banned function), and into the expression positions the finder never visits: a function
+call's named and keyword arguments, aggregate `ORDER BY` / `LIMIT` / `HAVING`, Oracle `KEEP`, MySQL
+`GROUP_CONCAT` and `MATCH … AGAINST`, window `PARTITION BY`, JSON path segments, `IS UNKNOWN`, array
+subscripts and slices, `TOP`, and `XMLTABLE` / `JSON_TABLE` in FROM. That list is the one
+`proxy.internal.SqlStatementInspector` keeps (see "Schema / table allow-list enforcement"); a
+position added there belongs in `StatementWalker` too. The **table set** a rule reads
+(`SqlRuleContext.referencedTables()`, behind `protected_table` and the custom-rule `tables` fact) is
+the proxy parser's own `SqlParseResult.referencedTables` for that statement — `SqlStatementParser`
+passes it in, re-reading each slice of a `BEGIN … COMMIT` envelope through `SqlParserService` for
+its own tables — united with what the stock finder reports. The stock finder alone drops every
+table whose name equals a derived-table or `WITH` alias anywhere in the statement, so a protected
+table could be hidden behind an unrelated alias. `TableNames.normalize` mirrors the proxy's `normalizeIdentifier`
 (quotes and brackets stripped, lower-cased), `StatementKinds.isDdl` mirrors its package-prefix DDL
 heuristic; `protected_table` matches through the shared `core.api.GlobMatcher` (which #862 also made
 the single glob matcher behind routing-policy, API-governance and deployment version globs).

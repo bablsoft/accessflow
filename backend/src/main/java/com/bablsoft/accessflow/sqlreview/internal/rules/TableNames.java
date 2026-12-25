@@ -47,9 +47,11 @@ final class TableNames {
     }
 
     /**
-     * Every table the statement references, normalised and sorted; CTE aliases are excluded by
-     * {@link TablesNamesFinder}. Empty when JSqlParser cannot walk the statement shape — the
-     * same guard the proxy parser applies.
+     * The tables {@link TablesNamesFinder} reports, normalised and sorted. The finder drops every
+     * name equal to a {@code WITH} or derived-table alias anywhere in the statement, so this is a
+     * lower bound: rules read {@link SqlRuleContext#referencedTables()}, which adds the proxy
+     * parser's set. Empty when JSqlParser cannot walk the statement shape — the same guard the
+     * proxy parser applies.
      */
     static Set<String> referencedTables(Statement statement) {
         Set<String> raw;

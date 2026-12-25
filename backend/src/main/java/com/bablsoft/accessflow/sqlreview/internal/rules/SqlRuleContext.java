@@ -4,8 +4,11 @@ import com.bablsoft.accessflow.sqlreview.api.SqlReviewFinding;
 import net.sf.jsqlparser.parser.ASTNodeAccess;
 import net.sf.jsqlparser.statement.Statement;
 
+import java.util.Collections;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import java.util.TreeSet;
 
 /**
  * One parsed statement as seen by a rule (#862). A class rather than a record only so it can
@@ -18,7 +21,9 @@ public final class SqlRuleContext {
     private final Statement statement;
     private final boolean transactional;
     private final boolean lineNumbersKnown;
+    private final Set<String> suppliedTables;
     private volatile StatementFacts facts;
+    private volatile Set<String> referencedTables;
 
     /**
      * @param statementIndex   zero-based position inside the submitted SQL
@@ -29,10 +34,20 @@ public final class SqlRuleContext {
      *                         {@link #lineOf} always yields {@code null}
      */
     public SqlRuleContext(int statementIndex, Statement statement, boolean transactional, boolean lineNumbersKnown) {
+        this(statementIndex, statement, transactional, lineNumbersKnown, Set.of());
+    }
+
+    /**
+     * @param referencedTables the tables the proxy parser found for this statement — the set the
+     *                         allow-list is checked against; {@code null} or empty when unknown
+     */
+    public SqlRuleContext(int statementIndex, Statement statement, boolean transactional, boolean lineNumbersKnown,
+                          Set<String> referencedTables) {
         this.statementIndex = statementIndex;
         this.statement = Objects.requireNonNull(statement, "statement");
         this.transactional = transactional;
         this.lineNumbersKnown = lineNumbersKnown;
+        this.suppliedTables = referencedTables == null ? Set.of() : Set.copyOf(referencedTables);
     }
 
     /** A verbatim single statement: real line numbers, no envelope. */
@@ -54,6 +69,24 @@ public final class SqlRuleContext {
 
     public boolean lineNumbersKnown() {
         return lineNumbersKnown;
+    }
+
+    /**
+     * Every table the statement references, normalised and sorted: the proxy parser's set, plus
+     * what {@link TableNames#referencedTables} finds. The proxy's walk scopes {@code WITH} names
+     * and never lets a derived-table alias hide a real table; the second source alone would.
+     */
+    public Set<String> referencedTables() {
+        var current = referencedTables;
+        if (current == null) {
+            var tables = new TreeSet<>(TableNames.referencedTables(statement));
+            for (String table : suppliedTables) {
+                tables.add(TableNames.normalize(table));
+            }
+            current = Collections.unmodifiableSortedSet(tables);
+            referencedTables = current;
+        }
+        return current;
     }
 
     /** The statement's derived facts, computed on first use and shared by every later caller. */

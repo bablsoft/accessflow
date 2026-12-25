@@ -110,7 +110,8 @@ public class DefaultSqlReviewService implements SqlReviewService {
             // SHOW / DESCRIBE have no syntax tree for a rule to walk (#1246).
             return SqlReviewResult.clean();
         }
-        var statements = SqlStatementParser.parse(sqlParserService.parse(sql, datasource.dbType()));
+        var statements = SqlStatementParser.parse(sqlParserService.parse(sql, datasource.dbType()),
+                sqlParserService);
         var ruleset = resolveRuleset(organizationId, datasource.environment());
         if (ruleset.isEmpty() || !ruleset.get().isEnabled()) {
             return SqlReviewResult.clean();

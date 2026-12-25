@@ -20,6 +20,16 @@ class SqlRuleContextTest {
     }
 
     @Test
+    void referencedTablesUniteTheSuppliedSetWithTheStatementsOwn() {
+        var statement = parse("SELECT * FROM secret JOIN t ON true WHERE EXISTS (SELECT 1 FROM (SELECT 1) AS secret)");
+        assertThat(SqlRuleContext.of(statement).referencedTables()).containsExactly("t");
+        var supplied = new SqlRuleContext(0, statement, false, true, java.util.Set.of("Secret"));
+        assertThat(supplied.referencedTables()).containsExactly("secret", "t");
+        assertThat(supplied.referencedTables()).isSameAs(supplied.referencedTables());
+        assertThat(new SqlRuleContext(0, statement, false, true, null).referencedTables()).containsExactly("t");
+    }
+
+    @Test
     void rejectsNullStatement() {
         assertThatThrownBy(() -> new SqlRuleContext(0, null, false, true))
                 .isInstanceOf(NullPointerException.class).hasMessageContaining("statement");

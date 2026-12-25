@@ -14,6 +14,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class DisallowedFunctionRuleTest {
 
+    @Test
+    void aBannedCallHiddenInAnAggregateOrderByOrANamedArgumentIsFound() {
+        var rule = new DisallowedFunctionRule();
+        assertThat(apply(rule, "SELECT string_agg(a, ',' ORDER BY pg_sleep(10)) FROM t")).hasSize(1);
+        assertThat(apply(rule, "SELECT substring(a FROM sleep(10) FOR 2) FROM t")).hasSize(1);
+        assertThat(apply(rule, "SELECT max(a) KEEP (DENSE_RANK FIRST ORDER BY benchmark(1, 2)) FROM t")).hasSize(1);
+    }
+
     private final DisallowedFunctionRule rule = new DisallowedFunctionRule();
 
     @Test

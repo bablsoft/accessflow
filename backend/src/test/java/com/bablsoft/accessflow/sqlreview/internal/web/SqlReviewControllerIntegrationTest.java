@@ -103,6 +103,23 @@ class SqlReviewControllerIntegrationTest extends SqlReviewIntegrationTestSupport
     }
 
     @Test
+    void aProtectedTableHiddenBehindAnAliasAndABannedCallInAnAggregateOrderByAreBothFound() {
+        jdbcTemplate.update("""
+                update sql_review_rule_configs set params = '{"globs":["audit_log"]}'::jsonb
+                where rule_id = 'protected_table'
+                  and ruleset_id in (select id from sql_review_rulesets where organization_id = ?)
+                """, org.getId());
+
+        var result = evaluate(readerToken, production.getId(),
+                "SELECT string_agg(actor, ',' ORDER BY pg_sleep(1)) FROM audit_log "
+                        + "WHERE EXISTS (SELECT 1 FROM (SELECT 1) AS audit_log) LIMIT 1", null);
+
+        assertThat(result).hasStatus(200);
+        assertThat(result).bodyJson().extractingPath("$.findings[*].rule_id").asArray()
+                .contains("protected_table", "disallowed_function");
+    }
+
+    @Test
     void evaluateFallsBackToEnglishAndQueryAdminSeesEveryDatasource() {
         var result = evaluate(adminToken, production.getId(), "DELETE FROM payroll.salaries", null);
 
