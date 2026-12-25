@@ -2132,6 +2132,79 @@ single `version` input as build-arg, version-bump target, and tag name.
 
 ### Upgrade notes
 
+- **SAML metadata URL must be http(s) — breaking.** A stored `idp_metadata_url` that is not an
+  `http` or `https` URL with a host (`file:`, `classpath:`, a bare path) is no longer loaded: SAML
+  sign-in is off, with a `WARN` in the log, until the URL is changed. Saving such a URL — in the UI,
+  the REST API or a `bootstrap` spec — is refused with **422** `SAML_CONFIG_INVALID`.
+- **A stored secret stays with its address — breaking.** A secret AccessFlow sends to an
+  admin-chosen address is reused only for the address it was saved for. Changing the scheme, host
+  or port of that address without sending the secret again is refused with **422**:
+  - notification channels — `smtp_host` / `smtp_port`, the ServiceNow `instance_url`, the Jira
+    `base_url` (`NOTIFICATION_CHANNEL_SECRET_REQUIRED`);
+  - AI configs — `endpoint` (or `provider` while it is empty), `rag_endpoint`, the embedding
+    endpoint or provider, and each `models[]` entry (`AI_CONFIG_SECRET_REQUIRED`);
+  - the Splunk HEC audit sink's `url` (`AUDIT_SINK_SECRET_REQUIRED`);
+  - API connectors — `base_url` and `oauth2_token_uri`, where the stored secrets may also be
+    cleared instead of replaced (`API_CONNECTOR_SECRET_REQUIRED`);
+  - the read-replica connection test — a `jdbc_url` other than the endpoint's stored one needs
+    `password` in the same request (`DATASOURCE_REPLICA_PASSWORD_REQUIRED`).
+
+  A change of path only keeps the stored secret, and secrets that only sign or verify (webhook
+  secrets, the HTTPS-batch and S3 sink secrets) are not affected. A Terraform configuration or a
+  `bootstrap` spec that changes the address and leaves the secret out fails with the 422 until the
+  secret is supplied with it; one that sends the secret on every update is unaffected. Details:
+  [07-security.md](07-security.md) → "The same rule for other write-only secrets" and
+  [17-api-governance.md → A stored secret stays with its host](17-api-governance.md#a-stored-secret-stays-with-its-host).
+- **Elasticsearch / OpenSearch: row policies need index-name resolution.** When a row-security
+  policy or a soft-delete filter applies to the user, each query first asks the cluster what its
+  target stands for (`GET /_resolve/index/<target>`), so a policy on an index also covers its
+  aliases and data streams. The datasource account must be allowed to resolve index names — the
+  `indices:admin/resolve/index` action, part of `view_index_metadata` on Elasticsearch — or those
+  queries fail. An index pattern (`orders-*`) is refused for such a user; name the index, alias or
+  data stream. For every user, an index name must now be lowercase ASCII letters, digits and
+  `-` `_` `.` `+` (with `*` where a pattern is allowed): a percent sign, an uppercase alias name or
+  date math is refused. See
+  [05-backend.md → Elasticsearch engine](05-backend.md#elasticsearch-engine).
+- **SQL text read differently by the server is refused on more forms — breaking.** On every
+  relational engine a statement containing `//` outside a string or comment, or a `q'…'` /
+  `nq'…'` literal, is now refused with **422** (`q'…'` was refused on Oracle only); on PostgreSQL so
+  is a string whose closing or doubled quote directly follows an odd run of backslashes
+  (`'C:\dir\'`). Statements already stored are checked again when they run: a scheduled run ends
+  `FAILED` and a recurring series is halted. Rewrite them as ordinary single-quoted literals. See
+  [07-security.md → SQL Injection Prevention](07-security.md#sql-injection-prevention).
+- **API governance: a request must send the operation it names — breaking.** A request with an
+  `operation_id` is compared with that operation's verb and path (REST), root field (GraphQL) or
+  body element (SOAP) at submission and again when it runs
+  ([17-api-governance.md §4](17-api-governance.md#4-governed-call-pipeline), step 2). A request
+  approved before this release that does not match ends `FAILED` when it runs, and a recurring
+  series that does not match is halted with `OPERATION_MISMATCH`. A call that names no operation is
+  refused for a user whose grant lists `allowed_operations`, and on a connector that has a schema it
+  now always goes to review, whatever the connector's review settings, the review plan or an
+  `AUTO_APPROVE` routing policy say.
+- **Engine behaviour changes for queries already stored.** Scheduled and recurring queries are
+  parsed again when they run, so each of these can fail a stored query or halt a recurring series
+  (details in the Redis, MongoDB and Neo4j engine sections of
+  [05-backend.md](05-backend.md#redis-engine)):
+  - **Redis** — a command that reaches keys it does not name by prefix (`KEYS *`, a `SCAN` without
+    `MATCH`, a pattern with a wildcard before its first `:`, `DBSIZE`, `FLUSHDB`) is refused for a
+    user with an allow-list or a deny-list.
+  - **MongoDB** — `distinct` returns its column under the key's name instead of `value`; an
+    aggregation is checked for every collection it joins with `$lookup`, `$graphLookup` or
+    `$unionWith`, so it is refused when one of them is outside the allow-list or on the deny-list,
+    and fails when one carries a row-security policy.
+  - **Neo4j** — a `USE` clause, and a function in a namespace other than Cypher's own
+    (`apoc.cypher.runFirstColumnSingle(…)`), are refused.
+- **Credentials in connection URLs: more forms recognised — breaking.** The check described in the
+  two notes below missed a parameter value that begins with `(` or `)` (`?password=(Secret123)`),
+  and the parameter names `passphrase`, `passcode`, `pvtkey` (BigQuery's `OAuthPvtKey`) and SQL
+  Server's `keyVaultProviderClientKey`. Such a URL was accepted and returned unmasked; it is now
+  refused with the same **422** and masked on read. Everything in the #1520 note applies: existing
+  rows keep working and can be saved unchanged, but a Terraform configuration or a changed
+  `bootstrap` spec with such a URL fails until the secret moves to the `password` field. A BigQuery
+  `OAuthPvtKey` that holds a file path is refused too: use `OAuthPvtKeyPath`. Run the updated query
+  in
+  [07-security.md → Credentials in connection URLs](07-security.md#credentials-in-connection-urls-1520)
+  again, even if you ran it for an earlier release, and rotate every secret it finds.
 - **More credentials recognised in datasource connection URLs — breaking.** The check described in
   the next note missed a password that follows a `,`, a `:` or a `/`, the way Teradata
   (`…/DATABASE=d,USER=svc,PASSWORD=…`), DB2 (`…/SAMPLE:password=…;`) and MySQL's
