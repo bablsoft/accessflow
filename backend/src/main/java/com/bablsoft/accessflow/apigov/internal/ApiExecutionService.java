@@ -146,6 +146,7 @@ public class ApiExecutionService implements ApiInlineExecutionService {
         return switch (recorder.claim(apiRequestId)) {
             case ApiExecutionRecorder.Claimed claimed -> run(claimed.request(), claimed.connector(), trigger);
             case ApiExecutionRecorder.Deferred deferred -> throw deferral(deferred, trigger);
+            case ApiExecutionRecorder.Refused refused -> notSent(refused, trigger);
         };
     }
 
@@ -187,6 +188,13 @@ public class ApiExecutionService implements ApiInlineExecutionService {
                     fetched.pagesFetched());
         }
         return ended(outcome, trigger);
+    }
+
+    /** The connector or the submitter was switched off after approval: the request ends without a call. */
+    private ApiRequestEntity notSent(ApiExecutionRecorder.Refused refused, ExecutionTrigger trigger) {
+        log.warn("API request {} not sent: {}", refused.request().getId(), refused.reason());
+        return ended(recorder.recordNotSent(refused.request().getId(), message(refused.reason().messageKey())),
+                trigger);
     }
 
     private ApiRequestEntity ended(ApiExecutionRecorder.Outcome outcome, ExecutionTrigger trigger) {
@@ -283,6 +291,11 @@ public class ApiExecutionService implements ApiInlineExecutionService {
         var connector = connectorRepository
                 .findByIdAndOrganizationId(command.connectorId(), command.organizationId())
                 .orElseThrow(() -> new ApiExecutionException("Connector no longer exists"));
+        if (!connector.isActive()) {
+            // Switched off after the group was approved: the member fails, nothing is sent or charged.
+            return new ApiInlineExecutionResult(false, 0, null, null, false, null, null, null, null,
+                    message(ApiExecutionRecorder.RefusalReason.CONNECTOR_INACTIVE.messageKey()));
+        }
         // A detached (never-persisted) request entity reuses the full invoke() plumbing — connector
         // auth, default + per-call headers, response cap — without touching the api_requests table.
         var transient_ = new ApiRequestEntity();

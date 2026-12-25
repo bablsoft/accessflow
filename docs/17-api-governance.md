@@ -524,7 +524,12 @@ moment. Within that run a call is repeated only after an OAuth2 `401`, with a fr
 
 - **The claim.** Just before the first upstream call, `ApiExecutionRecorder.claim` locks the request row,
   checks that it is `APPROVED` and unclaimed, takes the rate-limit slot, stamps `execution_started_at` and
-  commits. A second execute gets `409 API_REQUEST_EXECUTION_IN_PROGRESS`: it spends no rate-limit slot and
+  commits. An approved request can wait for days (a schedule, a throttle), so the claim first checks two
+  things that were true at approval: the connector is still active, and the submitter's account is. If
+  either is not, nothing is claimed, sent or charged, no rate-limit slot is spent, and the request ends
+  `FAILED` saying which — for a manual execute, the scheduled run and a throttle retry alike (the
+  recurring recheck applies the same two rules before each occurrence). An API member of a request
+  group fails the same way when its connector is inactive. A second execute gets `409 API_REQUEST_EXECUTION_IN_PROGRESS`: it spends no rate-limit slot and
   sends nothing. A claimed request can no longer be cancelled either (the same `409`), and
   `ApiRequestRunJob` skips it. A request deferred by a rate limit is *not* claimed, so its retry works as
   before.

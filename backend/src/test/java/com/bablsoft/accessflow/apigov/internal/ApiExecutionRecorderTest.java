@@ -50,6 +50,7 @@ class ApiExecutionRecorderTest {
     @Mock private ApiConnectorRateLimiter rateLimiter;
     @Mock private ApiConnectorUsageService usageService;
     @Mock private ApplicationEventPublisher eventPublisher;
+    @Mock private com.bablsoft.accessflow.core.api.UserQueryService userQueryService;
 
     private ApiExecutionRecorder recorder;
     private ApiRequestEntity request;
@@ -57,7 +58,7 @@ class ApiExecutionRecorderTest {
     @BeforeEach
     void setUp() {
         recorder = new ApiExecutionRecorder(stateService, requestRepository, connectorRepository, rateLimiter,
-                usageService, eventPublisher, Clock.fixed(NOW, ZoneOffset.UTC));
+                usageService, eventPublisher, userQueryService, Clock.fixed(NOW, ZoneOffset.UTC));
         request = new ApiRequestEntity();
         request.setId(UUID.randomUUID());
         request.setConnectorId(UUID.randomUUID());
@@ -70,6 +71,65 @@ class ApiExecutionRecorderTest {
         when(stateService.requireForUpdate(request.getId())).thenReturn(request);
         lenient().when(connectorRepository.findById(request.getConnectorId())).thenReturn(Optional.of(connector));
         lenient().when(rateLimiter.tryAcquire(any(), any())).thenReturn(ApiConnectorRateLimiter.ALLOWED);
+        givenSubmitter(true);
+    }
+
+    private void givenSubmitter(boolean active) {
+        lenient().when(userQueryService.findById(request.getSubmittedBy())).thenReturn(Optional.of(
+                new com.bablsoft.accessflow.core.api.UserView(request.getSubmittedBy(), "a@example.com", "Ada",
+                        com.bablsoft.accessflow.core.api.UserRoleType.ANALYST, request.getOrganizationId(), active,
+                        com.bablsoft.accessflow.core.api.AuthProviderType.LOCAL, null, null, null, false, NOW)));
+    }
+
+    // A deferred request was approved while both were true; neither may have changed since.
+
+    @Test
+    void anInactiveConnectorRefusesTheClaimWithoutSpendingASlot() {
+        var inactive = new ApiConnectorEntity();
+        inactive.setActive(false);
+        when(connectorRepository.findById(request.getConnectorId())).thenReturn(Optional.of(inactive));
+
+        var admission = recorder.claim(request.getId());
+
+        assertThat(admission).isInstanceOfSatisfying(ApiExecutionRecorder.Refused.class, refused ->
+                assertThat(refused.reason()).isEqualTo(ApiExecutionRecorder.RefusalReason.CONNECTOR_INACTIVE));
+        assertThat(request.getExecutionStartedAt()).isNull();
+        verify(rateLimiter, never()).tryAcquire(any(), any());
+        verify(requestRepository, never()).save(any());
+    }
+
+    @Test
+    void aDeactivatedOrDeletedSubmitterRefusesTheClaim() {
+        givenSubmitter(false);
+        assertThat(recorder.claim(request.getId())).isInstanceOfSatisfying(ApiExecutionRecorder.Refused.class,
+                refused -> assertThat(refused.reason())
+                        .isEqualTo(ApiExecutionRecorder.RefusalReason.SUBMITTER_INACTIVE));
+
+        when(userQueryService.findById(request.getSubmittedBy())).thenReturn(Optional.empty());
+        assertThat(recorder.claim(request.getId())).isInstanceOf(ApiExecutionRecorder.Refused.class);
+        assertThat(request.getExecutionStartedAt()).isNull();
+        verify(rateLimiter, never()).tryAcquire(any(), any());
+    }
+
+    @Test
+    void aRefusedRequestIsEndedFailedWithoutACharge() {
+        var outcome = recorder.recordNotSent(request.getId(), "connector inactive");
+
+        assertThat(outcome.recorded()).isTrue();
+        assertThat(request.getErrorMessage()).isEqualTo("connector inactive");
+        verify(stateService).apply(request, QueryStatus.FAILED);
+        verify(usageService, never()).accrue(any(), any(), any(), any(), org.mockito.ArgumentMatchers.anyInt());
+    }
+
+    @Test
+    void aRequestThatARunClaimedMeanwhileIsNotEndedAsNotSent() {
+        request.setExecutionStartedAt(NOW);
+        assertThat(recorder.recordNotSent(request.getId(), "x").recorded()).isFalse();
+
+        request.setExecutionStartedAt(null);
+        request.setStatus(QueryStatus.CANCELLED);
+        assertThat(recorder.recordNotSent(request.getId(), "x").recorded()).isFalse();
+        verify(stateService, never()).apply(any(), any());
     }
 
     @Test

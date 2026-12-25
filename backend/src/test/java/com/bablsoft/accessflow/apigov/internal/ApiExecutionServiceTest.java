@@ -78,6 +78,7 @@ class ApiExecutionServiceTest {
     @Mock private ConnectorOAuth2TokenService oauth2TokenService;
     @Mock private ApiCallExecutor executor;
     @Mock private ApiResponseMasker responseMasker;
+    @Mock private com.bablsoft.accessflow.core.api.UserQueryService userQueryService;
     @Mock private com.bablsoft.accessflow.apigov.api.ApiConnectorMaskingResolutionService maskingResolutionService;
     @Mock private ApiRequestStateService stateService;
     @Mock private ApplicationEventPublisher eventPublisher;
@@ -133,8 +134,13 @@ class ApiExecutionServiceTest {
             i.<ApiRequestEntity>getArgument(0).setStatus(i.getArgument(1));
             return null;
         }).when(stateService).apply(any(), any());
+        lenient().when(userQueryService.findById(userId)).thenReturn(Optional.of(
+                new com.bablsoft.accessflow.core.api.UserView(userId, "a@example.com", "Ada",
+                        com.bablsoft.accessflow.core.api.UserRoleType.ANALYST, UUID.randomUUID(), true,
+                        com.bablsoft.accessflow.core.api.AuthProviderType.LOCAL, null, null, null, false,
+                        Instant.parse("2026-11-09T10:00:00Z"))));
         return new ApiExecutionRecorder(stateService, requestRepository, connectorRepository, rateLimiter,
-                usageService, eventPublisher, recorderClock);
+                usageService, eventPublisher, userQueryService, recorderClock);
     }
 
     private ApiRequestEntity approved() {
@@ -369,6 +375,68 @@ class ApiExecutionServiceTest {
         var result = service.execute(requestId);
 
         assertThat(result.getAppliedMaskingPolicyIds()).containsExactly(matched);
+    }
+
+    // ── A deferred run after the connector or the submitter was switched off ──
+
+    @Test
+    void aScheduledRequestOnAnInactiveConnectorIsNotSentAndEndsFailed() {
+        var entity = approved();
+        var inactive = connector();
+        inactive.setActive(false);
+        when(stateService.requireForUpdate(requestId)).thenReturn(entity);
+        when(connectorRepository.findById(connectorId)).thenReturn(Optional.of(inactive));
+        when(messageSource.getMessage(org.mockito.ArgumentMatchers.eq("apigov.execution.connector_inactive"),
+                any(), any(java.util.Locale.class))).thenReturn("connector inactive");
+
+        var result = service.execute(requestId, ExecutionTrigger.SCHEDULED);
+
+        assertThat(result.getStatus()).isEqualTo(QueryStatus.FAILED);
+        assertThat(result.getErrorMessage()).isEqualTo("connector inactive");
+        assertThat(result.getExecutionStartedAt()).isNull();
+        verify(executor, never()).execute(any(ApiCallRequest.class));
+        verify(rateLimiter, never()).tryAcquire(any(), any());
+        // The job has no caller to audit for it.
+        var audit = org.mockito.ArgumentCaptor.forClass(com.bablsoft.accessflow.audit.api.AuditEntry.class);
+        verify(auditLogService).record(audit.capture());
+        assertThat(audit.getValue().action())
+                .isEqualTo(com.bablsoft.accessflow.audit.api.AuditAction.API_REQUEST_FAILED);
+        assertThat(audit.getValue().metadata()).containsEntry("trigger", "scheduled");
+    }
+
+    @Test
+    void aRequestWhoseSubmitterWasDeactivatedIsNotSentWhoeverRunsIt() {
+        var entity = approved();
+        when(stateService.requireForUpdate(requestId)).thenReturn(entity);
+        when(connectorRepository.findById(connectorId)).thenReturn(Optional.of(connector()));
+        when(userQueryService.findById(userId)).thenReturn(Optional.empty());
+        when(messageSource.getMessage(org.mockito.ArgumentMatchers.eq("apigov.execution.submitter_inactive"),
+                any(), any(java.util.Locale.class))).thenReturn("submitter inactive");
+
+        var result = service.execute(requestId);
+
+        assertThat(result.getStatus()).isEqualTo(QueryStatus.FAILED);
+        assertThat(result.getErrorMessage()).isEqualTo("submitter inactive");
+        verify(executor, never()).execute(any(ApiCallRequest.class));
+    }
+
+    @Test
+    void anInlineCallToAnInactiveConnectorIsNotSent() {
+        var orgId = UUID.randomUUID();
+        var inactive = connector();
+        inactive.setActive(false);
+        when(connectorRepository.findByIdAndOrganizationId(connectorId, orgId)).thenReturn(Optional.of(inactive));
+        when(messageSource.getMessage(org.mockito.ArgumentMatchers.eq("apigov.execution.connector_inactive"),
+                any(), any(java.util.Locale.class))).thenReturn("connector inactive");
+
+        var result = service.executeInline(new ApiInlineExecutionService.ApiInlineExecutionCommand(
+                connectorId, orgId, userId, null, "GET", "/x", null, null, ApiBodyType.RAW, null, null,
+                null, null, false));
+
+        assertThat(result.success()).isFalse();
+        assertThat(result.errorMessage()).isEqualTo("connector inactive");
+        verify(executor, never()).execute(any(ApiCallRequest.class));
+        verify(rateLimiter, never()).tryAcquire(any(), any());
     }
 
     // ── Partial content ───────────────────────────────────────────────────────

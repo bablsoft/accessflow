@@ -12,6 +12,8 @@ import com.bablsoft.accessflow.apigov.internal.persistence.entity.ApiRequestEnti
 import com.bablsoft.accessflow.apigov.internal.persistence.repo.ApiConnectorRepository;
 import com.bablsoft.accessflow.apigov.internal.persistence.repo.ApiRequestRepository;
 import com.bablsoft.accessflow.core.api.QueryStatus;
+import com.bablsoft.accessflow.core.api.UserQueryService;
+import com.bablsoft.accessflow.core.api.UserView;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
@@ -41,9 +43,34 @@ class ApiExecutionRecorder {
     private final ApiConnectorRateLimiter rateLimiter;
     private final ApiConnectorUsageService usageService;
     private final ApplicationEventPublisher eventPublisher;
+    private final UserQueryService userQueryService;
     private final Clock clock;
 
-    sealed interface Admission permits Claimed, Deferred {
+    sealed interface Admission permits Claimed, Deferred, Refused {
+    }
+
+    /** Why a run must not start although the request is approved. */
+    enum RefusalReason {
+        CONNECTOR_INACTIVE("apigov.execution.connector_inactive"),
+        SUBMITTER_INACTIVE("apigov.execution.submitter_inactive");
+
+        private final String messageKey;
+
+        RefusalReason(String messageKey) {
+            this.messageKey = messageKey;
+        }
+
+        String messageKey() {
+            return messageKey;
+        }
+    }
+
+    /**
+     * The request was approved while its connector was active and its submitter's account was; one of
+     * them no longer is. Nothing is claimed and no rate-limit slot is spent; the caller ends the
+     * request with {@link #recordNotSent}.
+     */
+    record Refused(ApiRequestEntity request, RefusalReason reason) implements Admission {
     }
 
     /** The caller, and only the caller, may now send the request. */
@@ -62,6 +89,7 @@ class ApiExecutionRecorder {
     /**
      * Takes the rate-limit slot and the claim together, so a caller that loses the race spends no slot.
      *
+     * @return {@link Refused} when the connector or the submitter's account is no longer active
      * @throws ApiRequestExecutionInProgressException another run holds the request
      * @throws IllegalApiRequestStateException        the request is not {@code APPROVED}
      */
@@ -77,6 +105,13 @@ class ApiExecutionRecorder {
         }
         var connector = connectorRepository.findById(request.getConnectorId())
                 .orElseThrow(() -> new ApiExecutionException("Connector no longer exists"));
+        // A deferred request can wait for days. The recurring recheck applies the same two rules.
+        if (!connector.isActive()) {
+            return new Refused(request, RefusalReason.CONNECTOR_INACTIVE);
+        }
+        if (userQueryService.findById(request.getSubmittedBy()).filter(UserView::active).isEmpty()) {
+            return new Refused(request, RefusalReason.SUBMITTER_INACTIVE);
+        }
         if (rateLimiter.tryAcquire(connector, request.getSubmittedBy())
                 instanceof ApiConnectorRateLimiter.Throttled throttled) {
             return defer(request, throttled);
@@ -149,6 +184,19 @@ class ApiExecutionRecorder {
         var request = stateService.requireForUpdate(apiRequestId);
         if (request.getRecurringParentId() == null || request.getStatus() != QueryStatus.APPROVED
                 || request.getExecutionStartedAt() != null) {
+            return new Outcome(request, false);
+        }
+        return fail(request, message);
+    }
+
+    /**
+     * Ends a request that {@link #claim} refused: nothing was sent, so nothing is charged. A no-op when
+     * a run has claimed it or it has ended since, both of which mean the refusal no longer holds.
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    Outcome recordNotSent(UUID apiRequestId, String message) {
+        var request = stateService.requireForUpdate(apiRequestId);
+        if (request.getStatus() != QueryStatus.APPROVED || request.getExecutionStartedAt() != null) {
             return new Outcome(request, false);
         }
         return fail(request, message);
