@@ -77,6 +77,7 @@ class DefaultQueryEstimateServiceTest {
         var queryRequestId = UUID.randomUUID();
         var existing = new QueryEstimateEntity();
         existing.setId(UUID.randomUUID());
+        when(queryRequestRepository.existsById(queryRequestId)).thenReturn(true);
         when(queryEstimateRepository.findByQueryRequestId(queryRequestId))
                 .thenReturn(Optional.of(existing));
 
@@ -84,8 +85,9 @@ class DefaultQueryEstimateServiceTest {
 
         assertThat(id).isEqualTo(existing.getId());
         // Checking before the lock would let both callers of a race miss the other's row.
-        var order = inOrder(queryEstimateRepository);
+        var order = inOrder(queryEstimateRepository, queryRequestRepository);
         order.verify(queryEstimateRepository).lockInsert(anyLong());
+        order.verify(queryRequestRepository).existsById(queryRequestId);
         order.verify(queryEstimateRepository).findByQueryRequestId(queryRequestId);
         verify(queryEstimateRepository, never()).saveAndFlush(any());
         verify(queryRequestRepository, never()).linkQueryEstimate(any(), any());
@@ -94,8 +96,6 @@ class DefaultQueryEstimateServiceTest {
     @Test
     void persistThrowsWhenQueryRequestMissing() {
         var queryRequestId = UUID.randomUUID();
-        when(queryEstimateRepository.findByQueryRequestId(queryRequestId))
-                .thenReturn(Optional.empty());
         when(queryRequestRepository.existsById(queryRequestId)).thenReturn(false);
 
         assertThatThrownBy(() -> service.persist(queryRequestId, command()))

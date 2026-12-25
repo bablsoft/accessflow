@@ -34,12 +34,13 @@ class DefaultQueryEstimateService implements QueryEstimatePersistenceService,
     public UUID persist(UUID queryRequestId, PersistQueryEstimateCommand command) {
         queryEstimateRepository.lockInsert(
                 queryRequestId.getMostSignificantBits() ^ queryRequestId.getLeastSignificantBits());
+        // query_requests before query_estimates: a TRUNCATE … CASCADE locks them in that order too.
+        if (!queryRequestRepository.existsById(queryRequestId)) {
+            throw new IllegalStateException("Query request not found: " + queryRequestId);
+        }
         var existing = queryEstimateRepository.findByQueryRequestId(queryRequestId);
         if (existing.isPresent()) {
             return existing.get().getId();
-        }
-        if (!queryRequestRepository.existsById(queryRequestId)) {
-            throw new IllegalStateException("Query request not found: " + queryRequestId);
         }
         var entity = new QueryEstimateEntity();
         entity.setId(UUID.randomUUID());
