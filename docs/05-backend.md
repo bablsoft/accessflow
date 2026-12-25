@@ -1982,8 +1982,17 @@ data the in-app table shows) and is deliberately not export-governed.
   actually contains a matching classified column. Classification presence is computed **at export
   time** — the persisted result's column names and the snapshot's `referenced_tables` matched
   against `data_classification_tag` via `TableNameNormalizer` (table-level tags classify every
-  returned column of the table; column-level tags match returned columns by name,
-  case-insensitively — best-effort for document engines whose result columns are field unions).
+  returned column of the table). A column-level tag is present when a returned column carries its
+  name (case-insensitively) **or the snapshotted statement references the tagged column** — so
+  `SELECT ssn AS x`, `upper(ssn)` and `row_to_json(u)` cannot take a classified value out under
+  another name and drop both the `DENY_CLASSIFIED` deny and the sensitive-export alert. The
+  statement is re-read through `proxy.api.SqlParserService` and matched with `core.api.DeniedColumns`
+  — the matcher behind `denied_columns` — so a reference anywhere counts (a `WHERE ssn = …` too), a
+  `*` or whole-row read reaches every tagged column of its table, and it **fails closed**: an
+  engine plugin's statement (whose columns are never analysed) and a statement that no longer
+  parses are taken to reference every tagged column of the tables they touch. On an engine-plugin
+  datasource that means any export from a collection with a column-level tag carries that tag's
+  classification; tag the collection, or export from an untagged one, where that is too broad.
   `WATERMARK` and `ROW_CAP` both watermark (a capped file must carry its cap provenance); no
   applicable policy ⇒ `ALLOW`, unwatermarked.
 - **Export pipeline** (`compliance/internal/DefaultResultExportService`) mirrors the compliance
