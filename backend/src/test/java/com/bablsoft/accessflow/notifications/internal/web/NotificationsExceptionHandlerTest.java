@@ -2,6 +2,7 @@ package com.bablsoft.accessflow.notifications.internal.web;
 
 import com.bablsoft.accessflow.notifications.api.NotificationChannelConfigException;
 import com.bablsoft.accessflow.notifications.api.NotificationChannelNotFoundException;
+import com.bablsoft.accessflow.notifications.api.NotificationChannelSecretRequiredException;
 import com.bablsoft.accessflow.notifications.api.NotificationDeliveryException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -47,6 +48,17 @@ class NotificationsExceptionHandlerTest {
         assertThat(pd.getStatus()).isEqualTo(422);
         assertThat(pd.getProperties()).containsEntry("error", "NOTIFICATION_CHANNEL_CONFIG_INVALID");
         assertThat(pd.getDetail()).isEqualTo("error.notification_channel_config_invalid");
+    }
+
+    @Test
+    void secretRequiredMapsTo422AndNamesTheField() {
+        var pd = handler.handleSecretRequired(
+                new NotificationChannelSecretRequiredException("api_token"));
+        assertThat(pd.getStatus()).isEqualTo(422);
+        assertThat(pd.getProperties())
+                .containsEntry("error", "NOTIFICATION_CHANNEL_SECRET_REQUIRED")
+                .containsEntry("field", "api_token");
+        assertThat(pd.getDetail()).isEqualTo("error.notification_channel_secret_required");
     }
 
     @Test

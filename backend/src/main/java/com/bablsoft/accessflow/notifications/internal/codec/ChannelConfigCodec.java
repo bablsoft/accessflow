@@ -2,6 +2,7 @@ package com.bablsoft.accessflow.notifications.internal.codec;
 
 import com.bablsoft.accessflow.core.api.CredentialEncryptionService;
 import com.bablsoft.accessflow.notifications.api.NotificationChannelConfigException;
+import com.bablsoft.accessflow.notifications.api.NotificationChannelSecretRequiredException;
 import com.bablsoft.accessflow.notifications.api.NotificationChannelType;
 import com.bablsoft.accessflow.notifications.api.NotificationChannelView;
 import lombok.RequiredArgsConstructor;
@@ -13,6 +14,7 @@ import java.net.URISyntaxException;
 import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -85,6 +87,7 @@ public class ChannelConfigCodec {
     static final String KEY_REJECT_STATUSES = "reject_statuses";
 
     static final String DEFAULT_JIRA_ISSUE_TYPE = "Task";
+    private static final String ENCRYPTED_SUFFIX = "_encrypted";
 
     private final ObjectMapper objectMapper;
     private final CredentialEncryptionService encryptionService;
@@ -119,11 +122,13 @@ public class ChannelConfigCodec {
             return existingJson;
         }
         var existing = readJson(existingJson);
+        var storedTarget = secretTarget(type, existing);
         var sanitized = sanitizeInput(partial);
         for (var entry : sanitized.entrySet()) {
             existing.put(entry.getKey(), entry.getValue());
         }
         passThroughMaskedSecrets(existing);
+        requireSecretForChangedTarget(type, storedTarget, existing);
         switch (type) {
             case EMAIL -> validateEmail(existing);
             case SLACK -> validateSlack(existing);
@@ -330,6 +335,75 @@ public class ChannelConfigCodec {
         if (MASK.equals(config.get(KEY_WEBHOOK_SECRET))) {
             config.remove(KEY_WEBHOOK_SECRET);
         }
+    }
+
+    /**
+     * A stored secret is sent to the host it was saved for, and to no other: when an update
+     * changes the scheme, host or port a channel authenticates to, the secret has to come with
+     * it. Covers the channels that send the secret itself (SMTP password, ServiceNow password,
+     * Jira API token); a webhook's secret only signs the payload and never leaves.
+     */
+    private static void requireSecretForChangedTarget(NotificationChannelType type,
+                                                      String storedTarget,
+                                                      Map<String, Object> merged) {
+        var field = sentSecretField(type);
+        if (field == null || stringOrNull(merged.get(field + ENCRYPTED_SUFFIX)) == null) {
+            return;
+        }
+        var resupplied = stringOrNull(merged.get(field));
+        if (resupplied != null && !resupplied.isBlank()) {
+            return;
+        }
+        if (storedTarget == null || !storedTarget.equals(secretTarget(type, merged))) {
+            throw new NotificationChannelSecretRequiredException(field);
+        }
+    }
+
+    private static String sentSecretField(NotificationChannelType type) {
+        return switch (type) {
+            case EMAIL -> KEY_SMTP_PASSWORD;
+            case SERVICENOW -> KEY_PASSWORD;
+            case JIRA -> KEY_API_TOKEN;
+            case SLACK, WEBHOOK, DISCORD, TELEGRAM, MS_TEAMS, PAGERDUTY -> null;
+        };
+    }
+
+    /** Where the channel's secret is sent, or {@code null} when that cannot be read. */
+    private static String secretTarget(NotificationChannelType type, Map<String, Object> config) {
+        return switch (type) {
+            case EMAIL -> smtpTarget(config);
+            case SERVICENOW -> origin(stringOrNull(config.get(KEY_INSTANCE_URL)));
+            case JIRA -> origin(stringOrNull(config.get(KEY_BASE_URL)));
+            case SLACK, WEBHOOK, DISCORD, TELEGRAM, MS_TEAMS, PAGERDUTY -> null;
+        };
+    }
+
+    private static String smtpTarget(Map<String, Object> config) {
+        var host = stringOrNull(config.get(KEY_SMTP_HOST));
+        var port = stringOrNull(config.get(KEY_SMTP_PORT));
+        if (host == null || host.isBlank() || port == null || port.isBlank()) {
+            return null;
+        }
+        return host.strip().toLowerCase(Locale.ROOT) + ":" + port.strip();
+    }
+
+    /** Scheme, host and effective port; anything unparseable has no origin and never matches. */
+    private static String origin(String url) {
+        if (url == null) {
+            return null;
+        }
+        URI uri;
+        try {
+            uri = new URI(url.strip());
+        } catch (URISyntaxException ex) {
+            return null;
+        }
+        if (uri.getScheme() == null || uri.getHost() == null) {
+            return null;
+        }
+        var scheme = uri.getScheme().toLowerCase(Locale.ROOT);
+        int port = uri.getPort() >= 0 ? uri.getPort() : "https".equals(scheme) ? 443 : 80;
+        return scheme + "://" + uri.getHost().toLowerCase(Locale.ROOT) + ":" + port;
     }
 
     private void encryptSensitive(Map<String, Object> config) {

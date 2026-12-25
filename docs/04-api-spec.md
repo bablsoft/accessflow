@@ -6156,7 +6156,7 @@ Required `config` keys per channel type:
 
 #### PUT /admin/notification-channels/{id}
 
-Partial update. Any field omitted is left unchanged. Sending `"smtp_password": "********"` or `"secret": "********"` preserves the existing ciphertext.
+Partial update. Any field omitted is left unchanged. Sending `"smtp_password": "********"` or `"secret": "********"` preserves the existing ciphertext — unless the update moves the channel to another host. A stored secret that is sent to the channel's target is reused only for the target it was saved for: changing `smtp_host` / `smtp_port` (EMAIL), or the scheme, host or port of `instance_url` (SERVICENOW) or `base_url` (JIRA), requires `smtp_password`, `password` or `api_token` in the same request.
 
 **Request body:**
 ```json
@@ -6171,7 +6171,7 @@ Partial update. Any field omitted is left unchanged. Sending `"smtp_password": "
 
 **Response 200:** The updated channel.
 **Response 404:** Channel not found in caller's organization. `error: NOTIFICATION_CHANNEL_NOT_FOUND`.
-**Response 422:** Resulting config is invalid. `error: NOTIFICATION_CHANNEL_CONFIG_INVALID`.
+**Response 422:** Resulting config is invalid. `error: NOTIFICATION_CHANNEL_CONFIG_INVALID`. Or the channel's host changed and its secret was not sent again: `error: NOTIFICATION_CHANNEL_SECRET_REQUIRED`, with `field` naming the secret to send (`smtp_password`, `password`, `api_token`).
 
 #### DELETE /admin/notification-channels/{id}
 

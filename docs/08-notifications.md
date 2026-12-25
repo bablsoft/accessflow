@@ -565,6 +565,8 @@ POST /api/v1/admin/notification-channels
 
 Sensitive `config` fields — `smtp_password`, `secret`, `bot_token`, `routing_key`, `password` (ServiceNow), `api_token` (Jira), and `webhook_secret` (ticketing sync) — are AES-256-GCM encrypted before being stored in the database. They are never returned in GET responses — only a masked placeholder is shown.
 
+A stored secret stays with the host it was saved for. Three channels send their secret to an admin-chosen address: `smtp_password` to `smtp_host:smtp_port`, the ServiceNow `password` to `instance_url`, the Jira `api_token` to `base_url`. An update that changes that address — the SMTP host or port, or the scheme, host or port of the URL — must carry the secret again, otherwise it is refused with `422 NOTIFICATION_CHANNEL_SECRET_REQUIRED` and a `field` naming the secret. Without this, anyone able to edit a channel could point it at a host they control and receive a secret they were never shown. A path-only change keeps the stored secret. The other secrets are not affected: a webhook `secret` and a ticketing `webhook_secret` only sign or verify and are never sent, and the Telegram and PagerDuty endpoints are not set per channel.
+
 ---
 
 ## In-app Inbox
