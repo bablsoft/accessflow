@@ -24,12 +24,21 @@ import java.util.regex.PatternSyntaxException;
  * instead. The XPath is evaluated to a node-set against an empty document — the same evaluation the
  * masker runs — which also rejects expressions that compile but select no nodes ({@code count(//x)}).
  * The masker binds no variables and parses bodies without namespace awareness, so a variable
- * reference (throws at evaluation) or a namespace prefix (never matches) is rejected too.
+ * reference (throws at evaluation) or a namespace prefix (never matches) is rejected too. A
+ * {@code JSON_PATH} / {@code SCHEMA_FIELD} reference that is not a dot-path of field names would never
+ * match and leave the field unmasked without a sign, so it is rejected as well.
  */
 final class ApiMaskingFieldRefValidator {
 
     static final String INVALID_XPATH_KEY = "error.api_masking_policy_invalid_xpath";
     static final String INVALID_REGEX_KEY = "error.api_masking_policy_invalid_regex";
+    static final String INVALID_PATH_KEY = "error.api_masking_policy_invalid_path";
+
+    // The masker splits on dots, compares each part with a key as written and descends through
+    // arrays by itself. A JSONPath root, an index, a wildcard, an empty part or a part padded with
+    // whitespace can therefore never match. A key may hold spaces inside ("Account Number").
+    private static final String PATH_PART = "[^.\\s\\[\\]*](?:[^.\\[\\]*]*[^.\\s\\[\\]*])?";
+    private static final Pattern DOT_PATH = Pattern.compile(PATH_PART + "(?:\\." + PATH_PART + ")*");
 
     private ApiMaskingFieldRefValidator() {
     }
@@ -39,8 +48,12 @@ final class ApiMaskingFieldRefValidator {
         return switch (matcherType) {
             case XML_PATH -> isValidXPath(fieldRef) ? Optional.empty() : Optional.of(INVALID_XPATH_KEY);
             case REGEX -> isValidRegex(fieldRef) ? Optional.empty() : Optional.of(INVALID_REGEX_KEY);
-            case SCHEMA_FIELD, JSON_PATH -> Optional.empty();
+            case SCHEMA_FIELD, JSON_PATH -> isDotPath(fieldRef) ? Optional.empty() : Optional.of(INVALID_PATH_KEY);
         };
+    }
+
+    private static boolean isDotPath(String path) {
+        return DOT_PATH.matcher(path).matches() && !path.equals("$") && !path.startsWith("$.");
     }
 
     private static boolean isValidXPath(String expression) {

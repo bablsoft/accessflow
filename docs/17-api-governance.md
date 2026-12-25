@@ -815,10 +815,15 @@ node-set against an empty document. That is the same evaluation the masker runs,
 expressions that compile but do not select nodes, such as `count(//ssn)`. It also rejects namespace
 prefixes (`//ns:ssn`), because response bodies are parsed without namespace awareness and a prefixed
 step never matches, and `$variables`, because the masker binds none and evaluation would throw. A
-`REGEX` must compile with `java.util.regex.Pattern`. `SCHEMA_FIELD` and `JSON_PATH` references are only
-checked for blank. The admin form runs the same check in the browser: the browser's XPath engine for
-`XML_PATH`, and a JavaScript `RegExp` for `REGEX`, after rewriting Java-only syntax such as `(?i)` and
-possessive quantifiers. The server's check is the authoritative one. Classification tags that derive
+`REGEX` must compile with `java.util.regex.Pattern`. A `SCHEMA_FIELD` or `JSON_PATH` reference must
+be a dot-path of field names (`customer.ssn`): the masker splits it on dots, compares each part with
+a key as written and descends through arrays by itself, so a JSONPath root (`$.customer.ssn`), an
+index or wildcard (`users[0].ssn`, `users.*.ssn`), an empty part or a part padded with whitespace
+would save and then match nothing, leaving the field unmasked. A key may contain spaces inside
+(`Account Number`). A policy stored before this check keeps its reference until it is next saved.
+The admin form runs the `XML_PATH` and `REGEX` checks in the browser as well: the browser's XPath
+engine for `XML_PATH`, and a JavaScript `RegExp` for `REGEX`, after rewriting Java-only syntax such as
+`(?i)` and possessive quantifiers. The server's check is the authoritative one. Classification tags that derive
 a masking policy do not run this check yet.
 
 **Classification tags** (`api_connector_classification_tag`, admin CRUD under

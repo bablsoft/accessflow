@@ -220,13 +220,22 @@ class DefaultApiConnectorMaskingAdminServiceTest {
     }
 
     @Test
-    void createDoesNotSyntaxCheckJsonPathFieldRef() {
+    void createRejectsAJsonPathTheMaskerCouldNeverMatch() {
         var command = new CreateApiConnectorMaskingPolicyCommand(ApiMaskingMatcherType.JSON_PATH,
-                null, "user[", MaskingStrategy.FULL, Map.of(), List.of(), List.of(), List.of(), null);
+                null, "$.user.ssn", MaskingStrategy.FULL, Map.of(), List.of(), List.of(), List.of(), null);
 
-        var view = service.create(connectorId, orgId, command);
+        assertThatThrownBy(() -> service.create(connectorId, orgId, command))
+                .isInstanceOf(IllegalApiConnectorMaskingPolicyException.class);
+        verify(messageSource).getMessage(eq("error.api_masking_policy_invalid_path"), any(), any());
+        verify(policyRepository, never()).save(any());
+    }
 
-        assertThat(view.fieldRef()).isEqualTo("user[");
+    @Test
+    void createAcceptsADotPathFieldRef() {
+        var command = new CreateApiConnectorMaskingPolicyCommand(ApiMaskingMatcherType.JSON_PATH,
+                null, " user.ssn ", MaskingStrategy.FULL, Map.of(), List.of(), List.of(), List.of(), null);
+
+        assertThat(service.create(connectorId, orgId, command).fieldRef()).isEqualTo("user.ssn");
     }
 
     @Test
