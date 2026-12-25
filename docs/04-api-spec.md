@@ -7089,7 +7089,7 @@ Writes an `AI_CONFIG_CREATED` audit row.
 
 #### PUT /admin/ai-configs/{id}
 
-Partial update. Any field omitted is left unchanged. Sending `"api_key": "********"` preserves the existing ciphertext; sending an empty string clears it; any other value is encrypted with `ENCRYPTION_KEY` (AES-256-GCM) before persistence. `system_prompt_template` follows the same null/blank pattern: omitting it leaves the stored prompt unchanged, sending a blank string resets it to the built-in default, and any other value is persisted (and must contain `{{sql}}`). `langfuse_prompt_name` / `langfuse_prompt_label` follow the same pattern (omit = unchanged, blank = clear); clearing the name clears the label, and setting a name with a blank label defaults it to `production`.
+Partial update. Any field omitted is left unchanged. Sending `"api_key": "********"` preserves the existing ciphertext; sending an empty string clears it; any other value is encrypted with `ENCRYPTION_KEY` (AES-256-GCM) before persistence. A stored key is reused only for the host it was saved for: an update that changes the scheme, host or port the key is sent to — a different `endpoint`, or a different `provider` while `endpoint` is empty — must carry `api_key` again. The same holds for `rag_api_key` with `rag_endpoint`, `embedding_api_key` with `embedding_endpoint` / `embedding_provider`, and each existing `models[]` entry's `api_key` with its `endpoint` / `provider`. `system_prompt_template` follows the same null/blank pattern: omitting it leaves the stored prompt unchanged, sending a blank string resets it to the built-in default, and any other value is persisted (and must contain `{{sql}}`). `langfuse_prompt_name` / `langfuse_prompt_label` follow the same pattern (omit = unchanged, blank = clear); clearing the name clears the label, and setting a name with a blank label defaults it to `production`.
 
 A successful PUT triggers a runtime refresh of the cached `AiAnalyzerStrategy` delegate for that `ai_config` row — the next call uses the new provider / model / key / prompt without an application restart. An `AI_CONFIG_UPDATED` audit row is written when any of `name`, `provider`, `model`, the API key, or the system prompt changes; the `metadata` JSONB carries only the fields that actually changed (`prompt_changed: true` when the prompt was altered).
 
@@ -7099,6 +7099,7 @@ A successful PUT triggers a runtime refresh of the cached `AiAnalyzerStrategy` d
 **Response 400:** Resulting `provider = OPENAI_COMPATIBLE` with a blank `endpoint` (`error: AI_CONFIG_ENDPOINT_REQUIRED`); a resulting `provider = VOYAGE`, or a `VOYAGE` orchestration member, because Voyage has no chat API (`error: AI_CONFIG_PROVIDER_INVALID` / `AI_CONFIG_ORCHESTRATION_INVALID`); inconsistent RAG settings, including an unusable `embedding_dimensions` (`error: RAG_CONFIG_INVALID`); or a custom `system_prompt_template` missing the `{{sql}}` placeholder (`error: AI_CONFIG_INVALID_PROMPT`).
 **Response 404:** Configuration not found in this organization.
 **Response 409:** Another configuration in this organization already uses the new name.
+**Response 422:** A key's target host changed and the key was not sent again (`error: AI_CONFIG_SECRET_REQUIRED`, with `field` naming it: `api_key`, `rag_api_key`, `embedding_api_key` or `models[n].api_key`).
 
 #### DELETE /admin/ai-configs/{id}
 

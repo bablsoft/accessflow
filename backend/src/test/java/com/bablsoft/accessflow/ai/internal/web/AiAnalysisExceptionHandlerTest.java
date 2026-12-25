@@ -7,6 +7,7 @@ import com.bablsoft.accessflow.ai.api.AiBudgetExceededException;
 import com.bablsoft.accessflow.ai.api.AiConfigOrchestrationInvalidException;
 import com.bablsoft.accessflow.ai.api.AiConfigProviderInvalidException;
 import com.bablsoft.accessflow.ai.api.AiConfigRagInvalidException;
+import com.bablsoft.accessflow.ai.api.AiConfigSecretRequiredException;
 import com.bablsoft.accessflow.ai.api.AiGuardrailViolationException;
 import com.bablsoft.accessflow.ai.api.AiNotConfiguredException;
 import com.bablsoft.accessflow.ai.api.AiRateLimitExceededException;
@@ -33,6 +34,20 @@ class AiAnalysisExceptionHandlerTest {
 
     private final MessageSource messageSource = mock(MessageSource.class);
     private final AiAnalysisExceptionHandler handler = new AiAnalysisExceptionHandler(messageSource);
+
+    @Test
+    void mapsSecretRequiredTo422AndNamesTheField() {
+        when(messageSource.getMessage(eq("error.ai_config.secret_required"), any(), any(Locale.class)))
+                .thenReturn("Enter the key again");
+
+        var pd = handler.handleAiConfigSecretRequired(
+                new AiConfigSecretRequiredException("rag_api_key"));
+
+        assertThat(pd.getStatus()).isEqualTo(HttpStatus.UNPROCESSABLE_CONTENT.value());
+        assertThat(pd.getProperties()).containsEntry("error", "AI_CONFIG_SECRET_REQUIRED")
+                .containsEntry("field", "rag_api_key");
+        assertThat(pd.getDetail()).isEqualTo("Enter the key again");
+    }
 
     @Test
     void mapsRagInvalidToBadRequestWithResolvedKey() {

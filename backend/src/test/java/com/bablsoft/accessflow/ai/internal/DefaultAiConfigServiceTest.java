@@ -7,6 +7,7 @@ import com.bablsoft.accessflow.ai.api.AiConfigNameAlreadyExistsException;
 import com.bablsoft.accessflow.ai.api.AiConfigNotFoundException;
 import com.bablsoft.accessflow.ai.api.AiConfigProviderInvalidException;
 import com.bablsoft.accessflow.ai.api.AiConfigRagInvalidException;
+import com.bablsoft.accessflow.ai.api.AiConfigSecretRequiredException;
 import com.bablsoft.accessflow.ai.api.CreateAiConfigCommand;
 import com.bablsoft.accessflow.ai.api.UpdateAiConfigCommand;
 import com.bablsoft.accessflow.ai.api.AiConfigModelCommand;
@@ -1036,6 +1037,145 @@ class DefaultAiConfigServiceTest {
                 true, storeType, 4, 0.5, ragEndpoint, ragCollection, null,
                 embeddingProvider, embeddingModel, null, null, embeddingDimensions,
                 null, null, null, null, null, null);
+    }
+
+    // --- A stored key must not follow the config to another host (the deploygov #1333 rule) ---
+
+    @Test
+    void updateRefusesAChangedEndpointUnlessTheApiKeyIsSentAgain() {
+        for (var submittedKey : new String[]{null, UpdateAiConfigCommand.MASKED_API_KEY}) {
+            var entity = build(configId, orgId, "Prod", AiProviderType.OPENAI_COMPATIBLE);
+            entity.setEndpoint("https://llm.internal.example/v1");
+            entity.setApiKeyEncrypted("ENC(existing)");
+            when(repository.findByIdAndOrganizationId(configId, orgId)).thenReturn(Optional.of(entity));
+
+            for (var moved : new String[]{"https://attacker.example/v1", "http://llm.internal.example/v1",
+                "https://llm.internal.example:8443/v1"}) {
+                var cmd = new UpdateAiConfigCommand(null, null, null, moved, submittedKey,
+                        null, null, null, null, null, null);
+                assertThatThrownBy(() -> service.update(configId, orgId, cmd))
+                        .as(moved)
+                        .isInstanceOf(AiConfigSecretRequiredException.class)
+                        .satisfies(ex -> assertThat(((AiConfigSecretRequiredException) ex).field())
+                                .isEqualTo("api_key"));
+                entity.setEndpoint("https://llm.internal.example/v1");
+            }
+        }
+        verify(repository, never()).save(any());
+    }
+
+    @Test
+    void updateRefusesAProviderSwitchThatMovesTheStoredKeyToAnotherDefaultHost() {
+        var entity = build(configId, orgId, "Prod", AiProviderType.OPENAI);
+        entity.setApiKeyEncrypted("ENC(existing)");
+        when(repository.findByIdAndOrganizationId(configId, orgId)).thenReturn(Optional.of(entity));
+
+        var cmd = new UpdateAiConfigCommand(null, AiProviderType.ANTHROPIC, null, null, null,
+                null, null, null, null, null, null);
+        assertThatThrownBy(() -> service.update(configId, orgId, cmd))
+                .isInstanceOf(AiConfigSecretRequiredException.class);
+    }
+
+    @Test
+    void updateKeepsTheStoredKeyWhileTheEndpointOriginIsTheSame() {
+        var entity = build(configId, orgId, "Prod", AiProviderType.OPENAI_COMPATIBLE);
+        entity.setEndpoint("https://llm.internal.example/v1");
+        entity.setApiKeyEncrypted("ENC(existing)");
+        when(repository.findByIdAndOrganizationId(configId, orgId)).thenReturn(Optional.of(entity));
+        when(repository.save(any(AiConfigEntity.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(datasourceLookupService.countsByAiConfigIds(Set.of(configId)))
+                .thenReturn(Map.of(configId, 0));
+
+        for (var same : new String[]{"https://LLM.internal.example/v2", "https://llm.internal.example:443/"}) {
+            service.update(configId, orgId, new UpdateAiConfigCommand(null, null, null, same,
+                    UpdateAiConfigCommand.MASKED_API_KEY, null, null, null, null, null, null));
+            assertThat(entity.getApiKeyEncrypted()).as(same).isEqualTo("ENC(existing)");
+        }
+        // Same explicit endpoint, different provider: the key still goes to the same host.
+        service.update(configId, orgId, new UpdateAiConfigCommand(null, AiProviderType.OPENAI, null,
+                null, null, null, null, null, null, null, null));
+        assertThat(entity.getApiKeyEncrypted()).isEqualTo("ENC(existing)");
+    }
+
+    @Test
+    void updateAcceptsAChangedEndpointWithANewOrClearedKey() {
+        var entity = build(configId, orgId, "Prod", AiProviderType.OPENAI_COMPATIBLE);
+        entity.setEndpoint("https://llm.internal.example/v1");
+        entity.setApiKeyEncrypted("ENC(existing)");
+        when(repository.findByIdAndOrganizationId(configId, orgId)).thenReturn(Optional.of(entity));
+        when(repository.save(any(AiConfigEntity.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(datasourceLookupService.countsByAiConfigIds(Set.of(configId)))
+                .thenReturn(Map.of(configId, 0));
+        when(encryptionService.encrypt("new-key")).thenReturn("ENC(new)");
+
+        service.update(configId, orgId, new UpdateAiConfigCommand(null, null, null,
+                "https://other.example/v1", "new-key", null, null, null, null, null, null));
+        assertThat(entity.getApiKeyEncrypted()).isEqualTo("ENC(new)");
+
+        service.update(configId, orgId, new UpdateAiConfigCommand(null, null, null,
+                "https://third.example/v1", "", null, null, null, null, null, null));
+        assertThat(entity.getApiKeyEncrypted()).isNull();
+    }
+
+    @Test
+    void updateRefusesAChangedRagOrEmbeddingEndpointUnlessItsKeyIsSentAgain() {
+        var entity = build(configId, orgId, "Prod", AiProviderType.OPENAI);
+        entity.setRagEnabled(true);
+        entity.setRagStoreType(RagStoreType.QDRANT);
+        entity.setRagEndpoint("http://qdrant:6334");
+        entity.setRagCollection("kb");
+        entity.setRagApiKeyEncrypted("ENC(old-rag)");
+        entity.setEmbeddingProvider(AiProviderType.OPENAI);
+        entity.setEmbeddingModel("m");
+        entity.setEmbeddingEndpoint("http://embed:1234");
+        entity.setEmbeddingApiKeyEncrypted("ENC(old-embed)");
+        when(repository.findByIdAndOrganizationId(configId, orgId)).thenReturn(Optional.of(entity));
+
+        var movedRag = new UpdateAiConfigCommand(null, null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, "http://attacker.example:6334", null,
+                UpdateAiConfigCommand.MASKED_API_KEY, null, null, null, null);
+        assertThatThrownBy(() -> service.update(configId, orgId, movedRag))
+                .isInstanceOf(AiConfigSecretRequiredException.class)
+                .satisfies(ex -> assertThat(((AiConfigSecretRequiredException) ex).field())
+                        .isEqualTo("rag_api_key"));
+        entity.setRagEndpoint("http://qdrant:6334");
+
+        var movedEmbedding = new UpdateAiConfigCommand(null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null, null, null, null,
+                "http://attacker.example:1234", null);
+        assertThatThrownBy(() -> service.update(configId, orgId, movedEmbedding))
+                .isInstanceOf(AiConfigSecretRequiredException.class)
+                .satisfies(ex -> assertThat(((AiConfigSecretRequiredException) ex).field())
+                        .isEqualTo("embedding_api_key"));
+        verify(repository, never()).save(any());
+    }
+
+    @Test
+    void updateRefusesAMovedOrchestrationMemberUnlessItsKeyIsSentAgain() {
+        var entity = build(configId, orgId, "Prod", AiProviderType.ANTHROPIC);
+        var existing = new AiConfigModelEntity();
+        existing.setId(UUID.randomUUID());
+        existing.setAiConfigId(configId);
+        existing.setProvider(AiProviderType.OPENAI_COMPATIBLE);
+        existing.setModel("m");
+        existing.setEndpoint("https://llm.internal.example/v1");
+        existing.setApiKeyEncrypted("ENC(old)");
+        when(repository.findByIdAndOrganizationId(configId, orgId)).thenReturn(Optional.of(entity));
+        when(modelRepository.findByAiConfigIdOrderBySortOrderAsc(configId)).thenReturn(List.of(existing));
+
+        var moved = new AiConfigModelCommand(existing.getId(), AiProviderType.OPENAI_COMPATIBLE, "m",
+                "https://attacker.example/v1", UpdateAiConfigCommand.MASKED_API_KEY, 1.0, true);
+        var cmd = new UpdateAiConfigCommand(null, null, null, null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null, null, null, null,
+                true, null, null, null, List.of(moved), null);
+        assertThatThrownBy(() -> service.update(configId, orgId, cmd))
+                .isInstanceOf(AiConfigSecretRequiredException.class)
+                .satisfies(ex -> assertThat(((AiConfigSecretRequiredException) ex).field())
+                        .isEqualTo("models[0].api_key"));
+
+        assertThat(existing.getEndpoint()).isEqualTo("https://llm.internal.example/v1");
+        verify(repository, never()).save(any());
+        verify(modelRepository, never()).save(any());
     }
 
     private static AiConfigEntity build(UUID id, UUID organizationId, String name,

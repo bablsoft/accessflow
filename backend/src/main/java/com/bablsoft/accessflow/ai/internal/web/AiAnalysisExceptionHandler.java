@@ -12,6 +12,7 @@ import com.bablsoft.accessflow.ai.api.AiConfigNotFoundException;
 import com.bablsoft.accessflow.ai.api.AiConfigOrchestrationInvalidException;
 import com.bablsoft.accessflow.ai.api.AiConfigProviderInvalidException;
 import com.bablsoft.accessflow.ai.api.AiConfigRagInvalidException;
+import com.bablsoft.accessflow.ai.api.AiConfigSecretRequiredException;
 import com.bablsoft.accessflow.ai.api.AiGuardrailViolationException;
 import com.bablsoft.accessflow.ai.api.AiNotConfiguredException;
 import com.bablsoft.accessflow.ai.api.AiRateLimitExceededException;
@@ -169,6 +170,16 @@ class AiAnalysisExceptionHandler {
         var pd = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST,
                 msg("error.ai_config.endpoint_required"));
         pd.setProperty("error", "AI_CONFIG_ENDPOINT_REQUIRED");
+        pd.setProperty("timestamp", Instant.now().toString());
+        return pd;
+    }
+
+    @ExceptionHandler(AiConfigSecretRequiredException.class)
+    ProblemDetail handleAiConfigSecretRequired(AiConfigSecretRequiredException ex) {
+        var pd = ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_CONTENT,
+                msg("error.ai_config.secret_required", new Object[]{ex.field()}));
+        pd.setProperty("error", "AI_CONFIG_SECRET_REQUIRED");
+        pd.setProperty("field", ex.field());
         pd.setProperty("timestamp", Instant.now().toString());
         return pd;
     }

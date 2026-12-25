@@ -10,6 +10,7 @@ import com.bablsoft.accessflow.ai.api.AiConfigNotFoundException;
 import com.bablsoft.accessflow.ai.api.AiConfigOrchestrationInvalidException;
 import com.bablsoft.accessflow.ai.api.AiConfigProviderInvalidException;
 import com.bablsoft.accessflow.ai.api.AiConfigRagInvalidException;
+import com.bablsoft.accessflow.ai.api.AiConfigSecretRequiredException;
 import com.bablsoft.accessflow.ai.api.AiConfigService;
 import com.bablsoft.accessflow.ai.api.AiConfigView;
 import com.bablsoft.accessflow.ai.api.CreateAiConfigCommand;
@@ -168,6 +169,7 @@ class DefaultAiConfigService implements AiConfigService {
         var oldLangfusePromptLabel = entity.getLangfusePromptLabel();
         var oldRagFingerprint = RagFingerprint.of(entity);
         var oldOrchFingerprint = OrchestrationFingerprint.of(entity);
+        var oldKeyTargets = KeyTargets.of(entity);
         if (command.name() != null) {
             var trimmedName = trim(command.name());
             if (trimmedName == null || trimmedName.isBlank()) {
@@ -214,10 +216,12 @@ class DefaultAiConfigService implements AiConfigService {
             entity.setFallbackPriority(normalizeFallbackPriority(command.fallbackPriority()));
         }
         entity.setUpdatedAt(Instant.now());
+        requireKeysForChangedTargets(oldKeyTargets, entity, command);
         requireChatCapableProvider(entity);
         requireEndpointForOpenAiCompatible(entity);
         requireSqlPlaceholder(entity);
         validateRag(entity);
+        requireKeysForMovedMembers(entity.getId(), command.models());
         var saved = repository.save(entity);
         var modelsChanged = command.models() != null;
         if (modelsChanged) {
@@ -472,6 +476,91 @@ class DefaultAiConfigService implements AiConfigService {
                     e.getRagApiKeyEncrypted(), e.getEmbeddingProvider(), e.getEmbeddingModel(),
                     e.getEmbeddingEndpoint(), e.getEmbeddingApiKeyEncrypted(),
                     e.getEmbeddingDimensions());
+        }
+    }
+
+    /**
+     * Where each stored key is sent. A stored key goes to the host it was saved for and to no
+     * other: an update that changes the scheme, host or port a key is sent to has to carry the
+     * key again, or someone who can edit the config could collect a key they never saw.
+     */
+    private record KeyTargets(String chat, String rag, String embedding) {
+
+        static KeyTargets of(AiConfigEntity e) {
+            return new KeyTargets(keyTarget(e.getProvider(), e.getEndpoint()),
+                    keyTarget(null, e.getRagEndpoint()),
+                    keyTarget(e.getEmbeddingProvider(), e.getEmbeddingEndpoint()));
+        }
+    }
+
+    private static void requireKeysForChangedTargets(KeyTargets before, AiConfigEntity entity,
+                                                     UpdateAiConfigCommand command) {
+        var after = KeyTargets.of(entity);
+        requireKeyForChangedTarget("api_key", before.chat(), after.chat(),
+                entity.getApiKeyEncrypted(), command.apiKey());
+        requireKeyForChangedTarget("rag_api_key", before.rag(), after.rag(),
+                entity.getRagApiKeyEncrypted(), command.ragApiKey());
+        requireKeyForChangedTarget("embedding_api_key", before.embedding(), after.embedding(),
+                entity.getEmbeddingApiKeyEncrypted(), command.embeddingApiKey());
+    }
+
+    private void requireKeysForMovedMembers(UUID configId, List<AiConfigModelCommand> models) {
+        if (models == null) {
+            return;
+        }
+        var existingById = new java.util.HashMap<UUID, AiConfigModelEntity>();
+        for (var e : modelRepository.findByAiConfigIdOrderBySortOrderAsc(configId)) {
+            existingById.put(e.getId(), e);
+        }
+        for (int i = 0; i < models.size(); i++) {
+            var m = models.get(i);
+            var row = m.id() == null ? null : existingById.get(m.id());
+            if (row != null) {
+                requireKeyForChangedTarget("models[" + i + "].api_key",
+                        keyTarget(row.getProvider(), row.getEndpoint()),
+                        keyTarget(m.provider(), blankToNull(m.endpoint())),
+                        resolveKeptKey(m.apiKey(), row.getApiKeyEncrypted()), m.apiKey());
+            }
+        }
+    }
+
+    /** The stored ciphertext when the update keeps it, {@code null} when it clears or replaces it. */
+    private static String resolveKeptKey(String submitted, String stored) {
+        return isResupplied(submitted) || (submitted != null && submitted.isBlank()) ? null : stored;
+    }
+
+    private static void requireKeyForChangedTarget(String field, String before, String after,
+                                                   String keptCiphertext, String submitted) {
+        if (keptCiphertext != null && !isResupplied(submitted) && !before.equals(after)) {
+            throw new AiConfigSecretRequiredException(field);
+        }
+    }
+
+    private static boolean isResupplied(String submitted) {
+        return submitted != null && !submitted.isBlank()
+                && !UpdateAiConfigCommand.MASKED_API_KEY.equals(submitted);
+    }
+
+    /**
+     * Scheme, host and effective port of an explicit endpoint; without one, the provider's own
+     * default host. An endpoint that does not parse is compared as written, so only an identical
+     * value counts as the same target.
+     */
+    private static String keyTarget(AiProviderType provider, String endpoint) {
+        if (endpoint == null || endpoint.isBlank()) {
+            return "default:" + provider;
+        }
+        var raw = endpoint.strip();
+        try {
+            var uri = new java.net.URI(raw);
+            if (uri.getScheme() == null || uri.getHost() == null) {
+                return raw;
+            }
+            var scheme = uri.getScheme().toLowerCase(java.util.Locale.ROOT);
+            int port = uri.getPort() >= 0 ? uri.getPort() : "https".equals(scheme) ? 443 : 80;
+            return scheme + "://" + uri.getHost().toLowerCase(java.util.Locale.ROOT) + ":" + port;
+        } catch (java.net.URISyntaxException ex) {
+            return raw;
         }
     }
 
