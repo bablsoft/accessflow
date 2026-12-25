@@ -825,4 +825,185 @@ describe('DatasourceCreateWizardPage', () => {
     const nextBtn = screen.getByRole('button', { name: 'Next' });
     expect(nextBtn).toBeDisabled();
   });
+
+  describe('pasting a connection string (#1442)', () => {
+    const pg = typesResponse.types[0]!;
+    const mysql = {
+      ...pg,
+      code: 'MYSQL' as const,
+      display_name: 'MySQL',
+      default_port: 3306,
+      jdbc_url_template: 'jdbc:mysql://{host}:{port}/{database_name}',
+    };
+    const uploaded = {
+      ...pg,
+      code: 'CUSTOM' as const,
+      display_name: 'Vendor driver',
+      default_port: 0,
+      jdbc_url_template: '',
+      source: 'uploaded' as const,
+      custom_driver_id: 'drv-1',
+    };
+
+    const paste = async (raw: string) => {
+      const input = await screen.findByLabelText('Connection string');
+      fireEvent.paste(input, { clipboardData: { getData: () => raw } });
+    };
+
+    it('picks the engine, opens the connection step filled in and sends the password once', async () => {
+      createDatasource.mockResolvedValueOnce(baseDatasource);
+      render(wrap(<DatasourceCreateWizardPage />));
+
+      await paste('postgres://svc:hunter2@db.internal:5433/appdb?sslmode=verify-ca&foo=bar');
+
+      expect(await screen.findByLabelText('Host')).toHaveValue('db.internal');
+      expect(screen.getByLabelText('Port')).toHaveValue('5433');
+      expect(screen.getByLabelText('Database name')).toHaveValue('appdb');
+      expect(screen.getByLabelText('Username')).toHaveValue('svc');
+      expect(screen.getByLabelText('Password')).toHaveValue('hunter2');
+      expect(screen.getByLabelText('Connection string')).toHaveValue('');
+      expect(await screen.findByText('PostgreSQL connection string applied')).toBeInTheDocument();
+      expect(document.body.textContent).not.toContain('hunter2');
+      const holders = Array.from(document.querySelectorAll<HTMLInputElement>('input, textarea'))
+        .filter((field) => field.value.includes('hunter2'))
+        .map((field) => field.id);
+      expect(holders).toEqual(['password']);
+      expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
+
+      fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Prod PG' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save and test' }));
+      await waitFor(() => expect(createDatasource).toHaveBeenCalledTimes(1));
+      expect(createDatasource.mock.calls[0]?.[0]).toMatchObject({
+        host: 'db.internal',
+        port: 5433,
+        ssl_mode: 'VERIFY_CA',
+        password: 'hunter2',
+      });
+
+      // The summary describes a form that is saved by now.
+      await screen.findByRole('button', { name: /Test connection/ });
+      fireEvent.click(screen.getByRole('button', { name: /Back/ }));
+      await screen.findByLabelText('Host');
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(screen.queryByText('PostgreSQL connection string applied')).toBeNull();
+    });
+
+    it('stays on the type step when the driver is unavailable', async () => {
+      getDatasourceTypes.mockResolvedValue({
+        types: [pg, { ...mysql, driver_status: 'UNAVAILABLE' }],
+      });
+      render(wrap(<DatasourceCreateWizardPage />));
+
+      await paste('mysql://svc:hunter2@h/d');
+
+      await screen.findByText(/MySQL connection string, but its driver is not available/);
+      expect(screen.queryByLabelText('Host')).toBeNull();
+      expect(screen.queryByText('Unsaved changes')).toBeNull();
+    });
+
+    it('changes nothing for a string it does not recognise', async () => {
+      render(wrap(<DatasourceCreateWizardPage />));
+      await paste('hunter2');
+      await screen.findByText(/not a connection string AccessFlow recognises/);
+      expect(screen.queryByLabelText('Host')).toBeNull();
+      expect(document.body.textContent).not.toContain('hunter2');
+    });
+
+    it('refuses a string for another engine once a type is chosen', async () => {
+      getDatasourceTypes.mockResolvedValue({ types: [pg, mysql] });
+      render(wrap(<DatasourceCreateWizardPage />));
+      fireEvent.click(await screen.findByText('PostgreSQL'));
+      await screen.findByLabelText('Host');
+
+      await paste('mysql://svc:hunter2@h/d');
+
+      await screen.findByText(/This is a MySQL connection string, but you chose PostgreSQL/);
+      expect(screen.getByLabelText('Host')).toHaveValue('');
+      expect(screen.getByLabelText('Password')).toHaveValue('');
+    });
+
+    it('does not carry a password or a TLS mode over to the next string', async () => {
+      render(wrap(<DatasourceCreateWizardPage />));
+      await paste('postgres://svc:hunter2@a:5433/appdb?sslmode=disable');
+      await waitFor(() => expect(screen.getByLabelText('Host')).toHaveValue('a'));
+
+      await paste('hunter3');
+      await screen.findByText(/not a connection string AccessFlow recognises/);
+      expect(screen.getByLabelText('Password')).toHaveValue('hunter2');
+
+      await paste('postgres://b/other');
+      await waitFor(() => expect(screen.getByLabelText('Host')).toHaveValue('b'));
+      expect(screen.getByLabelText('Password')).toHaveValue('');
+      expect(screen.getByLabelText('Username')).toHaveValue('');
+      expect(screen.getByLabelText('Port')).toHaveValue('5432');
+      expect(screen.queryByText('Disable')).toBeNull();
+    });
+
+    it('drops the pasted values when another type is chosen by hand', async () => {
+      getDatasourceTypes.mockResolvedValue({ types: [pg, mysql] });
+      render(wrap(<DatasourceCreateWizardPage />));
+      await paste('postgres://svc:hunter2@a:5433/appdb');
+      await screen.findByLabelText('Host');
+      fireEvent.click(screen.getByRole('button', { name: /Back/ }));
+      fireEvent.click(await screen.findByText('MySQL'));
+
+      expect(await screen.findByLabelText('Host')).toHaveValue('');
+      expect(screen.getByLabelText('Password')).toHaveValue('');
+      expect(screen.getByLabelText('Port')).toHaveValue('3306');
+    });
+
+    it('forgets the summary when another type is chosen by hand', async () => {
+      render(wrap(<DatasourceCreateWizardPage />));
+      await paste('hunter2');
+      await screen.findByText(/not a connection string AccessFlow recognises/);
+      fireEvent.click(screen.getByText('PostgreSQL'));
+      await screen.findByLabelText('Host');
+      await waitFor(() =>
+        expect(screen.queryByText(/not a connection string AccessFlow recognises/)).toBeNull(),
+      );
+    });
+
+    it('offers no connection string for a type that has none', async () => {
+      getDatasourceTypes.mockResolvedValue(warehouseTypesResponse);
+      render(wrap(<DatasourceCreateWizardPage />));
+      fireEvent.click((await screen.findAllByText('Google BigQuery'))[0]!);
+      await screen.findByLabelText('GCP project');
+      expect(screen.queryByLabelText('Connection string')).toBeNull();
+    });
+
+    it('sends a free-form URL without the credentials pasted with it', async () => {
+      getDatasourceTypes.mockResolvedValue({ types: [uploaded] });
+      createDatasource.mockResolvedValueOnce({ ...baseDatasource, db_type: 'CUSTOM' });
+      render(wrap(<DatasourceCreateWizardPage />));
+      fireEvent.click(await screen.findByText('Vendor driver'));
+
+      await paste('jdbc:vendor://svc:hunter2@h:1/d');
+      expect(screen.getByLabelText('JDBC URL')).toHaveValue('jdbc:vendor://h:1/d');
+
+      fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'V' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save and test' }));
+      await waitFor(() => expect(createDatasource).toHaveBeenCalledTimes(1));
+      expect(createDatasource.mock.calls[0]?.[0]).toMatchObject({
+        jdbc_url_override: 'jdbc:vendor://h:1/d',
+        username: 'svc',
+        password: 'hunter2',
+      });
+    });
+
+    it('moves credentials typed into the free-form URL to their fields', async () => {
+      getDatasourceTypes.mockResolvedValue({ types: [uploaded] });
+      render(wrap(<DatasourceCreateWizardPage />));
+      fireEvent.click(await screen.findByText('Vendor driver'));
+      const url = await screen.findByLabelText('JDBC URL');
+      expect(screen.queryByText('Move to the credential fields')).toBeNull();
+
+      fireEvent.change(url, { target: { value: 'jdbc:vendor://h/d?user=svc&password=hunter2' } });
+      fireEvent.click(await screen.findByText('Move to the credential fields'));
+
+      await waitFor(() => expect(url).toHaveValue('jdbc:vendor://h/d'));
+      expect(screen.getByLabelText('Username')).toHaveValue('svc');
+      expect(screen.getByLabelText('Password')).toHaveValue('hunter2');
+      expect(screen.queryByText('Move to the credential fields')).toBeNull();
+    });
+  });
 });
