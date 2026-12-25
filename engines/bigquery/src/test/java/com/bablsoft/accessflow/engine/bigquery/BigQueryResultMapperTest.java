@@ -57,6 +57,85 @@ class BigQueryResultMapperTest {
                         List.of(primitive(ssn), primitive(phone)), profileFields))), FIELDS);
     }
 
+    // ---- what the statement says (BigQueryMaskScan) --------------------------------------------
+
+    private static BigQueryMaskScan.Plan plan(String sql, List<String> restricted,
+                                              List<ColumnMaskDirective> masks) {
+        var statement = new BigQueryQueryParser(TestMessages.keyEcho()).parseStatement(sql);
+        return BigQueryMaskScan.plan(statement, restricted, masks);
+    }
+
+    @Test
+    void anAliasedColumnTakesTheMaskOfTheColumnItCarries() {
+        var policyId = UUID.randomUUID();
+        var masks = List.of(new ColumnMaskDirective("people.email", MaskingStrategy.EMAIL, Map.of(),
+                policyId));
+        // The statement puts email under the label name, and a value computed from it under id.
+        var result = mapper.materialize(FIELDS, List.of(row("7", "ada@x.io", "111", "555")),
+                10, Duration.ZERO, List.of(), masks,
+                plan("SELECT length(email) AS id, email AS name, score, balance, active, created, "
+                        + "tags, profile FROM people", List.of(), masks));
+        assertThat(result.rows().get(0).get(0)).isEqualTo(ColumnMasker.FULL_MASK);
+        assertThat(result.rows().get(0).get(1)).isEqualTo("a***@x.io");
+        assertThat(result.columns()).extracting("restricted")
+                .containsExactly(true, true, false, false, false, false, false, false);
+        assertThat(result.appliedMaskingPolicyIds()).containsExactly(policyId);
+    }
+
+    @Test
+    void aColumnHoldingAMaskedFieldKeepsItsNestedMaskUnderAnAlias() {
+        var policyId = UUID.randomUUID();
+        var masks = List.of(new ColumnMaskDirective("dataset1.people.info.ssn",
+                MaskingStrategy.PARTIAL, Map.of("visible_suffix", "2"), policyId));
+        // The result's last column is labelled profile; the statement says it is info.
+        var result = mapper.materialize(FIELDS, List.of(row("7", "Ada", "111-22-3333", "555-01")),
+                10, Duration.ZERO, List.of(), masks,
+                plan("SELECT id, name, score, balance, active, created, tags, info AS profile "
+                        + "FROM people", List.of(), masks));
+        assertThat(result.rows().get(0).get(7))
+                .isEqualTo(Map.of("ssn", "*********33", "phone", "555-01"));
+        assertThat(result.columns().get(7).restricted()).isTrue();
+        assertThat(result.appliedMaskingPolicyIds()).containsExactly(policyId);
+    }
+
+    @Test
+    void aCarriedColumnWithNoMaskTheMapperCanResolveIsFullyMasked() {
+        // Four qualifying segments: the name matcher gives up, the statement does not.
+        var restricted = List.of("proj.dataset1.people.info.ssn");
+        var result = mapper.materialize(FIELDS, List.of(row("7", "Ada", "111", "555")), 10,
+                Duration.ZERO, restricted, List.of(),
+                plan("SELECT ssn AS id, name, score, balance, active, created, tags, profile "
+                        + "FROM people", restricted, List.of()));
+        assertThat(result.rows().get(0).get(0)).isEqualTo(ColumnMasker.FULL_MASK);
+        assertThat(result.columns().get(0).restricted()).isTrue();
+        assertThat(result.appliedMaskingPolicyIds()).isEmpty();
+    }
+
+    @Test
+    void aResultThePlanCannotPlaceIsFullyMaskedAndReportsEveryPolicy() {
+        var policyId = UUID.randomUUID();
+        var masks = List.of(new ColumnMaskDirective("people.email", MaskingStrategy.EMAIL, Map.of(),
+                policyId));
+        var result = mapper.materialize(FIELDS, List.of(row("7", "Ada", "111", "555")), 10,
+                Duration.ZERO, List.of(), masks,
+                plan("SELECT * FROM (SELECT upper(email) FROM people) d", List.of(), masks));
+        assertThat(result.rows().get(0)).containsOnly(ColumnMasker.FULL_MASK);
+        assertThat(result.columns()).extracting("restricted").containsOnly(true);
+        assertThat(result.appliedMaskingPolicyIds()).containsExactly(policyId);
+    }
+
+    @Test
+    void aPlanThatSaysNothingLeavesTheNameInCharge() {
+        var policyId = UUID.randomUUID();
+        var masks = List.of(new ColumnMaskDirective("people.name", MaskingStrategy.KEEP_FIRST,
+                Map.of("visible_prefix", "1"), policyId));
+        var result = mapper.materialize(FIELDS, List.of(row("7", "Ada", "111", "555")), 10,
+                Duration.ZERO, List.of(), masks, plan("SELECT * FROM people", List.of(), masks));
+        assertThat(result.rows().get(0).get(0)).isEqualTo(7L);
+        assertThat(result.rows().get(0).get(1)).isEqualTo("A**");
+        assertThat(result.appliedMaskingPolicyIds()).containsExactly(policyId);
+    }
+
     @Test
     void mapsColumnsWithTypeNamesAndSqlTypes() {
         var result = mapper.materialize(FIELDS, List.of(row("7", "Ada", "111", "555")), 10,

@@ -31,7 +31,11 @@ import java.util.UUID;
  * FLOAT64→Double, NUMERIC/BIGNUMERIC→BigDecimal, BOOL→Boolean, TIMESTAMP→{@link java.time.Instant},
  * RECORD→ordered Map recursively, REPEATED→List; everything else keeps its string form).
  * Restricted columns and masking policies are applied per value via the shared
- * {@link ColumnMasker}; a mask ref is a <em>dot-path</em> into the row, so {@code user.email}
+ * {@link ColumnMasker}, from two sources, and a column is masked when either says so. The
+ * statement, as {@link BigQueryMaskScan} read it: a result column that is a masked column under
+ * another name takes that column's mask — {@code ssn AS phone} never the looser one configured for
+ * {@code phone} — and one computed from a masked column is fully masked. And the column's own
+ * name: a mask ref is a <em>dot-path</em> into the row, so {@code user.email}
  * redacts only that nested RECORD leaf while siblings stay intact (a bare {@code email} masks the
  * whole column, recursing into nested maps/lists).
  * A ref may also carry the table/schema qualification the AF-447 tag derivation
@@ -43,6 +47,14 @@ class BigQueryResultMapper {
     SelectExecutionResult materialize(FieldList fields, List<FieldValueList> rows, int maxRows,
                                       Duration duration, List<String> restrictedColumns,
                                       List<ColumnMaskDirective> columnMasks) {
+        return materialize(fields, rows, maxRows, duration, restrictedColumns, columnMasks,
+                BigQueryMaskScan.Plan.NONE);
+    }
+
+    SelectExecutionResult materialize(FieldList fields, List<FieldValueList> rows, int maxRows,
+                                      Duration duration, List<String> restrictedColumns,
+                                      List<ColumnMaskDirective> columnMasks,
+                                      BigQueryMaskScan.Plan statementPlan) {
         boolean truncated = rows.size() > maxRows;
         var page = truncated ? rows.subList(0, maxRows) : rows;
 
@@ -50,8 +62,28 @@ class BigQueryResultMapper {
         var appliedPolicyIds = new LinkedHashSet<UUID>();
         var columns = new ArrayList<ResultColumn>(fields.size());
         var plans = new ArrayList<ColumnPlan>(fields.size());
+        var labels = new ArrayList<String>(fields.size());
         for (var field : fields) {
-            var plan = planner.planFor(field.getName());
+            labels.add(field.getName());
+        }
+        var verdicts = statementPlan.resolve(labels);
+        for (int i = 0; i < fields.size(); i++) {
+            var field = fields.get(i);
+            var verdict = verdicts.get(i);
+            ColumnPlan plan;
+            if (verdict == null) {
+                plan = planner.planFor(field.getName());
+            } else {
+                // The statement decides: the mask of the column it carries, or a full mask.
+                var carried = verdict.computed() ? null : planner.planFor(verdict.carried());
+                plan = carried == null ? ColumnPlan.FULL : carried;
+                for (var source : verdict.sources()) {
+                    var policy = planner.planFor(source);
+                    if (policy != null) {
+                        appliedPolicyIds.addAll(policy.policyIds());
+                    }
+                }
+            }
             plans.add(plan);
             columns.add(new ResultColumn(field.getName(), sqlType(field), typeName(field),
                     plan != null));
@@ -203,6 +235,9 @@ class BigQueryResultMapper {
 
     /** The mask plan for a single top-level column: a whole-column mask or per-nested-path masks. */
     private record ColumnPlan(MaskPlanner.AppliedMask whole, List<PathMask> paths) {
+
+        static final ColumnPlan FULL = new ColumnPlan(
+                new MaskPlanner.AppliedMask(MaskingStrategy.FULL, Map.of(), null), List.of());
 
         Object apply(Object value) {
             if (whole != null) {

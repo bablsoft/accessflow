@@ -23,8 +23,9 @@ import java.util.List;
  * named {@code :afp_n} parameters, never concatenated), then run the statement through the
  * Statement Execution API. A deny-all row-security result short-circuits to an empty result
  * <strong>without any HTTP call</strong>. SELECTs are submitted with {@code row_limit = maxRows +
- * 1} (the truncation sentinel) and mapped through {@link DatabricksResultMapper} (which applies
- * column masking); DML reads the {@code num_affected_rows} value Databricks returns as a one-row
+ * 1} (the truncation sentinel) and mapped through {@link DatabricksResultMapper}, which applies
+ * column masking by column name and by what {@link DatabricksMaskScan} read off the submitted
+ * statement; DML reads the {@code num_affected_rows} value Databricks returns as a one-row
  * result (0 when the shape is absent); DDL returns 0 affected rows. The host-computed statement
  * timeout is the submit→poll deadline; on expiry the statement is cancelled best-effort.
  * Dry-run (AF-445/AF-634) submits the governed statement behind an engine-synthesized
@@ -87,8 +88,10 @@ class DatabricksQueryExecutor {
             throw exceptionTranslator.translate(ex, timeout);
         }
         if (statement.kind().isRead()) {
+            var maskPlan = DatabricksMaskScan.plan(statement, request.restrictedColumns(),
+                    request.columnMasks());
             var mapped = resultMapper.materialize(result, maxRows, durationSince(start),
-                    request.restrictedColumns(), request.columnMasks());
+                    request.restrictedColumns(), request.columnMasks(), maskPlan);
             return applied.appliedPolicyIds().isEmpty()
                     ? mapped
                     : mapped.withRowSecurityPolicyIds(applied.appliedPolicyIds());

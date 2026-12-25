@@ -450,6 +450,36 @@ class DatabricksQueryEngineIntegrationTest {
     }
 
     @Test
+    void aColumnMaskFollowsTheColumnThroughTheStatement() {
+        stub.submitResponses.add(succeeded("st8b",
+                columns(col("x", "STRING"), col("u", "STRING"), col("salary", "DECIMAL(10,2)")),
+                "[[\"ada@x.io\",\"ADA@X.IO\",\"1234.56\"]]", false));
+        var mask = new ColumnMaskDirective("people.email", MaskingStrategy.EMAIL, Map.of(),
+                UUID.randomUUID());
+        var result = (SelectExecutionResult) execute(
+                "SELECT email AS x, upper(email) AS u, salary FROM people WHERE email <> ''",
+                QueryType.SELECT, 10, List.of(), List.of(mask), TIMEOUT);
+        assertThat(result.rows().get(0))
+                .containsExactly("a***@x.io", "***", new BigDecimal("1234.56"));
+        assertThat(result.columns()).extracting("restricted").containsExactly(true, true, false);
+        assertThat(result.appliedMaskingPolicyIds()).containsExactly(mask.policyId());
+    }
+
+    @Test
+    void aResultTheScanCannotPlaceComesBackFullyMasked() {
+        stub.submitResponses.add(succeeded("st8c",
+                columns(col("upper(email)", "STRING"), col("salary", "DECIMAL(10,2)")),
+                "[[\"ADA@X.IO\",\"1234.56\"]]", false));
+        var mask = new ColumnMaskDirective("people.email", MaskingStrategy.EMAIL, Map.of(),
+                UUID.randomUUID());
+        var result = (SelectExecutionResult) execute(
+                "SELECT * FROM (SELECT upper(email), salary FROM people) d",
+                QueryType.SELECT, 10, List.of(), List.of(mask), TIMEOUT);
+        assertThat(result.rows().get(0)).containsExactly("***", "***");
+        assertThat(result.appliedMaskingPolicyIds()).containsExactly(mask.policyId());
+    }
+
+    @Test
     void dmlParsesNumAffectedRowsAndOmitsRowLimit() {
         stub.submitResponses.add(succeeded("st9", columns(col("num_affected_rows", "BIGINT")),
                 "[[\"5\"]]", false));

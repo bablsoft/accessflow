@@ -13,8 +13,8 @@
   "bundled": false,
   "driver": {
     "type": "url",
-    "url": "https://bablsoft.github.io/accessflow/engines/accessflow-engine-databricks-1.0.8-all.jar",
-    "fileName": "accessflow-engine-databricks-1.0.8-all.jar",
-    "sha256": "1458d8c592d0cdbba84b6de20c68eaf0758893a4d78a4316d76e9f9912d275f7"
+    "url": "https://bablsoft.github.io/accessflow/engines/accessflow-engine-databricks-1.0.9-all.jar",
+    "fileName": "accessflow-engine-databricks-1.0.9-all.jar",
+    "sha256": "4c6077a85f49eb83031bbd8a165312d0f7f053118c1e0e693b7a673904e11d92"
   }
 }

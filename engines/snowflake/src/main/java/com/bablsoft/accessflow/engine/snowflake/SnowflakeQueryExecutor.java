@@ -24,7 +24,8 @@ import java.util.List;
  * (rewritten SQL + positional {@code ?} parameters, never concatenated), open a fresh short-lived
  * connection, and run a {@link PreparedStatement} with the host-computed statement timeout. Reads
  * cap the driver at {@code maxRows + 1} (the truncation sentinel) and map through
- * {@link SnowflakeResultMapper} (which applies column masking). A deny-all row-security result
+ * {@link SnowflakeResultMapper}, which applies column masking by label and by what
+ * {@link SnowflakeMaskScan} read off the submitted statement. A deny-all row-security result
  * short-circuits to an empty result without touching Snowflake. DML returns the driver's affected
  * row count; DDL returns 0. Connections are per-request by design — see
  * {@link SnowflakeConnectionFactory}. Dry-run (AF-445/AF-634) plans the governed statement via
@@ -75,9 +76,11 @@ class SnowflakeQueryExecutor {
             prepared.setQueryTimeout((int) Math.max(1, timeout.toSeconds()));
             if (statement.kind().isRead()) {
                 prepared.setMaxRows(maxRows + 1);
+                var maskPlan = SnowflakeMaskScan.plan(statement, request.restrictedColumns(),
+                        request.columnMasks());
                 try (var resultSet = prepared.executeQuery()) {
                     var result = resultMapper.materialize(resultSet, maxRows, start, clock,
-                            request.restrictedColumns(), request.columnMasks());
+                            request.restrictedColumns(), request.columnMasks(), maskPlan);
                     return applied.appliedPolicyIds().isEmpty()
                             ? result
                             : result.withRowSecurityPolicyIds(applied.appliedPolicyIds());

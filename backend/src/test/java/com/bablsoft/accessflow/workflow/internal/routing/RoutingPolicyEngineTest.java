@@ -96,6 +96,87 @@ class RoutingPolicyEngineTest {
         assertThat(engine.evaluate(orgId, datasourceId, deleteContext())).isEmpty();
     }
 
+    /** No AI verdict, no source address and no estimate. */
+    private ConditionContext noSignalsContext() {
+        return new ConditionContext(QueryType.SELECT, Set.of("public.orders"), null, -1,
+                "ANALYST", Set.of(), LocalDateTime.of(2026, 6, 3, 10, 0),
+                true, true, false, null, null, false, null, false);
+    }
+
+    @Test
+    void anAutoApprovePolicyDoesNotMatchOnTheNegationOfAMissingSignal() {
+        var approveSmall = policy(1, RoutingAction.AUTO_APPROVE, new ConditionNode.Not(
+                new ConditionNode.EstimatedRows(
+                        com.bablsoft.accessflow.workflow.api.ComparisonOperator.GT, 1_000)));
+        var approveOffsite = policy(2, RoutingAction.AUTO_APPROVE, new ConditionNode.Not(
+                new ConditionNode.SourceIpMatches(List.of("198.51.100.0/24"))));
+        when(routingPolicyRepository.findEnabledForEvaluation(orgId, datasourceId))
+                .thenReturn(List.of(approveSmall, approveOffsite));
+
+        assertThat(engine.evaluate(orgId, datasourceId, noSignalsContext())).isEmpty();
+    }
+
+    @Test
+    void anAutoApprovePolicyStillMatchesWhenABranchDecidesItWithoutTheMissingSignal() {
+        var approve = policy(1, RoutingAction.AUTO_APPROVE, new ConditionNode.Or(List.of(
+                new ConditionNode.EstimatedRows(
+                        com.bablsoft.accessflow.workflow.api.ComparisonOperator.LT, 1_000),
+                new ConditionNode.RequesterRoleIn(Set.of("ANALYST")))));
+        when(routingPolicyRepository.findEnabledForEvaluation(orgId, datasourceId))
+                .thenReturn(List.of(approve));
+
+        assertThat(engine.evaluate(orgId, datasourceId, noSignalsContext()))
+                .hasValueSatisfying(match -> assertThat(match.policyId()).isEqualTo(approve.getId()));
+    }
+
+    /** No rating means AI analysis is off for the datasource: a fact the presets rely on. */
+    @Test
+    void anAutoApprovePolicyStillMatchesOnNotRatedHighWithoutAi() {
+        var approveReads = policy(1, RoutingAction.AUTO_APPROVE, new ConditionNode.And(List.of(
+                new ConditionNode.QueryTypeIn(Set.of(QueryType.SELECT)),
+                new ConditionNode.Not(new ConditionNode.RiskLevelIn(
+                        Set.of(RiskLevel.HIGH, RiskLevel.CRITICAL))))));
+        when(routingPolicyRepository.findEnabledForEvaluation(orgId, datasourceId))
+                .thenReturn(List.of(approveReads));
+
+        assertThat(engine.evaluate(orgId, datasourceId, noSignalsContext())).isPresent();
+    }
+
+    /** The documented way to send unknown context to a person, or refuse it. */
+    @Test
+    void aRestrictivePolicyStillMatchesOnTheNegationOfAMissingSignal() {
+        var notFromTheOffice = new ConditionNode.Not(
+                new ConditionNode.SourceIpMatches(List.of("203.0.113.0/24")));
+        for (var action : List.of(RoutingAction.AUTO_REJECT, RoutingAction.ESCALATE,
+                RoutingAction.REQUIRE_APPROVALS)) {
+            var restrictive = policy(1, action, notFromTheOffice);
+            when(routingPolicyRepository.findEnabledForEvaluation(orgId, datasourceId))
+                    .thenReturn(List.of(restrictive));
+
+            assertThat(engine.evaluate(orgId, datasourceId, noSignalsContext()))
+                    .as(action.name())
+                    .hasValueSatisfying(match -> assertThat(match.action()).isEqualTo(action));
+        }
+    }
+
+    @Test
+    void theExplainerReportsAnAutoApprovePolicyOnAMissingSignalAsNotMatching() {
+        var approve = policy(1, RoutingAction.AUTO_APPROVE, new ConditionNode.Not(
+                new ConditionNode.SourceIpMatches(List.of("203.0.113.0/24"))));
+        var escalate = policy(2, RoutingAction.ESCALATE, new ConditionNode.Not(
+                new ConditionNode.SourceIpMatches(List.of("203.0.113.0/24"))));
+        when(routingPolicyRepository.findEnabledForEvaluation(orgId, datasourceId))
+                .thenReturn(List.of(approve, escalate));
+
+        var evaluations = engine.evaluateAll(engine.enabledFor(orgId, datasourceId),
+                noSignalsContext());
+
+        assertThat(evaluations).extracting(RoutingPolicyEngine.PolicyEvaluation::matched)
+                .containsExactly(false, true);
+        assertThat(evaluations).extracting(RoutingPolicyEngine.PolicyEvaluation::decisive)
+                .containsExactly(false, true);
+    }
+
     @Test
     void emptyWhenNoPolicies() {
         when(routingPolicyRepository.findEnabledForEvaluation(orgId, datasourceId))

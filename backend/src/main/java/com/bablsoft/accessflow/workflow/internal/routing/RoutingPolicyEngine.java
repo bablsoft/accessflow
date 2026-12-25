@@ -2,6 +2,7 @@ package com.bablsoft.accessflow.workflow.internal.routing;
 
 import com.bablsoft.accessflow.workflow.api.ConditionContext;
 import com.bablsoft.accessflow.workflow.api.ConditionNode;
+import com.bablsoft.accessflow.workflow.api.RoutingAction;
 import com.bablsoft.accessflow.workflow.internal.persistence.entity.RoutingPolicyEntity;
 import com.bablsoft.accessflow.workflow.internal.persistence.repo.RoutingPolicyRepository;
 import lombok.RequiredArgsConstructor;
@@ -99,8 +100,19 @@ public class RoutingPolicyEngine {
     public record PolicyEvaluation(EvaluablePolicy policy, boolean matched, boolean decisive) {
     }
 
+    /**
+     * An {@code AUTO_APPROVE} policy approves with no reviewer, so it must hold whatever a missing
+     * signal would have been: {@code not(estimated_rows > 1000)} on a query with no estimate is
+     * not a reason to approve. Every other action sends the query to a person or refuses it, and
+     * keeps the reading where {@code not(<missing signal>)} matches — the documented way to
+     * escalate unknown context.
+     */
     private boolean matches(EvaluablePolicy policy, ConditionContext context) {
         try {
+            if (policy.action() == RoutingAction.AUTO_APPROVE) {
+                return routingConditionEvaluator.holdsRegardlessOfMissingSignals(
+                        policy.condition(), context);
+            }
             return routingConditionEvaluator.matches(policy.condition(), context);
         } catch (RuntimeException ex) {
             log.error("Skipping routing policy {} that failed to evaluate", policy.id(), ex);

@@ -5,6 +5,8 @@ import com.bablsoft.accessflow.core.api.ColumnMasker;
 import com.bablsoft.accessflow.core.api.MaskingStrategy;
 import com.bablsoft.accessflow.core.api.ResultColumn;
 import com.bablsoft.accessflow.core.api.SelectExecutionResult;
+import com.bablsoft.accessflow.engine.dynamodb.DynamoDbMaskScan.Mask;
+import com.bablsoft.accessflow.engine.dynamodb.DynamoDbMaskScan.PathMask;
 import software.amazon.awssdk.core.SdkBytes;
 import software.amazon.awssdk.services.dynamodb.model.AttributeValue;
 
@@ -29,7 +31,9 @@ import java.util.UUID;
  * BOOL→Boolean, M→Map, L→List, B→{@code base64:…}, sets→List). Restricted columns and masking
  * policies are applied per value via the shared {@link ColumnMasker}; a mask ref is a <em>dot-path</em>
  * into the item, so {@code user.email} redacts only that nested leaf while siblings stay intact (a
- * bare {@code email} masks the whole attribute, recursing into nested maps/lists).
+ * bare {@code email} masks the whole attribute, recursing into nested maps/lists). A column is
+ * masked from two sources, and when either says so: its own name, and what {@link DynamoDbMaskScan}
+ * read off the statement's select list — which knows the path a returned key was selected by.
  * A ref may also carry the table/schema qualification the AF-447 tag derivation
  * prepends ({@code orders.user.email}) — the plan anchors on the first segment naming the
  * column and treats everything before it as the qualification (AF-658).
@@ -41,6 +45,14 @@ class DynamoDbResultMapper {
     SelectExecutionResult materialize(List<Map<String, AttributeValue>> items, int maxRows,
                                       Duration duration, List<String> restrictedColumns,
                                       List<ColumnMaskDirective> columnMasks) {
+        return materialize(items, maxRows, duration, restrictedColumns, columnMasks,
+                DynamoDbMaskScan.Plan.NONE);
+    }
+
+    SelectExecutionResult materialize(List<Map<String, AttributeValue>> items, int maxRows,
+                                      Duration duration, List<String> restrictedColumns,
+                                      List<ColumnMaskDirective> columnMasks,
+                                      DynamoDbMaskScan.Plan statementPlan) {
         boolean truncated = items.size() > maxRows;
         var page = truncated ? items.subList(0, maxRows) : items;
 
@@ -57,11 +69,16 @@ class DynamoDbResultMapper {
         var fields = new ArrayList<>(fieldOrder);
         var planner = new MaskPlanner(restrictedColumns, columnMasks);
         var appliedPolicyIds = new LinkedHashSet<UUID>();
+        boolean unaccounted = !statementPlan.isNone() && (statementPlan.maskAll()
+                || !statementPlan.byKey().keySet().containsAll(fields));
+        if (unaccounted) {
+            appliedPolicyIds.addAll(statementPlan.policyIds());
+        }
 
         var columns = new ArrayList<ResultColumn>(fields.size());
         var plans = new ArrayList<ColumnPlan>(fields.size());
         for (var field : fields) {
-            var plan = planner.planFor(field);
+            var plan = planFor(field, statementPlan, planner);
             plans.add(plan);
             columns.add(new ResultColumn(field, Types.OTHER, typeName(firstNonNull(converted, field)),
                     plan != null));
@@ -82,6 +99,35 @@ class DynamoDbResultMapper {
         }
         return new SelectExecutionResult(columns, rows, rows.size(), truncated, duration,
                 Set.copyOf(appliedPolicyIds));
+    }
+
+    /**
+     * The masking of one returned key. The statement speaks first: it masks everything, or it
+     * accounts for the key with a plain path of its select list — and a key it does not account
+     * for, once it masks anything, is {@code ***}. The key's own name is the second source.
+     */
+    private static ColumnPlan planFor(String field, DynamoDbMaskScan.Plan statementPlan,
+                                      MaskPlanner planner) {
+        var byName = planner.planFor(field);
+        if (statementPlan.isNone()) {
+            return byName;
+        }
+        var target = statementPlan.maskAll() ? null : statementPlan.byKey().get(field);
+        if (target == null) {
+            return new ColumnPlan(Mask.FULL, List.of());
+        }
+        if (target.whole() != null) {
+            return new ColumnPlan(target.whole(), List.of());
+        }
+        if (byName == null) {
+            return target.isMasked() ? new ColumnPlan(null, target.paths()) : null;
+        }
+        if (byName.whole() != null) {
+            return byName;
+        }
+        var paths = new LinkedHashSet<>(byName.paths());
+        paths.addAll(target.paths());
+        return new ColumnPlan(null, List.copyOf(paths));
     }
 
     // ---- AttributeValue → JSON-friendly value -------------------------------------------------
@@ -150,7 +196,7 @@ class DynamoDbResultMapper {
 
     // ---- masking ------------------------------------------------------------------------------
 
-    private static Object maskWhole(Object value, MaskPlanner.AppliedMask mask) {
+    private static Object maskWhole(Object value, Mask mask) {
         if (value == null) {
             return null;
         }
@@ -176,7 +222,7 @@ class DynamoDbResultMapper {
         return ColumnMasker.apply(mask.strategy(), String.valueOf(value), mask.params());
     }
 
-    private static Object maskPath(Object value, List<String> path, MaskPlanner.AppliedMask mask) {
+    private static Object maskPath(Object value, List<String> path, Mask mask) {
         if (path.isEmpty()) {
             return maskWhole(value, mask);
         }
@@ -203,7 +249,7 @@ class DynamoDbResultMapper {
     }
 
     /** The mask plan for a single top-level column: a whole-attribute mask or per-nested-path masks. */
-    private record ColumnPlan(MaskPlanner.AppliedMask whole, List<PathMask> paths) {
+    private record ColumnPlan(Mask whole, List<PathMask> paths) {
 
         Object apply(Object value) {
             if (whole != null) {
@@ -230,9 +276,6 @@ class DynamoDbResultMapper {
         }
     }
 
-    private record PathMask(List<String> path, MaskPlanner.AppliedMask mask) {
-    }
-
     /**
      * Resolves which mask (if any) applies to a top-level column, treating each directive /
      * restricted ref as a dot-path. An explicit directive on the bare column wins over a bare
@@ -241,10 +284,7 @@ class DynamoDbResultMapper {
      */
     private static final class MaskPlanner {
 
-        record AppliedMask(MaskingStrategy strategy, Map<String, String> params, UUID policyId) {
-        }
-
-        private record Ref(List<String> segments, AppliedMask mask, boolean fromDirective) {
+        private record Ref(List<String> segments, Mask mask, boolean fromDirective) {
         }
 
         /** Longest qualification prefix honoured on a mask ref: {@code schema.table}. */
@@ -258,7 +298,7 @@ class DynamoDbResultMapper {
                     if (directive != null && directive.columnRef() != null
                             && !directive.columnRef().isBlank()) {
                         refs.add(new Ref(segments(directive.columnRef()),
-                                new AppliedMask(directive.strategy(), directive.params(),
+                                new Mask(directive.strategy(), directive.params(),
                                         directive.policyId()), true));
                     }
                 }
@@ -267,7 +307,7 @@ class DynamoDbResultMapper {
                 for (var entry : restrictedColumns) {
                     if (entry != null && !entry.isBlank()) {
                         refs.add(new Ref(segments(entry),
-                                new AppliedMask(MaskingStrategy.FULL, Map.of(), null), false));
+                                Mask.FULL, false));
                     }
                 }
             }
@@ -275,8 +315,8 @@ class DynamoDbResultMapper {
 
         ColumnPlan planFor(String column) {
             var col = column.toLowerCase(Locale.ROOT);
-            AppliedMask wholeDirective = null;
-            AppliedMask wholeRestricted = null;
+            Mask wholeDirective = null;
+            Mask wholeRestricted = null;
             var paths = new ArrayList<PathMask>();
             for (var ref : refs) {
                 // A ref may be unqualified (profile.ssn) or carry a table/schema qualification the

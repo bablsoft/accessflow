@@ -131,6 +131,87 @@ class SnowflakeResultMapperTest {
         assertThat(result.rows().get(0).get(1)).isNull();
     }
 
+    // ---- what the statement says (SnowflakeMaskScan) -------------------------------------------
+
+    private static final SnowflakeQueryParser PARSER =
+            new SnowflakeQueryParser(TestMessages.keyEcho());
+
+    private SnowflakeMaskScan.Plan plan(String sql, List<String> restricted,
+                                        List<ColumnMaskDirective> masks) {
+        return SnowflakeMaskScan.plan(PARSER.parseStatement(sql), restricted, masks);
+    }
+
+    @Test
+    void anAliasedColumnTakesTheMaskOfTheColumnItCarries() throws SQLException {
+        var emailPolicy = UUID.randomUUID();
+        var idPolicy = UUID.randomUUID();
+        var masks = List.of(
+                new ColumnMaskDirective("users.email", MaskingStrategy.EMAIL, Map.of(), emailPolicy),
+                new ColumnMaskDirective("users.id", MaskingStrategy.FULL, Map.of(), idPolicy));
+        // The result's labels are ID and EMAIL; the statement puts email under ID.
+        var result = mapper.materialize(
+                resultSet(List.of(List.of("alice@example.com", "x"))),
+                10, CLOCK.instant(), CLOCK, List.of(), masks,
+                plan("SELECT email AS id, name AS email FROM users", List.of(), masks));
+        assertThat(result.rows().get(0)).containsExactly("a***@example.com", "***");
+        assertThat(result.columns()).allSatisfy(c -> assertThat(c.restricted()).isTrue());
+        assertThat(result.appliedMaskingPolicyIds()).containsExactlyInAnyOrder(emailPolicy);
+    }
+
+    @Test
+    void aComputedColumnIsFullyMaskedAndReportsThePolicy() throws SQLException {
+        var policyId = UUID.randomUUID();
+        var masks = List.of(new ColumnMaskDirective("users.email", MaskingStrategy.EMAIL, Map.of(),
+                policyId));
+        var result = mapper.materialize(
+                resultSet(List.of(List.of(1, "ALICE@EXAMPLE.COM"))),
+                10, CLOCK.instant(), CLOCK, List.of(), masks,
+                plan("SELECT id, upper(email) AS email FROM users", List.of(), masks));
+        assertThat(result.rows().get(0)).containsExactly(1, ColumnMasker.FULL_MASK);
+        assertThat(result.columns().get(0).restricted()).isFalse();
+        assertThat(result.columns().get(1).restricted()).isTrue();
+        assertThat(result.appliedMaskingPolicyIds()).containsExactly(policyId);
+    }
+
+    @Test
+    void aCarriedRestrictedColumnIsFullyMaskedWithoutAPolicy() throws SQLException {
+        var restricted = List.of("users.address");
+        var result = mapper.materialize(
+                resultSet(List.of(List.of("a@x.io", "b"))),
+                10, CLOCK.instant(), CLOCK, restricted, List.of(),
+                plan("SELECT address AS id, name AS email FROM users", restricted, List.of()));
+        assertThat(result.rows().get(0)).containsExactly(ColumnMasker.FULL_MASK, "b");
+        assertThat(result.appliedMaskingPolicyIds()).isEmpty();
+    }
+
+    @Test
+    void aResultThePlanCannotPlaceIsFullyMaskedAndReportsEveryPolicy() throws SQLException {
+        var policyId = UUID.randomUUID();
+        var masks = List.of(new ColumnMaskDirective("users.email", MaskingStrategy.EMAIL, Map.of(),
+                policyId));
+        var plan = plan("SELECT * FROM (SELECT upper(email) FROM users) d", List.of(), masks);
+        var rows = new java.util.ArrayList<List<Object>>();
+        rows.add(java.util.Arrays.asList(null, "ALICE@EXAMPLE.COM"));
+        var result = mapper.materialize(resultSet(rows), 10, CLOCK.instant(), CLOCK, List.of(),
+                masks, plan);
+        assertThat(result.rows().get(0)).containsExactly(null, ColumnMasker.FULL_MASK);
+        assertThat(result.columns()).allSatisfy(c -> assertThat(c.restricted()).isTrue());
+        assertThat(result.appliedMaskingPolicyIds()).containsExactly(policyId);
+    }
+
+    @Test
+    void aPlanThatSaysNothingLeavesTheLabelInCharge() throws SQLException {
+        var policyId = UUID.randomUUID();
+        var masks = List.of(new ColumnMaskDirective("users.email", MaskingStrategy.EMAIL, Map.of(),
+                policyId));
+        var result = mapper.materialize(
+                resultSet(List.of(List.of(1, "alice@example.com"))),
+                10, CLOCK.instant(), CLOCK, List.of(), masks,
+                plan("SELECT * FROM users", List.of(), masks));
+        assertThat(result.rows().get(0)).containsExactly(1, "a***@example.com");
+        assertThat(result.appliedMaskingPolicyIds()).containsExactly(policyId);
+    }
+
     @Test
     void unmatchedRefsMaskNothing() throws SQLException {
         var result = mapper.materialize(

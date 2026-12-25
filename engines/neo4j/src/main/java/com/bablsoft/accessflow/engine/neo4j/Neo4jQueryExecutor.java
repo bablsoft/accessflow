@@ -33,7 +33,8 @@ import java.util.Set;
  * named parameters, never concatenated values), and runs the statement in a session scoped to the
  * datasource database with the host-computed statement timeout. SELECTs collect up to
  * {@code maxRows + 1} records to detect truncation without buffering unbounded results, then map
- * through {@link Neo4jResultMapper} (which applies column masking). Writes report the sum of the
+ * through {@link Neo4jResultMapper}, which applies column masking by the names of the returned
+ * columns and by what the statement reads into them. Writes report the sum of the
  * Bolt summary's node / relationship / property mutation counters as the affected count; DDL returns 0.
  */
 class Neo4jQueryExecutor {
@@ -73,8 +74,9 @@ class Neo4jQueryExecutor {
                 // Stop at maxRows + 1; the session close cancels the rest server-side rather than
                 // streaming every remaining record just to discard it.
                 var rows = fetchRows(result, columns.size(), maxRows);
+                // The statement as submitted: the mapper reads it for what each column returns.
                 var mapped = resultMapper.materialize(columns, rows, maxRows, durationSince(start),
-                        request.restrictedColumns(), request.columnMasks());
+                        request.restrictedColumns(), request.columnMasks(), statement.tokens());
                 return applied.appliedPolicyIds().isEmpty()
                         ? mapped
                         : mapped.withRowSecurityPolicyIds(applied.appliedPolicyIds());

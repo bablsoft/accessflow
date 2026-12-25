@@ -5,6 +5,8 @@ import com.bablsoft.accessflow.core.api.ColumnMasker;
 import com.bablsoft.accessflow.core.api.MaskingStrategy;
 import com.bablsoft.accessflow.core.api.ResultColumn;
 import com.bablsoft.accessflow.core.api.SelectExecutionResult;
+import com.bablsoft.accessflow.engine.neo4j.CypherMaskAnalyzer.Taint;
+import com.bablsoft.accessflow.engine.neo4j.CypherTokenizer.Token;
 
 import java.sql.Types;
 import java.time.Duration;
@@ -31,24 +33,49 @@ import java.util.regex.Pattern;
  * <p>Outside a node the labels are gone, so both kinds of directive apply: to a key of a plain map
  * ({@code properties(n)}, {@code n{.*}}), and to every scalar of a column whose name is the property
  * or reads it ({@code n.ssn}, {@code collect(n.ssn)} — Neo4j names an unaliased column by its
- * expression). A property returned under another name ({@code RETURN n.ssn AS x}) is not recognised.
+ * expression).
+ *
+ * <p>The name is one of two sources. The other is the statement, read by
+ * {@link CypherMaskAnalyzer}: a property returned under another name ({@code RETURN n.ssn AS x},
+ * {@code WITH n.ssn AS s … RETURN s}) keeps its policy's strategy, a value computed from one
+ * ({@code toUpper(n.ssn)}, {@code count(n.ssn)}, {@code n[k]}) is {@code ***} whatever the
+ * strategy, and a result whose columns cannot be lined up with the statement is {@code ***}
+ * throughout. A column is masked when either source says so.
  */
 class Neo4jResultMapper {
 
     static final String LABELS_KEY = "_labels";
     static final String TYPE_KEY = "_type";
 
+    /** Masks by the names of the returned columns alone, for a caller that has no statement. */
     SelectExecutionResult materialize(List<String> columns, List<List<Object>> fetched, int maxRows,
                                       Duration duration, List<String> restrictedColumns,
                                       List<ColumnMaskDirective> columnMasks) {
+        return materialize(columns, fetched, maxRows, duration, restrictedColumns, columnMasks, null);
+    }
+
+    /**
+     * @param statement the tokens of the statement that produced the rows, as submitted (row
+     *                  security adds conditions only, never a returned column)
+     */
+    SelectExecutionResult materialize(List<String> columns, List<List<Object>> fetched, int maxRows,
+                                      Duration duration, List<String> restrictedColumns,
+                                      List<ColumnMaskDirective> columnMasks, List<Token> statement) {
         boolean truncated = fetched.size() > maxRows;
         var page = truncated ? fetched.subList(0, maxRows) : fetched;
         var planner = new MaskPlanner(restrictedColumns, columnMasks);
         var appliedPolicyIds = new LinkedHashSet<UUID>();
         var restricted = new boolean[columns.size()];
-        var columnLevelMasks = new ArrayList<AppliedMask>(columns.size());
-        for (var column : columns) {
-            columnLevelMasks.add(planner.columnLevelMask(column));
+        var taints = CypherMaskAnalyzer.of(statement, planner.maskedProperties()).columns(columns);
+        var plans = new ArrayList<ColumnPlan>(columns.size());
+        for (int i = 0; i < columns.size(); i++) {
+            var plan = planner.plan(columns.get(i), taints.get(i));
+            plans.add(plan);
+            if (taints.get(i).masked()) {
+                // The statement decides this for the column, whatever its rows hold.
+                restricted[i] = true;
+                appliedPolicyIds.addAll(plan.mask().policyIds());
+            }
         }
 
         var rows = new ArrayList<List<Object>>(page.size());
@@ -57,7 +84,7 @@ class Neo4jResultMapper {
             for (int i = 0; i < columns.size(); i++) {
                 var raw = i < fetchedRow.size() ? fetchedRow.get(i) : null;
                 var sink = new MaskSink();
-                out.add(planner.mask(raw, columnLevelMasks.get(i), sink));
+                out.add(planner.mask(raw, plans.get(i), sink));
                 if (!sink.policyIds.isEmpty() || sink.applied) {
                     restricted[i] = true;
                     appliedPolicyIds.addAll(sink.policyIds);
@@ -105,15 +132,34 @@ class Neo4jResultMapper {
         private final Set<UUID> policyIds = new LinkedHashSet<>();
         private boolean applied;
 
-        void record(UUID policyId) {
+        void record(AppliedMask mask) {
             applied = true;
-            if (policyId != null) {
-                policyIds.add(policyId);
-            }
+            policyIds.addAll(mask.policyIds());
         }
     }
 
-    private record AppliedMask(MaskingStrategy strategy, Map<String, String> params, UUID policyId) {
+    /** A mask and the policies it stands for: several when they agree, or when none can be singled out. */
+    private record AppliedMask(MaskingStrategy strategy, Map<String, String> params, Set<UUID> policyIds) {
+
+        static AppliedMask full(Set<UUID> policyIds) {
+            return new AppliedMask(MaskingStrategy.FULL, Map.of(), policyIds);
+        }
+
+        boolean sameRule(AppliedMask other) {
+            return strategy == other.strategy && params.equals(other.params);
+        }
+    }
+
+    /**
+     * How one column is masked.
+     *
+     * @param mask      the mask of the column's own scalars, or {@code null} when only nodes,
+     *                  relationships and map keys are masked
+     * @param everyLeaf whether {@code mask} overrides the mask a map key would get, because the
+     *                  value under the key was computed
+     * @param wholeCell whether the cell is replaced as a whole, structure included
+     */
+    private record ColumnPlan(AppliedMask mask, boolean everyLeaf, boolean wholeCell) {
     }
 
     /**
@@ -131,20 +177,23 @@ class Neo4jResultMapper {
         private final Map<String, Map<String, AppliedMask>> labelMasks = new LinkedHashMap<>();
         /** Bare property masks: lowercased property -> mask. */
         private final Map<String, AppliedMask> bareMasks = new LinkedHashMap<>();
+        private final Set<UUID> allPolicyIds = new LinkedHashSet<>();
 
         MaskPlanner(List<String> restrictedColumns, List<ColumnMaskDirective> columnMasks) {
             if (columnMasks != null) {
                 for (var directive : columnMasks) {
                     if (directive != null && directive.columnRef() != null && !directive.columnRef().isBlank()) {
+                        var ids = directive.policyId() == null ? Set.<UUID>of() : Set.of(directive.policyId());
+                        allPolicyIds.addAll(ids);
                         register(directive.columnRef(), new AppliedMask(directive.strategy(),
-                                directive.params(), directive.policyId()), true);
+                                directive.params(), ids), true);
                     }
                 }
             }
             if (restrictedColumns != null) {
                 for (var entry : restrictedColumns) {
                     if (entry != null && !entry.isBlank()) {
-                        register(entry, new AppliedMask(MaskingStrategy.FULL, Map.of(), null), false);
+                        register(entry, AppliedMask.full(Set.of()), false);
                     }
                 }
             }
@@ -162,17 +211,61 @@ class Neo4jResultMapper {
             }
         }
 
+        /** The lowercased names of the properties some mask covers, under any label. */
+        Set<String> maskedProperties() {
+            var properties = new LinkedHashSet<>(bareMasks.keySet());
+            labelMasks.values().forEach(byProp -> properties.addAll(byProp.keySet()));
+            return properties;
+        }
+
+        /** Joins what the statement says a column holds with what its name says. */
+        ColumnPlan plan(String columnName, Taint taint) {
+            return switch (taint.level()) {
+                case OPAQUE -> new ColumnPlan(AppliedMask.full(policyIds(taint)), true, true);
+                case COMPUTED -> new ColumnPlan(AppliedMask.full(policyIds(taint)), true, false);
+                // The policy on the property the column reads, never the one its new name may have.
+                case BARE -> new ColumnPlan(anyLabelMask(taint.properties().iterator().next()), false,
+                        false);
+                case NONE -> new ColumnPlan(columnLevelMask(columnName), false, false);
+            };
+        }
+
+        private Set<UUID> policyIds(Taint taint) {
+            if (taint.anyProperty()) {
+                return Set.copyOf(allPolicyIds);
+            }
+            var ids = new LinkedHashSet<UUID>();
+            for (var property : taint.properties()) {
+                var mask = anyLabelMask(property);
+                if (mask != null) {
+                    ids.addAll(mask.policyIds());
+                }
+            }
+            return ids;
+        }
+
+        Object mask(Object value, ColumnPlan plan, MaskSink sink) {
+            if (!plan.wholeCell()) {
+                return mask(value, plan.mask(), plan.everyLeaf(), sink);
+            }
+            if (value == null) {
+                return null;
+            }
+            sink.record(plan.mask());
+            return ColumnMasker.FULL_MASK;
+        }
+
         /**
          * Masks one returned value. {@code columnMask} is the mask of a column that reads a masked
          * property; it reaches every scalar of the value except those inside a node or relationship,
          * which is masked by its own labels.
          */
-        Object mask(Object value, AppliedMask columnMask, MaskSink sink) {
+        private Object mask(Object value, AppliedMask columnMask, boolean everyLeaf, MaskSink sink) {
             return switch (value) {
                 case null -> null;
                 case Neo4jValueConverter.Entity entity -> maskEntity(entity, sink);
-                case Map<?, ?> map -> maskMap(map, columnMask, sink);
-                case List<?> list -> maskList(list, columnMask, sink);
+                case Map<?, ?> map -> maskMap(map, columnMask, everyLeaf, sink);
+                case List<?> list -> maskList(list, columnMask, everyLeaf, sink);
                 default -> columnMask == null ? value : applyScalar(value, columnMask, sink);
             };
         }
@@ -193,14 +286,27 @@ class Neo4jResultMapper {
             return mask;
         }
 
+        /**
+         * The mask of a property whose label is not known. Label-qualified masks come first; where
+         * two labels mask the property differently, neither strategy can be shown to be the right
+         * one, so the value is hidden.
+         */
         private AppliedMask anyLabelMask(String property) {
+            AppliedMask found = null;
+            boolean agree = true;
+            var ids = new LinkedHashSet<UUID>();
             for (var byProp : labelMasks.values()) {
                 var mask = byProp.get(property);
                 if (mask != null) {
-                    return mask;
+                    agree &= found == null || found.sameRule(mask);
+                    found = mask;
+                    ids.addAll(mask.policyIds());
                 }
             }
-            return bareMasks.get(property);
+            if (found == null) {
+                return bareMasks.get(property);
+            }
+            return agree ? new AppliedMask(found.strategy(), found.params(), ids) : AppliedMask.full(ids);
         }
 
         private Object maskEntity(Neo4jValueConverter.Entity entity, MaskSink sink) {
@@ -208,27 +314,27 @@ class Neo4jResultMapper {
             for (var entry : entity.fields().entrySet()) {
                 var mask = propertyMask(entity.labels(), entry.getKey().toLowerCase(Locale.ROOT));
                 out.put(entry.getKey(), mask != null ? applyValue(entry.getValue(), mask, sink)
-                        : mask(entry.getValue(), null, sink));
+                        : mask(entry.getValue(), null, false, sink));
             }
             return out;
         }
 
         /** A plain map says nothing about whose properties it holds, so any label's mask applies. */
-        private Object maskMap(Map<?, ?> map, AppliedMask columnMask, MaskSink sink) {
+        private Object maskMap(Map<?, ?> map, AppliedMask columnMask, boolean everyLeaf, MaskSink sink) {
             var out = new LinkedHashMap<String, Object>();
             for (var entry : map.entrySet()) {
                 var key = String.valueOf(entry.getKey());
-                var mask = anyLabelMask(key.toLowerCase(Locale.ROOT));
+                var mask = everyLeaf ? null : anyLabelMask(key.toLowerCase(Locale.ROOT));
                 out.put(key, mask != null ? applyValue(entry.getValue(), mask, sink)
-                        : mask(entry.getValue(), columnMask, sink));
+                        : mask(entry.getValue(), columnMask, everyLeaf, sink));
             }
             return out;
         }
 
-        private Object maskList(List<?> list, AppliedMask columnMask, MaskSink sink) {
+        private Object maskList(List<?> list, AppliedMask columnMask, boolean everyLeaf, MaskSink sink) {
             var out = new ArrayList<>(list.size());
             for (var element : list) {
-                out.add(mask(element, columnMask, sink));
+                out.add(mask(element, columnMask, everyLeaf, sink));
             }
             return out;
         }
@@ -246,7 +352,7 @@ class Neo4jResultMapper {
 
         /** Mask a property value: recurse structures (FULL collapses them) and mask scalar leaves. */
         private Object applyValue(Object value, AppliedMask mask, MaskSink sink) {
-            sink.record(mask.policyId());
+            sink.record(mask);
             if (mask.strategy() == MaskingStrategy.FULL) {
                 return ColumnMasker.FULL_MASK;
             }
@@ -264,12 +370,15 @@ class Neo4jResultMapper {
                 }
                 return out;
             }
+            if (value instanceof Neo4jValueConverter.Entity) {
+                return ColumnMasker.FULL_MASK; // a strategy reads one scalar, not a node under a masked key
+            }
             return value == null ? null : ColumnMasker.apply(mask.strategy(), String.valueOf(value),
                     mask.params());
         }
 
         private Object applyScalar(Object value, AppliedMask mask, MaskSink sink) {
-            sink.record(mask.policyId());
+            sink.record(mask);
             if (mask.strategy() == MaskingStrategy.FULL) {
                 return ColumnMasker.FULL_MASK;
             }

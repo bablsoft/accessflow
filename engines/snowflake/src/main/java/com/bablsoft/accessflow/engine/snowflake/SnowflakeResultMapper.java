@@ -24,7 +24,11 @@ import java.util.UUID;
  * Columns come from {@link java.sql.ResultSetMetaData} (label, JDBC type, type name); rows are
  * read up to {@code maxRows}, with a {@code maxRows + 1}-th row acting as the truncation sentinel
  * (the executor sets {@code setMaxRows(maxRows + 1)} driver-side). Restricted columns and masking
- * policies are applied per value via the shared {@link ColumnMasker}: a directive's
+ * policies are applied per value via the shared {@link ColumnMasker}, from two sources, and a
+ * column is masked when either says so. The statement, as {@link SnowflakeMaskScan} read it: a
+ * result column that is a masked column under another name takes that column's mask —
+ * {@code ssn AS phone} never the looser one configured for {@code phone} — and one computed from a
+ * masked column is masked {@link MaskingStrategy#FULL}. And the label: a directive's
  * {@code columnRef} matches a result column when its last dot-segment equals the column label
  * case-insensitively (Snowflake folds unquoted identifiers to uppercase, so a policy written as
  * {@code users.email} matches the {@code EMAIL} label); a restricted column without an explicit
@@ -32,20 +36,51 @@ import java.util.UUID;
  */
 class SnowflakeResultMapper {
 
+    private static final AppliedMask FULL = new AppliedMask(MaskingStrategy.FULL, Map.of(), null);
+
     private record AppliedMask(MaskingStrategy strategy, Map<String, String> params, UUID policyId) {
     }
 
     SelectExecutionResult materialize(ResultSet resultSet, int maxRows, Instant start, Clock clock,
                                       List<String> restrictedColumns,
                                       List<ColumnMaskDirective> columnMasks) throws SQLException {
+        return materialize(resultSet, maxRows, start, clock, restrictedColumns, columnMasks,
+                SnowflakeMaskScan.Plan.NONE);
+    }
+
+    SelectExecutionResult materialize(ResultSet resultSet, int maxRows, Instant start, Clock clock,
+                                      List<String> restrictedColumns,
+                                      List<ColumnMaskDirective> columnMasks,
+                                      SnowflakeMaskScan.Plan plan) throws SQLException {
         var metaData = resultSet.getMetaData();
         int columnCount = metaData.getColumnCount();
+        var labels = new ArrayList<String>(columnCount);
+        for (int i = 1; i <= columnCount; i++) {
+            labels.add(metaData.getColumnLabel(i));
+        }
+        var verdicts = plan.resolve(labels);
         var columns = new ArrayList<ResultColumn>(columnCount);
         var masks = new ArrayList<AppliedMask>(columnCount);
         var maskPolicyIds = new LinkedHashSet<UUID>();
         for (int i = 1; i <= columnCount; i++) {
-            var label = metaData.getColumnLabel(i);
-            var mask = maskFor(label, restrictedColumns, columnMasks);
+            var label = labels.get(i - 1);
+            var verdict = verdicts.get(i - 1);
+            AppliedMask mask;
+            if (verdict == null) {
+                mask = maskFor(label, restrictedColumns, columnMasks);
+            } else {
+                // The statement decides: the mask of the column it carries, or a full mask.
+                var carried = verdict.computed()
+                        ? null
+                        : maskFor(verdict.carried(), restrictedColumns, columnMasks);
+                mask = carried == null ? FULL : carried;
+                for (var source : verdict.sources()) {
+                    var policy = maskFor(source, restrictedColumns, columnMasks);
+                    if (policy != null && policy.policyId() != null) {
+                        maskPolicyIds.add(policy.policyId());
+                    }
+                }
+            }
             masks.add(mask);
             columns.add(new ResultColumn(label, metaData.getColumnType(i),
                     metaData.getColumnTypeName(i), mask != null));
@@ -94,7 +129,7 @@ class SnowflakeResultMapper {
         if (restrictedColumns != null) {
             for (var entry : restrictedColumns) {
                 if (matches(entry, label)) {
-                    return new AppliedMask(MaskingStrategy.FULL, Map.of(), null);
+                    return FULL;
                 }
             }
         }
