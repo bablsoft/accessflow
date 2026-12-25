@@ -239,7 +239,7 @@ class DefaultQueryExecutorTest {
 
     @Test
     void updateExecutesUpdateAndReturnsAffected() throws SQLException {
-        when(statement.executeLargeUpdate()).thenReturn(7L);
+        when(statement.getLargeUpdateCount()).thenReturn(7L);
 
         var request = new QueryExecutionRequest(datasourceId, "UPDATE t SET v=1",
                 QueryType.UPDATE, null, null);
@@ -250,12 +250,61 @@ class DefaultQueryExecutorTest {
         verify(connection).setReadOnly(false);
         verify(statement, never()).setMaxRows(7);
         verify(statement, never()).executeQuery();
-        verify(statement, times(1)).executeLargeUpdate();
+        verify(statement, times(1)).execute();
+    }
+
+    @Test
+    void aWriteThatHandsRowsBackIsCountedByItsRowsAndNotFailed() throws SQLException {
+        var returned = mock(java.sql.ResultSet.class);
+        when(statement.execute()).thenReturn(true);
+        when(statement.getResultSet()).thenReturn(returned);
+        when(returned.next()).thenReturn(true, true, true, false);
+
+        var result = (UpdateExecutionResult) executor.execute(new QueryExecutionRequest(datasourceId,
+                "UPDATE t SET v=1 RETURNING id", QueryType.UPDATE, null, null));
+
+        assertThat(result.rowsAffected()).isEqualTo(3L);
+        verify(returned).close();
+        verify(statement, never()).getLargeUpdateCount();
+    }
+
+    @Test
+    void rowsHandedBackByAStatementThatChangesNoneAreNotACount() throws SQLException {
+        var plan = mock(java.sql.ResultSet.class);
+        when(statement.execute()).thenReturn(true);
+        when(statement.getResultSet()).thenReturn(plan);
+        when(plan.next()).thenReturn(true, true, false);
+
+        var result = (UpdateExecutionResult) executor.execute(new QueryExecutionRequest(datasourceId,
+                "EXPLAIN ANALYZE DELETE FROM t", QueryType.OTHER, null, null));
+
+        assertThat(result.rowsAffected()).isZero();
+    }
+
+    @Test
+    void aDriverWithoutTheLargeCountFallsBackToTheIntOne() throws SQLException {
+        when(statement.getLargeUpdateCount()).thenThrow(new UnsupportedOperationException());
+        when(statement.getUpdateCount()).thenReturn(4);
+
+        var result = (UpdateExecutionResult) executor.execute(new QueryExecutionRequest(datasourceId,
+                "UPDATE t SET v=1", QueryType.UPDATE, null, null));
+
+        assertThat(result.rowsAffected()).isEqualTo(4L);
+    }
+
+    @Test
+    void aStatementWithNoCountReportsZero() throws SQLException {
+        when(statement.getLargeUpdateCount()).thenReturn(-1L);
+
+        var result = (UpdateExecutionResult) executor.execute(new QueryExecutionRequest(datasourceId,
+                "CREATE TABLE t(id int)", QueryType.DDL, null, null));
+
+        assertThat(result.rowsAffected()).isZero();
     }
 
     @Test
     void ddlReturnsZeroAffected() throws SQLException {
-        when(statement.executeLargeUpdate()).thenReturn(0L);
+        when(statement.getLargeUpdateCount()).thenReturn(0L);
 
         var request = new QueryExecutionRequest(datasourceId, "CREATE TABLE t(id int)",
                 QueryType.DDL, null, null);
@@ -335,7 +384,7 @@ class DefaultQueryExecutorTest {
 
     @Test
     void aFailureNeverQuotesAValueWhenTheRequestIsRowSecured() throws SQLException {
-        when(statement.executeLargeUpdate()).thenThrow(new SQLException(
+        when(statement.execute()).thenThrow(new SQLException(
                 "ERROR: null value in column \"name\" violates not-null constraint\n"
                         + "  Detail: Failing row contains (5, null, 123-45-6789).", "23502", 0));
         var directive = new RowSecurityDirective(UUID.randomUUID(), "t", "region",
@@ -353,7 +402,7 @@ class DefaultQueryExecutorTest {
 
     @Test
     void aTransactionalFailureNeverQuotesAValueWhenTheRequestMasksAColumn() throws SQLException {
-        when(statement.executeLargeUpdate()).thenThrow(new SQLException(
+        when(statement.execute()).thenThrow(new SQLException(
                 "ERROR: new row violates check constraint \"age_check\"\n"
                         + "  Detail: Failing row contains (5, jane, 123-45-6789).", "23514", 0));
 
@@ -467,7 +516,7 @@ class DefaultQueryExecutorTest {
         verify(batchStmt).setObject(1, 2L);
         verify(batchStmt, times(2)).addBatch();
         verify(batchStmt, times(1)).executeLargeBatch();
-        verify(batchStmt, never()).executeLargeUpdate();
+        verify(batchStmt, never()).execute();
         verify(connection).setReadOnly(false);
         verify(connection).setAutoCommit(false);
         verify(connection).commit();
@@ -480,8 +529,8 @@ class DefaultQueryExecutorTest {
         var stmt2 = mock(PreparedStatement.class);
         when(connection.prepareStatement("UPDATE t SET v = 1 WHERE id = 1")).thenReturn(stmt1);
         when(connection.prepareStatement("DELETE FROM u WHERE id = 2")).thenReturn(stmt2);
-        when(stmt1.executeLargeUpdate()).thenReturn(1L);
-        when(stmt2.executeLargeUpdate()).thenReturn(1L);
+        when(stmt1.getLargeUpdateCount()).thenReturn(1L);
+        when(stmt2.getLargeUpdateCount()).thenReturn(1L);
 
         var request = new QueryExecutionRequest(datasourceId,
                 "BEGIN; UPDATE t SET v = 1 WHERE id = 1; DELETE FROM u WHERE id = 2; COMMIT;",
@@ -629,7 +678,7 @@ class DefaultQueryExecutorTest {
 
     @Test
     void updateInvalidatesCachedEntriesForReferencedTables() throws SQLException {
-        when(statement.executeLargeUpdate()).thenReturn(3L);
+        when(statement.getLargeUpdateCount()).thenReturn(3L);
 
         executor.execute(new QueryExecutionRequest(datasourceId, "UPDATE t SET v = 1",
                 QueryType.UPDATE, null, null, List.of(), List.of(), List.of(), false, null,
@@ -672,7 +721,7 @@ class DefaultQueryExecutorTest {
 
     @Test
     void updateAppliesRowSecurityPredicateAndBindsParameter() throws SQLException {
-        when(statement.executeLargeUpdate()).thenReturn(3L);
+        when(statement.getLargeUpdateCount()).thenReturn(3L);
         var policyId = UUID.randomUUID();
         var directive = new RowSecurityDirective(policyId, "t", "region",
                 RowSecurityOperator.EQUALS, List.of("EU"));
@@ -705,7 +754,7 @@ class DefaultQueryExecutorTest {
     void unrewrittenStatementReportsNullEffectiveSql() throws SQLException {
         var rs = emptyResultSet();
         when(statement.executeQuery()).thenReturn(rs);
-        when(statement.executeLargeUpdate()).thenReturn(1L);
+        when(statement.getLargeUpdateCount()).thenReturn(1L);
 
         var select = (SelectExecutionResult) executor.execute(new QueryExecutionRequest(
                 datasourceId, "SELECT v FROM t", QueryType.SELECT, null, null));
@@ -718,7 +767,7 @@ class DefaultQueryExecutorTest {
 
     @Test
     void softDeleteRewriteIsReportedAsEffectiveSql() throws SQLException {
-        when(statement.executeLargeUpdate()).thenReturn(1L);
+        when(statement.getLargeUpdateCount()).thenReturn(1L);
         var softDelete = new com.bablsoft.accessflow.core.api.SoftDeleteDirective(
                 UUID.randomUUID(), "t", "deleted_at");
 
@@ -748,7 +797,7 @@ class DefaultQueryExecutorTest {
 
     @Test
     void transactionalBatchJoinsEveryStatementWhenAnyWasRewritten() throws SQLException {
-        when(statement.executeLargeUpdate()).thenReturn(1L);
+        when(statement.getLargeUpdateCount()).thenReturn(1L);
         var directive = new RowSecurityDirective(UUID.randomUUID(), "t", "region",
                 RowSecurityOperator.EQUALS, List.of("EU-secret-tenant"));
 
@@ -1197,7 +1246,7 @@ class DefaultQueryExecutorTest {
         assertThat(result.affectedRows()).isEqualTo(90L);
         verify(connection).prepareStatement(
                 "SELECT COUNT(*) FROM users WHERE active = false");
-        verify(statement, never()).executeLargeUpdate();
+        verify(statement, never()).execute();
     }
 
     @Test

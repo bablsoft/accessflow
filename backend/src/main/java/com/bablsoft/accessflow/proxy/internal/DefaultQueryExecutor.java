@@ -185,7 +185,9 @@ class DefaultQueryExecutor implements QueryExecutor {
                     }
                     return result.withEffectiveSql(effectiveSql);
                 }
-                var result = runUpdate(statement, start, rewrite.appliedPolicyIds(), effectiveSql);
+                var result = runUpdate(statement, start, rewrite.appliedPolicyIds(), effectiveSql,
+                        request.queryType() == QueryType.INSERT || request.queryType() == QueryType.UPDATE
+                                || request.queryType() == QueryType.DELETE);
                 // Any successful write drops cached SELECTs over the touched tables (unknown
                 // tables ⇒ full-datasource purge, fail-safe for DDL).
                 resultCache.invalidateTables(request.datasourceId(), request.referencedTables());
@@ -481,7 +483,7 @@ class DefaultQueryExecutor implements QueryExecutor {
         try (PreparedStatement statement = connection.prepareStatement(rewrite.sql())) {
             statement.setQueryTimeout(toTimeoutSeconds(effectiveTimeout));
             bind(statement, rewrite.binds());
-            return statement.executeLargeUpdate();
+            return runWrite(statement, true);
         }
     }
 
@@ -580,11 +582,43 @@ class DefaultQueryExecutor implements QueryExecutor {
 
     private UpdateExecutionResult runUpdate(PreparedStatement statement, Instant start,
                                             java.util.Set<java.util.UUID> appliedRowSecurityPolicyIds,
-                                            String effectiveSql)
+                                            String effectiveSql, boolean changesRows)
             throws SQLException {
-        long affected = statement.executeLargeUpdate();
+        long affected = runWrite(statement, changesRows);
         return new UpdateExecutionResult(affected, durationSince(start), appliedRowSecurityPolicyIds,
                 effectiveSql);
+    }
+
+    /**
+     * Runs a statement that is not a read and returns the number of rows it changed.
+     *
+     * <p>A write may hand rows back: {@code RETURNING}, SQL Server {@code OUTPUT}, {@code EXPLAIN
+     * ANALYZE} of a write. {@code executeLargeUpdate} refuses such a statement only after the server
+     * has run it and, under auto-commit, committed it, so the request was recorded as failed for a
+     * change that had happened. The rows are counted and dropped, never returned: no mask or row
+     * cap is applied to them here. Only a row-changing statement's rows are a count of what it
+     * changed; anything else that answers with rows (a plan) reports zero.
+     */
+    private static long runWrite(PreparedStatement statement, boolean changesRows) throws SQLException {
+        if (!statement.execute()) {
+            return Math.max(updateCount(statement), 0L);
+        }
+        long rows = 0;
+        try (var returned = statement.getResultSet()) {
+            while (returned != null && returned.next()) {
+                rows++;
+            }
+        }
+        return changesRows ? rows : 0L;
+    }
+
+    /** {@code getLargeUpdateCount} is optional in JDBC; an uploaded driver may only have the int form. */
+    private static long updateCount(PreparedStatement statement) throws SQLException {
+        try {
+            return statement.getLargeUpdateCount();
+        } catch (UnsupportedOperationException | java.sql.SQLFeatureNotSupportedException ex) {
+            return statement.getUpdateCount();
+        }
     }
 
     private static void bind(PreparedStatement statement, List<Object> binds) throws SQLException {

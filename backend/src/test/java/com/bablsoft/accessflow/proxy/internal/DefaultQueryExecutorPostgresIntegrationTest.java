@@ -867,6 +867,29 @@ class DefaultQueryExecutorPostgresIntegrationTest {
     }
 
     @Test
+    void aSoftDeletedDeleteWithReturningMarksItsRowsAndSucceeds() throws Exception {
+        customerSql("DROP TABLE IF EXISTS notes",
+                "CREATE TABLE notes (id integer PRIMARY KEY, deleted_at timestamptz)",
+                "INSERT INTO notes (id) VALUES (1), (2), (3)");
+        try {
+            var soft = new SoftDeleteDirective(UUID.randomUUID(), "notes", "deleted_at");
+
+            // The rewrite keeps RETURNING, so the UPDATE it becomes answers with rows.
+            var result = (UpdateExecutionResult) executor.execute(new QueryExecutionRequest(
+                    datasource.getId(), "DELETE FROM notes WHERE id IN (1, 3) RETURNING id", QueryType.DELETE,
+                    null, null, List.of(), List.of(), List.of(), false, null, List.of(soft)));
+
+            assertThat(result.rowsAffected()).isEqualTo(2);
+            var marked = (SelectExecutionResult) executor.execute(new QueryExecutionRequest(
+                    datasource.getId(), "SELECT id FROM notes WHERE deleted_at IS NOT NULL ORDER BY id",
+                    QueryType.SELECT, null, null));
+            assertThat(marked.rows()).extracting(row -> row.get(0)).containsExactly(1, 3);
+        } finally {
+            customerSql("DROP TABLE notes");
+        }
+    }
+
+    @Test
     void aSessionSettingOneStatementChangesDoesNotReachTheNextOne() throws Exception {
         // One connection, so both statements are certain to share a session.
         var single = saveDatasource(1);
@@ -899,6 +922,38 @@ class DefaultQueryExecutorPostgresIntegrationTest {
         var update = (UpdateExecutionResult) executor.execute(new QueryExecutionRequest(single.getId(),
                 "UPDATE items SET qty = qty WHERE name = 'apple'", QueryType.UPDATE, null, null));
         assertThat(update.rowsAffected()).isEqualTo(1);
+    }
+
+    @Test
+    void aWriteThatHandsRowsBackIsRecordedAsTheWriteItWas() {
+        // RETURNING makes the statement answer with rows. It must still be reported as a write that
+        // happened, not as a failure after the change was already committed.
+        var updated = (UpdateExecutionResult) executor.execute(new QueryExecutionRequest(
+                datasource.getId(), "UPDATE items SET qty = qty + 100 WHERE name IN ('apple', 'banana') RETURNING id, qty",
+                QueryType.UPDATE, null, null));
+
+        assertThat(updated.rowsAffected()).isEqualTo(2);
+        var rows = (SelectExecutionResult) executor.execute(new QueryExecutionRequest(datasource.getId(),
+                "SELECT qty FROM items WHERE name = 'apple'", QueryType.SELECT, null, null));
+        assertThat(rows.rows().getFirst().get(0)).isEqualTo(103);
+
+        var deleted = (UpdateExecutionResult) executor.execute(new QueryExecutionRequest(
+                datasource.getId(), "DELETE FROM items WHERE name = 'no-such-item' RETURNING *",
+                QueryType.DELETE, null, null));
+        assertThat(deleted.rowsAffected()).isZero();
+    }
+
+    @Test
+    void aWriteThatHandsRowsBackWorksInsideATransaction() {
+        var statements = List.of(
+                "UPDATE items SET qty = qty + 1 WHERE name = 'apple' RETURNING qty",
+                "UPDATE items SET qty = qty + 1 WHERE name = 'banana' RETURNING qty");
+
+        var result = (UpdateExecutionResult) executor.execute(new QueryExecutionRequest(
+                datasource.getId(), "BEGIN; " + String.join("; ", statements) + "; COMMIT;", QueryType.UPDATE,
+                null, null, List.of(), List.of(), List.of(), true, statements));
+
+        assertThat(result.rowsAffected()).isEqualTo(2);
     }
 
     private static void customerSql(String... statements) throws Exception {
