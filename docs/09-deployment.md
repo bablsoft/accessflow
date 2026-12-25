@@ -2132,6 +2132,16 @@ single `version` input as build-arg, version-bump target, and tag name.
 
 ### Upgrade notes
 
+- **More credentials recognised in datasource connection URLs — breaking.** The check described in
+  the next note missed a password that follows a `,`, a `:` or a `/`, the way Teradata
+  (`…/DATABASE=d,USER=svc,PASSWORD=…`), DB2 (`…/SAMPLE:password=…;`) and MySQL's
+  `//(host=…,password=…)/db` form write it. Such a URL was accepted and returned unmasked; it is now
+  refused with the same **422** and masked on read. Everything in the next note applies: existing
+  rows keep working and can be saved unchanged, but a Terraform configuration or a changed
+  `bootstrap` spec with such a URL fails until the password moves to the `password` field. Run the
+  updated query in
+  [07-security.md → Credentials in connection URLs](07-security.md#credentials-in-connection-urls-1520)
+  again, even if you ran it for v2.10, and rotate every password it finds.
 - **Credentials in datasource connection URLs (#1520) — breaking.** Creating or updating a
   datasource whose `jdbc_url_override` or read-replica `jdbc_url` carries a credential
   (`user:password@host`, `?password=…`, `;pwd=…`, `token=…`, …) is now refused with **422**
