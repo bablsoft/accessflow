@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "corpusVersion": "7b0477435d47",
-  "generatedAt": "2026-12-25T15:40:15.986Z",
-  "sourceCommit": "fa4c05b591d90572cac29d052fe843210705a109",
+  "corpusVersion": "52581f79a94b",
+  "generatedAt": "2026-12-25T15:52:35.024Z",
+  "sourceCommit": "4842ef9fa6d6c9eab6f47dc58db80fca0b32d4cf",
   "chunkCount": 665,
-  "sha256": "7b0477435d473b005eaf337b325f4924bf50bc3d798da6dcaaa4aef7cb8b2ca1",
+  "sha256": "52581f79a94b9a55c1043615fcf342248f9211e4f3da4569a8debc0290ba2e0c",
   "quickReferenceSha256": "275ec40556dcb071043caad7d8d97d80b776ee8b0a48e367370e5fbdec58142e",
   "sources": [
     {
@@ -93,7 +93,7 @@
       "url": "https://accessflow.io/connectors/mongodb/",
       "section": "Connectors",
       "chunks": 9,
-      "sha256": "46c88bb8ffed959d352d847d7e26343d0b0f3e3b7c9684ecb791f56efee09998"
+      "sha256": "af470d606293804cf72e761044a2504113dd0d7ab5da5c6b868966ae13cbf79e"
     },
     {
       "path": "website/connectors/mssql/index.html",
@@ -149,7 +149,7 @@
       "url": "https://accessflow.io/connectors/redis/",
       "section": "Connectors",
       "chunks": 7,
-      "sha256": "a660cf7834bd2f8ae83cd71c5ebbe3f9f451ad132f0f800ce9fa61b7929abb8e"
+      "sha256": "d0399b770bf9c7585e0f132eb317f6e157fa7c8043ea1b1b202cf29c7891d687"
     },
     {
       "path": "website/connectors/scylladb/index.html",
@@ -205,7 +205,7 @@
       "url": "https://accessflow.io/docs/configuration/datasources/",
       "section": "Reference",
       "chunks": 21,
-      "sha256": "09109925052ac2e42f88068d39c80ad34b77673b84ee7030a2151c7ad5099447"
+      "sha256": "678f0c416d1c9d883abb2cd67d00fb036a7f0e811a13e2befe77892d9e37ba20"
     },
     {
       "path": "website/docs/configuration/notifications/index.html",
@@ -421,7 +421,7 @@
       "url": "https://github.com/bablsoft/accessflow/blob/main/docs/09-deployment.md",
       "section": "Deployment",
       "chunks": 110,
-      "sha256": "fbd860d50f26dc40f6540927f8710339a44a5d4ec9a77ee479352a2ba34a2a18"
+      "sha256": "c16776b708521347717315c51c3115f33a53f7687f9dde4c837f2bdf932b0902"
     },
     {
       "path": "frontend/src/components/common/Sidebar.tsx",
