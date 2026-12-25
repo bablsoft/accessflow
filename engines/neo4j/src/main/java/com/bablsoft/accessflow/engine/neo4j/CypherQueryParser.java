@@ -96,7 +96,8 @@ class CypherQueryParser {
             var labels = collectLabels(tokens, kind);
             var references = new LinkedHashSet<>(labels.values());
             if (kind == CypherStatementKind.DDL) {
-                return new CypherStatement(query, kind, references, List.of(), Set.of(), false, tokens);
+                return new CypherStatement(query, kind, references, List.of(), Set.of(), false, false,
+                        tokens);
             }
             var scan = CypherPatternScanner.scan(tokens);
             var loose = new LinkedHashSet<String>();
@@ -106,7 +107,7 @@ class CypherQueryParser {
                 }
             });
             var statement = new CypherStatement(query, kind, references, scan.nodes(), loose,
-                    scan.unnamedInterior(), tokens);
+                    scan.unnamedInterior(), scan.unnamedRelationship(), tokens);
             if (scan.unnamedRelationship() || statement.reachesUnnamedNodes()) {
                 references.add(ANY_LABEL);
             }
@@ -153,6 +154,11 @@ class CypherQueryParser {
             }
             if (token.isWord("CALL")) {
                 rejectDisallowedProcedure(tokens, i);
+            }
+            // A function that runs Cypher text is the same escape as the procedure next to it.
+            var function = CypherClauses.namespacedFunction(tokens, i);
+            if (function != null && CypherClauses.runsQueryText(function)) {
+                throw new CypherParseException("error.neo4j.procedure_forbidden", function);
             }
             // SHOW TRANSACTIONS … TERMINATE TRANSACTIONS … would end other sessions' work as a read.
             if (token.isWord("TERMINATE") && ("TRANSACTION".equals(wordAt(tokens, i + 1))
@@ -230,8 +236,7 @@ class CypherQueryParser {
         boolean set = false;
         for (int i = 0; i < tokens.size(); i++) {
             var token = tokens.get(i);
-            if (token.kind() != Kind.WORD
-                    || (token.depth() != 0 && !CypherClauses.isClauseKeyword(tokens, i))) {
+            if (token.kind() != Kind.WORD || !isWriteClause(tokens, i)) {
                 continue;
             }
             switch (token.value()) {
@@ -249,6 +254,15 @@ class CypherQueryParser {
             return CypherStatementKind.INSERT;
         }
         return set ? CypherStatementKind.UPDATE : CypherStatementKind.SELECT;
+    }
+
+    /**
+     * A name that certainly is one ({@code set.active}, {@code n.delete}) writes nothing. At the top
+     * level a word that ends the statement still counts as a clause, as it always has.
+     */
+    private static boolean isWriteClause(List<Token> tokens, int index) {
+        return CypherClauses.isClauseKeyword(tokens, index)
+                || (tokens.get(index).depth() == 0 && index + 1 >= tokens.size());
     }
 
     /** The first recognized leading clause keyword (skipping a {@code USE db} prefix). */

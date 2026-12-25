@@ -42,7 +42,7 @@ final class CypherPatternScanner {
     /** Subqueries that may hold a bare pattern, with no {@code MATCH} in front of it. */
     private static final Set<String> PATTERN_BLOCKS = Set.of("EXISTS", "COUNT", "COLLECT");
     /** Clauses that complete the one before them and see what it hands on. */
-    private static final Set<String> TAIL_CLAUSES = Set.of("WHERE", "ORDER", "SKIP", "LIMIT");
+    private static final Set<String> TAIL_CLAUSES = Set.of("WHERE", "ORDER", "SKIP", "LIMIT", "OFFSET");
     /** Cypher 25 words that part statements or bind variables in ways the scanner does not follow. */
     private static final Set<String> UNFOLLOWED = Set.of("NEXT", "LET", "FILTER", "FOR");
     private static final Set<String> PATH_FUNCTIONS = Set.of("SHORTESTPATH", "ALLSHORTESTPATHS");
@@ -115,9 +115,12 @@ final class CypherPatternScanner {
         return NONE;
     }
 
-    /** Index hints follow the pattern they belong to, and their parentheses hold no node. */
+    /**
+     * Index hints follow the pattern they belong to, and their parentheses hold no node. Neither do
+     * those behind a clause the engine does not model: {@code FILTER (n:Order)} tests a label.
+     */
     private boolean endsRegion(int index) {
-        return CypherClauses.isBoundary(tokens, index)
+        return CypherClauses.isBoundary(tokens, index) || CypherClauses.isUnmodelledClause(tokens, index)
                 || (tokens.get(index).isWord("USING") && CypherClauses.isClauseKeyword(tokens, index));
     }
 

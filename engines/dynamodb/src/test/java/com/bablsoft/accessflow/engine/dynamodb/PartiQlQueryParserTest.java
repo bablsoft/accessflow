@@ -81,4 +81,32 @@ class PartiQlQueryParserTest {
     void toleratesTrailingSemicolon() {
         assertThat(parser.parse("SELECT * FROM \"Music\";").type()).isEqualTo(QueryType.SELECT);
     }
+
+    @Test
+    void recordsWhichTokenNamesTheTargetTable() {
+        var select = parser.parseStatement("SELECT * FROM \"Music\".\"GenreIndex\" WHERE g = 'rock'");
+        assertThat(select.tokens().get(select.targetIndex()).text()).isEqualTo("\"Music\"");
+        var update = parser.parseStatement("UPDATE Orders SET total = 1 WHERE \"id\" = '1'");
+        assertThat(update.tokens().get(update.targetIndex()).text()).isEqualTo("Orders");
+    }
+
+    /** Bound values are reserved for row security; a submitted placeholder would take one. */
+    @Test
+    void rejectsSubmittedPlaceholders() {
+        assertThatThrownBy(() -> parser.parse("SELECT * FROM \"Music\" WHERE \"id\" = ?"))
+                .isInstanceOf(InvalidSqlException.class)
+                .hasMessageContaining("unsupported_statement").hasMessageContaining("?");
+        assertThat(parser.parse("SELECT * FROM \"Music\" WHERE title = 'who?'").type())
+                .isEqualTo(QueryType.SELECT);
+    }
+
+    @Test
+    void rejectsTextTheServerWouldLexDifferently() {
+        for (var sql : new String[] {"SELECT * FROM \"Music\" -- c\rWHERE g = 'rock'",
+                "SELECT * FROM \"Music\" // all", "UPDATE \"Music\" SET plays = 5WHERE id = '1'"}) {
+            assertThatThrownBy(() -> parser.parse(sql)).as(sql)
+                    .isInstanceOf(InvalidSqlException.class)
+                    .hasMessageContaining("error.sql_lexical_ambiguous");
+        }
+    }
 }

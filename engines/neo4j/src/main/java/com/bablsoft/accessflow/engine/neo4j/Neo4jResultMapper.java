@@ -198,6 +198,7 @@ class Neo4jResultMapper {
 
         private Object recurse(Object value, MaskSink sink) {
             return switch (value) {
+                case null -> null;
                 case Map<?, ?> map -> maskMap(map, sink);
                 case List<?> list -> maskList(list, sink);
                 default -> value;

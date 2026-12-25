@@ -534,4 +534,34 @@ class CypherQueryParserTest {
                 "CREATE INDEX i FOR (u:User) ON (u.id)"))
                 .allSatisfy(cypher -> assertThat(references(cypher)).as(cypher).doesNotContain("*"));
     }
+
+    // ---- functions that run Cypher text, and names spelled like write clauses ----------------------
+
+    @Test
+    void rejectsAFunctionThatRunsCypherTextLikeTheProcedureOfItsFamily() {
+        assertThat(List.of(
+                "RETURN apoc.cypher.runFirstColumnMany('MATCH (u:User) RETURN u.name', {}) AS names",
+                "MATCH (a:Audit) RETURN apoc.cypher.runFirstColumnSingle('MATCH (u) RETURN count(u)', {}) AS c",
+                "RETURN `apoc`.`cypher`.`runFirstColumnSingle`('RETURN 1', {}) AS c",
+                "RETURN apoc.when(true, 'MATCH (n) DETACH DELETE n', '', {}) AS x",
+                "RETURN apoc.periodic.iterate('MATCH (n) RETURN n', 'DETACH DELETE n', {}) AS x"))
+                .allSatisfy(cypher -> assertThatThrownBy(() -> parser.parse(cypher)).as(cypher)
+                        .isInstanceOf(InvalidSqlException.class)
+                        .hasMessageContaining("error.neo4j.procedure_forbidden"));
+        assertThat(parser.parse("MATCH (u:User) RETURN u.cypher, date.truncate('day', u.joined)").type())
+                .isEqualTo(QueryType.SELECT);
+    }
+
+    @Test
+    void aVariableOrPropertySpelledLikeAWriteClauseStaysARead() {
+        assertThat(List.of(
+                "MATCH (set:User) WHERE set.active OR true RETURN set.name AS name",
+                "MATCH (n:User) WHERE n.id = delete.id RETURN n.remove AS x, n.id AS y",
+                "MATCH (n:User) WHERE n.age > create RETURN n.id AS id"))
+                .allSatisfy(cypher ->
+                        assertThat(parser.parse(cypher).type()).as(cypher).isEqualTo(QueryType.SELECT));
+        assertThat(parser.parse("MATCH (set:User) WHERE set.active SET set.x = 1").type())
+                .isEqualTo(QueryType.UPDATE);
+        assertThat(parser.parse("MATCH (n:User) RETURN n.x AS set").type()).isEqualTo(QueryType.UPDATE);
+    }
 }

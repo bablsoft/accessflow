@@ -29,13 +29,17 @@ import java.util.UUID;
  * column, unsupported operator, empty/deny-all value list) fails closed with
  * {@link UnrewritableRowSecurityException} (HTTP 422) rather than running unfiltered. INSERT into a
  * policied table is rejected outright (Cassandra INSERT is an upsert), mirroring the MongoDB and
- * Couchbase engines. DDL is unaffected.
+ * Couchbase engines.
+ *
+ * <p>A CQL WHERE clause is a flat list of relations joined by {@code AND} — there is no
+ * {@code OR}, and the server rejects a parenthesised group of two relations — so the policy
+ * relations are appended to the submitted ones with {@code AND}, without parentheses.
+ *
+ * <p>The rewrite constrains one table reference: the statement's target. A statement that names a
+ * policied table anywhere else is refused, as is a DDL statement that reads a policied table's rows
+ * ({@code CREATE MATERIALIZED VIEW … AS SELECT … FROM users}); other DDL is unaffected.
  */
 class CassandraRowSecurityApplier {
-
-    /** Keywords that can follow the WHERE clause at depth 0 (= the splice boundary). */
-    private static final Set<String> WHERE_TAIL = Set.of(
-            "GROUP", "ORDER", "PER", "LIMIT", "ALLOW", "IF");
 
     static final String PARAM_PREFIX = "af_rls_";
 
@@ -56,15 +60,25 @@ class CassandraRowSecurityApplier {
     Applied apply(CqlStatement statement, List<RowSecurityDirective> directives,
                   Set<String> keyColumns) {
         var matching = matchingDirectives(statement, directives);
-        if (matching.isEmpty()) {
+        var references = policiedReferences(statement, directives);
+        if (statement.kind() == CqlStatementKind.DDL) {
+            if (!references.isEmpty() && readsRows(statement)) {
+                throw unrewritable(nameAt(statement, references.get(0)));
+            }
             return new Applied(statement.sql(), Map.of(), Set.of());
         }
-        if (statement.kind() == CqlStatementKind.DDL) {
+        if (matching.isEmpty()) {
+            if (!references.isEmpty()) {
+                throw unrewritable(nameAt(statement, references.get(0)));
+            }
             return new Applied(statement.sql(), Map.of(), Set.of());
         }
         if (statement.kind() == CqlStatementKind.INSERT) {
             throw new UnrewritableRowSecurityException(messages.get(
                     "error.row_security_cassandra_insert_unsupported", targetName(statement)));
+        }
+        if (!isTargetOnly(statement, references)) {
+            throw unrewritable(statement);
         }
         var keyByLower = keysByLowercase(keyColumns);
         var parameters = new LinkedHashMap<String, Object>();
@@ -74,9 +88,8 @@ class CassandraRowSecurityApplier {
             fragments.add(toFragment(directive, keyByLower, parameters, statement));
             policyIds.add(directive.policyId());
         }
-        var predicate = "(" + String.join(" AND ", fragments) + ")";
-        return new Applied(splice(statement, predicate), Map.copyOf(parameters),
-                Set.copyOf(policyIds));
+        return new Applied(splice(statement, String.join(" AND ", fragments)),
+                Map.copyOf(parameters), Set.copyOf(policyIds));
     }
 
     /**
@@ -93,21 +106,46 @@ class CassandraRowSecurityApplier {
     RowSecurityClassification classify(String engineId, CqlStatement statement,
                                        List<RowSecurityDirective> directives) {
         var matching = matchingDirectives(statement, directives);
-        if (matching.isEmpty() || statement.kind() == CqlStatementKind.DDL) {
-            return RowSecurityClassification.notApplicable(engineId);
+        var references = policiedReferences(statement, directives);
+        if (statement.kind() == CqlStatementKind.DDL) {
+            return !references.isEmpty() && readsRows(statement)
+                    ? unrewritable(engineId, nameAt(statement, references.get(0)))
+                    : RowSecurityClassification.notApplicable(engineId);
+        }
+        if (matching.isEmpty()) {
+            return references.isEmpty()
+                    ? RowSecurityClassification.notApplicable(engineId)
+                    : unrewritable(engineId, nameAt(statement, references.get(0)));
         }
         if (statement.kind() == CqlStatementKind.INSERT) {
             return RowSecurityClassification.failClosed(engineId, messages.get(
                     "error.row_security_cassandra_insert_unsupported", targetName(statement)));
         }
+        if (!isTargetOnly(statement, references) || !isSpliceable(statement)) {
+            return unrewritable(engineId, targetName(statement));
+        }
         for (var directive : matching) {
             if (failsClosedWhateverTheKeys(directive)) {
-                return RowSecurityClassification.failClosed(engineId, messages.get(
-                        "error.row_security_cassandra_unrewritable", targetName(statement)));
+                return unrewritable(engineId, targetName(statement));
             }
         }
         return RowSecurityClassification.unknown(engineId, messages.get(
                 "error.row_security_cassandra_keys_unknown", targetName(statement)));
+    }
+
+    private RowSecurityClassification unrewritable(String engineId, String table) {
+        return RowSecurityClassification.failClosed(engineId, messages.get(
+                "error.row_security_cassandra_unrewritable", table));
+    }
+
+    /** Whether {@link #splice} accepts the statement's shape — a question the keys do not enter. */
+    private boolean isSpliceable(CqlStatement statement) {
+        try {
+            splice(statement, "");
+            return true;
+        } catch (UnrewritableRowSecurityException ex) {
+            return false;
+        }
     }
 
     /**
@@ -160,29 +198,39 @@ class CassandraRowSecurityApplier {
 
     // ---- WHERE splice ---------------------------------------------------------------------------
 
-    private static String splice(CqlStatement statement, String predicate) {
+    /**
+     * Appends {@code relations} to the statement's top-level WHERE clause, or adds one behind the
+     * target table when there is none. Refuses a shape it cannot place the clause in for certain:
+     * a WHERE keyword that is not the single one behind the target, an empty condition, an
+     * {@code OR} in it, or a clause keyword that does not open a clause.
+     */
+    private String splice(CqlStatement statement, String relations) {
         var sql = statement.sql();
         var tokens = statement.tokens();
         int whereIndex = -1;
         for (int i = 0; i < tokens.size(); i++) {
-            var token = tokens.get(i);
-            if (token.depth() == 0 && token.isWord("WHERE")) {
+            if (tokens.get(i).depth() == 0 && tokens.get(i).isWord("WHERE")) {
+                if (whereIndex >= 0 || i < statement.targetIndex()) {
+                    throw unrewritable(statement);
+                }
                 whereIndex = i;
-                break;
             }
         }
         if (whereIndex >= 0) {
-            int clauseEnd = clauseEndOffset(tokens, whereIndex + 1);
+            int tail = clauseStart(statement, whereIndex + 1, true);
+            if (tail == whereIndex + 1 || hasTopLevelOr(tokens, whereIndex + 1, tail)) {
+                throw unrewritable(statement);
+            }
+            int clauseEnd = offsetOf(tokens, tail);
             var submitted = sql.substring(tokens.get(whereIndex).end(), clauseEnd);
-            var existing = submitted.strip();
             return sql.substring(0, tokens.get(whereIndex).start())
-                    + "WHERE (" + existing + lineBreak(submitted) + ") AND " + predicate
+                    + "WHERE " + submitted.strip() + lineBreak(submitted) + " AND " + relations
                     + " " + sql.substring(clauseEnd);
         }
-        int insertAt = clauseEndOffset(tokens, 0);
+        int insertAt = offsetOf(tokens, clauseStart(statement, statement.targetIndex() + 1, false));
         var head = sql.substring(0, insertAt);
         var separator = lineBreak(head).isEmpty() ? " " : "\n";
-        return head.stripTrailing() + separator + "WHERE " + predicate + " "
+        return head.stripTrailing() + separator + "WHERE " + relations + " "
                 + sql.substring(insertAt);
     }
 
@@ -201,15 +249,90 @@ class CassandraRowSecurityApplier {
         return "";
     }
 
-    /** Offset of the first depth-0 tail keyword at/after {@code from}, else the statement end. */
-    private static int clauseEndOffset(List<Token> tokens, int from) {
+    /**
+     * Index of the first depth-0 token at/after {@code from} that opens a clause behind WHERE, else
+     * the token count. A keyword counts only where it is a clause start: {@code GROUP BY},
+     * {@code ORDER BY}, {@code PER PARTITION LIMIT}, {@code LIMIT}, {@code ALLOW FILTERING},
+     * {@code IF}, and ScyllaDB's {@code BYPASS CACHE} and (SELECT only) {@code USING TIMEOUT}.
+     * {@code GROUP}, {@code PER} and {@code BYPASS} are not reserved, so on their own they are
+     * column names and the scan moves on; a reserved one that does not open its clause is refused.
+     *
+     * @param inCondition scanning a WHERE condition, where UPDATE/DELETE allow no USING at all
+     *                    (theirs sits in front of WHERE)
+     */
+    private int clauseStart(CqlStatement statement, int from, boolean inCondition) {
+        var tokens = statement.tokens();
         for (int i = from; i < tokens.size(); i++) {
             var token = tokens.get(i);
-            if (token.depth() == 0 && token.kind() == Kind.WORD && WHERE_TAIL.contains(token.value())) {
-                return token.start();
+            if (token.depth() != 0 || token.kind() != Kind.WORD) {
+                continue;
+            }
+            var next = i + 1 < tokens.size() && tokens.get(i + 1).kind() == Kind.WORD
+                    ? tokens.get(i + 1).value() : "";
+            switch (token.value()) {
+                case "LIMIT", "IF" -> {
+                    return i;
+                }
+                case "ORDER" -> {
+                    return requireClause(statement, i, next.equals("BY"));
+                }
+                case "ALLOW" -> {
+                    return requireClause(statement, i, next.equals("FILTERING"));
+                }
+                case "USING" -> {
+                    if (statement.kind() == CqlStatementKind.SELECT) {
+                        return requireClause(statement, i, next.equals("TIMEOUT"));
+                    }
+                    if (inCondition) {
+                        throw unrewritable(statement);
+                    }
+                }
+                case "GROUP" -> {
+                    if (next.equals("BY")) {
+                        return i;
+                    }
+                }
+                case "PER" -> {
+                    if (next.equals("PARTITION")) {
+                        return i;
+                    }
+                }
+                case "BYPASS" -> {
+                    if (next.equals("CACHE")) {
+                        return i;
+                    }
+                }
+                default -> {
+                    // any other word belongs to the clause being scanned
+                }
             }
         }
-        return tokens.get(tokens.size() - 1).end();
+        return tokens.size();
+    }
+
+    /**
+     * CQL has no {@code OR}. Should a server ever read one, a relation appended with {@code AND}
+     * would bind to its last operand only — so it is refused rather than relied on.
+     */
+    private static boolean hasTopLevelOr(List<Token> tokens, int from, int to) {
+        for (int i = from; i < to; i++) {
+            if (tokens.get(i).depth() == 0 && tokens.get(i).isWord("OR")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private int requireClause(CqlStatement statement, int index, boolean opensClause) {
+        if (!opensClause) {
+            throw unrewritable(statement);
+        }
+        return index;
+    }
+
+    /** Source offset of the token at {@code index}, or the statement's end past the last one. */
+    private static int offsetOf(List<Token> tokens, int index) {
+        return index < tokens.size() ? tokens.get(index).start() : tokens.get(tokens.size() - 1).end();
     }
 
     // ---- directive matching ---------------------------------------------------------------------
@@ -227,6 +350,49 @@ class CassandraRowSecurityApplier {
             }
         }
         return matching;
+    }
+
+    /**
+     * Token indexes of every identifier that names a policied table — bare or quoted, compared the
+     * way {@link #matchingDirectives} compares, and not itself a qualifier ({@code users.x}). This
+     * is deliberately independent of the parser's table extraction: the splice constrains the
+     * target reference only, so any other mention of a policied table would go unfiltered. The cost
+     * is that a column or alias spelled exactly like a policied table is refused too.
+     */
+    private static List<Integer> policiedReferences(CqlStatement statement,
+                                                    List<RowSecurityDirective> directives) {
+        var references = new ArrayList<Integer>();
+        if (directives == null || directives.isEmpty()) {
+            return references;
+        }
+        var policied = new LinkedHashSet<String>();
+        for (var directive : directives) {
+            policied.add(lastSegment(directive.tableRef()));
+        }
+        var tokens = statement.tokens();
+        for (int i = 0; i < tokens.size(); i++) {
+            var token = tokens.get(i);
+            boolean identifier = token.kind() == Kind.WORD || token.kind() == Kind.QUOTED_IDENT;
+            boolean qualifier = i + 1 < tokens.size() && tokens.get(i + 1).isSymbol(".");
+            if (identifier && !qualifier
+                    && policied.contains(token.identifier().toLowerCase(Locale.ROOT))) {
+                references.add(i);
+            }
+        }
+        return references;
+    }
+
+    private static boolean isTargetOnly(CqlStatement statement, List<Integer> references) {
+        return references.size() == 1 && references.get(0) == statement.targetIndex();
+    }
+
+    /** A DDL statement with a row source: {@code CREATE MATERIALIZED VIEW … AS SELECT … FROM …}. */
+    private static boolean readsRows(CqlStatement statement) {
+        return statement.tokens().stream().anyMatch(t -> t.isWord("SELECT") || t.isWord("FROM"));
+    }
+
+    private static String nameAt(CqlStatement statement, int tokenIndex) {
+        return statement.tokens().get(tokenIndex).identifier();
     }
 
     private static Map<String, String> keysByLowercase(Set<String> keyColumns) {
@@ -253,7 +419,11 @@ class CassandraRowSecurityApplier {
     }
 
     private UnrewritableRowSecurityException unrewritable(CqlStatement statement) {
+        return unrewritable(targetName(statement));
+    }
+
+    private UnrewritableRowSecurityException unrewritable(String table) {
         return new UnrewritableRowSecurityException(messages.get(
-                "error.row_security_cassandra_unrewritable", targetName(statement)));
+                "error.row_security_cassandra_unrewritable", table));
     }
 }

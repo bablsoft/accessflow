@@ -1263,7 +1263,12 @@ on a table — a primary access boundary at the row grain, enforced in the proxy
   rejects the whole batch with nothing written. A MongoDB aggregation whose `$lookup`,
   `$graphLookup` or `$unionWith` reads a policied collection is rejected, an Elasticsearch index
   pattern that covers a policied index is rejected, and a Redis key listing that crosses prefixes is
-  rejected under any policy; the engine sections of docs/05 give the exact rules.
+  rejected under any policy; the engine sections of docs/05 give the exact rules. The engines that
+  splice text share a set of guards — the engine must read the text as the server does or refuse it
+  (a lone carriage return is rejected), every mention of a policied table is counted independently
+  of the parser, and constructs that move rows past a `WHERE` are refused — pinned by a
+  statement-shape corpus per engine; see docs/05 → "Row security in the engine plugins: shared
+  guards".
 - **Composition.** Row security composes with the schema/table allow-list (checked at submission) and
   column masking (applied at result-read): the security-barrier subquery exposes all columns via
   `SELECT *`, so masking still finds them; rows are filtered first, then surviving rows' columns masked.

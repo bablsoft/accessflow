@@ -17,6 +17,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
 /**
@@ -38,6 +39,12 @@ import java.util.regex.Pattern;
  * statement that {@code CREATE}s or {@code MERGE}s a policied label is rejected outright (a write
  * cannot be filtered into existence), mirroring the INSERT-into-policied rejection in every other
  * engine. DDL is unaffected.
+ *
+ * <p>Under any directive it also refuses what it does not model: a Cypher 25 clause ({@code LET},
+ * {@code FILTER}, {@code NEXT}, {@code SEARCH}, {@code FOR}, {@code WHEN}), a function that does not
+ * ship with the server, a condition whose end it cannot place for certain, and, for a directive on
+ * a relationship type, a relationship pattern that names no type. A relationship takes no
+ * predicate, so a directive on a relationship type is never reported as applied.
  */
 class Neo4jRowSecurityApplier {
 
@@ -57,7 +64,30 @@ class Neo4jRowSecurityApplier {
         this.messages = messages;
     }
 
+    /** Applies the directives without knowing which of their labels are relationship types. */
     Applied apply(CypherStatement statement, List<RowSecurityDirective> directives) {
+        return apply(statement, directives, Set::of);
+    }
+
+    /**
+     * @param relationshipTypes the lowercased relationship types of the database, asked for only when
+     *                          the statement can match a relationship or a node it does not name
+     */
+    Applied apply(CypherStatement statement, List<RowSecurityDirective> directives,
+                  Supplier<Set<String>> relationshipTypes) {
+        if (directives == null || directives.isEmpty() || statement.kind() == CypherStatementKind.DDL) {
+            return new Applied(statement.cypher(), Map.of(), Set.of());
+        }
+        refuseWhatIsNotModelled(statement, lastSegment(directives.get(0).tableRef()));
+        var types = new RelationshipTypes(relationshipTypes);
+        if (statement.unnamedRelationship()) {
+            for (var directive : directives) {
+                var label = lastSegment(directive.tableRef());
+                if (types.contains(label)) {
+                    throw unrewritable(label); // the pattern may match a relationship of that type
+                }
+            }
+        }
         var matching = matching(statement, directives);
         if (matching.isEmpty()) {
             return new Applied(statement.cypher(), Map.of(), Set.of());
@@ -74,14 +104,34 @@ class Neo4jRowSecurityApplier {
                         : toConditionalFragment(target.variable(), directive, parameters, label);
                 fragmentsByClause.computeIfAbsent(target.clauseKeyword(), k -> new ArrayList<>())
                         .add(fragment);
-                policyIds.add(directive.policyId());
+                // On an unlabelled node the predicate guards a label of that name; it filters no
+                // relationship, so a relationship type is not reported as protected by it.
+                if (target.labelled() || !types.contains(label)) {
+                    policyIds.add(directive.policyId());
+                }
             }
         }
         if (fragmentsByClause.isEmpty()) {
             return new Applied(statement.cypher(), Map.of(), Set.of());
         }
-        return new Applied(splice(statement, fragmentsByClause), Map.copyOf(parameters),
-                Set.copyOf(policyIds));
+        var cypher = splice(statement, fragmentsByClause, lastSegment(matching.get(0).tableRef()));
+        return new Applied(cypher, Map.copyOf(parameters), Set.copyOf(policyIds));
+    }
+
+    /**
+     * A Cypher 25 clause the engine does not model moves or binds rows in ways the splice does not
+     * follow, and a function from a plugin can read the graph without a pattern. Neither can be
+     * filtered, so neither runs under a policy.
+     */
+    private void refuseWhatIsNotModelled(CypherStatement statement, String label) {
+        var tokens = statement.tokens();
+        for (int i = 0; i < tokens.size(); i++) {
+            var function = CypherClauses.namespacedFunction(tokens, i);
+            if (CypherClauses.isUnmodelledClause(tokens, i)
+                    || (function != null && !CypherClauses.isBuiltInFunction(function))) {
+                throw unrewritable(label);
+            }
+        }
     }
 
     /**
@@ -92,11 +142,11 @@ class Neo4jRowSecurityApplier {
     RowSecurityClassification classify(String engineId, CypherStatement statement,
                                        List<RowSecurityDirective> directives) {
         var matching = matching(statement, directives);
-        if (matching.isEmpty()) {
-            return RowSecurityClassification.notApplicable(engineId);
-        }
         try {
             var applied = apply(statement, directives);
+            if (matching.isEmpty()) {
+                return RowSecurityClassification.notApplicable(engineId);
+            }
             return deniesEverything(statement, matching)
                     ? RowSecurityClassification.denyAll(engineId, applied.appliedPolicyIds())
                     : RowSecurityClassification.applied(engineId, applied.appliedPolicyIds());
@@ -144,6 +194,24 @@ class Neo4jRowSecurityApplier {
             }
         }
         return matching;
+    }
+
+    /** The relationship types of the database, looked up once and only when a decision needs them. */
+    private static final class RelationshipTypes {
+
+        private final Supplier<Set<String>> lookup;
+        private Set<String> known;
+
+        RelationshipTypes(Supplier<Set<String>> lookup) {
+            this.lookup = lookup;
+        }
+
+        boolean contains(String label) {
+            if (known == null) {
+                known = lookup.get();
+            }
+            return known.contains(label);
+        }
     }
 
     /** A variable to filter, in the clause it is matched by; {@code labelled} when it declares the label. */
@@ -231,7 +299,8 @@ class Neo4jRowSecurityApplier {
 
     // ---- WHERE splice -------------------------------------------------------------------------
 
-    private static String splice(CypherStatement statement, Map<Integer, List<String>> fragmentsByClause) {
+    private String splice(CypherStatement statement, Map<Integer, List<String>> fragmentsByClause,
+                          String label) {
         var tokens = statement.tokens();
         var cypher = statement.cypher();
         // Collect (offset -> insertion) edits, then apply right-to-left so earlier offsets stay valid.
@@ -240,13 +309,17 @@ class Neo4jRowSecurityApplier {
             var predicate = "(" + String.join(" AND ", entry.getValue()) + ")";
             int depth = clauseDepth(tokens, entry.getKey());
             int whereIndex = clauseWhere(tokens, entry.getKey(), depth);
+            int clauseEnd = clauseEnd(tokens, (whereIndex >= 0 ? whereIndex : entry.getKey()) + 1, depth);
+            if (!startsForCertain(tokens, whereIndex, depth) || !startsForCertain(tokens, clauseEnd, depth)) {
+                throw unrewritable(label); // "WHERE limit < 5": the end of the condition is a guess
+            }
+            int endOffset = clauseEnd < tokens.size() ? tokens.get(clauseEnd).start()
+                    : tokens.get(tokens.size() - 1).end();
             if (whereIndex >= 0) {
-                int exprEnd = boundaryOffsetAfter(tokens, whereIndex + 1, depth);
                 addEdit(edits, tokens.get(whereIndex).end(), " (");
-                addEdit(edits, exprEnd, ") AND " + predicate + " ");
+                addEdit(edits, endOffset, ") AND " + predicate + " ");
             } else {
-                int patternEnd = boundaryOffsetAfter(tokens, entry.getKey() + 1, depth);
-                addEdit(edits, patternEnd, " WHERE " + predicate + " ");
+                addEdit(edits, endOffset, " WHERE " + predicate + " ");
             }
         }
         var sb = new StringBuilder(cypher);
@@ -276,16 +349,25 @@ class Neo4jRowSecurityApplier {
         return -1;
     }
 
-    /** Offset at which the clause ends: the next clause at its depth, the end of its block, or the end. */
-    private static int boundaryOffsetAfter(List<Token> tokens, int from, int depth) {
+    /** Index of the token the clause ends before: the next clause at its depth or the end of its block. */
+    private static int clauseEnd(List<Token> tokens, int from, int depth) {
         for (int i = from; i < tokens.size(); i++) {
             var token = tokens.get(i);
             if (token.depth() < depth
                     || (token.depth() == depth && CypherClauses.isBoundary(tokens, i))) {
-                return token.start();
+                return i;
             }
         }
-        return tokens.get(tokens.size() - 1).end();
+        return tokens.size();
+    }
+
+    /**
+     * Whether the clause keyword the splice relies on at {@code index} certainly is one. A closing
+     * bracket and the end of the statement are; a keyword behind an operator may be a variable.
+     */
+    private static boolean startsForCertain(List<Token> tokens, int index, int depth) {
+        return index < 0 || index >= tokens.size() || tokens.get(index).depth() < depth
+                || CypherClauses.followsACompleteExpression(tokens, index);
     }
 
     // ---- helpers ------------------------------------------------------------------------------

@@ -99,4 +99,30 @@ class CypherAffectedCountDeriverTest {
         assertThat(derive("MATCH (u:User) CALL { WITH u DELETE u }")).isNull();
         assertThat(derive("MATCH (u:User) FOREACH (n IN [u] | SET n.x = 1)")).isNull();
     }
+
+    @Test
+    void theCountStartsOnALineOfItsOwnBehindALineComment() {
+        assertThat(derive("MATCH (u:User) // every user\nDETACH DELETE u"))
+                .isEqualTo("MATCH (u:User) // every user\nRETURN count(*) AS affected");
+        assertThat(derive("MATCH (u:User) WHERE u.active // active only\r\n  SET u.x = 1"))
+                .isEqualTo("MATCH (u:User) WHERE u.active // active only\nRETURN count(*) AS affected");
+        assertThat(derive("MATCH (u:User) /* every user */ DETACH DELETE u"))
+                .isEqualTo("MATCH (u:User) /* every user */ RETURN count(*) AS affected");
+    }
+
+    @Test
+    void derivesCountForNodetachDeleteAndDropsATrailingFinish() {
+        assertThat(derive("MATCH (u:User {id: 4}) NODETACH DELETE u"))
+                .isEqualTo("MATCH (u:User {id: 4}) RETURN count(*) AS affected");
+        assertThat(derive("MATCH (u:User) SET u.x = 1 FINISH"))
+                .isEqualTo("MATCH (u:User) RETURN count(*) AS affected");
+        assertThat(derive("MATCH (u:User) OFFSET 1 SET u.x = 1")).isNull();
+    }
+
+    @Test
+    void aVariableSpelledLikeAWriteClauseStartsNoWrite() {
+        assertThat(derive("MATCH (set:User) WHERE set.active SET set.x = 1"))
+                .isEqualTo("MATCH (set:User) WHERE set.active RETURN count(*) AS affected");
+        assertThat(derive("MATCH (set:User) WHERE set.active RETURN set.name")).isNull();
+    }
 }

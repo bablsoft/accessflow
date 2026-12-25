@@ -53,16 +53,35 @@ class BigQuerySqlTokenizerTest {
 
     @Test
     void rawAndBytesPrefixedStringsAreStrings() {
-        var tokens = BigQuerySqlTokenizer.tokenize("SELECT r'a\\', b\"x\", rb'''y'''");
+        var tokens = BigQuerySqlTokenizer.tokenize("SELECT r'a\\\\', b\"x\", rb'''y'''");
         assertThat(tokens).filteredOn(t -> t.kind() == Kind.STRING)
-                .extracting("text").containsExactly("r'a\\'", "b\"x\"", "rb'''y'''");
+                .extracting("text").containsExactly("r'a\\\\'", "b\"x\"", "rb'''y'''");
     }
 
     @Test
-    void rawPrefixDisablesBackslashEscapes() {
-        // In a raw string the backslash does NOT escape the closing quote.
-        var tokens = BigQuerySqlTokenizer.tokenize("SELECT r'a\\' , x");
-        assertThat(tokens).extracting("value").contains(",", "X");
+    void aBackslashKeepsAQuoteFromClosingARawString() {
+        // GoogleSQL reads r'a\'b' as one literal: raw only means the backslash is kept as written.
+        var tokens = BigQuerySqlTokenizer.tokenize("SELECT r'a\\'b ORDER BY' , x");
+        assertThat(tokens).extracting("value").containsExactly("SELECT", "r'a\\'b ORDER BY'", ",", "X");
+    }
+
+    @Test
+    void aLoneCarriageReturnIsRefusedButCrLfIsNot() {
+        assertThatThrownBy(() -> BigQuerySqlTokenizer.tokenize("SELECT 1 -- c\rUNION ALL SELECT 2"))
+                .isInstanceOf(BigQueryParseException.class)
+                .hasMessage("error.bigquery.unsupported_statement");
+        assertThat(BigQuerySqlTokenizer.tokenize("SELECT 1 -- c\r\nFROM t"))
+                .extracting("value").containsExactly("SELECT", "1", "FROM", "T");
+    }
+
+    @Test
+    void onlyATripleQuotedStringMaySpanLines() {
+        assertThatThrownBy(() -> BigQuerySqlTokenizer.tokenize("SELECT 'a\nb'"))
+                .isInstanceOf(BigQueryParseException.class)
+                .hasMessage("error.bigquery.unsupported_statement");
+        assertThatThrownBy(() -> BigQuerySqlTokenizer.tokenize("SELECT * FROM `a\nb`"))
+                .isInstanceOf(BigQueryParseException.class)
+                .hasMessage("error.bigquery.unsupported_statement");
     }
 
     @Test

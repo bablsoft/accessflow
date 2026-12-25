@@ -112,4 +112,40 @@ class DatabricksSqlTokenizerTest {
             assertThat(sql.substring(token.start(), token.end())).isEqualTo(token.text());
         }
     }
+
+    @Test
+    void aLoneCarriageReturnIsRefusedButCrLfIsNot() {
+        assertThatThrownBy(() -> DatabricksSqlTokenizer.tokenize("SELECT 1 -- c\rUNION ALL SELECT 2"))
+                .isInstanceOf(DatabricksParseException.class)
+                .hasMessage("error.databricks.unsupported_statement");
+        assertThat(DatabricksSqlTokenizer.tokenize("SELECT 1 -- c\r\nFROM t"))
+                .extracting("value").containsExactly("SELECT", "1", "FROM", "T");
+    }
+
+    @Test
+    void aLineCommentEndingInABackslashIsRefused() {
+        // Spark carries the comment on to the next line; a backslash before CRLF does not.
+        assertThatThrownBy(() -> DatabricksSqlTokenizer.tokenize("SELECT 1 -- c \\\nFROM t"))
+                .isInstanceOf(DatabricksParseException.class)
+                .hasMessage("error.databricks.unsupported_statement");
+        assertThat(DatabricksSqlTokenizer.tokenize("SELECT 1 -- c \\\r\nFROM t"))
+                .extracting("value").containsExactly("SELECT", "1", "FROM", "T");
+    }
+
+    @Test
+    void aBlockCommentThatOpensAnotherOneIsRefused() {
+        assertThatThrownBy(() -> DatabricksSqlTokenizer.tokenize("SELECT 1 /* a /* b */ c */ FROM t"))
+                .isInstanceOf(DatabricksParseException.class)
+                .hasMessage("error.databricks.unsupported_statement");
+        assertThat(DatabricksSqlTokenizer.tokenize("SELECT 1 /* a */ FROM /* b */ t"))
+                .extracting("value").containsExactly("SELECT", "1", "FROM", "T");
+    }
+
+    @Test
+    void rawStringsHaveNoEscapes() {
+        // r'\' is a whole literal, so the text after it is live SQL.
+        var tokens = DatabricksSqlTokenizer.tokenize("SELECT r'\\' , R\"a\\\" , x");
+        assertThat(tokens).extracting("value")
+                .containsExactly("SELECT", "r'\\'", ",", "R\"a\\\"", ",", "X");
+    }
 }

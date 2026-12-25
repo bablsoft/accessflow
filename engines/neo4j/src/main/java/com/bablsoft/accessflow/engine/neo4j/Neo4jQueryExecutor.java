@@ -21,8 +21,11 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Executes a Cypher statement for a {@code NEO4J} datasource — the graph analogue of the host's JDBC
@@ -58,7 +61,8 @@ class Neo4jQueryExecutor {
                                  Duration timeout) {
         var start = clock.instant();
         var statement = parser.parseStatement(request.sql());
-        var applied = rowSecurityApplier.apply(statement, request.rowSecurityPredicates());
+        var applied = rowSecurityApplier.apply(statement, request.rowSecurityPredicates(),
+                () -> relationshipTypes(descriptor, timeout));
         var driver = driverManager.driver(descriptor);
         var txConfig = TransactionConfig.builder().withTimeout(timeout).build();
         var query = new Query(applied.cypher(), applied.parameters());
@@ -93,7 +97,8 @@ class Neo4jQueryExecutor {
         if (statement.kind() == CypherStatementKind.DDL) {
             return QueryDryRunResult.unsupported(Neo4jQueryEngine.ENGINE_ID);
         }
-        var applied = rowSecurityApplier.apply(statement, request.rowSecurityPredicates());
+        var applied = rowSecurityApplier.apply(statement, request.rowSecurityPredicates(),
+                () -> relationshipTypes(descriptor, timeout));
         var driver = driverManager.driver(descriptor);
         var txConfig = TransactionConfig.builder().withTimeout(timeout).build();
         // EXPLAIN plans the statement without executing it — no nodes/relationships are mutated.
@@ -129,7 +134,7 @@ class Neo4jQueryExecutor {
         Neo4jRowSecurityApplier.Applied applied;
         try {
             applied = rowSecurityApplier.apply(parser.parseStatement(countCypher),
-                    request.rowSecurityPredicates());
+                    request.rowSecurityPredicates(), () -> relationshipTypes(descriptor, timeout));
         } catch (UnrewritableRowSecurityException ex) {
             // Fail closed: a shape the execute path would reject must never yield a count.
             return QueryAffectedRowsResult.unsupported(Neo4jQueryEngine.ENGINE_ID);
@@ -157,6 +162,25 @@ class Neo4jQueryExecutor {
                 null, null, request.restrictedColumns(), request.columnMasks(),
                 request.rowSecurityPredicates(), false, null);
         return (SelectExecutionResult) execute(execRequest, descriptor, maxRows, timeout);
+    }
+
+    /**
+     * The lowercased relationship types of the database. A policy names a label or a relationship
+     * type the same way, and only the server knows which of the two a name is.
+     */
+    private Set<String> relationshipTypes(DatasourceConnectionDescriptor descriptor, Duration timeout) {
+        var txConfig = TransactionConfig.builder().withTimeout(timeout).build();
+        var types = new HashSet<String>();
+        try (Session session = driverManager.driver(descriptor)
+                .session(Neo4jConnectionProbe.sessionConfig(descriptor))) {
+            var result = session.run(new Query("CALL db.relationshipTypes()"), txConfig);
+            while (result.hasNext()) {
+                types.add(result.next().get(0).asString().toLowerCase(Locale.ROOT));
+            }
+        } catch (Neo4jException ex) {
+            throw exceptionTranslator.translate(ex, timeout);
+        }
+        return types;
     }
 
     /** Collect up to {@code maxRows + 1} records (the truncation sentinel), converting each value. */
