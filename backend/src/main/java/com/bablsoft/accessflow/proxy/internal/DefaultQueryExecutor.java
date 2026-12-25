@@ -109,6 +109,10 @@ class DefaultQueryExecutor implements QueryExecutor {
                                                  ProxyPoolProperties.Execution execProps,
                                                  Observation observation) {
         if (engineCatalog.isEngineManaged(descriptor.dbType())) {
+            // The JDBC path refuses an inactive datasource when its pool is built; an engine has none.
+            if (!descriptor.active()) {
+                throw new DatasourceUnavailableException(msg("error.datasource_unavailable_inactive"));
+            }
             return engineCatalog.engineFor(descriptor.dbType())
                     .execute(new QueryEngineExecutionRequest(
                             request, descriptor, effectiveMaxRows, effectiveTimeout));

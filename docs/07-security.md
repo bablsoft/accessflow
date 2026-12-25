@@ -210,6 +210,10 @@ SSO. Implemented by the standalone `scim` module.
   JIT grants through the ordinary revocation path (system-attributed). Outstanding access
   tokens expire naturally within `ACCESSFLOW_JWT_ACCESS_TOKEN_EXPIRY` (default 15 minutes).
   The same event unifies admin-UI deactivation, so all paths behave identically.
+  Work the user left approved does not run on their behalf afterwards: a scheduled or linked
+  query, a recurring occurrence and a scheduled request group recheck the submitter when they
+  fire and end `FAILED` instead (a recurring series halts) — see
+  [docs/05-backend.md → deferred-run recheck](05-backend.md#deferred-run-recheck).
 - **Group provenance.** SCIM-pushed memberships carry `source = SCIM` in
   `user_group_memberships`, disjoint from admin `MANUAL` rows and SSO-login `IDP` rows — no
   path can overwrite another's memberships. Deleting a group over SCIM cascades its

@@ -674,6 +674,28 @@ class DefaultQueryExecutorTest {
         assertThat(captor.getValue().effectiveTimeout()).isEqualTo(Duration.ofSeconds(30));
     }
 
+    /** The JDBC path refuses an inactive datasource when its pool is created; an engine has no pool. */
+    @Test
+    void anInactiveEngineManagedDatasourceIsRefusedBeforeTheEngineIsReached() {
+        var inactive = new DatasourceConnectionDescriptor(datasourceId, UUID.randomUUID(),
+                DbType.MONGODB, "h", 27017, "db", "u", "ENC", SslMode.DISABLE, 10, 2_000,
+                false, null, false, null, null, null, null, null, null, false);
+        when(lookupService.findById(datasourceId)).thenReturn(Optional.of(inactive));
+        when(engineCatalog.isEngineManaged(DbType.MONGODB)).thenReturn(true);
+        when(messageSource.getMessage(org.mockito.ArgumentMatchers.eq(
+                "error.datasource_unavailable_inactive"), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any(java.util.Locale.class)))
+                .thenReturn("not active");
+
+        var request = new QueryExecutionRequest(datasourceId, "db.users.find({})",
+                QueryType.SELECT, null, null);
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> executor.execute(request))
+                .isInstanceOf(com.bablsoft.accessflow.proxy.api.DatasourceUnavailableException.class)
+                .hasMessage("not active");
+        verify(engineCatalog, org.mockito.Mockito.never()).engineFor(org.mockito.ArgumentMatchers.any());
+    }
+
     @Test
     void mongoTransactionalEnvelopeIsExecutedByTheEngineNotTheJdbcTransactionPath() {
         // The engine-managed branch comes before the JDBC transactional one, so the MongoDB engine

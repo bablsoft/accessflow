@@ -171,6 +171,134 @@ class DefaultQueryLifecycleServiceTest {
         when(queryRequestStateService.markExecutionStarted(any(), any())).thenReturn(true);
         // Execution refuses a datasource it cannot resolve; tests that care stub their own.
         when(datasourceLookupService.findById(any())).thenReturn(Optional.of(activeDescriptor()));
+        // A system-driven run rechecks the submitter; tests that care stub their own.
+        when(userQueryService.findById(submitterId)).thenReturn(Optional.of(submitter(true)));
+    }
+
+    private com.bablsoft.accessflow.core.api.UserView submitter(boolean active) {
+        return new com.bablsoft.accessflow.core.api.UserView(submitterId, "sub@example.com",
+                "Sub", com.bablsoft.accessflow.core.api.UserRoleType.ANALYST, organizationId,
+                active, com.bablsoft.accessflow.core.api.AuthProviderType.LOCAL, null, null, null,
+                false, java.time.Instant.parse("2026-01-01T00:00:00Z"));
+    }
+
+    private com.bablsoft.accessflow.core.api.DatasourceConnectionDescriptor inactiveDescriptor() {
+        return new com.bablsoft.accessflow.core.api.DatasourceConnectionDescriptor(
+                datasourceId, organizationId, com.bablsoft.accessflow.core.api.DbType.POSTGRESQL,
+                "h", 5432, "db", "u", "ENC", com.bablsoft.accessflow.core.api.SslMode.DISABLE,
+                10, 1000, false, null, false, null, null, null, null, null, null, false);
+    }
+
+    private void assertRecordedFailedWithoutReachingTheTarget(String message, String trigger) {
+        verify(queryExecutor, never()).execute(any());
+        verify(queryRequestStateService, never()).markExecutionStarted(any(), any());
+        // Refused before the bytes-scanned cap, whose pre-flight estimate can reach the target.
+        verify(bytesScannedCapResolutionService, never()).resolve(any(), any());
+        var outcome = ArgumentCaptor.forClass(RecordExecutionCommand.class);
+        verify(queryRequestStateService).recordExecutionOutcome(outcome.capture());
+        assertThat(outcome.getValue().outcome()).isEqualTo(QueryStatus.FAILED);
+        assertThat(outcome.getValue().errorMessage()).isEqualTo(message);
+        var audit = ArgumentCaptor.forClass(AuditEntry.class);
+        verify(auditLogService).record(audit.capture());
+        assertThat(audit.getValue().action()).isEqualTo(AuditAction.QUERY_FAILED);
+        assertThat(audit.getValue().metadata()).containsEntry("trigger", trigger);
+    }
+
+    // ── deferred runs recheck the submitter and the datasource ────────────────
+
+    @Test
+    void executeScheduledFailsAQueryWhoseSubmitterWasDeactivated() {
+        when(queryRequestLookupService.findById(queryId)).thenReturn(Optional.of(
+                snapshot(QueryStatus.APPROVED, QueryType.SELECT, now.minusSeconds(5))));
+        when(userQueryService.findById(submitterId)).thenReturn(Optional.of(submitter(false)));
+        when(messageSource.getMessage(eq("error.deferred_run_submitter_inactive"), any(),
+                any(Locale.class))).thenReturn("submitter inactive");
+
+        service.executeScheduled(queryId);
+
+        assertRecordedFailedWithoutReachingTheTarget("submitter inactive", "scheduled");
+    }
+
+    @Test
+    void executeScheduledFailsAQueryWhoseSubmitterIsGone() {
+        when(queryRequestLookupService.findById(queryId)).thenReturn(Optional.of(
+                snapshot(QueryStatus.APPROVED, QueryType.SELECT, now.minusSeconds(5))));
+        when(userQueryService.findById(submitterId)).thenReturn(Optional.empty());
+        when(messageSource.getMessage(eq("error.deferred_run_submitter_inactive"), any(),
+                any(Locale.class))).thenReturn("submitter inactive");
+
+        service.executeScheduled(queryId);
+
+        assertRecordedFailedWithoutReachingTheTarget("submitter inactive", "scheduled");
+    }
+
+    @Test
+    void executeScheduledFailsAQueryWhoseDatasourceWasSwitchedOff() {
+        when(queryRequestLookupService.findById(queryId)).thenReturn(Optional.of(
+                snapshot(QueryStatus.APPROVED, QueryType.SELECT, now.minusSeconds(5))));
+        when(datasourceLookupService.findById(datasourceId))
+                .thenReturn(Optional.of(inactiveDescriptor()));
+        when(messageSource.getMessage(eq("error.datasource_unavailable_inactive"), any(),
+                any(Locale.class))).thenReturn("not active");
+
+        service.executeScheduled(queryId);
+
+        assertRecordedFailedWithoutReachingTheTarget("not active", "scheduled");
+    }
+
+    @Test
+    void executeLinkedFailsAQueryWhoseSubmitterWasDeactivated() {
+        when(queryRequestLookupService.findById(queryId))
+                .thenReturn(Optional.of(snapshot(QueryStatus.APPROVED, QueryType.SELECT)));
+        when(userQueryService.findById(submitterId)).thenReturn(Optional.of(submitter(false)));
+        when(messageSource.getMessage(eq("error.deferred_run_submitter_inactive"), any(),
+                any(Locale.class))).thenReturn("submitter inactive");
+
+        assertThat(service.executeLinked(queryId, "linked_query")).isEqualTo(QueryStatus.FAILED);
+
+        assertRecordedFailedWithoutReachingTheTarget("submitter inactive", "linked_query");
+    }
+
+    @Test
+    void aRecurringOccurrenceIsRecheckedAgainWhenItRuns() {
+        var childId = UUID.randomUUID();
+        when(queryRequestLookupService.findById(queryId)).thenReturn(Optional.of(
+                recurringParent(QueryStatus.APPROVED, "PT1H", now.plusSeconds(86400),
+                        now.minusSeconds(10))));
+        // Active for the series recheck, deactivated by the time the occurrence is claimed.
+        when(userQueryService.findById(submitterId))
+                .thenReturn(Optional.of(submitter(true)), Optional.of(submitter(false)));
+        when(rolePermissionResolver.resolve(any(), any())).thenReturn(java.util.Set.of());
+        when(queryRequestPersistenceService.createRecurringOccurrence(eq(queryId), any(), any()))
+                .thenReturn(Optional.of(childId));
+        when(queryRequestLookupService.findById(childId)).thenReturn(Optional.of(
+                new QueryRequestSnapshot(childId, datasourceId, organizationId, submitterId,
+                        "SELECT 1", QueryType.SELECT, false, QueryStatus.APPROVED, null, null,
+                        null, false)));
+        when(messageSource.getMessage(eq("error.deferred_run_submitter_inactive"), any(),
+                any(Locale.class))).thenReturn("submitter inactive");
+
+        service.executeRecurringOccurrence(queryId);
+
+        assertRecordedFailedWithoutReachingTheTarget("submitter inactive", "recurring");
+    }
+
+    /** The recheck is for runs nobody is present for: a person running the query is not subject to it. */
+    @Test
+    void anInteractiveRunDoesNotConsultTheDeferredRecheck() {
+        when(queryRequestLookupService.findById(queryId))
+                .thenReturn(Optional.of(snapshot(QueryStatus.APPROVED, QueryType.SELECT)));
+        when(permissionLookupService.findFor(submitterId, datasourceId))
+                .thenReturn(Optional.empty());
+        when(userQueryService.findById(submitterId)).thenReturn(Optional.of(submitter(false)));
+        when(queryExecutor.execute(any())).thenReturn(new SelectExecutionResult(
+                List.of(), List.of(), 0L, false, Duration.ofMillis(1)));
+
+        var outcome = service.execute(
+                new ExecuteQueryCommand(queryId, otherUserId, organizationId, true));
+
+        assertThat(outcome.status()).isEqualTo(QueryStatus.EXECUTED);
+        verify(userQueryService, never()).findById(any());
     }
 
     private QueryRequestSnapshot stamped(java.time.Instant scheduledFor) {

@@ -25,6 +25,9 @@ import com.bablsoft.accessflow.core.api.RowLimitPolicyResolutionService;
 import com.bablsoft.accessflow.core.api.SelectExecutionResult;
 import com.bablsoft.accessflow.core.api.TableAccessScopeService;
 import com.bablsoft.accessflow.core.api.UpdateExecutionResult;
+import com.bablsoft.accessflow.core.api.UserQueryService;
+import com.bablsoft.accessflow.core.api.UserView;
+import com.bablsoft.accessflow.proxy.api.DatasourceUnavailableException;
 import com.bablsoft.accessflow.proxy.api.QueryCostEstimateService;
 import com.bablsoft.accessflow.proxy.api.QueryExecutor;
 import com.bablsoft.accessflow.requestgroups.internal.persistence.repo.GroupReviewDecisionRepository;
@@ -34,6 +37,7 @@ import com.bablsoft.accessflow.core.api.InvalidSqlException;
 import com.bablsoft.accessflow.core.api.SubmissionReason;
 import com.bablsoft.accessflow.proxy.api.QueryParser;
 import com.bablsoft.accessflow.requestgroups.api.RequestGroupItemStatus;
+import com.bablsoft.accessflow.requestgroups.api.RequestGroupPermissionException;
 import com.bablsoft.accessflow.requestgroups.api.RequestGroupStatus;
 import com.bablsoft.accessflow.requestgroups.api.RequestGroupTargetKind;
 import com.bablsoft.accessflow.requestgroups.events.RequestGroupItemExecutedEvent;
@@ -90,6 +94,7 @@ public class GroupExecutionService {
     private final DataBudgetStatusService dataBudgetStatusService;
     private final DataBudgetUsageService dataBudgetUsageService;
     private final TableAccessScopeService tableAccessScopeService;
+    private final UserQueryService userQueryService;
 
     /** Execute an APPROVED group. Idempotent: silently returns if it is not APPROVED (or not yet due). */
     public void execute(UUID groupId, UUID actorUserId, String trigger) {
@@ -102,6 +107,9 @@ public class GroupExecutionService {
             return;
         }
         var actor = actorUserId != null ? actorUserId : group.getSubmittedBy();
+        // A scheduled run fires after its approval with nobody present: when the submitter was
+        // deactivated since, no member runs and the group ends FAILED.
+        var refusal = "scheduled".equals(trigger) ? deferredRunRefusal(group) : null;
         group.setExecutionStartedAt(Instant.now());
         stateService.apply(group, RequestGroupStatus.EXECUTING);
 
@@ -117,7 +125,7 @@ public class GroupExecutionService {
                 publishItem(group, item);
                 continue;
             }
-            runMember(group, item, actor);
+            runMember(group, item, actor, refusal);
             if (item.getStatus() == RequestGroupItemStatus.EXECUTED) {
                 executed++;
             } else if (item.getStatus() == RequestGroupItemStatus.FAILED) {
@@ -150,9 +158,22 @@ public class GroupExecutionService {
                 "trigger", trigger, "executed_members", executed, "total_members", items.size()));
     }
 
-    private void runMember(RequestGroupEntity group, RequestGroupItemEntity item, UUID actorUserId) {
+    /** The reason a deferred run of {@code group} must not happen, or {@code null} when it may. */
+    private String deferredRunRefusal(RequestGroupEntity group) {
+        var submitterActive = userQueryService.findById(group.getSubmittedBy())
+                .filter(UserView::active)
+                .isPresent();
+        return submitterActive ? null : messageSource.getMessage(
+                "error.deferred_run_submitter_inactive", null, LocaleContextHolder.getLocale());
+    }
+
+    private void runMember(RequestGroupEntity group, RequestGroupItemEntity item, UUID actorUserId,
+                           String refusal) {
         var start = Instant.now();
         try {
+            if (refusal != null) {
+                throw new RequestGroupPermissionException(refusal);
+            }
             if (item.getTargetKind() == RequestGroupTargetKind.QUERY) {
                 runQuery(group, item);
             } else {
@@ -173,9 +194,14 @@ public class GroupExecutionService {
     private void runQuery(RequestGroupEntity group, RequestGroupItemEntity item) {
         // Resolve the datasource first and refuse when it cannot be read (gone, or outside the
         // caller's network zone), so an empty permission below can only mean "no grant row".
-        var dbType = datasourceLookupService.findById(item.getDatasourceId())
-                .map(d -> d.dbType())
+        var descriptor = datasourceLookupService.findById(item.getDatasourceId())
                 .orElseThrow(() -> new DatasourceNotFoundException(item.getDatasourceId()));
+        // Switched off since the approval: refused before the dry-run estimate could reach it.
+        if (!descriptor.active()) {
+            throw new DatasourceUnavailableException(messageSource.getMessage(
+                    "error.datasource_unavailable_inactive", null, LocaleContextHolder.getLocale()));
+        }
+        var dbType = descriptor.dbType();
         var permission = permissionLookupService
                 .findFor(group.getSubmittedBy(), item.getDatasourceId());
         var restrictedColumns = permission
