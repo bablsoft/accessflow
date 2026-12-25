@@ -97,6 +97,72 @@ class CypherQueryParserTest {
     }
 
     @Test
+    void rejectsNamespacedFunctionOutsideTheBuiltIns() {
+        assertThat(List.of(
+                "RETURN apoc.cypher.runFirstColumnSingle('MATCH (s:Secret) RETURN s.v', {}) AS v",
+                "MATCH (u:User) RETURN apoc.cypher.runFirstColumnMany('MATCH (s) RETURN s', {}) AS v",
+                "RETURN `apoc`.`cypher`.`runFirstColumnSingle`('RETURN 1', {}) AS v",
+                "RETURN APOC . cypher /* c */ . runFirstColumnSingle ('RETURN 1', {}) AS v",
+                "MATCH (u:User) WHERE gds.util.asNode(u.id) IS NOT NULL RETURN u",
+                "RETURN [x IN [1] | my.udf(x)] AS v",
+                "CALL { RETURN genai.vector.encode('x', 'OpenAI', {}) AS v } RETURN v",
+                "RETURN graph.names() AS g",
+                "RETURN date.evil.truncate('month', date()) AS d",
+                "MATCH (u:User) RETURN (u).name.first('x') AS v"))
+                .allSatisfy(cypher -> assertThatThrownBy(() -> parser.parse(cypher)).as(cypher)
+                        .isInstanceOf(InvalidSqlException.class)
+                        .hasMessageContaining("error.neo4j.unsupported_statement"));
+        assertThatThrownBy(() -> parser.parse("RETURN apoc.cypher.runFirstColumnSingle('RETURN 1', {})"))
+                .hasMessageContaining("apoc.cypher.runFirstColumnSingle");
+    }
+
+    @Test
+    void allowsNamespacedBuiltInFunctionsAndPlainOnes() {
+        assertThat(List.of(
+                "RETURN date.truncate('month', date()) AS d",
+                "RETURN DATETIME.fromEpochMillis(0) AS d, localdatetime.realtime() AS l",
+                "RETURN time.statement() AS t, localtime.transaction() AS l",
+                "MATCH (u:User) RETURN duration.between(u.created, date()) AS age",
+                "MATCH (u:User) WHERE point.distance(u.at, point({x: 1, y: 2})) < 10 RETURN u",
+                "RETURN vector.similarity.cosine([1.0], [1.0]) AS s",
+                "MATCH (u:User) WHERE u.x = 1 AND (u.y) > 0 RETURN toUpper(u.name), date().year",
+                "MATCH (u:User) WHERE u.active MATCH (u)-[:OWNS]->(a:Account) RETURN count(a)",
+                "CALL db.labels() YIELD label RETURN label",
+                "CREATE INDEX i FOR (u:User) ON (u.id)"))
+                .allSatisfy(cypher -> assertThat(parser.parse(cypher).type()).as(cypher).isNotNull());
+    }
+
+    @Test
+    void rejectsUseInEitherSpellingAndAtAnyDepth() {
+        assertThat(List.of(
+                "USE other MATCH (n:User) RETURN n",
+                "USE `other` MATCH (n:User) RETURN n",
+                "USE `system` CALL db.labels() YIELD label RETURN label",
+                "USE composite.shard MATCH (n:User) RETURN n",
+                "USE graph.byName('other') MATCH (n:User) RETURN n",
+                "CALL { USE `other` MATCH (n:User) RETURN n } RETURN n",
+                "CALL { USE other MATCH (n:User) RETURN n } RETURN n",
+                "MATCH (u:User) CALL { WITH u USE `other` MATCH (n:User) RETURN n } RETURN n",
+                "MATCH (n:User) RETURN n UNION USE `other` MATCH (n:User) RETURN n",
+                "MATCH (n:User) RETURN n UNION ALL USE other MATCH (n:User) RETURN n"))
+                .allSatisfy(cypher -> assertThatThrownBy(() -> parser.parse(cypher)).as(cypher)
+                        .isInstanceOf(InvalidSqlException.class)
+                        .hasMessageContaining("error.neo4j.unsupported_statement")
+                        .hasMessageContaining("USE"));
+    }
+
+    @Test
+    void aNameSpelledUseIsNotTheClause() {
+        assertThat(List.of(
+                "MATCH (use:User) RETURN use",
+                "MATCH (u:User) RETURN u.use, u.use + 1 AS x",
+                "MATCH (u:Use) RETURN u {use: 1}",
+                "MATCH (u:User) WITH u AS `use` RETURN `use` AS x"))
+                .allSatisfy(cypher -> assertThat(parser.parse(cypher).type()).as(cypher)
+                        .isEqualTo(QueryType.SELECT));
+    }
+
+    @Test
     void rejectsMultipleStatements() {
         assertThatThrownBy(() -> parser.parse("MATCH (a) RETURN a; MATCH (b) RETURN b"))
                 .isInstanceOf(InvalidSqlException.class)

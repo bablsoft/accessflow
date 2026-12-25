@@ -24,10 +24,11 @@ import java.util.Set;
  * DELETE; {@code CREATE}/{@code MERGE}/{@code INSERT} → INSERT; {@code SET} → UPDATE; a pure read
  * ({@code MATCH … RETURN}, {@code SHOW …}) → SELECT. Schema commands ({@code CREATE}/{@code DROP}/
  * {@code ALTER} of an INDEX / CONSTRAINT / DATABASE / ALIAS / USER / ROLE) → DDL. Everything that
- * could run server-side code or exfiltrate — {@code LOAD CSV} and {@code CALL} of a procedure
+ * could run server-side code or exfiltrate — {@code LOAD CSV}, {@code CALL} of a procedure
  * outside a small read-only allow-list (the Cypher counterpart of the MongoDB engine's
- * {@code $where} ban) — and multi-statement input fail closed with {@link InvalidSqlException}
- * (HTTP 422). {@code referencedTables} carries every node label and relationship type the statement
+ * {@code $where} ban), a function in a namespace that is not Cypher's own, and {@code USE}, which
+ * leaves the datasource's database — and multi-statement input fail closed with
+ * {@link InvalidSqlException} (HTTP 422). {@code referencedTables} carries every node label and relationship type the statement
  * touches (lowercased) for the host's allow-list check, and {@link #ANY_LABEL} when it can reach
  * something it does not name.
  */
@@ -37,6 +38,15 @@ class CypherQueryParser {
     private static final Set<String> ALLOWED_PROCEDURES = Set.of(
             "db.labels", "db.relationshiptypes", "db.propertykeys", "db.schema.visualization",
             "db.schema.nodetypeproperties", "db.schema.reltypeproperties");
+
+    /**
+     * Namespaces of Cypher's own functions ({@code date.truncate}, {@code point.distance}). A
+     * function in any other namespace is an installed one ({@code apoc.cypher.runFirstColumnSingle})
+     * that can run a query of its own, so it is refused like a procedure outside the allow-list.
+     */
+    private static final Set<String> BUILT_IN_FUNCTION_NAMESPACES = Set.of(
+            "date", "datetime", "localdatetime", "localtime", "time", "duration", "point",
+            "vector.similarity");
 
     /** DDL object keywords following CREATE/DROP/ALTER that make the statement schema/admin DDL. */
     private static final Set<String> DDL_OBJECTS = Set.of(
@@ -154,6 +164,13 @@ class CypherQueryParser {
             if (token.isWord("CALL")) {
                 rejectDisallowedProcedure(tokens, i);
             }
+            if (token.isSymbol("(")) {
+                rejectInstalledFunction(tokens, i);
+            }
+            // The server runs what follows USE against the graph it names, not the datasource's.
+            if (isUseClause(tokens, i)) {
+                throw new CypherParseException("error.neo4j.unsupported_statement", token.text());
+            }
             // SHOW TRANSACTIONS … TERMINATE TRANSACTIONS … would end other sessions' work as a read.
             if (token.isWord("TERMINATE") && ("TRANSACTION".equals(wordAt(tokens, i + 1))
                     || "TRANSACTIONS".equals(wordAt(tokens, i + 1)))) {
@@ -184,6 +201,48 @@ class CypherQueryParser {
         if (!ALLOWED_PROCEDURES.contains(name.toString().toLowerCase(Locale.ROOT))) {
             throw new CypherParseException("error.neo4j.procedure_forbidden", name.toString());
         }
+    }
+
+    /**
+     * Refuses {@code a.b(…)} unless {@code a} is one of Cypher's own namespaces. A procedure after
+     * {@code CALL} has its own allow-list; {@code expr.name(…)} is no Cypher at all and is refused.
+     */
+    private static void rejectInstalledFunction(List<Token> tokens, int openIndex) {
+        int nameIndex = openIndex - 1;
+        if (nameIndex < 1 || !tokens.get(nameIndex).isIdentifier()
+                || !tokens.get(nameIndex - 1).isSymbol(".")) {
+            return; // a plain function, a keyword or a pattern
+        }
+        int start = nameIndex;
+        while (start >= 2 && tokens.get(start - 1).isSymbol(".") && tokens.get(start - 2).isIdentifier()) {
+            start -= 2;
+        }
+        var namespace = new StringBuilder();
+        for (int i = start; i < nameIndex - 1; i++) {
+            namespace.append(tokens.get(i).isSymbol(".") ? "." : tokens.get(i).identifier());
+        }
+        var name = namespace + "." + tokens.get(nameIndex).identifier();
+        if (start > 0 && tokens.get(start - 1).isWord("CALL")) {
+            if (!ALLOWED_PROCEDURES.contains(name.toLowerCase(Locale.ROOT))) {
+                throw new CypherParseException("error.neo4j.procedure_forbidden", name);
+            }
+            return;
+        }
+        boolean qualifiesAnExpression = start > 0 && tokens.get(start - 1).isSymbol(".");
+        if (qualifiesAnExpression || !BUILT_IN_FUNCTION_NAMESPACES.contains(
+                namespace.toString().toLowerCase(Locale.ROOT))) {
+            throw new CypherParseException("error.neo4j.unsupported_statement", name + "()");
+        }
+    }
+
+    /**
+     * Whether the word at {@code index} is a {@code USE} clause: a graph name follows it, quoted or
+     * not. A variable called {@code use} that a word follows reads the same and is refused with it;
+     * quoted as {@code `use`} it is a name.
+     */
+    private static boolean isUseClause(List<Token> tokens, int index) {
+        return tokens.get(index).isWord("USE") && index + 1 < tokens.size()
+                && tokens.get(index + 1).isIdentifier() && !CypherClauses.isPrefixedName(tokens, index);
     }
 
     // ---- classification -----------------------------------------------------------------------
@@ -251,7 +310,7 @@ class CypherQueryParser {
         return set ? CypherStatementKind.UPDATE : CypherStatementKind.SELECT;
     }
 
-    /** The first recognized leading clause keyword (skipping a {@code USE db} prefix). */
+    /** The first recognized leading clause keyword. */
     private static int firstClauseKeyword(List<Token> tokens) {
         for (int i = 0; i < tokens.size(); i++) {
             var token = tokens.get(i);
@@ -259,9 +318,6 @@ class CypherQueryParser {
                 continue;
             }
             var value = token.value();
-            if (value.equals("USE")) {
-                continue;
-            }
             if (isLeadingClause(value) || CypherClauses.isInsertClause(tokens, i)) {
                 return i;
             }

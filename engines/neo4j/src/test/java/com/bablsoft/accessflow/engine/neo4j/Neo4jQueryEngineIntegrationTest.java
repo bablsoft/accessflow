@@ -25,6 +25,9 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.neo4j.driver.AuthTokens;
+import org.neo4j.driver.GraphDatabase;
+import org.neo4j.driver.SessionConfig;
 import org.testcontainers.neo4j.Neo4jContainer;
 
 import java.time.Clock;
@@ -127,6 +130,44 @@ class Neo4jQueryEngineIntegrationTest {
                 .isInstanceOf(InvalidSqlException.class).hasMessageContaining("procedure_forbidden");
         assertThatThrownBy(() -> engine.parse("MATCH (a) RETURN a; MATCH (b) RETURN b"))
                 .isInstanceOf(InvalidSqlException.class).hasMessageContaining("multiple_statements");
+    }
+
+    @Test
+    void useIsRefusedBecauseTheServerRoutesItToAnotherDatabase() {
+        // The server itself: from a session on the datasource's database, USE reaches another one.
+        try (var driver = GraphDatabase.driver(NEO4J.getBoltUrl(), AuthTokens.basic("neo4j", PASSWORD));
+             var session = driver.session(SessionConfig.forDatabase(DATABASE))) {
+            assertThat(session.run("USE `system` CALL db.info() YIELD name RETURN name").single()
+                    .get("name").asString()).isEqualTo("system");
+        }
+        for (var cypher : List.of(
+                "USE `system` CALL db.labels() YIELD label RETURN label",
+                "USE system CALL db.labels() YIELD label RETURN label",
+                "CALL { USE `neo4j` MATCH (u:User) RETURN u } RETURN u")) {
+            assertThatThrownBy(() -> engine.parse(cypher)).as(cypher)
+                    .isInstanceOf(InvalidSqlException.class).hasMessageContaining("unsupported_statement");
+        }
+    }
+
+    @Test
+    void everyNamespacedFunctionTheServerBuildsInIsAcceptedAndNoOtherIs() {
+        var builtIn = (SelectExecutionResult) run(
+                "SHOW BUILT IN FUNCTIONS YIELD name WHERE name CONTAINS '.' RETURN name");
+        assertThat(builtIn.rows()).isNotEmpty();
+        for (var row : builtIn.rows()) {
+            var name = String.valueOf(row.get(0));
+            if (name.startsWith("graph.")) {
+                continue; // composite-database graph lookups, refused with USE
+            }
+            assertThat(engine.parse("RETURN " + name + "() AS x").type()).as(name)
+                    .isEqualTo(QueryType.SELECT);
+        }
+        var truncated = (SelectExecutionResult) run(
+                "RETURN toString(date.truncate('month', date('2026-03-15'))) AS d");
+        assertThat(truncated.rows().get(0).get(0)).isEqualTo("2026-03-01");
+        assertThatThrownBy(() -> engine.parse(
+                "RETURN apoc.cypher.runFirstColumnSingle('MATCH (u:User) RETURN u.email', {}) AS v"))
+                .isInstanceOf(InvalidSqlException.class).hasMessageContaining("unsupported_statement");
     }
 
     @Test
