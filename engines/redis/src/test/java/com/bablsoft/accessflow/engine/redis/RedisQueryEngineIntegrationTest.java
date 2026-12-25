@@ -133,6 +133,15 @@ class RedisQueryEngineIntegrationTest {
     }
 
     @Test
+    void scanWithARepeatedOptionIsRefused() {
+        run("MSET orders:1 a secret:1 b");
+        assertThatThrownBy(() -> run("SCAN 0 MATCH orders:* MATCH secret:*"))
+                .hasMessageContaining("error.redis.argument_required");
+        var scan = (SelectExecutionResult) run("SCAN 0 COUNT 100 MATCH orders:*");
+        assertThat(scan.rows()).containsExactly(List.of("orders:1"));
+    }
+
+    @Test
     void readTruncationIsDetected() {
         run("RPUSH list:1 a b c d e");
         var result = (SelectExecutionResult) execute("LRANGE list:1 0 -1", QueryType.SELECT, 2,

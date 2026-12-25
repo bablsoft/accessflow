@@ -44,6 +44,33 @@ class RedisCommandParserTest {
     }
 
     @Test
+    void rejectsAScanOptionGivenTwice() {
+        // The gate would read the first MATCH and the executor apply the last.
+        assertThat(List.of(
+                "SCAN 0 MATCH orders:* MATCH secret:*",
+                "SCAN 0 match orders:* COUNT 10 Match secret:*",
+                "SCAN 0 MATCH COUNT MATCH secret:*",
+                "SCAN 0 COUNT 10 COUNT 100000"))
+                .allSatisfy(command -> assertThatThrownBy(() -> parser.parse(command)).as(command)
+                        .isInstanceOf(InvalidSqlException.class)
+                        .hasMessageContaining("error.redis.argument_required"));
+    }
+
+    @Test
+    void readsScanOptionsOnceForTheGateAndTheExecutor() {
+        var options = RedisCommandParser.scanOptions(List.of("0", "COUNT", "50", "match", "orders:*"));
+        assertThat(options.match()).isEqualTo("orders:*");
+        assertThat(options.count()).isEqualTo("50");
+        // A pattern spelled like an option is the value of the MATCH before it, not a second option.
+        assertThat(RedisCommandParser.scanOptions(List.of("0", "MATCH", "match")).match())
+                .isEqualTo("match");
+        assertThat(parser.parse("SCAN 0 MATCH match COUNT 5").referencedTables()).containsExactly("match");
+        var none = RedisCommandParser.scanOptions(List.of("0"));
+        assertThat(none.match()).isNull();
+        assertThat(none.count()).isNull();
+    }
+
+    @Test
     void twoKeyAndMultiKeyCommandsContributeAllPrefixes() {
         assertThat(parser.parse("COPY src:1 dst:2").referencedTables())
                 .containsExactlyInAnyOrder("src", "dst");

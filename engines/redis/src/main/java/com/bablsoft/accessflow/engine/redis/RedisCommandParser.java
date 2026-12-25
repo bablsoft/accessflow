@@ -158,16 +158,37 @@ class RedisCommandParser {
                 }
             }
             case PATTERN_FIRST -> addPrefix(prefixes, args.get(0));
-            case SCAN_MATCH -> {
-                for (int i = 1; i < args.size() - 1; i++) {
-                    if (args.get(i).equalsIgnoreCase("MATCH")) {
-                        addPrefix(prefixes, args.get(i + 1));
-                        break;
-                    }
-                }
-            }
+            case SCAN_MATCH -> addPrefix(prefixes, scanOptions(args).match());
         }
         return prefixes;
+    }
+
+    /** The options of {@code SCAN cursor [MATCH pattern] [COUNT n]}; {@code null} for one not given. */
+    record ScanOptions(String match, String count) {
+    }
+
+    /**
+     * Reads the {@code SCAN} options once, for the gate and the executor alike. An option given twice
+     * is refused: one of the two would be checked and the other applied.
+     */
+    static ScanOptions scanOptions(List<String> args) {
+        String match = null;
+        String count = null;
+        for (int i = 1; i < args.size() - 1; i++) {
+            var option = args.get(i).toUpperCase(Locale.ROOT);
+            if (option.equals("MATCH")) {
+                if (match != null) {
+                    throw new RedisParseException("error.redis.argument_required", "SCAN MATCH");
+                }
+                match = args.get(++i);
+            } else if (option.equals("COUNT")) {
+                if (count != null) {
+                    throw new RedisParseException("error.redis.argument_required", "SCAN COUNT");
+                }
+                count = args.get(++i);
+            }
+        }
+        return new ScanOptions(match, count);
     }
 
     /** Lowercased text before the first {@code :}; skipped if it still carries a glob metacharacter. */
