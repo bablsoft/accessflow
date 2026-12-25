@@ -34,6 +34,11 @@ class DefaultQueryReplayService implements QueryReplayService {
     public ReplayResult replay(ReplayCommand command) {
         var snapshot = querySnapshotService
                 .find(command.originalQueryId(), command.callerOrganizationId())
+                // Replay hands the stored SQL to the caller as their own submission, so it is a
+                // read of the source query (the QueryReadAccessService rule, plus the query admin
+                // who may run any query). Anyone else gets the same answer as for no snapshot.
+                .filter(found -> command.isAdmin() || command.canViewAllQueries()
+                        || command.callerUserId().equals(found.submittedBy()))
                 .orElseThrow(() -> new QuerySnapshotNotFoundException(command.originalQueryId()));
 
         var target = resolveTarget(command);

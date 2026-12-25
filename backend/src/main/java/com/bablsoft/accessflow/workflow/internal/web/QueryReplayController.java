@@ -56,7 +56,7 @@ class QueryReplayController {
                     + "referenced-table compatibility; never bypasses approval.")
     @ApiResponse(responseCode = "202", description = "Replay accepted; a new query request enters the workflow")
     @ApiResponse(responseCode = "403", description = "Caller has no permission for the target datasource or query type")
-    @ApiResponse(responseCode = "404", description = "No execution snapshot for the query, or target datasource not found")
+    @ApiResponse(responseCode = "404", description = "No execution snapshot for the query, the caller may not read the query, or target datasource not found")
     @ApiResponse(responseCode = "422", description = "Target datasource is a different engine or is missing referenced tables")
     ResponseEntity<SubmitQueryResponse> replay(
             @PathVariable UUID id,
@@ -74,7 +74,8 @@ class QueryReplayController {
                 auditContext.ipAddress(),
                 auditContext.userAgent(),
                 onBehalfOfPrincipalService.current().orElse(null),
-                requestApplicationService.current().orElse(null)));
+                requestApplicationService.current().orElse(null),
+                caller.has(Permission.QUERY_VIEW_ALL)));
         recordAudit(caller, id, result, auditContext);
         return ResponseEntity.accepted().body(new SubmitQueryResponse(
                 result.newQueryId(), result.status(), null, null, null));

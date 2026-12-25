@@ -141,6 +141,42 @@ class QueryReplayControllerIntegrationTest {
         verify(queryReplayService).replay(captor.capture());
         assertThat(captor.getValue().onBehalfOfUserId()).isEqualTo(alice);
         assertThat(captor.getValue().originalQueryId()).isEqualTo(originalQueryId);
+        // An analyst holds neither QUERY_ADMIN nor QUERY_VIEW_ALL: the service decides on that.
+        assertThat(captor.getValue().isAdmin()).isFalse();
+        assertThat(captor.getValue().canViewAllQueries()).isFalse();
+    }
+
+    @Test
+    void replayTellsTheServiceThatAReviewerMayViewAllQueries() {
+        var org = organizationRepository.findAll().getFirst();
+        var reviewer = new UserEntity();
+        reviewer.setId(UUID.randomUUID());
+        reviewer.setEmail("reviewer@example.com");
+        reviewer.setDisplayName("Reviewer");
+        reviewer.setPasswordHash(passwordEncoder.encode("Password123!"));
+        reviewer.setRole(UserRoleType.REVIEWER);
+        reviewer.setAuthProvider(AuthProviderType.LOCAL);
+        reviewer.setActive(true);
+        reviewer.setOrganization(org);
+        userRepository.save(reviewer);
+        var reviewerToken = jwtService.generateAccessToken(
+                new com.bablsoft.accessflow.core.api.UserView(reviewer.getId(), reviewer.getEmail(),
+                        reviewer.getDisplayName(), reviewer.getRole(), org.getId(), true,
+                        AuthProviderType.LOCAL, reviewer.getPasswordHash(), null, null, false,
+                        Instant.now()));
+        when(queryReplayService.replay(any())).thenReturn(new ReplayResult(
+                UUID.randomUUID(), QueryStatus.PENDING_AI, "src-hash", "tgt-hash", sourceDsId, targetDsId));
+
+        var response = mvc.post().uri("/api/v1/queries/{id}/replay?targetDatasourceId={t}",
+                        originalQueryId, targetDsId)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + reviewerToken)
+                .exchange();
+
+        assertThat(response).hasStatus(202);
+        var captor = ArgumentCaptor.forClass(ReplayCommand.class);
+        verify(queryReplayService).replay(captor.capture());
+        assertThat(captor.getValue().isAdmin()).isFalse();
+        assertThat(captor.getValue().canViewAllQueries()).isTrue();
     }
 
     @Test

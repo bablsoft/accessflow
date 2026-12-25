@@ -2282,6 +2282,8 @@ POST /api/v1/queries/{id}/replay?targetDatasourceId=2b1f…  → 202 Accepted
 
 When a query reaches `EXECUTED`, AccessFlow writes an immutable `query_snapshots` row capturing the exact `sql_text`, the source datasource's schema fingerprint (`schema_hash`), the AI analysis, and the approval decisions as they stood at execution time. Replay loads that snapshot, validates that the target datasource is compatible, then **re-submits the exact SQL through the full review workflow** against the target — it never bypasses approval. The new query is created with the **caller** as submitter (so the self-approval guard still applies — a user cannot approve their own replay) and `scheduled_for` forced to `null`. The response is the standard `POST /queries` envelope (`id` = the **new** query request, `status` = `PENDING_AI`).
 
+**Who may replay.** Replay hands the stored SQL to the caller as their own submission, so the caller must be allowed to read the source query: its submitter, a `QUERY_VIEW_ALL` holder (the `GET /queries/{id}` rule), or a `QUERY_ADMIN` holder. Anyone else gets `404 QUERY_SNAPSHOT_NOT_FOUND` — the answer for a query with no snapshot — before the target datasource is looked at.
+
 Schema-compatibility gate (validated before re-submission):
 - The target datasource must be the **same `db_type`** as the snapshot — replaying a `POSTGRESQL` query against a `MYSQL` datasource is rejected.
 - Every table the snapshotted query references must **exist in the target** datasource (verified by a fresh introspection of the target). The full schemas need not match (a test DB legitimately diverges) — only the referenced tables must be present.
@@ -2292,7 +2294,7 @@ The replay is **distinctly audited**: a `QUERY_SUBMITTED` audit row is written o
 **Errors:**
 - `401 UNAUTHORIZED` — missing or invalid JWT.
 - `403 FORBIDDEN` — caller has no permission for the target datasource or the query type.
-- `404 QUERY_SNAPSHOT_NOT_FOUND` — no execution snapshot exists for the query (it never executed, or it is in another organization).
+- `404 QUERY_SNAPSHOT_NOT_FOUND` — no execution snapshot exists for the query (it never executed, or it is in another organization), or the caller may not read the query.
 - `404 DATASOURCE_NOT_FOUND` — the target datasource does not exist in the caller's organization.
 - `422 REPLAY_SCHEMA_INCOMPATIBLE` — the target is a different engine, or is missing tables the query references. The response carries `missing_tables` (when applicable) as an extension property.
 
