@@ -1,17 +1,18 @@
 package com.bablsoft.accessflow.proxy.internal;
 
+import com.bablsoft.accessflow.core.api.ColumnMaskDirective;
 import com.bablsoft.accessflow.core.api.DatabaseSchemaView;
 import com.bablsoft.accessflow.core.api.DatasourceAdminService;
 import com.bablsoft.accessflow.core.api.DatasourceUserPermissionLookupService;
 import com.bablsoft.accessflow.core.api.DatasourceUserPermissionView;
-import com.bablsoft.accessflow.core.api.MaskingPolicyResolutionService;
+import com.bablsoft.accessflow.core.api.ExecutionDirectiveResolutionService;
+import com.bablsoft.accessflow.core.api.ExecutionDirectives;
 import com.bablsoft.accessflow.core.api.MaskingStrategy;
-import com.bablsoft.accessflow.core.api.ResolvedColumnMask;
-import com.bablsoft.accessflow.core.api.ResolvedRowSecurityPredicate;
+import com.bablsoft.accessflow.core.api.RowSecurityDirective;
 import com.bablsoft.accessflow.core.api.RowSecurityOperator;
-import com.bablsoft.accessflow.core.api.RowSecurityResolutionService;
 import com.bablsoft.accessflow.core.api.SampleTableRequest;
 import com.bablsoft.accessflow.core.api.SelectExecutionResult;
+import com.bablsoft.accessflow.core.api.SoftDeleteDirective;
 import com.bablsoft.accessflow.core.api.TableNotFoundException;
 import com.bablsoft.accessflow.proxy.api.QueryExecutor;
 import org.junit.jupiter.api.BeforeEach;
@@ -46,9 +47,7 @@ class DefaultSampleDataServiceTest {
     @Mock
     private DatasourceUserPermissionLookupService permissionLookupService;
     @Mock
-    private MaskingPolicyResolutionService maskingPolicyResolutionService;
-    @Mock
-    private RowSecurityResolutionService rowSecurityResolutionService;
+    private ExecutionDirectiveResolutionService executionDirectiveResolutionService;
     @Mock
     private com.bablsoft.accessflow.core.api.RowLimitPolicyResolutionService rowLimitPolicyResolutionService;
     @Mock
@@ -86,10 +85,8 @@ class DefaultSampleDataServiceTest {
         lenient().when(datasourceAdminService.introspectSchema(eq(datasourceId), eq(organizationId),
                 eq(userId), anyBoolean())).thenReturn(schemaView);
         lenient().when(queryExecutor.sampleTable(any())).thenReturn(result);
-        lenient().when(maskingPolicyResolutionService.resolveApplicable(any(), any(), any()))
-                .thenReturn(List.of());
-        lenient().when(rowSecurityResolutionService.resolveApplicable(any(), any(), any()))
-                .thenReturn(List.of());
+        lenient().when(executionDirectiveResolutionService.resolve(any(), any(), any()))
+                .thenReturn(new ExecutionDirectives(List.of(), List.of(), List.of()));
     }
 
     @Test
@@ -162,14 +159,12 @@ class DefaultSampleDataServiceTest {
         when(permissionLookupService.findFor(userId, datasourceId))
                 .thenReturn(Optional.of(permission(true, List.of("public.users.ssn"),
                         List.of(), List.of())));
-        var policyId = UUID.randomUUID();
-        when(maskingPolicyResolutionService.resolveApplicable(organizationId, datasourceId, userId))
-                .thenReturn(List.of(new ResolvedColumnMask(policyId, "public.users.email",
-                        MaskingStrategy.EMAIL, Map.of())));
-        var rlsId = UUID.randomUUID();
-        when(rowSecurityResolutionService.resolveApplicable(organizationId, datasourceId, userId))
-                .thenReturn(List.of(new ResolvedRowSecurityPredicate(rlsId, "public.users",
-                        "region", RowSecurityOperator.EQUALS, List.of("EU"))));
+        var mask = new ColumnMaskDirective("public.users.email", MaskingStrategy.EMAIL, Map.of(),
+                UUID.randomUUID());
+        var predicate = new RowSecurityDirective(UUID.randomUUID(), "public.users", "region",
+                RowSecurityOperator.EQUALS, List.of("EU"));
+        when(executionDirectiveResolutionService.resolve(organizationId, datasourceId, userId))
+                .thenReturn(new ExecutionDirectives(List.of(mask), List.of(predicate), List.of()));
 
         service.sample(datasourceId, organizationId, userId, false, "public", "users", 25);
 
@@ -177,10 +172,29 @@ class DefaultSampleDataServiceTest {
         verify(queryExecutor).sampleTable(captor.capture());
         var req = captor.getValue();
         assertThat(req.restrictedColumns()).containsExactly("public.users.ssn");
-        assertThat(req.columnMasks()).singleElement()
-                .satisfies(m -> assertThat(m.columnRef()).isEqualTo("public.users.email"));
-        assertThat(req.rowSecurityPredicates()).singleElement()
-                .satisfies(p -> assertThat(p.values()).containsExactly("EU"));
+        assertThat(req.columnMasks()).containsExactly(mask);
+        assertThat(req.rowSecurityPredicates()).containsExactly(predicate);
+    }
+
+    /** The preview runs under the lifecycle policies a query runs under: raw values and soft-deleted rows stay hidden. */
+    @Test
+    void thePreviewCarriesPseudonymizationMasksAndSoftDeleteFilters() {
+        when(permissionLookupService.findFor(userId, datasourceId)).thenReturn(Optional.empty());
+        var pseudonymize = new ColumnMaskDirective("public.users.email", MaskingStrategy.HASH,
+                Map.of("salt", "s"), UUID.randomUUID());
+        var liveRowsOnly = new RowSecurityDirective(UUID.randomUUID(), "public.users",
+                "deleted_at", RowSecurityOperator.IS_NULL, List.of());
+        when(executionDirectiveResolutionService.resolve(organizationId, datasourceId, userId))
+                .thenReturn(new ExecutionDirectives(List.of(pseudonymize), List.of(liveRowsOnly),
+                        List.of(new SoftDeleteDirective(UUID.randomUUID(), "public.users",
+                                "deleted_at"))));
+
+        service.sample(datasourceId, organizationId, userId, true, "public", "users", 25);
+
+        var captor = ArgumentCaptor.forClass(SampleTableRequest.class);
+        verify(queryExecutor).sampleTable(captor.capture());
+        assertThat(captor.getValue().columnMasks()).containsExactly(pseudonymize);
+        assertThat(captor.getValue().rowSecurityPredicates()).containsExactly(liveRowsOnly);
     }
 
     @Test

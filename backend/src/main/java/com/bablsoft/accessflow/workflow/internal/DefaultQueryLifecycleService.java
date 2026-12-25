@@ -23,10 +23,8 @@ import com.bablsoft.accessflow.core.api.DatasourceConnectionDescriptor;
 import com.bablsoft.accessflow.core.api.DatasourceLookupService;
 import com.bablsoft.accessflow.core.api.DatasourceUserPermissionLookupService;
 import com.bablsoft.accessflow.core.api.DatasourceNotFoundException;
-import com.bablsoft.accessflow.core.api.MaskingPolicyResolutionService;
+import com.bablsoft.accessflow.core.api.ExecutionDirectiveResolutionService;
 import com.bablsoft.accessflow.core.api.RowLimitPolicyResolutionService;
-import com.bablsoft.accessflow.core.api.RowSecurityResolutionService;
-import com.bablsoft.accessflow.lifecycle.api.LifecycleDirectiveResolutionService;
 import com.bablsoft.accessflow.core.api.IllegalQueryStatusTransitionException;
 import com.bablsoft.accessflow.core.api.QueryRequestLookupService;
 import com.bablsoft.accessflow.core.api.QueryRequestNotFoundException;
@@ -38,13 +36,11 @@ import com.bablsoft.accessflow.core.api.QueryStatus;
 import com.bablsoft.accessflow.core.api.RecordExecutionCommand;
 import com.bablsoft.accessflow.core.api.RecurrenceRuleService;
 import com.bablsoft.accessflow.core.api.SqlCanonicalizer;
-import com.bablsoft.accessflow.core.api.ColumnMaskDirective;
 import com.bablsoft.accessflow.core.api.InvalidSqlException;
 import com.bablsoft.accessflow.core.api.QueryExecutionFailedException;
 import com.bablsoft.accessflow.core.api.QueryExecutionRequest;
 import com.bablsoft.accessflow.proxy.api.QueryExecutor;
 import com.bablsoft.accessflow.proxy.api.QueryParser;
-import com.bablsoft.accessflow.core.api.RowSecurityDirective;
 import com.bablsoft.accessflow.core.api.SelectExecutionResult;
 import com.bablsoft.accessflow.core.api.SqlParseResult;
 import com.bablsoft.accessflow.core.api.TableAccessScopeService;
@@ -76,7 +72,6 @@ import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Stream;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
@@ -101,10 +96,8 @@ class DefaultQueryLifecycleService implements QueryLifecycleService {
     private final DatasourceLookupService datasourceLookupService;
     private final SqlCanonicalizer sqlCanonicalizer;
     private final DatasourceUserPermissionLookupService permissionLookupService;
-    private final MaskingPolicyResolutionService maskingPolicyResolutionService;
-    private final RowSecurityResolutionService rowSecurityResolutionService;
+    private final ExecutionDirectiveResolutionService executionDirectiveResolutionService;
     private final RowLimitPolicyResolutionService rowLimitPolicyResolutionService;
-    private final LifecycleDirectiveResolutionService lifecycleDirectiveResolutionService;
     private final AiAnalysisLookupService aiAnalysisLookupService;
     private final AiAnalysisPersistenceService aiAnalysisPersistenceService;
     private final AuditLogService auditLogService;
@@ -461,38 +454,16 @@ class DefaultQueryLifecycleService implements QueryLifecycleService {
                     bindingRowLimitPolicyIds = appliedRowLimit.get().policyIds();
                 }
             }
-            var maskingDirectives = maskingPolicyResolutionService
-                    .resolveApplicable(query.organizationId(), query.datasourceId(),
-                            query.submittedByUserId())
-                    .stream()
-                    .map(m -> new ColumnMaskDirective(m.columnRef(), m.strategy(), m.params(),
-                            m.policyId()))
-                    .toList();
-            // Read-time pseudonymization (AF-499): enabled PSEUDONYMIZE retention policies contribute
-            // additional column-mask directives, applied post-fetch by the same masker.
-            var lifecycleMasks = lifecycleDirectiveResolutionService
-                    .resolveColumnMasks(query.organizationId(), query.datasourceId());
-            var columnMasks = Stream.concat(maskingDirectives.stream(), lifecycleMasks.stream())
-                    .toList();
-            var policyPredicates = rowSecurityResolutionService
-                    .resolveApplicable(query.organizationId(), query.datasourceId(),
-                            query.submittedByUserId())
-                    .stream()
-                    .map(p -> new RowSecurityDirective(p.policyId(), p.tableRef(), p.columnName(),
-                            p.operator(), p.values()))
-                    .toList();
-            // Soft-delete (AF-499): read filters (marker IS NULL) join the row-security predicates;
-            // the soft-delete directives drive the DELETE → UPDATE rewrite in the proxy.
-            var softDeleteFilters = lifecycleDirectiveResolutionService
-                    .resolveSoftDeleteFilters(query.organizationId(), query.datasourceId());
-            var rowSecurityPredicates = Stream.concat(policyPredicates.stream(),
-                    softDeleteFilters.stream()).toList();
-            var softDeletes = lifecycleDirectiveResolutionService
-                    .resolveSoftDeletes(query.organizationId(), query.datasourceId());
+            // Every directive the run carries, from the resolver the table preview and request
+            // groups use too: masking and row-security policies, read-time pseudonymization, the
+            // soft-delete read filters and the DELETE → UPDATE rewrite signals (AF-499).
+            var directives = executionDirectiveResolutionService.resolve(query.organizationId(),
+                    query.datasourceId(), query.submittedByUserId());
             var executionRequest = new QueryExecutionRequest(
                     query.datasourceId(), query.sqlText(), query.queryType(), rowLimitOverride,
-                    null, restrictedColumns, columnMasks, rowSecurityPredicates, parsed.transactional(),
-                    parsed.statements(), softDeletes, parsed.referencedTables());
+                    null, restrictedColumns, directives.columnMasks(),
+                    directives.rowSecurityPredicates(), parsed.transactional(),
+                    parsed.statements(), directives.softDeletes(), parsed.referencedTables());
             if (query.queryType() == QueryType.SELECT && parsed.referencedTables().isEmpty()) {
                 // #1246: what a SHOW TABLES listing may show. A listing is a read that names no
                 // table — every other statement was gated on the tables it names — so only such a

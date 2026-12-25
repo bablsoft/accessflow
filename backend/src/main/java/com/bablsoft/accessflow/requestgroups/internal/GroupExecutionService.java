@@ -9,9 +9,9 @@ import com.bablsoft.accessflow.audit.api.AuditResourceType;
 import com.bablsoft.accessflow.core.api.ByteSizeFormat;
 import com.bablsoft.accessflow.core.api.BytesScannedCapExceededException;
 import com.bablsoft.accessflow.core.api.BytesScannedCapResolutionService;
-import com.bablsoft.accessflow.core.api.ColumnMaskDirective;
 import com.bablsoft.accessflow.core.api.DatasourceLookupService;
 import com.bablsoft.accessflow.core.api.DatasourceUserPermissionLookupService;
+import com.bablsoft.accessflow.core.api.ExecutionDirectiveResolutionService;
 import com.bablsoft.accessflow.core.api.DataBudgetExhaustedException;
 import com.bablsoft.accessflow.core.api.DataBudgetStatus;
 import com.bablsoft.accessflow.core.api.DataBudgetStatusService;
@@ -20,11 +20,8 @@ import com.bablsoft.accessflow.core.api.DataBudgetUsageService;
 import com.bablsoft.accessflow.core.api.DataBudgetUsageSource;
 import com.bablsoft.accessflow.core.api.QueryType;
 import com.bablsoft.accessflow.core.api.DatasourceNotFoundException;
-import com.bablsoft.accessflow.core.api.MaskingPolicyResolutionService;
 import com.bablsoft.accessflow.core.api.QueryExecutionRequest;
-import com.bablsoft.accessflow.core.api.RowSecurityDirective;
 import com.bablsoft.accessflow.core.api.RowLimitPolicyResolutionService;
-import com.bablsoft.accessflow.core.api.RowSecurityResolutionService;
 import com.bablsoft.accessflow.core.api.SelectExecutionResult;
 import com.bablsoft.accessflow.core.api.TableAccessScopeService;
 import com.bablsoft.accessflow.core.api.UpdateExecutionResult;
@@ -60,7 +57,8 @@ import java.util.UUID;
 
 /**
  * Runs an APPROVED group's members in {@code sequence_order}. Query members go through the proxy
- * {@link QueryExecutor} (row-security + masking applied as for a normal query); API members go through
+ * {@link QueryExecutor} (row-security, masking and lifecycle directives applied as for a normal
+ * query); API members go through
  * the {@link ApiInlineExecutionService}. On the first failure with {@code continue_on_error=false} the
  * run stops, remaining members are marked {@code SKIPPED}, and the group becomes
  * {@code PARTIALLY_EXECUTED} (or {@code FAILED} if the very first member failed). With
@@ -80,8 +78,7 @@ public class GroupExecutionService {
     private final QueryExecutor queryExecutor;
     private final DatasourceLookupService datasourceLookupService;
     private final DatasourceUserPermissionLookupService permissionLookupService;
-    private final MaskingPolicyResolutionService maskingPolicyResolutionService;
-    private final RowSecurityResolutionService rowSecurityResolutionService;
+    private final ExecutionDirectiveResolutionService executionDirectiveResolutionService;
     private final RowLimitPolicyResolutionService rowLimitPolicyResolutionService;
     private final ApiInlineExecutionService apiInlineExecutionService;
     private final AuditLogService auditLogService;
@@ -185,17 +182,10 @@ public class GroupExecutionService {
                 .map(p -> p.restrictedColumns())
                 .orElse(List.of());
         Integer rowLimitOverride = permission.map(p -> p.rowLimitOverride()).orElse(null);
-        var columnMasks = maskingPolicyResolutionService
-                .resolveApplicable(group.getOrganizationId(), item.getDatasourceId(), group.getSubmittedBy())
-                .stream()
-                .map(m -> new ColumnMaskDirective(m.columnRef(), m.strategy(), m.params(), m.policyId()))
-                .toList();
-        var rowSecurity = rowSecurityResolutionService
-                .resolveApplicable(group.getOrganizationId(), item.getDatasourceId(), group.getSubmittedBy())
-                .stream()
-                .map(p -> new RowSecurityDirective(p.policyId(), p.tableRef(), p.columnName(),
-                        p.operator(), p.values()))
-                .toList();
+        // The resolver a standalone query uses, so a member runs under the same masks, row
+        // filters and soft-delete rewrite.
+        var directives = executionDirectiveResolutionService.resolve(group.getOrganizationId(),
+                item.getDatasourceId(), group.getSubmittedBy());
         var parsed = queryParser.parse(item.getSqlText(), dbType);
         if (parsed.type() != item.getQueryType()) {
             // Permitted and reviewed as another type: that approval does not cover what would run now.
@@ -209,8 +199,9 @@ public class GroupExecutionService {
         }
         var request = new QueryExecutionRequest(
                 item.getDatasourceId(), item.getSqlText(), item.getQueryType(), rowLimitOverride,
-                null, restrictedColumns, columnMasks, rowSecurity, parsed.transactional(),
-                parsed.statements(), List.of(), parsed.referencedTables());
+                null, restrictedColumns, directives.columnMasks(),
+                directives.rowSecurityPredicates(), parsed.transactional(), parsed.statements(),
+                directives.softDeletes(), parsed.referencedTables());
         if (item.getQueryType() == QueryType.SELECT && parsed.referencedTables().isEmpty()) {
             // #1246: what a SHOW TABLES member may list — the same rule, and the same "a read that
             // names no table" trigger, as a standalone query.

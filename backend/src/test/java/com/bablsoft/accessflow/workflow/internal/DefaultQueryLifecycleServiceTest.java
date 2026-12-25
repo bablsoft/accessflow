@@ -9,7 +9,6 @@ import com.bablsoft.accessflow.core.api.AiAnalysisSummaryView;
 import com.bablsoft.accessflow.core.api.DatasourceLookupService;
 import com.bablsoft.accessflow.core.api.DatasourceUserPermissionLookupService;
 import com.bablsoft.accessflow.core.api.DatasourceUserPermissionView;
-import com.bablsoft.accessflow.core.api.MaskingPolicyResolutionService;
 import com.bablsoft.accessflow.core.api.MaskingStrategy;
 import com.bablsoft.accessflow.core.api.QueryRequestLookupService;
 import com.bablsoft.accessflow.core.api.QueryRequestNotFoundException;
@@ -17,13 +16,11 @@ import com.bablsoft.accessflow.core.api.QueryRequestSnapshot;
 import com.bablsoft.accessflow.core.api.QueryRequestStateService;
 import com.bablsoft.accessflow.core.api.QueryResultPersistenceService;
 import com.bablsoft.accessflow.core.api.QueryResultPersistenceService.SaveResultCommand;
-import com.bablsoft.accessflow.core.api.RowSecurityResolutionService;
 import com.bablsoft.accessflow.core.api.QueryStatus;
 import com.bablsoft.accessflow.core.api.QueryType;
 import com.bablsoft.accessflow.core.api.RecordExecutionCommand;
 import com.bablsoft.accessflow.core.api.RiskLevel;
 import com.bablsoft.accessflow.core.api.SqlCanonicalizer;
-import com.bablsoft.accessflow.core.api.ResolvedColumnMask;
 import com.bablsoft.accessflow.core.events.AiReanalysisRequestedEvent;
 import com.bablsoft.accessflow.core.api.ColumnMaskDirective;
 import com.bablsoft.accessflow.core.api.QueryExecutionFailedException;
@@ -90,10 +87,8 @@ class DefaultQueryLifecycleServiceTest {
     @Mock DatasourceLookupService datasourceLookupService;
     @Mock SqlCanonicalizer sqlCanonicalizer;
     @Mock DatasourceUserPermissionLookupService permissionLookupService;
-    @Mock MaskingPolicyResolutionService maskingPolicyResolutionService;
-    @Mock RowSecurityResolutionService rowSecurityResolutionService;
+    @Mock com.bablsoft.accessflow.core.api.ExecutionDirectiveResolutionService executionDirectiveResolutionService;
     @Mock com.bablsoft.accessflow.core.api.RowLimitPolicyResolutionService rowLimitPolicyResolutionService;
-    @Mock com.bablsoft.accessflow.lifecycle.api.LifecycleDirectiveResolutionService lifecycleDirectiveResolutionService;
     @Mock AiAnalysisLookupService aiAnalysisLookupService;
     @Mock AiAnalysisPersistenceService aiAnalysisPersistenceService;
     @Mock AuditLogService auditLogService;
@@ -138,10 +133,8 @@ class DefaultQueryLifecycleServiceTest {
                 datasourceLookupService,
                 sqlCanonicalizer,
                 permissionLookupService,
-                maskingPolicyResolutionService,
-                rowSecurityResolutionService,
+                executionDirectiveResolutionService,
                 rowLimitPolicyResolutionService,
-                lifecycleDirectiveResolutionService,
                 aiAnalysisLookupService,
                 aiAnalysisPersistenceService,
                 auditLogService,
@@ -172,8 +165,9 @@ class DefaultQueryLifecycleServiceTest {
         });
         when(sqlCanonicalizer.canonicalize(anyString())).thenAnswer(inv ->
                 ((String) inv.getArgument(0)).toUpperCase(Locale.ROOT));
-        when(maskingPolicyResolutionService.resolveApplicable(any(), any(), any()))
-                .thenReturn(List.of());
+        when(executionDirectiveResolutionService.resolve(any(), any(), any()))
+                .thenReturn(new com.bablsoft.accessflow.core.api.ExecutionDirectives(
+                        List.of(), List.of(), List.of()));
         when(queryRequestStateService.markExecutionStarted(any(), any())).thenReturn(true);
         // Execution refuses a datasource it cannot resolve; tests that care stub their own.
         when(datasourceLookupService.findById(any())).thenReturn(Optional.of(activeDescriptor()));
@@ -539,9 +533,10 @@ class DefaultQueryLifecycleServiceTest {
         when(permissionLookupService.findFor(submitterId, datasourceId))
                 .thenReturn(Optional.empty());
         var policyId = UUID.randomUUID();
-        when(maskingPolicyResolutionService.resolveApplicable(organizationId, datasourceId,
-                submitterId)).thenReturn(List.of(new ResolvedColumnMask(policyId,
-                "public.users.email", MaskingStrategy.PARTIAL, java.util.Map.of("visible_suffix", "4"))));
+        when(executionDirectiveResolutionService.resolve(organizationId, datasourceId,
+                submitterId)).thenReturn(new com.bablsoft.accessflow.core.api.ExecutionDirectives(
+                List.of(new ColumnMaskDirective("public.users.email", MaskingStrategy.PARTIAL,
+                        java.util.Map.of("visible_suffix", "4"), policyId)), List.of(), List.of()));
         when(queryExecutor.execute(any())).thenReturn(new SelectExecutionResult(
                 List.of(new ResultColumn("email", 12, "varchar", true)),
                 List.of(List.of("****le.com")),
@@ -565,6 +560,35 @@ class DefaultQueryLifecycleServiceTest {
                 .findFirst().orElseThrow();
         assertThat(executed.metadata()).containsEntry("applied_masking_policy_ids",
                 List.of(policyId.toString()));
+    }
+
+    @Test
+    void executeCarriesEveryResolvedDirectiveOntoTheRequest() {
+        when(queryRequestLookupService.findById(queryId))
+                .thenReturn(Optional.of(snapshot(QueryStatus.APPROVED, QueryType.UPDATE)));
+        when(permissionLookupService.findFor(submitterId, datasourceId))
+                .thenReturn(Optional.empty());
+        var mask = new ColumnMaskDirective("t.email", MaskingStrategy.HASH, java.util.Map.of(),
+                UUID.randomUUID());
+        var liveRowsOnly = new com.bablsoft.accessflow.core.api.RowSecurityDirective(
+                UUID.randomUUID(), "t", "deleted_at",
+                com.bablsoft.accessflow.core.api.RowSecurityOperator.IS_NULL, List.of());
+        var softDelete = new com.bablsoft.accessflow.core.api.SoftDeleteDirective(
+                UUID.randomUUID(), "t", "deleted_at");
+        when(executionDirectiveResolutionService.resolve(organizationId, datasourceId,
+                submitterId)).thenReturn(new com.bablsoft.accessflow.core.api.ExecutionDirectives(
+                List.of(mask), List.of(liveRowsOnly), List.of(softDelete)));
+        when(queryExecutor.execute(any())).thenReturn(
+                new com.bablsoft.accessflow.core.api.UpdateExecutionResult(1L,
+                        Duration.ofMillis(3)));
+
+        service.execute(new ExecuteQueryCommand(queryId, submitterId, organizationId, false));
+
+        var requestCaptor = ArgumentCaptor.forClass(QueryExecutionRequest.class);
+        verify(queryExecutor).execute(requestCaptor.capture());
+        assertThat(requestCaptor.getValue().columnMasks()).containsExactly(mask);
+        assertThat(requestCaptor.getValue().rowSecurityPredicates()).containsExactly(liveRowsOnly);
+        assertThat(requestCaptor.getValue().softDeleteDirectives()).containsExactly(softDelete);
     }
 
     @Test

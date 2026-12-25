@@ -1449,7 +1449,7 @@ The result is returned via `DatabaseSchemaView` (immutable nested records: `Sche
 `proxy.api.SampleDataService` returns a bounded, fully-governed sample of a single table's rows for the schema-explorer UI — an **ad-hoc read that bypasses review but not governance**. It does *not* create a `query_request`; it resolves the caller's directives and runs through the executor exactly like `DefaultQueryLifecycleService.doExecute`:
 
 1. **Authorization + allow-list.** `DefaultSampleDataService` calls `DatasourceAdminService.introspectSchema(...)` (which enforces org + permission-row access) and validates the requested `schema`/`table` against the returned `DatabaseSchemaView`. Non-ADMINs additionally need `can_read` and the target inside their `allowed_schemas`/`allowed_tables`, matched by `core.api.AllowedTables` (`normalize` + `coveringEntry`) — the query gate's matcher (`DatasourcePermissionChecker.rejectedTables`), so a `schema.table` or `allowed_schemas` grant covers the preview exactly as it covers a `SELECT` (#1089). A **bare** `allowed_tables` entry is the one place the two differ: the gate applies it to an *unqualified* reference, which the database resolves, while the preview reads a concrete `schema.table`. The preview admits it only when no other schema in the database has a table of that name — counted over the unfiltered catalog (`introspectSchemaForSystem`, fetched only for this fallback), since the caller's #936-filtered view may already hide the twin — and otherwise fails closed, matching `core.internal.SchemaViewPermissionFilter`. So `allowed_tables=[orders]` with both `public.orders` and `archive.orders` previews neither until the admin qualifies the entry, and a target whose schema reports no name is covered by a bare entry only. The fallback is deliberately looser than the gate in one case: with `orders` only in `archive` and `archive` off the search path, the preview reads `archive.orders` while an unqualified `SELECT * FROM orders` fails to resolve — the same table the schema tree already shows. The view's catalog-suffix rule (`mydb.dbo.orders` showing `dbo.orders`) is not honoured here, so such a table is listed but its preview returns 404. A target on the caller's `denied_schemas` / `denied_tables` (#939, `DeniedTables.deniesTable`) is refused before the allow-list is consulted. A miss raises `TableNotFoundException` (HTTP 404) — existence is never leaked.
-2. **Directive resolution.** Restricted columns (from the permission), `ColumnMaskDirective`s (`MaskingPolicyResolutionService`), and `RowSecurityDirective`s (`RowSecurityResolutionService`) are resolved for the caller.
+2. **Directive resolution.** Restricted columns (from the permission) and the caller's `ColumnMaskDirective`s and `RowSecurityDirective`s, from the resolver query execution uses (`core.api.ExecutionDirectiveResolutionService`): masking and row-security policies plus the datasource's lifecycle directives, so a pseudonymized column is never previewed raw and soft-deleted rows are left out.
 3. **Execution.** `QueryExecutor.sampleTable(SampleTableRequest)` enforces the row cap (`maxRowsOverride` — the requested limit, lowered to the caller's effective `row_limit_override` when one applies (#933), to any row-limit policy on the sampled table (#934) and to the caller's remaining data-budget rows (#942) — clamped to the datasource + global `ACCESSFLOW_PROXY_EXECUTION_MAX_ROWS`) and statement timeout, then:
    - **Relational** datasources: builds `SELECT * FROM <dialect-quoted, allow-listed identifier>` (via `IdentifierQuoter`, never raw input) and runs the existing JDBC path — `RowSecurityRewriter` injects RLS, `JdbcResultRowMapper` + `ColumnMasker` mask post-fetch, JDBC `setMaxRows` caps without a dialect-specific `LIMIT`.
    - **Engine-managed** (NoSQL) datasources: delegates to the engine's `QueryEngine.sampleTable(QueryEngineSampleRequest)` (see [Engine SDK](15-engine-sdk.md)), which issues its native "read all rows from this table, capped at N" and funnels it through the same parse → row-security → mask pipeline as `execute`. Mongo `find({}).limit(N)`, Couchbase/Cassandra/DynamoDB `SELECT * FROM <keyspace/table>`, Elasticsearch `match_all`, Neo4j `MATCH (n:Label) RETURN n`. **Redis fails closed** — a key-value prefix has no per-row security meaning, so any matching `RowSecurityDirective` denies with an empty result; otherwise it SCANs the prefix and fetches values, with field masking still applied.
@@ -3304,10 +3304,15 @@ the query-review lifecycle, with async scope detection (`ErasureScopeAnalyzer`, 
 and human approval (submitter can never self-approve).
 
 **Read-time pseudonymization (proxy-enforced).** `LifecycleDirectiveResolutionService`
-(`lifecycle.api`, depended on by `workflow`) turns each enabled `PSEUDONYMIZE` retention policy into
-post-fetch `ColumnMaskDirective`s — one per target column — which `DefaultQueryLifecycleService` merges
-alongside the masking-policy directives before execution, so the shared `core.api.ColumnMasker`
-applies them. The `LifecycleTransform` maps onto the masker: `SHA256_SALTED` / `TOKENIZATION` → a
+(`lifecycle.api`) turns each enabled `PSEUDONYMIZE` retention policy into
+post-fetch `ColumnMaskDirective`s — one per target column — which
+`core.api.ExecutionDirectiveResolutionService` merges alongside the masking-policy directives, so the
+shared `core.api.ColumnMasker` applies them. That resolver is the one place a caller of the query
+executor gets its directives from — `DefaultQueryLifecycleService` (every query run),
+`DefaultSampleDataService` (the table preview) and `GroupExecutionService` (request-group members) —
+so none of them can leave the lifecycle directives out. The interface sits in `core.api` because
+`proxy` cannot depend on `lifecycle` (`lifecycle` already depends on `proxy`); the `lifecycle` module
+implements it (`DefaultExecutionDirectiveResolutionService`). The `LifecycleTransform` maps onto the masker: `SHA256_SALTED` / `TOKENIZATION` → a
 salted SHA-256 (the per-org salt is added via a new optional `salt` param on the `HASH` strategy — a
 backward-compatible extension; `TOKENIZATION` uses a `tok:`-prefixed salt to stay distinguishable),
 `FORMAT_PRESERVING` → the format-preserving strategy. The per-org salt is owned by `LifecycleSaltService`
@@ -3316,7 +3321,7 @@ previously hashed values stay hashed). Because masking preserves row presence, c
 survive while PII is irreversibly transformed.
 
 **Soft-delete enforcement (proxy-enforced).** Each enabled `SOFT_DELETE` retention policy contributes,
-through the same `LifecycleDirectiveResolutionService`, (1) a read filter — an `IS_NULL`
+through the same resolver, (1) a read filter — an `IS_NULL`
 `RowSecurityDirective` on the marker column (default `deleted_at`, overridable per policy) merged into
 the row-security predicates so soft-deleted rows are invisible to SELECT/UPDATE/DELETE — and (2) a
 `SoftDeleteDirective` carried on the `QueryExecutionRequest`. The `RowSecurityRewriter` rewrites a plain
@@ -6150,8 +6155,10 @@ complete. The group **detail** view (`get`/`execute`, not the list) dereferences
 analysis (summary, issues, optimizations, provider/model, tokens) in the item response.
 
 **Ordered execution (no distributed rollback).** `GroupExecutionService` runs members in
-`sequence_order`: a query member resolves masking + row-security directives
-(`core.api.MaskingPolicyResolutionService` + `RowSecurityResolutionService`) and runs through
+`sequence_order`: a query member resolves its directives through
+`core.api.ExecutionDirectiveResolutionService` — masking, row security, read-time pseudonymization,
+the soft-delete read filters and the soft-delete rewrite, exactly as a standalone query (a member
+`DELETE` on a soft-delete table is the marker `UPDATE`) — and runs through
 `proxy.api.QueryExecutor.execute`; an API member runs through a **new `apigov.api` inline-execution
 entry point** (`ApiInlineExecutionService.executeInline(...)`) that performs connector-auth injection +
 call + response masking and returns a snapshot **without** persisting an `api_requests` row, reusing
