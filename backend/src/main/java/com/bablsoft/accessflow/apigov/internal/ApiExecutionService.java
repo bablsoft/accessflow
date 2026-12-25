@@ -105,6 +105,7 @@ public class ApiExecutionService implements ApiInlineExecutionService {
     private final SecretResolutionService secretResolutionService;
     private final ApiOperationPaginationAdminService paginationService;
     private final ApiPaginationFollower paginationFollower;
+    private final ApiRequestAccessGuard accessGuard;
 
     /** What started an execution — selects who writes the outcome audit row and its trigger. */
     public enum ExecutionTrigger {
@@ -476,6 +477,20 @@ public class ApiExecutionService implements ApiInlineExecutionService {
         var resolved = variableResolutionService.resolve(connector.getOrganizationId(),
                 connector.getId(), context, readMap(request.getVariableOverrides()));
         var substituted = ApiRequestVariableSubstitution.apply(raw, resolved);
+        // The request matched its operation when it was submitted. A substituted variable must not
+        // turn it into another call. The submitter's own headers are read as stored: the rules on
+        // them refuse a placeholder at submission, so substitution has nothing to change there.
+        if (accessGuard.isRefusedVerb(connector, substituted.verb())) {
+            throw new ApiExecutionException(messageSource.getMessage("apigov.execution.verb_refused",
+                    new Object[]{substituted.verb().strip()}, LocaleContextHolder.getLocale()));
+        }
+        if (!accessGuard.sendsWhatItNames(connector, request.getOperationId(),
+                new ApiOperationMatcher.SentCall(substituted.baseUrl(), substituted.verb(), substituted.path(),
+                        readMap(request.getRequestHeaders()), substituted.queryParams(),
+                        substituted.bodyType(), substituted.contentType(), substituted.body()))) {
+            throw new ApiExecutionException(messageSource.getMessage("apigov.execution.operation_mismatch",
+                    new Object[]{request.getOperationId()}, LocaleContextHolder.getLocale()));
+        }
         return new SentCall(substituted, send(substituted, resolved), resolved);
     }
 

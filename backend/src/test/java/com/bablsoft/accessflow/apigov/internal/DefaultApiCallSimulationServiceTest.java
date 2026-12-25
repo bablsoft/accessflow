@@ -360,6 +360,28 @@ class DefaultApiCallSimulationServiceTest {
     }
 
     @Test
+    void aFreeFormCallIsDeniedUnderAnAllowList() {
+        when(permissionResolver.resolve(connectorId, userId))
+                .thenReturn(Optional.of(permission(true, true, List.of("getCustomer"), false)));
+
+        var result = service.simulate(organizationId, input(null, "GET"));
+
+        assertThat(step(result.steps(), ApiDecisionStepKind.OPERATION_PERMISSION).reasonKey())
+                .isEqualTo("apigov.simulation.permission.operation_not_allowed");
+    }
+
+    @Test
+    void aVerbOutsideTheSafeListIsAWriteForAFreeFormRestCall() {
+        when(permissionResolver.resolve(connectorId, userId))
+                .thenReturn(Optional.of(permission(true, false, List.of(), false)));
+
+        var result = service.simulate(organizationId, input(null, "MERGE"));
+
+        assertThat(step(result.steps(), ApiDecisionStepKind.OPERATION_PERMISSION).reasonKey())
+                .isEqualTo("apigov.simulation.permission.write_missing");
+    }
+
+    @Test
     void anOperationOutsideTheAllowListIsDenied() {
         when(permissionResolver.resolve(connectorId, userId))
                 .thenReturn(Optional.of(permission(true, true, List.of("getCustomer"), false)));

@@ -352,11 +352,45 @@ campaigns](05-backend.md#access-recertification-campaigns-af-384) and §9 *Grant
 
 1. **Permission + classification.** Non-admins need an active connector permission with the right
    capability (read vs write); a call is classified write from its schema operation, else from the
-   verb (REST mutating verbs; SOAP/GraphQL/gRPC default to write = fail-safe to review).
-   `allowed_operations` scopes which operations a user may call.
+   verb. On REST only `GET`, `HEAD` and `OPTIONS` are reads: any other verb (`MERGE`, `PURGE`, a
+   vendor verb) is a write, and `TRACE` and `CONNECT` are refused. SOAP/GraphQL/gRPC default to write
+   = fail-safe to review. `allowed_operations` scopes which operations a user may call; under a
+   non-empty list a call that names no operation is refused (`403`), since it names nothing the list
+   could admit, and so is an operation the list names but the connector's schema does not hold —
+   with nothing to compare the call with, the name proves nothing.
 2. **Schema validation.** When the connector has a schema and an `operation_id` is supplied, it must
    exist in the catalog (else `422 API_REQUEST_VALIDATION_ERROR`). Free-form calls (no `operation_id`)
-   are accepted and always routed to review.
+   are accepted and classified from the verb as above.
+   **The request must be the operation it names** (else the same `422`). The operation id decides
+   read/write, the allow-list and the `write` / `verbs` / `operations` routing conditions, so
+   `ApiOperationMatcher` compares it with what would be sent:
+   - **REST** — the verb is the operation's verb, and the path matches its template below the base
+     URL: literal segments equal, one non-empty segment per `{parameter}` (no `..`, also not as
+     `..;x`; no encoded `/`). When another operation of the same verb matches the same path more
+     specifically (`/customers/export` beside `/customers/{id}`), the path is that operation's, as a
+     router would decide.
+   - **GraphQL** — the verb is the operation's type; the call goes to the base URL itself (an empty
+     path, `/`, or the base URL written out); the content type, if set, is `application/json` in
+     UTF-8; and the body is a JSON object with no keys other than `query`, `variables` and
+     `operationName`, whose `query` holds exactly one operation of that type selecting only that root
+     field. Aliases and fragment definitions are fine; a fragment spread at the root, a `query`
+     parameter in the URL, a duplicate JSON key or a persisted query is not.
+   - **SOAP** — the call goes to the base URL itself; the content type, if set, is `text/xml` or
+     `application/soap+xml` in UTF-8; the `Body` holds exactly one element, named as the operation;
+     and an action the submitter sets — the `SOAPAction` header, the content type's `action`
+     parameter or a WS-Addressing `Action` header in the envelope — is empty or ends in that name. A
+     document/literal service whose body element is not the operation name cannot name the operation.
+   - **Every protocol** — no `X-HTTP-Method-Override` (or `_method` parameter), `X-Original-URL`,
+     `X-Rewrite-URL`, `Content-Encoding` or `Transfer-Encoding` header from the submitter: each makes
+     a server run, serve or decode something other than what was compared.
+   - gRPC is not checked: such calls are not executed.
+
+   Anything AccessFlow cannot read with certainty is refused, never guessed — the upstream server is
+   what finally reads the request. To send something else, submit without an `operation_id`. The same
+   comparison runs again on the call as it goes out, after connector variables are substituted, for
+   every way a request runs (manual, scheduled, recurring, request-group member): a call that is no
+   longer its operation is not sent and the request ends `FAILED`. That includes a request approved
+   before this rule existed.
    **Origin check.** Separately from the schema, and for free-form calls too, the path stays on the
    connector (#1523): `request_path` is relative to `base_url`, and an absolute one (starting
    `http://` or `https://`) must keep the base URL's scheme, host and port, else

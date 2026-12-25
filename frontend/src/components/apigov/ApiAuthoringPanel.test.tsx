@@ -185,6 +185,30 @@ describe('ApiAuthoringPanel', () => {
     });
   });
 
+  it('points a GraphQL operation at the base URL, where every operation is served', async () => {
+    listApiOperationsMock.mockResolvedValue([
+      { operation_id: 'users', verb: 'query', path: 'users', write: false },
+    ]);
+    const graphQl = {
+      ...baseConnector,
+      protocol: 'GRAPHQL',
+      base_url: 'https://api.example.com/graphql',
+    } as unknown as ApiConnector;
+    render(wrap(<Harness connector={graphQl} />));
+
+    fireEvent.mouseDown(await screen.findByRole('combobox'));
+    await waitFor(() => {
+      expect(document.querySelector('.ant-select-item-option-content')).not.toBeNull();
+    });
+    fireEvent.click(document.querySelector('.ant-select-item-option-content')!);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('verb-path')).toHaveTextContent(
+        'query https://api.example.com/graphql',
+      );
+    });
+  });
+
   it('renders the AI risk preview after analyze', async () => {
     listApiOperationsMock.mockResolvedValue([]);
     analyzeApiCallMock.mockResolvedValue({

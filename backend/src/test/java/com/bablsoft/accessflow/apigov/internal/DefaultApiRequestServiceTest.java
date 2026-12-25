@@ -784,6 +784,24 @@ class DefaultApiRequestServiceTest {
     }
 
     @Test
+    void submitRejectsACallThatIsNotTheReadOperationItNames() {
+        when(connectorRepository.findByIdAndOrganizationId(connectorId, orgId))
+                .thenReturn(Optional.of(connector()));
+        // Read-only grant: naming a read operation must not carry a DELETE past it.
+        when(permissionResolver.resolve(connectorId, userId))
+                .thenReturn(Optional.of(permission(true, false, false)));
+        when(schemaService.listOperations(any(), any())).thenReturn(List.of(
+                new ApiOperation("listCharges", "GET", "/charges", null, false, null, null)));
+        var command = new SubmitApiRequestCommand(connectorId, orgId, userId, false, "listCharges", "DELETE",
+                "/charges/42", null, null, ApiBodyType.NONE, null, null, List.of(), null, java.util.Map.of(),
+                "need", null, SubmissionReason.USER_SUBMITTED, "1.2.3.4", "ua");
+
+        assertThatThrownBy(() -> service.submit(command)).isInstanceOf(ApiRequestValidationException.class)
+                .hasMessageContaining("does not match operation 'listCharges'");
+        verify(requestRepository, never()).save(any());
+    }
+
+    @Test
     void submitRejectsAnOperationOutsideTheConnectorsCatalog() {
         when(connectorRepository.findByIdAndOrganizationId(connectorId, orgId))
                 .thenReturn(Optional.of(connector()));
