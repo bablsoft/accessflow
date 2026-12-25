@@ -1798,7 +1798,9 @@ database unencrypted, so connection URLs are not allowed to carry credentials at
   the last `@` before the path ends it), Oracle's `jdbc:oracle:thin:user/password@`, or the value
   of a parameter after `?`, `&`, `;`, `(`, `,`, `:` or `/` whose name — lower-cased, with `_`, `-`
   and `.` removed — contains `password`, `passwd`, `pwd`, `secret`, `credential`, `apikey`, `token`,
-  `privatekey` or `accesskey`, or is Teradata's `LOGDATA`. Two kinds of parameter are settings rather than secrets and pass:
+  `privatekey`, `accesskey`, `passphrase`, `passcode`, `pvtkey` (BigQuery's `OAuthPvtKey`) or
+  `keyvaultproviderclientkey` (SQL Server; its plain `clientKey` is a file location and passes), or
+  is Teradata's `LOGDATA`. Two kinds of parameter are settings rather than secrets and pass:
   a name ending in `file`, `path`, `url`, `uri`, `type`, `class`, `classname`, `callback`, `encoding`,
   `charset`, `provider`, `mode`, `method` or `plugin` (`private_key_file`,
   `passwordCharacterEncoding`, `sslpasswordcallback`, `credentialType`, `CredentialsProvider`),
@@ -1816,8 +1818,12 @@ database unencrypted, so connection URLs are not allowed to carry credentials at
   not detected: a path parameter after a raw `?` or `;` inside another path value; a parameter after
   a `,` in the query string, which the Neo4j JDBC 4.x driver accepts (`?user=…,password=…`); and the
   userinfo password of a later host when an earlier one has only a username
-  (`//u1@h1,u2:p2@h2`). A raw `;`, `(` or `)` in the value of a parameter after `?`, `&`, `;` or `(`
-  is detected, but ends the mask early, so a read shows the rest of that value.
+  (`//u1@h1,u2:p2@h2`). After `?`, `&` or `;` a `(` or `)` is part of the value, wherever it stands
+  (`?password=(x)`), and the mask runs to the next `&` or `;`. After `(` a value ends at the first
+  `)`, and an empty one (`(PASSWORD=)`) is no credential; a `(` inside it extends the mask to the
+  next `&` or `;`, or to the end of the URL. A raw `;` in a parameter value, and a raw `)` in a
+  value that follows `(`, are detected but end the mask early, so a read shows the rest of that
+  value.
 - **Write** — `DatasourceAdminServiceImpl` refuses a credential on create and update with 422
   `DATASOURCE_URL_CONTAINS_CREDENTIALS` and a `field`, never the value. It is the one chokepoint,
   so the UI, the REST API, the Terraform provider and the bootstrap reconciler all get the refusal.
@@ -1839,11 +1845,11 @@ Rows written before this rule keep working. To find them, run on the AccessFlow 
 ```sql
 SELECT 'datasource' AS kind, id, name AS label FROM datasources
  WHERE jdbc_url_override ~* '://[^/?#@[:space:]:;]*:[^/?#[:space:];]+@|^jdbc:oracle:[a-z0-9]+:[^/@:[:space:]]+/[^[:space:]]+@'
-    OR regexp_replace(lower(jdbc_url_override), '[_.-]', '', 'g') ~ '[?&;(,:/][[:space:]]*[a-z0-9]*(password|passwd|pwd|secret|credential|apikey|token|privatekey|accesskey|logdata)[a-z0-9]*[[:space:]]*=[[:space:]]*[^[:space:]]'
+    OR regexp_replace(lower(jdbc_url_override), '[_.-]', '', 'g') ~ '[?&;(,:/][[:space:]]*[a-z0-9]*(password|passwd|pwd|secret|credential|apikey|token|privatekey|accesskey|passphrase|passcode|pvtkey|keyvaultproviderclientkey|logdata)[a-z0-9]*[[:space:]]*=[[:space:]]*[^[:space:]]'
 UNION ALL
 SELECT 'read_replica', r.id, d.name FROM datasource_read_replicas r JOIN datasources d ON d.id = r.datasource_id
  WHERE r.jdbc_url ~* '://[^/?#@[:space:]:;]*:[^/?#[:space:];]+@|^jdbc:oracle:[a-z0-9]+:[^/@:[:space:]]+/[^[:space:]]+@'
-    OR regexp_replace(lower(r.jdbc_url), '[_.-]', '', 'g') ~ '[?&;(,:/][[:space:]]*[a-z0-9]*(password|passwd|pwd|secret|credential|apikey|token|privatekey|accesskey|logdata)[a-z0-9]*[[:space:]]*=[[:space:]]*[^[:space:]]';
+    OR regexp_replace(lower(r.jdbc_url), '[_.-]', '', 'g') ~ '[?&;(,:/][[:space:]]*[a-z0-9]*(password|passwd|pwd|secret|credential|apikey|token|privatekey|accesskey|passphrase|passcode|pvtkey|keyvaultproviderclientkey|logdata)[a-z0-9]*[[:space:]]*=[[:space:]]*[^[:space:]]';
 ```
 
 The query is deliberately broader than the detector: it normalises parameter names the same way but
