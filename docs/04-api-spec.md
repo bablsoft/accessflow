@@ -565,7 +565,7 @@ Opens a transient JDBC connection to a candidate read-replica using the values s
 }
 ```
 
-`password` is optional — when omitted, the test reuses the persisted password of the endpoint named by the optional `replica_id` (lets an admin retest a saved endpoint after changing only the URL or username without re-typing the secret). If the body has no password and `replica_id` names no endpoint with a stored password, the call returns 422 `DATASOURCE_CONNECTION_TEST_FAILED` with `reason: UNKNOWN`; no connection is attempted.
+`password` is optional — when omitted, the test reuses the persisted password of the endpoint named by the optional `replica_id` (lets an admin retest a saved endpoint, or try another username, without re-typing the secret). The persisted password is sent **only to that endpoint's stored URL**: when `jdbc_url` is anything else (after the masked-form substitution below; surrounding whitespace aside, the whole URL is compared, since a parameter can redirect a connection as well as the host can), the call returns 422 `DATASOURCE_REPLICA_PASSWORD_REQUIRED` and no connection is attempted — send `password` to test a changed URL. If the body has no password and `replica_id` names no endpoint with a stored password, the call returns 422 `DATASOURCE_CONNECTION_TEST_FAILED` with `reason: UNKNOWN`; no connection is attempted.
 
 Because reads return a saved replica URL with any embedded credential masked (#1520), a `jdbc_url` equal to that masked form of the endpoint named by `replica_id` is replaced by the stored URL before connecting — the settings page sends what it displays, so a row written before the credential check can still be tested. Any other `jdbc_url` is used as sent; this endpoint persists nothing, so it does not refuse a URL that carries a credential (saving one is refused by `POST` / `PUT /datasources`).
 
@@ -576,7 +576,7 @@ Because reads return a saved replica URL with any embedded credential masked (#1
 
 **Response 400:** Request body validation failed (blank `jdbc_url`, malformed URL, missing username/password fallback). `error: VALIDATION_ERROR` or `DATASOURCE_CONNECTION_TEST_FAILED`.
 **Response 404:** Datasource does not exist in the caller's organization. `error: DATASOURCE_NOT_FOUND`.
-**Response 422:** Replica connection failed. `error: DATASOURCE_CONNECTION_TEST_FAILED` with the same `reason` and `detail` contract as `POST /datasources/{id}/test`.
+**Response 422:** Replica connection failed. `error: DATASOURCE_CONNECTION_TEST_FAILED` with the same `reason` and `detail` contract as `POST /datasources/{id}/test`. Or `error: DATASOURCE_REPLICA_PASSWORD_REQUIRED` — the URL is not the endpoint's stored one and no password was sent.
 
 ### GET /datasources/{id}/schema — Response
 

@@ -1829,7 +1829,11 @@ database unencrypted, so connection URLs are not allowed to carry credentials at
   so the UI, the REST API, the Terraform provider and the bootstrap reconciler all get the refusal.
   One exception keeps forms working: a submitted URL equal to the **masked form of the stored URL**
   (for a replica, matched by `id`) keeps the stored value unchanged. `POST …/test-replica` applies
-  the same substitution, so testing a masked replica row connects with the stored URL.
+  the same substitution, so testing a masked replica row connects with the stored URL. That
+  endpoint sends a replica's stored password to the replica's stored URL only: any other URL
+  without a password in the same request is refused (`422 DATASOURCE_REPLICA_PASSWORD_REQUIRED`)
+  before a connection is opened, so the test cannot be pointed at another host to collect a
+  password the caller never saw.
 - **Read** — `DatasourceResponse` returns connection URLs only to `DATASOURCE_MANAGE` holders, with
   every credential replaced by `<redacted>`. Grantees, and `QUERY_ADMIN` holders without
   `DATASOURCE_MANAGE`, get no `jdbc_url_override` and an empty `read_replicas` list. Masking is in

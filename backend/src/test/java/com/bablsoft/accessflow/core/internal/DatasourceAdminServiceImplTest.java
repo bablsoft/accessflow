@@ -1400,6 +1400,57 @@ class DatasourceAdminServiceImplTest {
     }
 
     @Test
+    void testReplicaNeverSendsTheStoredPasswordToAChangedUrl() {
+        var entity = buildDatasource(datasourceId, orgId, "Prod");
+        addReplica(entity, "jdbc:postgresql://replica:5432/appdb", "ru", "ENC(stored)");
+        var replicaId = entity.getReadReplicas().get(0).getId();
+        when(datasourceRepository.findById(datasourceId)).thenReturn(Optional.of(entity));
+
+        for (var changed : List.of("jdbc:postgresql://attacker.example:5432/appdb",
+                "jdbc:postgresql://replica:5433/appdb",
+                "jdbc:postgresql://replica:5432/appdb?socksProxyHost=attacker.example")) {
+            assertThatThrownBy(() -> service.testReplica(datasourceId, orgId,
+                    new com.bablsoft.accessflow.core.api.TestReplicaCommand(changed, "ru", null, replicaId)))
+                    .isInstanceOf(com.bablsoft.accessflow.core.api.ReplicaPasswordRequiredException.class);
+        }
+
+        verify(secretResolutionService, never()).resolve(any(), any(), any());
+        verify(driverCatalog, never()).resolve(any());
+    }
+
+    @Test
+    void testReplicaUsesTheStoredPasswordForTheStoredUrl() {
+        var entity = buildDatasource(datasourceId, orgId, "Prod");
+        addReplica(entity, "jdbc:postgresql://replica:5432/appdb", "ru", "ENC(stored)");
+        var replicaId = entity.getReadReplicas().get(0).getId();
+        when(datasourceRepository.findById(datasourceId)).thenReturn(Optional.of(entity));
+        when(secretResolutionService.resolve("ENC(stored)", datasourceId, orgId))
+                .thenThrow(new IllegalStateException("resolved"));
+
+        // Whitespace around the URL does not change the target.
+        assertThatThrownBy(() -> service.testReplica(datasourceId, orgId,
+                new com.bablsoft.accessflow.core.api.TestReplicaCommand(
+                        " jdbc:postgresql://replica:5432/appdb ", "other-user", null, replicaId)))
+                .isInstanceOf(IllegalStateException.class).hasMessage("resolved");
+    }
+
+    @Test
+    void testReplicaWithASubmittedPasswordMayTargetAnyUrl() {
+        var entity = buildDatasource(datasourceId, orgId, "Prod");
+        addReplica(entity, "jdbc:postgresql://replica:5432/appdb", "ru", "ENC(stored)");
+        var replicaId = entity.getReadReplicas().get(0).getId();
+        when(datasourceRepository.findById(datasourceId)).thenReturn(Optional.of(entity));
+        when(driverCatalog.resolve(any())).thenThrow(new IllegalStateException("driver"));
+
+        assertThatThrownBy(() -> service.testReplica(datasourceId, orgId,
+                new com.bablsoft.accessflow.core.api.TestReplicaCommand(
+                        "jdbc:postgresql://other:5432/appdb", "ru", "typed", replicaId)))
+                .isInstanceOf(IllegalStateException.class).hasMessage("driver");
+
+        verify(secretResolutionService, never()).resolve(any(), any(), any());
+    }
+
+    @Test
     void updatePublishesDeactivatedWhenActiveFlipsToFalse() {
         var entity = buildDatasource(datasourceId, orgId, "Prod");
         when(datasourceRepository.findById(datasourceId)).thenReturn(Optional.of(entity));

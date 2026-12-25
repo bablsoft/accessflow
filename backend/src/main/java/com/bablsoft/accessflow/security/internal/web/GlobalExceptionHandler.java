@@ -24,6 +24,7 @@ import com.bablsoft.accessflow.core.api.DeniedShapesNotSupportedException;
 import com.bablsoft.accessflow.core.api.BytesScannedCapNotSupportedException;
 import com.bablsoft.accessflow.core.api.IllegalDatasourcePermissionException;
 import com.bablsoft.accessflow.core.api.DatasourceUrlCredentialsException;
+import com.bablsoft.accessflow.core.api.ReplicaPasswordRequiredException;
 import com.bablsoft.accessflow.core.api.InvalidRowLimitOverrideException;
 import com.bablsoft.accessflow.core.api.DataClassificationTagNotFoundException;
 import com.bablsoft.accessflow.core.api.IllegalDataClassificationTagException;
@@ -437,6 +438,15 @@ class GlobalExceptionHandler {
     ProblemDetail handleIllegalDatasourcePermission(IllegalDatasourcePermissionException ex) {
         var pd = ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_CONTENT, msg("error.illegal_datasource_permission"));
         pd.setProperty("error", "ILLEGAL_DATASOURCE_PERMISSION");
+        pd.setProperty("timestamp", Instant.now().toString());
+        return pd;
+    }
+
+    @ExceptionHandler(ReplicaPasswordRequiredException.class)
+    ProblemDetail handleReplicaPasswordRequired(ReplicaPasswordRequiredException ex) {
+        var pd = ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_CONTENT,
+                msg("error.replica_password_required"));
+        pd.setProperty("error", "DATASOURCE_REPLICA_PASSWORD_REQUIRED");
         pd.setProperty("timestamp", Instant.now().toString());
         return pd;
     }
