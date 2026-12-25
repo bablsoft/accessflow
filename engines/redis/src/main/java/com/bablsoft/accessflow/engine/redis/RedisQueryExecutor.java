@@ -108,7 +108,8 @@ class RedisQueryExecutor {
             case HGETALL -> select(resultMapper.hashMap(jedis.hgetAll(key), dur(start), restricted, masks));
             case HKEYS -> select(resultMapper.collection(new ArrayList<>(jedis.hkeys(key)), maxRows,
                     dur(start), restricted, masks));
-            case HVALS -> select(resultMapper.collection(jedis.hvals(key), maxRows, dur(start),
+            // HGETALL, not HVALS: the values alone do not say which field each one belongs to.
+            case HVALS -> select(resultMapper.hashValues(jedis.hgetAll(key), maxRows, dur(start),
                     restricted, masks));
             case HLEN -> scalar(jedis.hlen(key), start, restricted, masks);
             case HEXISTS -> scalar(jedis.hexists(key, p.arg(1)), start, restricted, masks);
@@ -155,9 +156,9 @@ class RedisQueryExecutor {
                     "1".equals(p.arg(2))), dur(start), restricted, masks));
             case HSET -> count(hset(jedis, p, key), start);
             case HMSET -> status(jedis.hmset(key, pairMap(p, 1)), start);
-            case HINCRBY -> select(resultMapper.singleValue(jedis.hincrBy(key, p.arg(1), l(p.arg(2))),
-                    dur(start), restricted, masks));
-            case HINCRBYFLOAT -> select(resultMapper.singleValue(
+            case HINCRBY -> select(resultMapper.fieldValue(p.arg(1),
+                    jedis.hincrBy(key, p.arg(1), l(p.arg(2))), dur(start), restricted, masks));
+            case HINCRBYFLOAT -> select(resultMapper.fieldValue(p.arg(1),
                     jedis.hincrByFloat(key, p.arg(1), d(p.arg(2))), dur(start), restricted, masks));
             case LPUSH -> select(resultMapper.singleValue(
                     jedis.lpush(key, values(p, 1)), dur(start), restricted, masks));
@@ -322,8 +323,7 @@ class RedisQueryExecutor {
         }
         boolean truncated = rows.size() > maxRows;
         var capped = truncated ? rows.subList(0, maxRows) : rows;
-        return resultMapper.rows(List.of("member", "score"), capped, truncated, dur(start),
-                restricted, masks);
+        return resultMapper.membersWithScores(capped, truncated, dur(start), restricted, masks);
     }
 
     private QueryExecutionResult pop(List<String> list, String single, int maxRows,

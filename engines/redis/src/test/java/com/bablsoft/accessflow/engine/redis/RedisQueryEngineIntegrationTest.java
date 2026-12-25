@@ -190,6 +190,43 @@ class RedisQueryEngineIntegrationTest {
     }
 
     @Test
+    void maskingReachesHashValuesReturnedWithoutTheirFieldNames() {
+        run("HSET session:1 name Ada token s3cret balance 10");
+        var token = new ColumnMaskDirective("session.token", MaskingStrategy.FULL, Map.of(),
+                UUID.randomUUID());
+        var hvals = (SelectExecutionResult) execute("HVALS session:1", QueryType.SELECT, 100,
+                List.of(), List.of(token));
+        assertThat(hvals.columns()).extracting("name").containsExactly("value");
+        assertThat(hvals.rows()).extracting(row -> row.get(0))
+                .containsExactlyInAnyOrder("Ada", "***", "10");
+        assertThat(hvals.appliedMaskingPolicyIds()).containsExactly(token.policyId());
+
+        var balance = new ColumnMaskDirective("session.balance", MaskingStrategy.FULL, Map.of(),
+                UUID.randomUUID());
+        var incremented = (SelectExecutionResult) execute("HINCRBY session:1 balance 0",
+                QueryType.UPDATE, 100, List.of(), List.of(balance));
+        assertThat(incremented.rows().get(0).get(0)).isEqualTo("***");
+        var floated = (SelectExecutionResult) execute("HINCRBYFLOAT session:1 balance 0",
+                QueryType.UPDATE, 100, List.of(), List.of(balance));
+        assertThat(floated.rows().get(0).get(0)).isEqualTo("***");
+    }
+
+    @Test
+    void aMaskOnValueCoversSortedSetMembersWithAndWithoutScores() {
+        run("ZADD board:1 1 ada 2 bo");
+        var mask = new ColumnMaskDirective("board.value", MaskingStrategy.FULL, Map.of(),
+                UUID.randomUUID());
+        var plain = (SelectExecutionResult) execute("ZRANGE board:1 0 -1", QueryType.SELECT, 100,
+                List.of(), List.of(mask));
+        assertThat(plain.rows()).containsExactly(List.of("***"), List.of("***"));
+        var scored = (SelectExecutionResult) execute("ZRANGE board:1 0 -1 WITHSCORES",
+                QueryType.SELECT, 100, List.of(), List.of(mask));
+        assertThat(scored.columns()).extracting("name").containsExactly("member", "score");
+        assertThat(scored.rows()).containsExactly(List.of("***", 1.0), List.of("***", 2.0));
+        assertThat(scored.appliedMaskingPolicyIds()).containsExactly(mask.policyId());
+    }
+
+    @Test
     void sampleTableReturnsKeyValuesForStringPrefix() {
         run("MSET user:1 Ada user:2 Bo");
         var result = sample("user", 100, List.of(), List.of());

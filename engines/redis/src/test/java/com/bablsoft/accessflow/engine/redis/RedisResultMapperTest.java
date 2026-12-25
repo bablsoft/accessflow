@@ -88,4 +88,83 @@ class RedisResultMapperTest {
         assertThat(result.rows().get(0).get(0)).isEqualTo("a***@x.io");
         assertThat(result.appliedMaskingPolicyIds()).containsExactly(policy);
     }
+
+    private static Map<String, String> session() {
+        var hash = new LinkedHashMap<String, String>();
+        hash.put("name", "Ada");
+        hash.put("token", "s3cret");
+        hash.put("email", "ada@x.io");
+        return hash;
+    }
+
+    @Test
+    void hashValuesAreMaskedAsTheFieldTheyBelongTo() {
+        var policy = UUID.randomUUID();
+        var mask = new ColumnMaskDirective("session.token", MaskingStrategy.FULL, Map.of(), policy);
+        var result = mapper.hashValues(session(), 100, D, List.of("email"), List.of(mask));
+        assertThat(result.columns()).singleElement().satisfies(c -> {
+            assertThat(c.name()).isEqualTo("value");
+            assertThat(c.restricted()).isTrue();
+        });
+        assertThat(result.rows()).containsExactly(List.of("Ada"), List.of(ColumnMasker.FULL_MASK),
+                List.of(ColumnMasker.FULL_MASK));
+        assertThat(result.appliedMaskingPolicyIds()).containsExactly(policy);
+        assertThat(result.truncated()).isFalse();
+    }
+
+    @Test
+    void hashValuesWithNoMaskedFieldAreUntouched() {
+        var mask = new ColumnMaskDirective("session.other", MaskingStrategy.FULL, Map.of(),
+                UUID.randomUUID());
+        var result = mapper.hashValues(session(), 100, D, List.of(), List.of(mask));
+        assertThat(result.rows()).containsExactly(List.of("Ada"), List.of("s3cret"), List.of("ada@x.io"));
+        assertThat(result.columns().get(0).restricted()).isFalse();
+        assertThat(result.appliedMaskingPolicyIds()).isEmpty();
+    }
+
+    @Test
+    void hashValuesStillTakeAMaskOnTheValueColumnAndTheRowCap() {
+        var policy = UUID.randomUUID();
+        var mask = new ColumnMaskDirective("session.value", MaskingStrategy.FULL, Map.of(), policy);
+        var result = mapper.hashValues(session(), 2, D, List.of(), List.of(mask));
+        assertThat(result.rows()).containsExactly(List.of(ColumnMasker.FULL_MASK),
+                List.of(ColumnMasker.FULL_MASK));
+        assertThat(result.truncated()).isTrue();
+        assertThat(result.rowCount()).isEqualTo(2);
+        assertThat(result.appliedMaskingPolicyIds()).containsExactly(policy);
+        assertThat(mapper.hashValues(Map.of(), 2, D, List.of(), List.of(mask)).rows()).isEmpty();
+    }
+
+    @Test
+    void aHashFieldValueReturnedByAWriteIsMaskedAsThatField() {
+        var policy = UUID.randomUUID();
+        var mask = new ColumnMaskDirective("account.balance", MaskingStrategy.FULL, Map.of(), policy);
+        var masked = mapper.fieldValue("balance", 10L, D, List.of(), List.of(mask));
+        assertThat(masked.columns()).extracting("name").containsExactly("value");
+        assertThat(masked.rows().get(0).get(0)).isEqualTo(ColumnMasker.FULL_MASK);
+        assertThat(masked.appliedMaskingPolicyIds()).containsExactly(policy);
+        assertThat(mapper.fieldValue("visits", 10L, D, List.of(), List.of(mask)).rows().get(0).get(0))
+                .isEqualTo(10L);
+        assertThat(mapper.fieldValue("visits", 10L, D, List.of("value"), List.of()).rows().get(0).get(0))
+                .isEqualTo(ColumnMasker.FULL_MASK);
+    }
+
+    @Test
+    void aMaskOnValueCoversTheMemberOfASortedSetWithScores() {
+        var policy = UUID.randomUUID();
+        var mask = new ColumnMaskDirective("board.value", MaskingStrategy.FULL, Map.of(), policy);
+        var rows = List.of(List.<Object>of("ada", 1.0), List.<Object>of("bo", 2.0));
+        var result = mapper.membersWithScores(rows, false, D, List.of(), List.of(mask));
+        assertThat(result.columns()).extracting("name").containsExactly("member", "score");
+        assertThat(result.columns()).extracting("restricted").containsExactly(true, false);
+        assertThat(result.rows()).containsExactly(List.of(ColumnMasker.FULL_MASK, 1.0),
+                List.of(ColumnMasker.FULL_MASK, 2.0));
+        assertThat(result.appliedMaskingPolicyIds()).containsExactly(policy);
+
+        var byName = mapper.membersWithScores(rows, true, D, List.of("member", "score"), List.of());
+        assertThat(byName.rows().get(0)).containsExactly(ColumnMasker.FULL_MASK, ColumnMasker.FULL_MASK);
+        assertThat(byName.truncated()).isTrue();
+        assertThat(mapper.membersWithScores(rows, false, D, List.of(), List.of()).rows().get(0))
+                .containsExactly("ada", 1.0);
+    }
 }
