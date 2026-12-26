@@ -645,6 +645,27 @@ delete the derived masking policy.** Tag changes are audited via `DATA_CLASSIFIC
 
 ---
 
+## change_ledger_settings
+
+Per-datasource settings of the data change ledger (#1656), owned by the `changeledger` module. One
+row per datasource; no row means the ledger is off. Created by
+`V227__create_change_ledger_settings.sql`.
+
+| Column | Type / Notes |
+|--------|-------------|
+| `id` | UUID PK |
+| `organization_id` | UUID NOT NULL — bare UUID, no FK (the cross-module convention) |
+| `datasource_id` | UUID NOT NULL — bare UUID, no FK; `uq_change_ledger_settings_datasource` UNIQUE |
+| `enabled` | BOOLEAN NOT NULL DEFAULT FALSE |
+| `max_rows` | INT NOT NULL DEFAULT 10000 — most rows one query may change while it is recorded (1–100000, CHECK) |
+| `retention_days` | INT NOT NULL DEFAULT 365 — how long a recorded change is kept (1–3650, CHECK) |
+| `reject_unrecordable` | BOOLEAN NOT NULL DEFAULT TRUE — refuse an `UPDATE` / `DELETE` that cannot be recorded |
+| `updated_by` | UUID nullable — last editor |
+| `version` | BIGINT — optimistic lock, round-tripped by the API |
+| `created_at` / `updated_at` | TIMESTAMPTZ |
+
+---
+
 ## discovery_scan_config
 
 Per-datasource settings for automated sensitive-data discovery (AF-623). One row per datasource;
@@ -1993,6 +2014,7 @@ The hash chain (added in V26) is per organization. Inserts are serialized by a P
 | `SCHEMA_DRIFT_CONFIG_UPDATED` | A pipeline's drift configuration was created or replaced (#881). Resource: `schema_drift_config`. Actor = the caller. Metadata: `pipeline_id`, `enabled`, `baseline`, `scan_interval_hours`, plus `baseline_environment_id` when one is designated. |
 | `NETWORK_ZONE_SETTINGS_UPDATED` | An organization's network-zone settings were replaced (#1423). Resource: `network_zone_settings` (resource id = the organization id). Actor = the caller. Metadata: `before` and `after`, each the whole configuration — `enabled`, `restrict_admins`, `trusted_proxies`, `zones` (`name`, `cidrs`, `environments`) and `unmatched_environments`. |
 | `NETWORK_ZONE_SETTINGS_UPDATE_REVERTED` | A network-zone settings save was rolled back after its `NETWORK_ZONE_SETTINGS_UPDATED` row had been written (#1541). The audit log commits on its own connection, so this row answers the earlier one instead of leaving it to describe a change that never happened. Resource: `network_zone_settings` (resource id = the organization id). Actor = the caller. Metadata: `attempted` — the configuration that did not take effect, in the same shape as `after`. |
+| `CHANGE_LEDGER_SETTINGS_UPDATED` | A datasource's data change ledger settings were replaced (#1656). Resource: `datasource`. Actor = the caller. Metadata: `before` and `after`, each `enabled`, `max_rows`, `retention_days` and `reject_unrecordable`. |
 | `DEPLOYMENT_BREAK_GLASS_REVIEWED` | An admin acknowledged a **deployment** break-glass retro-review on the shared AF-385 worklist (#695 — previously these landed as the generic `BREAK_GLASS_REVIEWED`). Resource: `break_glass_event`. Metadata: `deployment_request_id`, `pipeline_id`, `submitted_by`. The same change routes API-target acknowledgments to `API_BREAK_GLASS_REVIEWED` (their audit row was previously lost to a swallowed NPE). |
 
 Automated routing decisions reuse the existing `QUERY_APPROVED` / `QUERY_REJECTED` actions rather than introducing new ones: a policy `AUTO_APPROVE` / `AUTO_REJECT` writes the matching action with metadata `{ auto_approved: true | auto_rejected: true, source: "ROUTING_POLICY", routing_policy_id, reason }`, so external audit consumers distinguish a routing-driven decision from a human one by the `source` field.
