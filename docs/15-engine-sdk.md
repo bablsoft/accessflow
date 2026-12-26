@@ -82,7 +82,7 @@ re-pinned for it.
 It also arrived behind the previous constructor, which reads the submission as its one `type`. A
 plugin whose language lets one submission make several kinds of write must report them: MongoDB
 (write batches, `1.0.17`) and Neo4j (a statement that creates, sets and deletes, `1.0.11`) do.
-Snowflake (`1.0.14`), BigQuery (`1.0.10`), Databricks (`1.0.12`) and Couchbase (`1.0.17`) report
+Snowflake (`1.0.14`), BigQuery (`1.0.10`), Databricks (`1.0.12`) and Couchbase (`1.0.18`) report
 the branches of a `MERGE` and the rows an overwriting `INSERT` or an `UPSERT` replaces. The
 remaining plugins accept one kind of write per submission and were not rebuilt.
 

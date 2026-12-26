@@ -185,6 +185,8 @@ class CouchbaseMaskScanTest {
             SELECT ROUND_EVEN(o.total) AS s, IDIV(o.total, 2) AS d FROM orders o
             SELECT ARRAY_STAR(o.lines) AS s, OBJECT_VALUES(o.meta) AS v FROM orders o
             SELECT STDDEV_POP(o.total) AS s, NTH_VALUE(o.total, 2) OVER () AS n FROM orders o
+            SELECT COUNT(*) FILTER (WHERE o.total > 1) AS n FROM orders o
+            SELECT MOD(o.total, 2) AS m, OBJECT_FILTER(o.meta, 'a') AS f FROM orders o
             """)
     void aFunctionOfTheLanguageOrACallThatReturnsNothingMasksNothing(String sql) {
         assertThat(scan(sql)).isEqualTo("untouched");

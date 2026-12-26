@@ -377,7 +377,8 @@ class CouchbaseQueryParser {
      * parenthesised keyspace, a {@code LATERAL} term, a MERGE source, the keyspace of
      * {@code DROP INDEX ks.idx} and of {@code UPDATE STATISTICS}. A name is left out only when the
      * server resolves it to a CTE ({@link #isCteReference}); a row source that is not a name adds
-     * {@link #ANY_KEYSPACE}.
+     * {@link #ANY_KEYSPACE}, and so does a call to a user-defined function anywhere in a statement
+     * that reads or changes documents ({@link CouchbaseFunctions#callsUserDefined}).
      */
     private static Set<String> referencedTables(List<Token> tokens, CouchbaseStatementKind kind,
                                                 int verbIndex, KeyspaceRef target,
@@ -427,6 +428,10 @@ class CouchbaseQueryParser {
         }
         if (statistics) {
             addStatisticsKeyspace(tokens, verbIndex + 2, referenced);
+        }
+        if (CouchbaseFunctions.callsUserDefined(kind, tokens)) {
+            // Its body is on the cluster: it can read a keyspace the statement never names.
+            referenced.add(ANY_KEYSPACE);
         }
         return referenced;
     }

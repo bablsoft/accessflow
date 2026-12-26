@@ -283,6 +283,7 @@
         <section class="docs-section scroll-pad" id="refuses">
           <h2>What it refuses</h2>
           <p>Three things fail closed with HTTP 422, and they are the SQL++ counterparts of the server-side-code ban every other engine has: the <code>CURL()</code> function, which would let a statement exfiltrate query results over the network from inside the database; JavaScript user-defined functions, in every form — creating, executing or dropping them; and the <code>system:</code> keyspaces.</p>
+          <p>A function that already exists on the cluster can still be called inside a statement, and it can read any collection. Such a call is treated as reading a collection the statement does not name: it is refused for a user whose grant lists collections, and for a user under any row-level security policy. A user with unrestricted access can call it.</p>
           <p>Anything the classifier does not recognise is refused rather than passed through.</p>
         </section>
 

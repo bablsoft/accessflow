@@ -2133,6 +2133,14 @@ single `version` input as build-arg, version-bump target, and tag name.
 
 ### Upgrade notes
 
+- **Couchbase: a call to a function defined on the cluster is now governed — may refuse queries.**
+  A user-defined function that already exists on the cluster could be called in an expression and
+  read any collection, outside the table allow-list and row security. A statement that calls one
+  is now treated as reading a collection it does not name: it is refused for a user whose grant
+  lists tables, and refused with **422** for a user under any row-security policy. A user with an
+  unrestricted grant and no policy is unaffected. A function is taken for user-defined when its
+  name is not in the SQL++ function reference; if a built-in function is refused this way, report
+  it — the catalogue in the plugin is missing it.
 - **Engine masks: four narrow gaps closed.** On Snowflake, BigQuery and Databricks, membership over
   a query used as a result value (`'x' IN (SELECT ssn …) AS hit`) is now `***`. On Snowflake, a
   dynamic `PIVOT` fed a masked column returns its columns as `COLUMN_1 … COLUMN_n`, because their
@@ -2247,7 +2255,7 @@ single `version` input as build-arg, version-bump target, and tag name.
   and an update, `INSERT OVERWRITE` and `REPLACE INTO` also delete, and a `MERGE` is each kind
   its branches name. A policy on `UPDATE` or `DELETE` now applies to them, and an
   `AUTO_APPROVE` policy on `INSERT` no longer approves an upsert. Needs Snowflake engine
-  `1.0.14`, BigQuery `1.0.10`, Databricks `1.0.12` and Couchbase `1.0.17`.
+  `1.0.14`, BigQuery `1.0.10`, Databricks `1.0.12` and Couchbase `1.0.18`.
 - **Elasticsearch / OpenSearch: row policies need index-name resolution.** When a row-security
   policy or a soft-delete filter applies to the user, each query first asks the cluster what its
   target stands for (`GET /_resolve/index/<target>`), so a policy on an index also covers its
