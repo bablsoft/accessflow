@@ -158,7 +158,8 @@ class AdminRoutingPolicyControllerTest {
                 .SimulateRoutingPolicyRequest(from, to, null,
                 new com.bablsoft.accessflow.workflow.internal.web.model
                         .SimulateRoutingPolicyRequest.Draft(replaces, "Draft", null, 10, null,
-                        codec.toJson(condition), RoutingAction.AUTO_REJECT, null, "because"));
+                        codec.toJson(condition), RoutingAction.AUTO_REJECT, null, "because", null),
+                null);
 
         var response = controller.simulate(body, authentication);
 
@@ -189,7 +190,7 @@ class AdminRoutingPolicyControllerTest {
                 .SimulateRoutingPolicyRequest(from, to, null,
                 new com.bablsoft.accessflow.workflow.internal.web.model
                         .SimulateRoutingPolicyRequest.Draft(null, "Draft", null, 10, Boolean.FALSE,
-                        codec.toJson(condition), RoutingAction.AUTO_APPROVE, null, null)),
+                        codec.toJson(condition), RoutingAction.AUTO_APPROVE, null, null, null), null),
                 authentication);
 
         var captor = org.mockito.ArgumentCaptor
@@ -214,7 +215,7 @@ class AdminRoutingPolicyControllerTest {
                 .SimulateRoutingPolicyRequest(from, to, null,
                 new com.bablsoft.accessflow.workflow.internal.web.model
                         .SimulateRoutingPolicyRequest.Draft(null, "Draft", null, 10, null,
-                        codec.toJson(condition), RoutingAction.AUTO_REJECT, null, null)),
+                        codec.toJson(condition), RoutingAction.AUTO_REJECT, null, null, null), null),
                 authentication);
 
         verifyNoInteractions(auditLogService);
