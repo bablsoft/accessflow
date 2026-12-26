@@ -6255,6 +6255,7 @@ Upsert. Send the masked placeholder `"********"` (or omit the field) on update t
 
 **Response 200:** same shape as `GET`.
 **Response 400:** Validation error (`VALIDATION_ERROR`).
+**Response 422:** `SYSTEM_SMTP_SECRET_REQUIRED`, with `field: smtp_password` — `host` or `port` differs from the stored one, a `username` is set, and no password was sent. The stored password is kept only for the stored host and port (the host compared ignoring case). When no `username` is set the server does not sign in, so the save is accepted and the stored password is dropped.
 
 #### DELETE /admin/system-smtp
 
@@ -6282,6 +6283,7 @@ If `to` is omitted, the test is sent to the resolved `from_address`. If host/por
 
 **Response 200:** Empty body on success.
 **Response 422:** `SYSTEM_SMTP_NOT_CONFIGURED` when no override is provided and no row exists.
+**Response 422:** `SYSTEM_SMTP_SECRET_REQUIRED`, with `field: smtp_password` — the override names a `host` or `port` other than the stored one, sets a `username`, and carries no password. An override without a password signs in with the stored one only at the stored host and port; nothing is sent before the refusal. An override with no `username` does not sign in and carries no password.
 **Response 502:** `SYSTEM_SMTP_DELIVERY_FAILED` when the SMTP server rejects the message.
 
 ### User Invitations (`/admin/users/invitations`)

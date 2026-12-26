@@ -11,7 +11,7 @@ import {
   testSystemSmtp,
   updateSystemSmtp,
 } from '@/api/admin';
-import { adminErrorMessage } from '@/utils/apiErrors';
+import { adminErrorMessage, systemSmtpSecretRequired } from '@/utils/apiErrors';
 import { showApiError } from '@/utils/showApiError';
 import type { UpdateSystemSmtpInput } from '@/types/api';
 
@@ -69,7 +69,12 @@ export function SystemSmtpCard() {
       message.success(t('admin.notifications.system_smtp.save_success'));
       setEditing(false);
     },
-    onError: (err) => showApiError(message, err, adminErrorMessage),
+    onError: (err) => {
+      // The saved password is not reused at another host or port: say so on the box to type it in.
+      const secret = systemSmtpSecretRequired(err);
+      if (secret) form.setFields([{ name: 'smtp_password', errors: [secret] }]);
+      showApiError(message, err, adminErrorMessage);
+    },
   });
 
   const deleteMutation = useMutation({

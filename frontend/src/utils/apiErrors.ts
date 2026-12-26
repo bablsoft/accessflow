@@ -120,6 +120,13 @@ export function datasourceSecretRequired(
   return body.field === 'password' ? { namePath: ['password'], detail: body.detail } : null;
 }
 
+/** The server's message when a system SMTP save needs the saved password entered again. */
+export function systemSmtpSecretRequired(err: unknown): string | null {
+  if (!axios.isAxiosError(err)) return null;
+  const body = (err as AxiosError<ProblemDetail>).response?.data;
+  return body?.error === 'SYSTEM_SMTP_SECRET_REQUIRED' && body.detail ? body.detail : null;
+}
+
 export function isTotpRequiredError(err: unknown): boolean {
   if (!axios.isAxiosError(err)) return false;
   const ax = err as AxiosError<ProblemDetail>;
@@ -259,6 +266,9 @@ export function adminErrorMessage(err: unknown): string {
       if (body?.detail) return body.detail;
       return i18n.t('errors.invalid_erasure_config');
     }
+    // "The address changed, enter the saved secret again": the server says which secret and why,
+    // where the ProblemDetail title is only "Unprocessable Content".
+    if (code?.endsWith('_SECRET_REQUIRED') && body?.detail) return body.detail;
     if (body?.title) return body.title;
     if (body?.detail) return body.detail;
     if (ax.message) return ax.message;

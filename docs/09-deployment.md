@@ -2202,6 +2202,9 @@ single `version` input as build-arg, version-bump target, and tag name.
     cleared instead of replaced (`API_CONNECTOR_SECRET_REQUIRED`);
   - the read-replica connection test — a `jdbc_url` other than the endpoint's stored one needs
     `password` in the same request (`DATASOURCE_REPLICA_PASSWORD_REQUIRED`);
+  - system SMTP — `host` and `port`, on a save and on a test with unsaved settings, when a
+    `username` is set (`SYSTEM_SMTP_SECRET_REQUIRED`). A save to another host with no `username`
+    drops the stored password;
   - datasources — `host`, `port`, `database_name` and `jdbc_url_override` need `password` (and
     `api_key`, which may be cleared instead) in the same request. A read replica whose `jdbc_url`
     changes needs its own password again; one with no password of its own, which connects with the
