@@ -116,6 +116,9 @@ final class SqlStatementInspector extends TablesNamesFinder<Void> {
     private static final Set<String> ROW_COUNTING_FUNCTIONS = Set.of("count", "count_big");
 
     private final Set<String> recorded = new HashSet<>();
+    /** The recorded names that are tables read from, not the qualifier of a column. */
+    private final Set<String> readNames = new HashSet<>();
+    private boolean visitingQualifier;
     private final List<Table> tableNodes = new ArrayList<>();
     private final Set<Table> seenTableNodes = Collections.newSetFromMap(new IdentityHashMap<>());
     private final Deque<Scope> scopes = new ArrayDeque<>();
@@ -186,13 +189,19 @@ final class SqlStatementInspector extends TablesNamesFinder<Void> {
     }
 
     /**
-     * Tables referenced anywhere in an expression, including the qualifiers of qualified columns
-     * (the finder's expression mode), so a caller asking "does this touch a policied table" errs
-     * towards yes.
+     * The tables an expression reads through a sub-select, and apart from them the names that
+     * only qualify a column ({@code orders.id}, found by the finder's expression mode). A
+     * qualifier names a row source of the enclosing query; it reads nothing by itself.
      */
-    static Set<String> tablesIn(Expression expression) {
+    static ExpressionTables tablesAndQualifiersIn(Expression expression) {
         var inspector = new SqlStatementInspector();
-        return inspector.union(inspector.getTables(expression));
+        var qualifiers = inspector.union(inspector.getTables(expression));
+        qualifiers.removeAll(inspector.readNames);
+        return new ExpressionTables(Set.copyOf(inspector.readNames), Set.copyOf(qualifiers));
+    }
+
+    /** What {@link #tablesAndQualifiersIn} found. */
+    record ExpressionTables(Set<String> read, Set<String> qualifiers) {
     }
 
     private Set<String> union(Set<String> finderTables) {
@@ -211,6 +220,9 @@ final class SqlStatementInspector extends TablesNamesFinder<Void> {
         }
         if (!table.isTableVariable() && !hiddenByWithName(table)) {
             recorded.add(extractTableName(table));
+            if (!visitingQualifier) {
+                readNames.add(extractTableName(table));
+            }
             // A WITH item is walked from the statement entry and again from the select body.
             if (seenTableNodes.add(table)) {
                 tableNodes.add(table);
@@ -378,7 +390,14 @@ final class SqlStatementInspector extends TablesNamesFinder<Void> {
 
     @Override
     public <S> Void visit(Column column, S context) {
-        super.visit(column, context);
+        // In expression mode the finder visits the column's qualifier as a table.
+        boolean outer = visitingQualifier;
+        visitingQualifier = true;
+        try {
+            super.visit(column, context);
+        } finally {
+            visitingQualifier = outer;
+        }
         var qualifier = column.getTable() == null ? null : column.getTable().getName();
         var name = SqlParserServiceImpl.normalizeIdentifier(column.getColumnName());
         if (name.isBlank()) {

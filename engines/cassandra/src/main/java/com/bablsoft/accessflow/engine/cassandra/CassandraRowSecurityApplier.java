@@ -85,11 +85,156 @@ class CassandraRowSecurityApplier {
         var policyIds = new LinkedHashSet<UUID>();
         var fragments = new ArrayList<String>(matching.size());
         for (var directive : matching) {
-            fragments.add(toFragment(directive, keyByLower, parameters, statement));
             policyIds.add(directive.policyId());
+            if (!heldBySubmittedRelation(statement, directive, keyByLower)) {
+                fragments.add(toFragment(directive, keyByLower, parameters, statement));
+            }
+        }
+        if (fragments.isEmpty()) {
+            // Every policy is a relation the statement already carries: nothing to add.
+            return new Applied(statement.sql(), Map.of(), Set.copyOf(policyIds));
         }
         return new Applied(splice(statement, String.join(" AND ", fragments)),
                 Map.copyOf(parameters), Set.copyOf(policyIds));
+    }
+
+    // ---- a relation the statement already carries -------------------------------------------------
+
+    /**
+     * Whether the statement's own WHERE already holds the policy. CQL allows one relation per
+     * column once an equality is involved, so {@code WHERE tenant = 'acme' AND id = 1} cannot take
+     * a second {@code tenant = :p} — and an UPDATE or DELETE has to name its whole primary key, so
+     * under a policy on a key column every one of them was refused by the server.
+     *
+     * <p>An {@code =} or {@code IN} policy is held when the statement restricts the same column
+     * with {@code =} or {@code IN} over literals that are all values the policy allows. Literals
+     * outside it name rows the policy excludes, and the statement is refused. Any other relation on
+     * the column (a range, a function, a tuple) is left to the splice, as before.
+     */
+    private boolean heldBySubmittedRelation(CqlStatement statement, RowSecurityDirective directive,
+                                            Map<String, String> keyByLower) {
+        var canonical = keyByLower.get(directive.columnName().toLowerCase(Locale.ROOT));
+        if (canonical == null || directive.values().isEmpty()
+                || (directive.operator() != RowSecurityOperator.EQUALS
+                        && directive.operator() != RowSecurityOperator.IN)) {
+            return false;
+        }
+        var allowed = new LinkedHashSet<String>();
+        if (directive.operator() == RowSecurityOperator.EQUALS) {
+            allowed.add(String.valueOf(directive.values().get(0)));
+        } else {
+            directive.values().forEach(value -> allowed.add(String.valueOf(value)));
+        }
+        var literals = submittedLiterals(statement, canonical);
+        if (literals == null) {
+            return false;
+        }
+        if (!allowed.containsAll(literals)) {
+            throw unrewritable(statement);
+        }
+        return true;
+    }
+
+    /**
+     * The literals the statement's WHERE compares {@code column} with through its one {@code =} or
+     * {@code IN} relation on it, or {@code null} when there is no such single relation.
+     */
+    private List<String> submittedLiterals(CqlStatement statement, String column) {
+        var tokens = statement.tokens();
+        int where = whereIndex(statement);
+        if (where < 0) {
+            return null;
+        }
+        int end = clauseStart(statement, where + 1, true);
+        if (end == where + 1 || hasTopLevelOr(tokens, where + 1, end)) {
+            return null;
+        }
+        List<String> found = null;
+        int start = where + 1;
+        for (int i = where + 1; i <= end; i++) {
+            if (i < end && !(tokens.get(i).depth() == 0 && tokens.get(i).isWord("AND"))) {
+                continue;
+            }
+            if (namesColumn(tokens.get(start), column)) {
+                var literals = literalsOf(tokens, start + 1, i);
+                if (literals == null || found != null) {
+                    return null;
+                }
+                found = literals;
+            }
+            start = i + 1;
+            if (start >= end) {
+                break;
+            }
+        }
+        return found;
+    }
+
+    private static boolean namesColumn(Token token, String column) {
+        return (token.kind() == Kind.WORD || token.kind() == Kind.QUOTED_IDENT)
+                && token.depth() == 0 && token.identifier().equals(column);
+    }
+
+    /** The literals of {@code = literal} or {@code IN (literal, …)}, else {@code null}. */
+    private static List<String> literalsOf(List<Token> tokens, int from, int to) {
+        if (to - from == 2 && tokens.get(from).isSymbol("=")) {
+            var literal = literal(tokens.get(from + 1));
+            return literal == null ? null : List.of(literal);
+        }
+        if (to - from < 4 || !tokens.get(from).isWord("IN") || !tokens.get(from + 1).isSymbol("(")
+                || !tokens.get(to - 1).isSymbol(")")) {
+            return null;
+        }
+        var literals = new ArrayList<String>();
+        for (int i = from + 2; i < to - 1; i++) {
+            boolean separator = (i - from) % 2 == 1;
+            if (separator) {
+                if (!tokens.get(i).isSymbol(",")) {
+                    return null;
+                }
+                continue;
+            }
+            var literal = literal(tokens.get(i));
+            if (literal == null) {
+                return null;
+            }
+            literals.add(literal);
+        }
+        // "IN (a, b,)" and "IN ()" end on a separator slot or hold nothing.
+        return literals.isEmpty() || (to - 1 - (from + 2)) % 2 == 0 ? null : literals;
+    }
+
+    /** The value a string or number literal spells, or {@code null} for any other token. */
+    private static String literal(Token token) {
+        if (token.kind() == Kind.NUMBER) {
+            return token.text();
+        }
+        if (token.kind() != Kind.STRING) {
+            return null;
+        }
+        var text = token.text();
+        if (text.length() >= 4 && text.startsWith("$$") && text.endsWith("$$")) {
+            return text.substring(2, text.length() - 2);
+        }
+        if (text.length() >= 2 && text.startsWith("'") && text.endsWith("'")) {
+            return text.substring(1, text.length() - 1).replace("''", "'");
+        }
+        return null;
+    }
+
+    /** Index of the statement's one top-level WHERE behind its target, or -1 when it has none. */
+    private int whereIndex(CqlStatement statement) {
+        var tokens = statement.tokens();
+        int whereIndex = -1;
+        for (int i = 0; i < tokens.size(); i++) {
+            if (tokens.get(i).depth() == 0 && tokens.get(i).isWord("WHERE")) {
+                if (whereIndex >= 0 || i < statement.targetIndex()) {
+                    throw unrewritable(statement);
+                }
+                whereIndex = i;
+            }
+        }
+        return whereIndex;
     }
 
     /**
@@ -207,15 +352,7 @@ class CassandraRowSecurityApplier {
     private String splice(CqlStatement statement, String relations) {
         var sql = statement.sql();
         var tokens = statement.tokens();
-        int whereIndex = -1;
-        for (int i = 0; i < tokens.size(); i++) {
-            if (tokens.get(i).depth() == 0 && tokens.get(i).isWord("WHERE")) {
-                if (whereIndex >= 0 || i < statement.targetIndex()) {
-                    throw unrewritable(statement);
-                }
-                whereIndex = i;
-            }
-        }
+        int whereIndex = whereIndex(statement);
         if (whereIndex >= 0) {
             int tail = clauseStart(statement, whereIndex + 1, true);
             if (tail == whereIndex + 1 || hasTopLevelOr(tokens, whereIndex + 1, tail)) {

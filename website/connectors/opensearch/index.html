@@ -64,7 +64,7 @@
         "articleSection": "Connectors",
         "inLanguage": "en",
         "datePublished": "2026-09-01",
-        "dateModified": "2026-12-25",
+        "dateModified": "2026-12-26",
         "url": "https://accessflow.io/connectors/opensearch/",
         "mainEntityOfPage": "https://accessflow.io/connectors/opensearch/",
         "image": "https://accessflow.io/og-image.png",
@@ -249,7 +249,7 @@
           </nav>
           <span class="eyebrow">Connector</span>
           <h1>OpenSearch access governance — every query reviewed before it runs</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-12-25">25 December 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-12-26">26 December 2026</time></p>
           <p>AccessFlow governs OpenSearch through the same submit, analyse, approve, execute pipeline as any other engine. OpenSearch speaks the same REST API and Query DSL as Elasticsearch for everything AccessFlow governs, so it is served by the same AccessFlow engine — the two differ only in the HTTP client underneath.</p>
           <dl class="engine-facts">
             <div><dt>Family</dt><dd>Search</dd></div>
@@ -288,7 +288,7 @@
           <h2>Row-level security and masking</h2>
           <p>The user's query is wrapped rather than merged: it becomes the <code>must</code> clause of a new boolean query whose <code>filter</code> holds the policy clauses, which is what makes the rewrite provably non-widening. An empty value list becomes a negated match-all and therefore matches nothing.</p>
           <p>A policy follows the data, whatever name a query uses to reach it. When a row policy applies to you, AccessFlow first asks OpenSearch what the target name stands for, so a policy on an index also covers a search through an alias that points at it or a data stream it belongs to, and a write through such an alias is refused like a direct one. An index pattern such as <code>orders-*</code> is refused when it covers an index that a row policy protects for you, whether by its name or through an alias or data stream the pattern expands to: name the index, alias or data stream instead. A pattern that covers no protected index runs as usual. For this lookup the account AccessFlow connects with needs permission to resolve index names — the <code>indices:admin/resolve/index</code> action — otherwise those queries fail.</p>
-          <p>A write into a policied index is rejected. As on Elasticsearch, term clauses match exact keyword fields, so a policy on an analysed text field matches tokens rather than the literal value — check the field type introspection reports before writing the policy. Masking recurses by dot-path into nested objects.</p>
+          <p>A write into a policied index is rejected. As on Elasticsearch, a policy has to point at a field that is compared whole, such as a keyword: a query whose policy points at an analysed text field is refused, and the policy belongs on the field's <code>.keyword</code> sub-field. Masking recurses by dot-path into nested objects.</p>
         </section>
 
         <section class="docs-section scroll-pad" id="example">
@@ -322,7 +322,7 @@
           <h2>What is shared with Elasticsearch, and what is not</h2>
           <p>OpenSearch has its own catalog entry, manifest and database type because the connector catalog allows one connector per dialect — not because the governance behaviour differs. Both manifests pin the same download by the same SHA-256, and AccessFlow picks the right engine out of it by matching the connector name at load time.</p>
           <p>There is exactly one layer where the code genuinely diverges, and it is not a governance layer: Elasticsearch and OpenSearch ship on different major versions of the Apache HTTP client. The download therefore carries both, each kept under its own name so they cannot collide, behind one small transport layer. Everything above that line — the query parser, the classification, the scripting ban, the bool-filter row security, the dot-path masker and introspection — is one implementation used by both.</p>
-          <p>So every limit documented on the <a href="/connectors/elasticsearch/">Elasticsearch connector page</a> applies here unchanged, including the important one: a row-security policy pointed at an analysed text field matches tokens rather than the literal value, because term clauses only match exact keyword fields.</p>
+          <p>So every limit documented on the <a href="/connectors/elasticsearch/">Elasticsearch connector page</a> applies here unchanged, including the important one: a row-security policy has to point at a keyword or another field that is compared whole, and a query whose policy points at an analysed text field is refused.</p>
         </section>
 
       </article>

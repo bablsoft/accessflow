@@ -150,7 +150,8 @@ class CassandraRowSecurityShapeCorpusIntegrationTest {
 
     static List<Shape> filteredShapes() {
         return CassandraRowSecurityShapeCorpusTest.corpus().stream()
-                .filter(shape -> shape.expect() == Expect.FILTERED).toList();
+                .filter(shape -> shape.expect() == Expect.FILTERED
+                        || shape.expect() == Expect.HELD).toList();
     }
 
     static List<Shape> refusedShapes() {

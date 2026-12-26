@@ -165,10 +165,18 @@ class SqlStatementInspectorTest {
     }
 
     @Test
-    void expressionModeIncludesColumnQualifiers() {
-        assertThat(SqlStatementInspector.tablesIn(
-                new net.sf.jsqlparser.schema.Column(new net.sf.jsqlparser.schema.Table("orders"), "id")))
-                .containsExactly("orders");
+    void anExpressionsColumnQualifiersAreKeptApartFromTheTablesItReads() {
+        var qualified = SqlStatementInspector.tablesAndQualifiersIn(
+                new net.sf.jsqlparser.schema.Column(new net.sf.jsqlparser.schema.Table("orders"), "id"));
+        assertThat(qualified.read()).isEmpty();
+        assertThat(qualified.qualifiers()).containsExactly("orders");
+
+        var where = ((net.sf.jsqlparser.statement.select.PlainSelect) parse(
+                "SELECT 1 FROM t WHERE orders.id IN (SELECT oid FROM items WHERE items.x = t.y)"))
+                .getWhere();
+        var mixed = SqlStatementInspector.tablesAndQualifiersIn(where);
+        assertThat(mixed.read()).containsExactly("items");
+        assertThat(mixed.qualifiers()).containsExactlyInAnyOrder("orders", "t");
     }
 
     @org.junit.jupiter.params.ParameterizedTest

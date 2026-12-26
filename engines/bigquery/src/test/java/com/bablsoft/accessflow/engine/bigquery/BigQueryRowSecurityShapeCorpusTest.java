@@ -337,6 +337,9 @@ class BigQueryRowSecurityShapeCorpusTest {
             rejected("(SELECT id FROM orders) UNION ALL (SELECT id FROM orders)"),
             rejected("FROM orders"),
             rejected("FROM orders |> WHERE a = 1 OR b = 2 |> SELECT id"),
+            // The pattern is matched, and its measures computed, before a trailing WHERE filters.
+            refused("SELECT * FROM orders MATCH_RECOGNIZE(PARTITION BY status ORDER BY id "
+                    + "MEASURES FIRST(a.total) AS t PATTERN (a b*) DEFINE b AS total > 1)"),
             refused("SELECT * FROM orders |> UNION ALL (SELECT * FROM orders)"),
             refused("SELECT * FROM orders |> UNION ALL (FROM orders)"),
             refused("SELECT * FROM orders |> INTERSECT DISTINCT (FROM orders)"),

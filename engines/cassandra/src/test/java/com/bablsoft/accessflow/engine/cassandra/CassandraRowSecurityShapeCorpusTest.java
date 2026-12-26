@@ -67,7 +67,8 @@ class CassandraRowSecurityShapeCorpusTest {
     private static final CassandraRowSecurityApplier APPLIER =
             new CassandraRowSecurityApplier(TestMessages.keyEcho());
 
-    enum Expect { PARSER_REFUSES, APPLIER_REFUSES, FILTERED, DDL_UNTOUCHED }
+    /** {@code HELD}: the statement already restricts the policy column to the policy's value. */
+    enum Expect { PARSER_REFUSES, APPLIER_REFUSES, FILTERED, HELD, DDL_UNTOUCHED }
 
     /** What {@code cassandra:5} did with a FILTERED shape's rewritten statement. */
     enum Live { RUNS, SERVER_REJECTS, LEAKS, NOT_RUN }
@@ -143,27 +144,30 @@ class CassandraRowSecurityShapeCorpusTest {
                         "SELECT * FROM users WHERE id = 10 AND name = 'Ada' ALLOW FILTERING"),
                 filtered("select, range pair",
                         "SELECT * FROM users WHERE id > 5 AND id <= 30"),
-                rejectedByServer("select, the own tenant asked for",
+                held("select, the own tenant asked for",
                         "SELECT * FROM users WHERE tenant_id = 1"),
-                rejectedByServer("select, the own tenant and a key asked for",
+                held("select, the own tenant and a key asked for",
                         "SELECT * FROM users WHERE tenant_id = 1 AND id = 10"),
-                rejectedByServer("select, the other tenant asked for",
+                held("select, the own tenant in an IN list", "SELECT * FROM users WHERE tenant_id IN (1)"),
+                applierRefuses("select, the other tenant asked for",
                         "SELECT * FROM users WHERE tenant_id = 2"),
-                rejectedByServer("select, tenant IN list",
+                applierRefuses("select, tenant IN list reaching another tenant",
                         "SELECT * FROM users WHERE tenant_id IN (1, 2)"),
+                rejectedByServer("select, a range on the tenant",
+                        "SELECT * FROM users WHERE tenant_id >= 1"),
                 filtered("update, one relation", "UPDATE users SET name = 'x' WHERE id = 30"),
                 filtered("update, IN", "UPDATE users SET name = 'x' WHERE id IN (10, 30)"),
-                rejectedByServer("update, full key of the own tenant",
+                held("update, full key of the own tenant",
                         "UPDATE users SET name = 'x' WHERE tenant_id = 1 AND id = 10"),
-                rejectedByServer("update, full key of the other tenant",
+                applierRefuses("update, full key of the other tenant",
                         "UPDATE users SET name = 'x' WHERE tenant_id = 2 AND id = 30"),
                 rejectedByServer("update, no where", "UPDATE users SET name = 'x'"),
                 filtered("delete, one relation", "DELETE FROM users WHERE id = 30"),
                 filtered("delete, no where", "DELETE FROM users"),
                 filtered("delete, range", "DELETE FROM users WHERE id > 25"),
-                rejectedByServer("delete, full key of the own tenant",
+                held("delete, full key of the own tenant",
                         "DELETE FROM users WHERE tenant_id = 1 AND id = 10"),
-                rejectedByServer("delete, full key of the other tenant",
+                applierRefuses("delete, full key of the other tenant",
                         "DELETE FROM users WHERE tenant_id = 2 AND id = 30"),
                 filtered("select, three relations", "SELECT * FROM users "
                         + "WHERE id >= 10 AND id < 40 AND name = 'Ada' ALLOW FILTERING"),
@@ -438,6 +442,11 @@ class CassandraRowSecurityShapeCorpusTest {
         return new Shape(label, cql, Expect.FILTERED, Live.SERVER_REJECTS);
     }
 
+    /** The statement's own relation is the policy: it runs as submitted, and stays confined. */
+    private static Shape held(String label, String cql) {
+        return new Shape(label, cql, Expect.HELD, Live.RUNS);
+    }
+
     private static Shape parserRefuses(String label, String cql) {
         return new Shape(label, cql, Expect.PARSER_REFUSES, Live.NOT_RUN);
     }
@@ -505,6 +514,10 @@ class CassandraRowSecurityShapeCorpusTest {
             case PARSER_REFUSES -> Expect.PARSER_REFUSES;
             case APPLIER_REFUSES -> Expect.APPLIER_REFUSES;
             case APPLIED -> {
+                if (outcome.applied().parameters().isEmpty()) {
+                    assertHeldByItsOwnRelation(cql, outcome.applied());
+                    yield Expect.HELD;
+                }
                 assertProvablyFiltered(cql, outcome.applied());
                 yield Expect.FILTERED;
             }
@@ -519,6 +532,39 @@ class CassandraRowSecurityShapeCorpusTest {
                 yield Expect.DDL_UNTOUCHED;
             }
         };
+    }
+
+    /**
+     * Nothing was appended, so the statement itself has to confine the rows: one top-level WHERE
+     * with no OR, holding {@code tenant_id = <the tenant>} or {@code tenant_id IN (<the tenant>)}
+     * as a relation of its own.
+     */
+    static void assertHeldByItsOwnRelation(String original,
+                                           CassandraRowSecurityApplier.Applied applied) {
+        assertThat(applied.cql()).isEqualTo(original);
+        assertThat(applied.appliedPolicyIds()).containsExactly(POLICY);
+        var tokens = tokens(original, "submitted statement");
+        var wheres = indexes(tokens, t -> t.depth() == 0 && t.isWord("WHERE"));
+        assertThat(wheres).as("top-level WHERE of %s", original).hasSize(1);
+        assertThat(tokens.stream().noneMatch(t -> t.isWord("OR"))).as(original).isTrue();
+        var tenant = String.valueOf(TENANT);
+        boolean held = false;
+        for (int i = wheres.get(0) + 1; i < tokens.size(); i++) {
+            var before = tokens.get(i - 1);
+            if (tokens.get(i).depth() != 0 || !(before.isWord("WHERE") || before.isWord("AND"))
+                    || !tokens.get(i).identifier().equals(TENANT_COLUMN)) {
+                continue;
+            }
+            held |= textAt(tokens, i + 1).equals("=") && textAt(tokens, i + 2).equals(tenant);
+            held |= textAt(tokens, i + 1).equalsIgnoreCase("IN") && textAt(tokens, i + 2).equals("(")
+                    && textAt(tokens, i + 3).equals(tenant) && textAt(tokens, i + 4).equals(")");
+        }
+        assertThat(held).as("a relation holding %s to %s in: %s", TENANT_COLUMN, tenant, original)
+                .isTrue();
+    }
+
+    private static String textAt(List<Token> tokens, int index) {
+        return index < tokens.size() ? tokens.get(index).text() : "";
     }
 
     static void assertProvablyFiltered(String original, CassandraRowSecurityApplier.Applied applied) {

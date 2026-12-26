@@ -64,7 +64,7 @@
         "articleSection": "Connectors",
         "inLanguage": "en",
         "datePublished": "2026-09-01",
-        "dateModified": "2026-12-25",
+        "dateModified": "2026-12-26",
         "url": "https://accessflow.io/connectors/elasticsearch/",
         "mainEntityOfPage": "https://accessflow.io/connectors/elasticsearch/",
         "image": "https://accessflow.io/og-image.png",
@@ -248,7 +248,7 @@
           </nav>
           <span class="eyebrow">Connector</span>
           <h1>Elasticsearch access governance — every query reviewed before it runs</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-12-25">25 December 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-12-26">26 December 2026</time></p>
           <p>AccessFlow governs Elasticsearch through the same submit, analyse, approve, execute pipeline as a SQL database. Queries are JSON rather than statements, so the scripting ban is a scan of the whole request tree, and row-level security is applied by wrapping the user query in a bool filter — a rewrite that provably cannot widen what the original query matched.</p>
           <dl class="engine-facts">
             <div><dt>Family</dt><dd>Search</dd></div>
@@ -290,7 +290,7 @@
           <p>The user's query is <strong>wrapped</strong>, never merged: it becomes the <code>must</code> clause of a new boolean query whose <code>filter</code> carries the policy clauses. Wrapping is what makes the rewrite provably non-widening — merging into an existing boolean query could change how the original clauses combine.</p>
           <p>Equality becomes a term clause, inequality a negated term, ranges become range clauses, and set membership becomes terms. An empty value list becomes a negated match-all, which matches nothing — fail-closed by construction. A write into a policied index is rejected, since a write cannot be filtered.</p>
           <p>A policy follows the data, whatever name a query uses to reach it. When a row policy applies to you, AccessFlow first asks Elasticsearch what the target name stands for, so a policy on an index also covers a search through an alias that points at it or a data stream it belongs to, and a write through such an alias is refused like a direct one. An index pattern such as <code>orders-*</code> is refused when it covers an index that a row policy protects for you, whether by its name or through an alias or data stream the pattern expands to: name the index, alias or data stream instead. A pattern that covers no protected index runs as usual. For this lookup the account AccessFlow connects with needs permission to resolve index names — the <code>view_index_metadata</code> index privilege — otherwise those queries fail.</p>
-          <p>One honest caveat: term clauses match exact <strong>keyword</strong> fields. A policy pointed at an analysed text field will match tokens rather than the literal value, which is why introspection surfaces field types — the search analogue of Cassandra's key-column limit, and worth checking when you write the policy.</p>
+          <p>A policy has to point at a field that is compared whole: a <strong>keyword</strong>, a number, a boolean, a date or an IP address. On an analysed text field a term clause matches tokens, so a policy for tenant <em>acme</em> would also show the rows of <em>Acme West</em>. AccessFlow reads the index mapping and refuses a query whose policy points at such a field, naming the field and its type. A string indexed without an explicit mapping is text with a <code>.keyword</code> sub-field, so the policy usually belongs on <code>tenant.keyword</code>. The datasource account needs to be allowed to read the mapping.</p>
           <p>Masking recurses by dot-path, so a rule on <code>user.email</code> redacts the nested leaf while the rest of the object stays visible, and the top-level column is flagged restricted when it or any descendant has a rule.</p>
         </section>
 

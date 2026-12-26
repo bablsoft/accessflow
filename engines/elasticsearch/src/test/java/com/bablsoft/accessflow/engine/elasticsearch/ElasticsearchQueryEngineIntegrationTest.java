@@ -151,7 +151,7 @@ class ElasticsearchQueryEngineIntegrationTest {
     @Test
     void countAffectedRowsAppliesRowSecurityToTheGovernedCount() {
         seed("logs-preflight");
-        var directive = new RowSecurityDirective(UUID.randomUUID(), "logs-preflight", "tenant",
+        var directive = new RowSecurityDirective(UUID.randomUUID(), "logs-preflight", "tenant.keyword",
                 RowSecurityOperator.EQUALS, List.of("acme"));
         var result = countAffected("{\"update_by_query\":\"logs-preflight\"}", List.of(directive));
         assertThat(result.supported()).isTrue();
@@ -169,7 +169,7 @@ class ElasticsearchQueryEngineIntegrationTest {
     @Test
     void dryRunAppliesRowSecurity() {
         seed("logs-dryrun");
-        var directive = new RowSecurityDirective(UUID.randomUUID(), "logs-dryrun", "tenant",
+        var directive = new RowSecurityDirective(UUID.randomUUID(), "logs-dryrun", "tenant.keyword",
                 RowSecurityOperator.EQUALS, List.of("acme"));
         var result = dryRun("{\"search\":\"logs-dryrun\"}", List.of(directive));
         assertThat(result.supported()).isTrue();
@@ -208,7 +208,7 @@ class ElasticsearchQueryEngineIntegrationTest {
     void rowSecurityFiltersHitsAndRecordsPolicyId() {
         seed("logs-rls");
         var policyId = UUID.randomUUID();
-        var directive = new RowSecurityDirective(policyId, "logs-rls", "tenant",
+        var directive = new RowSecurityDirective(policyId, "logs-rls", "tenant.keyword",
                 RowSecurityOperator.EQUALS, List.of("acme"));
         var result = (SelectExecutionResult) exec(
                 "{\"search\":\"logs-rls\"}", QueryType.SELECT, List.of(), List.of(directive));
@@ -218,6 +218,44 @@ class ElasticsearchQueryEngineIntegrationTest {
         var count = (SelectExecutionResult) exec(
                 "{\"count\":\"logs-rls\"}", QueryType.SELECT, List.of(), List.of(directive));
         assertThat(count.rows().get(0).get(0)).isEqualTo(2L);
+    }
+
+    /**
+     * A string indexed without an explicit mapping is analysed text with a keyword sub-field. A
+     * term on the text field compares tokens, so tenant "acme" would also read "Acme West"; the
+     * policy is refused there and holds on the sub-field.
+     */
+    @Test
+    void rowSecurityRefusesAnAnalysedFieldAndHoldsOnItsKeywordSubField() {
+        exec("{\"bulk\":\"rls-text\",\"operations\":["
+                + "{\"id\":\"1\",\"document\":{\"tenant\":\"acme\"}},"
+                + "{\"id\":\"2\",\"document\":{\"tenant\":\"Acme West\"}},"
+                + "{\"id\":\"3\",\"document\":{\"tenant\":\"globex\"}}"
+                + "]}", QueryType.INSERT);
+        raw("POST", "/rls-text/_refresh", null);
+        // What the policy used to do: the analysed field matches the other tenant's row as well.
+        assertThat(raw("POST", "/rls-text/_count",
+                "{\"query\":{\"term\":{\"tenant\":\"acme\"}}}")).contains("\"count\":2");
+
+        var onText = new RowSecurityDirective(UUID.randomUUID(), "rls-text", "tenant",
+                RowSecurityOperator.EQUALS, List.of("acme"));
+        for (var json : List.of("{\"search\":\"rls-text\"}", "{\"count\":\"rls-text\"}")) {
+            assertThatThrownBy(() -> exec(json, QueryType.SELECT, List.of(), List.of(onText)))
+                    .as(json)
+                    .isInstanceOf(UnrewritableRowSecurityException.class)
+                    .hasMessageContaining("error.row_security_search_field_not_exact");
+        }
+
+        var onKeyword = new RowSecurityDirective(UUID.randomUUID(), "rls-text", "tenant.keyword",
+                RowSecurityOperator.EQUALS, List.of("acme"));
+        var result = (SelectExecutionResult) exec("{\"search\":\"rls-text\"}", QueryType.SELECT,
+                List.of(), List.of(onKeyword));
+        assertThat(result.rowCount()).isEqualTo(1);
+        var negated = new RowSecurityDirective(UUID.randomUUID(), "rls-text", "tenant.keyword",
+                RowSecurityOperator.NOT_EQUALS, List.of("acme"));
+        var others = (SelectExecutionResult) exec("{\"count\":\"rls-text\"}", QueryType.SELECT,
+                List.of(), List.of(negated));
+        assertThat(others.rows().get(0).get(0)).isEqualTo(2L);
     }
 
     @Test
@@ -263,7 +301,7 @@ class ElasticsearchQueryEngineIntegrationTest {
         seed("rls-aliased");
         alias("rls-aliased", "rls-people");
         var policyId = UUID.randomUUID();
-        var directive = new RowSecurityDirective(policyId, "rls-aliased", "tenant",
+        var directive = new RowSecurityDirective(policyId, "rls-aliased", "tenant.keyword",
                 RowSecurityOperator.EQUALS, List.of("acme"));
 
         var search = (SelectExecutionResult) exec("{\"search\":\"rls-people\"}", QueryType.SELECT,
@@ -285,7 +323,7 @@ class ElasticsearchQueryEngineIntegrationTest {
     void rowSecurityAppliesAPolicyKeyedToTheAliasWhenTheIndexIsNamed() {
         seed("rls-backing");
         alias("rls-backing", "rls-front");
-        var directive = new RowSecurityDirective(UUID.randomUUID(), "rls-front", "tenant",
+        var directive = new RowSecurityDirective(UUID.randomUUID(), "rls-front", "tenant.keyword",
                 RowSecurityOperator.EQUALS, List.of("acme"));
         var search = (SelectExecutionResult) exec("{\"search\":\"rls-backing\"}", QueryType.SELECT,
                 List.of(), List.of(directive));
@@ -296,7 +334,7 @@ class ElasticsearchQueryEngineIntegrationTest {
     void rowSecurityRefusesAWriteThroughAnAliasOfAPoliciedIndex() {
         seed("rls-write-target");
         alias("rls-write-target", "rls-write-alias");
-        var directive = new RowSecurityDirective(UUID.randomUUID(), "rls-write-target", "tenant",
+        var directive = new RowSecurityDirective(UUID.randomUUID(), "rls-write-target", "tenant.keyword",
                 RowSecurityOperator.EQUALS, List.of("acme"));
         assertThatThrownBy(() -> exec(
                 "{\"index\":\"rls-write-alias\",\"id\":\"9\",\"document\":{\"tenant\":\"globex\"}}",
@@ -313,7 +351,7 @@ class ElasticsearchQueryEngineIntegrationTest {
     @Test
     void rowSecurityRefusesAPatternThatWouldExpandToThePoliciedIndex() {
         seed("rls-pattern");
-        var directive = new RowSecurityDirective(UUID.randomUUID(), "rls-pattern", "tenant",
+        var directive = new RowSecurityDirective(UUID.randomUUID(), "rls-pattern", "tenant.keyword",
                 RowSecurityOperator.EQUALS, List.of("acme"));
         assertThatThrownBy(() -> exec("{\"search\":\"rls-patter*\"}", QueryType.SELECT, List.of(),
                 List.of(directive)))
@@ -332,7 +370,7 @@ class ElasticsearchQueryEngineIntegrationTest {
     void rowSecurityRefusesAPatternThatReachesThePoliciedIndexThroughAnAlias() {
         seed("rls-hidden");
         alias("rls-hidden", "staff-view");
-        var directive = new RowSecurityDirective(UUID.randomUUID(), "rls-hidden", "tenant",
+        var directive = new RowSecurityDirective(UUID.randomUUID(), "rls-hidden", "tenant.keyword",
                 RowSecurityOperator.EQUALS, List.of("acme"));
         // The pattern covers no policied name, yet the server expands it to the alias.
         var open = (SelectExecutionResult) exec("{\"count\":\"staff-vie*\"}", QueryType.SELECT);
@@ -349,7 +387,7 @@ class ElasticsearchQueryEngineIntegrationTest {
     @Test
     void aPatternThatReachesNoPoliciedIndexStillRunsUnderADirectiveOnAnotherIndex() {
         seed("rls-open-1");
-        var directive = new RowSecurityDirective(UUID.randomUUID(), "rls-elsewhere", "tenant",
+        var directive = new RowSecurityDirective(UUID.randomUUID(), "rls-elsewhere", "tenant.keyword",
                 RowSecurityOperator.EQUALS, List.of("acme"));
         var count = (SelectExecutionResult) exec("{\"count\":\"rls-open-*\"}", QueryType.SELECT,
                 List.of(), List.of(directive));
@@ -359,7 +397,7 @@ class ElasticsearchQueryEngineIntegrationTest {
 
     @Test
     void aWriteCreatesANewIndexWhileADirectiveOnAnotherIndexIsPresent() {
-        var directive = new RowSecurityDirective(UUID.randomUUID(), "rls-elsewhere", "tenant",
+        var directive = new RowSecurityDirective(UUID.randomUUID(), "rls-elsewhere", "tenant.keyword",
                 RowSecurityOperator.EQUALS, List.of("acme"));
         var written = (UpdateExecutionResult) exec(
                 "{\"index\":\"rls-not-there-yet\",\"id\":\"1\",\"document\":{\"tenant\":\"x\"}}",
@@ -403,7 +441,7 @@ class ElasticsearchQueryEngineIntegrationTest {
     void sampleTableAppliesRowSecurity() {
         seed(SAMPLE_INDEX);
         var policyId = UUID.randomUUID();
-        var directive = new RowSecurityDirective(policyId, SAMPLE_INDEX, "tenant",
+        var directive = new RowSecurityDirective(policyId, SAMPLE_INDEX, "tenant.keyword",
                 RowSecurityOperator.EQUALS, List.of("acme"));
         var result = sample(SAMPLE_INDEX, 100, List.of(directive), List.of());
         assertThat(result.rowCount()).isEqualTo(2);

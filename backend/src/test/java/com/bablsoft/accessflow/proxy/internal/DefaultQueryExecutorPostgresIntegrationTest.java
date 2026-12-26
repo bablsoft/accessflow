@@ -239,6 +239,25 @@ class DefaultQueryExecutorPostgresIntegrationTest {
         assertThat(result.appliedRowSecurityPolicyIds()).containsExactly(policyId);
     }
 
+    /** A column qualified by its table's own name reads the filtered rows; it used to be refused. */
+    @Test
+    void rowSecurityFiltersAStatementThatQualifiesColumnsWithTheTableName() {
+        var directive = new RowSecurityDirective(UUID.randomUUID(), "items", "qty",
+                RowSecurityOperator.GREATER_THAN, List.of(5));
+        for (var sql : List.of(
+                "SELECT items.name FROM items ORDER BY items.qty",
+                "SELECT items.name FROM public.items WHERE items.qty > 0 ORDER BY items.qty",
+                "SELECT items.name FROM items GROUP BY items.name, items.qty "
+                        + "HAVING count(items.name) > 0 ORDER BY items.qty")) {
+            var result = (SelectExecutionResult) executor.execute(new QueryExecutionRequest(
+                    datasource.getId(), sql, QueryType.SELECT, null, null, List.of(), List.of(),
+                    List.of(directive), false, null));
+
+            assertThat(result.rows()).as(sql).extracting(row -> row.get(0))
+                    .containsExactly("date", "eggplant");
+        }
+    }
+
     @Test
     void rowSecurityInPredicateFiltersSelectedRows() {
         var directive = new RowSecurityDirective(UUID.randomUUID(), "items", "name",

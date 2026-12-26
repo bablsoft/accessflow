@@ -161,8 +161,11 @@ class SnowflakeRowSecurityShapeCorpusTest {
             filtered("SELECT * FROM orders CHANGES(INFORMATION => DEFAULT) AT(OFFSET => -60)"),
             filtered("SELECT * FROM orders PIVOT(SUM(total) FOR status IN ('A', 'B')) AS p ORDER BY id"),
             filtered("SELECT * FROM orders UNPIVOT(amount FOR kind IN (net, gross))"),
-            filtered("SELECT * FROM orders MATCH_RECOGNIZE(PARTITION BY status ORDER BY id "
+            // The pattern is matched, and its measures computed, before a trailing WHERE filters.
+            refused("SELECT * FROM orders MATCH_RECOGNIZE(PARTITION BY status ORDER BY id "
                     + "PATTERN (a b*) DEFINE b AS total > 1)"),
+            refused("SELECT * FROM orders MATCH_RECOGNIZE(ORDER BY id MEASURES FIRST(a.total) AS t "
+                    + "ONE ROW PER MATCH PATTERN (a b*) DEFINE b AS total > 1) WHERE t > 0"),
             where("SELECT status, LISTAGG(id, ',') WITHIN GROUP (ORDER BY id) FROM orders "
                     + "WHERE a = 1 OR b = 2 GROUP BY status", "a = 1 OR b = 2"),
             filtered("SELECT status, SUM(total) OVER (PARTITION BY status ORDER BY id) FROM orders"),

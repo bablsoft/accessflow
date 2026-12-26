@@ -65,7 +65,8 @@ class EsQueryExecutor {
         var command = parser.parseCommand(request.sql());
         try {
             var applied = rowSecurityApplier.apply(command, request.rowSecurityPredicates(),
-                    target -> resolveTarget(descriptor, target));
+                    target -> resolveTarget(descriptor, target),
+                    target -> readMapping(descriptor, target));
             var cmd = applied.command();
             var policyIds = applied.appliedPolicyIds();
             var transport = clientManager.transport(descriptor);
@@ -110,7 +111,8 @@ class EsQueryExecutor {
         }
         try {
             var applied = rowSecurityApplier.apply(command, request.rowSecurityPredicates(),
-                    target -> resolveTarget(descriptor, target));
+                    target -> resolveTarget(descriptor, target),
+                    target -> readMapping(descriptor, target));
             var cmd = applied.command();
             var transport = clientManager.transport(descriptor);
             var body = EsJson.object();
@@ -140,7 +142,8 @@ class EsQueryExecutor {
                 return QueryAffectedRowsResult.unsupported(engineId);
             }
             cmd = rowSecurityApplier.apply(command, request.rowSecurityPredicates(),
-                    target -> resolveTarget(descriptor, target)).command();
+                    target -> resolveTarget(descriptor, target),
+                    target -> readMapping(descriptor, target)).command();
         } catch (InvalidSqlException | UnrewritableRowSecurityException ex) {
             // A preflight count never throws for shape reasons — fail closed to "unsupported".
             return QueryAffectedRowsResult.unsupported(engineId, ex.getMessage());
@@ -159,6 +162,23 @@ class EsQueryExecutor {
                     durationSince(start));
         } catch (SearchTransportException ex) {
             throw exceptionTranslator.translate(ex, timeout);
+        }
+    }
+
+    /**
+     * The mapping of every index behind a target, for the row-security field check. An unknown
+     * target has none; any other failure stops the command, as an unreadable mapping cannot show
+     * the policy field is compared whole.
+     */
+    private JsonNode readMapping(DatasourceConnectionDescriptor descriptor, String target) {
+        try {
+            return EsJson.parse(clientManager.transport(descriptor).perform("GET",
+                    path(target, "_mapping"), Map.of(), null, JSON));
+        } catch (SearchTransportException ex) {
+            if (ex.statusCode() == 404) {
+                return EsJson.object();
+            }
+            throw ex;
         }
     }
 
