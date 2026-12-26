@@ -2225,6 +2225,14 @@ single `version` input as build-arg, version-bump target, and tag name.
   secret is supplied with it; one that sends the secret on every update is unaffected. Details:
   [07-security.md](07-security.md) → "The same rule for other write-only secrets" and
   [17-api-governance.md → A stored secret stays with its host](17-api-governance.md#a-stored-secret-stays-with-its-host).
+- **DynamoDB: a table-management command with an unmapped field is refused.** The JSON
+  `CreateTable` / `UpdateTable` / `DeleteTable` command used to drop every field the engine does
+  not send (`SSESpecification`, `StreamSpecification`, `Tags`, `DeletionProtectionEnabled`,
+  `LocalSecondaryIndexes`, `GlobalSecondaryIndexUpdates`, …) and run the rest. It now answers
+  **422** naming the field, at submission and again at execution, so a scheduled or approved
+  command that carries one fails instead of running without it; submit it again with the
+  mapped fields only and make the other change in AWS. Needs DynamoDB engine `1.0.10`, which
+  the connector catalog installs. Details: [05-backend.md](05-backend.md) → "DynamoDB engine".
 - **Routing policies read every kind of write in a batch.** A `query_type` condition used to see
   one type per request: the first statement of a `BEGIN … COMMIT` batch, the strongest write of a
   MongoDB batch or a Cypher statement. It now sees them all. A policy that rejects, escalates or

@@ -64,7 +64,7 @@
         "articleSection": "Connectors",
         "inLanguage": "en",
         "datePublished": "2026-09-01",
-        "dateModified": "2026-09-15",
+        "dateModified": "2026-12-26",
         "url": "https://accessflow.io/connectors/dynamodb/",
         "mainEntityOfPage": "https://accessflow.io/connectors/dynamodb/",
         "image": "https://accessflow.io/og-image.png",
@@ -248,7 +248,7 @@
           </nav>
           <span class="eyebrow">Connector</span>
           <h1>DynamoDB access governance — every PartiQL statement reviewed before it runs</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-09-15">15 September 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-12-26">26 December 2026</time></p>
           <p>AccessFlow governs Amazon DynamoDB through the same submit, analyse, approve, execute pipeline as any other engine. PartiQL is SQL-shaped, so row-level security is a WHERE-clause splice — and because DynamoDB can filter on any attribute rather than only key columns, that splice is less restricted here than it is on Cassandra.</p>
           <dl class="engine-facts">
             <div><dt>Family</dt><dd>Key-value</dd></div>
@@ -275,7 +275,7 @@
 
         <section class="docs-section scroll-pad" id="language">
           <h2>What AccessFlow understands</h2>
-          <p>A submission is either a single PartiQL statement or a JSON table-management command, dispatched on the leading character. PartiQL <code>SELECT</code>, <code>INSERT</code>, <code>UPDATE</code> and <code>DELETE</code> classify as you would expect; the JSON form wraps a single create, delete or update table operation and classifies as DDL, mapping key schema, attribute definitions, billing mode and secondary indexes onto the typed control-plane request.</p>
+          <p>A submission is either a single PartiQL statement or a JSON table-management command, dispatched on the leading character. PartiQL <code>SELECT</code>, <code>INSERT</code>, <code>UPDATE</code> and <code>DELETE</code> classify as you would expect; the JSON form wraps a single create, delete or update table operation and classifies as DDL, mapping key schema, attribute definitions, billing mode and secondary indexes onto the typed control-plane request. A command with any other setting — encryption, streams, tags, deletion protection, index updates on an existing table — is refused with a message naming the field, never run without it: the table that is created or changed is exactly the one that was approved.</p>
           <p>Grants target the table name, and an index access resolves to its base table so a policy cannot be sidestepped by querying through a secondary index.</p>
         </section>
 

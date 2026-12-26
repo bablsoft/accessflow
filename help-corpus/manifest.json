@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "corpusVersion": "3b63099b7cc5",
-  "generatedAt": "2026-12-26T10:47:14.555Z",
-  "sourceCommit": "4613fb69dff513b27442f2e0937de6e9b69509d3",
+  "corpusVersion": "63dc33d2b327",
+  "generatedAt": "2026-12-26T11:14:31.521Z",
+  "sourceCommit": "8f91b69e8f177da398d74458fb381106a8085d58",
   "chunkCount": 669,
-  "sha256": "3b63099b7cc5a0f640616d8f3de8f23a6a5233ec48f9c636e5279d45e718771d",
+  "sha256": "63dc33d2b32784f0ebc20f66a6ec3f913062b1cb30a6f3e3b022aaf015cfa7e8",
   "quickReferenceSha256": "275ec40556dcb071043caad7d8d97d80b776ee8b0a48e367370e5fbdec58142e",
   "sources": [
     {
@@ -61,7 +61,7 @@
       "url": "https://accessflow.io/connectors/dynamodb/",
       "section": "Connectors",
       "chunks": 7,
-      "sha256": "8e335eb1c22f8a39ca5bfd05c17be02313ad515000053e7292f1074b3ca2a998"
+      "sha256": "7c2c9625cc2cfbaa8ce0c6ad81a13a0b66bae1178264f087e4e9f487363f02ed"
     },
     {
       "path": "website/connectors/elasticsearch/index.html",
@@ -421,7 +421,7 @@
       "url": "https://github.com/bablsoft/accessflow/blob/main/docs/09-deployment.md",
       "section": "Deployment",
       "chunks": 114,
-      "sha256": "35170944aaf0b1ed98bff9d97d6b982d0fe462ac8bd65e6408cc2c4798bfc625"
+      "sha256": "712b0f0a1084070d2c8019c1bf847a63cb0ce4b769a9321d078805810cc02d67"
     },
     {
       "path": "frontend/src/components/common/Sidebar.tsx",
