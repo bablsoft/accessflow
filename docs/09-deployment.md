@@ -2133,6 +2133,21 @@ single `version` input as build-arg, version-bump target, and tag name.
 
 ### Upgrade notes
 
+- **Elasticsearch / OpenSearch: a row-security policy on an analysed field is refused — breaking.**
+  A policy is compared with `term`, which on a `text` field matches tokens: a policy for tenant
+  `acme` also showed the rows of `Acme West`. A search, count, update-by-query or delete-by-query
+  under a policy whose field is not a `keyword`, a number, a boolean, a date or an IP address is now
+  refused with **422**, naming the field and its type. A string indexed without an explicit mapping
+  is `text` with a `.keyword` sub-field: point the policy at `tenant.keyword`. Such a query reads
+  the index mapping once, so the datasource account needs to be allowed to. See
+  [05-backend.md → Elasticsearch engine](05-backend.md#elasticsearch-engine).
+- **Warehouses: `MATCH_RECOGNIZE` is refused under a row-security policy.** On Snowflake, BigQuery
+  and Databricks the pattern is matched before a trailing `WHERE` filters, so the policy would not
+  confine it; the statement is refused with **422**.
+- **Cassandra / ScyllaDB: writes by full key work under a policy.** A statement that restricts the
+  policy column itself to a value the policy allows (`WHERE tenant = 'acme' AND id = 1`) is no
+  longer given a second relation the server rejects, so `UPDATE` and `DELETE` under a policy on a
+  key column run. One that names another value is refused.
 - **PostgreSQL sessions are reset before every governed statement.** AccessFlow now runs
   `DISCARD ALL` on a pooled PostgreSQL connection before each query it proxies, so nothing one
   statement left in the session — a changed `search_path`, a session role, a temporary table, an

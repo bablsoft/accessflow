@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "corpusVersion": "39db8e4adbbc",
-  "generatedAt": "2026-12-25T23:09:48.270Z",
-  "sourceCommit": "bf37429d1bdb2f5cb11813fa1fc67ddef39361fb",
-  "chunkCount": 666,
-  "sha256": "39db8e4adbbc4832256b60afdaea4aace5ce07b3d917d4edfec221cfeffea174",
+  "corpusVersion": "9f6096522b7c",
+  "generatedAt": "2026-12-26T08:54:30.517Z",
+  "sourceCommit": "2c08279ea6b7c5162f34bfa2f47508efdee80b41",
+  "chunkCount": 667,
+  "sha256": "9f6096522b7cc326651eb261ea25e20fd7813b1aea8dc1ce94e29b2f706c3c2d",
   "quickReferenceSha256": "275ec40556dcb071043caad7d8d97d80b776ee8b0a48e367370e5fbdec58142e",
   "sources": [
     {
@@ -69,7 +69,7 @@
       "url": "https://accessflow.io/connectors/elasticsearch/",
       "section": "Connectors",
       "chunks": 7,
-      "sha256": "30790b3113d79b24b9cc048278c58a97e16498ec476779485f9985d39bdded9a"
+      "sha256": "5a4fef06e466decc7662ee86f6d38123bc4a59991bd35d29a0b5ea1be507443f"
     },
     {
       "path": "website/connectors/index.html",
@@ -125,7 +125,7 @@
       "url": "https://accessflow.io/connectors/opensearch/",
       "section": "Connectors",
       "chunks": 8,
-      "sha256": "9937368b564243491c6bee6ffa258b82de9910b123919eada2e2476224f6eaf4"
+      "sha256": "ace817ef17f43268ae85a8b2d31f46107ae368f0b472ed0248dca2f98e1118d4"
     },
     {
       "path": "website/connectors/oracle/index.html",
@@ -420,8 +420,8 @@
       "title": "Deploying and configuring AccessFlow",
       "url": "https://github.com/bablsoft/accessflow/blob/main/docs/09-deployment.md",
       "section": "Deployment",
-      "chunks": 111,
-      "sha256": "40068542c273f08d9ab0d6880c03b8d68e582814da674134e2c4f63f7e266237"
+      "chunks": 112,
+      "sha256": "a0db5d8a263ad12e3efa8099134cda6ee644487d574cb149f25bca3603f23b9a"
     },
     {
       "path": "frontend/src/components/common/Sidebar.tsx",

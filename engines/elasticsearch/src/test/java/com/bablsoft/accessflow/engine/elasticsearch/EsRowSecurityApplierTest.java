@@ -30,6 +30,93 @@ class EsRowSecurityApplierTest {
                 List.of(directives), NAME_ONLY);
     }
 
+    // ---- the policy field has to be indexed whole ------------------------------------------------
+
+    private static final String MAPPING = """
+            {"logs":{"mappings":{"properties":{
+               "tenant":{"type":"text","fields":{"keyword":{"type":"keyword"}}},
+               "region":{"type":"keyword"}}}}}
+            """;
+
+    private EsRowSecurityApplier.Applied applyWithMapping(String json, RowSecurityDirective directive) {
+        return applier.apply(parser.parseCommand(json), List.of(directive), NAME_ONLY,
+                target -> EsJson.parse(MAPPING));
+    }
+
+    private static RowSecurityDirective on(String field, RowSecurityOperator op, Object... values) {
+        return new RowSecurityDirective(UUID.randomUUID(), "logs", field, op, List.of(values));
+    }
+
+    /**
+     * A term on an analysed field compares tokens: tenant "acme" would also see "Acme West", and
+     * a negated policy every row that differs in case.
+     */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(value = RowSecurityOperator.class,
+            names = {"EQUALS", "NOT_EQUALS", "IN", "NOT_IN"})
+    void refusesAPolicyOnAnAnalysedField(RowSecurityOperator operator) {
+        for (var json : List.of("{\"search\":\"logs\"}", "{\"count\":\"logs\"}",
+                "{\"update_by_query\":\"logs\"}",
+                "{\"delete_by_query\":\"logs\",\"query\":{\"match_all\":{}}}")) {
+            assertThatThrownBy(() -> applyWithMapping(json, on("tenant", operator, "acme")))
+                    .as(json)
+                    .isInstanceOf(UnrewritableRowSecurityException.class)
+                    .hasMessageStartingWith("error.row_security_search_field_not_exact")
+                    .hasMessageContaining("tenant").hasMessageContaining("text");
+        }
+    }
+
+    @Test
+    void acceptsAPolicyOnAKeywordFieldOrSubField() {
+        var json = "{\"search\":\"logs\"}";
+
+        assertThat(applyWithMapping(json, on("tenant.keyword", RowSecurityOperator.EQUALS, "acme"))
+                .appliedPolicyIds()).hasSize(1);
+        assertThat(applyWithMapping(json, on("region", RowSecurityOperator.NOT_IN, "eu", "us"))
+                .appliedPolicyIds()).hasSize(1);
+    }
+
+    /** No document holds a value for an unmapped field, and exists compares none. */
+    @Test
+    void leavesAnUnmappedFieldAndAValuelessPolicyAlone() {
+        var json = "{\"search\":\"logs\"}";
+
+        assertThat(applyWithMapping(json, on("unmapped", RowSecurityOperator.EQUALS, "x"))
+                .appliedPolicyIds()).hasSize(1);
+        assertThat(applyWithMapping(json, on("tenant", RowSecurityOperator.IS_NULL))
+                .appliedPolicyIds()).hasSize(1);
+        assertThat(applyWithMapping(json, on("tenant", RowSecurityOperator.EQUALS))
+                .appliedPolicyIds()).hasSize(1);
+    }
+
+    @Test
+    void readsTheMappingOnlyWhenAPolicyAppliesToTheCommand() {
+        var reads = new java.util.concurrent.atomic.AtomicInteger();
+        EsRowSecurityApplier.MappingReader counting = target -> {
+            reads.incrementAndGet();
+            return EsJson.parse(MAPPING);
+        };
+        var elsewhere = new RowSecurityDirective(UUID.randomUUID(), "other", "tenant",
+                RowSecurityOperator.EQUALS, List.of("acme"));
+
+        applier.apply(parser.parseCommand("{\"search\":\"logs\"}"), List.of(elsewhere),
+                NAME_ONLY, counting);
+        applier.apply(parser.parseCommand("{\"search\":\"logs\"}"), List.of(), NAME_ONLY, counting);
+        assertThat(reads).hasValue(0);
+
+        applier.apply(parser.parseCommand("{\"search\":\"logs\"}"),
+                List.of(on("region", RowSecurityOperator.EQUALS, "eu"),
+                        on("tenant.keyword", RowSecurityOperator.EQUALS, "acme")), NAME_ONLY, counting);
+        assertThat(reads).hasValue(1);
+    }
+
+    /** The offline classification has no cluster to ask. */
+    @Test
+    void theOfflineFormDoesNotCheckFieldTypes() {
+        assertThat(applySearch(directive(RowSecurityOperator.EQUALS, "acme")).appliedPolicyIds())
+                .hasSize(1);
+    }
+
     @Test
     void wrapsUserQueryInBoolMustWithEqualsAsTermFilter() {
         var applied = applySearch(directive(RowSecurityOperator.EQUALS, "acme"));

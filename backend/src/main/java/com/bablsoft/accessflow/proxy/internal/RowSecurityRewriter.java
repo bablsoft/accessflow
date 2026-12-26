@@ -282,13 +282,14 @@ class RowSecurityRewriter {
 
     private void rejectIfPoliciedInExpressions(PlainSelect plain,
                                                List<RowSecurityDirective> directives) {
-        if (referencesPolicied(plain.getWhere(), directives)
-                || referencesPolicied(plain.getHaving(), directives)) {
+        var local = localQualifiers(plain);
+        if (referencesPolicied(plain.getWhere(), directives, local)
+                || referencesPolicied(plain.getHaving(), directives, local)) {
             throw reject("error.row_security_subselect_unsupported");
         }
         if (plain.getSelectItems() != null) {
             for (SelectItem<?> item : plain.getSelectItems()) {
-                if (referencesPolicied(item.getExpression(), directives)) {
+                if (referencesPolicied(item.getExpression(), directives, local)) {
                     throw reject("error.row_security_subselect_unsupported");
                 }
             }
@@ -297,7 +298,7 @@ class RowSecurityRewriter {
             for (Join join : plain.getJoins()) {
                 if (join.getOnExpressions() != null) {
                     for (Expression on : join.getOnExpressions()) {
-                        if (referencesPolicied(on, directives)) {
+                        if (referencesPolicied(on, directives, local)) {
                             throw reject("error.row_security_subselect_unsupported");
                         }
                     }
@@ -306,14 +307,14 @@ class RowSecurityRewriter {
         }
         if (plain.getGroupBy() != null && plain.getGroupBy().getGroupByExpressionList() != null) {
             for (Object expr : plain.getGroupBy().getGroupByExpressionList()) {
-                if (expr instanceof Expression e && referencesPolicied(e, directives)) {
+                if (expr instanceof Expression e && referencesPolicied(e, directives, local)) {
                     throw reject("error.row_security_subselect_unsupported");
                 }
             }
         }
         if (plain.getOrderByElements() != null) {
             for (OrderByElement element : plain.getOrderByElements()) {
-                if (referencesPolicied(element.getExpression(), directives)) {
+                if (referencesPolicied(element.getExpression(), directives, local)) {
                     throw reject("error.row_security_subselect_unsupported");
                 }
             }
@@ -585,25 +586,61 @@ class RowSecurityRewriter {
         }
     }
 
-    private boolean referencesPolicied(Expression expression, List<RowSecurityDirective> directives) {
+    /**
+     * Whether an expression reaches a policied table the rewrite will not filter. A table read
+     * through a sub-select always counts. A name that only qualifies a column ({@code orders.id})
+     * counts unless it is one of the query's own row sources: those are wrapped under the same
+     * name, so the column is read from the filtered rows.
+     */
+    private boolean referencesPolicied(Expression expression, List<RowSecurityDirective> directives,
+                                       Set<String> localQualifiers) {
         if (expression == null) {
             return false;
         }
-        Set<String> names;
+        SqlStatementInspector.ExpressionTables names;
         try {
-            names = SqlStatementInspector.tablesIn(expression);
+            names = SqlStatementInspector.tablesAndQualifiersIn(expression);
         } catch (RuntimeException ex) {
             return true; // cannot verify the expression — treat conservatively as policied
         }
-        if (names == null) {
-            return false;
-        }
-        for (var name : names) {
+        for (var name : names.read()) {
             if (isPolicied(name, directives)) {
                 return true;
             }
         }
+        for (var name : names.qualifiers()) {
+            if (isPolicied(name, directives)
+                    && !localQualifiers.contains(SqlParserServiceImpl.normalizeIdentifier(name))) {
+                return true;
+            }
+        }
         return false;
+    }
+
+    /**
+     * The names a column of this query can be qualified with and still be read from a wrapped
+     * row source: the alias of each table in its FROM list, or the table's bare name when it has
+     * none — the name {@link #wrap} gives the filtered rows. A schema-qualified qualifier
+     * ({@code public.orders.id}) is not one: no derived table answers to it.
+     */
+    private static Set<String> localQualifiers(PlainSelect plain) {
+        var names = new HashSet<String>();
+        addLocalQualifier(plain.getFromItem(), names);
+        if (plain.getJoins() != null) {
+            for (Join join : plain.getJoins()) {
+                addLocalQualifier(join.getRightItem(), names);
+            }
+        }
+        return names;
+    }
+
+    private static void addLocalQualifier(FromItem item, Set<String> names) {
+        if (item instanceof Table table) {
+            var name = table.getAlias() != null ? table.getAlias().getName() : table.getName();
+            if (name != null) {
+                names.add(SqlParserServiceImpl.normalizeIdentifier(name));
+            }
+        }
     }
 
     private boolean referencesPolicied(Select select, List<RowSecurityDirective> directives) {
