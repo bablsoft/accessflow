@@ -2528,7 +2528,19 @@ For `REQUIRE_APPROVALS` / `ESCALATE`, the resolved absolute count is written to 
 
 "Any type is in the set" alone would not do: `not(query_type(SELECT, INSERT))` would then read the batch above as an insert and miss the delete. A transaction envelope whose text cannot be re-read at routing time is taken to hold all three kinds of write. A single statement, and a batch of one kind, is read exactly as before. The stored `query_type` and the permission check do not change — every statement of a batch needs `can_write` either way. The decision hook payload lists the same set as `query.statement_types`.
 
-> **Behaviour change: existing routing policies start to match mixed batches.** A policy with a `query_type` condition now sees every kind of write in a `BEGIN … COMMIT` batch, a MongoDB write batch or a Cypher statement, not only the one it is stored as. A batch that an `AUTO_APPROVE` policy on `INSERT` used to approve goes to the next matching policy or to the review plan when it also updates or deletes, and a policy that rejects or escalates `DELETE` now applies to a batch that deletes after an insert. Nothing changes for a query already decided.
+<a id="routing-one-statement-several-kinds-of-write"></a>**One statement, several kinds of write.** The same reading covers a single statement that does more than its type says, which `proxy/internal/StatementWriteKinds` reports on the relational path:
+
+| Statement | Stored `query_type` | Kinds reported to routing |
+|---|---|---|
+| `INSERT … ON CONFLICT DO UPDATE`, `INSERT … ON DUPLICATE KEY UPDATE` | `INSERT` | `INSERT`, `UPDATE` |
+| `INSERT OVERWRITE` | `INSERT` | `INSERT`, `DELETE` |
+| `REPLACE INTO`, `INSERT OR REPLACE` | `OTHER` | `OTHER`, `INSERT`, `DELETE` |
+| `UPSERT INTO` | `OTHER` | `OTHER`, `INSERT`, `UPDATE` |
+| `MERGE` | `OTHER` | `OTHER` plus one kind per `WHEN … THEN` branch (`INSERT`, `UPDATE`, `DELETE`; Oracle's `UPDATE … DELETE WHERE` is both). All three when the branches cannot be read. |
+
+`ON CONFLICT DO NOTHING` changes no existing row and stays an `INSERT`. The SQL-speaking engine plugins report the same for their own statements: `MERGE` on Snowflake (`1.0.14`), BigQuery (`1.0.10`), Databricks (`1.0.12`) and Couchbase (`1.0.18`) — stored as `UPDATE` there — adds the kind of each branch; `INSERT OVERWRITE` on Snowflake and Databricks and Databricks' `INSERT … REPLACE WHERE` / `USING` / `ON` add `DELETE`; Couchbase `UPSERT` adds `UPDATE`. Before this, a policy on updates did not see `INSERT INTO payroll.salaries … ON CONFLICT (id) DO UPDATE SET amount = 0`, and a policy on deletes did not see a `MERGE … WHEN MATCHED THEN DELETE`. Not covered: a write whose own semantics are an upsert in that database — a CQL `INSERT` or `UPDATE`, an Elasticsearch `index`, a MongoDB update with `upsert: true` — keeps its one type.
+
+> **Behaviour change: existing routing policies start to match mixed batches.** A policy with a `query_type` condition now sees every kind of write in a `BEGIN … COMMIT` batch, a MongoDB write batch or a Cypher statement, not only the one it is stored as, and every kind of write a `MERGE`, an upsert or an overwriting `INSERT` makes. A batch that an `AUTO_APPROVE` policy on `INSERT` used to approve goes to the next matching policy or to the review plan when it also updates or deletes, and a policy that rejects or escalates `DELETE` now applies to a batch that deletes after an insert. Nothing changes for a query already decided.
 
 **Skip / failure paths.** On the AI-skipped path (`datasource.ai_analysis_enabled = false`) the risk-based operands (`risk_level`, `risk_score`) evaluate to **false** — there is no AI signal, so risk-gated policies simply don't match and the query continues to non-risk policies or the plan fall-through. Routing is **not** run on the AI-failure path (`AiAnalysisFailedEvent`) — a missing AI signal never feeds an automated routing decision; the query lands in `PENDING_REVIEW` for a human, consistent with the auto-approve asymmetry above.
 

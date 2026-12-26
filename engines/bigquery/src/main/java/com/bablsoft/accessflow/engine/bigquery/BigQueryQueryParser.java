@@ -2,6 +2,7 @@ package com.bablsoft.accessflow.engine.bigquery;
 
 import com.bablsoft.accessflow.core.api.EngineMessages;
 import com.bablsoft.accessflow.core.api.InvalidSqlException;
+import com.bablsoft.accessflow.core.api.QueryType;
 import com.bablsoft.accessflow.core.api.SqlParseResult;
 import com.bablsoft.accessflow.engine.bigquery.BigQuerySqlTokenizer.Kind;
 import com.bablsoft.accessflow.engine.bigquery.BigQuerySqlTokenizer.Token;
@@ -9,6 +10,7 @@ import com.bablsoft.accessflow.engine.bigquery.BigQuerySqlTokenizer.Token;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -61,7 +63,46 @@ class BigQueryQueryParser {
     SqlParseResult parse(String query) {
         var statement = parseStatement(query);
         return new SqlParseResult(statement.kind().queryType(), false, List.of(query),
-                statement.tables(), statement.hasWhere(), statement.hasLimit());
+                statement.tables(), statement.hasWhere(), statement.hasLimit(), Set.of(), false,
+                Set.of(), false, statementTypes(statement));
+    }
+
+    /**
+     * Every kind of write the statement makes. Its one query type cannot say that a {@code MERGE}
+     * inserts and deletes as well as updates; a routing policy on
+     * those kinds has to see them, so they are reported beside the type.
+     */
+    private static Set<QueryType> statementTypes(BigQueryStatement statement) {
+        var types = EnumSet.of(statement.kind().queryType());
+        var tokens = statement.tokens();
+        if (statement.kind() == BigQueryStatementKind.MERGE) {
+            addMergeBranches(tokens, types);
+        }
+        return types;
+    }
+
+    /** One kind per {@code WHEN … THEN} branch; all three when no branch can be read. */
+    private static void addMergeBranches(List<Token> tokens, Set<QueryType> types) {
+        boolean anyBranch = false;
+        for (int i = 0; i + 1 < tokens.size(); i++) {
+            if (!tokens.get(i).isWord("THEN")) {
+                continue;
+            }
+            var verb = tokens.get(i + 1);
+            if (verb.isWord("INSERT")) {
+                types.add(QueryType.INSERT);
+            } else if (verb.isWord("UPDATE")) {
+                types.add(QueryType.UPDATE);
+            } else if (verb.isWord("DELETE")) {
+                types.add(QueryType.DELETE);
+            } else {
+                continue;
+            }
+            anyBranch = true;
+        }
+        if (!anyBranch) {
+            types.addAll(Set.of(QueryType.INSERT, QueryType.UPDATE, QueryType.DELETE));
+        }
     }
 
     /** Full parse to the executable {@link BigQueryStatement}; reused by the executor. */
