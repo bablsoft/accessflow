@@ -6023,6 +6023,7 @@
       "label_transform": "Transform",
       "label_soft_delete_column": "Soft-delete column",
       "soft_delete_column_help": "Marker column set on delete (default deleted_at).",
+      "soft_delete_relational_only": "Soft delete is available for relational datasources only.",
       "label_cron_schedule": "Cron schedule",
       "cron_schedule_help": "Optional Spring cron (6 fields, e.g. 0 0 3 * * *). Leave blank to use the global scan interval.",
       "label_enabled": "Enabled"

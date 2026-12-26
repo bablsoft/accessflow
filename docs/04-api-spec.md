@@ -5018,6 +5018,10 @@ datasource; `draft.datasource_id` is the draft policy's own scope (null = org-wi
 whatever its final status — routing runs at submission, so restricting to executed queries would
 under-report.
 
+A key that is not one of these fields — at the top level or in `draft` — is `400`, as on create and
+update: the application's mapper would otherwise drop a misspelled or camelCase `datasourceId`
+and preview a different policy, over different traffic, than the one about to be saved.
+
 #### POST /admin/routing-policies/simulate — Response 200
 
 ```json
@@ -11574,18 +11578,18 @@ Base path `/api/v1/lifecycle`. All retention-policy endpoints are **ADMIN-gated*
 |--------|------|-------------|
 | `GET` | `/lifecycle/policies` | **Admin.** List retention policies. Paginated (`page`, `size`). Without a `sort` the order is `createdAt,desc` (newest first) with `id,asc` as the tie-breaker. |
 | `GET` | `/lifecycle/policies/{id}` | **Admin.** Get a single policy. `404 RETENTION_POLICY_NOT_FOUND`. |
-| `POST` | `/lifecycle/policies` | **Admin.** Create a policy. `201`. Body: `{datasourceId, name, description?, targetTable?, targetColumns?, classificationTag?, timestampColumn, retentionWindow, action, transformType?, softDeleteColumn?, conditions?, rawWhere?, cronSchedule?, enabled?}` (AF-519 adds `conditions`/`rawWhere`/`cronSchedule`). `400 INVALID_RETENTION_POLICY` (`reason`: `NO_TARGET`/`TRANSFORM_REQUIRED`/`TRANSFORM_NOT_ALLOWED`/`INVALID_WINDOW`/`SOFT_DELETE_UNSUPPORTED_DATASOURCE` — `SOFT_DELETE` is accepted only for a PostgreSQL, MySQL, MariaDB, Oracle, SQL Server or custom-JDBC datasource); `422 INVALID_ERASURE_CONFIG` (`reason`: `CONDITION_COLUMN_REQUIRED`/`CONDITION_VALUE_ARITY`/`INVALID_RAW_WHERE`/`INVALID_CRON`/`UNSUPPORTED_DATASOURCE`); `404 DATASOURCE_NOT_FOUND` when `datasourceId` does not exist or belongs to another organization — the same answer for both. |
-| `PUT` | `/lifecycle/policies/{id}` | **Admin.** Update a policy. `200`. Same body (no `datasourceId`). `404 DATASOURCE_NOT_FOUND` when the policy's datasource is not one of the organization's. `400 INVALID_RETENTION_POLICY` with the same reasons as create, `SOFT_DELETE_UNSUPPORTED_DATASOURCE` included: a policy saved for an engine datasource before that check can be moved to another action, not re-saved as a soft delete. |
+| `POST` | `/lifecycle/policies` | **Admin.** Create a policy. `201`. Body: `{datasource_id, name, description?, target_table?, target_columns?, classification_tag?, timestamp_column, retention_window, action, transform_type?, soft_delete_column?, conditions?, raw_where?, cron_schedule?, enabled?}` (AF-519 adds `conditions`/`raw_where`/`cron_schedule`). Field names are snake_case on the wire, as everywhere in this API; a camelCase key is ignored, not refused. `400 INVALID_RETENTION_POLICY` (`reason`: `NO_TARGET`/`TRANSFORM_REQUIRED`/`TRANSFORM_NOT_ALLOWED`/`INVALID_WINDOW`/`SOFT_DELETE_UNSUPPORTED_DATASOURCE` — `SOFT_DELETE` is accepted only for a PostgreSQL, MySQL, MariaDB, Oracle, SQL Server or custom-JDBC datasource); `422 INVALID_ERASURE_CONFIG` (`reason`: `CONDITION_COLUMN_REQUIRED`/`CONDITION_VALUE_ARITY`/`INVALID_RAW_WHERE`/`INVALID_CRON`/`UNSUPPORTED_DATASOURCE`); `404 DATASOURCE_NOT_FOUND` when `datasource_id` does not exist or belongs to another organization — the same answer for both. |
+| `PUT` | `/lifecycle/policies/{id}` | **Admin.** Update a policy. `200`. Same body (no `datasource_id`). `404 DATASOURCE_NOT_FOUND` when the policy's datasource is not one of the organization's. `400 INVALID_RETENTION_POLICY` with the same reasons as create, `SOFT_DELETE_UNSUPPORTED_DATASOURCE` included: a policy saved for an engine datasource before that check can be moved to another action, not re-saved as a soft delete. |
 | `DELETE` | `/lifecycle/policies/{id}` | **Admin.** Delete a policy. `204`. |
 | `POST` | `/lifecycle/policies/{id}/preview` | **Admin.** Dry-run impact (matched tables, best-effort estimated rows via the proxy's non-committing dry-run, method) **without executing**. `200`. |
 
-`action` ∈ `HARD_DELETE`/`SOFT_DELETE`/`PSEUDONYMIZE`; `transformType` ∈
-`SHA256_SALTED`/`FORMAT_PRESERVING`/`TOKENIZATION` (required iff `PSEUDONYMIZE`); `retentionWindow`
+`action` ∈ `HARD_DELETE`/`SOFT_DELETE`/`PSEUDONYMIZE`; `transform_type` ∈
+`SHA256_SALTED`/`FORMAT_PRESERVING`/`TOKENIZATION` (required iff `PSEUDONYMIZE`); `retention_window`
 is an ISO-8601 period (`P7Y`, `P30D`) or duration (`PT720H`). `conditions` is
 `{conditions:[{column, operator, values, negate}]}` (AND-combined, bound predicates; `operator` ∈
-row-security operators + `IS_NULL`); `rawWhere` is a JSqlParser-validated boolean SQL clause;
-`cronSchedule` is a 6-field Spring cron. **Retention/erasure-rule runs now execute** (AF-519): the
-scan job stages a `lifecycle_run` when a policy is age-eligible (honouring `cronSchedule` when set),
+row-security operators + `IS_NULL`); `raw_where` is a JSqlParser-validated boolean SQL clause;
+`cron_schedule` is a 6-field Spring cron. **Retention/erasure-rule runs now execute** (AF-519): the
+scan job stages a `lifecycle_run` when a policy is age-eligible (honouring `cron_schedule` when set),
 and `RetentionPolicyExecutionJob` drains STAGED runs through the proxy (HARD_DELETE / SOFT_DELETE
 physical/marker writes; PSEUDONYMIZE stays read-time enforced). `SOFT_DELETE` exists on relational
 datasources only: on any other, a `DELETE` on a table an older soft-delete policy still names is
@@ -11597,7 +11601,7 @@ Self-service (any authenticated user):
 
 | Method | Path | Description |
 |--------|------|-------------|
-| `POST` | `/lifecycle/erasure-requests` | Submit an erasure request. `202` (AI scope detection runs async → `PENDING_REVIEW`). Body: `{datasourceId, subjectType?, subjectIdentifier?, targetTable?, targetColumns?, conditions?, rawWhere?, reason?}` (AF-519: subject is optional; provide a subject and/or a target table + conditions/rawWhere). `422 INVALID_ERASURE_CONFIG` (`reason` incl. `EMPTY_REQUEST`/`TARGET_TABLE_REQUIRED`).; `404 DATASOURCE_NOT_FOUND` when `datasourceId` does not exist or belongs to another organization. |
+| `POST` | `/lifecycle/erasure-requests` | Submit an erasure request. `202` (AI scope detection runs async → `PENDING_REVIEW`). Body: `{datasource_id, subject_type?, subject_identifier?, target_table?, target_columns?, conditions?, raw_where?, reason?}` (AF-519: subject is optional; provide a subject and/or a target table + conditions/`raw_where`). `422 INVALID_ERASURE_CONFIG` (`reason` incl. `EMPTY_REQUEST`/`TARGET_TABLE_REQUIRED`).; `404 DATASOURCE_NOT_FOUND` when `datasource_id` does not exist or belongs to another organization. |
 | `GET` | `/lifecycle/erasure-requests` | List the caller's own requests. Paginated. Without a `sort` the order is `createdAt,desc` (newest first) with `id,asc` as the tie-breaker. |
 | `GET` | `/lifecycle/erasure-requests/{id}` | Get one of the caller's requests. `404 DELETION_REQUEST_NOT_FOUND`. |
 | `POST` | `/lifecycle/erasure-requests/{id}/cancel` | Cancel while `PENDING_SCOPE_AI`/`PENDING_REVIEW`. `204`. `409 DELETION_REQUEST_INVALID_STATE`. |
@@ -11626,8 +11630,8 @@ A `RETENTION_ADHERENCE` report type joins the existing compliance suite (proof o
 | `GET` | `/admin/compliance/reports/retention-adherence` | **Auditor/Admin.** Lifecycle runs (retention + erasure actions) over `[from, to)` on the run's `created_at`, optional `datasourceId` scope. |
 | `GET` | `/admin/compliance/reports/export?type=RETENTION_ADHERENCE&format=PDF\|CSV` | Signed PDF/CSV export (RS256 over `JWT_PRIVATE_KEY`), same as the other report types. |
 
-Rows carry `runId, datasourceId/name, kind, action, status, method, affectedRows, policyId,
-deletionRequestId, finishedAt, createdAt`.
+Rows carry `run_id`, `datasource_id`, `datasource_name`, `kind`, `action`, `status`, `method`,
+`affected_rows`, `policy_id`, `deletion_request_id`, `finished_at`, `created_at`.
 
 ## Error Codes (`error` property on `ProblemDetail`)
 

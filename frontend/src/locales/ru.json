@@ -6023,6 +6023,7 @@
       "label_transform": "Преобразование",
       "label_soft_delete_column": "Столбец мягкого удаления",
       "soft_delete_column_help": "Столбец-маркер, устанавливаемый при удалении (по умолчанию deleted_at).",
+      "soft_delete_relational_only": "Мягкое удаление доступно только для реляционных источников данных.",
       "label_enabled": "Включена",
       "label_cron_schedule": "Расписание cron",
       "cron_schedule_help": "Необязательный Spring cron (6 полей, напр. 0 0 3 * * *). Оставьте пустым для глобального интервала сканирования."

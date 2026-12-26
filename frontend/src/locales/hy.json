@@ -6023,6 +6023,7 @@
       "label_transform": "Փոխակերպում",
       "label_soft_delete_column": "Փափուկ ջնջման սյունակ",
       "soft_delete_column_help": "Ջնջման ժամանակ սահմանվող նշիչ սյունակ (լռելյայն deleted_at)։",
+      "soft_delete_relational_only": "Փափուկ ջնջումը հասանելի է միայն ռելյացիոն տվյալների աղբյուրների համար։",
       "label_enabled": "Միացված",
       "label_cron_schedule": "Cron ժամանակացույց",
       "cron_schedule_help": "Ընտրովի Spring cron (6 դաշտ, օր. 0 0 3 * * *)։ Թողեք դատարկ՝ գլոբալ սկանավորման միջակայքն օգտագործելու համար։"
