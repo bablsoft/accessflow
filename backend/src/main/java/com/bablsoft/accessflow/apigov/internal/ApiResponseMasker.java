@@ -145,6 +145,8 @@ public class ApiResponseMasker {
             } else if (looksLikeXml(contentType, result)) {
                 requireMasksForFormat(xmlMasks, jsonTreeMasks, "an XML body");
                 result = applyXmlMasks(result, xmlMasks, matched);
+            } else {
+                requireAReadableFormat(jsonTreeMasks, xmlMasks);
             }
             return new Masked(applyRegexMasks(result, regexMasks, matched), policyIds(matched));
         } catch (MaskingFailedException ex) {
@@ -182,6 +184,24 @@ public class ApiResponseMasker {
         if (forThisFormat.isEmpty() && !forTheOtherFormat.isEmpty()) {
             throw new MaskingFailedException(forTheOtherFormat.getFirst(),
                     "the response is " + format + ", which this policy's matcher cannot read");
+        }
+    }
+
+    /**
+     * The same choice of format, taken one step further: CSV, YAML or plain text, where the API
+     * offers them, carries the fields the structural masks name and none of those masks can find
+     * them. A body that is neither a JSON document nor XML is therefore redacted while a
+     * structural mask applies to the caller; with {@code REGEX} masks only it is theirs to mask.
+     */
+    private static void requireAReadableFormat(List<ResolvedApiMask> jsonTreeMasks,
+                                               List<ResolvedApiMask> xmlMasks) {
+        if (!jsonTreeMasks.isEmpty()) {
+            throw new MaskingFailedException(jsonTreeMasks.getFirst(),
+                    "the response is neither JSON nor XML, which this policy's matcher cannot read");
+        }
+        if (!xmlMasks.isEmpty()) {
+            throw new MaskingFailedException(xmlMasks.getFirst(),
+                    "the response is neither JSON nor XML, which this policy's matcher cannot read");
         }
     }
 
