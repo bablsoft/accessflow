@@ -202,4 +202,34 @@ class SqlStatementInspectorTest {
                         + "WHEN MATCHED THEN UPDATE SET t.x = 1")).tables())
                 .containsExactly("t");
     }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {
+        "SELECT query_to_xml('select * from payroll.salaries', true, false, '')",
+        "SELECT id FROM orders WHERE note = (query_to_xml('select 1', true, false, ''))::text",
+        "SELECT * FROM dblink('dbname=hr', 'select ssn from staff') AS t(ssn text)",
+        "SELECT id FROM orders WHERE id IN (SELECT lo_get(42)::text::int)",
+        "WITH x AS (SELECT table_to_xml('payroll.salaries', true, false, '') AS doc) SELECT doc FROM x",
+        "SELECT upper(cast(pg_catalog.table_to_xml('payroll.salaries', true, false, '') AS text))",
+        "SELECT DBMS_XMLGEN.GETXML('select * from hr.employees') FROM dual",
+        "SELECT * FROM OPENQUERY(linked, 'select * from hr.employees')",
+        "UPDATE orders SET note = load_file('/etc/passwd') WHERE id = 1",
+        "INSERT INTO audit (doc) SELECT query_to_xml('select * from secret', true, false, '')"})
+    void aFunctionThatReachesDataItDoesNotNameIsFlagged(String sql) {
+        assertThat(SqlStatementInspector.inspect(parse(sql)).readsUnnamedData()).isTrue();
+    }
+
+    @Test
+    void anOrdinaryStatementReadsOnlyWhatItNames() {
+        assertThat(SqlStatementInspector.inspect(parse(
+                "SELECT lower(name), count(*) FROM orders WHERE created > now() GROUP BY 1"))
+                .readsUnnamedData()).isFalse();
+        // The text of a call is data, not a call.
+        assertThat(SqlStatementInspector.inspect(parse(
+                "SELECT id FROM orders WHERE note = 'query_to_xml(''select 1'')'"))
+                .readsUnnamedData()).isFalse();
+        // A column that happens to share a name is not a call either.
+        assertThat(SqlStatementInspector.inspect(parse("SELECT dblink FROM connections"))
+                .readsUnnamedData()).isFalse();
+    }
 }

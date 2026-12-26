@@ -741,4 +741,31 @@ class SqlParserServiceImplTest {
         assertThat(service.parse("WITH a AS (SELECT 1) UPDATE t SET x = (SELECT 1 FROM a)")
                 .referencedTables()).containsExactly("t");
     }
+
+    @Test
+    void aSqlTextFunctionMakesTheStatementAnswerForATableItCannotName() {
+        var result = service.parse(
+                "SELECT query_to_xml('select * from payroll.salaries', true, false, '')");
+
+        assertThat(result.type()).isEqualTo(QueryType.SELECT);
+        assertThat(result.referencedTables()).containsExactly("*");
+        assertThat(result.columnsAnalyzed()).isFalse();
+    }
+
+    @Test
+    void aSqlTextFunctionBesideANamedTableKeepsTheNameToo() {
+        var result = service.parse("SELECT o.id, table_to_xml('payroll.salaries', true, false, '')"
+                + " FROM orders o");
+
+        assertThat(result.referencedTables()).containsExactlyInAnyOrder("orders", "*");
+        assertThat(result.columnsAnalyzed()).isFalse();
+    }
+
+    @Test
+    void anOrdinaryFunctionCallChangesNothing() {
+        var result = service.parse("SELECT lower(name) FROM customer");
+
+        assertThat(result.referencedTables()).containsExactly("customer");
+        assertThat(result.columnsAnalyzed()).isTrue();
+    }
 }

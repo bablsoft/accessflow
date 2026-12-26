@@ -661,6 +661,40 @@ class DefaultQueryExecutorPostgresIntegrationTest {
         }
     }
 
+    // ---- functions that run SQL text -----------------------------------------------------------
+
+    /** Names no table: the statement the server runs is inside the string. */
+    private static final String ITEMS_THROUGH_QUERY_TO_XML =
+            "SELECT query_to_xml('select name from items order by qty', true, false, '')::text";
+
+    @Test
+    void aSqlTextFunctionReallyReturnsTheRowsOfATableItDoesNotName() {
+        var result = (SelectExecutionResult) executor.execute(new QueryExecutionRequest(
+                datasource.getId(), ITEMS_THROUGH_QUERY_TO_XML, QueryType.SELECT, null, null));
+
+        assertThat(String.valueOf(result.rows().get(0).get(0)))
+                .contains("apple").contains("eggplant");
+    }
+
+    @Test
+    void aSqlTextFunctionIsRefusedUnderARowPolicy() {
+        var directive = new RowSecurityDirective(UUID.randomUUID(), "items", "qty",
+                RowSecurityOperator.GREATER_THAN, List.of(5));
+
+        assertThatThrownBy(() -> executor.execute(new QueryExecutionRequest(datasource.getId(),
+                ITEMS_THROUGH_QUERY_TO_XML, QueryType.SELECT, null, null, List.of(), List.of(),
+                List.of(directive), false, null)))
+                .isInstanceOf(UnrewritableRowSecurityException.class);
+    }
+
+    @Test
+    void aSqlTextFunctionComesBackFullyMaskedUnderAColumnMask() {
+        var result = masked(ITEMS_THROUGH_QUERY_TO_XML);
+
+        assertThat(result.rows().get(0).get(0)).isEqualTo("***");
+        assertNoRawName(result);
+    }
+
     @Test
     void anAliasedMaskedColumnKeepsItsPolicyStrategy() {
         var result = masked("SELECT name AS label, qty AS amount FROM items ORDER BY id");
