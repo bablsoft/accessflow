@@ -4679,7 +4679,7 @@ Request body (keys are omitted when the value is unknown; `sql` is present only 
 }
 ```
 
-`query.type` is the query's one stored type. `query.statement_types` lists every kind of statement in the submission, sorted: a `BEGIN … COMMIT` batch, a MongoDB write batch or a Cypher statement can insert, update and delete together, so a hook that decides by type should read the list (for example `["DELETE", "INSERT"]` on a batch stored as `INSERT`). It is empty only when `type` is absent.
+`query.type` is the query's one stored type. `query.statement_types` lists every kind of statement in the submission, sorted: a `BEGIN … COMMIT` batch, a MongoDB write batch or a Cypher statement can insert, update and delete together, so a hook that decides by type should read the list (for example `["DELETE", "INSERT"]` on a batch stored as `INSERT`). One statement can do the same: an upsert lists `["INSERT", "UPDATE"]`, a `MERGE` the kind of each of its branches. It is empty only when `type` is absent.
 
 The endpoint must answer **2xx** with a JSON body **and** an `X-AccessFlow-Signature: sha256=<hex HMAC-SHA256 of the raw response body>` header keyed with the same secret:
 

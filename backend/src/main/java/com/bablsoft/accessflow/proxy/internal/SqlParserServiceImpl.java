@@ -124,7 +124,7 @@ class SqlParserServiceImpl implements SqlParserService {
         var shapes = detectShapes(statement);
         return new SqlParseResult(type, false, List.of(sql), analysis.tables(),
                 hasWhere(statement), hasLimit(statement), analysis.columns(), analysis.columnsAnalyzed(),
-                shapes.orElse(Set.of()), shapes.isPresent());
+                shapes.orElse(Set.of()), shapes.isPresent(), StatementWriteKinds.of(statement, type));
     }
 
     private SqlParseResult parseTransaction(String sql, TransactionMarkerScanner.Boundary boundary) {
@@ -180,7 +180,7 @@ class SqlParserServiceImpl implements SqlParserService {
         boolean shapesAnalyzed = true;
         for (Statement statement : statements) {
             var statementType = classify(statement);
-            statementTypes.add(statementType);
+            statementTypes.addAll(StatementWriteKinds.of(statement, statementType));
             var analysis = analyze(statement, statementType);
             referencedTables.addAll(analysis.tables());
             referencedColumns.addAll(analysis.columns());

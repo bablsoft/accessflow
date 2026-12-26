@@ -80,6 +80,36 @@ class SqlParserServiceImplTest {
     }
 
     @Test
+    void anUpsertIsAnInsertThatAlsoReportsItsUpdate() {
+        var result = service.parse("INSERT INTO salaries (id, amount) VALUES (7, 0) "
+                + "ON CONFLICT (id) DO UPDATE SET amount = 0");
+
+        assertThat(result.type()).isEqualTo(QueryType.INSERT);
+        assertThat(result.statementTypes())
+                .containsExactlyInAnyOrder(QueryType.INSERT, QueryType.UPDATE);
+    }
+
+    @Test
+    void aMergeReportsTheWritesOfItsBranches() {
+        var result = service.parse("MERGE INTO salaries t USING staging s ON (t.id = s.id) "
+                + "WHEN MATCHED THEN DELETE WHEN NOT MATCHED THEN INSERT (id) VALUES (s.id)");
+
+        assertThat(result.type()).isEqualTo(QueryType.OTHER);
+        assertThat(result.statementTypes()).containsExactlyInAnyOrder(
+                QueryType.OTHER, QueryType.INSERT, QueryType.DELETE);
+    }
+
+    @Test
+    void anUpsertInsideATransactionAddsItsUpdateToTheBatch() {
+        var result = service.parse("BEGIN; INSERT INTO a (id) VALUES (1); "
+                + "INSERT INTO b (id, v) VALUES (1, 2) ON CONFLICT (id) DO UPDATE SET v = 0; COMMIT;");
+
+        assertThat(result.type()).isEqualTo(QueryType.INSERT);
+        assertThat(result.statementTypes())
+                .containsExactlyInAnyOrder(QueryType.INSERT, QueryType.UPDATE);
+    }
+
+    @Test
     void aSingleStatementReportsItsOwnTypeOnly() {
         assertThat(service.parse("DELETE FROM customers WHERE id = 1").statementTypes())
                 .containsExactly(QueryType.DELETE);
