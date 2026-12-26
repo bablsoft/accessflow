@@ -312,4 +312,41 @@ class SnowflakeQueryParserTest {
         assertThat(statement.hasWhere()).isTrue();
         assertThat(statement.tokens()).isNotEmpty();
     }
+
+    @Test
+    void aMergeReportsTheWritesOfItsBranches() {
+        var updateOnly = parser.parse(
+                "MERGE INTO t USING src ON t.id = src.id WHEN MATCHED THEN UPDATE SET a = 1");
+        assertThat(updateOnly.type()).isEqualTo(QueryType.UPDATE);
+        assertThat(updateOnly.statementTypes()).containsExactly(QueryType.UPDATE);
+
+        var all = parser.parse("MERGE INTO t USING src ON t.id = src.id"
+                + " WHEN MATCHED AND src.gone THEN DELETE"
+                + " WHEN MATCHED THEN UPDATE SET a = 1"
+                + " WHEN NOT MATCHED THEN INSERT (id) VALUES (src.id)");
+        assertThat(all.type()).isEqualTo(QueryType.UPDATE);
+        assertThat(all.statementTypes()).containsExactlyInAnyOrder(
+                QueryType.INSERT, QueryType.UPDATE, QueryType.DELETE);
+
+        // Its type stays UPDATE, so a MERGE that only inserts is still read as one too.
+        assertThat(parser.parse("MERGE INTO t USING src ON t.id = src.id"
+                + " WHEN NOT MATCHED THEN INSERT (id) VALUES (src.id)").statementTypes())
+                .containsExactlyInAnyOrder(QueryType.INSERT, QueryType.UPDATE);
+    }
+
+    @Test
+    void anOverwritingInsertAlsoReportsTheRowsItRemoves() {
+        assertThat(parser.parse("INSERT INTO t (id) VALUES (1)").statementTypes())
+                .containsExactly(QueryType.INSERT);
+        assertThat(parser.parse("INSERT OVERWRITE INTO t SELECT id FROM src").statementTypes())
+                .containsExactlyInAnyOrder(QueryType.INSERT, QueryType.DELETE);
+    }
+
+    @Test
+    void anOrdinaryStatementReportsItsOwnTypeOnly() {
+        assertThat(parser.parse("SELECT id FROM t").statementTypes())
+                .containsExactly(QueryType.SELECT);
+        assertThat(parser.parse("DELETE FROM t WHERE id = 1").statementTypes())
+                .containsExactly(QueryType.DELETE);
+    }
 }

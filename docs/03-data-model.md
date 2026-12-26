@@ -911,7 +911,7 @@ The condition is a polymorphic, `"type"`-discriminated tree (snake_case, no exte
 | `and` | `children: []` | all children match |
 | `or` | `children: []` | any child matches |
 | `not` | `child` | the child does not match |
-| `query_type` | `any_of: [QueryType]` | the query's type is in the set. A batch that mixes kinds of write is read once for each kind: a policy that rejects, escalates or requires approvals matches when any kind matches, an `AUTO_APPROVE` policy only when every kind does ([details](05-backend.md#routing-a-batch-that-mixes-kinds-of-write)) |
+| `query_type` | `any_of: [QueryType]` | the query's type is in the set. A batch that mixes kinds of write is read once for each kind: a policy that rejects, escalates or requires approvals matches when any kind matches, an `AUTO_APPROVE` policy only when every kind does ([details](05-backend.md#routing-a-batch-that-mixes-kinds-of-write)). So is one statement that makes several kinds — a `MERGE`, an upsert, `INSERT OVERWRITE` ([details](05-backend.md#routing-one-statement-several-kinds-of-write)) |
 | `referenced_table` | `globs: [string]` | a referenced table matches a glob (e.g. `payroll.*`, `*.users`) |
 | `risk_level` | `any_of: [RiskLevel]` | the AI risk level is in the set |
 | `risk_score` | `operator` (`LT`/`LTE`/`GT`/`GTE`/`EQ`), `value` | the AI risk score satisfies the comparison |
