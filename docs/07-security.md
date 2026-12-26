@@ -2367,6 +2367,7 @@ so someone who can edit the object but never saw the secret cannot collect it:
 | AI config | `endpoint` (or `provider` while it is empty); `rag_endpoint`; `embedding_endpoint` / `embedding_provider`; each `models[]` entry | `api_key`; `rag_api_key`; `embedding_api_key`; `models[n].api_key` | `AI_CONFIG_SECRET_REQUIRED` |
 | Audit sink (SPLUNK_HEC) | `url` | `token` | `AUDIT_SINK_SECRET_REQUIRED` |
 | Read-replica connection test | the endpoint's stored `jdbc_url`, compared whole | the endpoint's stored password | `DATASOURCE_REPLICA_PASSWORD_REQUIRED` |
+| System SMTP — save, and a test with unsaved settings | `host`, `port` | `smtp_password` | `SYSTEM_SMTP_SECRET_REQUIRED` |
 | Datasource | `host`, `port`, `database_name`, `jdbc_url_override` (compared whole) | `password`; `api_key` | `DATASOURCE_SECRET_REQUIRED` |
 | Datasource read replica | the endpoint's `jdbc_url`, compared whole | the endpoint's own password, or the datasource `password` when it has none | `DATASOURCE_SECRET_REQUIRED` |
 
@@ -2374,6 +2375,12 @@ Each refusal names the secret in `field` and never a value. A path-only change k
 secret. Secrets that only sign or verify are outside the rule because they are never sent: the
 webhook `secret`, the ticketing `webhook_secret`, the HTTPS-batch sink `secret` and the S3 sink's
 secret access key.
+
+**System SMTP.** `POST /admin/system-smtp/test` takes unsaved settings, so it is covered as well as
+the save: a test that names another host or port signs in only with a password sent in the same
+request, and is refused before anything is sent otherwise. With no `username` the sender does not
+authenticate and no password is sent at all, so that case is allowed — on a save it also drops the
+stored password, which belonged to the old server (`DefaultSystemSmtpService`).
 
 **Datasources.** `PUT /datasources/{id}` follows the rule with three differences
 (`DatasourceAdminServiceImpl`):

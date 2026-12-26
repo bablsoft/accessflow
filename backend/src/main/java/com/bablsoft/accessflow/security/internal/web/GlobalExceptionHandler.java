@@ -68,6 +68,7 @@ import com.bablsoft.accessflow.core.api.ReviewPlanNotFoundException;
 import com.bablsoft.accessflow.core.api.SetupAlreadyCompletedException;
 import com.bablsoft.accessflow.core.api.SystemSmtpDeliveryException;
 import com.bablsoft.accessflow.core.api.SystemSmtpNotConfiguredException;
+import com.bablsoft.accessflow.core.api.SystemSmtpSecretRequiredException;
 import com.bablsoft.accessflow.core.api.UnsupportedLanguageException;
 import com.bablsoft.accessflow.core.api.UserIsServiceAccountException;
 import com.bablsoft.accessflow.core.api.UserNotFoundException;
@@ -975,6 +976,16 @@ class GlobalExceptionHandler {
         var pd = ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_CONTENT,
                 msg("error.system_smtp.not_configured"));
         pd.setProperty("error", "SYSTEM_SMTP_NOT_CONFIGURED");
+        pd.setProperty("timestamp", Instant.now().toString());
+        return pd;
+    }
+
+    @ExceptionHandler(SystemSmtpSecretRequiredException.class)
+    ProblemDetail handleSystemSmtpSecretRequired(SystemSmtpSecretRequiredException ex) {
+        var pd = ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_CONTENT,
+                msg("error.system_smtp_secret_required"));
+        pd.setProperty("error", "SYSTEM_SMTP_SECRET_REQUIRED");
+        pd.setProperty("field", "smtp_password");
         pd.setProperty("timestamp", Instant.now().toString());
         return pd;
     }

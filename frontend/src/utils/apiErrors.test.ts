@@ -13,6 +13,7 @@ import {
   apiReplayErrorMessage,
   rolesErrorMessage,
   serviceAccountErrorMessage,
+  systemSmtpSecretRequired,
 } from './apiErrors';
 
 function axiosError(status: number, data: unknown): AxiosError {
@@ -146,6 +147,31 @@ describe('auditSinkErrorMessage (#628)', () => {
     expect(auditSinkErrorMessage(axiosError(500, { detail: 'boom detail' }))).toBe('boom detail');
     expect(auditSinkErrorMessage(axiosError(500, { title: 'Server Error' }))).toBe('Server Error');
     expect(auditSinkErrorMessage(new Error('plain boom'))).toBe('plain boom');
+  });
+});
+
+describe('a saved secret that must be entered again', () => {
+  const refusal = (error: string, detail?: string) =>
+    axiosError(422, { error, title: 'Unprocessable Content', detail });
+
+  it('shows the server sentence, not the bare HTTP title', () => {
+    for (const code of ['SYSTEM_SMTP_SECRET_REQUIRED', 'NOTIFICATION_CHANNEL_SECRET_REQUIRED']) {
+      expect(adminErrorMessage(refusal(code, 'Enter the password again.'))).toBe(
+        'Enter the password again.',
+      );
+    }
+    expect(adminErrorMessage(refusal('SYSTEM_SMTP_SECRET_REQUIRED'))).toBe('Unprocessable Content');
+  });
+
+  it('gives the system SMTP form its message, and nothing for any other failure', () => {
+    expect(
+      systemSmtpSecretRequired(refusal('SYSTEM_SMTP_SECRET_REQUIRED', 'Enter the password again.')),
+    ).toBe('Enter the password again.');
+    expect(systemSmtpSecretRequired(refusal('SYSTEM_SMTP_SECRET_REQUIRED'))).toBeNull();
+    expect(
+      systemSmtpSecretRequired(refusal('NOTIFICATION_CHANNEL_SECRET_REQUIRED', 'x')),
+    ).toBeNull();
+    expect(systemSmtpSecretRequired(new Error('offline'))).toBeNull();
   });
 });
 

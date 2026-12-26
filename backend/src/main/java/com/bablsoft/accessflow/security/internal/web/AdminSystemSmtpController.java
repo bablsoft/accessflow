@@ -64,6 +64,7 @@ class AdminSystemSmtpController {
     @Operation(summary = "Create or update the system SMTP configuration")
     @ApiResponse(responseCode = "200", description = "Configuration saved")
     @ApiResponse(responseCode = "400", description = "Validation error")
+    @ApiResponse(responseCode = "422", description = "Host or port changed without the password (SYSTEM_SMTP_SECRET_REQUIRED)")
     SystemSmtpResponse upsert(@Valid @RequestBody UpdateSystemSmtpRequest request,
                               Authentication authentication,
                               RequestAuditContext auditContext) {
@@ -99,7 +100,7 @@ class AdminSystemSmtpController {
     @PostMapping("/test")
     @Operation(summary = "Send a synthetic test email through the system SMTP")
     @ApiResponse(responseCode = "200", description = "Test email accepted by the SMTP server")
-    @ApiResponse(responseCode = "422", description = "SMTP is not configured and no override was provided")
+    @ApiResponse(responseCode = "422", description = "SMTP is not configured and no override was provided, or the override names another host or port without a password (SYSTEM_SMTP_SECRET_REQUIRED)")
     ResponseEntity<Void> test(@Valid @RequestBody(required = false) TestSystemSmtpRequest request,
                               Authentication authentication,
                               RequestAuditContext auditContext) {

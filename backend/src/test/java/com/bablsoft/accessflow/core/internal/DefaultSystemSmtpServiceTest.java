@@ -4,6 +4,8 @@ import com.bablsoft.accessflow.core.api.CredentialEncryptionService;
 import com.bablsoft.accessflow.core.api.SaveSystemSmtpCommand;
 import com.bablsoft.accessflow.core.api.SystemSmtpDeliveryException;
 import com.bablsoft.accessflow.core.api.SystemSmtpNotConfiguredException;
+import com.bablsoft.accessflow.core.api.SystemSmtpSecretRequiredException;
+import com.bablsoft.accessflow.core.api.SystemSmtpSendingConfig;
 import com.bablsoft.accessflow.core.internal.persistence.entity.SystemSmtpConfigEntity;
 import com.bablsoft.accessflow.core.internal.persistence.repo.SystemSmtpConfigRepository;
 import jakarta.mail.Session;
@@ -11,7 +13,10 @@ import jakarta.mail.internet.MimeMessage;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
+import org.mockito.Captor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.mail.javamail.JavaMailSender;
@@ -36,6 +41,7 @@ class DefaultSystemSmtpServiceTest {
     @Mock CredentialEncryptionService encryptionService;
     @Mock SystemMailSenderFactory mailSenderFactory;
     @Mock JavaMailSender mailSender;
+    @Captor ArgumentCaptor<SystemSmtpSendingConfig> sendingConfig;
 
     private DefaultSystemSmtpService service;
 
@@ -71,12 +77,56 @@ class DefaultSystemSmtpServiceTest {
         when(repository.findByOrganizationId(orgId)).thenReturn(Optional.of(existing));
         when(repository.save(any(SystemSmtpConfigEntity.class))).thenAnswer(inv -> inv.getArgument(0));
 
+        // The same server, written differently, with everything else changed.
         service.saveOrUpdate(orgId, new SaveSystemSmtpCommand(
-                "smtp.new.com", 25, null, null, false, "from@example.com", null));
+                " SMTP.old.com ", 587, "other-user", null, false, "from@example.com", null));
 
-        assertThat(existing.getHost()).isEqualTo("smtp.new.com");
+        assertThat(existing.getUsername()).isEqualTo("other-user");
         assertThat(existing.getPasswordEncrypted()).isEqualTo("EXISTING_CIPHER");
         verify(encryptionService, never()).encrypt(any());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"smtp.new.com, 587", "smtp.old.com, 2525"})
+    void saveOrUpdateRefusesToSendTheStoredPasswordToAnotherHostOrPort(String host, int port) {
+        var existing = entity("smtp.old.com", "EXISTING_CIPHER");
+        when(repository.findByOrganizationId(orgId)).thenReturn(Optional.of(existing));
+
+        assertThatThrownBy(() -> service.saveOrUpdate(orgId, new SaveSystemSmtpCommand(
+                host, port, "user", " ", true, "from@example.com", null)))
+                .isInstanceOf(SystemSmtpSecretRequiredException.class);
+
+        assertThat(existing.getHost()).isEqualTo("smtp.old.com");
+        verify(repository, never()).save(any());
+    }
+
+    @Test
+    void saveOrUpdateAcceptsAnotherHostWhenThePasswordComesWithIt() {
+        var existing = entity("smtp.old.com", "EXISTING_CIPHER");
+        when(repository.findByOrganizationId(orgId)).thenReturn(Optional.of(existing));
+        when(repository.save(any(SystemSmtpConfigEntity.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(encryptionService.encrypt("typed-again")).thenReturn("NEW_CIPHER");
+
+        service.saveOrUpdate(orgId, new SaveSystemSmtpCommand(
+                "smtp.new.com", 25, "user", "typed-again", true, "from@example.com", null));
+
+        assertThat(existing.getHost()).isEqualTo("smtp.new.com");
+        assertThat(existing.getPasswordEncrypted()).isEqualTo("NEW_CIPHER");
+    }
+
+    @Test
+    void saveOrUpdateDropsTheStoredPasswordWhenAnotherHostNeedsNoSignIn() {
+        var existing = entity("smtp.old.com", "EXISTING_CIPHER");
+        when(repository.findByOrganizationId(orgId)).thenReturn(Optional.of(existing));
+        when(repository.save(any(SystemSmtpConfigEntity.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        service.saveOrUpdate(orgId, new SaveSystemSmtpCommand(
+                "smtp.new.com", 25, " ", null, false, "from@example.com", null));
+
+        assertThat(existing.getHost()).isEqualTo("smtp.new.com");
+        assertThat(existing.getUsername()).isNull();
+        // It belonged to the old server; a username added later must not pick it up.
+        assertThat(existing.getPasswordEncrypted()).isNull();
     }
 
     @Test
@@ -153,14 +203,44 @@ class DefaultSystemSmtpServiceTest {
 
     @Test
     void sendTestWithOverrideAndBlankPasswordResolvesFromPersisted() {
-        when(repository.findByOrganizationId(orgId)).thenReturn(Optional.of(entity("h", "ENC")));
+        when(repository.findByOrganizationId(orgId))
+                .thenReturn(Optional.of(entity("smtp.example.com", "ENC")));
         when(encryptionService.decrypt("ENC")).thenReturn("secret");
 
         service.sendTest(orgId, new SaveSystemSmtpCommand(
                 "smtp.example.com", 587, "user", null, true,
                 "from@example.com", "From"), null);
 
+        verify(mailSenderFactory).create(sendingConfig.capture());
+        assertThat(sendingConfig.getValue().plaintextPassword()).isEqualTo("secret");
         verify(mailSender).send(any(MimeMessage.class));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"smtp.elsewhere.com, 587", "smtp.example.com, 2525"})
+    void sendTestRefusesToSendTheStoredPasswordToAnotherHostOrPort(String host, int port) {
+        when(repository.findByOrganizationId(orgId))
+                .thenReturn(Optional.of(entity("smtp.example.com", "ENC")));
+
+        assertThatThrownBy(() -> service.sendTest(orgId, new SaveSystemSmtpCommand(
+                host, port, "user", null, true, "from@example.com", "From"), null))
+                .isInstanceOf(SystemSmtpSecretRequiredException.class);
+
+        verify(encryptionService, never()).decrypt(any());
+        verify(mailSenderFactory, never()).create(any());
+    }
+
+    @Test
+    void sendTestToAnotherHostWithoutSignInCarriesNoPassword() {
+        when(repository.findByOrganizationId(orgId))
+                .thenReturn(Optional.of(entity("smtp.example.com", "ENC")));
+
+        service.sendTest(orgId, new SaveSystemSmtpCommand(
+                "smtp.elsewhere.com", 25, null, null, false, "from@example.com", "From"), null);
+
+        verify(mailSenderFactory).create(sendingConfig.capture());
+        assertThat(sendingConfig.getValue().plaintextPassword()).isNull();
+        verify(encryptionService, never()).decrypt(any());
     }
 
     @Test
