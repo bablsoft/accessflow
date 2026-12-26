@@ -113,7 +113,7 @@ class DefaultQueryExecutorTest {
         var dryRunRegistry = new DryRunPlannerRegistry(List.of(dryRunPlanner));
         executor = new DefaultQueryExecutor(router, lookupService, properties,
                 rowMapper, translator, new RowSecurityRewriter(messageSource),
-                engineCatalog, dryRunRegistry, resultCache, clock, messageSource,
+                engineCatalog, dryRunRegistry, resultCache, mock(DataChangeCaptureFactory.class), clock, messageSource,
                 observationRegistry);
     }
 
@@ -557,7 +557,7 @@ class DefaultQueryExecutorTest {
         var chunkedExecutor = new DefaultQueryExecutor(router, lookupService, chunkedProperties,
                 rowMapper, translator, new RowSecurityRewriter(messageSource),
                 engineCatalog, new DryRunPlannerRegistry(List.of(dryRunPlanner)), resultCache,
-                clock, messageSource, observationRegistry);
+                mock(DataChangeCaptureFactory.class), clock, messageSource, observationRegistry);
         var batchStmt = mock(PreparedStatement.class);
         when(connection.prepareStatement("INSERT INTO t (id) VALUES (?)")).thenReturn(batchStmt);
         when(batchStmt.executeLargeBatch()).thenReturn(new long[]{1L, 1L}, new long[]{1L});

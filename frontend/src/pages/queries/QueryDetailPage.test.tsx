@@ -96,6 +96,12 @@ vi.mock('@/api/deploymentRequests', async (importOriginal) => {
   return { ...actual, listDeploymentRequests: listDeploymentRequestsMock };
 });
 
+vi.mock('./DataChangesCard', () => ({
+  DataChangesCard: ({ queryId }: { queryId: string }) => (
+    <div data-testid="data-changes-stub">{queryId}</div>
+  ),
+}));
+
 vi.mock('@/components/queries/QueryResultsTable', () => ({
   QueryResultsTable: ({ defaultView }: { defaultView?: string }) => (
     <div data-testid="results-table-stub" data-view={defaultView} />
@@ -1784,5 +1790,38 @@ describe('QueryDetailPage — results-first layout', () => {
 
     expect((container.querySelector('pre') as HTMLElement).style.maxHeight).toBe('');
     expect(screen.queryByRole('button', { name: 'Show full SQL' })).toBeNull();
+  });
+});
+
+describe('QueryDetailPage — data change ledger (#1656)', () => {
+  beforeEach(() => {
+    getQueryMock.mockReset();
+    setUser('ANALYST', 'u-submitter');
+  });
+
+  async function renderQuery(patch: Partial<QueryDetail>) {
+    getQueryMock.mockResolvedValue({ ...failedQuery(), ...patch });
+    render(wrap(<QueryDetailPage />));
+    // A query that ran folds its justification, which then shows in the summary as well.
+    await screen.findAllByText(/ticket-42/);
+  }
+
+  it.each([
+    ['UPDATE', 'EXECUTED'],
+    ['DELETE', 'EXECUTED'],
+    ['UPDATE', 'FAILED'],
+    ['INSERT', 'EXECUTED'],
+  ] as const)('asks for the recorded changes of an %s that %s', async (query_type, status) => {
+    await renderQuery({ query_type, status });
+    expect(screen.getByTestId('data-changes-stub')).toHaveTextContent('q-1');
+  });
+
+  it.each([
+    ['UPDATE', 'APPROVED'],
+    ['DDL', 'EXECUTED'],
+    ['SELECT', 'EXECUTED'],
+  ] as const)('does not for an %s that is %s', async (query_type, status) => {
+    await renderQuery({ query_type, status });
+    expect(screen.queryByTestId('data-changes-stub')).not.toBeInTheDocument();
   });
 });

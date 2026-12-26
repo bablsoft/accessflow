@@ -113,6 +113,8 @@ class RetentionPolicyExecutionServiceTest {
         var req = captor.getValue();
         assertThat(req.queryType()).isEqualTo(QueryType.DELETE);
         assertThat(req.sql()).startsWith("DELETE FROM events WHERE created_at <");
+        // The row values a data-lifecycle run removes are never recorded (#1656).
+        assertThat(req.dataChangeOrigin()).isNull();
         var runCaptor = ArgumentCaptor.forClass(LifecycleRunEntity.class);
         verify(runRepository).save(runCaptor.capture());
         assertThat(runCaptor.getValue().getStatus()).isEqualTo(LifecycleRunStatus.COMPLETED);

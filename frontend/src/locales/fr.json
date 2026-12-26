@@ -960,6 +960,26 @@
       "ships_in_title_one": "Livrée dans {{count}} déploiement",
       "ships_in_title_other": "Livrée dans {{count}} déploiements",
       "ships_in_line": "{{pipeline}} · {{environment}} · {{version}}"
+    },
+    "data_changes": {
+      "title": "Données modifiées",
+      "load_error": "Impossible de charger les modifications enregistrées",
+      "values_hidden": "Les valeurs sont visibles par l'auteur de la requête, s'il peut lire cette source de données, et par les administrateurs de requêtes.",
+      "rows": "Lignes : {{rows}}",
+      "unconfirmed": "Non confirmé",
+      "unconfirmed_help": "AccessFlow n'a pas pu confirmer que cette modification a été validée. Elle a peut-être été appliquée, ou non.",
+      "kept_until": "Conservé jusqu'au {{date}}",
+      "show_rows": "Afficher les lignes",
+      "hide_rows": "Masquer les lignes",
+      "changed_only": "Afficher uniquement les colonnes modifiées",
+      "masked": "masqué",
+      "null_value": "NULL (aucune valeur)",
+      "empty_value": "texte vide",
+      "before": "Avant",
+      "after": "Après",
+      "not_found_again": "Cette ligne n'a pas été retrouvée après la modification",
+      "not_recorded": "Non enregistré",
+      "row_limited": "Votre limite de lignes vous permet de voir les {{rows}} premières lignes."
     }
   },
   "reviews": {
@@ -1753,7 +1773,31 @@
       "tab_effective_access": "Accès effectif",
       "perm_row_limit_default": "par défaut",
       "perm_row_limit_clamped": "ramené à {{cap}}",
-      "grant_row_limit_no_effect": "Sans effet — la source de données limite déjà les requêtes à {{cap}} lignes."
+      "grant_row_limit_no_effect": "Sans effet — la source de données limite déjà les requêtes à {{cap}} lignes.",
+      "tab_change_ledger": "Journal des modifications",
+      "change_ledger": {
+        "title": "Journal des modifications de données",
+        "description": "Conserve les valeurs des lignes modifiées par un UPDATE ou un DELETE, avant et après, chiffrées et avec la requête. Les INSERT, DDL, triggers, cascades et groupes de requêtes ne sont pas enregistrés.",
+        "load_error": "Impossible de charger les paramètres du journal des modifications",
+        "unsupported": "Le journal enregistre uniquement les modifications des sources de données PostgreSQL, MySQL et MariaDB.",
+        "label_enabled": "Enregistrer les valeurs modifiées",
+        "help_enabled": "S'applique aux requêtes exécutées à partir de maintenant. L'utilisateur de la base de données doit avoir SELECT sur les tables qu'il modifie.",
+        "label_reject_unrecordable": "Refuser les modifications non enregistrables",
+        "help_reject_unrecordable": "Les jointures, WITH, LIMIT, les upserts et les modifications dépassant la limite de lignes ne peuvent pas être enregistrés. Activé : une telle instruction échoue et est annulée. Désactivé : elle s'exécute et seule la raison est conservée.",
+        "label_max_rows": "Limite de lignes par requête",
+        "help_max_rows": "Nombre maximal de lignes qu'une requête peut modifier pendant son enregistrement. De 1 à 100 000.",
+        "label_retention_days": "Conserver les enregistrements (jours)",
+        "help_retention_days": "S'applique aux modifications enregistrées à partir de maintenant. De 1 à 3 650 jours.",
+        "save_success": "Paramètres du journal des modifications enregistrés",
+        "save_error": "Impossible d'enregistrer les paramètres du journal des modifications",
+        "reloaded_after_conflict": "Quelqu'un d'autre a enregistré ces paramètres en premier. Le formulaire affiche maintenant sa version ; appliquez de nouveau vos modifications.",
+        "confirm_enable_title": "Enregistrer les valeurs modifiées de cette source de données ?",
+        "confirm_enable_body": "À partir de maintenant, AccessFlow stocke les lignes modifiées par un UPDATE ou un DELETE, y compris les données personnelles qu'elles contiennent. Si les modifications non enregistrables sont refusées, certaines instructions qui fonctionnent aujourd'hui échoueront.",
+        "confirm_enable_ok": "Démarrer l'enregistrement",
+        "confirm_disable_title": "Arrêter d'enregistrer les valeurs modifiées ?",
+        "confirm_disable_body": "Les modifications ultérieures de cette source de données ne laisseront aucune trace des anciennes valeurs. Les enregistrements existants restent jusqu'à la fin de leur durée de conservation.",
+        "confirm_disable_ok": "Arrêter l'enregistrement"
+      }
     }
   },
   "admin": {
@@ -4422,6 +4466,26 @@
       "PERMISSION_LOST": "Le demandeur n’a plus accès à cet appel",
       "BUDGET_EXHAUSTED": "Le budget mensuel du connecteur est épuisé",
       "RULE_INVALID": "La règle de récurrence n’est plus lisible"
+    },
+    "data_change_operation": {
+      "UPDATE": "UPDATE",
+      "DELETE": "DELETE"
+    },
+    "data_change_after_state": {
+      "RECORDED": "Valeurs avant et après",
+      "NO_PRIMARY_KEY": "Valeurs avant uniquement : la table n'a pas de clé primaire",
+      "PRIMARY_KEY_CHANGED": "Valeurs avant uniquement : l'instruction a modifié la clé primaire",
+      "DELETED": "Lignes supprimées"
+    },
+    "data_change_unrecorded_reason": {
+      "UNSUPPORTED_STATEMENT": "L'instruction utilise plusieurs tables, WITH ou LIMIT : les lignes modifiées ne peuvent pas être identifiées",
+      "UNSTABLE_ROWS": "Son WHERE peut choisir des lignes différentes à chaque évaluation",
+      "UPSERT": "Un INSERT qui met à jour des lignes existantes, REPLACE et MERGE ne peuvent pas être enregistrés",
+      "REQUEST_GROUP": "Les modifications des groupes de requêtes ne sont pas encore enregistrées",
+      "TOO_MANY_ROWS": "Elle a modifié plus de lignes que la limite ne l'autorise",
+      "TOO_LARGE": "Les valeurs modifiées étaient trop volumineuses",
+      "ROWS_DIFFER": "Les lignes modifiées ne correspondaient pas aux lignes lues avant la modification",
+      "READ_FAILED": "La base de données a refusé la lecture des lignes"
     }
   },
   "access": {
