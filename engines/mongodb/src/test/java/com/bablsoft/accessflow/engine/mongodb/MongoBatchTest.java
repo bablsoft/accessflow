@@ -71,6 +71,19 @@ class MongoBatchTest {
     }
 
     @Test
+    void everyKindOfOperationInTheBatchIsReported() {
+        var insert = op("users", MongoOperation.INSERT_ONE);
+        var update = op("users", MongoOperation.UPDATE_MANY);
+        var delete = op("users", MongoOperation.DELETE_ONE);
+        assertThat(batch(false, step(insert, insert)).queryTypes())
+                .containsExactly(QueryType.INSERT);
+        assertThat(batch(false, step(update), step(delete)).queryTypes())
+                .containsExactlyInAnyOrder(QueryType.UPDATE, QueryType.DELETE);
+        assertThat(batch(true, step(delete, insert, update)).queryTypes())
+                .containsExactlyInAnyOrder(QueryType.INSERT, QueryType.UPDATE, QueryType.DELETE);
+    }
+
+    @Test
     void aSingleReadOrDdlKeepsItsOwnType() {
         assertThat(batch(false, step(op("users", MongoOperation.FIND))).queryType())
                 .isEqualTo(QueryType.SELECT);

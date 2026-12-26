@@ -64,7 +64,7 @@
         "articleSection": "Connectors",
         "inLanguage": "en",
         "datePublished": "2026-09-01",
-        "dateModified": "2026-12-25",
+        "dateModified": "2026-12-26",
         "url": "https://accessflow.io/connectors/mongodb/",
         "mainEntityOfPage": "https://accessflow.io/connectors/mongodb/",
         "image": "https://accessflow.io/og-image.png",
@@ -250,7 +250,7 @@
           </nav>
           <span class="eyebrow">Connector</span>
           <h1>MongoDB access governance — every command reviewed before it runs</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-12-25">25 December 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-12-26">26 December 2026</time></p>
           <p>AccessFlow governs MongoDB through the same pipeline as a SQL database: a submitted command is parsed, classified, risk-scored by the AI analyzer, routed to an approver, and only then executed — with row-level security injected into the filter and fields masked on the way out. MongoDB is not a SQL database, so AccessFlow governs it through an AccessFlow engine the catalog installs on demand.</p>
           <dl class="engine-facts">
             <div><dt>Family</dt><dd>Document</dd></div>
@@ -286,7 +286,7 @@
         <section class="docs-section scroll-pad" id="batches">
           <h2>Batches and transactions</h2>
           <p>One request can carry several writes: statements separated by semicolons, a <code>bulkWrite</code>, or a JSON <code>update</code> or <code>delete</code> command with several entries. They are reviewed and approved together and run in the order written. Only inserts, updates, replaces and deletes can be combined; a read, an index change or a <code>findOneAndUpdate</code> inside a batch is refused. Statements have to be separated by semicolons — a line break alone is not enough — and comments (<code>//</code> and <code>/* … */</code>) are allowed.</p>
-          <p>A batch that mixes kinds is classified by its strongest write: one that contains a delete is a <code>DELETE</code>, so a policy written for deletes still sees it. The reverse does not hold. A policy that is stricter for inserts or updates than for deletes does not see them inside a batch classified as a delete.</p>
+          <p>A batch that mixes kinds is classified by its strongest write: one that contains a delete is a <code>DELETE</code>. Routing policies look at every kind of write in the batch, not only that one: a policy written for updates still applies to a batch that also deletes, and an auto-approve policy applies only when it covers every kind in the batch.</p>
           <p>As in MongoDB itself, a batch is not rolled back when one write fails. It stops there, and the error names the write that failed and says how many completed before it. A write that covers many documents, such as an <code>insertMany</code>, can itself fail part-way and leave some of them written — that is how MongoDB behaves, with or without AccessFlow — and the error says how many it is known to have written.</p>
           <p>To make a batch all-or-nothing, wrap it in <code>BEGIN; … COMMIT;</code> — or <code>session.startTransaction(); … session.commitTransaction();</code> — and it runs as one transaction. That needs a replica set or a sharded cluster. On a standalone server the request fails when it runs, after it has been reviewed, and nothing is written. If the connection drops while the transaction is being committed, the error says the outcome is unknown rather than reporting a failure, because the changes may have been applied.</p>
           <p><code>upsert: true</code> is honoured on updates and replaces. <code>ordered: false</code> is honoured on <code>insertMany</code> and <code>bulkWrite</code>: every write in that call is attempted even after one fails, and any statements after the call do not run.</p>

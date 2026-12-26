@@ -44,6 +44,9 @@ class DecisionHookPayloadFactory {
         putIfPresent(body, "datasource", datasource(query.datasourceId(), query.organizationId()));
         var q = new LinkedHashMap<String, Object>();
         putIfPresent(q, "type", context.queryType() == null ? null : context.queryType().name());
+        // "type" is one value; a batch can hold other kinds of write beside it.
+        q.put("statement_types",
+                context.statementTypes().stream().map(Enum::name).sorted().toList());
         q.put("referenced_tables", sorted(context.referencedTables()));
         if (context.shapesAnalyzed()) {
             q.put("shapes", context.queryShapes().stream().map(Enum::name).sorted().toList());

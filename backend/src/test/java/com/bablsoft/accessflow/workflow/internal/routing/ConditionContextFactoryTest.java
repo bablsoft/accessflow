@@ -243,6 +243,48 @@ class ConditionContextFactoryTest {
         assertThat(context.statementAnalyzed()).isFalse();
     }
 
+    private QueryCorpusRow batchRow() {
+        return new QueryCorpusRow(queryId, orgId, datasourceId, "prod", DbType.POSTGRESQL,
+                submitterId, "a@x.io", "Ada",
+                "BEGIN; INSERT INTO audit (id) VALUES (1); DELETE FROM customers; COMMIT;",
+                QueryType.INSERT, QueryStatus.EXECUTED, true, RiskLevel.LOW, 10, false,
+                "10.0.0.7", "psql/16", true, SUBMITTED_AT);
+    }
+
+    @Test
+    void aBatchCarriesEveryKindOfWriteItHolds() {
+        when(queryParser.parse(any(), any())).thenReturn(new SqlParseResult(QueryType.INSERT, true,
+                List.of("INSERT INTO audit (id) VALUES (1)", "DELETE FROM customers"),
+                Set.of("audit", "customers"), false, false, Set.of(), true, Set.of(), true,
+                Set.of(QueryType.INSERT, QueryType.DELETE)));
+
+        var context = factory.forHistoricalRow(batchRow(), ZoneId.of("UTC"));
+
+        assertThat(context.queryType()).isEqualTo(QueryType.INSERT);
+        assertThat(context.statementTypes())
+                .containsExactlyInAnyOrder(QueryType.INSERT, QueryType.DELETE);
+    }
+
+    @Test
+    void aBatchThatCannotBeReadAgainIsTakenToHoldEveryKindOfWrite() {
+        when(queryParser.parse(any(), any())).thenThrow(new IllegalStateException("bad sql"));
+
+        var context = factory.forHistoricalRow(batchRow(), ZoneId.of("UTC"));
+
+        assertThat(context.statementAnalyzed()).isFalse();
+        assertThat(context.statementTypes()).containsExactlyInAnyOrder(
+                QueryType.INSERT, QueryType.UPDATE, QueryType.DELETE);
+    }
+
+    @Test
+    void aSingleStatementThatCannotBeReadAgainKeepsItsStoredType() {
+        when(queryParser.parse(any(), any())).thenThrow(new IllegalStateException("bad sql"));
+
+        var context = factory.forHistoricalRow(row(RiskLevel.LOW, 10), ZoneId.of("UTC"));
+
+        assertThat(context.statementTypes()).containsExactly(QueryType.SELECT);
+    }
+
     @Test
     void aStatementThatWasReadIsMarkedAnalyzed() {
         var context = factory.forHistoricalRow(row(RiskLevel.LOW, 10), ZoneId.of("UTC"));

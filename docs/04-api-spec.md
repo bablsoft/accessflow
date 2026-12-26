@@ -4666,6 +4666,7 @@ Request body (keys are omitted when the value is unknown; `sql` is present only 
   "datasource": { "id": "uuid", "name": "prod-orders", "db_type": "POSTGRESQL", "environment": "PRODUCTION" },
   "query": {
     "type": "SELECT",
+    "statement_types": ["SELECT"],
     "referenced_tables": ["public.orders"],
     "shapes": ["JOIN"],
     "has_where_clause": true,
@@ -4677,6 +4678,8 @@ Request body (keys are omitted when the value is unknown; `sql` is present only 
   "client": { "ip": "10.0.0.7", "user_agent": "Mozilla/5.0 …", "ci_cd_origin": false }
 }
 ```
+
+`query.type` is the query's one stored type. `query.statement_types` lists every kind of statement in the submission, sorted: a `BEGIN … COMMIT` batch, a MongoDB write batch or a Cypher statement can insert, update and delete together, so a hook that decides by type should read the list (for example `["DELETE", "INSERT"]` on a batch stored as `INSERT`). It is empty only when `type` is absent.
 
 The endpoint must answer **2xx** with a JSON body **and** an `X-AccessFlow-Signature: sha256=<hex HMAC-SHA256 of the raw response body>` header keyed with the same secret:
 

@@ -200,6 +200,86 @@ class RoutingPolicyEngineTest {
         assertThat(result.get().action()).isEqualTo(RoutingAction.AUTO_REJECT);
     }
 
+    /** {@code BEGIN; INSERT …; DELETE …; COMMIT;} — stored as the INSERT its first statement is. */
+    private ConditionContext insertAndDeleteBatch() {
+        return new ConditionContext(QueryType.INSERT, Set.of("public.audit", "public.customers"),
+                RiskLevel.LOW, 10, "ANALYST", Set.of(), LocalDateTime.of(2026, 6, 3, 10, 0),
+                true, false, true, "203.0.113.7", "curl/8.4.0", false, 120, false, null, null,
+                Set.of(), false, null, null, true, Set.of(QueryType.INSERT, QueryType.DELETE));
+    }
+
+    @Test
+    void aPolicyOnDeletesMatchesABatchWhoseFirstStatementIsAnInsert() {
+        var rejectDeletes = policy(1, RoutingAction.AUTO_REJECT,
+                new ConditionNode.QueryTypeIn(Set.of(QueryType.DELETE)));
+        when(routingPolicyRepository.findEnabledForEvaluation(orgId, datasourceId))
+                .thenReturn(List.of(rejectDeletes));
+
+        var result = engine.evaluate(orgId, datasourceId, insertAndDeleteBatch());
+
+        assertThat(result).isPresent();
+        assertThat(result.get().action()).isEqualTo(RoutingAction.AUTO_REJECT);
+    }
+
+    @Test
+    void aPolicyOnEverythingButInsertsMatchesABatchThatAlsoDeletes() {
+        var reviewOtherWrites = policy(1, RoutingAction.ESCALATE, new ConditionNode.Not(
+                new ConditionNode.QueryTypeIn(Set.of(QueryType.SELECT, QueryType.INSERT))));
+        when(routingPolicyRepository.findEnabledForEvaluation(orgId, datasourceId))
+                .thenReturn(List.of(reviewOtherWrites));
+
+        assertThat(engine.evaluate(orgId, datasourceId, insertAndDeleteBatch())).isPresent();
+    }
+
+    @Test
+    void anAutoApprovePolicyOnInsertsDoesNotApproveABatchThatAlsoDeletes() {
+        var approveInserts = policy(1, RoutingAction.AUTO_APPROVE,
+                new ConditionNode.QueryTypeIn(Set.of(QueryType.INSERT)));
+        var approveNonDeletes = policy(2, RoutingAction.AUTO_APPROVE, new ConditionNode.Not(
+                new ConditionNode.QueryTypeIn(Set.of(QueryType.UPDATE))));
+        var reviewDeletes = policy(3, RoutingAction.REQUIRE_APPROVALS,
+                new ConditionNode.QueryTypeIn(Set.of(QueryType.DELETE)));
+        when(routingPolicyRepository.findEnabledForEvaluation(orgId, datasourceId))
+                .thenReturn(List.of(approveInserts, reviewDeletes));
+
+        var result = engine.evaluate(orgId, datasourceId, insertAndDeleteBatch());
+
+        assertThat(result).isPresent();
+        assertThat(result.get().policyId()).isEqualTo(reviewDeletes.getId());
+        // Holds for an INSERT and for a DELETE alike, so it does approve the batch.
+        when(routingPolicyRepository.findEnabledForEvaluation(orgId, datasourceId))
+                .thenReturn(List.of(approveNonDeletes, reviewDeletes));
+        assertThat(engine.evaluate(orgId, datasourceId, insertAndDeleteBatch()).orElseThrow()
+                .policyId()).isEqualTo(approveNonDeletes.getId());
+    }
+
+    @Test
+    void anAutoApprovePolicyApprovesABatchWhenItHoldsForEveryKindOfWriteInIt() {
+        var approveWrites = policy(1, RoutingAction.AUTO_APPROVE,
+                new ConditionNode.QueryTypeIn(Set.of(QueryType.INSERT, QueryType.DELETE)));
+        when(routingPolicyRepository.findEnabledForEvaluation(orgId, datasourceId))
+                .thenReturn(List.of(approveWrites));
+
+        assertThat(engine.evaluate(orgId, datasourceId, insertAndDeleteBatch())).isPresent();
+    }
+
+    @Test
+    void theExplainerReadsABatchByTheSameRuleAsTheLivePath() {
+        var approveInserts = new EvaluablePolicy(UUID.randomUUID(), "approve-inserts", 1,
+                RoutingAction.AUTO_APPROVE, null, null,
+                new ConditionNode.QueryTypeIn(Set.of(QueryType.INSERT)), false);
+        var rejectDeletes = new EvaluablePolicy(UUID.randomUUID(), "reject-deletes", 2,
+                RoutingAction.AUTO_REJECT, null, null,
+                new ConditionNode.QueryTypeIn(Set.of(QueryType.DELETE)), false);
+
+        var evaluations = engine.evaluateAll(List.of(approveInserts, rejectDeletes),
+                insertAndDeleteBatch());
+
+        assertThat(evaluations).extracting(RoutingPolicyEngine.PolicyEvaluation::matched)
+                .containsExactly(false, true);
+        assertThat(evaluations.get(1).decisive()).isTrue();
+    }
+
     private RoutingPolicyEntity policy(int priority, RoutingAction action, ConditionNode condition) {
         var entity = new RoutingPolicyEntity();
         entity.setId(UUID.randomUUID());

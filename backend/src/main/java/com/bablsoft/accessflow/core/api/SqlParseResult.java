@@ -1,6 +1,7 @@
 package com.bablsoft.accessflow.core.api;
 
 
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
 
@@ -42,12 +43,18 @@ import java.util.Set;
  * <p>{@code shapes} lists the structural features of the query (#940), unioned across a
  * transactional batch. Like the columns it is populated only by the JSqlParser path, which then sets
  * {@code shapesAnalyzed}; an unanalyzed parse must never be read as "no join".
+ *
+ * <p>{@code statementTypes} is the type of every statement in the submission. {@code type} is one
+ * value and a batch can mix kinds of write, so anything that decides by type — a routing policy
+ * above all — reads this set: {@code BEGIN; INSERT …; DELETE …; COMMIT;} is an INSERT by its
+ * representative type and holds a DELETE. It always contains {@code type}, and is just that for a
+ * single statement or a parser that reports nothing more.
  */
 public record SqlParseResult(QueryType type, boolean transactional, List<String> statements,
                              Set<String> referencedTables, boolean hasWhereClause,
                              boolean hasLimitClause, Set<ColumnReference> referencedColumns,
                              boolean columnsAnalyzed, Set<QueryShape> shapes,
-                             boolean shapesAnalyzed) {
+                             boolean shapesAnalyzed, Set<QueryType> statementTypes) {
 
     public SqlParseResult {
         if (statements == null || statements.isEmpty()) {
@@ -57,6 +64,28 @@ public record SqlParseResult(QueryType type, boolean transactional, List<String>
         referencedTables = referencedTables == null ? Set.of() : Set.copyOf(referencedTables);
         referencedColumns = referencedColumns == null ? Set.of() : Set.copyOf(referencedColumns);
         shapes = shapes == null ? Set.of() : Set.copyOf(shapes);
+        statementTypes = withRepresentative(type, statementTypes);
+    }
+
+    private static Set<QueryType> withRepresentative(QueryType type, Set<QueryType> statementTypes) {
+        var types = EnumSet.noneOf(QueryType.class);
+        if (statementTypes != null) {
+            types.addAll(statementTypes);
+        }
+        if (type != null) {
+            types.add(type);
+        }
+        return Set.copyOf(types);
+    }
+
+    /** Without {@code statementTypes}: the submission is read as the one {@code type}. */
+    public SqlParseResult(QueryType type, boolean transactional, List<String> statements,
+                          Set<String> referencedTables, boolean hasWhereClause,
+                          boolean hasLimitClause, Set<ColumnReference> referencedColumns,
+                          boolean columnsAnalyzed, Set<QueryShape> shapes,
+                          boolean shapesAnalyzed) {
+        this(type, transactional, statements, referencedTables, hasWhereClause, hasLimitClause,
+                referencedColumns, columnsAnalyzed, shapes, shapesAnalyzed, null);
     }
 
     public SqlParseResult(QueryType type, boolean transactional, List<String> statements,

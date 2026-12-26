@@ -77,6 +77,13 @@ reads it to narrow a `SHOW TABLES` listing, and a plugin ignores it. Like the ea
 the record it arrived behind a constructor with the previous shape, so no plugin was rebuilt or
 re-pinned for it.
 
+`SqlParseResult.statementTypes` lists every kind of statement in a submission, for the routing
+`query_type` condition (see [05-backend.md](05-backend.md#routing-a-batch-that-mixes-kinds-of-write)).
+It also arrived behind the previous constructor, which reads the submission as its one `type`. A
+plugin whose language lets one submission make several kinds of write must report them: MongoDB
+(write batches, `1.0.17`) and Neo4j (a statement that creates, sets and deletes, `1.0.11`) do.
+The other plugins accept one kind of write per submission and were not rebuilt.
+
 **Purity rules.** A plugin may use only the backend's `core.api` surface plus its own shaded
 dependencies. No Spring, no Lombok, no host-internal types — the plugin runs in an isolated
 classloader and is wired manually inside `initialize(...)`.
