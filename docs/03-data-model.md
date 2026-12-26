@@ -645,6 +645,73 @@ delete the derived masking policy.** Tag changes are audited via `DATA_CLASSIFIC
 
 ---
 
+## change_ledger_settings
+
+Per-datasource settings of the data change ledger (#1656), owned by the `changeledger` module. One
+row per datasource; no row means the ledger is off. Created by
+`V227__create_change_ledger_settings.sql`.
+
+| Column | Type / Notes |
+|--------|-------------|
+| `id` | UUID PK |
+| `organization_id` | UUID NOT NULL — bare UUID, no FK (the cross-module convention) |
+| `datasource_id` | UUID NOT NULL — bare UUID, no FK; `uq_change_ledger_settings_datasource` UNIQUE |
+| `enabled` | BOOLEAN NOT NULL DEFAULT FALSE |
+| `max_rows` | INT NOT NULL DEFAULT 10000 — most rows one query may change while it is recorded (1–100000, CHECK) |
+| `retention_days` | INT NOT NULL DEFAULT 365 — how long a recorded change is kept (1–3650, CHECK) |
+| `reject_unrecordable` | BOOLEAN NOT NULL DEFAULT TRUE — refuse an `UPDATE` / `DELETE` that cannot be recorded |
+| `updated_by` | UUID nullable — last editor |
+| `version` | BIGINT — optimistic lock, round-tripped by the API |
+| `created_at` / `updated_at` | TIMESTAMPTZ |
+
+---
+
+## data_change_entries
+
+The data change ledger (#1656), owned by the `changeledger` module: one row per `UPDATE` / `DELETE`
+statement that ran while the ledger was on. The values its rows had before and after are in
+[`data_change_row_chunks`](#data_change_row_chunks). A statement that ran without being recorded has
+an entry too, with the reason and no values. Created by `V228__create_data_change_entries.sql`.
+Written through `proxy.api.DataChangeRecorder`, the only
+thing the proxy knows about it.
+
+| Column | Type / Notes |
+|--------|-------------|
+| `id` | UUID PK |
+| `change_set_id` | UUID NOT NULL — the statements of one execution share it; UNIQUE with `statement_index` |
+| `organization_id` / `datasource_id` | UUID NOT NULL — bare UUIDs, no FK |
+| `db_type` | `db_type` NOT NULL — the engine the statement ran on |
+| `query_request_id` | UUID nullable — bare UUID; the query the change belongs to |
+| `request_group_item_id` | UUID nullable — bare UUID; reserved for request-group members, which are not recorded yet. Exactly one of the two is set (`chk_data_change_entries_origin`) |
+| `statement_index` | INT NOT NULL — position in the executed batch, `0` for a single statement |
+| `table_name` | TEXT NOT NULL — as the statement names it |
+| `operation` | `data_change_operation` NOT NULL — `UPDATE` \| `DELETE`; a soft-deleted `DELETE` runs, and is recorded, as `UPDATE` |
+| `row_count` | BIGINT NOT NULL — recorded rows; for an unrecorded statement, the affected rows the database reported |
+| `after_state` | `data_change_after_state` nullable — `RECORDED` \| `NO_PRIMARY_KEY` \| `PRIMARY_KEY_CHANGED` (the rows could not be read again; only the values before are kept) \| `DELETED` |
+| `unrecorded_reason` | `data_change_unrecorded_reason` nullable — why the values are missing: `UNSUPPORTED_STATEMENT` \| `UNSTABLE_ROWS` \| `UPSERT` \| `REQUEST_GROUP` \| `TOO_MANY_ROWS` \| `TOO_LARGE` \| `ROWS_DIFFER` \| `READ_FAILED`. Exactly one of `after_state` and `unrecorded_reason` is set (`chk_data_change_entries_recorded`) |
+| `column_names` / `primary_key_columns` / `masked_columns` | TEXT[] NOT NULL — the table's columns in value order, its key (empty when it has none), and the columns stored masked; all empty for an unrecorded statement |
+| `state` | `data_change_entry_state` NOT NULL DEFAULT `'PENDING'` — stored as `PENDING` just before the customer commit, `COMMITTED` right after it. A row still `PENDING` later is a change whose outcome AccessFlow does not know |
+| `captured_at` | TIMESTAMPTZ NOT NULL |
+| `expires_at` | TIMESTAMPTZ NOT NULL — `captured_at` + the datasource's `retention_days` at that moment; `DataChangeRetentionJob` deletes the row after it. A later change of the setting applies to later records only |
+
+---
+
+## data_change_row_chunks
+
+The row values of a recorded statement, up to 100 rows or 256 Ki characters per chunk, so that
+reading a page decrypts the rows around it and not the whole statement. Created by
+`V228__create_data_change_entries.sql`.
+
+| Column | Type / Notes |
+|--------|-------------|
+| `id` | UUID PK |
+| `entry_id` | FK → `data_change_entries` (`ON DELETE CASCADE`) |
+| `first_row` | INT NOT NULL — position of the chunk's first row in the statement; UNIQUE with `entry_id` |
+| `row_count` | INT NOT NULL |
+| `rows_encrypted` | TEXT NOT NULL — JSON, AES-256-GCM encrypted with `ENCRYPTION_KEY`; never serialized. Per row: the values before, the values after, and the positions of the columns that changed. Masked columns hold masked values only: the real ones are never stored |
+
+---
+
 ## discovery_scan_config
 
 Per-datasource settings for automated sensitive-data discovery (AF-623). One row per datasource;
@@ -1993,6 +2060,7 @@ The hash chain (added in V26) is per organization. Inserts are serialized by a P
 | `SCHEMA_DRIFT_CONFIG_UPDATED` | A pipeline's drift configuration was created or replaced (#881). Resource: `schema_drift_config`. Actor = the caller. Metadata: `pipeline_id`, `enabled`, `baseline`, `scan_interval_hours`, plus `baseline_environment_id` when one is designated. |
 | `NETWORK_ZONE_SETTINGS_UPDATED` | An organization's network-zone settings were replaced (#1423). Resource: `network_zone_settings` (resource id = the organization id). Actor = the caller. Metadata: `before` and `after`, each the whole configuration — `enabled`, `restrict_admins`, `trusted_proxies`, `zones` (`name`, `cidrs`, `environments`) and `unmatched_environments`. |
 | `NETWORK_ZONE_SETTINGS_UPDATE_REVERTED` | A network-zone settings save was rolled back after its `NETWORK_ZONE_SETTINGS_UPDATED` row had been written (#1541). The audit log commits on its own connection, so this row answers the earlier one instead of leaving it to describe a change that never happened. Resource: `network_zone_settings` (resource id = the organization id). Actor = the caller. Metadata: `attempted` — the configuration that did not take effect, in the same shape as `after`. |
+| `CHANGE_LEDGER_SETTINGS_UPDATED` | A datasource's data change ledger settings were replaced (#1656). Resource: `datasource`. Actor = the caller. Metadata: `before` and `after`, each `enabled`, `max_rows`, `retention_days` and `reject_unrecordable`. |
 | `DEPLOYMENT_BREAK_GLASS_REVIEWED` | An admin acknowledged a **deployment** break-glass retro-review on the shared AF-385 worklist (#695 — previously these landed as the generic `BREAK_GLASS_REVIEWED`). Resource: `break_glass_event`. Metadata: `deployment_request_id`, `pipeline_id`, `submitted_by`. The same change routes API-target acknowledgments to `API_BREAK_GLASS_REVIEWED` (their audit row was previously lost to a swallowed NPE). |
 
 Automated routing decisions reuse the existing `QUERY_APPROVED` / `QUERY_REJECTED` actions rather than introducing new ones: a policy `AUTO_APPROVE` / `AUTO_REJECT` writes the matching action with metadata `{ auto_approved: true | auto_rejected: true, source: "ROUTING_POLICY", routing_policy_id, reason }`, so external audit consumers distinguish a routing-driven decision from a human one by the `source` field.
