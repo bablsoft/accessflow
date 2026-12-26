@@ -155,6 +155,41 @@ class CouchbaseMaskScanTest {
         assertThat(scan(sql)).isEqualTo(expected);
     }
 
+    // ---- a function defined on the cluster can read any keyspace --------------------------------
+
+    @ParameterizedTest(name = "[{index}] {0} -> {1}")
+    @CsvSource(delimiterString = "=>", quoteCharacter = '@', textBlock = """
+            SELECT lookup_ssn(u.name) AS s FROM users u                      => s:***
+            SELECT lookup_ssn(o.uid) AS s, o.item FROM orders o              => s:***
+            SELECT lookup_ssn(1) FROM orders o                               => +$n
+            SELECT app.lookup(o.uid) AS s FROM orders o                      => s:***
+            SELECT itest.app.lookup(o.uid) AS s FROM orders o                => s:***
+            SELECT app.upper(o.item) AS s FROM orders o                      => s:***
+            SELECT `lookup-ssn`(o.uid) AS s FROM orders o                    => s:***
+            SELECT UPPER(lookup_ssn(o.uid)) AS s FROM orders o               => s:***
+            SELECT {"v": lookup_ssn(o.uid)} AS s FROM orders o               => s:***
+            SELECT o.item, (SELECT RAW lookup_ssn(1))[0] AS s FROM orders o  => s:***
+            SELECT d.v AS s FROM (SELECT lookup_ssn(o.uid) AS v FROM orders o) d => s:*** ~v:***
+            """)
+    void aCallTheLanguageDoesNotDefineIsFullyMasked(String sql, String expected) {
+        assertThat(scan(sql)).isEqualTo(expected);
+    }
+
+    @ParameterizedTest(name = "[{index}] {0}")
+    @CsvSource(delimiterString = "=>", quoteCharacter = '@', textBlock = """
+            SELECT o.item FROM orders o WHERE lookup_ssn(o.uid) = 'x'
+            SELECT o.item FROM orders o ORDER BY lookup_ssn(o.uid)
+            SELECT TOSTRING(o.uid) AS s, OBJECT_NAMES(o) AS n FROM orders o
+            SELECT REGEXP_SPLIT(o.item, '-') AS s, TOKENS(o.item) AS t FROM orders o
+            SELECT ENCODE_JSON(o.item) AS s, BASE64(o.item) AS b FROM orders o
+            SELECT ROUND_EVEN(o.total) AS s, IDIV(o.total, 2) AS d FROM orders o
+            SELECT ARRAY_STAR(o.lines) AS s, OBJECT_VALUES(o.meta) AS v FROM orders o
+            SELECT STDDEV_POP(o.total) AS s, NTH_VALUE(o.total, 2) OVER () AS n FROM orders o
+            """)
+    void aFunctionOfTheLanguageOrACallThatReturnsNothingMasksNothing(String sql) {
+        assertThat(scan(sql)).isEqualTo("untouched");
+    }
+
     // ---- forms that turn names into data, or a document into text --------------------------------
 
     @ParameterizedTest(name = "[{index}] {0} -> {1}")

@@ -225,6 +225,15 @@ class BigQueryMaskShapeCorpusTest {
             shape("SELECT name FROM users WHERE ssn IN (SELECT ssn AS id FROM users)", "name", "-"),
             shape("SELECT name, id IN (SELECT id FROM users WHERE ssn = '1') AS hit FROM users",
                     "name,hit", "--"),
+            // Membership as a value: the answer is computed from what the query returns.
+            shape("SELECT name, '1' IN (SELECT ssn FROM users) AS hit FROM users",
+                    "name,hit", "-*"),
+            shape("SELECT name, name NOT IN (SELECT ssn FROM users) AS hit FROM users",
+                    "name,hit", "-*"),
+            shape("SELECT name, CASE WHEN '1' IN (SELECT upper(ssn) FROM users) THEN 1 ELSE 0 END "
+                    + "AS hit FROM users", "name,hit", "-*"),
+            shape("SELECT name, EXISTS (SELECT ssn FROM users) AS hit FROM users",
+                    "name,hit", "--"),
             shape("SELECT name FROM users ORDER BY ssn LIMIT 2 OFFSET 1", "name", "-"),
             shape("SELECT name, sum(id) OVER w AS s FROM users WINDOW w AS (PARTITION BY ssn)",
                     "name,s", "--"));

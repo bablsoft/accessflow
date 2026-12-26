@@ -121,6 +121,32 @@ final class CouchbaseMaskScan {
             "ARRAY_EXCEPT", "ARRAY_REPEAT", "ARRAY_SYMDIFF", "ARRAY_MOVE", "ARRAY_SWAP",
             "ARRAY_IFNULL");
 
+    /**
+     * The language's other functions. A call to a name in none of the three lists is taken for a
+     * function someone defined on the cluster, whose body the statement does not show.
+     */
+    private static final Set<String> OTHER_FUNCTIONS = Set.of(
+            "STDDEV_POP", "STDDEV_SAMP", "VARIANCE_POP", "VARIANCE_SAMP", "VAR_POP", "VAR_SAMP",
+            "NTH_VALUE", "RATIO_TO_REPORT", "ARRAY_STAR", "ARRAY_SYMDIFF1", "ARRAY_SYMDIFFN",
+            "BITAND", "BITCLEAR", "BITNOT", "BITOR", "BITSET", "BITSHIFT", "BITTEST", "BITXOR",
+            "ISBITSET", "DECODE", "NEGINFIF", "POSINFIF", "DECODE_JSON", "ENCODE_JSON",
+            "ENCODED_SIZE", "JSON_DECODE", "JSON_ENCODE", "PAIRS", "POLY_LENGTH", "BASE64",
+            "BASE64_ENCODE", "BASE64_DECODE", "DS_VERSION", "MIN_VERSION", "VERSION",
+            "CURRENT_USERS", "NODE_NAME", "NODE_UUID", "LEN", "INFER_VALUE", "ABORT",
+            "HASHBYTES", "FORMALIZE", "EXTRACTDDL", "ADVISOR", "CURL", "UNNEST_POSITION",
+            "UNNEST_POS", "IDIV", "IMOD", "ROUND_EVEN", "OBJECT_ADD", "OBJECT_CONCAT",
+            "OBJECT_FIELD", "OBJECT_INNER_PAIRS", "OBJECT_INNER_VALUES", "OBJECT_PAIRS",
+            "OBJECT_PAIRS_NESTED", "OBJECT_PATHS", "OBJECT_PUT", "OBJECT_REMOVE",
+            "OBJECT_RENAME", "OBJECT_REPLACE", "OBJECT_UNWRAP", "OBJECT_VALUES",
+            "REGEXP_MATCHES", "REGEXP_SPLIT", "REGEX_CONTAINS", "REGEX_LIKE", "REGEX_MATCHES",
+            "REGEX_POSITION", "REGEX_POSITION0", "REGEX_POSITION1", "REGEX_REPLACE",
+            "REGEX_SPLIT", "SEARCH", "SEARCH_META", "SEARCH_SCORE", "CONCAT2", "MASK", "NGRAMS",
+            "TOKENS", "URLENCODE", "URLDECODE", "MB_LENGTH", "MB_LPAD", "MB_LTRIM",
+            "MB_POSITION", "MB_POSITION1", "MB_RPAD", "MB_RTRIM", "MB_SUBSTR", "MB_SUBSTR1",
+            "MB_TRIM", "CONTAINS_TOKEN", "CONTAINS_TOKEN_LIKE", "CONTAINS_TOKEN_REGEXP",
+            "HAS_TOKEN", "ISBINARY", "IS_BINARY", "TOATOM", "TO_ATOM", "TOSTRING", "TO_STRING",
+            "VECTOR_DISTANCE", "APPROX_VECTOR_DISTANCE", "ISVECTOR", "IS_VECTOR", "SELF");
+
     private static final int MAX_PASSES = 256;
 
     private final CouchbaseStatement statement;
@@ -1179,6 +1205,11 @@ final class CouchbaseMaskScan {
             return inner;
         }
         var name = token.value().toUpperCase(Locale.ROOT);
+        if (userDefined(before, name)) {
+            // Its body is on the cluster, not in the statement: it can read any keyspace, a
+            // masked field of one included, whatever it is handed.
+            return everything();
+        }
         if (NAME_KEEPING_FUNCTIONS.contains(name)) {
             return inner;
         }
@@ -1186,6 +1217,12 @@ final class CouchbaseMaskScan {
             return inner.masked() ? inner : Val.CLEAN;
         }
         return inner.taint() == Taint.DOCUMENT ? everything() : inner;
+    }
+
+    /** A call the language does not define: one written with a path, or under an unknown name. */
+    private boolean userDefined(int nameAt, String name) {
+        return sym(nameAt - 1, ".") || !(SCALAR_FUNCTIONS.contains(name)
+                || NAME_KEEPING_FUNCTIONS.contains(name) || OTHER_FUNCTIONS.contains(name));
     }
 
     // ---- the plan ---------------------------------------------------------------------------
