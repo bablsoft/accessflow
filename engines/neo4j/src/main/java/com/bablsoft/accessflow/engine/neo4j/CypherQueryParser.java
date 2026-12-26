@@ -2,12 +2,14 @@ package com.bablsoft.accessflow.engine.neo4j;
 
 import com.bablsoft.accessflow.core.api.EngineMessages;
 import com.bablsoft.accessflow.core.api.InvalidSqlException;
+import com.bablsoft.accessflow.core.api.QueryType;
 import com.bablsoft.accessflow.core.api.SqlParseResult;
 import com.bablsoft.accessflow.engine.neo4j.CypherTokenizer.Kind;
 import com.bablsoft.accessflow.engine.neo4j.CypherTokenizer.Token;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -65,7 +67,31 @@ class CypherQueryParser {
         var statement = parseStatement(query);
         boolean hasLimit = hasTopLevelClause(statement.tokens(), "LIMIT");
         return new SqlParseResult(statement.kind().queryType(), false, List.of(query),
-                statement.references(), isFiltered(statement), hasLimit);
+                statement.references(), isFiltered(statement), hasLimit, Set.of(), false, Set.of(),
+                false, statementTypes(statement));
+    }
+
+    /**
+     * Every kind of write the statement makes. Its one query type is the strongest of them, and a
+     * statement can create, set and delete together: a routing policy on updates must still see
+     * {@code CREATE (a) SET b.admin = true}, which is an INSERT by its type.
+     */
+    private static Set<QueryType> statementTypes(CypherStatement statement) {
+        var types = EnumSet.of(statement.kind().queryType());
+        if (statement.kind() == CypherStatementKind.DDL) {
+            return types;
+        }
+        var writes = WriteClauses.of(statement.tokens());
+        if (writes.delete()) {
+            types.add(QueryType.DELETE);
+        }
+        if (writes.create()) {
+            types.add(QueryType.INSERT);
+        }
+        if (writes.set()) {
+            types.add(QueryType.UPDATE);
+        }
+        return types;
     }
 
     /**
@@ -263,29 +289,38 @@ class CypherQueryParser {
      * {@code FOREACH} body runs like a top-level one, so it must never classify as a read.
      */
     private static CypherStatementKind classifyDml(List<Token> tokens) {
-        boolean delete = false;
-        boolean write = false;
-        boolean set = false;
-        for (int i = 0; i < tokens.size(); i++) {
-            var token = tokens.get(i);
-            if (token.kind() != Kind.WORD || !isWriteClause(tokens, i)) {
-                continue;
-            }
-            switch (token.value()) {
-                case "DELETE", "REMOVE" -> delete = true;
-                case "CREATE", "MERGE" -> write = true;
-                case "INSERT" -> write |= CypherClauses.isInsertClause(tokens, i);
-                case "SET" -> set = true;
-                default -> { /* read clause */ }
-            }
-        }
-        if (delete) {
+        var writes = WriteClauses.of(tokens);
+        if (writes.delete()) {
             return CypherStatementKind.DELETE;
         }
-        if (write) {
+        if (writes.create()) {
             return CypherStatementKind.INSERT;
         }
-        return set ? CypherStatementKind.UPDATE : CypherStatementKind.SELECT;
+        return writes.set() ? CypherStatementKind.UPDATE : CypherStatementKind.SELECT;
+    }
+
+    /** Which kinds of write clause a statement holds, at any depth. */
+    private record WriteClauses(boolean delete, boolean create, boolean set) {
+
+        static WriteClauses of(List<Token> tokens) {
+            boolean delete = false;
+            boolean create = false;
+            boolean set = false;
+            for (int i = 0; i < tokens.size(); i++) {
+                var token = tokens.get(i);
+                if (token.kind() != Kind.WORD || !isWriteClause(tokens, i)) {
+                    continue;
+                }
+                switch (token.value()) {
+                    case "DELETE", "REMOVE" -> delete = true;
+                    case "CREATE", "MERGE" -> create = true;
+                    case "INSERT" -> create |= CypherClauses.isInsertClause(tokens, i);
+                    case "SET" -> set = true;
+                    default -> { /* read clause */ }
+                }
+            }
+            return new WriteClauses(delete, create, set);
+        }
     }
 
     /**

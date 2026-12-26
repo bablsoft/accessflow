@@ -5,6 +5,9 @@ import com.bablsoft.accessflow.core.api.QueryType;
 import com.bablsoft.accessflow.core.api.RiskLevel;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
@@ -52,6 +55,10 @@ import java.util.UUID;
  * time, so {@code referencedTables}, {@code hasWhereClause} and {@code hasLimitClause} are
  * placeholders, not facts about it. The conditions over them are then missing signals.
  *
+ * <p>{@code statementTypes} is the type of every statement in the submission; {@code queryType} is
+ * always one of them. A batch can mix kinds of write, and a policy is read once for each kind it
+ * holds — see {@link #perStatementType()}.
+ *
  * <p><b>A missing signal.</b> A condition whose signal is absent evaluates to {@code false}, and a
  * {@code not} around it to {@code true} — which is how a restrictive policy escalates unknown
  * context. An {@code AUTO_APPROVE} policy is held to more: it matches only when its condition is
@@ -79,12 +86,43 @@ public record ConditionContext(
         boolean shapesAnalyzed,
         Long estimatedBytesScanned,
         Integer dataBudgetUsedPercent,
-        boolean statementAnalyzed) {
+        boolean statementAnalyzed,
+        Set<QueryType> statementTypes) {
 
     public ConditionContext {
         referencedTables = Set.copyOf(referencedTables == null ? Set.of() : referencedTables);
         requesterGroupIds = Set.copyOf(requesterGroupIds == null ? Set.of() : requesterGroupIds);
         queryShapes = Set.copyOf(queryShapes == null ? Set.of() : queryShapes);
+        statementTypes = withQueryType(queryType, statementTypes);
+    }
+
+    private static Set<QueryType> withQueryType(QueryType queryType, Set<QueryType> statementTypes) {
+        var types = EnumSet.noneOf(QueryType.class);
+        if (statementTypes != null) {
+            types.addAll(statementTypes);
+        }
+        if (queryType != null) {
+            types.add(queryType);
+        }
+        return Set.copyOf(types);
+    }
+
+    /** Backward-compatible constructor without {@code statementTypes}: one statement type. */
+    public ConditionContext(QueryType queryType, Set<String> referencedTables, RiskLevel riskLevel,
+                            int riskScore, String requesterRoleName, Set<UUID> requesterGroupIds,
+                            LocalDateTime evaluatedAt, boolean hasWhereClause,
+                            boolean hasLimitClause, boolean transactional,
+                            String requesterIpAddress, String requesterUserAgent,
+                            boolean ciCdOrigin, Integer minutesSinceLastApproval,
+                            boolean anomalyActive, Long estimatedRows, String scanType,
+                            Set<QueryShape> queryShapes, boolean shapesAnalyzed,
+                            Long estimatedBytesScanned, Integer dataBudgetUsedPercent,
+                            boolean statementAnalyzed) {
+        this(queryType, referencedTables, riskLevel, riskScore, requesterRoleName,
+                requesterGroupIds, evaluatedAt, hasWhereClause, hasLimitClause, transactional,
+                requesterIpAddress, requesterUserAgent, ciCdOrigin, minutesSinceLastApproval,
+                anomalyActive, estimatedRows, scanType, queryShapes, shapesAnalyzed,
+                estimatedBytesScanned, dataBudgetUsedPercent, statementAnalyzed, null);
     }
 
     /**
@@ -165,6 +203,30 @@ public record ConditionContext(
                 requesterGroupIds, evaluatedAt, hasWhereClause, hasLimitClause, transactional,
                 requesterIpAddress, requesterUserAgent, ciCdOrigin, minutesSinceLastApproval,
                 anomalyActive, null, null, Set.of(), false, null, null);
+    }
+
+    /**
+     * This context once for each statement type, with that type as {@code queryType}; just this
+     * context when the submission holds one type. A {@code query_type} condition reads a single
+     * value, so over a batch that mixes kinds of write neither "any of them" nor "the first" is
+     * safe on its own: a {@code not} turns either one around. Reading the policy once per type and
+     * combining the answers is — a policy that restricts matches when any reading does, one that
+     * approves only when every reading does.
+     */
+    public List<ConditionContext> perStatementType() {
+        if (statementTypes.size() <= 1) {
+            return List.of(this);
+        }
+        var readings = new ArrayList<ConditionContext>(statementTypes.size());
+        for (var type : EnumSet.copyOf(statementTypes)) {
+            readings.add(new ConditionContext(type, referencedTables, riskLevel, riskScore,
+                    requesterRoleName, requesterGroupIds, evaluatedAt, hasWhereClause,
+                    hasLimitClause, transactional, requesterIpAddress, requesterUserAgent,
+                    ciCdOrigin, minutesSinceLastApproval, anomalyActive, estimatedRows, scanType,
+                    queryShapes, shapesAnalyzed, estimatedBytesScanned, dataBudgetUsedPercent,
+                    statementAnalyzed, Set.of(type)));
+        }
+        return List.copyOf(readings);
     }
 
     /** @return {@code true} when an AI risk level / score signal is present. */

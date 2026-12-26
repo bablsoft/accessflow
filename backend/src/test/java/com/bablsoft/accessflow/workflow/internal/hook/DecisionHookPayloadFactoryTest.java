@@ -90,6 +90,8 @@ class DecisionHookPayloadFactoryTest {
         assertThat(datasource.get("environment").asString()).isEqualTo("PRODUCTION");
         var query = json.get("query");
         assertThat(query.get("type").asString()).isEqualTo("SELECT");
+        assertThat(query.get("statement_types")).hasSize(1);
+        assertThat(query.get("statement_types").get(0).asString()).isEqualTo("SELECT");
         assertThat(query.get("referenced_tables").get(0).asString()).isEqualTo("public.orders");
         assertThat(query.get("shapes").get(0).asString()).isEqualTo("JOIN");
         assertThat(query.get("has_where_clause").asBoolean()).isTrue();
@@ -100,6 +102,22 @@ class DecisionHookPayloadFactoryTest {
         assertThat(json.get("cost_estimate").has("estimated_bytes_scanned")).isFalse();
         assertThat(json.get("client").get("ip").asString()).isEqualTo("10.0.0.7");
         assertThat(json.get("client").get("ci_cd_origin").asBoolean()).isFalse();
+    }
+
+    @Test
+    void aBatchListsEveryKindOfWriteItHolds() {
+        var batch = new ConditionContext(QueryType.INSERT, Set.of("public.orders"), RiskLevel.LOW,
+                12, "ANALYST", Set.of(groupId), LocalDateTime.now(clock), true, false, true,
+                "10.0.0.7", "curl/8", false, null, false, 1200L, "INDEX", Set.of(), true, null,
+                null, true, Set.of(QueryType.INSERT, QueryType.DELETE));
+
+        var query = read(factory.forQuery(requestId, query(), batch, AiOutcome.COMPLETED, false))
+                .get("query");
+
+        assertThat(query.get("type").asString()).isEqualTo("INSERT");
+        assertThat(query.get("statement_types")).hasSize(2);
+        assertThat(query.get("statement_types").get(0).asString()).isEqualTo("DELETE");
+        assertThat(query.get("statement_types").get(1).asString()).isEqualTo("INSERT");
     }
 
     @Test

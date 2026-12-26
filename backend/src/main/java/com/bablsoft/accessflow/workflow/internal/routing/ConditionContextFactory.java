@@ -51,6 +51,10 @@ public class ConditionContextFactory {
 
     private static final Logger log = LoggerFactory.getLogger(ConditionContextFactory.class);
 
+    /** What a transaction envelope may hold; see {@link ParsedSignals}. */
+    private static final Set<QueryType> ANY_WRITE =
+            Set.of(QueryType.INSERT, QueryType.UPDATE, QueryType.DELETE);
+
     private final QueryRequestLookupService queryRequestLookupService;
     private final DatasourceLookupService datasourceLookupService;
     private final QueryParser queryParser;
@@ -76,7 +80,8 @@ public class ConditionContextFactory {
                 behaviorAnomalyLookupService.hasActiveAnomaly(query.organizationId(),
                         query.submittedByUserId(), query.datasourceId()),
                 estimate.rows(), estimate.scanType(), parsed.shapes(), parsed.shapesAnalyzed(),
-                estimate.bytesScanned(), dataBudgetUsedPercent(query), parsed.analyzed());
+                estimate.bytesScanned(), dataBudgetUsedPercent(query), parsed.analyzed(),
+                parsed.types());
     }
 
     /** Whole percentage of the submitter's most-used data budget (#942); SELECTs only. */
@@ -110,7 +115,7 @@ public class ConditionContextFactory {
                 minutesSinceLastApproval(row.organizationId(), row.submittedByUserId(),
                         row.datasourceId(), row.id(), row.createdAt()),
                 false, estimate.rows(), estimate.scanType(), parsed.shapes(), parsed.shapesAnalyzed(),
-                estimate.bytesScanned(), null, parsed.analyzed());
+                estimate.bytesScanned(), null, parsed.analyzed(), parsed.types());
     }
 
     /**
@@ -165,12 +170,13 @@ public class ConditionContextFactory {
             return new ParsedSignals(parsed.referencedTables(), parsed.hasWhereClause(),
                     parsed.hasLimitClause(), parsed.transactional(),
                     shapes == null ? Set.of() : shapes.shapes(),
-                    shapes != null && shapes.shapesAnalyzed(), true);
+                    shapes != null && shapes.shapesAnalyzed(), true, parsed.statementTypes());
         } catch (RuntimeException ex) {
             // The class only: a parser message can quote the submitted text, literals included.
             log.warn("Routing: failed to re-parse SQL for query {} ({}); table/clause signals unavailable",
                     queryId, ex.getClass().getSimpleName());
-            return new ParsedSignals(Set.of(), false, false, transactional, Set.of(), false, false);
+            return new ParsedSignals(Set.of(), false, false, transactional, Set.of(), false, false,
+                    transactional ? ANY_WRITE : Set.of());
         }
     }
 
@@ -189,10 +195,12 @@ public class ConditionContextFactory {
     /**
      * The signals re-derived from the SQL text; unavailable ones fail closed. {@code analyzed} is
      * {@code false} when the statement could not be re-read at all: its tables and clause flags
-     * are then placeholders, which an auto-approve policy must not read as facts.
+     * are then placeholders, which an auto-approve policy must not read as facts. {@code types}
+     * are the statement types beyond the stored one; a batch that could not be re-read is taken to
+     * hold every kind of write.
      */
     private record ParsedSignals(Set<String> tables, boolean hasWhere, boolean hasLimit,
                                  boolean transactional, Set<QueryShape> shapes,
-                                 boolean shapesAnalyzed, boolean analyzed) {
+                                 boolean shapesAnalyzed, boolean analyzed, Set<QueryType> types) {
     }
 }

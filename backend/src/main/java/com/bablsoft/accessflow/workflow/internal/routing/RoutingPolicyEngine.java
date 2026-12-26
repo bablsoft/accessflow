@@ -106,14 +106,22 @@ public class RoutingPolicyEngine {
      * not a reason to approve. Every other action sends the query to a person or refuses it, and
      * keeps the reading where {@code not(<missing signal>)} matches — the documented way to
      * escalate unknown context.
+     *
+     * <p>A batch that mixes kinds of write is read once for each kind (see
+     * {@link ConditionContext#perStatementType()}), by the same split: an {@code AUTO_APPROVE}
+     * policy must hold for every kind in the batch, any other policy matches when it matches one.
+     * Otherwise {@code BEGIN; INSERT …; DELETE …; COMMIT;} would pass a policy on deletes as the
+     * INSERT its first statement is.
      */
     private boolean matches(EvaluablePolicy policy, ConditionContext context) {
         try {
+            var readings = context.perStatementType();
             if (policy.action() == RoutingAction.AUTO_APPROVE) {
-                return routingConditionEvaluator.holdsRegardlessOfMissingSignals(
-                        policy.condition(), context);
+                return readings.stream().allMatch(reading -> routingConditionEvaluator
+                        .holdsRegardlessOfMissingSignals(policy.condition(), reading));
             }
-            return routingConditionEvaluator.matches(policy.condition(), context);
+            return readings.stream().anyMatch(reading ->
+                    routingConditionEvaluator.matches(policy.condition(), reading));
         } catch (RuntimeException ex) {
             log.error("Skipping routing policy {} that failed to evaluate", policy.id(), ex);
             return false;

@@ -169,6 +169,9 @@ class SqlParserServiceImpl implements SqlParserService {
         var referencedTables = new HashSet<String>();
         var referencedColumns = new HashSet<ColumnReference>();
         var shapes = EnumSet.noneOf(QueryShape.class);
+        // The representative type is the first statement's; a policy keyed on another kind of write
+        // must still see it in the batch.
+        var statementTypes = EnumSet.noneOf(QueryType.class);
         // A batch has a WHERE only when every UPDATE and DELETE in it does: one filtered statement
         // must not answer for an unfiltered one beside it.
         boolean filteredWrite = false;
@@ -176,7 +179,9 @@ class SqlParserServiceImpl implements SqlParserService {
         boolean anyLimit = false;
         boolean shapesAnalyzed = true;
         for (Statement statement : statements) {
-            var analysis = analyze(statement, classify(statement));
+            var statementType = classify(statement);
+            statementTypes.add(statementType);
+            var analysis = analyze(statement, statementType);
             referencedTables.addAll(analysis.tables());
             referencedColumns.addAll(analysis.columns());
             if (statement instanceof Update || statement instanceof Delete) {
@@ -190,8 +195,8 @@ class SqlParserServiceImpl implements SqlParserService {
         }
         // Every inner statement is INSERT / UPDATE / DELETE here, so each was fully analyzed.
         return new SqlParseResult(representativeType, true, statementSlices, referencedTables,
-                filteredWrite && !unfilteredWrite, anyLimit, referencedColumns, true, shapesAnalyzed ? shapes : Set.of(),
-                shapesAnalyzed);
+                filteredWrite && !unfilteredWrite, anyLimit, referencedColumns, true,
+                shapesAnalyzed ? shapes : Set.of(), shapesAnalyzed, statementTypes);
     }
 
     private List<Statement> parseStatementsOrThrow(String sql) {

@@ -18,6 +18,34 @@ class CypherQueryParserTest {
     // ---- classification -----------------------------------------------------------------------
 
     @Test
+    void aStatementReportsEveryKindOfWriteItMakes() {
+        assertThat(parser.parse("MATCH (u:User) RETURN u").statementTypes())
+                .containsExactly(QueryType.SELECT);
+        assertThat(parser.parse("MATCH (u:User) SET u.active = true").statementTypes())
+                .containsExactly(QueryType.UPDATE);
+        // An INSERT by its type; the SET is still an update of an existing node.
+        var createAndSet = parser.parse("MATCH (b:User {id: 1}) CREATE (a:Audit) SET b.admin = true");
+        assertThat(createAndSet.type()).isEqualTo(QueryType.INSERT);
+        assertThat(createAndSet.statementTypes())
+                .containsExactlyInAnyOrder(QueryType.INSERT, QueryType.UPDATE);
+        var all = parser.parse(
+                "MATCH (u:User {id: 1}) SET u.seen = true CREATE (a:Audit) WITH u DETACH DELETE u");
+        assertThat(all.type()).isEqualTo(QueryType.DELETE);
+        assertThat(all.statementTypes()).containsExactlyInAnyOrder(
+                QueryType.INSERT, QueryType.UPDATE, QueryType.DELETE);
+        // A write inside a subquery counts like a top-level one.
+        assertThat(parser.parse("MATCH (u:User) CALL { WITH u SET u.seen = true } "
+                + "WITH u DETACH DELETE u").statementTypes())
+                .containsExactlyInAnyOrder(QueryType.UPDATE, QueryType.DELETE);
+    }
+
+    @Test
+    void aSchemaCommandReportsOnlyDdl() {
+        assertThat(parser.parse("CREATE INDEX user_id FOR (u:User) ON (u.id)").statementTypes())
+                .containsExactly(QueryType.DDL);
+    }
+
+    @Test
     void classifiesMatchReturnAsSelect() {
         assertThat(parser.parse("MATCH (u:User) RETURN u").type()).isEqualTo(QueryType.SELECT);
         assertThat(parser.parse("RETURN 1").type()).isEqualTo(QueryType.SELECT);

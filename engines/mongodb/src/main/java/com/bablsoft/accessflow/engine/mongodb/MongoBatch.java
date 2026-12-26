@@ -3,6 +3,7 @@ package com.bablsoft.accessflow.engine.mongodb;
 import com.bablsoft.accessflow.core.api.QueryType;
 
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -76,6 +77,18 @@ record MongoBatch(List<Step> steps, boolean transactional, List<String> statemen
             }
         }
         return strongest;
+    }
+
+    /**
+     * Every kind of operation in the batch. The strongest one is a single answer; a routing policy
+     * on updates must still see the updates in a batch that also deletes.
+     */
+    Set<QueryType> queryTypes() {
+        var types = EnumSet.noneOf(QueryType.class);
+        for (var command : operations()) {
+            types.add(command.operation().queryType());
+        }
+        return types;
     }
 
     /** Lower-cased names of every collection the batch touches. */
