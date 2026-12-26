@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "corpusVersion": "3b63099b7cc5",
-  "generatedAt": "2026-12-26T10:47:14.555Z",
-  "sourceCommit": "4613fb69dff513b27442f2e0937de6e9b69509d3",
+  "corpusVersion": "0b8070618b83",
+  "generatedAt": "2026-12-26T12:03:56.185Z",
+  "sourceCommit": "fff67e9777a37be8e17e13c04ee1216597bdf798",
   "chunkCount": 669,
-  "sha256": "3b63099b7cc5a0f640616d8f3de8f23a6a5233ec48f9c636e5279d45e718771d",
+  "sha256": "0b8070618b83c0ac3db2179f47adb025686317aac72b77c0802ec92002b1db50",
   "quickReferenceSha256": "275ec40556dcb071043caad7d8d97d80b776ee8b0a48e367370e5fbdec58142e",
   "sources": [
     {
@@ -45,7 +45,7 @@
       "url": "https://accessflow.io/connectors/couchbase/",
       "section": "Connectors",
       "chunks": 7,
-      "sha256": "9bfba4e757c8bffe3ce0acc8a94a29606c25aafaa403cb6dc6dd6debc6ca9710"
+      "sha256": "46d831881a4abc7d150898cd47369359fa1dfbea89581972b9acceb670af09a7"
     },
     {
       "path": "website/connectors/databricks/index.html",
@@ -421,7 +421,7 @@
       "url": "https://github.com/bablsoft/accessflow/blob/main/docs/09-deployment.md",
       "section": "Deployment",
       "chunks": 114,
-      "sha256": "35170944aaf0b1ed98bff9d97d6b982d0fe462ac8bd65e6408cc2c4798bfc625"
+      "sha256": "c7aef34b15e528e0662bf7d2db70dc9fb59a56380f54510dd2b4cf810cfea5ff"
     },
     {
       "path": "frontend/src/components/common/Sidebar.tsx",

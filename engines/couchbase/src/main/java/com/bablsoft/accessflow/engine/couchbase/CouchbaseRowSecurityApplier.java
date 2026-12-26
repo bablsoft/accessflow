@@ -56,6 +56,10 @@ class CouchbaseRowSecurityApplier {
     }
 
     Applied apply(CouchbaseStatement statement, List<RowSecurityDirective> directives) {
+        if (callsUserDefinedUnderAPolicy(statement, directives)) {
+            throw new UnrewritableRowSecurityException(messages.get(
+                    "error.row_security_couchbase_function_unsupported"));
+        }
         var policied = policiedKeyspaces(statement, directives);
         var occurrences = policiedOccurrences(statement, directives);
         if (policied.isEmpty() && occurrences.isEmpty()) {
@@ -112,6 +116,17 @@ class CouchbaseRowSecurityApplier {
                 Set.copyOf(policyIds));
     }
 
+    /**
+     * A user-defined function can read a protected keyspace the statement never names, and a
+     * predicate spliced into the statement does not reach inside it: under any policy of the
+     * request, on whatever keyspace, a statement that calls one is refused.
+     */
+    private static boolean callsUserDefinedUnderAPolicy(CouchbaseStatement statement,
+                                                        List<RowSecurityDirective> directives) {
+        return directives != null && !directives.isEmpty()
+                && CouchbaseFunctions.callsUserDefined(statement.kind(), statement.tokens());
+    }
+
     /** The directives whose {@code tableRef} targets this statement's rewrite target keyspace. */
     private List<RowSecurityDirective> matching(CouchbaseStatement statement,
                                                 List<RowSecurityDirective> directives) {
@@ -138,7 +153,8 @@ class CouchbaseRowSecurityApplier {
     RowSecurityClassification classify(String engineId, CouchbaseStatement statement,
                                        List<RowSecurityDirective> directives) {
         if (policiedKeyspaces(statement, directives).isEmpty()
-                && policiedOccurrences(statement, directives).isEmpty()) {
+                && policiedOccurrences(statement, directives).isEmpty()
+                && !callsUserDefinedUnderAPolicy(statement, directives)) {
             return RowSecurityClassification.notApplicable(engineId);
         }
         Applied applied;

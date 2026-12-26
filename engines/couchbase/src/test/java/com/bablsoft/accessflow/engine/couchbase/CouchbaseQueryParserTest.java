@@ -558,4 +558,30 @@ class CouchbaseQueryParserTest {
         assertThat(parser.parseStatement("SELECT * FROM a JOIN b ON PRIMARY KEYS a.bid")
                 .hasUseKeys()).isFalse();
     }
+
+    // ---- functions defined on the cluster ------------------------------------------------------
+
+    /** The allow-list is told the statement can read a keyspace it does not name. */
+    @Test
+    void aCallToAUserDefinedFunctionReportsAnyKeyspace() {
+        assertThat(parser.parse("SELECT lookup_ssn(o.uid) FROM orders o").referencedTables())
+                .containsExactlyInAnyOrder("orders", CouchbaseQueryParser.ANY_KEYSPACE);
+        assertThat(parser.parse("SELECT o.item FROM orders o WHERE app.allowed(o.uid)")
+                .referencedTables())
+                .containsExactlyInAnyOrder("orders", CouchbaseQueryParser.ANY_KEYSPACE);
+        assertThat(parser.parse("UPDATE orders SET note = lookup_ssn(uid)").referencedTables())
+                .containsExactlyInAnyOrder("orders", CouchbaseQueryParser.ANY_KEYSPACE);
+        assertThat(parser.parse("SELECT app.lookup(1)").referencedTables())
+                .containsExactly(CouchbaseQueryParser.ANY_KEYSPACE);
+    }
+
+    @Test
+    void aFunctionOfTheLanguageReportsOnlyTheKeyspacesNamed() {
+        assertThat(parser.parse("SELECT UPPER(o.item), OBJECT_NAMES(o) FROM orders o "
+                + "WHERE o.uid IN (1, 2)").referencedTables()).containsExactly("orders");
+        assertThat(parser.parse("INSERT INTO orders (KEY, VALUE) VALUES ('k', {\"a\": UUID()})")
+                .referencedTables()).containsExactly("orders");
+        assertThat(parser.parse("CREATE INDEX idx ON orders(my_fn(total))").referencedTables())
+                .containsExactly("orders");
+    }
 }

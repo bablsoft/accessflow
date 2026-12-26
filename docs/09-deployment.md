@@ -2133,6 +2133,14 @@ single `version` input as build-arg, version-bump target, and tag name.
 
 ### Upgrade notes
 
+- **Couchbase: a call to a function defined on the cluster is now governed — may refuse queries.**
+  A user-defined function that already exists on the cluster could be called in an expression and
+  read any collection, outside the table allow-list and row security. A statement that calls one
+  is now treated as reading a collection it does not name: it is refused for a user whose grant
+  lists tables, and refused with **422** for a user under any row-security policy. A user with an
+  unrestricted grant and no policy is unaffected. A function is taken for user-defined when its
+  name is not in the SQL++ function reference; if a built-in function is refused this way, report
+  it — the catalogue in the plugin is missing it.
 - **Engine masks: four narrow gaps closed.** On Snowflake, BigQuery and Databricks, membership over
   a query used as a result value (`'x' IN (SELECT ssn …) AS hit`) is now `***`. On Snowflake, a
   dynamic `PIVOT` fed a masked column returns its columns as `COLUMN_1 … COLUMN_n`, because their
