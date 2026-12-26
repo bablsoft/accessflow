@@ -960,6 +960,26 @@
       "ships_in_title_one": "Wird in {{count}} Deployment ausgeliefert",
       "ships_in_title_other": "Wird in {{count}} Deployments ausgeliefert",
       "ships_in_line": "{{pipeline}} · {{environment}} · {{version}}"
+    },
+    "data_changes": {
+      "title": "Geänderte Daten",
+      "load_error": "Die aufgezeichneten Änderungen konnten nicht geladen werden",
+      "values_hidden": "Die Werte sehen nur der Einreichende, sofern er diese Datenquelle lesen darf, und Abfrageadministratoren.",
+      "rows": "Zeilen: {{rows}}",
+      "unconfirmed": "Nicht bestätigt",
+      "unconfirmed_help": "AccessFlow konnte nicht bestätigen, dass diese Änderung festgeschrieben wurde. Sie wurde möglicherweise nicht angewendet.",
+      "kept_until": "Aufbewahrt bis {{date}}",
+      "show_rows": "Zeilen anzeigen",
+      "hide_rows": "Zeilen ausblenden",
+      "changed_only": "Nur geänderte Spalten anzeigen",
+      "masked": "maskiert",
+      "null_value": "NULL (kein Wert)",
+      "empty_value": "leerer Text",
+      "before": "Vorher",
+      "after": "Nachher",
+      "not_found_again": "Diese Zeile wurde nach der Änderung nicht wiedergefunden",
+      "not_recorded": "Nicht aufgezeichnet",
+      "row_limited": "Ihr Zeilenlimit erlaubt die ersten {{rows}} Zeilen."
     }
   },
   "reviews": {
@@ -1753,7 +1773,31 @@
       "tab_effective_access": "Effektiver Zugriff",
       "perm_row_limit_default": "Standard",
       "perm_row_limit_clamped": "begrenzt auf {{cap}}",
-      "grant_row_limit_no_effect": "Keine Wirkung — die Datenquelle begrenzt Abfragen bereits auf {{cap}} Zeilen."
+      "grant_row_limit_no_effect": "Keine Wirkung — die Datenquelle begrenzt Abfragen bereits auf {{cap}} Zeilen.",
+      "tab_change_ledger": "Änderungsprotokoll",
+      "change_ledger": {
+        "title": "Protokoll der Datenänderungen",
+        "description": "Bewahrt die Werte der Zeilen, die ein UPDATE oder DELETE ändert, vorher und nachher verschlüsselt bei der Abfrage auf. INSERT, DDL, Trigger, Kaskaden und Anfragegruppen werden nicht aufgezeichnet.",
+        "load_error": "Die Einstellungen des Änderungsprotokolls konnten nicht geladen werden",
+        "unsupported": "Das Änderungsprotokoll zeichnet nur Änderungen an PostgreSQL-, MySQL- und MariaDB-Datenquellen auf.",
+        "label_enabled": "Geänderte Werte aufzeichnen",
+        "help_enabled": "Gilt für ab jetzt ausgeführte Abfragen. Der Datenbankbenutzer benötigt SELECT auf den geänderten Tabellen.",
+        "label_reject_unrecordable": "Nicht aufzeichenbare Änderungen ablehnen",
+        "help_reject_unrecordable": "Joins, WITH, LIMIT, Upserts und Änderungen über dem Zeilenlimit können nicht aufgezeichnet werden. Ein: Eine solche Anweisung schlägt fehl und wird zurückgerollt. Aus: Sie wird ausgeführt, und nur der Grund wird festgehalten.",
+        "label_max_rows": "Zeilenlimit pro Abfrage",
+        "help_max_rows": "So viele Zeilen darf eine Abfrage höchstens ändern, während sie aufgezeichnet wird. 1 bis 100.000.",
+        "label_retention_days": "Aufbewahrung (Tage)",
+        "help_retention_days": "Gilt für ab jetzt aufgezeichnete Änderungen. 1 bis 3.650 Tage.",
+        "save_success": "Einstellungen des Änderungsprotokolls gespeichert",
+        "save_error": "Die Einstellungen des Änderungsprotokolls konnten nicht gespeichert werden",
+        "reloaded_after_conflict": "Jemand anderes hat diese Einstellungen zuerst gespeichert. Das Formular zeigt nun diese Version; nehmen Sie Ihre Änderungen erneut vor.",
+        "confirm_enable_title": "Geänderte Werte dieser Datenquelle aufzeichnen?",
+        "confirm_enable_body": "Ab jetzt speichert AccessFlow die Zeilen, die ein UPDATE oder DELETE ändert, einschließlich enthaltener personenbezogener Daten. Werden nicht aufzeichenbare Änderungen abgelehnt, schlagen einige heute funktionierende Anweisungen fehl.",
+        "confirm_enable_ok": "Aufzeichnung starten",
+        "confirm_disable_title": "Aufzeichnung geänderter Werte beenden?",
+        "confirm_disable_body": "Spätere Änderungen an dieser Datenquelle hinterlassen keine alten Werte. Vorhandene Aufzeichnungen bleiben bis zum Ende ihrer Aufbewahrungsfrist.",
+        "confirm_disable_ok": "Aufzeichnung beenden"
+      }
     }
   },
   "admin": {
@@ -4422,6 +4466,26 @@
       "PERMISSION_LOST": "Der Einreicher hat keinen Zugriff mehr auf diesen Aufruf",
       "BUDGET_EXHAUSTED": "Das Monatsbudget des Konnektors ist aufgebraucht",
       "RULE_INVALID": "Die Wiederholungsregel kann nicht mehr gelesen werden"
+    },
+    "data_change_operation": {
+      "UPDATE": "UPDATE",
+      "DELETE": "DELETE"
+    },
+    "data_change_after_state": {
+      "RECORDED": "Werte vorher und nachher",
+      "NO_PRIMARY_KEY": "Nur Werte vorher: Die Tabelle hat keinen Primärschlüssel",
+      "PRIMARY_KEY_CHANGED": "Nur Werte vorher: Die Anweisung hat den Primärschlüssel geändert",
+      "DELETED": "Gelöschte Zeilen"
+    },
+    "data_change_unrecorded_reason": {
+      "UNSUPPORTED_STATEMENT": "Die Anweisung verwendet mehrere Tabellen, WITH oder LIMIT, daher lassen sich die geänderten Zeilen nicht bestimmen",
+      "UNSTABLE_ROWS": "Ihr WHERE kann bei jeder Auswertung andere Zeilen auswählen",
+      "UPSERT": "Ein INSERT, das vorhandene Zeilen ändert, REPLACE und MERGE können nicht aufgezeichnet werden",
+      "REQUEST_GROUP": "Änderungen durch Anfragegruppen werden noch nicht aufgezeichnet",
+      "TOO_MANY_ROWS": "Es wurden mehr Zeilen geändert, als das Zeilenlimit erlaubt",
+      "TOO_LARGE": "Die geänderten Werte waren zu groß",
+      "ROWS_DIFFER": "Die geänderten Zeilen stimmten nicht mit den vorher gelesenen Zeilen überein",
+      "READ_FAILED": "Die Datenbank hat das Lesen der Zeilen verweigert"
     }
   },
   "access": {

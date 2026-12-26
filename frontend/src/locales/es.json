@@ -960,6 +960,26 @@
       "ships_in_title_one": "Se despliega en {{count}} despliegue",
       "ships_in_title_other": "Se despliega en {{count}} despliegues",
       "ships_in_line": "{{pipeline}} · {{environment}} · {{version}}"
+    },
+    "data_changes": {
+      "title": "Datos modificados",
+      "load_error": "No se pudieron cargar los cambios registrados",
+      "values_hidden": "Solo ven los valores quien envió la consulta, si puede leer esta fuente de datos, y los administradores de consultas.",
+      "rows": "Filas: {{rows}}",
+      "unconfirmed": "Sin confirmar",
+      "unconfirmed_help": "AccessFlow no pudo confirmar que este cambio se haya consolidado. Puede que se haya aplicado o no.",
+      "kept_until": "Se conserva hasta {{date}}",
+      "show_rows": "Mostrar filas",
+      "hide_rows": "Ocultar filas",
+      "changed_only": "Mostrar solo las columnas modificadas",
+      "masked": "enmascarado",
+      "null_value": "NULL (sin valor)",
+      "empty_value": "texto vacío",
+      "before": "Antes",
+      "after": "Después",
+      "not_found_again": "Esta fila no se volvió a encontrar después del cambio",
+      "not_recorded": "No registrado",
+      "row_limited": "Su límite de filas le permite ver las primeras {{rows}} filas."
     }
   },
   "reviews": {
@@ -1753,7 +1773,31 @@
       "tab_effective_access": "Acceso efectivo",
       "perm_row_limit_default": "predeterminado",
       "perm_row_limit_clamped": "ajustado a {{cap}}",
-      "grant_row_limit_no_effect": "Sin efecto: la fuente de datos ya limita las consultas a {{cap}} filas."
+      "grant_row_limit_no_effect": "Sin efecto: la fuente de datos ya limita las consultas a {{cap}} filas.",
+      "tab_change_ledger": "Registro de cambios",
+      "change_ledger": {
+        "title": "Registro de cambios de datos",
+        "description": "Conserva los valores de las filas que modifica un UPDATE o DELETE, antes y después, cifrados y junto a la consulta. No se registran INSERT, DDL, triggers, cascadas ni grupos de solicitudes.",
+        "load_error": "No se pudo cargar la configuración del registro de cambios",
+        "unsupported": "El registro de cambios solo registra cambios en fuentes de datos PostgreSQL, MySQL y MariaDB.",
+        "label_enabled": "Registrar los valores modificados",
+        "help_enabled": "Se aplica a las consultas que se ejecuten desde ahora. El usuario de la base de datos necesita SELECT en las tablas que modifica.",
+        "label_reject_unrecordable": "Rechazar los cambios que no se pueden registrar",
+        "help_reject_unrecordable": "No se pueden registrar joins, WITH, LIMIT, upserts ni cambios que superen el límite de filas. Activado: esa sentencia falla y se revierte. Desactivado: se ejecuta y solo se guarda el motivo.",
+        "label_max_rows": "Límite de filas por consulta",
+        "help_max_rows": "Máximo de filas que puede modificar una consulta mientras se registra. De 1 a 100.000.",
+        "label_retention_days": "Conservar los registros (días)",
+        "help_retention_days": "Se aplica a los cambios registrados desde ahora. De 1 a 3.650 días.",
+        "save_success": "Configuración del registro de cambios guardada",
+        "save_error": "No se pudo guardar la configuración del registro de cambios",
+        "reloaded_after_conflict": "Otra persona guardó antes esta configuración. El formulario muestra ahora su versión; vuelva a aplicar sus cambios.",
+        "confirm_enable_title": "¿Registrar los valores modificados en esta fuente de datos?",
+        "confirm_enable_body": "Desde ahora AccessFlow almacena las filas que modifica un UPDATE o DELETE, incluidos los datos personales que contengan. Si se rechazan los cambios que no se pueden registrar, fallarán algunas sentencias que hoy se ejecutan.",
+        "confirm_enable_ok": "Empezar a registrar",
+        "confirm_disable_title": "¿Dejar de registrar los valores modificados?",
+        "confirm_disable_body": "Los cambios posteriores en esta fuente de datos no dejarán constancia de los valores anteriores. Los registros existentes se conservan hasta que termine su período de retención.",
+        "confirm_disable_ok": "Dejar de registrar"
+      }
     }
   },
   "admin": {
@@ -4422,6 +4466,26 @@
       "PERMISSION_LOST": "El remitente ya no tiene acceso a esta llamada",
       "BUDGET_EXHAUSTED": "El presupuesto mensual del conector está agotado",
       "RULE_INVALID": "La regla de recurrencia ya no se puede leer"
+    },
+    "data_change_operation": {
+      "UPDATE": "UPDATE",
+      "DELETE": "DELETE"
+    },
+    "data_change_after_state": {
+      "RECORDED": "Valores antes y después",
+      "NO_PRIMARY_KEY": "Solo valores anteriores: la tabla no tiene clave primaria",
+      "PRIMARY_KEY_CHANGED": "Solo valores anteriores: la sentencia cambió la clave primaria",
+      "DELETED": "Filas eliminadas"
+    },
+    "data_change_unrecorded_reason": {
+      "UNSUPPORTED_STATEMENT": "Usa más de una tabla, WITH o LIMIT, por lo que no se pueden identificar las filas modificadas",
+      "UNSTABLE_ROWS": "Su WHERE puede elegir filas distintas cada vez que se evalúa",
+      "UPSERT": "Un INSERT que actualiza filas existentes, REPLACE y MERGE no se pueden registrar",
+      "REQUEST_GROUP": "Los cambios de los grupos de solicitudes aún no se registran",
+      "TOO_MANY_ROWS": "Modificó más filas de las que permite el límite de filas",
+      "TOO_LARGE": "Los valores modificados eran demasiado grandes",
+      "ROWS_DIFFER": "Las filas modificadas no coincidían con las leídas antes del cambio",
+      "READ_FAILED": "La base de datos rechazó la lectura de las filas"
     }
   },
   "access": {

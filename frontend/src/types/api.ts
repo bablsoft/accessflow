@@ -6691,3 +6691,81 @@ export interface NetworkZoneStatus {
   /** True when an X-Forwarded-For header arrived from a peer that is not a trusted proxy (managers only). */
   forwarded_for_ignored?: boolean | null;
 }
+
+// Data change ledger (#1656): the row values an UPDATE or DELETE changed.
+
+export interface ChangeLedgerSettings {
+  datasource_id: string;
+  /** Whether the datasource's engine can be recorded at all. */
+  supported: boolean;
+  enabled: boolean;
+  max_rows: number;
+  retention_days: number;
+  reject_unrecordable: boolean;
+  updated_at?: string | null;
+  /** Optimistic-lock token: send back what was read; a stale one answers 409. */
+  version?: number | null;
+}
+
+export type UpdateChangeLedgerSettingsInput = Pick<
+  ChangeLedgerSettings,
+  'enabled' | 'max_rows' | 'retention_days' | 'reject_unrecordable' | 'version'
+>;
+
+export type DataChangeOperation = 'UPDATE' | 'DELETE';
+export type DataChangeAfterState = 'RECORDED' | 'NO_PRIMARY_KEY' | 'PRIMARY_KEY_CHANGED' | 'DELETED';
+export type DataChangeUnrecordedReason =
+  | 'UNSUPPORTED_STATEMENT'
+  | 'UNSTABLE_ROWS'
+  | 'UPSERT'
+  | 'REQUEST_GROUP'
+  | 'TOO_MANY_ROWS'
+  | 'TOO_LARGE'
+  | 'ROWS_DIFFER'
+  | 'READ_FAILED';
+export type DataChangeEntryState = 'PENDING' | 'COMMITTED';
+
+export interface DataChangeEntry {
+  id: string;
+  statement_index: number;
+  table_name: string;
+  operation: DataChangeOperation;
+  row_count: number;
+  primary_key_columns: string[];
+  /** Absent when the statement was not recorded; `unrecorded_reason` then says why. */
+  after_state?: DataChangeAfterState | null;
+  unrecorded_reason?: DataChangeUnrecordedReason | null;
+  /** PENDING: AccessFlow could not confirm that the change was committed. */
+  state: DataChangeEntryState;
+  captured_at: string;
+  expires_at: string;
+}
+
+export interface DataChangeLog {
+  /** Whether the caller may also read the row values. */
+  values_readable: boolean;
+  entries: DataChangeEntry[];
+}
+
+export interface DataChangeColumn {
+  name: string;
+  primary_key: boolean;
+  masked: boolean;
+}
+
+export interface DataChangeRow {
+  before: (string | null)[];
+  /** Absent when the row has no recorded values afterwards. */
+  after?: (string | null)[] | null;
+  changed: boolean[];
+}
+
+export interface DataChangeRowsPage {
+  entry: DataChangeEntry;
+  columns: DataChangeColumn[];
+  rows: DataChangeRow[];
+  /** How many of the statement's rows the caller can page through; a row limit can lower it. */
+  readable_rows: number;
+  page: number;
+  size: number;
+}

@@ -218,6 +218,8 @@ class ErasureExecutionServiceTest {
         verify(queryExecutor).execute(captor.capture());
         var req = captor.getValue();
         assertThat(req.sql()).isEqualTo("DELETE FROM users");
+        // The row values a data-lifecycle run removes are never recorded (#1656).
+        assertThat(req.dataChangeOrigin()).isNull();
         assertThat(req.rowSecurityPredicates()).singleElement().satisfies(p -> {
             assertThat(p.columnName()).isEqualTo("status");
             assertThat(p.values()).containsExactly("inactive");

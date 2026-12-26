@@ -960,6 +960,26 @@
       "ships_in_title_one": "随 {{count}} 个部署发布",
       "ships_in_title_other": "随 {{count}} 个部署发布",
       "ships_in_line": "{{pipeline}} · {{environment}} · {{version}}"
+    },
+    "data_changes": {
+      "title": "已更改的数据",
+      "load_error": "无法加载已记录的变更",
+      "values_hidden": "只有能够读取此数据源的提交者和查询管理员可以查看具体的值。",
+      "rows": "行数：{{rows}}",
+      "unconfirmed": "未确认",
+      "unconfirmed_help": "AccessFlow 无法确认此变更是否已提交，它可能已生效，也可能未生效。",
+      "kept_until": "保留至 {{date}}",
+      "show_rows": "显示行",
+      "hide_rows": "隐藏行",
+      "changed_only": "仅显示已更改的列",
+      "masked": "已脱敏",
+      "null_value": "NULL（无值）",
+      "empty_value": "空文本",
+      "before": "变更前",
+      "after": "变更后",
+      "not_found_again": "变更后未再找到此行",
+      "not_recorded": "未记录",
+      "row_limited": "根据您的行数上限，您可以查看前 {{rows}} 行。"
     }
   },
   "reviews": {
@@ -1753,7 +1773,31 @@
       "tab_effective_access": "有效访问权限",
       "perm_row_limit_default": "默认",
       "perm_row_limit_clamped": "截为 {{cap}}",
-      "grant_row_limit_no_effect": "不生效 — 数据源已将查询限制为 {{cap}} 行。"
+      "grant_row_limit_no_effect": "不生效 — 数据源已将查询限制为 {{cap}} 行。",
+      "tab_change_ledger": "变更账本",
+      "change_ledger": {
+        "title": "数据变更账本",
+        "description": "保存 UPDATE 或 DELETE 所更改行在变更前后的值，加密后与查询一起保留。不记录 INSERT、DDL、触发器、级联更改和请求组。",
+        "load_error": "无法加载变更账本设置",
+        "unsupported": "变更账本仅记录 PostgreSQL、MySQL 和 MariaDB 数据源上的变更。",
+        "label_enabled": "记录更改的值",
+        "help_enabled": "适用于从现在起执行的查询。数据库用户需要对所更改的表拥有 SELECT 权限。",
+        "label_reject_unrecordable": "拒绝无法记录的变更",
+        "help_reject_unrecordable": "联接、WITH、LIMIT、upsert 以及超过行数上限的变更无法记录。开启：此类语句将失败并回滚。关闭：照常执行，仅保留原因。",
+        "label_max_rows": "每个查询的行数上限",
+        "help_max_rows": "记录时单个查询最多可更改的行数。1 到 100,000。",
+        "label_retention_days": "记录保留天数",
+        "help_retention_days": "适用于从现在起记录的变更。1 到 3,650 天。",
+        "save_success": "变更账本设置已保存",
+        "save_error": "无法保存变更账本设置",
+        "reloaded_after_conflict": "其他人已先保存了这些设置。表单现在显示其版本，请重新应用您的更改。",
+        "confirm_enable_title": "要记录此数据源上更改的值吗？",
+        "confirm_enable_body": "从现在起，AccessFlow 会存储 UPDATE 或 DELETE 所更改的行，包括其中的个人数据。如果拒绝无法记录的变更，一些目前可以执行的语句将会失败。",
+        "confirm_enable_ok": "开始记录",
+        "confirm_disable_title": "要停止记录更改的值吗？",
+        "confirm_disable_body": "此数据源之后的变更将不再保留旧值。现有记录会保留到保留期结束。",
+        "confirm_disable_ok": "停止记录"
+      }
     }
   },
   "admin": {
@@ -4422,6 +4466,26 @@
       "PERMISSION_LOST": "提交者已无权进行此调用",
       "BUDGET_EXHAUSTED": "连接器的月度预算已用完",
       "RULE_INVALID": "无法再读取周期规则"
+    },
+    "data_change_operation": {
+      "UPDATE": "UPDATE",
+      "DELETE": "DELETE"
+    },
+    "data_change_after_state": {
+      "RECORDED": "变更前后的值",
+      "NO_PRIMARY_KEY": "仅有变更前的值：该表没有主键",
+      "PRIMARY_KEY_CHANGED": "仅有变更前的值：语句更改了主键",
+      "DELETED": "已删除的行"
+    },
+    "data_change_unrecorded_reason": {
+      "UNSUPPORTED_STATEMENT": "该语句使用了多个表、WITH 或 LIMIT，无法确定被更改的行",
+      "UNSTABLE_ROWS": "其 WHERE 每次求值可能选中不同的行",
+      "UPSERT": "更新现有行的 INSERT、REPLACE 和 MERGE 无法记录",
+      "REQUEST_GROUP": "请求组的变更尚不记录",
+      "TOO_MANY_ROWS": "更改的行数超过了行数上限",
+      "TOO_LARGE": "更改的值过大",
+      "ROWS_DIFFER": "被更改的行与变更前读取的行不一致",
+      "READ_FAILED": "数据库拒绝读取这些行"
     }
   },
   "access": {

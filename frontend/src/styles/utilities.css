@@ -181,3 +181,14 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
 }
+
+/* Read by screen readers only: text for what the page shows by colour, a strike-through or an arrow. */
+.u-sr-only {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip-path: inset(50%) !important;
+  white-space: nowrap !important;
+}
