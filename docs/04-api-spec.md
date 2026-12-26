@@ -207,6 +207,8 @@ The list is rendered by the `LanguageSwitcher` component in `mode="public"`; sel
 | `GET` | `/datasources/{id}/discovery/findings` | ADMIN | Page the discovery-findings worklist (`status` incl. `STALE`, `page`, `size`) |
 | `POST` | `/datasources/{id}/discovery/findings/bulk-decision` | ADMIN | Confirm or dismiss a batch of findings (partial success) |
 | `POST` | `/datasources/{id}/discovery/scan` | ADMIN | Trigger an immediate discovery scan (202) |
+| `GET` | `/datasources/{id}/change-ledger` | `RETENTION_POLICY_MANAGE` | Get the datasource's data change ledger settings (#1656) |
+| `PUT` | `/datasources/{id}/change-ledger` | `RETENTION_POLICY_MANAGE` | Replace the change ledger settings; stale `version` → `409` |
 | `POST` | `/datasources/drivers` | ADMIN | Upload a custom JDBC driver JAR (multipart) |
 | `GET` | `/datasources/drivers` | ADMIN | List the organization's uploaded JDBC drivers |
 | `GET` | `/datasources/drivers/{id}` | ADMIN | Get details of one uploaded driver |
@@ -1404,6 +1406,59 @@ created_at, updated_at }, … ] }` — every classification tag in the organizat
 datasources, the evidence base for compliance reporting.
 
 ---
+
+### Data change ledger settings (#1656)
+
+Opt-in, per datasource: keep the row values an `UPDATE` or `DELETE` changed. Both endpoints require
+the `RETENTION_POLICY_MANAGE` permission. What is and is not recorded, and what a refused statement
+looks like, is in [docs/05-backend.md](05-backend.md) → "Data change ledger".
+
+#### GET /datasources/{id}/change-ledger — Response 200
+
+```json
+{
+  "datasource_id": "9f7c…",
+  "supported": true,
+  "enabled": false,
+  "max_rows": 10000,
+  "retention_days": 365,
+  "reject_unrecordable": true,
+  "updated_at": null,
+  "version": null
+}
+```
+
+A datasource with no stored settings answers the defaults above, with `version: null`. `supported`
+is `true` for PostgreSQL, MySQL and MariaDB datasources. `404 DATASOURCE_NOT_FOUND` for a datasource
+outside the caller's organization.
+
+#### PUT /datasources/{id}/change-ledger — Request Body
+
+```json
+{
+  "enabled": true,
+  "max_rows": 10000,
+  "retention_days": 365,
+  "reject_unrecordable": true,
+  "version": null
+}
+```
+
+Replaces the settings; every field except `version` is required. `version` is the one last read,
+omitted or `null` on the first save. `max_rows` 1–100000: the most rows one query may change while
+it is recorded. `retention_days` 1–3650; a change applies to later records only.
+`reject_unrecordable`: an `UPDATE`, `DELETE` or upsert that cannot be recorded — past `max_rows`
+included — fails; when `false` it runs and leaves an entry with the reason but no values. Response 200 mirrors the GET shape.
+
+| Status | `error` | When |
+|---|---|---|
+| 400 | `VALIDATION_ERROR` | a required field is missing or out of range |
+| 404 | `DATASOURCE_NOT_FOUND` | unknown datasource |
+| 409 | `CHANGE_LEDGER_SETTINGS_CONCURRENT_UPDATE` | the settings changed since `version` was read |
+| 422 | `CHANGE_LEDGER_UNSUPPORTED_ENGINE` | `enabled: true` on an engine that cannot be recorded (`db_type` names it) |
+
+Every save is audited as `CHANGE_LEDGER_SETTINGS_UPDATED`; a save whose audit row cannot be written
+is rolled back.
 
 ### Sensitive-data discovery (AF-623)
 

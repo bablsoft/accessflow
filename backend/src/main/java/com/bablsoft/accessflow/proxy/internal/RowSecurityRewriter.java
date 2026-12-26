@@ -415,7 +415,7 @@ class RowSecurityRewriter {
         rejectUnfilteredOccurrences(policied, unread, "error.row_security_subselect_unsupported");
     }
 
-    private static boolean updatesExistingRows(Insert insert) {
+    static boolean updatesExistingRows(Insert insert) {
         if (insert.getDuplicateUpdateSets() != null && !insert.getDuplicateUpdateSets().isEmpty()) {
             return true; // MySQL / MariaDB ON DUPLICATE KEY UPDATE
         }

@@ -21,6 +21,12 @@ import java.util.UUID;
  * needs only to narrow a catalogue listing ({@code SHOW TABLES}) — every other statement is gated
  * on {@code referencedTables} before it gets here. {@code null} means no scope was established,
  * and the proxy then refuses the listing rather than returning it unfiltered.
+ *
+ * <p>{@code dataChangeOrigin} (#1656) is the governed request this execution belongs to. Only an
+ * execution that carries one can have the row values it changes recorded in the data change ledger;
+ * {@code null} means they never are. {@code deniedColumns} are the columns the submitter may not
+ * read at all: a statement that names one never gets here, but an {@code UPDATE} or {@code DELETE}
+ * changes rows that have them, and a record of it hides their values.
  */
 public record QueryExecutionRequest(
         UUID datasourceId,
@@ -36,7 +42,9 @@ public record QueryExecutionRequest(
         List<SoftDeleteDirective> softDeleteDirectives,
         Set<String> referencedTables,
         Long maxResultBytesOverride,
-        TableAccessScope tableAccessScope) {
+        TableAccessScope tableAccessScope,
+        DataChangeOrigin dataChangeOrigin,
+        List<String> deniedColumns) {
 
     public QueryExecutionRequest {
         Objects.requireNonNull(datasourceId, "datasourceId");
@@ -64,6 +72,7 @@ public record QueryExecutionRequest(
         softDeleteDirectives = softDeleteDirectives == null
                 ? List.of() : List.copyOf(softDeleteDirectives);
         referencedTables = referencedTables == null ? Set.of() : Set.copyOf(referencedTables);
+        deniedColumns = deniedColumns == null ? List.of() : List.copyOf(deniedColumns);
         if (transactional) {
             if (queryType != QueryType.INSERT
                     && queryType != QueryType.UPDATE
@@ -78,6 +87,24 @@ public record QueryExecutionRequest(
                 }
             }
         }
+    }
+
+    /**
+     * Pre-#1656 canonical shape, without a data change origin — kept so published engine plugins
+     * stay binary-compatible.
+     */
+    public QueryExecutionRequest(UUID datasourceId, String sql, QueryType queryType,
+                                 Integer maxRowsOverride, Duration statementTimeoutOverride,
+                                 List<String> restrictedColumns, List<ColumnMaskDirective> columnMasks,
+                                 List<RowSecurityDirective> rowSecurityPredicates,
+                                 boolean transactional, List<String> statements,
+                                 List<SoftDeleteDirective> softDeleteDirectives,
+                                 Set<String> referencedTables, Long maxResultBytesOverride,
+                                 TableAccessScope tableAccessScope) {
+        this(datasourceId, sql, queryType, maxRowsOverride, statementTimeoutOverride,
+                restrictedColumns, columnMasks, rowSecurityPredicates, transactional, statements,
+                softDeleteDirectives, referencedTables, maxResultBytesOverride, tableAccessScope,
+                null, List.of());
     }
 
     /**
@@ -126,7 +153,8 @@ public record QueryExecutionRequest(
         }
         return new QueryExecutionRequest(datasourceId, sql, queryType, rows, statementTimeoutOverride,
                 restrictedColumns, columnMasks, rowSecurityPredicates, transactional, statements,
-                softDeleteDirectives, referencedTables, bytes, tableAccessScope);
+                softDeleteDirectives, referencedTables, bytes, tableAccessScope, dataChangeOrigin,
+                deniedColumns);
     }
 
     /** Returns a copy running under {@code scope} (#1246); {@code null} clears it. */
@@ -134,7 +162,16 @@ public record QueryExecutionRequest(
         return new QueryExecutionRequest(datasourceId, sql, queryType, maxRowsOverride,
                 statementTimeoutOverride, restrictedColumns, columnMasks, rowSecurityPredicates,
                 transactional, statements, softDeleteDirectives, referencedTables,
-                maxResultBytesOverride, scope);
+                maxResultBytesOverride, scope, dataChangeOrigin, deniedColumns);
+    }
+
+    /** Returns a copy whose row changes are recorded against {@code origin} (#1656). */
+    public QueryExecutionRequest withDataChangeOrigin(DataChangeOrigin origin,
+                                                      List<String> deniedColumns) {
+        return new QueryExecutionRequest(datasourceId, sql, queryType, maxRowsOverride,
+                statementTimeoutOverride, restrictedColumns, columnMasks, rowSecurityPredicates,
+                transactional, statements, softDeleteDirectives, referencedTables,
+                maxResultBytesOverride, tableAccessScope, origin, deniedColumns);
     }
 
     /** Backward-compatible constructor without referenced tables (defaults to unknown). */
