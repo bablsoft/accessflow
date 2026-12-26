@@ -4,6 +4,8 @@ import com.bablsoft.accessflow.apigov.api.ApiMaskingMatcherType;
 import com.bablsoft.accessflow.apigov.api.ResolvedApiMask;
 import com.bablsoft.accessflow.core.api.MaskingStrategy;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.util.List;
@@ -49,8 +51,9 @@ class ApiResponseMaskerTest {
     }
 
     @Test
-    void nonJsonBodyIsReturnedUnchanged() {
-        assertThat(masker.mask("plain text", List.of("a"))).isEqualTo("plain text");
+    void aBodyThatIsNotJsonIsRedactedUnderARestrictedField() {
+        assertThat(masker.mask("plain text", List.of("a")))
+                .isEqualTo(ApiResponseMasker.REDACTED_BODY);
     }
 
     @Test
@@ -363,15 +366,59 @@ class ApiResponseMaskerTest {
                 .contains("<ssn>***</ssn>").doesNotContain("111-22-3333");
     }
 
-    @Test
-    void aBodyThatIsNeitherFormatIsLeftToTheRegexMasks() {
+    /** CSV, YAML or text from an API that honours the submitter's {@code Accept} header. */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+        "'id,name,ssn\n7,Ada,111-22-3333' | text/csv",
+        "'ssn: 111-22-3333' | application/yaml",
+        "'ssn 111-22-3333' | text/plain",
+        "'ssn=111-22-3333&name=Ada' | application/x-www-form-urlencoded",
+        "'\"id\",\"ssn\"\n7,111-22-3333' | ",
+        "'7,Ada,111-22-3333' | "})
+    void aBodyThatIsNeitherJsonNorXmlIsRedactedUnderAStructuralMask(String body,
+                                                                    String contentType) {
         var jsonMask = mask(ApiMaskingMatcherType.JSON_PATH, "ssn", MaskingStrategy.FULL, Map.of());
+        var schemaMask =
+                mask(ApiMaskingMatcherType.SCHEMA_FIELD, "ssn", MaskingStrategy.FULL, Map.of());
+        var xmlMask = mask(ApiMaskingMatcherType.XML_PATH, "//ssn", MaskingStrategy.FULL, Map.of());
 
-        assertThat(masker.mask("ssn 111-22-3333", "text/plain", List.of(jsonMask)))
-                .isEqualTo("ssn 111-22-3333");
+        for (var structural : List.of(jsonMask, schemaMask, xmlMask)) {
+            assertThat(masker.mask(body, contentType, List.of(structural)))
+                    .isEqualTo(ApiResponseMasker.REDACTED_BODY);
+        }
+        assertThat(masker.mask(body, contentType, List.of(ResolvedApiMask.legacyRestrictedField("ssn"))))
+                .isEqualTo(ApiResponseMasker.REDACTED_BODY);
+    }
+
+    @Test
+    void aRegexMaskDoesNotStandInForAStructuralOneOnSuchABody() {
+        var body = "id,name,ssn\n7,Ada,111-22-3333";
+
+        var masked = masker.maskAndReport(body, "text/csv", List.of(
+                mask(ApiMaskingMatcherType.JSON_PATH, "name", MaskingStrategy.FULL, Map.of()),
+                mask(ApiMaskingMatcherType.REGEX, "\\d{3}-\\d{2}-\\d{4}", MaskingStrategy.FULL,
+                        Map.of())), null);
+
+        assertThat(masked.body()).isEqualTo(ApiResponseMasker.REDACTED_BODY);
+        assertThat(masked.matchedPolicyIds()).hasSize(2);
+    }
+
+    @Test
+    void aBodyThatIsNeitherFormatIsLeftToTheRegexMasksWhenNoStructuralMaskApplies() {
+        var regex = mask(ApiMaskingMatcherType.REGEX, "\\d{3}-\\d{2}-\\d{4}", MaskingStrategy.FULL,
+                Map.of());
+
+        assertThat(masker.mask("id,name,ssn\n7,Ada,111-22-3333", "text/csv", List.of(regex)))
+                .isEqualTo("id,name,ssn\n7,Ada,***");
         assertThat(masker.mask("{\"ssn\":\"1\"}", "application/json", List.of(
                 mask(ApiMaskingMatcherType.REGEX, "\"ssn\":\"(\\d+)\"", MaskingStrategy.FULL,
                         Map.of())))).isEqualTo("{\"ssn\":\"***\"}");
+    }
+
+    @Test
+    void aBodyWithoutAnyMaskIsReturnedAsReceivedWhateverItsFormat() {
+        assertThat(masker.mask("id,name,ssn\n7,Ada,111-22-3333", "text/csv", List.of()))
+                .isEqualTo("id,name,ssn\n7,Ada,111-22-3333");
     }
 
     @Test
@@ -391,17 +438,6 @@ class ApiResponseMaskerTest {
         var masked = masker.mask(body, null, List.of(ResolvedApiMask.legacyRestrictedField("ssn")));
 
         assertThat(masked).isEqualTo(ApiResponseMasker.REDACTED_BODY);
-    }
-
-    @Test
-    void plainTextBodyWithJsonMasksStillGetsRegexMasks() {
-        var body = "token=abc123 end";
-
-        var masked = masker.mask(body, "text/plain", List.of(
-                mask(ApiMaskingMatcherType.JSON_PATH, "token", MaskingStrategy.FULL, Map.of()),
-                mask(ApiMaskingMatcherType.REGEX, "token=(\\w+)", MaskingStrategy.FULL, Map.of())));
-
-        assertThat(masked).isEqualTo("token=*** end");
     }
 
     @Test

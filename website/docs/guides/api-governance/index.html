@@ -67,7 +67,7 @@
       "inLanguage": "en",
       "articleSection": "Guides",
       "datePublished": "2026-09-01",
-      "dateModified": "2026-12-23",
+      "dateModified": "2026-12-27",
       "url": "https://accessflow.io/docs/guides/api-governance/",
       "mainEntityOfPage": "https://accessflow.io/docs/guides/api-governance/",
       "image": "https://accessflow.io/og-image.png",
@@ -283,7 +283,7 @@
           </nav>
           <span class="eyebrow">Guides</span>
           <h1>Govern an outbound API call.</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-12-23">23 December 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-12-27">27 December 2026</time></p>
         </header>
 
 <section class="docs-section">
@@ -507,6 +507,13 @@
             numeric bucket, or date generalization — the same set the datasource masking tab offers. A <strong>Reveal to</strong> list names the
             roles, groups or people who see the real value; leave it empty and it is masked for
             everyone.
+          </p>
+          <p>
+            A response the policies cannot read is never passed through. If a field-based policy
+            applies to the caller and the API answers in another format — XML where the policies
+            are JSON paths, or CSV or plain text because the caller asked for it — the stored
+            response is replaced with <code>***</code>. Scope a policy to one operation when only
+            that operation returns the field.
           </p>
           <p>
             The <strong>Classification</strong> tab is the shortcut worth knowing about. Tag response

@@ -1227,7 +1227,8 @@ an access boundary.
   body with only JSON-path masks, or a JSON body with only `XML_PATH` masks — is redacted whole as
   well: the submitter picks the format wherever the API negotiates it (an `Accept` header, a
   `format` parameter), so passing it through would hand back the fields the masks name. A body that
-  is neither JSON nor XML (CSV, plain text) is still returned as-is, regex masks aside.
+  is neither JSON nor XML (CSV, YAML, plain text) is redacted whole too while a structural mask
+  applies to the caller; under `REGEX` masks only it is left to them.
 - **A GraphQL caller cannot rename a masked field.** `JSON_PATH` / `SCHEMA_FIELD` masks (and the
   legacy `restricted_response_fields`) find a field by the keys of the response, and in GraphQL the
   caller chooses those keys with aliases. On a GraphQL connector, while such a mask applies to the
