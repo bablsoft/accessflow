@@ -2242,6 +2242,12 @@ single `version` input as build-arg, version-bump target, and tag name.
   or to the review plan. Needs MongoDB engine `1.0.17` and Neo4j engine `1.0.11`, which the
   connector catalog installs. The decision hook payload gains `query.statement_types`. Details:
   [05-backend.md → A batch that mixes kinds of write](05-backend.md#routing-a-batch-that-mixes-kinds-of-write).
+  The same holds for one statement that makes several kinds of write: an upsert
+  (`INSERT … ON CONFLICT DO UPDATE`, `ON DUPLICATE KEY UPDATE`, Couchbase `UPSERT`) is an insert
+  and an update, `INSERT OVERWRITE` and `REPLACE INTO` also delete, and a `MERGE` is each kind
+  its branches name. A policy on `UPDATE` or `DELETE` now applies to them, and an
+  `AUTO_APPROVE` policy on `INSERT` no longer approves an upsert. Needs Snowflake engine
+  `1.0.14`, BigQuery `1.0.10`, Databricks `1.0.12` and Couchbase `1.0.17`.
 - **Elasticsearch / OpenSearch: row policies need index-name resolution.** When a row-security
   policy or a soft-delete filter applies to the user, each query first asks the cluster what its
   target stands for (`GET /_resolve/index/<target>`), so a policy on an index also covers its

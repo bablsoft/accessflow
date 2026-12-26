@@ -308,4 +308,33 @@ class DatabricksQueryParserTest {
         assertThat(result.type()).isEqualTo(QueryType.SELECT);
         assertThat(result.referencedTables()).containsExactly("t");
     }
+
+    @Test
+    void aMergeReportsTheWritesOfItsBranches() {
+        var all = parser.parse("MERGE INTO orders t USING updates s ON t.id = s.id"
+                + " WHEN MATCHED THEN UPDATE SET *"
+                + " WHEN NOT MATCHED THEN INSERT *"
+                + " WHEN NOT MATCHED BY SOURCE THEN DELETE");
+        assertThat(all.type()).isEqualTo(QueryType.UPDATE);
+        assertThat(all.statementTypes()).containsExactlyInAnyOrder(
+                QueryType.INSERT, QueryType.UPDATE, QueryType.DELETE);
+
+        assertThat(parser.parse("MERGE INTO orders t USING updates s ON t.id = s.id"
+                + " WHEN MATCHED THEN UPDATE SET *").statementTypes())
+                .containsExactly(QueryType.UPDATE);
+    }
+
+    @Test
+    void anInsertThatReplacesRowsAlsoReportsTheRowsItRemoves() {
+        assertThat(parser.parse("INSERT INTO orders VALUES (1)").statementTypes())
+                .containsExactly(QueryType.INSERT);
+        assertThat(parser.parse("INSERT OVERWRITE orders SELECT * FROM staged").statementTypes())
+                .containsExactlyInAnyOrder(QueryType.INSERT, QueryType.DELETE);
+        assertThat(parser.parse("INSERT INTO orders REPLACE WHERE day = '2026-01-01'"
+                + " SELECT * FROM staged").statementTypes())
+                .containsExactlyInAnyOrder(QueryType.INSERT, QueryType.DELETE);
+        // REPLACE as a function inside the query is not the clause.
+        assertThat(parser.parse("INSERT INTO orders SELECT replace(name, 'a', 'b') FROM staged")
+                .statementTypes()).containsExactly(QueryType.INSERT);
+    }
 }

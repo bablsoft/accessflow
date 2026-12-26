@@ -558,4 +558,28 @@ class CouchbaseQueryParserTest {
         assertThat(parser.parseStatement("SELECT * FROM a JOIN b ON PRIMARY KEYS a.bid")
                 .hasUseKeys()).isFalse();
     }
+
+    @Test
+    void aMergeReportsTheWritesOfItsBranches() {
+        var all = parser.parse("MERGE INTO users AS t USING staged AS s ON t.id = s.id"
+                + " WHEN MATCHED THEN UPDATE SET t.name = s.name"
+                + " WHEN NOT MATCHED THEN INSERT (KEY s.id, VALUE s)");
+        assertThat(all.type()).isEqualTo(QueryType.UPDATE);
+        assertThat(all.statementTypes())
+                .containsExactlyInAnyOrder(QueryType.INSERT, QueryType.UPDATE);
+
+        assertThat(parser.parse("MERGE INTO users AS t USING staged AS s ON t.id = s.id"
+                + " WHEN MATCHED THEN DELETE").statementTypes())
+                .containsExactlyInAnyOrder(QueryType.UPDATE, QueryType.DELETE);
+    }
+
+    @Test
+    void anUpsertAlsoReportsTheDocumentItOverwrites() {
+        var upsert = parser.parse("UPSERT INTO users (KEY, VALUE) VALUES ('k1', {'a': 1})");
+        assertThat(upsert.type()).isEqualTo(QueryType.INSERT);
+        assertThat(upsert.statementTypes())
+                .containsExactlyInAnyOrder(QueryType.INSERT, QueryType.UPDATE);
+        assertThat(parser.parse("INSERT INTO users (KEY, VALUE) VALUES ('k1', {'a': 1})")
+                .statementTypes()).containsExactly(QueryType.INSERT);
+    }
 }

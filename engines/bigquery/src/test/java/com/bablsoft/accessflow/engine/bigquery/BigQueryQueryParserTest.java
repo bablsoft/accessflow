@@ -261,4 +261,21 @@ class BigQueryQueryParserTest {
                 .isInstanceOf(InvalidSqlException.class)
                 .hasMessageContaining("unsupported_statement");
     }
+
+    @Test
+    void aMergeReportsTheWritesOfItsBranches() {
+        var all = parser.parse("MERGE INTO ds.target t USING ds.source s ON t.id = s.id"
+                + " WHEN MATCHED THEN UPDATE SET t.v = s.v"
+                + " WHEN NOT MATCHED THEN INSERT (id) VALUES (s.id)"
+                + " WHEN NOT MATCHED BY SOURCE THEN DELETE");
+        assertThat(all.type()).isEqualTo(QueryType.UPDATE);
+        assertThat(all.statementTypes()).containsExactlyInAnyOrder(
+                QueryType.INSERT, QueryType.UPDATE, QueryType.DELETE);
+
+        assertThat(parser.parse("MERGE INTO ds.target t USING ds.source s ON t.id = s.id"
+                + " WHEN MATCHED THEN DELETE").statementTypes())
+                .containsExactlyInAnyOrder(QueryType.UPDATE, QueryType.DELETE);
+        assertThat(parser.parse("DELETE FROM ds.target WHERE id = 1").statementTypes())
+                .containsExactly(QueryType.DELETE);
+    }
 }
