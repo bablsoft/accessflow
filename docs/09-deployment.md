@@ -2208,6 +2208,15 @@ single `version` input as build-arg, version-bump target, and tag name.
   secret is supplied with it; one that sends the secret on every update is unaffected. Details:
   [07-security.md](07-security.md) → "The same rule for other write-only secrets" and
   [17-api-governance.md → A stored secret stays with its host](17-api-governance.md#a-stored-secret-stays-with-its-host).
+- **Routing policies read every kind of write in a batch.** A `query_type` condition used to see
+  one type per request: the first statement of a `BEGIN … COMMIT` batch, the strongest write of a
+  MongoDB batch or a Cypher statement. It now sees them all. A policy that rejects, escalates or
+  requires approvals matches when any kind of write in the batch matches; an `AUTO_APPROVE`
+  policy only when every kind does. Review `AUTO_APPROVE` policies on `INSERT` or `UPDATE` if
+  mixed batches relied on them: a batch that also deletes now goes to the next matching policy
+  or to the review plan. Needs MongoDB engine `1.0.17` and Neo4j engine `1.0.11`, which the
+  connector catalog installs. The decision hook payload gains `query.statement_types`. Details:
+  [05-backend.md → A batch that mixes kinds of write](05-backend.md#routing-a-batch-that-mixes-kinds-of-write).
 - **Elasticsearch / OpenSearch: row policies need index-name resolution.** When a row-security
   policy or a soft-delete filter applies to the user, each query first asks the cluster what its
   target stands for (`GET /_resolve/index/<target>`), so a policy on an index also covers its

@@ -70,6 +70,25 @@ class SqlParserServiceImplTest {
     }
 
     @Test
+    void aTransactionReportsEveryKindOfWriteItHoldsBesideItsRepresentativeType() {
+        var result = service.parse("BEGIN; INSERT INTO audit (id) VALUES (1); "
+                + "DELETE FROM customers; UPDATE accounts SET locked = true; COMMIT;");
+
+        assertThat(result.type()).isEqualTo(QueryType.INSERT);
+        assertThat(result.statementTypes()).containsExactlyInAnyOrder(
+                QueryType.INSERT, QueryType.DELETE, QueryType.UPDATE);
+    }
+
+    @Test
+    void aSingleStatementReportsItsOwnTypeOnly() {
+        assertThat(service.parse("DELETE FROM customers WHERE id = 1").statementTypes())
+                .containsExactly(QueryType.DELETE);
+        assertThat(service.parse("BEGIN; INSERT INTO a (id) VALUES (1); "
+                + "INSERT INTO b (id) VALUES (2); COMMIT;").statementTypes())
+                .containsExactly(QueryType.INSERT);
+    }
+
+    @Test
     void transactionUnionsColumnsOfEveryStatement() {
         var result = service.parse(
                 "BEGIN; UPDATE a SET x = 1; DELETE FROM b WHERE y = 2; COMMIT;");

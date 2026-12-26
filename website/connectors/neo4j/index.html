@@ -64,7 +64,7 @@
         "articleSection": "Connectors",
         "inLanguage": "en",
         "datePublished": "2026-09-01",
-        "dateModified": "2026-12-25",
+        "dateModified": "2026-12-26",
         "url": "https://accessflow.io/connectors/neo4j/",
         "mainEntityOfPage": "https://accessflow.io/connectors/neo4j/",
         "image": "https://accessflow.io/og-image.png",
@@ -248,7 +248,7 @@
           </nav>
           <span class="eyebrow">Connector</span>
           <h1>Neo4j access governance — every Cypher statement reviewed before it runs</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-12-25">25 December 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-12-26">26 December 2026</time></p>
           <p>AccessFlow governs Neo4j through the same submit, analyse, approve, execute pipeline as a SQL database. Cypher is the one language where row-level security needed a genuinely new shape: there is no single WHERE clause to splice into, so predicates are attached to each MATCH that binds a node of the policied label — and anything that cannot be attached provably fails closed.</p>
           <dl class="engine-facts">
             <div><dt>Family</dt><dd>Graph</dd></div>
@@ -276,7 +276,7 @@
 
         <section class="docs-section scroll-pad" id="language">
           <h2>What AccessFlow understands</h2>
-          <p>Cypher is clause-based rather than verb-led, so the query type is the strongest write clause present: <code>DELETE</code>, <code>DETACH DELETE</code> or <code>REMOVE</code> make it a delete; <code>CREATE</code>, <code>MERGE</code> or <code>INSERT</code> an insert; <code>SET</code> an update; and a pure <code>MATCH … RETURN</code> a read. A write inside a <code>CALL { … }</code> subquery or a <code>FOREACH</code> decides the query type just like one at the top level. Schema and admin commands are DDL, told apart from a data <code>CREATE (n:Label)</code> by the token following the verb.</p>
+          <p>Cypher is clause-based rather than verb-led, so the query type is the strongest write clause present: <code>DELETE</code>, <code>DETACH DELETE</code> or <code>REMOVE</code> make it a delete; <code>CREATE</code>, <code>MERGE</code> or <code>INSERT</code> an insert; <code>SET</code> an update; and a pure <code>MATCH … RETURN</code> a read. A write inside a <code>CALL { … }</code> subquery or a <code>FOREACH</code> decides the query type just like one at the top level. A statement that makes several kinds of write is still checked by routing policies for each of them, so a policy on updates applies to <code>CREATE (a) SET b.admin = true</code> even though its query type is an insert. Schema and admin commands are DDL, told apart from a data <code>CREATE (n:Label)</code> by the token following the verb.</p>
           <p>Grants target every node <strong>label</strong> and relationship type the statement touches, so the allow-list and routing globs work on graph shape the way they work on table names elsewhere.</p>
           <p>If your access is limited to certain labels, or some are denied to you, every query has to name the labels and relationship types it uses. <code>MATCH (n) RETURN n</code>, an untyped <code>--&gt;</code> and a variable-length path such as <code>[:KNOWS*]</code> can reach anything in the graph, so AccessFlow refuses them. Users without such limits can keep using them.</p>
         </section>

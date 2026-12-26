@@ -316,7 +316,15 @@ class MongoQueryParserTest {
                 "db.Orders.insertOne({ a: 1 }); db.users.updateMany({ a: 1 }, { $set: { b: 2 } });"
                         + " db.audit.deleteOne({ a: 1 })");
         assertThat(result.type()).isEqualTo(QueryType.DELETE);
+        assertThat(result.statementTypes()).containsExactlyInAnyOrder(
+                QueryType.INSERT, QueryType.UPDATE, QueryType.DELETE);
         assertThat(result.referencedTables()).containsExactlyInAnyOrder("orders", "users", "audit");
+    }
+
+    @Test
+    void aSingleOperationReportsItsOwnTypeOnly() {
+        assertThat(parser.parse("db.users.deleteOne({ _id: 1 })").statementTypes())
+                .containsExactly(QueryType.DELETE);
     }
 
     @Test

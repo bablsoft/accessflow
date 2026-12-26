@@ -104,7 +104,12 @@ class MongoQueryParser {
                 batch.transactional() ? batch.statements() : List.of(query),
                 batch.collections(),
                 batch.everyWriteIsFiltered(),
-                false);
+                false,
+                Set.of(),
+                false,
+                Set.of(),
+                false,
+                batch.queryTypes());
     }
 
     /** Parse a submission that must be exactly one command outside a transaction. */
