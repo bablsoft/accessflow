@@ -64,7 +64,7 @@
         "articleSection": "Features",
         "inLanguage": "en",
         "datePublished": "2026-08-30",
-        "dateModified": "2026-12-22",
+        "dateModified": "2026-12-26",
         "url": "https://accessflow.io/features/database-access-governance/",
         "mainEntityOfPage": "https://accessflow.io/features/database-access-governance/",
         "image": "https://accessflow.io/og-image.png",
@@ -324,7 +324,7 @@
           <h2>When data should be retired</h2>
           <p>Access governance answers who may read a row. It says nothing about whether the row should still exist. Retention and erasure rules close that gap: per datasource, target a table, a column set, or a classification tag, give it a retention window plus arbitrary conditions — a structured, parameter-bound predicate builder, with a parser-validated raw <code>WHERE</code> clause as the escape hatch — and choose an action: hard-delete, soft-delete, or pseudonymize. Rules run on an optional cron schedule through a clustered scan job, with a dry-run preview first and execution through the proxy like any other statement.</p>
           <p>A GDPR or CCPA right-to-erasure request takes the same configuration and adds people to it: AI-assisted scope detection proposes what is in range, and the request goes through review-plan-based peer review — reviewer-eligible, multi-stage, no self-approval, auto-rejected on timeout — before anything is removed.</p>
-          <p>Enforcement is at the proxy and therefore transparent to the caller: soft-deleted rows stop appearing in reads, a <code>DELETE</code> against them becomes a marker update, and aged PII resolves to an irreversible salted hash at read time, so aggregates survive while the personal data does not — pseudonymization is enforced on the way out rather than by a destructive batch write. A completed erasure request writes a tamper-evident proof-of-deletion audit row naming the affected rows, tables and method; a scheduled retention run writes its own execution record. <a href="/docs/configuration/audit-compliance/#cfg-lifecycle">Data lifecycle docs →</a></p>
+          <p>Enforcement is at the proxy and therefore transparent to the caller: soft-deleted rows stop appearing in reads, a <code>DELETE</code> against them becomes a marker update (soft-delete is available on relational databases), and aged PII resolves to an irreversible salted hash at read time, so aggregates survive while the personal data does not — pseudonymization is enforced on the way out rather than by a destructive batch write. A completed erasure request writes a tamper-evident proof-of-deletion audit row naming the affected rows, tables and method; a scheduled retention run writes its own execution record. <a href="/docs/configuration/audit-compliance/#cfg-lifecycle">Data lifecycle docs →</a></p>
         </section>
 
         <section class="docs-section scroll-pad" id="teams">

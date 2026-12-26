@@ -67,7 +67,7 @@
       "inLanguage": "en",
       "articleSection": "Configuration",
       "datePublished": "2026-08-03",
-      "dateModified": "2026-12-18",
+      "dateModified": "2026-12-26",
       "url": "https://accessflow.io/docs/configuration/audit-compliance/",
       "mainEntityOfPage": "https://accessflow.io/docs/configuration/audit-compliance/",
       "image": "https://accessflow.io/og-image.png",
@@ -275,7 +275,7 @@
           </nav>
           <span class="eyebrow">Documentation</span>
           <h1>Audit & compliance.</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-12-18">18 December 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-12-26">26 December 2026</time></p>
         </header>
 
 <section class="docs-section">
@@ -443,7 +443,10 @@
             predicate builder and a parser-validated raw-<code>WHERE</code> escape hatch — SQL
             datasources only) and an action: <strong>hard-delete</strong>, <strong>soft-delete</strong>,
             or <strong>pseudonymize</strong> (salted SHA-256 / format-preserving / tokenization), with an
-            optional <strong>cron schedule</strong>. A <strong>dry-run preview</strong> reports impact
+            optional <strong>cron schedule</strong>. <strong>Soft-delete is for relational
+            datasources</strong> (PostgreSQL, MySQL, MariaDB, Oracle, SQL Server, custom JDBC): on any
+            other kind the rule is not accepted, because a <code>DELETE</code> there cannot be turned
+            into a marker update. A <strong>dry-run preview</strong> reports impact
             without executing. The scan job stages eligible work (honouring the cron); tune it with
             <code>ACCESSFLOW_LIFECYCLE_POLICY_SCAN_INTERVAL</code> (default <code>PT1H</code>). Staged
             runs now <strong>execute automatically</strong> through the proxy —

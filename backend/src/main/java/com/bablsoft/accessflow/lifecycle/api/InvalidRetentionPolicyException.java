@@ -2,7 +2,8 @@ package com.bablsoft.accessflow.lifecycle.api;
 
 /**
  * Thrown when a retention policy violates a business invariant: no target table or classification
- * tag, a PSEUDONYMIZE action without a transform, or an unparseable retention window. The
+ * tag, a PSEUDONYMIZE action without a transform, an unparseable retention window, or a
+ * SOFT_DELETE action on a datasource whose deletes cannot be turned into a marker update. The
  * {@code reasonCode} drives the i18n message key on the {@code ProblemDetail}.
  */
 public final class InvalidRetentionPolicyException extends LifecycleException {
@@ -11,7 +12,8 @@ public final class InvalidRetentionPolicyException extends LifecycleException {
         NO_TARGET,
         TRANSFORM_REQUIRED,
         TRANSFORM_NOT_ALLOWED,
-        INVALID_WINDOW
+        INVALID_WINDOW,
+        SOFT_DELETE_UNSUPPORTED_DATASOURCE
     }
 
     private final transient Reason reason;
