@@ -274,9 +274,10 @@ class CouchbaseResultMapper {
                 // Redact the whole subtree rather than leaking its keys and shape.
                 return ColumnMasker.FULL_MASK;
             }
-            if (plan.active() && (value instanceof Map<?, ?> || value instanceof List<?>)) {
-                // The statement put a document where the masked field is expected (u AS ssn):
-                // a strategy written for the field's own value would show parts of its text.
+            if (value instanceof Map<?, ?> || value instanceof List<?>) {
+                // The field holds an object or an array, or the statement put a document where
+                // the field is expected (u AS ssn): a strategy written for one value would be
+                // run over the text of the whole thing and show parts of it.
                 return ColumnMasker.FULL_MASK;
             }
             return ColumnMasker.apply(mask.strategy(), String.valueOf(value), mask.params());

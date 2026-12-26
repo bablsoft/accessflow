@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "corpusVersion": "26662979f63e",
-  "generatedAt": "2026-12-26T10:51:32.476Z",
-  "sourceCommit": "6dbae45c24e83bc22ad8265402670583d098b437",
-  "chunkCount": 668,
-  "sha256": "26662979f63ee153a27929868364b456a9f574237d11d47014d78816632f3d46",
+  "corpusVersion": "63dc33d2b327",
+  "generatedAt": "2026-12-26T11:14:31.521Z",
+  "sourceCommit": "8f91b69e8f177da398d74458fb381106a8085d58",
+  "chunkCount": 669,
+  "sha256": "63dc33d2b32784f0ebc20f66a6ec3f913062b1cb30a6f3e3b022aaf015cfa7e8",
   "quickReferenceSha256": "275ec40556dcb071043caad7d8d97d80b776ee8b0a48e367370e5fbdec58142e",
   "sources": [
     {
@@ -45,7 +45,7 @@
       "url": "https://accessflow.io/connectors/couchbase/",
       "section": "Connectors",
       "chunks": 7,
-      "sha256": "3ad1a6670332be15a9b76fa00ae9f847749e99e1086fc8f3c17968cbe0e6f6f7"
+      "sha256": "9bfba4e757c8bffe3ce0acc8a94a29606c25aafaa403cb6dc6dd6debc6ca9710"
     },
     {
       "path": "website/connectors/databricks/index.html",
@@ -165,7 +165,7 @@
       "url": "https://accessflow.io/connectors/snowflake/",
       "section": "Connectors",
       "chunks": 7,
-      "sha256": "c8973ec15cd8c79a7f1c38acd5ce315b078535a5cfe313ad0b2f1ce95569b980"
+      "sha256": "7e1331cc7e86e0df7b9d8f72d9bed41e0c2bfd4449690d9ced9b30e695e04473"
     },
     {
       "path": "website/docs/configuration/ai/index.html",
@@ -420,8 +420,8 @@
       "title": "Deploying and configuring AccessFlow",
       "url": "https://github.com/bablsoft/accessflow/blob/main/docs/09-deployment.md",
       "section": "Deployment",
-      "chunks": 113,
-      "sha256": "a28971cc93b89443703f6686ec44f5d645cdeb08999c3dd7e83bf35549fb3de2"
+      "chunks": 114,
+      "sha256": "712b0f0a1084070d2c8019c1bf847a63cb0ce4b769a9321d078805810cc02d67"
     },
     {
       "path": "frontend/src/components/common/Sidebar.tsx",

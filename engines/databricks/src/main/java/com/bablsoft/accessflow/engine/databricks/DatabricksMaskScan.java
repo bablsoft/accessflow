@@ -1259,8 +1259,9 @@ final class DatabricksMaskScan {
             Set<String> found = null;
             for (int i = from; i < to; ) {
                 if (sym(i, "(") && isQuery(i)) {
-                    // EXISTS and IN give a yes or no, as a predicate does.
-                    if (!word(i - 1, "EXISTS") && !word(i - 1, "IN")) {
+                    // EXISTS says whether there are rows, as a predicate does. IN compares
+                    // what the query returns, so its answer is computed from that, as = is.
+                    if (!word(i - 1, "EXISTS")) {
                         found = add(found, carried(query(i + 1, close[i])));
                     }
                     i = close[i] + 1;

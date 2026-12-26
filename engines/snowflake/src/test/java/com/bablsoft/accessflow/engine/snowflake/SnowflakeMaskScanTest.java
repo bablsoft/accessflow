@@ -5,6 +5,8 @@ import com.bablsoft.accessflow.core.api.MaskingStrategy;
 import com.bablsoft.accessflow.engine.snowflake.SnowflakeMaskScan.Plan;
 import com.bablsoft.accessflow.engine.snowflake.SnowflakeMaskScan.Verdict;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.Arrays;
 import java.util.List;
@@ -273,6 +275,52 @@ class SnowflakeMaskScanTest {
             assertThat(plan.maskAll()).as(sql).isFalse();
             assertThat(read(plan, "NAME")).as(sql).containsExactly("-");
         }
+    }
+
+    // ---- dynamic PIVOT -------------------------------------------------------------------------
+
+    /** A dynamic PIVOT names a column after each value it finds; masking a value hides no label. */
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "SELECT * FROM users PIVOT(COUNT(id) FOR ssn IN (ANY))",
+            "SELECT * FROM users PIVOT(COUNT(id) FOR ssn IN (ANY ORDER BY ssn)) AS p",
+            "SELECT * FROM users PIVOT(COUNT(id) FOR ssn IN (ANY) DEFAULT ON NULL (0))",
+            "SELECT * FROM users PIVOT(COUNT(id) FOR dept IN (SELECT ssn FROM users))",
+            "SELECT * FROM users PIVOT(COUNT(id) FOR dept IN (SELECT DISTINCT upper(ssn) FROM users))",
+            "SELECT * FROM (SELECT ssn AS d, id FROM users) PIVOT(COUNT(id) FOR d IN (ANY))",
+            "WITH c AS (SELECT * FROM users) SELECT * FROM c PIVOT(COUNT(id) FOR ssn IN (ANY))",
+            "SELECT p.* FROM users PIVOT(COUNT(id) FOR phone IN (ANY)) AS p",
+            "SELECT * FROM users PIVOT(MAX(ssn) FOR dept IN (ANY))",
+    })
+    void aDynamicPivotFedAMaskedValueHidesTheLabels(String sql) {
+        var plan = plan(sql);
+
+        assertThat(plan.maskAll()).isTrue();
+        assertThat(plan.hideLabels()).isTrue();
+    }
+
+    /** A fixed PIVOT lists its columns in the statement: they are the submitter's own words. */
+    @Test
+    void aFixedPivotKeepsItsLabels() {
+        var plan = plan("SELECT * FROM users PIVOT(MAX(ssn) FOR dept IN ('a', 'b')) AS p");
+
+        assertThat(plan.maskAll()).isTrue();
+        assertThat(plan.hideLabels()).isFalse();
+    }
+
+    @Test
+    void aDynamicPivotOverUnmaskedValuesKeepsItsLabels() {
+        var plan = plan("SELECT * FROM users PIVOT(COUNT(id) FOR dept IN (ANY ORDER BY dept))");
+
+        assertThat(plan.maskAll()).isFalse();
+        assertThat(plan.hideLabels()).isFalse();
+    }
+
+    @Test
+    void aStatementWithoutAPivotNeverHidesLabels() {
+        assertThat(plan("SELECT TO_JSON(u) FROM users u WHERE dept IN (SELECT dept FROM users)")
+                .hideLabels()).isFalse();
+        assertThat(Plan.NONE.hideLabels()).isFalse();
     }
 
     // ---- verdicts ------------------------------------------------------------------------------

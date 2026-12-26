@@ -241,6 +241,15 @@ class SnowflakeMaskShapeCorpusTest {
             shape("SELECT name FROM users WHERE ssn IN (SELECT ssn AS id FROM users)", "NAME", "-"),
             shape("SELECT name, id IN (SELECT id FROM users WHERE ssn = '1') AS hit FROM users",
                     "NAME,HIT", "--"),
+            // Membership as a value: the answer is computed from what the query returns.
+            shape("SELECT name, '1' IN (SELECT ssn FROM users) AS hit FROM users",
+                    "NAME,HIT", "-*"),
+            shape("SELECT name, name NOT IN (SELECT ssn FROM users) AS hit FROM users",
+                    "NAME,HIT", "-*"),
+            shape("SELECT name, CASE WHEN '1' IN (SELECT upper(ssn) FROM users) THEN 1 ELSE 0 END "
+                    + "AS hit FROM users", "NAME,HIT", "-*"),
+            shape("SELECT name, EXISTS (SELECT ssn FROM users) AS hit FROM users",
+                    "NAME,HIT", "--"),
             shape("SELECT name FROM users SAMPLE (10) WHERE ssn > '1'", "NAME", "-"),
             shape("SELECT name FROM users AT(OFFSET => -60) u WHERE u.ssn > '1'", "NAME", "-"),
             shape("SELECT name FROM users START WITH ssn = '1' CONNECT BY PRIOR id = id", "NAME", "-"),
@@ -356,6 +365,10 @@ class SnowflakeMaskShapeCorpusTest {
             whole("SELECT * FROM users PIVOT(COUNT(id) FOR dept IN ('a', 'b')) AS p (n, s, p, a, b)",
                     "N,S,P,A,B"),
             whole("SELECT * FROM users UNPIVOT(v FOR k IN (ssn, phone))", "ID,NAME,K,V"),
+            whole("SELECT * FROM users PIVOT(COUNT(id) FOR ssn IN (ANY ORDER BY ssn))",
+                    "NAME,'111','222'"),
+            whole("SELECT * FROM users PIVOT(COUNT(id) FOR dept IN (SELECT ssn FROM users))",
+                    "NAME,'111','222'"),
             whole("SELECT * FROM users MATCH_RECOGNIZE(ORDER BY id MEASURES FIRST(ssn) AS s "
                     + "PATTERN (a+) DEFINE a AS id > 0)", "S"),
             whole("SELECT * FROM TABLE(RESULT_SCAN('01a2b3c4-0000-0000-0000-000000000000'))", "X"),
