@@ -1,7 +1,6 @@
 package com.bablsoft.accessflow.lifecycle.internal;
 
 import com.bablsoft.accessflow.core.api.DatasourceLookupService;
-import com.bablsoft.accessflow.core.api.DbType;
 import com.bablsoft.accessflow.core.api.InvalidSqlException;
 import com.bablsoft.accessflow.core.api.RowSecurityOperator;
 import com.bablsoft.accessflow.lifecycle.api.ErasureCondition;
@@ -12,8 +11,6 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.scheduling.support.CronExpression;
 import org.springframework.stereotype.Component;
 
-import java.util.EnumSet;
-import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
@@ -30,8 +27,6 @@ import java.util.regex.Pattern;
 @RequiredArgsConstructor
 class ErasureConditionValidator {
 
-    private static final Set<DbType> SQL_FAMILY = EnumSet.of(
-            DbType.POSTGRESQL, DbType.MYSQL, DbType.MARIADB, DbType.ORACLE, DbType.MSSQL, DbType.CUSTOM);
     private static final Pattern IDENTIFIER =
             Pattern.compile("[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)?");
 
@@ -52,7 +47,8 @@ class ErasureConditionValidator {
         // An unknown or foreign datasource is refused by LifecycleDatasourceGuard before this runs.
         var dbType = datasourceLookupService.findById(datasourceId).map(d -> d.dbType());
 
-        if ((hasStructured || hasRawWhere) && dbType.map(t -> !SQL_FAMILY.contains(t)).orElse(false)) {
+        boolean sqlFamily = dbType.map(LifecycleDatasourceGuard::isSqlFamily).orElse(true);
+        if ((hasStructured || hasRawWhere) && !sqlFamily) {
             throw new InvalidErasureConfigException(
                     InvalidErasureConfigException.Reason.UNSUPPORTED_DATASOURCE);
         }

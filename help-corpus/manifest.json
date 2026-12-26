@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "corpusVersion": "54f09ae94e5e",
-  "generatedAt": "2026-12-26T09:49:17.178Z",
-  "sourceCommit": "0e8d09dd200b31d417f80dff8aa261b46610ec58",
+  "corpusVersion": "fb33cdb0e83c",
+  "generatedAt": "2026-12-26T10:08:27.484Z",
+  "sourceCommit": "ab34e568fa74486515fefc5eef97198151c9e197",
   "chunkCount": 668,
-  "sha256": "54f09ae94e5ea57495ccc2f82f585f1bae41ee033044a268fc4132ef95e9c0d4",
+  "sha256": "fb33cdb0e83caf50cd0cd0bc517de15b30311f84a50fa1754130a08e19d716b9",
   "quickReferenceSha256": "275ec40556dcb071043caad7d8d97d80b776ee8b0a48e367370e5fbdec58142e",
   "sources": [
     {
@@ -181,7 +181,7 @@
       "url": "https://accessflow.io/docs/configuration/audit-compliance/",
       "section": "Reference",
       "chunks": 8,
-      "sha256": "b70eae92aee715195d091cc6317a62cdddd66f43d2d44d83f1077c77e474a64d"
+      "sha256": "c0950e5f624158aa6b533f0baf2dc6ddcb8c29bca59315bfd2caeae0489ded06"
     },
     {
       "path": "website/docs/configuration/auth/index.html",
@@ -373,7 +373,7 @@
       "url": "https://accessflow.io/features/database-access-governance/",
       "section": "Features",
       "chunks": 18,
-      "sha256": "0fa49d20cd6fbd6bbfdcf9a590f73dbb7eb44db6b719dccef5c06d3d6eba5693"
+      "sha256": "6125f33071e7e0c56ae4d1e909bce2715593d1ea61531ace2f995335dc0bd486"
     },
     {
       "path": "website/features/deployment-governance/index.html",
@@ -421,7 +421,7 @@
       "url": "https://github.com/bablsoft/accessflow/blob/main/docs/09-deployment.md",
       "section": "Deployment",
       "chunks": 113,
-      "sha256": "791568fe58a6a04d4cd0e5acaa14d40368190241e1abd055e8c21180aed545fd"
+      "sha256": "66b0ed732b5e8504dabc1adf8f5a426af49da031438266df06d9c16300f10740"
     },
     {
       "path": "frontend/src/components/common/Sidebar.tsx",

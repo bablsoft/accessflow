@@ -3,6 +3,9 @@ package com.bablsoft.accessflow.proxy.internal;
 import com.bablsoft.accessflow.core.api.DatasourceConnectionDescriptor;
 import com.bablsoft.accessflow.core.api.DatasourceLookupService;
 import com.bablsoft.accessflow.core.api.DbType;
+import com.bablsoft.accessflow.core.api.InvalidSqlException;
+import com.bablsoft.accessflow.core.api.QueryEngine;
+import com.bablsoft.accessflow.core.api.UnrewritableRowSecurityException;
 import com.bablsoft.accessflow.core.api.QueryType;
 import com.bablsoft.accessflow.core.api.ColumnMaskDirective;
 import com.bablsoft.accessflow.proxy.api.DatasourceUnavailableException;
@@ -103,6 +106,27 @@ class DefaultQueryExecutor implements QueryExecutor {
         }
     }
 
+    /**
+     * An engine runs a {@code DELETE} as it was written: nothing there turns it into the marker
+     * update a soft-delete policy promises. So the delete is refused before the engine sees it,
+     * and so is a statement the engine cannot read while such a policy is in force.
+     */
+    private void refuseDeleteUnderSoftDelete(QueryExecutionRequest request, QueryEngine engine) {
+        if (request.softDeleteDirectives().isEmpty()) {
+            return;
+        }
+        boolean protectedDelete;
+        try {
+            protectedDelete = EngineSoftDeleteGuard.deletesFromProtectedTable(request.queryType(),
+                    engine.parse(request.sql()), request.softDeleteDirectives());
+        } catch (InvalidSqlException ex) {
+            protectedDelete = true;
+        }
+        if (protectedDelete) {
+            throw new UnrewritableRowSecurityException(msg("error.soft_delete_engine_unsupported"));
+        }
+    }
+
     private QueryExecutionResult executeInternal(QueryExecutionRequest request,
                                                  DatasourceConnectionDescriptor descriptor,
                                                  int effectiveMaxRows, Duration effectiveTimeout,
@@ -113,9 +137,10 @@ class DefaultQueryExecutor implements QueryExecutor {
             if (!descriptor.active()) {
                 throw new DatasourceUnavailableException(msg("error.datasource_unavailable_inactive"));
             }
-            return engineCatalog.engineFor(descriptor.dbType())
-                    .execute(new QueryEngineExecutionRequest(
-                            request, descriptor, effectiveMaxRows, effectiveTimeout));
+            var engine = engineCatalog.engineFor(descriptor.dbType());
+            refuseDeleteUnderSoftDelete(request, engine);
+            return engine.execute(new QueryEngineExecutionRequest(
+                    request, descriptor, effectiveMaxRows, effectiveTimeout));
         }
 
         Instant start = clock.instant();

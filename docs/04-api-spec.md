@@ -11574,8 +11574,8 @@ Base path `/api/v1/lifecycle`. All retention-policy endpoints are **ADMIN-gated*
 |--------|------|-------------|
 | `GET` | `/lifecycle/policies` | **Admin.** List retention policies. Paginated (`page`, `size`). Without a `sort` the order is `createdAt,desc` (newest first) with `id,asc` as the tie-breaker. |
 | `GET` | `/lifecycle/policies/{id}` | **Admin.** Get a single policy. `404 RETENTION_POLICY_NOT_FOUND`. |
-| `POST` | `/lifecycle/policies` | **Admin.** Create a policy. `201`. Body: `{datasourceId, name, description?, targetTable?, targetColumns?, classificationTag?, timestampColumn, retentionWindow, action, transformType?, softDeleteColumn?, conditions?, rawWhere?, cronSchedule?, enabled?}` (AF-519 adds `conditions`/`rawWhere`/`cronSchedule`). `400 INVALID_RETENTION_POLICY` (`reason`: `NO_TARGET`/`TRANSFORM_REQUIRED`/`TRANSFORM_NOT_ALLOWED`/`INVALID_WINDOW`); `422 INVALID_ERASURE_CONFIG` (`reason`: `CONDITION_COLUMN_REQUIRED`/`CONDITION_VALUE_ARITY`/`INVALID_RAW_WHERE`/`INVALID_CRON`/`UNSUPPORTED_DATASOURCE`); `404 DATASOURCE_NOT_FOUND` when `datasourceId` does not exist or belongs to another organization — the same answer for both. |
-| `PUT` | `/lifecycle/policies/{id}` | **Admin.** Update a policy. `200`. Same body (no `datasourceId`). `404 DATASOURCE_NOT_FOUND` when the policy's datasource is not one of the organization's. |
+| `POST` | `/lifecycle/policies` | **Admin.** Create a policy. `201`. Body: `{datasourceId, name, description?, targetTable?, targetColumns?, classificationTag?, timestampColumn, retentionWindow, action, transformType?, softDeleteColumn?, conditions?, rawWhere?, cronSchedule?, enabled?}` (AF-519 adds `conditions`/`rawWhere`/`cronSchedule`). `400 INVALID_RETENTION_POLICY` (`reason`: `NO_TARGET`/`TRANSFORM_REQUIRED`/`TRANSFORM_NOT_ALLOWED`/`INVALID_WINDOW`/`SOFT_DELETE_UNSUPPORTED_DATASOURCE` — `SOFT_DELETE` is accepted only for a PostgreSQL, MySQL, MariaDB, Oracle, SQL Server or custom-JDBC datasource); `422 INVALID_ERASURE_CONFIG` (`reason`: `CONDITION_COLUMN_REQUIRED`/`CONDITION_VALUE_ARITY`/`INVALID_RAW_WHERE`/`INVALID_CRON`/`UNSUPPORTED_DATASOURCE`); `404 DATASOURCE_NOT_FOUND` when `datasourceId` does not exist or belongs to another organization — the same answer for both. |
+| `PUT` | `/lifecycle/policies/{id}` | **Admin.** Update a policy. `200`. Same body (no `datasourceId`). `404 DATASOURCE_NOT_FOUND` when the policy's datasource is not one of the organization's. `400 INVALID_RETENTION_POLICY` with the same reasons as create, `SOFT_DELETE_UNSUPPORTED_DATASOURCE` included: a policy saved for an engine datasource before that check can be moved to another action, not re-saved as a soft delete. |
 | `DELETE` | `/lifecycle/policies/{id}` | **Admin.** Delete a policy. `204`. |
 | `POST` | `/lifecycle/policies/{id}/preview` | **Admin.** Dry-run impact (matched tables, best-effort estimated rows via the proxy's non-committing dry-run, method) **without executing**. `200`. |
 
@@ -11587,7 +11587,9 @@ row-security operators + `IS_NULL`); `rawWhere` is a JSqlParser-validated boolea
 `cronSchedule` is a 6-field Spring cron. **Retention/erasure-rule runs now execute** (AF-519): the
 scan job stages a `lifecycle_run` when a policy is age-eligible (honouring `cronSchedule` when set),
 and `RetentionPolicyExecutionJob` drains STAGED runs through the proxy (HARD_DELETE / SOFT_DELETE
-physical/marker writes; PSEUDONYMIZE stays read-time enforced).
+physical/marker writes; PSEUDONYMIZE stays read-time enforced). `SOFT_DELETE` exists on relational
+datasources only: on any other, a `DELETE` on a table an older soft-delete policy still names is
+refused with `422` rather than run as a hard delete.
 
 ### Right-to-erasure (deletion requests)
 

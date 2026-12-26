@@ -4001,6 +4001,7 @@ Per-datasource, admin-defined retention/erasure rule. Targets a `target_table` a
 `classification_tag` (at least one required, app-enforced) plus an optional `target_columns text[]`; a
 `retention_window` (ISO-8601 period/duration) measured against `timestamp_column`; an `action` (with
 `transform_type` required only for `PSEUDONYMIZE`, and an optional `soft_delete_column`); `enabled`.
+`SOFT_DELETE` is app-enforced to relational datasources (no engine plugin rewrites a `DELETE`).
 UUID PK, `@Version`, `organization_id`/`datasource_id`/`created_by` are bare UUIDs (no FK). Indexed by
 org, by enabled+org+datasource (scan job), and by datasource (proxy directive resolution).
 

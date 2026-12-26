@@ -207,6 +207,35 @@ class RetentionPolicyControllerIntegrationTest {
                 other.getId(), datasourceId)).isEmpty();
     }
 
+    /** An engine runs a DELETE as written, so a soft-delete policy there would lose the rows. */
+    @Test
+    void createReturns400ForSoftDeleteOnAnEngineDatasource() {
+        var datasource = datasourceRepository.findById(datasourceId).orElseThrow();
+        datasource.setDbType(DbType.MONGODB);
+        datasourceRepository.save(datasource);
+
+        var res = mvc.post().uri("/api/v1/lifecycle/policies")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(createBody("P30D", "SOFT_DELETE", null))
+                .exchange();
+
+        assertThat(res).hasStatus(400);
+        assertThat(res).bodyJson().extractingPath("$.error").asString()
+                .isEqualTo("INVALID_RETENTION_POLICY");
+        assertThat(res).bodyJson().extractingPath("$.reason").asString()
+                .isEqualTo("SOFT_DELETE_UNSUPPORTED_DATASOURCE");
+        assertThat(res).bodyJson().extractingPath("$.detail").asString()
+                .contains("relational datasources only");
+        assertThat(policyRepository.findAll()).isEmpty();
+
+        assertThat(mvc.post().uri("/api/v1/lifecycle/policies")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(createBody("P30D", "HARD_DELETE", null))
+                .exchange()).hasStatus(201);
+    }
+
     @Test
     void createReturns400OnInvalidWindow() {
         var res = mvc.post().uri("/api/v1/lifecycle/policies")
