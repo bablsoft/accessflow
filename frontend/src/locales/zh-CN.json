@@ -6023,6 +6023,7 @@
       "label_transform": "转换",
       "label_soft_delete_column": "软删除列",
       "soft_delete_column_help": "删除时设置的标记列（默认 deleted_at）。",
+      "soft_delete_relational_only": "软删除仅适用于关系型数据源。",
       "label_enabled": "已启用",
       "label_cron_schedule": "Cron 计划",
       "cron_schedule_help": "可选的 Spring cron（6 个字段，例如 0 0 3 * * *）。留空则使用全局扫描间隔。"

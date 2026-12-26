@@ -6023,6 +6023,7 @@
       "label_transform": "Transformation",
       "label_soft_delete_column": "Colonne de suppression logique",
       "soft_delete_column_help": "Colonne marqueur définie à la suppression (par défaut deleted_at).",
+      "soft_delete_relational_only": "La suppression logique n'est disponible que pour les sources de données relationnelles.",
       "label_enabled": "Activée",
       "label_cron_schedule": "Planification cron",
       "cron_schedule_help": "Cron Spring facultatif (6 champs, p. ex. 0 0 3 * * *). Laisser vide pour utiliser l’intervalle de scan global."

@@ -6023,6 +6023,7 @@
       "label_transform": "변환",
       "label_soft_delete_column": "소프트 삭제 컬럼",
       "soft_delete_column_help": "삭제 시 값이 설정되는 표시 컬럼입니다(기본값 deleted_at).",
+      "soft_delete_relational_only": "소프트 삭제는 관계형 데이터 소스에서만 사용할 수 있습니다.",
       "label_cron_schedule": "Cron 일정",
       "cron_schedule_help": "선택 사항인 Spring cron(6필드, 예: 0 0 3 * * *)입니다. 전역 스캔 간격을 쓰려면 비워 두세요.",
       "label_enabled": "사용"

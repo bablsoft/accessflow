@@ -116,6 +116,39 @@ class RoutingPolicyUnknownKeyIntegrationTest {
         assertThat(replaced).hasStatus(400);
     }
 
+    /** A preview of a draft the mapper quietly widened is a preview of another policy. */
+    @Test
+    void aSimulationWithAKeyInTheWrongCaseIsRefused() {
+        var draftKey = post(QUERY_POLICIES + "/simulate", """
+                {"from":"2026-01-01T00:00:00Z","to":"2026-01-08T00:00:00Z",
+                 "draft":{"name":"auto-approve one datasource","datasourceId":"%s","priority":1,
+                          "enabled":true,"condition":{"type":"and","children":[]},
+                          "action":"AUTO_APPROVE"}}
+                """.formatted(UUID.randomUUID()));
+        assertThat(draftKey).hasStatus(400);
+
+        var topLevelKey = post(QUERY_POLICIES + "/simulate", """
+                {"from":"2026-01-01T00:00:00Z","to":"2026-01-08T00:00:00Z","datasourceId":"%s",
+                 "draft":{"name":"auto-approve","priority":1,"enabled":true,
+                          "condition":{"type":"and","children":[]},"action":"AUTO_APPROVE"}}
+                """.formatted(UUID.randomUUID()));
+        assertThat(topLevelKey).hasStatus(400);
+    }
+
+    @Test
+    void aSimulationInTheDocumentedShapeIsStillAccepted() {
+        var simulated = post(QUERY_POLICIES + "/simulate", """
+                {"from":"2026-01-01T00:00:00Z","to":"2026-01-08T00:00:00Z",
+                 "draft":{"name":"reject everything","priority":1,"enabled":true,
+                          "condition":{"type":"and","children":[]},"action":"AUTO_REJECT",
+                          "required_approvals":null,"reason":"frozen","replaces_policy_id":null,
+                          "datasource_id":null},
+                 "datasource_id":null}
+                """);
+
+        assertThat(simulated).hasStatus(200);
+    }
+
     @Test
     void aDeploymentRoutingPolicyWithItsPipelineKeyInTheWrongCaseIsRefused() {
         var created = post(DEPLOYMENT_POLICIES, """
