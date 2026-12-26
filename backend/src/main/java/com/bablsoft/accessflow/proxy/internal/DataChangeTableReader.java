@@ -1,0 +1,223 @@
+package com.bablsoft.accessflow.proxy.internal;
+
+import com.bablsoft.accessflow.core.api.DbType;
+
+import java.math.BigInteger;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.ResultSetMetaData;
+import java.sql.SQLException;
+import java.sql.Types;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Set;
+import java.util.TreeMap;
+
+/** The reads a data change capture adds to a customer transaction, per engine (#1656). */
+final class DataChangeTableReader {
+
+    static final int FETCH_SIZE = 1_000;
+
+    private static final String POSTGRES_PRIMARY_KEY = """
+            SELECT a.attname
+            FROM pg_index i
+            CROSS JOIN LATERAL unnest(i.indkey) WITH ORDINALITY AS k(attnum, position)
+            JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum
+            WHERE i.indisprimary AND i.indrelid = to_regclass(CAST(? AS text))
+            ORDER BY k.position
+            """;
+    private static final String POSTGRES_VOLATILE =
+            "SELECT 1 FROM pg_proc WHERE provolatile = 'v' AND lower(proname) IN (%s) LIMIT 1";
+    private static final String MYSQL_VOLATILE = """
+            SELECT 1 FROM information_schema.routines
+            WHERE routine_type = 'FUNCTION' AND is_deterministic = 'NO' AND LOWER(routine_name) IN (%s)
+            LIMIT 1
+            """;
+    /** Stable within a statement, which the read and the change are two of. */
+    private static final Set<String> POSTGRES_PER_STATEMENT = Set.of("statement_timestamp");
+    /** Built in, so the routines catalog does not list them. */
+    private static final Set<String> MYSQL_BUILT_IN_VOLATILE = Set.of("rand", "random_bytes",
+            "uuid", "uuid_short", "uuid_v4", "uuid_v7", "sys_guid", "sysdate", "sleep", "benchmark",
+            "last_insert_id", "row_count", "found_rows", "nextval", "setval", "lastval", "get_lock",
+            "release_lock", "release_all_locks", "is_free_lock", "is_used_lock");
+
+    private final DbType dbType;
+    private final int timeoutSeconds;
+
+    DataChangeTableReader(DbType dbType, int timeoutSeconds) {
+        this.dbType = dbType;
+        this.timeoutSeconds = timeoutSeconds;
+    }
+
+    PreparedStatement prepare(Connection connection, String sql, List<Object> binds)
+            throws SQLException {
+        var statement = connection.prepareStatement(sql);
+        try {
+            statement.setQueryTimeout(timeoutSeconds);
+            for (int i = 0; i < binds.size(); i++) {
+                statement.setObject(i + 1, binds.get(i));
+            }
+            return statement;
+        } catch (SQLException | RuntimeException ex) {
+            statement.close();
+            throw ex;
+        }
+    }
+
+    /** A statement whose values {@link #readRow} reads. */
+    PreparedStatement prepareRead(Connection connection, String sql, List<Object> binds)
+            throws SQLException {
+        var select = prepare(connection, sql, binds);
+        try {
+            select.setFetchSize(FETCH_SIZE);
+            if (dbType == DbType.POSTGRESQL) {
+                keepTextResults(select);
+            }
+            return select;
+        } catch (SQLException | RuntimeException ex) {
+            select.close();
+            throw ex;
+        }
+    }
+
+    /** The rows of {@code table} with one of {@code keys}. */
+    PreparedStatement prepareReadByKey(Connection connection, String table, List<String> primaryKey,
+                                       List<List<Object>> keys) throws SQLException {
+        var predicate = "(" + String.join(" AND ", primaryKey.stream()
+                .map(column -> IdentifierQuoter.quote(dbType, column) + " = ?").toList()) + ")";
+        var binds = keys.stream().flatMap(List::stream).toList();
+        var select = prepareRead(connection, "SELECT * FROM " + table + " WHERE "
+                + String.join(" OR ", Collections.nCopies(keys.size(), predicate)), binds);
+        if (dbType == DbType.POSTGRESQL) {
+            for (int i = 0; i < binds.size(); i++) {
+                // Sent untyped, as a literal would be: an enum column does not compare to varchar.
+                if (binds.get(i) instanceof String text) {
+                    select.setObject(i + 1, text, Types.OTHER);
+                }
+            }
+        }
+        return select;
+    }
+
+    /**
+     * pgjdbc switches a statement it has seen a few times to binary results, whose text form can
+     * differ ({@code 30} becomes {@code 30.0}). The two reads are different statements, so one
+     * could be switched and the other not, and an untouched column would look changed. A threshold
+     * of 0 never switches. The driver has its own class loader, hence the lookup by name.
+     */
+    private static void keepTextResults(PreparedStatement statement) throws SQLException {
+        var driverStatement = statement.unwrap(PreparedStatement.class);
+        try {
+            Class.forName("org.postgresql.PGStatement", false,
+                            driverStatement.getClass().getClassLoader())
+                    .getMethod("setPrepareThreshold", int.class).invoke(driverStatement, 0);
+        } catch (ReflectiveOperationException ex) {
+            throw new SQLException("Cannot turn off binary results", ex);
+        }
+    }
+
+    /** Whether the database knows any of these functions as one whose result can change. */
+    boolean anyVolatile(Connection connection, Set<String> functions) throws SQLException {
+        if (functions.isEmpty()) {
+            return false;
+        }
+        boolean postgres = dbType == DbType.POSTGRESQL;
+        if (!Collections.disjoint(functions,
+                postgres ? POSTGRES_PER_STATEMENT : MYSQL_BUILT_IN_VOLATILE)) {
+            return true;
+        }
+        var sql = (postgres ? POSTGRES_VOLATILE : MYSQL_VOLATILE)
+                .formatted(String.join(", ", Collections.nCopies(functions.size(), "?")));
+        try (PreparedStatement select = prepare(connection, sql, List.copyOf(functions));
+             ResultSet rs = select.executeQuery()) {
+            return rs.next();
+        }
+    }
+
+    /** The primary-key columns as the server reports them, in key order. */
+    List<String> primaryKey(Connection connection, DataChangePlan.Recordable plan,
+                            ResultSetMetaData meta) throws SQLException {
+        return dbType == DbType.POSTGRESQL ? postgresPrimaryKey(connection, plan)
+                : catalogPrimaryKey(connection, plan, meta);
+    }
+
+    /** The server resolves the name as written, search path and quoting included. */
+    private List<String> postgresPrimaryKey(Connection connection, DataChangePlan.Recordable plan)
+            throws SQLException {
+        var names = new ArrayList<String>();
+        try (PreparedStatement select = prepare(connection, POSTGRES_PRIMARY_KEY,
+                List.of(plan.tableName()));
+             ResultSet rs = select.executeQuery()) {
+            while (rs.next()) {
+                names.add(rs.getString(1));
+            }
+        }
+        return names;
+    }
+
+    /**
+     * By the statement's own table name, not the result set's: for a view that is its base table,
+     * whose key need not be unique in the view.
+     */
+    private static List<String> catalogPrimaryKey(Connection connection,
+                                                  DataChangePlan.Recordable plan,
+                                                  ResultSetMetaData meta) throws SQLException {
+        var bySequence = new TreeMap<Short, String>();
+        try (ResultSet rs = connection.getMetaData().getPrimaryKeys(meta.getCatalogName(1), null,
+                plan.table().getName().replace("`", ""))) {
+            while (rs.next()) {
+                bySequence.put(rs.getShort("KEY_SEQ"), rs.getString("COLUMN_NAME"));
+            }
+        }
+        return List.copyOf(bySequence.values());
+    }
+
+    List<String> readRow(ResultSet rs, ResultSetMetaData meta) throws SQLException {
+        var row = new ArrayList<String>(meta.getColumnCount());
+        for (int i = 1; i <= meta.getColumnCount(); i++) {
+            row.add(readText(rs, i, meta.getColumnType(i)));
+        }
+        return row;
+    }
+
+    /** The database's own text form, which loses nothing; binary is Base64 as in query results. */
+    private String readText(ResultSet rs, int index, int jdbcType) throws SQLException {
+        return switch (jdbcType) {
+            case Types.BINARY, Types.VARBINARY, Types.LONGVARBINARY, Types.BLOB -> {
+                var bytes = rs.getBytes(index);
+                yield bytes == null ? null : JdbcResultRowMapper.encodeBytes(bytes);
+            }
+            case Types.BIT, Types.BOOLEAN -> switch (rs.getObject(index)) {
+                case null -> null;
+                case byte[] bits -> new BigInteger(1, bits).toString();
+                case Boolean flag -> dbType == DbType.POSTGRESQL ? flag.toString()
+                        : storedNumber(rs, index).toString();
+                case Object value -> value.toString();
+            };
+            default -> rs.getString(index);
+        };
+    }
+
+    /** The values at these zero-based positions, as binds for {@link #prepareReadByKey}. */
+    List<Object> readKey(ResultSet rs, ResultSetMetaData meta, List<Integer> indexes)
+            throws SQLException {
+        var key = new ArrayList<Object>(indexes.size());
+        for (int index : indexes) {
+            var value = rs.getObject(index + 1);
+            boolean number = dbType != DbType.POSTGRESQL && (value instanceof Boolean
+                    || "YEAR".equalsIgnoreCase(meta.getColumnTypeName(index + 1)));
+            key.add(number ? storedNumber(rs, index + 1) : value);
+        }
+        return key;
+    }
+
+    /**
+     * MySQL drivers read a TINYINT(1) as a boolean and a YEAR as a date; the column holds a small
+     * number either way.
+     */
+    private static Integer storedNumber(ResultSet rs, int index) throws SQLException {
+        return rs.getInt(index);
+    }
+}

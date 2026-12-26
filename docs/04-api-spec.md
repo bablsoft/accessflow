@@ -207,6 +207,8 @@ The list is rendered by the `LanguageSwitcher` component in `mode="public"`; sel
 | `GET` | `/datasources/{id}/discovery/findings` | ADMIN | Page the discovery-findings worklist (`status` incl. `STALE`, `page`, `size`) |
 | `POST` | `/datasources/{id}/discovery/findings/bulk-decision` | ADMIN | Confirm or dismiss a batch of findings (partial success) |
 | `POST` | `/datasources/{id}/discovery/scan` | ADMIN | Trigger an immediate discovery scan (202) |
+| `GET` | `/datasources/{id}/change-ledger` | `RETENTION_POLICY_MANAGE` | Get the datasource's data change ledger settings (#1656) |
+| `PUT` | `/datasources/{id}/change-ledger` | `RETENTION_POLICY_MANAGE` | Replace the change ledger settings; stale `version` → `409` |
 | `POST` | `/datasources/drivers` | ADMIN | Upload a custom JDBC driver JAR (multipart) |
 | `GET` | `/datasources/drivers` | ADMIN | List the organization's uploaded JDBC drivers |
 | `GET` | `/datasources/drivers/{id}` | ADMIN | Get details of one uploaded driver |
@@ -1405,6 +1407,59 @@ datasources, the evidence base for compliance reporting.
 
 ---
 
+### Data change ledger settings (#1656)
+
+Opt-in, per datasource: keep the row values an `UPDATE` or `DELETE` changed. Both endpoints require
+the `RETENTION_POLICY_MANAGE` permission. What is and is not recorded, and what a refused statement
+looks like, is in [docs/05-backend.md](05-backend.md) → "Data change ledger".
+
+#### GET /datasources/{id}/change-ledger — Response 200
+
+```json
+{
+  "datasource_id": "9f7c…",
+  "supported": true,
+  "enabled": false,
+  "max_rows": 10000,
+  "retention_days": 365,
+  "reject_unrecordable": true,
+  "updated_at": null,
+  "version": null
+}
+```
+
+A datasource with no stored settings answers the defaults above, with `version: null`. `supported`
+is `true` for PostgreSQL, MySQL and MariaDB datasources. `404 DATASOURCE_NOT_FOUND` for a datasource
+outside the caller's organization.
+
+#### PUT /datasources/{id}/change-ledger — Request Body
+
+```json
+{
+  "enabled": true,
+  "max_rows": 10000,
+  "retention_days": 365,
+  "reject_unrecordable": true,
+  "version": null
+}
+```
+
+Replaces the settings; every field except `version` is required. `version` is the one last read,
+omitted or `null` on the first save. `max_rows` 1–100000: the most rows one query may change while
+it is recorded. `retention_days` 1–3650; a change applies to later records only.
+`reject_unrecordable`: an `UPDATE`, `DELETE` or upsert that cannot be recorded — past `max_rows`
+included — fails; when `false` it runs and leaves an entry with the reason but no values. Response 200 mirrors the GET shape.
+
+| Status | `error` | When |
+|---|---|---|
+| 400 | `VALIDATION_ERROR` | a required field is missing or out of range |
+| 404 | `DATASOURCE_NOT_FOUND` | unknown datasource |
+| 409 | `CHANGE_LEDGER_SETTINGS_CONCURRENT_UPDATE` | the settings changed since `version` was read |
+| 422 | `CHANGE_LEDGER_UNSUPPORTED_ENGINE` | `enabled: true` on an engine that cannot be recorded (`db_type` names it) |
+
+Every save is audited as `CHANGE_LEDGER_SETTINGS_UPDATED`; a save whose audit row cannot be written
+is rolled back.
+
 ### Sensitive-data discovery (AF-623)
 
 A scheduled scanner samples column data through the same governance-aware sampling path as
@@ -1792,6 +1847,8 @@ Synchronous.
 | `GET` | `/queries/{id}/results` | Stream paginated query results (SELECT only) |
 | `GET` | `/queries/{id}/results/export` | Download the persisted result set as a signed, watermark-governed CSV or PDF file (#626) |
 | `GET` | `/queries/{id}/results/export-decision` | The caller's effective export-policy decision for this query's results — backs the export button state (#626) |
+| `GET` | `/queries/{id}/data-changes` | The `UPDATE` / `DELETE` statements the data change ledger recorded for this query, without row values (#1656) |
+| `GET` | `/queries/{id}/data-changes/{entryId}` | Page through one recorded statement's rows, before and after |
 | `GET` | `/queries/{id}/diff` | Compare this run's outcome to the linked previous run (rows affected, execution duration, result row count) |
 | `POST` | `/queries/analyze` | Submit SQL for AI analysis only — no execution, no review created |
 | `POST` | `/queries/dry-run` | Return a non-committing execution plan + estimated row impact for the SQL without executing or mutating data (AF-445); no review created. Engines without a plan concept degrade gracefully |
@@ -2382,6 +2439,83 @@ applies). `row_cap` is `null` unless `effective_mode` is `ROW_CAP`. `watermark` 
 `WATERMARK` and `ROW_CAP`. `classifications_present` lists the distinct `data_classification` values
 matching the result's columns (table-level tags on the query's referenced tables classify every
 returned column of that table; column-level tags match returned columns by name, case-insensitively).
+
+### GET /queries/{id}/data-changes — Response 200 (#1656)
+
+```json
+{
+  "values_readable": true,
+  "entries": [
+    {
+      "id": "4c1e…",
+      "statement_index": 0,
+      "table_name": "public.accounts",
+      "operation": "UPDATE",
+      "row_count": 2,
+      "primary_key_columns": ["id"],
+      "after_state": "RECORDED",
+      "state": "COMMITTED",
+      "captured_at": "2026-12-24T09:00:00Z",
+      "expires_at": "2027-12-24T09:00:00Z"
+    }
+  ]
+}
+```
+
+Whoever may read the query may read this list; anyone else receives `404 QUERY_REQUEST_NOT_FOUND`.
+`entries` is ordered by `captured_at`, then `statement_index`, and is empty when nothing was recorded.
+`values_readable` says whether the caller may also read the rows below.
+
+- `operation`: `UPDATE` or `DELETE`, as it ran.
+- `after_state`: `RECORDED`, `NO_PRIMARY_KEY`, `PRIMARY_KEY_CHANGED` (values before only) or `DELETED`.
+  Absent when the statement was not recorded.
+- `unrecorded_reason`: present instead of `after_state` when the statement ran but its rows are not in
+  the ledger: `UNSUPPORTED_STATEMENT`, `UNSTABLE_ROWS`, `UPSERT`, `REQUEST_GROUP`, `TOO_MANY_ROWS`,
+  `TOO_LARGE`, `ROWS_DIFFER` or `READ_FAILED` (see
+  [05-backend.md → Data change ledger](05-backend.md#data-change-ledger-1656)). `row_count` is then the
+  affected-row count, and the rows below are empty.
+- `state`: `COMMITTED`, or `PENDING` when AccessFlow could not confirm that the change was committed:
+  it may or may not have been applied.
+
+### GET /queries/{id}/data-changes/{entryId} — Response 200 (#1656)
+
+Query parameters `page` (default 0) and `size` (default 20, at most 100) are brought into range; the
+response carries the ones used. `readable_rows` is how many rows the caller can page through: all of
+`entry.row_count`, or fewer when the caller is the submitter and their row limit is lower.
+
+```json
+{
+  "entry": { "id": "4c1e…", "table_name": "public.accounts", "row_count": 2 },
+  "columns": [
+    { "name": "id", "primary_key": true, "masked": false },
+    { "name": "email", "primary_key": false, "masked": true },
+    { "name": "balance", "primary_key": false, "masked": false }
+  ],
+  "rows": [
+    { "before": ["1", "***", "100"], "after": ["1", "***", "0"], "changed": [false, false, true] },
+    { "before": ["2", "***", null], "changed": [false, false, false] }
+  ],
+  "readable_rows": 2,
+  "page": 0,
+  "size": 20
+}
+```
+
+`entry` has the fields of the list above. Values are text, in column order; `null` is SQL `NULL`.
+They were masked as the submitter's own results were when the query ran, before they were stored, so
+every reader sees the same. `changed` was decided on the real values, so it is also set for a masked
+column. `after` is absent when the row has
+no recorded values afterwards; with `after_state` `RECORDED` that means the row was not found again.
+
+Each page the submitter reads counts towards their data budgets on the datasource. Each page anyone else
+reads is audited as `DATA_CHANGE_VALUES_READ`.
+
+| Status | `error` | When |
+|---|---|---|
+| 403 | `DATA_CHANGE_VALUES_FORBIDDEN` | the caller may read the query but not the values: those are for `QUERY_ADMIN` holders and for the submitter, who also needs `can_read` on the datasource |
+| 404 | `QUERY_REQUEST_NOT_FOUND` | the query does not exist or the caller may not read it |
+| 404 | `DATA_CHANGE_NOT_FOUND` | the query has no such record, or its retention ended |
+| 409 | `DATA_BUDGET_EXHAUSTED` | the caller is the submitter and has used up a data budget of the datasource |
 
 ### GET /queries/{id}/diff — Response 200
 

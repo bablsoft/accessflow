@@ -209,4 +209,21 @@ class QueryExecutionRequestTest {
 
         assertThat(scoped.withAllowance(10L, 2_048L).tableAccessScope()).isSameAs(scope);
     }
+
+    @Test
+    void theDataChangeOriginIsAbsentUnlessSetAndSurvivesTheOtherCopies() {
+        var origin = new DataChangeOrigin(java.util.UUID.randomUUID(),
+                DataChangeOrigin.Kind.QUERY_REQUEST, java.util.UUID.randomUUID());
+        var base = new QueryExecutionRequest(datasourceId, "DELETE FROM t", QueryType.DELETE, null, null);
+
+        var tagged = base.withDataChangeOrigin(origin, java.util.List.of("t.secret"));
+
+        assertThat(base.dataChangeOrigin()).isNull();
+        assertThat(tagged.dataChangeOrigin()).isSameAs(origin);
+        assertThat(tagged.withDataChangeOrigin(null, null)).isEqualTo(base);
+        assertThat(tagged.withAllowance(1L, 1L).dataChangeOrigin()).isSameAs(origin);
+        assertThat(tagged.withAllowance(1L, 1L).deniedColumns()).containsExactly("t.secret");
+        assertThat(tagged.withTableAccessScope(TableAccessScope.unrestricted()).dataChangeOrigin())
+                .isSameAs(origin);
+    }
 }

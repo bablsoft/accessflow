@@ -460,6 +460,13 @@ class GroupExecutionServiceTest {
         service.execute(group.getId(), null, "manual");
 
         assertThat(item.getStatus()).isEqualTo(RequestGroupItemStatus.EXECUTED);
+        var request = org.mockito.ArgumentCaptor.forClass(
+                com.bablsoft.accessflow.core.api.QueryExecutionRequest.class);
+        verify(queryExecutor).execute(request.capture());
+        assertThat(request.getValue().dataChangeOrigin()).isEqualTo(
+                new com.bablsoft.accessflow.core.api.DataChangeOrigin(group.getOrganizationId(),
+                        com.bablsoft.accessflow.core.api.DataChangeOrigin.Kind.REQUEST_GROUP_ITEM,
+                        item.getId()));
     }
 
     @Test
