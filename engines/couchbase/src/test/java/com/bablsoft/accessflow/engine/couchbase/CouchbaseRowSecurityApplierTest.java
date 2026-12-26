@@ -66,6 +66,52 @@ class CouchbaseRowSecurityApplierTest {
         assertThat(applied.sql()).isEqualTo("CREATE INDEX idx ON users(age)");
     }
 
+    // ---- functions defined on the cluster ------------------------------------------------------
+
+    /** Its body is not in the statement: it can read a protected keyspace nothing here names. */
+    @Test
+    void aCallToAUserDefinedFunctionIsRefusedUnderAnyPolicy() {
+        var onUsers = directive("users", "team", RowSecurityOperator.EQUALS, List.of("eng"));
+
+        for (var sql : List.of(
+                "SELECT lookup_ssn(o.uid) FROM orders o",
+                "SELECT o.item FROM orders o WHERE allowed(o.uid)",
+                "SELECT name FROM users WHERE allowed(id)",
+                "SELECT app.lookup(1)",
+                "UPDATE orders SET note = lookup_ssn(uid)",
+                "DELETE FROM orders WHERE stale(uid)",
+                "INSERT INTO orders (KEY, VALUE) VALUES ('k', build_doc(1))")) {
+            assertThatThrownBy(() -> apply(sql, onUsers))
+                    .as(sql)
+                    .isInstanceOf(UnrewritableRowSecurityException.class)
+                    .hasMessageContaining("error.row_security_couchbase_function_unsupported");
+        }
+    }
+
+    @Test
+    void aCallToAUserDefinedFunctionIsLeftAloneWithoutAPolicy() {
+        var applied = apply("SELECT lookup_ssn(o.uid) FROM orders o");
+
+        assertThat(applied.sql()).isEqualTo("SELECT lookup_ssn(o.uid) FROM orders o");
+    }
+
+    @Test
+    void aFunctionOfTheLanguageIsFilteredAsBefore() {
+        var d = directive("users", "team", RowSecurityOperator.EQUALS, List.of("eng"));
+        var applied = apply("SELECT UPPER(name), MOD(age, 2), TOSTRING(id) FROM users", d);
+
+        assertThat(applied.sql()).contains("WHERE").contains("team");
+        assertThat(applied.appliedPolicyIds()).containsExactly(d.policyId());
+    }
+
+    @Test
+    void aUserDefinedFunctionInAStatementWithNoDocumentsIsClassifiedAsRefused() {
+        var onUsers = directive("users", "team", RowSecurityOperator.EQUALS, List.of("eng"));
+
+        assertThat(classify("SELECT lookup_ssn(o.uid) FROM orders o", onUsers).outcome())
+                .isEqualTo(RowSecurityOutcome.FAIL_CLOSED);
+    }
+
     // ---- WHERE splice --------------------------------------------------------------------------
 
     @Test
