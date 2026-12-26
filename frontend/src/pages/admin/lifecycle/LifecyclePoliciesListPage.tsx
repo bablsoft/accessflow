@@ -23,12 +23,12 @@ import {
 import { adminErrorMessage } from '@/utils/apiErrors';
 import { showApiError } from '@/utils/showApiError';
 import {
-  LIFECYCLE_ACTIONS,
   LIFECYCLE_TRANSFORMS,
   enumOptions,
   lifecycleActionLabel,
   lifecycleTransformLabel,
 } from '@/utils/enumLabels';
+import { lifecycleActionsFor, supportsSoftDelete } from '@/utils/lifecycleActions';
 import type {
   CreateRetentionPolicyRequest,
   LifecycleAction,
@@ -302,10 +302,22 @@ function CreatePolicyModal({
     }
   }, [open, form]);
 
-  const datasourceOptions = (datasourcesQuery.data?.content ?? []).map((d) => ({
+  const datasources = datasourcesQuery.data?.content ?? [];
+  const datasourceOptions = datasources.map((d) => ({
     value: d.id,
     label: d.name,
   }));
+
+  // Soft delete exists on relational datasources only: the server refuses it anywhere else.
+  const datasourceId = Form.useWatch('datasource_id', form);
+  const dbType = datasources.find((d) => d.id === datasourceId)?.db_type;
+  const softDeleteOffered = supportsSoftDelete(dbType);
+  useEffect(() => {
+    // Cleared, never switched to another action: what the policy does is for the admin to pick.
+    if (!softDeleteOffered && form.getFieldValue('action') === 'SOFT_DELETE') {
+      form.setFieldValue('action', undefined);
+    }
+  }, [softDeleteOffered, form]);
 
   const discardGuard = useDirtyClose(open);
   return (
@@ -407,9 +419,10 @@ function CreatePolicyModal({
         <Form.Item
           name="action"
           label={t('lifecycle.policies.label_action')}
+          extra={softDeleteOffered ? undefined : t('lifecycle.policies.soft_delete_relational_only')}
           rules={[{ required: true, message: t('validation.lifecycle_action_required') }]}
         >
-          <Select options={enumOptions(LIFECYCLE_ACTIONS, lifecycleActionLabel, t)} />
+          <Select options={enumOptions(lifecycleActionsFor(dbType), lifecycleActionLabel, t)} />
         </Form.Item>
         {action === 'PSEUDONYMIZE' && (
           <Form.Item

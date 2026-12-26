@@ -1,6 +1,8 @@
 package com.bablsoft.accessflow.workflow.internal.web.model;
 
 import com.bablsoft.accessflow.workflow.api.RoutingAction;
+import com.fasterxml.jackson.annotation.JsonAnySetter;
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
@@ -9,6 +11,7 @@ import jakarta.validation.constraints.Size;
 import tools.jackson.databind.JsonNode;
 
 import java.time.Instant;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -19,6 +22,12 @@ import java.util.UUID;
  * <p>{@code datasourceId} at the top level narrows the <em>corpus</em>; {@code draft.datasourceId}
  * is the draft policy's own scope. Keeping them separate is deliberate — an org-wide draft is a
  * legitimate thing to test against one datasource's traffic.
+ *
+ * <p>{@code unrecognized}, here and on the draft, collects every key that is not a field. The
+ * application's mapper ignores unknown properties, so a misspelled or camelCase
+ * {@code datasourceId} would be dropped and the preview would be of a different policy, over
+ * different traffic, than the one about to be saved; a non-empty map fails validation instead, as
+ * it does on create and update.
  */
 public record SimulateRoutingPolicyRequest(
         @NotNull(message = "{validation.simulation_period.required}")
@@ -31,7 +40,12 @@ public record SimulateRoutingPolicyRequest(
 
         @NotNull(message = "{validation.simulation_draft.required}")
         @Valid
-        Draft draft
+        Draft draft,
+
+        @JsonAnySetter
+        @Schema(hidden = true)
+        @Size(max = 0, message = "{validation.routing_policy_unknown_field}")
+        Map<String, Object> unrecognized
 ) {
 
     /** The unsaved policy, carrying every constraint its persisted counterpart carries. */
@@ -59,6 +73,11 @@ public record SimulateRoutingPolicyRequest(
             Integer requiredApprovals,
 
             @Size(max = 500, message = "{validation.routing_policy_reason.max}")
-            String reason
+            String reason,
+
+            @JsonAnySetter
+            @Schema(hidden = true)
+            @Size(max = 0, message = "{validation.routing_policy_unknown_field}")
+            Map<String, Object> unrecognized
     ) {}
 }

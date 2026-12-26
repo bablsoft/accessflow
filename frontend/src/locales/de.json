@@ -6023,6 +6023,7 @@
       "label_transform": "Transformation",
       "label_soft_delete_column": "Soft-Delete-Spalte",
       "soft_delete_column_help": "Markerspalte beim Löschen gesetzt (Standard deleted_at).",
+      "soft_delete_relational_only": "Soft-Delete ist nur für relationale Datenquellen verfügbar.",
       "label_enabled": "Aktiviert",
       "label_cron_schedule": "Cron-Zeitplan",
       "cron_schedule_help": "Optionaler Spring-Cron (6 Felder, z. B. 0 0 3 * * *). Leer lassen, um das globale Scan-Intervall zu verwenden."
