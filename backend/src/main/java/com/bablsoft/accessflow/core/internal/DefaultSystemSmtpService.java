@@ -4,6 +4,7 @@ import com.bablsoft.accessflow.core.api.CredentialEncryptionService;
 import com.bablsoft.accessflow.core.api.SaveSystemSmtpCommand;
 import com.bablsoft.accessflow.core.api.SystemSmtpDeliveryException;
 import com.bablsoft.accessflow.core.api.SystemSmtpNotConfiguredException;
+import com.bablsoft.accessflow.core.api.SystemSmtpSecretRequiredException;
 import com.bablsoft.accessflow.core.api.SystemSmtpSendingConfig;
 import com.bablsoft.accessflow.core.api.SystemSmtpService;
 import com.bablsoft.accessflow.core.api.SystemSmtpView;
@@ -51,10 +52,17 @@ class DefaultSystemSmtpService implements SystemSmtpService {
                     fresh.setOrganizationId(organizationId);
                     return fresh;
                 });
+        if (!hasPassword(command) && hasStoredPassword(entity) && !isStoredServer(entity, command)) {
+            if (signsIn(command)) {
+                throw new SystemSmtpSecretRequiredException();
+            }
+            // It was saved for the old server. Dropped, so a username added later cannot pick it up.
+            entity.setPasswordEncrypted(null);
+        }
         entity.setHost(command.host());
         entity.setPort(command.port());
         entity.setUsername(emptyToNull(command.username()));
-        if (command.plaintextPassword() != null && !command.plaintextPassword().isBlank()) {
+        if (hasPassword(command)) {
             entity.setPasswordEncrypted(encryptionService.encrypt(command.plaintextPassword()));
         }
         entity.setTls(command.tls());
@@ -95,15 +103,48 @@ class DefaultSystemSmtpService implements SystemSmtpService {
                 "<p>This is a test message from AccessFlow's system SMTP configuration.</p>");
     }
 
+    /**
+     * The password a test with unsaved settings signs in with: the one in the request, else the
+     * stored one — for the stored server only. A stored password is sent to the host and port it
+     * was saved for and to no other, so a test cannot be pointed at another server to collect a
+     * password the caller never saw.
+     */
     private String resolveExistingPasswordOrNull(UUID organizationId, SaveSystemSmtpCommand override) {
-        if (override.plaintextPassword() != null && !override.plaintextPassword().isBlank()) {
+        if (hasPassword(override)) {
             return override.plaintextPassword();
         }
-        return repository.findByOrganizationId(organizationId)
-                .map(SystemSmtpConfigEntity::getPasswordEncrypted)
-                .filter(s -> s != null && !s.isBlank())
-                .map(encryptionService::decrypt)
+        var stored = repository.findByOrganizationId(organizationId)
+                .filter(DefaultSystemSmtpService::hasStoredPassword)
                 .orElse(null);
+        if (stored == null) {
+            return null;
+        }
+        if (isStoredServer(stored, override)) {
+            return encryptionService.decrypt(stored.getPasswordEncrypted());
+        }
+        if (signsIn(override)) {
+            throw new SystemSmtpSecretRequiredException();
+        }
+        return null;
+    }
+
+    private static boolean hasPassword(SaveSystemSmtpCommand command) {
+        return command.plaintextPassword() != null && !command.plaintextPassword().isBlank();
+    }
+
+    private static boolean hasStoredPassword(SystemSmtpConfigEntity entity) {
+        return entity.getPasswordEncrypted() != null && !entity.getPasswordEncrypted().isBlank();
+    }
+
+    /** Without a username the sender does not authenticate, so no password is sent at all. */
+    private static boolean signsIn(SaveSystemSmtpCommand command) {
+        return emptyToNull(command.username()) != null;
+    }
+
+    private static boolean isStoredServer(SystemSmtpConfigEntity entity, SaveSystemSmtpCommand command) {
+        return entity.getHost() != null && command.host() != null
+                && entity.getHost().strip().equalsIgnoreCase(command.host().strip())
+                && entity.getPort() == command.port();
     }
 
     private void sendOne(SystemSmtpSendingConfig config, String to, String subject, String html) {

@@ -663,6 +663,18 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
+    void systemSmtpSecretRequiredReturns422NamingThePasswordField() {
+        var pd = handler.handleSystemSmtpSecretRequired(
+                new com.bablsoft.accessflow.core.api.SystemSmtpSecretRequiredException());
+
+        assertThat(pd.getStatus()).isEqualTo(422);
+        assertThat(pd.getDetail()).isEqualTo("error.system_smtp_secret_required");
+        assertThat(pd.getProperties())
+                .containsEntry("error", "SYSTEM_SMTP_SECRET_REQUIRED")
+                .containsEntry("field", "smtp_password");
+    }
+
+    @Test
     void samlConfigInvalidReturns422WithTheResolvedMessage() {
         var pd = handler.handleSamlConfigInvalid(
                 new com.bablsoft.accessflow.security.api.SamlConfigInvalidException("resolved"));
