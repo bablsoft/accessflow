@@ -3512,6 +3512,22 @@ that narrow or shape the `DELETE` — `WITH`, `ORDER BY`, `LIMIT`, `RETURNING`, 
 `DELETE … ORDER BY id LIMIT 1` marks one row, not every matching one. An upsert into a soft-delete
 target is refused (it could clear the marker), as are `INSERT OVERWRITE`, `MERGE` and `REPLACE INTO`.
 
+**Relational datasources only.** The marker update is the `RowSecurityRewriter`'s work, and only the
+JDBC path runs it: an engine plugin is handed the statement and runs the `DELETE` as written. A
+`SOFT_DELETE` policy is therefore accepted only for a PostgreSQL, MySQL, MariaDB, Oracle, SQL Server
+or `CUSTOM` datasource — `LifecycleDatasourceGuard.requireSoftDeleteSupported`, an allow-list, so a
+new `DbType` is refused until it is added — and anything else is `400 INVALID_RETENTION_POLICY`
+(`reason=SOFT_DELETE_UNSUPPORTED_DATASOURCE`) on create and on update. For a policy saved before
+that check, `DefaultQueryExecutor` refuses the delete before the engine sees it
+(`EngineSoftDeleteGuard`, `error.soft_delete_engine_unsupported`, the same 422 as an unrewritable
+row-security statement): it reads the statement with the engine's own parser and refuses one that
+deletes — by the engine's reading or the caller's — when it names the policy's table, names no
+table, or names one the engine cannot (`*`). Tables are compared on their last name segment, so the
+check errs towards refusing; a statement the engine cannot read is refused too. This covers a
+user's query, a request-group member, and the retention and erasure jobs alike, which end `FAILED`
+with that message instead of removing the rows. The read filter of such a policy still applies. To
+clear it, change the policy's action or delete the policy.
+
 **Every execution path resolves these directives**, through `core.api.DataLifecycleDirectiveService`
 (the three methods of `lifecycle.api.LifecycleDirectiveResolutionService`, declared in `core` because
 `proxy` cannot depend on `lifecycle`): a standalone query (`DefaultQueryLifecycleService.doExecute`),

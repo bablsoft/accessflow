@@ -1284,6 +1284,96 @@ class DefaultQueryExecutorTest {
         assertThat(captor.getValue().effectiveTimeout()).isEqualTo(Duration.ofSeconds(30));
     }
 
+    private com.bablsoft.accessflow.core.api.QueryEngine mongoEngineReading(
+            String statement, QueryType type, java.util.Set<String> tables) {
+        var mongoDescriptor = new DatasourceConnectionDescriptor(datasourceId, UUID.randomUUID(),
+                DbType.MONGODB, "h", 27017, "db", "u", "ENC", SslMode.DISABLE, 10, 2_000,
+                false, null, false, null, null, null, null, null, null, true);
+        when(lookupService.findById(datasourceId)).thenReturn(Optional.of(mongoDescriptor));
+        var engine = mock(com.bablsoft.accessflow.core.api.QueryEngine.class);
+        when(engineCatalog.isEngineManaged(DbType.MONGODB)).thenReturn(true);
+        when(engineCatalog.engineFor(DbType.MONGODB)).thenReturn(engine);
+        org.mockito.Mockito.lenient().when(engine.parse(statement)).thenReturn(
+                new com.bablsoft.accessflow.core.api.SqlParseResult(type, false,
+                        List.of(statement), tables, true, false, java.util.Set.of(), false));
+        return engine;
+    }
+
+    private QueryExecutionRequest engineRequestUnderSoftDelete(String statement, QueryType type) {
+        var softDeletes = List.of(new com.bablsoft.accessflow.core.api.SoftDeleteDirective(
+                UUID.randomUUID(), "orders", "deleted_at"));
+        return new QueryExecutionRequest(datasourceId, statement, type, null, null, List.of(),
+                List.of(), List.of(), false, null, softDeletes, java.util.Set.of());
+    }
+
+    /** No engine turns a DELETE into a marker update, so the rows would be gone for good. */
+    @Test
+    void anEngineDeleteFromASoftDeleteTableIsRefusedBeforeTheEngineRunsIt() {
+        var statement = "db.orders.deleteMany({})";
+        var engine = mongoEngineReading(statement, QueryType.DELETE, java.util.Set.of("orders"));
+
+        assertThatThrownBy(() -> executor.execute(
+                engineRequestUnderSoftDelete(statement, QueryType.DELETE)))
+                .isInstanceOf(
+                        com.bablsoft.accessflow.core.api.UnrewritableRowSecurityException.class);
+
+        verify(engine, never()).execute(any());
+        verify(messageSource).getMessage(eq("error.soft_delete_engine_unsupported"), any(),
+                any());
+    }
+
+    @Test
+    void anEngineDeleteFromAnotherTableRunsUnderASoftDeletePolicy() {
+        var statement = "db.invoices.deleteMany({})";
+        var engine = mongoEngineReading(statement, QueryType.DELETE,
+                java.util.Set.of("invoices"));
+        var expected = new UpdateExecutionResult(3, Duration.ZERO, java.util.Set.of());
+        when(engine.execute(any())).thenReturn(expected);
+
+        assertThat(executor.execute(engineRequestUnderSoftDelete(statement, QueryType.DELETE)))
+                .isSameAs(expected);
+    }
+
+    @Test
+    void anEngineWriteThatDeletesNothingRunsOnASoftDeleteTable() {
+        var statement = "db.orders.updateMany({}, {$set: {seen: true}})";
+        var engine = mongoEngineReading(statement, QueryType.UPDATE, java.util.Set.of("orders"));
+        var expected = new UpdateExecutionResult(3, Duration.ZERO, java.util.Set.of());
+        when(engine.execute(any())).thenReturn(expected);
+
+        assertThat(executor.execute(engineRequestUnderSoftDelete(statement, QueryType.UPDATE)))
+                .isSameAs(expected);
+    }
+
+    /** What the engine cannot read cannot be shown to spare the protected table. */
+    @Test
+    void anEngineStatementThatCannotBeReadIsRefusedUnderASoftDeletePolicy() {
+        var statement = "DELETE FROM orders WHERE created_at < ?";
+        var engine = mongoEngineReading("unused", QueryType.DELETE, java.util.Set.of());
+        when(engine.parse(statement)).thenThrow(
+                new com.bablsoft.accessflow.core.api.InvalidSqlException("not a command"));
+
+        assertThatThrownBy(() -> executor.execute(
+                engineRequestUnderSoftDelete(statement, QueryType.DELETE)))
+                .isInstanceOf(
+                        com.bablsoft.accessflow.core.api.UnrewritableRowSecurityException.class);
+
+        verify(engine, never()).execute(any());
+    }
+
+    @Test
+    void anEngineStatementIsNotReadAgainWhenNoSoftDeletePolicyApplies() {
+        var statement = "db.orders.deleteMany({})";
+        var engine = mongoEngineReading(statement, QueryType.DELETE, java.util.Set.of("orders"));
+        var expected = new UpdateExecutionResult(3, Duration.ZERO, java.util.Set.of());
+        when(engine.execute(any())).thenReturn(expected);
+
+        assertThat(executor.execute(new QueryExecutionRequest(datasourceId, statement,
+                QueryType.DELETE, null, null))).isSameAs(expected);
+
+        verify(engine, never()).parse(any());
+    }
+
     private static ResultSet emptyResultSet() throws SQLException {
         var rs = mock(ResultSet.class);
         var metadata = mock(ResultSetMetaData.class);

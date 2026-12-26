@@ -136,6 +136,79 @@ class DefaultRetentionPolicyServiceTest {
                 .isEqualTo(InvalidRetentionPolicyException.Reason.INVALID_WINDOW);
     }
 
+    /** Only the JDBC path turns a DELETE into a marker update; elsewhere the rows would be gone. */
+    @Test
+    void create_refusesSoftDeleteWhereTheDatasourceCannotHonourIt() {
+        doThrow(new InvalidRetentionPolicyException(
+                InvalidRetentionPolicyException.Reason.SOFT_DELETE_UNSUPPORTED_DATASOURCE))
+                .when(datasourceGuard).requireSoftDeleteSupported(DS);
+
+        assertThatThrownBy(() -> service.create(
+                create(LifecycleAction.SOFT_DELETE, null, "orders", "P30D")))
+                .isInstanceOf(InvalidRetentionPolicyException.class)
+                .extracting(e -> ((InvalidRetentionPolicyException) e).reason())
+                .isEqualTo(InvalidRetentionPolicyException.Reason.SOFT_DELETE_UNSUPPORTED_DATASOURCE);
+
+        verifyNoInteractions(conditionValidator);
+        verify(repository, never()).save(any());
+    }
+
+    @Test
+    void create_asksWhetherSoftDeleteIsSupportedOnlyForASoftDeletePolicy() {
+        when(repository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(mapper.toView(any())).thenReturn(stubView());
+
+        service.create(create(LifecycleAction.HARD_DELETE, null, "orders", "P30D"));
+        service.create(create(LifecycleAction.PSEUDONYMIZE, LifecycleTransform.SHA256_SALTED,
+                "orders", "P30D"));
+        verify(datasourceGuard, never()).requireSoftDeleteSupported(any());
+
+        service.create(create(LifecycleAction.SOFT_DELETE, null, "orders", "P30D"));
+        verify(datasourceGuard).requireSoftDeleteSupported(DS);
+    }
+
+    /** The datasource is the stored one: an update cannot move a policy to another. */
+    @Test
+    void update_refusesSoftDeleteWhereThePolicysDatasourceCannotHonourIt() {
+        var entity = new RetentionPolicyEntity();
+        entity.setId(POLICY);
+        entity.setOrganizationId(ORG);
+        entity.setDatasourceId(DS);
+        when(repository.findByIdAndOrganizationId(POLICY, ORG)).thenReturn(Optional.of(entity));
+        doThrow(new InvalidRetentionPolicyException(
+                InvalidRetentionPolicyException.Reason.SOFT_DELETE_UNSUPPORTED_DATASOURCE))
+                .when(datasourceGuard).requireSoftDeleteSupported(DS);
+        var cmd = new UpdateRetentionPolicyCommand(POLICY, ORG, "Retention", null, "orders",
+                List.of(), null, "created_at", "P30D", LifecycleAction.SOFT_DELETE, null,
+                "deleted_at", null, null, null, true);
+
+        assertThatThrownBy(() -> service.update(cmd))
+                .isInstanceOf(InvalidRetentionPolicyException.class);
+
+        verify(repository, never()).save(any());
+    }
+
+    /** The way out for a policy saved before the check: change what it does. */
+    @Test
+    void update_letsAPolicyLeaveSoftDeleteOnAnyDatasource() {
+        var entity = new RetentionPolicyEntity();
+        entity.setId(POLICY);
+        entity.setOrganizationId(ORG);
+        entity.setDatasourceId(DS);
+        entity.setAction(LifecycleAction.SOFT_DELETE);
+        when(repository.findByIdAndOrganizationId(POLICY, ORG)).thenReturn(Optional.of(entity));
+        when(repository.save(entity)).thenReturn(entity);
+        when(mapper.toView(entity)).thenReturn(stubView());
+        var cmd = new UpdateRetentionPolicyCommand(POLICY, ORG, "Retention", null, "orders",
+                List.of(), null, "created_at", "P30D", LifecycleAction.HARD_DELETE, null, null,
+                null, null, null, true);
+
+        service.update(cmd);
+
+        assertThat(entity.getAction()).isEqualTo(LifecycleAction.HARD_DELETE);
+        verify(datasourceGuard, never()).requireSoftDeleteSupported(any());
+    }
+
     @Test
     void update_throwsWhenMissing() {
         when(repository.findByIdAndOrganizationId(POLICY, ORG)).thenReturn(Optional.empty());

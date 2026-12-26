@@ -87,8 +87,9 @@ migration only if a row-security *policy* can store it.
 
 **`DbType` has two hand-copied "in-process relational" allow-lists** that a new value must be added
 to only if it is a JDBC dialect the host parses with JSqlParser (plugin engines are correctly
-absent, and both sites fail *safe* for an unlisted value — the erasure validator rejects, the SQL
-review returns `applicable:false`): `lifecycle/internal/ErasureConditionValidator.java:34` and
+absent, and both sites fail *safe* for an unlisted value — the lifecycle guard refuses erasure
+conditions and a soft-delete policy, the SQL review returns `applicable:false`):
+`lifecycle/internal/LifecycleDatasourceGuard.java` (`SQL_FAMILY`) and
 `sqlreview/internal/DefaultSqlReviewService.java` (`RELATIONAL_DIALECTS`). Neither is a switch,
 so the compiler will not find them; grep `DbType.MARIADB, DbType.ORACLE`.
 

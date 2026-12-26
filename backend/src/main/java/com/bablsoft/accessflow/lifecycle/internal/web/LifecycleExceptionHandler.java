@@ -44,6 +44,8 @@ class LifecycleExceptionHandler {
             case TRANSFORM_REQUIRED -> "error.retention_policy_transform_required";
             case TRANSFORM_NOT_ALLOWED -> "error.retention_policy_transform_not_allowed";
             case INVALID_WINDOW -> "error.retention_policy_invalid_window";
+            case SOFT_DELETE_UNSUPPORTED_DATASOURCE ->
+                    "error.retention_policy_soft_delete_unsupported_datasource";
         };
         var pd = problem(HttpStatus.BAD_REQUEST, msg(key), "INVALID_RETENTION_POLICY");
         pd.setProperty("reason", ex.reason().name());

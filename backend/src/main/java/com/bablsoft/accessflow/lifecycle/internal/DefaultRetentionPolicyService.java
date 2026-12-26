@@ -41,6 +41,7 @@ class DefaultRetentionPolicyService implements RetentionPolicyService {
         validate(command.targetTable(), command.classificationTag(), command.action(),
                 command.transformType(), command.retentionWindow());
         datasourceGuard.requireInOrganization(command.datasourceId(), command.organizationId());
+        requireActionSupported(command.action(), command.datasourceId());
         conditionValidator.validate(command.datasourceId(), command.targetTable(),
                 command.conditions(), command.rawWhere(), command.cronSchedule());
         var entity = new RetentionPolicyEntity();
@@ -67,6 +68,7 @@ class DefaultRetentionPolicyService implements RetentionPolicyService {
         var entity = repository.findByIdAndOrganizationId(command.policyId(), command.organizationId())
                 .orElseThrow(() -> new RetentionPolicyNotFoundException(command.policyId()));
         datasourceGuard.requireInOrganization(entity.getDatasourceId(), entity.getOrganizationId());
+        requireActionSupported(command.action(), entity.getDatasourceId());
         conditionValidator.validate(entity.getDatasourceId(), command.targetTable(),
                 command.conditions(), command.rawWhere(), command.cronSchedule());
         apply(entity, command.name(), command.description(), command.targetTable(),
@@ -153,6 +155,12 @@ class DefaultRetentionPolicyService implements RetentionPolicyService {
         } catch (IllegalArgumentException ex) {
             throw new InvalidRetentionPolicyException(
                     InvalidRetentionPolicyException.Reason.INVALID_WINDOW);
+        }
+    }
+
+    private void requireActionSupported(LifecycleAction action, UUID datasourceId) {
+        if (action == LifecycleAction.SOFT_DELETE) {
+            datasourceGuard.requireSoftDeleteSupported(datasourceId);
         }
     }
 

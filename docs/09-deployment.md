@@ -2133,6 +2133,16 @@ single `version` input as build-arg, version-bump target, and tag name.
 
 ### Upgrade notes
 
+- **Soft delete is for relational datasources only — check existing policies.** Only the JDBC path
+  turns a `DELETE` into a marker update. On every other datasource (Snowflake, BigQuery,
+  Databricks, MongoDB, Couchbase, Redis, DynamoDB, Cassandra / ScyllaDB, Elasticsearch /
+  OpenSearch, Neo4j) a soft-delete retention policy was accepted, and a `DELETE` on its table then
+  removed the rows for good. Such a policy can no longer be saved (**400**
+  `SOFT_DELETE_UNSUPPORTED_DATASOURCE`). One that already exists now makes every `DELETE` that may
+  touch its table fail with **422** — a user's query, a request-group member, a retention run, an
+  erasure request — until the policy is deleted or changed to another action. Rows a delete removed
+  before the upgrade are not restored. See
+  [05-backend.md → Data Lifecycle Manager](05-backend.md#data-lifecycle-manager-af-499).
 - **Elasticsearch / OpenSearch: a row-security policy on an analysed field is refused — breaking.**
   A policy is compared with `term`, which on a `text` field matches tokens: a policy for tenant
   `acme` also showed the rows of `Acme West`. A search, count, update-by-query or delete-by-query
