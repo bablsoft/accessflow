@@ -56,7 +56,8 @@ class SnowflakeResultMapper {
         int columnCount = metaData.getColumnCount();
         var labels = new ArrayList<String>(columnCount);
         for (int i = 1; i <= columnCount; i++) {
-            labels.add(metaData.getColumnLabel(i));
+            // Where a label may be a masked value, the column goes by its position instead.
+            labels.add(plan.hideLabels() ? "COLUMN_" + i : metaData.getColumnLabel(i));
         }
         var verdicts = plan.resolve(labels);
         var columns = new ArrayList<ResultColumn>(columnCount);

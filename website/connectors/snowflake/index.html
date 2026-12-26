@@ -64,7 +64,7 @@
         "articleSection": "Connectors",
         "inLanguage": "en",
         "datePublished": "2026-09-01",
-        "dateModified": "2026-09-15",
+        "dateModified": "2026-12-26",
         "url": "https://accessflow.io/connectors/snowflake/",
         "mainEntityOfPage": "https://accessflow.io/connectors/snowflake/",
         "image": "https://accessflow.io/og-image.png",
@@ -248,7 +248,7 @@
           </nav>
           <span class="eyebrow">Connector</span>
           <h1>Snowflake access governance — every statement reviewed before it runs</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-09-15">15 September 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-12-26">26 December 2026</time></p>
           <p>AccessFlow governs Snowflake through the same submit, analyse, approve, execute pipeline as any other engine — but Snowflake gets its own AccessFlow engine rather than a database driver, because its connection and authentication model does not fit host, port, username and password. Warehouse sessions are billed while a warehouse is resumed, so the shape of the connection is itself a governance decision.</p>
           <dl class="engine-facts">
             <div><dt>Family</dt><dd>Cloud data warehouse</dd></div>
@@ -289,7 +289,7 @@
         <section class="docs-section scroll-pad" id="row-security">
           <h2>Row-level security and masking</h2>
           <p>Matching policies are ANDed into the <code>WHERE</code> clause, or a <code>WHERE</code> is inserted before <code>GROUP BY</code>, <code>HAVING</code>, <code>QUALIFY</code>, <code>ORDER BY</code> or <code>LIMIT</code>, with values bound as positional parameters. CTEs, subqueries, joins, set operators, <code>MERGE</code> and multi-table shapes all fail closed rather than execute unfiltered, and an <code>INSERT</code> into a policied table is rejected outright.</p>
-          <p>A policy with an empty value list is a deny-all that the executor short-circuits without opening a connection at all — so a misconfigured policy costs nothing and exposes nothing. Masking is applied after fetch by the same masker every engine shares.</p>
+          <p>A policy with an empty value list is a deny-all that the executor short-circuits without opening a connection at all — so a misconfigured policy costs nothing and exposes nothing. Masking is applied after fetch by the same masker every engine shares. A dynamic <code>PIVOT</code> names a column after each value it finds, so when it is fed a masked column the result comes back with every value hidden and its columns numbered instead of named.</p>
         </section>
 
         <section class="docs-section scroll-pad" id="example">

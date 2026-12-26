@@ -158,6 +158,24 @@ class SnowflakeResultMapperTest {
         assertThat(result.appliedMaskingPolicyIds()).containsExactlyInAnyOrder(emailPolicy);
     }
 
+    /** A dynamic PIVOT's labels are the values it found, so the columns go by position. */
+    @Test
+    void aDynamicPivotOverAMaskedColumnShowsNeitherItsValuesNorItsLabels() throws SQLException {
+        var policyId = UUID.randomUUID();
+        var masks = List.of(new ColumnMaskDirective("users.email", MaskingStrategy.EMAIL, Map.of(),
+                policyId));
+        var result = mapper.materialize(
+                resultSet(List.of(List.of(1, 2))),
+                10, CLOCK.instant(), CLOCK, List.of(), masks,
+                plan("SELECT * FROM users PIVOT(COUNT(id) FOR email IN (ANY))", List.of(), masks));
+
+        assertThat(result.columns()).extracting(ResultColumn::name)
+                .containsExactly("COLUMN_1", "COLUMN_2");
+        assertThat(result.rows().get(0))
+                .containsExactly(ColumnMasker.FULL_MASK, ColumnMasker.FULL_MASK);
+        assertThat(result.appliedMaskingPolicyIds()).containsExactly(policyId);
+    }
+
     @Test
     void aComputedColumnIsFullyMaskedAndReportsThePolicy() throws SQLException {
         var policyId = UUID.randomUUID();

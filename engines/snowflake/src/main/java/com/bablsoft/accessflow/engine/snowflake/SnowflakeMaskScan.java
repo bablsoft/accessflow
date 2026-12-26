@@ -143,28 +143,42 @@ final class SnowflakeMaskScan {
     static final class Plan {
 
         /** No mask applies to the statement: the label alone decides. */
-        static final Plan NONE = new Plan(false, List.of(), Map.of(), Set.of());
+        static final Plan NONE = new Plan(false, List.of(), Map.of(), Set.of(), false);
 
         private final boolean maskAll;
         private final List<Positions> positions;
         private final Map<String, Verdict> names;
         private final Set<String> sources;
+        private final boolean hideLabels;
 
         private Plan(boolean maskAll, List<Positions> positions, Map<String, Verdict> names,
-                     Set<String> sources) {
+                     Set<String> sources, boolean hideLabels) {
             this.maskAll = maskAll;
             this.positions = positions;
             this.names = names;
             this.sources = sources;
+            this.hideLabels = hideLabels;
         }
 
         private static Plan all(Set<String> sources) {
-            return new Plan(true, List.of(), Map.of(), Set.copyOf(sources));
+            return new Plan(true, List.of(), Map.of(), Set.copyOf(sources), false);
+        }
+
+        private Plan hidingLabels() {
+            return new Plan(maskAll, positions, names, sources, true);
         }
 
         /** The scan could not place a masked value: every column is to be fully masked. */
         boolean maskAll() {
             return maskAll;
+        }
+
+        /**
+         * The result's column labels may themselves be masked values — a dynamic {@code PIVOT}
+         * names a column after each value it finds — so none of them is to be shown.
+         */
+        boolean hideLabels() {
+            return hideLabels;
         }
 
         /**
@@ -259,13 +273,41 @@ final class SnowflakeMaskScan {
         if (tokens == null) {
             return Plan.all(targets.names());
         }
+        Plan plan;
         try {
-            return new Scan(tokens, targets).run();
+            plan = new Scan(tokens, targets).run();
         } catch (RuntimeException | StackOverflowError ex) {
             // A statement the walk runs off the end of, nests too deeply for, or trips over in
             // any other way is one it did not understand: mask everything, never fail the read.
-            return Plan.all(targets.names());
+            plan = Plan.all(targets.names());
         }
+        // A masked value fed to a PIVOT masks every value; a dynamic one also writes the values
+        // it finds into the column labels, which masking a value does not reach.
+        return plan.maskAll() && labelsFromData(tokens) ? plan.hidingLabels() : plan;
+    }
+
+    /**
+     * Whether a {@code PIVOT} takes its columns from data: {@code IN (ANY …)} or {@code IN} over
+     * a query, where a fixed one lists the values itself.
+     */
+    private static boolean labelsFromData(List<Tok> t) {
+        for (int i = 0; i + 1 < t.size(); i++) {
+            if (!t.get(i).word("PIVOT") || !t.get(i + 1).sym("(")) {
+                continue;
+            }
+            int depth = t.get(i + 1).depth();
+            boolean values = false;
+            for (int j = i + 2; j < t.size() && t.get(j).depth() > depth; j++) {
+                var tok = t.get(j);
+                if (tok.word("IN") && tok.depth() == depth + 1) {
+                    values = true;
+                } else if (values && (tok.word("ANY") || tok.word("SELECT") || tok.word("WITH")
+                        || tok.word("FROM") || tok.word("TABLE") || tok.word("VALUES"))) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     // ---- masked columns -------------------------------------------------------------------------
@@ -685,7 +727,7 @@ final class SnowflakeMaskScan {
                 positions.add(new Positions(verdicts(items, 0, firstStar),
                         verdicts(items, lastStar + 1, items.size()), false, b == 0));
             }
-            return new Plan(false, List.copyOf(positions), Map.copyOf(names), all);
+            return new Plan(false, List.copyOf(positions), Map.copyOf(names), all, false);
         }
 
         private static List<Verdict> verdicts(List<Item> items, int from, int to) {
@@ -1259,8 +1301,9 @@ final class SnowflakeMaskScan {
             Set<String> found = null;
             for (int i = from; i < to; ) {
                 if (sym(i, "(") && isQuery(i)) {
-                    // EXISTS and IN give a yes or no, as a predicate does.
-                    if (!word(i - 1, "EXISTS") && !word(i - 1, "IN")) {
+                    // EXISTS says whether there are rows, as a predicate does. IN compares
+                    // what the query returns, so its answer is computed from that, as = is.
+                    if (!word(i - 1, "EXISTS")) {
                         found = add(found, carried(query(i + 1, close[i])));
                     }
                     i = close[i] + 1;

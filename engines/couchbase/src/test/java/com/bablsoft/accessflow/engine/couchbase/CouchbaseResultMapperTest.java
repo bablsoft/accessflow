@@ -126,6 +126,40 @@ class CouchbaseResultMapperTest {
         assertThat(result.rows().get(0).get(1)).isEqualTo("a***@x.io");
     }
 
+    /** A strategy written for one value, run over the text of an object, shows part of it. */
+    @Test
+    void anObjectOrAnArrayUnderAPartialStrategyIsMaskedWhole() {
+        var contactPolicy = UUID.randomUUID();
+        var phonesPolicy = UUID.randomUUID();
+        var masks = List.of(
+                new ColumnMaskDirective("users.contact", MaskingStrategy.PARTIAL, Map.of(),
+                        contactPolicy),
+                new ColumnMaskDirective("users.phones", MaskingStrategy.KEEP_FIRST, Map.of(),
+                        phonesPolicy));
+        var result = mapper.materialize(
+                List.of(doc("users", doc("name", "Ada",
+                        "contact", doc("phone", "555-0199", "zip", "90210"),
+                        "phones", List.of("555-0101", "555-0199")))),
+                "users", 10, Duration.ZERO, List.of(), masks);
+
+        assertThat(result.rows().get(0))
+                .containsExactly("Ada", ColumnMasker.FULL_MASK, ColumnMasker.FULL_MASK);
+        assertThat(result.appliedMaskingPolicyIds())
+                .containsExactlyInAnyOrder(contactPolicy, phonesPolicy);
+    }
+
+    @Test
+    void aSingleValueUnderAPartialStrategyKeepsTheStrategy() {
+        var mask = new ColumnMaskDirective("users.phone", MaskingStrategy.PARTIAL, Map.of(),
+                UUID.randomUUID());
+        var result = mapper.materialize(
+                List.of(doc("users", doc("name", "Ada", "phone", "555-0199"))),
+                "users", 10, Duration.ZERO, List.of(), List.of(mask));
+
+        assertThat(result.rows().get(0).get(1))
+                .isEqualTo(ColumnMasker.apply(MaskingStrategy.PARTIAL, "555-0199", Map.of()));
+    }
+
     @Test
     void nullValuesStayNullEvenWhenMasked() {
         var result = mapper.materialize(List.of(doc("email", null)), null, 10, Duration.ZERO,

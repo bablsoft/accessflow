@@ -2133,6 +2133,13 @@ single `version` input as build-arg, version-bump target, and tag name.
 
 ### Upgrade notes
 
+- **Engine masks: four narrow gaps closed.** On Snowflake, BigQuery and Databricks, membership over
+  a query used as a result value (`'x' IN (SELECT ssn …) AS hit`) is now `***`. On Snowflake, a
+  dynamic `PIVOT` fed a masked column returns its columns as `COLUMN_1 … COLUMN_n`, because their
+  labels were the masked values. On Couchbase, a masked field that holds an object or an array is
+  `***` under any strategy (a partial one used to run over the object's text), and the result of a
+  function defined on the cluster is `***` for a user with any mask, since such a function can read
+  any collection. None of this affects a user without masks or restricted columns.
 - **Soft delete is for relational datasources only — check existing policies.** Only the JDBC path
   turns a `DELETE` into a marker update. On every other datasource (Snowflake, BigQuery,
   Databricks, MongoDB, Couchbase, Redis, DynamoDB, Cassandra / ScyllaDB, Elasticsearch /

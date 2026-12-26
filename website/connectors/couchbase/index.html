@@ -64,7 +64,7 @@
         "articleSection": "Connectors",
         "inLanguage": "en",
         "datePublished": "2026-09-01",
-        "dateModified": "2026-12-25",
+        "dateModified": "2026-12-26",
         "url": "https://accessflow.io/connectors/couchbase/",
         "mainEntityOfPage": "https://accessflow.io/connectors/couchbase/",
         "image": "https://accessflow.io/og-image.png",
@@ -248,7 +248,7 @@
           </nav>
           <span class="eyebrow">Connector</span>
           <h1>Couchbase access governance — every SQL++ statement reviewed before it runs</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-12-25">25 December 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-12-26">26 December 2026</time></p>
           <p>AccessFlow governs Couchbase through the same submit, analyse, approve, execute pipeline as a SQL database. Couchbase speaks SQL++ (N1QL), which is SQL-shaped, so the engine classifies statements with a purpose-built tokenizer and splices row-level security into the WHERE clause — with the shapes it cannot prove safe failing closed rather than running unfiltered.</p>
           <dl class="engine-facts">
             <div><dt>Family</dt><dd>Document</dd></div>
@@ -290,7 +290,7 @@
           <h2>Row-level security and masking</h2>
           <p>Policies are ANDed into the <code>WHERE</code> clause of a simple single-keyspace read, update or delete, bound as named parameters and never concatenated; an existing <code>WHERE</code> expression is parenthesised first so operator precedence cannot widen it. An empty value list becomes a literal false — a deny-all, not a no-op.</p>
           <p>The shapes the splice cannot provably filter fail closed: CTEs, subqueries, <code>JOIN</code>, <code>NEST</code> and <code>UNNEST</code>, a comma-separated <code>FROM</code> list, set operations, multi-keyspace statements, and <code>MERGE</code> — which is both a join-shaped DML and a carrier for an insert branch. An <code>INSERT</code> or <code>UPSERT</code> into a policied keyspace is rejected outright.</p>
-          <p>Results are materialised into the same tabular shape the SQL engines produce, with a <code>SELECT *</code> page unwrapped from its keyspace-alias wrapper so that masking rules written as <code>collection.field</code> still match, and masks applied per value by the shared masker.</p>
+          <p>Results are materialised into the same tabular shape the SQL engines produce, with a <code>SELECT *</code> page unwrapped from its keyspace-alias wrapper so that masking rules written as <code>collection.field</code> still match, and masks applied per value by the shared masker. A masked field that holds an object or an array is hidden whole. For a user with any masking rule, the result of a function defined on the cluster is hidden too: its body is not in the statement, and it can read any collection.</p>
         </section>
 
         <section class="docs-section scroll-pad" id="example">
