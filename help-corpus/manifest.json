@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "corpusVersion": "aa48886f35b6",
-  "generatedAt": "2026-12-27T12:41:39.897Z",
-  "sourceCommit": "fe1217d21299cf8767e60df8955b03ec4aefc7e9",
-  "chunkCount": 673,
-  "sha256": "aa48886f35b67365c9ac28e56ce8a7d7a02ebcb0e77c908db396596624b6998e",
+  "corpusVersion": "46e6f69d4010",
+  "generatedAt": "2026-12-27T16:53:36.309Z",
+  "sourceCommit": "9ee0332cf268c311b1f6ff363df9c85371863663",
+  "chunkCount": 674,
+  "sha256": "46e6f69d401093b0fb5fa0a46c94c7efa0f7c9a3c0d66a06026041527fb0139d",
   "quickReferenceSha256": "275ec40556dcb071043caad7d8d97d80b776ee8b0a48e367370e5fbdec58142e",
   "sources": [
     {
@@ -180,8 +180,8 @@
       "title": "Audit & compliance",
       "url": "https://accessflow.io/docs/configuration/audit-compliance/",
       "section": "Reference",
-      "chunks": 8,
-      "sha256": "c0950e5f624158aa6b533f0baf2dc6ddcb8c29bca59315bfd2caeae0489ded06"
+      "chunks": 9,
+      "sha256": "d76ff5b500f2eec457ccf960242345e0a7510aa0eb135e31448dc5bf5b3a0e50"
     },
     {
       "path": "website/docs/configuration/auth/index.html",
@@ -205,7 +205,7 @@
       "url": "https://accessflow.io/docs/configuration/datasources/",
       "section": "Reference",
       "chunks": 21,
-      "sha256": "663e683651c7405d9f0e5525b894da560c12119fb4e69e162c0eb1b65e46847e"
+      "sha256": "e2ba727538485fc3e3176353f9f105cef7407affe462bab12531f80f8494f38f"
     },
     {
       "path": "website/docs/configuration/notifications/index.html",

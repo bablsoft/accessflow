@@ -1,6 +1,8 @@
 package com.bablsoft.accessflow.notifications.internal;
 
 import com.bablsoft.accessflow.ai.api.BehaviorAnomalyLookupService;
+import com.bablsoft.accessflow.ai.api.BehaviorAnomalyStatus;
+import com.bablsoft.accessflow.ai.api.BehaviorAnomalyView;
 import com.bablsoft.accessflow.attestation.api.AttestationCampaignLookupService;
 import com.bablsoft.accessflow.attestation.api.AttestationCampaignSummary;
 import com.bablsoft.accessflow.core.api.AiAnalysisLookupService;
@@ -534,6 +536,69 @@ class NotificationContextBuilderTest {
         var event = new WeeklyDigestReadyEvent(orgId, userId,
                 LocalDate.of(2026, 6, 22), LocalDate.of(2026, 6, 29), 0, 0, 0, 0);
         assertThat(builder.buildWeeklyDigest(event)).isEmpty();
+    }
+
+    /** Admins triage an anomaly; the flagged user is not one of its notification recipients. */
+    @Test
+    void buildAnomalyAddressesActiveAdminsOnlyAndCarriesTheSignal() {
+        var anomalyId = UUID.randomUUID();
+        var flaggedUser = UUID.randomUUID();
+        var admin = UUID.randomUUID();
+        when(behaviorAnomalyLookup.findById(orgId, anomalyId)).thenReturn(Optional.of(
+                anomalyView(anomalyId, flaggedUser, "Alice", "alice@example.com")));
+        when(userQuery.findByOrganizationAndRole(orgId, UserRoleType.ADMIN)).thenReturn(List.of(
+                user(admin, "admin@example.com", UserRoleType.ADMIN),
+                new UserView(UUID.randomUUID(), "gone@example.com", "Gone", UserRoleType.ADMIN,
+                        orgId, false, AuthProviderType.LOCAL, "hash", null, null, false,
+                        Instant.now())));
+
+        var ctx = builder.buildAnomaly(anomalyId, orgId).orElseThrow();
+
+        assertThat(ctx.eventType()).isEqualTo(NotificationEventType.ANOMALY_DETECTED);
+        assertThat(ctx.recipients()).extracting(RecipientView::userId).containsExactly(admin);
+        assertThat(ctx.queryRequestId()).isNull();
+        assertThat(ctx.anomalyId()).isEqualTo(anomalyId);
+        assertThat(ctx.anomalyFeature()).isEqualTo("query_count");
+        assertThat(ctx.anomalyScore()).isEqualTo(4.2);
+        assertThat(ctx.anomalyObservedValue()).isEqualTo(200.0);
+        assertThat(ctx.anomalyBaselineMean()).isEqualTo(5.0);
+        assertThat(ctx.anomalyUserLabel()).isEqualTo("Alice");
+        assertThat(ctx.submitterEmail()).isEqualTo("alice@example.com");
+        assertThat(ctx.datasourceName()).isEqualTo("orders-prod");
+        assertThat(ctx.aiSummary()).isEqualTo("Sudden spike in query volume");
+        assertThat(ctx.reviewUrl().toString()).isEqualTo("https://app.example.test/admin/anomalies");
+    }
+
+    @Test
+    void buildAnomalyLabelsTheUserByEmailThenByIdWithoutADisplayName() {
+        var byEmail = UUID.randomUUID();
+        var byId = UUID.randomUUID();
+        var flaggedUser = UUID.randomUUID();
+        when(behaviorAnomalyLookup.findById(orgId, byEmail)).thenReturn(Optional.of(
+                anomalyView(byEmail, flaggedUser, " ", "alice@example.com")));
+        when(behaviorAnomalyLookup.findById(orgId, byId)).thenReturn(Optional.of(
+                anomalyView(byId, flaggedUser, null, null)));
+
+        assertThat(builder.buildAnomaly(byEmail, orgId).orElseThrow().anomalyUserLabel())
+                .isEqualTo("alice@example.com");
+        assertThat(builder.buildAnomaly(byId, orgId).orElseThrow().anomalyUserLabel())
+                .isEqualTo(flaggedUser.toString());
+    }
+
+    @Test
+    void buildAnomalyEmptyWhenAnomalyMissing() {
+        var anomalyId = UUID.randomUUID();
+        when(behaviorAnomalyLookup.findById(orgId, anomalyId)).thenReturn(Optional.empty());
+        assertThat(builder.buildAnomaly(anomalyId, orgId)).isEmpty();
+    }
+
+    private BehaviorAnomalyView anomalyView(UUID anomalyId, UUID flaggedUser, String displayName,
+                                            String email) {
+        return new BehaviorAnomalyView(anomalyId, orgId, flaggedUser, displayName, email,
+                datasourceId, "orders-prod", "query_count", 4.2, 200.0, 5.0, 0.0, null,
+                "Sudden spike in query volume", BehaviorAnomalyStatus.OPEN,
+                Instant.parse("2026-03-10T11:00:30Z"), null, null,
+                Instant.parse("2026-03-10T10:00:00Z"), Instant.parse("2026-03-10T11:00:00Z"));
     }
 
     @Test

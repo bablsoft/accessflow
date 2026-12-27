@@ -2,6 +2,7 @@ package com.bablsoft.accessflow.notifications.internal.strategy;
 
 import com.bablsoft.accessflow.compliance.api.ExportDecision;
 import com.bablsoft.accessflow.compliance.api.ResultExportWatermark;
+import com.bablsoft.accessflow.core.api.CsvCell;
 import com.bablsoft.accessflow.core.api.QueryResultPersistenceService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -11,7 +12,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
-import java.util.List;
+import java.util.ArrayList;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -21,6 +22,10 @@ import java.util.UUID;
  * already post-mask (restricted columns stored as {@code ***}), so the attachment can never leak a
  * value the in-app results table would have hidden. Row-capped at {@link #MAX_ATTACHMENT_ROWS}
  * with a trailing note row, mirroring the query-list CSV export's cap-and-flag convention.
+ *
+ * <p>The cells are the customer's data and the column names are whatever the statement called
+ * them, so both are written as {@link CsvCell#text}: one that a spreadsheet could read as a formula
+ * gets a single quote in front.
  */
 @Component
 @RequiredArgsConstructor
@@ -58,36 +63,35 @@ public class QueryResultCsvRenderer {
             JsonNode rows = objectMapper.readTree(snapshot.rowsJson());
             var sb = new StringBuilder();
             if (decision.watermark()) {
-                writeRow(sb, List.of(ResultExportWatermark.header(recipientEmail, timestamp,
-                        queryRequestId)));
+                sb.append(CsvCell.row(CsvCell.text(ResultExportWatermark.header(recipientEmail,
+                        timestamp, queryRequestId))));
             }
-            var header = new java.util.ArrayList<String>(columns.size());
+            var header = new ArrayList<CsvCell>(columns.size());
             for (JsonNode column : columns) {
-                header.add(column.path("name").asString());
+                header.add(CsvCell.text(column.path("name").asString()));
             }
-            writeRow(sb, header);
+            sb.append(CsvCell.row(header));
             int written = 0;
             boolean truncated = false;
             for (JsonNode row : rows) {
                 if (written >= rowCap) {
                     truncated = true;
-                    writeRow(sb, List.of("… truncated at " + rowCap + " rows"));
+                    sb.append(CsvCell.row(
+                            CsvCell.verbatim("… truncated at " + rowCap + " rows")));
                     break;
                 }
-                var cells = new java.util.ArrayList<String>(row.size());
+                var cells = new ArrayList<CsvCell>(row.size());
                 for (JsonNode cell : row) {
-                    // Scalar cells render bare; nested structures (document engines) as raw JSON.
-                    cells.add(cell.isNull() ? ""
-                            : cell.isValueNode() ? cell.asString() : cell.toString());
+                    cells.add(toCell(cell));
                 }
-                writeRow(sb, cells);
+                sb.append(CsvCell.row(cells));
                 written++;
             }
             if (decision.watermark()) {
                 // Cap provenance names the applied cap (policy cap or the attachment ceiling,
                 // whichever bound) — and only when the attachment was actually truncated.
-                writeRow(sb, List.of(ResultExportWatermark.footer(written,
-                        truncated ? rowCap : null)));
+                sb.append(CsvCell.row(CsvCell.text(ResultExportWatermark.footer(written,
+                        truncated ? rowCap : null))));
             }
             return Optional.of(new Csv(sb.toString().getBytes(StandardCharsets.UTF_8),
                     "results-" + queryRequestId + ".csv", written,
@@ -98,26 +102,17 @@ public class QueryResultCsvRenderer {
         }
     }
 
-    // RFC 4180: quote a field when it contains a comma, quote, CR or LF; double embedded quotes.
-    private static void writeRow(StringBuilder sb, List<String> cells) {
-        for (int i = 0; i < cells.size(); i++) {
-            if (i > 0) {
-                sb.append(',');
-            }
-            sb.append(escape(cells.get(i)));
+    /**
+     * Scalar cells render bare; nested structures (document engines) as raw JSON. A number or a
+     * boolean is written as it is; anything else is text.
+     */
+    private static CsvCell toCell(JsonNode cell) {
+        if (cell.isNull()) {
+            return CsvCell.text(null);
         }
-        sb.append("\r\n");
-    }
-
-    private static String escape(String value) {
-        if (value == null) {
-            return "";
+        if (cell.isNumber() || cell.isBoolean()) {
+            return CsvCell.verbatim(cell.asString());
         }
-        boolean needsQuoting = value.contains(",") || value.contains("\"")
-                || value.contains("\n") || value.contains("\r");
-        if (!needsQuoting) {
-            return value;
-        }
-        return '"' + value.replace("\"", "\"\"") + '"';
+        return CsvCell.text(cell.isValueNode() ? cell.asString() : cell.toString());
     }
 }

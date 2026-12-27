@@ -2115,9 +2115,9 @@ introduces no module cycle. (It cannot live in `audit`: `workflow` already depen
   parsed from the snapshot's embedded `review_decisions` JSON by `ReviewDecisionsParser` (tolerant —
   malformed JSON yields no approvers, never throws; JSON parsing stays in `internal`, never in `api`).
 - **Signed export + audit chaining.** `DefaultComplianceExportService` renders the report
-  (`CompliancePdfWriter` via Apache PDFBox, or `ComplianceCsvWriter` — its own RFC-4180 copy, since
-  `audit.internal.CsvWriter` can't cross the module boundary), computes the SHA-256, signs the exact
-  bytes with `ExportSignatureService` (`SHA256withRSA` over the JWT RS256 key pair), then records a
+  (`CompliancePdfWriter` via Apache PDFBox, or `ComplianceCsvWriter`, whose cells are built by the
+  shared `core.api.CsvCell` — see [docs/07-security.md](07-security.md) → "CSV exports opened in a
+  spreadsheet"), computes the SHA-256, signs the exact bytes with `ExportSignatureService` (`SHA256withRSA` over the JWT RS256 key pair), then records a
   `COMPLIANCE_REPORT_EXPORTED` audit row carrying the hash + signature. That audit write is
   **integrity-critical and propagates on failure** (the export fails) — deliberately unlike the audit
   module's best-effort `AUDIT_LOG_EXPORTED` meta-audit. The controller
@@ -4913,6 +4913,23 @@ audit metadata was enriched with `datasource_id`, `query_type`, `referenced_tabl
    - emits an `anomaly.detected` WebSocket event (`{ anomaly_id, user_id, datasource_id, feature,
      score }`) to org admins and the subject user.
 
+**Delivery.** `DefaultBehaviorAnomalyDetectionService` publishes `AnomalyDetectedEvent` with **no
+transaction open**: the pass is deliberately not transactional (it calls the model for the summary),
+and each `behavior_anomaly` row is committed before its event goes out. An
+`@ApplicationModuleListener` runs only after a commit, so it would silently never run for this event.
+Both consumers — `NotificationListener.onAnomalyDetected` and
+`RealtimeEventDispatcher.onAnomalyDetected` — are therefore
+`@Async @TransactionalEventListener(AFTER_COMMIT, fallbackExecution = true)`, which runs the handler
+at once when there is no transaction to wait for (the declaration
+`SchemaChangeNotificationListener.onDriftDetected` already uses). They stay `@Async`, so channel
+delivery never runs on the detection thread and a slow channel cannot lengthen the pass or the time
+it holds its lock; a failed delivery can neither fail the pass nor undo the anomaly, which is
+already committed. Neither handler opens a transaction of its own: one pass can flag many anomalies
+at once, and a handler-wide transaction would hold a pooled connection for as long as each one's
+slowest channel takes. `BehaviorAnomalyDeliveryIntegrationTest` drives the pass as the job does and
+fails when either consumer stops receiving the event — which is what turning either handler back
+into an `@ApplicationModuleListener` would do.
+
 Anomalies are read/triaged via `GET /admin/anomalies` (AUDITOR/ADMIN) and acknowledged / dismissed by an
 ADMIN (`POST /admin/anomalies/{id}/{acknowledge,dismiss}`); each user sees their own open-anomaly badge
 via `GET /anomalies/badge?datasourceId=`. See [docs/03-data-model.md → behavior_baseline / behavior_anomaly](03-data-model.md#behavior_baseline)
@@ -5552,7 +5569,7 @@ Request groups have it too, `requestgroups.internal.GroupReviewProgressService` 
 
 ### Dispatcher
 
-`realtime/internal/RealtimeEventDispatcher` is a `@Component` with one `@ApplicationModuleListener` per source event. Each listener:
+`realtime/internal/RealtimeEventDispatcher` is a `@Component` with one listener per source event. `onAnomalyDetected` is `@Async @TransactionalEventListener(AFTER_COMMIT, fallbackExecution = true)`, because the anomaly detection pass publishes with no transaction (see [Behavioural anomaly detection](#behavioural-anomaly-detection-uba-af-383) → Delivery). The others are `@ApplicationModuleListener`s, a kind that is never called for an event published outside a transaction — `onQueryExecuted` is the documented case (see *Realtime push* under break-glass). Each listener:
 1. Builds the spec-shaped envelope `{event, timestamp, data}` via Jackson (`tools.jackson.databind.ObjectMapper`).
 2. Resolves enrichment fields (datasource name, submitter email, AI risk) through the existing public lookup APIs in `core/api/` (`QueryRequestLookupService`, `DatasourceAdminService`, `UserQueryService`, `AiAnalysisLookupService`, `ReviewPlanLookupService`) — same pattern as `NotificationContextBuilder`.
 3. Calls `SessionRegistry.sendToUser(userId, json)`.

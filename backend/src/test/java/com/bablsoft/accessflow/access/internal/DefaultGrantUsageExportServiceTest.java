@@ -1,5 +1,6 @@
 package com.bablsoft.accessflow.access.internal;
 
+import com.bablsoft.accessflow.CsvTestSupport;
 import com.bablsoft.accessflow.access.api.GrantUsageRecommendation;
 import com.bablsoft.accessflow.access.api.GrantUsageReportQuery;
 import com.bablsoft.accessflow.access.api.GrantUsageService;
@@ -9,6 +10,8 @@ import com.bablsoft.accessflow.core.api.GrantResourceKind;
 import com.bablsoft.accessflow.core.api.PageRequest;
 import com.bablsoft.accessflow.core.api.PageResponse;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
 
 import java.nio.charset.StandardCharsets;
@@ -104,6 +107,38 @@ class DefaultGrantUsageExportServiceTest {
 
         // days_since_last_use = 3, unused_target_count = 4 - 1 = 3
         assertThat(row).contains(",3,");
+    }
+
+    @ParameterizedTest
+    @MethodSource(CsvTestSupport.FORMULA_LEADS)
+    void textCellsCannotOpenAsAFormula(String lead) {
+        var grant = new GrantUsageView(UUID.randomUUID(), ORG, GrantResourceKind.DATASOURCE,
+                UUID.randomUUID(), lead + "resource", UUID.randomUUID(), UUID.randomUUID(),
+                lead + "mail@example.test", lead + "Dev", NOW.minus(Duration.ofDays(200)), null, 4,
+                List.of(lead + "tbl", "public.users"), 2, 9, NOW.minus(Duration.ofDays(3)),
+                NOW.minus(Duration.ofDays(3)), NOW.minus(Duration.ofDays(90)),
+                GrantUsageRecommendation.OVER_SCOPED);
+        givenRows(List.of(grant));
+
+        var row = CsvTestSupport.records(service(null).export(ORG, null).content()).get(1);
+
+        assertThat(row.get(0)).isEqualTo(grant.id().toString());
+        assertThat(row.subList(1, 6)).containsExactly("DATASOURCE", "'" + lead + "resource",
+                grant.resourceId().toString(), "'" + lead + "mail@example.test",
+                "'" + lead + "Dev");
+        assertThat(row.get(11)).isEqualTo("'" + lead + "tbl public.users");
+        assertThat(row.get(18)).isEqualTo("OVER_SCOPED");
+    }
+
+    /** A last use the clock has not reached yet gives a negative day count: still a number. */
+    @Test
+    void aNegativeNumberStaysANumber() {
+        givenRows(List.of(view("a@example.test", 4, 1, 9, NOW.plus(Duration.ofDays(2)),
+                GrantUsageRecommendation.ACTIVE)));
+
+        var row = CsvTestSupport.records(service(null).export(ORG, null).content()).get(1);
+
+        assertThat(row.get(16)).isEqualTo("-2");
     }
 
     /** Fetch cap + 1 so "exactly cap rows exist" is distinguishable from a truncated page. */

@@ -1,5 +1,6 @@
 package com.bablsoft.accessflow.workflow.internal;
 
+import com.bablsoft.accessflow.CsvTestSupport;
 import com.bablsoft.accessflow.core.api.QueryListFilter;
 import com.bablsoft.accessflow.core.api.QueryListItemView;
 import com.bablsoft.accessflow.core.api.QueryRequestLookupService;
@@ -8,6 +9,8 @@ import com.bablsoft.accessflow.core.api.QueryType;
 import com.bablsoft.accessflow.core.api.RiskLevel;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -73,6 +76,55 @@ class DefaultQueryCsvExportServiceTest {
                 .contains("11111111-1111-1111-1111-111111111111,2026-05-11T10:00:00Z,SELECT,EXECUTED,MEDIUM,42,")
                 .contains("\"Prod, PG\"")
                 .contains("\"Alice \"\"the\"\" Analyst\"");
+    }
+
+    @ParameterizedTest
+    @MethodSource(CsvTestSupport.FORMULA_LEADS)
+    void textCellsCannotOpenAsAFormula(String lead) {
+        var filter = filter();
+        var view = new QueryListItemView(
+                UUID.fromString("11111111-1111-1111-1111-111111111111"),
+                UUID.fromString("22222222-2222-2222-2222-222222222222"),
+                lead + "ds",
+                UUID.fromString("33333333-3333-3333-3333-333333333333"),
+                lead + "mail@example.com",
+                lead + "Name",
+                QueryType.SELECT, QueryStatus.EXECUTED,
+                RiskLevel.MEDIUM, 42, false,
+                null,
+                Instant.parse("2026-05-11T10:00:00Z"));
+        when(queryRequestLookupService.countForOrganization(filter)).thenReturn(1L);
+        doAnswer(invocation -> {
+            Consumer<QueryListItemView> consumer = invocation.getArgument(2);
+            consumer.accept(view);
+            return null;
+        }).when(queryRequestLookupService).streamForOrganization(eq(filter), any(int.class), any());
+
+        var row = CsvTestSupport.records(service.exportQueries(filter).body()).get(1);
+
+        assertThat(row).containsExactly("11111111-1111-1111-1111-111111111111",
+                "2026-05-11T10:00:00Z", "SELECT", "EXECUTED", "MEDIUM", "42",
+                "22222222-2222-2222-2222-222222222222", "'" + lead + "ds",
+                "'" + lead + "mail@example.com", "'" + lead + "Name");
+    }
+
+    @Test
+    void aNegativeNumberStaysANumber() {
+        var filter = filter();
+        var view = new QueryListItemView(
+                UUID.randomUUID(), UUID.randomUUID(), "ds", UUID.randomUUID(),
+                "x@example.com", "X", QueryType.UPDATE, QueryStatus.EXECUTED,
+                RiskLevel.LOW, -1, false, null, Instant.parse("2026-05-11T10:00:00Z"));
+        when(queryRequestLookupService.countForOrganization(filter)).thenReturn(1L);
+        doAnswer(invocation -> {
+            Consumer<QueryListItemView> consumer = invocation.getArgument(2);
+            consumer.accept(view);
+            return null;
+        }).when(queryRequestLookupService).streamForOrganization(eq(filter), any(int.class), any());
+
+        var row = CsvTestSupport.records(service.exportQueries(filter).body()).get(1);
+
+        assertThat(row.get(5)).isEqualTo("-1");
     }
 
     @Test

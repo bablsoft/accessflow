@@ -5,6 +5,7 @@ import com.bablsoft.accessflow.access.api.GrantUsageReportQuery;
 import com.bablsoft.accessflow.access.api.GrantUsageService;
 import com.bablsoft.accessflow.access.api.GrantUsageView;
 import com.bablsoft.accessflow.access.internal.config.AccessProperties;
+import com.bablsoft.accessflow.core.api.CsvCell;
 import com.bablsoft.accessflow.core.api.PageRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -60,38 +61,35 @@ class DefaultGrantUsageExportService implements GrantUsageExportService {
         }
 
         var sb = new StringBuilder();
-        GrantUsageCsvWriter.appendRow(sb, HEADER);
+        sb.append(CsvCell.verbatimRow(HEADER));
         for (GrantUsageView row : rows) {
-            GrantUsageCsvWriter.appendRow(sb,
-                    row.id().toString(),
-                    row.resourceKind().name(),
-                    row.resourceName(),
-                    row.resourceId().toString(),
-                    row.userEmail(),
-                    row.userDisplayName(),
-                    text(row.grantedAt()),
-                    text(row.expiresAt()),
-                    text(row.grantedTargetCount()),
-                    Integer.toString(row.usedTargetCount()),
-                    text(row.unusedTargetCount()),
-                    String.join(" ", row.usedTargets()),
-                    Long.toString(row.usageCount()),
-                    text(row.firstUsedAt()),
-                    text(row.lastUsedAt()),
-                    text(row.observedSince()),
-                    text(row.daysSinceLastUse(now)),
-                    text(row.usagePerWeek(now)),
-                    row.recommendation().name());
+            // A null figure means "not applicable" and is an empty cell, never the string null.
+            sb.append(CsvCell.row(
+                    CsvCell.of(row.id()),
+                    CsvCell.of(row.resourceKind()),
+                    CsvCell.text(row.resourceName()),
+                    CsvCell.of(row.resourceId()),
+                    CsvCell.text(row.userEmail()),
+                    CsvCell.text(row.userDisplayName()),
+                    CsvCell.of(row.grantedAt()),
+                    CsvCell.of(row.expiresAt()),
+                    CsvCell.of(row.grantedTargetCount()),
+                    CsvCell.of(row.usedTargetCount()),
+                    CsvCell.of(row.unusedTargetCount()),
+                    // Table names and operation ids as the statements and schemas spelled them.
+                    CsvCell.text(String.join(" ", row.usedTargets())),
+                    CsvCell.of(row.usageCount()),
+                    CsvCell.of(row.firstUsedAt()),
+                    CsvCell.of(row.lastUsedAt()),
+                    CsvCell.of(row.observedSince()),
+                    CsvCell.of(row.daysSinceLastUse(now)),
+                    CsvCell.of(row.usagePerWeek(now)),
+                    CsvCell.of(row.recommendation())));
         }
 
         var filename = "over-provisioned-access-" + FILENAME_STAMP.format(now.atZone(clock.getZone()))
                 + ".csv";
         return new UsageExport(sb.toString().getBytes(StandardCharsets.UTF_8), filename, rows.size(),
                 truncated);
-    }
-
-    /** Empty rather than "null" — a nullable figure means "not applicable", not the string null. */
-    private static String text(Object value) {
-        return value == null ? "" : value.toString();
     }
 }

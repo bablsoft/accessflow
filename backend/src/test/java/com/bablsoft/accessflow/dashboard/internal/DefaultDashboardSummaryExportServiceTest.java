@@ -1,5 +1,6 @@
 package com.bablsoft.accessflow.dashboard.internal;
 
+import com.bablsoft.accessflow.RsaTestSigner;
 import com.bablsoft.accessflow.audit.api.AuditAction;
 import com.bablsoft.accessflow.audit.api.AuditEntry;
 import com.bablsoft.accessflow.audit.api.AuditLogService;
@@ -10,6 +11,7 @@ import com.bablsoft.accessflow.security.api.ExportSignatureService;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
@@ -78,5 +80,32 @@ class DefaultDashboardSummaryExportServiceTest {
         assertThat(export.contentType()).isEqualTo("text/csv; charset=utf-8");
         assertThat(export.filename()).endsWith(".csv");
         verify(csvWriter).write(any());
+    }
+
+    /**
+     * The writer puts a single quote in front of a formula-shaped cell before the bytes are hashed
+     * and signed, so the signature is over the file as delivered.
+     */
+    @Test
+    void theSignatureCoversTheBytesAsWritten() {
+        var signer = new RsaTestSigner();
+        var signing = new DefaultDashboardSummaryExportService(builder, pdfWriter,
+                new DashboardSummaryCsvWriter(), signer, auditLogService);
+        when(builder.build(eq(ORG), eq(USER), any())).thenReturn(new DashboardWeeklySummary(ORG,
+                USER, "u@x.io", "=cmd|' /C calc'!A0", LocalDate.of(2026, 6, 22),
+                LocalDate.of(2026, 6, 29), 5, List.of(), List.of(), 2, 1, 3, 0, 0,
+                Instant.parse("2026-06-25T12:00:00Z")));
+
+        var export = signing.export(ORG, USER, null, DashboardSummaryFormat.CSV, USER, null, null);
+
+        assertThat(new String(export.content(), StandardCharsets.UTF_8))
+                .contains("report,user_display_name,'=cmd|' /C calc'!A0\r\n");
+        assertThat(signer.verify(export.content(), export.signatureBase64())).isTrue();
+        assertThat(export.contentSha256Hex()).isEqualTo(RsaTestSigner.sha256Hex(export.content()));
+        var captor = ArgumentCaptor.forClass(AuditEntry.class);
+        verify(auditLogService).record(captor.capture());
+        assertThat(captor.getValue().metadata())
+                .containsEntry("content_sha256", export.contentSha256Hex())
+                .containsEntry("signature", export.signatureBase64());
     }
 }
