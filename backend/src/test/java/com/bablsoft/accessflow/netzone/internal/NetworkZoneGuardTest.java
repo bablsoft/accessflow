@@ -20,7 +20,7 @@ import com.bablsoft.accessflow.core.api.QueryRequestLookupService;
 import com.bablsoft.accessflow.core.api.QueryRequestSnapshot;
 import com.bablsoft.accessflow.core.api.UpdateDatasourceCommand;
 import com.bablsoft.accessflow.discovery.api.DiscoveryFindingService;
-import com.bablsoft.accessflow.lifecycle.api.ErasureRequestService;
+import com.bablsoft.accessflow.lifecycle.api.ErasureRequestZoneLookupService;
 import com.bablsoft.accessflow.lifecycle.api.ErasureReviewService;
 import com.bablsoft.accessflow.lifecycle.api.RetentionPolicyService;
 import com.bablsoft.accessflow.netzone.api.NetworkZoneDecision;
@@ -84,7 +84,7 @@ class NetworkZoneGuardTest {
     @BeforeEach
     void setUp() {
         var access = new NetworkZoneAccess(provider(lookup), provider(queries), provider(mock(RequestGroupService.class)),
-                provider(mock(RetentionPolicyService.class)), provider(mock(ErasureRequestService.class)),
+                provider(mock(RetentionPolicyService.class)), provider(mock(ErasureRequestZoneLookupService.class)),
                 provider(mock(AccessRequestLookupService.class)), provider(mock(BreakGlassAdminService.class)),
                 provider(schemaChanges));
         guard = new NetworkZoneGuard(context, access, provider(queries), mock(PlatformTransactionManager.class),
@@ -298,7 +298,7 @@ class NetworkZoneGuardTest {
     void theReviewerQueueServiceIsLookedUpOnce() throws Throwable {
         ObjectProvider<QueryRequestLookupService> counting = provider(queries);
         var access = new NetworkZoneAccess(provider(lookup), provider(queries), provider(mock(RequestGroupService.class)),
-                provider(mock(RetentionPolicyService.class)), provider(mock(ErasureRequestService.class)),
+                provider(mock(RetentionPolicyService.class)), provider(mock(ErasureRequestZoneLookupService.class)),
                 provider(mock(AccessRequestLookupService.class)), provider(mock(BreakGlassAdminService.class)),
                 provider(schemaChanges));
         var countingGuard = new NetworkZoneGuard(context, access, counting, mock(PlatformTransactionManager.class),

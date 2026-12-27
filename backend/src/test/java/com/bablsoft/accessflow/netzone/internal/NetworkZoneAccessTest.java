@@ -10,8 +10,7 @@ import com.bablsoft.accessflow.core.api.DatasourceScope;
 import com.bablsoft.accessflow.core.api.QueryRequestLookupService;
 import com.bablsoft.accessflow.core.api.QueryRequestNotFoundException;
 import com.bablsoft.accessflow.lifecycle.api.DeletionRequestNotFoundException;
-import com.bablsoft.accessflow.lifecycle.api.ErasureRequestService;
-import com.bablsoft.accessflow.lifecycle.api.ErasureRequestView;
+import com.bablsoft.accessflow.lifecycle.api.ErasureRequestZoneLookupService;
 import com.bablsoft.accessflow.lifecycle.api.RetentionPolicyNotFoundException;
 import com.bablsoft.accessflow.lifecycle.api.RetentionPolicyService;
 import com.bablsoft.accessflow.lifecycle.api.RetentionPolicyView;
@@ -60,7 +59,7 @@ class NetworkZoneAccessTest {
     private final QueryRequestLookupService queries = mock(QueryRequestLookupService.class);
     private final RequestGroupService groups = mock(RequestGroupService.class);
     private final RetentionPolicyService retention = mock(RetentionPolicyService.class);
-    private final ErasureRequestService erasure = mock(ErasureRequestService.class);
+    private final ErasureRequestZoneLookupService erasure = mock(ErasureRequestZoneLookupService.class);
     private final AccessRequestLookupService accessRequests = mock(AccessRequestLookupService.class);
     private final BreakGlassAdminService breakGlass = mock(BreakGlassAdminService.class);
     private final SchemaChangeZoneLookupService schemaChanges = mock(SchemaChangeZoneLookupService.class);
@@ -175,14 +174,19 @@ class NetworkZoneAccessTest {
         var missingPolicy = UUID.randomUUID();
         when(retention.get(missingPolicy, ORG)).thenThrow(new RetentionPolicyNotFoundException(missingPolicy));
         var request = UUID.randomUUID();
-        var requestView = mock(ErasureRequestView.class);
-        when(requestView.datasourceId()).thenReturn(PROD_DS);
-        when(erasure.get(request, ORG)).thenReturn(requestView);
+        when(erasure.findDatasourceId(request, ORG)).thenReturn(Optional.of(PROD_DS));
+        var devRequest = UUID.randomUUID();
+        when(erasure.findDatasourceId(devRequest, ORG)).thenReturn(Optional.of(DEV_DS));
+        var missingRequest = UUID.randomUUID();
+        when(erasure.findDatasourceId(missingRequest, ORG)).thenReturn(Optional.empty());
 
         assertThat(access.allows(zone, refs(ReferenceKind.RETENTION_POLICY, policy))).isTrue();
         assertThat(access.firstDenial(zone, refs(ReferenceKind.RETENTION_POLICY, missingPolicy)).toException())
                 .isInstanceOf(RetentionPolicyNotFoundException.class);
         assertThat(access.firstDenial(zone, refs(ReferenceKind.ERASURE_REQUEST, request)).toException())
+                .isInstanceOf(DeletionRequestNotFoundException.class);
+        assertThat(access.allows(zone, refs(ReferenceKind.ERASURE_REQUEST, devRequest))).isTrue();
+        assertThat(access.firstDenial(zone, refs(ReferenceKind.ERASURE_REQUEST, missingRequest)).toException())
                 .isInstanceOf(DeletionRequestNotFoundException.class);
     }
 

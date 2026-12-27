@@ -73,8 +73,11 @@ class DefaultErasureRequestService implements ErasureRequestService {
 
     @Override
     @Transactional(readOnly = true)
-    public ErasureRequestView get(UUID requestId, UUID organizationId) {
-        return mapper.toView(load(requestId, organizationId));
+    public ErasureRequestView get(UUID requestId, UUID requesterId, UUID organizationId) {
+        return repository.findByIdAndOrganizationId(requestId, organizationId)
+                .filter(entity -> entity.getRequestedBy().equals(requesterId))
+                .map(mapper::toView)
+                .orElseThrow(() -> new DeletionRequestNotFoundException(requestId));
     }
 
     @Override
@@ -90,11 +93,6 @@ class DefaultErasureRequestService implements ErasureRequestService {
         }
         entity.setStatus(ErasureStatus.CANCELLED);
         repository.save(entity);
-    }
-
-    private DeletionRequestEntity load(UUID requestId, UUID organizationId) {
-        return repository.findByIdAndOrganizationId(requestId, organizationId)
-                .orElseThrow(() -> new DeletionRequestNotFoundException(requestId));
     }
 
     private static void validateShape(SubmitErasureCommand command) {

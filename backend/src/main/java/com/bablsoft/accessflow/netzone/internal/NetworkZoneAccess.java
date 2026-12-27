@@ -8,7 +8,7 @@ import com.bablsoft.accessflow.core.api.DatasourceScope;
 import com.bablsoft.accessflow.core.api.QueryRequestLookupService;
 import com.bablsoft.accessflow.core.api.QueryRequestNotFoundException;
 import com.bablsoft.accessflow.lifecycle.api.DeletionRequestNotFoundException;
-import com.bablsoft.accessflow.lifecycle.api.ErasureRequestService;
+import com.bablsoft.accessflow.lifecycle.api.ErasureRequestZoneLookupService;
 import com.bablsoft.accessflow.lifecycle.api.RetentionPolicyNotFoundException;
 import com.bablsoft.accessflow.lifecycle.api.RetentionPolicyService;
 import com.bablsoft.accessflow.netzone.api.NetworkZoneDecision;
@@ -52,7 +52,7 @@ class NetworkZoneAccess {
     private final Lazy<QueryRequestLookupService> queries;
     private final Lazy<RequestGroupService> groups;
     private final Lazy<RetentionPolicyService> retentionPolicies;
-    private final Lazy<ErasureRequestService> erasureRequests;
+    private final Lazy<ErasureRequestZoneLookupService> erasureRequests;
     private final Lazy<AccessRequestLookupService> accessRequests;
     private final Lazy<BreakGlassAdminService> breakGlassEvents;
     private final Lazy<SchemaChangeZoneLookupService> schemaChanges;
@@ -61,7 +61,7 @@ class NetworkZoneAccess {
                       ObjectProvider<QueryRequestLookupService> queries,
                       ObjectProvider<RequestGroupService> groups,
                       ObjectProvider<RetentionPolicyService> retentionPolicies,
-                      ObjectProvider<ErasureRequestService> erasureRequests,
+                      ObjectProvider<ErasureRequestZoneLookupService> erasureRequests,
                       ObjectProvider<AccessRequestLookupService> accessRequests,
                       ObjectProvider<BreakGlassAdminService> breakGlassEvents,
                       ObjectProvider<SchemaChangeZoneLookupService> schemaChanges) {
@@ -149,8 +149,9 @@ class NetworkZoneAccess {
                         .collect(Collectors.toUnmodifiableSet()));
                 case RETENTION_POLICY -> Optional.of(Set.of(
                         retentionPolicies.get().get(ref.id(), organizationId).datasourceId()));
-                case ERASURE_REQUEST -> Optional.of(Set.of(
-                        erasureRequests.get().get(ref.id(), organizationId).datasourceId()));
+                // Whoever submitted it: a reviewer's decision is placed like the requester's own read.
+                case ERASURE_REQUEST -> erasureRequests.get().findDatasourceId(ref.id(), organizationId)
+                        .map(Set::of);
                 case ACCESS_REQUEST -> accessRequests.get().findById(ref.id())
                         .filter(a -> Objects.equals(a.organizationId(), organizationId))
                         .map(a -> a.datasourceId() == null ? Set.<UUID>of() : Set.of(a.datasourceId()));
@@ -168,7 +169,7 @@ class NetworkZoneAccess {
                         .findPromotionDatasources(organizationId, ref.id());
             };
         } catch (RequestGroupNotFoundException | RetentionPolicyNotFoundException
-                 | DeletionRequestNotFoundException | BreakGlassEventNotFoundException ex) {
+                 | BreakGlassEventNotFoundException ex) {
             return Optional.empty();
         }
     }
