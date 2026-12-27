@@ -50,7 +50,7 @@ public final class AuditChainHasher {
 
     /**
      * Whether {@code row} carries the hash of what it holds, chained to {@code previousHash}.
-     * {@code ip_address} is {@code inet}, which keeps an address and not its spelling: before
+     * {@code ip_address} is {@code inet}, which does not keep the text it was given: before
      * {@link AuditIpAddress} a row was hashed over the text the request carried, and an IPv6
      * client connected directly arrived as {@code 0:0:0:0:0:0:0:1} where PostgreSQL returns
      * {@code ::1}. Such a row is intact, so one that does not match as read is compared once more

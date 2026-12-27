@@ -192,8 +192,8 @@ class AuditLogIntegrationTest {
         assertThat(auditLogService.verify(organizationId, null, null).ok()).isTrue();
     }
 
-    // PostgreSQL stores one form of an address and returns that; the hash must cover the same
-    // text, or the row fails verification for good.
+    // PostgreSQL stores one form of an address and returns that, so that form is the text the hash
+    // has to cover.
     @Test
     void recordStoresAnAddressInTheFormTheChainIsVerifiedWith() {
         for (var written : List.of("2001:DB8:0:0:0:0:0:1", "0:0:0:0:0:0:0:1", "::FFFF:203.0.113.5",

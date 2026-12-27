@@ -7,9 +7,10 @@ import java.util.StringJoiner;
  *
  * <p>The column is {@code inet}. A value PostgreSQL cannot read fails the insert, and one it reads
  * but prints differently ({@code 2001:DB8::1}, {@code 0:0:0:0:0:0:0:1}, {@code 10.0.0.1/32}) is
- * stored in PostgreSQL's form while the row's HMAC covers the caller's text, so the row never
- * verifies. {@link #canonical} therefore returns exactly what PostgreSQL prints for the address,
- * or {@code null}; {@code AuditIpAddressIntegrationTest} holds the two to each other.
+ * stored in PostgreSQL's form while the row's HMAC covers the caller's text, so the hash does not
+ * match the row as it is read back. {@link #canonical} therefore returns exactly what PostgreSQL
+ * prints for the address, or {@code null}; {@code AuditIpAddressIntegrationTest} holds the two to
+ * each other. {@link #uncompressed} is for the verifier, and the rows written before that.
  *
  * <p>Literal only: nothing here resolves a name.
  */
@@ -53,9 +54,6 @@ public final class AuditIpAddress {
      *         it, or the two spellings are the same
      */
     static String uncompressed(String printed) {
-        if (printed == null || printed.length() > MAX_LENGTH) {
-            return null;
-        }
         var groups = parseIpv6(printed);
         if (groups == null || !printIpv6(groups).equals(printed)) {
             return null;

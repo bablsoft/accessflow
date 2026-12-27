@@ -2,6 +2,8 @@ package com.bablsoft.accessflow.audit.internal.web;
 
 import com.bablsoft.accessflow.TestcontainersConfig;
 import com.bablsoft.accessflow.audit.api.AuditLogService;
+import com.bablsoft.accessflow.audit.internal.AuditChainHasher;
+import com.bablsoft.accessflow.audit.internal.persistence.repo.AuditLogRepository;
 import com.bablsoft.accessflow.core.api.AuthProviderType;
 import com.bablsoft.accessflow.core.api.UserRoleType;
 import com.bablsoft.accessflow.core.internal.persistence.entity.OrganizationEntity;
@@ -49,6 +51,8 @@ class RequestAuditContextArgumentResolverIntegrationTest {
     @Autowired PasswordEncoder passwordEncoder;
     @Autowired JdbcTemplate jdbcTemplate;
     @Autowired AuditLogService auditLogService;
+    @Autowired AuditChainHasher hasher;
+    @Autowired AuditLogRepository auditLogRepository;
 
     private MockMvcTester mvc;
     private UUID organizationId;
@@ -209,5 +213,12 @@ class RequestAuditContextArgumentResolverIntegrationTest {
         assertThat(verification.firstBadReason()).isNull();
         assertThat(verification.ok()).isTrue();
         assertThat(verification.rowsChecked()).isEqualTo(rows);
+        // verify() also accepts the spelling an IPv6 peer was hashed in before record() respelled
+        // addresses, so each hash is held to its row exactly as the row is read back.
+        assertThat(auditLogRepository.findAll(
+                (root, query, builder) -> builder.equal(root.get("organizationId"), organizationId)))
+                .hasSize((int) rows)
+                .allSatisfy(row -> assertThat(hasher.hash(row, row.getPreviousHash()))
+                        .isEqualTo(row.getCurrentHash()));
     }
 }

@@ -5,6 +5,7 @@ import com.bablsoft.accessflow.audit.api.AuditAction;
 import com.bablsoft.accessflow.audit.api.AuditEntry;
 import com.bablsoft.accessflow.audit.api.AuditLogService;
 import com.bablsoft.accessflow.audit.api.AuditResourceType;
+import com.bablsoft.accessflow.audit.internal.persistence.repo.AuditLogRepository;
 import com.bablsoft.accessflow.core.internal.persistence.entity.OrganizationEntity;
 import com.bablsoft.accessflow.core.internal.persistence.repo.OrganizationRepository;
 import org.junit.jupiter.api.Test;
@@ -45,6 +46,8 @@ class AuditIpAddressIntegrationTest {
 
     @Autowired JdbcTemplate jdbcTemplate;
     @Autowired AuditLogService auditLogService;
+    @Autowired AuditChainHasher hasher;
+    @Autowired AuditLogRepository auditLogRepository;
     @Autowired OrganizationRepository organizationRepository;
 
     @Test
@@ -94,6 +97,12 @@ class AuditIpAddressIntegrationTest {
         assertThat(result.firstBadReason()).isNull();
         assertThat(result.ok()).isTrue();
         assertThat(result.rowsChecked()).isEqualTo(addresses.size());
+        // verify() also accepts the spelling these addresses were passed in, for rows written before
+        // record() respelled them, so each hash is held to its row exactly as the row is read back.
+        var rows = auditLogRepository.findForVerification(
+                AuditLogSpecifications.forVerification(org.getId(), null, null));
+        assertThat(rows).hasSameSizeAs(addresses).allSatisfy(row ->
+                assertThat(hasher.hash(row, row.getPreviousHash())).isEqualTo(row.getCurrentHash()));
     }
 
     /** Each written address with what the two sides print for it, where they differ. */

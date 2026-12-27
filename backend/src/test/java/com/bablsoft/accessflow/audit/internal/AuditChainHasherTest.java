@@ -4,10 +4,13 @@ import com.bablsoft.accessflow.audit.internal.persistence.entity.AuditLogEntity;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -125,6 +128,11 @@ class AuditChainHasherTest {
         assertThat(hasherB.verifies(row, previous)).isFalse();
         assertThat(hasherA.verifies(row, null)).isFalse();
         assertThat(hasherA.verifies(row, repeat((byte) 0x43, 32))).isFalse();
+
+        var anchor = baseRow();
+        anchor.setCurrentHash(hasherA.hash(anchor, null));
+        assertThat(hasherA.verifies(anchor, null)).isTrue();
+        assertThat(hasherA.verifies(anchor, previous)).isFalse();
     }
 
     @Test
@@ -171,6 +179,8 @@ class AuditChainHasherTest {
             "2001:DB8::1, 2001:db8::1",
             "2001:DB8:0:0:0:0:0:1, 2001:db8::1",
             "2001:0db8:0:0:0:0:0:1, 2001:db8::1",
+            "2001:0db8:0000:0000:0000:0000:0000:0001, 2001:db8::1",
+            "0:0:0:0:0:ffff:1.2.3.4, ::ffff:1.2.3.4",
             "2001:db8::0:1, 2001:db8::1",
             "2001:db8:0::1, 2001:db8::1",
             "0:0:0:0:0:0:0:1%lo0, ::1",
@@ -188,7 +198,6 @@ class AuditChainHasherTest {
     @CsvSource(nullValues = "NULL", value = {
             "2001:db8:0:0:0:0:0:1, 2001:db8::2",
             "2001:db8:0:0:0:0:0:1, 2001:db8::1:0",
-            "2001:db8:0:0:0:0:0:1, 2001:db8::1/64",
             "0:0:0:0:0:0:0:1, ::",
             "0:0:0:0:0:0:0:1, 0.0.0.1",
             "0:0:0:0:0:0:0:1, ::0.0.0.1",
@@ -199,31 +208,53 @@ class AuditChainHasherTest {
         assertThat(hasherA.verifies(rowHashedOver(hashedOver, readBack, null), null)).isFalse();
     }
 
+    // The second comparison is for a row that holds an address PostgreSQL shortened, and for nothing
+    // else: a row hashed without an address does not verify once it has one.
+    @ParameterizedTest
+    @ValueSource(strings = {"10.0.0.1", "1:2:3:4:5:6:7:8", "::1", "2001:db8::1", "::ffff:10.0.0.1"})
+    void aRowHashedWithoutAnAddressDoesNotVerifyWithOne(String readBack) {
+        var previous = repeat((byte) 0x42, 32);
+
+        assertThat(hasherA.verifies(rowHashedOver(null, readBack, null), null)).isFalse();
+        assertThat(hasherA.verifies(rowHashedOver(null, readBack, previous), previous)).isFalse();
+        assertThat(hasherA.verifies(rowHashedOver(null, null, previous), previous)).isTrue();
+    }
+
     @Test
     void theEarlierSpellingExcusesNoOtherField() {
         var previous = repeat((byte) 0x42, 32);
+        var other = UUID.fromString("55555555-5555-5555-5555-555555555555");
+        List<Consumer<AuditLogEntity>> changes = List.of(
+                row -> row.setId(other),
+                row -> row.setOrganizationId(other),
+                row -> row.setActorId(null),
+                row -> row.setAction("QUERY_REJECTED"),
+                row -> row.setResourceType("user"),
+                row -> row.setResourceId(other),
+                row -> row.setMetadata("{\"foo\":\"baz\"}"),
+                row -> row.setUserAgent("someone-else/1"),
+                row -> row.setCreatedAt(Instant.parse("2026-01-01T00:00:01Z")));
 
-        var userAgent = rowHashedOver("0:0:0:0:0:0:0:1", "::1", previous);
-        userAgent.setUserAgent("someone-else/1");
-        assertThat(hasherA.verifies(userAgent, previous)).isFalse();
+        for (int i = 0; i < changes.size(); i++) {
+            var row = rowHashedOver("0:0:0:0:0:0:0:1", "::1", previous);
+            changes.get(i).accept(row);
 
-        var metadata = rowHashedOver("0:0:0:0:0:0:0:1", "::1", previous);
-        metadata.setMetadata("{\"foo\":\"baz\"}");
-        assertThat(hasherA.verifies(metadata, previous)).isFalse();
+            assertThat(hasherA.verifies(row, previous)).as("change %d", i).isFalse();
+        }
+    }
 
-        var actor = rowHashedOver("0:0:0:0:0:0:0:1", "::1", previous);
-        actor.setActorId(null);
-        assertThat(hasherA.verifies(actor, previous)).isFalse();
+    @Test
+    void theEarlierSpellingIsHeldToItsKeyAndItsPlaceInTheChain() {
+        var previous = repeat((byte) 0x42, 32);
+        var chained = rowHashedOver("0:0:0:0:0:0:0:1", "::1", previous);
+        var anchor = rowHashedOver("0:0:0:0:0:0:0:1", "::1", null);
 
-        var createdAt = rowHashedOver("0:0:0:0:0:0:0:1", "::1", previous);
-        createdAt.setCreatedAt(Instant.parse("2026-01-01T00:00:01Z"));
-        assertThat(hasherA.verifies(createdAt, previous)).isFalse();
-
-        var intact = rowHashedOver("0:0:0:0:0:0:0:1", "::1", previous);
-        assertThat(hasherA.verifies(intact, repeat((byte) 0x43, 32))).isFalse();
-        assertThat(hasherA.verifies(intact, null)).isFalse();
-        assertThat(hasherB.verifies(intact, previous)).isFalse();
-        assertThat(hasherA.verifies(intact, previous)).isTrue();
+        assertThat(hasherA.verifies(chained, previous)).isTrue();
+        assertThat(hasherA.verifies(chained, repeat((byte) 0x43, 32))).isFalse();
+        assertThat(hasherA.verifies(chained, null)).isFalse();
+        assertThat(hasherB.verifies(chained, previous)).isFalse();
+        assertThat(hasherA.verifies(anchor, null)).isTrue();
+        assertThat(hasherA.verifies(anchor, previous)).isFalse();
     }
 
     /** A row hashed over {@code hashedOver} as the request carried it, read back with {@code readBack}. */

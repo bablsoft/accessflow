@@ -54,7 +54,7 @@ class AuditChainHasherIntegrationTest {
 
     // An IPv6 client connected directly arrived as java.net prints it: all eight groups, no "::".
     @Test
-    void rowsHashedWithTheSpellingAnIpv6PeerArrivedInVerify() {
+    void rowsHashedAsAnIpv6PeerArrivedVerify() {
         recordAsBefore("0:0:0:0:0:0:0:1");
         record("10.0.0.1");
         recordAsBefore("2001:db8:0:0:0:0:0:1");
@@ -94,6 +94,22 @@ class AuditChainHasherIntegrationTest {
         var result = auditLogService.verify(organizationId, null, null);
 
         assertThat(result.ok()).isFalse();
+        assertThat(result.firstBadRowId()).isEqualTo(changed);
+        assertThat(result.firstBadReason()).isEqualTo("current_hash_mismatch");
+        assertThat(result.rowsChecked()).isZero();
+    }
+
+    // The second comparison never runs without an address in the earlier spelling to compare with.
+    @ParameterizedTest
+    @ValueSource(strings = {"10.0.0.1", "1:2:3:4:5:6:7:8", "::1"})
+    void aRowWrittenWithoutAnAddressIsReportedOnceItHasOne(String address) {
+        var changed = auditLogService.record(new AuditEntry(AuditAction.USER_LOGIN, AuditResourceType.USER,
+                null, organizationId, null, Map.of(), null, "ua/1"));
+        record("10.0.0.1");
+        jdbcTemplate.update("UPDATE audit_log SET ip_address = ?::inet WHERE id = ?", address, changed);
+
+        var result = auditLogService.verify(organizationId, null, null);
+
         assertThat(result.firstBadRowId()).isEqualTo(changed);
         assertThat(result.firstBadReason()).isEqualTo("current_hash_mismatch");
         assertThat(result.rowsChecked()).isZero();
