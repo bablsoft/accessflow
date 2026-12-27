@@ -2262,8 +2262,15 @@ single `version` input as build-arg, version-bump target, and tag name.
   (`INSERT … ON CONFLICT DO UPDATE`, `ON DUPLICATE KEY UPDATE`, Couchbase `UPSERT`) is an insert
   and an update, `INSERT OVERWRITE` and `REPLACE INTO` also delete, and a `MERGE` is each kind
   its branches name. A policy on `UPDATE` or `DELETE` now applies to them, and an
-  `AUTO_APPROVE` policy on `INSERT` no longer approves an upsert. Needs Snowflake engine
-  `1.0.14`, BigQuery `1.0.10`, Databricks `1.0.12` and Couchbase `1.0.18`.
+  `AUTO_APPROVE` policy on `INSERT` no longer approves an upsert. The update of an upsert and
+  the matched branches of a relational `MERGE` count as filtered although the statement has no
+  `WHERE`, because they reach only the rows its keys or its `ON` condition single out: a policy
+  on "an `UPDATE` or `DELETE` without a `WHERE`", the quick-start preset included, does not
+  reject them. `INSERT OVERWRITE` is a delete without a `WHERE`, and so is a
+  `MERGE … WHEN NOT MATCHED BY SOURCE THEN DELETE` with no predicate of its own. Needs Snowflake
+  engine `1.0.14`, BigQuery `1.0.10`, Databricks `1.0.12` and Couchbase `1.0.19`. The decision
+  hook payload gains `query.filtered_write_types` for the same purpose. Details:
+  [05-backend.md → `has_where` for the extra kind](05-backend.md#routing-filtered-write-kinds).
 - **Relational: built-in functions that run SQL text are refused for restricted users.** A
   statement that calls `query_to_xml`, `table_to_xml`, `dblink`, `lo_get`, `load_file`,
   `OPENROWSET` / `OPENQUERY`, an Oracle `DBMS_XMLGEN` / `UTL_HTTP` routine or another function

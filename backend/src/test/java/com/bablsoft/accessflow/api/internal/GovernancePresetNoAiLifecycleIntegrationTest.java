@@ -73,12 +73,16 @@ class GovernancePresetNoAiLifecycleIntegrationTest {
         submitter = persistUser(UserRoleType.ANALYST);
     }
 
-    /** {@code decidedBy} is the preset policy that decides, or empty when the review plan does. */
+    /**
+     * {@code decidedBy} is the preset policy that decides, or empty when the review plan does. The
+     * upsert is an insert and an update with no WHERE of its own; it is not an unfiltered update.
+     */
     @ParameterizedTest(name = "{0}: {1} -> {2}")
     @CsvSource(quoteCharacter = '"', textBlock = """
             SMALL_TEAM, "SELECT id FROM orders WHERE id = 1 LIMIT 10", APPROVED,       policy_auto_approve_reads
             SMALL_TEAM, "UPDATE orders SET total = 0 WHERE id = 1",    PENDING_REVIEW,
             SMALL_TEAM, "DELETE FROM orders",                          REJECTED,       policy_reject_unfiltered_writes
+            SMALL_TEAM, "INSERT INTO orders (id, total) VALUES (1, 0) ON CONFLICT (id) DO UPDATE SET total = 0", PENDING_REVIEW,
             REGULATED,  "SELECT id FROM orders WHERE id = 1 LIMIT 10", PENDING_REVIEW,
             REGULATED,  "UPDATE orders SET total = 0 WHERE id = 1",    PENDING_REVIEW,
             REGULATED,  "DELETE FROM orders",                          REJECTED,       policy_reject_unfiltered_writes

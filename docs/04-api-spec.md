@@ -4670,6 +4670,7 @@ Request body (keys are omitted when the value is unknown; `sql` is present only 
     "referenced_tables": ["public.orders"],
     "shapes": ["JOIN"],
     "has_where_clause": true,
+    "filtered_write_types": [],
     "has_limit_clause": false,
     "transactional": false
   },
@@ -4680,6 +4681,8 @@ Request body (keys are omitted when the value is unknown; `sql` is present only 
 ```
 
 `query.type` is the query's one stored type. `query.statement_types` lists every kind of statement in the submission, sorted: a `BEGIN … COMMIT` batch, a MongoDB write batch or a Cypher statement can insert, update and delete together, so a hook that decides by type should read the list (for example `["DELETE", "INSERT"]` on a batch stored as `INSERT`). One statement can do the same: an upsert lists `["INSERT", "UPDATE"]`, a `MERGE` the kind of each of its branches. It is empty only when `type` is absent.
+
+`query.has_where_clause` is one flag for the whole submission, and an upsert or a `MERGE` has no `WHERE` although the update it makes reaches only the rows its keys or its `ON` condition single out. `query.filtered_write_types` lists those kinds, sorted — `["UPDATE"]` for `INSERT … ON CONFLICT DO UPDATE` — so a hook that refuses an update or a delete without a `WHERE` should treat a kind in this list as filtered. It is empty for every other submission. See [05-backend.md](05-backend.md#routing-filtered-write-kinds).
 
 The endpoint must answer **2xx** with a JSON body **and** an `X-AccessFlow-Signature: sha256=<hex HMAC-SHA256 of the raw response body>` header keyed with the same secret:
 

@@ -74,4 +74,33 @@ class ConditionContextTest {
             assertThat(reading.statementAnalyzed()).isTrue();
         }
     }
+
+    /** {@code INSERT … ON CONFLICT DO UPDATE}: no WHERE, and an update of the colliding rows only. */
+    private static ConditionContext upsert(Set<QueryType> filteredWriteTypes) {
+        return new ConditionContext(QueryType.INSERT, Set.of("public.orders"), RiskLevel.LOW, 10,
+                "ANALYST", Set.of(), LocalDateTime.of(2026, 6, 3, 10, 0), false, false, false,
+                null, null, false, null, false, null, null, Set.of(), true, null, null, true,
+                Set.of(QueryType.INSERT, QueryType.UPDATE), filteredWriteTypes);
+    }
+
+    @Test
+    void aFilteredWriteKindIsReadAsHavingAWhereAndTheStatementsOwnKindIsNot() {
+        var readings = upsert(Set.of(QueryType.UPDATE)).perStatementType();
+
+        assertThat(readings).extracting(ConditionContext::queryType)
+                .containsExactly(QueryType.INSERT, QueryType.UPDATE);
+        assertThat(readings.get(0).hasWhereClause()).isFalse();
+        assertThat(readings.get(1).hasWhereClause()).isTrue();
+        assertThat(readings).allSatisfy(reading ->
+                assertThat(reading.filteredWriteTypes()).isEmpty());
+    }
+
+    @Test
+    void withoutAFilteredKindEveryReadingKeepsTheOneFlag() {
+        assertThat(upsert(Set.of()).perStatementType())
+                .extracting(ConditionContext::hasWhereClause).containsExactly(false, false);
+        assertThat(upsert(null).filteredWriteTypes()).isEmpty();
+        assertThat(context(QueryType.INSERT, Set.of(QueryType.DELETE)).filteredWriteTypes())
+                .isEmpty();
+    }
 }

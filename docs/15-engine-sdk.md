@@ -86,6 +86,14 @@ Snowflake (`1.0.14`), BigQuery (`1.0.10`), Databricks (`1.0.12`) and Couchbase (
 the branches of a `MERGE` and the rows an overwriting `INSERT` or an `UPSERT` replaces. The
 remaining plugins accept one kind of write per submission and were not rebuilt.
 
+`SqlParseResult.filteredWriteTypes` goes with it, behind the previous constructor again (an empty
+set). `hasWhereClause` is one flag, so a statement with no `WHERE` whose extra kind of write reaches
+only the records it names by key — an upsert — has to list that kind here, or a routing policy on
+"an update without a `WHERE`" rejects it (see
+[05-backend.md](05-backend.md#routing-filtered-write-kinds)). Couchbase lists `UPDATE` for an
+`UPSERT` from `1.0.19`. Do not list a kind whose write is not narrowed, such as the delete an
+overwriting `INSERT` makes.
+
 **Purity rules.** A plugin may use only the backend's `core.api` surface plus its own shaded
 dependencies. No Spring, no Lombok, no host-internal types — the plugin runs in an isolated
 classloader and is wired manually inside `initialize(...)`.
