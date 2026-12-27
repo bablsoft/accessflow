@@ -26,6 +26,16 @@ class SlackMrkdwnTest {
                 .isEqualTo("&amp;lt;!channel&amp;gt;");
     }
 
+    /** For a text object built outside the block factory, such as the approve / reject reply. */
+    @Test
+    void lineIsTheValueOnOneLineWithItsControlCharactersEscaped() {
+        assertThat(SlackMrkdwn.line("<!channel> *Bob*\n<https://evil.example|here>"))
+                .isEqualTo("&lt;!channel&gt; *Bob* &lt;https://evil.example|here&gt;");
+        assertThat(SlackMrkdwn.line("Alice O'Brien (Ops)")).isEqualTo("Alice O'Brien (Ops)");
+        assertThat(SlackMrkdwn.line(null)).isEqualTo("—");
+        assertThat(SlackMrkdwn.line("&".repeat(1000))).hasSizeLessThanOrEqualTo(SlackMrkdwn.FIELD_LIMIT);
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"alice@example.com", "Alice O'Brien (Ops)", "orders-prod",
             "query_count (score 4.2)", "🟡 MEDIUM (score: 42)", "[label](https://evil.example)"})

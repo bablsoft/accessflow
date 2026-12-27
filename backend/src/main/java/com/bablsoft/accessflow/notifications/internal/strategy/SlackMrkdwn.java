@@ -11,7 +11,7 @@ import java.util.function.Consumer;
  * The third rule lives with the text object itself: {@code verbatim} stops Slack from turning a
  * bare URL, {@code #channel} or {@code @here} into a link or a mention.
  */
-final class SlackMrkdwn {
+public final class SlackMrkdwn {
 
     /** A section holds up to ten fields of 2000 characters each. */
     static final int FIELD_LIMIT = 2000;
@@ -21,6 +21,14 @@ final class SlackMrkdwn {
     private static final String FENCE = "```";
 
     private SlackMrkdwn() {
+    }
+
+    /**
+     * A value for a text object: on one line, with Slack's control characters as entities. Slack
+     * reads them in every text object, so this holds for {@code plain_text} too.
+     */
+    public static String line(String value) {
+        return escape(ChatValue.singleLine(value), FIELD_LIMIT);
     }
 
     /** The text with Slack's three control characters as entities, clipped to {@code limit}. */
