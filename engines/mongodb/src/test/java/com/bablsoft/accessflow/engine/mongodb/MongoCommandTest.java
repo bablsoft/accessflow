@@ -1,5 +1,6 @@
 package com.bablsoft.accessflow.engine.mongodb;
 
+import com.bablsoft.accessflow.core.api.QueryType;
 import org.bson.Document;
 import org.junit.jupiter.api.Test;
 
@@ -22,6 +23,17 @@ class MongoCommandTest {
         assertThat(update().options(new Document("upsert", true)).build().isUpsert()).isTrue();
         // An index name is an option too; it must not read as an upsert.
         assertThat(update().options(new Document("name", "idx")).build().isUpsert()).isFalse();
+    }
+
+    @Test
+    void anUpsertIsAlsoAnInsert() {
+        assertThat(update().build().queryTypes()).containsExactly(QueryType.UPDATE);
+        assertThat(update().options(new Document("upsert", false)).build().queryTypes())
+                .containsExactly(QueryType.UPDATE);
+        assertThat(update().options(new Document("upsert", true)).build().queryTypes())
+                .containsExactlyInAnyOrder(QueryType.UPDATE, QueryType.INSERT);
+        assertThat(MongoCommand.builder("users", MongoOperation.FIND).build().queryTypes())
+                .containsExactly(QueryType.SELECT);
     }
 
     @Test

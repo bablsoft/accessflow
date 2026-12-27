@@ -2305,6 +2305,14 @@ single `version` input as build-arg, version-bump target, and tag name.
   engine `1.0.14`, BigQuery `1.0.10`, Databricks `1.0.12` and Couchbase `1.0.19`. The decision
   hook payload gains `query.filtered_write_types` for the same purpose. Details:
   [05-backend.md → `has_where` for the extra kind](05-backend.md#routing-filtered-write-kinds).
+  Three engines whose ordinary writes are upserts report both kinds as well: a MongoDB update
+  with `upsert: true` is also an insert (engine `1.0.18`), an Elasticsearch or OpenSearch
+  `index` with a document id is also an update (`1.0.15`), and on Cassandra and ScyllaDB
+  (`1.0.9`) an `INSERT` without `IF NOT EXISTS` is also an update and an `UPDATE` without
+  `IF EXISTS` is also an insert. **Review `AUTO_APPROVE` policies on these datasources:** one
+  that names only `INSERT` or only `UPDATE` no longer approves such a write, which goes to the
+  next matching policy or to the review plan; name both kinds to keep the old behaviour.
+  Details: [05-backend.md → Writes that are upserts by nature](05-backend.md#routing-engine-upserts).
 - **Relational: built-in functions that run SQL text are refused for restricted users.** A
   statement that calls `query_to_xml`, `table_to_xml`, `dblink`, `lo_get`, `load_file`,
   `OPENROWSET` / `OPENQUERY`, an Oracle `DBMS_XMLGEN` / `UTL_HTTP` routine or another function

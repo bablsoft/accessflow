@@ -1,8 +1,11 @@
 package com.bablsoft.accessflow.engine.elasticsearch;
 
+import com.bablsoft.accessflow.core.api.QueryType;
 import tools.jackson.databind.JsonNode;
 
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * The engine-neutral parsed form of an AccessFlow Elasticsearch / OpenSearch query envelope —
@@ -33,6 +36,33 @@ record EsCommand(EsOperation operation,
     EsCommand withQuery(JsonNode newQuery) {
         return new EsCommand(operation, index, newQuery, size, from, sort, source, document, docId,
                 bulkItems, mappings, settings, properties);
+    }
+
+    /**
+     * {@code true} when an {@code index} or {@code bulk} write names a document id. The server then
+     * replaces the document that already has that id, so the write is an update as well as an
+     * insert; without an id it can only add a document.
+     */
+    boolean replacesById() {
+        return switch (operation) {
+            case INDEX -> docId != null;
+            case BULK -> bulkItems.stream().anyMatch(item -> item.id() != null);
+            default -> false;
+        };
+    }
+
+    /** Every kind of write the command can make — a routing policy on updates has to see both. */
+    Set<QueryType> queryTypes() {
+        var type = operation.queryType();
+        return replacesById() ? EnumSet.of(type, QueryType.UPDATE) : EnumSet.of(type);
+    }
+
+    /**
+     * The extra kinds that are already narrowed: an update made by id touches the one document
+     * that has it, so it is not an update without a filter.
+     */
+    Set<QueryType> filteredWriteTypes() {
+        return replacesById() ? EnumSet.of(QueryType.UPDATE) : Set.of();
     }
 
     static Builder builder(EsOperation operation, String index) {
