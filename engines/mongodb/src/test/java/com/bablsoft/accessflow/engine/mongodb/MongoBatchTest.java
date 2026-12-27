@@ -84,6 +84,21 @@ class MongoBatchTest {
     }
 
     @Test
+    void anUpsertInTheBatchIsReportedAsAnInsertToo() {
+        var upsert = MongoCommand.builder("users", MongoOperation.UPDATE_ONE)
+                .filter(new Document("a", 1))
+                .options(new Document("upsert", true))
+                .build();
+        var delete = op("users", MongoOperation.DELETE_ONE);
+        assertThat(batch(false, step(upsert)).queryTypes())
+                .containsExactlyInAnyOrder(QueryType.UPDATE, QueryType.INSERT);
+        assertThat(batch(false, step(delete), step(upsert)).queryTypes())
+                .containsExactlyInAnyOrder(QueryType.INSERT, QueryType.UPDATE, QueryType.DELETE);
+        // The single stored type is unchanged: an upsert is still an update.
+        assertThat(batch(false, step(upsert)).queryType()).isEqualTo(QueryType.UPDATE);
+    }
+
+    @Test
     void aSingleReadOrDdlKeepsItsOwnType() {
         assertThat(batch(false, step(op("users", MongoOperation.FIND))).queryType())
                 .isEqualTo(QueryType.SELECT);

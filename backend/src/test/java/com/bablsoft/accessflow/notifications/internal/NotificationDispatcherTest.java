@@ -644,6 +644,73 @@ class NotificationDispatcherTest {
                 .contains("\"rows_affected\":5");
     }
 
+    /**
+     * An anomaly is not query-backed, so there is no review plan to route by: it fans out to every
+     * active channel of the organization, and each recipient gets an in-app row with no target id.
+     */
+    @Test
+    void dispatchAnomalyRecordsInAppAndUsesAllActiveOrgChannels() {
+        var admin = UUID.randomUUID();
+        var anomalyId = UUID.randomUUID();
+        when(contextBuilder.buildAnomaly(anomalyId, orgId)).thenReturn(Optional.of(
+                anomalyContext(anomalyId, List.of(new RecipientView(admin, "admin@x", "Admin")))));
+        var emailCh = channel(NotificationChannelType.EMAIL);
+        var webhookCh = channel(NotificationChannelType.WEBHOOK);
+        when(channelRepository.findAllByOrganizationIdAndActiveTrue(orgId))
+                .thenReturn(List.of(emailCh, webhookCh));
+
+        dispatcher.dispatchAnomaly(anomalyId, orgId);
+
+        verify(emailStrategy).deliver(any(), eq(emailCh));
+        verify(webhookStrategy).deliver(any(), eq(webhookCh));
+        verify(channelRepository, never())
+                .findAllByOrganizationIdAndIdInAndActiveTrue(any(), any());
+        var payloadCaptor = ArgumentCaptor.forClass(String.class);
+        verify(userNotificationService).recordForUsers(
+                eq(NotificationEventType.ANOMALY_DETECTED),
+                eq(Set.of(admin)),
+                eq(orgId),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                payloadCaptor.capture());
+        assertThat(payloadCaptor.getValue())
+                .contains("\"datasource\":\"orders-prod\"")
+                .contains("\"submitter\":\"alice@example.com\"");
+    }
+
+    @Test
+    void dispatchAnomalyForAnUnknownAnomalyShortCircuits() {
+        var anomalyId = UUID.randomUUID();
+        when(contextBuilder.buildAnomaly(anomalyId, orgId)).thenReturn(Optional.empty());
+
+        dispatcher.dispatchAnomaly(anomalyId, orgId);
+
+        verify(channelRepository, never()).findAllByOrganizationIdAndActiveTrue(any());
+        verify(emailStrategy, never()).deliver(any(), any());
+        verify(userNotificationService, never()).recordForUsers(any(), any(), any(), any(), any(),
+                any(), any(), any());
+    }
+
+    private NotificationContext anomalyContext(UUID anomalyId, List<RecipientView> recipients) {
+        return new NotificationContext(
+                NotificationEventType.ANOMALY_DETECTED,
+                orgId,
+                null, null, null, null, null, null, null,
+                null,
+                datasourceId, "orders-prod",
+                UUID.randomUUID(), "alice@example.com", "Alice",
+                null, null, null, null,
+                URI.create("https://app.example.test/admin/anomalies"),
+                recipients,
+                Instant.now(), "en", null,
+                anomalyId, "query_count", 4.2, 200.0, 5.0, "Alice",
+                null,
+                null, null, null,
+                null);
+    }
+
     @Test
     void dispatchQueryExecutedUnknownQueryShortCircuits() {
         when(contextBuilder.buildQueryExecuted(any(), any(), any(), any()))
