@@ -93,7 +93,9 @@ DynamoDB specifics:
 - **Row-level security** — predicates are ANDed into the PartiQL WHERE clause, values bound as
   **positional `?` parameters** (in source order), never concatenated. Unlike CQL, DynamoDB can
   filter on **any** attribute (a non-key predicate becomes a server-side Scan filter), supporting
-  `=, <>, <, <=, >, >=, IN, NOT IN`. An empty value list is a **fail-closed deny-all** — the
+  `=, <>, <, <=, >, >=, IN, NOT IN`. `<>` and `NOT IN` are joined to an `attribute_type` test, so
+  an item whose attribute is of another type than the policy value, or is missing, is not shown
+  (the server alone answers `<>` with true for both). An empty value list is a **fail-closed deny-all** — the
   executor returns an empty result without touching DynamoDB. INSERT into a policied table is
   rejected outright (it has no WHERE clause).
 - **Masking** — post-fetch via the shared `core.api.ColumnMasker`, applied **recursively by

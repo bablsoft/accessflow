@@ -154,12 +154,13 @@ class CouchbaseRowSecurityApplierTest {
                 directive("users", "region", RowSecurityOperator.NOT_EQUALS, List.of("emea")));
         assertThat(update.sql()).isEqualTo(
                 "UPDATE users SET bonus = 1 WHERE (team = 'eng') AND "
-                        + "(`users`.`region` != $af_rls_0) RETURNING META().id");
+                        + "((ISSTRING(`users`.`region`) AND `users`.`region` != $af_rls_0))"
+                        + " RETURNING META().id");
 
         var delete = apply("DELETE FROM users",
                 directive("users", "age", RowSecurityOperator.LESS_THAN, List.of(18)));
         assertThat(delete.sql()).isEqualTo(
-                "DELETE FROM users WHERE (`users`.`age` < $af_rls_0) ");
+                "DELETE FROM users WHERE ((ISNUMBER(`users`.`age`) AND `users`.`age` < $af_rls_0)) ");
         assertThat(delete.parameters()).containsEntry("af_rls_0", 18);
     }
 
@@ -169,7 +170,8 @@ class CouchbaseRowSecurityApplierTest {
                 directive("users", "team", RowSecurityOperator.EQUALS, List.of("eng")),
                 directive("users", "level", RowSecurityOperator.GREATER_THAN_OR_EQUAL, List.of(3)));
         assertThat(applied.sql()).contains(
-                "WHERE (`users`.`team` = $af_rls_0 AND `users`.`level` >= $af_rls_1)");
+                "WHERE (`users`.`team` = $af_rls_0"
+                        + " AND (ISNUMBER(`users`.`level`) AND `users`.`level` >= $af_rls_1))");
         assertThat(applied.parameters())
                 .containsEntry("af_rls_0", "eng")
                 .containsEntry("af_rls_1", 3);
@@ -185,7 +187,43 @@ class CouchbaseRowSecurityApplierTest {
 
         var notIn = apply("SELECT * FROM users",
                 directive("users", "team", RowSecurityOperator.NOT_IN, List.of("x")));
-        assertThat(notIn.sql()).contains("`users`.`team` NOT IN $af_rls_0");
+        assertThat(notIn.sql())
+                .contains("(ISSTRING(`users`.`team`) AND `users`.`team` NOT IN $af_rls_0)");
+    }
+
+    @Test
+    void aNegatedOrRangeComparisonAlsoRequiresTheTypeThePolicyCarries() {
+        // SQL++ orders values of two types by type: 5 != '5' and 5 < '5' are both true.
+        for (var operator : List.of("!=", "<", "<=", ">", ">=")) {
+            var applied = apply("SELECT * FROM users", directive("users", "level", switch (operator) {
+                case "!=" -> RowSecurityOperator.NOT_EQUALS;
+                case "<" -> RowSecurityOperator.LESS_THAN;
+                case "<=" -> RowSecurityOperator.LESS_THAN_OR_EQUAL;
+                case ">" -> RowSecurityOperator.GREATER_THAN;
+                default -> RowSecurityOperator.GREATER_THAN_OR_EQUAL;
+            }, List.of("5")));
+            assertThat(applied.sql()).as(operator).isEqualTo("SELECT * FROM users WHERE"
+                    + " ((ISSTRING(`users`.`level`) AND `users`.`level` " + operator + " $af_rls_0)) ");
+            assertThat(applied.parameters()).containsEntry("af_rls_0", "5");
+        }
+        assertThat(apply("SELECT * FROM users",
+                directive("users", "on", RowSecurityOperator.NOT_EQUALS, List.of(true))).sql())
+                .contains("(ISBOOLEAN(`users`.`on`) AND `users`.`on` != $af_rls_0)");
+    }
+
+    @Test
+    void aNegatedListOfSeveralTypesAdmitsEachOfThem() {
+        var applied = apply("SELECT * FROM users",
+                directive("users", "level", RowSecurityOperator.NOT_IN, List.of("a", 1, "b")));
+        assertThat(applied.sql()).contains("((ISSTRING(`users`.`level`) OR ISNUMBER(`users`.`level`))"
+                + " AND `users`.`level` NOT IN $af_rls_0)");
+    }
+
+    @Test
+    void aComparisonWithAValueOfNoTestableTypeAdmitsNothing() {
+        var applied = apply("SELECT * FROM users",
+                directive("users", "level", RowSecurityOperator.NOT_EQUALS, List.of(List.of("a"))));
+        assertThat(applied.sql()).isEqualTo("SELECT * FROM users WHERE (FALSE) ");
     }
 
     @Test

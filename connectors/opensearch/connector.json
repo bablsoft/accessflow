@@ -13,8 +13,8 @@
   "bundled": false,
   "driver": {
     "type": "url",
-    "url": "https://bablsoft.github.io/accessflow/engines/accessflow-engine-elasticsearch-1.0.13-all.jar",
-    "fileName": "accessflow-engine-elasticsearch-1.0.13-all.jar",
-    "sha256": "ce047ec66b3484204fe2755d5c051b816e47cc701cdc752f7725f286321913ae"
+    "url": "https://bablsoft.github.io/accessflow/engines/accessflow-engine-elasticsearch-1.0.14-all.jar",
+    "fileName": "accessflow-engine-elasticsearch-1.0.14-all.jar",
+    "sha256": "f70859d6445dc284057f149880b36db91d846cb6bed305d44706fb36b457fa52"
   }
 }
