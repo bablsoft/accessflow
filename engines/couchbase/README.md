@@ -77,7 +77,9 @@ Couchbase specifics:
   SELECT / UPDATE / DELETE statements, values bound as **named parameters** (`$af_rls_n`), never
   concatenated. INSERT/UPSERT into a policied keyspace, MERGE, and any unprovable shape (CTE,
   subquery, JOIN/NEST/UNNEST, set operations, multiple keyspaces, any second mention of the
-  policied keyspace) fail closed with 422.
+  policied keyspace) fail closed with 422. `!=`, `NOT IN` and the range operators are joined to a
+  type test (`ISSTRING(field)` for a text value), because SQL++ orders a number below every string
+  and calls the two unequal: a field of another type is not shown.
 - **Masking** — post-fetch via the shared `core.api.ColumnMasker`, `collection.field` → bare
   `field` precedence, applied to the flattened result page (a `SELECT *` page is unwrapped from
   its keyspace-alias wrapper first so field-level refs match).

@@ -83,8 +83,36 @@ class DynamoDbRowSecurityApplierTest {
 
         var notIn = applier.apply(parser.parseStatement("SELECT * FROM \"Music\""),
                 List.of(directive("Music", "tenant", RowSecurityOperator.NOT_IN, "a")));
-        assertThat(notIn.statement()).isEqualTo("SELECT * FROM \"Music\" WHERE (NOT (\"tenant\" IN [?]))");
+        assertThat(notIn.statement()).isEqualTo("SELECT * FROM \"Music\" WHERE"
+                + " ((attribute_type(\"tenant\", 'S') AND NOT (\"tenant\" IN [?])))");
         assertThat(notIn.parameters()).containsExactly("a");
+    }
+
+    @Test
+    void aNegatedComparisonAlsoRequiresTheTypeThePolicyCarries() {
+        // The server answers <> between a number and a string, or for a missing attribute, with true.
+        var text = applier.apply(parser.parseStatement("SELECT * FROM \"Music\""),
+                List.of(directive("Music", "tenant", RowSecurityOperator.NOT_EQUALS, "a")));
+        assertThat(text.statement()).isEqualTo("SELECT * FROM \"Music\" WHERE"
+                + " ((attribute_type(\"tenant\", 'S') AND \"tenant\" <> ?))");
+        assertThat(text.parameters()).containsExactly("a");
+
+        var number = applier.apply(parser.parseStatement("SELECT * FROM \"Music\""),
+                List.of(directive("Music", "plays", RowSecurityOperator.NOT_EQUALS, 10)));
+        assertThat(number.statement()).contains("(attribute_type(\"plays\", 'N') AND \"plays\" <> ?)");
+
+        var flag = applier.apply(parser.parseStatement("SELECT * FROM \"Music\""),
+                List.of(directive("Music", "live", RowSecurityOperator.NOT_EQUALS, true)));
+        assertThat(flag.statement()).contains("(attribute_type(\"live\", 'BOOL') AND \"live\" <> ?)");
+    }
+
+    @Test
+    void aNegatedListOfSeveralTypesAdmitsEachOfThem() {
+        var applied = applier.apply(parser.parseStatement("SELECT * FROM \"Music\""),
+                List.of(directive("Music", "plays", RowSecurityOperator.NOT_IN, "a", 1, "b")));
+        assertThat(applied.statement()).contains("((attribute_type(\"plays\", 'S')"
+                + " OR attribute_type(\"plays\", 'N')) AND NOT (\"plays\" IN [?, ?, ?]))");
+        assertThat(applied.parameters()).containsExactly("a", 1, "b");
     }
 
     @Test

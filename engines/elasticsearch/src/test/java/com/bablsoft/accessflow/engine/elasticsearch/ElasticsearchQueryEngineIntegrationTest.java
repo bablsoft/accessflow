@@ -258,6 +258,46 @@ class ElasticsearchQueryEngineIntegrationTest {
         assertThat(others.rows().get(0).get(0)).isEqualTo(2L);
     }
 
+    /** A bare must_not also matches a document without the field; a policy must not. */
+    @Test
+    void aDocumentWithoutTheFieldPassesNoNegatedPolicy() {
+        raw("PUT", "/rls-absent", "{\"mappings\":{\"properties\":{"
+                + "\"tenant\":{\"type\":\"keyword\"},\"level\":{\"type\":\"long\"}}}}");
+        raw("POST", "/rls-absent/_bulk?refresh=true", """
+                {"index":{"_id":"1"}}
+                {"tenant":"acme","level":5}
+                {"index":{"_id":"2"}}
+                {"tenant":"globex","level":7}
+                {"index":{"_id":"3"}}
+                {"note":"no tenant and no level"}
+                {"index":{"_id":"4"}}
+                {"tenant":null,"level":null}
+                """);
+        assertThat(raw("POST", "/rls-absent/_count",
+                "{\"query\":{\"bool\":{\"must_not\":{\"term\":{\"tenant\":\"acme\"}}}}}"))
+                .contains("\"count\":3");
+
+        assertThat(idsUnder("rls-absent", "tenant", RowSecurityOperator.NOT_EQUALS, "acme"))
+                .containsExactly("2");
+        assertThat(idsUnder("rls-absent", "tenant", RowSecurityOperator.NOT_IN, "acme", "initech"))
+                .containsExactly("2");
+        // A text value against a number field: the server converts it.
+        assertThat(idsUnder("rls-absent", "level", RowSecurityOperator.NOT_EQUALS, "5"))
+                .containsExactly("2");
+        assertThat(idsUnder("rls-absent", "level", RowSecurityOperator.LESS_THAN, "6"))
+                .containsExactly("1");
+    }
+
+    private static List<String> idsUnder(String index, String field, RowSecurityOperator operator,
+                                         Object... values) {
+        var policy = new RowSecurityDirective(UUID.randomUUID(), index, field, operator,
+                List.of(values));
+        var result = (SelectExecutionResult) exec("{\"search\":\"" + index + "\"}",
+                QueryType.SELECT, List.of(), List.of(policy));
+        int id = result.columns().stream().map(c -> c.name()).toList().indexOf("_id");
+        return result.rows().stream().map(row -> String.valueOf(row.get(id))).sorted().toList();
+    }
+
     @Test
     void maskingRedactsNestedSourceField() {
         seed("logs-mask");

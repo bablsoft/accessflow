@@ -300,13 +300,13 @@ class EsRowSecurityApplier {
         return switch (directive.operator()) {
             case IS_NULL -> EsJson.not(EsJson.exists(field)); // unreachable (handled above)
             case EQUALS -> EsJson.term(field, first);
-            case NOT_EQUALS -> EsJson.not(EsJson.term(field, first));
+            case NOT_EQUALS -> EsJson.presentAndNot(field, EsJson.term(field, first));
             case LESS_THAN -> EsJson.range(field, "lt", first);
             case LESS_THAN_OR_EQUAL -> EsJson.range(field, "lte", first);
             case GREATER_THAN -> EsJson.range(field, "gt", first);
             case GREATER_THAN_OR_EQUAL -> EsJson.range(field, "gte", first);
             case IN -> EsJson.terms(field, values);
-            case NOT_IN -> EsJson.not(EsJson.terms(field, values));
+            case NOT_IN -> EsJson.presentAndNot(field, EsJson.terms(field, values));
         };
     }
 

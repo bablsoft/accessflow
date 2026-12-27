@@ -133,10 +133,24 @@ final class EsJson {
         return q;
     }
 
-    /** {@code {"bool":{"must_not":<clause>}}} — negates a clause (NOT_EQUALS / NOT_IN). */
+    /** {@code {"bool":{"must_not":<clause>}}} — negates a clause. */
     static ObjectNode not(JsonNode clause) {
         var bool = object();
         bool.set("must_not", clause);
+        var q = object();
+        q.set("bool", bool);
+        return q;
+    }
+
+    /**
+     * {@code {"bool":{"filter":[{"exists":{"field":<field>}}],"must_not":[<clause>]}}} — a document
+     * that has the field and does not match the clause (NOT_EQUALS / NOT_IN). A bare
+     * {@code must_not} also matches every document that lacks the field.
+     */
+    static ObjectNode presentAndNot(String field, JsonNode clause) {
+        var bool = object();
+        bool.set("filter", array().add(exists(field)));
+        bool.set("must_not", array().add(clause));
         var q = object();
         q.set("bool", bool);
         return q;
