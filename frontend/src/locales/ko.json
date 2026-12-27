@@ -3320,6 +3320,8 @@
       "ACCESS_REQUEST_REJECTED": "{{datasource}}에 대한 액세스 요청이 거부되었습니다",
       "ACCESS_GRANT_EXPIRED": "{{datasource}}에 대한 액세스 권한이 만료되었습니다",
       "ACCESS_GRANT_REVOKED": "{{datasource}}에 대한 액세스 권한이 회수되었습니다",
+      "ANOMALY_DETECTED": "{{datasource}}에서 {{user}}의 행동 이상 징후가 감지되었습니다",
+      "ANOMALY_DETECTED_no_user": "{{datasource}}에서 행동 이상 징후가 감지되었습니다",
       "GRANT_STALE": "{{datasource}}에 대한 액세스가 사용되지 않는 것 같습니다 — 검토하세요",
       "fallback": "새 알림",
       "REVIEW_ESCALATED": "{{datasource}}에 아직 결정이 없습니다 — 회원님께 에스컬레이션되었습니다",

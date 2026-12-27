@@ -3320,6 +3320,8 @@
       "ACCESS_REQUEST_REJECTED": "Ձեր մուտքի հայտը {{datasource}}-ի համար մերժվել է",
       "ACCESS_GRANT_EXPIRED": "Ձեր մուտքի թույլտվությունը {{datasource}}-ում ժամկետանց է",
       "ACCESS_GRANT_REVOKED": "Ձեր մուտքի թույլտվությունը {{datasource}}-ում հետ է կանչվել",
+      "ANOMALY_DETECTED": "Հայտնաբերվել է {{user}}-ի վարքագծային անոմալիա {{datasource}}-ում",
+      "ANOMALY_DETECTED_no_user": "Հայտնաբերվել է վարքագծային անոմալիա {{datasource}}-ում",
       "GRANT_STALE": "{{datasource}}-ի մուտքը անօգտագործված է թվում — դիտարկեք",
       "fallback": "Նոր ծանուցում",
       "REVIEW_ESCALATED": "{{datasource}}-ի համար դեռ որոշում չկա — բարձրացվել է Ձեզ",

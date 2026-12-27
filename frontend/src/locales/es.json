@@ -3320,6 +3320,8 @@
       "ACCESS_REQUEST_REJECTED": "Tu solicitud de acceso para {{datasource}} fue rechazada",
       "ACCESS_GRANT_EXPIRED": "Tu permiso de acceso en {{datasource}} expiró",
       "ACCESS_GRANT_REVOKED": "Tu permiso de acceso en {{datasource}} fue revocado",
+      "ANOMALY_DETECTED": "Anomalía de comportamiento de {{user}} detectada en {{datasource}}",
+      "ANOMALY_DETECTED_no_user": "Anomalía de comportamiento detectada en {{datasource}}",
       "GRANT_STALE": "El acceso a {{datasource}} parece sin usar: revísalo",
       "fallback": "Nueva notificación",
       "REVIEW_ESCALATED": "Aún sin decisión sobre {{datasource}}: escalado a ti",
