@@ -67,7 +67,7 @@
       "inLanguage": "en",
       "articleSection": "Configuration",
       "datePublished": "2026-08-03",
-      "dateModified": "2026-12-25",
+      "dateModified": "2026-12-27",
       "url": "https://accessflow.io/docs/configuration/datasources/",
       "mainEntityOfPage": "https://accessflow.io/docs/configuration/datasources/",
       "image": "https://accessflow.io/og-image.png",
@@ -273,7 +273,7 @@
           </nav>
           <span class="eyebrow">Documentation</span>
           <h1>Datasources.</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-12-25">25 December 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-12-27">27 December 2026</time></p>
         </header>
 
 <section class="docs-section">
@@ -464,7 +464,10 @@
             rejected rather than run unfiltered. The same goes for a statement that reaches a
             protected table a second time in a way the filter does not cover, and for one that
             rewrites or copies rows without a <code>WHERE</code> to filter on: an upsert, a
-            <code>MERGE</code>, or a <code>CREATE TABLE … AS SELECT</code>. Applied policy ids are recorded in the execution's audit
+            <code>MERGE</code>, or a <code>CREATE TABLE … AS SELECT</code>. A <em>not equal</em> or
+            <em>not in</em> policy never shows a row it cannot compare: one where the column is
+            empty or missing, or — in Couchbase, DynamoDB, MongoDB and Neo4j, where a policy value
+            is compared as text — holds a number or another value that is not text. Applied policy ids are recorded in the execution's audit
             metadata, and the query's detail page keeps the <em>effective SQL</em> — the statement as it
             actually ran, with the policy's filter in place and its values shown as <code>?</code> — so
             an auditor sees what executed even after the policy is later changed or deleted.
@@ -605,7 +608,10 @@
             reason, a watermarked download carries the exporter, timestamp, and query id baked into
             the signed bytes (the modal previews the exact stamp), and every export lands in the
             audit log as <code>RESULT_EXPORTED</code> — with an admin notification whenever a
-            classified result leaves.
+            classified result leaves. A CSV download is not always an exact copy of the result: a
+            text cell that a spreadsheet would read as a formula arrives with a single quote in
+            front. See <a href="/docs/configuration/audit-compliance/#cfg-csv-spreadsheets">Opening
+            a CSV export in a spreadsheet</a>.
           </p>
           <h3 id="cfg-data-classifications">Data classification</h3>
           <p>

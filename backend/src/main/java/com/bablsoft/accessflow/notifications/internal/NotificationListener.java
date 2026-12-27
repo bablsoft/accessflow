@@ -24,7 +24,10 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.event.EventListener;
 import org.springframework.modulith.events.ApplicationModuleListener;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.event.TransactionPhase;
+import org.springframework.transaction.event.TransactionalEventListener;
 
 import java.util.UUID;
 
@@ -76,8 +79,16 @@ class NotificationListener {
         }
     }
 
-    @ApplicationModuleListener
-    void onQueryApproved(QueryApprovedEvent event) {
+    /**
+     * Not an {@code @ApplicationModuleListener}: a bulk decision
+     * ({@code DefaultReviewService.bulkDecide}) decides each row with no transaction of its own,
+     * where an after-commit listener never runs — {@code fallbackExecution} runs the handler anyway.
+     * Like {@link #onAnomalyDetected} it opens no transaction: a bulk decision publishes one event a
+     * row, and each handler would hold a pooled connection for as long as its slowest channel takes.
+     */
+    @Async
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    public void onQueryApproved(QueryApprovedEvent event) {
         safeDispatch(NotificationEventType.QUERY_APPROVED, event.queryRequestId(),
                 event.reviewerId(), null, null);
     }
@@ -88,8 +99,10 @@ class NotificationListener {
                 null, null, null);
     }
 
-    @ApplicationModuleListener
-    void onQueryRejected(QueryRejectedEvent event) {
+    /** A bulk decision rejects with no transaction too; see {@link #onQueryApproved}. */
+    @Async
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    public void onQueryRejected(QueryRejectedEvent event) {
         safeDispatch(NotificationEventType.QUERY_REJECTED, event.queryRequestId(),
                 event.reviewerId(), null, null);
     }
@@ -159,8 +172,17 @@ class NotificationListener {
         }
     }
 
-    @ApplicationModuleListener
-    void onAnomalyDetected(AnomalyDetectedEvent event) {
+    /**
+     * Behavioural anomaly (UBA, AF-383). Not an {@code @ApplicationModuleListener}: the detection
+     * pass publishes {@link AnomalyDetectedEvent} with no transaction, where an after-commit
+     * listener never runs — {@code fallbackExecution} runs the handler anyway. It stays
+     * {@code @Async} so channel delivery never runs on the detection thread, and opens no
+     * transaction of its own: one pass can flag many anomalies at once, and each handler would
+     * hold a pooled connection for as long as its slowest channel takes.
+     */
+    @Async
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    public void onAnomalyDetected(AnomalyDetectedEvent event) {
         try {
             dispatcher.dispatchAnomaly(event.anomalyId(), event.organizationId());
         } catch (RuntimeException ex) {

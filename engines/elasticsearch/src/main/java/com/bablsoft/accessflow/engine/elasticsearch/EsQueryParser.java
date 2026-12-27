@@ -51,7 +51,13 @@ class EsQueryParser {
                 List.of(query),
                 Set.of(command.index().toLowerCase(Locale.ROOT)),
                 hasWhere,
-                hasLimit);
+                hasLimit,
+                Set.of(),
+                false,
+                Set.of(),
+                false,
+                command.queryTypes(),
+                command.filteredWriteTypes());
     }
 
     /** Full parse to the executable {@link EsCommand}; reused by the executor. */

@@ -2,6 +2,8 @@ package com.bablsoft.accessflow.notifications.internal;
 
 import com.bablsoft.accessflow.PermissiveOutboundTargetGuardConfig;
 import com.bablsoft.accessflow.TestcontainersConfig;
+import com.bablsoft.accessflow.ai.internal.persistence.entity.BehaviorAnomalyEntity;
+import com.bablsoft.accessflow.ai.internal.persistence.repo.BehaviorAnomalyRepository;
 import com.bablsoft.accessflow.core.api.AuthProviderType;
 import com.bablsoft.accessflow.core.api.CredentialEncryptionService;
 import com.bablsoft.accessflow.core.api.DbType;
@@ -11,6 +13,7 @@ import com.bablsoft.accessflow.core.api.RiskLevel;
 import com.bablsoft.accessflow.core.api.SslMode;
 import com.bablsoft.accessflow.core.api.UserRoleType;
 import com.bablsoft.accessflow.core.events.AiAnalysisCompletedEvent;
+import com.bablsoft.accessflow.core.events.AnomalyDetectedEvent;
 import com.bablsoft.accessflow.core.internal.persistence.entity.DatasourceEntity;
 import com.bablsoft.accessflow.core.internal.persistence.entity.OrganizationEntity;
 import com.bablsoft.accessflow.core.internal.persistence.entity.QueryRequestEntity;
@@ -48,6 +51,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicReference;
@@ -68,6 +72,7 @@ class NotificationListenerIntegrationTest {
     @Autowired ReviewPlanRepository reviewPlanRepository;
     @Autowired AiAnalysisRepository aiAnalysisRepository;
     @Autowired NotificationChannelRepository channelRepository;
+    @Autowired BehaviorAnomalyRepository anomalyRepository;
     @Autowired CredentialEncryptionService encryptionService;
     @Autowired JdbcTemplate jdbcTemplate;
 
@@ -97,6 +102,11 @@ class NotificationListenerIntegrationTest {
                     exchange.getRequestHeaders().getFirst("X-AccessFlow-Delivery"),
                     new String(bytes, StandardCharsets.UTF_8)));
             exchange.sendResponseHeaders(204, -1);
+            exchange.close();
+        });
+        server.createContext("/unavailable", exchange -> {
+            exchange.getRequestBody().readAllBytes();
+            exchange.sendResponseHeaders(503, -1);
             exchange.close();
         });
         server.start();
@@ -290,6 +300,65 @@ class NotificationListenerIntegrationTest {
         Awaitility.await().atMost(Duration.ofSeconds(10))
                 .untilAsserted(() -> assertThat(REQUESTS)
                         .anyMatch(r -> "AI_HIGH_RISK".equals(r.event())));
+    }
+
+    /**
+     * Unlike every publisher above, the anomaly detection pass holds no transaction when it
+     * publishes, so the event is published bare here too.
+     */
+    @Test
+    void anomalyPublishedWithoutATransactionFiresWebhook() {
+        var anomaly = new BehaviorAnomalyEntity();
+        anomaly.setId(UUID.randomUUID());
+        anomaly.setOrganizationId(organizationId);
+        anomaly.setUserId(submitterId);
+        anomaly.setDatasourceId(datasourceId);
+        anomaly.setFeature("query_count");
+        anomaly.setScore(4.2);
+        anomaly.setObservedValue(200.0);
+        anomaly.setBaselineMean(5.0);
+        anomaly.setWindowStart(Instant.parse("2026-03-10T10:00:00Z"));
+        anomaly.setWindowEnd(Instant.parse("2026-03-10T11:00:00Z"));
+        anomalyRepository.save(anomaly);
+
+        eventPublisher.publishEvent(new AnomalyDetectedEvent(anomaly.getId(), organizationId,
+                submitterId, datasourceId, "query_count", 4.2));
+
+        Awaitility.await().atMost(Duration.ofSeconds(10))
+                .untilAsserted(() -> assertThat(REQUESTS).anySatisfy(req -> {
+                    assertThat(req.event()).isEqualTo("ANOMALY_DETECTED");
+                    assertThat(req.signature()).startsWith("sha256=");
+                    assertThat(req.body()).contains("\"event\":\"ANOMALY_DETECTED\"");
+                    assertThat(req.body()).contains(anomaly.getId().toString());
+                    assertThat(req.body()).contains("\"feature\":\"query_count\"");
+                }));
+    }
+
+    /**
+     * The first attempt runs on the notification listener's thread; every retry, and so the
+     * exhaustion that follows the last one, runs on the retry scheduler. Neither holds a
+     * transaction.
+     */
+    @Test
+    void aWebhookThatKeepsFailingIsAuditedOnceItsRetriesAreSpent() {
+        var channel = channelRepository.findById(channelId).orElseThrow();
+        channel.setConfigJson("{\"url\":\"http://127.0.0.1:" + serverPort + "/unavailable\","
+                + "\"secret_encrypted\":\"" + encryptionService.encrypt("topsecret")
+                + "\",\"timeout_seconds\":5}");
+        channelRepository.save(channel);
+
+        new TransactionTemplate(transactionManager).executeWithoutResult(s ->
+                eventPublisher.publishEvent(new QueryApprovedEvent(queryRequestId, UUID.randomUUID())));
+
+        Awaitility.await().atMost(Duration.ofSeconds(15))
+                .untilAsserted(() -> assertThat(jdbcTemplate.queryForList("""
+                        SELECT (metadata ->> 'channel_type') || ' ' || (metadata ->> 'event_type')
+                               || ' attempts=' || (metadata ->> 'attempt_count')
+                               || ' status=' || (metadata ->> 'last_http_status')
+                          FROM audit_log
+                         WHERE action = 'NOTIFICATION_DELIVERY_EXHAUSTED' AND resource_id = ?
+                        """, String.class, channelId))
+                        .containsExactly("WEBHOOK QUERY_APPROVED attempts=4 status=503"));
     }
 
     private record CapturedRequest(String event, String signature, String delivery, String body) {

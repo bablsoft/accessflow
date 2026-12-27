@@ -74,6 +74,12 @@ public class QuerySnapshotEntity {
     @Column(name = "referenced_tables", nullable = false, columnDefinition = "text[]")
     private String[] referencedTables = new String[0];
 
+    // Every kind of statement the submission made, as QueryType names; queryType is one of them.
+    // Null on a row written before V227, and when the SQL could not be parsed again.
+    @JdbcTypeCode(SqlTypes.ARRAY)
+    @Column(name = "statement_types", updatable = false, columnDefinition = "varchar(16)[]")
+    private String[] statementTypes;
+
     @Column(name = "schema_hash", length = 64)
     private String schemaHash;
 

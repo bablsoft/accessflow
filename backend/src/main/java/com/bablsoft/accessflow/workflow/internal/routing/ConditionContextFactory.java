@@ -81,7 +81,7 @@ public class ConditionContextFactory {
                         query.submittedByUserId(), query.datasourceId()),
                 estimate.rows(), estimate.scanType(), parsed.shapes(), parsed.shapesAnalyzed(),
                 estimate.bytesScanned(), dataBudgetUsedPercent(query), parsed.analyzed(),
-                parsed.types());
+                parsed.types(), parsed.filteredWriteTypes());
     }
 
     /** Whole percentage of the submitter's most-used data budget (#942); SELECTs only. */
@@ -115,7 +115,8 @@ public class ConditionContextFactory {
                 minutesSinceLastApproval(row.organizationId(), row.submittedByUserId(),
                         row.datasourceId(), row.id(), row.createdAt()),
                 false, estimate.rows(), estimate.scanType(), parsed.shapes(), parsed.shapesAnalyzed(),
-                estimate.bytesScanned(), null, parsed.analyzed(), parsed.types());
+                estimate.bytesScanned(), null, parsed.analyzed(), parsed.types(),
+                parsed.filteredWriteTypes());
     }
 
     /**
@@ -170,13 +171,14 @@ public class ConditionContextFactory {
             return new ParsedSignals(parsed.referencedTables(), parsed.hasWhereClause(),
                     parsed.hasLimitClause(), parsed.transactional(),
                     shapes == null ? Set.of() : shapes.shapes(),
-                    shapes != null && shapes.shapesAnalyzed(), true, parsed.statementTypes());
+                    shapes != null && shapes.shapesAnalyzed(), true, parsed.statementTypes(),
+                    parsed.filteredWriteTypes());
         } catch (RuntimeException ex) {
             // The class only: a parser message can quote the submitted text, literals included.
             log.warn("Routing: failed to re-parse SQL for query {} ({}); table/clause signals unavailable",
                     queryId, ex.getClass().getSimpleName());
             return new ParsedSignals(Set.of(), false, false, transactional, Set.of(), false, false,
-                    transactional ? ANY_WRITE : Set.of());
+                    transactional ? ANY_WRITE : Set.of(), Set.of());
         }
     }
 
@@ -197,10 +199,12 @@ public class ConditionContextFactory {
      * {@code false} when the statement could not be re-read at all: its tables and clause flags
      * are then placeholders, which an auto-approve policy must not read as facts. {@code types}
      * are the statement types beyond the stored one; a batch that could not be re-read is taken to
-     * hold every kind of write.
+     * hold every kind of write. {@code filteredWriteTypes} are the kinds an upsert or a
+     * {@code MERGE} makes on rows it singles out with no WHERE of its own.
      */
     private record ParsedSignals(Set<String> tables, boolean hasWhere, boolean hasLimit,
                                  boolean transactional, Set<QueryShape> shapes,
-                                 boolean shapesAnalyzed, boolean analyzed, Set<QueryType> types) {
+                                 boolean shapesAnalyzed, boolean analyzed, Set<QueryType> types,
+                                 Set<QueryType> filteredWriteTypes) {
     }
 }

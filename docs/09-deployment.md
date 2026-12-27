@@ -2133,6 +2133,34 @@ single `version` input as build-arg, version-bump target, and tag name.
 
 ### Upgrade notes
 
+- **Regulatory audit trail: a delete inside a batch is now listed.** The report selected executed
+  queries by their one stored type, so it left out a `BEGIN … COMMIT` batch stored as an `INSERT`
+  or `UPDATE` that also deleted rows, a `MERGE` with a `DELETE` branch, MySQL / MariaDB
+  `REPLACE INTO`, and Snowflake / Databricks `INSERT OVERWRITE`. Every kind of statement a query makes is now recorded when it executes, and
+  the report lists the query when one of them is `DELETE` or `DDL`. **Only queries executed after
+  the upgrade are covered**: for an earlier period the report still selects by the stored type,
+  so review such batches from the audit log if they matter for that period. A report over the
+  same period can list more rows than before. Migration `V227` adds a nullable column and
+  rewrites no rows.
+- **BigQuery: a row-security policy on a number or boolean column now works.** A policy value is
+  text, and BigQuery does not compare a text parameter with an `INT64`, `FLOAT64`, `NUMERIC`,
+  `BIGNUMERIC` or `BOOL` column, so every statement that needed such a policy added failed. The
+  engine now reads the table's schema and sends the value as the column's type. A value that
+  cannot be one of that type (`acme` for an `INT64` column) is refused with **422**, naming the
+  table, the column and its type. Queries that failed under such a policy start to run, filtered;
+  check that the policy is the one you mean. The lookup is one extra metadata call per filtered
+  statement and needs `bigquery.tables.get` on the table, the permission the schema browser
+  already uses; without it the value stays text and policies on text, date and time columns work
+  as before. Needs BigQuery engine `1.0.11`, which this release's connector catalog pins.
+- **Couchbase, DynamoDB, Neo4j, Elasticsearch / OpenSearch: a "not equal" policy no longer shows
+  rows it cannot compare.** A policy value is text. Under a `NOT_EQUALS` or `NOT_IN` policy these
+  engines also returned every row whose policy field was not text — the number `5` under
+  `level ≠ "5"` — and DynamoDB and Elasticsearch / OpenSearch every row that had no such field at
+  all. On Couchbase the same held for the four range operators, where every number counts as
+  smaller than any text. Such rows are now hidden, as they already were on MongoDB and on the
+  SQL engines. Queries under a negated policy can return fewer rows after the upgrade; a row
+  that should stay visible needs a text value in the policy field. `EQUALS` and `IN` policies are
+  unchanged.
 - **Cassandra / ScyllaDB: a row-security policy on a key column that is not text now works.** A
   policy value is text, and it was sent to the database as text whatever the column's type, so
   under a policy on an `int`, `bigint`, `uuid`, `timestamp` or other non-text key column every
@@ -2277,8 +2305,23 @@ single `version` input as build-arg, version-bump target, and tag name.
   (`INSERT … ON CONFLICT DO UPDATE`, `ON DUPLICATE KEY UPDATE`, Couchbase `UPSERT`) is an insert
   and an update, `INSERT OVERWRITE` and `REPLACE INTO` also delete, and a `MERGE` is each kind
   its branches name. A policy on `UPDATE` or `DELETE` now applies to them, and an
-  `AUTO_APPROVE` policy on `INSERT` no longer approves an upsert. Needs Snowflake engine
-  `1.0.14`, BigQuery `1.0.10`, Databricks `1.0.12` and Couchbase `1.0.18`.
+  `AUTO_APPROVE` policy on `INSERT` no longer approves an upsert. The update of an upsert and
+  the matched branches of a relational `MERGE` count as filtered although the statement has no
+  `WHERE`, because they reach only the rows its keys or its `ON` condition single out: a policy
+  on "an `UPDATE` or `DELETE` without a `WHERE`", the quick-start preset included, does not
+  reject them. `INSERT OVERWRITE` is a delete without a `WHERE`, and so is a
+  `MERGE … WHEN NOT MATCHED BY SOURCE THEN DELETE` with no predicate of its own. Needs Snowflake
+  engine `1.0.14`, BigQuery `1.0.10`, Databricks `1.0.12` and Couchbase `1.0.19`. The decision
+  hook payload gains `query.filtered_write_types` for the same purpose. Details:
+  [05-backend.md → `has_where` for the extra kind](05-backend.md#routing-filtered-write-kinds).
+  Three engines whose ordinary writes are upserts report both kinds as well: a MongoDB update
+  with `upsert: true` is also an insert (engine `1.0.18`), an Elasticsearch or OpenSearch
+  `index` with a document id is also an update (`1.0.15`), and on Cassandra and ScyllaDB
+  (`1.0.9`) an `INSERT` without `IF NOT EXISTS` is also an update and an `UPDATE` without
+  `IF EXISTS` is also an insert. **Review `AUTO_APPROVE` policies on these datasources:** one
+  that names only `INSERT` or only `UPDATE` no longer approves such a write, which goes to the
+  next matching policy or to the review plan; name both kinds to keep the old behaviour.
+  Details: [05-backend.md → Writes that are upserts by nature](05-backend.md#routing-engine-upserts).
 - **Relational: built-in functions that run SQL text are refused for restricted users.** A
   statement that calls `query_to_xml`, `table_to_xml`, `dblink`, `lo_get`, `load_file`,
   `OPENROWSET` / `OPENQUERY`, an Oracle `DBMS_XMLGEN` / `UTL_HTTP` routine or another function

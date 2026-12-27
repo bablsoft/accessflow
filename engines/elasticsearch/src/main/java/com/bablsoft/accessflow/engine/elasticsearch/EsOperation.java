@@ -11,7 +11,8 @@ import com.bablsoft.accessflow.core.api.QueryType;
  *
  * <ul>
  *   <li>{@link #SEARCH} / {@link #COUNT} → {@link QueryType#SELECT}</li>
- *   <li>{@link #INDEX} / {@link #BULK} → {@link QueryType#INSERT}</li>
+ *   <li>{@link #INDEX} / {@link #BULK} → {@link QueryType#INSERT}; with a document id the
+ *       write also reports {@link QueryType#UPDATE}, see {@link EsCommand#queryTypes()}</li>
  *   <li>{@link #UPDATE_BY_QUERY} → {@link QueryType#UPDATE}</li>
  *   <li>{@link #DELETE_BY_QUERY} → {@link QueryType#DELETE}</li>
  *   <li>{@link #CREATE_INDEX} / {@link #PUT_MAPPING} / {@link #DELETE_INDEX} → {@link QueryType#DDL}</li>

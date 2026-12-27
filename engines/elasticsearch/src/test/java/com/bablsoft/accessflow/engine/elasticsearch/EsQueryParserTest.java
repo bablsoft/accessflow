@@ -68,6 +68,49 @@ class EsQueryParserTest {
     }
 
     @Test
+    void anIndexWriteWithAnIdIsAlsoAnUpdateOfThatOneDocument() {
+        var byId = parser.parse("{\"index\":\"logs\",\"id\":\"1\",\"document\":{\"a\":1}}");
+
+        assertThat(byId.type()).isEqualTo(QueryType.INSERT);
+        assertThat(byId.statementTypes())
+                .containsExactlyInAnyOrder(QueryType.INSERT, QueryType.UPDATE);
+        assertThat(byId.hasWhereClause()).isFalse();
+        assertThat(byId.filteredWriteTypes()).containsExactly(QueryType.UPDATE);
+    }
+
+    @Test
+    void anIndexWriteWithoutAnIdOnlyAddsADocument() {
+        var added = parser.parse("{\"index\":\"logs\",\"document\":{\"a\":1}}");
+
+        assertThat(added.statementTypes()).containsExactly(QueryType.INSERT);
+        assertThat(added.filteredWriteTypes()).isEmpty();
+    }
+
+    @Test
+    void aBulkWriteIsAnUpdateAsSoonAsOneItemNamesAnId() {
+        var mixed = parser.parse(
+                "{\"bulk\":\"logs\",\"operations\":[{\"document\":{\"a\":1}},{\"id\":\"7\",\"document\":{\"b\":2}}]}");
+        var added = parser.parse("{\"bulk\":\"logs\",\"operations\":[{\"document\":{\"a\":1}}]}");
+
+        assertThat(mixed.statementTypes())
+                .containsExactlyInAnyOrder(QueryType.INSERT, QueryType.UPDATE);
+        assertThat(mixed.filteredWriteTypes()).containsExactly(QueryType.UPDATE);
+        assertThat(added.statementTypes()).containsExactly(QueryType.INSERT);
+        assertThat(added.filteredWriteTypes()).isEmpty();
+    }
+
+    @Test
+    void aReadOrAByQueryWriteReportsOnlyItsOwnKind() {
+        var search = parser.parse("{\"search\":\"logs\",\"query\":{\"term\":{\"a\":1}}}");
+        var update = parser.parse("{\"update_by_query\":\"logs\",\"query\":{\"match_all\":{}}}");
+
+        assertThat(search.statementTypes()).containsExactly(QueryType.SELECT);
+        assertThat(update.statementTypes()).containsExactly(QueryType.UPDATE);
+        assertThat(update.filteredWriteTypes()).isEmpty();
+        assertThat(update.hasWhereClause()).isFalse();
+    }
+
+    @Test
     void classifiesByQueryAndDdl() {
         assertThat(parser.parse("{\"update_by_query\":\"logs\",\"query\":{\"match_all\":{}}}").type())
                 .isEqualTo(QueryType.UPDATE);

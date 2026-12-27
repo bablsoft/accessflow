@@ -64,7 +64,29 @@ class Neo4jRowSecurityApplierTest {
     void rendersNotInAsNegatedMembership() {
         var applied = apply("MATCH (u:User) RETURN u",
                 directive("User", "tier", RowSecurityOperator.NOT_IN, "banned"));
-        assertThat(applied.cypher()).contains("NOT (u.tier IN $af_rls_0)");
+        assertThat(applied.cypher())
+                .contains("(u.tier STARTS WITH '' AND NOT (u.tier IN $af_rls_0))");
+        assertThat(applied.parameters()).containsEntry("af_rls_0", List.of("banned"));
+    }
+
+    @Test
+    void aNegatedComparisonAlsoRequiresTheTextThePolicyCarries() {
+        // Cypher answers 5 <> '5' with true: without the test a number passes every such policy.
+        var applied = apply("MATCH (u:User) RETURN u",
+                directive("User", "tier", RowSecurityOperator.NOT_EQUALS, "banned"));
+        assertThat(applied.cypher())
+                .contains("WHERE ((u.tier STARTS WITH '' AND u.tier <> $af_rls_0))");
+        assertThat(applied.parameters()).containsEntry("af_rls_0", "banned");
+    }
+
+    @Test
+    void aNegatedComparisonWithAValueThatIsNotTextIsRefused() {
+        assertThatThrownBy(() -> apply("MATCH (u:User) RETURN u",
+                directive("User", "tier", RowSecurityOperator.NOT_EQUALS, 5)))
+                .isInstanceOf(UnrewritableRowSecurityException.class);
+        assertThatThrownBy(() -> apply("MATCH (u:User) RETURN u",
+                directive("User", "tier", RowSecurityOperator.NOT_IN, "a", 5)))
+                .isInstanceOf(UnrewritableRowSecurityException.class);
     }
 
     @Test

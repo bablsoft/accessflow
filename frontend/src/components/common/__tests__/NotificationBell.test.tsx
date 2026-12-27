@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import type { UserNotificationPage } from '@/types/api';
-import '@/i18n';
+import i18n, { SUPPORTED_LANGUAGES } from '@/i18n';
 
 const {
   fetchUnreadCountMock,
@@ -483,6 +483,100 @@ describe('NotificationBell', () => {
     await waitFor(() => expect(markNotificationReadMock).toHaveBeenCalledWith('sre1'));
     expect(navigateMock).toHaveBeenCalledWith('/queries/q-626');
   });
+
+  it.each([
+    [
+      'the display name',
+      { datasource: 'orders-prod', submitter: 'ana@acme.com', submitter_name: 'Ana Flagged' },
+      'Behavioral anomaly detected for Ana Flagged on orders-prod',
+    ],
+    [
+      'the display name when the payload has no email',
+      { datasource: 'orders-prod', submitter_name: 'Ana Flagged' },
+      'Behavioral anomaly detected for Ana Flagged on orders-prod',
+    ],
+    [
+      'the email when there is no display name',
+      { datasource: 'orders-prod', submitter: 'ana@acme.com' },
+      'Behavioral anomaly detected for ana@acme.com on orders-prod',
+    ],
+    [
+      'the email when the display name is blank',
+      { datasource: 'orders-prod', submitter: 'ana@acme.com', submitter_name: '  ' },
+      'Behavioral anomaly detected for ana@acme.com on orders-prod',
+    ],
+    [
+      'no user when the payload names none',
+      { datasource: 'orders-prod' },
+      'Behavioral anomaly detected on orders-prod',
+    ],
+    [
+      'no user when the name and the email are both blank',
+      { datasource: 'orders-prod', submitter: ' ', submitter_name: '' },
+      'Behavioral anomaly detected on orders-prod',
+    ],
+    [
+      'a placeholder when the payload names no datasource',
+      { submitter: 'ana@acme.com' },
+      'Behavioral anomaly detected for ana@acme.com on —',
+    ],
+    ['only a placeholder when the payload is empty', {}, 'Behavioral anomaly detected on —'],
+  ])(
+    'renders ANOMALY_DETECTED with %s and opens the anomalies page (AF-383)',
+    async (_case, payload, expected) => {
+      // The row links to nothing but the list: the payload carries no anomaly id, and the
+      // notification has no query, API request or deployment behind it.
+      fetchUnreadCountMock.mockResolvedValue({ count: 1 });
+      markNotificationReadMock.mockResolvedValue(undefined);
+      listNotificationsMock.mockResolvedValue(
+        page([
+          {
+            id: 'anomaly1',
+            event_type: 'ANOMALY_DETECTED',
+            query_request_id: null,
+            api_request_id: null,
+            deployment_request_id: null,
+            payload,
+            read: false,
+            created_at: new Date().toISOString(),
+            read_at: null,
+          },
+        ]),
+      );
+
+      render(wrap(<NotificationBell />));
+      fireEvent.click(screen.getByLabelText('Notifications'));
+      const text = await screen.findByText(expected);
+      const row = text.closest('.ant-list-item');
+      if (!row) throw new Error('list row not found');
+      fireEvent.click(row);
+
+      await waitFor(() => expect(markNotificationReadMock).toHaveBeenCalledWith('anomaly1'));
+      expect(navigateMock).toHaveBeenCalledWith('/admin/anomalies');
+    },
+  );
+
+  it.each(SUPPORTED_LANGUAGES)(
+    'names the flagged user and the datasource in the %s ANOMALY_DETECTED strings',
+    (lng) => {
+      // The locale parity test compares key sets only, so a mistyped placeholder in one
+      // translation would pass it and reach the bell as literal braces.
+      const t = i18n.getFixedT(lng);
+      const named = t('notifications.events.ANOMALY_DETECTED', {
+        user: 'Ana Flagged',
+        datasource: 'orders-prod',
+      });
+      const unnamed = t('notifications.events.ANOMALY_DETECTED_no_user', {
+        datasource: 'orders-prod',
+      });
+
+      expect(named).toContain('Ana Flagged');
+      expect(named).toContain('orders-prod');
+      expect(unnamed).toContain('orders-prod');
+      expect(unnamed).not.toContain('Ana Flagged');
+      expect(`${named}${unnamed}`).not.toContain('{{');
+    },
+  );
 
   it('delete button calls deleteNotification and does not navigate', async () => {
     fetchUnreadCountMock.mockResolvedValue({ count: 0 });

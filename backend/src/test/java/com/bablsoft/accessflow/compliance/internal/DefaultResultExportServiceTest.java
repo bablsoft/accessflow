@@ -1,5 +1,6 @@
 package com.bablsoft.accessflow.compliance.internal;
 
+import com.bablsoft.accessflow.RsaTestSigner;
 import com.bablsoft.accessflow.audit.api.AuditAction;
 import com.bablsoft.accessflow.audit.api.AuditEntry;
 import com.bablsoft.accessflow.audit.api.AuditLogService;
@@ -442,5 +443,38 @@ class DefaultResultExportServiceTest {
                 eq(submitterId))).thenReturn(decision);
 
         assertThat(service.decisionFor(orgId, queryId, submitterId, false)).isEqualTo(decision);
+    }
+
+    /**
+     * The writer puts a single quote in front of a formula-shaped cell before the bytes are hashed
+     * and signed, so the signature is over the file as delivered, not over the stored rows.
+     */
+    @Test
+    void theSignatureCoversTheBytesAsWritten() {
+        var signer = new RsaTestSigner();
+        var signing = new DefaultResultExportService(governanceService, querySnapshotService,
+                queryResultPersistenceService, new ResultExportCsvWriter(), pdfWriter, signer,
+                auditLogService, new ComplianceProperties(null, 100, 10, 2), new ObjectMapper(),
+                Clock.fixed(NOW, ZoneOffset.UTC));
+        var watermark = new ExportDecision(true, ExportPolicyMode.WATERMARK, null, true, List.of(),
+                List.of());
+        stubVisibleSelect("[[-7,\"=HYPERLINK(\\\"http://x\\\")\"],[2,\"-12.50\"]]", watermark);
+
+        var export = signing.export(orgId, queryId, ComplianceReportFormat.CSV, submitterId,
+                "a@x.com", false, null, null);
+
+        assertThat(new String(export.content(), StandardCharsets.UTF_8)).isEqualTo(
+                ResultExportWatermark.header("a@x.com", NOW, queryId) + "\r\n"
+                        + "id,name\r\n"
+                        + "-7,\"'=HYPERLINK(\"\"http://x\"\")\"\r\n"
+                        + "2,-12.50\r\n"
+                        + ResultExportWatermark.footer(2, null) + "\r\n");
+        assertThat(signer.verify(export.content(), export.signatureBase64())).isTrue();
+        assertThat(export.contentSha256Hex()).isEqualTo(RsaTestSigner.sha256Hex(export.content()));
+        var captor = ArgumentCaptor.forClass(AuditEntry.class);
+        verify(auditLogService).record(captor.capture());
+        assertThat(captor.getValue().metadata())
+                .containsEntry("content_sha256", export.contentSha256Hex())
+                .containsEntry("signature", export.signatureBase64());
     }
 }

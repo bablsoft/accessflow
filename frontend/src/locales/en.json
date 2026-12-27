@@ -3320,6 +3320,8 @@
       "ACCESS_REQUEST_REJECTED": "Your access request for {{datasource}} was rejected",
       "ACCESS_GRANT_EXPIRED": "Your access grant on {{datasource}} expired",
       "ACCESS_GRANT_REVOKED": "Your access grant on {{datasource}} was revoked",
+      "ANOMALY_DETECTED": "Behavioral anomaly detected for {{user}} on {{datasource}}",
+      "ANOMALY_DETECTED_no_user": "Behavioral anomaly detected on {{datasource}}",
       "GRANT_STALE": "Access to {{datasource}} looks unused — review it",
       "fallback": "New notification",
       "REVIEW_ESCALATED": "No decision yet on {{datasource}} — escalated to you",

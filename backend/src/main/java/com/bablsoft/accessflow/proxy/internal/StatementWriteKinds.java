@@ -1,12 +1,14 @@
 package com.bablsoft.accessflow.proxy.internal;
 
 import com.bablsoft.accessflow.core.api.QueryType;
+import net.sf.jsqlparser.expression.Expression;
 import net.sf.jsqlparser.statement.Statement;
 import net.sf.jsqlparser.statement.insert.ConflictActionType;
 import net.sf.jsqlparser.statement.insert.Insert;
 import net.sf.jsqlparser.statement.merge.Merge;
 import net.sf.jsqlparser.statement.merge.MergeDelete;
 import net.sf.jsqlparser.statement.merge.MergeInsert;
+import net.sf.jsqlparser.statement.merge.MergeSide;
 import net.sf.jsqlparser.statement.merge.MergeUpdate;
 import net.sf.jsqlparser.statement.upsert.Upsert;
 
@@ -37,14 +39,79 @@ final class StatementWriteKinds {
         return kinds;
     }
 
+    /**
+     * The kinds among {@link #of} that reach only rows the statement singles out although it has
+     * no {@code WHERE}: an upsert updates, and {@code REPLACE} deletes, just the rows its keys
+     * collide with, and a {@code MERGE} branch acts on the rows its {@code ON} condition matched.
+     * A reader asking whether the update or the delete is a blanket one must not take them for one.
+     * {@code INSERT OVERWRITE} is a blanket delete and is not listed, nor is a {@code MERGE} whose
+     * branches the parser did not keep, nor one that writes the rows its source did not match.
+     */
+    static Set<QueryType> filtered(Statement statement) {
+        var kinds = EnumSet.noneOf(QueryType.class);
+        switch (statement) {
+            case Insert insert -> {
+                if (updatesOnConflict(insert)) {
+                    kinds.add(QueryType.UPDATE);
+                }
+            }
+            case Upsert upsert -> {
+                addUpsertKinds(upsert, kinds);
+                kinds.remove(QueryType.INSERT);
+            }
+            case Merge merge -> addFilteredMergeKinds(merge, kinds);
+            default -> { /* its own WHERE, or none, is all there is */ }
+        }
+        return kinds;
+    }
+
+    /**
+     * A branch for target rows the source did not match ({@code WHEN NOT MATCHED BY SOURCE}) acts
+     * on everything outside the join, so only a predicate of its own narrows it. A kind is filtered
+     * when every branch that makes it is.
+     */
+    private static void addFilteredMergeKinds(Merge merge, Set<QueryType> kinds) {
+        var operations = merge.getOperations();
+        if (operations == null) {
+            return;
+        }
+        var blanket = EnumSet.noneOf(QueryType.class);
+        for (var operation : operations) {
+            switch (operation) {
+                case MergeInsert ignored -> { /* adds rows, changes none */ }
+                case MergeDelete delete ->
+                        (narrowed(delete.getSide(), delete.getAndPredicate()) ? kinds : blanket)
+                                .add(QueryType.DELETE);
+                case MergeUpdate update -> {
+                    var target = narrowed(update.getSide(), update.getAndPredicate())
+                            ? kinds : blanket;
+                    target.add(QueryType.UPDATE);
+                    if (update.getDeleteWhereCondition() != null) {
+                        target.add(QueryType.DELETE);
+                    }
+                }
+                default -> blanket.addAll(Set.of(QueryType.UPDATE, QueryType.DELETE));
+            }
+        }
+        kinds.removeAll(blanket);
+    }
+
+    private static boolean narrowed(MergeSide side, Expression andPredicate) {
+        return side != MergeSide.SOURCE || andPredicate != null;
+    }
+
+    private static boolean updatesOnConflict(Insert insert) {
+        var conflict = insert.getConflictAction();
+        boolean doUpdate = conflict != null
+                && conflict.getConflictActionType() == ConflictActionType.DO_UPDATE;
+        return doUpdate || insert.isUseDuplicate() || insert.getDuplicateAction() != null;
+    }
+
     private static void addInsertKinds(Insert insert, Set<QueryType> kinds) {
         if (insert.isOverwrite()) {
             kinds.add(QueryType.DELETE);
         }
-        var conflict = insert.getConflictAction();
-        boolean updatesOnConflict = conflict != null
-                && conflict.getConflictActionType() == ConflictActionType.DO_UPDATE;
-        if (updatesOnConflict || insert.isUseDuplicate() || insert.getDuplicateAction() != null) {
+        if (updatesOnConflict(insert)) {
             kinds.add(QueryType.UPDATE);
         }
     }

@@ -181,6 +181,16 @@ class DynamoDbQueryExecutor {
         };
     }
 
+    /** The type code of the attribute value {@link #toAttributeValue} sends for {@code value}. */
+    static String attributeType(Object value) {
+        return switch (value) {
+            case null -> "NULL";
+            case Boolean ignored -> "BOOL";
+            case Number ignored -> "N";
+            default -> "S";
+        };
+    }
+
     private Duration durationSince(Instant start) {
         return Duration.between(start, clock.instant());
     }

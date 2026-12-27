@@ -35,12 +35,17 @@ public interface QuerySnapshotRepository extends JpaRepository<QuerySnapshotEnti
                                             @Param("datasourceId") UUID datasourceId,
                                             Pageable pageable);
 
+    /**
+     * Snapshots whose stored type, or any kind of statement they made, is one of the given types.
+     * {@code typeNames} is {@code queryTypes} by name: {@code statement_types} is an array of names. A
+     * row from before V227 has none and is matched on its stored type alone.
+     */
     @Query("""
             select s from QuerySnapshotEntity s
             where s.organizationId = :orgId
               and s.executedAt >= :from and s.executedAt < :to
               and (:datasourceId is null or s.datasourceId = :datasourceId)
-              and s.queryType in :queryTypes
+              and (s.queryType in :queryTypes or array_intersects(s.statementTypes, :typeNames))
             order by s.executedAt asc, s.id asc
             """)
     List<QuerySnapshotEntity> findForPeriodByType(@Param("orgId") UUID orgId,
@@ -48,5 +53,6 @@ public interface QuerySnapshotRepository extends JpaRepository<QuerySnapshotEnti
                                                   @Param("to") Instant to,
                                                   @Param("datasourceId") UUID datasourceId,
                                                   @Param("queryTypes") Set<QueryType> queryTypes,
+                                                  @Param("typeNames") String[] typeNames,
                                                   Pageable pageable);
 }

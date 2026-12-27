@@ -164,3 +164,64 @@ test.describe.serial('notification bell — delete all (#611)', () => {
     await expect(page.getByText('No notifications yet.')).toBeVisible({ timeout: 15_000 });
   });
 });
+
+// AF-383 — a behavioural anomaly notifies every org admin, and its bell entry must say who was
+// flagged and open the anomalies list. The detector needs several hours of audit history before
+// it flags anyone (see admin-anomalies.spec.ts), so no real ANOMALY_DETECTED row can exist in a
+// CI run. The list GET is stubbed instead, as query-list.spec.ts does for its empty state.
+// Everything past the stub is real: the row is rendered from the shipped locale bundle, and the
+// click goes through the router and the /admin/anomalies permission guard.
+//
+// The seeded admin is used because the guard needs ANOMALY_MANAGE. Counting that admin's rows is
+// safe here ONLY because the stub replaces the whole list; without it the count is whatever the
+// concurrent specs have sent, which is why the suite above provisions its own inbox owner.
+test.describe('notification bell — behavioural anomaly entry (AF-383)', () => {
+  test('admin opens an anomaly notification and lands on the anomalies page', async ({ page }) => {
+    // Built once, so a refetch (any concurrent spec's notification invalidates the list) returns
+    // the same row instead of remounting it under the click.
+    const now = new Date().toISOString();
+    const inbox = JSON.stringify({
+      content: [
+        {
+          id: randomUUID(),
+          event_type: 'ANOMALY_DETECTED',
+          payload: {
+            datasource: 'orders-prod',
+            submitter: 'ana.flagged@e2e.local',
+            submitter_name: 'Ana Flagged',
+          },
+          // Already read, so the click sends no mark-read for an id the backend never issued.
+          read: true,
+          created_at: now,
+          read_at: now,
+        },
+      ],
+      page: 0,
+      size: 20,
+      total_elements: 1,
+      total_pages: 1,
+    });
+    await page.route('**/api/v1/notifications**', async (route) => {
+      const req = route.request();
+      // Only the list: the unread count and every mutation fall through to the real backend.
+      if (req.method() !== 'GET' || !/\/api\/v1\/notifications(\?|$)/.test(req.url())) {
+        return route.fallback();
+      }
+      await route.fulfill({ status: 200, contentType: 'application/json', body: inbox });
+    });
+
+    await login(page);
+    await page.getByLabel('Notifications', { exact: true }).click();
+
+    const rows = page.locator('.af-notif-row');
+    await expect(rows).toHaveCount(1, { timeout: 15_000 });
+    await expect(rows).toHaveText(/Behavioral anomaly detected for Ana Flagged on orders-prod/);
+    await rows.click();
+
+    // The heading, not the URL, is what proves the anomalies page rendered.
+    await expect(page.getByRole('heading', { name: 'Anomalies', exact: true })).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(page).toHaveURL(/\/admin\/anomalies$/);
+  });
+});

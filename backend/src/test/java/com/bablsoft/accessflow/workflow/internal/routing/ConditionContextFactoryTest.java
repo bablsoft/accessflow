@@ -266,6 +266,23 @@ class ConditionContextFactoryTest {
     }
 
     @Test
+    void theFilteredWriteKindsOfAnUpsertReachTheContext() {
+        when(queryParser.parse(any(), any())).thenReturn(new SqlParseResult(QueryType.INSERT, false,
+                List.of("INSERT INTO t (id) VALUES (1) ON CONFLICT (id) DO UPDATE SET v = 0"),
+                Set.of("t"), false, false, Set.of(), true, Set.of(), true,
+                Set.of(QueryType.INSERT, QueryType.UPDATE), Set.of(QueryType.UPDATE)));
+
+        var context = factory.forHistoricalRow(batchRow(), ZoneId.of("UTC"));
+
+        assertThat(context.hasWhereClause()).isFalse();
+        assertThat(context.filteredWriteTypes()).containsExactly(QueryType.UPDATE);
+        assertThat(context.perStatementType()).filteredOn(
+                reading -> reading.queryType() == QueryType.UPDATE)
+                .singleElement().satisfies(reading ->
+                        assertThat(reading.hasWhereClause()).isTrue());
+    }
+
+    @Test
     void aBatchThatCannotBeReadAgainIsTakenToHoldEveryKindOfWrite() {
         when(queryParser.parse(any(), any())).thenThrow(new IllegalStateException("bad sql"));
 
@@ -274,6 +291,7 @@ class ConditionContextFactoryTest {
         assertThat(context.statementAnalyzed()).isFalse();
         assertThat(context.statementTypes()).containsExactlyInAnyOrder(
                 QueryType.INSERT, QueryType.UPDATE, QueryType.DELETE);
+        assertThat(context.filteredWriteTypes()).isEmpty();
     }
 
     @Test

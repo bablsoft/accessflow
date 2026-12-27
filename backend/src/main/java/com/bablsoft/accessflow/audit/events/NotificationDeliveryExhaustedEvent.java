@@ -3,9 +3,13 @@ package com.bablsoft.accessflow.audit.events;
 import java.util.UUID;
 
 /**
- * Published by the notifications module after a channel exhausts its retry budget. Today only the
- * webhook strategy publishes this — Slack/Discord/Teams/Telegram/Email have different retry shapes
- * and are not yet audited on exhaustion.
+ * Published by the notifications module after a channel exhausts its retry budget. The webhook,
+ * ticketing and PagerDuty strategies publish this — Slack/Discord/Teams/Telegram/Email have
+ * different retry shapes and are not yet audited on exhaustion.
+ *
+ * <p>Published with no transaction open: the last retry runs on the retry scheduler. A consumer
+ * must therefore not be an after-commit-only listener ({@code @ApplicationModuleListener}): that
+ * kind never runs for it.
  *
  * <p>{@code channelType} and {@code eventType} are carried as strings rather than as the
  * {@code NotificationChannelType} / {@code NotificationEventType} enums so the audit module does

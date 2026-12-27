@@ -13,8 +13,8 @@
   "bundled": false,
   "driver": {
     "type": "url",
-    "url": "https://bablsoft.github.io/accessflow/engines/accessflow-engine-couchbase-1.0.18-all.jar",
-    "fileName": "accessflow-engine-couchbase-1.0.18-all.jar",
-    "sha256": "d625101a52286b8477b39a28eeff280a3aae994ac156846c1dd0f696d426cf32"
+    "url": "https://bablsoft.github.io/accessflow/engines/accessflow-engine-couchbase-1.0.20-all.jar",
+    "fileName": "accessflow-engine-couchbase-1.0.20-all.jar",
+    "sha256": "d6981c8932e26431d15772506c30f92f450ad43eff4326977297cdc2bd290568"
   }
 }

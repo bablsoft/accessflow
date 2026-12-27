@@ -57,7 +57,10 @@ import java.util.UUID;
  *
  * <p>{@code statementTypes} is the type of every statement in the submission; {@code queryType} is
  * always one of them. A batch can mix kinds of write, and a policy is read once for each kind it
- * holds — see {@link #perStatementType()}.
+ * holds — see {@link #perStatementType()}. {@code filteredWriteTypes} are the kinds among them that
+ * reach only rows the submission singles out without a WHERE of its own (the update of an upsert,
+ * the update and delete branches of a {@code MERGE}); read as one of those, the submission has a
+ * WHERE.
  *
  * <p><b>A missing signal.</b> A condition whose signal is absent evaluates to {@code false}, and a
  * {@code not} around it to {@code true} — which is how a restrictive policy escalates unknown
@@ -87,13 +90,15 @@ public record ConditionContext(
         Long estimatedBytesScanned,
         Integer dataBudgetUsedPercent,
         boolean statementAnalyzed,
-        Set<QueryType> statementTypes) {
+        Set<QueryType> statementTypes,
+        Set<QueryType> filteredWriteTypes) {
 
     public ConditionContext {
         referencedTables = Set.copyOf(referencedTables == null ? Set.of() : referencedTables);
         requesterGroupIds = Set.copyOf(requesterGroupIds == null ? Set.of() : requesterGroupIds);
         queryShapes = Set.copyOf(queryShapes == null ? Set.of() : queryShapes);
         statementTypes = withQueryType(queryType, statementTypes);
+        filteredWriteTypes = Set.copyOf(filteredWriteTypes == null ? Set.of() : filteredWriteTypes);
     }
 
     private static Set<QueryType> withQueryType(QueryType queryType, Set<QueryType> statementTypes) {
@@ -105,6 +110,28 @@ public record ConditionContext(
             types.add(queryType);
         }
         return Set.copyOf(types);
+    }
+
+    /**
+     * Backward-compatible constructor without {@code filteredWriteTypes}: only
+     * {@code hasWhereClause} says what is filtered.
+     */
+    public ConditionContext(QueryType queryType, Set<String> referencedTables, RiskLevel riskLevel,
+                            int riskScore, String requesterRoleName, Set<UUID> requesterGroupIds,
+                            LocalDateTime evaluatedAt, boolean hasWhereClause,
+                            boolean hasLimitClause, boolean transactional,
+                            String requesterIpAddress, String requesterUserAgent,
+                            boolean ciCdOrigin, Integer minutesSinceLastApproval,
+                            boolean anomalyActive, Long estimatedRows, String scanType,
+                            Set<QueryShape> queryShapes, boolean shapesAnalyzed,
+                            Long estimatedBytesScanned, Integer dataBudgetUsedPercent,
+                            boolean statementAnalyzed, Set<QueryType> statementTypes) {
+        this(queryType, referencedTables, riskLevel, riskScore, requesterRoleName,
+                requesterGroupIds, evaluatedAt, hasWhereClause, hasLimitClause, transactional,
+                requesterIpAddress, requesterUserAgent, ciCdOrigin, minutesSinceLastApproval,
+                anomalyActive, estimatedRows, scanType, queryShapes, shapesAnalyzed,
+                estimatedBytesScanned, dataBudgetUsedPercent, statementAnalyzed, statementTypes,
+                null);
     }
 
     /** Backward-compatible constructor without {@code statementTypes}: one statement type. */
@@ -211,7 +238,8 @@ public record ConditionContext(
      * value, so over a batch that mixes kinds of write neither "any of them" nor "the first" is
      * safe on its own: a {@code not} turns either one around. Reading the policy once per type and
      * combining the answers is — a policy that restricts matches when any reading does, one that
-     * approves only when every reading does.
+     * approves only when every reading does. A reading as one of {@code filteredWriteTypes} has a
+     * WHERE; every other reading keeps the one {@code hasWhereClause} flag.
      */
     public List<ConditionContext> perStatementType() {
         if (statementTypes.size() <= 1) {
@@ -220,11 +248,12 @@ public record ConditionContext(
         var readings = new ArrayList<ConditionContext>(statementTypes.size());
         for (var type : EnumSet.copyOf(statementTypes)) {
             readings.add(new ConditionContext(type, referencedTables, riskLevel, riskScore,
-                    requesterRoleName, requesterGroupIds, evaluatedAt, hasWhereClause,
+                    requesterRoleName, requesterGroupIds, evaluatedAt,
+                    hasWhereClause || filteredWriteTypes.contains(type),
                     hasLimitClause, transactional, requesterIpAddress, requesterUserAgent,
                     ciCdOrigin, minutesSinceLastApproval, anomalyActive, estimatedRows, scanType,
                     queryShapes, shapesAnalyzed, estimatedBytesScanned, dataBudgetUsedPercent,
-                    statementAnalyzed, Set.of(type)));
+                    statementAnalyzed, Set.of(type), Set.of()));
         }
         return List.copyOf(readings);
     }

@@ -85,6 +85,19 @@ public class DiscoveryScanJob {
   the batch silently under-processes until someone reads the logs.
 - **Catching `Exception`** → swallows `InterruptedException` and programming errors alongside the
   row failure you meant to tolerate. `RuntimeException` is the documented carve-out here.
+- **Publishing an event with no transaction open and consuming it with
+  `@ApplicationModuleListener`** → that listener runs only after a commit, so it is never called,
+  and nothing fails or logs above `DEBUG`. `AnomalyDetectedEvent` shipped that way and no anomaly
+  notification was ever sent. Either publish inside the `@Transactional` service method the job
+  calls (`DefaultAiAnalyzerService.recoverStrandedAnalysis`), or declare the consumers
+  `@Async @TransactionalEventListener(phase = AFTER_COMMIT, fallbackExecution = true)`
+  (`NotificationListener.onAnomalyDetected`). Prove it with an integration test that asserts on
+  what the consumer does — `BehaviorAnomalyDeliveryIntegrationTest`.
+- **A `@Transactional` method on the job itself, called from `run()`** → a call a class makes to
+  itself never goes through the proxy, so the method runs with no transaction and everything it
+  publishes is published without one. `ApiRequestTimeoutJob.expire` is still declared that way;
+  nothing is lost there only because no consumer acts on a timed-out API request. Put the
+  transactional work on the service the job calls (`DeploymentRequestStateService.markTimedOut`).
 
 ## Extending
 

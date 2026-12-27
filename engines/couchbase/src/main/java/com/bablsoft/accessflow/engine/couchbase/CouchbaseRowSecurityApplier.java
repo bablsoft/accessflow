@@ -204,14 +204,43 @@ class CouchbaseRowSecurityApplier {
         return switch (directive.operator()) {
             case IS_NULL -> column + " IS NULL"; // unreachable (handled above)
             case EQUALS -> bindScalar(column, "=", paramName, values, parameters);
-            case NOT_EQUALS -> bindScalar(column, "!=", paramName, values, parameters);
-            case LESS_THAN -> bindScalar(column, "<", paramName, values, parameters);
-            case LESS_THAN_OR_EQUAL -> bindScalar(column, "<=", paramName, values, parameters);
-            case GREATER_THAN -> bindScalar(column, ">", paramName, values, parameters);
-            case GREATER_THAN_OR_EQUAL -> bindScalar(column, ">=", paramName, values, parameters);
+            case NOT_EQUALS -> sameType(column, values.subList(0, 1),
+                    bindScalar(column, "!=", paramName, values, parameters));
+            case LESS_THAN -> sameType(column, values.subList(0, 1),
+                    bindScalar(column, "<", paramName, values, parameters));
+            case LESS_THAN_OR_EQUAL -> sameType(column, values.subList(0, 1),
+                    bindScalar(column, "<=", paramName, values, parameters));
+            case GREATER_THAN -> sameType(column, values.subList(0, 1),
+                    bindScalar(column, ">", paramName, values, parameters));
+            case GREATER_THAN_OR_EQUAL -> sameType(column, values.subList(0, 1),
+                    bindScalar(column, ">=", paramName, values, parameters));
             case IN -> bindList(column, "IN", paramName, values, parameters);
-            case NOT_IN -> bindList(column, "NOT IN", paramName, values, parameters);
+            case NOT_IN -> sameType(column, values,
+                    bindList(column, "NOT IN", paramName, values, parameters));
         };
+    }
+
+    /**
+     * Joins {@code comparison} to a test that the field holds a value of the type of one of
+     * {@code values}. SQL++ compares values of two types by the order of the types: a number is
+     * unequal to every string and below it, an array or an object above it. Without the test a
+     * field that is not text passes a negated or a range policy that carries text. A value whose
+     * type has no test admits nothing.
+     */
+    private static String sameType(String column, List<Object> values, String comparison) {
+        var tests = new LinkedHashSet<String>();
+        for (var value : values) {
+            switch (value) {
+                case String ignored -> tests.add("ISSTRING(" + column + ")");
+                case Number ignored -> tests.add("ISNUMBER(" + column + ")");
+                case Boolean ignored -> tests.add("ISBOOLEAN(" + column + ")");
+                default -> {
+                    return "FALSE";
+                }
+            }
+        }
+        var test = tests.size() == 1 ? tests.iterator().next() : "(" + String.join(" OR ", tests) + ")";
+        return "(" + test + " AND " + comparison + ")";
     }
 
     private static String bindScalar(String column, String operator, String paramName,
