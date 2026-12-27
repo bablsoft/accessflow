@@ -20,6 +20,7 @@ import com.datastax.oss.driver.api.core.metadata.Metadata;
 import com.datastax.oss.driver.api.core.metadata.schema.KeyspaceMetadata;
 import com.datastax.oss.driver.api.core.metadata.schema.TableMetadata;
 import com.datastax.oss.driver.api.core.metadata.schema.ViewMetadata;
+import com.datastax.oss.driver.api.core.servererrors.InvalidQueryException;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -27,8 +28,11 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
  * Executes a CQL statement for a {@code CASSANDRA} / {@code SCYLLADB} datasource — the wide-column
@@ -68,8 +72,9 @@ class CassandraQueryExecutor {
         var start = clock.instant();
         var statement = parser.parseStatement(request.sql());
         var session = sessionManager.session(descriptor);
-        var keyColumns = keyColumns(session, statement.target(), descriptor);
-        var applied = rowSecurityApplier.apply(statement, request.rowSecurityPredicates(), keyColumns);
+        var keyColumnTypes = keyColumnTypes(session, statement.target(), descriptor);
+        var applied = rowSecurityApplier.apply(statement, request.rowSecurityPredicates(),
+                keyColumnTypes);
         try {
             var resultSet = session.execute(
                     build(applied, statement.kind().isRead(), maxRows, timeout));
@@ -91,8 +96,40 @@ class CassandraQueryExecutor {
             return new UpdateExecutionResult(affected, durationSince(start),
                     applied.appliedPolicyIds());
         } catch (DriverException ex) {
+            var column = columnOfRefusedPolicyRelation(ex, applied.splicedColumns());
+            if (column != null) {
+                throw rowSecurityApplier.relationRefused(statement, column);
+            }
             throw exceptionTranslator.translate(ex, timeout);
         }
+    }
+
+    /**
+     * The policy column whose appended relation the server refused, or {@code null} when the
+     * failure is about anything else. CQL takes one relation per column once an {@code =} or
+     * {@code IN} is involved, and one per bound of a range, so a statement that already restricts a
+     * policy column can be refused for the relation the policy added. The server names the column
+     * ("{@code tenant_id cannot be restricted by more than one relation if it includes an Equal}",
+     * "{@code Column "tenant_id" cannot be restricted by both an equality and an inequality
+     * relation}", "{@code More than one restriction was found for the start bound on tenant_id}");
+     * wording this does not recognise is reported as any other failed statement, as before.
+     */
+    static String columnOfRefusedPolicyRelation(DriverException ex, Set<String> splicedColumns) {
+        if (!(ex instanceof InvalidQueryException) || ex.getMessage() == null) {
+            return null;
+        }
+        var message = ex.getMessage().toLowerCase(Locale.ROOT);
+        if (!message.contains("cannot be restricted by")
+                && !message.contains("more than one restriction")) {
+            return null;
+        }
+        for (var column : splicedColumns) {
+            var name = Pattern.quote(column.toLowerCase(Locale.ROOT));
+            if (Pattern.compile("(?<![a-z0-9_])" + name + "(?![a-z0-9_])").matcher(message).find()) {
+                return column;
+            }
+        }
+        return null;
     }
 
     SelectExecutionResult sampleTable(SampleTableRequest request,
@@ -164,20 +201,23 @@ class CassandraQueryExecutor {
         return columns;
     }
 
-    /** The target table's partition + clustering key columns, or empty when it can't be resolved. */
-    private static Set<String> keyColumns(CqlSession session, CqlTableRef target,
-                                          DatasourceConnectionDescriptor descriptor) {
+    /**
+     * The target table's partition + clustering key columns with their CQL types, or empty when it
+     * can't be resolved.
+     */
+    private static Map<String, String> keyColumnTypes(CqlSession session, CqlTableRef target,
+                                                      DatasourceConnectionDescriptor descriptor) {
         if (target == null) {
-            return Set.of();
+            return Map.of();
         }
         var keyspaceName = target.keyspace() != null ? target.keyspace() : descriptor.databaseName();
         if (keyspaceName == null || keyspaceName.isBlank()) {
-            return Set.of();
+            return Map.of();
         }
         return lookupKeyspace(session.getMetadata(), keyspaceName)
                 .flatMap(keyspace -> lookupTable(keyspace, target.table()))
-                .map(CassandraSchemaIntrospector::primaryKeyColumns)
-                .orElse(Set.of());
+                .map(CassandraSchemaIntrospector::primaryKeyColumnTypes)
+                .orElse(Map.of());
     }
 
     /**

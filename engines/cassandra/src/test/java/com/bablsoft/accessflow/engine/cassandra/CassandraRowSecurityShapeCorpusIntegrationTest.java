@@ -9,15 +9,19 @@ import com.bablsoft.accessflow.core.api.QueryExecutionFailedException;
 import com.bablsoft.accessflow.core.api.QueryExecutionRequest;
 import com.bablsoft.accessflow.core.api.QueryExecutionResult;
 import com.bablsoft.accessflow.core.api.QueryType;
+import com.bablsoft.accessflow.core.api.RowSecurityDirective;
+import com.bablsoft.accessflow.core.api.RowSecurityOperator;
 import com.bablsoft.accessflow.core.api.SelectExecutionResult;
 import com.bablsoft.accessflow.core.api.SslMode;
 import com.bablsoft.accessflow.core.api.UnrewritableRowSecurityException;
+import com.bablsoft.accessflow.core.api.UpdateExecutionResult;
 import com.bablsoft.accessflow.engine.cassandra.CassandraRowSecurityShapeCorpusTest.Expect;
 import com.bablsoft.accessflow.engine.cassandra.CassandraRowSecurityShapeCorpusTest.Live;
 import com.bablsoft.accessflow.engine.cassandra.CassandraRowSecurityShapeCorpusTest.Shape;
 import com.datastax.oss.driver.api.core.CqlIdentifier;
 import com.datastax.oss.driver.api.core.CqlSession;
 import com.datastax.oss.driver.api.core.cql.SimpleStatement;
+import com.datastax.oss.driver.api.core.servererrors.InvalidQueryException;
 import com.datastax.oss.driver.api.core.servererrors.SyntaxError;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -146,6 +150,194 @@ class CassandraRowSecurityShapeCorpusIntegrationTest {
         assertThat(result.rows()).extracting(row -> row.get(id)).containsExactly(10, 20);
         assertThat(result.appliedRowSecurityPolicyIds())
                 .containsExactly(CassandraRowSecurityShapeCorpusTest.POLICY);
+    }
+
+    // ---- a policy relation on a column the statement already restricts --------------------------
+
+    private static final UUID RANGE_POLICY = UUID.fromString("00000000-0000-0000-0000-0000000000b2");
+    /** The tenant policy of the corpus plus {@code id < 15}, its bound a string as policies hold it. */
+    private static final List<RowSecurityDirective> WITH_ID_RANGE = List.of(
+            CassandraRowSecurityShapeCorpusTest.DIRECTIVES.get(0),
+            new RowSecurityDirective(RANGE_POLICY, CassandraRowSecurityShapeCorpusTest.TABLE, "id",
+                    RowSecurityOperator.LESS_THAN, List.of("15")));
+
+    /** What the engine's handling of an equality under a range policy rests on. */
+    @Test
+    void theServerRefusesASecondRelationOnAColumnThatCarriesAnEquality() {
+        assertThatThrownBy(() -> admin.execute(
+                "SELECT * FROM " + USERS + " WHERE tenant_id = 1 AND id = 10 AND id < 15"))
+                .isInstanceOf(InvalidQueryException.class)
+                .hasMessageContaining("id cannot be restricted by more than one relation");
+        assertThatThrownBy(() -> admin.execute(
+                "SELECT * FROM " + USERS + " WHERE tenant_id = 1 AND id IN (10, 20) AND id < 15"))
+                .isInstanceOf(InvalidQueryException.class)
+                .hasMessageContaining("id cannot be restricted by more than one relation");
+        assertThatThrownBy(() -> admin.execute(
+                "SELECT * FROM " + USERS + " WHERE tenant_id = 1 AND id > 5 AND id > 6"))
+                .isInstanceOf(InvalidQueryException.class)
+                .hasMessageContaining("More than one restriction was found for the start bound on id");
+        assertThatThrownBy(() -> admin.execute(
+                "SELECT * FROM " + USERS + " WHERE tenant_id = 1 AND id > 5 AND id = 10"))
+                .isInstanceOf(InvalidQueryException.class)
+                .hasMessageContaining("Column \"id\" cannot be restricted by both an equality and "
+                        + "an inequality relation");
+    }
+
+    @Test
+    void aWriteThatNamesAKeyInsideARangePolicyRuns() {
+        seed();
+        pristine = false;
+        var update = "UPDATE users SET name = 'held' WHERE tenant_id = 1 AND id = 10";
+
+        var result = (UpdateExecutionResult) execute(update, QueryType.UPDATE, WITH_ID_RANGE);
+
+        assertThat(result.appliedRowSecurityPolicyIds()).containsExactlyInAnyOrder(
+                CassandraRowSecurityShapeCorpusTest.POLICY, RANGE_POLICY);
+        assertThat(admin.execute("SELECT name FROM " + USERS + " WHERE tenant_id = 1 AND id = 10")
+                .one().getString("name")).isEqualTo("held");
+    }
+
+    @Test
+    void aWriteThatNamesAKeyOutsideARangePolicyIsRefused() {
+        seed();
+        var update = "UPDATE users SET name = 'outside' WHERE tenant_id = 1 AND id = 20";
+
+        assertThatThrownBy(() -> execute(update, QueryType.UPDATE, WITH_ID_RANGE))
+                .isInstanceOf(UnrewritableRowSecurityException.class)
+                .hasMessageStartingWith("error.row_security_cassandra_unrewritable");
+        assertThatThrownBy(() -> execute("SELECT * FROM users WHERE tenant_id = 1 AND id IN (10, 20)",
+                QueryType.SELECT, WITH_ID_RANGE))
+                .isInstanceOf(UnrewritableRowSecurityException.class);
+        assertThat(admin.execute("SELECT name FROM " + USERS + " WHERE tenant_id = 1 AND id = 20")
+                .one().getString("name")).isEqualTo("Bo");
+    }
+
+    @Test
+    void aReadOfKeysInsideARangePolicyReturnsThem() {
+        seed();
+        var result = (SelectExecutionResult) execute(
+                "SELECT * FROM users WHERE tenant_id = 1 AND id IN (10)", QueryType.SELECT,
+                WITH_ID_RANGE);
+
+        int id = result.columns().stream().map(column -> column.name()).toList().indexOf("id");
+        assertThat(result.rows()).extracting(row -> row.get(id)).containsExactly(10);
+    }
+
+    // ---- a policy value is text, the key column often is not ------------------------------------
+
+    private static List<RowSecurityDirective> tenantPolicy(RowSecurityOperator operator,
+                                                           Object... values) {
+        return List.of(new RowSecurityDirective(CassandraRowSecurityShapeCorpusTest.POLICY,
+                CassandraRowSecurityShapeCorpusTest.TABLE, "tenant_id", operator, List.of(values)));
+    }
+
+    private static List<Object> column(SelectExecutionResult result, String name) {
+        int index = result.columns().stream().map(column -> column.name()).toList().indexOf(name);
+        return result.rows().stream().map(row -> row.get(index)).toList();
+    }
+
+    /** What the conversion rests on: the server takes no text for an int column. */
+    @Test
+    void theServerRefusesTextBoundToAnIntColumn() {
+        assertThatThrownBy(() -> admin.execute(SimpleStatement.builder("SELECT * FROM " + USERS
+                        + " WHERE tenant_id = :af_rls_0")
+                .addNamedValue(CqlIdentifier.fromInternal("af_rls_0"), "1").build()))
+                .isInstanceOf(InvalidQueryException.class);
+    }
+
+    @Test
+    void aTextPolicyValueFiltersAnIntKeyColumn() {
+        seed();
+        var equals = (SelectExecutionResult) execute("SELECT * FROM users", QueryType.SELECT,
+                tenantPolicy(RowSecurityOperator.EQUALS, "1"));
+        var in = (SelectExecutionResult) execute("SELECT * FROM users", QueryType.SELECT,
+                tenantPolicy(RowSecurityOperator.IN, "2", "3"));
+
+        assertThat(column(equals, "id")).containsExactlyInAnyOrder(10, 20);
+        assertThat(column(in, "id")).containsExactlyInAnyOrder(30, 40);
+    }
+
+    @Test
+    void aTextRangeBoundFiltersAnIntClusteringColumn() {
+        seed();
+        var result = (SelectExecutionResult) execute("SELECT * FROM users WHERE tenant_id = 1",
+                QueryType.SELECT, WITH_ID_RANGE);
+
+        assertThat(column(result, "id")).containsExactly(10);
+        assertThat(result.appliedRowSecurityPolicyIds()).containsExactlyInAnyOrder(
+                CassandraRowSecurityShapeCorpusTest.POLICY, RANGE_POLICY);
+    }
+
+    @Test
+    void aTextPolicyValueThatIsNoNumberIsRefusedBeforeTheServerIsAsked() {
+        assertThatThrownBy(() -> execute("SELECT * FROM users", QueryType.SELECT,
+                tenantPolicy(RowSecurityOperator.EQUALS, "acme")))
+                .isInstanceOf(UnrewritableRowSecurityException.class)
+                .hasMessage("error.row_security_cassandra_value_type [users, tenant_id, int]");
+    }
+
+    @Test
+    void textPolicyValuesFilterUuidTimestampAndBigintKeyColumns() {
+        admin.execute("CREATE TABLE IF NOT EXISTS app.events (owner uuid, at timestamp, n bigint, "
+                + "v text, PRIMARY KEY (owner, at, n))");
+        admin.execute("TRUNCATE app.events");
+        var mine = "00000000-0000-0000-0000-0000000000a1";
+        var theirs = "00000000-0000-0000-0000-0000000000b2";
+        admin.execute("INSERT INTO app.events (owner, at, n, v) VALUES (" + mine
+                + ", '2026-01-01T00:00:00Z', 1, 'old')");
+        admin.execute("INSERT INTO app.events (owner, at, n, v) VALUES (" + mine
+                + ", '2026-06-01T00:00:00Z', 2, 'new')");
+        admin.execute("INSERT INTO app.events (owner, at, n, v) VALUES (" + theirs
+                + ", '2026-06-01T00:00:00Z', 3, 'other')");
+        var owner = new RowSecurityDirective(UUID.randomUUID(), "events", "owner",
+                RowSecurityOperator.EQUALS, List.of(mine));
+        var recent = new RowSecurityDirective(UUID.randomUUID(), "events", "at",
+                RowSecurityOperator.GREATER_THAN_OR_EQUAL, List.of("2026-03-01T00:00:00Z"));
+
+        var byOwner = (SelectExecutionResult) execute("SELECT * FROM events", QueryType.SELECT,
+                List.of(owner));
+        var byOwnerAndTime = (SelectExecutionResult) execute("SELECT * FROM events",
+                QueryType.SELECT, List.of(owner, recent));
+
+        assertThat(column(byOwner, "v")).containsExactly("old", "new");
+        assertThat(column(byOwnerAndTime, "v")).containsExactly("new");
+    }
+
+    /** The relation the policy adds is refused by the server; the refusal names the policy. */
+    @Test
+    void aServerRefusalOfThePolicyRelationIsReportedAsARowSecurityRefusal() {
+        var withIdEquality = List.of(CassandraRowSecurityShapeCorpusTest.DIRECTIVES.get(0),
+                new RowSecurityDirective(RANGE_POLICY, CassandraRowSecurityShapeCorpusTest.TABLE,
+                        "id", RowSecurityOperator.EQUALS, List.of(10)));
+
+        assertThatThrownBy(() -> execute("SELECT * FROM users WHERE tenant_id = 1 AND id > 5",
+                QueryType.SELECT, withIdEquality))
+                .isInstanceOf(UnrewritableRowSecurityException.class)
+                .hasMessage("error.row_security_cassandra_relation_refused [users, id]");
+    }
+
+    /** Any other failure of the statement is still the server's own. */
+    @Test
+    void aServerRefusalOfTheStatementItselfIsNotAttributedToThePolicy() {
+        assertThatThrownBy(() -> execute("SELECT * FROM users WHERE id = 10 AND id = 20"))
+                .isInstanceOf(QueryExecutionFailedException.class);
+    }
+
+    /** A text column orders by UTF-8 bytes, which is how the applier compares a text literal. */
+    @Test
+    void theServerOrdersTextByItsUtf8Bytes() {
+        admin.execute("CREATE TABLE IF NOT EXISTS app.words (bucket int, word text, "
+                + "PRIMARY KEY (bucket, word))");
+        var fullwidthTilde = "\uFF5E";
+        var grinningFace = "\uD83D\uDE00";
+        admin.execute("INSERT INTO app.words (bucket, word) VALUES (0, '" + fullwidthTilde + "')");
+        admin.execute("INSERT INTO app.words (bucket, word) VALUES (0, '" + grinningFace + "')");
+
+        var below = admin.execute("SELECT word FROM app.words WHERE bucket = 0 AND word < '"
+                + grinningFace + "'").all();
+
+        assertThat(fullwidthTilde.compareTo(grinningFace)).isPositive();
+        assertThat(below).extracting(row -> row.getString("word")).containsExactly(fullwidthTilde);
     }
 
     static List<Shape> filteredShapes() {
@@ -283,6 +475,11 @@ class CassandraRowSecurityShapeCorpusIntegrationTest {
             return new Attempt(List.of(), List.of(), null);
         } catch (QueryExecutionFailedException ex) {
             return new Attempt(null, null, ex.detail());
+        } catch (UnrewritableRowSecurityException ex) {
+            // The corpus test proves the applier accepts the shape, so this is the server refusing
+            // the relation the policy appended.
+            assertThat(ex).hasMessageStartingWith("error.row_security_cassandra_relation_refused");
+            return new Attempt(null, null, ex.getMessage());
         }
     }
 
@@ -291,8 +488,13 @@ class CassandraRowSecurityShapeCorpusIntegrationTest {
     }
 
     private static QueryExecutionResult execute(String cql, QueryType type) {
+        return execute(cql, type, CassandraRowSecurityShapeCorpusTest.DIRECTIVES);
+    }
+
+    private static QueryExecutionResult execute(String cql, QueryType type,
+                                                List<RowSecurityDirective> directives) {
         var request = new QueryExecutionRequest(descriptor.id(), cql, type, null, null, List.of(),
-                List.of(), CassandraRowSecurityShapeCorpusTest.DIRECTIVES, false, List.of(cql));
+                List.of(), directives, false, List.of(cql));
         return engine.execute(new QueryEngineExecutionRequest(request, descriptor, 1000,
                 Duration.ofSeconds(30)));
     }

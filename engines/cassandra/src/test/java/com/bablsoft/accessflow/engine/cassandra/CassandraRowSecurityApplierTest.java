@@ -133,11 +133,272 @@ class CassandraRowSecurityApplierTest {
     }
 
     @Test
-    void aRangePolicyIsNeverTakenAsHeld() {
+    void aRangePolicyIsNotTakenAsHeldWithoutTheColumnType() {
         var applied = applyHeld("SELECT * FROM users WHERE tenant_id = 7",
                 RowSecurityOperator.LESS_THAN, 10);
 
         assertThat(applied.cql()).contains("AND \"tenant_id\" < :af_rls_0");
+        assertThat(applied.splicedColumns()).containsExactly("tenant_id");
+    }
+
+    // ---- a range policy and an equality of the statement on the same column ---------------------
+
+    private CassandraRowSecurityApplier.Applied applyTyped(String cql, String cqlType,
+                                                           RowSecurityOperator op, Object bound) {
+        return applier.apply(parser.parseStatement(cql),
+                List.of(directive("users", "tenant_id", op, List.of(bound))),
+                Map.of("tenant_id", cqlType));
+    }
+
+    /**
+     * CQL refuses a second relation on a column that carries an equality, so a range policy made
+     * the server refuse every UPDATE and DELETE on the table (they name the whole primary key).
+     * A literal inside the range is the policy already.
+     */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource(delimiter = '|', quoteCharacter = '"', value = {
+            "SELECT * FROM users WHERE tenant_id = 7 | int | LESS_THAN | 10",
+            "DELETE FROM users WHERE tenant_id = 7 AND id = 1 | int | LESS_THAN | 10",
+            "UPDATE users SET name = 'x' WHERE tenant_id = 10 AND id = 1 | bigint | LESS_THAN_OR_EQUAL | 10",
+            "DELETE FROM users WHERE tenant_id IN (3, 9) AND id = 1 | smallint | LESS_THAN | 10",
+            "DELETE FROM users WHERE tenant_id = 11 AND id = 1 | tinyint | GREATER_THAN | 10",
+            "DELETE FROM users WHERE tenant_id = 10 AND id = 1 | INT | GREATER_THAN_OR_EQUAL | 10",
+            "DELETE FROM users WHERE tenant_id = 0 AND id = 1 | int | GREATER_THAN | -5",
+            "DELETE FROM users WHERE tenant_id = 007 AND id = 1 | int | LESS_THAN | 8",
+            "DELETE FROM users WHERE tenant_id = 36893488147419103232 AND id = 1 | varint"
+                    + " | GREATER_THAN | 18446744073709551616",
+            "DELETE FROM users WHERE tenant_id = 'n' AND id = 1 | text | GREATER_THAN_OR_EQUAL | m",
+            "DELETE FROM users WHERE tenant_id = $$m$$ AND id = 1 | varchar | GREATER_THAN_OR_EQUAL | m",
+            "DELETE FROM users WHERE tenant_id IN ('a', 'b') AND id = 1 | ascii | LESS_THAN | c",
+            "DELETE FROM users WHERE tenant_id = '' AND id = 1 | text | LESS_THAN | a"
+    })
+    void aRangePolicyIsHeldByLiteralsInsideTheRange(String cql, String cqlType,
+                                                    RowSecurityOperator op, String bound) {
+        var applied = applyTyped(cql, cqlType, op, bound);
+
+        assertThat(applied.cql()).isEqualTo(cql);
+        assertThat(applied.parameters()).isEmpty();
+        assertThat(applied.splicedColumns()).isEmpty();
+        assertThat(applied.appliedPolicyIds()).containsExactly(POLICY);
+    }
+
+    /** The statement names rows the range excludes. */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource(delimiter = '|', quoteCharacter = '"', value = {
+            "DELETE FROM users WHERE tenant_id = 10 AND id = 1 | int | LESS_THAN | 10",
+            "DELETE FROM users WHERE tenant_id = 11 AND id = 1 | int | LESS_THAN_OR_EQUAL | 10",
+            "DELETE FROM users WHERE tenant_id IN (3, 12) AND id = 1 | int | LESS_THAN | 10",
+            "DELETE FROM users WHERE tenant_id = 10 AND id = 1 | int | GREATER_THAN | 10",
+            "DELETE FROM users WHERE tenant_id = 9 AND id = 1 | int | GREATER_THAN_OR_EQUAL | 10",
+            "DELETE FROM users WHERE tenant_id = 0 AND id = 1 | int | LESS_THAN | -5",
+            "DELETE FROM users WHERE tenant_id = 9 AND id = 1 | int | GREATER_THAN | 10",
+            "DELETE FROM users WHERE tenant_id = 'a' AND id = 1 | text | GREATER_THAN_OR_EQUAL | m",
+            "DELETE FROM users WHERE tenant_id = 'M' AND id = 1 | text | GREATER_THAN_OR_EQUAL | m",
+            "DELETE FROM users WHERE tenant_id IN ('a', 'c') AND id = 1 | text | LESS_THAN | c"
+    })
+    void aLiteralOutsideARangePolicyIsRefused(String cql, String cqlType, RowSecurityOperator op,
+                                              String bound) {
+        assertThatThrownBy(() -> applyTyped(cql, cqlType, op, bound))
+                .isInstanceOf(UnrewritableRowSecurityException.class)
+                .hasMessageStartingWith("error.row_security_cassandra_unrewritable");
+    }
+
+    /**
+     * A text column orders its values by their UTF-8 bytes. U+FF5E is three bytes starting with
+     * 0xEF and U+1F600 four starting with 0xF0, so the first sorts below the second — the opposite
+     * of how Java orders the two strings.
+     */
+    @Test
+    void textIsComparedByUtf8BytesAsTheServerDoes() {
+        var fullwidthTilde = "\uFF5E";
+        var grinningFace = "\uD83D\uDE00";
+        assertThat(fullwidthTilde.compareTo(grinningFace)).isPositive();
+        var cql = "DELETE FROM users WHERE tenant_id = '" + fullwidthTilde + "' AND id = 1";
+
+        var applied = applyTyped(cql, "text", RowSecurityOperator.LESS_THAN, grinningFace);
+
+        assertThat(applied.cql()).isEqualTo(cql);
+        assertThatThrownBy(() -> applyTyped(cql, "text", RowSecurityOperator.GREATER_THAN,
+                grinningFace)).isInstanceOf(UnrewritableRowSecurityException.class);
+    }
+
+    /**
+     * Where the comparison is not exact here, nothing is decided: the relation is appended as
+     * before and the server has the last word.
+     */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource(delimiter = '|', quoteCharacter = '"', value = {
+            "SELECT * FROM users WHERE tenant_id = 7 | double | 10",
+            "SELECT * FROM users WHERE tenant_id = 7 | float | 10",
+            "SELECT * FROM users WHERE tenant_id = 7 | decimal | 10",
+            "SELECT * FROM users WHERE tenant_id = 7 | timestamp | 10",
+            "SELECT * FROM users WHERE tenant_id = 7 | inet | 10",
+            "SELECT * FROM users WHERE tenant_id = 7 | frozen<list<int>> | 10",
+            "SELECT * FROM users WHERE tenant_id = 7.0 | int | 10",
+            "SELECT * FROM users WHERE tenant_id = 1e1 | int | 100",
+            "SELECT * FROM users WHERE tenant_id = '7' | int | 10",
+            "SELECT * FROM users WHERE tenant_id = 7 | decimal | 10.5",
+            "SELECT * FROM users WHERE tenant_id = 7 | text | 8",
+            "SELECT * FROM users WHERE tenant_id > 3 | int | 10",
+            "SELECT * FROM users WHERE tenant_id = toInt(7) | int | 10",
+            "SELECT * FROM users WHERE tenant_id = 7 AND tenant_id = 8 | int | 10",
+            "SELECT * FROM users WHERE id = 1 | int | 10"
+    })
+    void aRangePolicyIsAppendedWhereTheComparisonIsNotExact(String cql, String cqlType,
+                                                            String bound) {
+        var applied = applyTyped(cql, cqlType, RowSecurityOperator.LESS_THAN, bound);
+
+        assertThat(applied.cql()).contains("AND \"tenant_id\" < :af_rls_0");
+        assertThat(applied.parameters()).containsOnlyKeys("af_rls_0");
+        assertThat(applied.splicedColumns()).containsExactly("tenant_id");
+    }
+
+    // ---- the policy value as the column's type --------------------------------------------------
+
+    private Object boundValue(String cqlType, RowSecurityOperator op, Object... values) {
+        var applied = applier.apply(parser.parseStatement("SELECT * FROM users WHERE id = 1"),
+                List.of(directive("users", "tenant_id", op, List.of(values))),
+                Map.of("tenant_id", cqlType));
+        return applied.parameters().get("af_rls_0");
+    }
+
+    /**
+     * A policy holds its value as text and the driver encodes a bound value by its Java type, so a
+     * string sent for an {@code int} column was refused by the server.
+     */
+    @Test
+    void aTextPolicyValueIsBoundAsTheColumnType() {
+        var eq = RowSecurityOperator.EQUALS;
+        assertThat(boundValue("tinyint", eq, "7")).isEqualTo((byte) 7);
+        assertThat(boundValue("smallint", eq, "7")).isEqualTo((short) 7);
+        assertThat(boundValue("int", eq, "-7")).isEqualTo(-7);
+        assertThat(boundValue("INT", eq, "7")).isEqualTo(7);
+        assertThat(boundValue("bigint", eq, "7000000000")).isEqualTo(7_000_000_000L);
+        assertThat(boundValue("varint", eq, "18446744073709551616"))
+                .isEqualTo(new java.math.BigInteger("18446744073709551616"));
+        assertThat(boundValue("decimal", eq, "7.50")).isEqualTo(new java.math.BigDecimal("7.50"));
+        assertThat(boundValue("float", eq, "7.5")).isEqualTo(7.5f);
+        assertThat(boundValue("double", eq, "7.5")).isEqualTo(7.5d);
+        assertThat(boundValue("boolean", eq, "TRUE")).isEqualTo(true);
+        assertThat(boundValue("uuid", eq, "00000000-0000-0000-0000-0000000000a1"))
+                .isEqualTo(UUID.fromString("00000000-0000-0000-0000-0000000000a1"));
+        assertThat(boundValue("timeuuid", eq, "5b6962dd-3f90-11e3-8a9f-0800200c9a66"))
+                .isEqualTo(UUID.fromString("5b6962dd-3f90-11e3-8a9f-0800200c9a66"));
+        assertThat(boundValue("timestamp", eq, "2026-01-02T03:04:05Z"))
+                .isEqualTo(java.time.Instant.parse("2026-01-02T03:04:05Z"));
+        assertThat(boundValue("timestamp", eq, "1767323045000"))
+                .isEqualTo(java.time.Instant.ofEpochMilli(1_767_323_045_000L));
+        assertThat(boundValue("date", eq, "2026-01-02"))
+                .isEqualTo(java.time.LocalDate.of(2026, 1, 2));
+        assertThat(boundValue("time", eq, "03:04:05"))
+                .isEqualTo(java.time.LocalTime.of(3, 4, 5));
+    }
+
+    @Test
+    void everyValueOfAnInPolicyIsBoundAsTheColumnType() {
+        assertThat(boundValue("int", RowSecurityOperator.IN, "7", "9")).isEqualTo(List.of(7, 9));
+    }
+
+    @Test
+    void aRangeBoundIsBoundAsTheColumnType() {
+        assertThat(boundValue("bigint", RowSecurityOperator.GREATER_THAN_OR_EQUAL, "10"))
+                .isEqualTo(10L);
+    }
+
+    /** Text stays text, a type the applier does not convert is left to the server, as before. */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {
+            "text", "varchar", "ascii", "inet", "blob", "duration", "frozen<list<int>>", ""})
+    void aTextPolicyValueStaysTextForAnyOtherColumnType(String cqlType) {
+        assertThat(boundValue(cqlType, RowSecurityOperator.EQUALS, "7")).isEqualTo("7");
+    }
+
+    @Test
+    void aValueThatIsNotTextIsBoundAsItIs() {
+        assertThat(boundValue("bigint", RowSecurityOperator.EQUALS, 7)).isEqualTo(7);
+        assertThat(applyHeld("SELECT * FROM users WHERE id = 1", RowSecurityOperator.EQUALS, "7")
+                .parameters()).containsEntry("af_rls_0", "7");
+    }
+
+    /** A value that is not one of the column's type matches no row of it. */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource(delimiter = '|', quoteCharacter = '"', value = {
+            "int | acme",
+            "int | 7.5",
+            "int | 4294967296",
+            "int | -",
+            "tinyint | 300",
+            "bigint | 7L",
+            "varint | 1e3",
+            "decimal | seven",
+            "double | seven",
+            "boolean | yes",
+            "boolean | 1",
+            "uuid | acme",
+            "uuid | 1-1-1-1-1",
+            "timeuuid | 00000000-0000-0000-0000-0000000000zz",
+            "timestamp | yesterday",
+            "timestamp | 2026-01-02",
+            "date | 02.01.2026",
+            "time | noon"
+    })
+    void aPolicyValueThatIsNotOfTheColumnTypeIsRefused(String cqlType, String value) {
+        assertThatThrownBy(() -> boundValue(cqlType, RowSecurityOperator.EQUALS, value))
+                .isInstanceOf(UnrewritableRowSecurityException.class)
+                .hasMessage("error.row_security_cassandra_value_type [users, tenant_id, "
+                        + cqlType + "]");
+    }
+
+    @Test
+    void oneValueOfAnInPolicyThatIsNotOfTheColumnTypeRefusesTheStatement() {
+        assertThatThrownBy(() -> boundValue("int", RowSecurityOperator.IN, "7", "acme"))
+                .isInstanceOf(UnrewritableRowSecurityException.class)
+                .hasMessageStartingWith("error.row_security_cassandra_value_type");
+    }
+
+    @Test
+    void anEqualityPolicyIsHeldWhateverTheColumnType() {
+        var applied = applier.apply(
+                parser.parseStatement("DELETE FROM users WHERE tenant_id = 7 AND id = 1"),
+                List.of(directive("users", "tenant_id", RowSecurityOperator.EQUALS, List.of(7))),
+                Map.of("tenant_id", "timestamp"));
+
+        assertThat(applied.parameters()).isEmpty();
+        assertThat(applied.appliedPolicyIds()).containsExactly(POLICY);
+    }
+
+    @Test
+    void aRangePolicyHeldAndAnEqualityPolicyAppendedReportOnlyTheAppendedColumn() {
+        var second = new RowSecurityDirective(UUID.randomUUID(), "users", "Region",
+                RowSecurityOperator.EQUALS, List.of("eu"));
+        var applied = applier.apply(
+                parser.parseStatement("SELECT * FROM users WHERE tenant_id = 7"),
+                List.of(directive("users", "tenant_id", RowSecurityOperator.LESS_THAN,
+                        List.of("10")), second),
+                Map.of("tenant_id", "int", "Region", "text"));
+
+        assertThat(applied.cql()).isEqualTo(
+                "SELECT * FROM users WHERE tenant_id = 7 AND \"Region\" = :af_rls_0 ");
+        assertThat(applied.splicedColumns()).containsExactly("Region");
+        assertThat(applied.appliedPolicyIds()).containsExactlyInAnyOrder(POLICY, second.policyId());
+    }
+
+    @Test
+    void aNullTypeMapMeansNoKeyColumnIsKnown() {
+        assertThatThrownBy(() -> applier.apply(
+                parser.parseStatement("SELECT * FROM users WHERE id = 1"),
+                List.of(directive("users", "tenant_id", RowSecurityOperator.EQUALS, List.of(7))),
+                (Map<String, String>) null))
+                .isInstanceOf(UnrewritableRowSecurityException.class);
+    }
+
+    @Test
+    void theRefusalOfAnAppendedRelationNamesTheTableAndTheColumn() {
+        var refusal = applier.relationRefused(
+                parser.parseStatement("SELECT * FROM app.users WHERE tenant_id > 3"), "tenant_id");
+
+        assertThat(refusal).hasMessage(
+                "error.row_security_cassandra_relation_refused [app.users, tenant_id]");
     }
 
     @Test

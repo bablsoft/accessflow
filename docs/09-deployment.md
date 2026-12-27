@@ -2133,6 +2133,21 @@ single `version` input as build-arg, version-bump target, and tag name.
 
 ### Upgrade notes
 
+- **Cassandra / ScyllaDB: a row-security policy on a key column that is not text now works.** A
+  policy value is text, and it was sent to the database as text whatever the column's type, so
+  under a policy on an `int`, `bigint`, `uuid`, `timestamp` or other non-text key column every
+  statement that needed the policy added failed. The value is now converted to the column's type
+  first. A value that cannot be one of that type (`acme` for an `int` column) is refused with
+  **422**, naming the column and its type. Queries that failed under such a policy start to run,
+  filtered; check that the policy is the one you mean.
+- **Cassandra / ScyllaDB: writes by full key work under a range policy.** Under a policy such as
+  `id < 1000` on a key column, a statement that names the column with `=` or `IN`
+  (`WHERE tenant = 'acme' AND id = 7`) was rejected by the database, because CQL takes a single
+  condition on a column once an equality is involved — so no `UPDATE` or `DELETE` could run. When
+  the column is a whole-number or a text type, the values the statement names are now compared
+  with the policy: inside the range the statement runs as written, outside it is refused with
+  **422**. For any other column type the database still rejects the statement, and that rejection
+  is now reported as a row-security refusal (**422**) that names the column, not as a failed query.
 - **Couchbase: a call to a function defined on the cluster is now governed — may refuse queries.**
   A user-defined function that already exists on the cluster could be called in an expression and
   read any collection, outside the table allow-list and row security. A statement that calls one
