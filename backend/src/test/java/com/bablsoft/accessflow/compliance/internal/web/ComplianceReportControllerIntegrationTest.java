@@ -139,6 +139,25 @@ class ComplianceReportControllerIntegrationTest {
     }
 
     @Test
+    void regulatoryAuditTrailListsABatchThatDeletesBesideItsStoredType() {
+        saveSnapshot(QueryType.INSERT, List.of("public.customers"), "[]",
+                Instant.parse("2026-06-01T12:00:00Z"), new String[]{"INSERT", "DELETE"});
+        saveSnapshot(QueryType.INSERT, List.of("public.customers"), "[]",
+                Instant.parse("2026-06-01T13:00:00Z"), new String[]{"INSERT", "UPDATE"});
+
+        var result = mvc.get().uri("/api/v1/admin/compliance/reports/regulatory-audit-trail?" + PERIOD)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                .exchange();
+
+        assertThat(result).hasStatus(200);
+        assertThat(result).bodyJson().extractingPath("$.audit_trail").asArray().hasSize(2);
+        assertThat(result).bodyJson().extractingPath("$.audit_trail[0].query_type").asString()
+                .isEqualTo("DELETE");
+        assertThat(result).bodyJson().extractingPath("$.audit_trail[1].query_type").asString()
+                .isEqualTo("INSERT");
+    }
+
+    @Test
     void analystIsForbidden() {
         var result = mvc.get().uri("/api/v1/admin/compliance/reports/classified-access?" + PERIOD)
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + analystToken)
@@ -344,6 +363,11 @@ class ComplianceReportControllerIntegrationTest {
 
     private void saveSnapshot(QueryType type, List<String> tables, String reviewDecisionsJson,
                               Instant executedAt) {
+        saveSnapshot(type, tables, reviewDecisionsJson, executedAt, null);
+    }
+
+    private void saveSnapshot(QueryType type, List<String> tables, String reviewDecisionsJson,
+                              Instant executedAt, String[] statementTypes) {
         var query = new QueryRequestEntity();
         query.setId(UUID.randomUUID());
         query.setDatasource(datasource);
@@ -364,6 +388,7 @@ class ComplianceReportControllerIntegrationTest {
         snapshot.setDbType(DbType.POSTGRESQL);
         snapshot.setReferencedTables(tables.toArray(String[]::new));
         snapshot.setReviewDecisionsJson(reviewDecisionsJson);
+        snapshot.setStatementTypes(statementTypes);
         snapshot.setExecutedAt(executedAt);
         snapshotRepository.save(snapshot);
     }

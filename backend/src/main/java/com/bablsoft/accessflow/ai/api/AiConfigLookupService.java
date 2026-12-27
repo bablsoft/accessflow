@@ -15,4 +15,13 @@ public interface AiConfigLookupService {
      * configure AI before creating their first datasource.
      */
     boolean hasAnyUsableAiConfig(UUID organizationId);
+
+    /**
+     * @return {@code true} if {@code aiConfigId} names an AI configuration of this organization.
+     * {@code false} for an unknown id and for a configuration of another organization alike, so a
+     * caller that refuses on {@code false} never confirms that an id exists elsewhere. Modules that
+     * hold their own {@code ai_config_id} (API connectors, deployment pipelines) ask this before
+     * they store one.
+     */
+    boolean existsInOrganization(UUID aiConfigId, UUID organizationId);
 }
