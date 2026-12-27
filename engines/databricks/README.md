@@ -164,13 +164,17 @@ Databricks specifics:
   (BOOLEAN/BIGINT/DOUBLE/STRING), never concatenated. Directives match by last-segment table name.
   Supported operators: `=, <>, <, <=, >, >=, IN, NOT IN, IS NULL`. The rewrite **fails closed**
   (HTTP 422) on CTEs, subqueries, JOINs, comma-joins, set operations, `MERGE`, `LATERAL VIEW`,
+  `PIVOT` / `UNPIVOT` (the WHERE would filter columns the statement names itself),
   more than one distinct table, or user SQL already containing the literal `:afp_` text; INSERT
   into a policied table is rejected outright; an empty value list is a **fail-closed deny-all** —
   the executor returns an empty result with **zero HTTP calls**. DDL is unaffected (it is governed
   by the DDL permission + approval path).
 - **Masking** — post-fetch via the shared `core.api.ColumnMasker`, flat case-insensitive
   column-name matching (Databricks result columns are flat; a qualified ref matches by its last
-  segment). Restricted columns without a directive collapse to FULL.
+  segment). Restricted columns without a directive collapse to FULL. `DatabricksMaskScan`
+  follows a masked column through the statement; a string in `IDENTIFIER('…')` is read part by
+  part (`'profile.ssn'` is a field of `profile`), whichever way it is quoted, and one that is
+  not a plain dotted name counts as any column of the row.
 - **Dry-run (AF-445 / AF-634)** — `dryRun` submits the governed statement (row security spliced,
   named `:afp_n` parameters riding along) behind an engine-synthesized `EXPLAIN COST` prefix
   through the same submit/poll path — planned by Catalyst, never executed, no `row_limit`. The

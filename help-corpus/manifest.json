@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "corpusVersion": "3ee2235c40f0",
-  "generatedAt": "2026-12-27T21:57:01.278Z",
-  "sourceCommit": "cc585512b83a6fcd5982e0539118c29d7f52068d",
-  "chunkCount": 675,
-  "sha256": "3ee2235c40f018683ddb8ae93d08862c75ff8c43fe78d58db4a30d70d74c5de6",
+  "corpusVersion": "3f5e7182a8e5",
+  "generatedAt": "2026-12-27T23:23:38.760Z",
+  "sourceCommit": "8f7df5ff386834b00168821d40e55c8ab6e0a024",
+  "chunkCount": 677,
+  "sha256": "3f5e7182a8e5a688329bec502a0e930603a2d4cab581d77e1855718cd9a09e74",
   "quickReferenceSha256": "275ec40556dcb071043caad7d8d97d80b776ee8b0a48e367370e5fbdec58142e",
   "sources": [
     {
@@ -197,7 +197,7 @@
       "url": "https://accessflow.io/docs/configuration/connectors/",
       "section": "Reference",
       "chunks": 17,
-      "sha256": "c10be63ab75b2a18136990f9a060695852baf47515f122d50b11fcf6611fd961"
+      "sha256": "4df29995f01bd674545895e1956eeccd90a68d6571132001bc1fadff699510fb"
     },
     {
       "path": "website/docs/configuration/datasources/index.html",
@@ -420,8 +420,8 @@
       "title": "Deploying and configuring AccessFlow",
       "url": "https://github.com/bablsoft/accessflow/blob/main/docs/09-deployment.md",
       "section": "Deployment",
-      "chunks": 118,
-      "sha256": "1766f716bea988b2bcf3b80d0c7ba89d7f3971b7e42e97ae00ded4c53be7f249"
+      "chunks": 120,
+      "sha256": "f0eea5b6d611ca264a88f743a929cda4f11e091f0d38e2e10dad3b1034a04b7d"
     },
     {
       "path": "frontend/src/components/common/Sidebar.tsx",

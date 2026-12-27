@@ -35,6 +35,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -122,10 +123,36 @@ class DefaultErasureRequestServiceTest {
     }
 
     @Test
+    void get_returnsTheRequestersOwnRequest() {
+        var entity = entity(ErasureStatus.PENDING_REVIEW);
+        var view = stubView(ErasureStatus.PENDING_REVIEW);
+        when(repository.findByIdAndOrganizationId(REQ, ORG)).thenReturn(Optional.of(entity));
+        when(mapper.toView(entity)).thenReturn(view);
+
+        assertThat(service.get(REQ, USER, ORG)).isSameAs(view);
+    }
+
+    /** Being in the requester's organization is not enough, whatever the caller may review. */
+    @Test
+    void get_throwsWhenSubmittedBySomeoneElse() {
+        var entity = entity(ErasureStatus.PENDING_REVIEW);
+        when(repository.findByIdAndOrganizationId(REQ, ORG)).thenReturn(Optional.of(entity));
+        // Never reached. Without it, a request that got past the check would map to null and
+        // still end in the not-found error, so this test could not fail.
+        lenient().when(mapper.toView(entity)).thenReturn(stubView(ErasureStatus.PENDING_REVIEW));
+
+        assertThatThrownBy(() -> service.get(REQ, UUID.randomUUID(), ORG))
+                .isInstanceOf(DeletionRequestNotFoundException.class)
+                .hasMessage(new DeletionRequestNotFoundException(REQ).getMessage());
+        verify(mapper, never()).toView(any());
+    }
+
+    @Test
     void get_throwsWhenMissing() {
         when(repository.findByIdAndOrganizationId(REQ, ORG)).thenReturn(Optional.empty());
-        assertThatThrownBy(() -> service.get(REQ, ORG))
-                .isInstanceOf(DeletionRequestNotFoundException.class);
+        assertThatThrownBy(() -> service.get(REQ, USER, ORG))
+                .isInstanceOf(DeletionRequestNotFoundException.class)
+                .hasMessage(new DeletionRequestNotFoundException(REQ).getMessage());
     }
 
     @Test

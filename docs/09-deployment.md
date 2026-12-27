@@ -2150,6 +2150,47 @@ single `version` input as build-arg, version-bump target, and tag name.
   datasource's own parser. A query on a tagged collection gets the same addition
   as a SQL query on a tagged table (PCI/PHI +30, FINANCIAL +20, PII/GDPR +15, SENSITIVE +10), so
   routing policies keyed on risk may send more of them to review.
+- **BigQuery: a row-security policy on a nested field can no longer be sidestepped with a table
+  alias.** A policy on a field of a `STRUCT` column (`profile.tenant`) was added to the statement
+  without the table's name. BigQuery reads the first name of such a path as a table alias before
+  it reads it as a column, so a statement that aliased the table to the column's name
+  (`FROM users AS profile`), or that read a table called like its own column, was filtered on the
+  top-level column of the same name (`tenant`) instead — for reads, updates and deletes. It needed
+  the table to have such a top-level column; otherwise the statement failed. The engine now writes
+  the field behind the table's alias or name. Policies on top-level columns are written as
+  before. Two shapes that ran before are refused with **422** when a policy on a nested field
+  applies: a table written as one backticked path
+  (`` `project.dataset.profile` ``) whose last part is the first part of the policy column, and a
+  table followed by a hint. If you have a policy on a nested field, review what was read and
+  written through it. Needs BigQuery engine `1.0.12`, which this release's connector catalog
+  pins.
+- **BigQuery, Snowflake, Databricks: `PIVOT` and `UNPIVOT` are refused on a table with a
+  row-security policy.** The policy is added as a `WHERE` condition, and after `PIVOT` that
+  condition is read against the pivoted columns, which the statement names itself: a pivot that
+  produced a column called like the policy column returned rows of every tenant (reproduced on
+  the BigQuery emulator; the other two engines add the condition the same way). Such a statement
+  now fails with **422** when a policy applies to the table; write the pivot as a `GROUP BY`
+  with conditional aggregates (`SUM(IF(kind = 'a', total, 0))`) instead. On BigQuery
+  `UPDATE … FROM` is refused for the same reason: its `FROM` clause can bring in such a name.
+  Tables without a policy are unaffected. If you rely on row security on a warehouse, review
+  earlier `PIVOT` queries on policied tables. Needs BigQuery engine `1.0.12`, Snowflake engine
+  `1.0.15` and Databricks engine `1.0.13`.
+- **BigQuery: a mask on a field inside a `JSON` column now holds when the column is returned
+  whole.** A masking policy on `payload.ssn` was applied when a statement selected `payload.ssn`
+  but not when it selected `payload` or `*`: BigQuery returns a `JSON` column as text, and the
+  engine followed a nested reference only through `STRUCT` and array values. The same held for a
+  `STRING` column that stores a JSON document. The engine now reads such a value as JSON, masks
+  what the reference addresses and returns the rest as it was. A value that starts like a JSON
+  object or array but is not valid JSON is returned as `***` under such a mask. Columns with no
+  nested mask reference are returned unchanged. Needs BigQuery engine `1.0.12`.
+- **Snowflake, Databricks: `IDENTIFIER('…')` no longer returns a masked column unmasked.** A
+  select item written as `IDENTIFIER` with a string was masked only when the text after the last
+  dot of a single-quoted string named the masked column. `IDENTIFIER('profile.ssn')` (a field of
+  a masked `profile` column), a raw or double-quoted string on Databricks and a `$$…$$` string on
+  Snowflake came back raw. Every part of the name is now checked however the string is quoted,
+  and a string that is not a plain name is treated as any column of the row, so it is masked
+  whenever the statement reads a masked table. Needs Snowflake engine `1.0.15` and Databricks
+  engine `1.0.13`.
 - **Regulatory audit trail: a delete inside a batch is now listed.** The report selected executed
   queries by their one stored type, so it left out a `BEGIN … COMMIT` batch stored as an `INSERT`
   or `UPDATE` that also deleted rows, a `MERGE` with a `DELETE` branch, MySQL / MariaDB

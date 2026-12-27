@@ -1346,16 +1346,63 @@ final class DatabricksMaskScan {
 
         /**
          * What {@code IDENTIFIER(…)} reads when its argument starts at {@code i}: the column a
-         * string literal names, or — for a variable — whatever a row can hold.
+         * string literal names, or — for a variable, or a literal that is not a plain dotted
+         * name — whatever a row can hold. Every part of the name is looked up, because the masked
+         * column may be the last part ({@code 'users.ssn'}) or one before it, with a field of it
+         * after ({@code 'profile.ssn'}).
          */
         private Set<String> namedByString(int i) {
             if (type(i) != Type.STRING || !sym(i + 1, ")")) {
                 return wholeRow();
             }
-            var text = t.get(i).text().toLowerCase(Locale.ROOT).replace("\"", "").replace("`", "");
-            var name = text.substring(1, Math.max(1, text.length() - 1)).strip();
-            var hit = tainted.get(name.substring(name.lastIndexOf('.') + 1));
-            return hit == null ? null : hit.sources();
+            var names = namesIn(t.get(i).text());
+            if (names.isEmpty()) {
+                return wholeRow();
+            }
+            Set<String> found = null;
+            for (var name : names) {
+                var hit = tainted.get(name);
+                if (hit != null) {
+                    found = add(found, hit.sources());
+                }
+                var alias = aliases.get(name);
+                if (alias != null) {
+                    found = add(found, alias.sources());
+                }
+            }
+            if (found == null && names.size() == 1 && rows.contains(names.get(0))) {
+                // A table's name or alias on its own is the whole row.
+                return rowValue();
+            }
+            return found;
+        }
+
+        /**
+         * The lowercase names a string literal spells as a dotted path — however the literal is
+         * quoted ({@code '…'}, {@code "…"}, {@code r'…'}, {@code $$…$$}) — or an empty list when
+         * its text is anything but names, dots and identifier quotes.
+         */
+        private static List<String> namesIn(String literal) {
+            int open = 0;
+            while (open < literal.length() && Character.isLetter(literal.charAt(open))) {
+                open++;
+            }
+            int quote = literal.startsWith("$$", open) ? 2 : 1;
+            if (literal.length() < open + 2 * quote) {
+                return List.of();
+            }
+            var body = literal.substring(open + quote, literal.length() - quote)
+                    .replace("\"", "").replace("`", "");
+            var names = new ArrayList<String>();
+            for (var part : body.split("\\.", -1)) {
+                var name = part.strip().toLowerCase(Locale.ROOT);
+                if (name.isEmpty() || !name.chars().allMatch(
+                        c -> Character.isLetterOrDigit(c) || c == '_' || c == '$')) {
+                    return List.of();
+                }
+                names.add(name);
+            }
+            return names;
         }
 
         /** A {@code *} that stands for a row's columns: {@code f(*)}, {@code a.*}, {@code SELECT *}. */
