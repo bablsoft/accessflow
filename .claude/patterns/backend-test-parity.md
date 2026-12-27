@@ -162,4 +162,8 @@ shaded-jar `ServiceLoader` IT. See [engine-plugin.md](engine-plugin.md).
 
 Events published outside a transaction (`QueryExecutedEvent` is the known case) are silently
 skipped by `@ApplicationModuleListener`, which is `AFTER_COMMIT`. To assert on one, use a plain
-`@EventListener` and check synchronously inside a `@SpringBootTest`.
+`@EventListener` and check synchronously inside a `@SpringBootTest`. That proves only that the
+event was published: a test-only `@EventListener` stays green while every production listener is
+skipped. When a real consumer must receive the event, assert on what that consumer does —
+`BehaviorAnomalyDeliveryIntegrationTest` waits for the in-app notification row and the WebSocket
+frame.
