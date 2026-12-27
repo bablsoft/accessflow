@@ -56,8 +56,8 @@ import java.util.function.Consumer;
  * </ol>
  *
  * <p>The whole call is one transaction, which is also what makes the nudge safe: the notifications
- * module consumes {@link GrantStaleEvent} through an {@code @ApplicationModuleListener}
- * (AFTER_COMMIT), and an event published outside a transaction would be dropped silently.
+ * module consumes {@link GrantStaleEvent} only after a commit, and an event published outside a
+ * transaction would be dropped silently.
  */
 @Service
 @RequiredArgsConstructor

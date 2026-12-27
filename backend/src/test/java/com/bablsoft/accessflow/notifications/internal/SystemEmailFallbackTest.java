@@ -84,6 +84,17 @@ class SystemEmailFallbackTest {
         fallback.deliverIfPossible(sampleCtx());
     }
 
+    /** The stored password is decrypted while the configuration is resolved, before any send. */
+    @Test
+    void aConfigurationThatCannotBeResolvedIsSwallowed() {
+        when(systemSmtpService.resolveSendingConfig(orgId))
+                .thenThrow(new IllegalStateException("Failed to decrypt credential"));
+
+        fallback.deliverIfPossible(sampleCtx());
+
+        verify(emailStrategy, never()).deliverInternal(any(), any());
+    }
+
     private static <T> T any() {
         return org.mockito.ArgumentMatchers.any();
     }

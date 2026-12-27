@@ -24,17 +24,18 @@ class SystemEmailFallback {
         if (ctx == null || ctx.organizationId() == null) {
             return;
         }
-        var sendingConfig = systemSmtpService.resolveSendingConfig(ctx.organizationId()).orElse(null);
-        if (sendingConfig == null) {
-            log.debug("System SMTP fallback skipped for {} on query {} — not configured for org {}",
-                    ctx.eventType(), ctx.queryRequestId(), ctx.organizationId());
-            return;
-        }
         try {
+            // Resolving decrypts the stored password, which throws once the encryption key changed.
+            var sendingConfig = systemSmtpService.resolveSendingConfig(ctx.organizationId()).orElse(null);
+            if (sendingConfig == null) {
+                log.debug("System SMTP fallback skipped for {} on query {} — not configured for org {}",
+                        ctx.eventType(), ctx.queryRequestId(), ctx.organizationId());
+                return;
+            }
             emailStrategy.deliverInternal(ctx, toEmailChannelConfig(sendingConfig));
         } catch (RuntimeException ex) {
-            log.error("System SMTP fallback delivery failed for {} on query {}",
-                    ctx.eventType(), ctx.queryRequestId(), ex);
+            log.error("System SMTP fallback delivery failed for {} on query {} in org {}",
+                    ctx.eventType(), ctx.queryRequestId(), ctx.organizationId(), ex);
         }
     }
 
