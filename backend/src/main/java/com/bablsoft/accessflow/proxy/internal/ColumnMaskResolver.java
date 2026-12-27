@@ -62,40 +62,65 @@ final class ColumnMaskResolver {
                                     List<ColumnMaskDirective> columnMasks, StatementMaskPlan plan)
             throws SQLException {
         int columnCount = metadata.getColumnCount();
+        var labels = new String[columnCount];
+        var schemas = new String[columnCount];
+        var tables = new String[columnCount];
+        for (int i = 1; i <= columnCount; i++) {
+            labels[i - 1] = safeLower(columnLabel(metadata, i));
+            if (labels[i - 1] != null) {
+                schemas[i - 1] = safeLower(metadata.getSchemaName(i));
+                tables[i - 1] = safeLower(metadata.getTableName(i));
+            }
+        }
+        return build(labels, schemas, tables, restrictedColumns, columnMasks, plan);
+    }
+
+    /**
+     * For a result read back from storage, which keeps each column's label but not the schema and
+     * table it came from: a policy is matched by the statement and by the label alone.
+     */
+    static ColumnMaskResolver build(List<String> labels, List<ColumnMaskDirective> columnMasks,
+                                    StatementMaskPlan plan) {
+        var lowered = new String[labels.size()];
+        for (int i = 0; i < lowered.length; i++) {
+            lowered[i] = safeLower(labels.get(i));
+        }
+        return build(lowered, new String[lowered.length], new String[lowered.length], List.of(),
+                columnMasks, plan);
+    }
+
+    private static ColumnMaskResolver build(String[] labels, String[] schemas, String[] tables,
+                                            List<String> restrictedColumns,
+                                            List<ColumnMaskDirective> columnMasks,
+                                            StatementMaskPlan plan) {
+        int columnCount = labels.length;
         var masks = new AppliedMask[columnCount];
         var appliedPolicyIds = new LinkedHashSet<UUID>();
 
         var directiveRefs = parseDirectives(columnMasks);
         var restrictedRefs = parseRestricted(restrictedColumns);
-
-        var labels = new String[columnCount];
-        for (int i = 1; i <= columnCount; i++) {
-            labels[i - 1] = safeLower(columnLabel(metadata, i));
-        }
         var taints = plan.resolve(labels);
 
-        for (int i = 1; i <= columnCount; i++) {
-            var column = labels[i - 1];
+        for (int i = 0; i < columnCount; i++) {
+            var column = labels[i];
             AppliedMask byMetadata = null;
             if (column != null) {
-                var schema = safeLower(metadata.getSchemaName(i));
-                var table = safeLower(metadata.getTableName(i));
-                var directive = bestDirective(directiveRefs, schema, table, column);
+                var directive = bestDirective(directiveRefs, schemas[i], tables[i], column);
                 if (directive != null) {
                     byMetadata = new AppliedMask(directive.strategy(), directive.params(),
                             directive.policyId());
-                } else if (matchesAny(restrictedRefs, schema, table, column)) {
+                } else if (matchesAny(restrictedRefs, schemas[i], tables[i], column)) {
                     byMetadata = new AppliedMask(MaskingStrategy.FULL, Map.of(), null);
                 }
             }
-            var taint = taints[i - 1];
+            var taint = taints[i];
             if (taint.isEmpty()) {
-                masks[i - 1] = byMetadata;
+                masks[i] = byMetadata;
             } else {
-                masks[i - 1] = byStatement(taint, column, byMetadata, appliedPolicyIds);
+                masks[i] = byStatement(taint, column, byMetadata, appliedPolicyIds);
             }
-            if (masks[i - 1] != null && masks[i - 1].policyId() != null) {
-                appliedPolicyIds.add(masks[i - 1].policyId());
+            if (masks[i] != null && masks[i].policyId() != null) {
+                appliedPolicyIds.add(masks[i].policyId());
             }
         }
         return new ColumnMaskResolver(masks, Set.copyOf(appliedPolicyIds));
