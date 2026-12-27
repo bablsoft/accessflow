@@ -130,6 +130,18 @@ class TelegramMessageFactory {
             }
             return sb.toString();
         }
+        // AF-383: behavioural anomalies — shared field set with the other chat channels. The
+        // flagged user submitted nothing, so the generic "Submitted by" would mislabel them.
+        if (AnomalyText.applies(ctx)) {
+            for (var field : AnomalyText.fields(ctx)) {
+                appendField(sb, field.getKey(), field.getValue());
+            }
+            if (ctx.reviewUrl() != null) {
+                sb.append("\n[").append(escape("View in AccessFlow")).append("](")
+                        .append(escapeUrl(ctx.reviewUrl().toString())).append(")");
+            }
+            return sb.toString();
+        }
         appendField(sb, "Datasource", nullToDash(ctx.datasourceName()));
         appendField(sb, "Submitted by", nullToDash(ctx.submitterEmail()));
         if (ctx.queryType() != null) {

@@ -105,6 +105,9 @@ class SlackBlockKitFactory {
         if (ctx.isApiConnectorEvent()) {
             return apiConnectorSection(ctx);
         }
+        if (AnomalyText.applies(ctx)) {
+            return anomalySection(ctx);
+        }
         var fields = new ArrayList<TextObject>();
         fields.add(mrkdwn("*Datasource:*\n" + nullToDash(ctx.datasourceName())));
         fields.add(mrkdwn("*Submitted by:*\n" + nullToDash(ctx.submitterEmail())));
@@ -120,12 +123,6 @@ class SlackBlockKitFactory {
         if (ctx.eventType() == NotificationEventType.REVIEW_TIMEOUT
                 && ctx.approvalTimeoutHours() != null) {
             fields.add(mrkdwn("*Auto-rejected after:*\n" + ctx.approvalTimeoutHours() + " hours"));
-        }
-        if (ctx.anomalyFeature() != null) {
-            var anomaly = ctx.anomalyScore() != null
-                    ? ctx.anomalyFeature() + " (score " + ctx.anomalyScore() + ")"
-                    : ctx.anomalyFeature();
-            fields.add(mrkdwn("*Anomaly:*\n" + anomaly));
         }
         // #626: sensitive result export — classification list and format/row-count summary.
         if (ctx.exportClassifications() != null && !ctx.exportClassifications().isBlank()) {
@@ -198,6 +195,16 @@ class SlackBlockKitFactory {
     private static SectionBlock dataBudgetSection(NotificationContext ctx) {
         var fields = new ArrayList<TextObject>();
         for (var field : DataBudgetText.fields(ctx)) {
+            fields.add(mrkdwn("*" + field.getKey() + ":*\n" + field.getValue()));
+        }
+        return SectionBlock.builder().fields(fields).build();
+    }
+
+    // AF-383: behavioural anomalies — shared field set with the other chat channels. The flagged
+    // user submitted nothing, so the generic "Submitted by" would mislabel them.
+    private static SectionBlock anomalySection(NotificationContext ctx) {
+        var fields = new ArrayList<TextObject>();
+        for (var field : AnomalyText.fields(ctx)) {
             fields.add(mrkdwn("*" + field.getKey() + ":*\n" + field.getValue()));
         }
         return SectionBlock.builder().fields(fields).build();

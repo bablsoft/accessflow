@@ -153,6 +153,19 @@ class DiscordPayloadFactory {
             embed.put("fields", fields);
             return embed;
         }
+        // AF-383: behavioural anomalies — shared field set with the other chat channels. The
+        // flagged user submitted nothing, so the generic "Submitted by" would mislabel them.
+        if (AnomalyText.applies(ctx)) {
+            for (var field : AnomalyText.fields(ctx)) {
+                addField(fields, field.getKey(), field.getValue());
+            }
+            if (ctx.reviewUrl() != null) {
+                addField(fields, "Review URL", ctx.reviewUrl().toString());
+                embed.put("url", ctx.reviewUrl().toString());
+            }
+            embed.put("fields", fields);
+            return embed;
+        }
         addField(fields, "Datasource", nullToDash(ctx.datasourceName()));
         addField(fields, "Submitted by", nullToDash(ctx.submitterEmail()));
         if (ctx.queryType() != null) {
