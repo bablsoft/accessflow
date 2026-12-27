@@ -1,5 +1,6 @@
 package com.bablsoft.accessflow.audit.internal.web;
 
+import com.bablsoft.accessflow.CapturedLogs;
 import com.bablsoft.accessflow.TestcontainersConfig;
 import com.bablsoft.accessflow.audit.api.AuditLogService;
 import com.bablsoft.accessflow.audit.internal.AuditChainHasher;
@@ -184,6 +185,36 @@ class RequestAuditContextArgumentResolverIntegrationTest {
                     assertThat(row.get("ip_address")).isNull();
                 });
         assertChainVerifies(1);
+    }
+
+    // Spring Security's firewall checks a header when it is read and throws for a value holding a
+    // control character. The resolver reads User-Agent before the controller is called, so such a
+    // request is refused before anything has happened that a row would have to record, and none
+    // of the header may reach a log. What every other kind of refusal is answered with, on a
+    // real server, is RequestRejectedIntegrationTest's.
+    @Test
+    void aRequestWhoseUserAgentTheFirewallRefusesIsRefusedBeforeItActs() {
+        MvcTestResult result;
+        String logged;
+        try (var logs = CapturedLogs.start()) {
+            result = mvc.post().uri("/api/v1/auth/login")
+                    .header("User-Agent", "probe-marker\u0085")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("""
+                            {"email":"%s","password":"%s"}
+                            """.formatted(email, PASSWORD))
+                    .exchange();
+            logged = logs.text();
+        }
+
+        assertThat(result).hasStatus(400);
+        assertThat(result).bodyJson().extractingPath("$.error").isEqualTo("REQUEST_REJECTED");
+        assertThat(result).bodyText().doesNotContain("probe-marker");
+        assertThat(logged).doesNotContain("probe-marker");
+        assertThat(result.getResponse().getCookies()).isEmpty();
+        assertThat(jdbcTemplate.queryForObject("SELECT last_login_at FROM users WHERE email = ?",
+                java.sql.Timestamp.class, email)).isNull();
+        assertThat(auditRows()).isEmpty();
     }
 
     private MvcTestResult signIn(String password, String forwardedFor, String peer) {

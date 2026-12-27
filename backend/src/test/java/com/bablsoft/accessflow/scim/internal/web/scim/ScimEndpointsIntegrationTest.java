@@ -1,5 +1,6 @@
 package com.bablsoft.accessflow.scim.internal.web.scim;
 
+import com.bablsoft.accessflow.CapturedLogs;
 import com.bablsoft.accessflow.TestcontainersConfig;
 import com.bablsoft.accessflow.core.api.AuthProviderType;
 import com.bablsoft.accessflow.core.api.PrincipalType;
@@ -324,6 +325,31 @@ class ScimEndpointsIntegrationTest {
 
         assertThat(result).hasStatus(200);
         assertThat(result).bodyJson().extractingPath("$.totalResults").asNumber().isEqualTo(1);
+    }
+
+    // The audit context is resolved before the controller runs, and Spring Security's firewall
+    // throws when it reads a header it refuses: the request is refused, in the SCIM envelope, with
+    // nothing done and none of the header in the answer or the log.
+    @Test
+    void aRequestWhoseUserAgentTheFirewallRefusesIsRefusedInTheScimEnvelope() {
+        var user = seedScimUser("kept@example.com");
+        org.springframework.test.web.servlet.assertj.MvcTestResult result;
+        String logged;
+        try (var logs = CapturedLogs.start()) {
+            result = mvc.delete().uri("/scim/v2/Users/" + user.getId())
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + rawToken)
+                    .header(HttpHeaders.USER_AGENT, "probe-marker\u0085")
+                    .exchange();
+            logged = logs.text();
+        }
+
+        assertThat(result).hasStatus(400);
+        assertThat(result).bodyJson().extractingPath("$.schemas[0]")
+                .isEqualTo("urn:ietf:params:scim:api:messages:2.0:Error");
+        assertThat(result).bodyJson().extractingPath("$.status").isEqualTo("400");
+        assertThat(result).bodyText().doesNotContain("probe-marker");
+        assertThat(logged).doesNotContain("probe-marker");
+        assertThat(userRepository.findById(user.getId()).orElseThrow().isActive()).isTrue();
     }
 
     private UserEntity seedScimUser(String email) {
