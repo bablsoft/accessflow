@@ -1792,6 +1792,12 @@ audit row the request writes (`security.api.RequestApplicationService`,
   names no application or the caller has a JWT session. It is entirely client-controlled: the value
   is trimmed, dropped when blank or containing control characters (no log / CSV / CEF injection), and
   truncated to 100 characters, and the UI labels it *Untrusted* on the query detail and audit log.
+  Spring Security's firewall refuses most control characters before the application sees the
+  value, by throwing when the header is read; `DefaultRequestApplicationService` takes that as
+  the same dropped value, so the request is served and the text reaches neither the row nor a log.
+  Not on `/mcp`, nor on the `/ws` handshake: both read every header of a request before anything
+  else happens, so a value the firewall refuses there refuses the request
+  (`400 REQUEST_REJECTED`).
 
 This is **identification and audit only** — not an authorization dimension and not a routing
 operand. Should a future routing condition read it, it must follow the `cicd_origin` precedent above:
@@ -2611,7 +2617,7 @@ Implemented today:
 - User-initiated actions are audited synchronously from controllers so `ip_address` and `user_agent` from the HTTP request are captured on the row. `ip_address` is the first `X-Forwarded-For` value when that is an IP address literal, otherwise the address of the connection, otherwise NULL (`RequestAuditContextArgumentResolver`); the SAML and OAuth2 sign-in handlers do not read the header and record the address of the connection. A name is never resolved, and a value with a prefix length (`10.0.0.1/32`), or an IPv4 address written with leading zeros, is not taken as an address. The port some load balancers add to the value (`203.0.113.5:8080`, `[2001:db8::1]:443`) and the brackets are dropped, as [network zones](#network-zones-1423) drop them. This is the first-hop reading the [routing conditions](#context-aware-routing-conditions-af-446) use, so it is the client's address only behind a proxy that overwrites the header.
 - **A request cannot stop its own audit row, or spoil the chain, through its address.** `ip_address` is an `inet` column: PostgreSQL refuses text that is not an address, and keeps one spelling of each address (`0:0:0:0:0:0:0:1` is stored, and read back, as `::1`). `DefaultAuditLogService.record` therefore runs the value of every entry through `AuditIpAddress` before the row is hashed. The HMAC and the insert both get the spelling PostgreSQL prints, with the zone of a scoped IPv6 address (`fe80::1%eth0`) dropped, and a value that is not an address is written as NULL with the rest of the row. `AuditIpAddressIntegrationTest` holds that printing to PostgreSQL's for every arrangement of zero groups. **Rows written before this rule were hashed over the request's text.** Where that text was the address of an IPv6 connection as the backend read it — a request with no `X-Forwarded-For`, or a SAML or OAuth2 sign-in — the row still verifies. The backend read such an address in `java.net`'s spelling: all eight groups and no `::`, so `0:0:0:0:0:0:0:1` for the address PostgreSQL stores as `::1`. That is the one earlier spelling the backend produced itself. When a row does not match as it is read, the verifier compares it once more with its address in that spelling (`AuditChainHasher.verifies`). The two texts name the same address and every other field has to match as stored, so the second comparison accepts no change that the first would report; `AuditIpAddressTest` holds the spelling to the JDK's. A forwarded value in any other spelling PostgreSQL rewrites (`2001:DB8::1`), or with a prefix length (`203.0.113.5/32`), is not tried, and that row still fails verification as `current_hash_mismatch`. The table is append-only, so it stays as it is, and because the verifier reports the first row that fails and checks nothing after it, the rows that follow it in that organization are not verified either.
 - **Nor through its text.** `metadata` is `jsonb` and `user_agent` is `text`, and a string can hold two things neither can. PostgreSQL refuses the whole insert for U+0000. A surrogate without its partner is no character: the JDBC driver writes `?` in its place, in this row as in every other, and with one in a metadata member name the row never verified, because member names are sorted before they are hashed and the stored name sorts where `?` does (two names can also become one). Most controllers log a failed audit write and let the action stand, so a U+0000 would cost the row wherever text reaches it that the action itself does not store as it came: the `table` of an effective-access report (the lookup trims it), the `field_ref` of an API-connector classification tag (stored trimmed), the comment on a grant revocation (not stored at all), the `actor` a ticket system names in a status callback (kept nowhere else, and with `bidirectional_sync` the callback approves). `DefaultAuditLogService.record` therefore makes both replacements itself, in the serialized metadata (member names included) and in the user agent, before the row is hashed (`AuditText`): U+FFFD, the Unicode replacement character, for each U+0000, and `?` for each unpaired surrogate. The HMAC then covers the text PostgreSQL returns and the row verifies. A U+0000 is replaced, not removed: the row still shows that the value held something a client does not normally send, and where, and it cannot be read as the clean value. An unpaired surrogate becomes what the driver makes of it in any other column, so an audit row names an object as that object's own row does. A WARN names the row, its action and its organization, never the text. U+FFFD needs a UTF8-encoded database, which is what the `pgvector/pgvector` image of the Compose files creates; nothing checks the encoding at startup. `AuditLogIntegrationTest` holds all of this to a real database.
-- **The single sign-on handlers read `User-Agent` ahead of the audit write.** Spring Security's firewall checks a header's value when it is read, not when the request arrives, and throws for one holding a control character other than a tab. Tomcat reads a header as ISO-8859-1, so every byte from 0x80 to 0x9F is one: a crafted value, but also some ordinary UTF-8 text, such as an en dash. A controller gets the header from `RequestAuditContextArgumentResolver` before it runs, so such a request is refused with `400 REQUEST_REJECTED` before it does anything; the firewall's exception quotes the refused text, so no error handler logs or returns it. On the OAuth2 and SAML callbacks nothing reads the header before the success handler, and a read that throws next to the audit write, inside the block that logs a failed write and carries on, would let the sign-in complete without its `USER_LOGIN` row. Both handlers read it first, through `SignInUserAgent`. When the firewall refuses the header the sign-in itself is unchanged; its row is written with `user_agent` NULL and `metadata.user_agent_refused = true`, so it cannot be taken for a client that sent none. The handlers neither read the refused text around the firewall nor log it.
+- **The single sign-on handlers read `User-Agent` ahead of the audit write.** Spring Security's firewall checks a header's value when it is read, not when the request arrives, and throws for one holding a control character other than a tab. Tomcat reads a header as ISO-8859-1, so every byte from 0x80 to 0x9F is one: a crafted value, but also some ordinary UTF-8 text, such as an en dash. A controller gets the header from `RequestAuditContextArgumentResolver` before it runs, so such a request is refused with `400 REQUEST_REJECTED` before it does anything, and nothing of the header is logged or returned ([Requests the HTTP firewall refuses](#requests-the-http-firewall-refuses)). On the OAuth2 and SAML callbacks nothing reads the header before the success handler, and a read that throws next to the audit write, inside the block that logs a failed write and carries on, would let the sign-in complete without its `USER_LOGIN` row. Both handlers read it first, through `SignInUserAgent`. When the firewall refuses the header the sign-in itself is unchanged; its row is written with `user_agent` NULL and `metadata.user_agent_refused = true`, so it cannot be taken for a client that sent none. The handlers neither read the refused text around the firewall nor log it.
 - System-driven state transitions are audited via `@ApplicationModuleListener` in `audit/internal/AuditEventListener` — these run after the publishing transaction commits, on a separate thread; `ip_address` / `user_agent` are NULL on those rows by design.
 - **Audit actors.** `actor_id` is the authenticated user UUID for human-driven writes and NULL for system actors. The system-actor namespace is partitioned by `metadata.source`: `BOOTSTRAP` for env-driven reconciler writes ([AF-196](https://github.com/bablsoft/accessflow/issues/196)), unset for the existing query-lifecycle / datasource-deactivation listeners. Bootstrap writes also carry `metadata.change_kind` (`CREATE` / `UPDATE`) and a best-effort `metadata.changed_fields` list — encrypted fields (passwords, API keys, client secrets) are excluded from the diff because the persisted view masks them. Bootstrap rows participate in the same per-org HMAC chain as user-driven rows, so a mixed run (admin UI edit → restart with env vars → admin UI edit) verifies end-to-end.
 - `metadata` JSONB contains context-specific information but **never** stores query result data (rows returned), passwords, or encryption keys.
@@ -2657,6 +2663,66 @@ The `compliance` module produces pre-built compliance reports and signed exports
 - The Spring Boot backend sets `server.ssl.enabled=false` by default — TLS is handled at the ingress layer.
 - `HttpOnly; Secure; SameSite=Strict` cookies for refresh tokens prevent CSRF and XSS token theft.
 - CORS is configured to allow only the configured frontend origin (`accessflow.cors.allowed-origin` env var).
+
+---
+
+## Requests the HTTP firewall refuses
+
+Spring Security's `StrictHttpFirewall` refuses a method or URL it does not allow when a request
+arrives. A header's value, a header's name and a parameter's name it checks only when something
+reads them: it refuses a control character in any of the three, a tab in a header's value
+excepted, and a code point Unicode has not assigned. Tomcat reads headers as ISO-8859-1, so every
+byte from 0x80 to 0x9F is a control character, and some ordinary UTF-8 text contains one. Left as
+it comes, that has four consequences, each closed in one place:
+
+- **A refusal that quotes the request.** The firewall's exception quotes what it refused: a
+  header's value, so a credential when the header is `Authorization` or `X-API-Key`. Spring's
+  `DEBUG` loggers print that message, and Spring Security's observations mark it on the request's
+  trace span, which a tracing backend receives. `ApplicationFirewall`, the `HttpFirewall` bean,
+  wraps the strict firewall and throws in its place an exception that says only what was refused:
+  *the value of the Authorization header*, never the value, and a header's name only when it is
+  an ordinary one (at most 64 letters, digits, hyphens and underscores), which is then not what
+  was refused. It logs the same words at `DEBUG`, the one place that says which header it was:
+  the answer does not. A refused URL is another matter. Its path is where the path of any request
+  is, in the `http.url` of the request's span and in an access log.
+- **An answer that is not one.** Left to itself, Spring Security answers a refusal through the
+  container's error page. `/error` needs authentication here, so a refused request was told
+  `401`. `SecurityExceptionHandler` is the `RequestRejectedHandler` bean instead and writes
+  `400 REQUEST_REJECTED` itself. `GlobalExceptionHandler` gives the same answer when a header is
+  read for a controller, where it had been the catch-all's `500` with the exception logged at
+  `ERROR`, and `ScimErrorHandler` gives it in the SCIM envelope. Nothing refuses a request once
+  part of its answer has gone out; if something ever did, `SecurityExceptionHandler` throws, and
+  the container ends the connection where returning would have closed a cut answer as if it were
+  whole.
+- **A request refused after it was carried out.** Spring MVC reads `Accept` after a controller
+  has returned, to choose the form of the answer, and again while it looks for an exception
+  handler. Checked only then, a refused value turned a sign-in that had happened, its
+  `USER_LOGIN` row written and its refresh cookie set, into an error answer. It reads six more
+  headers that late once an answer carries an `ETag`, a `Last-Modified` or a file: `If-Match`,
+  `If-None-Match`, `If-Modified-Since`, `If-Unmodified-Since`, `If-Range` and `Range`. No answer
+  carries one today, so those values went unchecked and the request was served.
+  `ApplicationFirewall` checks all seven when the request arrives, so that the first answer to
+  carry one cannot be refused after it was made.
+  Every other header the application reads is read in a filter or before the controller runs,
+  but for `X-AccessFlow-Application`, which is read while the audit row is written and dropped
+  when it is refused ([Calling application](#calling-application-938)).
+  `RequestRejectedIntegrationTest` sends the refused byte in each of 32 headers and holds a
+  sign-in to *refused with nothing done, or carried out and answered 200*, and sends it in the
+  six on a `GET` that answers with a `ResponseEntity`. A new read of a request header after a
+  controller has acted would reopen this.
+- **An audit row lost.** The single sign-on handlers, under
+  [Audit Log Integrity](#audit-log-integrity) above.
+
+A header nothing reads is still never checked: checking every header on arrival would refuse a
+request for a cookie or a proxy header the application never looks at. Two endpoints read every
+header of a request, so there any header the firewall refuses refuses the request: `/mcp`, whose
+transport collects the headers before a tool runs, and the `/ws` handshake, which copies them
+before it upgrades the connection. A request refused when it arrives (its method, its URL, one of
+the seven headers above) is answered before any security filter has run, so that `400` carries
+none of the [security headers](#security-headers) below; one refused later carries them. And
+*nothing done* means nothing of what the request asked for: a request that presented an API key
+has by then had the key's `last_used_at` stamped and a slot of its rate limit taken, as any
+request with that key has.
 
 ---
 
