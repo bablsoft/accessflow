@@ -52,6 +52,74 @@ class CqlQueryParserTest {
     }
 
     @Test
+    void anInsertIsAlsoAnUpdateOfTheRowThatHasItsKey() {
+        var result = parser.parse("INSERT INTO users (id, name) VALUES (1, 'a')");
+
+        assertThat(result.type()).isEqualTo(QueryType.INSERT);
+        assertThat(result.statementTypes())
+                .containsExactlyInAnyOrder(QueryType.INSERT, QueryType.UPDATE);
+        assertThat(result.hasWhereClause()).isFalse();
+        assertThat(result.filteredWriteTypes()).containsExactly(QueryType.UPDATE);
+    }
+
+    @Test
+    void anInsertIfNotExistsOnlyAddsARow() {
+        var result = parser.parse("INSERT INTO users (id, name) VALUES (1, 'a') IF NOT EXISTS");
+
+        assertThat(result.statementTypes()).containsExactly(QueryType.INSERT);
+        assertThat(result.filteredWriteTypes()).isEmpty();
+    }
+
+    @Test
+    void anUpdateIsAlsoAnInsertOfTheRowItDoesNotFind() {
+        var result = parser.parse("UPDATE users SET name = 'a' WHERE id = 1");
+
+        assertThat(result.type()).isEqualTo(QueryType.UPDATE);
+        assertThat(result.statementTypes())
+                .containsExactlyInAnyOrder(QueryType.UPDATE, QueryType.INSERT);
+        assertThat(result.hasWhereClause()).isTrue();
+        assertThat(result.filteredWriteTypes()).isEmpty();
+    }
+
+    @Test
+    void anUpdateIfExistsOnlyChangesARow() {
+        var result = parser.parse("UPDATE users SET name = 'a' WHERE id = 1 IF EXISTS");
+
+        assertThat(result.statementTypes()).containsExactly(QueryType.UPDATE);
+    }
+
+    @Test
+    void anUpdateUnderAnotherConditionCanStillAddTheRow() {
+        var result = parser.parse("UPDATE users SET name = 'a' WHERE id = 1 IF name = null");
+
+        assertThat(result.statementTypes())
+                .containsExactlyInAnyOrder(QueryType.UPDATE, QueryType.INSERT);
+    }
+
+    @Test
+    void theWordsOfAConditionCountOnlyAsKeywordsAtTheTopLevel() {
+        var quoted = parser.parse(
+                "INSERT INTO users (id, \"if\", \"not\", \"exists\") VALUES (1, 'if', 'not', 'exists')");
+        var inText = parser.parse("UPDATE users SET name = 'IF EXISTS' WHERE id = 1");
+
+        assertThat(quoted.statementTypes())
+                .containsExactlyInAnyOrder(QueryType.INSERT, QueryType.UPDATE);
+        assertThat(inText.statementTypes())
+                .containsExactlyInAnyOrder(QueryType.UPDATE, QueryType.INSERT);
+    }
+
+    @Test
+    void aReadADeleteAndDdlReportOnlyTheirOwnKind() {
+        assertThat(parser.parse("SELECT * FROM users WHERE id = 1").statementTypes())
+                .containsExactly(QueryType.SELECT);
+        assertThat(parser.parse("DELETE FROM users WHERE id = 1").statementTypes())
+                .containsExactly(QueryType.DELETE);
+        assertThat(parser.parse("DELETE FROM users WHERE id = 1").filteredWriteTypes()).isEmpty();
+        assertThat(parser.parse("TRUNCATE users").statementTypes())
+                .containsExactly(QueryType.DDL);
+    }
+
+    @Test
     void classifiesDdl() {
         assertThat(parser.parse("CREATE TABLE users (id int PRIMARY KEY)").type())
                 .isEqualTo(QueryType.DDL);

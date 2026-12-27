@@ -96,7 +96,12 @@ class MongoQueryParser {
                     List.of(query),
                     referencedCollections(command),
                     hasFilter,
-                    hasLimit && command.operation().isRead());
+                    hasLimit && command.operation().isRead(),
+                    Set.of(),
+                    false,
+                    Set.of(),
+                    false,
+                    command.queryTypes());
         }
         return new SqlParseResult(
                 batch.queryType(),

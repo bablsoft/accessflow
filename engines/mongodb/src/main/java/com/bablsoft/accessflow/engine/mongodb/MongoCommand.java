@@ -1,8 +1,11 @@
 package com.bablsoft.accessflow.engine.mongodb;
 
+import com.bablsoft.accessflow.core.api.QueryType;
 import org.bson.Document;
 
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * A parsed, validated MongoDB command — the engine-neutral product of {@link MongoQueryParser} for
@@ -45,6 +48,15 @@ record MongoCommand(
     /** {@code upsert: true} on an update or replace: it inserts when nothing matches. */
     boolean isUpsert() {
         return options != null && Boolean.TRUE.equals(options.get("upsert"));
+    }
+
+    /**
+     * Every kind of write the operation can make. An upsert is an update that inserts when nothing
+     * matches, so a routing policy on inserts has to see it too.
+     */
+    Set<QueryType> queryTypes() {
+        var type = operation.queryType();
+        return isUpsert() ? EnumSet.of(type, QueryType.INSERT) : EnumSet.of(type);
     }
 
     /** {@code false} only for an {@code insertMany} submitted with {@code ordered: false}. */

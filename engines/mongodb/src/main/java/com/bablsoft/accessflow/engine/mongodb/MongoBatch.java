@@ -81,12 +81,13 @@ record MongoBatch(List<Step> steps, boolean transactional, List<String> statemen
 
     /**
      * Every kind of operation in the batch. The strongest one is a single answer; a routing policy
-     * on updates must still see the updates in a batch that also deletes.
+     * on updates must still see the updates in a batch that also deletes, and one on inserts the
+     * insert an upsert makes.
      */
     Set<QueryType> queryTypes() {
         var types = EnumSet.noneOf(QueryType.class);
         for (var command : operations()) {
-            types.add(command.operation().queryType());
+            types.addAll(command.queryTypes());
         }
         return types;
     }
