@@ -13,7 +13,7 @@ import java.util.Set;
  * <p>This mirrors {@code proxy.internal.SqlParserServiceImpl.normalizeIdentifier} and
  * {@code compliance.internal.TableNameNormalizer}, which mirror each other for the same reason: the
  * Spring Modulith boundary forbids importing another module's {@code internal} types, so each module
- * that needs the fold owns a copy — exactly as each module owns its own RFC-4180 CSV escaper.
+ * that needs the fold owns a copy.
  *
  * <p>API-connector operation ids need no schema handling, but folding them through the same path
  * costs nothing and keeps one comparison rule for both grant kinds.

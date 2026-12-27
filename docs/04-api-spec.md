@@ -7,6 +7,7 @@
 - **Rate limits (#873):** every **API-key-authenticated** request — `/api/v1/**` and `/mcp/**` alike — is counted against the calling identity in a Redis fixed window: a `service_accounts` row's `rate_limit_per_minute` / `rate_limit_per_day` when set, otherwise the deployment defaults (`ACCESSFLOW_SERVICEACCOUNTS_RATE_LIMIT_REQUESTS_PER_MINUTE`, default `120`; `…_PER_DAY`, default `0` = unlimited). A human's personal key gets the defaults. Over the cap the response is `429 SERVICE_ACCOUNT_RATE_LIMIT_EXCEEDED` — an RFC 9457 `ProblemDetail` with `limit` and `retryAfterSeconds` properties **and** a real `Retry-After` header (seconds until the window resets). JWT browser sessions are never rate-limited. The limiter is a resource guardrail, not an authorization check, so it **fails open**: when Redis is unreachable the request is served unmetered and a throttled `WARN` is logged.
 - **On-behalf-of attribution (#874):** an **API-key** request may carry `X-AccessFlow-On-Behalf-Of: <user uuid | email>` to record that the agent / CI job acted **for** a specific human. The named human must be an active `HUMAN` member of the caller's organization holding a live delegated-principal grant for that service account (see [`/admin/service-accounts/{id}/delegated-principals`](#service-accounts-adminservice-accounts-service_account_manage-871) and [`/me/service-account-delegations`](#me-service-account-delegations-874)). It is **attribution only**: the effective permission set is always and only the key owner's — the principal never touches `JwtClaims`. The submission it accompanies is stamped with `on_behalf_of_user_id`, every audit row written during the request carries `metadata.on_behalf_of_user_id` (plus `api_key_id` and `service_account`, which every API-key request contributes), and the named human joins the submitter under the self-approval ban. Failure is loud, never silent: `403 ON_BEHALF_OF_NOT_PERMITTED` with a deliberately opaque `reason` — `not_api_key` (a JWT session sent it) or `not_permitted` (unknown, another organization, inactive, not a human, or no live grant — one code, so the header cannot probe which emails exist). On any review / decision surface the header is refused outright with `403 ON_BEHALF_OF_REVIEW_FORBIDDEN`: an agent may act *for* a human when it submits; it may never cast a vote *as* one.
 - **Content-Type:** `application/json`
+- **CSV responses:** every CSV export AccessFlow writes — all the `text/csv` responses in this document except `GET /api-requests/{id}/response`, which passes on a stored upstream body — is RFC 4180 with CRLF record ends, and a cell that holds a `;` or a tab is quoted as well. In a text cell — a name, an email address, a comment, statement text, a result cell or column name — a **single quote** is put in front of the cell, and of whatever follows a `;`, a tab or a line end inside it, when that begins with `=`, `+`, `-` or `@`, so that a spreadsheet does not read it as a formula. A text cell that is only a plain decimal number (`-12.50`) is left alone, and numbers, timestamps, ids and enum names are never changed. A client that parses these files should expect those quotes. The full rule and its limits are in [docs/07-security.md](07-security.md#csv-exports-opened-in-a-spreadsheet).
 - **Unconvertible path / query values (#875):** a value Spring cannot bind — an unknown enum literal such as `?principal_type=ROBOT`, a malformed UUID in a path or query — is a client error and answers `400 VALIDATION_ERROR` from the global handler, the same shape as a Bean Validation failure, on every endpoint. (Before #875 only endpoints with a local handler did; the rest fell into the `500` catch-all.)
 - **Error format:** Every error response follows RFC 9457 `ProblemDetail` and includes a `traceId` that correlates the response with backend logs. Frontends should surface the `traceId` next to the error message so users can include it in support requests.
 ```json
@@ -2034,6 +2035,8 @@ id,created_at,query_type,status,ai_risk_level,ai_risk_score,datasource_id,dataso
 Each subsequent row contains the same fields as `QueryListItemView`. `ai_risk_level` and
 `ai_risk_score` are empty when no AI analysis has been recorded for the query. The SQL text is
 **not** included — fetch `GET /queries/{id}` for the full SQL on a per-query basis.
+`datasource_name`, `submitter_email` and `submitter_display_name` are text cells: see
+**CSV responses** under [General](#general).
 
 ### GET /queries/{id} — Response
 
@@ -2342,6 +2345,11 @@ Like the compliance report export, the payload is signed — the response carrie
 `X-AccessFlow-Export-Truncated: true` when the export hit the configured row cap
 (`ACCESSFLOW_COMPLIANCE_RESULT_EXPORT_MAX_ROWS`, default 50 000 for CSV;
 `ACCESSFLOW_COMPLIANCE_RESULT_EXPORT_MAX_PDF_ROWS`, default 5 000 for PDF) or a policy `row_cap`.
+
+In the CSV, result cells and column names are text cells (see **CSV responses** under
+[General](#general)): one that a spreadsheet could read as a formula carries a single quote in
+front, so the file is not always an exact copy of the stored rows. The signature is over the file
+as delivered.
 
 When the effective policy mode is `WATERMARK` or `ROW_CAP`, the export is watermarked with the
 exporter's email, the UTC timestamp, and the query request id — as a header and footer record in CSV,
@@ -6689,7 +6697,8 @@ timestamp,organization_id,actor_email,action,resource_type,resource_id,ip_addres
 - `timestamp` — `created_at` as ISO-8601 UTC.
 - `actor_email` — denormalised email from a per-page lookup in the caller's organization. Empty for system rows (`actor_id` is null) and for actors that have been hard-deleted.
 - `current_hash` / `previous_hash` — lowercase hex of the HMAC-SHA256 chain bytes. Empty for pre-V26 rows that have NULL hashes.
-- `metadata_json` — the row's JSONB metadata as a single string, RFC 4180 quoted when it contains a comma, quote, CR, or LF.
+- `metadata_json` — the row's JSONB metadata as a single string, quoted as RFC 4180 requires.
+- `actor_email`, `ip_address`, `user_agent` and `metadata_json` are text cells: see **CSV responses** under [General](#general). `user_agent` is whatever the caller sent, on a failed sign-in for a known email address too.
 
 **Audit of the export action** — every successful call writes a new `AUDIT_LOG_EXPORTED` row whose `metadata` captures the filter (`action`, `resource_type`, `actor_id`, `resource_id`, `from`, `to`, and `filter_on_behalf_of_user_id` for `onBehalfOfUserId` — deliberately *not* the `on_behalf_of_user_id` attribution key, which would make the export row read as done on that person's behalf; likewise `filter_application_name` for `applicationName`, never `application_name`, which names the application that made the export request) and the row counts (`matched_rows`, `truncated`). The export is therefore part of the same tamper-evident chain it is exporting.
 

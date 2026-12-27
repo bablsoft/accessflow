@@ -2115,9 +2115,9 @@ introduces no module cycle. (It cannot live in `audit`: `workflow` already depen
   parsed from the snapshot's embedded `review_decisions` JSON by `ReviewDecisionsParser` (tolerant —
   malformed JSON yields no approvers, never throws; JSON parsing stays in `internal`, never in `api`).
 - **Signed export + audit chaining.** `DefaultComplianceExportService` renders the report
-  (`CompliancePdfWriter` via Apache PDFBox, or `ComplianceCsvWriter` — its own RFC-4180 copy, since
-  `audit.internal.CsvWriter` can't cross the module boundary), computes the SHA-256, signs the exact
-  bytes with `ExportSignatureService` (`SHA256withRSA` over the JWT RS256 key pair), then records a
+  (`CompliancePdfWriter` via Apache PDFBox, or `ComplianceCsvWriter`, whose cells are built by the
+  shared `core.api.CsvCell` — see [docs/07-security.md](07-security.md) → "CSV exports opened in a
+  spreadsheet"), computes the SHA-256, signs the exact bytes with `ExportSignatureService` (`SHA256withRSA` over the JWT RS256 key pair), then records a
   `COMPLIANCE_REPORT_EXPORTED` audit row carrying the hash + signature. That audit write is
   **integrity-critical and propagates on failure** (the export fails) — deliberately unlike the audit
   module's best-effort `AUDIT_LOG_EXPORTED` meta-audit. The controller

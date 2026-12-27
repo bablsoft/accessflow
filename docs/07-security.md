@@ -569,7 +569,10 @@ authorization — `QUERY_ADMIN` or the query's submitter, anyone else receiving 
 404. Policy enforcement has **no implicit ADMIN bypass**: a policy whose `applies_to_*` lists are
 empty denies, caps, or watermarks admins exactly as it does everyone else. Every export writes a
 `RESULT_EXPORTED` audit row (fail-hard on the download path — no audit row, no bytes), and the
-watermark is baked into the signed bytes, so removing it invalidates the RS256 signature.
+watermark is baked into the signed bytes, so removing it invalidates the RS256 signature. A CSV
+export is not always an exact copy of the stored cells: text a spreadsheet could read as a formula
+is delivered with a single quote in front — see
+[CSV exports opened in a spreadsheet](#csv-exports-opened-in-a-spreadsheet).
 
 **SIEM & WORM audit streaming (#628):** `AUDIT_SINK_MANAGE` gates the external-audit-sink CRUD and
 test endpoints (`/api/v1/admin/audit-sinks`,
@@ -2628,6 +2631,63 @@ The `compliance` module produces pre-built compliance reports and signed exports
 - **Digital signature.** `GET /api/v1/admin/compliance/reports/export?type=…&format=PDF|CSV` renders the report and returns a **detached RSA signature** (`SHA256withRSA`) over the exact delivered bytes, reusing the deployment's JWT RS256 key pair (`security.api.ExportSignatureService`) — no new secret. The signature, its algorithm, and the content SHA-256 are returned as response headers (`X-AccessFlow-Signature`, `X-AccessFlow-Signature-Algorithm`, `X-AccessFlow-Content-SHA256`). `GET /api/v1/admin/compliance/signing-certificate` publishes the PEM public key so an auditor verifies offline: `openssl dgst -sha256 -verify key.pem -signature sig.bin report.pdf`.
 - **Hash chained into the audit log.** Every export records a `COMPLIANCE_REPORT_EXPORTED` audit entry (`resource_type=compliance_report`) whose `metadata.content_sha256` and `metadata.signature` capture the exported bytes — so the export's hash is embedded in the tamper-evident HMAC chain and is itself detectable against later edits via the audit verifier. This audit write is **integrity-critical: if it fails, the export fails** (it is not swallowed, unlike the best-effort audit-CSV meta-audit).
 - **No new persisted data.** Reports reuse `query_snapshots` (V89) + `data_classification_tag` (V90, whose `idx_dct_org` index was added for this org-wide scan); the only schema change is the `AUDITOR` value added to the `user_role_type` enum (V91). The regulatory audit trail also carries each snapshot's `effective_sql` (V187, #937) — the redacted statement as executed — in its JSON rows and both export formats.
+
+### CSV exports opened in a spreadsheet
+
+People open a CSV export in Excel, LibreOffice or Google Sheets, and a spreadsheet reads a cell that
+begins with `=`, `+`, `-` or `@` as a formula. A formula can read other cells and send them
+elsewhere through a link, and on a loosely configured installation it can start a program. The
+exports carry text that other people wrote: a failed sign-in for a known email address is audited
+with whatever `User-Agent` the caller sent, and a result export is a copy of rows from a customer
+database.
+
+So every CSV cell is built by one class, `core.api.CsvCell`, and no export has escaping code of its
+own. This covers the audit log, the query history, the compliance reports, the weekly dashboard
+summary, the attestation evidence, the over-provisioned access report, the query result export and
+the result attachment of a recurring query's email.
+
+- **Text gets a single quote in front where it could be read as a formula.** Text is anything a
+  person or a customer database supplied: a name, an email address, a comment, statement text, a
+  table or operation name, a user agent, a result cell, a result column name. The quote goes in
+  front of the cell when its first visible character is `=`, `+`, `-`, `@` or a compatibility form
+  of one of them, such as the full-width `＝`. White space, invisible characters and double quotes
+  are skipped when looking for that character, because a reader may drop them. `=SUM(A1)` is
+  delivered as `'=SUM(A1)` and opens as text. LibreOffice shows the quote; another program may hide
+  it.
+- **The same check runs after every `;`, tab and line end inside the cell.** A reader does not have
+  to separate on commas. One that separates on `;` or on tabs cuts a cell at those characters
+  whatever the quoting, and at the line ends inside it too, and what follows then starts a cell of
+  its own. So `a;=SUM(A1)` is delivered as `a;'=SUM(A1)`, and a line of statement text that begins
+  with `--` as `'--`. A cell that begins with a tab or a line end gets a quote whatever follows.
+- **A number stays a number.** A value the application produced itself (a number, a timestamp, an
+  id, an enum name) is written as it is. So is a text cell that holds only a plain decimal number,
+  such as `-12.50` or `+7`: some engines return numbers as text, and a number cannot run anything.
+- **A cell holding `;` or a tab is quoted**, in addition to what RFC 4180 requires (comma, double
+  quote, CR, LF), so a reader that separates on commas and on those too keeps the cell whole.
+  LibreOffice separates on `,` and `;` by default.
+
+What follows from it:
+
+- **A result export is not an exact copy of such a cell.** `-`, `+1 555 0100`, `@handle` and
+  `-- a comment` all arrive with a single quote in front, and so does a later line or `;`-separated
+  part that begins that way. A program that reads the file sees the quotes too. The same applies
+  inside `metadata_json` of the audit log export. The stored result, the results grid and the PDF
+  export are unchanged.
+- **A signed export signs the file as delivered.** The writer adds the quotes before the SHA-256
+  and the RSA signature are computed, so `X-AccessFlow-Signature` verifies against the downloaded
+  bytes and removing a quote invalidates it.
+- **It is not reversible.** A cell that already held a single quote in one of those places looks
+  the same as a changed one.
+- **What it covers, and what it does not.** A reader that separates on commas, on `;` or on tabs is
+  covered, and LibreOffice 25.2 was checked with each of the three and with formula evaluation
+  switched on. Excel and Google Sheets were not opened. A reader set to separate on another
+  character, such as a space, or to use `'` as its text delimiter is not covered. OWASP notes that
+  Excel may drop the protection when the file is saved as CSV and opened again. Excel in a locale
+  whose list separator is `;` shows each line in one column when the file is opened directly, so
+  import it there with the comma chosen as the delimiter.
+- **Not covered at all:** `GET /api-requests/{id}/response` returns the stored response of a
+  governed API call. AccessFlow did not write that body, so when it is CSV its cells are passed on
+  as stored.
 
 ---
 
