@@ -111,8 +111,9 @@ class RequestAuditContextArgumentResolverTest {
 
     // The value goes into an inet column and a row's HMAC: only an address may come out of here.
     @ParameterizedTest
-    @ValueSource(strings = {"x", "unknown", "example.com", "203.0.113.5:8080", "[2001:db8::1]",
-            "203.0.113.5/32", "010.001.002.003", "1.2.3"})
+    @ValueSource(strings = {"x", "unknown", "example.com", "example.com:8080", "203.0.113.5/32",
+            "010.001.002.003", "1.2.3", "203.0.113.5:", "203.0.113.5:123456", "203.0.113.5:80a",
+            "[2001:db8::1", "[2001:db8::1]x", "[2001:db8::1]:", "[]"})
     void aForwardedValueThatIsNotAnAddressFallsBackToRemoteAddr(String forwarded) throws Exception {
         var result = resolve(forwarded, "198.51.100.7");
 
@@ -133,6 +134,21 @@ class RequestAuditContextArgumentResolverTest {
     void aForwardedAddressComesOutTheWayPostgresqlPrintsIt(String forwarded, String printed)
             throws Exception {
         assertThat(resolve(forwarded, "198.51.100.7").ipAddress()).isEqualTo(printed);
+    }
+
+    // Some load balancers write the client's port after its address. Without brackets an IPv6
+    // address keeps its last group: nothing tells it from a port.
+    @ParameterizedTest
+    @CsvSource({
+            "203.0.113.5:8080, 203.0.113.5",
+            "[2001:DB8::1]:443, 2001:db8::1",
+            "[2001:db8::1], 2001:db8::1",
+            "[fe80::1%eth0]:443, fe80::1",
+            "2001:db8::1:8080, 2001:db8::1:8080"})
+    void aPortAndBracketsAreNotPartOfAForwardedAddress(String forwarded, String printed) throws Exception {
+        assertThat(resolve(forwarded, "198.51.100.7").ipAddress()).isEqualTo(printed);
+        // behind RemoteIpValve the same text arrives as the connection's address
+        assertThat(resolve(null, forwarded).ipAddress()).isEqualTo(printed);
     }
 
     // Tomcat reports an IPv6 peer the way java.net prints it, zone included.

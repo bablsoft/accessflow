@@ -80,8 +80,8 @@ class RequestAuditContextArgumentResolverIntegrationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"x", "unknown", "_hidden", "example.com", "localhost", "203.0.113.5:8080",
-            "[2001:db8::1]", "1.2.3", "1.2.3.4.5", "256.1.1.1", "0x7f.1", "2130706433",
+    @ValueSource(strings = {"x", "unknown", "_hidden", "example.com", "localhost", "203.0.113.5:port",
+            "[2001:db8::1", "1.2.3", "1.2.3.4.5", "256.1.1.1", "0x7f.1", "2130706433",
             "' OR 1=1 --"})
     void failedSignInIsAuditedWhenTheForwardedValueIsNotAnAddress(String forwarded) {
         var result = signIn("wrong-password", forwarded, PEER);
@@ -127,7 +127,9 @@ class RequestAuditContextArgumentResolverIntegrationTest {
             "0:0:0:0:0:0:0:1, ::1",
             "::FFFF:203.0.113.5, ::ffff:203.0.113.5",
             "2001:db8:0:0:1:0:0:1, 2001:db8::1:0:0:1",
-            "fe80::1%eth0, fe80::1"})
+            "fe80::1%eth0, fe80::1",
+            "203.0.113.5:8080, 203.0.113.5",
+            "[2001:DB8::1]:443, 2001:db8::1"})
     void aForwardedAddressInAnotherSpellingKeepsTheChainVerifiable(String forwarded, String stored) {
         signIn("wrong-password", forwarded, PEER);
         signIn("wrong-password", forwarded, PEER);
