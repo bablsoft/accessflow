@@ -36,6 +36,7 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
 @Service
@@ -81,8 +82,16 @@ class DefaultAuditLogService implements AuditLogService {
         var orgId = entry.organizationId();
         long lockKey = orgId.getMostSignificantBits() ^ orgId.getLeastSignificantBits();
         var id = UUID.randomUUID();
-        var metadataJson = serializeMetadata(mergeContributed(entry.metadata()));
+        var serializedMetadata = serializeMetadata(mergeContributed(entry.metadata()));
+        var metadataJson = AuditText.storableJson(serializedMetadata);
         var ipAddress = printedIpAddress(entry, id);
+        var userAgent = AuditText.storable(entry.userAgent());
+        if (!metadataJson.equals(serializedMetadata) || !Objects.equals(userAgent, entry.userAgent())) {
+            // The text is whatever a request said, so it stays out of the log.
+            log.warn("Audit row {} ({}, organization {}) carried U+0000 or an unpaired surrogate in its "
+                    + "metadata or user agent; written with U+FFFD for the first and '?' for the second",
+                    id, entry.action(), entry.organizationId());
+        }
         // Named with its schema: a bare name goes wherever the connection's search_path leads.
         var table = auditTable.qualifiedName();
 
@@ -124,7 +133,7 @@ class DefaultAuditLogService implements AuditLogService {
             row.setResourceId(entry.resourceId());
             row.setMetadata(metadataJson);
             row.setIpAddress(ipAddress);
-            row.setUserAgent(entry.userAgent());
+            row.setUserAgent(userAgent);
             row.setCreatedAt(createdAt);
             row.setPreviousHash(prevHash);
             row.setCurrentHash(hasher.hash(row, prevHash));

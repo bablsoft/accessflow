@@ -1,6 +1,7 @@
 package com.bablsoft.accessflow.deploygov;
 
 import com.bablsoft.accessflow.TestcontainersConfig;
+import com.bablsoft.accessflow.audit.api.AuditLogService;
 import com.bablsoft.accessflow.core.api.QueryStatus;
 import com.bablsoft.accessflow.deploygov.api.DeploymentTicketService;
 import com.bablsoft.accessflow.deploygov.api.PipelineProvider;
@@ -63,6 +64,8 @@ class DeploymentTicketWebhookIntegrationTest {
     private NotificationChannelService channelService;
     @Autowired
     private JdbcTemplate jdbcTemplate;
+    @Autowired
+    private AuditLogService auditLogService;
 
     private final HttpClient http = HttpClient.newHttpClient();
 
@@ -127,6 +130,30 @@ class DeploymentTicketWebhookIntegrationTest {
                 .contains("\"actor\": \"jdoe\"");
     }
 
+    // The actor is text the ticket system chose and nothing but the audit rows keeps it. jsonb
+    // cannot hold U+0000, and both writers log a failed audit write and carry on: the deployment
+    // was approved with neither row.
+    @Test
+    void anApprovalByTicketIsAuditedWhenTheActorHoldsANul() throws Exception {
+        var channelId = jiraChannel(true);
+        var externalId = linkTicket(channelId);
+
+        var response = post(channelId, externalId, "Done", "jdoe\\u0000");
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.body()).contains("decision_applied");
+        assertThat(requestRepository.findById(request.getId()).orElseThrow().getStatus())
+                .isEqualTo(QueryStatus.APPROVED);
+        assertThat((String) auditRow("TICKET_STATUS_SYNCED").get("metadata"))
+                .contains("\"actor\": \"jdoe\uFFFD\"");
+        assertThat((String) auditRow("DEPLOYMENT_APPROVED").get("metadata"))
+                .contains("\"trigger\": \"ticket\"")
+                .contains("\"actor\": \"jdoe\uFFFD\"");
+        var verification = auditLogService.verify(organizationId, null, null);
+        assertThat(verification.firstBadReason()).isNull();
+        assertThat(verification.ok()).isTrue();
+    }
+
     @Test
     void syncOffStampsDecisionButLeavesDeploymentPending() throws Exception {
         var channelId = jiraChannel(false);
@@ -167,8 +194,14 @@ class DeploymentTicketWebhookIntegrationTest {
 
     private HttpResponse<String> post(UUID channelId, String externalId, String status)
             throws Exception {
+        return post(channelId, externalId, status, "jdoe");
+    }
+
+    /** {@code actor} is written into the body as it is, so it may hold a JSON escape. */
+    private HttpResponse<String> post(UUID channelId, String externalId, String status, String actor)
+            throws Exception {
         var body = "{\"external_id\":\"" + externalId + "\",\"status\":\"" + status
-                + "\",\"actor\":\"jdoe\"}";
+                + "\",\"actor\":\"" + actor + "\"}";
         var timestamp = String.valueOf(Instant.now().getEpochSecond());
         var mac = Mac.getInstance("HmacSHA256");
         mac.init(new SecretKeySpec(SECRET.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));

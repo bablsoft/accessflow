@@ -7,6 +7,8 @@ import com.bablsoft.accessflow.audit.api.AuditEntry;
 import com.bablsoft.accessflow.audit.api.AuditLogQuery;
 import com.bablsoft.accessflow.audit.api.AuditLogService;
 import com.bablsoft.accessflow.audit.api.AuditResourceType;
+import com.bablsoft.accessflow.audit.internal.persistence.entity.AuditLogEntity;
+import com.bablsoft.accessflow.audit.internal.persistence.repo.AuditLogRepository;
 import com.bablsoft.accessflow.core.api.AiProviderType;
 import com.bablsoft.accessflow.core.api.AuthProviderType;
 import com.bablsoft.accessflow.core.api.CredentialEncryptionService;
@@ -62,6 +64,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -77,7 +80,8 @@ class AuditLogIntegrationTest {
     @Autowired PlatformTransactionManager transactionManager;
     @Autowired AuditLogService auditLogService;
     @Autowired AuditLogCsvService auditLogCsvService;
-    @Autowired com.bablsoft.accessflow.audit.internal.persistence.repo.AuditLogRepository auditLogRepository;
+    @Autowired AuditLogRepository auditLogRepository;
+    @Autowired AuditChainHasher hasher;
     @Autowired OrganizationRepository organizationRepository;
     @Autowired UserRepository userRepository;
     @Autowired DatasourceRepository datasourceRepository;
@@ -223,6 +227,165 @@ class AuditLogIntegrationTest {
         assertThat(result.firstBadReason()).isNull();
         assertThat(result.ok()).isTrue();
         assertThat(result.rowsChecked()).isEqualTo(4);
+    }
+
+    // metadata is jsonb and user_agent is text: neither can hold U+0000, and PostgreSQL refuses
+    // the whole insert. A NUL must cost the row that character, never the row.
+    @Test
+    void recordWritesTheRowWhenMetadataHoldsANul() {
+        auditLogService.record(new AuditEntry(
+                AuditAction.ACCESS_SIMULATION_RUN,
+                AuditResourceType.DATASOURCE,
+                null,
+                organizationId,
+                submitterId,
+                Map.of("table", "public.orders\0",
+                        "nested", Map.of("ke\0y", List.of("a\0b", "\0"))),
+                "127.0.0.1",
+                "ua/1"));
+
+        assertThat(storedMetadata()).singleElement().satisfies(metadata -> {
+            assertThat(metadata).containsEntry("table", "public.orders\uFFFD");
+            assertThat(metadata.get("nested")).isEqualTo(Map.of("ke\uFFFDy", List.of("a\uFFFDb", "\uFFFD")));
+        });
+        assertChainVerifies(1);
+    }
+
+    @Test
+    void recordWritesTheRowWhenTheUserAgentHoldsANul() {
+        auditLogService.record(new AuditEntry(
+                AuditAction.USER_LOGIN,
+                AuditResourceType.USER,
+                submitterId,
+                organizationId,
+                submitterId,
+                Map.of(),
+                "127.0.0.1",
+                "curl\0/8"));
+
+        assertThat(jdbcTemplate.queryForList(
+                "SELECT user_agent FROM audit_log WHERE organization_id = ?", String.class, organizationId))
+                .containsExactly("curl\uFFFD/8");
+        assertChainVerifies(1);
+    }
+
+    // A surrogate without its partner is no character, and the JDBC driver writes '?' for one in
+    // any column. The row is hashed with that '?' already in its place. In a member name that is
+    // what makes it verify: names are sorted before they are hashed, and '?' sorts elsewhere.
+    @Test
+    void recordWritesAVerifiableRowWhenItsTextHoldsAnUnpairedSurrogate() {
+        auditLogService.record(new AuditEntry(
+                AuditAction.ACCESS_SIMULATION_RUN,
+                AuditResourceType.DATASOURCE,
+                null,
+                organizationId,
+                submitterId,
+                Map.of("\uD800", "name", "value", "a\uD800b\uDC00c", "row_count", 3, "capability", "READ"),
+                null,
+                "curl\uDC00/8"));
+
+        assertThat(storedMetadata()).singleElement().satisfies(metadata -> assertThat(metadata)
+                .containsEntry("?", "name")
+                .containsEntry("value", "a?b?c")
+                .containsEntry("row_count", 3));
+        assertThat(jdbcTemplate.queryForList(
+                "SELECT user_agent FROM audit_log WHERE organization_id = ?", String.class, organizationId))
+                .containsExactly("curl?/8");
+        // The same text through any other statement: what an audited object's own row would hold.
+        assertThat(jdbcTemplate.queryForObject("SELECT ?::text", String.class, "a\uD800b\uDC00c"))
+                .isEqualTo("a?b?c");
+        assertChainVerifies(1);
+    }
+
+    // Two member names that become one once they have been replaced in: jsonb keeps the later of
+    // them, and so does the reading the hash is taken over.
+    @Test
+    void recordWritesAVerifiableRowWhenReplacingMakesTwoMemberNamesEqual() {
+        for (var names : List.of(List.of("k\0", "k\uFFFD"), List.of("k\uD800", "k?"),
+                List.of("k\uD800", "k\uDC00"))) {
+            auditLogService.record(new AuditEntry(
+                    AuditAction.ACCESS_SIMULATION_RUN,
+                    AuditResourceType.DATASOURCE,
+                    null,
+                    organizationId,
+                    submitterId,
+                    Map.of(names.get(0), "one", names.get(1), "other"),
+                    null,
+                    null));
+        }
+
+        assertThat(storedMetadata()).extracting(Map::keySet)
+                .containsExactlyInAnyOrder(Set.of("k\uFFFD"), Set.of("k?"), Set.of("k?"));
+        assertChainVerifies(3);
+    }
+
+    // Every other character a request can put in a string is stored as it came.
+    @Test
+    void recordKeepsEveryOtherCharacterAsItCame() {
+        var text = "\u0001\t\n\u001f \"quoted\" back\\slash \\u0000 \u007f\u0085\u00a0\u2028\uFFFD\uFFFF "
+                + "\uD83D\uDE00";
+        auditLogService.record(new AuditEntry(
+                AuditAction.ACCESS_SIMULATION_RUN,
+                AuditResourceType.DATASOURCE,
+                null,
+                organizationId,
+                submitterId,
+                Map.of("text", text, text, "name"),
+                null,
+                text));
+
+        assertThat(storedMetadata()).singleElement().satisfies(metadata -> assertThat(metadata)
+                .containsEntry("text", text)
+                .containsEntry(text, "name"));
+        assertThat(jdbcTemplate.queryForList(
+                "SELECT user_agent FROM audit_log WHERE organization_id = ?", String.class, organizationId))
+                .containsExactly(text);
+        assertChainVerifies(1);
+    }
+
+    // A system row carries text from outside as well: here what an AI provider said when it failed.
+    @Test
+    void aSystemRowIsWrittenWhenTextFromOutsideHoldsANul() {
+        new TransactionTemplate(transactionManager).executeWithoutResult(s ->
+                eventPublisher.publishEvent(new AiAnalysisFailedEvent(queryRequestId, "provider said\0")));
+
+        Awaitility.await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> {
+            var rows = auditLogService.query(organizationId,
+                    new AuditLogQuery(null, AuditAction.QUERY_AI_FAILED, null, queryRequestId,
+                            null, null),
+                    PageRequest.of(0, 20));
+            assertThat(rows.totalElements()).isEqualTo(1);
+            assertThat(rows.content().get(0).metadata()).containsEntry("reason", "provider said\uFFFD");
+        });
+        assertThat(auditLogService.verify(organizationId, null, null).ok()).isTrue();
+        assertEveryRowIsHashedAsStored();
+    }
+
+    private List<Map<String, Object>> storedMetadata() {
+        return auditLogService.query(organizationId, AuditLogQuery.empty(), PageRequest.of(0, 20))
+                .content().stream().map(row -> row.metadata()).toList();
+    }
+
+    private void assertChainVerifies(long rows) {
+        var result = auditLogService.verify(organizationId, null, null);
+        assertThat(result.firstBadReason()).isNull();
+        assertThat(result.ok()).isTrue();
+        assertThat(result.rowsChecked()).isEqualTo(rows);
+        assertThat(storedRows()).hasSize((int) rows);
+        assertEveryRowIsHashedAsStored();
+    }
+
+    // verify() also accepts one earlier spelling of an IPv6 address, so each hash is held to its
+    // row exactly as the row is read back.
+    private void assertEveryRowIsHashedAsStored() {
+        assertThat(storedRows()).isNotEmpty()
+                .allSatisfy(row -> assertThat(hasher.hash(row, row.getPreviousHash()))
+                        .isEqualTo(row.getCurrentHash()));
+    }
+
+    private List<AuditLogEntity> storedRows() {
+        return auditLogRepository.findAll(
+                (root, query, builder) -> builder.equal(root.get("organizationId"), organizationId));
     }
 
     @Test

@@ -1,5 +1,9 @@
 package com.bablsoft.accessflow.audit.internal;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.bablsoft.accessflow.audit.api.AuditAction;
 import com.bablsoft.accessflow.audit.api.AuditChainUnverifiableException;
 import com.bablsoft.accessflow.audit.api.AuditEntry;
@@ -12,6 +16,7 @@ import com.bablsoft.accessflow.core.api.PageRequest;
 import com.bablsoft.accessflow.core.api.SortOrder;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
@@ -26,6 +31,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.ObjectMapper;
 
+import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
@@ -167,6 +173,101 @@ class DefaultAuditLogServiceTest {
         service.record(entryFrom(null));
 
         verify(insertedStatement()).setString(8, null);
+    }
+
+    // metadata is jsonb and user_agent is text: PostgreSQL refuses U+0000 in either, so the row
+    // is bound and hashed with U+FFFD in its place.
+    @Test
+    void recordBindsAndHashesMetadataAndUserAgentWithEachNulReplaced() throws SQLException {
+        var id = service.record(new AuditEntry(AuditAction.ACCESS_SIMULATION_RUN, AuditResourceType.DATASOURCE,
+                resourceId, organizationId, actorId, Map.of("ta\0ble", "public.orders\0"), null, "curl\0/8"));
+
+        var statement = insertedStatement();
+        verify(statement).setString(7, "{\"ta\uFFFDble\":\"public.orders\uFFFD\"}");
+        verify(statement).setString(9, "curl\uFFFD/8");
+        var readBack = readBack(id, "{\"ta\uFFFDble\": \"public.orders\uFFFD\"}", "curl\uFFFD/8");
+        var hash = ArgumentCaptor.forClass(byte[].class);
+        verify(statement).setBytes(eq(12), hash.capture());
+        assertThat(hash.getValue()).isEqualTo(hasher.hash(readBack, null));
+    }
+
+    // A surrogate without its partner is bound and hashed as '?', which the driver would send for
+    // it anyway. Left to the driver, a member name was sorted and hashed as one text and stored
+    // as another: the name with the surrogate sorts after "kz", the stored name before it. The
+    // row read back is the bound text as the driver's UTF-8 encoding of it spells it.
+    @Test
+    void recordBindsAndHashesMetadataAndUserAgentWithEachUnpairedSurrogateReplaced() throws SQLException {
+        var id = service.record(new AuditEntry(AuditAction.ACCESS_SIMULATION_RUN, AuditResourceType.DATASOURCE,
+                resourceId, organizationId, actorId, Map.of("k\uD800", "public\uDC00", "kz", "other"), null,
+                "curl\uD800"));
+
+        var statement = insertedStatement();
+        var bound = ArgumentCaptor.forClass(String.class);
+        verify(statement).setString(eq(7), bound.capture());
+        assertThat(objectMapper.readValue(bound.getValue(), Map.class))
+                .isEqualTo(Map.of("k?", "public?", "kz", "other"));
+        verify(statement).setString(9, "curl?");
+        var stored = new String(bound.getValue().getBytes(StandardCharsets.UTF_8), StandardCharsets.UTF_8);
+        var hash = ArgumentCaptor.forClass(byte[].class);
+        verify(statement).setBytes(eq(12), hash.capture());
+        assertThat(hash.getValue()).isEqualTo(hasher.hash(readBack(id, stored, "curl?"), null));
+    }
+
+    private AuditLogEntity readBack(UUID id, String metadata, String userAgent) {
+        var row = new AuditLogEntity();
+        row.setId(id);
+        row.setOrganizationId(organizationId);
+        row.setActorId(actorId);
+        row.setAction(AuditAction.ACCESS_SIMULATION_RUN.name());
+        row.setResourceType(AuditResourceType.DATASOURCE.dbValue());
+        row.setResourceId(resourceId);
+        row.setMetadata(metadata);
+        row.setUserAgent(userAgent);
+        row.setCreatedAt(Instant.parse("2026-01-01T00:00:00Z"));
+        return row;
+    }
+
+    @Test
+    void recordSaysWhichRowHadTextReplacedAndLogsNoneOfTheText() {
+        var logger = (Logger) LoggerFactory.getLogger(DefaultAuditLogService.class);
+        var appender = new ListAppender<ILoggingEvent>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            var id = service.record(new AuditEntry(AuditAction.ACCESS_SIMULATION_RUN,
+                    AuditResourceType.DATASOURCE, resourceId, organizationId, actorId,
+                    Map.of("table", "secret_orders\0"), null, "probe-agent\0"));
+            service.record(entryWith(Map.of("table", "public.orders")));
+
+            assertThat(appender.list).singleElement().satisfies(event -> {
+                assertThat(event.getLevel()).isEqualTo(Level.WARN);
+                assertThat(event.getFormattedMessage())
+                        .contains(id.toString(), "ACCESS_SIMULATION_RUN", organizationId.toString())
+                        .doesNotContain("secret_orders", "probe-agent");
+                assertThat(event.getThrowableProxy()).isNull();
+            });
+        } finally {
+            logger.detachAppender(appender);
+        }
+    }
+
+    @Test
+    void recordLeavesTextWithoutANulAsItCame() throws SQLException {
+        var text = "\\u0000 \uFFFD \u0001\u00e9";
+
+        service.record(new AuditEntry(AuditAction.ACCESS_SIMULATION_RUN, AuditResourceType.DATASOURCE,
+                resourceId, organizationId, actorId, Map.of("table", text), null, text));
+
+        var statement = insertedStatement();
+        verify(statement).setString(7, objectMapper.writeValueAsString(Map.of("table", text)));
+        verify(statement).setString(9, text);
+    }
+
+    @Test
+    void recordKeepsAMissingUserAgentMissing() throws SQLException {
+        service.record(entryWith(Map.of("table", "public.orders\0")));
+
+        verify(insertedStatement()).setString(9, null);
     }
 
     @Test
