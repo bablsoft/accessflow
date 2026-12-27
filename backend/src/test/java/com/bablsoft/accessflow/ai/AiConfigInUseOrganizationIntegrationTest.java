@@ -1,5 +1,9 @@
 package com.bablsoft.accessflow.ai;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.bablsoft.accessflow.TestcontainersConfig;
 import com.bablsoft.accessflow.ai.api.AiAnalysisResult;
 import com.bablsoft.accessflow.ai.api.AiAnalyzerStrategy;
@@ -27,8 +31,10 @@ import com.bablsoft.accessflow.core.internal.persistence.repo.QueryRequestReposi
 import com.bablsoft.accessflow.core.internal.persistence.repo.UserRepository;
 import com.bablsoft.accessflow.security.internal.jwt.JwtService;
 import org.awaitility.Awaitility;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.context.ImportTestcontainers;
@@ -67,6 +73,9 @@ import static org.springframework.security.test.web.servlet.setup.SecurityMockMv
 class AiConfigInUseOrganizationIntegrationTest {
 
     private static final String CONFIGS = "/api/v1/admin/ai-configs";
+    /** The lookup that logs is package-private in {@code core}: its logger is named, not referenced. */
+    private static final String LOOKUP_LOGGER =
+            "com.bablsoft.accessflow.core.internal.DefaultDatasourceLookupService";
 
     @Autowired WebApplicationContext context;
     @Autowired ApplicationEventPublisher eventPublisher;
@@ -87,6 +96,22 @@ class AiConfigInUseOrganizationIntegrationTest {
     private OrganizationEntity other;
     private String ownerAdminToken;
     private AiConfigEntity config;
+    private Logger lookupLogger;
+    private ListAppender<ILoggingEvent> logAppender;
+
+    @BeforeEach
+    void captureLog() {
+        lookupLogger = (Logger) LoggerFactory.getLogger(LOOKUP_LOGGER);
+        logAppender = new ListAppender<>();
+        logAppender.start();
+        lookupLogger.addAppender(logAppender);
+    }
+
+    @AfterEach
+    void releaseLog() {
+        lookupLogger.detachAppender(logAppender);
+        logAppender.stop();
+    }
 
     @BeforeEach
     void setUp() {
@@ -210,6 +235,72 @@ class AiConfigInUseOrganizationIntegrationTest {
                 .isEqualTo(config.getId());
     }
 
+    // ── The record of what a delete clears ──────────────────────────────────────────────────────
+
+    /**
+     * The database clears the id and no audit row names the datasource, so the server log is the
+     * only record of which datasources carried it. Ids only: a name belongs to its organization.
+     */
+    @Test
+    void theServerLogNamesEveryDatasourceTheDeleteClears() {
+        var third = saveOrganization("third");
+        var first = saveDatasource(other, config.getId());
+        var second = saveDatasource(third, config.getId());
+        var boundElsewhere = saveDatasource(other, saveAiConfig(other).getId());
+        var unbound = saveDatasource(other, null);
+
+        assertThat(delete(CONFIGS + "/" + config.getId())).hasStatus(204);
+
+        // One line a datasource, and nothing else of the other organizations in any of them.
+        assertThat(warningsAbout(config.getId())).hasSize(2)
+                .allSatisfy(line -> assertThat(line)
+                        .startsWith("Deleting AI configuration " + config.getId() + " of organization "
+                                + owner.getId())
+                        .doesNotContain(boundElsewhere.getId().toString(), unbound.getId().toString())
+                        .doesNotContain(first.getName(), second.getName()))
+                .anySatisfy(line -> assertThat(line)
+                        .contains("datasource " + first.getId() + " of organization " + other.getId()))
+                .anySatisfy(line -> assertThat(line)
+                        .contains("datasource " + second.getId() + " of organization " + third.getId()));
+        assertThat(datasourceRepository.findById(first.getId()).orElseThrow().getAiConfigId())
+                .isNull();
+        assertThat(datasourceRepository.findById(second.getId()).orElseThrow().getAiConfigId())
+                .isNull();
+        assertThat(datasourceRepository.findById(boundElsewhere.getId()).orElseThrow().getAiConfigId())
+                .isNotNull();
+    }
+
+    /** A refused delete clears nothing, so there is nothing to record. */
+    @Test
+    void aRefusedDeleteIsNotReportedInTheServerLog() {
+        saveDatasource(owner, config.getId());
+        saveDatasource(other, config.getId());
+
+        assertThat(delete(CONFIGS + "/" + config.getId())).hasStatus(409);
+
+        assertThat(warningsAbout(config.getId())).isEmpty();
+    }
+
+    /** Neither does a read: counting uses never looks outside the organization. */
+    @Test
+    void readingAConfigurationIsNotReportedInTheServerLog() {
+        saveDatasource(other, config.getId());
+
+        assertThat(get(CONFIGS)).hasStatus(200);
+        assertThat(get(CONFIGS + "/" + config.getId())).hasStatus(200);
+
+        assertThat(warningsAbout(config.getId())).isEmpty();
+    }
+
+    @Test
+    void aDeleteThatClearsNothingIsNotReportedInTheServerLog() {
+        saveDatasource(other, saveAiConfig(other).getId());
+
+        assertThat(delete(CONFIGS + "/" + config.getId())).hasStatus(204);
+
+        assertThat(warningsAbout(config.getId())).isEmpty();
+    }
+
     // ── What the delete leaves behind ───────────────────────────────────────────────────────────
 
     /** AI on and no configuration: the analysis is recorded as failed and a person decides. */
@@ -290,6 +381,15 @@ class AiConfigInUseOrganizationIntegrationTest {
     }
 
     // ── Helpers ─────────────────────────────────────────────────────────────────────────────────
+
+    /** What the in-use lookup warned of, kept to the lines that name the configuration. */
+    private List<String> warningsAbout(UUID aiConfigId) {
+        return logAppender.list.stream()
+                .filter(event -> event.getLevel() == Level.WARN)
+                .map(ILoggingEvent::getFormattedMessage)
+                .filter(message -> message.contains(aiConfigId.toString()))
+                .toList();
+    }
 
     private MvcTestResult generateSql(String token, String body) {
         return mvc.post().uri("/api/v1/queries/generate-sql")

@@ -27,7 +27,10 @@ public interface DatasourceLookupService {
      * details in delete errors. {@code organizationId} is the organization the configuration
      * belongs to. The foreign key on {@code ai_config_id} does not compare organizations, so a
      * datasource of another one can carry the id: it is not a use of the configuration, and its id
-     * and name are never returned.
+     * and name are never returned. For the delete of the configuration only
+     * ({@code AiConfigInUseLookupChokepointTest} keeps it the one caller): an empty answer lets
+     * that delete go ahead, which clears the id on such a datasource, so the implementation then
+     * writes a warning to the server log for each one. Nothing else records that it carried the id.
      * @throws NullPointerException when {@code organizationId} is null: a missing organization must
      * not read as "not in use"
      */

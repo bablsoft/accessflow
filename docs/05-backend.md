@@ -4129,10 +4129,18 @@ every `PUT /datasources/{id}` is `422 AI_CONFIG_REQUIRED` until one binds a conf
 datasource's own organization or switches AI analysis and text-to-SQL off — before the delete, a
 `PUT` that left `ai_config_id` out still went through.
 
-The database does the clearing, so nothing records it: the owner's `AI_CONFIG_DELETED` audit row
-does not name the datasource, the other organization gets no audit row, and nothing is logged. The
-query above finds nothing afterwards either, so run it before deleting a configuration if you need
-to know which datasources carried its id.
+The database does the clearing, so no audit row records it: the owner's `AI_CONFIG_DELETED` row
+does not name the datasource, and the other organization gets none. The server's log is the only
+record, and only while `WARN` is on for the logger. When the delete's in-use check
+(`DatasourceLookupService.findRefsByAiConfigId`) finds no datasource of the owner's organization,
+it looks for datasources of other organizations that carry the id, and for each one
+`DefaultDatasourceLookupService` writes a `WARN` with the configuration, its organization, that
+datasource and the datasource's organization — ids only, no names, one line a datasource. The
+lines say a delete is under way, so `AiConfigInUseLookupChokepointTest` (ArchUnit) keeps the
+delete that lookup's only caller. They are written before the row is deleted: a delete that then
+fails leaves them behind, and the delete itself is confirmed by the configuration being gone. A
+delete refused with `409 AI_CONFIG_IN_USE` clears nothing and logs nothing. The query above finds
+nothing afterwards, so keep those lines if you need to know which datasources carried the id.
 
 If the looked-up `ai_config` row has no API key set (and the provider needs one — Anthropic /
 OpenAI; `OLLAMA`, `OPENAI_COMPATIBLE` and `HUGGING_FACE` are keyless-capable), the holder throws `AiNotConfiguredException`

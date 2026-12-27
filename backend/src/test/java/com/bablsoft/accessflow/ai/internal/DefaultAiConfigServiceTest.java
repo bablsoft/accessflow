@@ -555,6 +555,21 @@ class DefaultAiConfigServiceTest {
         verify(eventPublisher, never()).publishEvent(any());
     }
 
+    /** The lookup also records what the delete clears elsewhere, so without it nothing is deleted. */
+    @Test
+    void deleteDeletesNothingWhenTheInUseLookupFails() {
+        var entity = build(configId, orgId, "Prod", AiProviderType.ANTHROPIC);
+        when(repository.findByIdAndOrganizationId(configId, orgId)).thenReturn(Optional.of(entity));
+        var down = new IllegalStateException("lookup unavailable");
+        when(datasourceLookupService.findRefsByAiConfigId(configId, orgId)).thenThrow(down);
+
+        assertThatThrownBy(() -> service.delete(configId, orgId)).isSameAs(down);
+
+        verify(modelRepository, never()).deleteByAiConfigId(any());
+        verify(repository, never()).delete(any(AiConfigEntity.class));
+        verify(eventPublisher, never()).publishEvent(any());
+    }
+
     @Test
     void deleteCrossOrgThrowsNotFound() {
         when(repository.findByIdAndOrganizationId(configId, otherOrgId)).thenReturn(Optional.empty());

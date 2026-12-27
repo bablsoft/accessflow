@@ -68,6 +68,21 @@ public interface DatasourceRepository extends JpaRepository<DatasourceEntity, UU
             @Param("organizationId") UUID organizationId,
             @Param("aiConfigIds") Collection<UUID> aiConfigIds);
 
+    /**
+     * Datasources outside {@code organizationId} that carry the id. For the server log only: the
+     * caller of the lookup belongs to {@code organizationId} and is never given one of these rows.
+     */
+    @Query("""
+            SELECT new com.bablsoft.accessflow.core.api.DatasourceScope(d.id, d.organization.id, d.environment)
+            FROM DatasourceEntity d
+            WHERE d.aiConfigId = :aiConfigId
+              AND d.organization.id <> :organizationId
+            ORDER BY d.organization.id, d.id
+            """)
+    List<DatasourceScope> findScopesByAiConfigIdOutsideOrganization(
+            @Param("aiConfigId") UUID aiConfigId,
+            @Param("organizationId") UUID organizationId);
+
     @Query("""
             select d from DatasourceEntity d
              where d.passwordEncrypted = :reference

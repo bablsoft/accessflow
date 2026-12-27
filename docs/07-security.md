@@ -731,7 +731,8 @@ A deployment hosts one or more `organizations`, each a fully isolated tenant. Is
   delete is refused with `409 AI_CONFIG_IN_USE` — is read within the configuration's organization,
   so a binding saved before these checks never shows the owner another organization's datasource
   and never keeps them from deleting the configuration. That delete clears the id on the other
-  organization's datasource, and nothing records it. See
+  organization's datasource. No audit row records it; the server's log identifies the datasource
+  and its organization, by id, in a `WARN`. See
   [05-backend.md → An AI configuration is used only by its own organization](05-backend.md#an-ai-configuration-is-used-only-by-its-own-organization).
 - **Disabled-org kill-switch.** `organizations.disabled` blocks a tenant in two places: at
   authentication (login, refresh, SSO exchange — local and SSO) and at request time. The JWT and

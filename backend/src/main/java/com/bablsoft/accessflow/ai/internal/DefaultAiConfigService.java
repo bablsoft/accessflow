@@ -254,7 +254,8 @@ class DefaultAiConfigService implements AiConfigService {
     public void delete(UUID id, UUID organizationId) {
         var entity = loadInOrganization(id, organizationId);
         // A datasource of another organization that carries the id is not among them and does
-        // not block: the foreign key clears the id on it (ON DELETE SET NULL).
+        // not block: the foreign key clears the id on it (ON DELETE SET NULL), and the lookup
+        // names it in the server log when it finds no use.
         var refs = datasourceLookupService.findRefsByAiConfigId(entity.getId(),
                 entity.getOrganizationId());
         if (!refs.isEmpty()) {
