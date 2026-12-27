@@ -1,10 +1,11 @@
 package com.bablsoft.accessflow.proxy.internal;
 
-import com.bablsoft.accessflow.core.api.ColumnRefKeys;
+import com.bablsoft.accessflow.core.api.ColumnMaskDirective;
 import com.bablsoft.accessflow.core.api.MaskingPolicyDraft;
 import com.bablsoft.accessflow.core.api.MaskingPolicyResolutionService;
 import com.bablsoft.accessflow.core.api.PolicySimulationLimits;
 import com.bablsoft.accessflow.core.api.QueryCorpusRow;
+import com.bablsoft.accessflow.core.api.QueryEngineCatalog;
 import com.bablsoft.accessflow.core.api.QueryListFilter;
 import com.bablsoft.accessflow.core.api.QueryRequestLookupService;
 import com.bablsoft.accessflow.core.api.QueryResultPersistenceService;
@@ -43,12 +44,16 @@ import java.util.UUID;
  * policies with a draft applied, reporting which columns each submitter would newly see masked — or
  * newly see in the clear (issue AF-630).
  *
- * <p>Matching is on the bare column name, because that is all the persisted result carries:
- * {@code query_request_results.columns} records a name and a JDBC type, and the execution-time
- * schema and table are discarded. The result therefore names the
+ * <p>A column is masked by the same two sources execution uses ({@link ColumnMaskResolver}): the
+ * statement, which says which masked column reaches each output whatever the output is called, and
+ * the output's own name. The second is by bare name only, because that is all the persisted result
+ * carries: {@code query_request_results.columns} records a name and a JDBC type, and the
+ * execution-time schema and table are discarded. The result therefore names the
  * {@link SimulationCaveat#COLUMN_MATCH_BARE_NAME} caveat rather than implying a precision it does
- * not have. This matches how the live resolver behaves when it has no table context, so the
- * simulation does not diverge from enforcement — it is simply less specific.
+ * not have.
+ *
+ * <p>An engine datasource is matched by name alone: its query text is not SQL, and each engine
+ * masks by field name.
  *
  * <p>No cell values are ever read: only the column list is loaded.
  */
@@ -66,6 +71,7 @@ class DefaultMaskingPolicySimulationService implements MaskingPolicySimulationSe
     private final QueryResultPersistenceService queryResultPersistenceService;
     private final PolicySimulationLimits limits;
     private final ObjectMapper objectMapper;
+    private final QueryEngineCatalog engineCatalog;
 
     @Override
     @Transactional(readOnly = true)
@@ -120,17 +126,44 @@ class DefaultMaskingPolicySimulationService implements MaskingPolicySimulationSe
             }
             evaluated++;
             var sets = masksBySubmitter.computeIfAbsent(row.submittedByUserId(), this::resolveFor);
-            var before = maskedColumns(columnNames, sets.baseline());
-            var after = maskedColumns(columnNames, sets.simulated());
+            var before = maskedColumns(row, columnNames, sets.baseline());
+            var after = maskedColumns(row, columnNames, sets.simulated());
             record(row, newlyMaskedIn(after, before), newlyRevealedIn(before, after));
         }
 
         private ResolvedSets resolveFor(UUID submitterId) {
             return new ResolvedSets(
-                    maskingPolicyResolutionService
-                            .resolveApplicable(organizationId, datasourceId, submitterId),
-                    maskingPolicyResolutionService
-                            .resolveWithDraft(organizationId, datasourceId, submitterId, draft));
+                    directives(maskingPolicyResolutionService
+                            .resolveApplicable(organizationId, datasourceId, submitterId)),
+                    directives(maskingPolicyResolutionService
+                            .resolveWithDraft(organizationId, datasourceId, submitterId, draft)));
+        }
+
+        /** Each masked column of the stored result, by its name, mapped to how it is masked. */
+        private Map<String, String> maskedColumns(QueryCorpusRow row, List<String> columnNames,
+                                                  List<ColumnMaskDirective> masks) {
+            if (masks.isEmpty()) {
+                return Map.of();
+            }
+            var resolver = ColumnMaskResolver.build(columnNames, masks, statementPlan(row, masks));
+            var masked = new LinkedHashMap<String, String>();
+            for (int i = 0; i < columnNames.size(); i++) {
+                var mask = resolver.maskFor(i + 1);
+                if (mask != null && columnNames.get(i) != null) {
+                    masked.putIfAbsent(columnNames.get(i),
+                            mask.strategy() + new TreeMap<>(mask.params()).toString());
+                }
+            }
+            return masked;
+        }
+
+        private StatementMaskPlan statementPlan(QueryCorpusRow row,
+                                                List<ColumnMaskDirective> masks) {
+            if (row.sqlText() == null || row.sqlText().isBlank()
+                    || engineCatalog.isEngineManaged(row.dbType())) {
+                return StatementMaskPlan.NONE;
+            }
+            return StatementMaskAnalyzer.plan(row.sqlText(), List.of(), masks);
         }
 
         private void record(QueryCorpusRow row, List<String> gained, List<String> lost) {
@@ -191,10 +224,9 @@ class DefaultMaskingPolicySimulationService implements MaskingPolicySimulationSe
                 var parsed = objectMapper.readValue(result.columnsJson(), COLUMNS_TYPE);
                 var names = new ArrayList<String>(parsed.size());
                 for (var column : parsed) {
+                    // A column with no name keeps its place: the statement is matched by position.
                     var name = column.get("name");
-                    if (name != null) {
-                        names.add(String.valueOf(name).toLowerCase(Locale.ROOT));
-                    }
+                    names.add(name == null ? null : String.valueOf(name).toLowerCase(Locale.ROOT));
                 }
                 return names;
             } catch (RuntimeException ex) {
@@ -204,31 +236,18 @@ class DefaultMaskingPolicySimulationService implements MaskingPolicySimulationSe
         }
     }
 
-    /**
-     * Each covered column mapped to <em>how</em> it would be masked, keyed on the bare name.
-     *
-     * <p>The value matters: comparing only which columns are masked would report a draft that
-     * swaps {@code FULL} for {@code PARTIAL} on the same column as no impact at all, and changing
-     * a strategy is one of the commonest edits there is.
-     */
-    private static Map<String, String> maskedColumns(List<String> columnNames,
-                                                     List<ResolvedColumnMask> masks) {
-        var masked = new LinkedHashMap<String, String>();
-        for (var mask : masks) {
-            var keys = ColumnRefKeys.parse(mask.columnRef());
-            var treatment = mask.strategy() + new TreeMap<>(mask.params()).toString();
-            for (var column : columnNames) {
-                if (keys.matchLevel(null, null, column) > 0) {
-                    // Most specific wins is the resolver's rule; first match here is stable enough
-                    // for a diff, and any change to the winner still shows up as a changed value.
-                    masked.putIfAbsent(column, treatment);
-                }
-            }
-        }
-        return masked;
+    private static List<ColumnMaskDirective> directives(List<ResolvedColumnMask> masks) {
+        return masks.stream()
+                .map(mask -> new ColumnMaskDirective(mask.columnRef(), mask.strategy(),
+                        mask.params(), mask.policyId()))
+                .toList();
     }
 
-    /** Columns masked in {@code after} that were unmasked, or masked differently, in {@code before}. */
+    /**
+     * Columns masked in {@code after} that were unmasked, or masked differently, in {@code before}.
+     * How a column is masked matters: comparing only which columns are masked would report a draft
+     * that swaps {@code FULL} for {@code PARTIAL} on the same column as no impact at all.
+     */
     private static List<String> newlyMaskedIn(Map<String, String> after, Map<String, String> before) {
         return after.entrySet().stream()
                 .filter(entry -> !entry.getValue().equals(before.get(entry.getKey())))
@@ -242,8 +261,8 @@ class DefaultMaskingPolicySimulationService implements MaskingPolicySimulationSe
         return before.keySet().stream().filter(column -> !after.containsKey(column)).toList();
     }
 
-    private record ResolvedSets(List<ResolvedColumnMask> baseline,
-                                List<ResolvedColumnMask> simulated) {
+    private record ResolvedSets(List<ColumnMaskDirective> baseline,
+                                List<ColumnMaskDirective> simulated) {
     }
 
     private static final class UserAccumulator {
