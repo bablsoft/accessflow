@@ -223,7 +223,7 @@ A customer database that AccessFlow proxies. Credentials are stored encrypted.
 | `require_review_writes` | BOOLEAN DEFAULT true — force review for INSERT/UPDATE/DELETE |
 | `review_plan_id` | FK → `review_plans` |
 | `ai_analysis_enabled` | BOOLEAN DEFAULT true |
-| `ai_config_id` | FK → `ai_config(id)` NULL, ON DELETE SET NULL — which AI configuration runs analysis (and text-to-SQL generation) for this datasource. Required (and enforced by the service layer) when `ai_analysis_enabled = true` **or** `text_to_sql_enabled = true`. |
+| `ai_config_id` | FK → `ai_config(id)` NULL, ON DELETE SET NULL — which AI configuration runs analysis (and text-to-SQL generation) for this datasource. Required (and enforced by the service layer) when `ai_analysis_enabled = true` **or** `text_to_sql_enabled = true`. The foreign key does not compare organizations: the service layer refuses a configuration of another organization when the binding is saved (422 `ILLEGAL_AI_CONFIG_BINDING`) and again before it is used — see [05-backend.md → An AI configuration is used only by its own organization](05-backend.md#an-ai-configuration-is-used-only-by-its-own-organization). |
 | `text_to_sql_enabled` | BOOLEAN DEFAULT false — when true, users may generate a SQL draft from a natural-language prompt via `POST /api/v1/queries/generate-sql` (AF-335). Reuses `ai_config_id`; independent of `ai_analysis_enabled`. The generated SQL is only a draft — it is still submitted through the normal pipeline, so all governance applies. |
 | `custom_driver_id` | FK → `custom_jdbc_driver(id)` NULL, ON DELETE RESTRICT — when set, the proxy uses the uploaded driver's per-driver classloader instead of a catalog connector. A `CUSTOM` datasource sets exactly one of `custom_driver_id` or `connector_id`. |
 | `connector_id` | VARCHAR(64) NULL — references a catalog connector by its manifest id (e.g. `clickhouse`; see [14-connectors.md](./14-connectors.md)). Set for a `CUSTOM` datasource backed by an installed connector: the proxy loads the connector's cached driver into a per-connector classloader and builds the JDBC URL from the connector's template + host/port/database. Null for the five dialects and for uploaded-driver datasources. Only allowed when `db_type=CUSTOM`. |
@@ -2781,7 +2781,7 @@ plus the outbound-OAuth2 enums (#506) `oauth2_grant_type`
 | `mtls_client_key_encrypted` | TEXT | Nullable (#1017, Flyway V211). AES-256-GCM ciphertext of the PEM private key (PKCS#8 RSA/EC or PKCS#1 RSA) matching the certificate, or a secret reference stored verbatim (#1018). `@JsonIgnore`; never serialized (the read view exposes `mtls_configured`). Set and cleared together with `mtls_client_cert_pem`. |
 | `oauth2_grant_type` | `oauth2_grant_type` | Default `CLIENT_CREDENTIALS`. |
 | `oauth2_client_auth` | `oauth2_client_auth` | Default `CLIENT_SECRET_BASIC`. |
-| `review_plan_id` / `ai_config_id` | UUID | Bare UUIDs into core. |
+| `review_plan_id` / `ai_config_id` | UUID | Bare UUIDs into `core` / `ai`, with no foreign key. Each must belong to the connector's organization: the service refuses any other when it is set or changed (`404 REVIEW_PLAN_NOT_FOUND`, `422 ILLEGAL_AI_CONFIG_BINDING`). An `ai_config_id` sent back unchanged is not checked again, so the id of a configuration deleted since can stay. |
 | `ai_analysis_enabled` / `text_to_api_enabled` | BOOLEAN | |
 | `require_review_reads` / `require_review_writes` | BOOLEAN | Map safe vs mutating methods to review. |
 | `max_response_bytes` | BIGINT | Per-connector response-size cap. Default 10 MiB (AF-521; raised from 1 MiB). Effective cap = min of this and the system-wide `ACCESSFLOW_APIGOV_MAX_RESPONSE_BYTES` ceiling. |
@@ -3229,7 +3229,7 @@ The feature narrative — lifecycle, gate contract, freeze-window semantics, CI 
 | `repository_url` / `project_ref` | TEXT | Provider-side repository URL and project identifier (owner/repo, GitLab project path, Azure org/project, Jenkins job path, …). |
 | `review_plan_id` | UUID | Nullable — shared `review_plans` row governing approvals. |
 | `ai_analysis_enabled` | BOOLEAN DEFAULT TRUE | |
-| `ai_config_id` | UUID | Nullable per-pipeline AI config override. |
+| `ai_config_id` | UUID | Nullable per-pipeline AI config override. No foreign key; when it is set or changed it must be a configuration of the pipeline's organization, or the save answers `422 ILLEGAL_AI_CONFIG_BINDING`. An id sent back unchanged is not checked again, so the id of a configuration deleted since can stay. |
 | `is_active` | BOOLEAN DEFAULT TRUE | |
 | `created_at` / `updated_at` | TIMESTAMPTZ | |
 

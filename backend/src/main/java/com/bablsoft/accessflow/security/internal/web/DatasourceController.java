@@ -145,7 +145,7 @@ class DatasourceController {
     @ApiResponse(responseCode = "201", description = "Datasource created")
     @ApiResponse(responseCode = "400", description = "Validation error")
     @ApiResponse(responseCode = "409", description = "A datasource with this name already exists")
-    @ApiResponse(responseCode = "422", description = "JDBC driver for the selected db_type cannot be resolved, or a bytes-scanned cap on an engine without a bytes estimate (BYTES_SCANNED_CAP_NOT_SUPPORTED), or a connection URL that carries a credential (DATASOURCE_URL_CONTAINS_CREDENTIALS)")
+    @ApiResponse(responseCode = "422", description = "JDBC driver for the selected db_type cannot be resolved, or a bytes-scanned cap on an engine without a bytes estimate (BYTES_SCANNED_CAP_NOT_SUPPORTED), or a connection URL that carries a credential (DATASOURCE_URL_CONTAINS_CREDENTIALS), or AI switched on without an AI configuration (AI_CONFIG_REQUIRED), or an AI configuration that is not one of this organization (ILLEGAL_AI_CONFIG_BINDING)")
     ResponseEntity<DatasourceResponse> createDatasource(
             @Valid @RequestBody CreateDatasourceRequest request,
             Authentication authentication,
@@ -210,7 +210,7 @@ class DatasourceController {
     @ApiResponse(responseCode = "400", description = "Validation error")
     @ApiResponse(responseCode = "404", description = "Datasource not found")
     @ApiResponse(responseCode = "409", description = "Name conflict with another datasource")
-    @ApiResponse(responseCode = "422", description = "Bytes-scanned cap on an engine without a bytes estimate (BYTES_SCANNED_CAP_NOT_SUPPORTED), a connection URL that carries a credential (DATASOURCE_URL_CONTAINS_CREDENTIALS), or a changed connection target without the stored secret that would be sent there (DATASOURCE_SECRET_REQUIRED)")
+    @ApiResponse(responseCode = "422", description = "Bytes-scanned cap on an engine without a bytes estimate (BYTES_SCANNED_CAP_NOT_SUPPORTED), a connection URL that carries a credential (DATASOURCE_URL_CONTAINS_CREDENTIALS), a changed connection target without the stored secret that would be sent there (DATASOURCE_SECRET_REQUIRED), AI switched on without an AI configuration (AI_CONFIG_REQUIRED), or an AI configuration that is not one of this organization (ILLEGAL_AI_CONFIG_BINDING)")
     DatasourceResponse updateDatasource(@PathVariable UUID id,
                                         @Valid @RequestBody UpdateDatasourceRequest request,
                                         Authentication authentication,

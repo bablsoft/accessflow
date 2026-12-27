@@ -20,7 +20,20 @@ import static org.mockito.Mockito.when;
 class DefaultAiConfigLookupServiceTest {
 
     @Mock AiConfigRepository aiConfigRepository;
+    @Mock AiConfigOrganizationGuard organizationGuard;
     @InjectMocks DefaultAiConfigLookupService service;
+
+    @Test
+    void existsInOrganizationAnswersWhatTheGuardSays() {
+        var orgId = UUID.randomUUID();
+        var owned = UUID.randomUUID();
+        var foreign = UUID.randomUUID();
+        when(organizationGuard.isOwnedBy(owned, orgId)).thenReturn(true);
+        when(organizationGuard.isOwnedBy(foreign, orgId)).thenReturn(false);
+
+        assertThat(service.existsInOrganization(owned, orgId)).isTrue();
+        assertThat(service.existsInOrganization(foreign, orgId)).isFalse();
+    }
 
     @Test
     void returnsFalseWhenOrganizationIdIsNull() {

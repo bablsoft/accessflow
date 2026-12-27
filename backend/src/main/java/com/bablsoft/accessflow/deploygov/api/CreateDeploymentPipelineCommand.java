@@ -4,7 +4,7 @@ import java.util.UUID;
 
 /**
  * Create a deployment pipeline. {@code aiAnalysisEnabled} defaults to {@code true} when null;
- * {@code reviewPlanId} must belong to the organization; {@code aiConfigId} is stored as-is.
+ * {@code reviewPlanId} and {@code aiConfigId} must each belong to the organization.
  */
 public record CreateDeploymentPipelineCommand(
         UUID organizationId,

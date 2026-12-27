@@ -7,6 +7,7 @@ import com.bablsoft.accessflow.core.api.CreatePermissionCommand;
 import com.bablsoft.accessflow.core.api.CustomDriverNotFoundException;
 import com.bablsoft.accessflow.core.api.DatabaseSchemaView;
 import com.bablsoft.accessflow.core.api.DatasourceAdminService;
+import com.bablsoft.accessflow.core.api.DatasourceAiBindingPolicy;
 import com.bablsoft.accessflow.core.api.DatasourceConnectionDescriptor;
 import com.bablsoft.accessflow.core.api.DatasourceConnectionTestException;
 import com.bablsoft.accessflow.core.api.DatasourceNameAlreadyExistsException;
@@ -129,6 +130,7 @@ class DatasourceAdminServiceImpl implements DatasourceAdminService {
     private final MessageSource messageSource;
     private final DatasourceUserPermissionLookupService permissionLookupService;
     private final ConnectionFailureDiagnostics connectionFailureDiagnostics;
+    private final DatasourceAiBindingPolicy aiBindingPolicy;
 
     @Override
     @Transactional(readOnly = true)
@@ -267,6 +269,7 @@ class DatasourceAdminServiceImpl implements DatasourceAdminService {
             entity.setAiAnalysisEnabled(command.aiAnalysisEnabled());
         }
         if (command.aiConfigId() != null) {
+            aiBindingPolicy.requireBindable(command.aiConfigId(), command.organizationId());
             entity.setAiConfigId(command.aiConfigId());
         }
         if (command.textToSqlEnabled() != null) {
@@ -362,6 +365,9 @@ class DatasourceAdminServiceImpl implements DatasourceAdminService {
             entity.setAiConfigId(null);
         }
         if (command.aiConfigId() != null) {
+            // Asked even when the id is the one already stored: a binding saved before this check
+            // existed is then refused on the next save that names it, rather than kept.
+            aiBindingPolicy.requireBindable(command.aiConfigId(), organizationId);
             entity.setAiConfigId(command.aiConfigId());
         }
         if (command.textToSqlEnabled() != null) {

@@ -4046,10 +4046,75 @@ opt-out paths exist:
   `failed=true` and publishes `AiAnalysisFailedEvent`, so a human reviewer sees the broken
   binding on `QueryDetailPage` and can fix it. Admins are prevented from saving an inconsistent
   state — `DatasourceAdminServiceImpl.create/update` throws
-  `MissingAiConfigForDatasourceException` (HTTP 422) when AI analysis is enabled but no config
-  is bound, and `IllegalAiConfigBindingException` (HTTP 422) when the requested `ai_config_id`
-  belongs to a different organization. The editor preview throws `AiNotConfiguredException`
+  `MissingAiConfigForDatasourceException` (HTTP 422 `AI_CONFIG_REQUIRED`) when AI analysis is
+  enabled but no config is bound. The editor preview throws `AiNotConfiguredException`
   (HTTP 409 `AI_NOT_CONFIGURED`).
+
+#### An AI configuration is used only by its own organization
+
+A configuration carries a provider key, an endpoint, a prompt, a knowledge base and a tracing
+target. Used for another organization's request it would spend its owner's key and show its
+owner's provider the other organization's SQL. `AiAnalyzerStrategyHolder` resolves a configuration
+**by id alone**, so the organization is checked twice, by two different callers:
+
+- **When a binding is saved.** A datasource, an API connector and a deployment pipeline each hold an
+  `ai_config_id`. Creating or updating any of them with an id their organization does not have
+  throws `core.api.IllegalAiConfigBindingException` (HTTP 422 `ILLEGAL_AI_CONFIG_BINDING`). An
+  unknown id and a configuration of another organization get the same answer, so it never confirms
+  that an id exists elsewhere. `core` may not depend on `ai`, so the datasource service asks through
+  the `core.api.DatasourceAiBindingPolicy` SPI, which `ai` implements
+  (`DefaultDatasourceAiBindingPolicy`); `apigov` and `deploygov` already depend on `ai` and call
+  `ai.api.AiConfigLookupService.existsInOrganization`. An update that leaves `ai_config_id` out
+  does not ask. One that names the id already stored is treated differently, for a reason:
+  - a **datasource** asks every time. Its column has a foreign key, so a stored id always names a
+    live configuration, and one that fails the check is a binding saved before the check existed —
+    refused the next time a save names it, until an admin binds a configuration of their own
+    organization or clears the binding (`clear_ai_config`, which the settings page sends when AI
+    analysis and text-to-SQL are both switched off);
+  - a **connector** or a **pipeline** asks only for an id that differs from the stored one. Their
+    columns have no foreign key, so deleting a configuration leaves its id behind, and the settings
+    forms send the stored id back with every save. Checking it again would refuse every later save
+    of a connector whose configuration was deleted — and a connector has no flag that clears the
+    binding. The id that stays is not used: the next check is the one below.
+- **When a configuration is about to be used.** Every path that calls the strategy for a stored
+  binding first calls `AiConfigOrganizationGuard.requireOwnedBy(aiConfigId, organizationId)` — the
+  editor preview, the submitted-query analysis, text-to-SQL, and the API-call and deployment
+  analyzers (which request groups go through too). It does not rely on the check above: a binding
+  can predate it, and the two columns outside `core` have no foreign key. The one other caller is
+  the admin smoke test `POST /admin/ai-configs/{id}/test`, which loads the configuration in the
+  caller's organization before it calls. A refusal is an `AiNotConfiguredException`, the
+  same as for a deleted configuration, so the asynchronous paths record a **failed** analysis and
+  the request goes to human review — never to an automatic approval, and never left in
+  `PENDING_AI` — and a synchronous endpoint answers `409 AI_NOT_CONFIGURED`. It is thrown before
+  the rate limiter on every path, so a refused call costs no slot, and on the three datasource
+  paths before the customer schema is read. If the lookup itself fails, nothing is sent either:
+  the failure propagates as it is, and a request it leaves in `PENDING_AI` is moved to review by
+  its `Stranded*AnalysisJob`.
+
+Neither check tells the caller whether the id exists elsewhere. The server's log does: when the id
+names a configuration of another organization, `AiConfigOrganizationGuard` writes a `WARN` with the
+configuration and the organization that asked for it — at a refused save and at a refused use
+alike. An unknown id is not logged.
+
+The failure row of a submitted query names a provider and model. `DefaultAiAnalyzerService` looks
+them up within the datasource's organization, so the row a reviewer sees never names what another
+organization runs.
+
+Add a path that calls `AiAnalyzerStrategy` and it must ask the guard first; the strategy will not
+do it. `AiConfigOrganizationChokepointTest` (ArchUnit) keeps the list of callers closed, so a new
+one fails the build until it is added there. To find bindings stored before the check, compare the
+two organizations directly:
+
+```sql
+SELECT d.id, d.name FROM datasources d JOIN ai_config c ON c.id = d.ai_config_id
+ WHERE c.organization_id <> d.organization_id;
+```
+
+The same join on `api_connectors` and `deployment_pipelines` (both carry `organization_id`) covers
+the other two. Such a row no longer reaches a provider — its analyses fail and go to review — but a
+datasource row still counts as a use of the configuration for its owner: it is in the owner's
+`in_use_count`, and `DELETE /admin/ai-configs/{id}` answers `409 AI_CONFIG_IN_USE` naming that
+datasource until its binding is changed or cleared. Clear such rows when you find them.
 
 If the looked-up `ai_config` row has no API key set (and the provider needs one — Anthropic /
 OpenAI; `OLLAMA`, `OPENAI_COMPATIBLE` and `HUGGING_FACE` are keyless-capable), the holder throws `AiNotConfiguredException`
@@ -4058,11 +4123,12 @@ whose message is resolved via `MessageSource` (`error.ai.not_configured` in
 text as the `detail` of `{"status":"ERROR", ...}`.
 
 A bound row can also be gone: API connectors and deployment pipelines hold their `ai_config_id`
-without a foreign key, and deleting a configuration only checks datasources. The holder reports a
-missing row as `AiNotConfiguredException`, a subtype of `AiAnalysisException`. Any other failure to
-build the delegate, such as an API key that no longer decrypts, is a plain `AiAnalysisException`. The
-asynchronous listeners treat both as a failed analysis and send the request to human review. Letting
-another exception type out of the holder would strand it in `PENDING_AI`.
+without a foreign key, and deleting a configuration only checks datasources. The organization guard
+above reports a missing row as `AiNotConfiguredException`, a subtype of `AiAnalysisException`, and
+so does the holder for a row deleted between the two. Any other failure to build the delegate, such
+as an API key that no longer decrypts, is a plain `AiAnalysisException`. The asynchronous listeners
+treat both as a failed analysis and send the request to human review. Letting another exception type
+out of the holder would leave the request in `PENDING_AI` until its `Stranded*AnalysisJob` runs.
 
 ### Running without AI (#580)
 

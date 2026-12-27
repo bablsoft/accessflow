@@ -14,6 +14,7 @@ import com.bablsoft.accessflow.core.api.DriverResolutionException;
 import com.bablsoft.accessflow.core.api.IllegalDatasourcePermissionException;
 import com.bablsoft.accessflow.core.api.DatasourceSecretRequiredException;
 import com.bablsoft.accessflow.core.api.DatasourceUrlCredentialsException;
+import com.bablsoft.accessflow.core.api.IllegalAiConfigBindingException;
 import com.bablsoft.accessflow.core.api.MissingAiConfigForDatasourceException;
 import com.bablsoft.accessflow.core.api.PageRequest;
 import com.bablsoft.accessflow.core.api.QueryShape;
@@ -61,6 +62,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -98,6 +100,7 @@ class DatasourceAdminServiceImplTest {
             permissionLookupService;
     @org.mockito.Spy ConnectionFailureDiagnostics connectionFailureDiagnostics =
             new ConnectionFailureDiagnostics(host -> !host.equals("nope.invalid"));
+    @Mock com.bablsoft.accessflow.core.api.DatasourceAiBindingPolicy aiBindingPolicy;
     @InjectMocks DatasourceAdminServiceImpl service;
 
     private final UUID orgId = UUID.randomUUID();
@@ -2585,6 +2588,128 @@ class DatasourceAdminServiceImplTest {
 
         assertThat(view.aiConfigId()).isEqualTo(aiConfigId);
         assertThat(view.aiAnalysisEnabled()).isTrue();
+        verify(aiBindingPolicy).requireBindable(aiConfigId, orgId);
+    }
+
+    @Test
+    void createRefusesAnAiConfigTheOrganizationMayNotBind() {
+        when(datasourceRepository.existsByOrganization_IdAndNameIgnoreCase(orgId, "Prod"))
+                .thenReturn(false);
+        var org = new OrganizationEntity();
+        org.setId(orgId);
+        when(organizationRepository.getReferenceById(orgId)).thenReturn(org);
+        when(encryptionService.encrypt(any())).thenReturn("ENC");
+        var aiConfigId = UUID.randomUUID();
+        doThrow(new IllegalAiConfigBindingException(aiConfigId))
+                .when(aiBindingPolicy).requireBindable(aiConfigId, orgId);
+
+        var command = new CreateDatasourceCommand(orgId, "Prod", DbType.POSTGRESQL,
+                "db", 5432, "appdb", "svc", "pw", SslMode.DISABLE,
+                null, null, null, null, null, true, aiConfigId, null, null, null, null, null, null, null);
+
+        assertThatThrownBy(() -> service.create(command))
+                .isInstanceOf(IllegalAiConfigBindingException.class);
+        verify(datasourceRepository, never()).save(any());
+    }
+
+    @Test
+    void createWithoutAnAiConfigDoesNotAskTheBindingPolicy() {
+        var org = new OrganizationEntity();
+        org.setId(orgId);
+        when(datasourceRepository.existsByOrganization_IdAndNameIgnoreCase(orgId, "Prod"))
+                .thenReturn(false);
+        when(organizationRepository.getReferenceById(orgId)).thenReturn(org);
+        when(encryptionService.encrypt("pw")).thenReturn("ENC");
+        when(datasourceRepository.save(any(DatasourceEntity.class)))
+                .thenAnswer(inv -> inv.getArgument(0));
+
+        service.create(new CreateDatasourceCommand(orgId, "Prod", DbType.POSTGRESQL,
+                "db", 5432, "appdb", "svc", "pw", SslMode.DISABLE,
+                null, null, null, null, null, false, null, null, null, null, null, null, null, null));
+
+        verifyNoInteractions(aiBindingPolicy);
+    }
+
+    @Test
+    void updateBindsAnAiConfigTheOrganizationMayBind() {
+        var entity = buildDatasource(datasourceId, orgId, "Prod");
+        when(datasourceRepository.findById(datasourceId)).thenReturn(Optional.of(entity));
+        var aiConfigId = UUID.randomUUID();
+
+        var view = service.update(datasourceId, orgId,
+                new UpdateDatasourceCommand(null, null, null, null, null, null, null,
+                        null, null, null, null, null, true, aiConfigId, null, null, null,
+                        null, null, null, null));
+
+        assertThat(view.aiConfigId()).isEqualTo(aiConfigId);
+        assertThat(view.aiAnalysisEnabled()).isTrue();
+        verify(aiBindingPolicy).requireBindable(aiConfigId, orgId);
+    }
+
+    @Test
+    void updateRefusesAnAiConfigTheOrganizationMayNotBind() {
+        var entity = buildDatasource(datasourceId, orgId, "Prod");
+        when(datasourceRepository.findById(datasourceId)).thenReturn(Optional.of(entity));
+        var aiConfigId = UUID.randomUUID();
+        doThrow(new IllegalAiConfigBindingException(aiConfigId))
+                .when(aiBindingPolicy).requireBindable(aiConfigId, orgId);
+
+        assertThatThrownBy(() -> service.update(datasourceId, orgId,
+                new UpdateDatasourceCommand(null, null, null, null, null, null, null,
+                        null, null, null, null, null, true, aiConfigId, null, null, null,
+                        null, null, null, null)))
+                .isInstanceOf(IllegalAiConfigBindingException.class);
+        assertThat(entity.getAiConfigId()).isNull();
+        verifyNoInteractions(eventPublisher);
+    }
+
+    @Test
+    void updateAsksTheBindingPolicyEvenForTheConfigAlreadyBound() {
+        // A binding stored before the check existed is refused on the next save that names it.
+        var aiConfigId = UUID.randomUUID();
+        var entity = buildDatasource(datasourceId, orgId, "Prod");
+        entity.setAiAnalysisEnabled(true);
+        entity.setAiConfigId(aiConfigId);
+        when(datasourceRepository.findById(datasourceId)).thenReturn(Optional.of(entity));
+        doThrow(new IllegalAiConfigBindingException(aiConfigId))
+                .when(aiBindingPolicy).requireBindable(aiConfigId, orgId);
+
+        assertThatThrownBy(() -> service.update(datasourceId, orgId,
+                new UpdateDatasourceCommand(null, null, null, null, null, null, null,
+                        null, null, null, null, null, null, aiConfigId, null, null, null,
+                        null, null, null, null)))
+                .isInstanceOf(IllegalAiConfigBindingException.class);
+    }
+
+    @Test
+    void updateThatLeavesTheAiConfigAloneDoesNotAskTheBindingPolicy() {
+        var entity = buildDatasource(datasourceId, orgId, "Prod");
+        entity.setAiAnalysisEnabled(true);
+        entity.setAiConfigId(UUID.randomUUID());
+        when(datasourceRepository.findById(datasourceId)).thenReturn(Optional.of(entity));
+
+        service.update(datasourceId, orgId,
+                new UpdateDatasourceCommand(null, null, null, null, null, null, null,
+                        25, null, null, null, null, null, null, null, null, null,
+                        null, null, null, null));
+
+        verifyNoInteractions(aiBindingPolicy);
+    }
+
+    @Test
+    void updateClearingTheAiConfigDoesNotAskTheBindingPolicy() {
+        var entity = buildDatasource(datasourceId, orgId, "Prod");
+        entity.setAiAnalysisEnabled(true);
+        entity.setAiConfigId(UUID.randomUUID());
+        when(datasourceRepository.findById(datasourceId)).thenReturn(Optional.of(entity));
+
+        var view = service.update(datasourceId, orgId,
+                new UpdateDatasourceCommand(null, null, null, null, null, null, null,
+                        null, null, null, null, null, false, null, null, true, null,
+                        null, null, null, null));
+
+        assertThat(view.aiConfigId()).isNull();
+        verifyNoInteractions(aiBindingPolicy);
     }
 
     @Test
