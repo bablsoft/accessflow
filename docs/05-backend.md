@@ -5201,7 +5201,7 @@ enters the pipeline is analysed and reviewed like any other query. Applying one 
 
 Lives in `audit/`. Owns the `audit_log` table (entity + repository) and exposes a single public service: `AuditLogService` (`audit/api/AuditLogService.java`). Two write paths:
 
-1. **Synchronous, from controllers** — for user-initiated actions where `ip_address` / `user_agent` should be captured from the live `HttpServletRequest`. The controller calls `auditLogService.record(...)` after the underlying service call succeeds (or in the catch block for failed login). `RequestAuditContext.from(httpRequest)` extracts IP (honoring `X-Forwarded-For`) and user-agent. Failures in audit writes are caught and logged — never propagated to the caller.
+1. **Synchronous, from controllers** — for user-initiated actions where `ip_address` / `user_agent` should be captured from the live `HttpServletRequest`. The controller calls `auditLogService.record(...)` after the underlying service call succeeds (or in the catch block for failed login). The controller's `RequestAuditContext` parameter carries the IP (the first `X-Forwarded-For` value when it is an IP address literal, else the connection's address) and user-agent; `record` writes an address in the spelling PostgreSQL prints and anything else as NULL, so the value cannot fail the insert (see [07-security.md → Audit Log Integrity](07-security.md#audit-log-integrity)). Failures in audit writes are caught and logged — never propagated to the caller.
 
    | Controller | Action |
    |---|---|
