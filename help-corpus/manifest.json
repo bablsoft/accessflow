@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "corpusVersion": "49de9afbc941",
-  "generatedAt": "2026-12-27T19:22:31.161Z",
-  "sourceCommit": "70e9a0e2a74c915db8c32feb1efe90d1116ec480",
+  "generatedAt": "2026-12-27T19:56:06.325Z",
+  "sourceCommit": "83ae3d89ad3f3d7681a8ea7816849cff2e366114",
   "chunkCount": 675,
   "sha256": "49de9afbc941932ae3b1830e2fad5a4cb6f1e71fd1bd1dadceca726f847ff993",
   "quickReferenceSha256": "275ec40556dcb071043caad7d8d97d80b776ee8b0a48e367370e5fbdec58142e",
