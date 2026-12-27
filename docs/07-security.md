@@ -728,6 +728,15 @@ A deployment hosts one or more `organizations`, each a fully isolated tenant. Is
   organization's — and checked again before a provider is called with it, where a mismatch is a
   failed analysis that sends the request to human review. See
   [05-backend.md → An AI configuration is used only by its own organization](05-backend.md#an-ai-configuration-is-used-only-by-its-own-organization).
+- **A datasource accepts only a review plan of its own org.** A review plan names the
+  approvers of a datasource's queries and settles whether a human is asked at all. One of another
+  organization would put that organization's administrators in charge of the datasource's review
+  policy, with their own users as its named approvers. So a `review_plan_id` on a datasource is
+  refused when it is saved unless the plan belongs to the caller's organization —
+  `404 REVIEW_PLAN_NOT_FOUND`, the same answer for an unknown id and for another organization's,
+  and the one an API connector and a deployment pipeline give for theirs. The check applies when
+  a datasource is saved: it does not correct a binding an earlier release stored, which stays in
+  effect until an administrator replaces the plan.
 - **Disabled-org kill-switch.** `organizations.disabled` blocks a tenant in two places: at
   authentication (login, refresh, SSO exchange — local and SSO) and at request time. The JWT and
   API-key auth filters perform a lightweight per-request org-status lookup and reject any request

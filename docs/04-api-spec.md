@@ -428,6 +428,14 @@ checked), `"clear_ai_config": true` removes it, and a non-null `ai_config_id` wi
 sent. A `PUT` that names the configuration already bound is checked like any other. See
 [05-backend.md → An AI configuration is used only by its own organization](05-backend.md#an-ai-configuration-is-used-only-by-its-own-organization).
 
+`review_plan_id` names the review plan that governs this datasource's queries. It must be a review
+plan of the caller's organization: any other id is **404** `REVIEW_PLAN_NOT_FOUND`, on `POST` and
+on `PUT` — the answer an API connector and a deployment pipeline give for theirs. It is the same
+for an id that does not exist and for a plan of another organization, so it never confirms that an
+id exists elsewhere. On `PUT`, omitted or `null` leaves the plan unchanged (and is not checked),
+and a `PUT` that names the plan already bound is checked like any other. This endpoint can replace
+a datasource's plan but has no field that removes it.
+
 `environment` (#861, epic #860) is optional: one of `DEVELOPMENT` / `TEST` / `STAGING` /
 `PRODUCTION`, or omitted. It selects which SQL review ruleset the datasource's queries are
 evaluated against — the ruleset bound to that environment, else the organization-wide default. An
@@ -473,6 +481,8 @@ The password is AES-256-GCM encrypted server-side using the `ENCRYPTION_KEY` env
 
 **Response 400:** Validation error (missing required field, port out of range, malformed JDBC URL, etc.). `error: VALIDATION_ERROR`.
 **Response 403:** Caller is not an ADMIN. `error: FORBIDDEN`.
+**Response 404:** `custom_driver_id` is not a custom driver of the caller's organization. `error: CUSTOM_DRIVER_NOT_FOUND`.
+**Response 404:** `review_plan_id` is not a review plan of the caller's organization — unknown, or another organization's; the response does not say which. `error: REVIEW_PLAN_NOT_FOUND`. `PUT /datasources/{id}` answers the same.
 **Response 409:** A datasource with this name already exists in the caller's organization. `error: DATASOURCE_NAME_ALREADY_EXISTS`.
 **Response 422:** JDBC driver for `db_type` could not be resolved (download failure, checksum mismatch, or offline-mode cache miss). The `detail` field contains the resolver error. `error: DATASOURCE_DRIVER_UNAVAILABLE`.
 **Response 422:** `ai_analysis_enabled` or `text_to_sql_enabled` is true and no `ai_config_id` is bound. `error: AI_CONFIG_REQUIRED`.
@@ -521,6 +531,7 @@ sent. Setting a cap on an engine without a bytes estimate is **422** `BYTES_SCAN
 
 **Response 200:** Updated datasource object.
 **Response 404:** Datasource does not exist in the caller's organization. `error: DATASOURCE_NOT_FOUND`.
+**Response 404:** `review_plan_id` names a review plan the caller's organization does not have. `error: REVIEW_PLAN_NOT_FOUND`.
 **Response 409:** Renaming would conflict with another datasource in the same organization. `error: DATASOURCE_NAME_ALREADY_EXISTS`.
 **Response 422:** A bytes-scanned cap on an engine without a bytes estimate. `error: BYTES_SCANNED_CAP_NOT_SUPPORTED`, with `dbType`.
 **Response 422:** The update would leave AI analysis or text-to-SQL on without a bound `ai_config_id` (`error: AI_CONFIG_REQUIRED`), or names an `ai_config_id` the caller's organization does not have (`error: ILLEGAL_AI_CONFIG_BINDING`).

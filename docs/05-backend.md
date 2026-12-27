@@ -3050,6 +3050,8 @@ The job is idempotent: a row already in `TIMED_OUT` (or any non-`PENDING_REVIEW`
 
 Plan-less requests are not escalated or nudged — `ReviewEscalationJob` reads the plan's escalation settings.
 
+**A datasource accepts only a review plan of its own organization.** `DatasourceAdminServiceImpl` refuses any other `review_plan_id` on create and update with `404 REVIEW_PLAN_NOT_FOUND` — an id that does not exist and a plan of another organization alike, the answer API connectors and deployment pipelines give for theirs — and it asks even when the id is the one already bound. A plan names the approvers and settles whether a human is asked at all, so one of another organization would leave that organization's administrators in charge of this datasource's review policy, with their own users as its named approvers. The check runs when a datasource is saved and corrects no stored row: the foreign key on the column compares the plan id alone, so a datasource that an earlier release bound to another organization's plan keeps it — `ReviewPlanLookupService.findForDatasource` still returns that plan, and its settings still decide whether a query needs a reviewer — until an administrator replaces it. Code that reads a datasource's plan must therefore not assume the two organizations match.
+
 The `GET /queries/{id}` response surfaces the active plan via `review_plan_name` and `approval_timeout_hours` so clients can render the timeout reason on the detail page (and, for queries still in `PENDING_REVIEW`, an "auto-rejects in N hours" hint).
 
 ### External ticket decisions (ServiceNow / Jira bi-directional sync, AF-453)
