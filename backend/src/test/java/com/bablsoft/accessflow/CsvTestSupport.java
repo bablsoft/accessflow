@@ -67,4 +67,57 @@ public final class CsvTestSupport {
         }
         return records;
     }
+
+    /**
+     * {@code csv} as a spreadsheet set to another separator reads it: cells end at
+     * {@code separator} only, a record ends at any line end, and a double quote opens a quoted
+     * cell only where a cell begins. Anywhere else the quote is an ordinary character, so a cell
+     * that was quoted for a comma reader is cut at every {@code separator} and line end inside it.
+     */
+    public static List<List<String>> recordsAsReadWith(char separator, String csv) {
+        var records = new ArrayList<List<String>>();
+        var record = new ArrayList<String>();
+        var cell = new StringBuilder();
+        boolean quoted = false;
+        boolean atCellStart = true;
+        int i = 0;
+        while (i < csv.length()) {
+            char c = csv.charAt(i);
+            if (quoted) {
+                if (c != '"') {
+                    cell.append(c);
+                } else if (i + 1 < csv.length() && csv.charAt(i + 1) == '"') {
+                    cell.append('"');
+                    i++;
+                } else {
+                    quoted = false;
+                }
+            } else if (c == '"' && atCellStart) {
+                quoted = true;
+                atCellStart = false;
+            } else if (c == separator) {
+                record.add(cell.toString());
+                cell.setLength(0);
+                atCellStart = true;
+            } else if (c == '\r' || c == '\n') {
+                if (c == '\r' && i + 1 < csv.length() && csv.charAt(i + 1) == '\n') {
+                    i++;
+                }
+                record.add(cell.toString());
+                cell.setLength(0);
+                records.add(List.copyOf(record));
+                record.clear();
+                atCellStart = true;
+            } else {
+                cell.append(c);
+                atCellStart = false;
+            }
+            i++;
+        }
+        if (!cell.isEmpty() || !record.isEmpty()) {
+            record.add(cell.toString());
+            records.add(List.copyOf(record));
+        }
+        return records;
+    }
 }

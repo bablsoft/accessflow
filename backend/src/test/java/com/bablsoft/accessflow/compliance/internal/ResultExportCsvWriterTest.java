@@ -110,11 +110,12 @@ class ResultExportCsvWriterTest {
         assertThat(csv).isEqualTo("v\r\n-12.50\r\n+7\r\n-1e3\r\n-.5\r\n");
     }
 
+    /** A reader that separates on ';' or tabs would start a cell at the '='. */
     @Test
-    void aCellAnotherReaderWouldSplitIsQuoted() {
+    void aPartAnotherReaderWouldSplitOffCannotOpenAsAFormula() {
         var csv = write(List.of("v"), List.of(List.of("a;=1+1"), List.of("a\t=1+1")), null, null);
 
-        assertThat(csv).isEqualTo("v\r\n\"a;=1+1\"\r\n\"a\t=1+1\"\r\n");
+        assertThat(csv).isEqualTo("v\r\n\"a;'=1+1\"\r\n\"a\t'=1+1\"\r\n");
     }
 
     @Test

@@ -302,7 +302,7 @@ test.describe.serial('connector attestation campaigns (#1328)', () => {
     expect(body).toContain(
       'connector_name,can_override_variables,allowed_operations,removed_operations',
     );
-    // The ';'-joined list is one quoted cell: a spreadsheet that separates on ';' would split it.
+    // The ';'-joined list is a quoted cell, so a reader that separates on ',' and ';' keeps it whole.
     expect(body).toContain('"listInvoices;legacyExport",legacyExport');
   });
 });
