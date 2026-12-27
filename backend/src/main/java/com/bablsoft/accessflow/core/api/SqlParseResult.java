@@ -49,12 +49,20 @@ import java.util.Set;
  * above all — reads this set: {@code BEGIN; INSERT …; DELETE …; COMMIT;} is an INSERT by its
  * representative type and holds a DELETE. It always contains {@code type}, and is just that for a
  * single statement or a parser that reports nothing more.
+ *
+ * <p>{@code filteredWriteTypes} lists the kinds of write in {@code statementTypes} that reach only
+ * the rows the submission singles out without a WHERE of its own: the UPDATE an upsert makes on the
+ * rows its keys collide with, the UPDATE and DELETE branches of a {@code MERGE}, which its
+ * {@code ON} condition narrows. {@code hasWhereClause} is one flag and says nothing about them, so
+ * a reader that takes the submission as one of these kinds counts it as filtered. A write that
+ * replaces everything ({@code INSERT OVERWRITE}) is never listed.
  */
 public record SqlParseResult(QueryType type, boolean transactional, List<String> statements,
                              Set<String> referencedTables, boolean hasWhereClause,
                              boolean hasLimitClause, Set<ColumnReference> referencedColumns,
                              boolean columnsAnalyzed, Set<QueryShape> shapes,
-                             boolean shapesAnalyzed, Set<QueryType> statementTypes) {
+                             boolean shapesAnalyzed, Set<QueryType> statementTypes,
+                             Set<QueryType> filteredWriteTypes) {
 
     public SqlParseResult {
         if (statements == null || statements.isEmpty()) {
@@ -65,6 +73,7 @@ public record SqlParseResult(QueryType type, boolean transactional, List<String>
         referencedColumns = referencedColumns == null ? Set.of() : Set.copyOf(referencedColumns);
         shapes = shapes == null ? Set.of() : Set.copyOf(shapes);
         statementTypes = withRepresentative(type, statementTypes);
+        filteredWriteTypes = filteredWriteTypes == null ? Set.of() : Set.copyOf(filteredWriteTypes);
     }
 
     private static Set<QueryType> withRepresentative(QueryType type, Set<QueryType> statementTypes) {
@@ -76,6 +85,16 @@ public record SqlParseResult(QueryType type, boolean transactional, List<String>
             types.add(type);
         }
         return Set.copyOf(types);
+    }
+
+    /** Without {@code filteredWriteTypes}: only {@code hasWhereClause} says what is filtered. */
+    public SqlParseResult(QueryType type, boolean transactional, List<String> statements,
+                          Set<String> referencedTables, boolean hasWhereClause,
+                          boolean hasLimitClause, Set<ColumnReference> referencedColumns,
+                          boolean columnsAnalyzed, Set<QueryShape> shapes,
+                          boolean shapesAnalyzed, Set<QueryType> statementTypes) {
+        this(type, transactional, statements, referencedTables, hasWhereClause, hasLimitClause,
+                referencedColumns, columnsAnalyzed, shapes, shapesAnalyzed, statementTypes, null);
     }
 
     /** Without {@code statementTypes}: the submission is read as the one {@code type}. */

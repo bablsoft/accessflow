@@ -583,6 +583,20 @@ class CouchbaseQueryParserTest {
                 .statementTypes()).containsExactly(QueryType.INSERT);
     }
 
+    /** A policy on updates with no WHERE must not take an UPSERT for a write to every document. */
+    @Test
+    void theUpdateAnUpsertMakesIsReportedAsFiltered() {
+        var upsert = parser.parse("UPSERT INTO users (KEY, VALUE) VALUES ('k1', {'a': 1})");
+        assertThat(upsert.hasWhereClause()).isFalse();
+        assertThat(upsert.filteredWriteTypes()).containsExactly(QueryType.UPDATE);
+
+        assertThat(parser.parse("INSERT INTO users (KEY, VALUE) VALUES ('k1', {'a': 1})")
+                .filteredWriteTypes()).isEmpty();
+        assertThat(parser.parse("UPDATE users SET a = 1").filteredWriteTypes()).isEmpty();
+        assertThat(parser.parse("MERGE INTO users AS t USING staged AS s ON t.id = s.id"
+                + " WHEN MATCHED THEN DELETE").filteredWriteTypes()).isEmpty();
+    }
+
     // ---- functions defined on the cluster ------------------------------------------------------
 
     /** The allow-list is told the statement can read a keyspace it does not name. */

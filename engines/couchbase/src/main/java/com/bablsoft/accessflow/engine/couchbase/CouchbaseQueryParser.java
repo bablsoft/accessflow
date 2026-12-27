@@ -74,7 +74,17 @@ class CouchbaseQueryParser {
                 statement.referencedTables(),
                 statement.hasWhere() || isKeyAddressedWrite(statement),
                 statement.hasLimit() && statement.kind().isRead(),
-                Set.of(), false, Set.of(), false, statementTypes(statement));
+                Set.of(), false, Set.of(), false, statementTypes(statement),
+                filteredWriteTypes(statement));
+    }
+
+    /**
+     * An {@code UPSERT} has no {@code WHERE}, and the update it makes reaches only the documents
+     * whose keys it names. Read as an update it is a filtered one, not a write to every document.
+     */
+    private static Set<QueryType> filteredWriteTypes(CouchbaseStatement statement) {
+        return statement.kind() == CouchbaseStatementKind.UPSERT
+                ? Set.of(QueryType.UPDATE) : Set.of();
     }
 
     /**

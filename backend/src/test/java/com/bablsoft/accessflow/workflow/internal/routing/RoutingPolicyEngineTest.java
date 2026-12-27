@@ -263,6 +263,61 @@ class RoutingPolicyEngineTest {
         assertThat(engine.evaluate(orgId, datasourceId, insertAndDeleteBatch())).isPresent();
     }
 
+    /** The shipped "reject UPDATE / DELETE without WHERE" preset. */
+    private static ConditionNode unfilteredUpdateOrDelete() {
+        return new ConditionNode.And(List.of(
+                new ConditionNode.QueryTypeIn(Set.of(QueryType.UPDATE, QueryType.DELETE)),
+                new ConditionNode.HasWhereClause(false)));
+    }
+
+    /** A statement with no WHERE that is an INSERT and also makes {@code sideKind}. */
+    private ConditionContext insertThatAlso(QueryType sideKind, Set<QueryType> filteredWriteTypes) {
+        return new ConditionContext(QueryType.INSERT, Set.of("public.salaries"), RiskLevel.LOW, 10,
+                "ANALYST", Set.of(), LocalDateTime.of(2026, 6, 3, 10, 0), false, false, false,
+                "203.0.113.7", "curl/8.4.0", false, 120, false, null, null, Set.of(), false, null,
+                null, true, Set.of(QueryType.INSERT, sideKind), filteredWriteTypes);
+    }
+
+    @Test
+    void anUpsertIsNotAnUpdateWithoutAWhere() {
+        var rejectBlanketWrites = policy(1, RoutingAction.AUTO_REJECT, unfilteredUpdateOrDelete());
+        when(routingPolicyRepository.findEnabledForEvaluation(orgId, datasourceId))
+                .thenReturn(List.of(rejectBlanketWrites));
+
+        // INSERT … ON CONFLICT DO UPDATE: the update reaches only the rows that collide.
+        assertThat(engine.evaluate(orgId, datasourceId,
+                insertThatAlso(QueryType.UPDATE, Set.of(QueryType.UPDATE)))).isEmpty();
+    }
+
+    @Test
+    void anOverwritingInsertIsStillADeleteWithoutAWhere() {
+        var rejectBlanketWrites = policy(1, RoutingAction.AUTO_REJECT, unfilteredUpdateOrDelete());
+        when(routingPolicyRepository.findEnabledForEvaluation(orgId, datasourceId))
+                .thenReturn(List.of(rejectBlanketWrites));
+
+        // INSERT OVERWRITE: every row goes, and nothing says the delete is filtered.
+        assertThat(engine.evaluate(orgId, datasourceId,
+                insertThatAlso(QueryType.DELETE, Set.of()))).isPresent();
+    }
+
+    @Test
+    void aPolicyOnUpdatesStillSeesAnUpsert() {
+        var reviewUpdates = policy(1, RoutingAction.REQUIRE_APPROVALS,
+                new ConditionNode.QueryTypeIn(Set.of(QueryType.UPDATE)));
+        var approveFilteredUpdates = policy(2, RoutingAction.AUTO_APPROVE, new ConditionNode.And(
+                List.of(new ConditionNode.QueryTypeIn(Set.of(QueryType.UPDATE)),
+                        new ConditionNode.HasWhereClause(true))));
+        var upsert = insertThatAlso(QueryType.UPDATE, Set.of(QueryType.UPDATE));
+        when(routingPolicyRepository.findEnabledForEvaluation(orgId, datasourceId))
+                .thenReturn(List.of(reviewUpdates));
+
+        assertThat(engine.evaluate(orgId, datasourceId, upsert)).isPresent();
+        // The statement is an insert as well, which "an update with a WHERE" does not cover.
+        when(routingPolicyRepository.findEnabledForEvaluation(orgId, datasourceId))
+                .thenReturn(List.of(approveFilteredUpdates));
+        assertThat(engine.evaluate(orgId, datasourceId, upsert)).isEmpty();
+    }
+
     @Test
     void theExplainerReadsABatchByTheSameRuleAsTheLivePath() {
         var approveInserts = new EvaluablePolicy(UUID.randomUUID(), "approve-inserts", 1,
