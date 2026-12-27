@@ -1604,3 +1604,104 @@ export async function countQueriesViaApi(
   }
   return ((await res.json()) as { total_elements: number }).total_elements;
 }
+
+export interface BreakGlassExecution {
+  /** The executed query request. */
+  id: string;
+  /** The retro-review the execution opened. */
+  event_id: string;
+  status: string;
+}
+
+// POST /api/v1/queries/break-glass — submits and runs a query on the emergency path (AF-385).
+// The caller needs a can_break_glass grant on the datasource, admins included.
+export async function breakGlassViaApi(
+  request: APIRequestContext,
+  accessToken: string,
+  datasourceId: string,
+  sql: string,
+  justification: string,
+): Promise<BreakGlassExecution> {
+  const res = await request.post(`${apiBase()}/api/v1/queries/break-glass`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    data: { datasource_id: datasourceId, sql, justification },
+  });
+  if (!res.ok()) {
+    throw new Error(`Break-glass execution failed: ${res.status()} ${await res.text()}`);
+  }
+  return (await res.json()) as BreakGlassExecution;
+}
+
+/**
+ * POST /api/v1/admin/break-glass/{id}/acknowledge — closes a retro-review. Best-effort cleanup:
+ * never fails the spec. The caller must not be the user who broke glass.
+ */
+export async function acknowledgeBreakGlassEventViaApi(
+  request: APIRequestContext,
+  adminAccessToken: string,
+  eventId: string,
+): Promise<void> {
+  const res = await request.post(
+    `${apiBase()}/api/v1/admin/break-glass/${eventId}/acknowledge`,
+    {
+      headers: { Authorization: `Bearer ${adminAccessToken}` },
+      data: { comment: 'e2e cleanup' },
+    },
+  );
+  if (!res.ok() && res.status() !== 404 && res.status() !== 409) {
+    // eslint-disable-next-line no-console
+    console.warn(`Break-glass cleanup (${eventId}) returned ${res.status()}: ${await res.text()}`);
+  }
+}
+
+// POST /api/v1/datasources/{id}/reviewers — names a user as a datasource-scoped reviewer. Once a
+// datasource has one, only its scoped reviewers may attest its grants, and they are who a
+// campaign over it notifies (besides the org admins).
+export async function addDatasourceReviewerViaApi(
+  request: APIRequestContext,
+  adminAccessToken: string,
+  datasourceId: string,
+  userId: string,
+): Promise<void> {
+  const res = await request.post(`${apiBase()}/api/v1/datasources/${datasourceId}/reviewers`, {
+    headers: { Authorization: `Bearer ${adminAccessToken}` },
+    data: { user_id: userId },
+  });
+  if (!res.ok()) {
+    throw new Error(`Add datasource reviewer failed: ${res.status()} ${await res.text()}`);
+  }
+}
+
+export interface InboxNotification {
+  id: string;
+  event_type: string;
+  payload: Record<string, unknown>;
+}
+
+/**
+ * Polls GET /api/v1/notifications until the caller's inbox holds a row `matches` accepts.
+ * In-app rows are written by an asynchronous listener after the triggering request has already
+ * answered, so a spec that opens the bell straight away may open it too early.
+ */
+export async function waitForNotificationViaApi(
+  request: APIRequestContext,
+  accessToken: string,
+  matches: (notification: InboxNotification) => boolean,
+  timeoutMs = 15_000,
+): Promise<InboxNotification> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const res = await request.get(`${apiBase()}/api/v1/notifications?size=100`, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    if (!res.ok()) {
+      throw new Error(`List notifications failed: ${res.status()} ${await res.text()}`);
+    }
+    const found = ((await res.json()) as { content: InboxNotification[] }).content.find(matches);
+    if (found) return found;
+    if (Date.now() > deadline) {
+      throw new Error(`No matching notification within ${timeoutMs}ms`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+}
