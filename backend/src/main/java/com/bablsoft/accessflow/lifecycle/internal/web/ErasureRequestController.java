@@ -64,13 +64,13 @@ class ErasureRequestController {
     }
 
     @GetMapping("/{id}")
-    @Operation(summary = "Get one of the caller's erasure requests")
+    @Operation(summary = "Get one of the caller's own erasure requests")
     @ApiResponse(responseCode = "200", description = "The erasure request")
-    @ApiResponse(responseCode = "404", description = "Deletion request not found")
+    @ApiResponse(responseCode = "404", description = "Deletion request not found, or not the caller's own")
     ErasureRequestResponse get(@PathVariable UUID id, Authentication authentication) {
         var caller = currentClaims(authentication);
         return ErasureRequestResponse.from(
-                erasureRequestService.get(id, caller.organizationId()));
+                erasureRequestService.get(id, caller.userId(), caller.organizationId()));
     }
 
     @PostMapping("/{id}/cancel")

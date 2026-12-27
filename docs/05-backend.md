@@ -3582,6 +3582,22 @@ scope detection, so a policy another organization stored against the same id is 
 the query-review lifecycle, with async scope detection (`ErasureScopeAnalyzer`, the AI plug-in point)
 and human approval (submitter can never self-approve).
 
+**Who reads an erasure request.** A request names a data subject and the person asking, so
+`ErasureRequestService.get` returns it only to the user who submitted it, as `listMine` and `cancel`
+do; a request of anyone else answers `DeletionRequestNotFoundException` (404), like an id that does
+not exist. Holding `ERASURE_REVIEW` or being an admin does not open that read: a reviewer reads the
+requests awaiting their decision through `ErasureReviewService.listPending` and gets a request back
+from `approve` / `reject`. Every method of `ErasureRequestService` that names a request takes the
+requester. The network-zone guard, which has to place a request before a reviewer's decision as
+well as before the requester's own read, asks `ErasureRequestZoneLookupService.findDatasourceId`
+instead: organization-scoped, whoever submitted, and it returns the datasource and nothing else.
+
+Two things this rule does not cover. The decision endpoints still tell a holder of `ERASURE_REVIEW`
+that an id exists and what state it is in — 404 for an unknown id, 409 with the status for a
+request that is not pending, 403 for a pending one they may not decide — though never its content.
+And the audit log keeps the subject, the target table and the requester of every request for
+holders of `AUDIT_LOG_VIEW`.
+
 **Read-time pseudonymization (proxy-enforced).** `LifecycleDirectiveResolutionService`
 (`lifecycle.api`, depended on by `workflow`) turns each enabled `PSEUDONYMIZE` retention policy into
 post-fetch `ColumnMaskDirective`s — one per target column — which `DefaultQueryLifecycleService` merges

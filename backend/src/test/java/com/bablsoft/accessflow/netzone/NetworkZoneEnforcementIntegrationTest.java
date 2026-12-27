@@ -290,6 +290,31 @@ class NetworkZoneEnforcementIntegrationTest {
         assertThat(breakGlassStatus(eventId)).isEqualTo("REVIEWED");
     }
 
+    /**
+     * An erasure request is placed by the datasource it names, whoever asks: the requester reading
+     * or cancelling their own request, and a reviewer deciding someone else's.
+     */
+    @Test
+    void anErasureRequestOfAnOutOfZoneDatasourceCannotBeReadCancelledOrDecided() {
+        var analyst = saveUser("analyst@example.com", UserRoleType.ANALYST);
+        var analystToken = generateToken(analyst);
+        var requestId = savePendingErasure(prodDatasource, analyst);
+        enableZones(true);
+        var own = "/api/v1/lifecycle/erasure-requests/" + requestId;
+        var reject = "/api/v1/lifecycle/erasure-reviews/" + requestId + "/reject";
+
+        assertThat(send(mvc.get().uri(own), analystToken, DEV_IP)).hasStatus(404);
+        assertThat(send(mvc.post().uri(own + "/cancel"), analystToken, DEV_IP)).hasStatus(404);
+        assertThat(post(reject, DEV_IP, "{}")).hasStatus(404);
+        assertThat(erasureStatus(requestId)).isEqualTo("PENDING_REVIEW");
+
+        assertThat(send(mvc.get().uri(own), analystToken, PROD_IP)).hasStatus(200);
+        // Inside the zone the request is still only its requester's to read.
+        assertThat(get(own, PROD_IP)).hasStatus(404);
+        assertThat(post(reject, PROD_IP, "{}")).hasStatus(200);
+        assertThat(erasureStatus(requestId)).isEqualTo("REJECTED");
+    }
+
     @Test
     void theAccessRequestQueueIsNarrowedInTheQueryAndKeepsConnectorRequests() {
         var analyst = saveUser("analyst@example.com", UserRoleType.ANALYST);
@@ -673,6 +698,22 @@ class NetworkZoneEnforcementIntegrationTest {
         return id;
     }
 
+    private UUID savePendingErasure(DatasourceEntity datasource, UserEntity requester) {
+        var id = UUID.randomUUID();
+        jdbcTemplate.update("""
+                INSERT INTO deletion_requests (id, organization_id, datasource_id, subject_type,
+                    subject_identifier, status, requested_by)
+                VALUES (?, ?, ?, 'EMAIL'::lifecycle_subject_type, 'subject@example.com',
+                    'PENDING_REVIEW'::erasure_status, ?)
+                """, id, org.getId(), datasource.getId(), requester.getId());
+        return id;
+    }
+
+    private String erasureStatus(UUID requestId) {
+        return jdbcTemplate.queryForObject("SELECT status::text FROM deletion_requests WHERE id = ?",
+                String.class, requestId);
+    }
+
     private String breakGlassStatus(UUID eventId) {
         return jdbcTemplate.queryForObject("SELECT status::text FROM break_glass_events WHERE id = ?",
                 String.class, eventId);
@@ -722,7 +763,7 @@ class NetworkZoneEnforcementIntegrationTest {
     private void cleanUp() {
         jdbcTemplate.execute("TRUNCATE query_requests, request_groups, access_grant_request CASCADE");
         // No foreign key to organizations: bare ids, removed explicitly.
-        jdbcTemplate.execute("TRUNCATE schema_drift_scans, schema_change_sets CASCADE");
+        jdbcTemplate.execute("TRUNCATE schema_drift_scans, schema_change_sets, deletion_requests CASCADE");
         settingsRepository.deleteAll();
         jdbcTemplate.execute("TRUNCATE api_keys CASCADE");
         permissionRepository.deleteAll();

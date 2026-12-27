@@ -11660,8 +11660,13 @@ Self-service (any authenticated user):
 |--------|------|-------------|
 | `POST` | `/lifecycle/erasure-requests` | Submit an erasure request. `202` (AI scope detection runs async → `PENDING_REVIEW`). Body: `{datasource_id, subject_type?, subject_identifier?, target_table?, target_columns?, conditions?, raw_where?, reason?}` (AF-519: subject is optional; provide a subject and/or a target table + conditions/`raw_where`). `422 INVALID_ERASURE_CONFIG` (`reason` incl. `EMPTY_REQUEST`/`TARGET_TABLE_REQUIRED`).; `404 DATASOURCE_NOT_FOUND` when `datasource_id` does not exist or belongs to another organization. |
 | `GET` | `/lifecycle/erasure-requests` | List the caller's own requests. Paginated. Without a `sort` the order is `createdAt,desc` (newest first) with `id,asc` as the tie-breaker. |
-| `GET` | `/lifecycle/erasure-requests/{id}` | Get one of the caller's requests. `404 DELETION_REQUEST_NOT_FOUND`. |
+| `GET` | `/lifecycle/erasure-requests/{id}` | Get one of the caller's own requests. `404 DELETION_REQUEST_NOT_FOUND`. |
 | `POST` | `/lifecycle/erasure-requests/{id}/cancel` | Cancel while `PENDING_SCOPE_AI`/`PENDING_REVIEW`. `204`. `409 DELETION_REQUEST_INVALID_STATE`. |
+
+A request is read or cancelled by id only by the user who submitted it. Anyone else — another member
+of the organization, a reviewer, an admin — gets `404 DELETION_REQUEST_NOT_FOUND` from both calls, the
+same answer as for an id that does not exist, so neither confirms that the id is real. A reviewer
+reads a request that awaits their decision in the review queue below.
 
 Review queue — **review-plan based, REVIEWER or ADMIN** (AF-519; replaces the former admin-only
 `/admin/lifecycle/erasure-requests` review endpoints). Eligibility follows the datasource review plan
