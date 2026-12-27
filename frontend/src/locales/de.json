@@ -3295,6 +3295,7 @@
     "empty": "Noch keine Benachrichtigungen.",
     "mark_all_read": "Alle als gelesen markieren",
     "mark_read": "Als gelesen markieren",
+    "unread": "Ungelesen",
     "delete": "Benachrichtigung löschen",
     "delete_all": "Alle löschen",
     "delete_all_confirm": "Alle Benachrichtigungen löschen? Dies kann nicht rückgängig gemacht werden.",

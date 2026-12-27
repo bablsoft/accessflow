@@ -224,7 +224,11 @@ test.describe('notification bell — behavioural anomaly entry (AF-383)', () => 
     const rows = page.locator('.af-notif-row');
     await expect(rows).toHaveCount(1, { timeout: 15_000 });
     await expect(rows).toHaveText(/Behavioral anomaly detected for Ana Flagged on orders-prod/);
-    await rows.click();
+    // The whole row opens it, not only its text: this is the strip above the delete button.
+    // The layout width, because the panel is still scaling in and a measured box may be empty;
+    // the click itself waits for that animation to settle.
+    const width = await rows.evaluate((row) => (row as HTMLElement).offsetWidth);
+    await rows.click({ position: { x: width - 6, y: 4 } });
 
     // The heading, not the URL, is what proves the anomalies page rendered.
     await expect(page.getByRole('heading', { name: 'Anomalies', exact: true })).toBeVisible({
@@ -402,5 +406,161 @@ test.describe('notification bell — entries raised through the API', () => {
       { timeout: 15_000 },
     );
     await expect(page).toHaveURL(/\/reviews\/attestations$/);
+  });
+});
+
+// The inbox is a list of buttons that a keyboard user walks with Tab. Ant Design's Dropdown, which
+// positions the panel, answers Tab by closing its popup, so before this was fixed no control in the
+// panel could be reached from the keyboard at all. Only a real browser can show that it holds:
+// jsdom moves no focus on Tab and presses no button on Enter or Space.
+//
+// The seeded admin is used for the page guards behind the two rows that are opened. The whole
+// inbox is stubbed (the list, the unread count, and both deletes), so the Tab order is the same on
+// every run, whatever the concurrent specs have sent that admin, and nothing this test presses can
+// reach that admin's real inbox.
+test.describe('notification bell — keyboard', () => {
+  test('admin opens, deletes and dismisses notifications without a pointer', async ({ page }) => {
+    const now = new Date().toISOString();
+    // All read, so opening one sends no mark-read for an id the backend never issued.
+    const stubbed = (event_type: string, payload: Record<string, string>) => ({
+      id: randomUUID(),
+      event_type,
+      payload,
+      read: true,
+      created_at: now,
+      read_at: now,
+    });
+    const flagged = { submitter: 'ana.flagged@e2e.local', submitter_name: 'Ana Flagged' };
+    const toDelete = stubbed('QUERY_EXECUTED', { datasource: 'billing-prod' });
+    let deleteAllRequests = 0;
+    const inbox = [
+      toDelete,
+      stubbed('ANOMALY_DETECTED', { datasource: 'orders-prod', ...flagged }),
+      stubbed('QUERY_SUBMITTED', { datasource: 'orders-prod', ...flagged }),
+    ];
+    const json = (body: unknown) => ({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(body),
+    });
+    await page.route('**/api/v1/notifications**', async (route) => {
+      const req = route.request();
+      const path = new URL(req.url()).pathname;
+      if (req.method() === 'GET' && path.endsWith('/notifications/unread-count')) {
+        return route.fulfill(json({ count: 0 }));
+      }
+      if (req.method() === 'GET' && path.endsWith('/notifications')) {
+        return route.fulfill(
+          json({ content: inbox, page: 0, size: 20, total_elements: inbox.length, total_pages: 1 }),
+        );
+      }
+      if (req.method() === 'DELETE' && path.endsWith(`/notifications/${toDelete.id}`)) {
+        inbox.splice(inbox.indexOf(toDelete), 1);
+        return route.fulfill({ status: 204 });
+      }
+      if (req.method() === 'DELETE' && path.endsWith('/notifications')) {
+        // "Delete all" is only ever cancelled below. Should that change, it must not empty the
+        // inbox other specs are reading.
+        deleteAllRequests += 1;
+        return route.fulfill({ status: 204 });
+      }
+      return route.fallback();
+    });
+
+    await login(page);
+    const bell = page.getByRole('button', { name: 'Notifications', exact: true });
+    const rows = page.locator('.af-notif-row');
+    const executed = page.getByRole('button', {
+      name: /A recurring query run completed on billing-prod/,
+    });
+    const anomaly = page.getByRole('button', {
+      name: /Behavioral anomaly detected for Ana Flagged on orders-prod/,
+    });
+    const submitted = page.getByRole('button', {
+      name: /Ana Flagged submitted a query on orders-prod/,
+    });
+
+    // Enter on the bell opens the panel and says so; the focus stays on the bell.
+    await expect(bell).toHaveAttribute('aria-expanded', 'false');
+    await bell.focus();
+    await page.keyboard.press('Enter');
+    await expect(bell).toHaveAttribute('aria-expanded', 'true');
+    await expect(rows).toHaveCount(3, { timeout: 15_000 });
+    await expect(bell).toBeFocused();
+
+    // Tab walks the panel in reading order: the header action, then each row and its delete
+    // button. The panel is still open after every press.
+    await page.keyboard.press('Tab');
+    const deleteAll = page.locator('.af-notif-actions > button', { hasText: 'Delete all' });
+    await expect(deleteAll).toBeFocused();
+
+    // The confirmation opens right after its button: Cancel is the next stop, and cancelling
+    // returns the focus to "Delete all" with the panel still open.
+    await page.keyboard.press('Enter');
+    const confirmation = page.locator('.ant-popconfirm');
+    await expect(confirmation).toBeVisible();
+    await page.keyboard.press('Tab');
+    await expect(confirmation.getByRole('button', { name: 'Cancel' })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(confirmation).toBeHidden();
+    await expect(deleteAll).toBeFocused();
+    await expect(bell).toHaveAttribute('aria-expanded', 'true');
+    expect(deleteAllRequests).toBe(0);
+
+    await page.keyboard.press('Tab');
+    await expect(executed).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(rows.first().getByRole('button', { name: /Delete notification/ })).toBeFocused();
+
+    // Enter on the delete button removes the row and opens nothing. The focus moves to the row
+    // that took its place instead of falling out of the panel. The key is held long enough to
+    // repeat: the repeat lands on that next row and must not open it.
+    await page.keyboard.down('Enter');
+    await page.keyboard.down('Enter');
+    await page.keyboard.up('Enter');
+    await expect(rows).toHaveCount(2);
+    await expect(anomaly).toBeFocused();
+    await expect(page).toHaveURL(/\/dashboard$/);
+    await expect(bell).toHaveAttribute('aria-expanded', 'true');
+
+    // Escape closes the panel and hands the focus back to the bell.
+    await page.keyboard.press('Escape');
+    await expect(bell).toHaveAttribute('aria-expanded', 'false');
+    await expect(rows.first()).toBeHidden();
+    await expect(bell).toBeFocused();
+
+    // Space opens it again, and Enter opens a row: the panel closes and the page changes.
+    await page.keyboard.press('Space');
+    await expect(bell).toHaveAttribute('aria-expanded', 'true');
+    await expect(rows.first()).toBeVisible();
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Tab');
+    await expect(anomaly).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('heading', { name: 'Anomalies', exact: true })).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(bell).toHaveAttribute('aria-expanded', 'false');
+    await expect(bell).toBeFocused();
+
+    // Space opens a row as well. Tabbing back out past the bell would have closed the panel;
+    // Shift+Tab from the first control returns to the bell and leaves it open.
+    await page.keyboard.press('Enter');
+    await expect(bell).toHaveAttribute('aria-expanded', 'true');
+    await expect(rows.first()).toBeVisible();
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Shift+Tab');
+    await expect(bell).toBeFocused();
+    await expect(bell).toHaveAttribute('aria-expanded', 'true');
+    for (let stop = 0; stop < 4; stop += 1) {
+      await page.keyboard.press('Tab');
+    }
+    await expect(submitted).toBeFocused();
+    await page.keyboard.press('Space');
+    await expect(page.getByRole('heading', { level: 1, name: 'Review queue' })).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(page).toHaveURL(/\/reviews\?tab=queries$/);
+    await expect(bell).toHaveAttribute('aria-expanded', 'false');
   });
 });

@@ -1,9 +1,16 @@
 import type { TFunction } from 'i18next';
-import { useState } from 'react';
+import {
+  useId,
+  useRef,
+  useState,
+  type FocusEvent,
+  type KeyboardEvent,
+  type MouseEvent,
+} from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { Badge, Button, Dropdown, List, message, Popconfirm, Skeleton, Tooltip } from 'antd';
+import { Badge, Button, Dropdown, message, Popconfirm, Skeleton, Tooltip } from 'antd';
 import { BellOutlined, DeleteOutlined } from '@ant-design/icons';
 import {
   deleteAllNotifications,
@@ -28,6 +35,11 @@ export function NotificationBell() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const anchorRef = useRef<HTMLDivElement>(null);
+  const bellRef = useRef<HTMLButtonElement>(null);
+  const deleteAllRef = useRef<HTMLButtonElement | HTMLAnchorElement>(null);
+  const panelId = useId();
 
   const unreadQuery = useQuery({
     queryKey: notificationKeys.unreadCount(),
@@ -69,30 +81,94 @@ export function NotificationBell() {
     onError: (err) => showApiError(message, err, (e) => apiErrorMessage(e, () => t('notifications.error'))),
   });
 
+  // A control that goes away when it is used hands its focus on first: left on it, the focus
+  // falls to the page, out of the panel. The bell takes it from an opened row, from "Mark all as
+  // read" and from a confirmed "Delete all".
+  const focusBell = () => bellRef.current?.focus();
+
+  // The delete-all confirmation lives in the panel and closes with it.
+  const closePanel = () => {
+    setOpen(false);
+    setConfirming(false);
+  };
+
+  // Every row is a button, with or without a target: activating it always marks it read and
+  // closes the panel, and navigates only when the event has a page to open.
   const onRowClick = (item: UserNotification) => {
     if (!item.read) {
       markRead.mutate(item.id);
     }
-    setOpen(false);
+    closePanel();
+    focusBell();
     const target = routeForNotification(item);
     if (target) {
       navigate(target);
     }
   };
 
+  // The delete button is disabled while the request runs and then goes with its row, so its
+  // focus moves to the row that takes that place, or to the bell after the last one.
+  const onDeleteClick = (e: MouseEvent<HTMLElement>, id: string) => {
+    const row = e.currentTarget.closest('li');
+    const neighbour = row?.nextElementSibling ?? row?.previousElementSibling;
+    const next = neighbour?.querySelector<HTMLElement>('.af-notif-row-main') ?? bellRef.current;
+    next?.focus();
+    remove.mutate(id);
+  };
+
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === 'Tab') {
+      // Dropdown is built for menus: its window-level key handler reads Tab as leaving one. It
+      // moves the focus onto the popup once, then closes it and refocuses the trigger, which puts
+      // every control in this panel out of reach. The panel is a list of buttons, not a menu, so
+      // Tab is kept from that handler and left to the browser.
+      e.stopPropagation();
+    } else if (e.key === 'Enter' && e.repeat) {
+      // A held Enter repeats, and the repeat would press whatever the first press moved the focus
+      // to: the next row after a delete, the bell after a row is opened.
+      e.preventDefault();
+    }
+  };
+
+  // Tabbing past either end of the panel leaves it; left open it would cover the page.
+  const closeWhenFocusLeaves = (e: FocusEvent<HTMLDivElement>) => {
+    const next = e.relatedTarget;
+    if (next && !e.currentTarget.contains(next)) {
+      closePanel();
+    }
+  };
+
+  // Escape, the bell and a click elsewhere all close through here. Escape leaves the focus on a
+  // control that is about to be hidden, so it is returned to the bell.
+  const onOpenChange = (next: boolean) => {
+    if (next) {
+      setOpen(true);
+      return;
+    }
+    if (anchorRef.current?.contains(document.activeElement)) {
+      focusBell();
+    }
+    closePanel();
+  };
+
   const unreadCount = unreadQuery.data?.count ?? 0;
   const items = listQuery.data?.content ?? [];
 
   const dropdown = (
-    <div className="af-notif-panel" role="menu">
+    // Focusable, but not a tab stop of its own (Firefox makes every scrolling box one): a click
+    // on its text then keeps the focus inside the panel, where the next Tab finds a control.
+    <div id={panelId} className="af-notif-panel" tabIndex={-1}>
       <div className="af-notif-header">
         <span className="af-notif-title">{t('notifications.title')}</span>
-        <span className="af-notif-actions">
+        <div className="af-notif-actions">
           {unreadCount > 0 && (
             <Button
               type="link"
               size="small"
-              onClick={() => markAll.mutate()}
+              onClick={() => {
+                focusBell();
+                markAll.mutate();
+              }}
               disabled={markAll.isPending}
             >
               {t('notifications.mark_all_read')}
@@ -104,14 +180,32 @@ export function NotificationBell() {
               okText={t('notifications.delete_all')}
               okButtonProps={{ danger: true, loading: removeAll.isPending }}
               cancelText={t('common.cancel')}
-              onConfirm={() => removeAll.mutate()}
+              open={confirming}
+              onOpenChange={setConfirming}
+              onConfirm={() => {
+                focusBell();
+                removeAll.mutate();
+              }}
+              // Cancel is hidden with the confirmation: its focus goes back to the button that
+              // opened it.
+              onCancel={() => deleteAllRef.current?.focus()}
+              // Next to its trigger, so Tab reaches the confirmation before the rows.
+              getPopupContainer={(trigger) => trigger.parentElement ?? document.body}
+              // Hidden at once when it closes: its buttons are no Tab stops while it fades out.
+              styles={{ root: confirming ? {} : { visibility: 'hidden' } }}
             >
-              <Button type="link" size="small" danger disabled={removeAll.isPending}>
+              <Button
+                ref={deleteAllRef}
+                type="link"
+                size="small"
+                danger
+                disabled={removeAll.isPending}
+              >
                 {t('notifications.delete_all')}
               </Button>
             </Popconfirm>
           )}
-        </span>
+        </div>
       </div>
       {listQuery.isLoading && open ? (
         <div className="u-p-3">
@@ -120,60 +214,81 @@ export function NotificationBell() {
       ) : items.length === 0 ? (
         <div className="af-notif-empty">{t('notifications.empty')}</div>
       ) : (
-        <List
-          className="af-notif-list"
-          dataSource={items}
-          renderItem={(item) => (
-            <List.Item
-              key={item.id}
-              className={item.read ? 'af-notif-row read' : 'af-notif-row unread'}
-              onClick={() => onRowClick(item)}
-            >
-              <div className="af-notif-row-body">
-                {!item.read && <span className="af-notif-dot" aria-hidden />}
-                <div className="af-notif-row-text">
-                  <div className="af-notif-message">
+        // An explicit role: Safari drops list semantics from a list styled without markers.
+        <ul className="af-notif-list" role="list">
+          {items.map((item) => (
+            <li key={item.id} className={item.read ? 'af-notif-row read' : 'af-notif-row unread'}>
+              <button
+                type="button"
+                className="af-notif-row-main"
+                onClick={() => onRowClick(item)}
+              >
+                {!item.read && (
+                  <>
+                    <span className="af-notif-dot" aria-hidden />
+                    <span className="af-notif-sr-only">{t('notifications.unread')}</span>
+                  </>
+                )}
+                <span className="af-notif-row-text">
+                  <span className="af-notif-message">
                     {renderMessage(item, t, i18n.language)}
-                  </div>
-                  <div className="af-notif-time">
+                  </span>
+                  <span className="af-notif-time">
                     {formatRelative(item.created_at, i18n.language)}
-                  </div>
-                </div>
-              </div>
+                  </span>
+                </span>
+              </button>
               <Tooltip title={t('notifications.delete')}>
                 <Button
+                  className="af-notif-delete"
                   type="text"
                   size="small"
                   aria-label={t('notifications.delete')}
                   icon={<DeleteOutlined />}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    remove.mutate(item.id);
-                  }}
+                  onClick={(e) => onDeleteClick(e, item.id)}
                   disabled={remove.isPending}
                 />
               </Tooltip>
-            </List.Item>
-          )}
-        />
+            </li>
+          ))}
+        </ul>
       )}
     </div>
   );
 
   return (
-    <Dropdown
-      open={open}
-      onOpenChange={setOpen}
-      trigger={['click']}
-      placement="bottomRight"
-      popupRender={() => dropdown}
+    <div
+      ref={anchorRef}
+      className="af-notif-anchor"
+      onKeyDown={onKeyDown}
+      onBlur={closeWhenFocusLeaves}
     >
-      <button className="af-icon-btn" aria-label={t('notifications.title')}>
-        <Badge count={unreadCount} size="small" overflowCount={99}>
-          <BellOutlined />
-        </Badge>
-      </button>
-    </Dropdown>
+      <Dropdown
+        open={open}
+        onOpenChange={onOpenChange}
+        trigger={['click']}
+        placement="bottomRight"
+        popupRender={() => dropdown}
+        // Right after the bell in the document, where Tab and a screen reader look next.
+        getPopupContainer={() => anchorRef.current ?? document.body}
+        // Hidden at once when it closes: its controls are no Tab stops while it fades out. Set
+        // on the popup itself, because Ant Design does not re-render a closed popup's content.
+        styles={{ root: open ? {} : { visibility: 'hidden' } }}
+      >
+        <button
+          ref={bellRef}
+          type="button"
+          className="af-icon-btn"
+          aria-label={t('notifications.title')}
+          aria-expanded={open}
+          aria-controls={open ? panelId : undefined}
+        >
+          <Badge count={unreadCount} size="small" overflowCount={99}>
+            <BellOutlined />
+          </Badge>
+        </button>
+      </Dropdown>
+    </div>
   );
 }
 

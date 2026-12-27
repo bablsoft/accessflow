@@ -3295,6 +3295,7 @@
     "empty": "Aún no hay notificaciones.",
     "mark_all_read": "Marcar todas como leídas",
     "mark_read": "Marcar como leída",
+    "unread": "No leída",
     "delete": "Eliminar notificación",
     "delete_all": "Eliminar todas",
     "delete_all_confirm": "¿Eliminar todas las notificaciones? Esta acción no se puede deshacer.",
