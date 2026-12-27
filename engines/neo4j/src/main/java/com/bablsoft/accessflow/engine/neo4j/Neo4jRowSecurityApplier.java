@@ -274,13 +274,18 @@ class Neo4jRowSecurityApplier {
             return property + " IN $" + paramName;
         }
         if (operator == RowSecurityOperator.NOT_IN) {
+            var isText = isText(property, directive.values(), label);
             parameters.put(paramName, List.copyOf(directive.values()));
-            return "NOT (" + property + " IN $" + paramName + ")";
+            return "(" + isText + " AND NOT (" + property + " IN $" + paramName + "))";
+        }
+        if (operator == RowSecurityOperator.NOT_EQUALS) {
+            var isText = isText(property, directive.values().subList(0, 1), label);
+            parameters.put(paramName, directive.values().get(0));
+            return "(" + isText + " AND " + property + " <> $" + paramName + ")";
         }
         parameters.put(paramName, directive.values().get(0));
         var symbol = switch (operator) {
             case EQUALS -> "=";
-            case NOT_EQUALS -> "<>";
             case LESS_THAN -> "<";
             case LESS_THAN_OR_EQUAL -> "<=";
             case GREATER_THAN -> ">";
@@ -288,6 +293,22 @@ class Neo4jRowSecurityApplier {
             default -> throw unrewritable(label);
         };
         return property + " " + symbol + " $" + paramName;
+    }
+
+    /**
+     * The test a negated comparison is joined to. Cypher answers {@code 5 <> '5'} and
+     * {@code NOT (5 IN ['5'])} with true, so without it a property that is not text passes every
+     * negated policy. A string operator answers null for anything but a string, a missing property
+     * included, which keeps such a row out. A value that is not text has no such test here, so it
+     * is refused; the host only ever sends text.
+     */
+    private String isText(String property, List<Object> values, String label) {
+        for (var value : values) {
+            if (!(value instanceof String)) {
+                throw unrewritable(label);
+            }
+        }
+        return property + " STARTS WITH ''";
     }
 
     private static String escapeIdent(String name) {

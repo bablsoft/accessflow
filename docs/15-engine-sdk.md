@@ -86,7 +86,7 @@ Snowflake (`1.0.14`), BigQuery (`1.0.10`), Databricks (`1.0.12`) and Couchbase (
 the branches of a `MERGE` and the rows an overwriting `INSERT` or an `UPSERT` replaces. A plugin
 whose ordinary write is an upsert reports both kinds too
 ([05-backend.md](05-backend.md#routing-engine-upserts)): MongoDB `upsert: true` (`1.0.18`), an
-Elasticsearch / OpenSearch `index` by id (`1.0.14`), a CQL `INSERT` or `UPDATE` (`1.0.9`). Redis
+Elasticsearch / OpenSearch `index` by id (`1.0.15`), a CQL `INSERT` or `UPDATE` (`1.0.9`). Redis
 and DynamoDB accept one kind of write per submission and were not rebuilt.
 
 `SqlParseResult.filteredWriteTypes` goes with it, behind the previous constructor again (an empty
@@ -95,7 +95,7 @@ only the records it names by key — an upsert — has to list that kind here, o
 "an update without a `WHERE`" rejects it (see
 [05-backend.md](05-backend.md#routing-filtered-write-kinds)). Couchbase lists `UPDATE` for an
 `UPSERT` from `1.0.19`, Cassandra for an `INSERT` (it names a whole primary key) from `1.0.9`,
-and Elasticsearch for an `index` by id from `1.0.14`. Do not list a kind whose write is not
+and Elasticsearch for an `index` by id from `1.0.15`. Do not list a kind whose write is not
 narrowed, such as the delete an overwriting `INSERT` makes.
 
 **Purity rules.** A plugin may use only the backend's `core.api` surface plus its own shaded

@@ -2133,6 +2133,15 @@ single `version` input as build-arg, version-bump target, and tag name.
 
 ### Upgrade notes
 
+- **Couchbase, DynamoDB, Neo4j, Elasticsearch / OpenSearch: a "not equal" policy no longer shows
+  rows it cannot compare.** A policy value is text. Under a `NOT_EQUALS` or `NOT_IN` policy these
+  engines also returned every row whose policy field was not text — the number `5` under
+  `level ≠ "5"` — and DynamoDB and Elasticsearch / OpenSearch every row that had no such field at
+  all. On Couchbase the same held for the four range operators, where every number counts as
+  smaller than any text. Such rows are now hidden, as they already were on MongoDB and on the
+  SQL engines. Queries under a negated policy can return fewer rows after the upgrade; a row
+  that should stay visible needs a text value in the policy field. `EQUALS` and `IN` policies are
+  unchanged.
 - **Cassandra / ScyllaDB: a row-security policy on a key column that is not text now works.** A
   policy value is text, and it was sent to the database as text whatever the column's type, so
   under a policy on an `int`, `bigint`, `uuid`, `timestamp` or other non-text key column every
@@ -2288,7 +2297,7 @@ single `version` input as build-arg, version-bump target, and tag name.
   [05-backend.md → `has_where` for the extra kind](05-backend.md#routing-filtered-write-kinds).
   Three engines whose ordinary writes are upserts report both kinds as well: a MongoDB update
   with `upsert: true` is also an insert (engine `1.0.18`), an Elasticsearch or OpenSearch
-  `index` with a document id is also an update (`1.0.14`), and on Cassandra and ScyllaDB
+  `index` with a document id is also an update (`1.0.15`), and on Cassandra and ScyllaDB
   (`1.0.9`) an `INSERT` without `IF NOT EXISTS` is also an update and an `UPDATE` without
   `IF EXISTS` is also an insert. **Review `AUTO_APPROVE` policies on these datasources:** one
   that names only `INSERT` or only `UPDATE` no longer approves such a write, which goes to the
