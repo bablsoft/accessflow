@@ -10,8 +10,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
-import java.util.LinkedHashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -71,12 +72,17 @@ class CassandraSchemaIntrospector {
     }
 
     static Set<String> primaryKeyColumns(TableMetadata table) {
-        var keys = new LinkedHashSet<String>();
+        return primaryKeyColumnTypes(table).keySet();
+    }
+
+    /** The partition + clustering key columns, in key order, each with its CQL type. */
+    static Map<String, String> primaryKeyColumnTypes(TableMetadata table) {
+        var keys = new LinkedHashMap<String, String>();
         for (var column : table.getPartitionKey()) {
-            keys.add(column.getName().asInternal());
+            keys.put(column.getName().asInternal(), column.getType().asCql(false, true));
         }
         for (ColumnMetadata column : table.getClusteringColumns().keySet()) {
-            keys.add(column.getName().asInternal());
+            keys.put(column.getName().asInternal(), column.getType().asCql(false, true));
         }
         return keys;
     }
