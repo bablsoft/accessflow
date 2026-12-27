@@ -3,6 +3,7 @@ package com.bablsoft.accessflow.audit.internal;
 import com.bablsoft.accessflow.audit.api.AuditLogQuery;
 import com.bablsoft.accessflow.audit.internal.persistence.entity.AuditLogEntity;
 import com.bablsoft.accessflow.audit.internal.persistence.repo.AuditLogRepository;
+import com.bablsoft.accessflow.core.api.CsvCell;
 import com.bablsoft.accessflow.core.api.UserAdminService;
 import com.bablsoft.accessflow.core.api.UserView;
 import lombok.RequiredArgsConstructor;
@@ -39,10 +40,11 @@ public class AuditLogCsvService {
     public static final int MAX_EXPORT_ROWS = 50_000;
     static final int STREAM_PAGE_SIZE = 500;
 
-    static final List<String> HEADER = List.of(
+    private static final String[] HEADER = {
             "timestamp", "organization_id", "actor_email", "action", "resource_type",
             "resource_id", "ip_address", "user_agent", "current_hash", "previous_hash",
-            "metadata_json");
+            "metadata_json"
+    };
 
     private static final DateTimeFormatter FILENAME_TIMESTAMP =
             DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss").withZone(ZoneOffset.UTC);
@@ -64,14 +66,14 @@ public class AuditLogCsvService {
         var spec = AuditLogSpecifications.forQuery(organizationId, query);
         var writer = new BufferedWriter(new OutputStreamWriter(out, StandardCharsets.UTF_8));
         try {
-            CsvWriter.writeRow(writer, HEADER);
+            writer.write(CsvCell.verbatimRow(HEADER));
             int emitted = 0;
             int pageIndex = 0;
             while (emitted < MAX_EXPORT_ROWS) {
                 var page = repository.findAll(spec, PageRequest.of(pageIndex, STREAM_PAGE_SIZE));
                 var actorEmails = resolveActorEmails(organizationId, page.getContent());
                 for (var entity : page.getContent()) {
-                    CsvWriter.writeRow(writer, toRow(entity, actorEmails));
+                    writer.write(CsvCell.row(toRow(entity, actorEmails)));
                     emitted++;
                     if (emitted >= MAX_EXPORT_ROWS) {
                         break;
@@ -105,24 +107,23 @@ public class AuditLogCsvService {
         return userAdminService.findByIds(organizationId, ids);
     }
 
-    private static List<String> toRow(AuditLogEntity entity, Map<UUID, UserView> actorEmails) {
+    private static List<CsvCell> toRow(AuditLogEntity entity, Map<UUID, UserView> actorEmails) {
         UserView actor = entity.getActorId() == null ? null : actorEmails.get(entity.getActorId());
         return List.of(
-                stringOf(entity.getCreatedAt()),
-                stringOf(entity.getOrganizationId()),
-                actor == null ? "" : stringOf(actor.email()),
-                stringOf(entity.getAction()),
-                stringOf(entity.getResourceType()),
-                stringOf(entity.getResourceId()),
-                stringOf(entity.getIpAddress()),
-                stringOf(entity.getUserAgent()),
-                hexOf(entity.getCurrentHash()),
-                hexOf(entity.getPreviousHash()),
-                stringOf(entity.getMetadata()));
-    }
-
-    private static String stringOf(Object value) {
-        return value == null ? "" : value.toString();
+                CsvCell.of(entity.getCreatedAt()),
+                CsvCell.of(entity.getOrganizationId()),
+                CsvCell.text(actor == null ? null : actor.email()),
+                // Names the application defines, but read back from the table: text all the same.
+                CsvCell.text(entity.getAction()),
+                CsvCell.text(entity.getResourceType()),
+                CsvCell.of(entity.getResourceId()),
+                // Both come from request headers, and a failed sign-in is audited too: whoever
+                // sent the request chose the user agent.
+                CsvCell.text(entity.getIpAddress()),
+                CsvCell.text(entity.getUserAgent()),
+                CsvCell.verbatim(hexOf(entity.getCurrentHash())),
+                CsvCell.verbatim(hexOf(entity.getPreviousHash())),
+                CsvCell.text(entity.getMetadata()));
     }
 
     private static String hexOf(byte[] bytes) {

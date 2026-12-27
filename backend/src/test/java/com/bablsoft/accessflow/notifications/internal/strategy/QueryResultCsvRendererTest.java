@@ -1,11 +1,14 @@
 package com.bablsoft.accessflow.notifications.internal.strategy;
 
+import com.bablsoft.accessflow.CsvTestSupport;
 import com.bablsoft.accessflow.compliance.api.ExportDecision;
 import com.bablsoft.accessflow.core.api.ExportPolicyMode;
 import com.bablsoft.accessflow.core.api.QueryResultPersistenceService;
 import com.bablsoft.accessflow.core.api.QueryResultPersistenceService.QueryResultSnapshot;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import tools.jackson.databind.ObjectMapper;
 
 import java.nio.charset.StandardCharsets;
@@ -103,6 +106,50 @@ class QueryResultCsvRendererTest {
         // Nested JSON contains commas, so both cells come out quoted.
         assertThat(new String(csv.content(), StandardCharsets.UTF_8))
                 .isEqualTo("tags,doc\r\n\"[1,2]\",\"{\"\"a\"\":1}\"\r\n");
+    }
+
+    @ParameterizedTest
+    @MethodSource(CsvTestSupport.FORMULA_LEADS)
+    void aTextCellOrColumnNameCannotOpenAsAFormula(String lead) {
+        var json = new ObjectMapper();
+        stubSnapshot(
+                json.writeValueAsString(List.of(
+                        java.util.Map.of("name", "id", "type", "int4", "restricted", false),
+                        java.util.Map.of("name", lead + "alias", "type", "text",
+                                "restricted", false))),
+                json.writeValueAsString(List.of(List.of(1, lead + "cmd|' /C calc'!A0"))));
+
+        var csv = renderer.render(queryRequestId, allow(), EMAIL, STAMP).orElseThrow();
+        var records = CsvTestSupport.records(csv.content());
+
+        assertThat(records.get(0)).containsExactly("id", "'" + lead + "alias");
+        assertThat(records.get(1)).containsExactly("1", "'" + lead + "cmd|' /C calc'!A0");
+    }
+
+    @Test
+    void aNegativeNumberStaysANumber() {
+        stubSnapshot(
+                "[{\"name\":\"int\",\"type\":\"int4\",\"restricted\":false},"
+                        + "{\"name\":\"float\",\"type\":\"float8\",\"restricted\":false},"
+                        + "{\"name\":\"text\",\"type\":\"text\",\"restricted\":false}]",
+                "[[-42,-12.5,\"-0.50\"]]");
+
+        var csv = renderer.render(queryRequestId, allow(), EMAIL, STAMP).orElseThrow();
+
+        assertThat(new String(csv.content(), StandardCharsets.UTF_8))
+                .isEqualTo("int,float,text\r\n-42,-12.5,-0.50\r\n");
+    }
+
+    @Test
+    void aBooleanCellIsWrittenAsItIs() {
+        stubSnapshot(
+                "[{\"name\":\"active\",\"type\":\"bool\",\"restricted\":false}]",
+                "[[true],[false]]");
+
+        var csv = renderer.render(queryRequestId, allow(), EMAIL, STAMP).orElseThrow();
+
+        assertThat(new String(csv.content(), StandardCharsets.UTF_8))
+                .isEqualTo("active\r\ntrue\r\nfalse\r\n");
     }
 
     @Test
