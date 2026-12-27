@@ -100,6 +100,13 @@ class ResultExportCsvWriterTest {
         assertThat(csv).isEqualTo("int,float,decimal\r\n-42,-12.5,-0.50\r\n");
     }
 
+    @Test
+    void aBooleanCellIsWrittenAsItIs() {
+        var csv = write(List.of("active"), List.of(List.of(true), List.of(false)), null, null);
+
+        assertThat(csv).isEqualTo("active\r\ntrue\r\nfalse\r\n");
+    }
+
     /** Some engines hand numbers over as text; a cell that is only a number is still one. */
     @Test
     void aTextCellThatIsOnlyANumberIsLeftAlone() {

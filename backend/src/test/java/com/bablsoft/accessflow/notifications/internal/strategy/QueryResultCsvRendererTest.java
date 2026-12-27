@@ -141,6 +141,18 @@ class QueryResultCsvRendererTest {
     }
 
     @Test
+    void aBooleanCellIsWrittenAsItIs() {
+        stubSnapshot(
+                "[{\"name\":\"active\",\"type\":\"bool\",\"restricted\":false}]",
+                "[[true],[false]]");
+
+        var csv = renderer.render(queryRequestId, allow(), EMAIL, STAMP).orElseThrow();
+
+        assertThat(new String(csv.content(), StandardCharsets.UTF_8))
+                .isEqualTo("active\r\ntrue\r\nfalse\r\n");
+    }
+
+    @Test
     void returnsEmptyWhenNoSnapshotStored() {
         when(resultPersistence.find(queryRequestId)).thenReturn(Optional.empty());
 
