@@ -8,7 +8,15 @@ import com.bablsoft.accessflow.core.api.UnrewritableRowSecurityException;
 import com.bablsoft.accessflow.engine.cassandra.CqlTokenizer.Kind;
 import com.bablsoft.accessflow.engine.cassandra.CqlTokenizer.Token;
 
+import java.math.BigDecimal;
+import java.math.BigInteger;
+import java.nio.charset.StandardCharsets;
+import java.time.DateTimeException;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -43,8 +51,20 @@ class CassandraRowSecurityApplier {
 
     static final String PARAM_PREFIX = "af_rls_";
 
-    record Applied(String cql, Map<String, Object> parameters, Set<UUID> appliedPolicyIds) {
+    /**
+     * @param splicedColumns the key columns (canonical internal form) a policy relation was appended
+     *                       on; the executor reads them to tell a server refusal of the appended
+     *                       relation from any other
+     */
+    record Applied(String cql, Map<String, Object> parameters, Set<UUID> appliedPolicyIds,
+                   Set<String> splicedColumns) {
     }
+
+    /** CQL types whose order is that of the whole number a literal spells. */
+    private static final Set<String> INTEGRAL_TYPES =
+            Set.of("tinyint", "smallint", "int", "bigint", "varint");
+    /** CQL types whose order is that of the UTF-8 bytes of the string a literal spells. */
+    private static final Set<String> TEXT_TYPES = Set.of("text", "varchar", "ascii");
 
     private final EngineMessages messages;
 
@@ -52,26 +72,38 @@ class CassandraRowSecurityApplier {
         this.messages = messages;
     }
 
-    /**
-     * @param keyColumns the target table's partition + clustering key column names (canonical
-     *                   internal form), resolved by the executor from the live {@code CqlSession}
-     *                   metadata; the only columns a predicate may safely target.
-     */
+    /** Applies the directives knowing which columns are key columns, but not their types. */
     Applied apply(CqlStatement statement, List<RowSecurityDirective> directives,
                   Set<String> keyColumns) {
+        var types = new LinkedHashMap<String, String>();
+        if (keyColumns != null) {
+            keyColumns.forEach(key -> types.put(key, ""));
+        }
+        return apply(statement, directives, types);
+    }
+
+    /**
+     * @param keyColumnTypes the target table's partition + clustering key columns (canonical
+     *                       internal form) with their CQL type, resolved by the executor from the
+     *                       live {@code CqlSession} metadata; the only columns a predicate may
+     *                       safely target. A type is used only to compare a literal of the statement
+     *                       with a range policy; an unknown one ({@code ""}) decides nothing.
+     */
+    Applied apply(CqlStatement statement, List<RowSecurityDirective> directives,
+                  Map<String, String> keyColumnTypes) {
         var matching = matchingDirectives(statement, directives);
         var references = policiedReferences(statement, directives);
         if (statement.kind() == CqlStatementKind.DDL) {
             if (!references.isEmpty() && readsRows(statement)) {
                 throw unrewritable(nameAt(statement, references.get(0)));
             }
-            return new Applied(statement.sql(), Map.of(), Set.of());
+            return unchanged(statement, Set.of());
         }
         if (matching.isEmpty()) {
             if (!references.isEmpty()) {
                 throw unrewritable(nameAt(statement, references.get(0)));
             }
-            return new Applied(statement.sql(), Map.of(), Set.of());
+            return unchanged(statement, Set.of());
         }
         if (statement.kind() == CqlStatementKind.INSERT) {
             throw new UnrewritableRowSecurityException(messages.get(
@@ -80,22 +112,29 @@ class CassandraRowSecurityApplier {
         if (!isTargetOnly(statement, references)) {
             throw unrewritable(statement);
         }
-        var keyByLower = keysByLowercase(keyColumns);
+        var keyByLower = keysByLowercase(keyColumnTypes == null ? Set.of() : keyColumnTypes.keySet());
         var parameters = new LinkedHashMap<String, Object>();
         var policyIds = new LinkedHashSet<UUID>();
+        var spliced = new LinkedHashSet<String>();
         var fragments = new ArrayList<String>(matching.size());
         for (var directive : matching) {
             policyIds.add(directive.policyId());
-            if (!heldBySubmittedRelation(statement, directive, keyByLower)) {
-                fragments.add(toFragment(directive, keyByLower, parameters, statement));
+            if (!heldBySubmittedRelation(statement, directive, keyByLower, keyColumnTypes)) {
+                fragments.add(toFragment(directive, keyByLower, keyColumnTypes, parameters,
+                        statement));
+                spliced.add(keyByLower.get(directive.columnName().toLowerCase(Locale.ROOT)));
             }
         }
         if (fragments.isEmpty()) {
             // Every policy is a relation the statement already carries: nothing to add.
-            return new Applied(statement.sql(), Map.of(), Set.copyOf(policyIds));
+            return unchanged(statement, policyIds);
         }
         return new Applied(splice(statement, String.join(" AND ", fragments)),
-                Map.copyOf(parameters), Set.copyOf(policyIds));
+                Map.copyOf(parameters), Set.copyOf(policyIds), Set.copyOf(spliced));
+    }
+
+    private static Applied unchanged(CqlStatement statement, Set<UUID> policyIds) {
+        return new Applied(statement.sql(), Map.of(), Set.copyOf(policyIds), Set.of());
     }
 
     // ---- a relation the statement already carries -------------------------------------------------
@@ -103,43 +142,129 @@ class CassandraRowSecurityApplier {
     /**
      * Whether the statement's own WHERE already holds the policy. CQL allows one relation per
      * column once an equality is involved, so {@code WHERE tenant = 'acme' AND id = 1} cannot take
-     * a second {@code tenant = :p} — and an UPDATE or DELETE has to name its whole primary key, so
-     * under a policy on a key column every one of them was refused by the server.
+     * a second relation on {@code tenant} — and an UPDATE or DELETE has to name its whole primary
+     * key, so under a policy on a key column every one of them was refused by the server.
      *
-     * <p>An {@code =} or {@code IN} policy is held when the statement restricts the same column
-     * with {@code =} or {@code IN} over literals that are all values the policy allows. Literals
-     * outside it name rows the policy excludes, and the statement is refused. Any other relation on
-     * the column (a range, a function, a tuple) is left to the splice, as before.
+     * <p>The statement has to restrict the policy column with one {@code =} or {@code IN} over
+     * literals. An {@code =} or {@code IN} policy is held when every literal is a value the policy
+     * allows. A range policy is held when every literal lies inside the range, which is decided
+     * only for a column type whose order is known exactly here: a whole-number type, compared as
+     * numbers, and a text type, compared by UTF-8 bytes as the server does. Literals outside the
+     * policy name rows it excludes, and the statement is refused.
+     *
+     * <p>Anything else is left to the splice, as before: another relation on the column (a range, a
+     * function, a tuple), or a range policy on a column of any other type. The server refuses the
+     * second relation there, and the executor reports that refusal as a row-security one.
      */
     private boolean heldBySubmittedRelation(CqlStatement statement, RowSecurityDirective directive,
-                                            Map<String, String> keyByLower) {
+                                            Map<String, String> keyByLower,
+                                            Map<String, String> keyColumnTypes) {
         var canonical = keyByLower.get(directive.columnName().toLowerCase(Locale.ROOT));
-        if (canonical == null || directive.values().isEmpty()
-                || (directive.operator() != RowSecurityOperator.EQUALS
-                        && directive.operator() != RowSecurityOperator.IN)) {
+        if (canonical == null || directive.values().isEmpty()) {
             return false;
         }
+        var operator = directive.operator();
+        boolean equality = operator == RowSecurityOperator.EQUALS || operator == RowSecurityOperator.IN;
+        if (!equality && !isRange(operator)) {
+            return false;
+        }
+        var literals = submittedLiterals(statement, canonical);
+        if (literals == null) {
+            return false;
+        }
+        Boolean inside = equality
+                ? Boolean.valueOf(allowedValues(directive).containsAll(
+                        literals.stream().map(Literal::value).toList()))
+                : insideRange(literals, operator, String.valueOf(directive.values().get(0)),
+                        keyColumnTypes.get(canonical));
+        if (inside == null) {
+            return false;
+        }
+        if (!inside) {
+            throw unrewritable(statement);
+        }
+        return true;
+    }
+
+    private static boolean isRange(RowSecurityOperator operator) {
+        return operator == RowSecurityOperator.LESS_THAN
+                || operator == RowSecurityOperator.LESS_THAN_OR_EQUAL
+                || operator == RowSecurityOperator.GREATER_THAN
+                || operator == RowSecurityOperator.GREATER_THAN_OR_EQUAL;
+    }
+
+    private static Set<String> allowedValues(RowSecurityDirective directive) {
         var allowed = new LinkedHashSet<String>();
         if (directive.operator() == RowSecurityOperator.EQUALS) {
             allowed.add(String.valueOf(directive.values().get(0)));
         } else {
             directive.values().forEach(value -> allowed.add(String.valueOf(value)));
         }
-        var literals = submittedLiterals(statement, canonical);
-        if (literals == null) {
-            return false;
+        return allowed;
+    }
+
+    /**
+     * Whether every literal satisfies {@code column <operator> bound}, or {@code null} when that
+     * cannot be decided exactly: the column type is not one compared here, or a literal or the
+     * bound is not written the way that type is.
+     */
+    private static Boolean insideRange(List<Literal> literals, RowSecurityOperator operator,
+                                       String bound, String cqlType) {
+        var type = cqlType == null ? "" : cqlType.toLowerCase(Locale.ROOT);
+        boolean integral = INTEGRAL_TYPES.contains(type);
+        if (!integral && !TEXT_TYPES.contains(type)) {
+            return null;
         }
-        if (!allowed.containsAll(literals)) {
-            throw unrewritable(statement);
+        boolean inside = true;
+        for (var literal : literals) {
+            Integer order = integral ? compareIntegers(literal, bound) : compareText(literal, bound);
+            if (order == null) {
+                return null;
+            }
+            inside &= switch (operator) {
+                case LESS_THAN -> order < 0;
+                case LESS_THAN_OR_EQUAL -> order <= 0;
+                case GREATER_THAN -> order > 0;
+                default -> order >= 0;
+            };
         }
-        return true;
+        return inside;
+    }
+
+    private static Integer compareIntegers(Literal literal, String bound) {
+        if (literal.quoted() || !isDigits(literal.value()) || !isSignedDigits(bound)) {
+            return null;
+        }
+        return new BigInteger(literal.value()).compareTo(new BigInteger(bound));
+    }
+
+    private static boolean isSignedDigits(String text) {
+        return isDigits(text.startsWith("-") ? text.substring(1) : text);
+    }
+
+    private static boolean isDigits(String text) {
+        return !text.isEmpty() && text.chars().allMatch(c -> c >= '0' && c <= '9');
+    }
+
+    /** The order of two strings as a text column holds them: by UTF-8 bytes, unsigned. */
+    private static Integer compareText(Literal literal, String bound) {
+        if (!literal.quoted()) {
+            return null;
+        }
+        return Integer.signum(Arrays.compareUnsigned(
+                literal.value().getBytes(StandardCharsets.UTF_8),
+                bound.getBytes(StandardCharsets.UTF_8)));
+    }
+
+    /** A literal of the statement: the value it spells, and whether it is written as a string. */
+    private record Literal(String value, boolean quoted) {
     }
 
     /**
      * The literals the statement's WHERE compares {@code column} with through its one {@code =} or
      * {@code IN} relation on it, or {@code null} when there is no such single relation.
      */
-    private List<String> submittedLiterals(CqlStatement statement, String column) {
+    private List<Literal> submittedLiterals(CqlStatement statement, String column) {
         var tokens = statement.tokens();
         int where = whereIndex(statement);
         if (where < 0) {
@@ -149,7 +274,7 @@ class CassandraRowSecurityApplier {
         if (end == where + 1 || hasTopLevelOr(tokens, where + 1, end)) {
             return null;
         }
-        List<String> found = null;
+        List<Literal> found = null;
         int start = where + 1;
         for (int i = where + 1; i <= end; i++) {
             if (i < end && !(tokens.get(i).depth() == 0 && tokens.get(i).isWord("AND"))) {
@@ -176,7 +301,7 @@ class CassandraRowSecurityApplier {
     }
 
     /** The literals of {@code = literal} or {@code IN (literal, …)}, else {@code null}. */
-    private static List<String> literalsOf(List<Token> tokens, int from, int to) {
+    private static List<Literal> literalsOf(List<Token> tokens, int from, int to) {
         if (to - from == 2 && tokens.get(from).isSymbol("=")) {
             var literal = literal(tokens.get(from + 1));
             return literal == null ? null : List.of(literal);
@@ -185,7 +310,7 @@ class CassandraRowSecurityApplier {
                 || !tokens.get(to - 1).isSymbol(")")) {
             return null;
         }
-        var literals = new ArrayList<String>();
+        var literals = new ArrayList<Literal>();
         for (int i = from + 2; i < to - 1; i++) {
             boolean separator = (i - from) % 2 == 1;
             if (separator) {
@@ -205,19 +330,19 @@ class CassandraRowSecurityApplier {
     }
 
     /** The value a string or number literal spells, or {@code null} for any other token. */
-    private static String literal(Token token) {
+    private static Literal literal(Token token) {
         if (token.kind() == Kind.NUMBER) {
-            return token.text();
+            return new Literal(token.text(), false);
         }
         if (token.kind() != Kind.STRING) {
             return null;
         }
         var text = token.text();
         if (text.length() >= 4 && text.startsWith("$$") && text.endsWith("$$")) {
-            return text.substring(2, text.length() - 2);
+            return new Literal(text.substring(2, text.length() - 2), true);
         }
         if (text.length() >= 2 && text.startsWith("'") && text.endsWith("'")) {
-            return text.substring(1, text.length() - 1).replace("''", "'");
+            return new Literal(text.substring(1, text.length() - 1).replace("''", "'"), true);
         }
         return null;
     }
@@ -308,7 +433,8 @@ class CassandraRowSecurityApplier {
     // ---- predicate building -------------------------------------------------------------------
 
     private String toFragment(RowSecurityDirective directive, Map<String, String> keyByLower,
-                              Map<String, Object> parameters, CqlStatement statement) {
+                              Map<String, String> keyColumnTypes, Map<String, Object> parameters,
+                              CqlStatement statement) {
         var canonical = keyByLower.get(directive.columnName().toLowerCase(Locale.ROOT));
         if (canonical == null || directive.values().isEmpty()
                 || directive.operator() == RowSecurityOperator.NOT_EQUALS
@@ -318,17 +444,74 @@ class CassandraRowSecurityApplier {
         }
         var column = escapeIdent(canonical);
         var paramName = PARAM_PREFIX + parameters.size();
+        var values = new ArrayList<Object>(directive.values().size());
+        for (var value : directive.values()) {
+            values.add(typed(value, keyColumnTypes.get(canonical), statement, canonical));
+        }
         return switch (directive.operator()) {
-            case EQUALS -> bind(column, "=", paramName, directive.values().get(0), parameters);
-            case LESS_THAN -> bind(column, "<", paramName, directive.values().get(0), parameters);
-            case LESS_THAN_OR_EQUAL ->
-                    bind(column, "<=", paramName, directive.values().get(0), parameters);
-            case GREATER_THAN -> bind(column, ">", paramName, directive.values().get(0), parameters);
-            case GREATER_THAN_OR_EQUAL ->
-                    bind(column, ">=", paramName, directive.values().get(0), parameters);
-            case IN -> bind(column, "IN", paramName, List.copyOf(directive.values()), parameters);
+            case EQUALS -> bind(column, "=", paramName, values.get(0), parameters);
+            case LESS_THAN -> bind(column, "<", paramName, values.get(0), parameters);
+            case LESS_THAN_OR_EQUAL -> bind(column, "<=", paramName, values.get(0), parameters);
+            case GREATER_THAN -> bind(column, ">", paramName, values.get(0), parameters);
+            case GREATER_THAN_OR_EQUAL -> bind(column, ">=", paramName, values.get(0), parameters);
+            case IN -> bind(column, "IN", paramName, List.copyOf(values), parameters);
             default -> throw unrewritable(statement);
         };
+    }
+
+    /**
+     * The policy value as the Java type the driver encodes for the column. A policy holds its value
+     * as text, and a simple statement is encoded by the value's Java type alone, so a string bound
+     * to an {@code int} column reached the server as text and was refused. A value that is not text,
+     * and a column type not listed here, are bound as they are. A value that cannot be read as the
+     * column's type matches no row of it, and is refused.
+     */
+    private Object typed(Object value, String cqlType, CqlStatement statement, String column) {
+        if (!(value instanceof String text) || cqlType == null) {
+            return value;
+        }
+        try {
+            return switch (cqlType.toLowerCase(Locale.ROOT)) {
+                case "tinyint" -> Byte.valueOf(text);
+                case "smallint" -> Short.valueOf(text);
+                case "int" -> Integer.valueOf(text);
+                case "bigint" -> Long.valueOf(text);
+                case "varint" -> new BigInteger(text);
+                case "decimal" -> new BigDecimal(text);
+                case "float" -> Float.valueOf(text);
+                case "double" -> Double.valueOf(text);
+                case "boolean" -> toBoolean(text);
+                case "uuid", "timeuuid" -> toUuid(text);
+                case "timestamp" -> toInstant(text);
+                case "date" -> LocalDate.parse(text);
+                case "time" -> LocalTime.parse(text);
+                default -> value;
+            };
+        } catch (IllegalArgumentException | DateTimeException ex) {
+            throw new UnrewritableRowSecurityException(messages.get(
+                    "error.row_security_cassandra_value_type", targetName(statement), column,
+                    cqlType));
+        }
+    }
+
+    private static Boolean toBoolean(String text) {
+        if (text.equalsIgnoreCase("true") || text.equalsIgnoreCase("false")) {
+            return Boolean.valueOf(text);
+        }
+        throw new IllegalArgumentException(text);
+    }
+
+    /** {@link UUID#fromString} also takes shortened groups; only the full form is read here. */
+    private static UUID toUuid(String text) {
+        if (text.length() != 36) {
+            throw new IllegalArgumentException(text);
+        }
+        return UUID.fromString(text);
+    }
+
+    /** An ISO-8601 instant, or a whole number of milliseconds since the epoch. */
+    private static Instant toInstant(String text) {
+        return isSignedDigits(text) ? Instant.ofEpochMilli(Long.parseLong(text)) : Instant.parse(text);
     }
 
     private static String bind(String column, String operator, String paramName, Object value,
@@ -553,6 +736,12 @@ class CassandraRowSecurityApplier {
 
     private static String targetName(CqlStatement statement) {
         return statement.target() == null ? "" : statement.target().normalized();
+    }
+
+    /** The refusal for a policy relation on {@code column} that the server did not accept. */
+    UnrewritableRowSecurityException relationRefused(CqlStatement statement, String column) {
+        return new UnrewritableRowSecurityException(messages.get(
+                "error.row_security_cassandra_relation_refused", targetName(statement), column));
     }
 
     private UnrewritableRowSecurityException unrewritable(CqlStatement statement) {

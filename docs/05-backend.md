@@ -784,7 +784,7 @@ It **fails closed** with `UnrewritableRowSecurityException` → 422 (`error.row_
 
  An **empty value list** — the documented deny-all signal for an unresolvable variable — splices the constant predicate `false` under **every** operator, negated ones included: rendering `NOT IN` as `NOT (n.prop IN [])` would match every node in Cypher, so the fail-closed signal would fail open (fixed in engine `1.0.5`). A statement that `CREATE`s, `INSERT`s or `MERGE`s a policied label is rejected at any depth (`error.row_security_neo4j_insert_unsupported`) — a write cannot be filtered into existence — mirroring the INSERT-into-policied rejection elsewhere. **Field masking** applies post-fetch via the **shared** `ColumnMasker`: a `Label.property` directive redacts the `property` of any returned node/relationship whose labels include `Label` (however it is aliased), and a bare `property` directive redacts that property anywhere it appears (nested maps/lists). Outside a node the labels are gone, so both kinds of directive apply, erring toward masking: to a key of a plain map (`properties(n)`, `n{.*}`), and to every scalar of a column whose name is the property or reads it. Neo4j names an unaliased column by its expression, so `RETURN n.ssn`, `collect(n.ssn)` and `toUpper(n.ssn)` are masked, and so is `count(n.ssn)`. A node is what the server returns as one: a map the query builds with a `_labels` key is a plain map. **Limit:** a property returned under another name (`RETURN n.ssn AS x`) is not recognised and is not masked.
 
-**Execution & connections.** `Neo4jDriverManager` caches one native `Driver` per datasource (the driver pools and routes Bolt connections internally), dropped via the same `evictDatasource` fan-out. A statement runs in a session scoped to `database_name` with the host-computed statement timeout (`TransactionConfig.withTimeout`); SELECTs collect up to `maxRows + 1` records (truncation detection), and each value is flattened to JSON-friendly form by `Neo4jValueConverter` (nodes → maps with `_elementId`/`_labels` + properties, relationships → maps with `_type` + endpoints, paths → lists, scalars verbatim, temporal/spatial stringified, bytes → `base64:…`). Writes report the sum of the Bolt summary's node/relationship/property mutation counters; DDL returns 0. Tuning via `accessflow.proxy.engines.neo4j.*`: `connect-timeout` (PT10S), `max-connection-pool-size` (100).
+**Execution & connections.** `Neo4jDriverManager` caches one native `Driver` per datasource (the driver pools and routes Bolt connections internally), dropped via the same `evictDatasource` fan-out. A statement runs in a session scoped to `database_name` with the host-computed statement timeout (`TransactionConfig.withTimeout`); SELECTs collect up to `maxRows + 1` records (truncation detection), and each value is flattened to JSON-friendly form by `Neo4jValueConverter` (nodes → maps with `_elementId`/`_labels` + properties, relationships → maps with `_type` + endpoints, paths → lists, scalars verbatim, temporal/spatial stringified, bytes → `base64:…`). Writes report the sum of the Bolt summary's node/relationship/property mutation counters; DDL returns 0. Tuning via `accessflow.proxy.engines.neo4j.*`: `connect-timeout` (PT10S), `max-connection-pool-size` (100). Under a policy, a statement that can match a relationship or a node it does not name first asks the server for its relationship types (`CALL db.relationshipTypes()`), once per statement. **The answer is deliberately not cached.** It is what lets an untyped relationship pattern run under a policy on a relationship type, so an answer that misses a type created since would let that pattern read relationships the policy protects; the cost is one extra round trip for such a statement.
 
 **Connection test + introspection.** `testConnection` opens a short-lived driver, calls `verifyConnectivity()`, and runs `RETURN 1` against the target database — the Cypher `SELECT 1`. `introspectSchema` calls the server's own `db.schema.nodeTypeProperties()` / `db.schema.relTypeProperties()` (both in the read-only allow-list): each node label becomes a table, its sampled property keys the columns, a synthetic `_elementId` column the primary key (Neo4j's node identity); relationship types are surfaced as additional tables so the allow-list and ER diagram see the whole graph shape. One schema named for the database. Graph schema has no foreign keys. A CodeMirror Cypher highlighting pack is a frontend follow-up (the editor currently uses JS-adjacent highlighting).
 
@@ -1411,8 +1411,25 @@ policy relation as well. When an `=` or `IN` policy meets a statement that restr
 column with `=` or `IN` over literals that are all values the policy allows
 (`WHERE tenant = 'acme' AND id = 1` under `tenant = acme`), the statement's own relation is the
 policy: nothing is appended and the policy is recorded as applied. Literals outside the policy are
-refused. Any other relation on the column — a range, a function, a tuple — still gets the policy
-appended and is left to the server. **Couchbase** rewrites `USE KEYS` like
+refused. A **range** policy (`<`, `<=`, `>`, `>=`) is held the same way when every literal lies
+inside the range, which is decided only where the comparison here is exactly the server's: a
+whole-number key column (`tinyint`, `smallint`, `int`, `bigint`, `varint`), compared as numbers,
+and a text one (`text`, `varchar`, `ascii`), compared by UTF-8 bytes. The executor reads the key
+columns' types from the session metadata for this. A literal outside the range is refused. In
+every other case — another column type, a literal not written the way the type is, or any other
+relation on the column (a range, a function, a tuple) — the policy relation is still appended and
+the server has the last word. When the server then refuses the statement because a policy column
+is restricted twice, the executor reports it as a row-security refusal (422,
+`error.row_security_cassandra_relation_refused`, naming the table and the column) and no longer
+as a failed query; it recognises the refusal by the server's wording and the column it names, and
+any other wording is reported as before. A policy holds its value as text, and the driver encodes
+a bound value by its Java type alone, so a value bound for an `int` column used to reach the
+server as text and be refused. The applier now converts each value to the key column's type
+before binding it: the whole-number types, `decimal`, `float`, `double`, `boolean`, `uuid` /
+`timeuuid`, `timestamp` (an ISO-8601 instant or milliseconds since the epoch), `date`
+(`2026-01-02`) and `time` (`03:04:05`). A value that cannot be read as the column's type is
+refused (422, `error.row_security_cassandra_value_type`); a column of any other type (`inet`,
+`blob`, …) still gets the text. **Couchbase** rewrites `USE KEYS` like
 `USE PRIMARY KEYS` (it filters correctly). **Neo4j** refuses, under any policy, a function outside
 the server's own namespaces (`date`, `datetime`, `localdatetime`, `localtime`, `time`, `duration`,
 `point`, `vector`, `db.nameFromElementId`) because a plugin function can return nodes without a
